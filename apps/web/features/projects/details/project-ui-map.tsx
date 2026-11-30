@@ -26,7 +26,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { refreshUiMapInSandbox, sandboxEnabled, type SandboxAgent } from '@/lib/sandbox';
 import { responseData } from '@/lib/http';
-import { connections, groups, tidy } from '@/lib/ui-map-layout';
+import { areas, connections, groups, tidy } from '@/lib/ui-map-layout';
 import { cn } from '@/lib/utils';
 import { authenticatedFetch, loadCurrentWorkspace } from '@/lib/workspaces';
 
@@ -171,6 +171,14 @@ export default function ProjectUiMap({ projectId }: { projectId: string }) {
    // VI: Xếp các thẻ thành lưới gọn, mỗi nhóm trang một hàng, và lưu vị trí.
    const tidyUp = async () => {
       if (!screens?.length) return;
+      // Positions are shared, so rearranging replaces a layout someone (or an agent) chose.
+      // VI: Vị trí dùng chung, nên xếp lại sẽ thay bố cục mà người khác (hoặc agent) đã chọn.
+      if (
+         !window.confirm(
+            `Arrange all ${screens.length} screens by product area? This replaces their current positions for everyone.`
+         )
+      )
+         return;
       const size = DEVICES[device];
       const grid = tidy(screens, size.card, cardHeight(device));
       setScreens((list) => list?.map((s) => ({ ...s, ...grid.get(s.id) })));
@@ -304,7 +312,7 @@ export default function ProjectUiMap({ projectId }: { projectId: string }) {
                variant="ghost"
                className={flows.length ? undefined : 'ml-auto'}
                disabled={!screens?.length}
-               title="Arrange the screens on a grid, one row per page"
+               title="Arrange the screens in one block per product area"
                onClick={() => void tidyUp()}
             >
                <LayoutGrid className="size-4" aria-hidden />
@@ -515,6 +523,7 @@ function Canvas({
    );
    const lines = useMemo(() => connections(cards, size.card, height), [cards, size.card, height]);
    const frames = useMemo(() => groups(cards, size.card, height), [cards, size.card, height]);
+   const areaFrames = useMemo(() => areas(cards, size.card, height), [cards, size.card, height]);
    // Lines stay faint so the cards read first; hovering a card brings its own lines forward.
    // VI: Đường để mờ để thẻ được đọc trước; rê chuột vào thẻ thì các đường của thẻ đó nổi lên.
    const lit = (line: { from: string; to: string }) => focus === line.from || focus === line.to;
@@ -563,6 +572,17 @@ function Canvas({
             className="pointer-events-none absolute left-0 top-0 origin-top-left"
             style={{ transform: `translate(${view.x}px,${view.y}px) scale(${view.zoom})` }}
          >
+            {areaFrames.map((area) => (
+               <div
+                  key={`area-${area.name}`}
+                  className="absolute rounded-2xl bg-muted/60"
+                  style={{ left: area.x, top: area.y, width: area.width, height: area.height }}
+               >
+                  <span className="absolute left-4 top-2 text-sm font-semibold text-muted-foreground">
+                     {area.name} · {area.ids.length}
+                  </span>
+               </div>
+            ))}
             {frames.map((frame) => (
                <div
                   key={frame.prefix}
