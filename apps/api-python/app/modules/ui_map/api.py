@@ -12,6 +12,7 @@ from ..identity.auth import current_user
 from ..mcp.domain import Principal
 from ..mcp.policy import AccessPolicy
 from . import service
+from .checks import check_screens
 from .contracts import KitInput, PositionInput, UpsertScreensInput
 
 router = APIRouter(prefix="/api/v1/ui-map", tags=["ui-map"])
@@ -65,6 +66,12 @@ async def preview_screen(screen_id: str, request: Request, workspaceId: str = Qu
     found = await service.screen(await _policy(db, workspaceId, user), screen_id, version=version, revision_id=revisionId)
     head = await service.kit_head(db, found["repositoryId"])
     return sandboxed_html(found["html"], request.app.state.settings.app_url, GOTO_SCRIPT + head)
+
+
+@router.get("/repositories/{repository_id}/check")
+async def check(repository_id: str, workspaceId: str = Query(min_length=1), issueId: str | None = Query(default=None, min_length=1),
+                user=Depends(current_user), db=Depends(get_session)):
+    return {"data": await check_screens(await _policy(db, workspaceId, user), repository_id, issueId)}
 
 
 @router.get("/repositories/{repository_id}/kit")

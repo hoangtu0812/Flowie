@@ -1,3 +1,4 @@
+from app.modules.ui_map.checks import acceptance_criteria
 from app.modules.ui_map.outline import screen_outline
 
 PAGE = """<!doctype html><html><head><style>.x{}</style><script>var a = '<h1>no</h1>'</script></head><body>
@@ -39,3 +40,18 @@ def test_outline_keeps_what_people_see_and_do():
 
 def test_outline_is_bounded():
     assert screen_outline("".join(f"<h2>Row {i}</h2>" for i in range(400))).endswith("… 100 more lines")
+
+
+def test_acceptance_criteria_are_the_bullets_under_their_heading():
+    fds = """# FDS
+## Quy tắc
+- Not a criterion
+## Tiêu chí chấp nhận
+- Planner approves the order.
+1. Viewer sees no Approve button
+### Ghi chú
+- Still under criteria
+## Phạm vi
+- Out of scope
+"""
+    assert acceptance_criteria(fds) == ["Planner approves the order.", "Viewer sees no Approve button", "Still under criteria"]

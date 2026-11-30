@@ -14,6 +14,8 @@ import { authenticatedFetch } from '@/lib/workspaces';
 
 const api = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
 
+type Finding = { screen: string; severity: 'error' | 'warning'; code: string; message: string };
+
 type Proposal = {
    revisionId: string;
    screenId: string;
@@ -21,6 +23,7 @@ type Proposal = {
    name: string;
    version: number;
    changeSummary: string;
+   repositoryId: string;
    repositoryName: string;
    conflict: boolean;
 };
@@ -50,19 +53,32 @@ export function IssuePrototype({
 }) {
    const tx = useMessages(messages);
    const [proposals, setProposals] = useState<Proposal[]>([]);
+   const [findings, setFindings] = useState<Finding[]>([]);
 
    const load = useCallback(async () => {
       if (!workspaceId) return;
       try {
-         setProposals(
-            await responseData<Proposal[]>(
-               await authenticatedFetch(
-                  `${api}/ui-map/issues/${issueId}/proposals?workspaceId=${workspaceId}`
+         const list = await responseData<Proposal[]>(
+            await authenticatedFetch(
+               `${api}/ui-map/issues/${issueId}/proposals?workspaceId=${workspaceId}`
+            )
+         );
+         setProposals(list);
+         // The same check agents run before proposing, so the reviewer sees what is still open.
+         // VI: Cùng bước kiểm tra agent chạy trước khi đề xuất, để người duyệt thấy còn gì chưa xong.
+         const reports = await Promise.all(
+            [...new Set(list.map((p) => p.repositoryId))].map(async (repositoryId) =>
+               responseData<{ findings: Finding[] }>(
+                  await authenticatedFetch(
+                     `${api}/ui-map/repositories/${repositoryId}/check?workspaceId=${workspaceId}&issueId=${issueId}`
+                  )
                )
             )
          );
+         setFindings(reports.flatMap((report) => report.findings));
       } catch {
          setProposals([]);
+         setFindings([]);
       }
    }, [issueId, workspaceId]);
 
@@ -104,6 +120,24 @@ export function IssuePrototype({
          <p className="text-xs text-muted-foreground">
             {tx('These screens become the new versions when the task is done.')}
          </p>
+         {findings.length > 0 && (
+            <ul
+               aria-label={tx('Prototype check')}
+               className="flex flex-col gap-1 rounded-md border border-dashed p-2 text-xs"
+            >
+               {findings.map((finding, index) => (
+                  <li
+                     key={index}
+                     className={
+                        finding.severity === 'error' ? 'text-destructive' : 'text-muted-foreground'
+                     }
+                  >
+                     {finding.screen && <span className="font-medium">{finding.screen}: </span>}
+                     {finding.message}
+                  </li>
+               ))}
+            </ul>
+         )}
          {proposals.map((proposal) => (
             <div key={proposal.revisionId} className="flex flex-col gap-2 rounded-md border p-3">
                <div className="flex flex-wrap items-center gap-2 text-sm">

@@ -3,7 +3,7 @@
 VI: Các câu SQL của UI Map, gom một chỗ để rà khi schema đổi.
 """
 
-from sqlalchemy import text
+from sqlalchemy import TextClause, text
 
 REPOSITORY_SELECT = text(
     "SELECT id,project_id,name FROM project_repositories WHERE id=:id AND workspace_id=:workspace"
@@ -96,3 +96,10 @@ KIT_LOCK = text("SELECT head,components,version FROM ui_kits WHERE repository_id
 
 KIT_UPDATE = text("""UPDATE ui_kits SET head=:head,components=:components,version=:version,updated_by=:actor,updated_at=:now
     WHERE repository_id=:repository""")
+
+
+def linked_fds_sql(policy) -> TextClause:
+    """FDS documents linked to a task that the caller may read (DTD-1124).
+    VI: Các FDS liên kết với task mà người gọi đọc được (DTD-1124)."""
+    return text(f"""SELECT d.title,d.content FROM document_links dl JOIN documents d ON d.id=dl.document_id
+        WHERE dl.issue_id=:issue AND d.doc_type='FDS' AND {policy.document_clause("d")} ORDER BY d.title""")
