@@ -41,7 +41,7 @@ type Revision = {
    issueIdentifier: string | null;
    issueTitle: string | null;
 };
-type Selection = { screenId: string; version?: number; revisionId?: string };
+export type Selection = { screenId: string; version?: number; revisionId?: string };
 
 // Screens render at a device size and are scaled down into cards of a fixed width.
 // VI: Màn hình được render theo kích thước thiết bị rồi thu nhỏ vào thẻ có chiều rộng cố định.
@@ -63,7 +63,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
    );
 }
 
-function previewUrl(workspaceId: string, selection: Selection) {
+export function previewUrl(workspaceId: string, selection: Selection) {
    const query = new URLSearchParams({ workspaceId });
    if (selection.revisionId) query.set('revisionId', selection.revisionId);
    else if (selection.version) query.set('version', String(selection.version));

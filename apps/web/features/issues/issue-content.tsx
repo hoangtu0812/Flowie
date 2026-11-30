@@ -20,16 +20,14 @@ import { IssueDescription } from '@/features/issues/details/issue-description';
 import { IssueAttachments } from '@/features/issues/details/issue-attachments';
 import { IssueReactions } from '@/features/issues/details/issue-reactions';
 import { IssueSubIssues } from '@/features/issues/details/issue-sub-issues';
+import { IssuePrototype } from '@/features/issues/details/issue-prototype';
 import { IssueParent } from '@/features/issues/details/issue-parent';
 import { IssuePropertiesPanel } from '@/features/issues/details/issue-properties-panel';
 import { MobileIssueProperties } from '@/features/issues/details/mobile-issue-properties';
 import { IssueSlaPanel } from '@/features/sla/issue-sla-panel';
 import { IssueWorklogs } from '@/features/worklogs/issue-worklogs';
 import { useTeamViewOnly } from '@/features/teams/use-team-view-only';
-import {
-   IssuePullRequests,
-   useIssueReviews,
-} from '@/features/issues/details/issue-pull-requests';
+import { IssuePullRequests, useIssueReviews } from '@/features/issues/details/issue-pull-requests';
 
 const TABS = ['overview', 'activity', 'attachments'] as const;
 type IssueTab = (typeof TABS)[number];
@@ -131,11 +129,7 @@ export function IssueContent({
                </Heading>
                <fieldset disabled={viewOnly} className="contents">
                   <IssueParent issue={issue} orgId={orgId} />
-                  <MobileIssueProperties
-                     issue={issue}
-                     reviews={reviews}
-                     allScreens={compact}
-                  />
+                  <MobileIssueProperties issue={issue} reviews={reviews} allScreens={compact} />
                </fieldset>
                {viewOnly && (
                   <p className="text-xs text-muted-foreground" role="note">
@@ -169,6 +163,13 @@ export function IssueContent({
                      </fieldset>
                      <IssueTicketLink workspaceId={workspaceId} issueId={issue.id} orgId={orgId} />
                      <IssuePullRequests reviews={reviews} orgId={orgId} />
+                     <IssuePrototype
+                        workspaceId={workspaceId}
+                        issueId={issue.id}
+                        projectId={issue.project?.id}
+                        orgId={orgId}
+                        statusKey={issue.status?.id}
+                     />
                      <IssueDocuments
                         state={documents}
                         projectId={issue.project?.id}

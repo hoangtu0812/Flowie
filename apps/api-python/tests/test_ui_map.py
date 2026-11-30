@@ -11,6 +11,8 @@ from app.modules.mcp.domain import Principal
 from app.modules.mcp.policy import AccessPolicy
 from app.modules.ui_map import service
 from app.modules.ui_map.contracts import UpsertScreensInput
+from app.modules.work_items.contracts import UpdateIssueInput
+from app.modules.work_items.issues import update_issue
 from tests.seeded_workspace import seeded_workspace
 
 
@@ -122,6 +124,24 @@ async def verify():
             assert [h["version"] for h in history] == [5, 4, 3, 2, 1]
             assert history[1]["issueIdentifier"] == "UIM-1" and history[0]["changeSummary"] == "Restored version 1"
             assert (await service.screen(lead, screen_id, version=4))["html"] == "<h1>draft</h1>"
+
+            # Completing the task applies its proposals; one made against an older version stays
+            # proposed and the task's list marks it as a conflict.
+            # VI: Hoàn thành task thì áp dụng các đề xuất của nó; đề xuất dựa trên version cũ giữ
+            # VI: nguyên và danh sách của task đánh dấu xung đột.
+            detail = created["/issues/[id]"]["id"]
+            await service.upsert_screens(lead, UpsertScreensInput(repositoryId=repo, issueId="UIM-1", screens=[
+                {"key": "/issues", "name": "Issues", "html": "<h1>done</h1>"},
+                {"key": "/issues/[id]", "name": "Issue", "html": "<h1>late</h1>"},
+            ]))
+            await service.upsert_screens(lead, UpsertScreensInput(repositoryId=repo, screens=[{"key": "/issues/[id]", "name": "Issue", "html": "<h1>moved</h1>"}]))
+            listed = {p["key"]: p for p in await service.issue_proposals(policy(viewer), "UIM-1")}
+            assert (listed["/issues"]["conflict"], listed["/issues/[id]"]["conflict"]) == (False, True)
+            done = (await db.execute(text("SELECT id FROM issue_statuses WHERE workspace_id=:w AND (team_id=:t OR team_id IS NULL) AND category='COMPLETED' ORDER BY team_id NULLS LAST LIMIT 1"), {"w": ws, "t": team})).scalar_one()
+            await update_issue(issue, UpdateIssueInput(statusId=done), ws, owner, db)
+            assert (await service.screen(lead, screen_id))["html"] == "<h1>done</h1>"
+            assert (await service.screen(lead, detail))["html"] == "<h1>moved</h1>"
+            assert [p["key"] for p in await service.issue_proposals(lead, "UIM-1")] == ["/issues/[id]"]
 
             await service.move(lead, screen_id, 10, 20)
             await status(403, service.delete(policy(viewer), screen_id))

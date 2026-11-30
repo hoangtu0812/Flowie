@@ -40,7 +40,11 @@ test('UI Map shows screens, arrows and follows data-goto in the player', async (
                   name: 'Synthetic list',
                   html: '<!doctype html><h1>List page</h1><button data-goto="/detail">Open detail</button>',
                },
-               { key: '/detail', name: 'Synthetic detail', html: '<!doctype html><h1>Detail page</h1>' },
+               {
+                  key: '/detail',
+                  name: 'Synthetic detail',
+                  html: '<!doctype html><h1>Detail page</h1>',
+               },
             ],
          },
       });
@@ -58,8 +62,76 @@ test('UI Map shows screens, arrows and follows data-goto in the player', async (
       const frame = dialog.frameLocator('iframe');
       await frame.getByRole('button', { name: 'Open detail' }).click();
       await expect(dialog.getByRole('heading', { name: /Synthetic detail/ })).toBeVisible();
-      await expect(dialog.frameLocator('iframe').getByRole('heading', { name: 'Detail page' })).toBeVisible();
+      await expect(
+         dialog.frameLocator('iframe').getByRole('heading', { name: 'Detail page' })
+      ).toBeVisible();
    } finally {
+      await context.request.delete(`${api}/agent-runs/repositories/${repositoryId}?${query}`);
+   }
+});
+
+// A task's proposals show in its Prototype panel with before/after frames; Apply makes the
+// proposal the screen's next version and empties the panel (DTD-1108).
+// VI: Đề xuất của task hiện trong panel Prototype với khung trước/sau; Áp dụng biến đề xuất thành
+// VI: version kế tiếp của màn hình và làm trống panel (DTD-1108).
+test('a task shows its UI Map proposals and applies them', async ({ page, context }) => {
+   test.setTimeout(90000);
+   await page.goto('/auth/login');
+   await page.getByLabel('Email', { exact: true }).fill(fixture.email);
+   await page.getByLabel('Password', { exact: true }).fill(fixture.password);
+   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+   await expect(page).toHaveURL(new RegExp(`/${fixture.slug}/`));
+
+   const query = `workspaceId=${fixture.workspace_id}`;
+   const suffix = Date.now().toString(36);
+   const repository = await context.request.post(`${api}/agent-runs/repositories?${query}`, {
+      data: {
+         projectId: fixture.projectId,
+         name: `UI proposals ${suffix}`,
+         repositoryUrl: `https://example.test/ui-proposals-${suffix}.git`,
+         baseBranch: 'main',
+      },
+   });
+   expect(repository.ok(), await repository.text()).toBeTruthy();
+   const repositoryId = (await repository.json()).data.id;
+   const created = await context.request.post(`${api}/issues`, {
+      data: {
+         workspaceId: fixture.workspace_id,
+         teamId: fixture.team_id,
+         projectId: fixture.projectId,
+         title: `Synthetic prototype task ${suffix}`,
+      },
+   });
+   expect(created.ok(), await created.text()).toBeTruthy();
+   const issue = (await created.json()).data;
+   try {
+      const proposed = await context.request.post(`${api}/ui-map/screens?${query}`, {
+         data: {
+            repositoryId,
+            issueId: issue.id,
+            changeSummary: 'Synthetic redesign',
+            screens: [{ key: '/inbox', name: 'Synthetic inbox', html: '<h1>Inbox draft</h1>' }],
+         },
+      });
+      expect(proposed.ok(), await proposed.text()).toBeTruthy();
+
+      await page.goto(`/${fixture.slug}/issue/${issue.identifier}`);
+      const panel = page.getByRole('region', { name: 'Prototype' });
+      await expect(panel.getByText('Synthetic inbox')).toBeVisible();
+      await expect(panel.getByText('Synthetic redesign')).toBeVisible();
+      await expect(
+         panel.frameLocator('iframe[title="Synthetic inbox · After"]').getByRole('heading', {
+            name: 'Inbox draft',
+         })
+      ).toBeVisible();
+      await panel.getByRole('button', { name: 'Apply' }).click();
+      await expect(panel).toBeHidden();
+      const canvas = await context.request.get(
+         `${api}/ui-map/repositories/${repositoryId}/canvas?${query}`
+      );
+      expect((await canvas.json()).data.screens[0].version).toBe(1);
+   } finally {
+      await context.request.delete(`${api}/issues/${issue.id}?${query}`);
       await context.request.delete(`${api}/agent-runs/repositories/${repositoryId}?${query}`);
    }
 });

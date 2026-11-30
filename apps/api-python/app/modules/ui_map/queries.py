@@ -76,3 +76,12 @@ REVISION_MARK_APPLIED = text(
 )
 
 REVISION_DELETE = text("DELETE FROM ui_screen_revisions WHERE id=:id")
+
+ISSUE_PROPOSALS = text("""SELECT r.id AS "revisionId",r.base_version AS "baseVersion",r.change_summary AS "changeSummary",
+    r.created_at AS "createdAt",s.id AS "screenId",s.key,COALESCE(NULLIF(r.name,''),s.name) AS name,s.version,
+    s.repository_id AS "repositoryId",pr.name AS "repositoryName"
+    FROM ui_screen_revisions r JOIN ui_screens s ON s.id=r.screen_id JOIN project_repositories pr ON pr.id=s.repository_id
+    WHERE r.issue_id=:issue AND r.status='PROPOSED' ORDER BY pr.name,s.key""")
+
+ISSUE_PROPOSALS_FOR_UPDATE = text("""SELECT r.id AS revision_id,s.* FROM ui_screen_revisions r JOIN ui_screens s ON s.id=r.screen_id
+    WHERE r.issue_id=:issue AND r.status='PROPOSED' AND s.workspace_id=:workspace ORDER BY s.id FOR UPDATE OF s""")
