@@ -352,7 +352,7 @@ DEFINITIONS = (
     ),
     ToolDefinition(
         "get_ui_screen",
-        "Read one UI Map screen with its HTML: the current version, an older version, or a proposal (revisionId from get_ui_canvas or list_ui_screen_revisions).",
+        "Read one UI Map screen with its spec (purpose, roles, data, states, business rules) and HTML: the current version, an older version, or a proposal (revisionId from get_ui_canvas or list_ui_screen_revisions).",
         ui.UiScreenTool,
         "projects:read",
         "ui_screen",
@@ -366,7 +366,7 @@ DEFINITIONS = (
     ),
     ToolDefinition(
         "upsert_ui_screens",
-        "Create or change up to 50 screens on a repository's UI Map canvas; read get_ui_map_guide first. With issueId (a task of the repository's project) each screen becomes that task's proposal: the canvas keeps its current version and the proposal is applied when the task is done; calling again for the same task replaces its proposal. Without issueId each screen becomes its next version at once; send expectedVersion (0 for a new screen) to refuse when someone changed it meanwhile (409 with currentVersion). Prototypes for a task always go with issueId. Each screen is one self-contained HTML page that uses the repository's design kit; an element with data-goto=\"<key>\" opens that screen in the player and is drawn as an arrow.",
+        "Create or change up to 50 screens on a repository's UI Map canvas; read get_ui_map_guide first. With issueId (a task of the repository's project) each screen becomes that task's proposal: the canvas keeps its current version and the proposal is applied when the task is done; calling again for the same task replaces its proposal. Without issueId each screen becomes its next version at once; send expectedVersion (0 for a new screen) to refuse when someone changed it meanwhile (409 with currentVersion). Prototypes for a task always go with issueId. Each screen is one self-contained HTML page that uses the repository's design kit, with a `spec` (purpose, roles, data, states, rules with FDS references; omitted, the current spec stays); an element with data-goto=\"<key>\" opens that screen in the player and is drawn as an arrow.",
         ui.UpsertUiScreensTool,
         "documents:write",
         "upsert_ui_screens",

@@ -5,10 +5,32 @@ from pydantic import Field
 from ..mcp.contracts import StrictInput, WriteInput
 
 
+class SpecRule(StrictInput):
+    rule: str = Field(min_length=1, max_length=1000)
+    # The acceptance criterion this rule shows, copied word for word from the FDS (DTD-1124 checks it).
+    # VI: Tiêu chí chấp nhận mà quy tắc này thể hiện, chép nguyên văn từ FDS (DTD-1124 đối chiếu).
+    criterion: str | None = Field(default=None, max_length=1000)
+    fdsRef: str | None = Field(default=None, max_length=300)
+    where: str = Field(default="", max_length=500)
+
+
+class ScreenSpec(StrictInput):
+    """What a screen is for, in words an agent or a reviewer can check against the FDS.
+    VI: Màn hình dùng để làm gì, bằng lời mà agent hay người duyệt đối chiếu được với FDS."""
+
+    purpose: str = Field(default="", max_length=1000)
+    roles: list[str] = Field(default_factory=list, max_length=30)
+    data: list[str] = Field(default_factory=list, max_length=100)
+    states: list[str] = Field(default_factory=list, max_length=50)
+    rules: list[SpecRule] = Field(default_factory=list, max_length=100)
+
+
 class ScreenInput(StrictInput):
     key: str = Field(min_length=1, max_length=200, pattern=r"^\S+$")
     name: str = Field(min_length=1, max_length=200)
     html: str = Field(min_length=1, max_length=500_000)
+    # Omitted, the screen keeps its current spec. VI: Không gửi thì màn hình giữ spec hiện tại.
+    spec: ScreenSpec | None = None
     x: float | None = None
     y: float | None = None
     # Only for direct (non-task) writes: refuses with 409 when the screen moved on meanwhile.

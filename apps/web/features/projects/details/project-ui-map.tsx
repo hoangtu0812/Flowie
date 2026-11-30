@@ -51,6 +51,14 @@ type Revision = {
    issueIdentifier: string | null;
    issueTitle: string | null;
 };
+type Spec = {
+   purpose?: string;
+   roles?: string[];
+   data?: string[];
+   states?: string[];
+   rules?: { rule: string; where?: string; criterion?: string; fdsRef?: string }[];
+};
+
 export type Selection = { screenId: string; version?: number; revisionId?: string; kit?: number };
 
 // Screens render at a device size and are scaled down into cards of a fixed width.
@@ -575,6 +583,7 @@ function Player({
 }) {
    const frame = useRef<HTMLIFrameElement>(null);
    const [revisions, setRevisions] = useState<Revision[]>();
+   const [spec, setSpec] = useState<Spec>();
    const screen = screens.find((s) => s.id === selection.screenId);
    const size = DEVICES[device];
    // A proposal-only screen has no version to show, so it opens on its first proposal.
@@ -594,6 +603,24 @@ function Player({
          active = false;
       };
    }, [selection.screenId, screen?.version, screen?.proposals.length]);
+
+   // The spec of the version or proposal on show, so a reviewer checks the screen against its rules.
+   // VI: Spec của version hay đề xuất đang xem, để người duyệt đối chiếu màn hình với quy tắc.
+   const specQuery = shown.revisionId
+      ? `?revisionId=${shown.revisionId}`
+      : shown.version
+        ? `?version=${shown.version}`
+        : '';
+   useEffect(() => {
+      let active = true;
+      setSpec(undefined);
+      void call<{ spec: Spec }>(`/ui-map/screens/${selection.screenId}${specQuery}`)
+         .then((found) => active && setSpec(found.spec))
+         .catch(() => active && setSpec({}));
+      return () => {
+         active = false;
+      };
+   }, [selection.screenId, specQuery, screen?.version]);
 
    useEffect(() => {
       const onMessage = (event: MessageEvent) => {
@@ -647,6 +674,7 @@ function Player({
                   className="w-72 shrink-0 space-y-2 overflow-y-auto text-sm"
                   aria-label="Versions"
                >
+                  {spec && <SpecPanel spec={spec} />}
                   <div className="font-medium">Versions</div>
                   {revisions === undefined ? (
                      <div className="text-muted-foreground">Loading…</div>
@@ -776,5 +804,62 @@ function Player({
             </div>
          </DialogContent>
       </Dialog>
+   );
+}
+
+function SpecPanel({ spec }: { spec: Spec }) {
+   const lists: [string, string[] | undefined][] = [
+      ['Roles', spec.roles],
+      ['Data', spec.data],
+      ['States', spec.states],
+   ];
+   if (!spec.purpose && !spec.rules?.length && !lists.some(([, items]) => items?.length))
+      return (
+         <section className="rounded-md border border-dashed p-2 text-xs text-muted-foreground">
+            No spec yet: purpose, roles, data, states and business rules are written with the
+            screen.
+         </section>
+      );
+   return (
+      <section aria-label="Spec" className="space-y-2 rounded-md border p-2 text-xs">
+         <div className="text-sm font-medium">Spec</div>
+         {spec.purpose && <p>{spec.purpose}</p>}
+         {lists.map(([label, items]) =>
+            items?.length ? (
+               <div key={label}>
+                  <div className="text-muted-foreground">{label}</div>
+                  <div className="flex flex-wrap gap-1">
+                     {items.map((item) => (
+                        <Badge key={item} variant="outline" className="font-normal">
+                           {item}
+                        </Badge>
+                     ))}
+                  </div>
+               </div>
+            ) : null
+         )}
+         {spec.rules?.length ? (
+            <div>
+               <div className="text-muted-foreground">Rules</div>
+               <ul className="list-disc space-y-1 pl-4">
+                  {spec.rules.map((rule, index) => (
+                     <li key={index}>
+                        {rule.rule}
+                        {rule.where && (
+                           <span className="text-muted-foreground"> · {rule.where}</span>
+                        )}
+                        {(rule.fdsRef || rule.criterion) && (
+                           <div className="text-muted-foreground">
+                              {[rule.fdsRef, rule.criterion && `“${rule.criterion}”`]
+                                 .filter(Boolean)
+                                 .join(' · ')}
+                           </div>
+                        )}
+                     </li>
+                  ))}
+               </ul>
+            </div>
+         ) : null}
+      </section>
    );
 }

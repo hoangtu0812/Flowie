@@ -38,6 +38,10 @@ test('UI Map shows screens, arrows and follows data-goto in the player', async (
                {
                   key: '/list',
                   name: 'Synthetic list',
+                  spec: {
+                     purpose: 'Synthetic purpose',
+                     rules: [{ rule: 'Synthetic rule', where: 'header' }],
+                  },
                   html: '<!doctype html><h1>List page</h1><button data-goto="/detail">Open detail</button>',
                },
                {
@@ -70,6 +74,8 @@ test('UI Map shows screens, arrows and follows data-goto in the player', async (
       await page.getByRole('button', { name: /Synthetic list/ }).click();
       const dialog = page.getByRole('dialog');
       await expect(dialog.getByRole('heading', { name: /Synthetic list/ })).toBeVisible();
+      await expect(dialog.getByRole('region', { name: 'Spec' })).toContainText('Synthetic purpose');
+      await expect(dialog.getByRole('region', { name: 'Spec' })).toContainText('Synthetic rule');
       const frame = dialog.frameLocator('iframe');
       await frame.getByRole('button', { name: 'Open detail' }).click();
       await expect(dialog.getByRole('heading', { name: /Synthetic detail/ })).toBeVisible();

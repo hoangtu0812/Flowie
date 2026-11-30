@@ -89,14 +89,14 @@ async def screen(policy: AccessPolicy, screen_id: str, *, version: int | None = 
     """The screen with the HTML of its current version, of `version`, or of one revision.
     VI: Màn hình kèm HTML của version hiện tại, của `version`, hoặc của một revision."""
     row = await _screen(policy, screen_id)
-    result = {k: row[k] for k in ("id", "repository_id", "key", "name", "html", "links", "x", "y", "version")}
+    result = {k: row[k] for k in ("id", "repository_id", "key", "name", "html", "links", "spec", "x", "y", "version")}
     result["repositoryId"] = result.pop("repository_id")
     if revision_id or version is not None:
         statement, params = (q.REVISION_SELECT, {"id": revision_id}) if revision_id else (q.REVISION_BY_VERSION, {"version": version})
         revision = (await policy.db.execute(statement, {**params, "screen": screen_id})).mappings().first()
         if not revision:
             raise ApiError(404, "Screen revision not found.", "Not Found")
-        result.update(name=revision["name"], html=revision["html"], links=revision["links"],
+        result.update(name=revision["name"], html=revision["html"], links=revision["links"], spec=revision["spec"],
                       revisionId=revision["id"], status=revision["status"], version=revision["version"])
     return result
 
@@ -106,12 +106,12 @@ async def revisions(policy: AccessPolicy, screen_id: str) -> list[dict]:
     return [dict(r) for r in (await policy.db.execute(q.REVISIONS_SELECT, {"screen": screen_id})).mappings()]
 
 
-async def _apply(policy: AccessPolicy, row: dict, *, name: str, html: str, links: list[str], summary: str,
+async def _apply(policy: AccessPolicy, row: dict, *, name: str, html: str, links: list[str], spec: dict, summary: str,
                  issue_id: str | None = None, revision_id: str | None = None) -> int:
     """Makes the content the locked screen's next version and records the APPLIED revision.
     VI: Đưa nội dung thành version kế tiếp của màn hình đã khoá và ghi revision APPLIED."""
     now, version = utcnow(), row["version"] + 1
-    values = {"name": name, "html": html, "links": json.dumps(links), "actor": _actor(policy), "now": now}
+    values = {"name": name, "html": html, "links": json.dumps(links), "spec": json.dumps(spec), "actor": _actor(policy), "now": now}
     await policy.db.execute(q.SCREEN_APPLY, {**values, "id": row["id"], "version": version})
     if revision_id:
         await policy.db.execute(q.REVISION_MARK_APPLIED, {"id": revision_id, "version": version, "now": now})
@@ -154,13 +154,14 @@ async def upsert_screens(policy: AccessPolicy, payload: UpsertScreensInput) -> l
         if not inserted and (item.x is not None or item.y is not None):
             await db.execute(q.SCREEN_MOVE, {"id": row["id"], "x": item.x if item.x is not None else row["x"], "y": item.y if item.y is not None else row["y"]})
         links = screen_links(item.html)
+        spec = item.spec.model_dump(exclude_none=True) if item.spec else row["spec"]
         if issue_id is None:
             if item.expectedVersion is not None and item.expectedVersion != row["version"]:
                 raise ApiError(409, f"Screen {item.key} is at version {row['version']}.", "Conflict", {"currentVersion": row["version"], "key": item.key})
-            version = await _apply(policy, row, name=item.name, html=item.html, links=links, summary=payload.changeSummary)
+            version = await _apply(policy, row, name=item.name, html=item.html, links=links, spec=spec, summary=payload.changeSummary)
             results.append({"id": row["id"], "key": item.key, "version": version, "status": "APPLIED"})
             continue
-        values = {"base": row["version"], "name": item.name, "html": item.html, "links": json.dumps(links),
+        values = {"base": row["version"], "name": item.name, "html": item.html, "links": json.dumps(links), "spec": json.dumps(spec),
                   "summary": payload.changeSummary, "actor": actor, "now": utcnow()}
         proposal = (await db.execute(q.PROPOSAL_SELECT, {"screen": row["id"], "issue": issue_id})).scalar_one_or_none()
         if proposal:
@@ -191,7 +192,7 @@ async def apply_proposal(policy: AccessPolicy, revision_id: str) -> dict:
         raise ApiError(409, f"Screen {row['key']} changed since this proposal (now version {row['version']}).",
                        "Conflict", {"currentVersion": row["version"], "baseVersion": revision["base_version"]})
     version = await _apply(policy, row, name=revision["name"], html=revision["html"], links=revision["links"],
-                           summary=revision["change_summary"], revision_id=revision_id)
+                           spec=revision["spec"], summary=revision["change_summary"], revision_id=revision_id)
     return {"id": row["id"], "key": row["key"], "version": version, "revisionId": revision_id}
 
 
@@ -212,7 +213,8 @@ async def restore(policy: AccessPolicy, screen_id: str, version: int) -> dict:
     old = (await policy.db.execute(q.REVISION_BY_VERSION, {"screen": screen_id, "version": version})).mappings().first()
     if not old:
         raise ApiError(404, "Screen version not found.", "Not Found")
-    new = await _apply(policy, row, name=old["name"], html=old["html"], links=old["links"], summary=f"Restored version {version}")
+    new = await _apply(policy, row, name=old["name"], html=old["html"], links=old["links"], spec=old["spec"],
+                       summary=f"Restored version {version}")
     return {"id": screen_id, "key": row["key"], "version": new}
 
 
@@ -255,7 +257,7 @@ async def apply_issue_proposals(db, workspace_id: str, issue_id: str, actor_id: 
         if row["version"] != revision["base_version"]:
             continue
         await _apply(policy, row, name=revision["name"], html=revision["html"], links=revision["links"],
-                     summary=revision["change_summary"], revision_id=revision["id"])
+                     spec=revision["spec"], summary=revision["change_summary"], revision_id=revision["id"])
         applied.append(row["key"])
     return applied
 

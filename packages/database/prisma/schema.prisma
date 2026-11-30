@@ -3060,6 +3060,7 @@ model UiScreen {
   name         String
   html         String   @default("")
   links        Json     @default("[]")
+  spec         Json     @default("{}")
   x            Float    @default(0)
   y            Float    @default(0)
   version      Int      @default(0)
@@ -3088,6 +3089,7 @@ model UiScreenRevision {
   name          String
   html          String
   links         Json      @default("[]")
+  spec          Json      @default("{}")
   issueId       String?   @map("issue_id")
   changeSummary String    @default("") @map("change_summary")
   actorId       String    @map("actor_id")

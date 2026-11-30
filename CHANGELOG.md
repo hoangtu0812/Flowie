@@ -19,14 +19,10 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
-### Fixed
-
-- UI Map groups the tabs of a page also when they differ only by `?tab=…`, takes the page's sub-pages (such as `/assign`) into the group, draws one line from a group to each screen outside it, and shows "Tidy up" in the toolbar instead of the bottom corner. Rebuild `web`; no migration. (#365)
-  VI: UI Map gom các tab của một trang cả khi chúng chỉ khác nhau ở `?tab=…`, đưa trang con của trang đó (như `/assign`) vào nhóm, chỉ vẽ một đường từ nhóm tới mỗi màn hình bên ngoài, và hiện "Tidy up" trên thanh công cụ thay vì ở góc dưới. Build lại `web`; không có migration. (#365)
-- The UI Map canvas is easier to read: tabs of one page sit together in a labelled frame without lines between them, two screens that link both ways share one double-headed arrow that leaves from the facing sides, lines stay faint until you point at a screen, proposal labels are lighter, and "Tidy up" lays the screens out on a compact grid. Rebuild `web`; no migration. (#364)
-  VI: Canvas UI Map dễ nhìn hơn: các tab của cùng một trang nằm chung trong một khung có nhãn và không còn đường nối giữa chúng, hai màn hình link qua lại dùng chung một mũi tên hai đầu đi ra từ cạnh đối diện nhau, đường nối để mờ cho tới khi trỏ vào màn hình, nhãn đề xuất nhẹ hơn, và "Tidy up" xếp màn hình thành lưới gọn. Build lại `web`; không có migration. (#364)
-
 ### Added
+
+- Every UI Map screen carries a spec: its purpose, the roles that use it, the data it shows, its business states and its rules with references to the FDS. AI clients write and read it with the screen, a task's proposal carries its own, and the player shows it beside the versions. Rebuild `api` and `web`; run the database migration.
+  VI: Mỗi màn hình UI Map có đặc tả: mục đích, vai trò sử dụng, dữ liệu hiển thị, các trạng thái nghiệp vụ và quy tắc kèm tham chiếu FDS. Client AI ghi và đọc đặc tả cùng màn hình, đề xuất của task mang đặc tả riêng, và hộp thoại chạy thử hiện đặc tả cạnh danh sách version. Build lại `api` và `web`; chạy migration database.
 
 - The UI Map tab has "Update from code" for people with a sandbox: Claude Code or Codex opens in their sandbox on the repository's latest base branch, reads the code and writes the design kit and screens to the UI Map, so others can design on an accurate copy of the product without reading code. Rebuild `api` and `web`; no migration. (#363)
   VI: Tab UI Map có nút "Update from code" cho người có sandbox: Claude Code hoặc Codex mở trong sandbox của họ ở nhánh gốc mới nhất của repository, đọc code rồi ghi design kit và các màn hình vào UI Map, để người khác thiết kế trên bản sao chính xác của sản phẩm mà không cần đọc code. Build lại `api` và `web`; không có migration. (#363)
@@ -98,6 +94,13 @@ pull request and commit references, which are for us.
 
 - Service Desk ticket categories: workspace administrators keep a list of categories in Settings, people raising a ticket must pick one once the list exists, and the team can filter its queue by category. Run migrations, then rebuild `api` and `web`. (#324)
   VI: Phân loại ticket Service Desk: quản trị viên workspace quản lý danh sách phân loại trong Cài đặt, người tạo ticket phải chọn một phân loại khi danh sách đã có, và team lọc được hàng đợi theo phân loại. Chạy migration rồi build lại `api` và `web`.
+
+### Fixed
+
+- UI Map groups the tabs of a page also when they differ only by `?tab=…`, takes the page's sub-pages (such as `/assign`) into the group, draws one line from a group to each screen outside it, and shows "Tidy up" in the toolbar instead of the bottom corner. Rebuild `web`; no migration. (#365)
+  VI: UI Map gom các tab của một trang cả khi chúng chỉ khác nhau ở `?tab=…`, đưa trang con của trang đó (như `/assign`) vào nhóm, chỉ vẽ một đường từ nhóm tới mỗi màn hình bên ngoài, và hiện "Tidy up" trên thanh công cụ thay vì ở góc dưới. Build lại `web`; không có migration. (#365)
+- The UI Map canvas is easier to read: tabs of one page sit together in a labelled frame without lines between them, two screens that link both ways share one double-headed arrow that leaves from the facing sides, lines stay faint until you point at a screen, proposal labels are lighter, and "Tidy up" lays the screens out on a compact grid. Rebuild `web`; no migration. (#364)
+  VI: Canvas UI Map dễ nhìn hơn: các tab của cùng một trang nằm chung trong một khung có nhãn và không còn đường nối giữa chúng, hai màn hình link qua lại dùng chung một mũi tên hai đầu đi ra từ cạnh đối diện nhau, đường nối để mờ cho tới khi trỏ vào màn hình, nhãn đề xuất nhẹ hơn, và "Tidy up" xếp màn hình thành lưới gọn. Build lại `web`; không có migration. (#364)
 
 ### Changed
 
