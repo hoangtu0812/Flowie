@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Fixed
+
+- The UI Map canvas is easier to read: tabs of one page sit together in a labelled frame without lines between them, two screens that link both ways share one double-headed arrow that leaves from the facing sides, lines stay faint until you point at a screen, proposal labels are lighter, and "Tidy up" lays the screens out on a compact grid. Rebuild `web`; no migration.
+  VI: Canvas UI Map dễ nhìn hơn: các tab của cùng một trang nằm chung trong một khung có nhãn và không còn đường nối giữa chúng, hai màn hình link qua lại dùng chung một mũi tên hai đầu đi ra từ cạnh đối diện nhau, đường nối để mờ cho tới khi trỏ vào màn hình, nhãn đề xuất nhẹ hơn, và "Tidy up" xếp màn hình thành lưới gọn. Build lại `web`; không có migration.
+
 ### Added
 
 - The UI Map tab has "Update from code" for people with a sandbox: Claude Code or Codex opens in their sandbox on the repository's latest base branch, reads the code and writes the design kit and screens to the UI Map, so others can design on an accurate copy of the product without reading code. Rebuild `api` and `web`; no migration. (#363)
