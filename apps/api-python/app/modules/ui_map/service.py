@@ -26,7 +26,7 @@ from ..audit.write import record_change
 from ..mcp.domain import Principal
 from ..mcp.policy import AccessPolicy
 from . import queries as q
-from .contracts import UpsertScreensInput
+from .contracts import KitInput, UpsertScreensInput
 
 GOTO = re.compile(r"""data-goto\s*=\s*["']([^"'\s]{1,200})["']""", re.IGNORECASE)
 GRID_COLUMNS, GRID_X, GRID_Y = 5, 360, 720
@@ -77,7 +77,12 @@ async def canvas(policy: AccessPolicy, repository_id: str) -> dict:
         proposals.setdefault(proposal.pop("screenId"), []).append(proposal)
     for screen in screens:
         screen["proposals"] = proposals.get(screen["id"], [])
-    return {"repository": {"id": repo["id"], "projectId": repo["project_id"], "name": repo["name"]}, "screens": screens}
+    kit_version = (await policy.db.execute(q.KIT_SELECT, {"repository": repository_id})).mappings().first()
+    return {
+        "repository": {"id": repo["id"], "projectId": repo["project_id"], "name": repo["name"]},
+        "kitVersion": kit_version["version"] if kit_version else 0,
+        "screens": screens,
+    }
 
 
 async def screen(policy: AccessPolicy, screen_id: str, *, version: int | None = None, revision_id: str | None = None) -> dict:
@@ -253,3 +258,31 @@ async def apply_issue_proposals(db, workspace_id: str, issue_id: str, actor_id: 
                      summary=revision["change_summary"], revision_id=revision["id"])
         applied.append(row["key"])
     return applied
+
+
+async def kit(policy: AccessPolicy, repository_id: str) -> dict:
+    """The repository's design kit; an empty kit at version 0 before the first write.
+    VI: Design kit của repository; kit rỗng ở version 0 trước lần ghi đầu."""
+    await repository(policy, repository_id)
+    row = (await policy.db.execute(q.KIT_SELECT, {"repository": repository_id})).mappings().first()
+    return {"repositoryId": repository_id, **(dict(row) if row else {"head": "", "components": "", "version": 0, "updatedAt": None})}
+
+
+async def kit_head(db, repository_id: str) -> str:
+    return (await db.execute(q.KIT_HEAD, {"repository": repository_id})).scalar_one_or_none() or ""
+
+
+async def set_kit(policy: AccessPolicy, repository_id: str, payload: KitInput) -> dict:
+    await repository(policy, repository_id, write=True)
+    await policy.db.execute(q.KIT_ENSURE, {"repository": repository_id})
+    row = (await policy.db.execute(q.KIT_LOCK, {"repository": repository_id})).mappings().one()
+    if row["version"] != payload.expectedVersion:
+        raise ApiError(409, f"The design kit is at version {row['version']}.", "Conflict", {"currentVersion": row["version"]})
+    version = row["version"] + 1
+    await policy.db.execute(q.KIT_UPDATE, {
+        "repository": repository_id, "version": version, "actor": _actor(policy), "now": utcnow(),
+        "head": row["head"] if payload.head is None else payload.head,
+        "components": row["components"] if payload.components is None else payload.components,
+    })
+    await record_change(policy.db, _workspace(policy), _actor(policy), "ui_kit.updated", "project_repository", repository_id, fields=(f"v{version}",))
+    return {"repositoryId": repository_id, "version": version}

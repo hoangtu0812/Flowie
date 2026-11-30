@@ -145,6 +145,9 @@ class QueryService:
     async def ui_canvas(self, payload) -> dict:
         return await ui_map.canvas(self.policy, payload.repositoryId)
 
+    async def ui_kit(self, payload) -> dict:
+        return await ui_map.kit(self.policy, payload.repositoryId)
+
     async def ui_screen(self, payload) -> dict:
         return await ui_map.screen(self.policy, payload.screenId, version=payload.version, revision_id=payload.revisionId)
 

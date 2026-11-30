@@ -101,6 +101,10 @@ class CommandService:
                 await self.link_target(payload)
         elif name == "upsert_feature_doc":
             self.target = await require_feature_project(self.policy, payload.issueId)
+        elif name == "set_ui_kit":
+            # The kit's version, so check_version() answers a stale expectedVersion with 409.
+            # VI: Version của kit, để check_version() trả 409 khi expectedVersion đã cũ.
+            self.target = await ui_map.kit(self.policy, payload.repositoryId)
         elif name in UI_MAP_WRITES:
             # Access is checked by ui_map.service in execute(), with the row locked there.
             # VI: Quyền được ui_map.service kiểm tra trong execute(), cùng lúc khoá dòng.
@@ -380,6 +384,8 @@ class CommandService:
                     self.db,
                 )
             )["data"]
+        if name == "set_ui_kit":
+            return await ui_map.set_kit(self.policy, payload.repositoryId, payload)
         if name == "upsert_ui_screens":
             return {"items": await ui_map.upsert_screens(self.policy, payload)}
         if name == "discard_ui_proposal":

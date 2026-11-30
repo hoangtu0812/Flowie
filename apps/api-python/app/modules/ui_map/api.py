@@ -12,7 +12,7 @@ from ..identity.auth import current_user
 from ..mcp.domain import Principal
 from ..mcp.policy import AccessPolicy
 from . import service
-from .contracts import PositionInput, UpsertScreensInput
+from .contracts import KitInput, PositionInput, UpsertScreensInput
 
 router = APIRouter(prefix="/api/v1/ui-map", tags=["ui-map"])
 
@@ -63,7 +63,30 @@ async def preview_screen(screen_id: str, request: Request, workspaceId: str = Qu
     if request.headers.get("sec-fetch-dest") != "iframe":
         raise ApiError(403, "Open this screen from the UI Map.", "Forbidden")
     found = await service.screen(await _policy(db, workspaceId, user), screen_id, version=version, revision_id=revisionId)
-    return sandboxed_html(found["html"], request.app.state.settings.app_url, GOTO_SCRIPT)
+    head = await service.kit_head(db, found["repositoryId"])
+    return sandboxed_html(found["html"], request.app.state.settings.app_url, GOTO_SCRIPT + head)
+
+
+@router.get("/repositories/{repository_id}/kit")
+async def get_kit(repository_id: str, workspaceId: str = Query(min_length=1), user=Depends(current_user), db=Depends(get_session)):
+    return {"data": await service.kit(await _policy(db, workspaceId, user), repository_id)}
+
+
+@router.put("/repositories/{repository_id}/kit")
+async def put_kit(repository_id: str, payload: KitInput, workspaceId: str = Query(min_length=1), user=Depends(current_user), db=Depends(get_session)):
+    data = await service.set_kit(await _policy(db, workspaceId, user), repository_id, payload)
+    await db.commit()
+    return {"data": data}
+
+
+@router.get("/repositories/{repository_id}/kit/preview")
+async def preview_kit(repository_id: str, request: Request, workspaceId: str = Query(min_length=1), user=Depends(current_user), db=Depends(get_session)) -> Response:
+    # The components page renders with the kit's own head, like every screen.
+    # VI: Trang component hiển thị với head của chính kit, như mọi màn hình.
+    if request.headers.get("sec-fetch-dest") != "iframe":
+        raise ApiError(403, "Open the design kit from the UI Map.", "Forbidden")
+    found = await service.kit(await _policy(db, workspaceId, user), repository_id)
+    return sandboxed_html(found["components"], request.app.state.settings.app_url, found["head"])
 
 
 @router.get("/screens/{screen_id}/revisions")

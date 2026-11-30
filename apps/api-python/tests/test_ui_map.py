@@ -10,7 +10,7 @@ from app.core.identifiers import cuid
 from app.modules.mcp.domain import Principal
 from app.modules.mcp.policy import AccessPolicy
 from app.modules.ui_map import service
-from app.modules.ui_map.contracts import UpsertScreensInput
+from app.modules.ui_map.contracts import KitInput, UpsertScreensInput
 from app.modules.work_items.contracts import UpdateIssueInput
 from app.modules.work_items.issues import update_issue
 from tests.seeded_workspace import seeded_workspace
@@ -142,6 +142,20 @@ async def verify():
             assert (await service.screen(lead, screen_id))["html"] == "<h1>done</h1>"
             assert (await service.screen(lead, detail))["html"] == "<h1>moved</h1>"
             assert [p["key"] for p in await service.issue_proposals(lead, "UIM-1")] == ["/issues/[id]"]
+
+            # The design kit starts empty at version 0; a write keeps the part it does not send,
+            # a stale version conflicts, a viewer cannot write, and the canvas reports the version.
+            # VI: Design kit bắt đầu rỗng ở version 0; lần ghi giữ phần không gửi, version cũ bị
+            # VI: xung đột, viewer không ghi được, và canvas báo version của kit.
+            assert (await service.kit(policy(viewer), repo))["version"] == 0
+            await status(403, service.set_kit(policy(viewer), repo, KitInput(head="<style></style>", expectedVersion=0)))
+            await service.set_kit(lead, repo, KitInput(head="<style>.btn{}</style>", components="<button class=btn>OK</button>", expectedVersion=0))
+            assert (await status(409, service.set_kit(lead, repo, KitInput(head="x", expectedVersion=0)))).details["currentVersion"] == 1
+            await service.set_kit(lead, repo, KitInput(head="<style>.btn{color:red}</style>", expectedVersion=1))
+            kit = await service.kit(lead, repo)
+            assert (kit["version"], kit["components"]) == (2, "<button class=btn>OK</button>")
+            assert await service.kit_head(db, repo) == "<style>.btn{color:red}</style>"
+            assert (await service.canvas(lead, repo))["kitVersion"] == 2
 
             await service.move(lead, screen_id, 10, 20)
             await status(403, service.delete(policy(viewer), screen_id))
