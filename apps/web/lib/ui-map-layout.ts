@@ -35,14 +35,20 @@ const parentOf = (path: string) => path.split('/').slice(0, -1).join('/');
 export function groupOf(cards: Pick<CardBox, 'id' | 'key'>[]): Map<string, string> {
    const paths = new Map<string, number>();
    for (const card of cards) paths.set(pathOf(card.key), (paths.get(pathOf(card.key)) ?? 0) + 1);
-   const members = new Map<string, string[]>();
+   // A page never spans product areas: /modules/documents and /modules/meetings share the parent
+   // /modules but are two areas, not two tabs of one page.
+   // VI: Một trang không bao giờ trải qua nhiều khu vực: /modules/documents và /modules/meetings
+   // VI: cùng cha /modules nhưng là hai khu vực, không phải hai tab của một trang.
+   const members = new Map<string, { page: string; ids: string[] }>();
    for (const card of cards) {
       const path = pathOf(card.key);
       const page = (paths.get(path) ?? 0) > 1 ? path : parentOf(path);
-      if (page) members.set(page, [...(members.get(page) ?? []), card.id]);
+      if (!page) continue;
+      const slot = `${areaOf(card.key)}|${page}`;
+      members.set(slot, { page, ids: [...(members.get(slot)?.ids ?? []), card.id] });
    }
    const group = new Map<string, string>();
-   for (const [page, ids] of members)
+   for (const { page, ids } of members.values())
       if (ids.length >= GROUP_MIN) for (const id of ids) group.set(id, page);
    return group;
 }
@@ -118,36 +124,111 @@ export function connections(cards: CardBox[], width: number, height: number): Co
    });
 }
 
+const AREA_MIN = 3;
+export const OTHER_AREA = 'Other pages';
+export type Area = {
+   name: string;
+   ids: string[];
+   x: number;
+   y: number;
+   width: number;
+   height: number;
+};
+
 /**
- * Positions that put the cards in reading order (top to bottom, then left to right) on a grid
- * sized to the cards, with `columns` cards per row; each group starts a row of its own so its
- * frame never overlaps other cards.
- * VI: Vị trí xếp các thẻ theo thứ tự đọc (trên xuống, rồi trái sang) trên lưới vừa kích thước
- * VI: thẻ, `columns` thẻ mỗi hàng; mỗi nhóm bắt đầu một hàng riêng để khung của nó không đè lên
- * VI: thẻ khác.
+ * The product area a screen belongs to: its first route segment that is not a parameter, or the
+ * first two under /modules (so /[orgId]/issues/[id] is "/issues" and
+ * /modules/turnaround/periods is "/modules/turnaround").
+ * VI: Khu vực sản phẩm của màn hình: đoạn route đầu tiên không phải tham số, hoặc hai đoạn đầu dưới
+ * VI: /modules (nên /[orgId]/issues/[id] là "/issues" và /modules/turnaround/periods là
+ * VI: "/modules/turnaround").
+ */
+export function areaOf(key: string): string {
+   const parts = pathOf(key)
+      .split('/')
+      .filter((part) => part && !part.startsWith('['));
+   if (!parts.length) return '/';
+   return `/${parts.slice(0, parts[0] === 'modules' ? 2 : 1).join('/')}`;
+}
+
+/** Areas with their cards in key order; areas under AREA_MIN screens share OTHER_AREA. */
+/** VI: Các khu vực kèm thẻ theo thứ tự key; khu vực dưới AREA_MIN màn hình gom vào OTHER_AREA. */
+function areaBuckets<T extends Pick<CardBox, 'id' | 'key'>>(cards: T[]): [string, T[]][] {
+   const byArea = new Map<string, T[]>();
+   for (const card of [...cards].sort((a, b) => a.key.localeCompare(b.key)))
+      byArea.set(areaOf(card.key), [...(byArea.get(areaOf(card.key)) ?? []), card]);
+   const big = [...byArea].filter(([, list]) => list.length >= AREA_MIN);
+   const small = [...byArea]
+      .filter(([, list]) => list.length < AREA_MIN)
+      .flatMap(([, list]) => list);
+   return [...big, ...(small.length ? [[OTHER_AREA, small] as [string, T[]]] : [])];
+}
+
+/**
+ * Positions that lay the cards out by product area: one block per area, side by side, one to three
+ * cards wide by size, cards in key order. A page's tabs start a row of their own so the frame
+ * around them covers no other card.
+ * VI: Vị trí xếp thẻ theo khu vực sản phẩm: mỗi khu vực một khối, các khối nằm cạnh nhau, rộng một
+ * VI: đến ba thẻ tuỳ số lượng, thẻ theo thứ tự key. Các tab của một trang bắt đầu hàng riêng để khung
+ * VI: bao quanh chúng không đè lên thẻ khác.
  */
 export function tidy(
    cards: Pick<CardBox, 'id' | 'key' | 'x' | 'y'>[],
    width: number,
-   height: number,
-   columns = 4
+   height: number
 ): Map<string, { x: number; y: number }> {
    const group = groupOf(cards);
-   const rows = new Map<string, string[]>();
-   for (const card of [...cards].sort((a, b) => a.y - b.y || a.x - b.x)) {
-      const bucket = group.get(card.id) ?? '';
-      rows.set(bucket, [...(rows.get(bucket) ?? []), card.id]);
-   }
    const positions = new Map<string, { x: number; y: number }>();
-   let row = 0;
-   for (const ids of rows.values()) {
-      ids.forEach((id, index) =>
-         positions.set(id, {
-            x: (index % columns) * (width + 80),
-            y: (row + Math.floor(index / columns)) * (height + 120),
-         })
-      );
-      row += Math.ceil(ids.length / columns);
+   let left = 0;
+   for (const [, list] of areaBuckets(cards)) {
+      const columns = list.length <= 4 ? 1 : list.length <= 12 ? 2 : 3;
+      let row = 0;
+      let column = 0;
+      let previous: string | undefined;
+      for (const card of list) {
+         const page = group.get(card.id);
+         if (column > 0 && page !== previous && (page || previous)) {
+            row += 1;
+            column = 0;
+         }
+         positions.set(card.id, {
+            x: left + column * (width + 80),
+            y: row * (height + 120),
+         });
+         previous = page;
+         column += 1;
+         if (column === columns) {
+            row += 1;
+            column = 0;
+         }
+      }
+      left += columns * (width + 80) + 160;
    }
    return positions;
+}
+
+/**
+ * The frame of each area, only when the areas do not overlap (the canvas was tidied by area), so a
+ * hand-made layout gets no misleading labels.
+ * VI: Khung của từng khu vực, chỉ khi các khu vực không chồng lên nhau (canvas đã được xếp theo khu
+ * VI: vực), để bố cục tự sắp không bị gắn nhãn sai.
+ */
+export function areas(cards: CardBox[], width: number, height: number, padding = 40): Area[] {
+   const boxes = areaBuckets(cards).map(([name, list]) => {
+      const left = Math.min(...list.map((c) => c.x)) - padding;
+      const top = Math.min(...list.map((c) => c.y)) - padding - 28;
+      return {
+         name,
+         ids: list.map((c) => c.id),
+         x: left,
+         y: top,
+         width: Math.max(...list.map((c) => c.x + width)) + padding - left,
+         height: Math.max(...list.map((c) => c.y + height)) + padding - top,
+      };
+   });
+   const overlap = (a: Area, b: Area) =>
+      a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+   return boxes.length > 1 && boxes.some((a, i) => boxes.some((b, j) => i < j && overlap(a, b)))
+      ? []
+      : boxes;
 }

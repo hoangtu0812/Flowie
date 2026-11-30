@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { connections, groupOf, groups, tidy } from '../lib/ui-map-layout';
+import {
+   OTHER_AREA,
+   areaOf,
+   areas,
+   connections,
+   groupOf,
+   groups,
+   tidy,
+} from '../lib/ui-map-layout';
 
 const card = (id: string, x: number, y: number, links: string[]) => ({
    id,
@@ -33,22 +41,54 @@ test('screens that link to each other share one line, and lines leave from facin
    assert.match(lines[1].d, /^M160,240 C.* 160,400$/);
 });
 
-test('tidy keeps reading order on a grid sized to the cards', () => {
-   const grid = tidy(
-      [
-         { id: 'late', key: '/late', x: 0, y: 900 },
-         { id: 'right', key: '/right', x: 700, y: 0 },
-         { id: 'left', key: '/left', x: 10, y: 0 },
-      ],
-      320,
-      240,
-      2
-   );
+test('tidy lays the screens out in one block per product area, small areas together', () => {
+   const card = (key: string) => ({ id: key, key, x: 0, y: 0, links: [] });
+   const cards = [
+      ...['a', 'b', 'c', 'd', 'e'].map((name) => card(`/modules/turnaround/${name}`)),
+      ...['x', 'y', 'z'].map((name) => card(`/[orgId]/data/${name}`)),
+      card('/home'),
+      card('/news'),
+   ];
+   const grid = tidy(cards, 320, 240);
+   // /data (3 screens) is one column; /modules/turnaround (5) two columns; the rest share a block.
+   // VI: /data (3 màn hình) một cột; /modules/turnaround (5) hai cột; phần còn lại chung một khối.
    assert.deepEqual(Object.fromEntries(grid), {
-      left: { x: 0, y: 0 },
-      right: { x: 400, y: 0 },
-      late: { x: 0, y: 360 },
+      '/[orgId]/data/x': { x: 0, y: 0 },
+      '/[orgId]/data/y': { x: 0, y: 360 },
+      '/[orgId]/data/z': { x: 0, y: 720 },
+      '/modules/turnaround/a': { x: 560, y: 0 },
+      '/modules/turnaround/b': { x: 960, y: 0 },
+      '/modules/turnaround/c': { x: 560, y: 360 },
+      '/modules/turnaround/d': { x: 960, y: 360 },
+      '/modules/turnaround/e': { x: 560, y: 720 },
+      '/home': { x: 1520, y: 0 },
+      '/news': { x: 1520, y: 360 },
    });
+   const tidied = cards.map((c) => ({ ...c, ...grid.get(c.id) }));
+   assert.deepEqual(
+      areas(tidied, 320, 240).map((area) => [area.name, area.ids.length, area.x]),
+      [
+         ['/data', 3, -40],
+         ['/modules/turnaround', 5, 520],
+         [OTHER_AREA, 2, 1480],
+      ]
+   );
+   // A hand-made layout where areas overlap gets no area frames.
+   // VI: Bố cục tự sắp có các khu vực chồng lên nhau thì không có khung khu vực.
+   assert.deepEqual(areas(cards, 320, 240), []);
+   assert.equal(areaOf('/[orgId]/project/[projectId]/issues'), '/project');
+   // Module roots share the parent /modules but belong to different areas, so they are no page group.
+   // VI: Các trang gốc module cùng cha /modules nhưng thuộc khu vực khác nhau, nên không là nhóm trang.
+   assert.equal(
+      groupOf(
+         ['/modules/documents', '/modules/meetings', '/modules/survey'].map((key) => ({
+            id: key,
+            key,
+         }))
+      ).size,
+      0
+   );
+   assert.equal(areaOf('/'), '/');
 });
 
 test('tabs of one page form a framed group without lines between the tabs', () => {
@@ -80,15 +120,16 @@ test('tabs of one page form a framed group without lines between the tabs', () =
          height: 304,
       },
    ]);
-   // Tidy puts the group on its own row after the loose screens.
-   // VI: Tidy đặt nhóm trên hàng riêng sau các màn hình lẻ.
+   // The page's tabs start a row of their own in the /orders block; /catalogue sits with the others.
+   // VI: Các tab của trang bắt đầu hàng riêng trong khối /orders; /catalogue nằm cùng các trang lẻ.
    const grid = tidy(cards, 320, 240);
    assert.deepEqual(
-      [grid.get('catalogue'), grid.get('general'), grid.get('assign')],
+      [grid.get('list'), grid.get('assign'), grid.get('general'), grid.get('catalogue')],
       [
-         { x: 400, y: 0 },
+         { x: 0, y: 0 },
          { x: 0, y: 360 },
-         { x: 800, y: 360 },
+         { x: 0, y: 720 },
+         { x: 560, y: 0 },
       ]
    );
 });
