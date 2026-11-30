@@ -1,0 +1,223 @@
+"""UI Map: one canvas of HTML screens per project repository, with screen revisions (DTD-1105).
+
+Reads need read access to the repository's project; writes also need a writing team role. A
+task's prototype is a PROPOSED revision (one per screen and task) that becomes the screen's next
+version when applied; applying refuses with 409 when the screen moved on since the proposal was
+made. Functions take an `AccessPolicy` so the web API and the MCP tools (DTD-1106) share them;
+none of them commits.
+VI: UI Map: mỗi repository của dự án một canvas màn hình HTML, kèm revision (DTD-1105). Đọc cần
+VI: quyền đọc dự án của repository; ghi cần thêm vai trò được ghi trong team. Prototype của task là
+VI: revision PROPOSED (mỗi màn hình và task một bản) và thành version kế tiếp khi áp dụng; áp dụng
+VI: trả 409 khi màn hình đã đổi kể từ lúc đề xuất. Các hàm nhận `AccessPolicy` để API web và tool
+VI: MCP (DTD-1106) dùng chung; không hàm nào commit.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+from ...core.clock import utcnow
+from ...core.errors import ApiError
+from ...core.identifiers import cuid
+from ..access.projects import team_write_role
+from ..audit.write import record_change
+from ..mcp.policy import AccessPolicy
+from . import queries as q
+from .contracts import UpsertScreensInput
+
+GOTO = re.compile(r"""data-goto\s*=\s*["']([^"'\s]{1,200})["']""", re.IGNORECASE)
+GRID_COLUMNS, GRID_X, GRID_Y = 5, 360, 720
+
+
+def screen_links(html: str) -> list[str]:
+    """Keys the screen's `data-goto` elements open, in first-seen order, at most 100.
+    VI: Các key mà phần tử `data-goto` của màn hình mở tới, theo thứ tự gặp đầu tiên, tối đa 100."""
+    return list(dict.fromkeys(GOTO.findall(html)))[:100]
+
+
+def _workspace(policy: AccessPolicy) -> str:
+    return policy.principal.workspace_id
+
+
+def _actor(policy: AccessPolicy) -> str:
+    return policy.principal.user["id"]
+
+
+async def repository(policy: AccessPolicy, repository_id: str, *, write: bool = False) -> dict:
+    row = (await policy.db.execute(q.REPOSITORY_SELECT, {"id": repository_id, "workspace": _workspace(policy)})).mappings().first()
+    if not row:
+        raise ApiError(404, "Repository not found.", "Not Found")
+    try:
+        project = await policy.project(row["project_id"])
+    except ApiError as error:
+        raise ApiError(404, "Repository not found.", "Not Found") from error
+    if write:
+        await team_write_role(policy.db, project["team_id"], _actor(policy))
+    return dict(row)
+
+
+async def _screen(policy: AccessPolicy, screen_id: str, *, write: bool = False) -> dict:
+    statement = q.SCREEN_SELECT_FOR_UPDATE if write else q.SCREEN_SELECT
+    row = (await policy.db.execute(statement, {"id": screen_id, "workspace": _workspace(policy)})).mappings().first()
+    if not row:
+        raise ApiError(404, "Screen not found.", "Not Found")
+    await repository(policy, row["repository_id"], write=write)
+    return dict(row)
+
+
+async def canvas(policy: AccessPolicy, repository_id: str) -> dict:
+    repo = await repository(policy, repository_id)
+    screens = [dict(r) for r in (await policy.db.execute(q.CANVAS_SCREENS, {"repository": repository_id})).mappings()]
+    proposals: dict[str, list] = {}
+    for row in (await policy.db.execute(q.CANVAS_PROPOSALS, {"repository": repository_id})).mappings():
+        proposal = dict(row)
+        proposals.setdefault(proposal.pop("screenId"), []).append(proposal)
+    for screen in screens:
+        screen["proposals"] = proposals.get(screen["id"], [])
+    return {"repository": {"id": repo["id"], "projectId": repo["project_id"], "name": repo["name"]}, "screens": screens}
+
+
+async def screen(policy: AccessPolicy, screen_id: str, *, version: int | None = None, revision_id: str | None = None) -> dict:
+    """The screen with the HTML of its current version, of `version`, or of one revision.
+    VI: Màn hình kèm HTML của version hiện tại, của `version`, hoặc của một revision."""
+    row = await _screen(policy, screen_id)
+    result = {k: row[k] for k in ("id", "repository_id", "key", "name", "html", "links", "x", "y", "version")}
+    result["repositoryId"] = result.pop("repository_id")
+    if revision_id or version is not None:
+        statement, params = (q.REVISION_SELECT, {"id": revision_id}) if revision_id else (q.REVISION_BY_VERSION, {"version": version})
+        revision = (await policy.db.execute(statement, {**params, "screen": screen_id})).mappings().first()
+        if not revision:
+            raise ApiError(404, "Screen revision not found.", "Not Found")
+        result.update(name=revision["name"], html=revision["html"], links=revision["links"],
+                      revisionId=revision["id"], status=revision["status"], version=revision["version"])
+    return result
+
+
+async def revisions(policy: AccessPolicy, screen_id: str) -> list[dict]:
+    await _screen(policy, screen_id)
+    return [dict(r) for r in (await policy.db.execute(q.REVISIONS_SELECT, {"screen": screen_id})).mappings()]
+
+
+async def _apply(policy: AccessPolicy, row: dict, *, name: str, html: str, links: list[str], summary: str,
+                 issue_id: str | None = None, revision_id: str | None = None) -> int:
+    """Makes the content the locked screen's next version and records the APPLIED revision.
+    VI: Đưa nội dung thành version kế tiếp của màn hình đã khoá và ghi revision APPLIED."""
+    now, version = utcnow(), row["version"] + 1
+    values = {"name": name, "html": html, "links": json.dumps(links), "actor": _actor(policy), "now": now}
+    await policy.db.execute(q.SCREEN_APPLY, {**values, "id": row["id"], "version": version})
+    if revision_id:
+        await policy.db.execute(q.REVISION_MARK_APPLIED, {"id": revision_id, "version": version, "now": now})
+    else:
+        await policy.db.execute(q.REVISION_INSERT, {
+            **values, "id": cuid(), "screen": row["id"], "status": "APPLIED", "version": version,
+            "base": row["version"], "issue": issue_id, "summary": summary, "applied": now,
+        })
+    await record_change(policy.db, _workspace(policy), _actor(policy), "ui_screen.updated", "ui_screen", row["id"], fields=(row["key"], f"v{version}"))
+    return version
+
+
+async def upsert_screens(policy: AccessPolicy, payload: UpsertScreensInput) -> list[dict]:
+    """Writes screens of one canvas; see `UpsertScreensInput`. Keys are locked in sorted order so
+    two concurrent calls cannot deadlock. A task must belong to the repository's project.
+    VI: Ghi các màn hình của một canvas; xem `UpsertScreensInput`. Khoá key theo thứ tự sắp xếp để
+    VI: hai lời gọi song song không deadlock. Task phải thuộc dự án của repository."""
+    db, actor = policy.db, _actor(policy)
+    repo = await repository(policy, payload.repositoryId, write=True)
+    keys = [s.key for s in payload.screens]
+    if len(set(keys)) != len(keys):
+        raise ApiError(400, "Each screen key may appear once per call.", "Bad Request")
+    issue_id = None
+    if payload.issueId:
+        issue = await policy.issue(payload.issueId)
+        if issue["project_id"] != repo["project_id"]:
+            raise ApiError(400, "The task must belong to the repository's project.", "Bad Request")
+        issue_id = issue["id"]
+    count = (await db.execute(q.SCREEN_COUNT, {"repository": repo["id"]})).scalar_one()
+    results = []
+    for item in sorted(payload.screens, key=lambda s: s.key):
+        x = item.x if item.x is not None else (count % GRID_COLUMNS) * GRID_X
+        y = item.y if item.y is not None else (count // GRID_COLUMNS) * GRID_Y
+        inserted = int((await db.execute(q.SCREEN_INSERT, {
+            "id": cuid(), "workspace": _workspace(policy), "repository": repo["id"], "key": item.key,
+            "name": item.name, "x": x, "y": y, "actor": actor,
+        })).scalar_one_or_none() is not None)
+        count += inserted
+        row = dict((await db.execute(q.SCREEN_BY_KEY_FOR_UPDATE, {"repository": repo["id"], "key": item.key})).mappings().one())
+        if not inserted and (item.x is not None or item.y is not None):
+            await db.execute(q.SCREEN_MOVE, {"id": row["id"], "x": item.x if item.x is not None else row["x"], "y": item.y if item.y is not None else row["y"]})
+        links = screen_links(item.html)
+        if issue_id is None:
+            if item.expectedVersion is not None and item.expectedVersion != row["version"]:
+                raise ApiError(409, f"Screen {item.key} is at version {row['version']}.", "Conflict", {"currentVersion": row["version"], "key": item.key})
+            version = await _apply(policy, row, name=item.name, html=item.html, links=links, summary=payload.changeSummary)
+            results.append({"id": row["id"], "key": item.key, "version": version, "status": "APPLIED"})
+            continue
+        values = {"base": row["version"], "name": item.name, "html": item.html, "links": json.dumps(links),
+                  "summary": payload.changeSummary, "actor": actor, "now": utcnow()}
+        proposal = (await db.execute(q.PROPOSAL_SELECT, {"screen": row["id"], "issue": issue_id})).scalar_one_or_none()
+        if proposal:
+            await db.execute(q.PROPOSAL_UPDATE, {**values, "id": proposal})
+        else:
+            proposal = cuid()
+            await db.execute(q.REVISION_INSERT, {**values, "id": proposal, "screen": row["id"], "status": "PROPOSED",
+                                                 "version": None, "issue": issue_id, "applied": None})
+        await record_change(db, _workspace(policy), actor, "ui_screen.proposed", "ui_screen", row["id"], fields=(item.key, issue_id))
+        results.append({"id": row["id"], "key": item.key, "version": row["version"], "status": "PROPOSED", "revisionId": proposal})
+    return results
+
+
+async def _proposal(policy: AccessPolicy, revision_id: str) -> tuple[dict, dict]:
+    screen_id = (await policy.db.execute(q.REVISION_SCREEN, {"id": revision_id})).scalar_one_or_none()
+    if not screen_id:
+        raise ApiError(404, "Screen revision not found.", "Not Found")
+    row = await _screen(policy, screen_id, write=True)
+    revision = (await policy.db.execute(q.REVISION_SELECT, {"id": revision_id, "screen": screen_id})).mappings().one()
+    if revision["status"] != "PROPOSED":
+        raise ApiError(409, "Only a proposed revision can be applied or discarded.", "Conflict")
+    return row, dict(revision)
+
+
+async def apply_proposal(policy: AccessPolicy, revision_id: str) -> dict:
+    row, revision = await _proposal(policy, revision_id)
+    if row["version"] != revision["base_version"]:
+        raise ApiError(409, f"Screen {row['key']} changed since this proposal (now version {row['version']}).",
+                       "Conflict", {"currentVersion": row["version"], "baseVersion": revision["base_version"]})
+    version = await _apply(policy, row, name=revision["name"], html=revision["html"], links=revision["links"],
+                           summary=revision["change_summary"], revision_id=revision_id)
+    return {"id": row["id"], "key": row["key"], "version": version, "revisionId": revision_id}
+
+
+async def discard_proposal(policy: AccessPolicy, revision_id: str) -> dict:
+    """Deletes a proposal; a screen that existed only through it goes with it.
+    VI: Xoá một đề xuất; màn hình chỉ tồn tại nhờ đề xuất đó cũng bị xoá theo."""
+    row, _ = await _proposal(policy, revision_id)
+    await policy.db.execute(q.REVISION_DELETE, {"id": revision_id})
+    removed = row["version"] == 0 and not (await policy.db.execute(q.REVISION_COUNT, {"screen": row["id"]})).scalar_one()
+    if removed:
+        await policy.db.execute(q.SCREEN_DELETE, {"id": row["id"]})
+    await record_change(policy.db, _workspace(policy), _actor(policy), "ui_screen.proposal_discarded", "ui_screen", row["id"], fields=(row["key"],))
+    return {"revisionId": revision_id, "discarded": True, "screenRemoved": removed}
+
+
+async def restore(policy: AccessPolicy, screen_id: str, version: int) -> dict:
+    row = await _screen(policy, screen_id, write=True)
+    old = (await policy.db.execute(q.REVISION_BY_VERSION, {"screen": screen_id, "version": version})).mappings().first()
+    if not old:
+        raise ApiError(404, "Screen version not found.", "Not Found")
+    new = await _apply(policy, row, name=old["name"], html=old["html"], links=old["links"], summary=f"Restored version {version}")
+    return {"id": screen_id, "key": row["key"], "version": new}
+
+
+async def move(policy: AccessPolicy, screen_id: str, x: float, y: float) -> dict:
+    await _screen(policy, screen_id, write=True)
+    await policy.db.execute(q.SCREEN_MOVE, {"id": screen_id, "x": x, "y": y})
+    return {"id": screen_id, "x": x, "y": y}
+
+
+async def delete(policy: AccessPolicy, screen_id: str) -> dict:
+    row: Any = await _screen(policy, screen_id, write=True)
+    await policy.db.execute(q.SCREEN_DELETE, {"id": screen_id})
+    await record_change(policy.db, _workspace(policy), _actor(policy), "ui_screen.deleted", "ui_screen", screen_id, fields=(row["key"],))
+    return {"id": screen_id, "deleted": True}

@@ -392,6 +392,8 @@ model ProjectRepository {
   workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   project       Project   @relation(fields: [projectId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  uiScreens     UiScreen[]
+
   @@unique([projectId, repositoryUrl])
   @@map("project_repositories")
 }
@@ -1995,6 +1997,7 @@ model IssueTemplate {
 model Issue {
   slaJob            IssueSlaJob?
   documentLinks     DocumentLink[]
+  uiScreenRevisions UiScreenRevision[]
   /// Shared logical position; new rows start at zero until manually reordered.
   /// VI: Vị trí logic dùng chung; dòng mới bắt đầu tại không đến khi sắp xếp thủ công.
   manualOrder BigInt @default(0) @map("manual_order")
@@ -3040,4 +3043,60 @@ model IssueSlaJob {
 
   @@index([failedAt, nextAttemptAt])
   @@map("issue_sla_jobs")
+}
+
+// One screen of a repository's UI Map canvas (DTD-1105). `key` is usually the route; `links` are
+// the keys its `data-goto` elements open, drawn as arrows. `version` 0 means the screen exists
+// only as a task's proposal.
+// VI: Một màn hình trên canvas UI Map của repository (DTD-1105). `key` thường là route; `links`
+// VI: là key mà các phần tử `data-goto` mở tới, vẽ thành mũi tên. `version` 0 nghĩa là màn hình
+// VI: mới chỉ có trong đề xuất của task.
+model UiScreen {
+  id           String   @id @default(cuid())
+  workspaceId  String   @map("workspace_id")
+  repositoryId String   @map("repository_id")
+  key          String
+  name         String
+  html         String   @default("")
+  links        Json     @default("[]")
+  x            Float    @default(0)
+  y            Float    @default(0)
+  version      Int      @default(0)
+  createdBy    String   @map("created_by")
+  updatedBy    String   @map("updated_by")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @default(now()) @map("updated_at")
+
+  repository ProjectRepository  @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  revisions  UiScreenRevision[]
+
+  @@unique([repositoryId, key])
+  @@map("ui_screens")
+}
+
+// A screen's history. APPLIED rows carry the version they became; a PROPOSED row is a task's
+// draft (version null) made against `base_version`, applied when the task is done.
+// VI: Lịch sử của màn hình. Dòng APPLIED mang version mà nó trở thành; dòng PROPOSED là bản nháp
+// VI: của task (version null) dựa trên `base_version`, được áp dụng khi task xong.
+model UiScreenRevision {
+  id            String    @id @default(cuid())
+  screenId      String    @map("screen_id")
+  status        String
+  version       Int?
+  baseVersion   Int       @map("base_version")
+  name          String
+  html          String
+  links         Json      @default("[]")
+  issueId       String?   @map("issue_id")
+  changeSummary String    @default("") @map("change_summary")
+  actorId       String    @map("actor_id")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  appliedAt     DateTime? @map("applied_at")
+
+  screen UiScreen @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  issue  Issue?   @relation(fields: [issueId], references: [id], onDelete: SetNull)
+
+  @@unique([screenId, version])
+  @@index([issueId])
+  @@map("ui_screen_revisions")
 }

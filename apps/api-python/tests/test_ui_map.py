@@ -1,0 +1,130 @@
+import asyncio
+import os
+
+import pytest
+from sqlalchemy import text
+
+from app.core.clock import utcnow
+from app.core.errors import ApiError
+from app.core.identifiers import cuid
+from app.modules.mcp.domain import Principal
+from app.modules.mcp.policy import AccessPolicy
+from app.modules.ui_map import service
+from app.modules.ui_map.contracts import UpsertScreensInput
+from tests.seeded_workspace import seeded_workspace
+
+
+def test_links_come_from_data_goto_once_each():
+    html = '<a data-goto="/issues">x</a><button DATA-GOTO=\'/issues/[id]\'>y</button><a data-goto="/issues">z</a>'
+    assert service.screen_links(html) == ["/issues", "/issues/[id]"]
+
+
+async def status(code, call):
+    with pytest.raises(ApiError) as caught:
+        await call
+    assert caught.value.status_code == code, caught.value
+    return caught.value
+
+
+@pytest.mark.skipif(not os.getenv("MCP_TEST_DATABASE_URL"), reason="Test database not configured")
+def test_ui_map_canvas_revisions_and_proposals():
+    asyncio.run(verify())
+
+
+async def verify():
+    async with seeded_workspace() as (factory, workspace, member):
+        async with factory() as db:
+            seed, owner = await workspace(db)
+            ws, team = seed["workspace_id"], seed["team_id"]
+            viewer = await member(db, ws, team=None, name="Viewer")
+            outsider = await member(db, ws, name="Outsider")
+            await db.execute(text("INSERT INTO team_members(team_id,user_id,role) VALUES (:team,:user,'VIEWER')"), {"team": team, "user": viewer["id"]})
+            now = utcnow()
+            project, other, repo, issue, stray = cuid(), cuid(), cuid(), cuid(), cuid()
+            for pid in (project, other):
+                await db.execute(text("INSERT INTO projects(id,workspace_id,team_id,name,identifier,created_at,updated_at) VALUES (:id,:w,:t,:id,:id,:now,:now)"),
+                                 {"id": pid, "w": ws, "t": team, "now": now})
+            await db.execute(text("""INSERT INTO project_repositories(id,workspace_id,project_id,name,repository_url,base_branch)
+                VALUES (:id,:w,:p,'web','https://example.test/web.git','main')"""), {"id": repo, "w": ws, "p": project})
+            state = (await db.execute(text("SELECT id FROM issue_statuses WHERE workspace_id=:w LIMIT 1"), {"w": ws})).scalar_one()
+            for number, (iid, pid) in enumerate(((issue, project), (stray, other)), 1):
+                await db.execute(text("""INSERT INTO issues(id,workspace_id,team_id,status_id,identifier,number,title,project_id,creator_id,created_at,updated_at)
+                    VALUES (:id,:w,:t,:s,:ident,:n,'Task',:p,:u,:now,:now)"""),
+                                 {"id": iid, "w": ws, "t": team, "s": state, "ident": f"UIM-{number}", "n": number, "p": pid, "u": owner["id"], "now": now})
+
+            def policy(user):
+                return AccessPolicy(db, Principal("", ws, user, frozenset(), (), ()))
+
+            lead = policy(owner)
+            list_html = '<!doctype html><h1>Issues</h1><a data-goto="/issues/[id]">open</a>'
+            write = UpsertScreensInput(repositoryId=repo, changeSummary="first", screens=[
+                {"key": "/issues", "name": "Issues", "html": list_html},
+                {"key": "/issues/[id]", "name": "Issue", "html": "<h1>Issue</h1>"},
+            ])
+            # Outsiders do not see the repository; a viewer reads but may not write.
+            # VI: Người ngoài không thấy repository; viewer đọc được nhưng không được ghi.
+            await status(404, service.canvas(policy(outsider), repo))
+            await status(403, service.upsert_screens(policy(viewer), write))
+            created = {r["key"]: r for r in await service.upsert_screens(lead, write)}
+            assert {r["version"] for r in created.values()} == {1}
+            board = await service.canvas(policy(viewer), repo)
+            listing = next(s for s in board["screens"] if s["key"] == "/issues")
+            assert listing["links"] == ["/issues/[id]"] and "html" not in listing
+            assert {(s["x"], s["y"]) for s in board["screens"]} == {(0, 0), (360, 0)}
+
+            # A direct write with a stale expectedVersion is refused; a fresh one becomes version 2.
+            # VI: Ghi trực tiếp với expectedVersion cũ bị từ chối; bản đúng thành version 2.
+            screen_id = created["/issues"]["id"]
+            stale = UpsertScreensInput(repositoryId=repo, screens=[{"key": "/issues", "name": "Issues", "html": "<h1>v2</h1>", "expectedVersion": 0}])
+            assert (await status(409, service.upsert_screens(lead, stale))).details["currentVersion"] == 1
+            stale.screens[0].expectedVersion = 1
+            assert (await service.upsert_screens(lead, stale))[0]["version"] == 2
+
+            # A task proposes: the canvas keeps version 2 and shows the proposal; a second write
+            # from the same task updates the same draft. A task of another project is refused.
+            # VI: Task đề xuất: canvas giữ version 2 và hiện đề xuất; lần ghi thứ hai từ cùng task
+            # VI: cập nhật cùng bản nháp. Task của dự án khác bị từ chối.
+            draft = UpsertScreensInput(repositoryId=repo, issueId="UIM-1", screens=[
+                {"key": "/issues", "name": "Issues", "html": "<h1>draft</h1>"},
+                {"key": "/settings", "name": "Settings", "html": "<h1>new</h1>"},
+            ])
+            await status(400, service.upsert_screens(lead, draft.model_copy(update={"issueId": "UIM-2"})))
+            first = {r["key"]: r for r in await service.upsert_screens(lead, draft)}
+            again = {r["key"]: r for r in await service.upsert_screens(lead, draft)}
+            assert first["/issues"]["revisionId"] == again["/issues"]["revisionId"]
+            assert (await service.screen(lead, screen_id))["html"] == "<h1>v2</h1>"
+            board = {s["key"]: s for s in (await service.canvas(lead, repo))["screens"]}
+            assert board["/issues"]["proposals"][0]["identifier"] == "UIM-1" and board["/settings"]["version"] == 0
+            proposal = first["/issues"]["revisionId"]
+            assert (await service.screen(lead, screen_id, revision_id=proposal))["html"] == "<h1>draft</h1>"
+
+            # The screen moves on, so applying the proposal conflicts until it is proposed again.
+            # VI: Màn hình đổi tiếp, nên áp dụng đề xuất bị xung đột cho tới khi đề xuất lại.
+            stale.screens[0].expectedVersion = None
+            await service.upsert_screens(lead, stale)
+            await status(409, service.apply_proposal(lead, proposal))
+            await service.upsert_screens(lead, draft)
+            assert (await service.apply_proposal(lead, proposal))["version"] == 4
+            await status(409, service.apply_proposal(lead, proposal))
+            assert (await service.screen(lead, screen_id))["html"] == "<h1>draft</h1>"
+
+            # Discarding the only proposal of a proposed-only screen removes the screen.
+            # VI: Bỏ đề xuất duy nhất của màn hình chỉ có trong đề xuất thì xoá luôn màn hình.
+            assert (await service.discard_proposal(lead, first["/settings"]["revisionId"]))["screenRemoved"] is True
+            assert "/settings" not in {s["key"] for s in (await service.canvas(lead, repo))["screens"]}
+
+            # Restore makes an old version the next one; history lists every version with its task.
+            # VI: Khôi phục đưa version cũ thành version kế tiếp; lịch sử liệt kê mọi version kèm task.
+            assert (await service.restore(lead, screen_id, 1))["version"] == 5
+            assert (await service.screen(lead, screen_id))["html"] == list_html
+            assert next(s for s in (await service.canvas(lead, repo))["screens"] if s["id"] == screen_id)["links"] == ["/issues/[id]"]
+            history = await service.revisions(lead, screen_id)
+            assert [h["version"] for h in history] == [5, 4, 3, 2, 1]
+            assert history[1]["issueIdentifier"] == "UIM-1" and history[0]["changeSummary"] == "Restored version 1"
+            assert (await service.screen(lead, screen_id, version=4))["html"] == "<h1>draft</h1>"
+
+            await service.move(lead, screen_id, 10, 20)
+            await status(403, service.delete(policy(viewer), screen_id))
+            await service.delete(lead, screen_id)
+            await status(404, service.screen(lead, screen_id))
+            await db.rollback()

@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Groundwork for the UI Map: each project repository can hold a canvas of HTML screens with a version history, and a task can propose screen changes that become the next version when applied. This release adds the data and API only; the canvas page and AI tools follow. Rebuild `api`; run the database migration. (#357)
+  VI: Nền tảng cho UI Map: mỗi repository của dự án có một canvas các màn hình HTML kèm lịch sử version, và task có thể đề xuất sửa màn hình, khi áp dụng thì thành version kế tiếp. Bản này chỉ thêm dữ liệu và API; trang canvas và công cụ AI sẽ có sau. Build lại `api`; chạy migration database. (#357)
 - MCP connections can be renewed: the calendar icon in Settings → MCP moves a connection's expiry to 1–90 days from now and keeps its token, so AI clients keep working without new configuration. An expired connection can be renewed too; a revoked one cannot. Rebuild `api` and `web`; no migration. (#356)
   VI: Kết nối MCP giờ gia hạn được: biểu tượng lịch trong Cài đặt → MCP dời hạn dùng của kết nối thành 1–90 ngày kể từ bây giờ và giữ nguyên token, nên client AI vẫn chạy mà không phải cấu hình lại. Kết nối đã hết hạn cũng gia hạn được; kết nối đã thu hồi thì không. Build lại `api` và `web`; không có migration. (#356)
 

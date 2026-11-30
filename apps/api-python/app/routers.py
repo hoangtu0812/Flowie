@@ -69,6 +69,7 @@ from .modules.teams.api import router as teams_router
 from .modules.teams.dispatcher_api import router as team_dispatcher_router
 from .modules.teams.insights_api import digest_router
 from .modules.teams.insights_api import router as team_insights_router
+from .modules.ui_map.api import router as ui_map_router
 from .modules.views.api import router as views_router
 from .modules.work_items.activity_api import public_router as activities_router
 from .modules.work_items.activity_api import router as native_activities_router
@@ -162,4 +163,5 @@ ROUTERS: list[APIRouter] = [
     scm_webhook_router,
     reviews_router,
     approvals_router,
+    ui_map_router,
 ]
