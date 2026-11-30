@@ -64,6 +64,18 @@ DELETE_INSERT_AUDIT_LOGS = text("""INSERT INTO audit_logs (id,workspace_id,actor
         VALUES (:id,:workspace,:user,'mcp.connection.deleted','mcp-connection',:connection,CAST(:metadata AS jsonb),:now)""")
 
 
+# Renewing keeps the token, so clients keep working; an expired connection may be renewed,
+# a revoked one may not. Only the owner renews, as only the owner edits.
+# VI: Gia hạn giữ nguyên token nên client vẫn chạy; kết nối hết hạn được gia hạn, kết nối
+# VI: đã thu hồi thì không. Chỉ chủ kết nối được gia hạn, như khi sửa.
+RENEW_UPDATE_MCP_CONNECTIONS = text("""UPDATE mcp_connections SET expires_at=:expires
+        WHERE id=:id AND workspace_id=:workspace AND user_id=:user AND revoked_at IS NULL RETURNING *""")
+
+
+RENEW_INSERT_AUDIT_LOGS = text("""INSERT INTO audit_logs (id,workspace_id,actor_id,action,entity_type,entity_id,metadata,created_at)
+        VALUES (:id,:workspace,:user,'mcp.connection.renewed','mcp-connection',:connection,CAST(:metadata AS jsonb),:now)""")
+
+
 UPDATE_UPDATE_MCP_CONNECTIONS = text("""UPDATE mcp_connections SET name=:name,scopes=:scopes,team_ids=:teams,
         project_ids=:projects WHERE id=:id RETURNING *""")
 

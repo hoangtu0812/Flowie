@@ -1406,6 +1406,29 @@ class McpIntegrationTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ApiError):
                 await authenticate(db, self.connection["token"])
 
+    async def test_renew_revives_an_expired_token_but_not_a_revoked_one(self):
+        from app.modules.mcp.connections import renew
+        from app.modules.mcp.contracts import RenewInput
+
+        connection_id = self.connection["id"]
+        async with self.factory() as db:
+            await db.execute(
+                text("UPDATE mcp_connections SET expires_at=:expired WHERE id=:id"),
+                {"id": connection_id, "expired": utcnow() - timedelta(days=1)},
+            )
+            await db.commit()
+            renewed = await renew(
+                db, self.workspace, self.user, connection_id, RenewInput(expiresInDays=7)
+            )
+            self.assertGreater(renewed["expiresAt"], utcnow() + timedelta(days=6))
+            # The same token works again, so clients need no new configuration.
+            await authenticate(db, self.connection["token"])
+            await db.commit()
+            await revoke(db, self.workspace, self.user, connection_id)
+            with self.assertRaises(ApiError) as error:
+                await renew(db, self.workspace, self.user, connection_id, RenewInput())
+            self.assertEqual(error.exception.status_code, 404)
+
     async def test_http_protocol_discovery_call_and_auth(self):
         host = create_app(self.settings)
         host.state.session_factory = self.factory

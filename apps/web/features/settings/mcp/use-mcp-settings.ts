@@ -10,6 +10,7 @@ import {
    getMcpConfiguration,
    getMcpResources,
    listMcpConnections,
+   renewMcpConnection,
    revokeMcpConnection,
    updateMcpConnection,
    type ConnectionDraft,
@@ -100,6 +101,14 @@ export function useMcpSettings() {
       }, `Connection "${draft.name.trim()}" updated. The token is unchanged.`);
    }
 
+   async function renew(connectionId: string, expiresInDays: number) {
+      if (!workspaceId) return false;
+      return perform(async () => {
+         await renewMcpConnection(workspaceId, connectionId, expiresInDays);
+         await refresh(workspaceId);
+      }, `Connection renewed for ${expiresInDays} days. The token is unchanged.`);
+   }
+
    async function revoke(connectionId: string) {
       if (!workspaceId) return false;
       return perform(async () => {
@@ -130,6 +139,7 @@ export function useMcpSettings() {
       error,
       create,
       update,
+      renew,
       revoke,
       remove,
       dismissToken: () => setToken(undefined),

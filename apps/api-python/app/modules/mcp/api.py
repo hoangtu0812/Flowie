@@ -11,7 +11,12 @@ from ...db.session import get_session
 from ..access.membership import workspace_role
 from ..identity.auth import current_user
 from . import connections, instructions
-from .contracts import ConnectionInput, ConnectionUpdateInput, InstructionsInput
+from .contracts import (
+    ConnectionInput,
+    ConnectionUpdateInput,
+    InstructionsInput,
+    RenewInput,
+)
 from .domain import ALL_SCOPES, Principal
 from .policy import AccessPolicy
 from .queries import (
@@ -114,6 +119,21 @@ async def update_connection(
 ):
     return {
         "data": await connections.update(db, workspaceId, user, connection_id, payload)
+    }
+
+
+# Moves the expiry to now + expiresInDays and keeps the token, even after it has expired.
+# VI: Dời hạn dùng thành hiện tại + expiresInDays và giữ token, kể cả khi đã hết hạn.
+@router.post("/connections/{connection_id}/renew")
+async def renew_connection(
+    connection_id: str,
+    payload: RenewInput,
+    workspaceId: str = Query(min_length=1),
+    user=Depends(current_user),
+    db=Depends(get_session),
+):
+    return {
+        "data": await connections.renew(db, workspaceId, user, connection_id, payload)
     }
 
 
