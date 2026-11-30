@@ -28,6 +28,7 @@ DEFAULT_WORKFLOW = """When asked to handle a task (for example "xử lý DTD-12"
 When creating a task, set `dueDate` (ask when the requester gives none) and the plan fields you already know. Issue writes return `planningWarnings`: fix them with `update_issue`, or say in a comment why they stay. Status changes take the status name (status "In Progress").
 Long documents: call `get_document` with outline=true before reading, then read a section or an offset/limit page; document writes return the new version and outline, not the text.
 A 409 version conflict returns currentVersion: retry with it only when your change does not depend on what changed (a status, a comment, exact-text edits); re-read before sending whole content or fields someone else may have changed.
+UI prototypes: each project repository has one UI Map canvas of HTML screens. To design or change screens for a task, read the canvas with `get_ui_canvas` and the screens you change with `get_ui_screen`, then send them with `upsert_ui_screens` and the task's issueId, so they stay a proposal until the task is done. Never apply your own proposals.
 When someone adds a new comment to a task you handled, read it (and its screenshots), answer with `add_comment` using `parentCommentId`, move the task back to In Progress with `transition_issue` if it needs more work, and repeat steps 2-5.
 Write comments in the language the task is written in."""
 

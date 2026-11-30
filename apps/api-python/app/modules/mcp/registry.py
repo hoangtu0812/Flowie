@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pydantic import BaseModel
 
 from ..agent_runs.contracts import ConfigureRepositoryTool
+from ..ui_map import contracts as ui
 from . import contracts as c
 
 
@@ -327,6 +328,63 @@ DEFINITIONS = (
         "restore_document",
         True,
         extra_scopes=("documents:read",),
+    ),
+    ToolDefinition(
+        "get_ui_canvas",
+        "Read the UI Map canvas of a project repository (one canvas per repository from get_project_repositories): its screens with key, name, version, position, the keys they link to, and open task proposals. HTML is not included; read one screen with get_ui_screen.",
+        ui.UiCanvasTool,
+        "projects:read",
+        "ui_canvas",
+    ),
+    ToolDefinition(
+        "get_ui_screen",
+        "Read one UI Map screen with its HTML: the current version, an older version, or a proposal (revisionId from get_ui_canvas or list_ui_screen_revisions).",
+        ui.UiScreenTool,
+        "projects:read",
+        "ui_screen",
+    ),
+    ToolDefinition(
+        "list_ui_screen_revisions",
+        "List a UI Map screen's versions and open proposals, newest first, with the task, author and change summary of each; HTML is not included.",
+        ui.UiScreenRevisionsTool,
+        "projects:read",
+        "ui_screen_revisions",
+    ),
+    ToolDefinition(
+        "upsert_ui_screens",
+        "Create or change up to 50 screens on a repository's UI Map canvas. With issueId (a task of the repository's project) each screen becomes that task's proposal: the canvas keeps its current version and the proposal is applied when the task is done; calling again for the same task replaces its proposal. Without issueId each screen becomes its next version at once; send expectedVersion (0 for a new screen) to refuse when someone changed it meanwhile (409 with currentVersion). Prototypes for a task always go with issueId. A screen is one self-contained HTML page (inline CSS/JS; scripts, styles and fonts only from cdn.jsdelivr.net, unpkg.com, cdnjs.cloudflare.com, cdn.tailwindcss.com or Google Fonts; no network calls, use mock data). Give each screen a stable `key`, usually its route such as /issues/[id]. An element with data-goto=\"<key>\" opens that screen in the UI Map player and is drawn as an arrow.",
+        ui.UpsertUiScreensTool,
+        "documents:write",
+        "upsert_ui_screens",
+        True,
+        extra_scopes=("projects:read",),
+    ),
+    ToolDefinition(
+        "discard_ui_proposal",
+        "Withdraw a task's proposal for a UI Map screen; a screen that existed only through that proposal is removed with it.",
+        ui.DiscardUiProposalTool,
+        "documents:write",
+        "discard_ui_proposal",
+        True,
+        extra_scopes=("projects:read",),
+    ),
+    ToolDefinition(
+        "restore_ui_screen",
+        "Make an older version of a UI Map screen its next version; history is kept.",
+        ui.RestoreUiScreenTool,
+        "documents:write",
+        "restore_ui_screen",
+        True,
+        extra_scopes=("projects:read",),
+    ),
+    ToolDefinition(
+        "delete_ui_screen",
+        "Delete a UI Map screen with its whole history and proposals. Only when the screen no longer exists in the product; ask the user first.",
+        ui.DeleteUiScreenTool,
+        "documents:write",
+        "delete_ui_screen",
+        True,
+        extra_scopes=("projects:read",),
     ),
 )
 TOOLS = {definition.name: definition for definition in DEFINITIONS}

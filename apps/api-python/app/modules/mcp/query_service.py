@@ -9,6 +9,7 @@ from typing import Any
 from ...core.errors import ApiError
 from ..attachments.tables import MAX_COLUMNS, MAX_ROWS, xlsx_sheets
 from ..teams.insights_api import hcm_today
+from ..ui_map import service as ui_map
 from .pagination import CursorCodec, literal_search
 from .policy import AccessPolicy
 from .queries import (
@@ -140,6 +141,15 @@ class QueryService:
             codec.encode(items[-1][time_field], items[-1]["id"]) if more else None
         )
         return {"items": items, "nextCursor": next_cursor, "truncated": more}
+
+    async def ui_canvas(self, payload) -> dict:
+        return await ui_map.canvas(self.policy, payload.repositoryId)
+
+    async def ui_screen(self, payload) -> dict:
+        return await ui_map.screen(self.policy, payload.screenId, version=payload.version, revision_id=payload.revisionId)
+
+    async def ui_screen_revisions(self, payload) -> dict:
+        return {"items": await ui_map.revisions(self.policy, payload.screenId)}
 
     async def project_repositories(self, payload) -> dict:
         """Repositories configured for a project the connection may read.
