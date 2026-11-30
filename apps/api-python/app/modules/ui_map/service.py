@@ -271,7 +271,7 @@ async def kit(policy: AccessPolicy, repository_id: str) -> dict:
     VI: Design kit của repository; kit rỗng ở version 0 trước lần ghi đầu."""
     await repository(policy, repository_id)
     row = (await policy.db.execute(q.KIT_SELECT, {"repository": repository_id})).mappings().first()
-    return {"repositoryId": repository_id, **(dict(row) if row else {"head": "", "components": "", "version": 0, "updatedAt": None})}
+    return {"repositoryId": repository_id, **(dict(row) if row else {"head": "", "components": "", "guidelines": "", "version": 0, "updatedAt": None})}
 
 
 async def kit_head(db, repository_id: str) -> str:
@@ -289,6 +289,7 @@ async def set_kit(policy: AccessPolicy, repository_id: str, payload: KitInput) -
         "repository": repository_id, "version": version, "actor": _actor(policy), "now": utcnow(),
         "head": row["head"] if payload.head is None else payload.head,
         "components": row["components"] if payload.components is None else payload.components,
+        "guidelines": row["guidelines"] if payload.guidelines is None else payload.guidelines,
     })
     await record_change(policy.db, _workspace(policy), _actor(policy), "ui_kit.updated", "project_repository", repository_id, fields=(f"v{version}",))
     return {"repositoryId": repository_id, "version": version}

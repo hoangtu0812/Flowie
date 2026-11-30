@@ -165,9 +165,12 @@ async def verify():
             assert (await status(409, service.set_kit(lead, repo, KitInput(head="x", expectedVersion=0)))).details["currentVersion"] == 1
             await service.set_kit(lead, repo, KitInput(head="<style>.btn{color:red}</style>", expectedVersion=1))
             kit = await service.kit(lead, repo)
-            assert (kit["version"], kit["components"]) == (2, "<button class=btn>OK</button>")
+            assert (kit["version"], kit["components"], kit["guidelines"]) == (2, "<button class=btn>OK</button>", "")
+            await service.set_kit(lead, repo, KitInput(guidelines="## Messages\nShort and polite.", expectedVersion=2))
+            kit = await service.kit(lead, repo)
+            assert (kit["version"], kit["guidelines"], kit["head"]) == (3, "## Messages\nShort and polite.", "<style>.btn{color:red}</style>")
             assert await service.kit_head(db, repo) == "<style>.btn{color:red}</style>"
-            assert (await service.canvas(lead, repo))["kitVersion"] == 2
+            assert (await service.canvas(lead, repo))["kitVersion"] == 3
 
             # The check finds a broken link, hand-written colours once a kit exists, a missing spec,
             # and an FDS acceptance criterion that no screen cites until a spec rule does.
