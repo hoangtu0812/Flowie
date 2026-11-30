@@ -16,6 +16,16 @@ from .contracts import PositionInput, UpsertScreensInput
 
 router = APIRouter(prefix="/api/v1/ui-map", tags=["ui-map"])
 
+# A click on a `data-goto` element tells the UI Map player which screen to open; the player only
+# trusts messages from its own iframe, and the key is all the page sends.
+# VI: Bấm vào phần tử `data-goto` báo cho trình chạy UI Map biết màn hình cần mở; trình chạy chỉ
+# VI: tin message từ iframe của chính nó, và trang chỉ gửi đúng key.
+GOTO_SCRIPT = (
+    "<script>document.addEventListener('click',function(e){var t=e.target&&e.target.closest&&"
+    "e.target.closest('[data-goto]');if(t){e.preventDefault();"
+    "parent.postMessage({flowieGoto:t.getAttribute('data-goto')},'*')}},true)</script>"
+)
+
 
 async def _policy(db, workspace: str, user) -> AccessPolicy:
     await workspace_role(db, workspace, user["id"])
@@ -48,7 +58,7 @@ async def preview_screen(screen_id: str, request: Request, workspaceId: str = Qu
     if request.headers.get("sec-fetch-dest") != "iframe":
         raise ApiError(403, "Open this screen from the UI Map.", "Forbidden")
     found = await service.screen(await _policy(db, workspaceId, user), screen_id, version=version, revision_id=revisionId)
-    return sandboxed_html(found["html"], request.app.state.settings.app_url)
+    return sandboxed_html(found["html"], request.app.state.settings.app_url, GOTO_SCRIPT)
 
 
 @router.get("/screens/{screen_id}/revisions")

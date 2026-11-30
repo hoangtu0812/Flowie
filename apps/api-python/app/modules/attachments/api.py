@@ -77,7 +77,7 @@ HTML_STORAGE_SHIM = (
 )
 
 
-def sandboxed_html(page: str, app_url: str) -> HTMLResponse:
+def sandboxed_html(page: str, app_url: str, extra_script: str = '') -> HTMLResponse:
     """Serves an HTML mockup into an iframe as an opaque origin; see `preview_attachment`.
 
     Callers must have checked `Sec-Fetch-Dest: iframe` already. UI Map screens share it (DTD-1105).
@@ -95,7 +95,7 @@ def sandboxed_html(page: str, app_url: str) -> HTMLResponse:
     doctype = match(r'\ufeff?\s*<!doctype[^>]*>', page, IGNORECASE)
     cut = doctype.end() if doctype else 0
     return HTMLResponse(
-        page[:cut] + HTML_STORAGE_SHIM + page[cut:],
+        page[:cut] + HTML_STORAGE_SHIM + extra_script + page[cut:],
         headers={'content-security-policy': policy, 'x-content-type-options': 'nosniff', 'cache-control': 'private'},
     )
 

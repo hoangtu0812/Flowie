@@ -24,7 +24,7 @@ SCREEN_COUNT = text("SELECT count(*) FROM ui_screens WHERE repository_id=:reposi
 CANVAS_SCREENS = text("""SELECT id,key,name,links,x,y,version,updated_at AS "updatedAt"
     FROM ui_screens WHERE repository_id=:repository ORDER BY key LIMIT 1000""")
 
-CANVAS_PROPOSALS = text("""SELECT r.id AS "revisionId",r.screen_id AS "screenId",r.base_version AS "baseVersion",
+CANVAS_PROPOSALS = text("""SELECT r.id AS "revisionId",r.screen_id AS "screenId",r.base_version AS "baseVersion",r.links,
     r.created_at AS "createdAt",i.id AS "issueId",i.identifier,i.title
     FROM ui_screen_revisions r JOIN ui_screens s ON s.id=r.screen_id
     LEFT JOIN issues i ON i.id=r.issue_id
