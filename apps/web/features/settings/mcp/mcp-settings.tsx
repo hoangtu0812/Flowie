@@ -161,6 +161,7 @@ export function McpSettings() {
                enabled={Boolean(state.configuration?.enabled)}
                createdId={state.createdId}
                onEdit={startEdit}
+               onRenew={state.renew}
                onRevoke={state.revoke}
                onDelete={state.remove}
             />

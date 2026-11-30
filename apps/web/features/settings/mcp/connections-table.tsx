@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import { Check, Pencil, Search, Trash2, X } from 'lucide-react';
+import { CalendarClock, Check, Pencil, Search, Trash2, X } from 'lucide-react';
 import { Button } from '@astryxdesign/core/Button';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Pagination } from '@astryxdesign/core/Pagination';
@@ -46,6 +46,7 @@ type Props = {
    enabled: boolean;
    createdId?: string;
    onEdit: (connection: McpConnection) => void;
+   onRenew: (id: string, expiresInDays: number) => Promise<boolean>;
    onRevoke: (id: string) => Promise<unknown>;
    onDelete: (id: string) => Promise<boolean>;
 };
@@ -70,6 +71,7 @@ export function ConnectionsTable({
    enabled,
    createdId,
    onEdit,
+   onRenew,
    onRevoke,
    onDelete,
 }: Props) {
@@ -80,6 +82,13 @@ export function ConnectionsTable({
    /** An inactive connection the trash icon deletes for good, after the dialog confirms. */
    /** VI: Kết nối không hoạt động mà biểu tượng thùng rác xoá hẳn, sau khi hộp thoại xác nhận. */
    const [deleteTarget, setDeleteTarget] = useState<McpConnection>();
+   /** The owner's unrevoked connection, active or expired, that the renew dialog extends. */
+   /** VI: Kết nối chưa thu hồi (còn hạn hoặc đã hết hạn) của chủ, mà hộp thoại gia hạn kéo dài. */
+   const [renewTarget, setRenewTarget] = useState<McpConnection>();
+   const [renewDays, setRenewDays] = useState('30');
+   const renewDaysValue = Number(renewDays);
+   const renewDaysValid =
+      Number.isInteger(renewDaysValue) && renewDaysValue >= 1 && renewDaysValue <= 90;
 
    const counts = useMemo(() => {
       const inactive = connections.filter(isInactive).length;
@@ -159,7 +168,7 @@ export function ConnectionsTable({
       {
          key: 'actions',
          header: <span className="sr-only">Actions</span>,
-         width: pixel(112),
+         width: pixel(144),
          align: 'end',
          renderCell: (connection) => {
             const inactive = isInactive(connection);
@@ -199,6 +208,21 @@ export function ConnectionsTable({
                         variant="ghost"
                         isDisabled={busy || !enabled}
                         onClick={() => onEdit(connection)}
+                     />
+                  )}
+                  {connection.ownedByCurrentUser && !connection.revokedAt && (
+                     <Button
+                        label={`Renew ${connection.name}`}
+                        tooltip="Renew expiry, keep the token"
+                        icon={<CalendarClock className="size-4" />}
+                        isIconOnly
+                        size="sm"
+                        variant="ghost"
+                        isDisabled={busy || !enabled}
+                        onClick={() => {
+                           setRenewDays('30');
+                           setRenewTarget(connection);
+                        }}
                      />
                   )}
                   <Button
@@ -281,6 +305,41 @@ export function ConnectionsTable({
                size="sm"
             />
          )}
+         <AlertDialog
+            open={Boolean(renewTarget)}
+            onOpenChange={(visible) => !visible && !busy && setRenewTarget(undefined)}
+         >
+            <AlertDialogContent>
+               <AlertDialogHeader>
+                  <AlertDialogTitle>Renew {renewTarget?.name}?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                     The connection expires the chosen number of days from now. Its token stays the
+                     same, so AI clients keep working without new configuration.
+                  </AlertDialogDescription>
+               </AlertDialogHeader>
+               <TextInput
+                  label="Expires in days (1–90)"
+                  value={renewDays}
+                  onChange={setRenewDays}
+                  width="100%"
+               />
+               <AlertDialogFooter>
+                  <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+                  <AlertDialogAction
+                     disabled={busy || !renewDaysValid}
+                     onClick={(event) => {
+                        event.preventDefault();
+                        if (renewTarget)
+                           void onRenew(renewTarget.id, renewDaysValue).then((renewed) => {
+                              if (renewed) setRenewTarget(undefined);
+                           });
+                     }}
+                  >
+                     {busy ? 'Renewing…' : 'Renew connection'}
+                  </AlertDialogAction>
+               </AlertDialogFooter>
+            </AlertDialogContent>
+         </AlertDialog>
          <AlertDialog
             open={Boolean(deleteTarget)}
             onOpenChange={(visible) => !visible && !busy && setDeleteTarget(undefined)}

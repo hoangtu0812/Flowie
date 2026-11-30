@@ -16,12 +16,14 @@ from .commands import (
     CREATE_INSERT_MCP_CONNECTIONS,
     DELETE_DELETE_MCP_CONNECTIONS,
     DELETE_INSERT_AUDIT_LOGS,
+    RENEW_INSERT_AUDIT_LOGS,
+    RENEW_UPDATE_MCP_CONNECTIONS,
     REVOKE_INSERT_AUDIT_LOGS,
     REVOKE_UPDATE_MCP_CONNECTIONS,
     UPDATE_INSERT_AUDIT_LOGS,
     UPDATE_UPDATE_MCP_CONNECTIONS,
 )
-from .contracts import ConnectionInput, ConnectionUpdateInput
+from .contracts import ConnectionInput, ConnectionUpdateInput, RenewInput
 from .domain import Principal
 from .queries import (
     AUTHENTICATE_SELECT_MCP_CONNECTIONS,
@@ -242,6 +244,47 @@ async def update(
             "connection": connection_id,
             "metadata": json.dumps({"connectionId": connection_id, **changes}),
             "now": utcnow(),
+        },
+    )
+    await db.commit()
+    return {**present(row), "ownedByCurrentUser": True}
+
+
+async def renew(
+    db: AsyncSession,
+    workspace_id: str,
+    user: dict,
+    connection_id: str,
+    payload: RenewInput,
+) -> dict:
+    await workspace_role(db, workspace_id, user["id"])
+    now = utcnow()
+    row = (
+        (
+            await db.execute(
+                RENEW_UPDATE_MCP_CONNECTIONS,
+                {
+                    "id": connection_id,
+                    "workspace": workspace_id,
+                    "user": user["id"],
+                    "expires": now + timedelta(days=payload.expiresInDays),
+                },
+            )
+        )
+        .mappings()
+        .first()
+    )
+    if not row:
+        raise ApiError(404, "Connection not found or revoked.", "Not Found")
+    await db.execute(
+        RENEW_INSERT_AUDIT_LOGS,
+        {
+            "id": cuid(),
+            "workspace": workspace_id,
+            "user": user["id"],
+            "connection": connection_id,
+            "metadata": json.dumps({"expiresInDays": payload.expiresInDays}),
+            "now": now,
         },
     )
     await db.commit()

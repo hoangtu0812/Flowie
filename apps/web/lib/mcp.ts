@@ -164,6 +164,22 @@ export function deleteMcpConnection(workspaceId: string, connectionId: string): 
    );
 }
 
+/** Moves the expiry to now + expiresInDays and keeps the token, even after it has expired. */
+export function renewMcpConnection(
+   workspaceId: string,
+   connectionId: string,
+   expiresInDays: number
+): Promise<McpConnection> {
+   return request(
+      `connections/${encodeURIComponent(connectionId)}/renew?workspaceId=${encodeURIComponent(workspaceId)}`,
+      {
+         method: 'POST',
+         headers: { 'Content-Type': 'application/json' },
+         body: JSON.stringify({ expiresInDays }),
+      }
+   );
+}
+
 export function updateMcpConnection(
    workspaceId: string,
    connectionId: string,

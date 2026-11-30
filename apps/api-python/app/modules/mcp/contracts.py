@@ -55,6 +55,10 @@ class ConnectionInput(ConnectionUpdateInput):
     expiresInDays: int = Field(default=30, ge=1, le=90)
 
 
+class RenewInput(StrictInput):
+    expiresInDays: int = Field(default=30, ge=1, le=90)
+
+
 class EmptyInput(StrictInput):
     pass
 
