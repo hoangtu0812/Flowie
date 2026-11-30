@@ -330,6 +330,13 @@ DEFINITIONS = (
         extra_scopes=("documents:read",),
     ),
     ToolDefinition(
+        "get_ui_map_guide",
+        "Read how to draw on the UI Map before building one from source code or drawing a prototype for a task: screen rules, the design kit, business states, and the step-by-step workflow for each job.",
+        c.EmptyInput,
+        "projects:read",
+        "ui_map_guide",
+    ),
+    ToolDefinition(
         "get_ui_canvas",
         "Read the UI Map canvas of a project repository (one canvas per repository from get_project_repositories): its screens with key, name, version, position, the keys they link to, and open task proposals. HTML is not included; read one screen with get_ui_screen.",
         ui.UiCanvasTool,
@@ -359,7 +366,7 @@ DEFINITIONS = (
     ),
     ToolDefinition(
         "upsert_ui_screens",
-        "Create or change up to 50 screens on a repository's UI Map canvas. With issueId (a task of the repository's project) each screen becomes that task's proposal: the canvas keeps its current version and the proposal is applied when the task is done; calling again for the same task replaces its proposal. Without issueId each screen becomes its next version at once; send expectedVersion (0 for a new screen) to refuse when someone changed it meanwhile (409 with currentVersion). Prototypes for a task always go with issueId. A screen is one self-contained HTML page (inline CSS/JS; scripts, styles and fonts only from cdn.jsdelivr.net, unpkg.com, cdnjs.cloudflare.com, cdn.tailwindcss.com or Google Fonts; no network calls, use mock data). Give each screen a stable `key`, usually its route such as /issues/[id]. An element with data-goto=\"<key>\" opens that screen in the UI Map player and is drawn as an arrow.",
+        "Create or change up to 50 screens on a repository's UI Map canvas; read get_ui_map_guide first. With issueId (a task of the repository's project) each screen becomes that task's proposal: the canvas keeps its current version and the proposal is applied when the task is done; calling again for the same task replaces its proposal. Without issueId each screen becomes its next version at once; send expectedVersion (0 for a new screen) to refuse when someone changed it meanwhile (409 with currentVersion). Prototypes for a task always go with issueId. Each screen is one self-contained HTML page that uses the repository's design kit; an element with data-goto=\"<key>\" opens that screen in the player and is drawn as an arrow.",
         ui.UpsertUiScreensTool,
         "documents:write",
         "upsert_ui_screens",

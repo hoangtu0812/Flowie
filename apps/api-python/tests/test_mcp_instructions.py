@@ -22,3 +22,13 @@ def test_custom_workflow_keeps_the_fixed_preamble():
     assert server_instructions("") == SERVER_INSTRUCTIONS
     custom = server_instructions("Only comment.")
     assert custom == INSTRUCTIONS_PREAMBLE + "\n\nOnly comment."
+
+
+def test_ui_map_guide_names_only_registered_tools():
+    from app.modules.ui_map.guide import UI_MAP_GUIDE
+
+    # Tool names have an underscore; field names in backticks (`key`, `head`) do not.
+    named = set(re.findall(r"`([a-z]+_[a-z_]+)`", UI_MAP_GUIDE))
+    assert {"get_ui_canvas", "get_ui_kit", "set_ui_kit", "upsert_ui_screens", "get_feature_docs"} <= named
+    assert named <= set(TOOLS), sorted(named - set(TOOLS))
+    assert "get_ui_map_guide" in re.findall(r"`([a-z_]+)`", SERVER_INSTRUCTIONS)

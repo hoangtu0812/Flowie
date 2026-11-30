@@ -2343,6 +2343,7 @@ class McpIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 )
             await db.commit()
         repository = repositories[self.project]
+        self.assertIn("## B. Prototype for a task", (await self.call("get_ui_map_guide"))["guide"])
         screens = [
             {"key": "/issues", "name": "Issues", "html": '<a data-goto="/settings">Settings</a>'},
             {"key": "/settings", "name": "Settings", "html": "<h1>Settings</h1>"},
