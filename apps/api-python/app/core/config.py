@@ -129,6 +129,10 @@ class Settings:
     # VI: MCP server của Flowie theo cách sandbox gọi tới: tên của API trên mạng sandbox,
     # VI: qua đúng một cổng mà firewall của host mở (docs/sandbox.md).
     sandbox_mcp_url: str = 'http://circle-api:4000/mcp/'
+    # The ui-renderer service that turns UI Map screens into PNGs (DTD-1128); empty turns it off.
+    # VI: Service ui-renderer chuyển màn hình UI Map thành PNG (DTD-1128); rỗng là tắt.
+    ui_renderer_url: str = ''
+    ui_renderer_token: str = ''
 
     @classmethod
     def from_environment(cls) -> Settings:
@@ -196,6 +200,8 @@ class Settings:
             sandbox_manager_token=getenv('SANDBOX_MANAGER_TOKEN', ''),
             sandbox_idle_minutes=int(getenv('SANDBOX_IDLE_MINUTES', '60')),
             sandbox_mcp_url=getenv('SANDBOX_MCP_URL', 'http://circle-api:4000/mcp/'),
+            ui_renderer_url=getenv('UI_RENDERER_URL', '').rstrip('/'),
+            ui_renderer_token=getenv('UI_RENDERER_TOKEN', ''),
         )
 
 

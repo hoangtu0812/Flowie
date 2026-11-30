@@ -358,6 +358,13 @@ DEFINITIONS = (
         "ui_screen",
     ),
     ToolDefinition(
+        "render_ui_screen",
+        "See a UI Map screen as people would: a PNG of the current version, an older version or a proposal (revisionId), with the design kit, at desktop (1280x800) or mobile (390x844) size, optionally the full page. Look at it after drawing or changing a screen to catch layout, spacing, overflow and colour problems the HTML does not show.",
+        ui.RenderUiScreenTool,
+        "projects:read",
+        "ui_render",
+    ),
+    ToolDefinition(
         "get_ui_flows",
         "Read a repository's business flows on the UI Map: each flow's key, name, description, FDS reference and ordered steps (screen key, action, role, condition, outcome). Read them before changing screens a flow passes through.",
         ui.UiFlowsTool,

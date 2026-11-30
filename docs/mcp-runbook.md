@@ -208,6 +208,9 @@ Per-workspace and per-tool aggregate budgets remain follow-up work.
    `delete_ui_screen`) work on a repository's screen canvas with `projects:read`
    and `documents:write`; a task's prototype stays a proposal until a person or
    the task's completion applies it.
+   `render_ui_screen` returns a PNG from the `ui-renderer` service (headless
+   Chromium in its own container, no secrets, no published port, pages limited
+   to the allowed CDNs); without the service it answers 503.
 2. The coding client reads the issue with `get_issue_context` and the
    repositories with `get_project_repositories`, then follows the workflow in
    the MCP instructions: `start_issue`, feature documents, code and a pull
