@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { connections, groups, tidy } from '../lib/ui-map-layout';
+import { connections, groupOf, groups, tidy } from '../lib/ui-map-layout';
 
 const card = (id: string, x: number, y: number, links: string[]) => ({
    id,
@@ -67,12 +67,9 @@ test('tabs of one page form a framed group without lines between the tabs', () =
       tab('assign', 800),
    ];
    const lines = connections(cards, 320, 240).map(({ from, to }) => `${from}>${to}`);
-   assert.deepEqual(lines.sort(), [
-      'assign>catalogue',
-      'general>catalogue',
-      'list>general',
-      'plan>catalogue',
-   ]);
+   // The three tabs all link to /catalogue, which draws one line from the group.
+   // VI: Cả ba tab đều link tới /catalogue, chỉ vẽ một đường từ nhóm.
+   assert.deepEqual(lines.sort(), ['general>catalogue', 'list>general']);
    assert.deepEqual(groups(cards, 320, 240), [
       {
          prefix: '/orders/[id]',
@@ -93,5 +90,33 @@ test('tabs of one page form a framed group without lines between the tabs', () =
          { x: 0, y: 360 },
          { x: 800, y: 360 },
       ]
+   );
+});
+
+test('query tabs and sub-pages of one page form a group with one line to each outside screen', () => {
+   const tabs = ['', '?tab=plan', '?tab=assets', '?tab=approval'].map(
+      (tab) => `/orders/[id]${tab}`
+   );
+   const cards = [
+      ...tabs.map((key, i) => ({
+         id: `tab${i}`,
+         key,
+         x: i * 400,
+         y: 400,
+         links: [...tabs, '/orders/[id]/assign', '/catalogue'],
+      })),
+      { id: 'assign', key: '/orders/[id]/assign', x: 0, y: 800, links: ['/orders/[id]'] },
+      { id: 'catalogue', key: '/catalogue', x: 0, y: 0, links: [] },
+      { id: 'list', key: '/orders', x: 400, y: 0, links: ['/orders/[id]'] },
+   ];
+   assert.deepEqual(
+      [...new Set(groupOf(cards).values())],
+      ['/orders/[id]'],
+      'the tabs, the page itself and its assign sub-page share one group'
+   );
+   assert.equal(groupOf(cards).get('assign'), '/orders/[id]');
+   assert.deepEqual(
+      connections(cards, 320, 240).map(({ from, to }) => `${from}>${to}`),
+      ['tab0>catalogue', 'list>tab0']
    );
 });

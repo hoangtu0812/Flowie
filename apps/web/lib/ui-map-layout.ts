@@ -15,30 +15,35 @@ export type Group = {
 };
 
 const GROUP_MIN = 3;
-const parentOf = (key: string) =>
-   key
-      .replace(/[#?].*$/, '')
-      .split('/')
-      .slice(0, -1)
-      .join('/');
+const pathOf = (key: string) => key.replace(/[#?].*$/, '');
+const parentOf = (path: string) => path.split('/').slice(0, -1).join('/');
 
 /**
- * Screens under the same parent route (at least three, such as the tabs /work-orders/[id]/general,
- * /work-orders/[id]/plan, ...) form one page: the canvas frames them together and leaves out the
- * tab switches between them, which would otherwise draw a line between every pair.
- * VI: Các màn hình cùng route cha (ít nhất ba, như các tab /work-orders/[id]/general,
- * VI: /work-orders/[id]/plan, ...) là một trang: canvas đóng khung chúng chung và bỏ các đường chuyển
- * VI: tab giữa chúng, vốn sẽ vẽ một đường giữa mọi cặp.
+ * Screens of one page form a group: the canvas frames them together and leaves out the tab
+ * switches between them, which would otherwise draw a line between every pair. A screen belongs
+ * to its own path when other screens share that path with another query or hash (the tabs
+ * /orders/[id]?tab=plan, /orders/[id]?tab=assets and /orders/[id] itself), otherwise to its parent
+ * route (the tabs /orders/[id]/plan, /orders/[id]/assets, or a sub-page /orders/[id]/assign). A
+ * group needs at least three screens.
+ * VI: Các màn hình của một trang tạo thành nhóm: canvas đóng khung chúng chung và bỏ các đường
+ * VI: chuyển tab giữa chúng, vốn sẽ vẽ một đường giữa mọi cặp. Màn hình thuộc chính đường dẫn của
+ * VI: nó khi có màn hình khác cùng đường dẫn nhưng khác query hay hash (các tab
+ * VI: /orders/[id]?tab=plan, /orders/[id]?tab=assets và chính /orders/[id]), ngược lại thuộc route
+ * VI: cha (các tab /orders/[id]/plan, /orders/[id]/assets, hay trang con /orders/[id]/assign). Nhóm
+ * VI: cần ít nhất ba màn hình.
  */
 export function groupOf(cards: Pick<CardBox, 'id' | 'key'>[]): Map<string, string> {
+   const paths = new Map<string, number>();
+   for (const card of cards) paths.set(pathOf(card.key), (paths.get(pathOf(card.key)) ?? 0) + 1);
    const members = new Map<string, string[]>();
    for (const card of cards) {
-      const parent = parentOf(card.key);
-      if (parent) members.set(parent, [...(members.get(parent) ?? []), card.id]);
+      const path = pathOf(card.key);
+      const page = (paths.get(path) ?? 0) > 1 ? path : parentOf(path);
+      if (page) members.set(page, [...(members.get(page) ?? []), card.id]);
    }
    const group = new Map<string, string>();
-   for (const [parent, ids] of members)
-      if (ids.length >= GROUP_MIN) for (const id of ids) group.set(id, parent);
+   for (const [page, ids] of members)
+      if (ids.length >= GROUP_MIN) for (const id of ids) group.set(id, page);
    return group;
 }
 
@@ -82,9 +87,13 @@ export function connections(cards: CardBox[], width: number, height: number): Co
          const to = byKey.get(key);
          if (!to || to.id === from.id) continue;
          if (group.get(to.id) && group.get(to.id) === group.get(from.id)) continue;
-         const reverse = pairs.get(`${to.id}>${from.id}`);
+         // Several screens of one group linking to the same screen draw one line between them.
+         // VI: Nhiều màn hình của một nhóm cùng link tới một màn hình thì chỉ vẽ một đường.
+         const end = (card: CardBox) => group.get(card.id) ?? card.id;
+         const reverse = pairs.get(`${end(to)}>${end(from)}`);
          if (reverse) reverse.both = true;
-         else pairs.set(`${from.id}>${to.id}`, { from, to, both: false });
+         else if (!pairs.has(`${end(from)}>${end(to)}`))
+            pairs.set(`${end(from)}>${end(to)}`, { from, to, both: false });
       }
    return [...pairs.entries()].map(([id, { from, to, both }]) => {
       const dx = to.x + width / 2 - (from.x + width / 2);
