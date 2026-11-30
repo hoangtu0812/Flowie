@@ -10,6 +10,7 @@ from ...core.errors import ApiError
 from ..attachments.tables import MAX_COLUMNS, MAX_ROWS, xlsx_sheets
 from ..teams.insights_api import hcm_today
 from ..ui_map import service as ui_map
+from ..ui_map.guide import UI_MAP_GUIDE
 from .pagination import CursorCodec, literal_search
 from .policy import AccessPolicy
 from .queries import (
@@ -144,6 +145,9 @@ class QueryService:
 
     async def ui_canvas(self, payload) -> dict:
         return await ui_map.canvas(self.policy, payload.repositoryId)
+
+    async def ui_map_guide(self, payload) -> dict:
+        return {"guide": UI_MAP_GUIDE}
 
     async def ui_kit(self, payload) -> dict:
         return await ui_map.kit(self.policy, payload.repositoryId)
