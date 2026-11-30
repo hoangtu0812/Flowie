@@ -6,6 +6,7 @@ import ProjectActivity from '@/features/projects/details/project-activity';
 import ProjectIssues from '@/features/projects/details/project-issues';
 import ProjectOverview from '@/features/projects/details/project-overview';
 import ProjectTimeline from '@/features/projects/details/project-timeline';
+import ProjectUiMap from '@/features/projects/details/project-ui-map';
 import {
    LiveProjectProvider,
    useLiveProjectData,
@@ -26,6 +27,7 @@ const VIEWS = {
    issues: ProjectIssues,
    timeline: ProjectTimeline,
    docs: ProjectDocs,
+   'ui-map': ProjectUiMap,
 } as const;
 
 type Resolved = { id: string; slug: string };

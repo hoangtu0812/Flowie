@@ -38,6 +38,7 @@ const PROJECT_TABS = [
    { label: 'Issues', segment: 'issues' },
    { label: 'Timeline', segment: 'timeline' },
    { label: 'Docs', segment: 'docs' },
+   { label: 'UI Map', segment: 'ui-map' },
 ];
 
 function ProjectTabs({ projectId }: { projectId: string }) {
