@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- UI Map groups the tabs of a page also when they differ only by `?tab=…`, takes the page's sub-pages (such as `/assign`) into the group, draws one line from a group to each screen outside it, and shows "Tidy up" in the toolbar instead of the bottom corner. Rebuild `web`; no migration. (#365)
+  VI: UI Map gom các tab của một trang cả khi chúng chỉ khác nhau ở `?tab=…`, đưa trang con của trang đó (như `/assign`) vào nhóm, chỉ vẽ một đường từ nhóm tới mỗi màn hình bên ngoài, và hiện "Tidy up" trên thanh công cụ thay vì ở góc dưới. Build lại `web`; không có migration. (#365)
 - The UI Map canvas is easier to read: tabs of one page sit together in a labelled frame without lines between them, two screens that link both ways share one double-headed arrow that leaves from the facing sides, lines stay faint until you point at a screen, proposal labels are lighter, and "Tidy up" lays the screens out on a compact grid. Rebuild `web`; no migration. (#364)
   VI: Canvas UI Map dễ nhìn hơn: các tab của cùng một trang nằm chung trong một khung có nhãn và không còn đường nối giữa chúng, hai màn hình link qua lại dùng chung một mũi tên hai đầu đi ra từ cạnh đối diện nhau, đường nối để mờ cho tới khi trỏ vào màn hình, nhãn đề xuất nhẹ hơn, và "Tidy up" xếp màn hình thành lưới gọn. Build lại `web`; không có migration. (#364)
 

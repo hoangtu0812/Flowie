@@ -61,6 +61,8 @@ const DEVICES = {
 } as const;
 type Device = keyof typeof DEVICES;
 const HEADER = 40;
+const cardHeight = (device: Device) =>
+   Math.round((DEVICES[device].height * DEVICES[device].card) / DEVICES[device].width) + HEADER;
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
    const workspace = await loadCurrentWorkspace();
@@ -109,6 +111,24 @@ export default function ProjectUiMap({ projectId }: { projectId: string }) {
    useEffect(() => {
       void sandboxEnabled().then(setSandbox);
    }, []);
+
+   // Lays the cards out on a compact grid, one row per page group, and saves the positions.
+   // VI: Xếp các thẻ thành lưới gọn, mỗi nhóm trang một hàng, và lưu vị trí.
+   const tidyUp = async () => {
+      if (!screens?.length) return;
+      const size = DEVICES[device];
+      const grid = tidy(screens, size.card, cardHeight(device));
+      setScreens((list) => list?.map((s) => ({ ...s, ...grid.get(s.id) })));
+      try {
+         for (const [id, position] of grid)
+            await call(`/ui-map/screens/${id}/position`, {
+               method: 'PATCH',
+               body: JSON.stringify(position),
+            });
+      } catch (error) {
+         toast.error((error as Error).message);
+      }
+   };
 
    // The agent reads the repository in the caller's sandbox and writes the kit and screens as them.
    // VI: Agent đọc repository trong sandbox của người gọi và ghi kit, màn hình thay họ.
@@ -188,10 +208,21 @@ export default function ProjectUiMap({ projectId }: { projectId: string }) {
                   </Button>
                ))}
             </div>
+            <Button
+               size="sm"
+               variant="ghost"
+               className="ml-auto"
+               disabled={!screens?.length}
+               title="Arrange the screens on a grid, one row per page"
+               onClick={() => void tidyUp()}
+            >
+               <LayoutGrid className="size-4" aria-hidden />
+               Tidy up
+            </Button>
             {sandbox && (
                <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                     <Button size="sm" variant="ghost" className="ml-auto">
+                     <Button size="sm" variant="ghost">
                         <RefreshCw className="size-4" aria-hidden />
                         Update from code
                      </Button>
@@ -206,12 +237,7 @@ export default function ProjectUiMap({ projectId }: { projectId: string }) {
                   </DropdownMenuContent>
                </DropdownMenu>
             )}
-            <Button
-               size="sm"
-               variant="ghost"
-               className={sandbox ? undefined : 'ml-auto'}
-               onClick={() => setKitOpen(true)}
-            >
+            <Button size="sm" variant="ghost" onClick={() => setKitOpen(true)}>
                Design kit {kitVersion > 0 && <Badge variant="outline">v{kitVersion}</Badge>}
             </Button>
             <div className="flex gap-1" role="group" aria-label="Screen size">
@@ -301,7 +327,7 @@ function Canvas({
 }) {
    const size = DEVICES[device];
    const scale = size.card / size.width;
-   const height = Math.round(size.height * scale) + HEADER;
+   const height = cardHeight(device);
    const [view, setView] = useState({ x: 40, y: 40, zoom: 1 });
    const drag = useRef<
       | { kind: 'pan'; startX: number; startY: number; x: number; y: number }
@@ -365,20 +391,6 @@ function Canvas({
    // Lines stay faint so the cards read first; hovering a card brings its own lines forward.
    // VI: Đường để mờ để thẻ được đọc trước; rê chuột vào thẻ thì các đường của thẻ đó nổi lên.
    const lit = (line: { from: string; to: string }) => focus === line.from || focus === line.to;
-
-   const tidyUp = async () => {
-      const grid = tidy(screens, size.card, height);
-      setScreens((list) => list?.map((s) => ({ ...s, ...grid.get(s.id) })));
-      try {
-         for (const [id, position] of grid)
-            await call(`/ui-map/screens/${id}/position`, {
-               method: 'PATCH',
-               body: JSON.stringify(position),
-            });
-      } catch (error) {
-         toast.error((error as Error).message);
-      }
-   };
 
    return (
       <div
@@ -525,15 +537,6 @@ function Canvas({
             ))}
          </div>
          <div className="absolute bottom-3 right-3 flex gap-1 rounded-md border bg-background p-1 shadow-sm">
-            <Button
-               size="icon"
-               variant="ghost"
-               aria-label="Tidy up"
-               title="Tidy up: arrange the screens on a grid"
-               onClick={() => void tidyUp()}
-            >
-               <LayoutGrid className="size-4" />
-            </Button>
             <Button size="icon" variant="ghost" aria-label="Zoom out" onClick={() => zoomBy(0.8)}>
                <Minus className="size-4" />
             </Button>
