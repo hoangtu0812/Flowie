@@ -6,6 +6,7 @@ from ..access.membership import manager
 from ..access.projects import team_write_role
 from ..agent_runs.api import locate_repository
 from ..attachments.api import delete_attachment_row
+from ..ui_map import service as ui_map
 from ..work_items import comments, documents, issues
 from ..work_items.commands import REORDER_LOCK, reorder_update_unnest_sql
 from ..work_items.contracts import (
@@ -32,6 +33,8 @@ from .queries import (
 )
 from .query_service import QueryService
 from .uploads import upload_link
+
+UI_MAP_WRITES = {"upsert_ui_screens", "discard_ui_proposal", "restore_ui_screen", "delete_ui_screen"}
 
 
 class CommandService:
@@ -98,6 +101,10 @@ class CommandService:
                 await self.link_target(payload)
         elif name == "upsert_feature_doc":
             self.target = await require_feature_project(self.policy, payload.issueId)
+        elif name in UI_MAP_WRITES:
+            # Access is checked by ui_map.service in execute(), with the row locked there.
+            # VI: Quyền được ui_map.service kiểm tra trong execute(), cùng lúc khoá dòng.
+            self.target = {}
         elif name == "configure_project_repository":
             # Same rule as the web settings: only workspace owners and admins configure
             # repositories, and the project must be inside this connection's grant.
@@ -373,6 +380,14 @@ class CommandService:
                     self.db,
                 )
             )["data"]
+        if name == "upsert_ui_screens":
+            return {"items": await ui_map.upsert_screens(self.policy, payload)}
+        if name == "discard_ui_proposal":
+            return await ui_map.discard_proposal(self.policy, payload.revisionId)
+        if name == "restore_ui_screen":
+            return await ui_map.restore(self.policy, payload.screenId, payload.version)
+        if name == "delete_ui_screen":
+            return await ui_map.delete(self.policy, payload.screenId)
         if name == "configure_project_repository":
             return await locate_repository(
                 self.db, self.principal.workspace_id, self.principal.user["id"], payload

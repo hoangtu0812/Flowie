@@ -2327,6 +2327,57 @@ class McpIntegrationTests(unittest.IsolatedAsyncioTestCase):
             await configure(**location, idempotencyKey="repo-member")
         self.assertEqual(raised.exception.status_code, 403)
 
+    async def test_ui_map_over_mcp(self):
+        # An agent proposes screens for a task, reads them back and withdraws one; a repository of
+        # a project outside the connection's grant stays hidden (DTD-1106).
+        # VI: Agent đề xuất màn hình cho task, đọc lại và rút một đề xuất; repository của dự án
+        # VI: ngoài phạm vi kết nối vẫn bị ẩn (DTD-1106).
+        repositories = {}
+        async with self.factory() as db:
+            for project in (self.project, self.other_project):
+                repositories[project] = cuid()
+                await db.execute(
+                    text("""INSERT INTO project_repositories(id,workspace_id,project_id,name,repository_url,base_branch)
+                    VALUES (:id,:w,:p,'web',:url,'main')"""),
+                    {"id": repositories[project], "w": self.workspace, "p": project, "url": f"https://example.test/{project}.git"},
+                )
+            await db.commit()
+        repository = repositories[self.project]
+        screens = [
+            {"key": "/issues", "name": "Issues", "html": '<a data-goto="/settings">Settings</a>'},
+            {"key": "/settings", "name": "Settings", "html": "<h1>Settings</h1>"},
+        ]
+        proposed = await self.call(
+            "upsert_ui_screens", repositoryId=repository, issueId=self.issue["identifier"],
+            changeSummary="New settings link", screens=screens, idempotencyKey="ui-propose",
+        )
+        self.assertEqual({item["status"] for item in proposed["data"]["items"]}, {"PROPOSED"})
+        replay = await self.call(
+            "upsert_ui_screens", repositoryId=repository, issueId=self.issue["identifier"],
+            changeSummary="New settings link", screens=screens, idempotencyKey="ui-propose",
+        )
+        self.assertEqual(replay["data"], proposed["data"])
+        canvas = await self.call("get_ui_canvas", repositoryId=repository)
+        by_key = {
+            screen["key"]: screen for screen in canvas["screens"]
+        }
+        self.assertEqual(by_key["/issues"]["version"], 0)
+        self.assertEqual(by_key["/issues"]["proposals"][0]["identifier"], self.issue["identifier"])
+        revision = by_key["/issues"]["proposals"][0]["revisionId"]
+        screen = await self.call("get_ui_screen", screenId=by_key["/issues"]["id"], revisionId=revision)
+        self.assertEqual((screen["html"], screen["links"]), (screens[0]["html"], ["/settings"]))
+        history = await self.call("list_ui_screen_revisions", screenId=by_key["/issues"]["id"])
+        self.assertEqual([item["status"] for item in history["items"]], ["PROPOSED"])
+        discarded = await self.call("discard_ui_proposal", revisionId=revision, idempotencyKey="ui-discard")
+        self.assertTrue(discarded["data"]["screenRemoved"])
+        for name, arguments in [
+            ("get_ui_canvas", {"repositoryId": repositories[self.other_project]}),
+            ("upsert_ui_screens", {"repositoryId": repositories[self.other_project], "screens": screens, "idempotencyKey": "ui-other"}),
+        ]:
+            with self.subTest(name=name), self.assertRaises(ApiError) as raised:
+                await self.call(name, **arguments)
+            self.assertEqual(raised.exception.status_code, 404)
+
     async def test_transactional_outbox_failure_retry_and_success(self):
         from unittest.mock import AsyncMock, patch
 

@@ -203,6 +203,11 @@ Per-workspace and per-tool aggregate budgets remain follow-up work.
    opt-in `repositories:write` scope (not in the Coding preset) and
    `projects:read`. Test commands and instructions are never written over MCP,
    because coding agents run and follow them.
+   UI Map tools (`get_ui_canvas`, `get_ui_screen`, `list_ui_screen_revisions`,
+   `upsert_ui_screens`, `discard_ui_proposal`, `restore_ui_screen`,
+   `delete_ui_screen`) work on a repository's screen canvas with `projects:read`
+   and `documents:write`; a task's prototype stays a proposal until a person or
+   the task's completion applies it.
 2. The coding client reads the issue with `get_issue_context` and the
    repositories with `get_project_repositories`, then follows the workflow in
    the MCP instructions: `start_issue`, feature documents, code and a pull

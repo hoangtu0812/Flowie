@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pydantic import Field
 
-from ..mcp.contracts import StrictInput
+from ..mcp.contracts import StrictInput, WriteInput
 
 
 class ScreenInput(StrictInput):
@@ -31,3 +31,36 @@ class UpsertScreensInput(StrictInput):
 class PositionInput(StrictInput):
     x: float
     y: float
+
+
+# MCP tool inputs (DTD-1106). Writes carry an idempotency key like every MCP write.
+# VI: Input của tool MCP (DTD-1106). Lệnh ghi mang idempotency key như mọi lệnh ghi MCP.
+class UiCanvasTool(StrictInput):
+    repositoryId: str = Field(min_length=1, max_length=100)
+
+
+class UiScreenTool(StrictInput):
+    screenId: str = Field(min_length=1, max_length=100)
+    version: int | None = Field(default=None, ge=1)
+    revisionId: str | None = Field(default=None, min_length=1, max_length=100)
+
+
+class UiScreenRevisionsTool(StrictInput):
+    screenId: str = Field(min_length=1, max_length=100)
+
+
+class UpsertUiScreensTool(WriteInput, UpsertScreensInput):
+    pass
+
+
+class RestoreUiScreenTool(WriteInput):
+    screenId: str = Field(min_length=1, max_length=100)
+    version: int = Field(ge=1)
+
+
+class DeleteUiScreenTool(WriteInput):
+    screenId: str = Field(min_length=1, max_length=100)
+
+
+class DiscardUiProposalTool(WriteInput):
+    revisionId: str = Field(min_length=1, max_length=100)
