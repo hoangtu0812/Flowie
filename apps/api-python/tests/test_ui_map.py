@@ -10,6 +10,7 @@ from app.core.identifiers import cuid
 from app.modules.mcp.domain import Principal
 from app.modules.mcp.policy import AccessPolicy
 from app.modules.ui_map import service
+from app.modules.ui_map.checks import check_screens
 from app.modules.ui_map.contracts import KitInput, UpsertScreensInput
 from app.modules.work_items.contracts import UpdateIssueInput
 from app.modules.work_items.issues import update_issue
@@ -167,6 +168,32 @@ async def verify():
             assert (kit["version"], kit["components"]) == (2, "<button class=btn>OK</button>")
             assert await service.kit_head(db, repo) == "<style>.btn{color:red}</style>"
             assert (await service.canvas(lead, repo))["kitVersion"] == 2
+
+            # The check finds a broken link, hand-written colours once a kit exists, a missing spec,
+            # and an FDS acceptance criterion that no screen cites until a spec rule does.
+            # VI: Kiểm tra phát hiện liên kết hỏng, màu viết tay khi đã có kit, thiếu spec, và tiêu
+            # VI: chí chấp nhận trong FDS chưa màn hình nào nêu cho tới khi có quy tắc trích dẫn.
+            fds = cuid()
+            await db.execute(text("""INSERT INTO documents(id,workspace_id,team_id,title,content,doc_type,created_by,updated_by,created_at,updated_at)
+                VALUES (:id,:w,:t,'FDS · Issues',:content,'FDS',:u,:u,:now,:now)"""),
+                {"id": fds, "w": ws, "t": team, "u": owner["id"], "now": now,
+                 "content": "## Tiêu chí chấp nhận\n- Archived issues are hidden.\n"})
+            await db.execute(text("INSERT INTO document_links(id,document_id,workspace_id,issue_id) VALUES (:id,:d,:w,:i)"),
+                             {"id": cuid(), "d": fds, "w": ws, "i": stray})
+            await db.execute(text("UPDATE issues SET project_id=:p WHERE id=:i"), {"p": project, "i": stray})
+            await service.upsert_screens(lead, UpsertScreensInput(repositoryId=repo, issueId="UIM-2", screens=[
+                {"key": "/reports", "name": "Reports", "html": '<p style="color:#ff0000">x</p><a data-goto="/nowhere">go</a>'},
+            ]))
+            report = await check_screens(policy(viewer), repo, "UIM-2")
+            codes = {(f["screen"], f["code"]) for f in report["findings"]}
+            assert report["checked"] == ["/reports"]
+            assert {("/reports", "broken_link"), ("/reports", "raw_color"), ("/reports", "spec_purpose"),
+                    ("", "criterion_missing")} <= codes
+            await service.upsert_screens(lead, UpsertScreensInput(repositoryId=repo, issueId="UIM-2", screens=[
+                {"key": "/reports", "name": "Reports", "html": '<p class="muted">x</p><a data-goto="/issues">go</a>',
+                 "spec": {"purpose": "Report", "rules": [{"rule": "Hide archived", "criterion": "archived issues are HIDDEN"}]}},
+            ]))
+            assert (await check_screens(lead, repo, "UIM-2"))["findings"] == []
 
             await service.move(lead, screen_id, 10, 20)
             await status(403, service.delete(policy(viewer), screen_id))

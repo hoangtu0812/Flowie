@@ -358,6 +358,14 @@ DEFINITIONS = (
         "ui_screen",
     ),
     ToolDefinition(
+        "check_ui_screens",
+        "Check UI Map screens before proposing them. With issueId it checks that task's proposals as they would look once applied, and that every acceptance criterion of the task's FDS is cited by a screen's spec rule (`criterion`); without it, the repository's current screens. Findings: broken_link and criterion_missing are errors to fix; raw_color (colours outside the design kit), network (calls the sandbox blocks), spec_purpose and spec_rules (missing spec) and no_kit are warnings.",
+        ui.CheckUiScreensTool,
+        "projects:read",
+        "ui_check",
+        extra_scopes=("documents:read",),
+    ),
+    ToolDefinition(
         "list_ui_screen_revisions",
         "List a UI Map screen's versions and open proposals, newest first, with the task, author and change summary of each; HTML is not included.",
         ui.UiScreenRevisionsTool,

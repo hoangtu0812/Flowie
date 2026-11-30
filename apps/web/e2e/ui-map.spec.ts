@@ -149,6 +149,9 @@ test('a task shows its UI Map proposals and applies them', async ({ page, contex
       const panel = page.getByRole('region', { name: 'Prototype' });
       await expect(panel.getByText('Synthetic inbox')).toBeVisible();
       await expect(panel.getByText('Synthetic redesign')).toBeVisible();
+      await expect(panel.getByRole('list', { name: 'Prototype check' })).toContainText(
+         'The spec has no purpose.'
+      );
       await expect(
          panel.frameLocator('iframe[title="Synthetic inbox · After"]').getByRole('heading', {
             name: 'Inbox draft',

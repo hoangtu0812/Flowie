@@ -83,6 +83,11 @@ class UiScreenTool(StrictInput):
     revisionId: str | None = Field(default=None, min_length=1, max_length=100)
 
 
+class CheckUiScreensTool(StrictInput):
+    repositoryId: str = Field(min_length=1, max_length=100)
+    issueId: str | None = Field(default=None, min_length=1, max_length=100)
+
+
 class UiScreenRevisionsTool(StrictInput):
     screenId: str = Field(min_length=1, max_length=100)
 

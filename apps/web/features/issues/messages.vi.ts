@@ -1,5 +1,6 @@
 export const messages = {
    'Prototype': 'Prototype',
+   'Prototype check': 'Kiểm tra prototype',
    'Open UI Map': 'Mở UI Map',
    'These screens become the new versions when the task is done.':
       'Các màn hình này thành version mới khi task hoàn thành.',

@@ -2370,6 +2370,10 @@ class McpIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("html", screen)
         both = await self.call("get_ui_screen", screenId=by_key["/issues"]["id"], revisionId=revision, view="both")
         self.assertEqual(both["html"], screens[0]["html"])
+        report = await self.call("check_ui_screens", repositoryId=repository, issueId=self.issue["identifier"])
+        self.assertEqual(sorted(report["checked"]), ["/issues", "/settings"])
+        self.assertIn(("/issues", "spec_purpose"), {(f["screen"], f["code"]) for f in report["findings"]})
+        self.assertEqual(report["errors"], 0)
         history = await self.call("list_ui_screen_revisions", screenId=by_key["/issues"]["id"])
         self.assertEqual([item["status"] for item in history["items"]], ["PROPOSED"])
         kit = await self.call(
