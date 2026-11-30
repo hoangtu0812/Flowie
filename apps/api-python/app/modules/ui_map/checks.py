@@ -92,6 +92,12 @@ async def check_screens(policy: AccessPolicy, repository_id: str, issue_id: str 
             add(key, "warning", "spec_purpose", "The spec has no purpose.")
         if not spec.get("rules"):
             add(key, "warning", "spec_rules", "The spec lists no business rules.")
+    # Every step of every flow must land on a screen of the canvas or of the task's proposals.
+    # VI: Mọi bước của mọi luồng phải rơi vào một màn hình của canvas hoặc đề xuất của task.
+    for flow in await service.flows(policy, repository_id):
+        for number, step in enumerate(flow["steps"], 1):
+            if step["screen"] not in screens and not any(s["key"] == step["screen"] for s in canvas["screens"]):
+                add("", "error", "flow_screen", f'Flow "{flow["key"]}" step {number} opens "{step["screen"]}", which is not a screen on this canvas.')
     if issue:
         shown = {_norm(rule.get("criterion") or "") for s in screens.values() for rule in (s.get("spec") or {}).get("rules", [])}
         rows = (await policy.db.execute(linked_fds_sql(policy), {**policy.params, "issue": issue["id"]})).mappings()

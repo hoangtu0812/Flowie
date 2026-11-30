@@ -2384,6 +2384,23 @@ class McpIntegrationTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ApiError) as stale:
             await self.call("set_ui_kit", repositoryId=repository, head="y", expectedVersion=0, idempotencyKey="ui-kit-stale")
         self.assertEqual((stale.exception.status_code, stale.exception.details["currentVersion"]), (409, 1))
+        async def write_flow(**arguments):
+            # `name` is a tool argument here, so it cannot go through self.call(name, ...).
+            # VI: `name` là tham số của tool, nên không đi qua self.call(name, ...) được.
+            return await self.application.call(self.principal, "upsert_ui_flow", arguments)
+
+        flow = await write_flow(
+            repositoryId=repository, key="settings", name="Open settings", expectedVersion=0,
+            steps=[{"screen": "/issues", "action": "Click Settings"}, {"screen": "/settings", "action": "Read"}],
+            idempotencyKey="ui-flow-create",
+        )
+        self.assertEqual(flow["data"]["version"], 1)
+        self.assertEqual([f["key"] for f in (await self.call("get_ui_flows", repositoryId=repository))["items"]], ["settings"])
+        with self.assertRaises(ApiError) as stale_flow:
+            await write_flow(repositoryId=repository, key="settings", name="x", expectedVersion=0,
+                             steps=[{"screen": "/issues", "action": "x"}], idempotencyKey="ui-flow-stale")
+        self.assertEqual(stale_flow.exception.status_code, 409)
+        await self.call("delete_ui_flow", repositoryId=repository, key="settings", idempotencyKey="ui-flow-delete")
         discarded = await self.call("discard_ui_proposal", revisionId=revision, idempotencyKey="ui-discard")
         self.assertTrue(discarded["data"]["screenRemoved"])
         for name, arguments in [

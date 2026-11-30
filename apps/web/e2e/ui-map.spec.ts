@@ -215,3 +215,78 @@ test('Update from code opens the UI Map session in the sandbox', async ({ page, 
       await context.request.delete(`${api}/agent-runs/repositories/${repositoryId}?${query}`);
    }
 });
+
+// A flow numbers its steps on the canvas and plays them in order in the player (DTD-1125).
+// VI: Luồng đánh số các bước trên canvas và chạy lần lượt trong trình chạy thử (DTD-1125).
+test('a business flow shows its steps and plays them in order', async ({ page, context }) => {
+   test.setTimeout(90000);
+   await page.goto('/auth/login');
+   await page.getByLabel('Email', { exact: true }).fill(fixture.email);
+   await page.getByLabel('Password', { exact: true }).fill(fixture.password);
+   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+   await expect(page).toHaveURL(new RegExp(`/${fixture.slug}/`));
+
+   const query = `workspaceId=${fixture.workspace_id}`;
+   const suffix = Date.now().toString(36);
+   const repository = await context.request.post(`${api}/agent-runs/repositories?${query}`, {
+      data: {
+         projectId: fixture.projectId,
+         name: `UI flow ${suffix}`,
+         repositoryUrl: `https://example.test/ui-flow-${suffix}.git`,
+         baseBranch: 'main',
+      },
+   });
+   expect(repository.ok(), await repository.text()).toBeTruthy();
+   const repositoryId = (await repository.json()).data.id;
+   try {
+      const screens = await context.request.post(`${api}/ui-map/screens?${query}`, {
+         data: {
+            repositoryId,
+            screens: [
+               { key: '/orders', name: 'Synthetic orders', html: '<h1>Orders</h1>' },
+               { key: '/orders/[id]', name: 'Synthetic order', html: '<h1>Order</h1>' },
+            ],
+         },
+      });
+      expect(screens.ok(), await screens.text()).toBeTruthy();
+      const flow = await context.request.post(`${api}/ui-map/flows?${query}`, {
+         data: {
+            repositoryId,
+            key: 'approve',
+            name: 'Synthetic approval',
+            expectedVersion: 0,
+            steps: [
+               { screen: '/orders', action: 'Open the order', role: 'Planner' },
+               {
+                  screen: '/orders/[id]',
+                  action: 'Approve',
+                  role: 'Supervisor',
+                  condition: 'All tasks planned',
+                  outcome: 'Status Approved',
+               },
+            ],
+         },
+      });
+      expect(flow.ok(), await flow.text()).toBeTruthy();
+
+      await page.goto(`/${fixture.slug}/project/${fixture.projectId}/ui-map`);
+      await page.getByRole('tab', { name: `UI flow ${suffix}` }).click();
+      await page.getByRole('button', { name: 'Flows (1)' }).click();
+      await page.getByRole('menuitem', { name: /Synthetic approval/ }).click();
+      await expect(page.getByLabel('Step 2')).toBeVisible();
+      await page
+         .getByRole('region', { name: 'Flow' })
+         .getByRole('button', { name: 'Play flow' })
+         .click();
+      const dialog = page.getByRole('dialog');
+      const bar = dialog.getByRole('region', { name: 'Flow step' });
+      await expect(bar).toContainText('Step 1/2');
+      await expect(dialog.getByRole('heading', { name: /Synthetic orders/ })).toBeVisible();
+      await bar.getByRole('button', { name: 'Next step' }).click();
+      await expect(bar).toContainText('Step 2/2');
+      await expect(bar).toContainText('If: All tasks planned');
+      await expect(dialog.getByRole('heading', { name: /Synthetic order\b/ })).toBeVisible();
+   } finally {
+      await context.request.delete(`${api}/agent-runs/repositories/${repositoryId}?${query}`);
+   }
+});
