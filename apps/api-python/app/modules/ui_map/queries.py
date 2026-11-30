@@ -103,3 +103,17 @@ def linked_fds_sql(policy) -> TextClause:
     VI: Các FDS liên kết với task mà người gọi đọc được (DTD-1124)."""
     return text(f"""SELECT d.title,d.content FROM document_links dl JOIN documents d ON d.id=dl.document_id
         WHERE dl.issue_id=:issue AND d.doc_type='FDS' AND {policy.document_clause("d")} ORDER BY d.title""")
+
+FLOWS_SELECT = text("""SELECT f.id,f.key,f.name,f.description,f.fds_ref AS "fdsRef",f.steps,f.version,
+    f.updated_at AS "updatedAt",i.identifier AS "issueIdentifier"
+    FROM ui_flows f LEFT JOIN issues i ON i.id=f.issue_id WHERE f.repository_id=:repository ORDER BY f.name,f.key""")
+
+FLOW_LOCK = text("SELECT id,version FROM ui_flows WHERE repository_id=:repository AND key=:key FOR UPDATE")
+
+FLOW_INSERT = text("""INSERT INTO ui_flows(id,workspace_id,repository_id,key,name,description,fds_ref,steps,issue_id,updated_by)
+    VALUES (:id,:workspace,:repository,:key,:name,:description,:fds,CAST(:steps AS jsonb),:issue,:actor)""")
+
+FLOW_UPDATE = text("""UPDATE ui_flows SET name=:name,description=:description,fds_ref=:fds,steps=CAST(:steps AS jsonb),
+    issue_id=:issue,updated_by=:actor,updated_at=:now,version=version+1 WHERE id=:id RETURNING version""")
+
+FLOW_DELETE = text("DELETE FROM ui_flows WHERE repository_id=:repository AND key=:key RETURNING id")

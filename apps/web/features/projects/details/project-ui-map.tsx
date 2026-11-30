@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LayoutGrid, Maximize2, Minus, Plus, RefreshCw } from 'lucide-react';
+import { LayoutGrid, Maximize2, Minus, Play, Plus, RefreshCw, Route } from 'lucide-react';
 import { useParams, useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
@@ -51,6 +51,26 @@ type Revision = {
    issueIdentifier: string | null;
    issueTitle: string | null;
 };
+type FlowStep = {
+   screen: string;
+   action: string;
+   role?: string;
+   condition?: string;
+   outcome?: string;
+};
+type Flow = {
+   id: string;
+   key: string;
+   name: string;
+   description: string;
+   fdsRef: string;
+   steps: FlowStep[];
+   version: number;
+   issueIdentifier: string | null;
+};
+/** A flow being played: which flow and which step is on show. VI: Luồng đang chạy và bước đang xem. */
+type Playing = { flow: Flow; step: number };
+
 type Spec = {
    purpose?: string;
    roles?: string[];
@@ -112,6 +132,10 @@ export default function ProjectUiMap({ projectId }: { projectId: string }) {
    const [selection, setSelection] = useState<Selection | null>(null);
    const [kitVersion, setKitVersion] = useState(0);
    const [kitOpen, setKitOpen] = useState(false);
+   const [flows, setFlows] = useState<Flow[]>([]);
+   const [flowKey, setFlowKey] = useState<string | null>(null);
+   const [playing, setPlaying] = useState<Playing | null>(null);
+   const flow = flows.find((f) => f.key === flowKey);
    const [sandbox, setSandbox] = useState(false);
    const { orgId } = useParams<{ orgId: string }>();
    const router = useRouter();
@@ -178,6 +202,7 @@ export default function ProjectUiMap({ projectId }: { projectId: string }) {
          );
          setScreens(canvas.screens);
          setKitVersion(canvas.kitVersion);
+         setFlows(await call<Flow[]>(`/ui-map/repositories/${repositoryId}/flows`));
       } catch (error) {
          toast.error((error as Error).message);
       }
@@ -185,8 +210,18 @@ export default function ProjectUiMap({ projectId }: { projectId: string }) {
 
    useEffect(() => {
       setScreens(undefined);
+      setFlowKey(null);
       void reload();
    }, [reload]);
+
+   // Playing a flow opens the player on each step's screen in turn.
+   // VI: Chạy một luồng mở trình chạy thử lần lượt ở màn hình của từng bước.
+   const playStep = (next: Playing | null) => {
+      setPlaying(next);
+      const target = next && screens?.find((s) => s.key === next.flow.steps[next.step]?.screen);
+      if (next && !target) toast.message(`Step ${next.step + 1} has no screen on this canvas.`);
+      setSelection(target ? { screenId: target.id } : null);
+   };
 
    if (repositories === undefined)
       return <div className="p-6 text-sm text-muted-foreground">Loading…</div>;
@@ -216,10 +251,35 @@ export default function ProjectUiMap({ projectId }: { projectId: string }) {
                   </Button>
                ))}
             </div>
+            {flows.length > 0 && (
+               <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                     <Button size="sm" variant={flow ? 'secondary' : 'ghost'} className="ml-auto">
+                        <Route className="size-4" aria-hidden />
+                        {flow ? flow.name : `Flows (${flows.length})`}
+                     </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                     {flows.map((item) => (
+                        <DropdownMenuItem key={item.key} onSelect={() => setFlowKey(item.key)}>
+                           {item.name}
+                           <span className="ml-auto pl-3 text-xs text-muted-foreground">
+                              {item.steps.length} steps
+                           </span>
+                        </DropdownMenuItem>
+                     ))}
+                     {flow && (
+                        <DropdownMenuItem onSelect={() => setFlowKey(null)}>
+                           Hide flow
+                        </DropdownMenuItem>
+                     )}
+                  </DropdownMenuContent>
+               </DropdownMenu>
+            )}
             <Button
                size="sm"
                variant="ghost"
-               className="ml-auto"
+               className={flows.length ? undefined : 'ml-auto'}
                disabled={!screens?.length}
                title="Arrange the screens on a grid, one row per page"
                onClick={() => void tidyUp()}
@@ -262,6 +322,23 @@ export default function ProjectUiMap({ projectId }: { projectId: string }) {
                ))}
             </div>
          </div>
+         {flow && (
+            <div
+               role="region"
+               aria-label="Flow"
+               className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-primary/5 px-4 py-2 text-sm"
+            >
+               <span className="font-medium">{flow.name}</span>
+               {flow.description && (
+                  <span className="text-muted-foreground">{flow.description}</span>
+               )}
+               {flow.fdsRef && <span className="text-xs text-muted-foreground">{flow.fdsRef}</span>}
+               <Button size="sm" className="ml-auto" onClick={() => playStep({ flow, step: 0 })}>
+                  <Play className="size-4" aria-hidden />
+                  Play flow
+               </Button>
+            </div>
+         )}
          {screens === undefined || !workspaceId ? (
             <div className="p-6 text-sm text-muted-foreground">Loading…</div>
          ) : !screens.length ? (
@@ -277,7 +354,11 @@ export default function ProjectUiMap({ projectId }: { projectId: string }) {
                device={device}
                workspaceId={workspaceId}
                kitVersion={kitVersion}
-               onOpen={(screenId) => setSelection({ screenId })}
+               flow={flow}
+               onOpen={(screenId) => {
+                  setPlaying(null);
+                  setSelection({ screenId });
+               }}
             />
          )}
          {selection && screens && workspaceId && (
@@ -289,6 +370,8 @@ export default function ProjectUiMap({ projectId }: { projectId: string }) {
                workspaceId={workspaceId}
                kitVersion={kitVersion}
                reload={reload}
+               playing={playing}
+               playStep={playStep}
             />
          )}
          {kitOpen && workspaceId && repositoryId && (
@@ -324,6 +407,7 @@ function Canvas({
    device,
    workspaceId,
    kitVersion,
+   flow,
    onOpen,
 }: {
    screens: Screen[];
@@ -331,6 +415,7 @@ function Canvas({
    device: Device;
    workspaceId: string;
    kitVersion: number;
+   flow?: Flow;
    onOpen: (screenId: string) => void;
 }) {
    const size = DEVICES[device];
@@ -399,6 +484,28 @@ function Canvas({
    // Lines stay faint so the cards read first; hovering a card brings its own lines forward.
    // VI: Đường để mờ để thẻ được đọc trước; rê chuột vào thẻ thì các đường của thẻ đó nổi lên.
    const lit = (line: { from: string; to: string }) => focus === line.from || focus === line.to;
+   // A shown flow dims the other screens, numbers its steps and draws its path in order.
+   // VI: Luồng đang hiện làm mờ các màn hình khác, đánh số các bước và vẽ đường theo thứ tự.
+   const byKey = new Map(cards.map((card) => [card.key, card]));
+   const stepsOf = new Map<string, number[]>();
+   flow?.steps.forEach((step, index) => {
+      const card = byKey.get(step.screen);
+      if (card) stepsOf.set(card.id, [...(stepsOf.get(card.id) ?? []), index + 1]);
+   });
+   const flowPath = (flow?.steps ?? []).flatMap((step, index) => {
+      const from = byKey.get(step.screen);
+      const to = byKey.get(flow?.steps[index + 1]?.screen ?? '');
+      if (!from || !to || from.id === to.id) return [];
+      const [line] = connections(
+         [
+            { ...from, key: 'a', links: ['b'] },
+            { ...to, key: 'b', links: [] },
+         ],
+         size.card,
+         height
+      );
+      return line ? [{ id: `${index}`, d: line.d }] : [];
+   });
 
    return (
       <div
@@ -452,6 +559,16 @@ function Canvas({
                      <path d="M0,0 L10,5 L0,10 z" className="fill-muted-foreground" />
                   </marker>
                </defs>
+               {flowPath.map((line) => (
+                  <path
+                     key={`flow-${line.id}`}
+                     d={line.d}
+                     className="fill-none stroke-primary"
+                     strokeWidth={3}
+                     strokeDasharray="8 6"
+                     markerEnd="url(#ui-map-arrow)"
+                  />
+               ))}
                {[...lines]
                   .sort((a, b) => Number(lit(a)) - Number(lit(b)))
                   .map((line) => (
@@ -477,7 +594,9 @@ function Canvas({
                   key={screen.id}
                   className={cn(
                      'pointer-events-auto absolute overflow-hidden rounded-lg border bg-background shadow-sm',
-                     focus === screen.id && 'ring-2 ring-primary'
+                     focus === screen.id && 'ring-2 ring-primary',
+                     flow && !stepsOf.has(screen.id) && 'opacity-30',
+                     flow && stepsOf.has(screen.id) && 'ring-2 ring-primary'
                   )}
                   style={{ left: screen.x, top: screen.y, width: size.card, height }}
                   onPointerEnter={() => setFocus(screen.id)}
@@ -507,6 +626,15 @@ function Canvas({
                      onPointerUp={onPointerUp}
                      onKeyDown={(event) => event.key === 'Enter' && onOpen(screen.id)}
                   >
+                     {stepsOf.get(screen.id)?.map((number) => (
+                        <span
+                           key={number}
+                           className="grid size-5 shrink-0 place-items-center rounded-full bg-primary text-[11px] text-primary-foreground"
+                           aria-label={`Step ${number}`}
+                        >
+                           {number}
+                        </span>
+                     ))}
                      <span className="min-w-0 flex-1 truncate font-medium">{screen.name}</span>
                      {screen.version > 0 && (
                         <span className="shrink-0 text-muted-foreground">v{screen.version}</span>
@@ -572,6 +700,8 @@ function Player({
    workspaceId,
    kitVersion,
    reload,
+   playing,
+   playStep,
 }: {
    screens: Screen[];
    selection: Selection;
@@ -580,6 +710,8 @@ function Player({
    workspaceId: string;
    kitVersion: number;
    reload: () => Promise<void>;
+   playing: Playing | null;
+   playStep: (next: Playing | null) => void;
 }) {
    const frame = useRef<HTMLIFrameElement>(null);
    const [revisions, setRevisions] = useState<Revision[]>();
@@ -648,9 +780,17 @@ function Player({
    };
 
    return (
-      <Dialog open onOpenChange={(open) => !open && setSelection(null)}>
+      <Dialog
+         open
+         onOpenChange={(open) => {
+            if (open) return;
+            setSelection(null);
+            if (playing) playStep(null);
+         }}
+      >
          <DialogContent className="flex max-h-[92vh] flex-col sm:max-w-[min(96vw,1500px)]">
             <DialogHeader>
+               {playing && <FlowStepBar playing={playing} playStep={playStep} />}
                <DialogTitle className="truncate">
                   {screen.name}{' '}
                   <span className="font-normal text-muted-foreground">{screen.key}</span>
@@ -861,5 +1001,50 @@ function SpecPanel({ spec }: { spec: Spec }) {
             </div>
          ) : null}
       </section>
+   );
+}
+
+function FlowStepBar({
+   playing,
+   playStep,
+}: {
+   playing: Playing;
+   playStep: (next: Playing | null) => void;
+}) {
+   const { flow, step } = playing;
+   const current = flow.steps[step];
+   return (
+      <div
+         role="region"
+         aria-label="Flow step"
+         className="flex flex-wrap items-center gap-2 rounded-md bg-primary/5 p-2 text-sm"
+      >
+         <span className="font-medium">
+            {flow.name} · Step {step + 1}/{flow.steps.length}
+         </span>
+         <span>{current.action}</span>
+         {current.role && <Badge variant="outline">{current.role}</Badge>}
+         {current.condition && (
+            <span className="text-muted-foreground">If: {current.condition}</span>
+         )}
+         {current.outcome && <span className="text-muted-foreground">→ {current.outcome}</span>}
+         <span className="ml-auto flex gap-1">
+            <Button
+               size="sm"
+               variant="ghost"
+               disabled={step === 0}
+               onClick={() => playStep({ flow, step: step - 1 })}
+            >
+               Previous
+            </Button>
+            <Button
+               size="sm"
+               disabled={step === flow.steps.length - 1}
+               onClick={() => playStep({ flow, step: step + 1 })}
+            >
+               Next step
+            </Button>
+         </span>
+      </div>
    );
 }

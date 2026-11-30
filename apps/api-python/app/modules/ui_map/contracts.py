@@ -63,6 +63,30 @@ class KitInput(StrictInput):
     expectedVersion: int = Field(ge=0)
 
 
+class FlowStep(StrictInput):
+    screen: str = Field(min_length=1, max_length=200)
+    action: str = Field(min_length=1, max_length=500)
+    role: str | None = Field(default=None, max_length=200)
+    condition: str | None = Field(default=None, max_length=500)
+    outcome: str | None = Field(default=None, max_length=500)
+
+
+class FlowInput(StrictInput):
+    """A business flow over a repository's screens, written whole. `expectedVersion` (0 for a new
+    flow) refuses with 409 when someone changed it meanwhile; `issueId` records the task behind it.
+    VI: Luồng nghiệp vụ qua các màn hình của repository, ghi nguyên luồng. `expectedVersion` (0 cho
+    VI: luồng mới) trả 409 khi người khác đã sửa; `issueId` ghi lại task đứng sau thay đổi."""
+
+    repositoryId: str = Field(min_length=1, max_length=100)
+    key: str = Field(min_length=1, max_length=100, pattern=r"^[a-z0-9][a-z0-9-]*$")
+    name: str = Field(min_length=1, max_length=200)
+    description: str = Field(default="", max_length=2000)
+    fdsRef: str = Field(default="", max_length=300)
+    steps: list[FlowStep] = Field(min_length=1, max_length=50)
+    issueId: str | None = Field(default=None, min_length=1, max_length=100)
+    expectedVersion: int = Field(ge=0)
+
+
 class PositionInput(StrictInput):
     x: float
     y: float
@@ -86,6 +110,19 @@ class UiScreenTool(StrictInput):
 class CheckUiScreensTool(StrictInput):
     repositoryId: str = Field(min_length=1, max_length=100)
     issueId: str | None = Field(default=None, min_length=1, max_length=100)
+
+
+class UiFlowsTool(StrictInput):
+    repositoryId: str = Field(min_length=1, max_length=100)
+
+
+class UpsertUiFlowTool(WriteInput, FlowInput):
+    pass
+
+
+class DeleteUiFlowTool(WriteInput):
+    repositoryId: str = Field(min_length=1, max_length=100)
+    key: str = Field(min_length=1, max_length=100)
 
 
 class UiScreenRevisionsTool(StrictInput):

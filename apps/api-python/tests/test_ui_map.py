@@ -11,7 +11,7 @@ from app.modules.mcp.domain import Principal
 from app.modules.mcp.policy import AccessPolicy
 from app.modules.ui_map import service
 from app.modules.ui_map.checks import check_screens
-from app.modules.ui_map.contracts import KitInput, UpsertScreensInput
+from app.modules.ui_map.contracts import FlowInput, KitInput, UpsertScreensInput
 from app.modules.work_items.contracts import UpdateIssueInput
 from app.modules.work_items.issues import update_issue
 from tests.seeded_workspace import seeded_workspace
@@ -194,6 +194,22 @@ async def verify():
                  "spec": {"purpose": "Report", "rules": [{"rule": "Hide archived", "criterion": "archived issues are HIDDEN"}]}},
             ]))
             assert (await check_screens(lead, repo, "UIM-2"))["findings"] == []
+
+            # A flow is written whole with a version; a step on a missing screen is a check error.
+            # VI: Luồng được ghi nguyên luồng kèm version; bước trỏ tới màn hình không có là lỗi kiểm tra.
+            flow = {"repositoryId": repo, "key": "triage", "name": "Triage", "fdsRef": "FDS · Issues > Rules",
+                    "steps": [{"screen": "/issues", "action": "Open an issue", "role": "Member"},
+                              {"screen": "/issues/[id]", "action": "Close it", "condition": "No open sub-issues", "outcome": "Done"}]}
+            await status(403, service.upsert_flow(policy(viewer), FlowInput(**flow, expectedVersion=0)))
+            assert (await service.upsert_flow(lead, FlowInput(**flow, expectedVersion=0)))["version"] == 1
+            assert (await status(409, service.upsert_flow(lead, FlowInput(**flow, expectedVersion=0)))).details["currentVersion"] == 1
+            flow["steps"].append({"screen": "/missing", "action": "Report"})
+            assert (await service.upsert_flow(lead, FlowInput(**flow, issueId="UIM-1", expectedVersion=1)))["version"] == 2
+            listed = (await service.flows(policy(viewer), repo))[0]
+            assert (listed["version"], listed["issueIdentifier"], listed["steps"][1]["condition"]) == (2, "UIM-1", "No open sub-issues")
+            assert ("", "flow_screen") in {(f["screen"], f["code"]) for f in (await check_screens(lead, repo))["findings"]}
+            assert (await service.delete_flow(lead, repo, "triage"))["deleted"] is True
+            await status(404, service.delete_flow(lead, repo, "triage"))
 
             await service.move(lead, screen_id, 10, 20)
             await status(403, service.delete(policy(viewer), screen_id))

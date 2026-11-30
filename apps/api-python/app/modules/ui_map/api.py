@@ -13,7 +13,7 @@ from ..mcp.domain import Principal
 from ..mcp.policy import AccessPolicy
 from . import service
 from .checks import check_screens
-from .contracts import KitInput, PositionInput, UpsertScreensInput
+from .contracts import FlowInput, KitInput, PositionInput, UpsertScreensInput
 
 router = APIRouter(prefix="/api/v1/ui-map", tags=["ui-map"])
 
@@ -72,6 +72,25 @@ async def preview_screen(screen_id: str, request: Request, workspaceId: str = Qu
 async def check(repository_id: str, workspaceId: str = Query(min_length=1), issueId: str | None = Query(default=None, min_length=1),
                 user=Depends(current_user), db=Depends(get_session)):
     return {"data": await check_screens(await _policy(db, workspaceId, user), repository_id, issueId)}
+
+
+@router.get("/repositories/{repository_id}/flows")
+async def list_flows(repository_id: str, workspaceId: str = Query(min_length=1), user=Depends(current_user), db=Depends(get_session)):
+    return {"data": await service.flows(await _policy(db, workspaceId, user), repository_id)}
+
+
+@router.post("/flows")
+async def upsert_flow(payload: FlowInput, workspaceId: str = Query(min_length=1), user=Depends(current_user), db=Depends(get_session)):
+    data = await service.upsert_flow(await _policy(db, workspaceId, user), payload)
+    await db.commit()
+    return {"data": data}
+
+
+@router.delete("/repositories/{repository_id}/flows/{key}")
+async def delete_flow(repository_id: str, key: str, workspaceId: str = Query(min_length=1), user=Depends(current_user), db=Depends(get_session)):
+    data = await service.delete_flow(await _policy(db, workspaceId, user), repository_id, key)
+    await db.commit()
+    return {"data": data}
 
 
 @router.get("/repositories/{repository_id}/kit")

@@ -394,6 +394,7 @@ model ProjectRepository {
 
   uiScreens     UiScreen[]
   uiKit         UiKit?
+  uiFlows       UiFlow[]
 
   @@unique([projectId, repositoryUrl])
   @@map("project_repositories")
@@ -1999,6 +2000,7 @@ model Issue {
   slaJob            IssueSlaJob?
   documentLinks     DocumentLink[]
   uiScreenRevisions UiScreenRevision[]
+  uiFlows           UiFlow[]
   /// Shared logical position; new rows start at zero until manually reordered.
   /// VI: Vị trí logic dùng chung; dòng mới bắt đầu tại không đến khi sắp xếp thủ công.
   manualOrder BigInt @default(0) @map("manual_order")
@@ -3119,4 +3121,29 @@ model UiKit {
   repository ProjectRepository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
 
   @@map("ui_kits")
+}
+
+// A business flow on a repository's UI Map (DTD-1125): ordered steps over its screens, each with
+// the action, the role that takes it, the condition and the outcome.
+// VI: Luồng nghiệp vụ trên UI Map của repository (DTD-1125): các bước theo thứ tự qua các màn
+// VI: hình, mỗi bước có hành động, vai trò thực hiện, điều kiện và kết quả.
+model UiFlow {
+  id           String   @id @default(cuid())
+  workspaceId  String   @map("workspace_id")
+  repositoryId String   @map("repository_id")
+  key          String
+  name         String
+  description  String   @default("")
+  fdsRef       String   @default("") @map("fds_ref")
+  steps        Json     @default("[]")
+  version      Int      @default(1)
+  issueId      String?  @map("issue_id")
+  updatedBy    String   @map("updated_by")
+  updatedAt    DateTime @default(now()) @map("updated_at")
+
+  repository ProjectRepository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  issue      Issue?            @relation(fields: [issueId], references: [id], onDelete: SetNull)
+
+  @@unique([repositoryId, key])
+  @@map("ui_flows")
 }

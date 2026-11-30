@@ -34,7 +34,9 @@ from .queries import (
 from .query_service import QueryService
 from .uploads import upload_link
 
-UI_MAP_WRITES = {"upsert_ui_screens", "discard_ui_proposal", "restore_ui_screen", "delete_ui_screen"}
+UI_MAP_WRITES = {
+    "upsert_ui_screens", "discard_ui_proposal", "restore_ui_screen", "delete_ui_screen", "upsert_ui_flow", "delete_ui_flow",
+}
 
 
 class CommandService:
@@ -105,6 +107,11 @@ class CommandService:
             # The kit's version, so check_version() answers a stale expectedVersion with 409.
             # VI: Version của kit, để check_version() trả 409 khi expectedVersion đã cũ.
             self.target = await ui_map.kit(self.policy, payload.repositoryId)
+        elif name == "upsert_ui_flow":
+            # The flow's version (0 when new), so check_version() answers a stale expectedVersion.
+            # VI: Version của luồng (0 khi mới), để check_version() trả lời expectedVersion đã cũ.
+            current = [f for f in await ui_map.flows(self.policy, payload.repositoryId) if f["key"] == payload.key]
+            self.target = {"version": current[0]["version"] if current else 0}
         elif name in UI_MAP_WRITES:
             # Access is checked by ui_map.service in execute(), with the row locked there.
             # VI: Quyền được ui_map.service kiểm tra trong execute(), cùng lúc khoá dòng.
@@ -384,6 +391,10 @@ class CommandService:
                     self.db,
                 )
             )["data"]
+        if name == "upsert_ui_flow":
+            return await ui_map.upsert_flow(self.policy, payload)
+        if name == "delete_ui_flow":
+            return await ui_map.delete_flow(self.policy, payload.repositoryId, payload.key)
         if name == "set_ui_kit":
             return await ui_map.set_kit(self.policy, payload.repositoryId, payload)
         if name == "upsert_ui_screens":

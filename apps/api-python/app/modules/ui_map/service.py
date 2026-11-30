@@ -18,6 +18,8 @@ import json
 import re
 from typing import Any
 
+from sqlalchemy.exc import IntegrityError
+
 from ...core.clock import utcnow
 from ...core.errors import ApiError
 from ...core.identifiers import cuid
@@ -26,7 +28,7 @@ from ..audit.write import record_change
 from ..mcp.domain import Principal
 from ..mcp.policy import AccessPolicy
 from . import queries as q
-from .contracts import KitInput, UpsertScreensInput
+from .contracts import FlowInput, KitInput, UpsertScreensInput
 from .outline import screen_outline
 
 GOTO = re.compile(r"""data-goto\s*=\s*["']([^"'\s]{1,200})["']""", re.IGNORECASE)
@@ -290,3 +292,51 @@ async def set_kit(policy: AccessPolicy, repository_id: str, payload: KitInput) -
     })
     await record_change(policy.db, _workspace(policy), _actor(policy), "ui_kit.updated", "project_repository", repository_id, fields=(f"v{version}",))
     return {"repositoryId": repository_id, "version": version}
+
+
+async def flows(policy: AccessPolicy, repository_id: str) -> list[dict]:
+    await repository(policy, repository_id)
+    return [dict(r) for r in (await policy.db.execute(q.FLOWS_SELECT, {"repository": repository_id})).mappings()]
+
+
+async def upsert_flow(policy: AccessPolicy, payload: FlowInput) -> dict:
+    """Creates or replaces a flow; a task must belong to the repository's project.
+    VI: Tạo hoặc thay một luồng; task phải thuộc dự án của repository."""
+    repo = await repository(policy, payload.repositoryId, write=True)
+    issue_id = None
+    if payload.issueId:
+        issue = await policy.issue(payload.issueId)
+        if issue["project_id"] != repo["project_id"]:
+            raise ApiError(400, "The task must belong to the repository's project.", "Bad Request")
+        issue_id = issue["id"]
+    row = (await policy.db.execute(q.FLOW_LOCK, {"repository": repo["id"], "key": payload.key})).mappings().first()
+    current = row["version"] if row else 0
+    if current != payload.expectedVersion:
+        raise ApiError(409, f"Flow {payload.key} is at version {current}.", "Conflict", {"currentVersion": current})
+    values = {
+        "name": payload.name, "description": payload.description, "fds": payload.fdsRef,
+        "steps": json.dumps([step.model_dump(exclude_none=True) for step in payload.steps]),
+        "issue": issue_id, "actor": _actor(policy),
+    }
+    if row:
+        version = (await policy.db.execute(q.FLOW_UPDATE, {**values, "id": row["id"], "now": utcnow()})).scalar_one()
+        flow_id = row["id"]
+    else:
+        flow_id, version = cuid(), 1
+        try:
+            async with policy.db.begin_nested():
+                await policy.db.execute(q.FLOW_INSERT, {**values, "id": flow_id, "workspace": _workspace(policy),
+                                                        "repository": repo["id"], "key": payload.key})
+        except IntegrityError as error:
+            raise ApiError(409, f"Flow {payload.key} was just created by someone else.", "Conflict", {"currentVersion": 1}) from error
+    await record_change(policy.db, _workspace(policy), _actor(policy), "ui_flow.updated", "ui_flow", flow_id, fields=(payload.key, f"v{version}"))
+    return {"id": flow_id, "key": payload.key, "version": version}
+
+
+async def delete_flow(policy: AccessPolicy, repository_id: str, key: str) -> dict:
+    await repository(policy, repository_id, write=True)
+    flow_id = (await policy.db.execute(q.FLOW_DELETE, {"repository": repository_id, "key": key})).scalar_one_or_none()
+    if not flow_id:
+        raise ApiError(404, "Flow not found.", "Not Found")
+    await record_change(policy.db, _workspace(policy), _actor(policy), "ui_flow.deleted", "ui_flow", flow_id, fields=(key,))
+    return {"key": key, "deleted": True}
