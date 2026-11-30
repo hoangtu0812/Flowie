@@ -135,3 +135,9 @@ COMMENT_RESOLVE = text("UPDATE ui_screen_comments SET resolved_at=:now,resolved_
 OPEN_COMMENT_COUNTS = text("""SELECT c.screen_id AS "screenId",count(*)::int AS open FROM ui_screen_comments c
     JOIN ui_screens s ON s.id=c.screen_id WHERE s.repository_id=:repository AND c.parent_id IS NULL AND c.resolved_at IS NULL
     GROUP BY c.screen_id""")
+
+SCREENS_MOVE = text("""UPDATE ui_screens s SET x=p.x,y=p.y
+    FROM unnest(CAST(:ids AS text[]),CAST(:xs AS float8[]),CAST(:ys AS float8[])) AS p(id,x,y)
+    WHERE s.id=p.id AND s.repository_id=:repository RETURNING s.id""")
+
+SCREENS_ON_CANVAS = text("SELECT id FROM ui_screens WHERE repository_id=:repository AND id=ANY(CAST(:ids AS text[]))")

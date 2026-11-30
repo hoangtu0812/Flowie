@@ -136,6 +136,17 @@ class RenderUiScreenTool(StrictInput):
     fullPage: bool = False
 
 
+class ScreenPosition(StrictInput):
+    screenId: str = Field(min_length=1, max_length=100)
+    x: float = Field(ge=-100_000, le=100_000)
+    y: float = Field(ge=-100_000, le=100_000)
+
+
+class MoveUiScreensTool(WriteInput):
+    repositoryId: str = Field(min_length=1, max_length=100)
+    positions: list[ScreenPosition] = Field(min_length=1, max_length=500)
+
+
 class UiFlowsTool(StrictInput):
     repositoryId: str = Field(min_length=1, max_length=100)
 

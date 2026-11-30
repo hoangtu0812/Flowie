@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- AI clients can arrange a UI Map canvas: `move_ui_screens` places up to 500 screens at once without creating new versions, so an agent lays the screens out by product area after building them. Rebuild `api`; no migration.
+  VI: Client AI sắp xếp được canvas UI Map: `move_ui_screens` đặt vị trí tối đa 500 màn hình một lần mà không tạo version mới, để agent xếp màn hình theo khu vực sản phẩm sau khi dựng. Build lại `api`; không có migration.
 - AI clients can look at a UI Map screen as people see it: `render_ui_screen` returns a picture of the screen with the design kit, at desktop or mobile size, so they catch layout and spacing problems before proposing. A new `ui-renderer` service draws it in its own container with no access to Flowie's data. Rebuild `api` and build and start `ui-renderer`; no migration. (#372)
   VI: Client AI xem được màn hình UI Map như người dùng thấy: `render_ui_screen` trả ảnh màn hình kèm design kit, ở kích thước desktop hoặc mobile, để phát hiện lỗi bố cục và khoảng cách trước khi đề xuất. Service mới `ui-renderer` vẽ ảnh trong container riêng, không truy cập được dữ liệu của Flowie. Build lại `api` và build, khởi động `ui-renderer`; không có migration. (#372)
 - Reviewers comment on UI Map screens: in the player, "Comment" pins a numbered note where you click, threads show beside the screen with replies, and "Resolve" closes them; cards show how many are open. AI clients read the open comments before changing a screen, reply with what they changed and resolve them. Rebuild `api` and `web`; run the database migration. (#371)

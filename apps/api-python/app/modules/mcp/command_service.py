@@ -36,7 +36,7 @@ from .uploads import upload_link
 
 UI_MAP_WRITES = {
     "upsert_ui_screens", "discard_ui_proposal", "restore_ui_screen", "delete_ui_screen", "upsert_ui_flow", "delete_ui_flow",
-    "add_ui_screen_comment", "resolve_ui_screen_comment",
+    "add_ui_screen_comment", "resolve_ui_screen_comment", "move_ui_screens",
 }
 
 
@@ -392,6 +392,8 @@ class CommandService:
                     self.db,
                 )
             )["data"]
+        if name == "move_ui_screens":
+            return await ui_map.move_many(self.policy, payload.repositoryId, payload.positions)
         if name == "add_ui_screen_comment":
             return await ui_map.add_comment(self.policy, payload.screenId, payload)
         if name == "resolve_ui_screen_comment":
