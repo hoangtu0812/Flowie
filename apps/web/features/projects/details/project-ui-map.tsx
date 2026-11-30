@@ -41,7 +41,7 @@ type Revision = {
    issueIdentifier: string | null;
    issueTitle: string | null;
 };
-export type Selection = { screenId: string; version?: number; revisionId?: string };
+export type Selection = { screenId: string; version?: number; revisionId?: string; kit?: number };
 
 // Screens render at a device size and are scaled down into cards of a fixed width.
 // VI: Màn hình được render theo kích thước thiết bị rồi thu nhỏ vào thẻ có chiều rộng cố định.
@@ -67,6 +67,9 @@ export function previewUrl(workspaceId: string, selection: Selection) {
    const query = new URLSearchParams({ workspaceId });
    if (selection.revisionId) query.set('revisionId', selection.revisionId);
    else if (selection.version) query.set('version', String(selection.version));
+   // Changes with the design kit, so frames reload when the kit's styles change.
+   // VI: Đổi theo design kit, để khung tải lại khi style của kit đổi.
+   if (selection.kit) query.set('kit', String(selection.kit));
    return `${api}/ui-map/screens/${selection.screenId}/preview?${query}`;
 }
 
@@ -87,6 +90,8 @@ export default function ProjectUiMap({ projectId }: { projectId: string }) {
    const [screens, setScreens] = useState<Screen[]>();
    const [device, setDevice] = useState<Device>('desktop');
    const [selection, setSelection] = useState<Selection | null>(null);
+   const [kitVersion, setKitVersion] = useState(0);
+   const [kitOpen, setKitOpen] = useState(false);
 
    useEffect(() => {
       let active = true;
@@ -109,10 +114,11 @@ export default function ProjectUiMap({ projectId }: { projectId: string }) {
    const reload = useCallback(async () => {
       if (!repositoryId) return;
       try {
-         const canvas = await call<{ screens: Screen[] }>(
+         const canvas = await call<{ screens: Screen[]; kitVersion: number }>(
             `/ui-map/repositories/${repositoryId}/canvas`
          );
          setScreens(canvas.screens);
+         setKitVersion(canvas.kitVersion);
       } catch (error) {
          toast.error((error as Error).message);
       }
@@ -151,7 +157,10 @@ export default function ProjectUiMap({ projectId }: { projectId: string }) {
                   </Button>
                ))}
             </div>
-            <div className="ml-auto flex gap-1" role="group" aria-label="Screen size">
+            <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setKitOpen(true)}>
+               Design kit {kitVersion > 0 && <Badge variant="outline">v{kitVersion}</Badge>}
+            </Button>
+            <div className="flex gap-1" role="group" aria-label="Screen size">
                {(Object.keys(DEVICES) as Device[]).map((key) => (
                   <Button
                      key={key}
@@ -178,6 +187,7 @@ export default function ProjectUiMap({ projectId }: { projectId: string }) {
                setScreens={setScreens}
                device={device}
                workspaceId={workspaceId}
+               kitVersion={kitVersion}
                onOpen={(screenId) => setSelection({ screenId })}
             />
          )}
@@ -188,8 +198,32 @@ export default function ProjectUiMap({ projectId }: { projectId: string }) {
                setSelection={setSelection}
                device={device}
                workspaceId={workspaceId}
+               kitVersion={kitVersion}
                reload={reload}
             />
+         )}
+         {kitOpen && workspaceId && repositoryId && (
+            <Dialog open onOpenChange={setKitOpen}>
+               <DialogContent className="flex max-h-[92vh] flex-col sm:max-w-[min(96vw,1400px)]">
+                  <DialogHeader>
+                     <DialogTitle>Design kit</DialogTitle>
+                  </DialogHeader>
+                  {kitVersion > 0 ? (
+                     <iframe
+                        sandbox="allow-scripts allow-modals"
+                        src={`${api}/ui-map/repositories/${repositoryId}/kit/preview?workspaceId=${workspaceId}&kit=${kitVersion}`}
+                        title="Design kit"
+                        className="h-[75vh] w-full rounded-md border bg-white"
+                     />
+                  ) : (
+                     <p className="text-sm text-muted-foreground">
+                        No design kit yet. Claude or Codex builds it from the source code with{' '}
+                        <code>set_ui_kit</code>: the product&apos;s styles and a sample of each
+                        component, which every screen then uses.
+                     </p>
+                  )}
+               </DialogContent>
+            </Dialog>
          )}
       </div>
    );
@@ -200,12 +234,14 @@ function Canvas({
    setScreens,
    device,
    workspaceId,
+   kitVersion,
    onOpen,
 }: {
    screens: Screen[];
    setScreens: (update: (screens: Screen[] | undefined) => Screen[] | undefined) => void;
    device: Device;
    workspaceId: string;
+   kitVersion: number;
    onOpen: (screenId: string) => void;
 }) {
    const size = DEVICES[device];
@@ -376,6 +412,7 @@ function Canvas({
                      // to stored snapshots if canvases grow to hundreds.
                      sandbox="allow-scripts allow-modals"
                      src={previewUrl(workspaceId, {
+                        kit: kitVersion,
                         screenId: screen.id,
                         revisionId: screen.version ? undefined : screen.proposals[0]?.revisionId,
                      })}
@@ -418,6 +455,7 @@ function Player({
    setSelection,
    device,
    workspaceId,
+   kitVersion,
    reload,
 }: {
    screens: Screen[];
@@ -425,6 +463,7 @@ function Player({
    setSelection: (selection: Selection | null) => void;
    device: Device;
    workspaceId: string;
+   kitVersion: number;
    reload: () => Promise<void>;
 }) {
    const frame = useRef<HTMLIFrameElement>(null);
@@ -488,9 +527,9 @@ function Player({
                   {shown.revisionId || shown.version || screen.version > 0 ? (
                      <iframe
                         ref={frame}
-                        key={previewUrl(workspaceId, shown)}
+                        key={previewUrl(workspaceId, { ...shown, kit: kitVersion })}
                         sandbox="allow-scripts allow-modals"
-                        src={previewUrl(workspaceId, shown)}
+                        src={previewUrl(workspaceId, { ...shown, kit: kitVersion })}
                         title={screen.name}
                         className="mx-auto block border-0"
                         style={{ width: size.width, height: '75vh', maxWidth: '100%' }}

@@ -2368,6 +2368,14 @@ class McpIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((screen["html"], screen["links"]), (screens[0]["html"], ["/settings"]))
         history = await self.call("list_ui_screen_revisions", screenId=by_key["/issues"]["id"])
         self.assertEqual([item["status"] for item in history["items"]], ["PROPOSED"])
+        kit = await self.call(
+            "set_ui_kit", repositoryId=repository, head="<style>.x{}</style>", expectedVersion=0, idempotencyKey="ui-kit-write"
+        )
+        self.assertEqual(kit["data"]["version"], 1)
+        self.assertEqual((await self.call("get_ui_kit", repositoryId=repository))["head"], "<style>.x{}</style>")
+        with self.assertRaises(ApiError) as stale:
+            await self.call("set_ui_kit", repositoryId=repository, head="y", expectedVersion=0, idempotencyKey="ui-kit-stale")
+        self.assertEqual((stale.exception.status_code, stale.exception.details["currentVersion"]), (409, 1))
         discarded = await self.call("discard_ui_proposal", revisionId=revision, idempotencyKey="ui-discard")
         self.assertTrue(discarded["data"]["screenRemoved"])
         for name, arguments in [

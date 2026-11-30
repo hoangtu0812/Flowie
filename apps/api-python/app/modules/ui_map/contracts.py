@@ -28,6 +28,17 @@ class UpsertScreensInput(StrictInput):
     screens: list[ScreenInput] = Field(min_length=1, max_length=50)
 
 
+class KitInput(StrictInput):
+    """A repository's design kit. Omitted parts stay as they are; `expectedVersion` (0 before the
+    first write) refuses with 409 when someone changed the kit meanwhile.
+    VI: Design kit của repository. Phần không gửi giữ nguyên; `expectedVersion` (0 trước lần ghi
+    VI: đầu) trả 409 khi người khác đã sửa kit trong lúc đó."""
+
+    head: str | None = Field(default=None, max_length=200_000)
+    components: str | None = Field(default=None, max_length=500_000)
+    expectedVersion: int = Field(ge=0)
+
+
 class PositionInput(StrictInput):
     x: float
     y: float
@@ -64,3 +75,11 @@ class DeleteUiScreenTool(WriteInput):
 
 class DiscardUiProposalTool(WriteInput):
     revisionId: str = Field(min_length=1, max_length=100)
+
+
+class UiKitTool(StrictInput):
+    repositoryId: str = Field(min_length=1, max_length=100)
+
+
+class SetUiKitTool(WriteInput, KitInput):
+    repositoryId: str = Field(min_length=1, max_length=100)

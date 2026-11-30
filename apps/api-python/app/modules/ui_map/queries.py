@@ -85,3 +85,14 @@ ISSUE_PROPOSALS = text("""SELECT r.id AS "revisionId",r.base_version AS "baseVer
 
 ISSUE_PROPOSALS_FOR_UPDATE = text("""SELECT r.id AS revision_id,s.* FROM ui_screen_revisions r JOIN ui_screens s ON s.id=r.screen_id
     WHERE r.issue_id=:issue AND r.status='PROPOSED' AND s.workspace_id=:workspace ORDER BY s.id FOR UPDATE OF s""")
+
+KIT_SELECT = text("""SELECT head,components,version,updated_at AS "updatedAt" FROM ui_kits WHERE repository_id=:repository""")
+
+KIT_HEAD = text("SELECT head FROM ui_kits WHERE repository_id=:repository")
+
+KIT_ENSURE = text("INSERT INTO ui_kits(repository_id) VALUES (:repository) ON CONFLICT (repository_id) DO NOTHING")
+
+KIT_LOCK = text("SELECT head,components,version FROM ui_kits WHERE repository_id=:repository FOR UPDATE")
+
+KIT_UPDATE = text("""UPDATE ui_kits SET head=:head,components=:components,version=:version,updated_by=:actor,updated_at=:now
+    WHERE repository_id=:repository""")

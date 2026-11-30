@@ -49,6 +49,17 @@ test('UI Map shows screens, arrows and follows data-goto in the player', async (
          },
       });
       expect(screens.ok(), await screens.text()).toBeTruthy();
+      const kit = await context.request.put(
+         `${api}/ui-map/repositories/${repositoryId}/kit?${query}`,
+         {
+            data: {
+               head: '<style>h1{color:rgb(200, 0, 0)}</style>',
+               components: '<h1>Kit heading</h1>',
+               expectedVersion: 0,
+            },
+         }
+      );
+      expect(kit.ok(), await kit.text()).toBeTruthy();
 
       await page.goto(`/${fixture.slug}/project/${fixture.projectId}/ui-map`);
       await page.getByRole('tab', { name: `UI map ${suffix}` }).click();
@@ -65,6 +76,19 @@ test('UI Map shows screens, arrows and follows data-goto in the player', async (
       await expect(
          dialog.frameLocator('iframe').getByRole('heading', { name: 'Detail page' })
       ).toBeVisible();
+      // The design kit's head styles every screen, and its sample page opens from the toolbar.
+      // VI: Head của design kit tạo kiểu cho mọi màn hình, và trang mẫu mở từ thanh công cụ.
+      await expect(
+         dialog.frameLocator('iframe').getByRole('heading', { name: 'Detail page' })
+      ).toHaveCSS('color', 'rgb(200, 0, 0)');
+      await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: /Design kit/ }).click();
+      await expect(
+         page
+            .getByRole('dialog')
+            .frameLocator('iframe')
+            .getByRole('heading', { name: 'Kit heading' })
+      ).toHaveCSS('color', 'rgb(200, 0, 0)');
    } finally {
       await context.request.delete(`${api}/agent-runs/repositories/${repositoryId}?${query}`);
    }
