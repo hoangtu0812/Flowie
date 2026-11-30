@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Maximize2, Minus, Plus, RefreshCw } from 'lucide-react';
+import { LayoutGrid, Maximize2, Minus, Plus, RefreshCw } from 'lucide-react';
 import { useParams, useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
@@ -15,6 +15,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { refreshUiMapInSandbox, sandboxEnabled, type SandboxAgent } from '@/lib/sandbox';
 import { responseData } from '@/lib/http';
+import { connections, groups, tidy } from '@/lib/ui-map-layout';
+import { cn } from '@/lib/utils';
 import { authenticatedFetch, loadCurrentWorkspace } from '@/lib/workspaces';
 
 const api = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
@@ -314,7 +316,7 @@ function Canvas({
         }
       | null
    >(null);
-   const byKey = useMemo(() => new Map(screens.map((s) => [s.key, s])), [screens]);
+   const [focus, setFocus] = useState<string | null>(null);
 
    const zoomBy = (factor: number) =>
       setView((v) => ({ ...v, zoom: Math.min(2, Math.max(0.2, v.zoom * factor)) }));
@@ -351,26 +353,32 @@ function Canvas({
          }).catch((error: Error) => toast.error(error.message));
    };
 
-   const arrows = screens.flatMap((source) =>
-      // A screen that exists only as a proposal draws the arrows of that proposal.
-      // VI: Màn hình chỉ có trong đề xuất thì vẽ mũi tên của đề xuất đó.
-      (source.version ? source.links : (source.proposals[0]?.links ?? [])).flatMap((key) => {
-         const target = byKey.get(key);
-         if (!target || target.id === source.id) return [];
-         const forward = target.x >= source.x;
-         const x1 = forward ? source.x + size.card : source.x;
-         const x2 = forward ? target.x : target.x + size.card;
-         const y1 = source.y + height / 2;
-         const y2 = target.y + height / 2;
-         const bend = Math.max(40, Math.abs(x2 - x1) / 2) * (forward ? 1 : -1);
-         return [
-            {
-               id: `${source.id}-${target.id}`,
-               d: `M${x1},${y1} C${x1 + bend},${y1} ${x2 - bend},${y2} ${x2},${y2}`,
-            },
-         ];
-      })
+   // A screen that exists only as a proposal draws the arrows of that proposal.
+   // VI: Màn hình chỉ có trong đề xuất thì vẽ mũi tên của đề xuất đó.
+   const cards = useMemo(
+      () =>
+         screens.map((s) => ({ ...s, links: s.version ? s.links : (s.proposals[0]?.links ?? []) })),
+      [screens]
    );
+   const lines = useMemo(() => connections(cards, size.card, height), [cards, size.card, height]);
+   const frames = useMemo(() => groups(cards, size.card, height), [cards, size.card, height]);
+   // Lines stay faint so the cards read first; hovering a card brings its own lines forward.
+   // VI: Đường để mờ để thẻ được đọc trước; rê chuột vào thẻ thì các đường của thẻ đó nổi lên.
+   const lit = (line: { from: string; to: string }) => focus === line.from || focus === line.to;
+
+   const tidyUp = async () => {
+      const grid = tidy(screens, size.card, height);
+      setScreens((list) => list?.map((s) => ({ ...s, ...grid.get(s.id) })));
+      try {
+         for (const [id, position] of grid)
+            await call(`/ui-map/screens/${id}/position`, {
+               method: 'PATCH',
+               body: JSON.stringify(position),
+            });
+      } catch (error) {
+         toast.error((error as Error).message);
+      }
+   };
 
    return (
       <div
@@ -394,6 +402,17 @@ function Canvas({
             className="pointer-events-none absolute left-0 top-0 origin-top-left"
             style={{ transform: `translate(${view.x}px,${view.y}px) scale(${view.zoom})` }}
          >
+            {frames.map((frame) => (
+               <div
+                  key={frame.prefix}
+                  className="absolute rounded-xl border border-dashed border-border bg-background/40"
+                  style={{ left: frame.x, top: frame.y, width: frame.width, height: frame.height }}
+               >
+                  <span className="absolute left-3 top-1.5 text-xs font-medium text-muted-foreground">
+                     {frame.prefix} · {frame.ids.length} screens
+                  </span>
+               </div>
+            ))}
             <svg
                className="absolute left-0 top-0 overflow-visible"
                width="1"
@@ -413,21 +432,38 @@ function Canvas({
                      <path d="M0,0 L10,5 L0,10 z" className="fill-muted-foreground" />
                   </marker>
                </defs>
-               {arrows.map((arrow) => (
-                  <path
-                     key={arrow.id}
-                     d={arrow.d}
-                     className="fill-none stroke-muted-foreground"
-                     strokeWidth={1.5}
-                     markerEnd="url(#ui-map-arrow)"
-                  />
-               ))}
+               {[...lines]
+                  .sort((a, b) => Number(lit(a)) - Number(lit(b)))
+                  .map((line) => (
+                     <path
+                        key={line.id}
+                        d={line.d}
+                        className={cn(
+                           'fill-none',
+                           lit(line)
+                              ? 'stroke-primary opacity-100'
+                              : focus
+                                ? 'stroke-muted-foreground opacity-10'
+                                : 'stroke-muted-foreground opacity-35'
+                        )}
+                        strokeWidth={lit(line) ? 2 : 1.25}
+                        markerEnd="url(#ui-map-arrow)"
+                        markerStart={line.both ? 'url(#ui-map-arrow)' : undefined}
+                     />
+                  ))}
             </svg>
             {screens.map((screen) => (
                <div
                   key={screen.id}
-                  className="pointer-events-auto absolute overflow-hidden rounded-lg border bg-background shadow-sm"
+                  className={cn(
+                     'pointer-events-auto absolute overflow-hidden rounded-lg border bg-background shadow-sm',
+                     focus === screen.id && 'ring-2 ring-primary'
+                  )}
                   style={{ left: screen.x, top: screen.y, width: size.card, height }}
+                  onPointerEnter={() => setFocus(screen.id)}
+                  onPointerLeave={() =>
+                     setFocus((current) => (current === screen.id ? null : current))
+                  }
                >
                   <button
                      type="button"
@@ -452,12 +488,18 @@ function Canvas({
                      onKeyDown={(event) => event.key === 'Enter' && onOpen(screen.id)}
                   >
                      <span className="min-w-0 flex-1 truncate font-medium">{screen.name}</span>
-                     {screen.version > 0 && <Badge variant="outline">v{screen.version}</Badge>}
+                     {screen.version > 0 && (
+                        <span className="shrink-0 text-muted-foreground">v{screen.version}</span>
+                     )}
                      {screen.proposals.length > 0 && (
-                        <Badge title={screen.proposals.map((p) => p.identifier).join(', ')}>
+                        <span
+                           className="flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-[11px] text-primary"
+                           title={`${screen.version === 0 ? 'New screen proposed by' : 'Changes proposed by'} ${screen.proposals.map((p) => p.identifier).join(', ')}`}
+                        >
+                           <span className="size-1.5 rounded-full bg-primary" aria-hidden />
                            {screen.version === 0 ? 'New · ' : ''}
                            {screen.proposals.map((p) => p.identifier ?? 'task').join(', ')}
-                        </Badge>
+                        </span>
                      )}
                   </button>
                   <iframe
@@ -483,6 +525,15 @@ function Canvas({
             ))}
          </div>
          <div className="absolute bottom-3 right-3 flex gap-1 rounded-md border bg-background p-1 shadow-sm">
+            <Button
+               size="icon"
+               variant="ghost"
+               aria-label="Tidy up"
+               title="Tidy up: arrange the screens on a grid"
+               onClick={() => void tidyUp()}
+            >
+               <LayoutGrid className="size-4" />
+            </Button>
             <Button size="icon" variant="ghost" aria-label="Zoom out" onClick={() => zoomBy(0.8)}>
                <Minus className="size-4" />
             </Button>
