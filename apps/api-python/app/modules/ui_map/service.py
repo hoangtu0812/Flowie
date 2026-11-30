@@ -27,6 +27,7 @@ from ..mcp.domain import Principal
 from ..mcp.policy import AccessPolicy
 from . import queries as q
 from .contracts import KitInput, UpsertScreensInput
+from .outline import screen_outline
 
 GOTO = re.compile(r"""data-goto\s*=\s*["']([^"'\s]{1,200})["']""", re.IGNORECASE)
 GRID_COLUMNS, GRID_X, GRID_Y = 5, 360, 720
@@ -98,6 +99,7 @@ async def screen(policy: AccessPolicy, screen_id: str, *, version: int | None = 
             raise ApiError(404, "Screen revision not found.", "Not Found")
         result.update(name=revision["name"], html=revision["html"], links=revision["links"], spec=revision["spec"],
                       revisionId=revision["id"], status=revision["status"], version=revision["version"])
+    result["outline"] = screen_outline(result["html"])
     return result
 
 

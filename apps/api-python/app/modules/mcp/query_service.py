@@ -153,7 +153,12 @@ class QueryService:
         return await ui_map.kit(self.policy, payload.repositoryId)
 
     async def ui_screen(self, payload) -> dict:
-        return await ui_map.screen(self.policy, payload.screenId, version=payload.version, revision_id=payload.revisionId)
+        found = await ui_map.screen(self.policy, payload.screenId, version=payload.version, revision_id=payload.revisionId)
+        if payload.view == "outline":
+            found.pop("html")
+        elif payload.view == "html":
+            found.pop("outline")
+        return found
 
     async def ui_screen_revisions(self, payload) -> dict:
         return {"items": await ui_map.revisions(self.policy, payload.screenId)}

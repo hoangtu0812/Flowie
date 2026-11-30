@@ -352,7 +352,7 @@ DEFINITIONS = (
     ),
     ToolDefinition(
         "get_ui_screen",
-        "Read one UI Map screen with its spec (purpose, roles, data, states, business rules) and HTML: the current version, an older version, or a proposal (revisionId from get_ui_canvas or list_ui_screen_revisions).",
+        "Read one UI Map screen with its spec (purpose, roles, data, states, business rules) and, by `view`, a short outline of what people see and do (default: headings, fields, buttons and links with their targets, tables, dialogs, messages), its HTML, or both; ask for the HTML only to change the screen. It reads the current version, an older version or a proposal (revisionId from get_ui_canvas or list_ui_screen_revisions).",
         ui.UiScreenTool,
         "projects:read",
         "ui_screen",
