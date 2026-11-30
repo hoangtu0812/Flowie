@@ -60,7 +60,8 @@ async def verify():
             lead = policy(owner)
             list_html = '<!doctype html><h1>Issues</h1><a data-goto="/issues/[id]">open</a>'
             write = UpsertScreensInput(repositoryId=repo, changeSummary="first", screens=[
-                {"key": "/issues", "name": "Issues", "html": list_html},
+                {"key": "/issues", "name": "Issues", "html": list_html,
+                 "spec": {"purpose": "Find issues", "roles": ["Member"], "rules": [{"rule": "Archived issues are hidden", "where": "list"}]}},
                 {"key": "/issues/[id]", "name": "Issue", "html": "<h1>Issue</h1>"},
             ])
             # Outsiders do not see the repository; a viewer reads but may not write.
@@ -81,13 +82,17 @@ async def verify():
             assert (await status(409, service.upsert_screens(lead, stale))).details["currentVersion"] == 1
             stale.screens[0].expectedVersion = 1
             assert (await service.upsert_screens(lead, stale))[0]["version"] == 2
+            # A write without a spec keeps the screen's spec; the canvas shows its purpose.
+            # VI: Lần ghi không gửi spec giữ spec của màn hình; canvas hiện mục đích.
+            assert (await service.screen(lead, screen_id))["spec"]["rules"][0]["rule"] == "Archived issues are hidden"
+            assert next(s for s in (await service.canvas(lead, repo))["screens"] if s["id"] == screen_id)["purpose"] == "Find issues"
 
             # A task proposes: the canvas keeps version 2 and shows the proposal; a second write
             # from the same task updates the same draft. A task of another project is refused.
             # VI: Task đề xuất: canvas giữ version 2 và hiện đề xuất; lần ghi thứ hai từ cùng task
             # VI: cập nhật cùng bản nháp. Task của dự án khác bị từ chối.
             draft = UpsertScreensInput(repositoryId=repo, issueId="UIM-1", screens=[
-                {"key": "/issues", "name": "Issues", "html": "<h1>draft</h1>"},
+                {"key": "/issues", "name": "Issues", "html": "<h1>draft</h1>", "spec": {"purpose": "Find and filter issues"}},
                 {"key": "/settings", "name": "Settings", "html": "<h1>new</h1>"},
             ])
             await status(400, service.upsert_screens(lead, draft.model_copy(update={"issueId": "UIM-2"})))
@@ -99,6 +104,10 @@ async def verify():
             assert board["/issues"]["proposals"][0]["identifier"] == "UIM-1" and board["/settings"]["version"] == 0
             proposal = first["/issues"]["revisionId"]
             assert (await service.screen(lead, screen_id, revision_id=proposal))["html"] == "<h1>draft</h1>"
+            # The proposal carries its own spec; the screen keeps the current one until it is applied.
+            # VI: Đề xuất mang spec riêng; màn hình giữ spec hiện tại cho tới khi áp dụng.
+            assert (await service.screen(lead, screen_id, revision_id=proposal))["spec"]["purpose"] == "Find and filter issues"
+            assert (await service.screen(lead, screen_id))["spec"]["purpose"] == "Find issues"
 
             # The screen moves on, so applying the proposal conflicts until it is proposed again.
             # VI: Màn hình đổi tiếp, nên áp dụng đề xuất bị xung đột cho tới khi đề xuất lại.
@@ -109,6 +118,7 @@ async def verify():
             assert (await service.apply_proposal(lead, proposal))["version"] == 4
             await status(409, service.apply_proposal(lead, proposal))
             assert (await service.screen(lead, screen_id))["html"] == "<h1>draft</h1>"
+            assert (await service.screen(lead, screen_id))["spec"]["purpose"] == "Find and filter issues"
 
             # Discarding the only proposal of a proposed-only screen removes the screen.
             # VI: Bỏ đề xuất duy nhất của màn hình chỉ có trong đề xuất thì xoá luôn màn hình.
@@ -119,6 +129,7 @@ async def verify():
             # VI: Khôi phục đưa version cũ thành version kế tiếp; lịch sử liệt kê mọi version kèm task.
             assert (await service.restore(lead, screen_id, 1))["version"] == 5
             assert (await service.screen(lead, screen_id))["html"] == list_html
+            assert (await service.screen(lead, screen_id))["spec"]["purpose"] == "Find issues"
             assert next(s for s in (await service.canvas(lead, repo))["screens"] if s["id"] == screen_id)["links"] == ["/issues/[id]"]
             history = await service.revisions(lead, screen_id)
             assert [h["version"] for h in history] == [5, 4, 3, 2, 1]

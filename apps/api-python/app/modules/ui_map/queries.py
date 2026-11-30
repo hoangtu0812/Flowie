@@ -21,7 +21,7 @@ SCREEN_BY_KEY_FOR_UPDATE = text(
 
 SCREEN_COUNT = text("SELECT count(*) FROM ui_screens WHERE repository_id=:repository")
 
-CANVAS_SCREENS = text("""SELECT id,key,name,links,x,y,version,updated_at AS "updatedAt"
+CANVAS_SCREENS = text("""SELECT id,key,name,links,x,y,version,spec->>'purpose' AS purpose,updated_at AS "updatedAt"
     FROM ui_screens WHERE repository_id=:repository ORDER BY key LIMIT 1000""")
 
 CANVAS_PROPOSALS = text("""SELECT r.id AS "revisionId",r.screen_id AS "screenId",r.base_version AS "baseVersion",r.links,
@@ -57,19 +57,19 @@ SCREEN_INSERT = text("""INSERT INTO ui_screens(id,workspace_id,repository_id,key
     VALUES (:id,:workspace,:repository,:key,:name,:x,:y,:actor,:actor)
     ON CONFLICT (repository_id,key) DO NOTHING RETURNING id""")
 
-SCREEN_APPLY = text("""UPDATE ui_screens SET name=:name,html=:html,links=CAST(:links AS jsonb),version=:version,
+SCREEN_APPLY = text("""UPDATE ui_screens SET name=:name,html=:html,links=CAST(:links AS jsonb),spec=CAST(:spec AS jsonb),version=:version,
     updated_by=:actor,updated_at=:now WHERE id=:id""")
 
 SCREEN_MOVE = text("UPDATE ui_screens SET x=:x,y=:y WHERE id=:id")
 
 SCREEN_DELETE = text("DELETE FROM ui_screens WHERE id=:id")
 
-REVISION_INSERT = text("""INSERT INTO ui_screen_revisions(id,screen_id,status,version,base_version,name,html,links,
+REVISION_INSERT = text("""INSERT INTO ui_screen_revisions(id,screen_id,status,version,base_version,name,html,links,spec,
     issue_id,change_summary,actor_id,created_at,applied_at)
-    VALUES (:id,:screen,:status,:version,:base,:name,:html,CAST(:links AS jsonb),:issue,:summary,:actor,:now,:applied)""")
+    VALUES (:id,:screen,:status,:version,:base,:name,:html,CAST(:links AS jsonb),CAST(:spec AS jsonb),:issue,:summary,:actor,:now,:applied)""")
 
 PROPOSAL_UPDATE = text("""UPDATE ui_screen_revisions SET base_version=:base,name=:name,html=:html,
-    links=CAST(:links AS jsonb),change_summary=:summary,actor_id=:actor,created_at=:now WHERE id=:id""")
+    links=CAST(:links AS jsonb),spec=CAST(:spec AS jsonb),change_summary=:summary,actor_id=:actor,created_at=:now WHERE id=:id""")
 
 REVISION_MARK_APPLIED = text(
     "UPDATE ui_screen_revisions SET status='APPLIED',version=:version,applied_at=:now WHERE id=:id"
