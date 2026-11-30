@@ -1,4 +1,17 @@
 export const messages = {
+   'Prototype': 'Prototype',
+   'Open UI Map': 'Mở UI Map',
+   'These screens become the new versions when the task is done.':
+      'Các màn hình này thành version mới khi task hoàn thành.',
+   'New screen': 'Màn hình mới',
+   'Changed since proposed (v{version})': 'Đã đổi kể từ lúc đề xuất (v{version})',
+   'Proposal applied.': 'Đã áp dụng đề xuất.',
+   'Discard this proposal?': 'Bỏ đề xuất này?',
+   'Proposal discarded.': 'Đã bỏ đề xuất.',
+   'Apply': 'Áp dụng',
+   'Discard': 'Bỏ',
+   'Before': 'Trước',
+   'After': 'Sau',
    'Epic': 'Epic',
    'Click to sort; Shift+click for multiple columns.':
       'Bấm để sắp xếp; Shift+bấm để sắp xếp nhiều cột.',

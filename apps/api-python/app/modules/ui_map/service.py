@@ -23,6 +23,7 @@ from ...core.errors import ApiError
 from ...core.identifiers import cuid
 from ..access.projects import team_write_role
 from ..audit.write import record_change
+from ..mcp.domain import Principal
 from ..mcp.policy import AccessPolicy
 from . import queries as q
 from .contracts import UpsertScreensInput
@@ -221,3 +222,34 @@ async def delete(policy: AccessPolicy, screen_id: str) -> dict:
     await policy.db.execute(q.SCREEN_DELETE, {"id": screen_id})
     await record_change(policy.db, _workspace(policy), _actor(policy), "ui_screen.deleted", "ui_screen", screen_id, fields=(row["key"],))
     return {"id": screen_id, "deleted": True}
+
+
+async def issue_proposals(policy: AccessPolicy, issue_id: str) -> list[dict]:
+    """A task's open proposals with the screen's current version; `conflict` marks a proposal
+    made against an older version, which applying would refuse.
+    VI: Các đề xuất đang mở của task kèm version hiện tại của màn hình; `conflict` đánh dấu đề
+    VI: xuất dựa trên version cũ, áp dụng sẽ bị từ chối."""
+    issue = await policy.issue(issue_id)
+    rows = [dict(r) for r in (await policy.db.execute(q.ISSUE_PROPOSALS, {"issue": issue["id"]})).mappings()]
+    for row in rows:
+        row["conflict"] = row["version"] != row["baseVersion"]
+    return rows
+
+
+async def apply_issue_proposals(db, workspace_id: str, issue_id: str, actor_id: str) -> list[str]:
+    """Applies a task's proposals when it is completed; called by `issues.update_issue`, which
+    already checked the actor may change the task. A proposal whose screen moved on stays
+    PROPOSED for a person to redo. Returns the keys that were applied.
+    VI: Áp dụng các đề xuất của task khi task hoàn thành; `issues.update_issue` gọi hàm này sau
+    VI: khi đã kiểm tra người thao tác được sửa task. Đề xuất có màn hình đã đổi thì giữ PROPOSED
+    VI: để người làm lại. Trả về các key đã áp dụng."""
+    policy = AccessPolicy(db, Principal("", workspace_id, {"id": actor_id}, frozenset(), (), ()))
+    applied = []
+    for row in [dict(r) for r in (await db.execute(q.ISSUE_PROPOSALS_FOR_UPDATE, {"issue": issue_id, "workspace": workspace_id})).mappings()]:
+        revision = (await db.execute(q.REVISION_SELECT, {"id": row.pop("revision_id"), "screen": row["id"]})).mappings().one()
+        if row["version"] != revision["base_version"]:
+            continue
+        await _apply(policy, row, name=revision["name"], html=revision["html"], links=revision["links"],
+                     summary=revision["change_summary"], revision_id=revision["id"])
+        applied.append(row["key"])
+    return applied

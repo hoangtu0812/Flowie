@@ -44,6 +44,11 @@ async def upsert_screens(payload: UpsertScreensInput, workspaceId: str = Query(m
     return {"data": data}
 
 
+@router.get("/issues/{issue_id}/proposals")
+async def list_issue_proposals(issue_id: str, workspaceId: str = Query(min_length=1), user=Depends(current_user), db=Depends(get_session)):
+    return {"data": await service.issue_proposals(await _policy(db, workspaceId, user), issue_id)}
+
+
 @router.get("/screens/{screen_id}")
 async def get_screen(screen_id: str, workspaceId: str = Query(min_length=1), version: int | None = Query(default=None, ge=1),
                      revisionId: str | None = Query(default=None, min_length=1), user=Depends(current_user), db=Depends(get_session)):

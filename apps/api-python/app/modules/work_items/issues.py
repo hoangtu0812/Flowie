@@ -18,6 +18,7 @@ from ..access.projects import team_write_role, team_writer, workspace_access
 from ..automation.engine import stage_automation
 from ..sla.policies import select_policy
 from ..sla.synchronization import initialize_cycle, locked_issue, safe_clock, sync_issue
+from ..ui_map.service import apply_issue_proposals
 from .bug_contracts import BUG_COLUMNS
 from .commands import (
     CREATE_ISSUE_INSERT_ISSUE_LABELS,
@@ -403,6 +404,10 @@ async def update_issue(
             params,
         )
     await sync_issue(db, issue_id)
+    # A completed task's UI Map proposals become their screens' next versions (DTD-1108).
+    # VI: Đề xuất UI Map của task đã hoàn thành thành version kế tiếp của màn hình (DTD-1108).
+    if category == "COMPLETED" and values.get("statusId") != previous_status_id:
+        await apply_issue_proposals(db, workspaceId, issue_id, user["id"])
     if "labelIds" in values:
         await db.execute(
             UPDATE_ISSUE_DELETE_ISSUE_LABELS,
