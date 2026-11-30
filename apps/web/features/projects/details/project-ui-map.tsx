@@ -6,7 +6,9 @@ import { useParams, useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { MarkdownPreview } from '@/components/common/markdown/markdown-preview';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
    DropdownMenu,
    DropdownMenuContent,
@@ -381,17 +383,28 @@ export default function ProjectUiMap({ projectId }: { projectId: string }) {
                      <DialogTitle>Design kit</DialogTitle>
                   </DialogHeader>
                   {kitVersion > 0 ? (
-                     <iframe
-                        sandbox="allow-scripts allow-modals"
-                        src={`${api}/ui-map/repositories/${repositoryId}/kit/preview?workspaceId=${workspaceId}&kit=${kitVersion}`}
-                        title="Design kit"
-                        className="h-[75vh] w-full rounded-md border bg-white"
-                     />
+                     <Tabs defaultValue="components" className="min-h-0">
+                        <TabsList>
+                           <TabsTrigger value="components">Components</TabsTrigger>
+                           <TabsTrigger value="guidelines">Guidelines</TabsTrigger>
+                        </TabsList>
+                        <TabsContent value="components">
+                           <iframe
+                              sandbox="allow-scripts allow-modals"
+                              src={`${api}/ui-map/repositories/${repositoryId}/kit/preview?workspaceId=${workspaceId}&kit=${kitVersion}`}
+                              title="Design kit"
+                              className="h-[70vh] w-full rounded-md border bg-white"
+                           />
+                        </TabsContent>
+                        <TabsContent value="guidelines" className="max-h-[70vh] overflow-y-auto">
+                           <KitGuidelines repositoryId={repositoryId} version={kitVersion} />
+                        </TabsContent>
+                     </Tabs>
                   ) : (
                      <p className="text-sm text-muted-foreground">
                         No design kit yet. Claude or Codex builds it from the source code with{' '}
-                        <code>set_ui_kit</code>: the product&apos;s styles and a sample of each
-                        component, which every screen then uses.
+                        <code>set_ui_kit</code>: the product&apos;s styles, a sample of each
+                        component and the UX guidelines, which every screen then follows.
                      </p>
                   )}
                </DialogContent>
@@ -1047,4 +1060,27 @@ function FlowStepBar({
          </span>
       </div>
    );
+}
+
+/** The kit's UX guidelines as Markdown. VI: Nguyên tắc UX của kit dạng Markdown. */
+function KitGuidelines({ repositoryId, version }: { repositoryId: string; version: number }) {
+   const [guidelines, setGuidelines] = useState<string>();
+   useEffect(() => {
+      let active = true;
+      void call<{ guidelines: string }>(`/ui-map/repositories/${repositoryId}/kit`)
+         .then((kit) => active && setGuidelines(kit.guidelines))
+         .catch((error: Error) => toast.error(error.message));
+      return () => {
+         active = false;
+      };
+   }, [repositoryId, version]);
+   if (guidelines === undefined) return <p className="text-sm text-muted-foreground">Loading…</p>;
+   if (!guidelines.trim())
+      return (
+         <p className="text-sm text-muted-foreground">
+            No guidelines yet: how the product uses pages and dialogs, words its messages, shows
+            empty and error states and confirms dangerous actions. “Update from code” writes them.
+         </p>
+      );
+   return <MarkdownPreview content={guidelines} />;
 }

@@ -3114,6 +3114,7 @@ model UiKit {
   repositoryId String   @id @map("repository_id")
   head         String   @default("")
   components   String   @default("")
+  guidelines   String   @default("")
   version      Int      @default(0)
   updatedBy    String?  @map("updated_by")
   updatedAt    DateTime @default(now()) @map("updated_at")

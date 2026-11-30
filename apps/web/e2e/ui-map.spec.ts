@@ -59,6 +59,7 @@ test('UI Map shows screens, arrows and follows data-goto in the player', async (
             data: {
                head: '<style>h1{color:rgb(200, 0, 0)}</style>',
                components: '<h1>Kit heading</h1>',
+               guidelines: '## Messages\n\nWrite short, polite messages.',
                expectedVersion: 0,
             },
          }
@@ -95,6 +96,8 @@ test('UI Map shows screens, arrows and follows data-goto in the player', async (
             .frameLocator('iframe')
             .getByRole('heading', { name: 'Kit heading' })
       ).toHaveCSS('color', 'rgb(200, 0, 0)');
+      await page.getByRole('dialog').getByRole('tab', { name: 'Guidelines' }).click();
+      await expect(page.getByRole('dialog')).toContainText('Write short, polite messages.');
    } finally {
       await context.request.delete(`${api}/agent-runs/repositories/${repositoryId}?${query}`);
    }

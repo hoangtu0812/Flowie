@@ -345,7 +345,7 @@ DEFINITIONS = (
     ),
     ToolDefinition(
         "get_ui_kit",
-        "Read a repository's UI Map design kit: `head` (style, link and font tags with the product's tokens, added to every screen's preview) and `components` (a sample page of the product's buttons, forms, tables, navigation and other components). Screens should use only these classes and component markup.",
+        "Read a repository's UI Map design kit: `head` (style, link and font tags with the product's tokens, added to every screen's preview), `components` (a sample page of the product's buttons, forms, tables, navigation and other components) and `guidelines` (Markdown: how the product uses them and words its messages). Screens use only these classes and component markup and follow the guidelines.",
         ui.UiKitTool,
         "projects:read",
         "ui_kit",
@@ -390,7 +390,7 @@ DEFINITIONS = (
     ),
     ToolDefinition(
         "set_ui_kit",
-        "Write a repository's UI Map design kit, taken from the product's real source: `head` holds style/link/font tags (inline CSS of the design tokens and component classes; external files only from the allowed CDNs) and `components` a sample page of each component in its real markup. Omitted parts stay. Send expectedVersion from get_ui_kit (0 for a new kit); 409 returns currentVersion.",
+        "Write a repository's UI Map design kit, taken from the product's real source: `head` holds style/link/font tags (inline CSS of the design tokens and component classes; external files only from the allowed CDNs) and `components` a sample page of each component in its real markup, `guidelines` the product's UX rules in Markdown. Omitted parts stay. Send expectedVersion from get_ui_kit (0 for a new kit); 409 returns currentVersion.",
         ui.SetUiKitTool,
         "documents:write",
         "set_ui_kit",

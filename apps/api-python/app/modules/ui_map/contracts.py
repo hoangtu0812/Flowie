@@ -60,6 +60,9 @@ class KitInput(StrictInput):
 
     head: str | None = Field(default=None, max_length=200_000)
     components: str | None = Field(default=None, max_length=500_000)
+    # Markdown: how the product uses its components and words its messages (DTD-1126).
+    # VI: Markdown: sản phẩm dùng component và viết thông báo thế nào (DTD-1126).
+    guidelines: str | None = Field(default=None, max_length=100_000)
     expectedVersion: int = Field(ge=0)
 
 
