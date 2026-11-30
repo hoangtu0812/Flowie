@@ -1,6 +1,10 @@
 import asyncio
+import base64
+import json
 import os
+from types import SimpleNamespace
 
+import httpx
 import pytest
 from sqlalchemy import text
 
@@ -235,6 +239,28 @@ async def verify():
             assert (await service.resolve_comment(policy(viewer), reply["id"]))["id"] == first["id"]
             assert [c["body"] for c in await service.comments(lead, screen_id)] == ["Rename the button"]
             assert len(await service.comments(lead, screen_id, include_resolved=True)) == 3
+
+            # Rendering sends the screen with the storage shim and the kit's head after the doctype
+            # to the ui-renderer service and returns its PNG; without the service it is a 503.
+            # VI: Render gửi màn hình kèm shim storage và head của kit sau doctype tới service
+            # VI: ui-renderer rồi trả ảnh PNG; không có service thì trả 503.
+            sent = {}
+
+            def renderer(request):
+                sent.update(json.loads(request.content), auth=request.headers.get("authorization"))
+                return httpx.Response(200, content=b"\x89PNG fake")
+
+            real_client = httpx.AsyncClient
+            service.httpx.AsyncClient = lambda **kw: real_client(transport=httpx.MockTransport(renderer), **kw)
+            try:
+                settings = SimpleNamespace(ui_renderer_url="http://renderer", ui_renderer_token="secret")
+                shot = await service.render(policy(viewer), settings, screen_id, device="mobile")
+            finally:
+                service.httpx.AsyncClient = real_client
+            assert base64.b64decode(shot["imageBase64"]) == b"\x89PNG fake" and shot["mimeType"] == "image/png"
+            assert (sent["width"], sent["height"], sent["auth"]) == (390, 844, "Bearer secret")
+            assert sent["html"].startswith("<script>(function(){") and sent["html"].endswith("<style>.btn{color:red}</style><h1>done</h1>")
+            await status(503, service.render(lead, SimpleNamespace(ui_renderer_url="", ui_renderer_token=""), screen_id))
 
             await service.move(lead, screen_id, 10, 20)
             await status(403, service.delete(policy(viewer), screen_id))

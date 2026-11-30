@@ -14,16 +14,19 @@ VI: MCP (DTD-1106) dùng chung; không hàm nào commit.
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 from typing import Any
 
+import httpx
 from sqlalchemy.exc import IntegrityError
 
 from ...core.clock import utcnow
 from ...core.errors import ApiError
 from ...core.identifiers import cuid
 from ..access.projects import team_write_role
+from ..attachments.api import HTML_STORAGE_SHIM
 from ..audit.write import record_change
 from ..mcp.domain import Principal
 from ..mcp.policy import AccessPolicy
@@ -389,3 +392,36 @@ async def resolve_comment(policy: AccessPolicy, comment_id: str) -> dict:
     await _screen(policy, found["screen_id"], write=found["author_id"] != _actor(policy))
     await policy.db.execute(q.COMMENT_RESOLVE, {"id": found["id"], "now": utcnow(), "actor": _actor(policy)})
     return {"id": found["id"], "resolved": True}
+
+
+RENDER_SIZES = {"desktop": (1280, 800), "mobile": (390, 844)}
+
+
+async def render(policy: AccessPolicy, settings, screen_id: str, *, version: int | None = None,
+                 revision_id: str | None = None, device: str = "desktop", full_page: bool = False) -> dict:
+    """A PNG of the screen as people would see it, with the design kit, from the ui-renderer
+    service (DTD-1128); 503 when the server has none.
+    VI: Ảnh PNG của màn hình như người dùng thấy, kèm design kit, từ service ui-renderer
+    VI: (DTD-1128); trả 503 khi server không có service này."""
+    if not settings.ui_renderer_url:
+        raise ApiError(503, "Screen rendering is not set up on this server.", "Service Unavailable")
+    found = await screen(policy, screen_id, version=version, revision_id=revision_id)
+    head = HTML_STORAGE_SHIM + await kit_head(policy.db, found["repositoryId"])
+    doctype = re.match(r"\ufeff?\s*<!doctype[^>]*>", found["html"], re.IGNORECASE)
+    cut = doctype.end() if doctype else 0
+    width, height = RENDER_SIZES[device]
+    headers = {"Authorization": f"Bearer {settings.ui_renderer_token}"} if settings.ui_renderer_token else {}
+    try:
+        async with httpx.AsyncClient(timeout=25) as client:
+            response = await client.post(f"{settings.ui_renderer_url}/render", headers=headers, json={
+                "html": found["html"][:cut] + head + found["html"][cut:], "width": width, "height": height, "fullPage": full_page,
+            })
+    except httpx.HTTPError as error:
+        raise ApiError(502, "The screen renderer did not answer.", "Bad Gateway") from error
+    if response.status_code != 200:
+        raise ApiError(502, f"The screen renderer failed ({response.status_code}).", "Bad Gateway")
+    return {
+        "screenId": screen_id, "key": found["key"], "version": found["version"], "revisionId": found.get("revisionId"),
+        "device": device, "mimeType": "image/png", "size": len(response.content),
+        "imageBase64": base64.b64encode(response.content).decode("ascii"),
+    }

@@ -125,6 +125,8 @@ services:
          SANDBOX_USERS: ${SANDBOX_USERS:-}
          SANDBOX_MANAGER_TOKEN: ${SANDBOX_MANAGER_TOKEN:-}
          SANDBOX_IDLE_MINUTES: ${SANDBOX_IDLE_MINUTES:-60}
+         UI_RENDERER_URL: ${UI_RENDERER_URL:-http://circle-ui-renderer:8090}
+         UI_RENDERER_TOKEN: ${UI_RENDERER_TOKEN:-}
       ports:
          - '${API_PORT:-4000}:4000'
       # The API reaches each sandbox's ttyd by container name on the sandbox
@@ -144,6 +146,26 @@ services:
             condition: service_completed_successfully
          minio:
             condition: service_healthy
+
+   # Headless Chromium that renders UI Map screens to PNG for agents (DTD-1128). It holds no
+   # secret and publishes no port; the pages it renders may only load the allowed CDNs.
+   # VI: Chromium headless render màn hình UI Map thành PNG cho agent (DTD-1128). Không giữ secret
+   # VI: nào, không mở cổng ra ngoài; trang được render chỉ được tải từ các CDN cho phép.
+   ui-renderer:
+      profiles: ['app']
+      pull_policy: never
+      build:
+         context: .
+         dockerfile: infrastructure/docker/ui-renderer.Dockerfile
+         args:
+            PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+      container_name: circle-ui-renderer
+      restart: unless-stopped
+      environment:
+         UI_RENDERER_TOKEN: ${UI_RENDERER_TOKEN:-}
+         UI_RENDERER_CONCURRENCY: ${UI_RENDERER_CONCURRENCY:-2}
+      mem_limit: ${UI_RENDERER_MEMORY:-1g}
+      init: true
 
    web:
       profiles: ['app']

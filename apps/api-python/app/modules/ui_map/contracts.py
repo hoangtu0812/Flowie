@@ -128,6 +128,14 @@ class CheckUiScreensTool(StrictInput):
     issueId: str | None = Field(default=None, min_length=1, max_length=100)
 
 
+class RenderUiScreenTool(StrictInput):
+    screenId: str = Field(min_length=1, max_length=100)
+    version: int | None = Field(default=None, ge=1)
+    revisionId: str | None = Field(default=None, min_length=1, max_length=100)
+    device: Literal["desktop", "mobile"] = "desktop"
+    fullPage: bool = False
+
+
 class UiFlowsTool(StrictInput):
     repositoryId: str = Field(min_length=1, max_length=100)
 
