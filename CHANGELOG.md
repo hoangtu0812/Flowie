@@ -21,8 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- Every UI Map screen carries a spec: its purpose, the roles that use it, the data it shows, its business states and its rules with references to the FDS. AI clients write and read it with the screen, a task's proposal carries its own, and the player shows it beside the versions. Rebuild `api` and `web`; run the database migration.
-  VI: Mỗi màn hình UI Map có đặc tả: mục đích, vai trò sử dụng, dữ liệu hiển thị, các trạng thái nghiệp vụ và quy tắc kèm tham chiếu FDS. Client AI ghi và đọc đặc tả cùng màn hình, đề xuất của task mang đặc tả riêng, và hộp thoại chạy thử hiện đặc tả cạnh danh sách version. Build lại `api` và `web`; chạy migration database.
+- Every UI Map screen carries a spec: its purpose, the roles that use it, the data it shows, its business states and its rules with references to the FDS. AI clients write and read it with the screen, a task's proposal carries its own, and the player shows it beside the versions. Rebuild `api` and `web`; run the database migration. (#366)
+  VI: Mỗi màn hình UI Map có đặc tả: mục đích, vai trò sử dụng, dữ liệu hiển thị, các trạng thái nghiệp vụ và quy tắc kèm tham chiếu FDS. Client AI ghi và đọc đặc tả cùng màn hình, đề xuất của task mang đặc tả riêng, và hộp thoại chạy thử hiện đặc tả cạnh danh sách version. Build lại `api` và `web`; chạy migration database. (#366)
 
 - The UI Map tab has "Update from code" for people with a sandbox: Claude Code or Codex opens in their sandbox on the repository's latest base branch, reads the code and writes the design kit and screens to the UI Map, so others can design on an accurate copy of the product without reading code. Rebuild `api` and `web`; no migration. (#363)
   VI: Tab UI Map có nút "Update from code" cho người có sandbox: Claude Code hoặc Codex mở trong sandbox của họ ở nhánh gốc mới nhất của repository, đọc code rồi ghi design kit và các màn hình vào UI Map, để người khác thiết kế trên bản sao chính xác của sản phẩm mà không cần đọc code. Build lại `api` và `web`; không có migration. (#363)
