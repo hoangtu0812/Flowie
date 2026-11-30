@@ -69,6 +69,22 @@ export async function openInSandbox(
       .session;
 }
 
+/** Opens the sandbox session where the agent refreshes a repository's UI Map from its code. */
+/** VI: Mở phiên sandbox nơi agent cập nhật UI Map của repository từ code. */
+export async function refreshUiMapInSandbox(
+   workspaceId: string,
+   repositoryId: string,
+   agent: SandboxAgent
+): Promise<string> {
+   const response = await authenticatedFetch(`${api}/sandbox/ui-map`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workspaceId, repositoryId, agent }),
+   });
+   return (await responseData<{ session: string }>(response, 'Could not open the sandbox.'))
+      .session;
+}
+
 /** The terminal (ttyd) attached to one tmux session; ttyd creates the session if it is new. */
 /** VI: Terminal (ttyd) gắn vào một phiên tmux; ttyd tạo phiên nếu chưa có. */
 export function sandboxSessionUrl(session: string, fontSize?: number): string {

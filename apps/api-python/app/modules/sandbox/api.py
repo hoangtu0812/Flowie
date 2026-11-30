@@ -64,6 +64,7 @@ from ..mcp.commands import REVOKE_INSERT_AUDIT_LOGS
 from ..mcp.contracts import ConnectionInput, StrictInput
 from ..mcp.domain import READ_SCOPES, Principal
 from ..mcp.policy import AccessPolicy
+from ..ui_map import service as ui_map
 from .commands import MCP_REVOKE_UPDATE_MCP_CONNECTIONS
 from .queries import ISSUE_WORKSPACE_SELECT_ISSUES, MCP_HELD_SELECT_MCP_CONNECTIONS
 
@@ -627,6 +628,40 @@ def open_command(issue: dict[str, Any], repository: dict[str, Any], agent: str, 
     )
 
 
+def ui_map_command(repository: dict[str, Any], agent: str, session: str) -> str:
+    """One shell line that refreshes a repository's UI Map from its code (DTD-1115): clone once,
+    put a detached worktree in ~/work/<session> on the latest base branch (moved forward on every
+    run), then start the agent with job A of the UI Map guide. The agent reads the code and writes
+    only to Flowie; a worktree with local changes stops the line instead of losing them.
+    VI: Một dòng shell cập nhật UI Map của repository từ code (DTD-1115): clone một lần, đặt
+    VI: worktree tách rời trong ~/work/<session> ở nhánh gốc mới nhất (tiến lên mỗi lần chạy), rồi
+    VI: chạy agent với việc A của hướng dẫn UI Map. Agent đọc code và chỉ ghi vào Flowie; worktree
+    VI: có thay đổi cục bộ thì dòng lệnh dừng lại thay vì làm mất chúng."""
+    repo = f"$HOME/repos/{_slug(repository['name'])}"
+    work = f'$HOME/work/{session}'
+    base = shlex.quote(f"origin/{repository['baseBranch']}")
+    prompt = '\n\n'.join(
+        part
+        for part in (
+            f"Build or refresh the Flowie UI Map of repository {repository['name']} "
+            f"(repositoryId {repository['id']}) from this checkout of {repository['baseBranch']}.",
+            'First call the Flowie MCP tool get_ui_map_guide and follow "A. Build or refresh a '
+            "repository's UI Map from source code\": the design kit with set_ui_kit, then the screens "
+            'with upsert_ui_screens. Do not change, commit or push any file in this repository.',
+            repository.get('instructions') or '',
+        )
+        if part
+    )
+    return (
+        f'mkdir -p "$HOME/repos" "$HOME/work" '
+        f'&& {{ [ -d "{repo}/.git" ] || git clone {shlex.quote(repository["repositoryUrl"])} "{repo}"; }} '
+        f'&& git -C "{repo}" fetch origin '
+        f'&& {{ if [ -d "{work}" ]; then git -C "{work}" checkout --detach {base}; '
+        f'else git -C "{repo}" worktree add --detach "{work}" {base}; fi; }} '
+        f'&& cd "{work}" && {agent} {shlex.quote(prompt)}'
+    )
+
+
 # The MCP connection a sandbox's agents use: the person's own, revocable in Settings like any
 # other, renewed a week before it expires. It may plan, comment, move and document issues.
 # VI: Kết nối MCP mà agent trong sandbox dùng: của chính người đó, thu hồi được trong Cài đặt như
@@ -701,6 +736,42 @@ async def open_in_sandbox(
     # VI: 409: phiên của task đã có, nên mở lại là quay về nó, không gõ gì thêm.
     await _agent(
         settings, user_id, 'POST', 'sessions', {'name': session, 'command': command}, accept=(409,), wait=True
+    )
+    return {'data': {'session': session}}
+
+
+class UiMapInput(StrictInput):
+    workspaceId: str = Field(min_length=1, max_length=100)
+    repositoryId: str = Field(min_length=1, max_length=100)
+    agent: Literal['claude', 'codex']
+
+
+@router.post('/ui-map')
+async def ui_map_in_sandbox(
+    payload: UiMapInput, request: Request, user: Any = Depends(current_user), db: Any = Depends(get_session)
+):
+    """Opens a sandbox session where Claude Code or Codex refreshes a repository's UI Map from its
+    code. The caller must be able to write the repository's UI Map, since the agent writes it as
+    them. A running session is returned as it is.
+    VI: Mở phiên sandbox để Claude Code hoặc Codex cập nhật UI Map của repository từ code. Người
+    VI: gọi phải ghi được UI Map của repository, vì agent ghi thay họ. Phiên đang chạy được trả lại
+    VI: như cũ."""
+    settings = _settings(request)
+    user_id = _sandbox_user(settings, user)
+    await workspace_role(db, payload.workspaceId, user['id'])
+    policy = AccessPolicy(db, Principal('', payload.workspaceId, user, frozenset(), (), ()))
+    found = await ui_map.repository(policy, payload.repositoryId, write=True)
+    repository = next(
+        r for r in await _repositories(db, policy, {'project_id': found['project_id']}) if r['id'] == found['id']
+    )
+    session = f"uimap-{_slug(repository['name'])}"[:40].rstrip('-')
+    await _manager(settings, 'PUT', f'/sandboxes/{user_id}')
+    if settings.mcp_enabled:
+        await _provide_mcp(settings, db, user, user_id, payload.workspaceId)
+    await _agent(
+        settings, user_id, 'POST', 'sessions',
+        {'name': session, 'command': ui_map_command(repository, payload.agent, session)},
+        accept=(409,), wait=True,
     )
     return {'data': {'session': session}}
 

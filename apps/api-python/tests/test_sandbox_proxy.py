@@ -208,6 +208,60 @@ def test_open_command_clones_once_gives_the_issue_a_worktree_and_starts_the_agen
     assert prompt.endswith('Run pnpm test.')
 
 
+def test_ui_map_command_reads_the_latest_base_branch_and_points_the_agent_to_the_guide(tmp_path):
+    origin = tmp_path / 'origin'
+    git = lambda *args, cwd=origin: subprocess.run(['git', *args], cwd=cwd, check=True, capture_output=True, text=True)  # noqa: E731
+    origin.mkdir()
+    git('init', '-q', '-b', 'main')
+    git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'first')
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    agent = bin_dir / 'codex'
+    agent.write_text('#!/bin/sh\ngit rev-parse HEAD > "$HOME/agent-head"\nprintf %s "$1" > "$HOME/agent-prompt"\n')
+    agent.chmod(0o755)
+    home = tmp_path / 'home'
+    home.mkdir()
+    command = sandbox.ui_map_command({**REPOSITORY, 'repositoryUrl': str(origin)}, 'codex', 'uimap-flowie-web')
+    env = {**os.environ, 'HOME': str(home), 'PATH': f'{bin_dir}:{os.environ["PATH"]}'}
+    subprocess.run(['bash', '-c', command], env=env, check=True, capture_output=True)
+    # A second run moves the same worktree to the new tip of the base branch.
+    # VI: Lần chạy thứ hai đưa cùng worktree tới đầu mới của nhánh gốc.
+    git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'second')
+    subprocess.run(['bash', '-c', command], env=env, check=True, capture_output=True)
+    assert (home / 'agent-head').read_text().strip() == git('rev-parse', 'HEAD').stdout.strip()
+    work = home / 'work' / 'uimap-flowie-web'
+    assert subprocess.run(['git', 'branch', '--show-current'], cwd=work, capture_output=True, text=True).stdout == ''
+    prompt = (home / 'agent-prompt').read_text()
+    assert 'repositoryId crepo' in prompt and 'get_ui_map_guide' in prompt and 'Do not change' in prompt
+    assert prompt.endswith('Run pnpm test.')
+
+
+def test_ui_map_opens_a_session_only_for_a_writer(monkeypatch):
+    seen = []
+
+    async def role(db, workspace, user_id):
+        return 'MEMBER'
+
+    async def writable(policy, repository_id, *, write=False):
+        assert write
+        if repository_id != REPOSITORY['id']:
+            raise ApiError(403, 'View only.', 'Forbidden')
+        return {'id': REPOSITORY['id'], 'project_id': 'cproject', 'name': REPOSITORY['name']}
+
+    monkeypatch.setattr(sandbox, 'workspace_role', role)
+    monkeypatch.setattr(sandbox.ui_map, 'repository', writable)
+
+    def sessions(request):
+        seen.append(json.loads(request.content))
+        return httpx.Response(201, json={})
+
+    client = open_client(ME, monkeypatch, sessions)
+    body = {'workspaceId': 'cws', 'repositoryId': REPOSITORY['id'], 'agent': 'claude'}
+    assert client.post('/api/v1/sandbox/ui-map', json=body).json() == {'data': {'session': 'uimap-flowie-web'}}
+    assert seen[0]['name'] == 'uimap-flowie-web' and 'get_ui_map_guide' in seen[0]['command']
+    assert client.post('/api/v1/sandbox/ui-map', json={**body, 'repositoryId': 'cother'}).status_code == 403
+
+
 def open_client(user, monkeypatch, sessions):
     async def readable(db, caller, issue_id):
         assert issue_id == ISSUE['id']

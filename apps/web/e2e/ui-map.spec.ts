@@ -159,3 +159,50 @@ test('a task shows its UI Map proposals and applies them', async ({ page, contex
       await context.request.delete(`${api}/agent-runs/repositories/${repositoryId}?${query}`);
    }
 });
+
+// "Update from code" opens the sandbox session where the agent rebuilds the UI Map (DTD-1115);
+// the sandbox itself is mocked, as in sandbox-page.spec.ts.
+// VI: "Update from code" mở phiên sandbox nơi agent dựng lại UI Map (DTD-1115); sandbox được giả
+// VI: lập như trong sandbox-page.spec.ts.
+test('Update from code opens the UI Map session in the sandbox', async ({ page, context }) => {
+   let opened: unknown;
+   await page.route('**/api/v1/sandbox', (route) =>
+      route.fulfill({ json: { data: { state: 'running' } } })
+   );
+   await page.route('**/api/v1/sandbox/ui-map', (route) => {
+      opened = route.request().postDataJSON();
+      return route.fulfill({ json: { data: { session: 'uimap-web' } } });
+   });
+   await page.route(/\/api\/v1\/sandbox\/ui\/\?arg=/, (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<p>terminal is here</p>' })
+   );
+   await page.route('**/api/v1/sandbox/sessions', (route) => route.fulfill({ json: { data: [] } }));
+   await page.goto('/auth/login');
+   await page.getByLabel('Email', { exact: true }).fill(fixture.email);
+   await page.getByLabel('Password', { exact: true }).fill(fixture.password);
+   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+   await expect(page).toHaveURL(new RegExp(`/${fixture.slug}/`));
+
+   const query = `workspaceId=${fixture.workspace_id}`;
+   const suffix = Date.now().toString(36);
+   const repository = await context.request.post(`${api}/agent-runs/repositories?${query}`, {
+      data: {
+         projectId: fixture.projectId,
+         name: `UI code ${suffix}`,
+         repositoryUrl: `https://example.test/ui-code-${suffix}.git`,
+         baseBranch: 'main',
+      },
+   });
+   expect(repository.ok(), await repository.text()).toBeTruthy();
+   const repositoryId = (await repository.json()).data.id;
+   try {
+      await page.goto(`/${fixture.slug}/project/${fixture.projectId}/ui-map`);
+      await page.getByRole('tab', { name: `UI code ${suffix}` }).click();
+      await page.getByRole('button', { name: 'Update from code' }).click();
+      await page.getByRole('menuitem', { name: 'With Codex' }).click();
+      await expect(page).toHaveURL(/\/sandbox\?session=uimap-web$/);
+      expect(opened).toEqual({ workspaceId: fixture.workspace_id, repositoryId, agent: 'codex' });
+   } finally {
+      await context.request.delete(`${api}/agent-runs/repositories/${repositoryId}?${query}`);
+   }
+});
