@@ -13,7 +13,13 @@ from ..mcp.domain import Principal
 from ..mcp.policy import AccessPolicy
 from . import service
 from .checks import check_screens
-from .contracts import FlowInput, KitInput, PositionInput, UpsertScreensInput
+from .contracts import (
+    CommentInput,
+    FlowInput,
+    KitInput,
+    PositionInput,
+    UpsertScreensInput,
+)
 
 router = APIRouter(prefix="/api/v1/ui-map", tags=["ui-map"])
 
@@ -113,6 +119,27 @@ async def preview_kit(repository_id: str, request: Request, workspaceId: str = Q
         raise ApiError(403, "Open the design kit from the UI Map.", "Forbidden")
     found = await service.kit(await _policy(db, workspaceId, user), repository_id)
     return sandboxed_html(found["components"], request.app.state.settings.app_url, found["head"])
+
+
+@router.get("/screens/{screen_id}/comments")
+async def list_comments(screen_id: str, workspaceId: str = Query(min_length=1), includeResolved: bool = False,
+                        user=Depends(current_user), db=Depends(get_session)):
+    return {"data": await service.comments(await _policy(db, workspaceId, user), screen_id, include_resolved=includeResolved)}
+
+
+@router.post("/screens/{screen_id}/comments", status_code=201)
+async def add_comment(screen_id: str, payload: CommentInput, workspaceId: str = Query(min_length=1),
+                      user=Depends(current_user), db=Depends(get_session)):
+    data = await service.add_comment(await _policy(db, workspaceId, user), screen_id, payload)
+    await db.commit()
+    return {"data": data}
+
+
+@router.post("/comments/{comment_id}/resolve")
+async def resolve_comment(comment_id: str, workspaceId: str = Query(min_length=1), user=Depends(current_user), db=Depends(get_session)):
+    data = await service.resolve_comment(await _policy(db, workspaceId, user), comment_id)
+    await db.commit()
+    return {"data": data}
 
 
 @router.get("/screens/{screen_id}/revisions")

@@ -90,6 +90,19 @@ class FlowInput(StrictInput):
     expectedVersion: int = Field(ge=0)
 
 
+class CommentInput(StrictInput):
+    """Feedback on a screen: pinned at x/y (percent of the frame) or not, on the version or
+    proposal on show (`revisionId`), or a reply to another comment (`parentId`).
+    VI: Góp ý trên màn hình: ghim tại x/y (phần trăm khung) hoặc không, trên version hay đề xuất
+    VI: đang xem (`revisionId`), hoặc trả lời một góp ý khác (`parentId`)."""
+
+    body: str = Field(min_length=1, max_length=5000)
+    revisionId: str | None = Field(default=None, min_length=1, max_length=100)
+    parentId: str | None = Field(default=None, min_length=1, max_length=100)
+    x: float | None = Field(default=None, ge=0, le=100)
+    y: float | None = Field(default=None, ge=0, le=100)
+
+
 class PositionInput(StrictInput):
     x: float
     y: float
@@ -126,6 +139,19 @@ class UpsertUiFlowTool(WriteInput, FlowInput):
 class DeleteUiFlowTool(WriteInput):
     repositoryId: str = Field(min_length=1, max_length=100)
     key: str = Field(min_length=1, max_length=100)
+
+
+class UiScreenCommentsTool(StrictInput):
+    screenId: str = Field(min_length=1, max_length=100)
+    includeResolved: bool = False
+
+
+class AddUiScreenCommentTool(WriteInput, CommentInput):
+    screenId: str = Field(min_length=1, max_length=100)
+
+
+class ResolveUiScreenCommentTool(WriteInput):
+    commentId: str = Field(min_length=1, max_length=100)
 
 
 class UiScreenRevisionsTool(StrictInput):

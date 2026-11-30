@@ -1,7 +1,16 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LayoutGrid, Maximize2, Minus, Play, Plus, RefreshCw, Route } from 'lucide-react';
+import {
+   LayoutGrid,
+   Maximize2,
+   MessageSquare,
+   Minus,
+   Play,
+   Plus,
+   RefreshCw,
+   Route,
+} from 'lucide-react';
 import { useParams, useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
@@ -41,6 +50,7 @@ type Screen = {
    y: number;
    version: number;
    proposals: Proposal[];
+   openComments?: number;
 };
 type Revision = {
    id: string;
@@ -53,6 +63,17 @@ type Revision = {
    issueIdentifier: string | null;
    issueTitle: string | null;
 };
+type ScreenComment = {
+   id: string;
+   parentId: string | null;
+   revisionId: string | null;
+   x: number | null;
+   y: number | null;
+   body: string;
+   authorName: string | null;
+   createdAt: string;
+};
+
 type FlowStep = {
    screen: string;
    action: string;
@@ -652,6 +673,15 @@ function Canvas({
                      {screen.version > 0 && (
                         <span className="shrink-0 text-muted-foreground">v{screen.version}</span>
                      )}
+                     {screen.openComments ? (
+                        <span
+                           className="flex shrink-0 items-center gap-0.5 text-muted-foreground"
+                           title={`${screen.openComments} open comments`}
+                        >
+                           <MessageSquare className="size-3" aria-hidden />
+                           {screen.openComments}
+                        </span>
+                     ) : null}
                      {screen.proposals.length > 0 && (
                         <span
                            className="flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-[11px] text-primary"
@@ -729,6 +759,10 @@ function Player({
    const frame = useRef<HTMLIFrameElement>(null);
    const [revisions, setRevisions] = useState<Revision[]>();
    const [spec, setSpec] = useState<Spec>();
+   const [notes, setNotes] = useState<ScreenComment[]>([]);
+   const [commenting, setCommenting] = useState(false);
+   const [draft, setDraft] = useState<{ x: number; y: number } | null>(null);
+   const [draftText, setDraftText] = useState('');
    const screen = screens.find((s) => s.id === selection.screenId);
    const size = DEVICES[device];
    // A proposal-only screen has no version to show, so it opens on its first proposal.
@@ -766,6 +800,43 @@ function Player({
          active = false;
       };
    }, [selection.screenId, specQuery, screen?.version]);
+
+   // Open review threads on this screen; pins sit on the frame at their x/y percent.
+   // VI: Các thread góp ý đang mở trên màn hình; ghim nằm trên khung theo x/y phần trăm.
+   const loadNotes = useCallback(async () => {
+      try {
+         setNotes(await call<ScreenComment[]>(`/ui-map/screens/${selection.screenId}/comments`));
+      } catch (error) {
+         toast.error((error as Error).message);
+      }
+   }, [selection.screenId]);
+   useEffect(() => {
+      setDraft(null);
+      void loadNotes();
+   }, [loadNotes]);
+
+   const postNote = async (body: string, extra: Record<string, unknown>) => {
+      try {
+         await call(`/ui-map/screens/${selection.screenId}/comments`, {
+            method: 'POST',
+            body: JSON.stringify({ body, revisionId: shown.revisionId, ...extra }),
+         });
+         setDraft(null);
+         setDraftText('');
+         await Promise.all([loadNotes(), reload()]);
+      } catch (error) {
+         toast.error((error as Error).message);
+      }
+   };
+   const resolveNote = async (id: string) => {
+      try {
+         await call(`/ui-map/comments/${id}/resolve`, { method: 'POST' });
+         await Promise.all([loadNotes(), reload()]);
+      } catch (error) {
+         toast.error((error as Error).message);
+      }
+   };
+   const threads = notes.filter((note) => !note.parentId);
 
    useEffect(() => {
       const onMessage = (event: MessageEvent) => {
@@ -812,21 +883,150 @@ function Player({
             <div className="flex min-h-0 flex-1 gap-4">
                <div className="min-h-0 min-w-0 flex-1 overflow-auto rounded-md border bg-white">
                   {shown.revisionId || shown.version || screen.version > 0 ? (
-                     <iframe
-                        ref={frame}
-                        key={previewUrl(workspaceId, { ...shown, kit: kitVersion })}
-                        sandbox="allow-scripts allow-modals"
-                        src={previewUrl(workspaceId, { ...shown, kit: kitVersion })}
-                        title={screen.name}
-                        className="mx-auto block border-0"
-                        style={{ width: size.width, height: '75vh', maxWidth: '100%' }}
-                     />
+                     <div
+                        className="relative mx-auto"
+                        style={{ width: size.width, maxWidth: '100%' }}
+                     >
+                        <iframe
+                           ref={frame}
+                           key={previewUrl(workspaceId, { ...shown, kit: kitVersion })}
+                           sandbox="allow-scripts allow-modals"
+                           src={previewUrl(workspaceId, { ...shown, kit: kitVersion })}
+                           title={screen.name}
+                           className="block w-full border-0"
+                           style={{ height: '75vh' }}
+                        />
+                        {/* Clicks land on this layer, not in the sandboxed page, while commenting.
+                            VI: Khi đang góp ý, cú bấm rơi vào lớp này chứ không vào trang sandbox. */}
+                        {commenting && (
+                           <button
+                              type="button"
+                              aria-label="Place a comment"
+                              className="absolute inset-0 cursor-crosshair bg-primary/5"
+                              onClick={(event) => {
+                                 const box = event.currentTarget.getBoundingClientRect();
+                                 setDraft({
+                                    x:
+                                       Math.round(((event.clientX - box.left) / box.width) * 1000) /
+                                       10,
+                                    y:
+                                       Math.round(((event.clientY - box.top) / box.height) * 1000) /
+                                       10,
+                                 });
+                              }}
+                           />
+                        )}
+                        {threads.map((note, index) =>
+                           note.x === null || note.y === null ? null : (
+                              <span
+                                 key={note.id}
+                                 title={note.body}
+                                 className="pointer-events-none absolute grid size-6 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-amber-500 text-xs font-medium text-white shadow"
+                                 style={{ left: `${note.x}%`, top: `${note.y}%` }}
+                              >
+                                 {index + 1}
+                              </span>
+                           )
+                        )}
+                        {draft && (
+                           <form
+                              className="absolute z-10 w-64 space-y-2 rounded-md border bg-background p-2 shadow-lg"
+                              style={{
+                                 left: `min(${draft.x}%, calc(100% - 16rem))`,
+                                 top: `min(${draft.y}%, calc(100% - 8rem))`,
+                              }}
+                              onSubmit={(event) => {
+                                 event.preventDefault();
+                                 if (draftText.trim()) void postNote(draftText, draft);
+                              }}
+                           >
+                              <textarea
+                                 autoFocus
+                                 aria-label="Comment"
+                                 value={draftText}
+                                 onChange={(event) => setDraftText(event.target.value)}
+                                 className="h-20 w-full resize-none rounded border p-1 text-sm"
+                              />
+                              <div className="flex justify-end gap-1">
+                                 <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => setDraft(null)}
+                                 >
+                                    Cancel
+                                 </Button>
+                                 <Button type="submit" size="sm" disabled={!draftText.trim()}>
+                                    Post
+                                 </Button>
+                              </div>
+                           </form>
+                        )}
+                     </div>
                   ) : null}
                </div>
                <aside
                   className="w-72 shrink-0 space-y-2 overflow-y-auto text-sm"
                   aria-label="Versions"
                >
+                  <section aria-label="Comments" className="space-y-2">
+                     <div className="flex items-center">
+                        <span className="font-medium">Comments ({threads.length})</span>
+                        <Button
+                           size="sm"
+                           variant={commenting ? 'secondary' : 'ghost'}
+                           className="ml-auto"
+                           aria-pressed={commenting}
+                           onClick={() => {
+                              setCommenting((on) => !on);
+                              setDraft(null);
+                           }}
+                        >
+                           <MessageSquare className="size-4" aria-hidden />
+                           {commenting ? 'Done' : 'Comment'}
+                        </Button>
+                     </div>
+                     {commenting && (
+                        <p className="text-xs text-muted-foreground">
+                           Click on the screen to pin a comment.
+                        </p>
+                     )}
+                     {threads.map((note, index) => (
+                        <div key={note.id} className="rounded-md border p-2 text-xs">
+                           <div className="flex items-start gap-2">
+                              {note.x !== null && (
+                                 <span className="grid size-5 shrink-0 place-items-center rounded-full bg-amber-500 text-[11px] text-white">
+                                    {index + 1}
+                                 </span>
+                              )}
+                              <div className="min-w-0 flex-1">
+                                 <p className="whitespace-pre-wrap">{note.body}</p>
+                                 <p className="text-muted-foreground">
+                                    {note.authorName ?? 'Unknown'}
+                                 </p>
+                              </div>
+                              <Button
+                                 size="sm"
+                                 variant="ghost"
+                                 className="h-6 px-2 text-xs"
+                                 onClick={() => void resolveNote(note.id)}
+                              >
+                                 Resolve
+                              </Button>
+                           </div>
+                           {notes
+                              .filter((reply) => reply.parentId === note.id)
+                              .map((reply) => (
+                                 <div key={reply.id} className="mt-2 border-l-2 pl-2">
+                                    <p className="whitespace-pre-wrap">{reply.body}</p>
+                                    <p className="text-muted-foreground">
+                                       {reply.authorName ?? 'Unknown'}
+                                    </p>
+                                 </div>
+                              ))}
+                        </div>
+                     ))}
+                  </section>
                   {spec && <SpecPanel spec={spec} />}
                   <div className="font-medium">Versions</div>
                   {revisions === undefined ? (
