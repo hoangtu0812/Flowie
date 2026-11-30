@@ -28,7 +28,7 @@ from ..audit.write import record_change
 from ..mcp.domain import Principal
 from ..mcp.policy import AccessPolicy
 from . import queries as q
-from .contracts import FlowInput, KitInput, UpsertScreensInput
+from .contracts import CommentInput, FlowInput, KitInput, UpsertScreensInput
 from .outline import screen_outline
 
 GOTO = re.compile(r"""data-goto\s*=\s*["']([^"'\s]{1,200})["']""", re.IGNORECASE)
@@ -78,8 +78,10 @@ async def canvas(policy: AccessPolicy, repository_id: str) -> dict:
     for row in (await policy.db.execute(q.CANVAS_PROPOSALS, {"repository": repository_id})).mappings():
         proposal = dict(row)
         proposals.setdefault(proposal.pop("screenId"), []).append(proposal)
+    counts = {r["screenId"]: r["open"] for r in (await policy.db.execute(q.OPEN_COMMENT_COUNTS, {"repository": repository_id})).mappings()}
     for screen in screens:
         screen["proposals"] = proposals.get(screen["id"], [])
+        screen["openComments"] = counts.get(screen["id"], 0)
     kit_version = (await policy.db.execute(q.KIT_SELECT, {"repository": repository_id})).mappings().first()
     return {
         "repository": {"id": repo["id"], "projectId": repo["project_id"], "name": repo["name"]},
@@ -341,3 +343,49 @@ async def delete_flow(policy: AccessPolicy, repository_id: str, key: str) -> dic
         raise ApiError(404, "Flow not found.", "Not Found")
     await record_change(policy.db, _workspace(policy), _actor(policy), "ui_flow.deleted", "ui_flow", flow_id, fields=(key,))
     return {"key": key, "deleted": True}
+
+
+async def comments(policy: AccessPolicy, screen_id: str, *, include_resolved: bool = False) -> list[dict]:
+    """A screen's comments oldest first; resolved threads only when asked.
+    VI: Các góp ý của màn hình, cũ trước; thread đã xử lý chỉ khi được yêu cầu."""
+    await _screen(policy, screen_id)
+    return [dict(r) for r in (await policy.db.execute(q.COMMENTS_SELECT, {"screen": screen_id, "all": include_resolved})).mappings()]
+
+
+async def add_comment(policy: AccessPolicy, screen_id: str, payload: CommentInput) -> dict:
+    """Anyone who can read the screen may comment: feedback does not change the design. A reply
+    joins its thread's first comment and carries no pin.
+    VI: Ai đọc được màn hình đều góp ý được: góp ý không đổi thiết kế. Trả lời gắn vào góp ý đầu
+    VI: thread và không có ghim."""
+    row = await _screen(policy, screen_id)
+    parent_id = None
+    if payload.parentId:
+        parent = (await policy.db.execute(q.COMMENT_SELECT, {"id": payload.parentId, "workspace": _workspace(policy)})).mappings().first()
+        if not parent or parent["screen_id"] != screen_id:
+            raise ApiError(404, "Comment not found on this screen.", "Not Found")
+        parent_id = parent["parent_id"] or parent["id"]
+    if payload.revisionId and not (await policy.db.execute(q.REVISION_SELECT, {"id": payload.revisionId, "screen": screen_id})).first():
+        raise ApiError(404, "Screen revision not found.", "Not Found")
+    comment_id = cuid()
+    await policy.db.execute(q.COMMENT_INSERT, {
+        "id": comment_id, "workspace": _workspace(policy), "screen": screen_id, "revision": payload.revisionId,
+        "parent": parent_id, "x": None if parent_id else payload.x, "y": None if parent_id else payload.y,
+        "body": payload.body.strip(), "author": _actor(policy), "now": utcnow(),
+    })
+    await record_change(policy.db, _workspace(policy), _actor(policy), "ui_screen.commented", "ui_screen", screen_id, fields=(row["key"],))
+    return {"id": comment_id, "screenId": screen_id, "parentId": parent_id}
+
+
+async def resolve_comment(policy: AccessPolicy, comment_id: str) -> dict:
+    """Marks a thread resolved; its author or someone who may change the screen can.
+    VI: Đánh dấu thread đã xử lý; người viết hoặc người được sửa màn hình mới làm được."""
+    found = (await policy.db.execute(q.COMMENT_SELECT, {"id": comment_id, "workspace": _workspace(policy)})).mappings().first()
+    if not found:
+        raise ApiError(404, "Comment not found.", "Not Found")
+    if found["parent_id"]:
+        found = (await policy.db.execute(q.COMMENT_SELECT, {"id": found["parent_id"], "workspace": _workspace(policy)})).mappings().one()
+    # The person who opened the thread may close it; anyone else needs to be able to change the screen.
+    # VI: Người mở thread được đóng nó; người khác cần có quyền sửa màn hình.
+    await _screen(policy, found["screen_id"], write=found["author_id"] != _actor(policy))
+    await policy.db.execute(q.COMMENT_RESOLVE, {"id": found["id"], "now": utcnow(), "actor": _actor(policy)})
+    return {"id": found["id"], "resolved": True}

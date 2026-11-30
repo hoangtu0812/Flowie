@@ -3073,6 +3073,7 @@ model UiScreen {
 
   repository ProjectRepository  @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
   revisions  UiScreenRevision[]
+  comments   UiScreenComment[]
 
   @@unique([repositoryId, key])
   @@map("ui_screens")
@@ -3098,8 +3099,9 @@ model UiScreenRevision {
   createdAt     DateTime  @default(now()) @map("created_at")
   appliedAt     DateTime? @map("applied_at")
 
-  screen UiScreen @relation(fields: [screenId], references: [id], onDelete: Cascade)
-  issue  Issue?   @relation(fields: [issueId], references: [id], onDelete: SetNull)
+  screen   UiScreen          @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  issue    Issue?            @relation(fields: [issueId], references: [id], onDelete: SetNull)
+  comments UiScreenComment[]
 
   @@unique([screenId, version])
   @@index([issueId])
@@ -3147,4 +3149,31 @@ model UiFlow {
 
   @@unique([repositoryId, key])
   @@map("ui_flows")
+}
+
+// Review feedback pinned on a UI Map screen (DTD-1127): where on the frame (x, y in percent),
+// which version or proposal was on show, and replies through parentId.
+// VI: Góp ý duyệt ghim trên màn hình UI Map (DTD-1127): vị trí trên khung (x, y theo phần trăm),
+// VI: version hay đề xuất đang xem, và trả lời qua parentId.
+model UiScreenComment {
+  id           String    @id @default(cuid())
+  workspaceId  String    @map("workspace_id")
+  screenId     String    @map("screen_id")
+  revisionId   String?   @map("revision_id")
+  parentId     String?   @map("parent_id")
+  x            Float?
+  y            Float?
+  body         String
+  authorId     String    @map("author_id")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  resolvedAt   DateTime? @map("resolved_at")
+  resolvedById String?   @map("resolved_by")
+
+  screen   UiScreen          @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  revision UiScreenRevision? @relation(fields: [revisionId], references: [id], onDelete: SetNull)
+  parent   UiScreenComment?  @relation("UiScreenCommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies  UiScreenComment[] @relation("UiScreenCommentReplies")
+
+  @@index([screenId, createdAt])
+  @@map("ui_screen_comments")
 }

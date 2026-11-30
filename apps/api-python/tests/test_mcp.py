@@ -2401,6 +2401,12 @@ class McpIntegrationTests(unittest.IsolatedAsyncioTestCase):
                              steps=[{"screen": "/issues", "action": "x"}], idempotencyKey="ui-flow-stale")
         self.assertEqual(stale_flow.exception.status_code, 409)
         await self.call("delete_ui_flow", repositoryId=repository, key="settings", idempotencyKey="ui-flow-delete")
+        note = await self.call("add_ui_screen_comment", screenId=by_key["/issues"]["id"], body="Bigger title",
+                               idempotencyKey="ui-comment-add")
+        self.assertEqual([c["body"] for c in (await self.call("list_ui_screen_comments", screenId=by_key["/issues"]["id"]))["items"]],
+                         ["Bigger title"])
+        await self.call("resolve_ui_screen_comment", commentId=note["data"]["id"], idempotencyKey="ui-comment-resolve")
+        self.assertEqual((await self.call("list_ui_screen_comments", screenId=by_key["/issues"]["id"]))["items"], [])
         discarded = await self.call("discard_ui_proposal", revisionId=revision, idempotencyKey="ui-discard")
         self.assertTrue(discarded["data"]["screenRemoved"])
         for name, arguments in [

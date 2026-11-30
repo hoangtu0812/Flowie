@@ -150,6 +150,9 @@ class QueryService:
     async def ui_map_guide(self, payload) -> dict:
         return {"guide": UI_MAP_GUIDE}
 
+    async def ui_comments(self, payload) -> dict:
+        return {"items": await ui_map.comments(self.policy, payload.screenId, include_resolved=payload.includeResolved)}
+
     async def ui_flows(self, payload) -> dict:
         return {"items": await ui_map.flows(self.policy, payload.repositoryId)}
 

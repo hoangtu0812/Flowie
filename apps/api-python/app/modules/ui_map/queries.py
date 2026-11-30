@@ -117,3 +117,21 @@ FLOW_UPDATE = text("""UPDATE ui_flows SET name=:name,description=:description,fd
     issue_id=:issue,updated_by=:actor,updated_at=:now,version=version+1 WHERE id=:id RETURNING version""")
 
 FLOW_DELETE = text("DELETE FROM ui_flows WHERE repository_id=:repository AND key=:key RETURNING id")
+
+COMMENTS_SELECT = text("""SELECT c.id,c.parent_id AS "parentId",c.revision_id AS "revisionId",c.x,c.y,c.body,
+    c.author_id AS "authorId",u.name AS "authorName",c.created_at AS "createdAt",c.resolved_at AS "resolvedAt"
+    FROM ui_screen_comments c LEFT JOIN users u ON u.id=c.author_id
+    WHERE c.screen_id=:screen AND (CAST(:all AS boolean) OR (c.parent_id IS NULL AND c.resolved_at IS NULL)
+        OR EXISTS (SELECT 1 FROM ui_screen_comments p WHERE p.id=c.parent_id AND p.resolved_at IS NULL))
+    ORDER BY c.created_at LIMIT 500""")
+
+COMMENT_SELECT = text("SELECT * FROM ui_screen_comments WHERE id=:id AND workspace_id=:workspace")
+
+COMMENT_INSERT = text("""INSERT INTO ui_screen_comments(id,workspace_id,screen_id,revision_id,parent_id,x,y,body,author_id,created_at)
+    VALUES (:id,:workspace,:screen,:revision,:parent,:x,:y,:body,:author,:now)""")
+
+COMMENT_RESOLVE = text("UPDATE ui_screen_comments SET resolved_at=:now,resolved_by=:actor WHERE id=:id")
+
+OPEN_COMMENT_COUNTS = text("""SELECT c.screen_id AS "screenId",count(*)::int AS open FROM ui_screen_comments c
+    JOIN ui_screens s ON s.id=c.screen_id WHERE s.repository_id=:repository AND c.parent_id IS NULL AND c.resolved_at IS NULL
+    GROUP BY c.screen_id""")

@@ -77,6 +77,20 @@ test('UI Map shows screens, arrows and follows data-goto in the player', async (
       await expect(dialog.getByRole('heading', { name: /Synthetic list/ })).toBeVisible();
       await expect(dialog.getByRole('region', { name: 'Spec' })).toContainText('Synthetic purpose');
       await expect(dialog.getByRole('region', { name: 'Spec' })).toContainText('Synthetic rule');
+      // A reviewer pins a comment on the screen and resolves it (DTD-1127).
+      // VI: Người duyệt ghim góp ý lên màn hình rồi đánh dấu đã xử lý (DTD-1127).
+      const notes = dialog.getByRole('region', { name: 'Comments' });
+      await notes.getByRole('button', { name: 'Comment' }).click();
+      await dialog
+         .getByRole('button', { name: 'Place a comment' })
+         .click({ position: { x: 40, y: 40 } });
+      await dialog.getByRole('textbox', { name: 'Comment' }).fill('Synthetic feedback');
+      await dialog.getByRole('button', { name: 'Post' }).click();
+      await expect(notes).toContainText('Comments (1)');
+      await expect(notes).toContainText('Synthetic feedback');
+      await notes.getByRole('button', { name: 'Done' }).click();
+      await notes.getByRole('button', { name: 'Resolve' }).click();
+      await expect(notes).toContainText('Comments (0)');
       const frame = dialog.frameLocator('iframe');
       await frame.getByRole('button', { name: 'Open detail' }).click();
       await expect(dialog.getByRole('heading', { name: /Synthetic detail/ })).toBeVisible();

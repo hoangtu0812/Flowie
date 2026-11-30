@@ -11,7 +11,12 @@ from app.modules.mcp.domain import Principal
 from app.modules.mcp.policy import AccessPolicy
 from app.modules.ui_map import service
 from app.modules.ui_map.checks import check_screens
-from app.modules.ui_map.contracts import FlowInput, KitInput, UpsertScreensInput
+from app.modules.ui_map.contracts import (
+    CommentInput,
+    FlowInput,
+    KitInput,
+    UpsertScreensInput,
+)
 from app.modules.work_items.contracts import UpdateIssueInput
 from app.modules.work_items.issues import update_issue
 from tests.seeded_workspace import seeded_workspace
@@ -213,6 +218,23 @@ async def verify():
             assert ("", "flow_screen") in {(f["screen"], f["code"]) for f in (await check_screens(lead, repo))["findings"]}
             assert (await service.delete_flow(lead, repo, "triage"))["deleted"] is True
             await status(404, service.delete_flow(lead, repo, "triage"))
+
+            # Readers comment; a reply joins its thread without a pin; the author or a writer resolves.
+            # VI: Người đọc góp ý được; trả lời gắn vào thread và không có ghim; người viết hoặc người
+            # VI: có quyền ghi đánh dấu đã xử lý.
+            await status(404, service.add_comment(policy(outsider), screen_id, CommentInput(body="x")))
+            first = await service.add_comment(policy(viewer), screen_id, CommentInput(body="Too dense", x=10, y=20))
+            reply = await service.add_comment(lead, screen_id, CommentInput(body="Spaced out", parentId=first["id"], x=50, y=50))
+            assert reply["parentId"] == first["id"]
+            other = await service.add_comment(lead, screen_id, CommentInput(body="Rename the button"))
+            listed = await service.comments(policy(viewer), screen_id)
+            assert [(c["body"], c["x"], c["parentId"]) for c in listed] == [
+                ("Too dense", 10, None), ("Spaced out", None, first["id"]), ("Rename the button", None, None)]
+            assert next(s for s in (await service.canvas(lead, repo))["screens"] if s["id"] == screen_id)["openComments"] == 2
+            await status(403, service.resolve_comment(policy(viewer), other["id"]))
+            assert (await service.resolve_comment(policy(viewer), reply["id"]))["id"] == first["id"]
+            assert [c["body"] for c in await service.comments(lead, screen_id)] == ["Rename the button"]
+            assert len(await service.comments(lead, screen_id, include_resolved=True)) == 3
 
             await service.move(lead, screen_id, 10, 20)
             await status(403, service.delete(policy(viewer), screen_id))
