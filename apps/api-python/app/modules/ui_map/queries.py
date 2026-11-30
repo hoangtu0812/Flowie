@@ -1,0 +1,78 @@
+"""SQL statements of the UI Map, kept in one place for schema review.
+
+VI: Các câu SQL của UI Map, gom một chỗ để rà khi schema đổi.
+"""
+
+from sqlalchemy import text
+
+REPOSITORY_SELECT = text(
+    "SELECT id,project_id,name FROM project_repositories WHERE id=:id AND workspace_id=:workspace"
+)
+
+SCREEN_SELECT = text("SELECT * FROM ui_screens WHERE id=:id AND workspace_id=:workspace")
+
+SCREEN_SELECT_FOR_UPDATE = text(
+    "SELECT * FROM ui_screens WHERE id=:id AND workspace_id=:workspace FOR UPDATE"
+)
+
+SCREEN_BY_KEY_FOR_UPDATE = text(
+    "SELECT * FROM ui_screens WHERE repository_id=:repository AND key=:key FOR UPDATE"
+)
+
+SCREEN_COUNT = text("SELECT count(*) FROM ui_screens WHERE repository_id=:repository")
+
+CANVAS_SCREENS = text("""SELECT id,key,name,links,x,y,version,updated_at AS "updatedAt"
+    FROM ui_screens WHERE repository_id=:repository ORDER BY key LIMIT 1000""")
+
+CANVAS_PROPOSALS = text("""SELECT r.id AS "revisionId",r.screen_id AS "screenId",r.base_version AS "baseVersion",
+    r.created_at AS "createdAt",i.id AS "issueId",i.identifier,i.title
+    FROM ui_screen_revisions r JOIN ui_screens s ON s.id=r.screen_id
+    LEFT JOIN issues i ON i.id=r.issue_id
+    WHERE s.repository_id=:repository AND r.status='PROPOSED' ORDER BY r.created_at""")
+
+REVISIONS_SELECT = text("""SELECT r.id,r.status,r.version,r.base_version AS "baseVersion",r.name,
+    r.change_summary AS "changeSummary",r.actor_id AS "actorId",u.name AS "actorName",
+    r.created_at AS "createdAt",r.applied_at AS "appliedAt",
+    i.id AS "issueId",i.identifier AS "issueIdentifier",i.title AS "issueTitle"
+    FROM ui_screen_revisions r LEFT JOIN users u ON u.id=r.actor_id LEFT JOIN issues i ON i.id=r.issue_id
+    WHERE r.screen_id=:screen ORDER BY r.version DESC NULLS FIRST,r.created_at DESC LIMIT 200""")
+
+REVISION_SELECT = text(
+    "SELECT * FROM ui_screen_revisions WHERE id=:id AND screen_id=:screen"
+)
+
+REVISION_BY_VERSION = text(
+    "SELECT * FROM ui_screen_revisions WHERE screen_id=:screen AND version=:version"
+)
+
+REVISION_SCREEN = text("SELECT screen_id FROM ui_screen_revisions WHERE id=:id")
+
+PROPOSAL_SELECT = text(
+    "SELECT id FROM ui_screen_revisions WHERE screen_id=:screen AND issue_id=:issue AND status='PROPOSED'"
+)
+
+REVISION_COUNT = text("SELECT count(*) FROM ui_screen_revisions WHERE screen_id=:screen")
+
+SCREEN_INSERT = text("""INSERT INTO ui_screens(id,workspace_id,repository_id,key,name,x,y,created_by,updated_by)
+    VALUES (:id,:workspace,:repository,:key,:name,:x,:y,:actor,:actor)
+    ON CONFLICT (repository_id,key) DO NOTHING RETURNING id""")
+
+SCREEN_APPLY = text("""UPDATE ui_screens SET name=:name,html=:html,links=CAST(:links AS jsonb),version=:version,
+    updated_by=:actor,updated_at=:now WHERE id=:id""")
+
+SCREEN_MOVE = text("UPDATE ui_screens SET x=:x,y=:y WHERE id=:id")
+
+SCREEN_DELETE = text("DELETE FROM ui_screens WHERE id=:id")
+
+REVISION_INSERT = text("""INSERT INTO ui_screen_revisions(id,screen_id,status,version,base_version,name,html,links,
+    issue_id,change_summary,actor_id,created_at,applied_at)
+    VALUES (:id,:screen,:status,:version,:base,:name,:html,CAST(:links AS jsonb),:issue,:summary,:actor,:now,:applied)""")
+
+PROPOSAL_UPDATE = text("""UPDATE ui_screen_revisions SET base_version=:base,name=:name,html=:html,
+    links=CAST(:links AS jsonb),change_summary=:summary,actor_id=:actor,created_at=:now WHERE id=:id""")
+
+REVISION_MARK_APPLIED = text(
+    "UPDATE ui_screen_revisions SET status='APPLIED',version=:version,applied_at=:now WHERE id=:id"
+)
+
+REVISION_DELETE = text("DELETE FROM ui_screen_revisions WHERE id=:id")

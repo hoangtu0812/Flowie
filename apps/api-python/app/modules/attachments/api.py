@@ -77,6 +77,29 @@ HTML_STORAGE_SHIM = (
 )
 
 
+def sandboxed_html(page: str, app_url: str) -> HTMLResponse:
+    """Serves an HTML mockup into an iframe as an opaque origin; see `preview_attachment`.
+
+    Callers must have checked `Sec-Fetch-Dest: iframe` already. UI Map screens share it (DTD-1105).
+    VI: Trả mockup HTML vào iframe dưới origin rỗng; xem `preview_attachment`. Nơi gọi phải đã
+    VI: kiểm tra `Sec-Fetch-Dest: iframe`. Màn hình UI Map dùng chung hàm này (DTD-1105).
+    """
+    app_origin = '{0.scheme}://{0.netloc}'.format(urlsplit(app_url))
+    policy = (
+        f"sandbox allow-scripts allow-modals; default-src 'none'; script-src 'unsafe-inline' {HTML_PREVIEW_CDNS}; "
+        f"style-src 'unsafe-inline' {HTML_PREVIEW_CDNS}; font-src {HTML_PREVIEW_CDNS}; img-src data: blob: {HTML_PREVIEW_CDNS}; "
+        f"connect-src 'none'; form-action 'none'; frame-ancestors 'self' {app_origin}"
+    )
+    # The shim goes after any doctype: content before it would switch the page to quirks mode.
+    # VI: Shim đặt sau doctype nếu có: nội dung đứng trước doctype sẽ đưa trang vào quirks mode.
+    doctype = match(r'\ufeff?\s*<!doctype[^>]*>', page, IGNORECASE)
+    cut = doctype.end() if doctype else 0
+    return HTMLResponse(
+        page[:cut] + HTML_STORAGE_SHIM + page[cut:],
+        headers={'content-security-policy': policy, 'x-content-type-options': 'nosniff', 'cache-control': 'private'},
+    )
+
+
 async def _entity_team_id(db: AsyncSession, workspace_id: str, entity_type: EntityType, entity_id: str) -> str | None:
     result = await db.execute(ENTITY_TEAM_ID_SELECT[entity_type], {'entity_id': entity_id, 'workspace_id': workspace_id})
     row = result.mappings().first()
@@ -320,21 +343,7 @@ async def preview_attachment(attachment_id: str, request: Request, user: Any = D
         app_url = request.app.state.settings.app_url
         if request.headers.get('sec-fetch-dest') != 'iframe':
             return RedirectResponse(f'{app_url}/preview/{attachment_id}', status_code=303)
-        app_origin = '{0.scheme}://{0.netloc}'.format(urlsplit(app_url))
-        policy = (
-            f"sandbox allow-scripts allow-modals; default-src 'none'; script-src 'unsafe-inline' {HTML_PREVIEW_CDNS}; "
-            f"style-src 'unsafe-inline' {HTML_PREVIEW_CDNS}; font-src {HTML_PREVIEW_CDNS}; img-src data: blob: {HTML_PREVIEW_CDNS}; "
-            f"connect-src 'none'; form-action 'none'; frame-ancestors 'self' {app_origin}"
-        )
-        page = body.decode('utf-8', errors='replace')
-        # The shim goes after any doctype: content before it would switch the page to quirks mode.
-        # VI: Shim đặt sau doctype nếu có: nội dung đứng trước doctype sẽ đưa trang vào quirks mode.
-        doctype = match(r'\ufeff?\s*<!doctype[^>]*>', page, IGNORECASE)
-        cut = doctype.end() if doctype else 0
-        return HTMLResponse(
-            page[:cut] + HTML_STORAGE_SHIM + page[cut:],
-            headers={'content-security-policy': policy, 'x-content-type-options': 'nosniff', 'cache-control': 'private'},
-        )
+        return sandboxed_html(body.decode('utf-8', errors='replace'), app_url)
 
     if suffix in ('xlsx', 'xlsm', 'csv'):
         try:

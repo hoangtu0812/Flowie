@@ -1,0 +1,91 @@
+from __future__ import annotations
+
+from fastapi import Depends, Query, Request
+from fastapi.responses import Response
+
+from ...core.errors import ApiError
+from ...core.utc_responses import UtcAPIRouter as APIRouter
+from ...db.session import get_session
+from ..access.membership import workspace_role
+from ..attachments.api import sandboxed_html
+from ..identity.auth import current_user
+from ..mcp.domain import Principal
+from ..mcp.policy import AccessPolicy
+from . import service
+from .contracts import PositionInput, UpsertScreensInput
+
+router = APIRouter(prefix="/api/v1/ui-map", tags=["ui-map"])
+
+
+async def _policy(db, workspace: str, user) -> AccessPolicy:
+    await workspace_role(db, workspace, user["id"])
+    return AccessPolicy(db, Principal("", workspace, user, frozenset(), (), ()))
+
+
+@router.get("/repositories/{repository_id}/canvas")
+async def get_canvas(repository_id: str, workspaceId: str = Query(min_length=1), user=Depends(current_user), db=Depends(get_session)):
+    return {"data": await service.canvas(await _policy(db, workspaceId, user), repository_id)}
+
+
+@router.post("/screens")
+async def upsert_screens(payload: UpsertScreensInput, workspaceId: str = Query(min_length=1), user=Depends(current_user), db=Depends(get_session)):
+    data = await service.upsert_screens(await _policy(db, workspaceId, user), payload)
+    await db.commit()
+    return {"data": data}
+
+
+@router.get("/screens/{screen_id}")
+async def get_screen(screen_id: str, workspaceId: str = Query(min_length=1), version: int | None = Query(default=None, ge=1),
+                     revisionId: str | None = Query(default=None, min_length=1), user=Depends(current_user), db=Depends(get_session)):
+    return {"data": await service.screen(await _policy(db, workspaceId, user), screen_id, version=version, revision_id=revisionId)}
+
+
+@router.get("/screens/{screen_id}/preview")
+async def preview_screen(screen_id: str, request: Request, workspaceId: str = Query(min_length=1), version: int | None = Query(default=None, ge=1),
+                         revisionId: str | None = Query(default=None, min_length=1), user=Depends(current_user), db=Depends(get_session)) -> Response:
+    # Same rule as HTML attachments (DTD-547): a screen only ever renders inside Flowie's iframe.
+    # VI: Cùng quy tắc với tệp HTML đính kèm (DTD-547): màn hình chỉ hiển thị trong iframe của Flowie.
+    if request.headers.get("sec-fetch-dest") != "iframe":
+        raise ApiError(403, "Open this screen from the UI Map.", "Forbidden")
+    found = await service.screen(await _policy(db, workspaceId, user), screen_id, version=version, revision_id=revisionId)
+    return sandboxed_html(found["html"], request.app.state.settings.app_url)
+
+
+@router.get("/screens/{screen_id}/revisions")
+async def list_revisions(screen_id: str, workspaceId: str = Query(min_length=1), user=Depends(current_user), db=Depends(get_session)):
+    return {"data": await service.revisions(await _policy(db, workspaceId, user), screen_id)}
+
+
+@router.post("/screens/{screen_id}/restore")
+async def restore_screen(screen_id: str, version: int = Query(ge=1), workspaceId: str = Query(min_length=1), user=Depends(current_user), db=Depends(get_session)):
+    data = await service.restore(await _policy(db, workspaceId, user), screen_id, version)
+    await db.commit()
+    return {"data": data}
+
+
+@router.patch("/screens/{screen_id}/position")
+async def move_screen(screen_id: str, payload: PositionInput, workspaceId: str = Query(min_length=1), user=Depends(current_user), db=Depends(get_session)):
+    data = await service.move(await _policy(db, workspaceId, user), screen_id, payload.x, payload.y)
+    await db.commit()
+    return {"data": data}
+
+
+@router.delete("/screens/{screen_id}")
+async def delete_screen(screen_id: str, workspaceId: str = Query(min_length=1), user=Depends(current_user), db=Depends(get_session)):
+    data = await service.delete(await _policy(db, workspaceId, user), screen_id)
+    await db.commit()
+    return {"data": data}
+
+
+@router.post("/revisions/{revision_id}/apply")
+async def apply_revision(revision_id: str, workspaceId: str = Query(min_length=1), user=Depends(current_user), db=Depends(get_session)):
+    data = await service.apply_proposal(await _policy(db, workspaceId, user), revision_id)
+    await db.commit()
+    return {"data": data}
+
+
+@router.delete("/revisions/{revision_id}")
+async def discard_revision(revision_id: str, workspaceId: str = Query(min_length=1), user=Depends(current_user), db=Depends(get_session)):
+    data = await service.discard_proposal(await _policy(db, workspaceId, user), revision_id)
+    await db.commit()
+    return {"data": data}
