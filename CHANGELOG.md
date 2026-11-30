@@ -21,8 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- AI clients read a UI Map screen as a short outline by default: headings, fields with their labels, buttons and links with where they go, tables with their columns, dialogs and messages, built from the screen's HTML. They ask for the HTML only to change the screen, which keeps reading a canvas quick and cheap. Rebuild `api`; no migration.
-  VI: Client AI mặc định đọc màn hình UI Map dưới dạng bản tóm tắt ngắn: tiêu đề, trường kèm nhãn, nút và liên kết kèm đích đến, bảng kèm cột, hộp thoại và thông báo, tạo từ HTML của màn hình. Chỉ khi cần sửa màn hình mới lấy HTML, nên đọc một canvas nhanh và ít tốn hơn. Build lại `api`; không có migration.
+- AI clients read a UI Map screen as a short outline by default: headings, fields with their labels, buttons and links with where they go, tables with their columns, dialogs and messages, built from the screen's HTML. They ask for the HTML only to change the screen, which keeps reading a canvas quick and cheap. Rebuild `api`; no migration. (#367)
+  VI: Client AI mặc định đọc màn hình UI Map dưới dạng bản tóm tắt ngắn: tiêu đề, trường kèm nhãn, nút và liên kết kèm đích đến, bảng kèm cột, hộp thoại và thông báo, tạo từ HTML của màn hình. Chỉ khi cần sửa màn hình mới lấy HTML, nên đọc một canvas nhanh và ít tốn hơn. Build lại `api`; không có migration. (#367)
 - Every UI Map screen carries a spec: its purpose, the roles that use it, the data it shows, its business states and its rules with references to the FDS. AI clients write and read it with the screen, a task's proposal carries its own, and the player shows it beside the versions. Rebuild `api` and `web`; run the database migration. (#366)
   VI: Mỗi màn hình UI Map có đặc tả: mục đích, vai trò sử dụng, dữ liệu hiển thị, các trạng thái nghiệp vụ và quy tắc kèm tham chiếu FDS. Client AI ghi và đọc đặc tả cùng màn hình, đề xuất của task mang đặc tả riêng, và hộp thoại chạy thử hiện đặc tả cạnh danh sách version. Build lại `api` và `web`; chạy migration database. (#366)
 
