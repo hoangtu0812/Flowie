@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import Field
 
 from ..mcp.contracts import StrictInput, WriteInput
@@ -74,6 +76,9 @@ class UiCanvasTool(StrictInput):
 
 class UiScreenTool(StrictInput):
     screenId: str = Field(min_length=1, max_length=100)
+    # The outline is enough to understand a screen; ask for the HTML only to change it.
+    # VI: Bản tóm tắt đủ để hiểu màn hình; chỉ lấy HTML khi cần sửa.
+    view: Literal["outline", "html", "both"] = "outline"
     version: int | None = Field(default=None, ge=1)
     revisionId: str | None = Field(default=None, min_length=1, max_length=100)
 
