@@ -51,6 +51,7 @@ For a signed-in user whose email is in `SANDBOX_USERS` (everyone else gets 403):
 | `PUT /api/v1/sandbox` | Create if missing, start if stopped |
 | `POST /api/v1/sandbox/stop` | Stop it |
 | `GET /api/v1/sandbox/repositories?issueId=` | `{data: [{id, name}]}`: repositories of the issue's project the caller can read |
+| `POST /api/v1/sandbox/ui-map` | `{workspaceId, repositoryId, agent}`: open the session `uimap-<repository name>` where the agent refreshes the repository's UI Map from its code; `{data: {session}}` |
 | `POST /api/v1/sandbox/open` | `{issueId, repositoryId, agent}` with `agent` `claude` or `codex`: start the sandbox and open the issue's session; `{data: {session}}` |
 | `GET /api/v1/sandbox/sessions` | `{data: [{name, dir, agent, state, preview, branch, changes}]}`: tmux sessions, most recently used first; `agent` is `claude`, `codex` or null, `state` is `working`, `waiting`, `idle` or `shell`; `branch` and `changes` (uncommitted files) of the folder, null outside a repository, cached 15 s; empty while stopped |
 | `POST /api/v1/sandbox/sessions` | `{name, dir?, agent?, resume?}`: a session in a folder of the home running Claude Code or Codex (optionally `--resume <conversation id>`) or a shell; `201`, `409` if the name exists |
@@ -99,6 +100,19 @@ already exists, nothing is typed: opening the issue again goes back to it.
 git asks for credentials in the terminal the first time a private repository
 is cloned (`gh auth login` for GitHub, a personal access token for Azure
 DevOps).
+
+### Update the UI Map from code
+
+The UI Map tab of a project (one canvas per repository) shows "Update from
+code" to people with a sandbox. Choosing Claude Code or Codex calls
+`POST /api/v1/sandbox/ui-map`, which checks that the caller may write that
+repository's UI Map (the agent writes as them), gives the sandbox its MCP token,
+and opens the session `uimap-<repository name>`: the same clone in `~/repos`, a
+detached worktree `~/work/<session>` moved to the latest `origin/<base branch>`
+on every run (a worktree with local changes stops the line instead of losing
+them), then the agent with a prompt to call `get_ui_map_guide` and follow its
+job A: write the design kit (`set_ui_kit`) and the screens
+(`upsert_ui_screens`) from the code, without changing the repository.
 
 ### Flowie MCP in the sandbox
 

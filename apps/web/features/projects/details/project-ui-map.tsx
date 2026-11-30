@@ -1,11 +1,19 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Maximize2, Minus, Plus } from 'lucide-react';
+import { Maximize2, Minus, Plus, RefreshCw } from 'lucide-react';
+import { useParams, useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+   DropdownMenu,
+   DropdownMenuContent,
+   DropdownMenuItem,
+   DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { refreshUiMapInSandbox, sandboxEnabled, type SandboxAgent } from '@/lib/sandbox';
 import { responseData } from '@/lib/http';
 import { authenticatedFetch, loadCurrentWorkspace } from '@/lib/workspaces';
 
@@ -92,6 +100,27 @@ export default function ProjectUiMap({ projectId }: { projectId: string }) {
    const [selection, setSelection] = useState<Selection | null>(null);
    const [kitVersion, setKitVersion] = useState(0);
    const [kitOpen, setKitOpen] = useState(false);
+   const [sandbox, setSandbox] = useState(false);
+   const { orgId } = useParams<{ orgId: string }>();
+   const router = useRouter();
+
+   useEffect(() => {
+      void sandboxEnabled().then(setSandbox);
+   }, []);
+
+   // The agent reads the repository in the caller's sandbox and writes the kit and screens as them.
+   // VI: Agent đọc repository trong sandbox của người gọi và ghi kit, màn hình thay họ.
+   const updateFromCode = async (agent: SandboxAgent) => {
+      if (!workspaceId || !repositoryId) return;
+      const pending = toast.loading('Starting the sandbox…');
+      try {
+         const session = await refreshUiMapInSandbox(workspaceId, repositoryId, agent);
+         toast.dismiss(pending);
+         router.push(`/${orgId}/sandbox?session=${encodeURIComponent(session)}`);
+      } catch (error) {
+         toast.error((error as Error).message, { id: pending });
+      }
+   };
 
    useEffect(() => {
       let active = true;
@@ -157,7 +186,30 @@ export default function ProjectUiMap({ projectId }: { projectId: string }) {
                   </Button>
                ))}
             </div>
-            <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setKitOpen(true)}>
+            {sandbox && (
+               <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                     <Button size="sm" variant="ghost" className="ml-auto">
+                        <RefreshCw className="size-4" aria-hidden />
+                        Update from code
+                     </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                     <DropdownMenuItem onSelect={() => void updateFromCode('claude')}>
+                        With Claude Code
+                     </DropdownMenuItem>
+                     <DropdownMenuItem onSelect={() => void updateFromCode('codex')}>
+                        With Codex
+                     </DropdownMenuItem>
+                  </DropdownMenuContent>
+               </DropdownMenu>
+            )}
+            <Button
+               size="sm"
+               variant="ghost"
+               className={sandbox ? undefined : 'ml-auto'}
+               onClick={() => setKitOpen(true)}
+            >
                Design kit {kitVersion > 0 && <Badge variant="outline">v{kitVersion}</Badge>}
             </Button>
             <div className="flex gap-1" role="group" aria-label="Screen size">
@@ -178,8 +230,9 @@ export default function ProjectUiMap({ projectId }: { projectId: string }) {
             <div className="p-6 text-sm text-muted-foreground">Loading…</div>
          ) : !screens.length ? (
             <div className="p-6 text-sm text-muted-foreground">
-               No screens yet. Ask Claude to design them over MCP with{' '}
-               <code>upsert_ui_screens</code>; a task&apos;s prototype shows up here as a proposal.
+               No screens yet. Use “Update from code” to let Claude Code or Codex build the screens
+               and design kit from this repository, or ask an AI client to draw them over MCP; a
+               task&apos;s prototype shows up here as a proposal.
             </div>
          ) : (
             <Canvas
