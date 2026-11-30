@@ -448,6 +448,15 @@ DEFINITIONS = (
         extra_scopes=("projects:read",),
     ),
     ToolDefinition(
+        "move_ui_screens",
+        "Place up to 500 screens of one repository's UI Map canvas at once (x, y in canvas pixels; desktop cards are 320×240, mobile 280×646). It changes positions only, without a new screen version. Lay screens out by product area: one block of columns per area, a page's tabs together, flows reading left to right.",
+        ui.MoveUiScreensTool,
+        "documents:write",
+        "move_ui_screens",
+        True,
+        extra_scopes=("projects:read",),
+    ),
+    ToolDefinition(
         "discard_ui_proposal",
         "Withdraw a task's proposal for a UI Map screen; a screen that existed only through that proposal is removed with it.",
         ui.DiscardUiProposalTool,

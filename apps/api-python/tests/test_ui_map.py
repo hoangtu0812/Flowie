@@ -262,6 +262,18 @@ async def verify():
             assert sent["html"].startswith("<script>(function(){") and sent["html"].endswith("<style>.btn{color:red}</style><h1>done</h1>")
             await status(503, service.render(lead, SimpleNamespace(ui_renderer_url="", ui_renderer_token=""), screen_id))
 
+            # Moving many screens changes positions only; a screen of another canvas moves nothing.
+            # VI: Dời nhiều màn hình chỉ đổi vị trí; màn hình của canvas khác làm cả lô không dời.
+            from app.modules.ui_map.contracts import ScreenPosition
+            before = (await service.screen(lead, screen_id))["version"]
+            await status(403, service.move_many(policy(viewer), repo, [ScreenPosition(screenId=screen_id, x=1, y=2)]))
+            await status(404, service.move_many(lead, repo, [ScreenPosition(screenId=screen_id, x=1, y=2),
+                                                              ScreenPosition(screenId=cuid(), x=3, y=4)]))
+            assert (await service.screen(lead, screen_id))["x"] != 1
+            assert (await service.move_many(lead, repo, [ScreenPosition(screenId=screen_id, x=1, y=2)]))["moved"] == 1
+            moved = await service.screen(lead, screen_id)
+            assert (moved["x"], moved["y"], moved["version"]) == (1, 2, before)
+
             await service.move(lead, screen_id, 10, 20)
             await status(403, service.delete(policy(viewer), screen_id))
             await service.delete(lead, screen_id)

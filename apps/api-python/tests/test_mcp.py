@@ -2407,6 +2407,9 @@ class McpIntegrationTests(unittest.IsolatedAsyncioTestCase):
                          ["Bigger title"])
         await self.call("resolve_ui_screen_comment", commentId=note["data"]["id"], idempotencyKey="ui-comment-resolve")
         self.assertEqual((await self.call("list_ui_screen_comments", screenId=by_key["/issues"]["id"]))["items"], [])
+        placed = await self.call("move_ui_screens", repositoryId=repository, idempotencyKey="ui-move-many",
+                                 positions=[{"screenId": by_key["/issues"]["id"], "x": 40, "y": 80}])
+        self.assertEqual(placed["data"]["moved"], 1)
         discarded = await self.call("discard_ui_proposal", revisionId=revision, idempotencyKey="ui-discard")
         self.assertTrue(discarded["data"]["screenRemoved"])
         for name, arguments in [

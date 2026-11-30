@@ -425,3 +425,23 @@ async def render(policy: AccessPolicy, settings, screen_id: str, *, version: int
         "device": device, "mimeType": "image/png", "size": len(response.content),
         "imageBase64": base64.b64encode(response.content).decode("ascii"),
     }
+
+
+async def move_many(policy: AccessPolicy, repository_id: str, positions: list) -> dict:
+    """Places several screens of one canvas at once (DTD-1143): positions only, no new version.
+    Every screen must belong to the repository, otherwise nothing moves (404).
+    VI: Đặt vị trí nhiều màn hình của một canvas cùng lúc (DTD-1143): chỉ vị trí, không tạo version
+    VI: mới. Mọi màn hình phải thuộc repository, nếu không thì không màn hình nào bị dời (404)."""
+    await repository(policy, repository_id, write=True)
+    ids = [p.screenId for p in positions]
+    if len(set(ids)) != len(ids):
+        raise ApiError(400, "Each screen may appear once per call.", "Bad Request")
+    found = set((await policy.db.execute(q.SCREENS_ON_CANVAS, {"repository": repository_id, "ids": ids})).scalars().all())
+    if len(found) != len(ids):
+        missing = sorted(set(ids) - found)[:5]
+        raise ApiError(404, f"Screens not on this canvas: {', '.join(missing)}.", "Not Found")
+    await policy.db.execute(q.SCREENS_MOVE, {
+        "repository": repository_id, "ids": ids, "xs": [p.x for p in positions], "ys": [p.y for p in positions],
+    })
+    await record_change(policy.db, _workspace(policy), _actor(policy), "ui_screen.moved", "project_repository", repository_id, fields=(str(len(ids)),))
+    return {"repositoryId": repository_id, "moved": len(ids)}
