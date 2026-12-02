@@ -21,8 +21,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
-- The AI badge on comments and activity written by Claude shows the Claude logo. (#PR)
-  VI: Nhãn AI trên comment và hoạt động do Claude ghi hiển thị logo Claude. (#PR)
+- The AI badge on comments and activity written by Claude shows the Claude logo. (#386)
+  VI: Nhãn AI trên comment và hoạt động do Claude ghi hiển thị logo Claude. (#386)
 
 ### Fixed
 
