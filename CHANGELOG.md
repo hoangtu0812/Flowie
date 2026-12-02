@@ -21,6 +21,9 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- The New sub-issue popup now uses the same rich-text description editor as Create issue, so images can be pasted, and lets you pick the issue type (Task, Bug, Epic) with the Bug fields. Rebuild `web` only.
+  VI: Popup New sub-issue dùng cùng trình soạn mô tả rich text như Create issue nên dán được ảnh, và cho chọn loại issue (Task, Bug, Epic) kèm các trường Bug. Chỉ cần build lại `web`.
+
 - `flowie-agent install-service` on macOS keeps the shell's PATH, so the agent started at sign-in finds Claude Code, `gh` and Homebrew tools and Flowie no longer shows Claude Code as missing. Reinstall the agent and run `install-service` again. (#381)
   VI: `flowie-agent install-service` trên macOS giữ PATH của shell, nên agent tự chạy khi đăng nhập tìm thấy Claude Code, `gh` và công cụ Homebrew, và Flowie không còn báo thiếu Claude Code. Cài lại agent và chạy lại `install-service`. (#381)
 - `flowie-agent login` keeps waiting for approval when a poll is cut by the proxy or answered with a server error, instead of exiting. Reinstall the agent; no server change. (#380)
