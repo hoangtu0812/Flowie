@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- The Link document pop-up keeps long document titles inside the dialog, truncated, so the type and status badges no longer spill out of it. Web only; no API or schema change. (DTD-1065)
+  VI: Pop-up Link document giữ tiêu đề tài liệu dài trong hộp thoại và cắt bớt bằng dấu ba chấm, nên badge loại và trạng thái không còn tràn ra ngoài. Chỉ đổi web; không đổi API hay schema. (DTD-1065)
 - Comments and status changes an AI job writes on a task carry the AI badge with the machine's name, so they are not mistaken for the assignee typing them. (#384)
   VI: Comment và thay đổi trạng thái do job AI ghi lên task có nhãn AI kèm tên máy, để không bị hiểu nhầm là assignee tự gõ. (#384)
 - When an AI job ends, the open task page shows the AI's comment and the new status without a reload. (#383)
