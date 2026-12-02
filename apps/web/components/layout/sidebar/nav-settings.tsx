@@ -23,6 +23,7 @@ import {
    Gauge,
    HeartHandshake,
    KeyRound,
+   Laptop,
    LucideIcon,
    Repeat,
    Rocket,
@@ -74,6 +75,7 @@ export const settingsNav: SettingsNavGroup[] = [
          { name: 'Security & access', url: '/settings/security', icon: KeyRound },
          { name: 'Connected accounts', url: '/settings/connected-accounts', icon: Users },
          { name: 'Agent personalization', url: '/settings/agent-personalization', icon: Bot },
+         { name: 'Developer machines', url: '/settings/developer-machines', icon: Laptop },
       ],
    },
    {

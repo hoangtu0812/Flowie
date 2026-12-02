@@ -29,6 +29,7 @@ export const messages: Readonly<Record<string, string>> = {
    'Security & access': 'Bảo mật và truy cập',
    'Connected accounts': 'Tài khoản liên kết',
    'Agent personalization': 'Tùy chỉnh agent',
+   'Developer machines': 'Máy developer',
    'Issues': 'Công việc',
    'Statuses': 'Trạng thái',
    'Recurring schedules': 'Lịch định kỳ',

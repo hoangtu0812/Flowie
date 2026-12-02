@@ -43,6 +43,7 @@ const ACCOUNT_SETTINGS: Record<string, string> = {
    'security': 'Security & access',
    'connected-accounts': 'Connected accounts',
    'agent-personalization': 'Agent personalization',
+   'developer-machines': 'Developer machines',
 };
 
 const WORKSPACE_SETTINGS: Record<string, string> = {
