@@ -28,3 +28,15 @@ RENEW_UPDATE_AGENT_JOBS = text("""UPDATE agent_jobs SET lease_expires_at=:lease,
 CLAIM_UPDATE_AGENT_JOBS = text("""UPDATE agent_jobs SET status='LEASED',machine_id=:machine,busy_slot=1,
         user_id=:user,attempt=attempt+1,lease_expires_at=:lease,updated_at=:now
         WHERE id=:id AND status='QUEUED' RETURNING attempt""")
+
+
+PROGRESS_UPDATE_AGENT_JOBS = text("""UPDATE agent_jobs SET status='RUNNING',step=:step,lease_expires_at=:lease,updated_at=:now
+        WHERE id=:id""")
+
+
+SUCCEED_UPDATE_AGENT_JOBS = text("""UPDATE agent_jobs SET status='SUCCEEDED',step=NULL,pr_url=:pr,open_slot=NULL,busy_slot=NULL,
+        lease_expires_at=NULL,finished_at=:now,updated_at=:now WHERE id=:id""")
+
+
+FAIL_UPDATE_AGENT_JOBS = text("""UPDATE agent_jobs SET status='FAILED',error=:error,log=:log,open_slot=NULL,busy_slot=NULL,
+        lease_expires_at=NULL,finished_at=:now,updated_at=:now WHERE id=:id""")

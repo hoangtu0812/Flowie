@@ -3259,6 +3259,9 @@ model AgentJob {
   step           String?
   prUrl          String?           @map("pr_url")
   error          String?
+  /// Last lines of the agent's output for a failed job, secrets never included (DTD-1164).
+  /// VI: Các dòng cuối output của agent cho job lỗi, không bao giờ chứa secret (DTD-1164).
+  log            String?
   createdAt      DateTime          @default(now()) @map("created_at")
   updatedAt      DateTime          @default(now()) @map("updated_at")
   finishedAt     DateTime?         @map("finished_at")

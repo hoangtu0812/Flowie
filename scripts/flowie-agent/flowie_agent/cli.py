@@ -53,21 +53,34 @@ def logout(_args) -> None:
     print("Signed out. Revoke the machine in Flowie → Settings → Developer machines if you no longer use it.")
 
 
+def _mapped(settings: dict) -> dict[str, dict]:
+    # Older configs stored only the folder. VI: Cấu hình cũ chỉ lưu thư mục.
+    return {
+        url: entry if isinstance(entry, dict) else {"path": entry, "tests": []}
+        for url, entry in settings.get("repos", {}).items()
+    }
+
+
 def repos(args) -> None:
+    """Maps a repository to a local clone and the test commands the agent runs before pushing.
+    Tests are declared here, on the developer's machine, never received from Flowie.
+    VI: Map repo với clone local và các lệnh test agent chạy trước khi push. Lệnh test khai báo tại đây,
+    VI: trên máy developer, không bao giờ nhận từ Flowie."""
     settings = config.load()
-    mapped: dict[str, str] = settings.get("repos", {})
+    mapped = _mapped(settings)
     if args.action == "add":
         try:
             url = probe.repository_remote(args.folder)
         except ValueError as error:
             raise SystemExit(str(error)) from error
-        mapped[url] = os.path.abspath(os.path.expanduser(args.folder))
-        print(f"Mapped {url} → {mapped[url]}")
+        mapped[url] = {"path": os.path.abspath(os.path.expanduser(args.folder)), "tests": args.test or []}
+        print(f"Mapped {url} → {mapped[url]['path']}")
     elif args.action == "remove":
         target = probe.canonical_repo_url(args.folder) or os.path.abspath(os.path.expanduser(args.folder))
-        mapped = {url: path for url, path in mapped.items() if target not in (url, path)}
-    for url, path in sorted(mapped.items()):
-        print(f"{url}\t{path}")
+        mapped = {url: entry for url, entry in mapped.items() if target not in (url, entry["path"])}
+    for url, entry in sorted(mapped.items()):
+        tests = "; ".join(entry["tests"]) or "no test commands"
+        print(f"{url}\t{entry['path']}\t{tests}")
     if args.action != "list":
         config.save({**settings, "repos": mapped})
 
@@ -102,7 +115,10 @@ def run(_args) -> None:
     settings, token = _signed_in()
     _log(f"flowie-agent {__version__} connecting to {settings['api']}")
     try:
-        asyncio.run(link.run_forever(settings["api"], token, sorted(settings.get("repos", {})), _log))
+        async def serve() -> None:
+            await link.run_forever(settings["api"], token, sorted(settings.get("repos", {})), _log, link.Jobs(_log))
+
+        asyncio.run(serve())
     except link.Revoked as error:
         _log(str(error))
     except KeyboardInterrupt:
@@ -121,6 +137,8 @@ def main(argv: list[str] | None = None) -> int:
     mapping = commands.add_parser("repos", help="map repositories to the local clones the agent works in")
     mapping.add_argument("action", choices=["add", "remove", "list"])
     mapping.add_argument("folder", nargs="?", default=".")
+    mapping.add_argument("--test", action="append", metavar="COMMAND",
+                         help="command that must pass before pushing, e.g. --test \"pnpm test\" (repeatable)")
     commands.add_parser("status", aliases=["doctor"], help="check Claude Code, repositories and the Flowie link")
     commands.add_parser("run", help="stay connected to Flowie and send heartbeats")
     commands.add_parser("install-service", help="start `flowie-agent run` when you sign in")

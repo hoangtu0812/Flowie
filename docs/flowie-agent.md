@@ -19,6 +19,10 @@ nhận việc.
   in; the Claude desktop app's login does not count).
 - Network access to the Flowie API, the same as opening Flowie in a browser
   (VPN when outside the company network).
+- To open pull requests: the GitHub CLI signed in (`gh auth login`) for GitHub
+  repositories, or the Azure CLI with the DevOps extension signed in
+  (`az login`, `az extension add --name azure-devops`) for Azure DevOps.
+- `git push` to the repository working from this machine without prompting.
 
 ## Install / Cài đặt
 
@@ -47,17 +51,40 @@ file. Máy ghép đầu tiên tự thành máy active.
 
 ## Map repositories / Map repo
 
-The agent works in a **separate clone** reserved for it, not in the folder you
-edit by hand:
-
 ```sh
-git clone https://github.com/<org>/<repo>.git ~/flowie-agent/<repo>
-flowie-agent repos add ~/flowie-agent/<repo>
+flowie-agent repos add ~/code/<repo> --test "pnpm test" --test "pnpm lint"
 flowie-agent repos list
 ```
 
-Only the repository address (`github.com/<org>/<repo>`) is sent to Flowie; local
-folder paths stay on your computer.
+Each job works in its own git worktree under the agent's folder, created from
+the latest `origin/<base branch>`, so the folder you edit by hand is never
+touched. `--test` commands (repeatable) run in that worktree before anything is
+pushed; they are declared on your machine only, Flowie never sends commands to
+run. Only the repository address (`github.com/<org>/<repo>`) is sent to Flowie;
+local folder paths stay on your computer.
+
+VI: Mỗi job làm trong git worktree riêng tạo từ `origin/<nhánh gốc>` mới nhất,
+nên thư mục bạn đang code không bị đụng tới. Lệnh `--test` chạy trong worktree
+đó trước khi push; lệnh test chỉ khai báo trên máy bạn, Flowie không bao giờ gửi
+lệnh để chạy.
+
+## How a job runs / Job chạy thế nào
+
+When a task assigned to you is handed to AI in Flowie and this is your active
+machine, the agent picks it up within 30 seconds:
+
+1. creates branch `feature/<task-id>-<title>` in a new worktree;
+2. runs Claude Code with the task (title, description, latest comments). Claude
+   Code only gets file tools (read, edit, write, search) in restricted mode, with
+   no shell, no MCP servers and no repository hooks, so a task text cannot make
+   it run commands;
+3. runs your `--test` commands; any failure stops the job before pushing and
+   keeps the worktree for you to inspect;
+4. commits, pushes and opens a pull request with `gh` or `az`. It never merges.
+
+Flowie shows each step on the task, posts the pull request link and moves the
+task to Technical Review. A cancelled job stops Claude Code and the tests at once.
+The machine is kept awake while a job runs.
 
 ## Check and run / Kiểm tra và chạy
 

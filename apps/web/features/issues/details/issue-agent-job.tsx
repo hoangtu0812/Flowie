@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bot, X } from 'lucide-react';
+import { ArrowUpRight, Bot, Check, Circle, LoaderCircle, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@astryxdesign/core/Button';
 import { SubmissionGate } from '@/features/shared/submission-gate';
@@ -66,6 +66,84 @@ function jobText(tx: Tx, job: AgentJob): string {
    return tx('Canceled');
 }
 
+/** The steps an agent reports, in order, then the review that follows a pull request. */
+/** VI: Các bước agent báo, theo thứ tự, rồi bước review sau khi có pull request. */
+const STEPS = [
+   ['received', 'Received'],
+   ['branch', 'Create branch'],
+   ['implementing', 'Implement'],
+   ['testing', 'Test'],
+   ['pull_request', 'Open pull request'],
+] as const;
+
+function JobSteps({ job, tx }: { job: AgentJob; tx: Tx }) {
+   const current = STEPS.findIndex(([key]) => key === job.step);
+   return (
+      <ol className="flex flex-col gap-1 pl-6 text-xs" aria-label={tx('Progress')}>
+         {STEPS.map(([key, label], index) => {
+            const state = index < current ? 'done' : index === current ? 'current' : 'pending';
+            return (
+               <li
+                  key={key}
+                  className={
+                     state === 'pending'
+                        ? 'flex items-center gap-1.5 text-muted-foreground'
+                        : 'flex items-center gap-1.5'
+                  }
+                  aria-current={state === 'current' ? 'step' : undefined}
+               >
+                  {state === 'done' && (
+                     <Check className="size-3.5 text-emerald-600" aria-hidden="true" />
+                  )}
+                  {state === 'current' && (
+                     <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+                  )}
+                  {state === 'pending' && <Circle className="size-3.5" aria-hidden="true" />}
+                  {tx(label)}
+               </li>
+            );
+         })}
+         <li className="flex items-center gap-1.5 text-muted-foreground">
+            <Circle className="size-3.5" aria-hidden="true" />
+            {tx('Waiting for review')}
+         </li>
+      </ol>
+   );
+}
+
+/** Outcome of the latest finished job: its pull request, or why it failed with the log tail. */
+/** VI: Kết quả của job đã kết thúc gần nhất: pull request, hoặc lý do lỗi kèm phần cuối log. */
+function LastJob({ job, tx }: { job: AgentJob; tx: Tx }) {
+   if (job.status === 'SUCCEEDED' && job.prUrl)
+      return (
+         <a
+            href={job.prUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-1 text-xs text-primary hover:underline"
+         >
+            {tx('Pull request opened, waiting for review')}
+            <ArrowUpRight className="size-3.5" aria-hidden="true" />
+         </a>
+      );
+   if (job.status !== 'FAILED') return null;
+   return (
+      <div className="flex flex-col gap-1 text-xs">
+         <p className="text-destructive">
+            {tx('Last AI job failed: {error}', { error: job.error ?? '' })}
+         </p>
+         {job.log && (
+            <details>
+               <summary className="cursor-pointer text-muted-foreground">{tx('Show log')}</summary>
+               <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded border bg-container p-2">
+                  {job.log}
+               </pre>
+            </details>
+         )}
+      </div>
+   );
+}
+
 /**
  * Sidebar block that hands a task to Claude Code on its assignee's active developer machine. The
  * server decides readiness; this only shows the first blocker, the hand-off button (one per mapped
@@ -120,35 +198,42 @@ export function IssueAgentJob({ issueId, assigneeId }: { issueId: string; assign
    return (
       <div className="flex flex-col gap-2 text-sm">
          {open ? (
-            <div className="flex items-center gap-2">
-               <Bot className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-               <span className="min-w-0 flex-1 truncate" title={open.repositoryName ?? undefined}>
-                  {jobText(tx, open)}
-                  {open.attempt > 1 && (
-                     <span className="text-muted-foreground">
-                        {' · '}
-                        {tx('Attempt {attempt}', { attempt: String(open.attempt) })}
-                     </span>
-                  )}
-               </span>
-               <Button
-                  label={tx('Cancel AI job')}
-                  tooltip={tx('Cancel AI job')}
-                  icon={<X className="size-4" />}
-                  isIconOnly
-                  size="sm"
-                  variant="ghost"
-                  isDisabled={busy}
-                  onClick={() =>
-                     void perform(
-                        (workspace) => cancelAgentJob(workspace, open.id),
-                        tx('AI job canceled.')
-                     )
-                  }
-               />
-            </div>
+            <>
+               <div className="flex items-center gap-2">
+                  <Bot className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span
+                     className="min-w-0 flex-1 truncate"
+                     title={open.repositoryName ?? undefined}
+                  >
+                     {jobText(tx, open)}
+                     {open.attempt > 1 && (
+                        <span className="text-muted-foreground">
+                           {' · '}
+                           {tx('Attempt {attempt}', { attempt: String(open.attempt) })}
+                        </span>
+                     )}
+                  </span>
+                  <Button
+                     label={tx('Cancel AI job')}
+                     tooltip={tx('Cancel AI job')}
+                     icon={<X className="size-4" />}
+                     isIconOnly
+                     size="sm"
+                     variant="ghost"
+                     isDisabled={busy}
+                     onClick={() =>
+                        void perform(
+                           (workspace) => cancelAgentJob(workspace, open.id),
+                           tx('AI job canceled.')
+                        )
+                     }
+                  />
+               </div>
+               {open.status === 'RUNNING' && <JobSteps job={open} tx={tx} />}
+            </>
          ) : (
             <>
+               {readiness.lastJob && <LastJob job={readiness.lastJob} tx={tx} />}
                <p className="text-xs text-muted-foreground">{readinessText(tx, readiness)}</p>
                {readiness.canQueue &&
                   mapped.map((repository) => (

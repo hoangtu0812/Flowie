@@ -1,6 +1,7 @@
 import asyncio
 import os
 from dataclasses import replace
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -34,7 +35,7 @@ def test_pairing_one_active_machine_and_revocation():
                 stranger = await member(db, seed['workspace_id'], name='Stranger')
                 await db.commit()
 
-            app = create_app(replace(Settings.from_environment(), auth_jwt_secret='machine-test-secret-at-least-32-characters'))
+            app = create_app(replace(Settings.from_environment(), auth_jwt_secret='machine-test-secret-at-least-32-characters-' + uuid4().hex))
 
             async def session_dependency():
                 async with factory() as db:
@@ -122,6 +123,8 @@ def test_pairing_one_active_machine_and_revocation():
     asyncio.run(run())
 
 
+SOCKET_SECRET = 'socket-secret-at-least-32-characters-' + uuid4().hex
+
 REMOTE_CASES = [
     ('https://github.com/hoangtu0812/Flowie.git', 'github.com/hoangtu0812/Flowie'),
     ('git@github.com:hoangtu0812/Flowie.git', 'github.com/hoangtu0812/Flowie'),
@@ -160,7 +163,7 @@ def test_machine_socket_records_heartbeats_and_closes_when_revoked():
     from types import SimpleNamespace
 
     from app.modules.developer_machines import service
-    from app.modules.developer_machines.connection import serve_machine
+    from app.modules.developer_machines.connection import MAX_PER_MINUTE, serve_machine
     from tests.seeded_workspace import seeded_workspace
 
     class Socket:
@@ -189,8 +192,8 @@ def test_machine_socket_records_heartbeats_and_closes_when_revoked():
             async with factory() as db:
                 _seed, owner = await workspace(db)
                 await db.commit()
-                started = await service.start_pairing(db, 'secret-at-least-32-characters-long!!', 'ip', 'http://web', service.PairingStart(name='Mac'))
-                await service.approve_pairing(db, 'secret-at-least-32-characters-long!!', owner, started['userCode'])
+                started = await service.start_pairing(db, SOCKET_SECRET, 'ip', 'http://web', service.PairingStart(name='Mac'))
+                await service.approve_pairing(db, SOCKET_SECRET, owner, started['userCode'])
                 paired = await service.exchange_pairing(db, started['deviceCode'])
             token = paired['token']
             beat = json.dumps({
@@ -216,9 +219,9 @@ def test_machine_socket_records_heartbeats_and_closes_when_revoked():
             await asyncio.wait_for(serve_machine(bad), 2)
             assert bad.code == 1008
 
-            flood = Socket(factory, token, [beat] * 11)
-            await asyncio.wait_for(serve_machine(flood), 2)
-            assert (len(flood.sent), flood.code) == (10, 1008)
+            flood = Socket(factory, token, [beat] * (MAX_PER_MINUTE + 1))
+            await asyncio.wait_for(serve_machine(flood), 5)
+            assert (len(flood.sent), flood.code) == (MAX_PER_MINUTE, 1008)
 
             revoked = Socket(factory, token, [])
             task = asyncio.create_task(serve_machine(revoked, idle_timeout=5))

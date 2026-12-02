@@ -44,3 +44,31 @@ USER_SELECT_USERS = text("SELECT id,name,email FROM users WHERE id=:id")
 
 
 MACHINE_BUSY_SELECT_AGENT_JOBS = text("SELECT 1 FROM agent_jobs WHERE machine_id=:machine AND busy_slot IS NOT NULL")
+
+
+# The task as the agent's prompt sees it: description plus the latest comments, oldest first.
+# VI: Task như prompt của agent thấy: mô tả và các comment gần nhất, cũ trước.
+CONTEXT_SELECT_ISSUES = text("""SELECT i.description,p.name AS project_name FROM issues i
+        LEFT JOIN projects p ON p.id=i.project_id WHERE i.id=:issue""")
+
+
+CONTEXT_SELECT_COMMENTS = text("""SELECT * FROM (SELECT c.content,c.created_at,u.name AS author FROM comments c
+        JOIN users u ON u.id=c.author_id WHERE c.issue_id=:issue AND c.deleted_at IS NULL
+        ORDER BY c.created_at DESC LIMIT 20) latest ORDER BY created_at""")
+
+
+# The job a machine reports on, only while that machine still holds it.
+# VI: Job mà máy báo tiến độ, chỉ khi máy đó vẫn đang giữ nó.
+HELD_SELECT_AGENT_JOBS = text("""SELECT j.*,i.team_id,i.identifier,s.category AS status_category FROM agent_jobs j
+        JOIN issues i ON i.id=j.issue_id JOIN issue_statuses s ON s.id=i.status_id
+        WHERE j.id=:id AND j.machine_id=:machine AND j.status IN ('LEASED','RUNNING') FOR UPDATE OF j""")
+
+
+STATUSES_SELECT_ISSUE_STATUSES = text("""SELECT id,name,category FROM issue_statuses WHERE workspace_id=:workspace
+        AND (team_id IS NULL OR team_id=:team) ORDER BY position,name""")
+
+
+LATEST_SELECT_AGENT_JOBS = text("""SELECT j.*,r.name AS repository_name,m.name AS machine_name
+        FROM agent_jobs j JOIN project_repositories r ON r.id=j.repository_id
+        LEFT JOIN developer_machines m ON m.id=j.machine_id
+        WHERE j.issue_id=:issue AND j.workspace_id=:workspace ORDER BY j.created_at DESC LIMIT 1""")
