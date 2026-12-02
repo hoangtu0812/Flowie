@@ -37,9 +37,16 @@ def pair(api: str, name: str, os_name: str, show: Callable[[dict], None], client
     deadline = time.monotonic() + pairing["expiresIn"]
     while time.monotonic() < deadline:
         time.sleep(pairing["interval"])
-        answer = http.post(f"{api}/developer-machines/pairings/token", json={"deviceCode": pairing["deviceCode"]})
+        try:
+            answer = http.post(f"{api}/developer-machines/pairings/token", json={"deviceCode": pairing["deviceCode"]})
+        except httpx.TransportError:
+            # A proxy may drop an idle keep-alive connection between polls; poll again.
+            # VI: Proxy có thể ngắt kết nối keep-alive nhàn rỗi giữa hai lần poll; poll lại.
+            continue
         if answer.status_code == 410:
             break
+        if answer.status_code >= 500:
+            continue
         answer.raise_for_status()
         result = answer.json()["data"]
         if result["status"] == "approved":
