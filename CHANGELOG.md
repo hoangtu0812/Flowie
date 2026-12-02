@@ -21,10 +21,10 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- An open pull request of a task can go back to AI: **Fix conflicts** merges the latest base branch and resolves the conflicts, **Address review** makes the changes reviewers asked for. Both push to the same pull request. Available from the task's AI section and the pull request page; needs flowie-agent 0.2.0 (reinstall it). (#PR)
-  VI: Pull request đang mở của task có thể giao lại cho AI: **Sửa conflict** merge nhánh base mới nhất và gỡ conflict, **Xử lý góp ý review** sửa theo góp ý của reviewer. Cả hai đẩy lên chính pull request đó. Có ở mục AI của task và trang pull request; cần flowie-agent 0.2.0 (cài lại agent). (#PR)
-- Reviews has an **All** tab listing every pull request, not only those assigned to or created by you. (#PR)
-  VI: Reviews có tab **All** liệt kê mọi pull request, không chỉ PR giao cho bạn hoặc do bạn tạo. (#PR)
+- An open pull request of a task can go back to AI: **Fix conflicts** merges the latest base branch and resolves the conflicts, **Address review** makes the changes reviewers asked for. Both push to the same pull request. Available from the task's AI section and the pull request page; needs flowie-agent 0.2.0 (reinstall it). (#387)
+  VI: Pull request đang mở của task có thể giao lại cho AI: **Sửa conflict** merge nhánh base mới nhất và gỡ conflict, **Xử lý góp ý review** sửa theo góp ý của reviewer. Cả hai đẩy lên chính pull request đó. Có ở mục AI của task và trang pull request; cần flowie-agent 0.2.0 (cài lại agent). (#387)
+- Reviews has an **All** tab listing every pull request, not only those assigned to or created by you. (#387)
+  VI: Reviews có tab **All** liệt kê mọi pull request, không chỉ PR giao cho bạn hoặc do bạn tạo. (#387)
 
 ### Changed
 
