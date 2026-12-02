@@ -94,7 +94,8 @@ def test_repos_command_maps_clean_remotes_and_never_sends_paths(tmp_path, monkey
 
 
 def test_autostart_definitions_restart_only_after_a_crash(tmp_path):
-    loaded = plistlib.loads(autostart.plist(["/opt/bin/flowie-agent", "run"], tmp_path).encode())
+    loaded = plistlib.loads(autostart.plist(["/opt/bin/flowie-agent", "run"], tmp_path, "/opt/homebrew/bin:/usr/bin").encode())
+    assert loaded["EnvironmentVariables"] == {"PATH": "/opt/homebrew/bin:/usr/bin"}
     assert loaded["ProgramArguments"] == ["/opt/bin/flowie-agent", "run"]
     assert loaded["KeepAlive"] == {"SuccessfulExit": False} and loaded["RunAtLoad"] is True
     task = autostart.windows_task([r"C:\Program Files\uv\flowie-agent.exe", "run"])

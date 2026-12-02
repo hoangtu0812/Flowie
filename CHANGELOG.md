@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- `flowie-agent install-service` on macOS keeps the shell's PATH, so the agent started at sign-in finds Claude Code, `gh` and Homebrew tools and Flowie no longer shows Claude Code as missing. Reinstall the agent and run `install-service` again. (DTD-1162)
+  VI: `flowie-agent install-service` trên macOS giữ PATH của shell, nên agent tự chạy khi đăng nhập tìm thấy Claude Code, `gh` và công cụ Homebrew, và Flowie không còn báo thiếu Claude Code. Cài lại agent và chạy lại `install-service`. (DTD-1162)
 - `flowie-agent login` keeps waiting for approval when a poll is cut by the proxy or answered with a server error, instead of exiting. Reinstall the agent; no server change. (#380)
   VI: `flowie-agent login` tiếp tục chờ duyệt khi một lần poll bị proxy cắt hoặc nhận lỗi server, thay vì thoát. Cài lại agent; server không đổi. (#380)
 - `flowie-agent` trusts the operating system's certificates, so `login` and `run` work against Flowie servers whose certificate chain Python's own bundle does not know. Reinstall the agent; no server change. (#379)

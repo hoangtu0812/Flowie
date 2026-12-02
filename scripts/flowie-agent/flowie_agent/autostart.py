@@ -19,18 +19,23 @@ def agent_command() -> list[str]:
     return [program, "run"] if program else [sys.executable, "-m", "flowie_agent", "run"]
 
 
-def plist(command: list[str], log_dir: Path) -> str:
+def plist(command: list[str], log_dir: Path, path: str = "") -> str:
     """A LaunchAgent that starts at login and restarts the agent if it exits.
     VI: LaunchAgent chạy khi đăng nhập và khởi động lại agent nếu nó thoát."""
     arguments = "".join(f"<string>{escape(part)}</string>" for part in command)
     log = escape(str(log_dir / "agent.log"))
+    # launchd starts agents with a bare PATH (/usr/bin:/bin:…), so `claude`, `gh` and Homebrew tools
+    # would be missing; the PATH of the shell that ran install-service is kept instead.
+    # VI: launchd khởi động agent với PATH tối giản (/usr/bin:/bin:…), nên `claude`, `gh` và công cụ
+    # VI: Homebrew sẽ không tìm thấy; giữ PATH của shell đã chạy install-service.
+    environment = f"<key>EnvironmentVariables</key><dict><key>PATH</key><string>{escape(path)}</string></dict>" if path else ""
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
         '<plist version="1.0"><dict>'
         f"<key>Label</key><string>{LABEL}</string>"
         f"<key>ProgramArguments</key><array>{arguments}</array>"
-        "<key>RunAtLoad</key><true/>"
+        f"{environment}<key>RunAtLoad</key><true/>"
         # Exit 0 means the machine was revoked; restart only after a crash.
         # VI: Thoát mã 0 nghĩa là máy đã bị thu hồi; chỉ khởi động lại khi bị lỗi.
         "<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>"
@@ -52,7 +57,7 @@ def install(log_dir: Path) -> str:
         target = Path.home() / "Library" / "LaunchAgents" / f"{LABEL}.plist"
         target.parent.mkdir(parents=True, exist_ok=True)
         log_dir.mkdir(parents=True, exist_ok=True)
-        target.write_text(plist(command, log_dir), encoding="utf-8")
+        target.write_text(plist(command, log_dir, os.environ.get("PATH", "")), encoding="utf-8")
         domain = f"gui/{os.getuid()}"
         subprocess.run(["launchctl", "bootout", domain, str(target)], capture_output=True)
         subprocess.run(["launchctl", "bootstrap", domain, str(target)], check=True)
