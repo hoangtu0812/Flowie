@@ -228,6 +228,8 @@ model User {
   workspaceApiKeys         WorkspaceApiKey[]
   developerMachines        DeveloperMachine[]
   developerMachinePairings DeveloperMachinePairing[]
+  agentJobs                AgentJob[]                @relation("AgentJobOwner")
+  requestedAgentJobs       AgentJob[]                @relation("AgentJobRequester")
   passwordResetTokens      PasswordResetToken[]
   emailVerificationTokens  EmailVerificationToken[]
   memberships              WorkspaceMember[]
@@ -396,6 +398,7 @@ model ProjectRepository {
 
   uiScreens     UiScreen[]
   uiKit         UiKit?
+  agentJobs     AgentJob[]
   uiFlows       UiFlow[]
 
   @@unique([projectId, repositoryUrl])
@@ -614,6 +617,7 @@ model Organization {
 }
 
 model Workspace {
+  agentJobs              AgentJob[]
   bulkOperations         BulkOperation[]
   projectSlugs           ProjectSlug[]
   slugs                  WorkspaceSlug[]
@@ -1999,6 +2003,7 @@ model IssueTemplate {
 }
 
 model Issue {
+  agentJobs         AgentJob[]
   slaJob            IssueSlaJob?
   documentLinks     DocumentLink[]
   uiScreenRevisions UiScreenRevision[]
@@ -3202,6 +3207,7 @@ model DeveloperMachine {
   revokedAt      DateTime? @map("revoked_at")
   createdAt      DateTime  @default(now()) @map("created_at")
   user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  agentJobs      AgentJob[]
 
   @@unique([userId, activeSlot])
   @@index([userId])
@@ -3227,4 +3233,45 @@ model DeveloperMachinePairing {
 
   @@index([expiresAt])
   @@map("developer_machine_pairings")
+}
+
+/// AI coding work for one task, run by Claude Code on the assignee's active developer machine
+/// (DTD-1163). `openSlot` is 1 while the job is QUEUED, LEASED or RUNNING and `busySlot` is 1 while
+/// a machine holds it; with NULL otherwise, the two unique indexes allow one open job per issue and
+/// one held job per machine.
+/// VI: Việc code bằng AI cho một task, do Claude Code chạy trên máy developer active của người được
+/// VI: giao (DTD-1163). `openSlot` = 1 khi job QUEUED, LEASED hoặc RUNNING và `busySlot` = 1 khi có
+/// VI: máy đang giữ; NULL trong các trường hợp khác, nên hai index unique cho mỗi issue một job đang
+/// VI: mở và mỗi máy một job đang giữ.
+model AgentJob {
+  id             String            @id @default(cuid())
+  workspaceId    String            @map("workspace_id")
+  issueId        String            @map("issue_id")
+  userId         String            @map("user_id")
+  requestedById  String            @map("requested_by_id")
+  repositoryId   String            @map("repository_id")
+  machineId      String?           @map("machine_id")
+  status         String            @default("QUEUED")
+  attempt        Int               @default(0)
+  openSlot       Int?              @default(1) @map("open_slot")
+  busySlot       Int?              @map("busy_slot")
+  leaseExpiresAt DateTime?         @map("lease_expires_at")
+  step           String?
+  prUrl          String?           @map("pr_url")
+  error          String?
+  createdAt      DateTime          @default(now()) @map("created_at")
+  updatedAt      DateTime          @default(now()) @map("updated_at")
+  finishedAt     DateTime?         @map("finished_at")
+  workspace      Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  issue          Issue             @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  user           User              @relation("AgentJobOwner", fields: [userId], references: [id], onDelete: Cascade)
+  requestedBy    User              @relation("AgentJobRequester", fields: [requestedById], references: [id], onDelete: Cascade)
+  repository     ProjectRepository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  machine        DeveloperMachine? @relation(fields: [machineId], references: [id], onDelete: SetNull)
+
+  @@unique([issueId, openSlot])
+  @@unique([machineId, busySlot])
+  @@index([status, leaseExpiresAt])
+  @@index([userId, status])
+  @@map("agent_jobs")
 }

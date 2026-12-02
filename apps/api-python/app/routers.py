@@ -18,6 +18,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from .modules.agent.api import router as agent_router
+from .modules.agent_jobs.api import router as agent_jobs_router
 from .modules.agent_runs.api import router as agent_runs_router
 from .modules.agent_runs.operations import router as operations_router
 from .modules.api_keys.api import router as api_keys_router
@@ -134,6 +135,7 @@ ROUTERS: list[APIRouter] = [
     news_router,
     api_keys_router,
     developer_machines_router,
+    agent_jobs_router,
     sandbox_router,
     customer_requests_router,
     asks_router,

@@ -205,7 +205,7 @@ def test_machine_socket_records_heartbeats_and_closes_when_revoked():
             live = Socket(factory, token, [beat])
             task = asyncio.create_task(serve_machine(live, idle_timeout=0.3))
             await asyncio.wait_for(task, 2)
-            assert live.sent == [{'type': 'ack', 'machineId': paired['machine']['id'], 'active': True}]
+            assert live.sent == [{'type': 'ack', 'machineId': paired['machine']['id'], 'active': True, 'job': None, 'release': []}]
             assert live.code == 1001
             async with factory() as db:
                 [machine] = await service.list_machines(db, owner)

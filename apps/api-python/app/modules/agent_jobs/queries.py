@@ -1,0 +1,46 @@
+from __future__ import annotations
+
+from sqlalchemy import text
+
+PROJECT_REPOSITORIES_SELECT_PROJECT_REPOSITORIES = text("""SELECT id,name,repository_url,base_branch
+        FROM project_repositories WHERE project_id=:project AND workspace_id=:workspace ORDER BY name""")
+
+
+# Every machine of the user that is not revoked; the active one, if any, comes first.
+# VI: Mọi máy chưa thu hồi của user; máy active (nếu có) đứng đầu.
+USER_MACHINES_SELECT_DEVELOPER_MACHINES = text("""SELECT * FROM developer_machines
+        WHERE user_id=:user AND revoked_at IS NULL ORDER BY active_slot NULLS LAST, created_at""")
+
+
+JOBS_SELECT_AGENT_JOBS = text("""SELECT j.*,r.name AS repository_name,m.name AS machine_name
+        FROM agent_jobs j JOIN project_repositories r ON r.id=j.repository_id
+        LEFT JOIN developer_machines m ON m.id=j.machine_id
+        WHERE j.issue_id=:issue AND j.workspace_id=:workspace ORDER BY j.created_at DESC LIMIT 20""")
+
+
+JOB_SELECT_AGENT_JOBS = text("""SELECT j.*,i.assignee_id FROM agent_jobs j JOIN issues i ON i.id=j.issue_id
+        WHERE j.id=:id AND j.workspace_id=:workspace FOR UPDATE OF j""")
+
+
+# Leases that ran out, locked so two servers do not both requeue or fail one job.
+# VI: Lease đã hết hạn, khoá lại để hai server không cùng đưa về hàng đợi hay đánh lỗi một job.
+EXPIRED_SELECT_AGENT_JOBS = text("""SELECT id,workspace_id,issue_id,user_id,attempt FROM agent_jobs
+        WHERE status IN ('LEASED','RUNNING') AND lease_expires_at<:now
+        ORDER BY lease_expires_at LIMIT 50 FOR UPDATE SKIP LOCKED""")
+
+
+# Queued jobs of tasks now assigned to this user, oldest first. The current assignee decides who
+# runs a waiting job, so reassigning the task moves it to the new assignee's active machine.
+# VI: Job đang chờ của các task hiện giao cho user này, cũ nhất trước. Assignee hiện tại quyết định
+# VI: ai chạy job đang chờ, nên đổi người được giao sẽ chuyển job sang máy active của người mới.
+CLAIMABLE_SELECT_AGENT_JOBS = text("""SELECT j.id,j.workspace_id,j.issue_id,r.repository_url,r.base_branch,
+        r.name AS repository_name,i.identifier,i.title
+        FROM agent_jobs j JOIN issues i ON i.id=j.issue_id JOIN project_repositories r ON r.id=j.repository_id
+        WHERE j.status='QUEUED' AND i.assignee_id=:user AND i.archived_at IS NULL
+        ORDER BY j.created_at LIMIT 20 FOR UPDATE OF j SKIP LOCKED""")
+
+
+USER_SELECT_USERS = text("SELECT id,name,email FROM users WHERE id=:id")
+
+
+MACHINE_BUSY_SELECT_AGENT_JOBS = text("SELECT 1 FROM agent_jobs WHERE machine_id=:machine AND busy_slot IS NOT NULL")

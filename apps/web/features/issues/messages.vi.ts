@@ -197,6 +197,7 @@ export const messages = {
    'Blocked by': 'Bị chặn bởi',
    'Related': 'Liên quan',
    'Diffs': 'Thay đổi',
+   'AI': 'AI',
    'Title': 'Tiêu đề',
    'Start': 'Bắt đầu',
    'End': 'Kết thúc',
