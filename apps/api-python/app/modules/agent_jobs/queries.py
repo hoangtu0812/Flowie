@@ -33,7 +33,7 @@ EXPIRED_SELECT_AGENT_JOBS = text("""SELECT id,workspace_id,issue_id,user_id,atte
 # runs a waiting job, so reassigning the task moves it to the new assignee's active machine.
 # VI: Job đang chờ của các task hiện giao cho user này, cũ nhất trước. Assignee hiện tại quyết định
 # VI: ai chạy job đang chờ, nên đổi người được giao sẽ chuyển job sang máy active của người mới.
-CLAIMABLE_SELECT_AGENT_JOBS = text("""SELECT j.id,j.workspace_id,j.issue_id,r.repository_url,r.base_branch,
+CLAIMABLE_SELECT_AGENT_JOBS = text("""SELECT j.id,j.workspace_id,j.issue_id,j.kind,j.pr_url,r.repository_url,r.base_branch,
         r.name AS repository_name,i.identifier,i.title
         FROM agent_jobs j JOIN issues i ON i.id=j.issue_id JOIN project_repositories r ON r.id=j.repository_id
         WHERE j.status='QUEUED' AND i.assignee_id=:user AND i.archived_at IS NULL
@@ -72,3 +72,17 @@ LATEST_SELECT_AGENT_JOBS = text("""SELECT j.*,r.name AS repository_name,m.name A
         FROM agent_jobs j JOIN project_repositories r ON r.id=j.repository_id
         LEFT JOIN developer_machines m ON m.id=j.machine_id
         WHERE j.issue_id=:issue AND j.workspace_id=:workspace ORDER BY j.created_at DESC LIMIT 1""")
+
+
+# Open pull requests of a task that AI can continue on: linked reviews still open, and pull requests
+# earlier AI jobs opened unless Flowie already knows they were merged or closed.
+# VI: Pull request đang mở của task mà AI có thể làm tiếp: review liên kết còn mở, và pull request do
+# VI: job AI trước mở, trừ khi Flowie đã biết nó được merge hoặc đóng.
+PULL_REQUESTS_SELECT_CODE_REVIEWS = text("""SELECT cr.remote_url AS url,cr.title FROM code_review_issue_links l
+        JOIN code_reviews cr ON cr.id=l.code_review_id
+        WHERE l.issue_id=:issue AND l.workspace_id=:workspace AND cr.state='OPEN'
+        UNION
+        SELECT j.pr_url AS url,NULL AS title FROM agent_jobs j
+        WHERE j.issue_id=:issue AND j.workspace_id=:workspace AND j.status='SUCCEEDED' AND j.pr_url IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM code_reviews cr WHERE cr.workspace_id=:workspace AND cr.remote_url=j.pr_url
+        AND cr.state<>'OPEN')""")

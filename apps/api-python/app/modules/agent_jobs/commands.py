@@ -3,8 +3,8 @@ from __future__ import annotations
 from sqlalchemy import text
 
 CREATE_INSERT_AGENT_JOBS = text("""INSERT INTO agent_jobs
-        (id,workspace_id,issue_id,user_id,requested_by_id,repository_id,status,open_slot,created_at,updated_at)
-        VALUES (:id,:workspace,:issue,:user,:requester,:repository,'QUEUED',1,:now,:now) RETURNING *""")
+        (id,workspace_id,issue_id,user_id,requested_by_id,repository_id,kind,pr_url,status,open_slot,created_at,updated_at)
+        VALUES (:id,:workspace,:issue,:user,:requester,:repository,:kind,:pr,'QUEUED',1,:now,:now) RETURNING *""")
 
 
 CANCEL_UPDATE_AGENT_JOBS = text("""UPDATE agent_jobs SET status='CANCELED',open_slot=NULL,busy_slot=NULL,

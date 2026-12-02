@@ -240,6 +240,27 @@ def test_job_reports_move_the_task_and_comment():
                 last = (await jobs.readiness(db, ws, issue, dev))["lastJob"]
             assert (last["status"], last["error"], last["log"]) == ("FAILED", "Tests failed.", "1 failed")
 
+            # Follow-ups continue on a pull request the task already has, only on agents that support them.
+            # VI: Job tiếp tục làm trên pull request task đã có, chỉ giao cho agent hỗ trợ.
+            pull = "https://github.com/acme/web/pull/7"
+            async with factory() as db:
+                ready = await jobs.readiness(db, ws, issue, dev)
+                assert ready["pullRequests"] == [{"url": pull, "title": None, "repositoryId": repo}]
+                await _status(400, jobs.create_job(db, ws, dev, jobs.JobInput(issueId=issue, kind="FIX_CONFLICTS", prUrl="https://github.com/acme/web/pull/8")))
+                await _status(400, jobs.create_job(db, ws, dev, jobs.JobInput(issueId=issue, kind="ADDRESS_REVIEW")))
+                follow = await jobs.create_job(db, ws, dev, jobs.JobInput(issueId=issue, kind="FIX_CONFLICTS", prUrl=pull))
+            assert follow["kind"] == "FIX_CONFLICTS" and follow["prUrl"] == pull
+            assert (await _heartbeat(factory, tokens[0], runner))["job"] is None
+            current = runner.model_copy(update={"agentVersion": "0.2.0"})
+            offered = (await _heartbeat(factory, tokens[0], current))["job"]
+            assert (offered["id"], offered["kind"], offered["pullRequest"]) == (follow["id"], "FIX_CONFLICTS", pull)
+            merged = jobs.JobUpdate.model_validate({"type": "job", "id": follow["id"], "status": "SUCCEEDED", "prUrl": pull, "summary": "Merged main."})
+            assert (await _job_report(factory, tokens[0], merged))["ok"] is True
+            async with factory() as db:
+                latest = (await db.execute(text("SELECT content FROM comments WHERE issue_id=:i ORDER BY created_at DESC LIMIT 1"), {"i": issue})).scalar_one()
+            assert "resolved the conflicts" in latest and "Merged main." in latest
+            assert jobs.pull_request_repository("https://dev.azure.com/o/p/_git/web/pullrequest/12") == "dev.azure.com/o/p/_git/web"
+
             async with factory() as db:
                 await db.execute(text("DELETE FROM audit_logs WHERE actor_id = ANY(:ids)"), {"ids": [owner["id"], dev["id"]]})
                 await db.commit()

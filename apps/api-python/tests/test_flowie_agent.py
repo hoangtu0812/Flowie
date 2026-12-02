@@ -175,7 +175,11 @@ prompt = sys.stdin.read()
 mode = open(os.environ["FAKE_MODE"]).read().strip()
 if mode == "slow":
     time.sleep(60)
-if mode != "nochange":
+if mode == "resolve":
+    for name in json.loads(prompt.split("CONFLICTS (JSON):\\n", 1)[1]):
+        with open(name, "w") as handle:
+            handle.write("both sides\\n")
+elif mode != "nochange":
     with open("CHANGE.md", "a") as handle:
         handle.write("fixed\\n")
 print(json.dumps({"type": "assistant"}))
@@ -184,10 +188,19 @@ print(json.dumps({"type": "result", "subtype": "success", "is_error": False,
 """
 
 FAKE_GH = """#!/usr/bin/env python3
-import os, sys
+import json, os, sys
+args = sys.argv[1:]
 with open(os.environ["FAKE_GH_LOG"], "a") as handle:
-    handle.write(" ".join(sys.argv[1:]) + "\\n" + sys.stdin.read() + "\\n")
-print("https://github.com/acme/web/pull/9")
+    handle.write(" ".join(args) + "\\n" + ("" if args[0] == "api" or "--json" in args else sys.stdin.read()) + "\\n")
+if "headRefName,baseRefName,state" in args:
+    print(json.dumps({"headRefName": "feature/air-1", "baseRefName": "main", "state": "OPEN"}))
+elif "reviews,comments" in args:
+    print(json.dumps({"reviews": [{"author": {"login": "rev"}, "body": "Rename the total", "state": "CHANGES_REQUESTED"}],
+                      "comments": [{"author": {"login": "rev"}, "body": ""}]}))
+elif args[0] == "api":
+    print(json.dumps(["rev", "README.md", 1, "Use Decimal"]))
+else:
+    print("https://github.com/acme/web/pull/9")
 """
 
 
@@ -378,3 +391,67 @@ def test_job_travels_from_flowie_to_the_agent_and_back(monkeypatch):
                     await db.commit()
 
     asyncio.run(run())
+
+
+def _pull_request_branch(tmp_path, origin, clone):
+    """`feature/air-1` on origin edits README.md; then main edits the same line, so merging conflicts.
+    VI: `feature/air-1` trên origin sửa README.md; rồi main sửa cùng dòng đó, nên merge sẽ conflict."""
+    _git(clone, "checkout", "-q", "-b", "feature/air-1")
+    (clone / "README.md").write_text("shop branch\n")
+    _git(clone, "commit", "-qam", "branch")
+    _git(clone, "push", "-q", "origin", "feature/air-1")
+    _git(clone, "checkout", "-q", "main")
+    (clone / "README.md").write_text("shop main\n")
+    _git(clone, "commit", "-qam", "main")
+    _git(clone, "push", "-q", "origin", "main")
+
+
+FOLLOW_UP = {**JOB, "pullRequest": "https://github.com/acme/web/pull/7"}
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="fake tools are POSIX scripts")
+def test_fix_conflicts_merges_the_base_into_the_pull_request_branch(tmp_path, monkeypatch):
+    _fake_tools(tmp_path, monkeypatch, "resolve")
+    origin, clone = _repository(tmp_path, ["! grep -q '<<<<<<<' README.md"])
+    _pull_request_branch(tmp_path, origin, clone)
+    reports, _ = _run_job({**FOLLOW_UP, "kind": "FIX_CONFLICTS"})
+    assert reports[-1] == {"type": "job", "id": "job1", "status": "SUCCEEDED", "prUrl": FOLLOW_UP["pullRequest"], "summary": "Fixed totals."}
+    # Pushed onto the same branch as a merge commit on top of both sides; no new pull request.
+    # VI: Đẩy lên đúng branch cũ thành merge commit trên cả hai phía; không có pull request mới.
+    assert _git(origin, "show", "feature/air-1:README.md") == "both sides"
+    assert len(_git(origin, "log", "-1", "--format=%P", "feature/air-1").split()) == 2
+    assert "pr create" not in (tmp_path / "gh.log").read_text()
+    assert _git(clone, "branch", "--show-current") == "main" and _git(clone, "status", "--porcelain") == ""
+    # Nothing left to merge now. VI: Giờ không còn gì để merge.
+    reports, _ = _run_job({**FOLLOW_UP, "kind": "FIX_CONFLICTS"})
+    assert reports[-1]["status"] == "FAILED" and "nothing to resolve" in reports[-1]["error"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="fake tools are POSIX scripts")
+def test_fix_conflicts_fails_when_markers_remain(tmp_path, monkeypatch):
+    _fake_tools(tmp_path, monkeypatch, "nochange")
+    origin, clone = _repository(tmp_path, [])
+    _pull_request_branch(tmp_path, origin, clone)
+    reports, _ = _run_job({**FOLLOW_UP, "kind": "FIX_CONFLICTS"})
+    assert reports[-1]["status"] == "FAILED" and "README.md" in reports[-1]["error"]
+    assert _git(origin, "log", "-1", "--format=%s", "feature/air-1") == "branch"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="fake tools are POSIX scripts")
+def test_address_review_gives_claude_the_feedback_and_pushes_to_the_branch(tmp_path, monkeypatch):
+    _fake_tools(tmp_path, monkeypatch, "change")
+    origin, clone = _repository(tmp_path, [])
+    _pull_request_branch(tmp_path, origin, clone)
+    seen = []
+    real = worker.claude
+
+    async def spy(cwd, job, task_prompt=None):
+        seen.append(task_prompt)
+        return await real(cwd, job, task_prompt)
+
+    monkeypatch.setattr(worker, "claude", spy)
+    reports, _ = _run_job({**FOLLOW_UP, "kind": "ADDRESS_REVIEW"})
+    assert reports[-1]["status"] == "SUCCEEDED" and reports[-1]["prUrl"] == FOLLOW_UP["pullRequest"]
+    assert "Rename the total" in seen[0] and "Use Decimal" in seen[0] and '"file": "README.md"' in seen[0]
+    assert _git(origin, "log", "-1", "--format=%s", "feature/air-1") == "AIR-1: address review comments"
+    assert _git(origin, "show", "feature/air-1:CHANGE.md") == "fixed"

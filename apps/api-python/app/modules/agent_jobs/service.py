@@ -17,8 +17,9 @@ VI: không được gia hạn kịp thì job quay lại hàng đợi; hết hạ
 
 from __future__ import annotations
 
+import re
 from datetime import timedelta
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.exc import IntegrityError
@@ -59,6 +60,7 @@ from .queries import (
     LATEST_SELECT_AGENT_JOBS,
     MACHINE_BUSY_SELECT_AGENT_JOBS,
     PROJECT_REPOSITORIES_SELECT_PROJECT_REPOSITORIES,
+    PULL_REQUESTS_SELECT_CODE_REVIEWS,
     STATUSES_SELECT_ISSUE_STATUSES,
     USER_MACHINES_SELECT_DEVELOPER_MACHINES,
     USER_SELECT_USERS,
@@ -77,6 +79,28 @@ QUEUEABLE = frozenset({"ready", "offline"})
 # Steps the agent reports while it works, in order; the task page draws them as a checklist.
 # VI: Các bước agent báo khi làm việc, theo thứ tự; trang task vẽ chúng thành danh sách kiểm.
 STEPS = ("received", "branch", "implementing", "testing", "pull_request")
+# Jobs that continue on an open pull request; older agents would open a new one, so they only go
+# to agents from this version on.
+# VI: Job làm tiếp trên pull request đang mở; agent cũ sẽ mở PR mới, nên chỉ giao cho agent từ phiên
+# VI: bản này trở lên.
+FOLLOW_UPS = ("FIX_CONFLICTS", "ADDRESS_REVIEW")
+DONE_TEXT = {
+    "IMPLEMENT": ("AI opened a pull request for review:", "AI đã mở pull request chờ review:"),
+    "FIX_CONFLICTS": ("AI resolved the conflicts and updated the pull request:", "AI đã gỡ conflict và cập nhật pull request:"),
+    "ADDRESS_REVIEW": ("AI addressed the review comments and updated the pull request:", "AI đã xử lý góp ý review và cập nhật pull request:"),
+}
+FOLLOW_UP_AGENT = (0, 2, 0)
+
+
+def _version(value: str | None) -> tuple[int, ...]:
+    return tuple(int(part) for part in re.findall(r"\d+", value or "")[:3])
+
+
+def pull_request_repository(url: str) -> str | None:
+    """`github.com/acme/web` for `https://github.com/acme/web/pull/7` (Azure: `…/_git/web/pullrequest/7`).
+    VI: `github.com/acme/web` cho `https://github.com/acme/web/pull/7` (Azure: `…/_git/web/pullrequest/7`)."""
+    match = re.match(r"^(https://[^?#]+?)/(?:pull|pullrequest)/\d+/?$", url)
+    return canonical_repo_url(match[1]) if match else None
 
 
 class JobUpdate(BaseModel):
@@ -114,6 +138,9 @@ class JobInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     issueId: str = Field(min_length=1, max_length=100)
     repositoryId: str | None = Field(default=None, min_length=1, max_length=100)
+    kind: Literal["IMPLEMENT", "FIX_CONFLICTS", "ADDRESS_REVIEW"] = "IMPLEMENT"
+    # The open pull request a follow-up job continues on. VI: Pull request đang mở mà job tiếp tục làm.
+    prUrl: str | None = Field(default=None, max_length=500)
 
 
 def present(row) -> dict:
@@ -121,6 +148,7 @@ def present(row) -> dict:
         "id": row["id"],
         "issueId": row["issue_id"],
         "status": row["status"],
+        "kind": row.get("kind", "IMPLEMENT"),
         "attempt": row["attempt"],
         "step": row["step"],
         "prUrl": row["pr_url"],
@@ -177,6 +205,12 @@ async def readiness(db: AsyncSession, workspace_id: str, issue_id: str, user: di
         state = "ready" if online else "offline"
     await expire_leases(db)
     latest = (await db.execute(LATEST_SELECT_AGENT_JOBS, {"issue": issue_id, "workspace": workspace_id})).mappings().first()
+    by_url = {canonical_repo_url(repo["repository_url"]): repo for repo in repos}
+    pull_requests: dict[str, dict] = {}
+    for row in (await db.execute(PULL_REQUESTS_SELECT_CODE_REVIEWS, {"issue": issue_id, "workspace": workspace_id})).mappings():
+        repo = by_url.get(pull_request_repository(row["url"]) or "")
+        if repo and (row["url"] not in pull_requests or row["title"]):
+            pull_requests[row["url"]] = {"url": row["url"], "title": row["title"], "repositoryId": repo["id"]}
     return {
         "state": state,
         "canQueue": state in QUEUEABLE,
@@ -186,6 +220,7 @@ async def readiness(db: AsyncSession, workspace_id: str, issue_id: str, user: di
             {"id": repo["id"], "name": repo["name"], "url": repo["repository_url"], "mapped": repo["id"] in mapped}
             for repo in repos
         ],
+        "pullRequests": sorted(pull_requests.values(), key=lambda item: item["url"]),
         "openJob": present(latest) if latest and latest["status"] in OPEN_STATES else None,
         "lastJob": present(latest) if latest else None,
     }
@@ -208,7 +243,15 @@ async def create_job(db: AsyncSession, workspace_id: str, user: dict, payload: J
     if not check["canQueue"]:
         raise ApiError(409, f"This task cannot go to AI yet ({check['state']}).", "Conflict")
     usable = [repo for repo in check["repositories"] if repo["mapped"]]
-    if payload.repositoryId:
+    pull_request = None
+    if payload.kind in FOLLOW_UPS:
+        # Only a pull request Flowie links to this task, never an arbitrary URL from the request.
+        # VI: Chỉ pull request Flowie đã liên kết với task, không nhận URL tuỳ ý từ request.
+        pull_request = next((item for item in check["pullRequests"] if item["url"] == payload.prUrl), None)
+        if not pull_request:
+            raise ApiError(400, "Choose an open pull request of this task.", "Bad Request")
+        usable = [repo for repo in usable if repo["id"] == pull_request["repositoryId"]]
+    elif payload.repositoryId:
         usable = [repo for repo in usable if repo["id"] == payload.repositoryId]
     elif len(usable) > 1:
         raise ApiError(400, "Choose which repository the AI should work in.", "Bad Request")
@@ -223,7 +266,8 @@ async def create_job(db: AsyncSession, workspace_id: str, user: dict, payload: J
                     {
                         "id": cuid(), "workspace": workspace_id, "issue": payload.issueId,
                         "user": check["assignee"]["id"], "requester": user["id"],
-                        "repository": usable[0]["id"], "now": now,
+                        "repository": usable[0]["id"], "kind": payload.kind,
+                        "pr": pull_request["url"] if pull_request else None, "now": now,
                     },
                 )
             ).mappings().one()
@@ -231,7 +275,7 @@ async def create_job(db: AsyncSession, workspace_id: str, user: dict, payload: J
         raise ApiError(409, "This task already has an AI job in progress.", "Conflict") from error
     await _write_activity(
         db, workspace_id, payload.issueId, user["id"], "agent_job.queued",
-        {"jobId": row["id"], "repository": usable[0]["name"]},
+        {"jobId": row["id"], "repository": usable[0]["name"], "kind": payload.kind},
     )
     await db.commit()
     return present({**row, "repository_name": usable[0]["name"]})
@@ -306,6 +350,8 @@ async def on_heartbeat(db: AsyncSession, machine: dict, held: list[str], can_run
         for job in (await db.execute(CLAIMABLE_SELECT_AGENT_JOBS, {"user": machine["user_id"]})).mappings().all():
             if not _mapped(machine, job["repository_url"]):
                 continue
+            if job["kind"] in FOLLOW_UPS and _version(machine["agent_version"]) < FOLLOW_UP_AGENT:
+                continue
             try:
                 async with db.begin_nested():
                     claimed = (
@@ -321,7 +367,8 @@ async def on_heartbeat(db: AsyncSession, machine: dict, held: list[str], can_run
                 comments = (await db.execute(CONTEXT_SELECT_COMMENTS, {"issue": job["issue_id"]})).mappings().all()
                 offer = {
                     "id": job["id"], "attempt": claimed, "workspaceId": job["workspace_id"], "issueId": job["issue_id"],
-                    "identifier": job["identifier"], "title": job["title"],
+                    "identifier": job["identifier"], "title": job["title"], "kind": job["kind"],
+                    "pullRequest": job["pr_url"] if job["kind"] in FOLLOW_UPS else None,
                     "project": context["project_name"], "description": (context["description"] or "")[:20000],
                     "comments": [{"author": c["author"], "content": c["content"][:4000]} for c in comments],
                     "repository": {
@@ -386,10 +433,10 @@ async def _apply(db: AsyncSession, job, update: JobUpdate) -> bool:
         if not update.prUrl:
             raise ApiError(400, "A finished job needs its pull request link.", "Bad Request")
         await db.execute(SUCCEED_UPDATE_AGENT_JOBS, {"id": job["id"], "pr": update.prUrl, "now": now})
+        english, vietnamese = DONE_TEXT.get(job["kind"], DONE_TEXT["IMPLEMENT"])
         await _comment_as(
             db, job["workspace_id"], job["issue_id"], job["user_id"],
-            f"AI opened a pull request for review: {update.prUrl}\n\n"
-            f"AI đã mở pull request chờ review: {update.prUrl}\n\n{(update.summary or '').strip()}".strip(),
+            f"{english} {update.prUrl}\n\n{vietnamese} {update.prUrl}\n\n{(update.summary or '').strip()}".strip(),
         )
         await _move(db, job, user, lambda name, _category: name == "technical review")
         return True

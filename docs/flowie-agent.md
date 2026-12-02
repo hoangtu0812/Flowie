@@ -86,6 +86,30 @@ Flowie shows each step on the task, posts the pull request link and moves the
 task to Technical Review. A cancelled job stops Claude Code and the tests at once.
 The machine is kept awake while a job runs.
 
+### Continue on an open pull request / Làm tiếp trên pull request đang mở
+
+From agent 0.2.0, a task's open pull request (one linked to the task, or one an
+earlier AI job opened) can go back to AI from the task's **AI** section or from
+the pull request page in Reviews:
+
+- **Fix conflicts** merges the newest base branch into the pull request branch,
+  lets Claude Code resolve the conflicted files and refuses to push while any
+  conflict marker is left;
+- **Address review** gives Claude Code the review summaries and comments
+  (`gh` on GitHub, `az devops invoke` on Azure DevOps) and asks it to make the
+  changes the reviewers asked for.
+
+Both run your `--test` commands and push to the same branch without force, so
+the pull request updates in place; no new pull request is opened. If someone
+pushed to the branch meanwhile, the push fails instead of overwriting their work.
+
+VI: Từ agent 0.2.0, pull request đang mở của task (liên kết với task, hoặc do job
+AI trước mở) có thể giao lại cho AI từ mục **AI** của task hoặc từ trang pull
+request trong Reviews: **Sửa conflict** merge nhánh base mới nhất vào branch của
+PR, để Claude Code gỡ conflict và không push khi còn conflict marker; **Xử lý góp
+ý review** đưa tóm tắt review và comment cho Claude Code sửa theo. Cả hai chạy
+lệnh `--test` rồi push thường lên đúng branch đó, PR tự cập nhật, không mở PR mới.
+
 ## Check and run / Kiểm tra và chạy
 
 ```sh
