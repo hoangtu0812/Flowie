@@ -126,6 +126,16 @@ def run(_args) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Trust the operating system's certificates (company CAs included) instead of Python's own
+    # bundle, for HTTPS and the WebSocket alike.
+    # VI: Tin chứng chỉ của hệ điều hành (gồm cả CA nội bộ công ty) thay vì bộ chứng chỉ riêng
+    # VI: của Python, cho cả HTTPS lẫn WebSocket.
+    try:
+        import truststore
+    except ImportError:  # tests import the package without its dependencies; VI: test import gói không kèm phụ thuộc
+        pass
+    else:
+        truststore.inject_into_ssl()
     parser = argparse.ArgumentParser(prog="flowie-agent", description="Connect this computer to Flowie for AI coding work.")
     parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(dest="command", required=True)

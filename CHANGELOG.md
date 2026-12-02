@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Fixed
+
+- `flowie-agent` trusts the operating system's certificates, so `login` and `run` work against Flowie servers whose certificate chain Python's own bundle does not know. Reinstall the agent; no server change. (#379)
+  VI: `flowie-agent` tin chứng chỉ của hệ điều hành, nên `login` và `run` chạy được với server Flowie có chuỗi chứng chỉ mà bộ chứng chỉ riêng của Python không biết. Cài lại agent; server không đổi. (#379)
+
 ### Added
 
 - Tasks handed to AI now run on the developer machine: `flowie-agent run` picks the job up, works in its own git worktree, runs Claude Code with file tools only, runs the test commands declared with `repos add --test`, then commits, pushes and opens a pull request with `gh` or `az` without merging. The task shows each step, then the pull request link or the failure with its log; Flowie comments the result and moves the task to In Progress and then Technical Review. Rebuild `migrate`, `api` and `web`, run `migrate` before `api`, and reinstall `flowie-agent`. (#378)

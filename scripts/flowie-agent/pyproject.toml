@@ -1,12 +1,13 @@
 [project]
 name = "flowie-agent"
-version = "0.1.0"
+version = "0.1.1"
 description = "Pairs a developer computer with Flowie and keeps it connected so AI coding work can run on it."
 requires-python = ">=3.11"
 dependencies = [
   "httpx>=0.27",
   "websockets>=13",
   "keyring>=25",
+  "truststore>=0.10",
 ]
 
 [project.scripts]
