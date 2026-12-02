@@ -51,8 +51,19 @@ def test_pair_polls_until_approved_and_stops_on_expired_codes():
             return httpx.Response(200, json={"data": {"status": "pending"}})
         return httpx.Response(200, json={"data": {"status": "approved", "token": "flowie_machine_x", "machine": {"id": "m"}}})
 
-    shown = []
-    client = httpx.Client(transport=httpx.MockTransport(handler))
+    shown, dropped = [], []
+
+    def flaky(request):
+        # The first poll is cut by the proxy and the second gets a 502; pairing still completes.
+        # VI: Lần poll đầu bị proxy cắt và lần hai nhận 502; việc ghép vẫn hoàn tất.
+        if request.url.path.endswith("/token") and len(dropped) < 2:
+            dropped.append(request)
+            if len(dropped) == 1:
+                raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
+            return httpx.Response(502)
+        return handler(request)
+
+    client = httpx.Client(transport=httpx.MockTransport(flaky))
     result = link.pair("http://api/api/v1", "Mac", "macOS", shown.append, client)
     assert result["token"] == "flowie_machine_x" and len(polls) == 3 and shown[0]["userCode"] == "ABCD-EFGH"
 
