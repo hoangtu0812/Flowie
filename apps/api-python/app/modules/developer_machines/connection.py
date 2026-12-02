@@ -28,10 +28,14 @@ from ..agent_jobs import service as agent_jobs
 from . import service
 from .commands import HEARTBEAT_UPDATE_DEVELOPER_MACHINES
 
-MAX_MESSAGE = 8192
-# Heartbeats come every 30 s; 10 per minute leaves room for a reconnect burst, not for a flood.
-# VI: Heartbeat đến mỗi 30 giây; 10 tin/phút đủ cho lúc kết nối lại, không đủ để spam.
-MAX_PER_MINUTE = 10
+# A job report carries a summary and a log tail of up to 8 KB each.
+# VI: Báo cáo job mang tóm tắt và phần cuối log, mỗi phần tối đa 8 KB.
+MAX_MESSAGE = 32768
+# Heartbeats come every 30 s and a job sends a handful of reports; 20 per minute leaves room for a
+# reconnect burst, not for a flood.
+# VI: Heartbeat đến mỗi 30 giây và một job gửi vài báo cáo; 20 tin/phút đủ cho lúc kết nối lại,
+# VI: không đủ để spam.
+MAX_PER_MINUTE = 20
 
 
 def _token(socket) -> str | None:
@@ -58,6 +62,22 @@ async def _heartbeat(factory, token: str, payload: service.Heartbeat) -> dict:
         )
         await db.commit()
     return {"type": "ack", "machineId": machine["id"], "active": active is not None, **work}
+
+
+async def _job_report(factory, token: str, update: agent_jobs.JobUpdate) -> dict:
+    """Applies one job report. A rejected report answers `ok: false` with the reason instead of
+    closing the socket; only a refused token (401) ends the connection.
+    VI: Áp dụng một báo cáo job. Báo cáo bị từ chối trả `ok: false` kèm lý do thay vì đóng socket;
+    VI: chỉ token bị từ chối (401) mới kết thúc kết nối."""
+    async with factory() as db:
+        machine = await service.authenticate(db, token)
+        try:
+            held = await agent_jobs.apply_update(db, machine, update)
+        except ApiError as error:
+            await db.rollback()
+            return {"type": "job-ack", "id": update.id, "ok": False, "error": error.message}
+        await db.commit()
+    return {"type": "job-ack", "id": update.id, "ok": held}
 
 
 async def serve_machine(socket, *, idle_timeout: float = 120) -> None:
@@ -88,12 +108,16 @@ async def serve_machine(socket, *, idle_timeout: float = 120) -> None:
                 await socket.close(code=1008)
                 return
             try:
-                payload = service.Heartbeat.model_validate_json(message)
-            except ValidationError:
+                kind = json.loads(message).get("type")
+                if kind == "job":
+                    reply = await _job_report(factory, token, agent_jobs.JobUpdate.model_validate_json(message))
+                else:
+                    reply = await _heartbeat(factory, token, service.Heartbeat.model_validate_json(message))
+            except (ValidationError, ValueError, AttributeError):
                 await socket.close(code=1008)
                 return
-            await socket.send_text(json.dumps(await _heartbeat(factory, token, payload)))
+            await socket.send_text(json.dumps(reply))
     except WebSocketDisconnect:
         pass
-    except ApiError:
-        await socket.close(code=4401)
+    except ApiError as error:
+        await socket.close(code=4401 if error.status_code == 401 else 1011)

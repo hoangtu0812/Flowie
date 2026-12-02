@@ -3,8 +3,11 @@ import json
 import os
 import plistlib
 import socket
+import subprocess
 import sys
+import time
 from pathlib import Path
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -12,7 +15,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts" / "flowie-agent"))
 
 from app.modules.developer_machines.service import canonical_repo_url  # noqa: E402
-from flowie_agent import autostart, cli, link, probe  # noqa: E402
+from flowie_agent import autostart, cli, link, probe, worker  # noqa: E402
 from tests.test_developer_machines import REMOTE_CASES  # noqa: E402
 
 
@@ -69,7 +72,7 @@ def test_repos_command_maps_clean_remotes_and_never_sends_paths(tmp_path, monkey
     monkeypatch.setattr(probe, "run", lambda args, **_: (0, "https://me:token@github.com/hoangtu0812/Flowie.git\n"))
     cli.main(["repos", "add", str(clone)])
     saved = json.loads((tmp_path / "home" / "config.json").read_text())
-    assert saved["repos"] == {"github.com/hoangtu0812/Flowie": str(clone)}
+    assert saved["repos"] == {"github.com/hoangtu0812/Flowie": {"path": str(clone), "tests": []}}
     beat = json.loads(link.heartbeat(sorted(saved["repos"]), {"claudeVersion": "2", "claudeLoggedIn": True}))
     assert beat["repos"] == ["github.com/hoangtu0812/Flowie"] and str(clone) not in json.dumps(beat)
     cli.main(["repos", "remove", str(clone)])
@@ -98,7 +101,7 @@ def test_agent_connects_over_a_real_websocket_and_stops_when_revoked(monkeypatch
     from tests.seeded_workspace import seeded_workspace
 
     monkeypatch.setattr(probe, "claude_status", lambda: {"claudeVersion": "2.1.3", "claudeLoggedIn": True})
-    secret = "agent-test-secret-at-least-32-characters"
+    secret = "agent-test-secret-at-least-32-characters-" + uuid4().hex
 
     async def run():
         async with seeded_workspace() as (factory, workspace, _member):
@@ -149,6 +152,217 @@ def test_agent_connects_over_a_real_websocket_and_stops_when_revoked(monkeypatch
                     from sqlalchemy import text
 
                     await db.execute(text("DELETE FROM audit_logs WHERE actor_id=:user"), {"user": owner["id"]})
+                    await db.commit()
+
+    asyncio.run(run())
+
+
+FAKE_CLAUDE = """#!/usr/bin/env python3
+import json, os, sys, time
+prompt = sys.stdin.read()
+mode = open(os.environ["FAKE_MODE"]).read().strip()
+if mode == "slow":
+    time.sleep(60)
+if mode != "nochange":
+    with open("CHANGE.md", "a") as handle:
+        handle.write("fixed\\n")
+print(json.dumps({"type": "assistant"}))
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False,
+                  "structured_output": {"summary": "Fixed totals." if "AIR-1" in prompt else "?"}}))
+"""
+
+FAKE_GH = """#!/usr/bin/env python3
+import os, sys
+with open(os.environ["FAKE_GH_LOG"], "a") as handle:
+    handle.write(" ".join(sys.argv[1:]) + "\\n" + sys.stdin.read() + "\\n")
+print("https://github.com/acme/web/pull/9")
+"""
+
+
+def _fake_tools(tmp_path, monkeypatch, mode):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, body in (("claude", FAKE_CLAUDE), ("gh", FAKE_GH)):
+        (bin_dir / name).write_text(body)
+        (bin_dir / name).chmod(0o755)
+    (tmp_path / "mode").write_text(mode)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("FAKE_MODE", str(tmp_path / "mode"))
+    monkeypatch.setenv("FAKE_GH_LOG", str(tmp_path / "gh.log"))
+    monkeypatch.setenv("FLOWIE_AGENT_HOME", str(tmp_path / "home"))
+
+
+def _git(cwd, *args):
+    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def _repository(tmp_path, tests):
+    origin, clone = tmp_path / "origin.git", tmp_path / "clone"
+    _git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
+    _git(tmp_path, "clone", "-q", str(origin), str(clone))
+    for key, value in (("user.email", "dev@example.test"), ("user.name", "Dev")):
+        _git(clone, "config", key, value)
+    (clone / "README.md").write_text("shop\n")
+    _git(clone, "add", "README.md")
+    _git(clone, "commit", "-q", "-m", "init")
+    _git(clone, "push", "-q", "origin", "main")
+    from flowie_agent import config
+
+    config.save({"repos": {"github.com/acme/web": {"path": str(clone), "tests": tests}}})
+    return origin, clone
+
+
+JOB = {
+    "id": "job1", "attempt": 1, "workspaceId": "w", "issueId": "i", "identifier": "AIR-1", "title": "Sửa tổng tiền checkout",
+    "project": "Shop", "description": "Totals are wrong", "comments": [],
+    "repository": {"name": "web", "url": "github.com/acme/web", "baseBranch": "main"},
+}
+
+
+def _run_job(job=JOB):
+    reports, logs = [], []
+
+    async def report(message):
+        reports.append(message)
+
+    asyncio.run(worker.run_job(job, report, logs.append))
+    return reports, logs
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="fake tools are POSIX scripts")
+def test_run_job_commits_tests_pushes_and_opens_a_pull_request(tmp_path, monkeypatch):
+    _fake_tools(tmp_path, monkeypatch, "change")
+    origin, clone = _repository(tmp_path, ["test -f CHANGE.md"])
+    reports, _ = _run_job()
+    assert [r.get("step") for r in reports[:-1]] == ["received", "branch", "implementing", "testing", "pull_request"]
+    assert reports[-1] == {"type": "job", "id": "job1", "status": "SUCCEEDED", "prUrl": "https://github.com/acme/web/pull/9", "summary": "Fixed totals."}
+    branch = "feature/air-1-sua-tong-tien-checkout"
+    assert _git(origin, "log", "-1", "--format=%s", branch) == "AIR-1: Sửa tổng tiền checkout"
+    gh = (tmp_path / "gh.log").read_text()
+    assert f"--base main --head {branch}" in gh and "Fixed totals." in gh and "AIR-1" in gh
+    assert not (tmp_path / "home" / "worktrees" / "job1").exists()
+    # The developer's own checkout is untouched. VI: Thư mục code của developer không bị đụng tới.
+    assert _git(clone, "status", "--porcelain") == "" and _git(clone, "branch", "--show-current") == "main"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="fake tools are POSIX scripts")
+def test_run_job_fails_without_changes_or_when_tests_fail(tmp_path, monkeypatch):
+    _fake_tools(tmp_path, monkeypatch, "nochange")
+    origin, _ = _repository(tmp_path, ["echo checking; exit 3"])
+    reports, _ = _run_job()
+    assert reports[-1]["status"] == "FAILED" and "no changes" in reports[-1]["error"]
+    (tmp_path / "mode").write_text("change")
+    reports, logs = _run_job()
+    assert reports[-1]["status"] == "FAILED" and "Test command failed" in reports[-1]["error"]
+    assert "checking" in reports[-1]["log"] and str(tmp_path) not in reports[-1]["log"]
+    assert "feature/air-1" not in _git(origin, "branch", "--list")
+    assert "worktree kept" in logs[-1]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="fake tools are POSIX scripts")
+def test_cancelling_a_job_stops_claude_and_reports_nothing(tmp_path, monkeypatch):
+    _fake_tools(tmp_path, monkeypatch, "slow")
+    _repository(tmp_path, [])
+    reports = []
+
+    async def report(message):
+        reports.append(message)
+
+    async def scenario():
+        task = asyncio.create_task(worker.run_job(JOB, report, lambda _: None))
+        while not any(r.get("step") == "implementing" for r in reports):
+            await asyncio.sleep(0.05)
+        await asyncio.sleep(0.3)
+        task.cancel()
+        started = time.monotonic()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        return time.monotonic() - started
+
+    assert asyncio.run(scenario()) < 10
+    assert all(r["status"] == "RUNNING" for r in reports)
+
+
+def test_branch_names_carry_the_task_and_an_ascii_slug():
+    assert worker.branch_name("DTD-12", "Đăng ký máy: ghép & chọn 1 máy active!") == "feature/dtd-12-dang-ky-may-ghep-chon-1-may-active"
+    assert worker.branch_name("DTD-12", "!!!") == "feature/dtd-12"
+
+
+@pytest.mark.skipif(not os.getenv("MCP_TEST_DATABASE_URL"), reason="Test database not configured")
+def test_job_travels_from_flowie_to_the_agent_and_back(monkeypatch):
+    import uvicorn
+    from fastapi import FastAPI
+    from sqlalchemy import text
+
+    from app.core.clock import utcnow
+    from app.core.identifiers import cuid
+    from app.modules.agent_jobs import service as jobs
+    from app.modules.developer_machines import service
+    from app.modules.developer_machines.api import router
+    from tests.seeded_workspace import seeded_workspace
+
+    monkeypatch.setattr(probe, "claude_status", lambda: {"claudeVersion": "2.1.3", "claudeLoggedIn": True})
+    secret = "agent-test-secret-at-least-32-characters-" + uuid4().hex
+    seen = []
+
+    async def fake_runner(job, report, _log):
+        seen.append(job)
+        await report({"type": "job", "id": job["id"], "status": "RUNNING", "step": "branch"})
+        await report({"type": "job", "id": job["id"], "status": "SUCCEEDED", "prUrl": "https://github.com/acme/web/pull/3", "summary": "Done."})
+
+    async def run():
+        async with seeded_workspace() as (factory, workspace, member):
+            async with factory() as db:
+                seed, owner = await workspace(db)
+                ws, team = seed["workspace_id"], seed["team_id"]
+                dev = await member(db, ws, team=team, name="Dev")
+                now = utcnow()
+                project, repo, issue = cuid(), cuid(), cuid()
+                await db.execute(text("INSERT INTO projects(id,workspace_id,team_id,name,identifier,created_at,updated_at) VALUES (:id,:w,:t,'P','P',:now,:now)"),
+                                 {"id": project, "w": ws, "t": team, "now": now})
+                await db.execute(text("""INSERT INTO project_repositories(id,workspace_id,project_id,name,repository_url,base_branch)
+                    VALUES (:id,:w,:p,'web','git@github.com:acme/web.git','main')"""), {"id": repo, "w": ws, "p": project})
+                state = (await db.execute(text("SELECT id FROM issue_statuses WHERE workspace_id=:w LIMIT 1"), {"w": ws})).scalar_one()
+                await db.execute(text("""INSERT INTO issues(id,workspace_id,team_id,status_id,identifier,number,title,project_id,assignee_id,creator_id,created_at,updated_at)
+                    VALUES (:id,:w,:t,:s,'E2E-1',1,'Task',:p,:a,:u,:now,:now)"""),
+                                 {"id": issue, "w": ws, "t": team, "s": state, "p": project, "a": dev["id"], "u": owner["id"], "now": now})
+                await db.commit()
+                started = await service.start_pairing(db, secret, "ip", "http://web", service.PairingStart(name="Mac"))
+                await service.approve_pairing(db, secret, dev, started["userCode"])
+                token = (await service.exchange_pairing(db, started["deviceCode"]))["token"]
+
+            app = FastAPI()
+            app.include_router(router)
+            app.state.session_factory = factory
+            with socket.socket() as probe_socket:
+                probe_socket.bind(("127.0.0.1", 0))
+                port = probe_socket.getsockname()[1]
+            server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", ws="websockets"))
+            serving = asyncio.create_task(server.serve())
+            api = f"http://127.0.0.1:{port}/api/v1"
+            try:
+                while not server.started:
+                    await asyncio.sleep(0.02)
+                monkeypatch.setattr(link, "HEARTBEAT_SECONDS", 0.2)
+                agent = asyncio.create_task(link.connect_once(api, token, ["github.com/acme/web"], lambda _: None, link.Jobs(lambda _: None, fake_runner)))
+                await asyncio.sleep(0.5)
+                async with factory() as db:
+                    job = await jobs.create_job(db, ws, dev, jobs.JobInput(issueId=issue))
+                for _ in range(100):
+                    async with factory() as db:
+                        last = (await jobs.readiness(db, ws, issue, dev))["lastJob"]
+                    if last["status"] == "SUCCEEDED":
+                        break
+                    await asyncio.sleep(0.05)
+                agent.cancel()
+                await asyncio.gather(agent, return_exceptions=True)
+                assert seen and seen[0]["id"] == job["id"] and seen[0]["repository"]["url"] == "github.com/acme/web"
+                assert last["status"] == "SUCCEEDED" and last["prUrl"] == "https://github.com/acme/web/pull/3"
+            finally:
+                server.should_exit = True
+                await serving
+                async with factory() as db:
+                    await db.execute(text("DELETE FROM audit_logs WHERE actor_id = ANY(:ids)"), {"ids": [owner["id"], dev["id"]]})
                     await db.commit()
 
     asyncio.run(run())

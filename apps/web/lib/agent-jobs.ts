@@ -15,6 +15,7 @@ export type AgentJob = {
    step: string | null;
    prUrl: string | null;
    error: string | null;
+   log: string | null;
    repositoryId: string;
    repositoryName: string | null;
    machineName: string | null;
@@ -40,6 +41,7 @@ export type AgentReadiness = {
    machine: { name: string; online: boolean } | null;
    repositories: { id: string; name: string; url: string; mapped: boolean }[];
    openJob: AgentJob | null;
+   lastJob: AgentJob | null;
 };
 
 const query = (workspaceId: string, extra: Record<string, string> = {}) =>

@@ -1,5 +1,6 @@
 import asyncio
 import os
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import text
@@ -8,7 +9,9 @@ from app.core.clock import utcnow
 from app.core.errors import ApiError
 from app.core.identifiers import cuid
 
-SECRET = "agent-jobs-secret-at-least-32-characters"
+# Fresh per run: pairing is rate limited per secret and IP in the shared test database.
+# VI: Mỗi lần chạy một secret mới: ghép máy bị giới hạn theo secret và IP trong DB test dùng chung.
+SECRET = "agent-jobs-secret-at-least-32-characters-" + uuid4().hex
 
 
 async def _status(code, awaitable):
@@ -151,5 +154,92 @@ def test_readiness_queue_lease_and_cancel():
             started = await machines.start_pairing(db, SECRET, "ip", "http://web", machines.PairingStart(name="Windows"))
             await machines.approve_pairing(db, SECRET, dev, started["userCode"])
             return await machines.exchange_pairing(db, started["deviceCode"])
+
+    asyncio.run(run())
+
+
+@pytest.mark.skipif(not os.getenv("MCP_TEST_DATABASE_URL"), reason="Test database not configured")
+def test_job_reports_move_the_task_and_comment():
+    from app.modules.agent_jobs import service as jobs
+    from app.modules.developer_machines import service as machines
+    from app.modules.developer_machines.connection import _heartbeat, _job_report
+    from tests.seeded_workspace import seeded_workspace
+
+    async def run():
+        async with seeded_workspace() as (factory, workspace, member):
+            async with factory() as db:
+                seed, owner = await workspace(db)
+                ws, team = seed["workspace_id"], seed["team_id"]
+                dev = await member(db, ws, team=team, name="Dev")
+                now = utcnow()
+                project, repo, issue = cuid(), cuid(), cuid()
+                await db.execute(text("INSERT INTO projects(id,workspace_id,team_id,name,identifier,created_at,updated_at) VALUES (:id,:w,:t,'Shop','S',:now,:now)"),
+                                 {"id": project, "w": ws, "t": team, "now": now})
+                await db.execute(text("""INSERT INTO project_repositories(id,workspace_id,project_id,name,repository_url,base_branch)
+                    VALUES (:id,:w,:p,'web','https://github.com/acme/web.git','main')"""), {"id": repo, "w": ws, "p": project})
+                await db.execute(text("""INSERT INTO issue_statuses(id,workspace_id,team_id,name,category,color,position,created_at,updated_at)
+                    VALUES (:id,:w,:t,'Technical Review','STARTED','#888',50,:now,:now)"""), {"id": cuid(), "w": ws, "t": team, "now": now})
+                todo = (await db.execute(text("SELECT id FROM issue_statuses WHERE workspace_id=:w AND category='UNSTARTED' LIMIT 1"), {"w": ws})).scalar_one()
+                await db.execute(text("""INSERT INTO issues(id,workspace_id,team_id,status_id,identifier,number,title,description,project_id,assignee_id,creator_id,created_at,updated_at)
+                    VALUES (:id,:w,:t,:s,'AIR-1',1,'Fix checkout','Totals are wrong',:p,:a,:u,:now,:now)"""),
+                                 {"id": issue, "w": ws, "t": team, "s": todo, "p": project, "a": dev["id"], "u": owner["id"], "now": now})
+                await db.execute(text("""INSERT INTO comments(id,issue_id,author_id,content,created_at,updated_at)
+                    VALUES (:id,:i,:u,'Repro: add two items',:now,:now)"""), {"id": cuid(), "i": issue, "u": owner["id"], "now": now})
+                await db.commit()
+                tokens = []
+                for name in ("Mac", "Spare"):
+                    started = await machines.start_pairing(db, SECRET, "ip", "http://web", machines.PairingStart(name=name))
+                    await machines.approve_pairing(db, SECRET, dev, started["userCode"])
+                    tokens.append((await machines.exchange_pairing(db, started["deviceCode"]))["token"])
+
+            runner = machines.Heartbeat.model_validate({
+                "type": "heartbeat", "claudeVersion": "2.1", "claudeLoggedIn": True,
+                "repos": ["https://github.com/acme/web"], "canRun": True,
+            })
+            await _heartbeat(factory, tokens[0], runner)
+            async with factory() as db:
+                job = await jobs.create_job(db, ws, dev, jobs.JobInput(issueId=issue))
+            offered = (await _heartbeat(factory, tokens[0], runner))["job"]
+            assert offered["description"] == "Totals are wrong" and offered["project"] == "Shop"
+            assert offered["comments"] == [{"author": owner["name"], "content": "Repro: add two items"}]
+
+            def report(**fields):
+                return jobs.JobUpdate.model_validate({"type": "job", "id": job["id"], **fields})
+
+            # Another machine of the same user does not hold the job and cannot report on it.
+            # VI: Máy khác của cùng user không giữ job nên không báo cáo được.
+            assert (await _job_report(factory, tokens[1], report(status="RUNNING", step="branch")))["ok"] is False
+            assert (await _job_report(factory, tokens[0], report(status="RUNNING", step="branch")))["ok"] is True
+            async with factory() as db:
+                ready = await jobs.readiness(db, ws, issue, dev)
+                status = (await db.execute(text("SELECT s.name FROM issues i JOIN issue_statuses s ON s.id=i.status_id WHERE i.id=:i"), {"i": issue})).scalar_one()
+            assert ready["openJob"]["status"] == "RUNNING" and ready["openJob"]["step"] == "branch"
+            assert status == "In Progress"
+            missing = await _job_report(factory, tokens[0], report(status="SUCCEEDED"))
+            assert missing["ok"] is False and "pull request" in missing["error"]
+            done = await _job_report(factory, tokens[0], report(status="SUCCEEDED", prUrl="https://github.com/acme/web/pull/7", summary="Fixed totals."))
+            assert done["ok"] is True
+            assert (await _job_report(factory, tokens[0], report(status="RUNNING", step="testing")))["ok"] is False
+            async with factory() as db:
+                ready = await jobs.readiness(db, ws, issue, dev)
+                status = (await db.execute(text("SELECT s.name FROM issues i JOIN issue_statuses s ON s.id=i.status_id WHERE i.id=:i"), {"i": issue})).scalar_one()
+                comment = (await db.execute(text("SELECT author_id,content FROM comments WHERE issue_id=:i AND author_id=:u"), {"i": issue, "u": dev["id"]})).one()
+            assert ready["openJob"] is None and ready["lastJob"]["prUrl"] == "https://github.com/acme/web/pull/7"
+            assert status == "Technical Review" and "pull/7" in comment.content and "Fixed totals." in comment.content
+            with pytest.raises(ValueError):
+                report(status="SUCCEEDED", prUrl="javascript:alert(1)")
+
+            async with factory() as db:
+                second = await jobs.create_job(db, ws, dev, jobs.JobInput(issueId=issue))
+            assert (await _heartbeat(factory, tokens[0], runner))["job"]["id"] == second["id"]
+            failed = jobs.JobUpdate.model_validate({"type": "job", "id": second["id"], "status": "FAILED", "error": "Tests failed.", "log": "1 failed"})
+            assert (await _job_report(factory, tokens[0], failed))["ok"] is True
+            async with factory() as db:
+                last = (await jobs.readiness(db, ws, issue, dev))["lastJob"]
+            assert (last["status"], last["error"], last["log"]) == ("FAILED", "Tests failed.", "1 failed")
+
+            async with factory() as db:
+                await db.execute(text("DELETE FROM audit_logs WHERE actor_id = ANY(:ids)"), {"ids": [owner["id"], dev["id"]]})
+                await db.commit()
 
     asyncio.run(run())

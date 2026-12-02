@@ -20,7 +20,7 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -31,24 +31,33 @@ from ..access.membership import workspace_role
 from ..access.projects import team_write_role
 from ..developer_machines.service import ONLINE_WINDOW, canonical_repo_url
 from ..work_items.comments import create_comment
-from ..work_items.contracts import CreateCommentInput
+from ..work_items.contracts import CreateCommentInput, UpdateIssueInput
 from ..work_items.issue_activity import _write_activity
 from ..work_items.issue_queries import issue_row
+from ..work_items.issues import update_issue
 from .commands import (
     CANCEL_UPDATE_AGENT_JOBS,
     CLAIM_UPDATE_AGENT_JOBS,
     CREATE_INSERT_AGENT_JOBS,
     EXPIRE_FAIL_AGENT_JOBS,
     EXPIRE_REQUEUE_AGENT_JOBS,
+    FAIL_UPDATE_AGENT_JOBS,
+    PROGRESS_UPDATE_AGENT_JOBS,
     RENEW_UPDATE_AGENT_JOBS,
+    SUCCEED_UPDATE_AGENT_JOBS,
 )
 from .queries import (
     CLAIMABLE_SELECT_AGENT_JOBS,
+    CONTEXT_SELECT_COMMENTS,
+    CONTEXT_SELECT_ISSUES,
     EXPIRED_SELECT_AGENT_JOBS,
+    HELD_SELECT_AGENT_JOBS,
     JOB_SELECT_AGENT_JOBS,
     JOBS_SELECT_AGENT_JOBS,
+    LATEST_SELECT_AGENT_JOBS,
     MACHINE_BUSY_SELECT_AGENT_JOBS,
     PROJECT_REPOSITORIES_SELECT_PROJECT_REPOSITORIES,
+    STATUSES_SELECT_ISSUE_STATUSES,
     USER_MACHINES_SELECT_DEVELOPER_MACHINES,
     USER_SELECT_USERS,
 )
@@ -61,6 +70,42 @@ OPEN_STATES = ("QUEUED", "LEASED", "RUNNING")
 # Readiness states that still let a job be queued: it waits until the machine is back online.
 # VI: Các trạng thái vẫn cho xếp hàng job: job chờ đến khi máy online trở lại.
 QUEUEABLE = frozenset({"ready", "offline"})
+
+
+# Steps the agent reports while it works, in order; the task page draws them as a checklist.
+# VI: Các bước agent báo khi làm việc, theo thứ tự; trang task vẽ chúng thành danh sách kiểm.
+STEPS = ("received", "branch", "implementing", "testing", "pull_request")
+
+
+class JobUpdate(BaseModel):
+    """Progress or outcome the holding agent sends about its job.
+    VI: Tiến độ hoặc kết quả mà agent đang giữ job gửi về."""
+
+    model_config = ConfigDict(extra="forbid")
+    type: str = Field(pattern="^job$")
+    id: str = Field(min_length=1, max_length=40)
+    status: str = Field(pattern="^(RUNNING|SUCCEEDED|FAILED)$")
+    step: str | None = Field(default=None, max_length=40)
+    prUrl: str | None = Field(default=None, max_length=500)
+    summary: str | None = Field(default=None, max_length=8000)
+    error: str | None = Field(default=None, max_length=2000)
+    log: str | None = Field(default=None, max_length=8000)
+
+    @field_validator("step")
+    @classmethod
+    def known_step(cls, value: str | None) -> str | None:
+        if value is not None and value not in STEPS:
+            raise ValueError("Unknown step.")
+        return value
+
+    @field_validator("prUrl")
+    @classmethod
+    def https_url(cls, value: str | None) -> str | None:
+        # The link is shown on the task; only plain https links may reach the page.
+        # VI: Link được hiện trên task; chỉ link https thường mới được đưa lên trang.
+        if value is not None and not value.startswith("https://"):
+            raise ValueError("The pull request link must be https.")
+        return value
 
 
 class JobInput(BaseModel):
@@ -78,6 +123,7 @@ def present(row) -> dict:
         "step": row["step"],
         "prUrl": row["pr_url"],
         "error": row["error"],
+        "log": row.get("log"),
         "repositoryId": row["repository_id"],
         "repositoryName": row.get("repository_name"),
         "machineName": row.get("machine_name"),
@@ -127,7 +173,8 @@ async def readiness(db: AsyncSession, workspace_id: str, issue_id: str, user: di
         state = "repository_unmapped"
     else:
         state = "ready" if online else "offline"
-    jobs = await list_jobs(db, workspace_id, issue_id, user, checked=True)
+    await expire_leases(db)
+    latest = (await db.execute(LATEST_SELECT_AGENT_JOBS, {"issue": issue_id, "workspace": workspace_id})).mappings().first()
     return {
         "state": state,
         "canQueue": state in QUEUEABLE,
@@ -137,7 +184,8 @@ async def readiness(db: AsyncSession, workspace_id: str, issue_id: str, user: di
             {"id": repo["id"], "name": repo["name"], "url": repo["repository_url"], "mapped": repo["id"] in mapped}
             for repo in repos
         ],
-        "openJob": next((job for job in jobs if job["status"] in OPEN_STATES), None),
+        "openJob": present(latest) if latest and latest["status"] in OPEN_STATES else None,
+        "lastJob": present(latest) if latest else None,
     }
 
 
@@ -187,9 +235,8 @@ async def create_job(db: AsyncSession, workspace_id: str, user: dict, payload: J
     return present({**row, "repository_name": usable[0]["name"]})
 
 
-async def list_jobs(db: AsyncSession, workspace_id: str, issue_id: str, user: dict, *, checked: bool = False) -> list[dict]:
-    if not checked:
-        await issue_row(db, issue_id, workspace_id, user["id"])
+async def list_jobs(db: AsyncSession, workspace_id: str, issue_id: str, user: dict) -> list[dict]:
+    await issue_row(db, issue_id, workspace_id, user["id"])
     await expire_leases(db)
     rows = await db.execute(JOBS_SELECT_AGENT_JOBS, {"issue": issue_id, "workspace": workspace_id})
     return [present(row) for row in rows.mappings()]
@@ -268,9 +315,13 @@ async def on_heartbeat(db: AsyncSession, machine: dict, held: list[str], can_run
             except IntegrityError:
                 break
             if claimed is not None:
+                context = (await db.execute(CONTEXT_SELECT_ISSUES, {"issue": job["issue_id"]})).mappings().one()
+                comments = (await db.execute(CONTEXT_SELECT_COMMENTS, {"issue": job["issue_id"]})).mappings().all()
                 offer = {
                     "id": job["id"], "attempt": claimed, "workspaceId": job["workspace_id"], "issueId": job["issue_id"],
                     "identifier": job["identifier"], "title": job["title"],
+                    "project": context["project_name"], "description": (context["description"] or "")[:20000],
+                    "comments": [{"author": c["author"], "content": c["content"][:4000]} for c in comments],
                     "repository": {
                         "name": job["repository_name"], "url": canonical_repo_url(job["repository_url"]),
                         "baseBranch": job["base_branch"],
@@ -278,3 +329,55 @@ async def on_heartbeat(db: AsyncSession, machine: dict, held: list[str], can_run
                 }
                 break
     return {"job": offer, "release": sorted(set(held) - renewed)}
+
+
+async def _move(db: AsyncSession, job, user: dict, wanted) -> None:
+    """Moves the task to the first team status that `wanted(name, category)` accepts. A move the
+    workflow refuses (for example a required target date) is skipped: the job's own record matters
+    more than the status. VI: Chuyển task sang trạng thái đầu tiên của team mà `wanted(name, category)`
+    VI: chấp nhận. Workflow từ chối (ví dụ thiếu ngày kết thúc bắt buộc) thì bỏ qua: bản ghi của job
+    VI: quan trọng hơn trạng thái."""
+    rows = (await db.execute(STATUSES_SELECT_ISSUE_STATUSES, {"workspace": job["workspace_id"], "team": job["team_id"]})).all()
+    target = next((row.id for row in rows if wanted(row.name.strip().casefold(), row.category)), None)
+    if not target:
+        return
+    try:
+        async with db.begin_nested():
+            await update_issue(job["issue_id"], UpdateIssueInput(statusId=target), job["workspace_id"], user, db)
+    except ApiError:
+        pass
+
+
+async def apply_update(db: AsyncSession, machine: dict, update: JobUpdate) -> bool:
+    """Records the holding machine's report. False tells the agent it no longer holds the job.
+    The caller commits. VI: Ghi báo cáo của máy đang giữ job. False báo agent rằng nó không còn giữ
+    VI: job. Nơi gọi commit."""
+    job = (await db.execute(HELD_SELECT_AGENT_JOBS, {"id": update.id, "machine": machine["id"]})).mappings().first()
+    if not job:
+        return False
+    now = utcnow()
+    user = dict((await db.execute(USER_SELECT_USERS, {"id": job["user_id"]})).mappings().one())
+    if update.status == "RUNNING":
+        await db.execute(PROGRESS_UPDATE_AGENT_JOBS, {"id": job["id"], "step": update.step, "lease": now + LEASE, "now": now})
+        if job["status"] == "LEASED":
+            await _write_activity(db, job["workspace_id"], job["issue_id"], user["id"], "agent_job.started", {"jobId": job["id"]})
+            if job["status_category"] in ("BACKLOG", "UNSTARTED", "TRIAGE"):
+                await _move(db, job, user, lambda name, category: category == "STARTED" and name == "in progress")
+        return True
+    if update.status == "SUCCEEDED":
+        if not update.prUrl:
+            raise ApiError(400, "A finished job needs its pull request link.", "Bad Request")
+        await db.execute(SUCCEED_UPDATE_AGENT_JOBS, {"id": job["id"], "pr": update.prUrl, "now": now})
+        await _comment_as(
+            db, job["workspace_id"], job["issue_id"], job["user_id"],
+            f"AI opened a pull request for review: {update.prUrl}\n"
+            f"AI đã mở pull request chờ review: {update.prUrl}\n\n{(update.summary or '').strip()}".strip(),
+        )
+        await _move(db, job, user, lambda name, _category: name == "technical review")
+        return True
+    error = (update.error or "The agent reported a failure.").strip()
+    await db.execute(FAIL_UPDATE_AGENT_JOBS, {"id": job["id"], "error": error, "log": update.log, "now": now})
+    await _comment_as(
+        db, job["workspace_id"], job["issue_id"], job["user_id"], f"AI job failed: {error}\nJob AI thất bại: {error}"
+    )
+    return True
