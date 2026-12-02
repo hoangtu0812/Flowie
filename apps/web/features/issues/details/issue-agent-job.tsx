@@ -157,6 +157,7 @@ function LastJob({ job, tx }: { job: AgentJob; tx: Tx }) {
 export function IssueAgentJob({ issueId, assigneeId }: { issueId: string; assigneeId?: string }) {
    const tx = useMessages(messages);
    const workspaceId = useIssuesStore((state) => state.workspaceId);
+   const loadIssue = useIssuesStore((state) => state.loadIssue);
    const gate = useRef(new SubmissionGate());
    const [readiness, setReadiness] = useState<AgentReadiness>();
    const [busy, setBusy] = useState(false);
@@ -171,6 +172,19 @@ export function IssueAgentJob({ issueId, assigneeId }: { issueId: string; assign
    }, [refresh, assigneeId]);
 
    const open = readiness?.openJob;
+   // When a job ends the server has commented and moved the task: reload both.
+   // VI: Khi job kết thúc server đã comment và chuyển trạng thái task: tải lại cả hai.
+   const openId = open?.id;
+   const previous = useRef(openId);
+   useEffect(() => {
+      if (previous.current && !openId) {
+         void loadIssue(issueId).catch(() => undefined);
+         window.dispatchEvent(
+            new CustomEvent('flowie:issue-activity-changed', { detail: { issueId } })
+         );
+      }
+      previous.current = openId;
+   }, [openId, issueId, loadIssue]);
    useEffect(() => {
       if (!open) return;
       const timer = window.setInterval(() => void refresh().catch(() => undefined), 15_000);
