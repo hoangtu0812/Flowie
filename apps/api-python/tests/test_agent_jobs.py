@@ -223,7 +223,9 @@ def test_job_reports_move_the_task_and_comment():
             async with factory() as db:
                 ready = await jobs.readiness(db, ws, issue, dev)
                 status = (await db.execute(text("SELECT s.name FROM issues i JOIN issue_statuses s ON s.id=i.status_id WHERE i.id=:i"), {"i": issue})).scalar_one()
-                comment = (await db.execute(text("SELECT author_id,content FROM comments WHERE issue_id=:i AND author_id=:u"), {"i": issue, "u": dev["id"]})).one()
+                comment = (await db.execute(text("SELECT id,author_id,content FROM comments WHERE issue_id=:i AND author_id=:u"), {"i": issue, "u": dev["id"]})).one()
+                marked = (await db.execute(text("SELECT data->>'source', data->'agent'->>'name' FROM activities WHERE type='comment.created' AND data->>'commentId'=:c"), {"c": comment.id})).one()
+            assert marked[0] == "AI" and marked[1].startswith("Claude Code · ")
             assert ready["openJob"] is None and ready["lastJob"]["prUrl"] == "https://github.com/acme/web/pull/7"
             assert status == "Technical Review" and "pull/7" in comment.content and "Fixed totals." in comment.content
             with pytest.raises(ValueError):
