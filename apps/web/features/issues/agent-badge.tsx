@@ -1,7 +1,10 @@
 'use client';
 
 import { Bot } from 'lucide-react';
+import { INTEGRATION_LOGOS } from '@/features/settings/integration-logos';
 import type { AgentIdentity } from './comments-api';
+
+const ClaudeLogo = INTEGRATION_LOGOS.claude;
 
 /**
  * Marks a comment or activity written through an MCP connection, so work an AI agent did with
@@ -18,7 +21,11 @@ export function AgentBadge({ agent }: { agent: AgentIdentity }) {
          className="inline-flex items-center gap-1 rounded-md bg-violet-500/10 px-1.5 py-0.5 text-[11px] font-medium text-violet-700 dark:text-violet-300"
          title={`Written by an AI agent through the MCP connection "${name}"`}
       >
-         <Bot className="size-3" aria-hidden="true" />
+         {/^claude\b/i.test(name) ? (
+            <ClaudeLogo className="size-3" />
+         ) : (
+            <Bot className="size-3" aria-hidden="true" />
+         )}
          {name} · AI
       </span>
    );

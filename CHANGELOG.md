@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Changed
+
+- The AI badge on comments and activity written by Claude shows the Claude logo. (#386)
+  VI: Nhãn AI trên comment và hoạt động do Claude ghi hiển thị logo Claude. (#386)
+
 ### Fixed
 
 - Comments and status changes an AI job writes on a task carry the AI badge with the machine's name, so they are not mistaken for the assignee typing them. (#384)
