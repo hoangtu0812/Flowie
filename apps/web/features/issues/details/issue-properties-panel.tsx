@@ -45,6 +45,7 @@ import { PrioritySelector } from '../priority-selector';
 import { StatusSelector } from '../status-selector';
 import type { CodeReview } from '@/lib/scm';
 import { IssueDiffs } from './issue-pull-requests';
+import { IssueAgentJob } from './issue-agent-job';
 import { IssueRelations } from './issue-relations';
 import { IssueTypeSelector } from '@/features/issues/bug-fields';
 import { toast } from 'sonner';
@@ -698,6 +699,10 @@ export function IssuePropertiesPanel({ issue, reviews }: IssuePropertiesPanelPro
          )}
 
          <IssueRelations issueId={issue.id} />
+
+         <Section title={tx('AI')}>
+            <IssueAgentJob issueId={issue.id} assigneeId={issue.assignee?.id} />
+         </Section>
 
          {reviews && (
             <Section title={tx('Diffs')}>

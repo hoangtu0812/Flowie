@@ -24,6 +24,7 @@ from pydantic import ValidationError
 
 from ...core.clock import utcnow
 from ...core.errors import ApiError
+from ..agent_jobs import service as agent_jobs
 from . import service
 from .commands import HEARTBEAT_UPDATE_DEVELOPER_MACHINES
 
@@ -51,8 +52,12 @@ async def _heartbeat(factory, token: str, payload: service.Heartbeat) -> dict:
                 },
             )
         ).scalar_one_or_none()
+        work = await agent_jobs.on_heartbeat(
+            db, {**machine, "active_slot": active, "repos": [{"url": url} for url in payload.repo_urls()]},
+            [job[:40] for job in payload.jobs], payload.canRun,
+        )
         await db.commit()
-    return {"type": "ack", "machineId": machine["id"], "active": active is not None}
+    return {"type": "ack", "machineId": machine["id"], "active": active is not None, **work}
 
 
 async def serve_machine(socket, *, idle_timeout: float = 120) -> None:

@@ -111,6 +111,10 @@ class Heartbeat(BaseModel):
     claudeVersion: str | None = Field(default=None, max_length=80)
     claudeLoggedIn: bool = False
     repos: list[str] = Field(default_factory=list, max_length=50)
+    # Agents that can run jobs say so; older agents leave it false and are never offered work.
+    # VI: Agent chạy được job thì báo; agent cũ để false và không bao giờ được mời việc.
+    canRun: bool = False
+    jobs: list[str] = Field(default_factory=list, max_length=5)
 
     def repo_urls(self) -> list[str]:
         urls = [canonical_repo_url(item[:300]) for item in self.repos]
