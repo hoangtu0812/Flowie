@@ -21,8 +21,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- `flowie-agent` trusts the operating system's certificates, so `login` and `run` work against Flowie servers whose certificate chain Python's own bundle does not know. Reinstall the agent; no server change. (DTD-1162)
-  VI: `flowie-agent` tin chứng chỉ của hệ điều hành, nên `login` và `run` chạy được với server Flowie có chuỗi chứng chỉ mà bộ chứng chỉ riêng của Python không biết. Cài lại agent; server không đổi. (DTD-1162)
+- `flowie-agent` trusts the operating system's certificates, so `login` and `run` work against Flowie servers whose certificate chain Python's own bundle does not know. Reinstall the agent; no server change. (#379)
+  VI: `flowie-agent` tin chứng chỉ của hệ điều hành, nên `login` và `run` chạy được với server Flowie có chuỗi chứng chỉ mà bộ chứng chỉ riêng của Python không biết. Cài lại agent; server không đổi. (#379)
 
 ### Added
 
