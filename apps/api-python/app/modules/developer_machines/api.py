@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import Depends, Request
+from fastapi import Depends, Request, WebSocket
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.errors import ApiError
@@ -10,6 +10,7 @@ from ...core.utc_responses import UtcAPIRouter
 from ...db.session import get_session
 from ..identity.auth import current_user
 from . import service
+from .connection import serve_machine
 from .service import MachineRename, PairingCode, PairingExchange, PairingStart
 
 router = UtcAPIRouter(prefix="/api/v1/developer-machines", tags=["developer-machines"])
@@ -39,6 +40,11 @@ async def start_pairing(payload: PairingStart, request: Request, db: AsyncSessio
 @router.post("/pairings/token")
 async def exchange_pairing(payload: PairingExchange, db: AsyncSession = Depends(get_session)):
     return {"data": await service.exchange_pairing(db, payload.deviceCode)}
+
+
+@router.websocket("/connect")
+async def machine_connection(websocket: WebSocket) -> None:
+    await serve_machine(websocket)
 
 
 @router.get("/self")

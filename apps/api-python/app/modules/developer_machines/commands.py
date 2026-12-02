@@ -54,3 +54,10 @@ REVOKE_UPDATE_DEVELOPER_MACHINES = text("""UPDATE developer_machines SET revoked
 
 AUDIT_INSERT_AUDIT_LOGS = text("""INSERT INTO audit_logs (id,workspace_id,actor_id,action,entity_type,entity_id,metadata,created_at)
         VALUES (:id,NULL,:user,:action,'developer-machine',:machine,CAST(:metadata AS jsonb),:now)""")
+
+
+# Records one agent heartbeat; the WHERE re-checks revocation so a revoked machine writes nothing.
+# VI: Ghi một heartbeat của agent; WHERE kiểm tra lại việc thu hồi để máy đã thu hồi không ghi được gì.
+HEARTBEAT_UPDATE_DEVELOPER_MACHINES = text("""UPDATE developer_machines SET last_seen_at=:now,os=:os,
+        agent_version=:agent,claude_version=:claude,claude_logged_in=:logged_in,repos=CAST(:repos AS jsonb)
+        WHERE id=:id AND revoked_at IS NULL RETURNING active_slot""")
