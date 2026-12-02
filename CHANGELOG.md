@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- When an AI job ends, the open task page shows the AI's comment and the new status without a reload. (#PR)
+  VI: Khi job AI kết thúc, trang task đang mở hiện ngay comment của AI và trạng thái mới mà không cần tải lại trang. (#PR)
 - `flowie-agent install-service` on macOS keeps the shell's PATH, so the agent started at sign-in finds Claude Code, `gh` and Homebrew tools and Flowie no longer shows Claude Code as missing. Reinstall the agent and run `install-service` again. (#381)
   VI: `flowie-agent install-service` trên macOS giữ PATH của shell, nên agent tự chạy khi đăng nhập tìm thấy Claude Code, `gh` và công cụ Homebrew, và Flowie không còn báo thiếu Claude Code. Cài lại agent và chạy lại `install-service`. (#381)
 - `flowie-agent login` keeps waiting for approval when a poll is cut by the proxy or answered with a server error, instead of exiting. Reinstall the agent; no server change. (#380)

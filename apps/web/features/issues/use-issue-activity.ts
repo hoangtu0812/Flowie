@@ -82,6 +82,17 @@ export function useIssueActivity(issueId: string) {
       };
    }, [issueId, reload]);
 
+   // Another part of the page (the AI block when a job ends) reports new comments on this issue.
+   // VI: Phần khác của trang (khối AI khi job kết thúc) báo issue này có comment mới.
+   useEffect(() => {
+      const changed = (event: Event) => {
+         if ((event as CustomEvent<{ issueId?: string }>).detail?.issueId === issueId)
+            setReload((value) => value + 1);
+      };
+      window.addEventListener('flowie:issue-activity-changed', changed);
+      return () => window.removeEventListener('flowie:issue-activity-changed', changed);
+   }, [issueId]);
+
    const submit = useCallback(
       () =>
          gate.current.run(async () => {
