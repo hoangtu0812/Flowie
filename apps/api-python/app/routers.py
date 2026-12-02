@@ -29,6 +29,7 @@ from .modules.automation.api import router as automation_rules_router
 from .modules.cycles.api import public_router as cycles_router
 from .modules.cycles.api import router as native_cycles_router
 from .modules.data_exchange.api import router as data_exchange_router
+from .modules.developer_machines.api import router as developer_machines_router
 from .modules.emojis.api import router as emojis_router
 from .modules.identity.admin_api import router as admin_router
 from .modules.identity.api import router as password_reset_router
@@ -132,6 +133,7 @@ ROUTERS: list[APIRouter] = [
     sharepoint_router,
     news_router,
     api_keys_router,
+    developer_machines_router,
     sandbox_router,
     customer_requests_router,
     asks_router,

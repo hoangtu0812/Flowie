@@ -226,6 +226,8 @@ model User {
   personalApiKeys          PersonalApiKey[]
   mcpConnections           McpConnection[]
   workspaceApiKeys         WorkspaceApiKey[]
+  developerMachines        DeveloperMachine[]
+  developerMachinePairings DeveloperMachinePairing[]
   passwordResetTokens      PasswordResetToken[]
   emailVerificationTokens  EmailVerificationToken[]
   memberships              WorkspaceMember[]
@@ -3176,4 +3178,53 @@ model UiScreenComment {
 
   @@index([screenId, createdAt])
   @@map("ui_screen_comments")
+}
+
+/// A developer computer paired to one user so Flowie can hand it AI coding work (DTD-1161).
+/// `activeSlot` is 1 on the one machine allowed to run code and NULL elsewhere; Postgres
+/// treats NULLs as distinct, so @@unique([userId, activeSlot]) allows one active machine per user.
+/// VI: Máy tính của developer ghép với một user để Flowie giao việc code bằng AI (DTD-1161).
+/// VI: `activeSlot` = 1 trên đúng một máy được chạy code, NULL ở máy khác; Postgres coi các NULL
+/// VI: là khác nhau nên @@unique([userId, activeSlot]) chỉ cho mỗi user một máy active.
+model DeveloperMachine {
+  id             String    @id @default(cuid())
+  userId         String    @map("user_id")
+  name           String
+  os             String?
+  agentVersion   String?   @map("agent_version")
+  claudeVersion  String?   @map("claude_version")
+  claudeLoggedIn Boolean   @default(false) @map("claude_logged_in")
+  repos          Json      @default("[]")
+  prefix         String
+  tokenHash      String    @unique @map("token_hash")
+  activeSlot     Int?      @map("active_slot")
+  lastSeenAt     DateTime? @map("last_seen_at")
+  revokedAt      DateTime? @map("revoked_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, activeSlot])
+  @@index([userId])
+  @@map("developer_machines")
+}
+
+/// A pending device-code pairing: the agent holds the device code, the user types the short
+/// user code in Flowie, and the agent exchanges the device code for a machine token once.
+/// VI: Phiên ghép máy kiểu device code: agent giữ device code, user nhập mã ngắn trong Flowie,
+/// VI: rồi agent đổi device code lấy machine token đúng một lần.
+model DeveloperMachinePairing {
+  id             String    @id @default(cuid())
+  deviceCodeHash String    @unique @map("device_code_hash")
+  userCode       String    @unique @map("user_code")
+  machineName    String    @map("machine_name")
+  os             String?
+  userId         String?   @map("user_id")
+  approvedAt     DateTime? @map("approved_at")
+  consumedAt     DateTime? @map("consumed_at")
+  expiresAt      DateTime  @map("expires_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  user           User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("developer_machine_pairings")
 }

@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Settings → Developer machines lists the computers you paired with Flowie, shows whether each is online and has Claude Code signed in, and lets you rename, revoke or choose the one active machine that will take AI coding work; you approve a new machine by entering the code `flowie-agent login` shows. Rebuild `migrate`, `api` and `web`, and run `migrate` before `api`. (#375)
+  VI: Settings → Máy developer liệt kê các máy tính bạn đã ghép với Flowie, cho biết máy nào online và đã đăng nhập Claude Code, cho đổi tên, thu hồi hoặc chọn một máy active duy nhất sẽ nhận việc code bằng AI; duyệt máy mới bằng cách nhập mã mà `flowie-agent login` hiện ra. Build lại `migrate`, `api` và `web`, chạy `migrate` trước `api`. (#375)
 - AI clients can arrange a UI Map canvas: `move_ui_screens` places up to 500 screens at once without creating new versions, so an agent lays the screens out by product area after building them. Rebuild `api`; no migration. (#374)
   VI: Client AI sắp xếp được canvas UI Map: `move_ui_screens` đặt vị trí tối đa 500 màn hình một lần mà không tạo version mới, để agent xếp màn hình theo khu vực sản phẩm sau khi dựng. Build lại `api`; không có migration. (#374)
 - AI clients can look at a UI Map screen as people see it: `render_ui_screen` returns a picture of the screen with the design kit, at desktop or mobile size, so they catch layout and spacing problems before proposing. A new `ui-renderer` service draws it in its own container with no access to Flowie's data. Rebuild `api` and build and start `ui-renderer`; no migration. (#372)
