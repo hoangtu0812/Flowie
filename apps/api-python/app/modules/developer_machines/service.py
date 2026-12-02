@@ -79,6 +79,44 @@ class MachineRename(BaseModel):
     name: str = Field(min_length=1, max_length=80)
 
 
+def canonical_repo_url(value: str) -> str | None:
+    """Turns a git remote into `host/path` without scheme, credentials or `.git`, so HTTPS and SSH
+    remotes of one repository compare equal; Azure DevOps SSH (`ssh.dev.azure.com:v3/o/p/r`) maps to
+    its HTTPS form `dev.azure.com/o/p/_git/r`. Returns None for anything that is not a remote URL,
+    such as a local path. `flowie-agent` applies the same rules before it sends a remote.
+    VI: Đổi git remote thành `host/path`, bỏ scheme, thông tin đăng nhập và `.git`, để remote HTTPS
+    VI: và SSH của cùng một repo so khớp được; SSH Azure DevOps (`ssh.dev.azure.com:v3/o/p/r`) đổi về
+    VI: dạng HTTPS `dev.azure.com/o/p/_git/r`. Trả None với thứ không phải remote URL, như đường dẫn
+    VI: local. `flowie-agent` áp dụng đúng các quy tắc này trước khi gửi remote."""
+    text_value = value.strip()
+    match = re.fullmatch(r"(?:[a-z+]+://)?(?:[^@/]+@)?([A-Za-z0-9.-]+\.[A-Za-z]{2,})(?::\d+)?[:/](.+)", text_value)
+    if not match:
+        return None
+    host, path = match.group(1).lower(), match.group(2).strip("/")
+    path = path[:-4] if path.endswith(".git") else path
+    if host == "ssh.dev.azure.com" and path.startswith("v3/") and path.count("/") == 3:
+        _, org, project, repo = path.split("/")
+        host, path = "dev.azure.com", f"{org}/{project}/_git/{repo}"
+    return f"{host}/{path}" if path and ".." not in path else None
+
+
+class Heartbeat(BaseModel):
+    """What `flowie-agent` reports every 30 s. Local folder paths are never sent, only remotes.
+    VI: Những gì `flowie-agent` báo mỗi 30 giây. Không bao giờ gửi đường dẫn thư mục local, chỉ remote."""
+
+    model_config = ConfigDict(extra="forbid")
+    type: str = Field(pattern="^heartbeat$")
+    os: str | None = Field(default=None, max_length=40)
+    agentVersion: str | None = Field(default=None, max_length=40)
+    claudeVersion: str | None = Field(default=None, max_length=80)
+    claudeLoggedIn: bool = False
+    repos: list[str] = Field(default_factory=list, max_length=50)
+
+    def repo_urls(self) -> list[str]:
+        urls = [canonical_repo_url(item[:300]) for item in self.repos]
+        return sorted({url for url in urls if url})
+
+
 def normalize_code(value: str) -> str:
     """Accepts `abcd-efgh`, `ABCDEFGH` or spaced input and returns `ABCD-EFGH`.
     VI: Nhận `abcd-efgh`, `ABCDEFGH` hoặc có khoảng trắng và trả về `ABCD-EFGH`."""

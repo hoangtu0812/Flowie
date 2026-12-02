@@ -5,7 +5,7 @@
 # VI: `ruff check apps/api-python scripts`. CI chạy đúng lệnh này nên chạy tại
 # VI: máy và chạy trên CI cho cùng kết quả.
 target-version = "py312"
-src = ["apps/api-python", "scripts"]
+src = ["apps/api-python", "scripts", "scripts/flowie-agent"]
 
 [lint]
 select = ["F", "E", "W", "I", "UP", "B"]

@@ -120,3 +120,119 @@ def test_pairing_one_active_machine_and_revocation():
                     await db.commit()
 
     asyncio.run(run())
+
+
+REMOTE_CASES = [
+    ('https://github.com/hoangtu0812/Flowie.git', 'github.com/hoangtu0812/Flowie'),
+    ('git@github.com:hoangtu0812/Flowie.git', 'github.com/hoangtu0812/Flowie'),
+    ('https://user:secret@GitHub.com/hoangtu0812/Flowie', 'github.com/hoangtu0812/Flowie'),
+    ('ssh://git@github.com:22/hoangtu0812/Flowie.git', 'github.com/hoangtu0812/Flowie'),
+    ('https://bsr-its@dev.azure.com/bsr-its/Platform/_git/api', 'dev.azure.com/bsr-its/Platform/_git/api'),
+    ('git@ssh.dev.azure.com:v3/bsr-its/Platform/api', 'dev.azure.com/bsr-its/Platform/_git/api'),
+    ('/Users/me/code/flowie', None),
+    ('C:\\code\\flowie', None),
+    ('https://github.com/../etc', None),
+]
+
+
+@pytest.mark.parametrize(('remote', 'expected'), REMOTE_CASES)
+def test_canonical_repo_url_matches_https_and_ssh_and_drops_credentials(remote, expected):
+    from app.modules.developer_machines.service import canonical_repo_url
+
+    assert canonical_repo_url(remote) == expected
+
+
+def test_heartbeat_rejects_unknown_fields_and_keeps_only_remote_urls():
+    from pydantic import ValidationError
+
+    from app.modules.developer_machines.service import Heartbeat
+
+    beat = Heartbeat.model_validate({'type': 'heartbeat', 'repos': ['git@github.com:a/b.git', '/tmp/x', 'https://github.com/a/b']})
+    assert beat.repo_urls() == ['github.com/a/b']
+    for bad in ({'type': 'job'}, {'type': 'heartbeat', 'path': '/Users/me'}, {'type': 'heartbeat', 'repos': ['x'] * 51}):
+        with pytest.raises(ValidationError):
+            Heartbeat.model_validate(bad)
+
+
+@pytest.mark.skipif(not os.getenv('MCP_TEST_DATABASE_URL'), reason='Test database not configured')
+def test_machine_socket_records_heartbeats_and_closes_when_revoked():
+    import json
+    from types import SimpleNamespace
+
+    from app.modules.developer_machines import service
+    from app.modules.developer_machines.connection import serve_machine
+    from tests.seeded_workspace import seeded_workspace
+
+    class Socket:
+        def __init__(self, factory, token, messages):
+            self.headers = {'authorization': f'Bearer {token}'} if token else {}
+            self.app = SimpleNamespace(state=SimpleNamespace(session_factory=factory))
+            self.inbox = asyncio.Queue()
+            for message in messages:
+                self.inbox.put_nowait(message)
+            self.sent, self.code, self.accepted = [], None, False
+
+        async def accept(self):
+            self.accepted = True
+
+        async def close(self, *, code):
+            self.code = code
+
+        async def receive_text(self):
+            return await self.inbox.get()
+
+        async def send_text(self, text):
+            self.sent.append(json.loads(text))
+
+    async def run():
+        async with seeded_workspace() as (factory, workspace, _member):
+            async with factory() as db:
+                _seed, owner = await workspace(db)
+                await db.commit()
+                started = await service.start_pairing(db, 'secret-at-least-32-characters-long!!', 'ip', 'http://web', service.PairingStart(name='Mac'))
+                await service.approve_pairing(db, 'secret-at-least-32-characters-long!!', owner, started['userCode'])
+                paired = await service.exchange_pairing(db, started['deviceCode'])
+            token = paired['token']
+            beat = json.dumps({
+                'type': 'heartbeat', 'os': 'macOS 26', 'agentVersion': '0.1.0', 'claudeVersion': '2.1.0 (Claude Code)',
+                'claudeLoggedIn': True, 'repos': ['git@github.com:hoangtu0812/Flowie.git'],
+            })
+
+            anonymous = Socket(factory, None, [])
+            await serve_machine(anonymous)
+            assert (anonymous.accepted, anonymous.code) == (False, 4401)
+
+            live = Socket(factory, token, [beat])
+            task = asyncio.create_task(serve_machine(live, idle_timeout=0.3))
+            await asyncio.wait_for(task, 2)
+            assert live.sent == [{'type': 'ack', 'machineId': paired['machine']['id'], 'active': True}]
+            assert live.code == 1001
+            async with factory() as db:
+                [machine] = await service.list_machines(db, owner)
+            assert machine['online'] and machine['claudeLoggedIn'] and machine['os'] == 'macOS 26'
+            assert machine['repos'] == [{'url': 'github.com/hoangtu0812/Flowie'}]
+
+            bad = Socket(factory, token, ['{"type":"heartbeat","path":"/Users/me"}'])
+            await asyncio.wait_for(serve_machine(bad), 2)
+            assert bad.code == 1008
+
+            flood = Socket(factory, token, [beat] * 11)
+            await asyncio.wait_for(serve_machine(flood), 2)
+            assert (len(flood.sent), flood.code) == (10, 1008)
+
+            revoked = Socket(factory, token, [])
+            task = asyncio.create_task(serve_machine(revoked, idle_timeout=5))
+            await asyncio.sleep(0.05)
+            async with factory() as db:
+                await service.revoke(db, owner, paired['machine']['id'])
+            revoked.inbox.put_nowait(beat)
+            await asyncio.wait_for(task, 2)
+            assert (revoked.sent, revoked.code) == ([], 4401)
+
+            async with factory() as db:
+                from sqlalchemy import text
+
+                await db.execute(text('DELETE FROM audit_logs WHERE actor_id=:user'), {'user': owner['id']})
+                await db.commit()
+
+    asyncio.run(run())

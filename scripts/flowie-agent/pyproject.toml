@@ -1,0 +1,20 @@
+[project]
+name = "flowie-agent"
+version = "0.1.0"
+description = "Pairs a developer computer with Flowie and keeps it connected so AI coding work can run on it."
+requires-python = ">=3.11"
+dependencies = [
+  "httpx>=0.27",
+  "websockets>=13",
+  "keyring>=25",
+]
+
+[project.scripts]
+flowie-agent = "flowie_agent.cli:main"
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["flowie_agent"]
