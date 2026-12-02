@@ -37,5 +37,15 @@ export const messages: Readonly<Record<string, string>> = {
    'Pull request opened, waiting for review': 'Đã mở pull request, đang chờ review',
    'Last AI job failed: {error}': 'Job AI gần nhất thất bại: {error}',
    'Show log': 'Xem log',
+   'Pull request updated, waiting for review': 'Đã cập nhật pull request, đang chờ review',
+   'Update pull request': 'Cập nhật pull request',
+   'Fix conflicts': 'Sửa conflict',
+   'Address review': 'Xử lý góp ý review',
+   'Merge the base branch into this pull request and let AI resolve the conflicts':
+      'Merge nhánh base vào pull request này và để AI gỡ conflict',
+   'Let AI make the changes the reviewers asked for on this pull request':
+      'Để AI sửa theo góp ý của reviewer trên pull request này',
+   'Handed to AI.': 'Đã giao cho AI.',
+   'Pull request': 'Pull request',
    'The operation failed.': 'Thao tác thất bại.',
 };

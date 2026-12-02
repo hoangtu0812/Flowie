@@ -16,6 +16,7 @@ import {
 } from '@/lib/scm';
 import { cn } from '@/lib/utils';
 import { loadCurrentWorkspace } from '@/lib/workspaces';
+import { IssueAgentJob } from '@/features/issues/details/issue-agent-job';
 import { formatDistanceToNow } from 'date-fns';
 import {
    ArrowUpRight,
@@ -32,7 +33,7 @@ import { useParams } from 'next/navigation';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { usePageEntity } from '@/features/shared/document-title';
 
-type ReviewListTab = 'assigned' | 'created';
+type ReviewListTab = 'assigned' | 'created' | 'all';
 
 const STATE_LABELS: Record<ReviewState, string> = {
    OPEN: 'Open',
@@ -230,25 +231,33 @@ function ReviewDetail({
                   </div>
                   <div className="mt-3 space-y-2">
                      {review.issueLinks.map((link) => (
-                        <div
-                           key={link.issueId}
-                           className="flex items-center gap-2 rounded-md border px-2 py-1.5"
-                        >
-                           <Link
-                              href={`/${orgId}/issue/${link.identifier}`}
-                              className="min-w-0 flex-1 text-xs hover:underline"
-                           >
-                              <span className="font-medium">{link.identifier}</span>
-                              <span className="ml-1 text-muted-foreground">{link.title}</span>
-                           </Link>
-                           <button
-                              type="button"
-                              onClick={() => void unlink(link.issueId)}
-                              disabled={saving}
-                              aria-label={`Unlink ${link.identifier}`}
-                           >
-                              <Unlink className="size-3.5 text-muted-foreground" />
-                           </button>
+                        <div key={link.issueId} className="space-y-2 rounded-md border px-2 py-1.5">
+                           <div className="flex items-center gap-2">
+                              <Link
+                                 href={`/${orgId}/issue/${link.identifier}`}
+                                 className="min-w-0 flex-1 text-xs hover:underline"
+                              >
+                                 <span className="font-medium">{link.identifier}</span>
+                                 <span className="ml-1 text-muted-foreground">{link.title}</span>
+                              </Link>
+                              <button
+                                 type="button"
+                                 onClick={() => void unlink(link.issueId)}
+                                 disabled={saving}
+                                 aria-label={`Unlink ${link.identifier}`}
+                              >
+                                 <Unlink className="size-3.5 text-muted-foreground" />
+                              </button>
+                           </div>
+                           {/* Hand this pull request back to AI for conflicts or review comments. */}
+                           {/* VI: Giao lại pull request này cho AI để gỡ conflict hoặc xử lý góp ý review. */}
+                           {review.state === 'OPEN' && (
+                              <IssueAgentJob
+                                 issueId={link.issueId}
+                                 workspaceId={workspaceId}
+                                 pullRequestUrl={review.remoteUrl}
+                              />
+                           )}
                         </div>
                      ))}
                      {review.issueLinks.length === 0 && (
@@ -389,6 +398,9 @@ export default function Reviews({
                   <Button asChild size="xs" variant={listTab === 'created' ? 'secondary' : 'ghost'}>
                      <Link href={`/${orgId}/reviews/created`}>Created</Link>
                   </Button>
+                  <Button asChild size="xs" variant={listTab === 'all' ? 'secondary' : 'ghost'}>
+                     <Link href={`/${orgId}/reviews/all`}>All</Link>
+                  </Button>
                   {(['ALL', 'GITHUB', 'AZURE_DEVOPS'] as const).map((value) => (
                      <Button
                         key={value}
@@ -397,7 +409,11 @@ export default function Reviews({
                         variant={provider === value ? 'outline' : 'ghost'}
                         onClick={() => setProvider(value)}
                      >
-                        {value === 'ALL' ? 'All' : value === 'GITHUB' ? 'GitHub' : 'Azure'}
+                        {value === 'ALL'
+                           ? 'All providers'
+                           : value === 'GITHUB'
+                             ? 'GitHub'
+                             : 'Azure'}
                      </Button>
                   ))}
                </div>
