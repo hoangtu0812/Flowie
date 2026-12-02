@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ...core.audit_context import audit_agent, audit_source
 from ...core.clock import utcnow
 from ...core.errors import ApiError
 from ...core.identifiers import cuid
@@ -35,6 +36,7 @@ from ..work_items.contracts import CreateCommentInput, UpdateIssueInput
 from ..work_items.issue_activity import _write_activity
 from ..work_items.issue_queries import issue_row
 from ..work_items.issues import update_issue
+from ..work_items.lifecycle import actor_context
 from .commands import (
     CANCEL_UPDATE_AGENT_JOBS,
     CLAIM_UPDATE_AGENT_JOBS,
@@ -355,6 +357,22 @@ async def apply_update(db: AsyncSession, machine: dict, update: JobUpdate) -> bo
     job = (await db.execute(HELD_SELECT_AGENT_JOBS, {"id": update.id, "machine": machine["id"]})).mappings().first()
     if not job:
         return False
+    # Comments, status moves and activities are written as the assignee but marked as AI work, like
+    # MCP writes, so the feed shows the AI badge with the machine's name.
+    # VI: Comment, chuyển trạng thái và activity ghi dưới tên assignee nhưng đánh dấu là việc của AI,
+    # VI: như ghi qua MCP, để feed hiện nhãn AI kèm tên máy.
+    source, agent = audit_source.set("AI"), audit_agent.set({"name": f"Claude Code · {machine['name']}"})
+    db.info["lifecycle_source"] = "AI"
+    try:
+        await actor_context(db, job["user_id"], source="AI")
+        return await _apply(db, job, update)
+    finally:
+        audit_source.reset(source)
+        audit_agent.reset(agent)
+        db.info.pop("lifecycle_source", None)
+
+
+async def _apply(db: AsyncSession, job, update: JobUpdate) -> bool:
     now = utcnow()
     user = dict((await db.execute(USER_SELECT_USERS, {"id": job["user_id"]})).mappings().one())
     if update.status == "RUNNING":
@@ -370,7 +388,7 @@ async def apply_update(db: AsyncSession, machine: dict, update: JobUpdate) -> bo
         await db.execute(SUCCEED_UPDATE_AGENT_JOBS, {"id": job["id"], "pr": update.prUrl, "now": now})
         await _comment_as(
             db, job["workspace_id"], job["issue_id"], job["user_id"],
-            f"AI opened a pull request for review: {update.prUrl}\n"
+            f"AI opened a pull request for review: {update.prUrl}\n\n"
             f"AI đã mở pull request chờ review: {update.prUrl}\n\n{(update.summary or '').strip()}".strip(),
         )
         await _move(db, job, user, lambda name, _category: name == "technical review")
@@ -378,6 +396,6 @@ async def apply_update(db: AsyncSession, machine: dict, update: JobUpdate) -> bo
     error = (update.error or "The agent reported a failure.").strip()
     await db.execute(FAIL_UPDATE_AGENT_JOBS, {"id": job["id"], "error": error, "log": update.log, "now": now})
     await _comment_as(
-        db, job["workspace_id"], job["issue_id"], job["user_id"], f"AI job failed: {error}\nJob AI thất bại: {error}"
+        db, job["workspace_id"], job["issue_id"], job["user_id"], f"AI job failed: {error}\n\nJob AI thất bại: {error}"
     )
     return True

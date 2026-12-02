@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Comments and status changes an AI job writes on a task carry the AI badge with the machine's name, so they are not mistaken for the assignee typing them. (#PR)
+  VI: Comment và thay đổi trạng thái do job AI ghi lên task có nhãn AI kèm tên máy, để không bị hiểu nhầm là assignee tự gõ. (#PR)
 - When an AI job ends, the open task page shows the AI's comment and the new status without a reload. (#383)
   VI: Khi job AI kết thúc, trang task đang mở hiện ngay comment của AI và trạng thái mới mà không cần tải lại trang. (#383)
 - `flowie-agent install-service` on macOS keeps the shell's PATH, so the agent started at sign-in finds Claude Code, `gh` and Homebrew tools and Flowie no longer shows Claude Code as missing. Reinstall the agent and run `install-service` again. (#381)
