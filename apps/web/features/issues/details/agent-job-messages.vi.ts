@@ -46,6 +46,7 @@ export const messages: Readonly<Record<string, string>> = {
    'Let AI make the changes the reviewers asked for on this pull request':
       'Để AI sửa theo góp ý của reviewer trên pull request này',
    'Handed to AI.': 'Đã giao cho AI.',
+   'AI did not take the comment: {error}': 'AI không nhận comment: {error}',
    'Pull request': 'Pull request',
    'The operation failed.': 'Thao tác thất bại.',
 };

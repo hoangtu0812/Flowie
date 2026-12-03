@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Write `@Claude` and what you want in a task comment to hand the task to AI: on its open pull request the agent does what you asked and pushes to it, otherwise it implements the task with your comment in mind. Only the assignee or a workspace admin can; needs flowie-agent 0.3.0. (DTD-1195)
+  VI: Viết `@Claude` kèm yêu cầu trong comment của task để giao cho AI: nếu task có pull request đang mở, agent làm theo yêu cầu và đẩy lên PR đó, không thì làm task kèm yêu cầu trong comment. Chỉ người được giao hoặc admin workspace dùng được; cần flowie-agent 0.3.0. (DTD-1195)
 - An open pull request of a task can go back to AI: **Fix conflicts** merges the latest base branch and resolves the conflicts, **Address review** makes the changes reviewers asked for. Both push to the same pull request. Available from the task's AI section and the pull request page; needs flowie-agent 0.2.0 (reinstall it). (#387)
   VI: Pull request đang mở của task có thể giao lại cho AI: **Sửa conflict** merge nhánh base mới nhất và gỡ conflict, **Xử lý góp ý review** sửa theo góp ý của reviewer. Cả hai đẩy lên chính pull request đó. Có ở mục AI của task và trang pull request; cần flowie-agent 0.2.0 (cài lại agent). (#387)
 - Reviews has an **All** tab listing every pull request, not only those assigned to or created by you. (#387)

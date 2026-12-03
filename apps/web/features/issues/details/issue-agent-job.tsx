@@ -11,7 +11,6 @@ import {
    createAgentJob,
    loadAgentReadiness,
    type AgentJob,
-   type AgentJobKind,
    type AgentReadiness,
 } from '@/lib/agent-jobs';
 import { useIssuesStore } from '@/store/issues-store';
@@ -196,6 +195,27 @@ export function IssueAgentJob({
    useEffect(() => {
       void refresh().catch(() => setReadiness(undefined));
    }, [refresh, assigneeId]);
+   // A `@Claude` comment queues a job from the comment box. VI: Comment `@Claude` xếp job từ ô comment.
+   useEffect(() => {
+      const changed = (event: Event) => {
+         const detail = (
+            event as CustomEvent<{
+               issueId?: string;
+               agentJobQueued?: boolean;
+               agentJobError?: string;
+            }>
+         ).detail;
+         if (detail?.issueId !== issueId) return;
+         if (detail.agentJobQueued) toast.success(tx('Handed to AI.'));
+         if (detail.agentJobError)
+            toast.error(
+               tx('AI did not take the comment: {error}', { error: detail.agentJobError })
+            );
+         void refresh().catch(() => undefined);
+      };
+      window.addEventListener('flowie:issue-activity-changed', changed);
+      return () => window.removeEventListener('flowie:issue-activity-changed', changed);
+   }, [issueId, refresh, tx]);
 
    const open = readiness?.openJob;
    // When a job ends the server has commented and moved the task: reload both.
@@ -241,7 +261,7 @@ export function IssueAgentJob({
    );
    const followUp = (
       pull: { url: string; repositoryId: string },
-      kind: Exclude<AgentJobKind, 'IMPLEMENT'>
+      kind: 'FIX_CONFLICTS' | 'ADDRESS_REVIEW'
    ) =>
       void perform(
          (workspace) =>

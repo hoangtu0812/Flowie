@@ -5,7 +5,7 @@ const api = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
 
 export type AgentJobStatus = 'QUEUED' | 'LEASED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'CANCELED';
 /** Implement the task, or continue on an open pull request. VI: Implement task, hoặc làm tiếp trên PR đang mở. */
-export type AgentJobKind = 'IMPLEMENT' | 'FIX_CONFLICTS' | 'ADDRESS_REVIEW';
+export type AgentJobKind = 'IMPLEMENT' | 'FIX_CONFLICTS' | 'ADDRESS_REVIEW' | 'REQUEST';
 
 /** AI coding work for a task, run by Claude Code on the assignee's active developer machine. */
 /** VI: Việc code bằng AI cho một task, do Claude Code chạy trên máy developer active của assignee. */
@@ -66,7 +66,7 @@ export async function createAgentJob(
    workspaceId: string,
    issueId: string,
    repositoryId?: string,
-   followUp?: { kind: Exclude<AgentJobKind, 'IMPLEMENT'>; prUrl: string }
+   followUp?: { kind: 'FIX_CONFLICTS' | 'ADDRESS_REVIEW'; prUrl: string }
 ): Promise<AgentJob> {
    return responseData(
       await authenticatedFetch(`${api}/agent-jobs?${query(workspaceId)}`, {

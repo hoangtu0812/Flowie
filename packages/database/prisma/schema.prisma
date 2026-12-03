@@ -3252,9 +3252,12 @@ model AgentJob {
   repositoryId   String            @map("repository_id")
   machineId      String?           @map("machine_id")
   status         String            @default("QUEUED")
-  /// IMPLEMENT, or FIX_CONFLICTS / ADDRESS_REVIEW on the open pull request in prUrl (DTD-1190).
-  /// VI: IMPLEMENT, hoặc FIX_CONFLICTS / ADDRESS_REVIEW trên pull request đang mở ở prUrl (DTD-1190).
+  /// IMPLEMENT, or FIX_CONFLICTS / ADDRESS_REVIEW / REQUEST on the open pull request in prUrl (DTD-1190, DTD-1195).
+  /// VI: IMPLEMENT, hoặc FIX_CONFLICTS / ADDRESS_REVIEW / REQUEST trên pull request đang mở ở prUrl (DTD-1190, DTD-1195).
   kind           String            @default("IMPLEMENT")
+  /// The `@Claude` comment that asked for the job, written by requestedBy (DTD-1195).
+  /// VI: Comment `@Claude` yêu cầu job, do requestedBy viết (DTD-1195).
+  request        String?
   attempt        Int               @default(0)
   openSlot       Int?              @default(1) @map("open_slot")
   busySlot       Int?              @map("busy_slot")

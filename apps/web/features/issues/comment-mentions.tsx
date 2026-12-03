@@ -4,10 +4,15 @@ import { VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@astryxdesign/core/Text';
 import { cn } from '@/lib/utils';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { INTEGRATION_LOGOS } from '@/features/settings/integration-logos';
 import { mentionOptions } from './comments-api';
 import { insertMention, mentionSearchKey as searchKey, trailingMentionQuery } from './mention-text';
 
 type Member = { id: string; name: string; avatarUrl?: string | null };
+// `@Claude` on a task hands it to AI; it notifies no one, so choosing it adds no mention id.
+// VI: `@Claude` trên task giao task cho AI; không thông báo ai nên chọn nó không thêm mention id.
+const CLAUDE: Member = { id: 'agent:claude', name: 'Claude' };
+const ClaudeLogo = INTEGRATION_LOGOS.claude;
 
 /**
  * Wraps the comment textarea with `@` autocomplete. Choosing a member inserts `@Name` into
@@ -80,14 +85,14 @@ export function CommentMentions({
    const suggestions =
       query === null
          ? []
-         : members
+         : [...(issueId && !loadMembers ? [CLAUDE] : []), ...members]
               .filter((member) => searchKey(member.name).includes(searchKey(query)))
               .slice(0, 6);
    const highlighted = Math.min(active, Math.max(suggestions.length - 1, 0));
 
    function insert(member: Member) {
       onDraftChange(insertMention(draft, member.name));
-      if (!selected.includes(member.id)) onChange([...selected, member.id]);
+      if (member !== CLAUDE && !selected.includes(member.id)) onChange([...selected, member.id]);
       setActive(0);
    }
 
@@ -133,12 +138,16 @@ export function CommentMentions({
                         onMouseDown={(event) => event.preventDefault()}
                         onClick={() => insert(member)}
                      >
-                        <Avatar className="size-5 shrink-0">
-                           <AvatarImage src={member.avatarUrl ?? undefined} alt={member.name} />
-                           <AvatarFallback className="text-[10px] font-medium uppercase">
-                              {member.name.slice(0, 1)}
-                           </AvatarFallback>
-                        </Avatar>
+                        {member === CLAUDE ? (
+                           <ClaudeLogo className="size-5 shrink-0" />
+                        ) : (
+                           <Avatar className="size-5 shrink-0">
+                              <AvatarImage src={member.avatarUrl ?? undefined} alt={member.name} />
+                              <AvatarFallback className="text-[10px] font-medium uppercase">
+                                 {member.name.slice(0, 1)}
+                              </AvatarFallback>
+                           </Avatar>
+                        )}
                         <span className="truncate">{member.name}</span>
                      </button>
                   ))}
