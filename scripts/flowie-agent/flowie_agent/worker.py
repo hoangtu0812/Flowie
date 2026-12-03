@@ -62,7 +62,7 @@ def branch_name(identifier: str, title: str) -> str:
     return f"feature/{key}-{slug}" if slug else f"feature/{key}"
 
 
-FOLLOW_UPS = ("FIX_CONFLICTS", "ADDRESS_REVIEW")
+FOLLOW_UPS = ("FIX_CONFLICTS", "ADDRESS_REVIEW", "REQUEST")
 # A line that opens or closes a conflict hunk; `=======` alone is also a heading underline.
 # VI: Dòng mở hoặc đóng một đoạn conflict; riêng `=======` còn là gạch chân tiêu đề.
 CONFLICT_MARKER = re.compile(r"^(<{7}|>{7})( |$)", re.MULTILINE)
@@ -79,10 +79,14 @@ def prompt(job: dict, instruction: str | None = None, extra: dict | None = None)
         "identifier": job["identifier"], "title": job["title"], "project": job.get("project"),
         "description": job.get("description", ""), "comments": job.get("comments", []),
     }
+    if job.get("request"):
+        # The `@Claude` comment that asked for this job. VI: Comment `@Claude` đã yêu cầu job này.
+        extra = {"REQUEST": job["request"], **(extra or {})}
     return (
         (instruction or "Implement the Flowie task below in this repository.")
         + " Read the repository first and follow AGENTS.md and CLAUDE.md when they exist, including their "
         "rules for tests, comments and the changelog. Keep the change focused on the task. " + GUARD
+        + ("REQUEST is the comment that asked for this job; do what it asks within the task. " if job.get("request") else "")
         + "TASK (JSON):\n" + json.dumps(context, ensure_ascii=False)
         + "".join(f"\n{name} (JSON):\n" + json.dumps(value, ensure_ascii=False) for name, value in (extra or {}).items())
     )
@@ -349,21 +353,28 @@ async def follow_up(job: dict, entry: dict, worktree: Path, step: Callable[[str]
             await git(cwd, "add", "--all", "--", ".")
             await git(cwd, "commit", "-q", "--no-edit")
     else:
-        feedback = await review_feedback(clone, url)
-        if not feedback:
-            raise JobFailed("The pull request has no review comments to address.")
+        if job["kind"] == "REQUEST":
+            message = "follow up on a comment"
+            task = prompt(job, "Continue on the pull request for the Flowie task below; the branch with the pull "
+                          "request's changes is checked out.")
+        else:
+            feedback = await review_feedback(clone, url)
+            if not feedback:
+                raise JobFailed("The pull request has no review comments to address.")
+            message = "address review comments"
+            task = prompt(
+                job,
+                "Address the review feedback on the pull request for the Flowie task below; the branch with the "
+                "pull request's changes is checked out. Make the changes the reviewers ask for, and leave a "
+                "point you disagree with unchanged and say why in the summary.",
+                {"REVIEW FEEDBACK": feedback},
+            )
         await step("implementing")
-        summary = await claude(cwd, job, prompt(
-            job,
-            "Address the review feedback on the pull request for the Flowie task below; the branch with the "
-            "pull request's changes is checked out. Make the changes the reviewers ask for, and leave a "
-            "point you disagree with unchanged and say why in the summary.",
-            {"REVIEW FEEDBACK": feedback},
-        ))
+        summary = await claude(cwd, job, task)
         if not await git(cwd, "status", "--porcelain"):
             raise JobFailed("Claude Code made no changes.")
         await git(cwd, "add", "--all", "--", ".")
-        await git(cwd, "commit", "-q", "-m", f"{job['identifier']}: address review comments"[:200], "-m",
+        await git(cwd, "commit", "-q", "-m", f"{job['identifier']}: {message}"[:200], "-m",
                   "Made with Claude Code by flowie-agent.")
     await step("testing")
     await run_tests(entry, cwd)

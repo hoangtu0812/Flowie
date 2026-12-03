@@ -98,11 +98,22 @@ async def create_comment(
     payload: CreateCommentInput,
     user: Any = Depends(current_user),
     db: AsyncSession = Depends(get_session),
-) -> dict[str, dict[str, Any]]:
+) -> dict[str, Any]:
     from ...db.mutations import commit_mutation
+    from ..agent_jobs.service import request_from_comment
     from .comments import create_comment as operation
 
-    return await commit_mutation(db, lambda: operation(payload=payload, user=user, db=db))
+    result: dict[str, Any] = await commit_mutation(db, lambda: operation(payload=payload, user=user, db=db))
+    # `@Claude` hands the task to AI with the comment as the request. The comment is already saved, so
+    # a refusal comes back as `agentJobError` for the writer instead of losing what they wrote.
+    # VI: `@Claude` giao task cho AI với comment làm yêu cầu. Comment đã được lưu, nên lỗi được trả về
+    # VI: dạng `agentJobError` cho người viết thay vì làm mất nội dung họ viết.
+    try:
+        job = await request_from_comment(db, payload.workspaceId, user, payload.issueId, result["data"]["content"])
+    except ApiError as error:
+        await db.rollback()
+        return {**result, "agentJobError": error.message}
+    return {**result, "agentJob": job} if job else result
 
 
 @router.patch('/{comment_id}')

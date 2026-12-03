@@ -33,9 +33,10 @@ EXPIRED_SELECT_AGENT_JOBS = text("""SELECT id,workspace_id,issue_id,user_id,atte
 # runs a waiting job, so reassigning the task moves it to the new assignee's active machine.
 # VI: Job đang chờ của các task hiện giao cho user này, cũ nhất trước. Assignee hiện tại quyết định
 # VI: ai chạy job đang chờ, nên đổi người được giao sẽ chuyển job sang máy active của người mới.
-CLAIMABLE_SELECT_AGENT_JOBS = text("""SELECT j.id,j.workspace_id,j.issue_id,j.kind,j.pr_url,r.repository_url,r.base_branch,
-        r.name AS repository_name,i.identifier,i.title
+CLAIMABLE_SELECT_AGENT_JOBS = text("""SELECT j.id,j.workspace_id,j.issue_id,j.kind,j.pr_url,j.request,r.repository_url,r.base_branch,
+        r.name AS repository_name,i.identifier,i.title,u.name AS requester_name
         FROM agent_jobs j JOIN issues i ON i.id=j.issue_id JOIN project_repositories r ON r.id=j.repository_id
+        JOIN users u ON u.id=j.requested_by_id
         WHERE j.status='QUEUED' AND i.assignee_id=:user AND i.archived_at IS NULL
         ORDER BY j.created_at LIMIT 20 FOR UPDATE OF j SKIP LOCKED""")
 

@@ -110,6 +110,25 @@ PR, để Claude Code gỡ conflict và không push khi còn conflict marker; **
 ý review** đưa tóm tắt review và comment cho Claude Code sửa theo. Cả hai chạy
 lệnh `--test` rồi push thường lên đúng branch đó, PR tự cập nhật, không mở PR mới.
 
+### Ask in a comment / Giao việc bằng comment
+
+From agent 0.3.0, a task comment that mentions `@Claude` (type `@` and pick
+Claude) hands the task to AI with the comment as the request. When the task has
+an open pull request, the agent checks out its branch, lets Claude Code do what
+the comment asks, runs the tests and pushes to it; with several open pull
+requests, put the link of one in the comment. Without one, the agent implements
+the task as usual with the comment in its prompt. Only the assignee or a
+workspace admin can hand work to AI; for anyone else, or when the task cannot go
+to AI now, the comment is kept and the writer sees why nothing was queued.
+
+VI: Từ agent 0.3.0, comment của task có `@Claude` (gõ `@` rồi chọn Claude) giao
+task cho AI với comment làm yêu cầu. Task có pull request đang mở thì agent
+checkout branch đó, để Claude Code làm theo comment, chạy test rồi push lên PR;
+nhiều PR thì dán link một PR vào comment. Chưa có PR thì agent làm task như bình
+thường, kèm comment trong prompt. Chỉ người được giao hoặc admin workspace giao
+được việc cho AI; người khác, hoặc task chưa giao AI được, thì comment vẫn được
+lưu và người viết thấy lý do.
+
 ## Check and run / Kiểm tra và chạy
 
 ```sh

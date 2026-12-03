@@ -455,3 +455,22 @@ def test_address_review_gives_claude_the_feedback_and_pushes_to_the_branch(tmp_p
     assert "Rename the total" in seen[0] and "Use Decimal" in seen[0] and '"file": "README.md"' in seen[0]
     assert _git(origin, "log", "-1", "--format=%s", "feature/air-1") == "AIR-1: address review comments"
     assert _git(origin, "show", "feature/air-1:CHANGE.md") == "fixed"
+
+
+def test_comment_request_continues_on_the_pull_request(tmp_path, monkeypatch):
+    _fake_tools(tmp_path, monkeypatch, "change")
+    origin, clone = _repository(tmp_path, [])
+    _pull_request_branch(tmp_path, origin, clone)
+    seen = []
+    real = worker.claude
+
+    async def spy(cwd, job, task_prompt=None):
+        seen.append(task_prompt)
+        return await real(cwd, job, task_prompt)
+
+    monkeypatch.setattr(worker, "claude", spy)
+    request = {"author": "Dev", "content": "@Claude rename total to grandTotal"}
+    reports, _ = _run_job({**FOLLOW_UP, "kind": "REQUEST", "request": request})
+    assert reports[-1]["status"] == "SUCCEEDED" and reports[-1]["prUrl"] == FOLLOW_UP["pullRequest"]
+    assert "rename total to grandTotal" in seen[0] and "REQUEST is the comment" in seen[0]
+    assert _git(origin, "log", "-1", "--format=%s", "feature/air-1") == "AIR-1: follow up on a comment"
