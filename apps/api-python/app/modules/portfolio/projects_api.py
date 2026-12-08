@@ -1159,11 +1159,18 @@ async def list_milestones(project_id: str, workspaceId: str = Query(min_length=1
 @router.post('/{project_id}/milestones')
 async def create_milestone(project_id: str, payload: MilestoneInput, user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, dict[str, Any]]:
     await _project(db, project_id, payload.workspaceId, user['id'], writing=True)
-    milestone_id, now = cuid(), utcnow()
-    await db.execute(CREATE_MILESTONE_INSERT_PROJECT_MILESTONES, {'id': milestone_id, 'workspace_id': payload.workspaceId, 'project_id': project_id, 'title': payload.title.strip(), 'description': payload.description, 'target_date': parse_date(payload.targetDate), 'position': payload.position or 0, 'now': now})
+    data = await add_milestone(db, project_id, payload)
     await db.commit()
+    return {'data': data}
+
+
+async def add_milestone(db: AsyncSession, project_id: str, payload: MilestoneInput) -> dict[str, Any]:
+    """Inserts a milestone without committing, so MCP commits it with its idempotency record.
+    VI: Thêm milestone mà không commit, để MCP commit cùng bản ghi idempotency."""
+    milestone_id = cuid()
+    await db.execute(CREATE_MILESTONE_INSERT_PROJECT_MILESTONES, {'id': milestone_id, 'workspace_id': payload.workspaceId, 'project_id': project_id, 'title': payload.title.strip(), 'description': payload.description, 'target_date': parse_date(payload.targetDate), 'position': payload.position or 0, 'now': utcnow()})
     result = await db.execute(CREATE_MILESTONE_SELECT_PROJECT_MILESTONES, {'id': milestone_id})
-    return {'data': _milestone(result.mappings().one())}
+    return _milestone(result.mappings().one())
 
 
 @router.patch('/{project_id}/milestones/{milestone_id}')
@@ -1222,11 +1229,18 @@ async def list_sub_project_labels(project_id: str, workspaceId: str = Query(min_
 @router.post('/{project_id}/sub-project-labels')
 async def create_sub_project_label(project_id: str, payload: SubProjectLabelInput, user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, dict[str, Any]]:
     await _project(db, project_id, payload.workspaceId, user['id'], writing=True)
+    data = await add_sub_project_label(db, project_id, payload)
+    await db.commit()
+    return {'data': data}
+
+
+async def add_sub_project_label(db: AsyncSession, project_id: str, payload: SubProjectLabelInput) -> dict[str, Any]:
+    """Inserts a sub project without committing, so MCP commits it with its idempotency record.
+    VI: Thêm sub project mà không commit, để MCP commit cùng bản ghi idempotency."""
     name, label_id = await _sub_project_label_name(db, project_id, payload.name), cuid()
     await db.execute(CREATE_SUB_PROJECT_LABEL_INSERT_SUB_PROJECT_LABELS, {'id': label_id, 'project_id': project_id, 'name': name, 'color': payload.color, 'now': utcnow()})
-    await db.commit()
     result = await db.execute(SUB_PROJECT_LABEL_SELECT_SUB_PROJECT_LABELS, {'id': label_id, 'project_id': project_id})
-    return {'data': _sub_project_label(result.mappings().one())}
+    return _sub_project_label(result.mappings().one())
 
 
 @router.patch('/{project_id}/sub-project-labels/{label_id}')
