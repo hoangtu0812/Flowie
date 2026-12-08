@@ -242,6 +242,8 @@ class CreateSubProjectTool(WriteInput):
     projectId: str = Field(min_length=1)
     name: str = Field(min_length=1, max_length=60)
     color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
+    startDate: str | None = None
+    endDate: str | None = None
 
 
 class CreateLabelTool(WriteInput):

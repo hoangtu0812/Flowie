@@ -222,7 +222,7 @@ PROJECT_ISSUE_ROWS_SELECT_ISSUE_LABELS = text(
 
 
 PROJECT_ISSUE_ROWS_SELECT_SUB_PROJECT_LABELS = text(
-    """SELECT isl.issue_id, l.id, l.name, l.color FROM issue_sub_project_labels isl
+    """SELECT isl.issue_id, l.id, l.name, l.color, l.start_date, l.end_date FROM issue_sub_project_labels isl
                JOIN sub_project_labels l ON l.id = isl.label_id
                WHERE isl.issue_id = ANY(:issue_ids) ORDER BY lower(l.name), l.id"""
 )

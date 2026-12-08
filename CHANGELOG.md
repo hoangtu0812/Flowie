@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Sub projects can have a start and an end date, set in Project settings next to each sub project. When the Timeline is grouped by sub project, a dated sub project shows its span as a bar under its name. (#PR)
+  VI: Sub project có thể đặt ngày bắt đầu và ngày kết thúc, trong Project settings cạnh từng sub project. Khi Timeline nhóm theo sub project, sub project có ngày hiện khoảng thời gian thành một thanh dưới tên. (#PR)
 - A project's Timeline can group tasks by milestone or by sub project, besides status: pick it from **Group** in the Timeline toolbar. A task in several sub projects shows in each of them. (#390)
   VI: Timeline của dự án nhóm được task theo milestone hoặc sub project, ngoài trạng thái: chọn ở **Group** trên thanh công cụ Timeline. Task thuộc nhiều sub project hiện ở mỗi sub project đó. (#390)
 - AI assistants connected over MCP can now create milestones and sub projects in a project, and workspace labels, then put tasks into them. Milestones and sub projects need the same team role as on the web; labels need a workspace owner or admin. (#389)

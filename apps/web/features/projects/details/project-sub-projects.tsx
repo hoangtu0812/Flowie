@@ -127,69 +127,94 @@ export function ProjectSubProjects() {
          <Label>Sub projects</Label>
          <p className="text-xs text-muted-foreground">
             Split this project&apos;s issues by area. Only issues of this project can use them;
-            archived ones stay on their issues but cannot be picked again.
+            archived ones stay on their issues but cannot be picked again. Start and end dates are
+            optional and show on the Timeline.
          </p>
          <ul className="grid gap-1.5" aria-label="Sub projects">
             {items.map((label) => (
-               <li key={label.id} className="flex items-center gap-1.5">
-                  <input
-                     type="color"
-                     aria-label={`Colour of ${label.name}`}
-                     defaultValue={label.color}
-                     className="size-7 shrink-0 cursor-pointer rounded border bg-transparent p-0.5"
-                     onBlur={(event) =>
-                        event.target.value !== label.color &&
-                        void update(label, { color: event.target.value })
-                     }
-                  />
-                  <Input
-                     aria-label={`Rename ${label.name}`}
-                     defaultValue={label.name}
-                     maxLength={60}
-                     className={label.archivedAt ? 'h-8 text-muted-foreground' : 'h-8'}
-                     onBlur={(event) => {
-                        const next = event.target.value.trim();
-                        const input = event.target;
-                        if (!next || next === label.name) {
-                           input.value = label.name;
-                           return;
+               <li key={label.id} className="grid gap-1">
+                  <div className="flex items-center gap-1.5">
+                     <input
+                        type="color"
+                        aria-label={`Colour of ${label.name}`}
+                        defaultValue={label.color}
+                        className="size-7 shrink-0 cursor-pointer rounded border bg-transparent p-0.5"
+                        onBlur={(event) =>
+                           event.target.value !== label.color &&
+                           void update(label, { color: event.target.value })
                         }
-                        void update(label, { name: next }).then((saved) => {
-                           if (!saved) input.value = label.name;
-                        });
-                     }}
-                  />
-                  {label.archivedAt && (
-                     <span className="shrink-0 text-xs text-muted-foreground">Archived</span>
-                  )}
-                  <Button
-                     type="button"
-                     variant="ghost"
-                     size="icon"
-                     className="size-8 shrink-0"
-                     aria-label={
-                        label.archivedAt ? `Restore ${label.name}` : `Archive ${label.name}`
-                     }
-                     title={label.archivedAt ? 'Restore' : 'Archive'}
-                     onClick={() => void update(label, { archived: !label.archivedAt })}
-                  >
-                     {label.archivedAt ? (
-                        <ArchiveRestore className="size-4" />
-                     ) : (
-                        <Archive className="size-4" />
+                     />
+                     <Input
+                        aria-label={`Rename ${label.name}`}
+                        defaultValue={label.name}
+                        maxLength={60}
+                        className={label.archivedAt ? 'h-8 text-muted-foreground' : 'h-8'}
+                        onBlur={(event) => {
+                           const next = event.target.value.trim();
+                           const input = event.target;
+                           if (!next || next === label.name) {
+                              input.value = label.name;
+                              return;
+                           }
+                           void update(label, { name: next }).then((saved) => {
+                              if (!saved) input.value = label.name;
+                           });
+                        }}
+                     />
+                     {label.archivedAt && (
+                        <span className="shrink-0 text-xs text-muted-foreground">Archived</span>
                      )}
-                  </Button>
-                  <Button
-                     type="button"
-                     variant="ghost"
-                     size="icon"
-                     className="size-8 shrink-0"
-                     aria-label={`Delete ${label.name}`}
-                     title="Delete"
-                     onClick={() => setPendingDelete(label)}
-                  >
-                     <Trash2 className="size-4" />
-                  </Button>
+                     <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-8 shrink-0"
+                        aria-label={
+                           label.archivedAt ? `Restore ${label.name}` : `Archive ${label.name}`
+                        }
+                        title={label.archivedAt ? 'Restore' : 'Archive'}
+                        onClick={() => void update(label, { archived: !label.archivedAt })}
+                     >
+                        {label.archivedAt ? (
+                           <ArchiveRestore className="size-4" />
+                        ) : (
+                           <Archive className="size-4" />
+                        )}
+                     </Button>
+                     <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-8 shrink-0"
+                        aria-label={`Delete ${label.name}`}
+                        title="Delete"
+                        onClick={() => setPendingDelete(label)}
+                     >
+                        <Trash2 className="size-4" />
+                     </Button>
+                  </div>
+                  <div className="flex items-center gap-1.5 pl-[2.125rem] text-xs text-muted-foreground">
+                     {(['startDate', 'endDate'] as const).map((field) => {
+                        const saved = label[field]?.slice(0, 10) ?? '';
+                        return (
+                           <Input
+                              key={field}
+                              type="date"
+                              aria-label={`${field === 'startDate' ? 'Start' : 'End'} date of ${label.name}`}
+                              title={field === 'startDate' ? 'Start date' : 'End date'}
+                              defaultValue={saved}
+                              className="h-7 w-36 text-xs"
+                              onBlur={(event) => {
+                                 const input = event.target;
+                                 if (input.value === saved) return;
+                                 void update(label, { [field]: input.value || null }).then((ok) => {
+                                    if (!ok) input.value = saved;
+                                 });
+                              }}
+                           />
+                        );
+                     })}
+                  </div>
                </li>
             ))}
          </ul>

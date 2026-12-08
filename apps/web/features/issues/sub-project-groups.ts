@@ -4,6 +4,8 @@ export interface SubProjectGroup<T> {
    id: string;
    name: string;
    color: string;
+   startDate?: string | null;
+   endDate?: string | null;
    issues: T[];
 }
 
@@ -18,7 +20,15 @@ export interface SubProjectGroup<T> {
  * VI: hoa thường. Chỉ trả nhóm có ít nhất một issue.
  */
 export function groupBySubProject<
-   T extends { subProjectLabels?: { id: string; name: string; color: string }[] },
+   T extends {
+      subProjectLabels?: {
+         id: string;
+         name: string;
+         color: string;
+         startDate?: string | null;
+         endDate?: string | null;
+      }[];
+   },
 >(issues: T[]): SubProjectGroup<T>[] {
    const groups = new Map<string, SubProjectGroup<T>>();
    const none: SubProjectGroup<T> = {

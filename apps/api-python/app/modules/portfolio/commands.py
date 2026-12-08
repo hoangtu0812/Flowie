@@ -92,7 +92,7 @@ CREATE_MILESTONE_INSERT_PROJECT_MILESTONES = text('''INSERT INTO project_milesto
 REMOVE_MILESTONE_DELETE_PROJECT_MILESTONES = text('DELETE FROM project_milestones WHERE id = :id AND project_id = :project_id AND workspace_id = :workspace_id RETURNING id')
 
 
-CREATE_SUB_PROJECT_LABEL_INSERT_SUB_PROJECT_LABELS = text('''INSERT INTO sub_project_labels (id, project_id, name, color, created_at, updated_at) VALUES (:id, :project_id, :name, :color, :now, :now)''')
+CREATE_SUB_PROJECT_LABEL_INSERT_SUB_PROJECT_LABELS = text('''INSERT INTO sub_project_labels (id, project_id, name, color, start_date, end_date, created_at, updated_at) VALUES (:id, :project_id, :name, :color, :start_date, :end_date, :now, :now)''')
 
 
 def update_sub_project_label_update_sub_project_labels_sql(sets) -> TextClause:
