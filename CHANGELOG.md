@@ -21,8 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- AI assistants connected over MCP can now create milestones and sub projects in a project, and workspace labels, then put tasks into them. Milestones and sub projects need the same team role as on the web; labels need a workspace owner or admin.
-  VI: Trợ lý AI kết nối qua MCP giờ tạo được milestone và sub project trong dự án, cùng nhãn của workspace, rồi xếp task vào đó. Milestone và sub project cần cùng vai trò team như trên web; nhãn cần owner hoặc admin workspace.
+- AI assistants connected over MCP can now create milestones and sub projects in a project, and workspace labels, then put tasks into them. Milestones and sub projects need the same team role as on the web; labels need a workspace owner or admin. (#389)
+  VI: Trợ lý AI kết nối qua MCP giờ tạo được milestone và sub project trong dự án, cùng nhãn của workspace, rồi xếp task vào đó. Milestone và sub project cần cùng vai trò team như trên web; nhãn cần owner hoặc admin workspace. (#389)
 - Write `@Claude` and what you want in a task comment to hand the task to AI: on its open pull request the agent does what you asked and pushes to it, otherwise it implements the task with your comment in mind. Only the assignee or a workspace admin can; needs flowie-agent 0.3.0. (#388)
   VI: Viết `@Claude` kèm yêu cầu trong comment của task để giao cho AI: nếu task có pull request đang mở, agent làm theo yêu cầu và đẩy lên PR đó, không thì làm task kèm yêu cầu trong comment. Chỉ người được giao hoặc admin workspace dùng được; cần flowie-agent 0.3.0. (#388)
 - An open pull request of a task can go back to AI: **Fix conflicts** merges the latest base branch and resolves the conflicts, **Address review** makes the changes reviewers asked for. Both push to the same pull request. Available from the task's AI section and the pull request page; needs flowie-agent 0.2.0 (reinstall it). (#387)
