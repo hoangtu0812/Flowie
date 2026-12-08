@@ -178,6 +178,23 @@ async def verify_workspace_issues():
             assert project_rows[0]["team"] is None
             assert project_rows[0]["milestoneId"] is None
             assert project_rows[0]["blockedBy"] == []
+            assert project_rows[0]["subProjectLabels"] == []
+            # Sub projects reach the Timeline so it can group by them.
+            sub_project = cuid()
+            await db.execute(
+                text(
+                    """INSERT INTO sub_project_labels(id,project_id,name,color,created_at,updated_at)
+                VALUES (:id,:project,'Web','#123456',:now,:now)"""
+                ),
+                {"id": sub_project, "project": project_id, "now": now},
+            )
+            await db.execute(
+                text("INSERT INTO issue_sub_project_labels(issue_id,label_id) VALUES (:issue,:label)"),
+                {"issue": bug["id"], "label": sub_project},
+            )
+            assert (await _project_issue_rows(db, project_id, workspace, member["id"]))[0][
+                "subProjectLabels"
+            ] == [{"id": sub_project, "name": "Web", "color": "#123456"}]
             # A blocker in the project reaches the Timeline; one outside it stays hidden.
             await update_issue(
                 child["id"], UpdateIssueInput(projectId=project_id), workspace, member, db

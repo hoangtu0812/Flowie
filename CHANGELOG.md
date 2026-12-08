@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- A project's Timeline can group tasks by milestone or by sub project, besides status: pick it from **Group** in the Timeline toolbar. A task in several sub projects shows in each of them. (#390)
+  VI: Timeline của dự án nhóm được task theo milestone hoặc sub project, ngoài trạng thái: chọn ở **Group** trên thanh công cụ Timeline. Task thuộc nhiều sub project hiện ở mỗi sub project đó. (#390)
 - AI assistants connected over MCP can now create milestones and sub projects in a project, and workspace labels, then put tasks into them. Milestones and sub projects need the same team role as on the web; labels need a workspace owner or admin. (#389)
   VI: Trợ lý AI kết nối qua MCP giờ tạo được milestone và sub project trong dự án, cùng nhãn của workspace, rồi xếp task vào đó. Milestone và sub project cần cùng vai trò team như trên web; nhãn cần owner hoặc admin workspace. (#389)
 - Write `@Claude` and what you want in a task comment to hand the task to AI: on its open pull request the agent does what you asked and pushes to it, otherwise it implements the task with your comment in mind. Only the assignee or a workspace admin can; needs flowie-agent 0.3.0. (#388)

@@ -1,6 +1,13 @@
 'use client';
 
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Button } from '@/components/ui/button';
+import {
+   DropdownMenu,
+   DropdownMenuContent,
+   DropdownMenuItem,
+   DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { barGeometry, dayWidthOf, offsetFor } from '@/components/common/timeline/timeline-scale';
 import { TimelineFrame } from '@/components/common/timeline/timeline-frame';
 import { rescheduleIssue, useCanEditIssues } from '@/components/common/timeline/reschedule';
@@ -14,10 +21,29 @@ import { issueSpan } from '@/lib/issue-span';
 import { issueTree } from '@/lib/issue-tree';
 import { TimelineIssueBar } from '@/components/common/timeline/timeline-issue-bar';
 import { IssuePeekPanel } from '@/features/issues/issue-peek-panel';
+import { compareMilestones, NO_MILESTONE } from '@/features/issues/milestone-groups';
+import { groupBySubProject } from '@/features/issues/sub-project-groups';
 import type { ProjectDetailUiIssue } from './project-detail-ui-adapter';
 import { format, parseISO } from 'date-fns';
-import { ChevronRight, Milestone } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, FolderTree, Milestone } from 'lucide-react';
 import { type ReactNode, useMemo, useState } from 'react';
+
+type TimelineGrouping = 'status' | 'milestone' | 'subProject';
+
+const GROUPINGS: { id: TimelineGrouping; label: string }[] = [
+   { id: 'status', label: 'Status' },
+   { id: 'milestone', label: 'Milestone' },
+   { id: 'subProject', label: 'Sub project' },
+];
+
+type TimelineGroup = {
+   id: string;
+   name: string;
+   color: string;
+   issues: ProjectDetailUiIssue[];
+   /** Set on milestone groups so a done milestone shows violet. VI: Có ở nhóm milestone để mốc đã xong hiện màu tím. */
+   completed?: boolean;
+};
 
 function rangeLabel(issue: ProjectDetailUiIssue): string {
    const { start, end } = issueSpan(issue);
@@ -51,13 +77,16 @@ function orderedChildren(
 
 /**
  * Project "Timeline" tab: the project's issues on the same month scale the Projects timeline uses,
- * grouped by status, with sub-issues nested under their parent in the order the parent's
- * Sub-issues section shows (read only here: the order is changed in the parent issue). Members who
+ * grouped by status, milestone or sub project (top-level issues only; an issue with several sub
+ * projects shows in each of their groups), with sub-issues nested under their parent in the order
+ * the parent's Sub-issues section shows (read only here: the order is changed in the parent issue).
+ * Members who
  * may edit drag a bar to move it or its edges to change the start or end; the save sends the
  * version this screen read and the project reloads afterwards, also after a conflict.
  * VI: Tab "Timeline" của project: issue của project trên cùng thang tháng với timeline Projects,
- * VI: nhóm theo trạng thái, sub-issue lồng dưới cha theo đúng thứ tự khu Sub-issues của cha (ở đây
- * VI: chỉ xem: đổi thứ tự trong issue cha). Thành viên có quyền sửa kéo thanh để dời hoặc kéo mép
+ * VI: nhóm theo trạng thái, milestone hoặc sub project (chỉ issue cấp trên cùng; issue có nhiều sub
+ * VI: project hiện ở mỗi nhóm của nó), sub-issue lồng dưới cha theo đúng thứ tự khu Sub-issues
+ * VI: của cha (ở đây chỉ xem: đổi thứ tự trong issue cha). Thành viên có quyền sửa kéo thanh để dời hoặc kéo mép
  * VI: để đổi ngày bắt đầu/kết thúc; lần lưu gửi version màn hình đã đọc và project được tải lại
  * VI: sau đó, kể cả khi xung đột.
  */
@@ -81,6 +110,7 @@ export function ProjectIssuesTimeline({
 }) {
    const [expandedParents, setExpandedParents] = useState<Set<string>>(new Set());
    const [peekIssueId, setPeekIssueId] = useState<string | null>(null);
+   const [grouping, setGrouping] = useState<TimelineGrouping>('status');
    const canEdit = useCanEditIssues();
 
    const tree = useMemo(() => issueTree(issues), [issues]);
@@ -99,13 +129,39 @@ export function ProjectIssuesTimeline({
       [issues]
    );
 
-   const groups = useMemo(() => {
-      const byStatus = new Map<
-         string,
-         { name: string; color: string; issues: ProjectDetailUiIssue[] }
-      >();
-      for (const issue of tree.roots) {
+   const groups = useMemo((): TimelineGroup[] => {
+      const roots = [...tree.roots].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      if (grouping === 'subProject') return groupBySubProject(roots);
+      if (grouping === 'milestone') {
+         // Milestones in date order, then "No milestone"; empty groups are left out like statuses.
+         // VI: Milestone theo thứ tự ngày, rồi "No milestone"; nhóm rỗng bị bỏ như nhóm trạng thái.
+         const byMilestone = new Map<string, TimelineGroup>(
+            [...milestones].sort(compareMilestones).map((milestone) => [
+               milestone.id,
+               {
+                  id: milestone.id,
+                  name: milestone.title,
+                  color: '',
+                  issues: [],
+                  completed: Boolean(milestone.completedAt),
+               },
+            ])
+         );
+         const none: TimelineGroup = {
+            id: NO_MILESTONE,
+            name: 'No milestone',
+            color: '',
+            issues: [],
+         };
+         for (const issue of roots) {
+            (byMilestone.get(issue.milestoneId ?? '') ?? none).issues.push(issue);
+         }
+         return [...byMilestone.values(), none].filter((group) => group.issues.length > 0);
+      }
+      const byStatus = new Map<string, TimelineGroup>();
+      for (const issue of roots) {
          const group = byStatus.get(issue.status.id) ?? {
+            id: issue.status.id,
             name: issue.status.name,
             color: issue.status.color,
             issues: [],
@@ -113,11 +169,8 @@ export function ProjectIssuesTimeline({
          group.issues.push(issue);
          byStatus.set(issue.status.id, group);
       }
-      for (const group of byStatus.values()) {
-         group.issues.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-      }
       return [...byStatus.values()];
-   }, [tree]);
+   }, [tree, grouping, milestones]);
 
    const datedMilestones = milestones.filter((milestone) => milestone.targetDate);
 
@@ -229,7 +282,27 @@ export function ProjectIssuesTimeline({
                onChanged={onIssueChanged}
             />
          )}
-         <TimelineFrame className="h-full">
+         <TimelineFrame
+            className="h-full"
+            toolbarStart={
+               <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                     <Button size="xs" variant="outline" className="gap-1 mr-auto">
+                        Group: {GROUPINGS.find((option) => option.id === grouping)?.label}
+                        <ChevronDown className="size-3.5" />
+                     </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start">
+                     {GROUPINGS.map((option) => (
+                        <DropdownMenuItem key={option.id} onClick={() => setGrouping(option.id)}>
+                           {option.label}
+                           {option.id === grouping && <Check className="ml-auto size-4" />}
+                        </DropdownMenuItem>
+                     ))}
+                  </DropdownMenuContent>
+               </DropdownMenu>
+            }
+         >
             {(monthWidth) => [
                datedMilestones.length > 0 && (
                   <div
@@ -266,12 +339,26 @@ export function ProjectIssuesTimeline({
                   </div>
                ),
                ...groups.map((group) => (
-                  <div key={group.name}>
+                  <div key={group.id} role="group" aria-label={group.name}>
                      <div className="sticky left-0 flex items-center gap-2 px-4 h-8 text-xs font-medium bg-container border-y border-border/50 w-screen max-w-full">
-                        <span
-                           className="size-2 rounded-full shrink-0"
-                           style={{ backgroundColor: group.color }}
-                        />
+                        {grouping === 'milestone' ? (
+                           <Milestone
+                              className={cn(
+                                 'size-3.5 shrink-0',
+                                 group.completed ? 'text-violet-500' : 'text-muted-foreground'
+                              )}
+                           />
+                        ) : grouping === 'subProject' ? (
+                           <FolderTree
+                              className="size-3.5 shrink-0"
+                              style={{ color: group.color }}
+                           />
+                        ) : (
+                           <span
+                              className="size-2 rounded-full shrink-0"
+                              style={{ backgroundColor: group.color }}
+                           />
+                        )}
                         {group.name}
                         <span className="text-xs text-muted-foreground">{group.issues.length}</span>
                      </div>
