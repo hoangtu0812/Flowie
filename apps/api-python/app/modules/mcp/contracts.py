@@ -230,6 +230,27 @@ class CreateIssueTool(WriteInput, BugCreateFields):
     milestoneId: str | None = Field(default=None, min_length=1, max_length=100)
 
 
+class CreateMilestoneTool(WriteInput):
+    projectId: str = Field(min_length=1)
+    title: str = Field(min_length=2, max_length=160)
+    description: str | None = Field(default=None, max_length=2000)
+    targetDate: str | None = None
+    position: int | None = Field(default=None, ge=0)
+
+
+class CreateSubProjectTool(WriteInput):
+    projectId: str = Field(min_length=1)
+    name: str = Field(min_length=1, max_length=60)
+    color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
+
+
+class CreateLabelTool(WriteInput):
+    name: str = Field(min_length=1, max_length=80)
+    color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
+    description: str | None = Field(default=None, max_length=500)
+    groupId: str | None = Field(default=None, min_length=1)
+
+
 class UpdateIssueTool(VersionInput, IssueInput, BugUpdateFields):
     title: str | None = Field(default=None, min_length=2, max_length=500)
     description: str | None = Field(default=None, max_length=10000)
