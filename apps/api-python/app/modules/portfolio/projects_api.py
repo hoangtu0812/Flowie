@@ -100,6 +100,7 @@ from .queries import (
     PROJECT_ISSUE_ROWS_SELECT_ISSUE_CYCLES,
     PROJECT_ISSUE_ROWS_SELECT_ISSUE_LABELS,
     PROJECT_ISSUE_ROWS_SELECT_ISSUES,
+    PROJECT_ISSUE_ROWS_SELECT_SUB_PROJECT_LABELS,
     PROJECT_SELECT_INITIATIVE_PROJECTS,
     PROJECT_SELECT_ISSUES,
     PROJECT_SELECT_ISSUES_2,
@@ -970,9 +971,9 @@ async def project_issues(project_id: str, workspaceId: str = Query(min_length=1)
 async def _project_issue_rows(db: AsyncSession, project_id: str, workspace_id: str, user_id: str) -> list[dict[str, Any]]:
     """Every issue of a project with the relations the Project screens render.
 
-    Labels and cycles are fetched once for the whole page rather than per
-    issue, so the payload costs three queries no matter how large the project
-    grows.
+    Labels, cycles, blockers and sub projects are fetched once for the whole
+    page rather than per issue, so the query count stays fixed no matter how
+    large the project grows.
     """
 
     result = await db.execute(
@@ -992,6 +993,16 @@ async def _project_issue_rows(db: AsyncSession, project_id: str, workspace_id: s
         PROJECT_ISSUE_ROWS_SELECT_ISSUE_CYCLES,
         {'issue_ids': issue_ids},
     )
+
+    sub_projects = await db.execute(
+        PROJECT_ISSUE_ROWS_SELECT_SUB_PROJECT_LABELS,
+        {'issue_ids': issue_ids},
+    )
+    sub_project_labels: dict[str, list[dict[str, Any]]] = {}
+    for link in sub_projects.mappings().all():
+        sub_project_labels.setdefault(link['issue_id'], []).append(
+            {'id': link['id'], 'name': link['name'], 'color': link['color']}
+        )
 
     blockers = await db.execute(
         PROJECT_ISSUE_ROWS_SELECT_BLOCKERS,
@@ -1047,6 +1058,8 @@ async def _project_issue_rows(db: AsyncSession, project_id: str, workspace_id: s
             'assignee': {'id': row['assignee_id_value'], 'name': row['assignee_name'], 'avatarUrl': row['assignee_avatar_url']} if row['assignee_id_value'] else None,
             'labelLinks': label_links.get(row['id'], []),
             'cycleLinks': cycle_links.get(row['id'], []),
+            # Sub projects let the Timeline group by sub project. VI: Sub project giúp Timeline nhóm theo sub project.
+            'subProjectLabels': sub_project_labels.get(row['id'], []),
         }
         for row in rows
     ]

@@ -69,3 +69,68 @@ test('project timeline panel shows status and priority icons and redraws the bar
       await context.request.delete(`${api}/issues/${issue.id}?workspaceId=${fixture.workspace_id}`);
    }
 });
+
+// The Timeline groups top-level issues by milestone or by sub project; an issue with two sub
+// projects shows in both groups.
+// VI: Timeline nhóm issue cấp trên cùng theo milestone hoặc sub project; issue có hai sub project
+// VI: hiện ở cả hai nhóm.
+test('project timeline groups issues by milestone and by sub project', async ({
+   page,
+   context,
+}) => {
+   await page.goto('/auth/login');
+   await page.getByLabel('Email', { exact: true }).fill(fixture.email);
+   await page.getByLabel('Password', { exact: true }).fill(fixture.password);
+   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+   await expect(page).toHaveURL(new RegExp(`/${fixture.slug}/`));
+
+   const stamp = Date.now();
+   const projectApi = `${api}/projects/${fixture.projectId}`;
+   const workspaceId = fixture.workspace_id;
+   const post = async (url: string, data: object) => {
+      const response = await context.request.post(url, { data: { workspaceId, ...data } });
+      expect(response.ok(), await response.text()).toBeTruthy();
+      return (await response.json()).data as { id: string; identifier?: string };
+   };
+   const milestone = await post(`${projectApi}/milestones`, { title: `Phase ${stamp}` });
+   const web = await post(`${projectApi}/sub-project-labels`, {
+      name: `Web ${stamp}`,
+      color: '#2563eb',
+   });
+   const mobile = await post(`${projectApi}/sub-project-labels`, {
+      name: `Mobile ${stamp}`,
+      color: '#16a34a',
+   });
+   const issue = await post(`${api}/issues`, {
+      teamId: fixture.team_id,
+      projectId: fixture.projectId,
+      title: `Grouped ${stamp}`,
+      startDate: '2026-11-02',
+      targetDate: '2026-11-10',
+      milestoneId: milestone.id,
+      subProjectLabelIds: [web.id, mobile.id],
+   });
+   try {
+      await page.goto(`/${fixture.slug}/project/${fixture.projectId}/timeline`);
+      const bar = (group: string) =>
+         page
+            .getByRole('group', { name: group, exact: true })
+            .getByRole('button', { name: new RegExp(`^${issue.identifier} · `) });
+      await expect(page.getByRole('button', { name: 'Group: Status' })).toBeVisible();
+
+      await page.getByRole('button', { name: 'Group: Status' }).click();
+      await page.getByRole('menuitem', { name: 'Milestone' }).click();
+      await expect(bar(`Phase ${stamp}`)).toBeVisible();
+
+      await page.getByRole('button', { name: 'Group: Milestone' }).click();
+      await page.getByRole('menuitem', { name: 'Sub project' }).click();
+      await expect(bar(`Web ${stamp}`)).toBeVisible();
+      await expect(bar(`Mobile ${stamp}`)).toBeVisible();
+   } finally {
+      const query = `?workspaceId=${workspaceId}`;
+      await context.request.delete(`${api}/issues/${issue.id}${query}`);
+      await context.request.delete(`${projectApi}/milestones/${milestone.id}${query}`);
+      for (const label of [web, mobile])
+         await context.request.delete(`${projectApi}/sub-project-labels/${label.id}${query}`);
+   }
+});

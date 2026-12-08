@@ -221,6 +221,13 @@ PROJECT_ISSUE_ROWS_SELECT_ISSUE_LABELS = text(
 )
 
 
+PROJECT_ISSUE_ROWS_SELECT_SUB_PROJECT_LABELS = text(
+    """SELECT isl.issue_id, l.id, l.name, l.color FROM issue_sub_project_labels isl
+               JOIN sub_project_labels l ON l.id = isl.label_id
+               WHERE isl.issue_id = ANY(:issue_ids) ORDER BY lower(l.name), l.id"""
+)
+
+
 # Only BLOCKS relations between issues of the same rows, so the Timeline never learns about an
 # issue the caller cannot see. VI: Chỉ quan hệ BLOCKS giữa các issue trong cùng tập hàng, nên
 # Timeline không biết tới issue mà người gọi không được xem.

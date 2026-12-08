@@ -82,6 +82,8 @@ export type LiveProjectIssue = {
    assignee: { id: string; name: string; avatarUrl: string | null } | null;
    labelLinks: Array<{ label: { id: string; name: string; color: string } }>;
    cycleLinks: Array<{ cycle: { id: string; name: string } }>;
+   milestoneId?: string | null;
+   subProjectLabels?: Array<{ id: string; name: string; color: string }>;
 };
 
 export type LiveMilestone = {
