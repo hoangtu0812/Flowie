@@ -83,7 +83,13 @@ export type LiveProjectIssue = {
    labelLinks: Array<{ label: { id: string; name: string; color: string } }>;
    cycleLinks: Array<{ cycle: { id: string; name: string } }>;
    milestoneId?: string | null;
-   subProjectLabels?: Array<{ id: string; name: string; color: string }>;
+   subProjectLabels?: Array<{
+      id: string;
+      name: string;
+      color: string;
+      startDate?: string | null;
+      endDate?: string | null;
+   }>;
 };
 
 export type LiveMilestone = {

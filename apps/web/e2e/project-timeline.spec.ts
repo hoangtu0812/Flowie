@@ -96,6 +96,8 @@ test('project timeline groups issues by milestone and by sub project', async ({
    const web = await post(`${projectApi}/sub-project-labels`, {
       name: `Web ${stamp}`,
       color: '#2563eb',
+      startDate: '2026-11-01',
+      endDate: '2026-11-20',
    });
    const mobile = await post(`${projectApi}/sub-project-labels`, {
       name: `Mobile ${stamp}`,
@@ -125,6 +127,9 @@ test('project timeline groups issues by milestone and by sub project', async ({
       await page.getByRole('button', { name: 'Group: Milestone' }).click();
       await page.getByRole('menuitem', { name: 'Sub project' }).click();
       await expect(bar(`Web ${stamp}`)).toBeVisible();
+      await expect(
+         page.getByRole('img', { name: `Web ${stamp} schedule — Nov 1 – Nov 20` })
+      ).toBeVisible();
       await expect(bar(`Mobile ${stamp}`)).toBeVisible();
    } finally {
       const query = `?workspaceId=${workspaceId}`;

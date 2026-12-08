@@ -194,7 +194,7 @@ async def verify_workspace_issues():
             )
             assert (await _project_issue_rows(db, project_id, workspace, member["id"]))[0][
                 "subProjectLabels"
-            ] == [{"id": sub_project, "name": "Web", "color": "#123456"}]
+            ] == [{"id": sub_project, "name": "Web", "color": "#123456", "startDate": None, "endDate": None}]
             # A blocker in the project reaches the Timeline; one outside it stays hidden.
             await update_issue(
                 child["id"], UpdateIssueInput(projectId=project_id), workspace, member, db

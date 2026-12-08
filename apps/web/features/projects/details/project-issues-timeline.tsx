@@ -43,7 +43,36 @@ type TimelineGroup = {
    issues: ProjectDetailUiIssue[];
    /** Set on milestone groups so a done milestone shows violet. VI: Có ở nhóm milestone để mốc đã xong hiện màu tím. */
    completed?: boolean;
+   /** Sub project schedule, drawn as a bar under its group header. VI: Lịch sub project, vẽ thành thanh dưới tiêu đề nhóm. */
+   startDate?: string | null;
+   endDate?: string | null;
 };
+
+/** Bar of a dated sub project group; an end date alone draws a one-day bar. VI: Thanh của nhóm sub project có ngày; chỉ có ngày kết thúc thì vẽ thanh một ngày. */
+function GroupScheduleRow({ group, monthWidth }: { group: TimelineGroup; monthWidth: number }) {
+   const end = group.endDate?.slice(0, 10) ?? null;
+   const start = group.startDate?.slice(0, 10) ?? end;
+   if (!start) return null;
+   const { left, width } = barGeometry(start, end, monthWidth);
+   const range = [start, end]
+      .filter((day, index, days): day is string => Boolean(day) && days.indexOf(day) === index)
+      .map((day) => format(parseISO(day), 'MMM d'))
+      .join(' – ');
+   return (
+      <div className="relative h-6 flex items-center">
+         <div
+            role="img"
+            aria-label={`${group.name} schedule — ${range}`}
+            title={`${group.name} — ${range}`}
+            className={cn('absolute h-2 rounded-full opacity-80', !end && 'opacity-40')}
+            style={{ left, width, backgroundColor: group.color }}
+         />
+         <div className="sticky left-0 z-10 flex items-center w-56 shrink-0 pl-9 pr-4 h-6 bg-container/95 backdrop-blur-sm text-[11px] text-muted-foreground border-r border-border/40">
+            {range}
+         </div>
+      </div>
+   );
+}
 
 function rangeLabel(issue: ProjectDetailUiIssue): string {
    const { start, end } = issueSpan(issue);
@@ -363,6 +392,9 @@ export function ProjectIssuesTimeline({
                         <span className="text-xs text-muted-foreground">{group.issues.length}</span>
                      </div>
                      <div className="py-1">
+                        {grouping === 'subProject' && (
+                           <GroupScheduleRow group={group} monthWidth={monthWidth} />
+                        )}
                         {group.issues.map((issue) =>
                            renderBranch(issue, 0, issue.subIssueSort ?? 'manual', monthWidth)
                         )}
