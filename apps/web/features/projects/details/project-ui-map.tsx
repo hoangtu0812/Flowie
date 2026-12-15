@@ -1,17 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-   LayoutGrid,
-   Maximize2,
-   MessageSquare,
-   Minus,
-   Play,
-   Plus,
-   RefreshCw,
-   Route,
-} from 'lucide-react';
-import { useParams, useRouter } from 'next/navigation';
+import { LayoutGrid, Maximize2, MessageSquare, Minus, Play, Plus, Route } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -24,7 +14,6 @@ import {
    DropdownMenuItem,
    DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { refreshUiMapInSandbox, sandboxEnabled, type SandboxAgent } from '@/lib/sandbox';
 import { responseData } from '@/lib/http';
 import { areas, connections, groups, tidy } from '@/lib/ui-map-layout';
 import { cn } from '@/lib/utils';
@@ -159,13 +148,6 @@ export default function ProjectUiMap({ projectId }: { projectId: string }) {
    const [flowKey, setFlowKey] = useState<string | null>(null);
    const [playing, setPlaying] = useState<Playing | null>(null);
    const flow = flows.find((f) => f.key === flowKey);
-   const [sandbox, setSandbox] = useState(false);
-   const { orgId } = useParams<{ orgId: string }>();
-   const router = useRouter();
-
-   useEffect(() => {
-      void sandboxEnabled().then(setSandbox);
-   }, []);
 
    // Lays the cards out on a compact grid, one row per page group, and saves the positions.
    // VI: Xếp các thẻ thành lưới gọn, mỗi nhóm trang một hàng, và lưu vị trí.
@@ -190,20 +172,6 @@ export default function ProjectUiMap({ projectId }: { projectId: string }) {
             });
       } catch (error) {
          toast.error((error as Error).message);
-      }
-   };
-
-   // The agent reads the repository in the caller's sandbox and writes the kit and screens as them.
-   // VI: Agent đọc repository trong sandbox của người gọi và ghi kit, màn hình thay họ.
-   const updateFromCode = async (agent: SandboxAgent) => {
-      if (!workspaceId || !repositoryId) return;
-      const pending = toast.loading('Starting the sandbox…');
-      try {
-         const session = await refreshUiMapInSandbox(workspaceId, repositoryId, agent);
-         toast.dismiss(pending);
-         router.push(`/${orgId}/sandbox?session=${encodeURIComponent(session)}`);
-      } catch (error) {
-         toast.error((error as Error).message, { id: pending });
       }
    };
 
@@ -318,24 +286,6 @@ export default function ProjectUiMap({ projectId }: { projectId: string }) {
                <LayoutGrid className="size-4" aria-hidden />
                Tidy up
             </Button>
-            {sandbox && (
-               <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                     <Button size="sm" variant="ghost">
-                        <RefreshCw className="size-4" aria-hidden />
-                        Update from code
-                     </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                     <DropdownMenuItem onSelect={() => void updateFromCode('claude')}>
-                        With Claude Code
-                     </DropdownMenuItem>
-                     <DropdownMenuItem onSelect={() => void updateFromCode('codex')}>
-                        With Codex
-                     </DropdownMenuItem>
-                  </DropdownMenuContent>
-               </DropdownMenu>
-            )}
             <Button size="sm" variant="ghost" onClick={() => setKitOpen(true)}>
                Design kit {kitVersion > 0 && <Badge variant="outline">v{kitVersion}</Badge>}
             </Button>

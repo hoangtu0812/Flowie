@@ -110,25 +110,6 @@ class Settings:
     # host này qua HTTP hoặc HTTPS; mọi host khác phải là API HTTPS chính thức của provider.
     # Để trống thì giữ nguyên bảo vệ SSRF chỉ cho phép host chính thức.
     agent_provider_allowed_hosts: tuple[str, ...] = ()
-    # Personal coding sandboxes (docs/sandbox.md). Only the lowercase emails in
-    # sandbox_users may start one or open its terminal; empty turns the feature off.
-    # The token is the sandbox-manager's bearer token, which also derives each
-    # sandbox's terminal token, so it never leaves the server side.
-    # VI: Sandbox lập trình cá nhân (docs/sandbox.md). Chỉ email (chữ thường) trong
-    # VI: sandbox_users được khởi động sandbox hay mở terminal của nó; để trống là tắt.
-    # VI: Token là bearer token của sandbox-manager, cũng dùng để suy ra token terminal của
-    # VI: từng sandbox, nên không bao giờ rời phía server.
-    sandbox_users: tuple[str, ...] = ()
-    sandbox_manager_url: str = 'http://circle-sandbox-manager:4100'
-    sandbox_manager_token: str = ''
-    # A running sandbox with no terminal input or output for this long is stopped; 0 never stops.
-    # VI: Sandbox đang chạy không có nhập hay output terminal trong ngần này phút thì bị dừng; 0 là không bao giờ.
-    sandbox_idle_minutes: int = 60
-    # Flowie's MCP server as a sandbox reaches it: the API's name on the sandbox network,
-    # through the one port the host firewall opens (docs/sandbox.md).
-    # VI: MCP server của Flowie theo cách sandbox gọi tới: tên của API trên mạng sandbox,
-    # VI: qua đúng một cổng mà firewall của host mở (docs/sandbox.md).
-    sandbox_mcp_url: str = 'http://circle-api:4000/mcp/'
     # The ui-renderer service that turns UI Map screens into PNGs (DTD-1128); empty turns it off.
     # VI: Service ui-renderer chuyển màn hình UI Map thành PNG (DTD-1128); rỗng là tắt.
     ui_renderer_url: str = ''
@@ -195,11 +176,6 @@ class Settings:
             mcp_max_result_bytes=max(1024, min(1048576, int(getenv('MCP_MAX_RESULT_BYTES', '262144')))),
             mcp_max_idempotency_keys=max(100,min(100000,int(getenv('MCP_MAX_IDEMPOTENCY_KEYS','10000')))),
             api_public_url=getenv('API_PUBLIC_URL', 'http://localhost:4000/api/v1').rstrip('/'),
-            sandbox_users=_origins(getenv('SANDBOX_USERS', '').lower()),
-            sandbox_manager_url=getenv('SANDBOX_MANAGER_URL', 'http://circle-sandbox-manager:4100').rstrip('/'),
-            sandbox_manager_token=getenv('SANDBOX_MANAGER_TOKEN', ''),
-            sandbox_idle_minutes=int(getenv('SANDBOX_IDLE_MINUTES', '60')),
-            sandbox_mcp_url=getenv('SANDBOX_MCP_URL', 'http://circle-api:4000/mcp/'),
             ui_renderer_url=getenv('UI_RENDERER_URL', '').rstrip('/'),
             ui_renderer_token=getenv('UI_RENDERER_TOKEN', ''),
         )

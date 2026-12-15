@@ -120,11 +120,6 @@ services:
          MCP_TOOL_TIMEOUT_SECONDS: ${MCP_TOOL_TIMEOUT_SECONDS:-30}
          MCP_MAX_RESULT_BYTES: ${MCP_MAX_RESULT_BYTES:-262144}
          MCP_MAX_IDEMPOTENCY_KEYS: ${MCP_MAX_IDEMPOTENCY_KEYS:-10000}
-         # Personal coding sandboxes (docs/sandbox.md); empty SANDBOX_USERS keeps them off.
-         # VI: Sandbox lập trình cá nhân (docs/sandbox.md); SANDBOX_USERS rỗng là tắt.
-         SANDBOX_USERS: ${SANDBOX_USERS:-}
-         SANDBOX_MANAGER_TOKEN: ${SANDBOX_MANAGER_TOKEN:-}
-         SANDBOX_IDLE_MINUTES: ${SANDBOX_IDLE_MINUTES:-60}
          UI_RENDERER_URL: ${UI_RENDERER_URL:-http://circle-ui-renderer:8090}
          UI_RENDERER_TOKEN: ${UI_RENDERER_TOKEN:-}
       ports:
@@ -133,16 +128,6 @@ services:
       # VI: Bộ cài Flowie Desktop, chép vào bằng tay (docs/release-process.md).
       volumes:
          - ./desktop-releases:/srv/desktop-releases:ro
-      # The API reaches each sandbox's ttyd by container name on the sandbox
-      # network. Its fixed address sits below the range handed to sandboxes, so
-      # no sandbox can ever hold the one address the firewall lets through.
-      # VI: API gọi ttyd của từng sandbox theo tên container trên mạng sandbox. Địa chỉ
-      # VI: cố định của nó nằm dưới dải cấp cho sandbox, nên không sandbox nào có được
-      # VI: địa chỉ duy nhất mà firewall cho qua.
-      networks:
-         default: {}
-         sandbox:
-            ipv4_address: ${SANDBOX_API_IP:-172.31.250.2}
       depends_on:
          postgres:
             condition: service_healthy
@@ -191,40 +176,6 @@ services:
          api:
             condition: service_started
 
-   # Creates and stops the per-user coding sandboxes (docs/sandbox.md). It is
-   # the only service given the Docker socket, publishes no port and stays on
-   # the default network, which the sandboxes are never attached to. It refuses
-   # to start without a SANDBOX_MANAGER_TOKEN of at least 32 characters, and
-   # without SANDBOX_DOCKER_GID (the group of /var/run/docker.sock on the host)
-   # the container cannot be created at all.
-   # VI: Tạo và dừng sandbox lập trình của từng người (docs/sandbox.md). Đây là
-   # VI: service duy nhất được cấp Docker socket, không mở cổng nào và chỉ ở mạng
-   # VI: default, mạng mà sandbox không bao giờ được gắn vào. Nó từ chối khởi động khi
-   # VI: thiếu SANDBOX_MANAGER_TOKEN dài ít nhất 32 ký tự, và khi thiếu
-   # VI: SANDBOX_DOCKER_GID (group của /var/run/docker.sock trên host) thì container
-   # VI: không tạo được.
-   sandbox-manager:
-      profiles: ['sandbox']
-      pull_policy: never
-      build:
-         context: .
-         dockerfile: infrastructure/docker/python-api.Dockerfile
-         args:
-            PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
-      container_name: circle-sandbox-manager
-      restart: unless-stopped
-      command: ['python', '-m', 'app.sandbox_manager']
-      group_add:
-         - '${SANDBOX_DOCKER_GID:-docker}'
-      environment:
-         SANDBOX_MANAGER_TOKEN: ${SANDBOX_MANAGER_TOKEN:-}
-         SANDBOX_IMAGE: ${SANDBOX_IMAGE:-flowie-sandbox:latest}
-         SANDBOX_CPUS: ${SANDBOX_CPUS:-1}
-         SANDBOX_MEMORY_MB: ${SANDBOX_MEMORY_MB:-2048}
-         SANDBOX_PIDS: ${SANDBOX_PIDS:-512}
-      volumes:
-         - /var/run/docker.sock:/var/run/docker.sock
-
 networks:
    default:
       driver: bridge
@@ -236,20 +187,6 @@ networks:
          # daemon-wide setting does not reach a Compose network, so it is
          # declared here as well.
          com.docker.network.driver.mtu: ${DOCKER_NETWORK_MTU:-1400}
-   # Per-user sandboxes (docs/sandbox.md). The bridge name is fixed because the
-   # host firewall (infrastructure/sandbox/sandbox-firewall.sh) matches it.
-   # VI: Sandbox của từng người (docs/sandbox.md). Tên bridge cố định vì firewall của
-   # VI: host (infrastructure/sandbox/sandbox-firewall.sh) khớp theo nó.
-   sandbox:
-      name: flowie-sandbox
-      driver: bridge
-      driver_opts:
-         com.docker.network.bridge.name: flowie-sbx0
-         com.docker.network.driver.mtu: ${DOCKER_NETWORK_MTU:-1400}
-      ipam:
-         config:
-            - subnet: ${SANDBOX_SUBNET:-172.31.250.0/24}
-              ip_range: ${SANDBOX_IP_RANGE:-172.31.250.128/25}
 
 volumes:
    postgres_data:
