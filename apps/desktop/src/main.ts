@@ -17,6 +17,7 @@ import {
    type WebContents,
 } from 'electron';
 import { hasFlowieOrigin, isFlowiePage, isSignInPage, linkedPage, opensOutside } from './addresses';
+import { openFindBar } from './find';
 import { cancelRestart, versionItem, watchUpdates } from './updates';
 
 // Installed copies always open the real server: an environment variable on someone's machine must
@@ -289,10 +290,11 @@ function openMainWindow() {
 
 function buildMenu() {
    const onPage =
-      (act: (contents: WebContents) => void) => (_item: unknown, window?: BaseWindow) => {
+      (act: (contents: WebContents, window: BaseWindow) => void) =>
+      (_item: unknown, window?: BaseWindow) => {
          const view = window?.contentView.children[0];
-         if (window instanceof BrowserWindow) act(window.webContents);
-         else if (view instanceof WebContentsView) act(view.webContents);
+         if (window instanceof BrowserWindow) act(window.webContents, window);
+         else if (window && view instanceof WebContentsView) act(view.webContents, window);
       };
    const mac = process.platform === 'darwin';
    return Menu.buildFromTemplate([
@@ -315,6 +317,17 @@ function buildMenu() {
                label: 'Reload',
                accelerator: 'CmdOrCtrl+R',
                click: onPage((contents) => contents.reload()),
+            },
+            { type: 'separator' },
+            {
+               label: 'Find in Page',
+               accelerator: 'CmdOrCtrl+F',
+               click: onPage((contents, window) => openFindBar(window, contents)),
+            },
+            {
+               label: 'Print…',
+               accelerator: 'CmdOrCtrl+P',
+               click: onPage((contents) => contents.print()),
             },
             { type: 'separator' },
             { role: 'resetZoom' },

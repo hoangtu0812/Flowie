@@ -21,6 +21,10 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop 0.4.0 can find text in the page with Ctrl+F (Cmd+F on a Mac) and print with Ctrl+P (Cmd+P). (DTD-1644, #413)
+  VI: Flowie Desktop 0.4.0 tìm được chữ trong trang bằng Ctrl+F (Cmd+F trên Mac) và in bằng Ctrl+P (Cmd+P). (DTD-1644, #413)
+- Printing a document, in a browser or in the app, now gives all of its pages without the menus around it, with black text in a dark theme and each diagram on one page. It used to stop after the first screen. (DTD-1644, #413)
+  VI: In tài liệu, trong trình duyệt hay trong app, giờ ra đủ mọi trang và không kèm menu xung quanh; giao diện tối vẫn in chữ đen, mỗi sơ đồ nằm gọn trong một trang. Trước đây chỉ in được màn hình đầu. (DTD-1644, #413)
 - Flowie Desktop 0.3.0 has a right-click menu to cut, copy and paste, copy a link or image, and pick a spelling suggestion, as browsers do. (DTD-1630, #412)
   VI: Flowie Desktop 0.3.0 có menu chuột phải để cắt, sao chép, dán, sao chép link hoặc ảnh, và chọn gợi ý chính tả, như trình duyệt. (DTD-1630, #412)
 - Flowie Desktop 0.2.0 looks for new versions when it starts and every four hours. On Windows it downloads them and installs when you restart from the notification or tray menu, or when you quit; on Mac it opens the download. The tray menu shows the version. Copies of 0.1.0 must be updated by hand once. The server offers versions from the new `desktop-releases/` folder: rebuild `api`, then follow `docs/release-process.md`. No migration. (DTD-1629, #411)

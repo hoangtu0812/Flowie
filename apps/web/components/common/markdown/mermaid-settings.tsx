@@ -131,7 +131,12 @@ export function MermaidSettings({ busy }: { busy: boolean }) {
          }}
       >
          <PopoverTrigger asChild>
-            <Button size="sm" icon={<Settings2 />} label={tx('Mermaid Settings')} />
+            <Button
+               size="sm"
+               icon={<Settings2 />}
+               label={tx('Mermaid Settings')}
+               className="print:hidden"
+            />
          </PopoverTrigger>
          <PopoverContent align="start" aria-labelledby={titleId} className="w-72 max-w-full">
             <VStack gap={4}>

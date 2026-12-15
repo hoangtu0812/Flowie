@@ -311,3 +311,50 @@ input[type='search'] {
 ::highlight(document-comment) {
    background-color: rgb(250 204 21 / 0.35);
 }
+
+/* Printing shows only the innermost [data-print-area]. On screen it sits inside frames as tall as the
+ * window, which would cut the print after one page.
+ * VI: Bản in chỉ có [data-print-area] trong cùng. Trên màn hình nó nằm trong các khung cao bằng cửa sổ,
+ * khiến bản in bị cắt sau một trang. */
+@media print {
+   :has([data-print-area]),
+   [data-print-area] {
+      display: block !important;
+      position: static !important;
+      height: auto !important;
+      overflow: visible !important;
+   }
+
+   :has([data-print-area]) > :not([data-print-area], :has([data-print-area])) {
+      display: none !important;
+   }
+
+   /* Backgrounds are not printed, so a dark theme would leave pale text on white paper.
+    * VI: Nền không được in, nên giao diện tối sẽ để lại chữ nhạt trên giấy trắng. */
+   .dark [data-print-area] * {
+      color: #000 !important;
+   }
+
+   [data-print-area] pre {
+      white-space: pre-wrap;
+   }
+
+   /* A picture keeps to one page, without its zoom controls.
+    * VI: Mỗi hình nằm gọn trong một trang, không kèm các nút thu phóng. */
+   [data-media-expanded] {
+      display: block !important;
+      break-inside: avoid;
+   }
+
+   [data-media-expanded] svg[role='img'] {
+      width: 100%;
+      max-width: 100%;
+      height: auto;
+      max-height: 90vh;
+   }
+
+   [data-media-toolbar],
+   [data-media-scroll] + * {
+      display: none !important;
+   }
+}
