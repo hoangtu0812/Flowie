@@ -50,6 +50,8 @@ interface DisplaySettingsState {
    columnSorts: ColumnSort[];
    toggleColumnSort: (key: ColumnSortKey, additive: boolean) => void;
    grouping: GroupingKey;
+   /** Second level inside each group, List view only. VI: Cấp nhóm thứ hai trong mỗi nhóm, chỉ ở List. */
+   subGrouping: GroupingKey;
    ordering: OrderingKey;
    orderCompletedByRecency: boolean;
    completedIssues: CompletedIssuesFilter;
@@ -66,6 +68,7 @@ interface DisplaySettingsState {
    displayProperties: Record<DisplayPropertyKey, boolean>;
 
    setGrouping: (grouping: GroupingKey) => void;
+   setSubGrouping: (grouping: GroupingKey) => void;
    setOrdering: (ordering: OrderingKey) => void;
    setOrderCompletedByRecency: (value: boolean) => void;
    setCompletedIssues: (value: CompletedIssuesFilter) => void;
@@ -77,6 +80,7 @@ interface DisplaySettingsState {
 const DEFAULTS = {
    columnSorts: [] as ColumnSort[],
    grouping: 'status' as GroupingKey,
+   subGrouping: 'none' as GroupingKey,
    ordering: 'priority' as OrderingKey,
    orderCompletedByRecency: false,
    completedIssues: 'all' as CompletedIssuesFilter,
@@ -102,7 +106,14 @@ export const useDisplaySettingsStore = create<DisplaySettingsState>()(
                columnSorts: toggleColumnSort(state.columnSorts ?? [], key, additive),
             })),
 
-         setGrouping: (grouping) => set({ grouping }),
+         // Sub-grouping by the same key as the grouping would only repeat it, so it is dropped.
+         // VI: Sub-grouping trùng với grouping chỉ lặp lại nên được bỏ.
+         setGrouping: (grouping) =>
+            set((state) => ({
+               grouping,
+               subGrouping: state.subGrouping === grouping ? 'none' : state.subGrouping,
+            })),
+         setSubGrouping: (subGrouping) => set({ subGrouping }),
          setOrdering: (ordering) => set({ ordering }),
          setOrderCompletedByRecency: (orderCompletedByRecency) => set({ orderCompletedByRecency }),
          setCompletedIssues: (completedIssues) => set({ completedIssues }),

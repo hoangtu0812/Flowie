@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Display has a working Sub-grouping option: in the List view each group is split again by Status, Assignee, Priority, Project, Sub project or Milestone under small sub-headers. It is saved with the other display settings, is ignored on the Board, and turns off manual reordering while it is on. Rebuild `web` only. (DTD-1234)
+  VI: Display có Sub-grouping hoạt động: ở dạng List mỗi nhóm được chia tiếp theo Status, Assignee, Priority, Project, Sub project hoặc Milestone dưới tiêu đề nhỏ. Được lưu cùng các thiết lập hiển thị khác, bị bỏ qua ở Board và tắt kéo thả thủ công khi đang bật. Chỉ cần build lại `web`. (DTD-1234)
 - In the issue list and the sub-issue list, the issue ID is framed by type: Epic purple with gold sparkles, Bug red, Task plain. Rebuild `web` and `api`. (DTD-1620)
   VI: Ở danh sách issue và sub-issue, mã issue có khung theo loại: Epic khung tím kèm sao vàng, Bug khung đỏ, Task thường không khung. Cần build lại `web` và `api`. (DTD-1620)
 - Sub projects can have a start and an end date, set in Project settings next to each sub project. When the Timeline is grouped by sub project, a dated sub project shows its span as a bar under its name. (#391)

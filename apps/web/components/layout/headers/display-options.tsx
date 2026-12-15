@@ -59,12 +59,14 @@ export function DisplayOptions() {
    const { viewType, setViewType } = useViewStore();
    const {
       grouping,
+      subGrouping,
       ordering,
       orderCompletedByRecency,
       completedIssues,
       showSubIssues,
       showEmptyGroups,
       setGrouping,
+      setSubGrouping,
       setOrdering,
       setOrderCompletedByRecency,
       setCompletedIssues,
@@ -75,6 +77,7 @@ export function DisplayOptions() {
 
    const isDefault =
       grouping === 'status' &&
+      subGrouping === 'none' &&
       ordering === 'priority' &&
       completedIssues === 'all' &&
       !showEmptyGroups;
@@ -143,14 +146,20 @@ export function DisplayOptions() {
 
                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs text-muted-foreground pl-5">Sub-grouping</span>
-                  <Select value="none" disabled>
+                  <Select
+                     value={subGrouping}
+                     disabled={viewType !== 'list' || grouping === 'none'}
+                     onValueChange={(v) => setSubGrouping(v as GroupingKey)}
+                  >
                      <SelectTrigger className="h-7 w-36 text-xs">
                         <SelectValue placeholder="No grouping" />
                      </SelectTrigger>
                      <SelectContent>
-                        <SelectItem value="none" className="text-xs">
-                           No grouping
-                        </SelectItem>
+                        {GROUPINGS.filter((option) => option.value !== grouping).map((option) => (
+                           <SelectItem key={option.value} value={option.value} className="text-xs">
+                              {option.label}
+                           </SelectItem>
+                        ))}
                      </SelectContent>
                   </Select>
                </div>
