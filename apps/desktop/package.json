@@ -1,7 +1,7 @@
 {
    "name": "@flowie/desktop",
    "productName": "Flowie",
-   "version": "0.1.0",
+   "version": "0.2.0",
    "description": "Flowie Desktop",
    "author": "BSR",
    "private": true,
@@ -17,5 +17,8 @@
       "electron": "45.7.0",
       "electron-builder": "26.18.0",
       "typescript": "^5.8.3"
+   },
+   "dependencies": {
+      "electron-updater": "6.8.11"
    }
 }

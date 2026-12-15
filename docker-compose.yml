@@ -129,6 +129,10 @@ services:
          UI_RENDERER_TOKEN: ${UI_RENDERER_TOKEN:-}
       ports:
          - '${API_PORT:-4000}:4000'
+      # Flowie Desktop installers, put there by hand (docs/release-process.md).
+      # VI: Bộ cài Flowie Desktop, chép vào bằng tay (docs/release-process.md).
+      volumes:
+         - ./desktop-releases:/srv/desktop-releases:ro
       # The API reaches each sandbox's ttyd by container name on the sandbox
       # network. Its fixed address sits below the range handed to sandboxes, so
       # no sandbox can ever hold the one address the firewall lets through.

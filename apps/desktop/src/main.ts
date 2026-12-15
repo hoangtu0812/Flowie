@@ -15,6 +15,7 @@ import {
    type WebContents,
 } from 'electron';
 import { hasFlowieOrigin, isFlowiePage, isSignInPage, linkedPage, opensOutside } from './addresses';
+import { cancelRestart, versionItem, watchUpdates } from './updates';
 
 // Installed copies always open the real server: an environment variable on someone's machine must
 // not be able to point the app at a look-alike sign-in page.
@@ -109,6 +110,7 @@ function buildTrayMenu() {
          click: ({ checked }) => app.setLoginItemSettings({ openAtLogin: checked }),
       },
       { type: 'separator' },
+      versionItem(),
       { label: 'Thoát / Quit', click: () => app.quit() },
    ]);
 }
@@ -183,7 +185,10 @@ function guardPage(contents: WebContents) {
          cancelId: 1,
       });
       if (choice === 0) event.preventDefault();
-      else quitting = false;
+      else {
+         quitting = false;
+         cancelRestart();
+      }
    });
 
    contents.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
@@ -325,6 +330,7 @@ if (app.requestSingleInstanceLock()) {
       Menu.setApplicationMenu(buildMenu());
       createTray();
       openMainWindow();
+      watchUpdates(FLOWIE);
       app.on('second-instance', (_event, args) => openLink(linkIn(args)));
       app.on('activate', showMainWindow);
    });

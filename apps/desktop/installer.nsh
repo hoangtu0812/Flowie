@@ -9,11 +9,14 @@
    WriteRegStr HKCU "Software\Classes\flowie\shell\open\command" "" '"$appExe" -- "%1"'
 !macroend
 
-; An update also runs the old uninstaller, and must keep the person's choice to start at login.
-; VI: Khi cập nhật, bộ gỡ cũ cũng chạy, và phải giữ lựa chọn tự khởi động của người dùng.
+; An update also runs the old uninstaller, and must keep the person's choice to start at login. The
+; folder holds downloaded installers.
+; VI: Khi cập nhật, bộ gỡ cũ cũng chạy, và phải giữ lựa chọn tự khởi động của người dùng. Thư mục này
+; VI: chứa các bộ cài đã tải.
 !macro customUnInstall
    ${ifNot} ${isUpdated}
       DeleteRegKey HKCU "Software\Classes\flowie"
+      RMDir /r "$LOCALAPPDATA\@flowiedesktop-updater"
       DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APP_ID}"
       DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${APP_ID}"
    ${endIf}

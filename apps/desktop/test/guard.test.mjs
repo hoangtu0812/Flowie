@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
+import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
@@ -371,6 +372,51 @@ test('a flowie:// link opens in the running app, even from the tray', async () =
       assert.equal(await visible(), true, system);
       assert.deepEqual(await opened(), [], system);
    }
+});
+
+test('a new version waits for the person, and unsaved changes stop the restart', async () => {
+   await home();
+   assert.equal((await trayMenu('Version')).enabled, false);
+   const mac = process.platform === 'darwin';
+   const installed = join(profile, 'installed');
+   await app.evaluate(
+      ({ dialog, Notification }, { mac, installed, updater }) => {
+         const require = process.mainModule.require;
+         const { autoUpdater } = require(updater);
+         autoUpdater.quitAndInstall = (...args) =>
+            require('node:fs').writeFileSync(installed, JSON.stringify(args));
+         globalThis.notices = 0;
+         Notification.prototype.show = () => void (globalThis.notices += 1);
+         dialog.showMessageBoxSync = () => 1;
+         const info = { version: '9.9.9', files: [{ url: 'Flowie-9.9.9-mac-arm64.dmg' }] };
+         for (let check = 0; check < 2; check += 1) {
+            autoUpdater.emit(mac ? 'update-available' : 'update-downloaded', info);
+         }
+      },
+      { mac, installed, updater: join(APP, 'node_modules', 'electron-updater') }
+   );
+   assert.equal(await app.evaluate(() => globalThis.notices), 1);
+
+   if (mac) {
+      await trayMenu('Update to 9.9.9');
+      assert.deepEqual(await opened(), [`${FLOWIE}/api/v1/desktop/Flowie-9.9.9-mac-arm64.dmg`]);
+      return;
+   }
+   await page.evaluate(() =>
+      window.addEventListener('beforeunload', (event) => event.preventDefault())
+   );
+   await page.mouse.click(5, 400);
+   await trayMenu('Update to 9.9.9');
+   await settle();
+   assert.equal(await windows(), 1);
+   assert.equal(existsSync(installed), false);
+
+   await app.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 0));
+   const exited = once(app.process(), 'exit');
+   await trayMenu('Update to 9.9.9').catch(() => {});
+   await exited;
+   assert.deepEqual(JSON.parse(await readFile(installed, 'utf8')), [true, true]);
+   await launch();
 });
 
 test('unsaved changes are asked about, and the window reopens where it was', async () => {
