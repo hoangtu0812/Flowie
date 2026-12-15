@@ -185,6 +185,7 @@ test('nothing Flowie sends reaches the pane, even with the app inside its page',
       ['task-bounds', { x: 0, y: 0, width: 800, height: 600 }],
       ['task-close'],
       ['task-out'],
+      ['summary', { repositories: [] }],
    ];
    const answers = await page.evaluate(async (channels) => {
       const results = [];

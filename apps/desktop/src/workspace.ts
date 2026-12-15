@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -70,6 +71,29 @@ let taskView: WebContentsView | undefined;
 let taskBounds: Rectangle | undefined;
 let taskShown = false;
 
+// The person wants the workspace shown. It sits on the content area the Flowie page reports (CSS
+// pixels of the page): unknown while the page has never reported, as an older website never does, and
+// then the workspace covers the whole window as it used to; null while something of the page, such as
+// a dialog, must stay uncovered.
+// VI: Người dùng muốn workspace hiện ra. Nó nằm trên vùng nội dung mà trang Flowie báo (pixel CSS của
+// VI: trang): chưa biết khi trang chưa từng báo, như website cũ, và khi đó workspace phủ cả cửa sổ như
+// VI: trước; null khi có thứ gì của trang, như hộp thoại, không được bị che.
+let paneOpen = false;
+let content: Rectangle | null | undefined;
+
+// Home shows the pane's own tree of projects; focus shows one workspace, whose tree is in the sidebar.
+// VI: Chế độ nhà hiện cây dự án của pane; chế độ tập trung chỉ hiện một workspace, cây đã có ở sidebar.
+let mode: 'home' | 'focus' = 'home';
+
+// The last tree the pane drew. The Flowie page sees it without any folder: each workspace is named by
+// an id made here, which is the only thing the page can send back.
+// VI: Cây mà pane vẽ gần nhất. Trang Flowie thấy cây này mà không có thư mục nào: mỗi workspace mang một
+// VI: id tạo ở đây, và đó là thứ duy nhất trang gửi lại được.
+let drawnTree: unknown;
+const ids = new Map<string, string>();
+const paths = new Map<string, string>();
+const STATES = new Set(['blocked', 'turn', 'error', 'working', 'done', 'idle', 'open', 'stopped']);
+
 // The running terminals, by the number the pane gave each, with the workspace they are in.
 // VI: Các terminal đang chạy, theo số mà pane đặt cho từng cái, kèm workspace của chúng.
 const terminals = new Map<string, { process: UtilityProcess; path: string }>();
@@ -93,8 +117,10 @@ export function lockPane(contents: WebContents) {
    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
 }
 
-// The window shows either the Flowie page or the workspace. The one out of sight goes on.
-// VI: Cửa sổ hiện trang Flowie hoặc workspace. Bên không hiện vẫn tiếp tục chạy.
+// The workspace lies on the content area of the Flowie page, beside its sidebar. The one out of sight
+// goes on.
+// VI: Workspace nằm trên vùng nội dung của trang Flowie, cạnh sidebar của trang. Bên không hiện vẫn
+// VI: tiếp tục chạy.
 export function attachWorkspace(
    mainWindow: BaseWindow,
    mainPage: WebContentsView,
@@ -120,35 +146,57 @@ export function attachWorkspace(
    // VI: Cửa sổ vừa mở lại nhận bàn phím, nhưng bên trong thì chưa có gì nhận cho tới khi được yêu cầu.
    page.webContents.on('focus', () => (active = page));
    window.on('focus', () => active.webContents.focus());
+   // A page just loaded has not said where its content is, and may be an older website.
+   // VI: Trang vừa tải chưa báo vùng nội dung ở đâu, và có thể là website cũ.
+   page.webContents.on('did-navigate', () => {
+      content = undefined;
+      showViews();
+   });
    page.webContents.once('destroyed', () => {
       pane?.webContents.close();
       taskView?.webContents.close();
    });
 }
 
-export const workspaceIsOpen = () => !!pane?.getVisible();
+export const workspaceIsOpen = () => paneOpen;
 
 export function toggleWorkspace() {
-   if (!signedIn) return;
-   pane ??= createPane();
-   const open = !pane.getVisible();
-   // Again on top: the find bar of the page may have come later.
-   // VI: Đưa lên trên cùng: ô tìm của trang có thể được tạo sau.
-   if (open) window.contentView.addChildView(pane);
-   // The task page sits on the pane, so it comes up after it.
-   // VI: Trang task nằm trên pane, nên được đưa lên sau pane.
-   if (open && taskView) window.contentView.addChildView(taskView);
-   pane.setVisible(open);
-   page.setVisible(!open);
-   layOut();
-   placeTask();
-   active = open ? pane : page;
-   active.webContents.focus();
-   if (open) pane.webContents.send('opened');
+   if (signedIn) setOpen(!paneOpen, 'home');
 }
 
 export function showFlowie() {
-   if (workspaceIsOpen()) toggleWorkspace();
+   if (paneOpen) setOpen(false);
+}
+
+function setOpen(open: boolean, wanted?: typeof mode) {
+   pane ??= createPane();
+   const opening = open && !paneOpen;
+   if (opening) {
+      // Again on top: the find bar of the page may have come later, and the task page sits on the pane.
+      // VI: Đưa lên trên cùng: ô tìm của trang có thể được tạo sau, và trang task nằm trên pane.
+      window.contentView.addChildView(pane);
+      if (taskView) window.contentView.addChildView(taskView);
+   }
+   paneOpen = open;
+   if (wanted) setMode(wanted);
+   showViews();
+   active = open ? pane : page;
+   active.webContents.focus();
+   if (opening) pane.webContents.send('opened');
+   publish();
+}
+
+function setMode(wanted: typeof mode) {
+   mode = wanted;
+   tellMode();
+}
+
+// Focus hides the pane's tree, so it needs a Flowie page whose sidebar lists the workspaces: one that
+// has reported its content area. Beside an older website the pane always shows its tree.
+// VI: Chế độ tập trung ẩn cây của pane, nên cần trang Flowie có sidebar liệt kê workspace: trang đã báo
+// VI: vùng nội dung. Cạnh website cũ, pane luôn hiện cây của nó.
+function tellMode() {
+   pane?.webContents.send('mode', content === undefined ? 'home' : mode);
 }
 
 // What a page asks for is only shown: the pane's form is where a person decides, and the page cannot
@@ -156,10 +204,67 @@ export function showFlowie() {
 // VI: Điều trang web yêu cầu chỉ được hiện ra: người dùng quyết định ở form trong pane, nơi trang web
 // VI: không chạm tới được.
 export function openWorkspace(wantedTask: unknown) {
-   if (!workspaceIsOpen()) toggleWorkspace();
+   if (!signedIn) return;
+   if (paneOpen) setMode('home');
+   else setOpen(true, 'home');
    if (!isTask(wantedTask)) return;
    task = wantedTask;
    pane?.webContents.send('task');
+}
+
+// The Flowie page names a workspace by the id it was given; any other value does nothing.
+// VI: Trang Flowie gọi workspace bằng id nó được cấp; giá trị khác thì không làm gì.
+export function showWorkspace(id: unknown) {
+   const path = typeof id === 'string' ? paths.get(id) : undefined;
+   if (!signedIn || !path) return;
+   if (paneOpen) setMode('focus');
+   else setOpen(true, 'focus');
+   pane?.webContents.send('show-workspace', path);
+   publish();
+}
+
+export function setContent(value: unknown) {
+   content = value === null ? null : (boundsOf(value) ?? null);
+   showViews();
+}
+
+// The workspaces as the Flowie page may see them. VI: Các workspace theo cách trang Flowie được thấy.
+export function workspaceTree() {
+   const tree = drawnTree as { shown?: unknown; repositories?: unknown } | undefined;
+   const text = (value: unknown) => (typeof value === 'string' ? value.slice(0, 200) : '');
+   const list = (value: unknown, most: number): any[] =>
+      Array.isArray(value) ? value.slice(0, most) : [];
+   const idOf = (path: string) => {
+      if (!ids.has(path)) {
+         const id = randomUUID();
+         ids.set(path, id);
+         paths.set(id, path);
+      }
+      return ids.get(path)!;
+   };
+   const repositories = list(tree?.repositories, 100).map((repository) => ({
+      name: basename(text(repository?.path)),
+      workspaces: list(repository?.workspaces, 200)
+         .filter((workspace) => typeof workspace?.path === 'string')
+         .map((workspace) => ({
+            id: idOf(workspace.path),
+            task: isTask(workspace.task) ? (workspace.task as string) : undefined,
+            title: text(workspace.title) || undefined,
+            branch: text(workspace.branch),
+            state: STATES.has(workspace.state) ? (workspace.state as string) : '',
+         })),
+   }));
+   const shown =
+      paneOpen && mode === 'focus' && typeof tree?.shown === 'string'
+         ? ids.get(tree.shown)
+         : undefined;
+   return { shown, repositories };
+}
+
+function publish() {
+   if (drawnTree !== undefined && !page.webContents.isDestroyed()) {
+      page.webContents.send('workspaces', workspaceTree());
+   }
 }
 
 export function setSignedIn(value: boolean) {
@@ -168,6 +273,15 @@ export function setSignedIn(value: boolean) {
       closeTaskView();
    }
    signedIn = value;
+}
+
+// The sidebar asks as soon as it is drawn, so the pane is made then, hidden, and lists the workspaces
+// before anyone opens one. A page that never asks, such as an older website, makes no pane.
+// VI: Sidebar hỏi ngay khi được vẽ, nên pane được tạo lúc đó, ở trạng thái ẩn, và liệt kê workspace
+// VI: trước khi ai mở. Trang không bao giờ hỏi, như website cũ, thì không tạo pane.
+export function readWorkspaces() {
+   if (signedIn) pane ??= createPane();
+   return workspaceTree();
 }
 
 export const isTaskView = (contents: WebContents) => contents === taskView?.webContents;
@@ -197,9 +311,35 @@ export function setTheme(value: unknown) {
    pane?.webContents.send('theme', theme);
 }
 
+// The Flowie page is always shown, except under a workspace that covers the whole window.
+// VI: Trang Flowie luôn hiện, trừ khi bị workspace phủ kín cả cửa sổ.
+function showViews() {
+   tellMode();
+   pane?.setVisible(paneOpen && content !== null);
+   page.setVisible(!(paneOpen && content === undefined));
+   layOut();
+}
+
 function layOut() {
    const [width, height] = window.getContentSize();
-   for (const view of [page, pane]) view?.setBounds({ x: 0, y: 0, width, height });
+   page.setBounds({ x: 0, y: 0, width, height });
+   pane?.setBounds(paneBounds(width, height));
+   placeTask();
+}
+
+// The page measures in its own pixels, which zooming makes larger; the box stays inside the window.
+// VI: Trang đo bằng pixel của nó, và phóng to làm pixel lớn hơn; khung luôn nằm trong cửa sổ.
+function paneBounds(width: number, height: number): Rectangle {
+   if (!content) return { x: 0, y: 0, width, height };
+   const zoom = page.webContents.getZoomFactor();
+   const x = Math.min(Math.round(content.x * zoom), width);
+   const y = Math.min(Math.round(content.y * zoom), height);
+   return {
+      x,
+      y,
+      width: Math.min(Math.round(content.width * zoom), width - x),
+      height: Math.min(Math.round(content.height * zoom), height - y),
+   };
 }
 
 // Without a preload the page has no `flowieDesktop`: it cannot open the workspace inside itself, and
@@ -253,15 +393,16 @@ function showTask(contents: WebContents, { url, code }: { url: string; code?: st
 // VI: thoại, để trang không bao giờ che hộp thoại.
 function placeTask() {
    if (!taskView) return;
-   const shown = taskShown && !!taskBounds && workspaceIsOpen();
+   const shown = taskShown && !!taskBounds && !!pane?.getVisible();
    if (shown) {
-      // The pane measures in its own pixels, which zooming makes larger.
-      // VI: Pane đo bằng pixel của nó, và phóng to làm pixel lớn hơn.
+      // The pane measures in its own pixels, which zooming makes larger, from its own corner.
+      // VI: Pane đo bằng pixel của nó, và phóng to làm pixel lớn hơn, tính từ góc của chính pane.
       const zoom = pane!.webContents.getZoomFactor();
+      const origin = pane!.getBounds();
       const { x, y, width, height } = taskBounds!;
       taskView.setBounds({
-         x: Math.round(x * zoom),
-         y: Math.round(y * zoom),
+         x: origin.x + Math.round(x * zoom),
+         y: origin.y + Math.round(y * zoom),
          width: Math.round(width * zoom),
          height: Math.round(height * zoom),
       });
@@ -313,9 +454,16 @@ function createPane() {
    // Only this pane can send on its own channels; the same names sent by another page end nowhere.
    // VI: Chỉ pane này gửi được trên kênh của nó; trang khác gửi cùng tên kênh thì không tới đâu cả.
    contents.ipc.on('close', showFlowie);
+   contents.ipc.on('summary', (_event, value: unknown) => {
+      drawnTree = value;
+      publish();
+   });
    answerPane(contents);
    runTerminals(contents);
-   contents.on('did-finish-load', () => theme && contents.send('theme', theme));
+   contents.on('did-finish-load', () => {
+      if (theme) contents.send('theme', theme);
+      tellMode();
+   });
 
    view.setVisible(false);
    window.contentView.addChildView(view);
@@ -515,7 +663,8 @@ function runTerminals(contents: WebContents) {
       notice = new Notification({ title: basename(path), body: `Agent ${NOTICES[status]}` });
       notice.on('click', () => {
          showWindow();
-         if (!workspaceIsOpen()) toggleWorkspace();
+         if (paneOpen) setMode('focus');
+         else setOpen(true, 'focus');
          contents.send('show-terminal', id);
       });
       notice.show();

@@ -14,6 +14,7 @@ import {
    Tray,
    WebContentsView,
    type IpcMainEvent,
+   type IpcMainInvokeEvent,
    type MenuItemConstructorOptions,
    type WebContents,
 } from 'electron';
@@ -36,10 +37,13 @@ import {
    lockPane,
    mayQuit,
    openWorkspace,
+   setContent,
    setSignedIn,
    setTheme,
    showFlowie,
+   showWorkspace,
    toggleWorkspace,
+   readWorkspaces,
    workspaceIsOpen,
 } from './workspace';
 
@@ -156,9 +160,14 @@ function createTray() {
 
 // Only a top-level Flowie page may call the bridge.
 // VI: Chỉ trang Flowie ở khung chính mới được gọi bridge.
-function isFromFlowie({ sender, senderFrame }: IpcMainEvent) {
+function isFromFlowie({ sender, senderFrame }: IpcMainEvent | IpcMainInvokeEvent) {
    return senderFrame === sender.mainFrame && isFlowiePage(senderFrame.url, FLOWIE);
 }
+
+// The workspaces belong to the main window: a window Flowie opened sees and steers none of them.
+// VI: Các workspace thuộc về cửa sổ chính: cửa sổ do Flowie mở không thấy và không điều khiển được.
+const isMainFlowie = (event: IpcMainEvent | IpcMainInvokeEvent) =>
+   isFromFlowie(event) && !childWindow(event.sender);
 
 function openOutside(url: string) {
    if (opensOutside(url)) shell.openExternal(url).catch((error) => console.error(error));
@@ -438,6 +447,18 @@ if (app.requestSingleInstanceLock()) {
       if (!isFromFlowie(event)) return;
       showMainWindow();
       openWorkspace(task);
+   });
+   // Bridge version 4: the sidebar reads the workspaces and shows one where the page says.
+   // VI: Bridge version 4: sidebar đọc danh sách workspace và hiện một workspace ở chỗ trang báo.
+   ipcMain.handle('workspaces', (event) => (isMainFlowie(event) ? readWorkspaces() : undefined));
+   ipcMain.on('workspace-show', (event, id: unknown) => {
+      if (isMainFlowie(event)) showWorkspace(id);
+   });
+   ipcMain.on('workspace-hide', (event) => {
+      if (isMainFlowie(event)) showFlowie();
+   });
+   ipcMain.on('workspace-bounds', (event, box: unknown) => {
+      if (isMainFlowie(event)) setContent(box);
    });
    ipcMain.on('show', (event) => {
       if (!isFromFlowie(event)) return;

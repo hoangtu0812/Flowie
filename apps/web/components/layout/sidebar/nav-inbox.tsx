@@ -5,6 +5,7 @@ import { useApprovalsStore } from '@/features/approvals/approvals-store';
 
 import {
    SidebarGroup,
+   SidebarGroupAction,
    SidebarGroupLabel,
    SidebarMenu,
    SidebarMenuBadge,
@@ -22,7 +23,11 @@ import {
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { useDesktopWorkspace } from '@/features/navigation/use-desktop-workspace';
+import {
+   useDesktopWorkspace,
+   useDesktopWorkspaces,
+} from '@/features/navigation/use-desktop-workspace';
+import { NavDesktopWorkspaces } from '@/components/layout/sidebar/nav-desktop-workspaces';
 import {
    Bot,
    ClipboardCheck,
@@ -31,6 +36,7 @@ import {
    Inbox,
    LifeBuoy,
    MonitorCog,
+   Plus,
 } from 'lucide-react';
 
 /**
@@ -67,9 +73,12 @@ export function NavInbox() {
    const latestDocumentEvent = notifications.find((item) => item.entityType === 'document')?.id;
    const [mounted, setMounted] = useState(false);
    useEffect(() => setMounted(true), []);
-   // Flowie Desktop gathers everything about AI in a group of its own.
-   // VI: Flowie Desktop gom mọi thứ về AI vào một nhóm riêng.
+   // Flowie Desktop gathers everything about AI in a group of its own; from bridge version 4 the group
+   // lists the workspaces on this computer instead of one entry that opens them.
+   // VI: Flowie Desktop gom mọi thứ về AI vào một nhóm riêng; từ bridge version 4, nhóm liệt kê các
+   // VI: workspace trên máy này thay cho một mục mở chúng.
    const openWorkspace = useDesktopWorkspace();
+   const listsWorkspaces = useDesktopWorkspaces() !== undefined;
 
    useEffect(() => {
       void loadApprovals();
@@ -134,14 +143,32 @@ export function NavInbox() {
                <SidebarSeparator className="my-1" />
                <SidebarGroup>
                   <SidebarGroupLabel>AI Workspace</SidebarGroupLabel>
+                  {listsWorkspaces && (
+                     <SidebarGroupAction
+                        title={tx('New workspace')}
+                        aria-label={tx('New workspace')}
+                        onClick={() => openWorkspace()}
+                     >
+                        <Plus />
+                     </SidebarGroupAction>
+                  )}
                   <SidebarMenu>
-                     <SidebarMenuItem>
-                        <SidebarMenuButton onClick={() => openWorkspace()}>
-                           <MonitorCog />
-                           <span>{tx('On this computer')}</span>
-                        </SidebarMenuButton>
-                     </SidebarMenuItem>
-                     {showItems(items.filter(isAi))}
+                     {listsWorkspaces ? (
+                        <>
+                           {showItems(items.filter(isAi))}
+                           <NavDesktopWorkspaces openWorkspace={() => openWorkspace()} />
+                        </>
+                     ) : (
+                        <>
+                           <SidebarMenuItem>
+                              <SidebarMenuButton onClick={() => openWorkspace()}>
+                                 <MonitorCog />
+                                 <span>{tx('On this computer')}</span>
+                              </SidebarMenuButton>
+                           </SidebarMenuItem>
+                           {showItems(items.filter(isAi))}
+                        </>
+                     )}
                   </SidebarMenu>
                </SidebarGroup>
             </>

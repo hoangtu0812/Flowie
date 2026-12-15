@@ -55,10 +55,25 @@ function shareTheme() {
 // VI: của riêng bridge: tăng khi thêm chức năng vào bridge, để web biết app cũ hỗ trợ những gì.
 if (location.origin === origin) {
    contextBridge.exposeInMainWorld('flowieDesktop', {
-      version: 3,
+      version: 4,
       setUnreadCount: (count: number) => ipcRenderer.send('unread', count, drawBadge(count)),
       show: () => ipcRenderer.send('show'),
       openWorkspace: (task?: string) => ipcRenderer.send('open-workspace', task),
+      // Read only: the tree has names, tasks, branches and states, never a folder. The page can only
+      // show or hide a workspace, by the id it was given, and say where its content area is.
+      // VI: Chỉ đọc: cây có tên, task, nhánh và trạng thái, không bao giờ có thư mục. Trang chỉ hiện
+      // VI: hoặc ẩn được một workspace, theo id được cấp, và báo vùng nội dung của nó ở đâu.
+      workspaces: {
+         onChange(listener: (tree: unknown) => void) {
+            const receive = (_event: unknown, tree: unknown) => listener(tree);
+            ipcRenderer.on('workspaces', receive);
+            void ipcRenderer.invoke('workspaces').then((tree) => tree && listener(tree));
+            return () => void ipcRenderer.off('workspaces', receive);
+         },
+         show: (id: string) => ipcRenderer.send('workspace-show', id),
+         hide: () => ipcRenderer.send('workspace-hide'),
+         setBounds: (box: unknown) => ipcRenderer.send('workspace-bounds', box),
+      },
    });
    addEventListener('DOMContentLoaded', shareTheme);
 }
