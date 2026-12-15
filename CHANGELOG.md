@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop 0.3.0 has a right-click menu to cut, copy and paste, copy a link or image, and pick a spelling suggestion, as browsers do. (DTD-1630, #412)
+  VI: Flowie Desktop 0.3.0 có menu chuột phải để cắt, sao chép, dán, sao chép link hoặc ảnh, và chọn gợi ý chính tả, như trình duyệt. (DTD-1630, #412)
 - Flowie Desktop 0.2.0 looks for new versions when it starts and every four hours. On Windows it downloads them and installs when you restart from the notification or tray menu, or when you quit; on Mac it opens the download. The tray menu shows the version. Copies of 0.1.0 must be updated by hand once. The server offers versions from the new `desktop-releases/` folder: rebuild `api`, then follow `docs/release-process.md`. No migration. (DTD-1629, #411)
   VI: Flowie Desktop 0.2.0 tìm bản mới khi mở và bốn giờ một lần. Trên Windows, app tải về rồi cài khi bạn khởi động lại từ thông báo hoặc menu khay, hoặc khi thoát; trên Mac, app mở link tải. Menu khay hiện phiên bản. Bản 0.1.0 phải cập nhật bằng tay một lần. Server phát bản mới từ thư mục `desktop-releases/` mới thêm: build lại `api`, rồi làm theo `docs/release-process.md`. Không có migration. (DTD-1629, #411)
 - Flowie Desktop has installers for Windows (64-bit) and Mac (Apple Silicon), built by running the `desktop-installers` workflow by hand. They are not signed yet, so both systems warn when opening them: use them for internal trials only. (DTD-1628, #410)

@@ -176,7 +176,7 @@ test('issue columns resize, hide and reorder, persist per account and reset', as
          'created',
          'dueDate',
       ]);
-   expect(Math.round(await width(labels))).toBe(220);
+   await expect.poll(async () => Math.round(await width(labels))).toBe(220);
 
    // Display → List options shows the same order; switches and the grip edit it.
    // VI: Display → List options hiển thị cùng thứ tự; switch và grip chỉnh được nó.
