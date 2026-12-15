@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop stays in the tray or menu bar when you close its window, so notifications keep arriving. Clicking one opens the Inbox, the app icon shows the unread count, and the tray menu can start Flowie when you sign in to your computer. Notifications need the website from #406. (DTD-1626, #407)
+  VI: Đóng cửa sổ thì Flowie Desktop thu về khay hoặc menu bar, nên thông báo vẫn đến. Bấm thông báo thì mở Inbox, biểu tượng app có số chưa đọc, và menu ở khay cho phép tự khởi động Flowie cùng máy. Thông báo cần bản web từ #406. (DTD-1626, #407)
 - Flowie Desktop keeps Flowie and Microsoft sign-in inside the app and opens every other link in your normal browser. It remembers its window, asks before closing a page with unsaved changes, and shows a retry page when the server cannot be reached. Nothing to rebuild on the server. (DTD-1625, #405)
   VI: Flowie Desktop chỉ mở Flowie và trang đăng nhập Microsoft trong app, mọi link khác mở bằng trình duyệt thường dùng. App nhớ vị trí cửa sổ, hỏi trước khi đóng trang còn thay đổi chưa lưu, và hiện trang thử lại khi không kết nối được server. Không cần build lại gì trên server. (DTD-1625, #405)
 - MCP: agents can filter issues by parent. `search_issues` takes `hasParent` (`false` for top-level issues only, `true` for sub-issues only) and `parentIssueId` (direct sub-issues of one issue, by id or identifier), and each item returns `parentIssueId`, `parentIdentifier` and `subIssueCount`; `get_issue` returns the parent too. A parent the connection cannot read is reported as no parent. Rebuild `api` only. (DTD-991) (#402)

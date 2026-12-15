@@ -28,6 +28,10 @@ const answer = (request, response) => {
    if (request.url === '/flowie/leave') {
       return response.writeHead(302, { Location: `${OUTSIDE}/redirected` }).end();
    }
+   if (request.url === '/flowie/portal') {
+      const leave = () => response.writeHead(302, { Location: OUTSIDE }).end();
+      return void setTimeout(leave, 1500);
+   }
    if (request.url === '/flowie/file') {
       response.setHeader('Content-Disposition', 'attachment; filename="note.txt"');
       return response.end('downloaded');
@@ -57,10 +61,17 @@ const launch = async () => {
    });
    page = await app.firstWindow();
    await page.waitForFunction(() => document.title.startsWith('Flowie'));
-   await app.evaluate(({ shell }) => {
+   await app.evaluate(({ shell, Tray }) => {
       globalThis.opened = [];
       shell.openExternal = async (url) => void globalThis.opened.push(url);
+      const setToolTip = Tray.prototype.setToolTip;
+      Tray.prototype.setToolTip = function (text) {
+         globalThis.tray = this;
+         globalThis.tooltip = text;
+         return setToolTip.call(this, text);
+      };
    });
+   await page.reload();
 };
 const home = async () => {
    await page.goto(FLOWIE);
@@ -69,6 +80,20 @@ const home = async () => {
 const opened = () => app.evaluate(() => globalThis.opened);
 const windows = () => app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().length);
 const settle = () => new Promise((resolve) => setTimeout(resolve, 700));
+const visible = () => app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].isVisible());
+const closeWindow = () => app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].close());
+// Opens the tray menu without drawing it, then clicks an item. Clicking one that is disabled does
+// nothing, as on screen.
+// VI: Mở menu khay mà không vẽ ra màn hình, rồi bấm một mục. Mục bị tắt thì bấm không có tác dụng.
+const trayMenu = (label) =>
+   app.evaluate(({ Tray }, name) => {
+      Tray.prototype.popUpContextMenu = (menu) => void (globalThis.trayMenu = menu);
+      globalThis.tray.emit('right-click');
+      const item = globalThis.trayMenu.items.find((entry) => entry.label.includes(name));
+      const { enabled, checked } = item;
+      if (enabled) item.click();
+      return { enabled, checked };
+   }, label);
 const menu = (label) =>
    app.evaluate(({ Menu, BaseWindow }, name) => {
       const view = Menu.getApplicationMenu().items.find((item) => item.label === 'View');
@@ -125,7 +150,7 @@ test('Flowie links stay in the app and the menu goes back and forward', async ()
 
    const [tab] = await Promise.all([app.waitForEvent('window'), page.click('#inside-tab')]);
    await tab.waitForURL(`${FLOWIE}/inside-tab`);
-   assert.equal(await tab.evaluate(() => window.flowieDesktop.version), 1);
+   assert.equal(await tab.evaluate(() => window.flowieDesktop.version), 2);
    await tab.click('#link', { noWaitAfter: true });
    await settle();
    assert.deepEqual(await opened(), [`${OUTSIDE}/link`]);
@@ -155,14 +180,14 @@ test('a file opened in a new tab downloads without leaving an empty window', asy
 test('only Flowie gets the bridge and permissions', async () => {
    const read = () =>
       page.evaluate(async () => ({
-         bridge: window.flowieDesktop,
+         bridge: window.flowieDesktop?.version,
          node: typeof window.require,
          notifications: Notification.permission,
          camera: (await navigator.permissions.query({ name: 'camera' })).state,
       }));
    await home();
    assert.deepEqual(await read(), {
-      bridge: { version: 1 },
+      bridge: 2,
       node: 'undefined',
       notifications: 'granted',
       camera: 'denied',
@@ -190,7 +215,108 @@ test('an unreachable server shows the retry page', async () => {
    await page.waitForURL(FLOWIE);
 });
 
+test('the main window stays when the first page leads outside', async () => {
+   const portal = await _electron.launch({
+      args: [APP, `--user-data-dir=${join(profile, 'portal')}`],
+      env: { ...process.env, FLOWIE_DESKTOP_URL: `${FLOWIE}/portal` },
+   });
+   await portal.evaluate(
+      ({ shell }) => new Promise((resolve) => (shell.openExternal = async () => resolve()))
+   );
+   await settle();
+   assert.equal(
+      await portal.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0]?.isVisible()),
+      true
+   );
+   await portal.close();
+});
+
+test('closing hides the window and Flowie, the tray or a notification bring it back', async () => {
+   await home();
+   await page.evaluate(() => (window.alive = true));
+   for (const bringBack of [
+      () => trayMenu('Open Flowie'),
+      () => page.evaluate(() => window.flowieDesktop.show()),
+   ]) {
+      await closeWindow();
+      await settle();
+      assert.equal(await visible(), false);
+      assert.equal(await page.evaluate(() => window.alive), true);
+      await bringBack();
+      await settle();
+      assert.equal(await visible(), true);
+   }
+});
+
+test('the unread count follows Flowie and nobody else', async () => {
+   const count = (value) => page.evaluate((n) => window.flowieDesktop.setUnreadCount(n), value);
+   const shown = () =>
+      app.evaluate(({ app }) => [app.getBadgeCount(), globalThis.tooltip.match(/\d+/)?.[0]]);
+   await home();
+   await count(3);
+   await settle();
+   assert.deepEqual(await shown(), [3, '3']);
+   await count('many');
+   await settle();
+   assert.deepEqual(await shown(), [3, '3']);
+
+   // A page outside Flowie has no bridge, so the message is sent for it.
+   // VI: Trang ngoài Flowie không có bridge, nên test gửi hộ tin nhắn.
+   await page.goto(OUTSIDE);
+   await app.evaluate(({ BaseWindow, ipcMain }) => {
+      const [window] = BaseWindow.getAllWindows();
+      const sender = window.contentView.children[0].webContents;
+      ipcMain.emit('unread', { sender, senderFrame: sender.mainFrame }, 9, '');
+      window.hide();
+      ipcMain.emit('show', { sender, senderFrame: sender.mainFrame });
+   });
+   await settle();
+   assert.deepEqual(await shown(), [0, undefined]);
+   assert.equal(await visible(), false);
+   await trayMenu('Open Flowie');
+});
+
+test('Windows gets a drawn number on the taskbar', async () => {
+   await home();
+   await app.evaluate(({ BaseWindow }) => {
+      globalThis.platform = process.platform;
+      Object.defineProperty(process, 'platform', { value: 'win32' });
+      BaseWindow.prototype.setOverlayIcon = (image, text) =>
+         void (globalThis.overlay = image && { size: image.getSize(), text });
+   });
+   try {
+      await page.evaluate(() => window.flowieDesktop.setUnreadCount(12));
+      await settle();
+      const overlay = await app.evaluate(() => globalThis.overlay);
+      assert.deepEqual(overlay.size, { width: 32, height: 32 });
+      assert.match(overlay.text, /12/);
+      await page.evaluate(() => window.flowieDesktop.setUnreadCount(0));
+      await settle();
+      assert.equal(await app.evaluate(() => globalThis.overlay), null);
+   } finally {
+      await app.evaluate(() =>
+         Object.defineProperty(process, 'platform', { value: globalThis.platform })
+      );
+   }
+});
+
+test('start at login is off, and only an installed copy can turn it on', async () => {
+   await app.evaluate(({ app }) => {
+      globalThis.login = [];
+      app.getLoginItemSettings = () => ({ openAtLogin: false });
+      app.setLoginItemSettings = (settings) => void globalThis.login.push(settings);
+   });
+   const login = () => app.evaluate(() => globalThis.login);
+   assert.deepEqual(await trayMenu('Open at login'), { enabled: false, checked: false });
+   assert.deepEqual(await login(), []);
+   await app.evaluate(({ app }) => Object.defineProperty(app, 'isPackaged', { value: true }));
+   await trayMenu('Open at login');
+   assert.deepEqual(await login(), [{ openAtLogin: true }]);
+});
+
 test('a second copy hands over to the first', async () => {
+   await closeWindow();
+   await settle();
    const second = spawnSync(ELECTRON, [APP, `--user-data-dir=${profile}`], {
       env: { ...process.env, FLOWIE_DESKTOP_URL: FLOWIE },
       timeout: 15000,
@@ -199,6 +325,8 @@ test('a second copy hands over to the first', async () => {
    // VI: Chạm thời hạn nghĩa là bản thứ hai vẫn mở.
    assert.equal(second.error, undefined);
    assert.equal(await windows(), 1);
+   await settle();
+   assert.equal(await visible(), true);
 });
 
 test('unsaved changes are asked about, and the window reopens where it was', async () => {
@@ -210,26 +338,34 @@ test('unsaved changes are asked about, and the window reopens where it was', asy
    // VI: Trình duyệt chỉ áp dụng beforeunload sau khi người dùng đã thao tác với trang.
    await page.mouse.click(5, 400);
    const bounds = { x: 120, y: 90, width: 1000, height: 700 };
-   const close = (choice) =>
+   const quit = (choice) =>
       app.evaluate(
-         ({ BaseWindow, dialog }, { choice, bounds }) => {
+         ({ app, BaseWindow, dialog }, { choice, bounds }) => {
             globalThis.asked = 0;
             dialog.showMessageBoxSync = () => ((globalThis.asked += 1), choice);
             const [window] = BaseWindow.getAllWindows();
             window.setBounds(bounds);
-            setTimeout(() => window.close(), 500);
+            setTimeout(() => app.quit(), 500);
          },
          { choice, bounds }
       );
 
-   await close(1);
+   await quit(1);
    await settle();
    await settle();
    assert.equal(await app.evaluate(() => globalThis.asked), 1);
    assert.equal(await windows(), 1);
 
+   // Staying cancels quitting, so closing hides the window again.
+   // VI: Chọn ở lại là huỷ việc thoát, nên đóng cửa sổ lại chỉ ẩn nó đi.
+   await closeWindow();
+   await settle();
+   assert.equal(await app.evaluate(() => globalThis.asked), 1);
+   assert.equal(await visible(), false);
+   await trayMenu('Open Flowie');
+
    const exited = once(app.process(), 'exit');
-   await close(0);
+   await quit(0);
    await exited;
 
    await launch();
