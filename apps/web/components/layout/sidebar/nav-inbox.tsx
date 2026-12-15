@@ -20,7 +20,6 @@ import {
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { loadCurrentWorkspace } from '@/lib/workspaces';
 import { sandboxEnabled } from '@/lib/sandbox';
 import {
    Bot,
@@ -58,8 +57,7 @@ export function NavInbox() {
    const tx = useMessages(messages);
    const { orgId } = useParams<{ orgId: string }>();
    const { visibility, badgeStyle, order } = useSidebarPrefsStore();
-   const { notifications, getUnreadCount, loadNotifications, connectRealtime } =
-      useNotificationsStore();
+   const { notifications, getUnreadCount } = useNotificationsStore();
    const loadApprovals = useApprovalsStore((state) => state.load);
    const waiting = useApprovalsStore((state) => state.approvals?.waiting.length ?? 0);
    // Notifications arrive newest first, so a new document event changes this id.
@@ -73,19 +71,6 @@ export function NavInbox() {
    useEffect(() => {
       void sandboxEnabled().then(setSandbox);
    }, []);
-
-   useEffect(() => {
-      let unsubscribe: () => void = () => undefined;
-      void loadCurrentWorkspace()
-         .then((workspace) => {
-            void loadNotifications();
-            unsubscribe = connectRealtime(workspace.id);
-         })
-         // The login page can render the sidebar briefly while the session is
-         // changing. The Inbox will retry after authentication succeeds.
-         .catch(() => undefined);
-      return () => unsubscribe();
-   }, [connectRealtime, loadNotifications, orgId]);
 
    useEffect(() => {
       void loadApprovals();

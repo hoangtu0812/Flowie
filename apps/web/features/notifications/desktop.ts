@@ -3,6 +3,20 @@ import { responseData } from '@/lib/http';
 import { loadCurrentUser } from '@/features/identity/current-user';
 import { withBasePath } from '@/lib/base-path';
 
+declare global {
+   interface Window {
+      /**
+       * Only there in Flowie Desktop; installed copies may be older than this website.
+       * VI: Chỉ có trong Flowie Desktop; bản đã cài có thể cũ hơn website này.
+       */
+      flowieDesktop?: {
+         version: number;
+         setUnreadCount?: (count: number) => void;
+         show?: () => void;
+      };
+   }
+}
+
 export async function showDesktopNotification(
    workspaceId: string,
    record: { id: string; userId: string; readAt?: string | null }
@@ -30,6 +44,9 @@ export async function showDesktopNotification(
       });
       notification.onclick = () => {
          window.focus();
+         // Focus alone cannot bring back a window that Flowie Desktop hid in the tray.
+         // VI: Chỉ focus thì không mở lại được cửa sổ mà Flowie Desktop đã ẩn về khay.
+         window.flowieDesktop?.show?.();
          window.location.assign(withBasePath(`/${encodeURIComponent(slug ?? '')}/inbox`));
          notification.close();
       };
