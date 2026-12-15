@@ -3008,6 +3008,7 @@ class McpIntegrationTests(unittest.IsolatedAsyncioTestCase):
         document = await self.call("get_document", documentId=updated["id"])
         self.assertIn("Rule two.", document["content"])
         self.assertNotIn("Rule one.", document["content"])
+        self.assertTrue(updated["url"].endswith(f"/documents/{updated['id']}"))
         self.assertIn("Second rule.", document["content"])
 
     async def test_client_argument_mistakes_succeed_or_explain(self):
@@ -3102,6 +3103,75 @@ class McpIntegrationTests(unittest.IsolatedAsyncioTestCase):
             {"mcp.update_document.failed", "mcp.upsert_feature_doc.failed", "mcp.get_issue.denied"},
             actions,
         )
+
+    async def test_document_writes_return_a_url_and_drafts_can_be_deleted(self):
+        created = (
+            await self.call(
+                "create_document", projectId=self.project, title="Made by mistake",
+                idempotencyKey="mistake-doc-key",
+            )
+        )["data"]
+        async with self.factory() as db:
+            slug = (
+                await db.execute(text("SELECT slug FROM workspaces WHERE id=:id"), {"id": self.workspace})
+            ).scalar_one()
+        self.assertEqual(created["url"], f"{self.settings.app_url}/{slug}/documents/{created['id']}")
+        updated = (
+            await self.call(
+                "update_document", documentId=created["id"], expectedVersion=created["version"],
+                title="Made by mistake again", idempotencyKey="mistake-doc-update",
+            )
+        )["data"]
+        self.assertEqual(updated["url"], created["url"])
+
+        # A stale version is refused with the current one; the right one archives the draft.
+        # VI: Version cũ bị từ chối kèm version hiện tại; version đúng thì lưu trữ bản nháp.
+        with self.assertRaises(ApiError) as stale:
+            await self.call(
+                "delete_document", documentId=created["id"], expectedVersion=created["version"],
+                idempotencyKey="delete-stale-key",
+            )
+        self.assertEqual(stale.exception.status_code, 409)
+        self.assertEqual(stale.exception.details, {"currentVersion": updated["version"]})
+        deleted = (
+            await self.call(
+                "delete_document", documentId=created["id"], expectedVersion=updated["version"],
+                idempotencyKey="delete-draft-key",
+            )
+        )["data"]
+        self.assertEqual(deleted, {"id": created["id"], "archived": True})
+        with self.assertRaises(ApiError) as gone:
+            await self.call("get_document", documentId=created["id"])
+        self.assertEqual(gone.exception.status_code, 404)
+        async with self.factory() as db:
+            archived = (
+                await db.execute(text("SELECT archived_at FROM documents WHERE id=:id"), {"id": created["id"]})
+            ).scalar_one()
+        self.assertIsNotNone(archived)
+
+        # Approved documents are a person's call.
+        # VI: Tài liệu đã duyệt do người quyết định.
+        approved = (
+            await self.call(
+                "create_document", projectId=self.project, title="Approved spec",
+                idempotencyKey="approved-doc-key",
+            )
+        )["data"]
+        async with self.factory() as db:
+            version = (
+                await db.execute(
+                    text("UPDATE documents SET status='APPROVED' WHERE id=:id RETURNING version"),
+                    {"id": approved["id"]},
+                )
+            ).scalar_one()
+            await db.commit()
+        with self.assertRaises(ApiError) as refused:
+            await self.call(
+                "delete_document", documentId=approved["id"], expectedVersion=version,
+                idempotencyKey="delete-approved-key",
+            )
+        self.assertEqual(refused.exception.status_code, 409)
+        self.assertIn("Only Draft documents", refused.exception.message)
 
     async def test_documents_accept_an_issue_with_its_project(self):
         both = (

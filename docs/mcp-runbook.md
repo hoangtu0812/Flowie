@@ -171,6 +171,13 @@ server in the client after a change.
   `update_document` also takes exact-text `edits`. Document writes return the
   new version, length and a level 1-2 outline, not the text, unless
   `includeContent` is true.
+- `create_document`, `update_document`, `restore_document` and
+  `upsert_feature_doc` also return `url`, the document's address on the web
+  (`APP_URL/<workspace>/documents/<id>`), so the user can open what was written.
+- `delete_document` archives a Draft document (for example one created instead
+  of an issue) with `expectedVersion`; it moves to the Archive center, where a
+  person can restore it. Documents In review or Approved are refused with 409,
+  and the user must be allowed to write in the document's team, as on the web.
 - `get_document` with `outline` returns the headings with line, offset and
   section length and no text; with `section` (a heading title) it returns that
   part, with `offset`/`limit` counted inside it. Without either it returns the

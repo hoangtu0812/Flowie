@@ -105,7 +105,7 @@ class CommandService:
             self.target = await self.policy.comment(payload.commentId, lock=True)
             if self.target["author_id"] != self.principal.user["id"]:
                 raise ApiError(403, "Only the comment author can edit it.", "Forbidden")
-        elif name in {"update_document", "link_document", "restore_document"}:
+        elif name in {"update_document", "link_document", "restore_document", "delete_document"}:
             self.target = await self.policy.document(payload.documentId, lock=True)
             if name == "link_document":
                 await self.link_target(payload)
@@ -405,6 +405,28 @@ class CommandService:
                     workspace,
                     actor,
                     self.db,
+                )
+            )["data"]
+        if name == "delete_document":
+            # Only drafts: a reviewed or approved document is a record people rely on, so archiving
+            # it stays a person's decision. The web's delete runs, with its team-writer check.
+            # VI: Chỉ bản nháp: tài liệu đang duyệt hay đã duyệt là hồ sơ người khác dựa vào, nên
+            # VI: lưu trữ nó do người quyết định. Chạy đúng thao tác xoá của web, kèm kiểm tra
+            # VI: quyền ghi team.
+            if self.subject["status"] != "DRAFT":
+                raise ApiError(
+                    409,
+                    f"Only Draft documents can be deleted; this one is {self.subject['status']}. "
+                    "Ask a person to archive it in Flowie.",
+                    "Conflict",
+                )
+            return (
+                await documents.archive_document(
+                    payload.documentId,
+                    workspace,
+                    actor,
+                    self.db,
+                    expected_version=payload.expectedVersion,
                 )
             )["data"]
         if name == "move_ui_screens":
