@@ -16,7 +16,16 @@ import {
    DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
+import dynamic from 'next/dynamic';
+import { DraftImages } from '@/components/common/markdown/draft-images';
+import { uploadAttachment } from '@/lib/attachments';
+import {
+   BugFieldsForm,
+   IssueTypeSelector,
+   emptyBug,
+   type BugFields,
+} from '../bug-fields';
+import { draftDescriptionForServer, type DraftIssueImage } from '../draft-issue-images';
 import { useIssuesStore } from '@/store/issues-store';
 import { authenticatedFetch } from '@/lib/workspaces';
 import { directProgress, issueTree } from '@/lib/issue-tree';
@@ -37,7 +46,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { AssigneeUser } from '../assignee-user';
 import { IssueDateCell } from '../issue-inline-cells';
@@ -54,6 +63,13 @@ import { rescheduleIssue, useCanEditIssues } from '@/components/common/timeline/
 import { IssueSubIssuesTimeline, type TimelineSubIssueRow } from './issue-sub-issues-timeline';
 
 const api = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
+
+// Loads the editor engine only when the dialog content mounts, as the Create issue popup does.
+// VI: Chỉ tải engine editor khi nội dung dialog mount, giống popup Create issue.
+const DescriptionEditor = dynamic(
+   () => import('../description-editor').then((module) => module.DescriptionEditor),
+   { ssr: false }
+);
 
 type SubIssueStatus = { id: string; name: string; color: string; category: string };
 
@@ -204,6 +220,11 @@ export function IssueSubIssues({
    const [dialogOpen, setDialogOpen] = useState(false);
    const [title, setTitle] = useState('');
    const [description, setDescription] = useState('');
+   const [bug, setBug] = useState<BugFields>(emptyBug);
+   const [draftImages, setDraftImages] = useState<DraftIssueImage[]>([]);
+   const imagesRef = useRef(draftImages);
+   imagesRef.current = draftImages;
+   const createdRef = useRef<{ id: string } | undefined>(undefined);
    const [saving, setSaving] = useState(false);
    const [error, setError] = useState<string>();
    const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -448,33 +469,94 @@ export function IssueSubIssues({
       return result === 'saved';
    };
 
+   // Stages pasted images as browser-only blob URLs; they are uploaded once the sub-issue exists.
+   // Returns the markdown references the editor inserts, or none while saving or over 10 MB.
+   // VI: Giữ ảnh dán dưới dạng blob URL cục bộ; chỉ tải lên sau khi sub-issue đã được tạo.
+   // VI: Trả về tham chiếu markdown để editor chèn, hoặc rỗng khi đang lưu hoặc ảnh quá 10 MB.
+   const stageImages = (files: File[]) => {
+      if (saving || createdRef.current) return [];
+      if (files.some((file) => file.size > 10 * 1024 * 1024)) {
+         toast.error('Each image must be at most 10 MB.');
+         return [];
+      }
+      const added = files.map((file) => ({ file, url: URL.createObjectURL(file) }));
+      imagesRef.current = [...imagesRef.current, ...added];
+      setDraftImages(imagesRef.current);
+      return added.map((image) => ({
+         url: image.url,
+         name: image.file.name.replace(/[[\]\\]/g, ''),
+      }));
+   };
+
+   const resetDraft = () => {
+      for (const image of imagesRef.current) URL.revokeObjectURL(image.url);
+      imagesRef.current = [];
+      setDraftImages([]);
+      createdRef.current = undefined;
+      setTitle('');
+      setDescription('');
+      setBug(emptyBug);
+      setError(undefined);
+   };
+
+   // Creates the sub-issue, then uploads pasted images and rewrites the description with their
+   // attachment URLs. If an image step fails the created issue is remembered, so a retry resumes
+   // on it instead of creating a duplicate.
+   // VI: Tạo sub-issue, rồi tải ảnh đã dán và ghi lại mô tả với URL attachment. Nếu bước ảnh lỗi,
+   // VI: issue đã tạo được nhớ lại để thử lại tiếp tục trên nó thay vì tạo bản trùng.
    const createSubIssue = async () => {
-      if (!workspaceId || title.trim().length < 2) return;
+      if (!workspaceId || title.trim().length < 2 || saving) return;
       setSaving(true);
       setError(undefined);
       try {
-         const response = await authenticatedFetch(`${api}/issues`, {
-            method: 'POST',
-            credentials: 'include',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({
-               workspaceId,
-               teamId,
-               parentIssueId: issueId,
-               title: title.trim(),
-               description: description.trim() || undefined,
-            }),
-         });
-         if (!response.ok) {
-            const payload = (await response.json().catch(() => null)) as {
-               message?: string;
-            } | null;
-            throw new Error(payload?.message ?? 'Could not create sub-issue.');
+         if (!createdRef.current) {
+            const response = await authenticatedFetch(`${api}/issues`, {
+               method: 'POST',
+               credentials: 'include',
+               headers: { 'content-type': 'application/json' },
+               body: JSON.stringify({
+                  ...bug,
+                  workspaceId,
+                  teamId,
+                  parentIssueId: issueId,
+                  title: title.trim(),
+                  description: draftDescriptionForServer(description, imagesRef.current) || undefined,
+               }),
+            });
+            if (!response.ok) {
+               const payload = (await response.json().catch(() => null)) as {
+                  message?: string;
+               } | null;
+               throw new Error(payload?.message ?? 'Could not create sub-issue.');
+            }
+            createdRef.current = ((await response.json()) as { data: { id: string } }).data;
+         }
+         const created = createdRef.current;
+         for (const image of imagesRef.current) {
+            if (description.includes(image.url) && !image.uploaded)
+               image.uploaded = await uploadAttachment(workspaceId, 'issue', created.id, image.file);
+         }
+         if (imagesRef.current.length) {
+            const response = await authenticatedFetch(
+               `${api}/issues/${created.id}?${new URLSearchParams({ workspaceId })}`,
+               {
+                  method: 'PATCH',
+                  headers: { 'content-type': 'application/json' },
+                  body: JSON.stringify({
+                     description: draftDescriptionForServer(description, imagesRef.current),
+                  }),
+               }
+            );
+            if (!response.ok) {
+               const payload = (await response.json().catch(() => null)) as {
+                  message?: string;
+               } | null;
+               throw new Error(payload?.message ?? 'Could not save images.');
+            }
          }
          await Promise.all([load(), retryIssues()]);
          setDialogOpen(false);
-         setTitle('');
-         setDescription('');
+         resetDraft();
       } catch (caught) {
          setError(caught instanceof Error ? caught.message : 'Could not create sub-issue.');
       } finally {
@@ -651,18 +733,42 @@ export function IssueSubIssues({
                   <DialogTitle>New sub-issue</DialogTitle>
                   <DialogDescription>Create an issue under this parent issue.</DialogDescription>
                </DialogHeader>
-               <div className="space-y-3">
+               <div className="max-h-[70svh] space-y-3 overflow-y-auto">
+                  <DesignSurface>
+                     <IssueTypeSelector value={bug} onChange={setBug} disabled={saving} />
+                  </DesignSurface>
                   <Input
                      value={title}
                      onChange={(event) => setTitle(event.target.value)}
                      placeholder="Sub-issue title"
+                     disabled={saving || !!createdRef.current}
                      autoFocus
                   />
-                  <Textarea
-                     value={description}
-                     onChange={(event) => setDescription(event.target.value)}
-                     placeholder="Description (optional)"
-                  />
+                  <DesignSurface>
+                     <DescriptionEditor
+                        value={description}
+                        isDisabled={saving}
+                        onImages={stageImages}
+                        onChange={setDescription}
+                     />
+                  </DesignSurface>
+                  <DesignSurface>
+                     <DraftImages
+                        value={description}
+                        onChange={setDescription}
+                        label="Pasted images"
+                        removeLabel="Remove image"
+                        isDisabled={saving}
+                     />
+                  </DesignSurface>
+                  {bug.issueType === 'BUG' && (
+                     <BugFieldsForm
+                        value={bug}
+                        onChange={setBug}
+                        disabled={saving}
+                        showTypeSelector={false}
+                     />
+                  )}
                   {error && <p className="text-sm text-destructive">{error}</p>}
                </div>
                <DialogFooter>
