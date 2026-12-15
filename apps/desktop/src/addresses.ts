@@ -59,3 +59,22 @@ export function linkedPage(link: string, flowie: URL) {
    const url = new URL(`${flowie.href.replace(/\/$/, '')}/${path}`);
    if (isFlowiePage(url.href, flowie) && !/%2f|%5c/i.test(url.pathname)) return url.href;
 }
+
+/**
+ * The task page a link points at, `/{workspace}/issue/{task}` under Flowie's path, with the task's code
+ * when the link names the task by code rather than by id. Anything else, including a task page reached
+ * through `..` or an encoded slash, gives nothing, so the caller opens it the usual way.
+ * VI: Trang task mà link trỏ tới, `/{workspace}/issue/{task}` dưới đường dẫn Flowie, kèm mã task khi link
+ * VI: gọi task bằng mã thay vì id. Mọi thứ khác, kể cả trang task tới qua `..` hay dấu gạch chéo mã hoá,
+ * VI: đều trả về không có gì, để nơi gọi mở link theo cách thường.
+ */
+export function taskPage(link: string, flowie: URL) {
+   if (!isFlowiePage(link, flowie) || /%2f|%5c/i.test(link)) return;
+   const url = new URL(link);
+   if (url.protocol === 'blob:') return;
+   const root = flowie.pathname.replace(/\/$/, '');
+   const task = /^\/[\w-]{1,100}\/issue\/([\w-]{1,100})\/?$/.exec(url.pathname.slice(root.length));
+   if (!task) return;
+   const code = /^[A-Z][A-Z0-9]{0,11}-\d{1,9}$/i.test(task[1]) ? task[1].toUpperCase() : undefined;
+   return { url: url.href, code };
+}

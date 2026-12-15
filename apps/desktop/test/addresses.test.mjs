@@ -55,3 +55,38 @@ test('flowie:// links open Flowie pages and nothing else', () => {
       assert.equal(open(link), undefined, link);
    }
 });
+
+test('only Flowie task pages open beside the workspace', () => {
+   const flowie = new URL('https://server.example/flowie');
+   const task = (link) => addresses.taskPage(link, flowie);
+   assert.deepEqual(task('https://server.example/flowie/phong-a/issue/dtd-12'), {
+      url: 'https://server.example/flowie/phong-a/issue/dtd-12',
+      code: 'DTD-12',
+   });
+   assert.deepEqual(task('https://server.example/flowie/phong-a/issue/DTD-12/?tab=x#c-1'), {
+      url: 'https://server.example/flowie/phong-a/issue/DTD-12/?tab=x#c-1',
+      code: 'DTD-12',
+   });
+   // A task named by its id has no code to show. VI: Task gọi bằng id thì không có mã để hiện.
+   assert.deepEqual(task('https://server.example/flowie/phong-a/issue/cmvajhurf2rbvmrvlhlqncahe'), {
+      url: 'https://server.example/flowie/phong-a/issue/cmvajhurf2rbvmrvlhlqncahe',
+      code: undefined,
+   });
+   for (const link of [
+      '',
+      'not a link',
+      'https://server.example/flowie/phong-a/inbox',
+      'https://server.example/flowie/phong-a/issue',
+      'https://server.example/flowie/phong-a/issue/DTD-12/activity',
+      'https://server.example/flowie/issue/DTD-12',
+      'https://server.example/other/phong-a/issue/DTD-12',
+      'https://server.example/flowie/../other/phong-a/issue/DTD-12',
+      'https://server.example/flowie/phong-a/issue/..%2f..%2fapi',
+      'https://server.example/flowie/a%2fb/issue/DTD-12',
+      'https://example.com/flowie/phong-a/issue/DTD-12',
+      'http://server.example/flowie/phong-a/issue/DTD-12',
+      'blob:https://server.example/flowie/phong-a/issue/DTD-12',
+   ]) {
+      assert.equal(task(link), undefined, link);
+   }
+});

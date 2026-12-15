@@ -10,6 +10,7 @@ import {
    utilityProcess,
    WebContentsView,
    type BaseWindow,
+   type Rectangle,
    type UtilityProcess,
    type WebContents,
 } from 'electron';
@@ -57,7 +58,17 @@ let task: string | undefined;
 let showWindow: () => void;
 let openLink: (url: string) => void;
 let tasks: ReturnType<typeof readTasks>;
+let taskPage: (url: string) => { url: string; code?: string } | undefined;
+let showInFlowie: (url: string) => void;
 let terminalHasKeys = false;
+
+// The task page shown beside the workspace, where the pane says its column is. The pane learns only the
+// task's code and never sees the page.
+// VI: Trang task hiện cạnh workspace, ở chỗ pane báo là cột của nó. Pane chỉ biết mã task, không bao giờ
+// VI: thấy trang.
+let taskView: WebContentsView | undefined;
+let taskBounds: Rectangle | undefined;
+let taskShown = false;
 
 // The running terminals, by the number the pane gave each, with the workspace they are in.
 // VI: Các terminal đang chạy, theo số mà pane đặt cho từng cái, kèm workspace của chúng.
@@ -91,19 +102,28 @@ export function attachWorkspace(
       showWindow: () => void;
       openLink: (url: string) => void;
       tasks: ReturnType<typeof readTasks>;
+      taskPage: typeof taskPage;
+      showInFlowie: (url: string) => void;
    }
 ) {
-   ({ showWindow, openLink, tasks } = actions);
+   ({ showWindow, openLink, tasks, taskPage, showInFlowie } = actions);
    window = mainWindow;
    page = active = mainPage;
    layOut();
+   // The content area also shrinks when the menu bar of Windows appears, which resizes nothing.
+   // VI: Vùng nội dung cũng co lại khi thanh menu của Windows hiện ra, mà việc đó không đổi kích thước
+   // VI: cửa sổ.
    window.on('resize', layOut);
+   window.contentView.on('bounds-changed', layOut);
 
    // A restored window gets the keyboard, but nothing inside it does until it is asked to.
    // VI: Cửa sổ vừa mở lại nhận bàn phím, nhưng bên trong thì chưa có gì nhận cho tới khi được yêu cầu.
    page.webContents.on('focus', () => (active = page));
    window.on('focus', () => active.webContents.focus());
-   page.webContents.once('destroyed', () => pane?.webContents.close());
+   page.webContents.once('destroyed', () => {
+      pane?.webContents.close();
+      taskView?.webContents.close();
+   });
 }
 
 export const workspaceIsOpen = () => !!pane?.getVisible();
@@ -115,9 +135,13 @@ export function toggleWorkspace() {
    // Again on top: the find bar of the page may have come later.
    // VI: Đưa lên trên cùng: ô tìm của trang có thể được tạo sau.
    if (open) window.contentView.addChildView(pane);
+   // The task page sits on the pane, so it comes up after it.
+   // VI: Trang task nằm trên pane, nên được đưa lên sau pane.
+   if (open && taskView) window.contentView.addChildView(taskView);
    pane.setVisible(open);
    page.setVisible(!open);
    layOut();
+   placeTask();
    active = open ? pane : page;
    active.webContents.focus();
    if (open) pane.webContents.send('opened');
@@ -139,9 +163,14 @@ export function openWorkspace(wantedTask: unknown) {
 }
 
 export function setSignedIn(value: boolean) {
-   if (!value) showFlowie();
+   if (!value) {
+      showFlowie();
+      closeTaskView();
+   }
    signedIn = value;
 }
+
+export const isTaskView = (contents: WebContents) => contents === taskView?.webContents;
 
 // Quitting stops everything that runs in the terminals, so the person decides.
 // VI: Thoát app là dừng mọi thứ đang chạy trong terminal, nên người dùng quyết định.
@@ -171,6 +200,97 @@ export function setTheme(value: unknown) {
 function layOut() {
    const [width, height] = window.getContentSize();
    for (const view of [page, pane]) view?.setBounds({ x: 0, y: 0, width, height });
+}
+
+// Without a preload the page has no `flowieDesktop`: it cannot open the workspace inside itself, and
+// sends neither the theme nor the unread count, which belong to the main page.
+// VI: Không có preload thì trang không có `flowieDesktop`: không mở được workspace bên trong chính nó,
+// VI: và không gửi theme hay số chưa đọc, vốn thuộc về trang chính.
+function createTaskView() {
+   // A task page that went away left its view behind: removing a view while the window is being torn
+   // down keeps the app from quitting, so it is removed here instead.
+   // VI: Trang task đã mất để lại view của nó: gỡ view trong lúc cửa sổ đang bị huỷ làm app không thoát
+   // VI: được, nên view được gỡ ở đây.
+   for (const child of window.contentView.children) {
+      if (child instanceof WebContentsView && child.webContents.isDestroyed()) {
+         window.contentView.removeChildView(child);
+      }
+   }
+   const view = new WebContentsView();
+   view.setVisible(false);
+   window.contentView.addChildView(view);
+   view.webContents.on('focus', () => (active = view));
+   // A page that is gone, however it went, is forgotten, so the next task makes a new one. The pane is
+   // not told here: the view also goes when the app quits, and a message to a pane that is closing then
+   // keeps the app from quitting. Signing out tells the pane itself (closeTaskView).
+   // VI: Trang đã mất, dù bằng cách nào, thì bị quên đi, để task sau tạo trang mới. Ở đây không báo cho
+   // VI: pane: view cũng mất khi app thoát, và khi đó gửi tin cho pane đang đóng làm app không thoát được.
+   // VI: Đăng xuất thì tự báo cho pane (closeTaskView).
+   view.webContents.once('destroyed', () => {
+      if (taskView !== view) return;
+      taskView = undefined;
+      hideTask();
+   });
+   return view;
+}
+
+// A link to a task page is opened beside the workspace, and the pane is told which task to name.
+// VI: Link tới trang task được mở cạnh workspace, và pane được báo tên task để hiện.
+function showTask(contents: WebContents, { url, code }: { url: string; code?: string }) {
+   taskView ??= createTaskView();
+   if (!taskShown || taskView.webContents.getURL() !== url) {
+      // A failed load is shown by the did-fail-load handler of main.ts.
+      // VI: Lỗi tải trang đã được hiển thị ở handler did-fail-load của main.ts.
+      taskView.webContents.loadURL(url).catch(() => {});
+   }
+   taskShown = true;
+   contents.send('task-panel', code ?? '');
+}
+
+// The view is shown only while the workspace is open and the pane has said where the column is; the
+// pane says nothing while one of its dialogs is open, so the page never covers it.
+// VI: View chỉ hiện khi workspace đang mở và pane đã báo vị trí cột; pane báo trống khi đang mở hộp
+// VI: thoại, để trang không bao giờ che hộp thoại.
+function placeTask() {
+   if (!taskView) return;
+   const shown = taskShown && !!taskBounds && workspaceIsOpen();
+   if (shown) {
+      // The pane measures in its own pixels, which zooming makes larger.
+      // VI: Pane đo bằng pixel của nó, và phóng to làm pixel lớn hơn.
+      const zoom = pane!.webContents.getZoomFactor();
+      const { x, y, width, height } = taskBounds!;
+      taskView.setBounds({
+         x: Math.round(x * zoom),
+         y: Math.round(y * zoom),
+         width: Math.round(width * zoom),
+         height: Math.round(height * zoom),
+      });
+   }
+   taskView.setVisible(shown);
+   if (!shown && active === taskView) {
+      active = pane ?? page;
+      if (window.isFocused()) active.webContents.focus();
+   }
+}
+
+function hideTask() {
+   taskShown = false;
+   placeTask();
+}
+
+function closeTaskView() {
+   hideTask();
+   pane?.webContents.send('task-closed');
+   taskView?.webContents.close();
+}
+
+// Only a box of plain, finite numbers is taken. VI: Chỉ nhận một khung gồm các số hữu hạn.
+function boundsOf(value: unknown): Rectangle | undefined {
+   const box = value as Record<string, unknown> | null;
+   const keys = ['x', 'y', 'width', 'height'] as const;
+   if (!box || !keys.every((key) => Number.isFinite(box[key]) && (box[key] as number) >= 0)) return;
+   const [x, y, width, height] = keys.map((key) => box[key] as number);
+   return { x, y, width, height };
 }
 
 function createPane() {
@@ -370,7 +490,20 @@ function runTerminals(contents: WebContents) {
       ipc.on(channel, (_event, id: string, value) => terminals.get(id)?.process.postMessage(value));
    }
    ipc.on('stop', (_event, id: string) => void stopTerminal(id));
-   ipc.on('link', (_event, url: string) => openLink(url));
+   ipc.on('link', (_event, url: string) => {
+      const task = typeof url === 'string' ? taskPage(url) : undefined;
+      if (task) showTask(contents, task);
+      else openLink(url);
+   });
+   ipc.on('task-bounds', (_event, value: unknown) => {
+      taskBounds = boundsOf(value);
+      placeTask();
+   });
+   ipc.on('task-close', hideTask);
+   ipc.on('task-out', () => {
+      const url = taskView?.webContents.getURL();
+      if (url) showInFlowie(url);
+   });
    ipc.handle('what-is-missing', (_event, agent: Agent, id: string) => {
       const path = terminals.get(id)?.path;
       return path && whatIsMissing(agent, path);

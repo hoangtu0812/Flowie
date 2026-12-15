@@ -19,6 +19,7 @@ import {
 } from './pane-page';
 import { Place } from './places';
 import { openSide, prepareSide, pullWords } from './side-view';
+import { prepareTaskPanel } from './task-panel';
 import { learnTasks, loadTasks, openCreate, openQuick, prepareTasks, taskFor } from './tasks-view';
 import {
    mostUrgent,
@@ -39,7 +40,11 @@ const COLORS = [
    '--accent',
    '--ring',
 ];
-const SIDES = { projects: [180, 260, 480], side: [220, 320, 700] } as const;
+const SIDES = {
+   'projects': [180, 260, 480],
+   'side': [220, 320, 700],
+   'task-panel': [300, 440, 900],
+} as const;
 const mac = navigator.platform.startsWith('Mac');
 
 function setLanguage(lang: 'vi' | 'en') {
@@ -295,6 +300,7 @@ addEventListener('DOMContentLoaded', () => {
    setLanguage('vi');
    divide('projects', 1);
    divide('side', -1);
+   divide('task-panel', -1);
    for (const problem of document.querySelectorAll<HTMLElement>('.problem')) {
       const close = action('Đóng', 'Close', '×', '', () => (problem.hidden = true));
       problem.append(make('span', {}), close);
@@ -303,6 +309,7 @@ addEventListener('DOMContentLoaded', () => {
    prepareTerminals(go);
    prepareChanges(() => shown && void refresh(shown));
    prepareSide(showTree);
+   prepareTaskPanel();
    prepareTasks({
       repositories: () => repositories,
       go,

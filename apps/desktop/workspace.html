@@ -58,8 +58,13 @@
             padding: 10px 8px;
             overflow: auto;
          }
-         #side {
+         #side,
+         #task-panel {
             max-width: 50vw;
+         }
+         #task-slot {
+            flex: 1;
+            min-height: 0;
          }
          .panel {
             flex: 1;
@@ -95,7 +100,7 @@
             background: var(--ring);
             opacity: 0.5;
          }
-         .divider:has(+ #side[hidden]) {
+         .divider:has(+ aside[hidden]) {
             display: none;
          }
          .divider:focus-visible {
@@ -554,11 +559,15 @@
             align-items: center;
             gap: 4px;
          }
-         #side > .choices {
+         #side > .choices,
+         #task-panel > .choices {
             flex: none;
             height: 36px;
             border-bottom: 1px solid var(--border);
             padding: 0 8px;
+         }
+         #task-panel-code {
+            flex: 1;
          }
          #side .choices + .problem {
             margin: 8px 0;
@@ -1000,6 +1009,29 @@
             </p>
             <div id="pull"></div>
          </section>
+      </aside>
+      <div
+         class="divider"
+         id="task-panel-divider"
+         data-vi="Độ rộng cột task"
+         data-en="Width of the task"
+      ></div>
+      <!-- The task page is laid over #task-slot by the app; nothing of it is part of this page.
+      VI: Trang task được app đặt đè lên #task-slot; không phần nào của nó thuộc trang này. -->
+      <aside id="task-panel" hidden>
+         <div class="choices">
+            <strong id="task-panel-code"></strong>
+            <button
+               class="icon"
+               id="task-panel-out"
+               data-vi="Mở trong Flowie"
+               data-en="Open in Flowie"
+            >
+               ↗
+            </button>
+            <button class="icon" id="task-panel-close" data-vi="Đóng" data-en="Close">×</button>
+         </div>
+         <div id="task-slot"></div>
       </aside>
       <dialog id="create" aria-labelledby="create-title">
          <form>
