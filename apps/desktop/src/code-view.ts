@@ -35,9 +35,9 @@ function openCode(
    place.open(key, () => {
       const body = make('div', { className: 'code', tabIndex: -1 });
       const load = async () => {
+         const { value, error } = await read();
          // A note being written stays where it is. VI: Ghi chú đang viết thì giữ nguyên tại chỗ.
          if (body.querySelector('.note')) return;
-         const { value, error } = await read();
          const { scrollTop, scrollLeft } = body;
          const lines = isDiff
             ? numbered(value?.lines ?? [])

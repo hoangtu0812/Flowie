@@ -96,11 +96,13 @@ function go(path?: string) {
 const start = (path: string, agent?: Agent) =>
    void openTerminal(places.get(path)!, agent, terminalChanged);
 
-// When an agent stops, for whatever reason, its files are worth reading again.
-// VI: Khi agent dừng lại, vì lý do gì, thì nên đọc lại các file của nó.
+// When an agent pauses, its files are worth reading again. Not when its terminal ends: the workspace may
+// be on its way out, and Windows removes no folder that git is reading.
+// VI: Khi agent tạm dừng thì nên đọc lại các file của nó. Terminal kết thúc thì không: workspace có thể
+// VI: đang bị xoá, mà Windows không xoá được thư mục git đang đọc.
 function terminalChanged(path: string, state?: string) {
    showTree();
-   if (state && !['working', 'open'].includes(state)) void refresh(path);
+   if (state && !['working', 'open', 'stopped'].includes(state)) void refresh(path);
 }
 
 function refresh(path: string) {

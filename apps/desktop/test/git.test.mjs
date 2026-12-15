@@ -337,7 +337,7 @@ test('removing a workspace asks first, and commits stay in the branch', async ()
 
    // A folder deleted by hand can still be taken off the list.
    // VI: Thư mục bị xoá bằng tay vẫn bỏ được khỏi danh sách.
-   await rm(folder, { recursive: true });
+   await rm(folder, { recursive: true, maxRetries: 10 });
    await remove(0);
    assert.equal(await workspaces().count(), 0);
    await act('forget');
