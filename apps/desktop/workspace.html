@@ -8,7 +8,7 @@
          http-equiv="Content-Security-Policy"
          content="default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"
       />
-      <title>Workspace</title>
+      <title>AI Workspace</title>
       <style>
          :root {
             /* The system's colours, until the Flowie page gives its own.
@@ -52,55 +52,239 @@
          header {
             display: flex;
             align-items: center;
-            justify-content: space-between;
+            gap: 4px;
             padding: 8px 8px 8px 16px;
+            border-bottom: 1px solid var(--border);
          }
-         h1 {
+         h1,
+         h2 {
+            flex: 1;
             margin: 0;
             font-size: 13px;
             font-weight: 600;
          }
-         button {
-            width: 28px;
+         h2 {
+            color: var(--muted-foreground);
+            font-size: 12px;
+         }
+         button,
+         input,
+         select {
+            box-sizing: border-box;
             height: 28px;
-            border: 0;
+            border: 1px solid var(--border);
             border-radius: 6px;
+            padding: 0 10px;
             background: none;
             color: inherit;
             font: inherit;
          }
-         button:hover,
-         button:focus-visible {
+         button.icon {
+            width: 28px;
+            border-color: transparent;
+            padding: 0;
+         }
+         button.main {
+            border-color: var(--foreground);
+            background: var(--foreground);
+            color: var(--container);
+         }
+         button:not(.main):hover {
             background: var(--accent);
          }
+         :is(button, input, select):focus-visible {
+            outline: 2px solid var(--ring);
+            outline-offset: 1px;
+         }
          main {
-            max-width: 40ch;
-            margin: 20vh auto 0;
-            padding: 0 16px;
-            text-align: center;
+            height: calc(100vh - 45px);
+            overflow: auto;
+            box-sizing: border-box;
+            padding: 16px;
+         }
+         main[aria-busy='true'] {
+            opacity: 0.6;
+            cursor: progress;
+         }
+         [hidden] {
+            display: none !important;
          }
          p {
+            margin: 4px 0;
             color: var(--muted-foreground);
+         }
+         #empty {
+            max-width: 40ch;
+            margin: 15vh auto 0;
+            text-align: center;
+         }
+         #empty button {
+            margin-top: 12px;
+         }
+         #problem {
+            margin: 0 0 16px;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 8px 12px;
+            color: var(--foreground);
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+         }
+         form {
+            display: grid;
+            gap: 10px;
+            margin-bottom: 20px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 12px;
+         }
+         label {
+            display: grid;
+            gap: 4px;
+         }
+         .row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+         }
+         ul {
+            margin: 4px 0 20px;
+            padding: 0;
+            list-style: none;
+         }
+         li {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            border-radius: 6px;
+            padding: 6px 4px 6px 8px;
+         }
+         li[aria-current='true'] {
+            background: var(--accent);
+         }
+         li div {
+            flex: 1;
+            min-width: 0;
+         }
+         li p {
+            margin: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
          }
       </style>
    </head>
    <body>
       <header>
-         <h1>Workspace</h1>
-         <button id="close" data-vi="Đóng" data-en="Close">✕</button>
+         <h1>AI Workspace</h1>
+         <button class="icon" id="new" data-vi="Workspace mới" data-en="New workspace">＋</button>
+         <button class="icon" id="close" data-vi="Đóng" data-en="Close">✕</button>
       </header>
       <main>
-         <strong lang="vi">Chưa có repository nào</strong>
-         <strong lang="en">No repository yet</strong>
-         <p lang="vi">
-            Thêm thư mục code trên máy này để mở task thành một workspace: một nhánh riêng, một
-            terminal chạy Claude Code hoặc Codex.
-         </p>
-         <p lang="en">
-            Add a code folder on this computer to open a task as a workspace: its own branch and a
-            terminal that runs Claude Code or Codex.
-         </p>
+         <div id="problem" role="alert" hidden></div>
+         <div id="empty" hidden>
+            <strong lang="vi">Chưa có repository nào</strong>
+            <strong lang="en">No repository yet</strong>
+            <p lang="vi">
+               Thêm thư mục code trên máy này để mở task thành một workspace: một thư mục và một
+               nhánh riêng, không đụng tới thư mục bạn đang làm.
+            </p>
+            <p lang="en">
+               Add a code folder on this computer to open a task as a workspace: a folder and a
+               branch of its own, away from the folder you work in.
+            </p>
+            <button class="main" data-act="add-repository">
+               <span lang="vi">Thêm repository</span><span lang="en">Add a repository</span>
+            </button>
+         </div>
+         <form hidden>
+            <strong lang="vi">Tạo workspace</strong>
+            <strong lang="en">New workspace</strong>
+            <label>
+               <span lang="vi">Mã task</span><span lang="en">Task code</span>
+               <input
+                  name="task"
+                  required
+                  pattern="[A-Za-z0-9]{1,12}-[0-9]{1,9}"
+                  placeholder="DTD-12"
+                  autocomplete="off"
+                  spellcheck="false"
+               />
+            </label>
+            <label>
+               <span>Repository</span>
+               <select name="repository" required></select>
+            </label>
+            <label>
+               <span lang="vi">Từ nhánh</span><span lang="en">From branch</span>
+               <input name="base" required autocomplete="off" spellcheck="false" />
+            </label>
+            <label>
+               <span lang="vi">Nhánh của workspace</span><span lang="en">Workspace branch</span>
+               <input name="branch" required autocomplete="off" spellcheck="false" />
+            </label>
+            <p lang="vi">
+               App tải nhánh gốc mới nhất rồi tạo một thư mục mới. Nhánh đã có sẵn thì được mở lại.
+            </p>
+            <p lang="en">
+               The app fetches the newest base branch, then makes a new folder. A branch that
+               already exists is opened again.
+            </p>
+            <div class="row">
+               <button class="main"><span lang="vi">Tạo</span><span lang="en">Create</span></button>
+               <button type="button" id="cancel">
+                  <span lang="vi">Huỷ</span><span lang="en">Cancel</span>
+               </button>
+            </div>
+         </form>
+         <div id="lists" hidden>
+            <h2>Workspace</h2>
+            <p class="none" lang="vi">Chưa có workspace nào. Mở từ một task, hoặc bấm ＋ ở trên.</p>
+            <p class="none" lang="en">No workspace yet. Open one from a task, or press ＋ above.</p>
+            <ul id="workspaces"></ul>
+            <div class="row">
+               <h2>Repository</h2>
+               <button data-act="add-repository">
+                  <span lang="vi">Thêm</span><span lang="en">Add</span>
+               </button>
+            </div>
+            <ul id="repositories"></ul>
+         </div>
       </main>
+      <template id="workspace">
+         <li>
+            <div>
+               <strong data-name="task"></strong>
+               <p data-name="branch"></p>
+            </div>
+            <button data-act="open-folder">
+               <span lang="vi">Mở thư mục</span><span lang="en">Open folder</span>
+            </button>
+            <button class="icon" data-act="remove-workspace" data-vi="Xoá" data-en="Remove">
+               ✕
+            </button>
+         </li>
+      </template>
+      <template id="repository">
+         <li>
+            <div>
+               <strong data-name="name"></strong>
+               <p data-name="remote"></p>
+               <p data-name="missing" hidden>
+                  <span lang="vi">Không đọc được thư mục này.</span>
+                  <span lang="en">This folder cannot be read.</span>
+               </p>
+            </div>
+            <button
+               class="icon"
+               data-act="forget-repository"
+               data-vi="Bỏ khỏi danh sách"
+               data-en="Take off the list"
+            >
+               ✕
+            </button>
+         </li>
+      </template>
       <div
          id="divider"
          role="separator"

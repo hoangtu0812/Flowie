@@ -55,9 +55,10 @@ function shareTheme() {
 // VI: của riêng bridge: tăng khi thêm chức năng vào bridge, để web biết app cũ hỗ trợ những gì.
 if (location.origin === origin) {
    contextBridge.exposeInMainWorld('flowieDesktop', {
-      version: 2,
+      version: 3,
       setUnreadCount: (count: number) => ipcRenderer.send('unread', count, drawBadge(count)),
       show: () => ipcRenderer.send('show'),
+      openWorkspace: (task?: string) => ipcRenderer.send('open-workspace', task),
    });
    addEventListener('DOMContentLoaded', shareTheme);
 }

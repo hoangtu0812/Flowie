@@ -16,10 +16,25 @@ import {
    type MenuItemConstructorOptions,
    type WebContents,
 } from 'electron';
-import { hasFlowieOrigin, isFlowiePage, isSignInPage, linkedPage, opensOutside } from './addresses';
+import {
+   hasFlowieOrigin,
+   isFlowiePage,
+   isSignedOutPage,
+   isSignInPage,
+   linkedPage,
+   opensOutside,
+} from './addresses';
 import { openFindBar } from './find';
 import { cancelRestart, versionItem, watchUpdates } from './updates';
-import { attachWorkspace, isPane, lockPane, setTheme, toggleWorkspace } from './workspace';
+import {
+   attachWorkspace,
+   isPane,
+   lockPane,
+   openWorkspace,
+   setSignedIn,
+   setTheme,
+   toggleWorkspace,
+} from './workspace';
 
 // Installed copies always open the real server: an environment variable on someone's machine must
 // not be able to point the app at a look-alike sign-in page.
@@ -273,6 +288,20 @@ function openMainWindow() {
       showUnread();
    });
 
+   // The workspace is for people who are signed in. The retry page says nothing about that, so it
+   // changes nothing.
+   // VI: Workspace dành cho người đã đăng nhập. Trang thử lại không cho biết điều đó nên không đổi gì.
+   const followSignIn = (url: string) => {
+      if (!isFlowiePage(url, FLOWIE) && !isSignInPage(url)) return;
+      const signedIn = !isSignInPage(url) && !isSignedOutPage(url, FLOWIE);
+      setSignedIn(signedIn);
+      Menu.getApplicationMenu()!.getMenuItemById('workspace')!.enabled = signedIn;
+   };
+   contents.on('did-navigate', (_event, url) => followSignIn(url));
+   contents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
+      if (isMainFrame) followSignIn(url);
+   });
+
    // A failed load is shown by the did-fail-load handler.
    // VI: Lỗi tải trang đã được hiển thị ở handler did-fail-load.
    contents.loadURL(firstPage).catch(() => {});
@@ -280,10 +309,6 @@ function openMainWindow() {
 }
 
 function buildMenu() {
-   const openWorkspace = () => {
-      showMainWindow();
-      toggleWorkspace();
-   };
    const onPage =
       (act: (contents: WebContents, window: BaseWindow) => void) =>
       (_item: unknown, window?: BaseWindow) => {
@@ -330,14 +355,17 @@ function buildMenu() {
             { role: 'zoomOut' },
             { type: 'separator' },
             { role: 'togglefullscreen' },
-            ...(app.isPackaged
-               ? []
-               : [
-                    // Not for installed copies yet: the pane cannot do anything until DTD-1650.
-                    // VI: Bản cài chưa có mục này: pane chưa làm được gì cho tới DTD-1650.
-                    { label: 'Workspace', accelerator: 'CmdOrCtrl+J', click: openWorkspace },
-                    { role: 'toggleDevTools' as const },
-                 ]),
+            {
+               id: 'workspace',
+               label: 'AI Workspace',
+               accelerator: 'CmdOrCtrl+J',
+               enabled: false,
+               click: () => {
+                  showMainWindow();
+                  toggleWorkspace();
+               },
+            },
+            ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' as const }]),
          ],
       },
       { role: 'windowMenu' },
@@ -360,6 +388,11 @@ if (app.requestSingleInstanceLock()) {
    });
    ipcMain.on('theme', (event, theme: unknown) => {
       if (isFromFlowie(event) && !childWindow(event.sender)) setTheme(theme);
+   });
+   ipcMain.on('open-workspace', (event, task: unknown) => {
+      if (!isFromFlowie(event)) return;
+      showMainWindow();
+      openWorkspace(task);
    });
    ipcMain.on('show', (event) => {
       if (!isFromFlowie(event)) return;

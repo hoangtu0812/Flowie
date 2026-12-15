@@ -13,6 +13,7 @@ declare global {
          version: number;
          setUnreadCount?: (count: number) => void;
          show?: () => void;
+         openWorkspace?: (task?: string) => void;
       };
    }
 }

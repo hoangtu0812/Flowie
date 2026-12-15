@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { SquareTerminal } from 'lucide-react';
+import { MonitorCog, SquareTerminal } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -10,8 +10,10 @@ import {
    DropdownMenuContent,
    DropdownMenuItem,
    DropdownMenuLabel,
+   DropdownMenuSeparator,
    DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { useDesktopWorkspace } from '@/features/navigation/use-desktop-workspace';
 import { useMessages } from '@/features/shared/use-messages';
 import {
    loadSandboxRepositories,
@@ -30,13 +32,16 @@ const AGENTS: { agent: SandboxAgent; label: string }[] = [
 /**
  * "Open with Claude/Codex" on an issue, for people with a sandbox: starts it, opens a terminal
  * session for the issue in the chosen repository and goes to the Sandbox page on that session.
+ * In Flowie Desktop the issue can also open in the AI Workspace on the computer.
  * VI: "Mở bằng Claude/Codex" trên task, cho người có sandbox: khởi động sandbox, mở phiên
  * VI: terminal cho task trong repository đã chọn và chuyển sang trang Sandbox ở phiên đó.
+ * VI: Trong Flowie Desktop, task còn mở được trong AI Workspace trên máy.
  */
-export function OpenInSandbox({ issueId }: { issueId: string }) {
+export function OpenInSandbox({ issueId, identifier }: { issueId: string; identifier: string }) {
    const tx = useMessages(messages);
    const { orgId } = useParams<{ orgId: string }>();
    const router = useRouter();
+   const openWorkspace = useDesktopWorkspace();
    const [enabled, setEnabled] = useState(false);
    const [repositories, setRepositories] = useState<SandboxRepository[] | null>(null);
    const [opening, setOpening] = useState(false);
@@ -48,10 +53,10 @@ export function OpenInSandbox({ issueId }: { issueId: string }) {
       setRepositories(null);
    }, [issueId]);
 
-   if (!enabled) return null;
+   if (!enabled && !openWorkspace) return null;
 
    const load = (open: boolean) => {
-      if (!open || repositories) return;
+      if (!open || !enabled || repositories) return;
       loadSandboxRepositories(issueId).then(setRepositories, (error: Error) => {
          setRepositories([]);
          toast.error(error.message);
@@ -81,7 +86,14 @@ export function OpenInSandbox({ issueId }: { issueId: string }) {
             </Button>
          </DropdownMenuTrigger>
          <DropdownMenuContent align="end" className="w-64">
-            {repositories === null && (
+            {openWorkspace && (
+               <DropdownMenuItem onClick={() => openWorkspace(identifier)}>
+                  <MonitorCog className="size-4" />
+                  {tx('AI Workspace on this computer')}
+               </DropdownMenuItem>
+            )}
+            {openWorkspace && enabled && <DropdownMenuSeparator />}
+            {enabled && repositories === null && (
                <DropdownMenuLabel className="font-normal text-muted-foreground">
                   {tx('Loading…')}
                </DropdownMenuLabel>
