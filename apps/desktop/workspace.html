@@ -11,16 +11,30 @@
       <title>Workspace</title>
       <style>
          :root {
+            /* The system's colours, until the Flowie page gives its own.
+            VI: Màu của hệ điều hành, cho tới khi trang Flowie gửi màu của nó. */
+            --container: Canvas;
+            --foreground: CanvasText;
+            --muted-foreground: color-mix(in srgb, CanvasText 70%, Canvas);
+            --border: color-mix(in srgb, CanvasText 20%, Canvas);
+            --accent: color-mix(in srgb, CanvasText 12%, Canvas);
+            --ring: Highlight;
             color-scheme: light dark;
             font:
                13px/1.5 system-ui,
                sans-serif;
          }
+         :root:lang(vi) [lang='en'],
+         :root:lang(en) [lang='vi'] {
+            display: none;
+         }
          body {
             height: 100vh;
             margin: 0;
             overflow: hidden;
-            border-left: 1px solid color-mix(in srgb, CanvasText 20%, Canvas);
+            border-left: 1px solid var(--border);
+            background: var(--container);
+            color: var(--foreground);
             box-sizing: border-box;
          }
          #divider {
@@ -33,7 +47,7 @@
          #divider:hover,
          #divider:focus-visible {
             outline: 0;
-            background: Highlight;
+            background: var(--ring);
          }
          header {
             display: flex;
@@ -52,11 +66,12 @@
             border: 0;
             border-radius: 6px;
             background: none;
+            color: inherit;
             font: inherit;
          }
          button:hover,
          button:focus-visible {
-            background: color-mix(in srgb, CanvasText 12%, Canvas);
+            background: var(--accent);
          }
          main {
             max-width: 40ch;
@@ -65,22 +80,23 @@
             text-align: center;
          }
          p {
-            color: color-mix(in srgb, CanvasText 70%, Canvas);
+            color: var(--muted-foreground);
          }
       </style>
    </head>
    <body>
       <header>
          <h1>Workspace</h1>
-         <button id="close" title="Đóng / Close" aria-label="Đóng / Close">✕</button>
+         <button id="close" data-vi="Đóng" data-en="Close">✕</button>
       </header>
       <main>
-         <strong>Chưa có repository nào / No repository yet</strong>
-         <p>
+         <strong lang="vi">Chưa có repository nào</strong>
+         <strong lang="en">No repository yet</strong>
+         <p lang="vi">
             Thêm thư mục code trên máy này để mở task thành một workspace: một nhánh riêng, một
             terminal chạy Claude Code hoặc Codex.
          </p>
-         <p>
+         <p lang="en">
             Add a code folder on this computer to open a task as a workspace: its own branch and a
             terminal that runs Claude Code or Codex.
          </p>
@@ -90,7 +106,8 @@
          role="separator"
          tabindex="0"
          aria-orientation="vertical"
-         aria-label="Độ rộng workspace / Workspace width"
+         data-vi="Độ rộng workspace"
+         data-en="Workspace width"
          aria-valuemin="320"
          aria-valuemax="9999"
       ></div>

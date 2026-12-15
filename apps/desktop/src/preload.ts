@@ -4,6 +4,17 @@ const origin = process.argv
    .find((argument) => argument.startsWith('--flowie-origin='))
    ?.slice('--flowie-origin='.length);
 
+// The same list is in workspace-pane.ts: a preload cannot load another file of the app.
+// VI: Danh sách này cũng có trong workspace-pane.ts: preload không nạp được file khác của app.
+const COLORS = [
+   '--container',
+   '--foreground',
+   '--muted-foreground',
+   '--border',
+   '--accent',
+   '--ring',
+];
+
 // Windows has no number badge, only a small picture over the taskbar icon, and only a page can draw.
 // VI: Windows không có số trên biểu tượng, chỉ có hình nhỏ phủ lên taskbar, và chỉ trang mới vẽ được.
 function drawBadge(count: number) {
@@ -22,6 +33,21 @@ function drawBadge(count: number) {
    return canvas.toDataURL();
 }
 
+// The workspace pane looks like the Flowie page beside it. The colours are read from the page as it is
+// shown, so they are right for every theme, for the one a person made, and for a newer website.
+// Nothing is sent before the page first sets them: until then it has the default language.
+// VI: Pane workspace trông giống trang Flowie bên cạnh. Màu được đọc từ chính trang đang hiện, nên đúng với
+// VI: mọi theme, theme tự tạo và cả website mới hơn app. Chưa gửi gì trước khi trang tự đặt lần đầu: lúc đó
+// VI: trang còn ở ngôn ngữ mặc định.
+function shareTheme() {
+   const root = document.documentElement;
+   new MutationObserver(() => {
+      const style = getComputedStyle(root);
+      const colors = Object.fromEntries(COLORS.map((name) => [name, style.getPropertyValue(name)]));
+      ipcRenderer.send('theme', { lang: root.lang, scheme: style.colorScheme, colors });
+   }).observe(root, { attributeFilter: ['class', 'style', 'data-app-theme', 'lang'] });
+}
+
 // The preload also runs on Microsoft's sign-in pages, which must not see the bridge. `version` is
 // the bridge's own number: raise it when adding to the bridge, so the website can tell what an older
 // installed app supports.
@@ -33,4 +59,5 @@ if (location.origin === origin) {
       setUnreadCount: (count: number) => ipcRenderer.send('unread', count, drawBadge(count)),
       show: () => ipcRenderer.send('show'),
    });
+   addEventListener('DOMContentLoaded', shareTheme);
 }

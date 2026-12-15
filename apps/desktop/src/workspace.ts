@@ -9,6 +9,7 @@ let page: WebContentsView;
 let pane: WebContentsView | undefined;
 let active: WebContentsView;
 let wanted = 480;
+let theme: unknown;
 
 // The pane keeps its data apart from Flowie's: it has no sign-in, and Flowie cannot read what it saves.
 // VI: Dữ liệu của pane tách khỏi dữ liệu của Flowie: pane không có phiên đăng nhập, và Flowie không đọc
@@ -51,6 +52,13 @@ export function toggleWorkspace() {
    active.webContents.focus();
 }
 
+// The only thing Flowie's page can pass to the pane. The pane checks every value before using it.
+// VI: Thứ duy nhất trang Flowie chuyển được sang pane. Pane kiểm tra từng giá trị trước khi dùng.
+export function setTheme(value: unknown) {
+   theme = value;
+   pane?.webContents.send('theme', theme);
+}
+
 function layOut() {
    const [width, height] = window.getContentSize();
    const side = pane?.getVisible()
@@ -79,6 +87,7 @@ function createPane() {
       layOut();
    });
    contents.ipc.on('close', toggleWorkspace);
+   contents.on('did-finish-load', () => theme && contents.send('theme', theme));
 
    view.setVisible(false);
    window.contentView.addChildView(view);

@@ -19,7 +19,7 @@ import {
 import { hasFlowieOrigin, isFlowiePage, isSignInPage, linkedPage, opensOutside } from './addresses';
 import { openFindBar } from './find';
 import { cancelRestart, versionItem, watchUpdates } from './updates';
-import { attachWorkspace, isPane, lockPane, toggleWorkspace } from './workspace';
+import { attachWorkspace, isPane, lockPane, setTheme, toggleWorkspace } from './workspace';
 
 // Installed copies always open the real server: an environment variable on someone's machine must
 // not be able to point the app at a look-alike sign-in page.
@@ -357,6 +357,9 @@ if (app.requestSingleInstanceLock()) {
       if (!Number.isSafeInteger(count) || typeof badge !== 'string') return;
       unread = { count: Math.max(0, count as number), badge };
       showUnread();
+   });
+   ipcMain.on('theme', (event, theme: unknown) => {
+      if (isFromFlowie(event) && !childWindow(event.sender)) setTheme(theme);
    });
    ipcMain.on('show', (event) => {
       if (!isFromFlowie(event)) return;
