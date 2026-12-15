@@ -36,7 +36,7 @@ import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { priorities } from '@/lib/priority-presentations';
-import { status, Status } from '@/lib/status-presentations';
+import { presentationFor, status, Status } from '@/lib/status-presentations';
 import { useIssuesStore } from '@/store/issues-store';
 import { useCreateIssueStore } from '@/store/create-issue-store';
 import { toast } from 'sonner';
@@ -296,8 +296,7 @@ export function CreateNewIssue() {
    const liveStatuses = useMemo<Status[]>(
       () =>
          (context?.options.statuses ?? []).map((item) => ({
-            ...(status.find((candidate) => candidate.category === item.category.toLowerCase()) ??
-               status[0]),
+            ...presentationFor(item.name, item.category),
             ...item,
             category: item.category.toLowerCase() as Status['category'],
          })),

@@ -10,7 +10,7 @@ import { groupIssuesByStatus, Issue, IssueMilestone } from '@/types/issues';
 import { LabelInterface, SubProjectLabel } from '@/types/labels';
 import { priorities, Priority } from '@/lib/priority-presentations';
 import { Project } from '@/types/projects';
-import { status as statusPresentation, Status, StatusCategory } from '@/lib/status-presentations';
+import { presentationFor, Status, StatusCategory } from '@/lib/status-presentations';
 import { User } from '@/types/users';
 import {
    authenticatedFetch,
@@ -167,12 +167,7 @@ const apiPriority: Record<string, NativeIssue['priority']> = {
 
 function asStatus(native: NativeIssueStatus): Status {
    const category = native.category.toLowerCase() as StatusCategory;
-   const presentation =
-      statusPresentation.find(
-         (candidate) => normaliseStatusName(candidate.name) === normaliseStatusName(native.name)
-      ) ??
-      statusPresentation.find((candidate) => candidate.category === category) ??
-      statusPresentation.find((candidate) => candidate.id === 'to-do')!;
+   const presentation = presentationFor(native.name, native.category);
    return {
       ...presentation,
       id: native.id,
