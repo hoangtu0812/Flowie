@@ -23,6 +23,7 @@ const SECONDS = 1000;
 export function readTasks(flowie: URL, pageAddress: () => string) {
    const root = flowie.href.replace(/\/$/, '');
    let renewing: Promise<unknown> | undefined;
+   let renewed = 0;
 
    async function ask(way: string, values: Record<string, string> = {}) {
       const url = `${root}/api/v1/${way}?${new URLSearchParams(values)}`;
@@ -34,14 +35,20 @@ export function readTasks(flowie: URL, pageAddress: () => string) {
             signal: AbortSignal.timeout(20 * SECONDS),
          });
       try {
+         const before = renewed;
          let answer = await send(url);
          // The page may have renewed the sign-in at this same moment, so ask again either way.
          // VI: Trang web có thể vừa gia hạn phiên đúng lúc này, nên dù thế nào cũng hỏi lại.
+         // An answer that comes late, after a renewal, needs no second one.
+         // VI: Câu trả lời tới muộn, sau khi đã gia hạn, thì không cần gia hạn lần nữa.
          if (answer.status === 401) {
-            renewing ??= send(`${root}/api/v1/auth/refresh`, 'POST').finally(
-               () => (renewing = undefined)
-            );
-            await renewing;
+            if (before === renewed) {
+               renewing ??= send(`${root}/api/v1/auth/refresh`, 'POST').finally(() => {
+                  renewing = undefined;
+                  renewed++;
+               });
+               await renewing;
+            }
             answer = await send(url);
          }
          if (answer.status === 404) return;

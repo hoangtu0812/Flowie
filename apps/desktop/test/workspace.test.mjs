@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { _electron } from '@playwright/test';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
@@ -72,6 +73,14 @@ const layout = () =>
          pane: !!pane?.getVisible() && Object.values(pane.getBounds()),
       };
    }, PANE);
+// A busy machine takes longer to draw. VI: Máy đang bận thì vẽ lâu hơn.
+const looks = async (expected) => {
+   for (let turn = 0; turn < 100; turn++) {
+      if (isDeepStrictEqual(await layout(), expected)) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+   }
+   assert.deepEqual(await layout(), expected);
+};
 const isOpen = async () => !!(await layout()).pane;
 const projectsWidth = () => inPane(`document.getElementById('projects').offsetWidth`);
 
@@ -95,14 +104,13 @@ test('the workspace takes the whole window, and Flowie goes on behind it', async
    await page.evaluate(() => (window.old = true));
    await menu('AI Workspace');
    const { size } = await layout();
-   assert.deepEqual(await layout(), { size, flowie: false, pane: [0, 0, ...size] });
+   await looks({ size, flowie: false, pane: [0, 0, ...size] });
    const smaller = [1000, 600];
    await app.evaluate(
       ({ BaseWindow }, size) => BaseWindow.getAllWindows()[0].setContentSize(...size),
       smaller
    );
-   await settle();
-   assert.deepEqual((await layout()).pane, [0, 0, ...smaller]);
+   await looks({ size: smaller, flowie: false, pane: [0, 0, ...smaller] });
 
    // A page out of sight is left alone by the menu. VI: Menu không đụng tới trang đang bị che.
    await menu('Reload');
@@ -110,8 +118,7 @@ test('the workspace takes the whole window, and Flowie goes on behind it', async
    assert.equal(await page.evaluate(() => window.old), true);
 
    await inPane(`document.getElementById('close').click()`);
-   await settle();
-   assert.deepEqual(await layout(), { size: smaller, flowie: smaller, pane: false });
+   await looks({ size: smaller, flowie: smaller, pane: false });
    const [bar] = await Promise.all([app.waitForEvent('window'), menu('Find in Page')]);
    await bar.locator('#text').fill('đường');
    await bar.waitForFunction(() => document.getElementById('count').textContent === '1/1');
