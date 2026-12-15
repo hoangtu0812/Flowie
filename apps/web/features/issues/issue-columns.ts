@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { create } from 'zustand';
 import {
    DEFAULT_DISPLAY_PROPERTIES,
    useDisplaySettingsStore,
@@ -162,11 +163,76 @@ export function resolveIssueColumns(
    return { visible, order, widths };
 }
 
+type ColumnsOverride = Pick<IssueColumns, 'visible' | 'order'> | null;
+
+/**
+ * Columns opened from a shared link (`?cols=`). They apply for this visit only and are never
+ * saved, so a link cannot rewrite the opener's account columns; the first change they make is
+ * saved from what they see and ends the override.
+ * VI: Cột mở từ link chia sẻ (`?cols=`). Chỉ áp trong lượt xem này và không được lưu, để link
+ * không ghi đè cột của tài khoản người mở; lần đầu họ tự đổi cột thì lưu từ cái đang thấy và
+ * bỏ override.
+ */
+export const useIssueColumnsOverride = create<{ value: ColumnsOverride }>(() => ({ value: null }));
+
+const withOverride = (base: IssueColumns, override: ColumnsOverride): IssueColumns =>
+   override ? { ...base, ...override } : base;
+
+/** The columns on screen. VI: Bộ cột đang hiển thị. */
+export function currentIssueColumns(): IssueColumns {
+   return withOverride(
+      resolveIssueColumns(
+         useUiPreferencesStore.getState().issueColumns,
+         useDisplaySettingsStore.getState().displayProperties
+      ),
+      useIssueColumnsOverride.getState().value
+   );
+}
+
 /** The resolved columns of the signed-in account. VI: Bộ cột đã resolve của tài khoản đang đăng nhập. */
 export function useIssueColumns() {
    const stored = useUiPreferencesStore((state) => state.issueColumns);
    const legacy = useDisplaySettingsStore((state) => state.displayProperties);
-   return useMemo(() => resolveIssueColumns(stored, legacy), [stored, legacy]);
+   const override = useIssueColumnsOverride((state) => state.value);
+   return useMemo(
+      () => withOverride(resolveIssueColumns(stored, legacy), override),
+      [stored, legacy, override]
+   );
+}
+
+const TITLE_KEYS = TITLE_PROPERTIES.map((property) => property.key);
+
+/**
+ * URL form of the columns: the visible ones, title properties first, then the columns in order.
+ * VI: Dạng URL của bộ cột: các cột đang hiện, thuộc tính trong Title trước, rồi các cột theo thứ tự.
+ */
+export const encodeIssueColumns = ({ visible, order }: IssueColumns): string[] => [
+   ...TITLE_KEYS.filter((key) => visible[key]),
+   ...order.filter((key) => visible[key]),
+];
+
+/**
+ * Reads `?cols=` back; unknown keys are ignored and hidden columns keep their default order after
+ * the listed ones. Nothing valid means no override.
+ * VI: Đọc lại `?cols=`; khoá lạ bị bỏ qua, cột ẩn giữ thứ tự mặc định sau các cột được liệt kê.
+ * Không có khoá hợp lệ nào thì không override.
+ */
+export function decodeIssueColumns(keys: string[]): ColumnsOverride {
+   const listed = new Set(
+      keys.filter((key): key is DisplayPropertyKey => key in DEFAULT_DISPLAY_PROPERTIES)
+   );
+   if (!listed.size) return null;
+   const visible = Object.fromEntries(
+      Object.keys(DEFAULT_DISPLAY_PROPERTIES).map((key) => [
+         key,
+         listed.has(key as DisplayPropertyKey),
+      ])
+   ) as Record<DisplayPropertyKey, boolean>;
+   const shown = [...listed].filter(isColumnKey);
+   return {
+      visible,
+      order: [...shown, ...ISSUE_COLUMN_KEYS.filter((key) => !shown.includes(key))],
+   };
 }
 
 // Every change writes the whole resolved set: the preference document merges
@@ -174,12 +240,9 @@ export function useIssueColumns() {
 // VI: Mỗi thay đổi ghi toàn bộ bộ cột đã resolve: document preferences chỉ
 // merge ở cấp ngoài cùng, nên object thiếu field sẽ xoá các field còn lại.
 function updateIssueColumns(change: (columns: IssueColumns) => IssueColumns) {
-   const preferences = useUiPreferencesStore.getState();
-   const current = resolveIssueColumns(
-      preferences.issueColumns,
-      useDisplaySettingsStore.getState().displayProperties
-   );
-   preferences.setIssueColumns(change(current));
+   const current = currentIssueColumns();
+   useIssueColumnsOverride.setState({ value: null });
+   useUiPreferencesStore.getState().setIssueColumns(change(current));
 }
 
 export const setIssueColumnVisible = (key: DisplayPropertyKey, visible: boolean) =>
@@ -208,8 +271,10 @@ export const resizeIssueColumn = (key: IssueColumnWidthKey, width: number) =>
  * VI: Lưu tường minh giá trị mặc định thay vì xoá về null, để trạng thái ẩn/hiện
  * cũ của trình duyệt không quay lại sau khi Reset.
  */
-export const resetIssueColumns = () =>
+export const resetIssueColumns = () => {
+   useIssueColumnsOverride.setState({ value: null });
    useUiPreferencesStore.getState().setIssueColumns(resolveIssueColumns(null));
+};
 
 /**
  * The title cell contains the status controls and needs a usable minimum

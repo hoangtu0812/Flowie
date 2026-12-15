@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- The issue list keeps its Display options in the URL: layout, grouping, sub-grouping, ordering, completed issues, sub-issues, empty groups and the visible columns in order, next to the filters already there. A copied link opens the same view and reload keeps it; only values that differ from the defaults are written, invalid ones are ignored, and columns opened from a link are not saved to the opener's account. Rebuild `web` only. (DTD-1091, DTD-1621)
+  VI: Danh sách issue giữ Display options trên URL: layout, grouping, sub-grouping, ordering, issue đã xong, sub-issue, nhóm rỗng và các cột đang hiện theo thứ tự, cạnh filter đã có. Link copy mở ra đúng chế độ xem và reload vẫn giữ; chỉ ghi giá trị khác mặc định, tham số sai bị bỏ qua, và cột mở từ link không được lưu vào tài khoản người mở. Chỉ cần build lại `web`. (DTD-1091, DTD-1621)
 - Display has a working Sub-grouping option: in the List view each group is split again by Status, Assignee, Priority, Project, Sub project or Milestone under small sub-headers. It is saved with the other display settings, is ignored on the Board, and turns off manual reordering while it is on. Rebuild `web` only. (DTD-1234)
   VI: Display có Sub-grouping hoạt động: ở dạng List mỗi nhóm được chia tiếp theo Status, Assignee, Priority, Project, Sub project hoặc Milestone dưới tiêu đề nhỏ. Được lưu cùng các thiết lập hiển thị khác, bị bỏ qua ở Board và tắt kéo thả thủ công khi đang bật. Chỉ cần build lại `web`. (DTD-1234)
 - In the issue list and the sub-issue list, the issue ID is framed by type: Epic purple with gold sparkles, Bug red, Task plain. Rebuild `web` and `api`. (DTD-1620)

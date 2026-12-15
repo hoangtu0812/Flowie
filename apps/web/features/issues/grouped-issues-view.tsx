@@ -20,6 +20,7 @@ import { LoadingState } from '@/components/common/loading-state';
 import { QueryState } from '@/components/common/query-state';
 import { issueListMinWidth, useIssueColumns } from './issue-columns';
 import { groupBySubProject } from './sub-project-groups';
+import { useDisplayUrl } from './use-display-url';
 import { compareMilestones, NO_MILESTONE } from './milestone-groups';
 
 interface GroupedIssuesViewProps {
@@ -151,6 +152,7 @@ export const GroupedIssuesView: FC<GroupedIssuesViewProps> = ({
    const { grouping, subGrouping, ordering, columnSorts, completedIssues, showEmptyGroups } =
       useDisplaySettingsStore();
    const columns = useIssueColumns();
+   useDisplayUrl();
    const { filters } = useFilterStore();
    const hasActiveFilters = filters.length > 0;
 
