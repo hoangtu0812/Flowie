@@ -91,6 +91,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop remembers its window size on small Mac screens too, where the first window used to cover the whole screen. (DTD-1654, #423)
+  VI: Flowie Desktop nhớ kích thước cửa sổ cả trên màn hình Mac nhỏ, nơi cửa sổ đầu tiên trước đây phủ kín màn hình. (DTD-1654, #423)
 - Tests: the new notification browser test no longer leaves a request open that could fail the next test. No rebuild needed. (DTD-1626, #408)
   VI: Kiểm thử: test trình duyệt mới về thông báo không còn để lại request dở có thể làm hỏng test kế tiếp. Không cần build lại. (DTD-1626, #408)
 - New notifications now arrive while you are in Settings or using a narrow window. Before, live updates stopped whenever the sidebar was not on screen. The website also sends the unread count to Flowie Desktop. Rebuild: web. (DTD-1626, #406)
