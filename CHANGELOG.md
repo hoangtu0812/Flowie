@@ -260,6 +260,11 @@ pull request and commit references, which are for us.
 - "Open on Azure DevOps" on a pull request now opens the pull request page instead of a page of raw JSON, including for pull requests synced before this fix. Rebuild `api`; no migration. (#355)
   VI: "Open on Azure DevOps" trên pull request giờ mở trang pull request thay vì một trang JSON thô, kể cả với pull request đã đồng bộ trước bản sửa này. Build lại `api`; không có migration.
 
+### Removed
+
+- The Sandbox page on the server, the "Open with…" button on issues and "Update from code" on UI Map, which ran in the sandbox. Work with Claude Code and Codex moves to the AI Workspace of Flowie Desktop. (DTD-1655, #424)
+  VI: Bỏ trang Sandbox trên server, nút "Mở bằng…" trên task và nút "Update from code" của UI Map, vốn chạy trong sandbox. Việc làm cùng Claude Code và Codex chuyển sang AI Workspace của Flowie Desktop. (DTD-1655, #424)
+
 ## [0.25.0] — 2026-11-19 14:31 +07
 
 ### Added

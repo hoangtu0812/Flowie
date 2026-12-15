@@ -22,7 +22,6 @@ import {
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { sandboxEnabled } from '@/lib/sandbox';
 import { useDesktopWorkspace } from '@/features/navigation/use-desktop-workspace';
 import {
    Bot,
@@ -32,7 +31,6 @@ import {
    Inbox,
    LifeBuoy,
    MonitorCog,
-   SquareTerminal,
 } from 'lucide-react';
 
 /**
@@ -69,13 +67,6 @@ export function NavInbox() {
    const latestDocumentEvent = notifications.find((item) => item.entityType === 'document')?.id;
    const [mounted, setMounted] = useState(false);
    useEffect(() => setMounted(true), []);
-   // Only people listed in SANDBOX_USERS see the Sandbox entry; it is not in Customize sidebar.
-   // VI: Chỉ người có trong SANDBOX_USERS thấy mục Sandbox; mục này không có trong Tùy chỉnh thanh bên.
-   const [sandbox, setSandbox] = useState(false);
-   useEffect(() => {
-      void sandboxEnabled().then(setSandbox);
-   }, []);
-
    // Flowie Desktop gathers everything about AI in a group of its own.
    // VI: Flowie Desktop gom mọi thứ về AI vào một nhóm riêng.
    const openWorkspace = useDesktopWorkspace();
@@ -131,23 +122,11 @@ export function NavInbox() {
             </SidebarMenuItem>
          );
       });
-   const sandboxItem = sandbox && (
-      <SidebarMenuItem>
-         <SidebarMenuButton asChild>
-            <Link href={`/${orgId}/sandbox`}>
-               <SquareTerminal />
-               <span>{tx('Sandbox')}</span>
-            </Link>
-         </SidebarMenuButton>
-      </SidebarMenuItem>
-   );
-
    return (
       <>
          <SidebarGroup className="group-data-[collapsible=icon]:hidden">
             <SidebarMenu>
                {showItems(openWorkspace ? items.filter((item) => !isAi(item)) : items)}
-               {!openWorkspace && sandboxItem}
             </SidebarMenu>
          </SidebarGroup>
          {openWorkspace && (
@@ -163,7 +142,6 @@ export function NavInbox() {
                         </SidebarMenuButton>
                      </SidebarMenuItem>
                      {showItems(items.filter(isAi))}
-                     {sandboxItem}
                   </SidebarMenu>
                </SidebarGroup>
             </>
