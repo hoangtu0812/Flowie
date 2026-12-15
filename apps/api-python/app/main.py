@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from .core.config import Settings
+from .core.desktop_releases import DesktopReleases
 from .core.errors import ApiError, api_error_handler, validation_error_handler
 from .core.readiness import dependency_status
 from .db.session import create_session_factory
@@ -122,6 +123,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         server, transport = build_server(app)
         app.state.mcp_server = server
         app.mount('/mcp', transport)
+    app.mount('/api/v1/desktop', DesktopReleases(directory='/srv/desktop-releases', check_dir=False), name='desktop')
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(runtime.cors_origins),

@@ -9,6 +9,11 @@ files:
    - dist
    - icons
    - offline.html
+# Where installed copies look for a newer version. See docs/release-process.md.
+# VI: Nơi bản đã cài tìm phiên bản mới. Xem docs/release-process.md.
+publish:
+   provider: generic
+   url: https://poc-dtd.bsr.com.vn/flowie/api/v1/desktop
 
 # Closes the ways of making the installed program run code that is not in its package.
 # VI: Đóng các cách khiến chương trình đã cài chạy mã không nằm trong gói của nó.
@@ -29,6 +34,7 @@ win:
 nsis:
    include: installer.nsh
    deleteAppDataOnUninstall: true
+   differentialPackage: false
 
 mac:
    icon: icons/icon.icns

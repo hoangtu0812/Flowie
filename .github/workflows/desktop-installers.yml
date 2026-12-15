@@ -37,6 +37,11 @@ jobs:
       - run: pnpm install --frozen-lockfile --filter @flowie/desktop
       - run: pnpm test
       - run: pnpm run dist
+      # An older build, to check that an installed copy moves to this one by itself.
+      # VI: Một bản cũ hơn, để kiểm tra bản đã cài tự lên bản này.
+      - if: runner.os == 'Windows'
+        shell: bash
+        run: pnpm run dist -c.extraMetadata.version=0.0.1 -c.directories.output=release/old
       # The installers are not signed yet, so they are for internal trials only.
       # VI: Bộ cài chưa được ký, nên chỉ dùng để thử nội bộ.
       - uses: actions/upload-artifact@v4
@@ -45,6 +50,7 @@ jobs:
           path: |
             apps/desktop/release/*.exe
             apps/desktop/release/*.dmg
+            apps/desktop/release/latest*.yml
           retention-days: 14
       - name: Install, use and remove it
         run: node ci/installed.mjs

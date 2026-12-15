@@ -23,6 +23,8 @@ node_modules/
 /build
 dist/
 apps/desktop/release/
+/desktop-releases/*
+!/desktop-releases/.gitkeep
 
 # misc
 .DS_Store

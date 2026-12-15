@@ -6,3 +6,5 @@
 .git
 .env
 .pnpm-store
+desktop-releases
+apps/desktop/release
