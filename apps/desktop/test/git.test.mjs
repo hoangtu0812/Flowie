@@ -63,6 +63,13 @@ const ready = (part) => pane.locator(`${part}[aria-busy='false']`).waitFor();
 // Those buttons are only drawn under the mouse. VI: Các nút này chỉ hiện khi rê chuột tới.
 const act = (key) => pane.locator(`[data-key^='${key}:']`).first().click();
 const askedFor = () => app.evaluate(() => global.asked);
+// The New session form: an agent from its list, a separate branch or not.
+// VI: Form New session: chọn agent trong danh sách, có nhánh riêng hay không.
+const chooseAgent = async (agent) => {
+   await pane.locator('#agent-button').click();
+   await pane.locator(`#agent-list [data-agent='${agent}'][aria-disabled='false']`).click();
+};
+const separate = (on) => pane.locator("#create [name='separate']").setChecked(on);
 
 before(async () => {
    home = await realpath(await mkdtemp(join(tmpdir(), 'flowie git ')));
@@ -126,18 +133,24 @@ test('the workspace is there only while signed in', async () => {
    await until('pane', isOpen);
 });
 
-test('a folder is added only when it is a repository with a remote', async () => {
+test('a folder that is not a git repository is added only after asking', async () => {
    await mkdir(join(home, 'plain'));
-   const add = async (path) => {
+   const add = async (path, response = 1) => {
       await answerDialog('showOpenDialog', { filePaths: path ? [path] : [] });
+      await answerDialog('showMessageBox', { response });
       await pane.locator('#projects [data-add-repository]').first().click();
       await ready('#projects');
    };
    await add(join(home, 'plain'));
-   assert.match(await pane.locator('#problem').textContent(), /không phải repository git/);
+   assert.match((await askedFor()).message, /không phải repository git/);
+   assert.equal(await pane.locator('#no-repositories').isVisible(), true);
    await add();
    assert.equal(await pane.locator('#problem').isVisible(), false);
-   assert.equal(await pane.locator('#no-repositories').isVisible(), true);
+   await add(join(home, 'plain'), 0);
+   assert.deepEqual(await pane.locator('#tree summary').allTextContents(), ['plain']);
+   assert.match(await pane.locator('#tree').innerText(), /Not git|Không phải git/);
+   await act('forget');
+   await pane.locator('#no-repositories').waitFor();
 
    await mkdir(join(mine, 'sub'));
    await add(join(mine, 'sub'));
@@ -162,14 +175,14 @@ test('a task opens as a new folder and branch only after the person agrees', asy
    await page.evaluate(() => window.flowieDesktop.openWorkspace('DTD-12'));
    await pane.locator('#create').waitFor();
    const value = (name) => pane.locator(`#create [name='${name}']`).inputValue();
-   assert.deepEqual(
-      [await value('task'), await value('base'), await value('branch')],
-      ['DTD-12', 'main', 'feature/dtd-12']
-   );
+   assert.deepEqual([await value('task'), await value('branch')], ['DTD-12', 'feature/dtd-12']);
+   // By default a session runs in the folder as it is. VI: Mặc định phiên chạy thẳng trong thư mục.
+   assert.equal(await pane.locator("#create [name='separate']").isChecked(), false);
+   assert.equal(await pane.locator("#create [name='base']").getAttribute('placeholder'), 'main');
    assert.deepEqual(existsSync(roots) ? readdirSync(roots) : [], []);
 
-   await pane.locator("#create [name='agent']").selectOption('none');
-   await pane.locator('#create summary').click();
+   await chooseAgent('terminal');
+   await separate(true);
    await pane.locator("#create [name='branch']").fill('a..b');
    await pane.locator('#create .main').click();
    await pane.locator('#create-problem:visible').waitFor();
@@ -193,33 +206,55 @@ test('a task opens as a new folder and branch only after the person agrees', asy
    assert.equal(await pane.locator('#create').isVisible(), false);
 });
 
-test('a workspace also starts from an existing branch or a name', async () => {
+test('a session runs in the folder itself, or on a branch that is there or named anew', async () => {
    git(colleague, 'push', '-q', 'origin', 'HEAD:refs/heads/theirs');
-   const create = async (from, fill) => {
+   const create = async (fill) => {
       await act('new');
-      await pane.locator(`#create [value='${from}']`).check();
+      await chooseAgent('terminal');
       await fill();
-      await pane.locator("#create [name='agent']").selectOption('none');
       await pane.locator('#create .main').click();
       await pane.locator('#create').waitFor({ state: 'hidden' });
+      await ready('#projects');
    };
-   git(mine, 'fetch', '-q');
-   assert.ok((await branches(mine)).includes('theirs'));
-   await create('branch', () => pane.locator("#create [name='existing']").fill('theirs'));
-   assert.equal(git(join(roots, 'đồ án', 'theirs'), 'branch', '--show-current'), 'theirs');
-   await create('name', async () => {
-      await pane.locator("#create [name='name']").fill('thu-nghiem');
-      assert.match(await pane.locator('#create summary').innerText(), /feature\/thu-nghiem/);
+   const before = await workspaces().count();
+   await create(() => separate(false));
+   assert.equal(await workspaces().count(), before + 1);
+   assert.deepEqual(readdirSync(join(roots, 'đồ án')), ['DTD-12']);
+
+   // A branch on origin is opened as it is there. VI: Nhánh có trên origin được mở đúng như trên đó.
+   await create(async () => {
+      await separate(true);
+      await pane.locator("#create [name='branch']").fill('theirs');
+   });
+   const theirs = join(roots, 'đồ án', 'theirs');
+   assert.equal(git(theirs, 'branch', '--show-current'), 'theirs');
+   assert.equal(git(theirs, 'rev-parse', 'HEAD'), git(colleague, 'rev-parse', 'HEAD'));
+   await create(async () => {
+      await separate(true);
+      await pane.locator("#create [name='branch']").fill('feature/thu-nghiem');
    });
    const own = join(roots, 'đồ án', 'thu-nghiem');
    assert.equal(git(own, 'branch', '--show-current'), 'feature/thu-nghiem');
-   assert.equal(await workspaces().count(), 3);
+   assert.equal(await workspaces().count(), before + 3);
+
+   // Sessions in a branch folder of their own may take it with them; one in the folder only goes.
+   // VI: Phiên trong thư mục nhánh riêng có thể xoá luôn thư mục đó; phiên chạy thẳng thì chỉ bỏ phiên.
    for (const name of ['theirs', 'thu-nghiem']) {
       await answerDialog('showMessageBox', { response: 0 });
       await pane.locator('.workspace', { hasText: name }).locator("[data-key^='remove:']").click();
       await until(`${name} gone`, () => !existsSync(join(roots, 'đồ án', name)));
       await ready('#projects');
    }
+   await answerDialog('showMessageBox', { response: 0 });
+   await pane
+      .locator('.workspace', { hasText: /^\s*đồ án/ })
+      .first()
+      .locator("[data-key^='remove:']")
+      .click();
+   await ready('#projects');
+   assert.match((await askedFor()).detail, /The folders stay on this computer/);
+   assert.equal(await workspaces().count(), before);
+   assert.equal(existsSync(mine), true);
    await pane.locator('.card').click();
 });
 
@@ -320,10 +355,10 @@ test('removing a workspace asks first, and commits stay in the branch', async ()
    };
    await act('forget');
    await pane.locator('#problem:visible').waitFor();
-   await remove(1);
-   const { detail, defaultId, cancelId } = await askedFor();
+   await remove(2);
+   const { detail, defaultId, cancelId, buttons } = await askedFor();
    assert.match(detail, /^.*DTD-12\n\n1 file chưa commit(.|\n)*1 commit chưa push/);
-   assert.deepEqual([defaultId, cancelId], [1, 1]);
+   assert.deepEqual([defaultId, cancelId, buttons.length], [2, 2, 3]);
    assert.equal(readFileSync(join(folder, 'lost.txt'), 'utf8'), 'x');
    await remove(0);
    await until('folder gone', () => !existsSync(folder));
@@ -331,6 +366,8 @@ test('removing a workspace asks first, and commits stay in the branch', async ()
 
    await page.evaluate(() => window.flowieDesktop.openWorkspace('DTD-12'));
    await pane.locator('#create').waitFor();
+   await chooseAgent('terminal');
+   await separate(true);
    await pane.locator('#create .main').click();
    await workspaces().waitFor();
    assert.equal(existsSync(join(folder, 'kept.txt')), true);

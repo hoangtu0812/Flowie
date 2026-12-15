@@ -1,5 +1,6 @@
 import { exec, execFile } from 'node:child_process';
 import { userInfo } from 'node:os';
+import { dirname } from 'node:path';
 import { promisify } from 'node:util';
 
 const windows = process.platform === 'win32';
@@ -10,6 +11,31 @@ const CHECKS = {
 const MISSING = ['program', 'sign-in', 'flowie'] as const;
 
 export type Agent = keyof typeof CHECKS;
+
+/**
+ * Which agents answer on this computer, asked when the New session form opens. Antigravity is only
+ * looked for: the app cannot start it yet. Run from the app's own folder, so a repository cannot bring
+ * a program of the same name.
+ * VI: Agent nào trả lời trên máy này, hỏi khi mở form New session. Antigravity chỉ được dò: app chưa mở
+ * VI: được nó. Chạy từ thư mục của app, để repository không mang theo được chương trình trùng tên.
+ */
+export async function installedAgents() {
+   const PATH = await personPath();
+   const answers = (command: string) =>
+      promisify(exec)(command, {
+         cwd: dirname(process.execPath),
+         timeout: 15_000,
+         windowsHide: true,
+         env: { ...process.env, PATH, NoDefaultCurrentDirectoryInExePath: '1' },
+      }).then(
+         () => true,
+         () => false
+      );
+   const [claude, codex, antigravity] = await Promise.all(
+      ['claude --version', 'codex --version', 'antigravity --version'].map(answers)
+   );
+   return { claude, codex, antigravity };
+}
 
 // An app opened from the Dock does not have the person's PATH; their shell does.
 // VI: App mở từ Dock không có PATH của người dùng; shell của họ thì có.

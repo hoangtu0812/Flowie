@@ -55,6 +55,14 @@ test('Flowie Desktop lists the workspaces in the sidebar and shows one beside it
                      state: 'blocked',
                   },
                   { id: 'w2', branch: 'spike', state: '' },
+                  {
+                     id: 'w3',
+                     title: 'Review sidebar',
+                     branch: 'main',
+                     state: 'working',
+                     agent: 'codex',
+                     folders: 2,
+                  },
                ],
             },
             { name: 'empty', workspaces: [] },
@@ -85,6 +93,11 @@ test('Flowie Desktop lists the workspaces in the sidebar and shows one beside it
    const workspace = group.getByRole('button', { name: /DTD-12 Filter tasks/ });
    await expect(workspace).toBeVisible();
    await expect(group.getByRole('button', { name: /spike/ })).toBeVisible();
+   // A session shows its agent and how many more folders it uses.
+   // VI: Phiên hiện agent của nó và số thư mục thêm mà nó dùng.
+   const session = group.getByRole('button', { name: /Codex.*Review sidebar/ });
+   await expect(session).toBeVisible();
+   await expect(session).toContainText('+1');
    await expect(group.getByText('No workspace yet')).toBeVisible();
    await expect(group.getByText('On this computer')).toHaveCount(0);
 
@@ -106,7 +119,7 @@ test('Flowie Desktop lists the workspaces in the sidebar and shows one beside it
    await page.getByRole('link', { name: 'Inbox', exact: true }).click();
    expect(await calls()).toContainEqual(['hide']);
 
-   await group.getByRole('button', { name: 'New workspace' }).click();
+   await group.getByRole('button', { name: 'New session' }).click();
    expect(await calls()).toContainEqual(['open']);
 });
 

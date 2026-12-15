@@ -15,7 +15,7 @@ import {
    type UtilityProcess,
    type WebContents,
 } from 'electron';
-import { whatIsMissing, type Agent } from './agents';
+import { installedAgents, whatIsMissing, type Agent } from './agents';
 import {
    changes,
    commit,
@@ -30,7 +30,9 @@ import {
 } from './changes';
 import {
    branches,
+   checkBranch,
    createWorkspace,
+   git,
    describe,
    findRepository,
    isTask,
@@ -40,6 +42,15 @@ import {
    workspaceRoot,
    type Repository,
 } from './git';
+import {
+   cleanName,
+   isAgent,
+   makeSession,
+   readSessions,
+   sessionsOk,
+   withSessions,
+   writeSessions,
+} from './sessions';
 import type { readTasks } from './tasks';
 
 const NOTICES: Record<string, string> = {
@@ -256,13 +267,15 @@ export function workspaceTree() {
    const repositories = list(tree?.repositories, 100).map((repository) => ({
       name: basename(text(repository?.path)),
       workspaces: list(repository?.workspaces, 200)
-         .filter((workspace) => typeof workspace?.path === 'string')
+         .filter((workspace) => typeof workspace?.key === 'string')
          .map((workspace) => ({
-            id: idOf(workspace.path),
+            id: idOf(workspace.key),
             task: isTask(workspace.task) ? (workspace.task as string) : undefined,
             title: text(workspace.title) || undefined,
             branch: text(workspace.branch),
             state: STATES.has(workspace.state) ? (workspace.state as string) : '',
+            agent: isAgent(workspace.agent) ? (workspace.agent as string) : undefined,
+            folders: Number.isSafeInteger(workspace.folders) ? (workspace.folders as number) : 1,
          })),
    }));
    const shown = paneOpen && typeof tree?.shown === 'string' ? ids.get(tree.shown) : undefined;
@@ -490,13 +503,34 @@ function repositories(): string[] {
 }
 
 const saveRepositories = (paths: string[]) => writeFileSync(listFile(), JSON.stringify(paths));
+const sessionFile = () => join(app.getPath('userData'), 'sessions.json');
 
 // The folder must be a git repository with an origin remote (findRepository); true when one was added.
 // VI: Thư mục phải là repository git có remote origin (findRepository); trả true khi đã thêm.
+// A folder that is not a git repository with an origin can still be added, after asking: sessions then
+// run in it as it is, without branches.
+// VI: Thư mục không phải repository git có origin vẫn thêm được, sau khi hỏi: phiên sẽ chạy thẳng trong
+// VI: đó, không có nhánh.
 async function addRepository() {
    const { filePaths } = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
    if (!filePaths.length) return false;
-   const path = await findRepository(filePaths[0]);
+   let path = filePaths[0];
+   try {
+      path = await findRepository(path);
+   } catch (cause) {
+      if (!(cause instanceof Problem) || !sessionsOk([path])) throw cause;
+      const { response } = await dialog.showMessageBox(window, {
+         type: 'question',
+         message: `${cause.vi}\n${cause.en}`,
+         detail:
+            'Vẫn thêm thư mục này? Phiên sẽ chạy thẳng trong đó, không tạo nhánh riêng.\n' +
+            'Add this folder anyway? Sessions will run in it as it is, without a branch of their own.',
+         buttons: ['Thêm / Add', 'Huỷ / Cancel'],
+         defaultId: 0,
+         cancelId: 1,
+      });
+      if (response !== 0) return false;
+   }
    saveRepositories([...new Set([...repositories(), path])]);
    return true;
 }
@@ -507,7 +541,8 @@ function answerPane(contents: WebContents) {
    const root = () => workspaceRoot(app.getPath('home'));
    const list = async () => {
       const folder = await root();
-      return Promise.all(repositories().map((path) => describe(path, folder)));
+      const found = await Promise.all(repositories().map((path) => describe(path, folder)));
+      return withSessions(found, readSessions(sessionFile()));
    };
    const attempt = async (act: () => unknown) => {
       try {
@@ -526,9 +561,15 @@ function answerPane(contents: WebContents) {
          task = undefined;
          return { repositories: await list(), error, task: asked, made };
       });
+   // A session may run in a code folder itself, so its folder counts as a workspace too.
+   // VI: Phiên có thể chạy ngay trong thư mục code, nên chính thư mục đó cũng được tính là workspace.
    const findWorkspace = async (path: unknown) => {
       for (const repository of await list()) {
-         const workspace = repository.workspaces.find((entry) => entry.path === path);
+         const workspace =
+            repository.workspaces.find((entry) => entry.path === path) ??
+            (repository.path === path && !repository.missing
+               ? { path: repository.path, branch: repository.branch ?? '' }
+               : undefined);
          if (workspace) return { repository, workspace };
       }
       throw new Problem('Workspace này không còn nữa.', 'This workspace is gone.');
@@ -566,6 +607,7 @@ function answerPane(contents: WebContents) {
    const asking = (channel: string, act: (value: any) => unknown) =>
       contents.ipc.handle(channel, (_event, value) => attempt(() => act(value)));
    asking('branches', async (path) => branches((await findKnown(path)).path));
+   asking('agents', installedAgents);
    asking('tasks', tasks.list);
    asking('projects', tasks.projects);
    asking('find-tasks', (codes) => tasks.find(codes.filter(isTask).slice(0, 100)));
@@ -585,35 +627,143 @@ function answerPane(contents: WebContents) {
       const { path } = await findKnown(repository);
       return createWorkspace(await root(), path, start);
    });
+
+   // A session runs in the code folders as they are, or, when a branch is asked for, in a new branch
+   // folder of each git folder; a folder that is not git is used as it is. Answers with its key.
+   // VI: Phiên chạy thẳng trong các thư mục code, hoặc, khi yêu cầu nhánh riêng, trong một thư mục nhánh
+   // VI: mới của từng thư mục git; thư mục không phải git thì dùng nguyên. Trả về khoá của phiên.
+   answer('create-session', async (wanted) => {
+      const asked: unknown[] = Array.isArray(wanted?.folders) ? wanted.folders : [];
+      const known = await Promise.all(asked.map((path) => findKnown(path)));
+      if (!sessionsOk(known.map(({ path }) => path))) {
+         throw new Problem(
+            'Chọn từ 1 tới 5 thư mục khác nhau.',
+            'Choose 1 to 5 different folders.'
+         );
+      }
+      let folders = known.map(({ path }) => path);
+      const task = isTask(wanted.task) ? wanted.task : undefined;
+      if (typeof wanted.branch === 'string' && wanted.branch) {
+         const name = task ?? cleanName(wanted.branch.split('/').pop()).replace(/[^\w-]+/g, '-');
+         folders = [];
+         for (const repository of known) {
+            if (repository.plain) {
+               folders.push(repository.path);
+               continue;
+            }
+            // A branch that already is on origin is opened as it is there, as "Existing branch" did.
+            // VI: Nhánh đã có trên origin thì được mở đúng như trên đó, như "Nhánh có sẵn" trước đây.
+            await checkBranch(repository.path, wanted.branch);
+            const there = await git(
+               repository.path,
+               'fetch',
+               '--quiet',
+               'origin',
+               `+refs/heads/${wanted.branch}:refs/remotes/origin/${wanted.branch}`
+            ).then(
+               () => true,
+               () => false
+            );
+            folders.push(
+               await createWorkspace(await root(), repository.path, {
+                  from: task ? 'task' : there ? 'branch' : 'name',
+                  name,
+                  base:
+                     typeof wanted.base === 'string' && wanted.base
+                        ? wanted.base
+                        : repository.base!,
+                  branch: wanted.branch,
+               })
+            );
+         }
+      }
+      const session = makeSession({ ...wanted, folders });
+      writeSessions(sessionFile(), [...readSessions(sessionFile()), session]);
+      return session.id;
+   });
+
+   // What removing a branch folder would lose, in the words the person is asked with.
+   // VI: Những gì sẽ mất khi xoá một thư mục nhánh, theo lời dùng để hỏi người dùng.
+   const loss = async (path: string, branch: string) => {
+      const { files, commits } = await unsavedWork(path);
+      const words = [
+         running(path).length > 0 &&
+            'Các terminal đang chạy sẽ bị dừng.\nThe running terminals will be stopped.',
+         files && `${files} file chưa commit sẽ mất.\n${files} uncommitted file(s) will be lost.`,
+         commits &&
+            `${commits} commit chưa push, vẫn giữ trong nhánh ${branch} trên máy này.\n` +
+               `${commits} commit(s) not pushed stay in branch ${branch} on this computer.`,
+      ].filter(Boolean);
+      return { files, words };
+   };
+   const dropBranchFolder = async (repository: Repository, path: string, files: number) => {
+      await Promise.all(running(path).map(stopTerminal));
+      await removeWorkspace(repository.path, path, files > 0);
+      writeSessions(
+         sessionFile(),
+         readSessions(sessionFile()).filter(({ folders }) => folders[0] !== path)
+      );
+   };
+
+   // Removing a session that runs in a code folder only forgets it. One that runs in a branch folder of
+   // its own may take that folder with it, after saying what would be lost; the branch always stays.
+   // VI: Bỏ một phiên chạy thẳng trong thư mục code chỉ là quên nó. Phiên chạy trong thư mục nhánh riêng có
+   // VI: thể xoá luôn thư mục đó, sau khi nói rõ những gì sẽ mất; nhánh thì luôn được giữ lại.
+   answer('remove-session', async (key) => {
+      const all = readSessions(sessionFile());
+      const session = all.find(({ id }) => id === key);
+      if (!session) throw new Problem('Phiên này không còn nữa.', 'This session is gone.');
+      const [first] = session.folders;
+      const found = await findWorkspace(first).catch(() => undefined);
+      const own = found && found.workspace.path !== found.repository.path ? found : undefined;
+      const { files, words } = own
+         ? await loss(first, own.workspace.branch)
+         : { files: 0, words: [] };
+      const buttons = own
+         ? [
+              'Bỏ phiên và xoá thư mục nhánh / Remove with its branch folder',
+              'Chỉ bỏ phiên / Session only',
+              'Huỷ / Cancel',
+           ]
+         : ['Bỏ / Remove', 'Huỷ / Cancel'];
+      const { response } = await dialog.showMessageBox(window, {
+         type: files ? 'warning' : 'question',
+         message: 'Bỏ phiên này? / Remove this session?',
+         detail: [
+            first,
+            ...words,
+            !own && 'Thư mục vẫn giữ nguyên trên máy.\nThe folders stay on this computer.',
+         ]
+            .filter(Boolean)
+            .join('\n\n'),
+         buttons,
+         defaultId: buttons.length - 1,
+         cancelId: buttons.length - 1,
+      });
+      if (response === buttons.length - 1) return;
+      writeSessions(
+         sessionFile(),
+         all.filter(({ id }) => id !== key)
+      );
+      if (own && response === 0) await dropBranchFolder(own.repository, first, files);
+   });
    answer('open-folder', async (path) => {
       const problem = await shell.openPath((await findWorkspace(path)).workspace.path);
       if (problem) throw new Error(problem);
    });
    answer('remove-workspace', async (path) => {
       const { repository, workspace } = await findWorkspace(path);
-      const { files, commits } = await unsavedWork(workspace.path);
+      const { files, words } = await loss(workspace.path, workspace.branch);
       const { response } = await dialog.showMessageBox(window, {
          type: files ? 'warning' : 'question',
          message: 'Xoá workspace này? / Remove this workspace?',
-         detail: [
-            workspace.path,
-            running(workspace.path).length > 0 &&
-               'Các terminal đang chạy sẽ bị dừng.\nThe running terminals will be stopped.',
-            files &&
-               `${files} file chưa commit sẽ mất.\n${files} uncommitted file(s) will be lost.`,
-            commits &&
-               `${commits} commit chưa push, vẫn giữ trong nhánh ${workspace.branch} trên máy này.\n` +
-                  `${commits} commit(s) not pushed stay in branch ${workspace.branch} on this computer.`,
-         ]
-            .filter(Boolean)
-            .join('\n\n'),
+         detail: [workspace.path, ...words].join('\n\n'),
          buttons: ['Xoá / Remove', 'Huỷ / Cancel'],
          defaultId: 1,
          cancelId: 1,
       });
       if (response !== 0) return;
-      await Promise.all(running(workspace.path).map(stopTerminal));
-      await removeWorkspace(repository.path, workspace.path, files > 0);
+      await dropBranchFolder(repository, workspace.path, files);
    });
 }
 

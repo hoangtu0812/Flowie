@@ -758,21 +758,134 @@
             grid-template-columns: 1fr 1fr;
             gap: 12px;
          }
-         #create :is(input:not([type='radio']), select) {
+         #create :is(input:not([type='checkbox']), select) {
             width: 100%;
             height: 32px;
          }
          #create .problem {
             margin: 0;
          }
-         #create details {
-            color: var(--muted-foreground);
+         #create .field {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
          }
-         #create summary {
-            padding: 2px 4px;
+         #create .row select {
+            flex: 1;
          }
-         #create details label {
-            margin-top: 8px;
+         #create .switch {
+            flex-direction: row;
+            align-items: center;
+            gap: 8px;
+         }
+         #session-folders {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            margin: 0;
+            padding: 0;
+            list-style: none;
+         }
+         #session-folders li {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            min-height: 32px;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 0 6px 0 10px;
+         }
+         #session-folders strong {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+         }
+         #session-folders .icon,
+         #session-folders .tag {
+            margin-left: auto;
+         }
+         .picker {
+            position: relative;
+         }
+         #agent-button {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            width: 100%;
+            height: 34px;
+            text-align: left;
+         }
+         #agent-list {
+            position: absolute;
+            z-index: 3;
+            top: 38px;
+            left: 0;
+            right: 0;
+            margin: 0;
+            padding: 4px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: var(--container);
+            box-shadow: 0 8px 24px rgb(0 0 0 / 25%);
+            list-style: none;
+         }
+         #agent-list li {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            border-radius: 6px;
+            padding: 6px 8px;
+         }
+         #agent-list li[aria-disabled='true'] {
+            opacity: 0.55;
+         }
+         #agent-list li:not([aria-disabled='true']):hover,
+         #agent-list li[aria-selected='true'] {
+            background: var(--accent);
+         }
+         #agent-list .models {
+            display: flex;
+            gap: 4px;
+            width: 100%;
+            padding-left: 28px;
+         }
+         #agent-list .models button {
+            height: 24px;
+            padding: 0 8px;
+            font-size: 12px;
+         }
+         /* Each agent with its own mark and colour, drawn inline because the page loads no image.
+         VI: Mỗi agent có dấu và màu riêng, vẽ ngay trong trang vì trang không nạp ảnh nào. */
+         .agent {
+            display: inline-flex;
+            flex: none;
+            align-items: center;
+            justify-content: center;
+            width: 20px;
+            height: 20px;
+            border-radius: 5px;
+         }
+         .agent svg {
+            width: 14px;
+            height: 14px;
+         }
+         .agent[data-agent='claude'] {
+            background: #d97757;
+            color: #fff;
+         }
+         .agent[data-agent='codex'] {
+            background: #111;
+            color: #fff;
+         }
+         .agent[data-agent='antigravity'] {
+            background: linear-gradient(135deg, #4285f4, #a142f4);
+            color: #fff;
+         }
+         .agent[data-agent='terminal'] {
+            border: 1px solid var(--border);
+            background: var(--accent);
+            color: var(--foreground);
          }
          .end {
             justify-content: end;
@@ -1099,41 +1212,58 @@
       <dialog id="create" aria-labelledby="create-title">
          <form>
             <strong id="create-title"
-               ><span lang="vi">Tạo workspace</span><span lang="en">New workspace</span></strong
+               ><span lang="vi">Phiên mới</span><span lang="en">New session</span></strong
             >
             <div class="problem" id="create-problem" role="alert" hidden></div>
-            <div class="pair">
+            <div class="field">
+               <span>Agent</span>
+               <div class="picker">
+                  <button type="button" id="agent-button" aria-haspopup="listbox"></button>
+                  <ul id="agent-list" role="listbox" aria-label="Agent" hidden></ul>
+               </div>
+            </div>
+            <div class="field">
+               <span lang="vi">Thư mục</span><span lang="en">Folders</span>
+               <ul id="session-folders"></ul>
+               <div class="row">
+                  <select id="folder-more" aria-label="Folder"></select>
+                  <button type="button" id="folder-add">
+                     <span lang="vi">+ Thêm</span><span lang="en">+ Add</span>
+                  </button>
+                  <button type="button" id="folder-other">
+                     <span lang="vi">Thư mục khác…</span><span lang="en">Other folder…</span>
+                  </button>
+               </div>
+               <span class="hint"
+                  ><span lang="vi"
+                     >Agent đọc và sửa được mọi thư mục trong danh sách; thư mục đầu là nơi nó
+                     chạy.</span
+                  ><span lang="en"
+                     >The agent can read and change every folder listed; it runs in the first.</span
+                  ></span
+               >
+            </div>
+            <label class="switch">
+               <input type="checkbox" name="separate" />
+               <span lang="vi">Làm trên nhánh riêng (worktree)</span
+               ><span lang="en">Work on a separate branch (worktree)</span>
+            </label>
+            <div class="pair" id="branch-part" hidden>
                <label>
-                  <span lang="vi">Dự án trên máy này</span><span lang="en">Project here</span>
-                  <select name="repository" required></select>
+                  <span lang="vi">Nhánh</span><span lang="en">Branch</span>
+                  <input name="branch" autocomplete="off" spellcheck="false" />
                </label>
                <label>
-                  <span>Agent</span>
-                  <select name="agent">
-                     <option value="claude">Claude Code</option>
-                     <option value="codex">Codex</option>
-                     <option value="">Terminal</option>
-                     <option value="none">Chỉ tạo thư mục / Folder only</option>
-                  </select>
+                  <span lang="vi">Từ nhánh</span><span lang="en">From</span>
+                  <input name="base" autocomplete="off" spellcheck="false" list="branches" />
                </label>
             </div>
-            <div class="choices" role="radiogroup" aria-label="From">
-               <label><input type="radio" name="from" value="task" checked />Task</label>
-               <label>
-                  <input type="radio" name="from" value="branch" /><span lang="vi"
-                     >Nhánh có sẵn</span
-                  ><span lang="en">Existing branch</span>
-               </label>
-               <label>
-                  <input type="radio" name="from" value="name" /><span lang="vi">Tên tự đặt</span
-                  ><span lang="en">Own name</span>
-               </label>
-            </div>
-            <label data-from="task">
-               <span lang="vi">Mã task</span><span lang="en">Task code</span>
+            <datalist id="branches"></datalist>
+            <label>
+               <span lang="vi">Task Flowie (không bắt buộc)</span
+               ><span lang="en">Flowie task (optional)</span>
                <input
                   name="task"
-                  required
                   pattern="[A-Za-z0-9]{1,12}-[0-9]{1,9}"
                   placeholder="DTD-12"
                   autocomplete="off"
@@ -1141,46 +1271,12 @@
                />
                <span class="hint" id="task-title"></span>
             </label>
-            <label data-from="branch">
-               <span lang="vi">Nhánh</span><span lang="en">Branch</span>
-               <input
-                  name="existing"
-                  required
-                  list="branches"
-                  autocomplete="off"
-                  spellcheck="false"
-               />
-            </label>
-            <datalist id="branches"></datalist>
-            <label data-from="name">
-               <span lang="vi">Tên, không dấu và không có khoảng trắng</span
-               ><span lang="en">Name, without spaces</span>
-               <input
-                  name="name"
-                  required
-                  maxlength="60"
-                  pattern="[A-Za-z0-9][A-Za-z0-9_\-]*"
-                  autocomplete="off"
-                  spellcheck="false"
-               />
-            </label>
-            <details>
-               <summary></summary>
-               <label data-from="task name">
-                  <span lang="vi">Nhánh của workspace</span><span lang="en">Workspace branch</span>
-                  <input name="branch" required autocomplete="off" spellcheck="false" />
-               </label>
-               <label>
-                  <span lang="vi">Từ nhánh</span><span lang="en">From branch</span>
-                  <input name="base" required autocomplete="off" spellcheck="false" />
-               </label>
-            </details>
             <div class="row end">
                <button type="button" id="cancel">
                   <span lang="vi">Huỷ</span><span lang="en">Cancel</span>
                </button>
                <button class="main">
-                  <span lang="vi">Tạo và mở</span><span lang="en">Create and open</span>
+                  <span lang="vi">Bắt đầu phiên</span><span lang="en">Start session</span>
                </button>
             </div>
          </form>

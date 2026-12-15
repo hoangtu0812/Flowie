@@ -30,9 +30,17 @@ export class Place {
    private group: HTMLElement;
    private dragged?: Tab;
 
+   /**
+    * `key` names the session (or, for a branch folder made before sessions, its folder); `path` is the
+    * folder it runs in. `session` holds the other folders, the model and the task, when there are any.
+    * VI: `key` gọi tên phiên (hoặc, với thư mục nhánh tạo trước khi có phiên, chính thư mục đó); `path` là
+    * VI: thư mục nó chạy. `session` giữ các thư mục khác, model và task, nếu có.
+    */
    constructor(
+      readonly key: string,
       readonly path: string,
-      private readonly launch: (agent: string) => void
+      private readonly launch: (agent: string) => void,
+      readonly session?: { folders: string[]; model?: string; task?: string }
    ) {
       this.group = this.createGroup();
       this.root.append(this.group);

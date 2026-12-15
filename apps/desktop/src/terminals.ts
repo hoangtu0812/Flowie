@@ -46,9 +46,9 @@ let count = 0;
 
 const stateOf = ({ screen }: Terminal) =>
    screen.running ? (screen.status ?? 'open') : ('stopped' as const);
-export const terminalsOf = (path: string) =>
+export const terminalsOf = (key: string) =>
    [...terminals.entries()]
-      .filter(([, { place }]) => place.path === path)
+      .filter(([, { place }]) => place.key === key)
       .map(([id, terminal]) => ({
          id,
          name: terminal.name,
@@ -57,25 +57,36 @@ export const terminalsOf = (path: string) =>
       }));
 
 // The state that needs the person most. VI: Trạng thái cần người dùng nhất.
-export const mostUrgent = (path: string) => {
-   const states = terminalsOf(path).map(({ state }) => state);
+export const mostUrgent = (key: string) => {
+   const states = terminalsOf(key).map(({ state }) => state);
    return ORDER.find((state) => states.includes(state));
 };
 
-function firstRequest(path: string) {
-   const task = taskOf(path);
+function firstRequest(place: Place) {
+   const task = place.session?.task ?? taskOf(place.path);
    if (!task || isUnknownTask(task)) return '';
    return language() === 'en'
       ? ` "Work on task ${task}. First read it with get_issue_context of the Flowie MCP."`
       : ` "Làm task ${task}. Trước hết đọc task bằng get_issue_context của Flowie MCP."`;
 }
 
+// The model and the session's other folders, as the agent's command line takes them. Claude Code and
+// Codex both name extra folders with --add-dir; the folders were checked by the app (isSafeFolder).
+// VI: Model và các thư mục khác của phiên, theo cách dòng lệnh của agent nhận. Claude Code và Codex đều
+// VI: thêm thư mục bằng --add-dir; app đã kiểm tra các thư mục này (isSafeFolder).
+function agentArguments(place: Place, agent: Agent) {
+   const { model, folders = [] } = place.session ?? {};
+   const parts = model ? [agent === 'codex' ? '-m' : '--model', model] : [];
+   for (const folder of folders.slice(1)) parts.push('--add-dir', `"${folder}"`);
+   return parts.map((part) => ` ${part}`).join('');
+}
+
 export async function openTerminal(
    place: Place,
    agent: Agent | undefined,
-   changed: (path: string, state?: string) => void
+   changed: (key: string, state?: string) => void
 ) {
-   const { path } = place;
+   const { path, key } = place;
    const id = `${Date.now()}-${++count}`;
    const others = [...terminals.values()].filter((one) => one.place === place && !one.agent);
    const name = agent
@@ -108,12 +119,12 @@ export async function openTerminal(
          ipcRenderer.send('stop', id);
          terminal.screen.dispose();
          terminals.delete(id);
-         changed(path);
+         changed(key);
       },
    }));
    const screen = createScreen(id, holder, () => {
       dot.dataset.state = stateOf(terminal);
-      changed(path, stateOf(terminal));
+      changed(key, stateOf(terminal));
    });
    screen.running = true;
    terminal = { screen, place, name, agent, used: performance.now(), dot };
@@ -121,7 +132,7 @@ export async function openTerminal(
    holder.addEventListener('focusin', () => (terminal.used = performance.now()));
    screen.fit();
    screen.focus();
-   if (agent) screen.suggest(`${agent}${firstRequest(path)}`);
+   if (agent) screen.suggest(`${agent}${agentArguments(place, agent)}${firstRequest(place)}`);
    const { error } = await call('open-terminal', path, id, screen.size());
    showFailure('#problem', error);
    dot.dataset.state = stateOf(terminal);
@@ -132,7 +143,7 @@ export async function openTerminal(
    // The window may have changed while the terminal was starting.
    // VI: Cửa sổ có thể đã đổi kích thước trong lúc terminal đang mở.
    ipcRenderer.send('size', id, screen.size());
-   changed(path);
+   changed(key);
    if (!agent) return;
    const what = (await ipcRenderer.invoke('what-is-missing', agent, id)) as
       keyof typeof MISSING | undefined;
@@ -141,17 +152,17 @@ export async function openTerminal(
    missing.append(say(MISSING[what](name, agent)));
 }
 
-export function showTerminal(id: string, go: (path: string) => void) {
+export function showTerminal(id: string, go: (key: string) => void) {
    const terminal = terminals.get(id);
    if (!terminal) return;
-   go(terminal.place.path);
+   go(terminal.place.key);
    terminal.place.activate(terminal.place.find(id)!);
 }
 
 // The running agent of a workspace that was used last. VI: Agent đang chạy được dùng gần nhất.
-export const agentOf = (path: string) =>
+export const agentOf = (key: string) =>
    [...terminals.values()]
-      .filter(({ place, agent, screen }) => place.path === path && agent && screen.running)
+      .filter(({ place, agent, screen }) => place.key === key && agent && screen.running)
       .sort((one, other) => other.used - one.used)[0] as Terminal | undefined;
 
 /**
@@ -160,8 +171,8 @@ export const agentOf = (path: string) =>
  * VI: Đưa ghi chú vào ô nhập của agent để người dùng tự gửi. Không đưa khi agent đang hỏi: chữ có thể bị
  * VI: hiểu là câu trả lời, mà đó có thể là câu hỏi xin quyền.
  */
-export function giveNote(path: string, text: string) {
-   const terminal = agentOf(path);
+export function giveNote(key: string, text: string) {
+   const terminal = agentOf(key);
    if (!terminal) {
       return {
          vi: 'Chưa có agent nào đang chạy trong workspace này.',
@@ -185,7 +196,7 @@ export function giveNote(path: string, text: string) {
    terminal.place.activate(terminal.place.find(terminal.screen.id)!);
 }
 
-export function prepareTerminals(go: (path: string) => void) {
+export function prepareTerminals(go: (key: string) => void) {
    ipcRenderer.on('output', (_event, id, text) => terminals.get(id)?.screen.write(text));
    ipcRenderer.on('ended', (_event, id) => terminals.get(id)?.screen.end());
    ipcRenderer.on('show-terminal', (_event, id) => showTerminal(id, go));

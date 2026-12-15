@@ -140,7 +140,7 @@ function openNote(button: HTMLElement, place: Place, name: string) {
    const text = make('textarea', { rows: 2, required: true });
    text.ariaLabel = language() === 'en' ? 'Note' : 'Ghi chú';
    const cancel = make('button', { type: 'button' }, say({ vi: 'Huỷ', en: 'Cancel' }));
-   const agent = agentOf(place.path)?.name ?? 'agent';
+   const agent = agentOf(place.key)?.name ?? 'agent';
    const note = make(
       'form',
       { className: 'note' },
@@ -177,7 +177,7 @@ function openNote(button: HTMLElement, place: Place, name: string) {
       // On one line: a shell would run every line but the last.
       // VI: Nằm trên một dòng: shell sẽ chạy mọi dòng trừ dòng cuối.
       const said = text.value.trim().replace(/\s+/g, ' ');
-      const refused = giveNote(place.path, visible(`${name}, ${where}: ${said}`));
+      const refused = giveNote(place.key, visible(`${name}, ${where}: ${said}`));
       if (!refused) return note.remove();
       problem.replaceChildren(say(refused));
       problem.hidden = false;

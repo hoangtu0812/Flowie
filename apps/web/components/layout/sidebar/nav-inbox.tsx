@@ -145,8 +145,8 @@ export function NavInbox() {
                   <SidebarGroupLabel>AI Workspace</SidebarGroupLabel>
                   {listsWorkspaces && (
                      <SidebarGroupAction
-                        title={tx('New workspace')}
-                        aria-label={tx('New workspace')}
+                        title={tx('New session')}
+                        aria-label={tx('New session')}
                         onClick={() => openWorkspace()}
                      >
                         <Plus />

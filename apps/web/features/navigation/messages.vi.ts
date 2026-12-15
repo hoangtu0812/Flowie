@@ -58,6 +58,7 @@ export const messages: Readonly<Record<string, string>> = {
    'Agent': 'Agent',
    'On this computer': 'Trên máy này',
    'New workspace': 'Workspace mới',
+   'New session': 'Phiên mới',
    'Add a code folder': 'Thêm thư mục code',
    'No workspace yet': 'Chưa có workspace',
    'Working': 'Đang làm',

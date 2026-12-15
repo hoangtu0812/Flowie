@@ -19,6 +19,10 @@ export type DesktopWorkspaceTree = {
          title?: string;
          branch: string;
          state: string;
+         // From Flowie Desktop 0.13: the agent a session started with, and how many folders it uses.
+         // VI: Từ Flowie Desktop 0.13: agent mà phiên bắt đầu, và số thư mục phiên dùng.
+         agent?: string;
+         folders?: number;
       }[];
    }[];
 };

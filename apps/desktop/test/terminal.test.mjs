@@ -375,6 +375,58 @@ test('quitting asks first, and a program that ended leaves its last lines', asyn
    await close();
 });
 
+test('a session runs in its folders, with the model chosen and another folder added', async () => {
+   const other = join(home, 'other');
+   execFileSync('git', ['clone', '-q', join(home, 'origin'), other], { stdio: 'pipe' });
+   await app.evaluate(({ dialog }, folder) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
+   }, other);
+   await click('[data-key^="new:"]');
+   await until(
+      'the agents on this computer',
+      () => inPane(`document.querySelector('#agent-list [data-agent=claude]')?.ariaDisabled`),
+      (value) => value === 'false'
+   );
+   await click('#agent-button');
+   await inPane(`[...document.querySelectorAll('#agent-list [data-agent=claude] .models button')]
+      .find((button) => button.textContent === 'opus').click()`);
+   await click('#folder-other');
+   await until(
+      'two folders',
+      () => inPane(`document.querySelectorAll('#session-folders li').length`),
+      (count) => count === 2
+   );
+   await click('#create .main');
+   // In the first folder, with the second given to the agent; nothing is sent before the person does.
+   // VI: Ở thư mục đầu, thư mục thứ hai được giao cho agent; chưa gửi gì trước khi người dùng gửi.
+   await sees('the command', /claude --model opus --add-dir "[^"]*other"/);
+   const saved = await app.evaluate(({ app: electron }) => {
+      const read = process.mainModule.require('node:fs').readFileSync;
+      const at = process.mainModule.require('node:path').join;
+      return JSON.parse(read(at(electron.getPath('userData'), 'sessions.json'), 'utf8'));
+   });
+   assert.equal(saved.length, 1);
+   assert.deepEqual(
+      [saved[0].agent, saved[0].model, saved[0].folders.length],
+      ['claude', 'opus', 2]
+   );
+   assert.match(saved[0].folders[1], /other$/);
+   assert.ok(
+      await inPane(`!!document.querySelector('#tree .workspace .agent[data-agent=claude]')`)
+   );
+
+   // Removing the session forgets it and leaves both folders where they are.
+   // VI: Bỏ phiên chỉ quên nó, hai thư mục vẫn nguyên chỗ cũ.
+   await answer(0);
+   await click('.workspace[aria-current=true] [data-key^="remove:"]');
+   await until(
+      'the session gone',
+      () => inPane(`document.querySelectorAll('#tree .agent').length`),
+      (count) => count === 0
+   );
+   assert.ok(existsSync(other));
+});
+
 test('removing a workspace stops its terminal first', async () => {
    await start();
    await sees('the shell', /[%$>#] *$/);

@@ -9,8 +9,13 @@ export type Repository = {
    path: string;
    remote?: string;
    base?: string;
+   // The branch the folder itself is on. VI: Nhánh mà chính thư mục đang ở.
+   branch?: string;
    workspaces: Workspace[];
    missing?: true;
+   // A folder that is not a git repository: sessions run in it as it is, without branches.
+   // VI: Thư mục không phải repository git: phiên chạy thẳng trong đó, không có nhánh.
+   plain?: true;
 };
 
 // A failure with words of its own; git's own failures are shown as git wrote them.
@@ -126,9 +131,11 @@ export async function describe(path: string, root: string): Promise<Repository> 
          path,
          remote: remoteName(remote),
          base: head.replace(/^origin\//, '') || 'main',
+         branch: all[0]?.branch,
          workspaces: all.filter((entry) => isInside(root, entry.path)),
       };
    } catch {
+      if (!existsSync(join(path, '.git'))) return { path, workspaces: [], plain: true };
       return { path, workspaces: [], missing: true };
    }
 }

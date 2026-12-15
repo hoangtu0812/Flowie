@@ -2,6 +2,7 @@ import { ipcRenderer } from 'electron';
 import type { Agent } from './agents';
 import type { Repository } from './git';
 import {
+   agentMark,
    busy,
    call,
    find,
@@ -14,6 +15,7 @@ import {
    visible,
    type Failure,
 } from './pane-page';
+import type { Entry } from './sessions';
 import type { Task } from './tasks';
 
 const PAUSE = 250;
@@ -22,27 +24,30 @@ const PAUSE = 250;
 // VI: Những gì Flowie nói về các task đã gặp; undefined khi Flowie không có task đó.
 const known = new Map<string, Task | undefined>();
 export const taskFor = (path: string) => known.get(taskOf(path) ?? '');
+export const taskNamed = (code?: string) => (code ? known.get(code) : undefined);
 export const isUnknownTask = (code: string) => known.has(code) && !known.get(code);
 
 type Made = { error?: Failure; made?: string };
+type Folder = Omit<Repository, 'workspaces'> & { workspaces: Entry[] };
 type Actions = {
-   repositories: () => Repository[];
-   go: (path: string) => void;
+   repositories: () => Folder[];
+   go: (key: string) => void;
    create: (start: unknown) => Promise<Made>;
    addRepository: () => Promise<unknown>;
-   start: (path: string, agent?: Agent) => void;
+   start: (key: string, agent?: Agent) => void;
    changed: () => void;
 };
 let app: Actions;
 let view = 'mine';
 
 const workspaces = () => app.repositories().flatMap((entry) => entry.workspaces);
-const workspaceOf = (code: string) => workspaces().find(({ path }) => taskOf(path) === code)?.path;
+const taskOfEntry = ({ path, session }: Entry) => session?.task ?? taskOf(path);
+// The session of a task, by its key. VI: Phiên của một task, theo khoá của nó.
+const workspaceOf = (code: string) =>
+   workspaces().find((entry) => taskOfEntry(entry) === code)?.key;
 
 export async function learnTasks() {
-   const codes = [...new Set(workspaces().map(({ path }) => taskOf(path)))].filter(
-      (code) => code !== undefined
-   );
+   const codes = [...new Set(workspaces().map(taskOfEntry))].filter((code) => code !== undefined);
    if (!codes.length) return;
    const { value } = await call<Task[]>('find-tasks', codes);
    if (!value) return;
@@ -140,27 +145,144 @@ const dialog = () => find<HTMLDialogElement>('#create');
 const form = () => find<HTMLFormElement>('#create form');
 function fields() {
    return form().elements as unknown as {
-      repository: HTMLSelectElement;
-      agent: HTMLSelectElement;
-      from: RadioNodeList;
-      task: HTMLInputElement;
-      existing: HTMLInputElement;
-      name: HTMLInputElement;
-      base: HTMLInputElement;
+      separate: HTMLInputElement;
       branch: HTMLInputElement;
+      base: HTMLInputElement;
+      task: HTMLInputElement;
    };
 }
 
-// Filled in for the task a person came from; nothing is made until they press Create.
-// VI: Điền sẵn theo task người dùng vừa chọn; chưa tạo gì cho tới khi họ bấm Tạo.
+// The agents a session can start, in the order offered; models are the names their command line takes.
+// VI: Các agent mà phiên có thể mở, theo thứ tự hiện ra; model là tên mà dòng lệnh của chúng nhận.
+const AGENT_CHOICES = [
+   { id: 'claude', name: 'Claude Code', models: ['opus', 'sonnet', 'haiku'] },
+   { id: 'codex', name: 'Codex', models: [] },
+   { id: 'antigravity', name: 'Antigravity', models: [] },
+   { id: 'terminal', name: 'Terminal', models: [] },
+] as const;
+type AgentChoice = (typeof AGENT_CHOICES)[number]['id'];
+
+let agent: AgentChoice = 'claude';
+let model = '';
+let folders: string[] = [];
+let installed: Record<string, boolean> = { terminal: true };
+
+const usable = () => app.repositories().filter(({ missing }) => !missing);
+const repositoryOf = (path: string) => usable().find((entry) => entry.path === path);
+
+// Antigravity is listed so people see it is coming, but the app cannot start it yet.
+// VI: Antigravity được liệt kê để người dùng biết sắp có, nhưng app chưa mở được nó.
+const canStart = (id: string) => id !== 'antigravity' && installed[id] !== false;
+
+function showAgent() {
+   const choice = AGENT_CHOICES.find(({ id }) => id === agent)!;
+   find('#agent-button').replaceChildren(
+      agentMark(agent),
+      make('span', {}, choice.name),
+      make('span', { className: 'hint' }, model ? `· ${model}` : ''),
+      make('span', { className: 'hint' }, '▾')
+   );
+   find('#agent-list').replaceChildren(
+      ...AGENT_CHOICES.map(({ id, name, models }) => {
+         const usableHere = canStart(id);
+         const why =
+            id === 'antigravity'
+               ? say({ vi: 'Chưa hỗ trợ', en: 'Not supported yet' })
+               : !usableHere
+                 ? say({ vi: 'Chưa cài trên máy này', en: 'Not on this computer' })
+                 : id === 'terminal'
+                   ? say({ vi: 'Shell thường', en: 'Plain shell' })
+                   : undefined;
+         const item = make(
+            'li',
+            {
+               role: 'option',
+               ariaSelected: String(id === agent),
+               ariaDisabled: String(!usableHere),
+               data: { agent: id },
+            },
+            agentMark(id),
+            make('strong', {}, name),
+            why && make('span', { className: 'hint' }, why),
+            models.length > 0 &&
+               usableHere &&
+               make(
+                  'span',
+                  { className: 'models' },
+                  ...['', ...models].map((each) => {
+                     const button = make(
+                        'button',
+                        {
+                           type: 'button',
+                           ariaPressed: String(id === agent && each === model),
+                        },
+                        each || say({ vi: 'Mặc định', en: 'Default' })
+                     );
+                     button.addEventListener('click', (event) => {
+                        event.stopPropagation();
+                        choose(id, each);
+                     });
+                     return button;
+                  })
+               )
+         );
+         if (usableHere) item.addEventListener('click', () => choose(id, ''));
+         return item;
+      })
+   );
+}
+
+function choose(id: AgentChoice, chosen: string) {
+   agent = id;
+   model = chosen;
+   find('#agent-list').hidden = true;
+   showAgent();
+}
+
+function showFolders() {
+   const list = folders.map((path, index) => {
+      const repository = repositoryOf(path);
+      const remove = make('button', { type: 'button', className: 'icon', title: 'Remove' }, '×');
+      remove.addEventListener('click', () => {
+         folders = folders.filter((other) => other !== path);
+         showFolders();
+      });
+      return make(
+         'li',
+         {},
+         make('strong', {}, nameOf(path)),
+         make(
+            'span',
+            { className: 'hint' },
+            repository?.plain
+               ? say({ vi: 'không phải git', en: 'not git' })
+               : repository?.branch && `· ${repository.branch}`
+         ),
+         index === 0
+            ? make('span', { className: 'tag' }, say({ vi: 'chạy ở đây', en: 'runs here' }))
+            : remove
+      );
+   });
+   find('#session-folders').replaceChildren(...list);
+   const rest = usable().filter(({ path }) => !folders.includes(path));
+   find<HTMLSelectElement>('#folder-more').replaceChildren(
+      ...rest.map(({ path }) => new Option(nameOf(path), path))
+   );
+   find('#folder-more').hidden = find('#folder-add').hidden = !rest.length || folders.length >= 5;
+   // A branch can only be made where there is git. VI: Chỉ tạo được nhánh ở nơi có git.
+   const git = folders.some((path) => !repositoryOf(path)?.plain);
+   fields().separate.disabled = !git;
+   if (!git) fields().separate.checked = false;
+   follow();
+}
+
+// Filled in for the task a person came from; nothing is made until they press Start.
+// VI: Điền sẵn theo task người dùng vừa chọn; chưa tạo gì cho tới khi họ bấm Bắt đầu.
 export async function openCreate(task?: Task | string, wanted?: string) {
-   const usable = () => app.repositories().filter(({ missing }) => !missing);
    if (!usable().length) await app.addRepository();
    if (!usable().length) return;
    form().reset();
    showFailure('#create-problem');
-   const { repository, agent, from, task: code, branch } = fields();
-   repository.replaceChildren(...usable().map(({ path }) => new Option(nameOf(path), path)));
    const project = typeof task === 'object' ? task.project?.id : undefined;
    form().dataset.project = project ?? '';
    const places = [
@@ -168,78 +290,65 @@ export async function openCreate(task?: Task | string, wanted?: string) {
       project && localStorage.getItem(`repository:${project}`),
       localStorage.getItem('repository'),
    ];
-   const last = places.find((place) => usable().some(({ path }) => path === place));
-   if (last) repository.value = last;
-   agent.value = localStorage.getItem('agent') ?? 'claude';
-   from.value = 'task';
-   code.value = typeof task === 'object' ? task.code : (task ?? '');
-   branch.dataset.suggested = '';
-   follow();
-   suggestBase();
+   const first = places.find((place) => usable().some(({ path }) => path === place));
+   folders = [first ?? usable()[0].path];
+   const last = localStorage.getItem('agent');
+   agent = AGENT_CHOICES.some(({ id }) => id === last) ? (last as AgentChoice) : 'claude';
+   model = '';
+   fields().task.value = typeof task === 'object' ? task.code : (task ?? '');
+   fields().branch.dataset.suggested = '';
+   showAgent();
+   showFolders();
    dialog().showModal();
-   (task ? form().querySelector<HTMLElement>('.main')! : code).focus();
+   form()
+      .querySelector<HTMLElement>(task ? '.main' : '#agent-button')!
+      .focus();
+   const { value } = await call<Record<string, boolean>>('agents');
+   if (value) {
+      installed = { ...value, terminal: true };
+      if (!canStart(agent)) agent = 'terminal';
+      showAgent();
+   }
 }
 
-// Shows what belongs to the way chosen, and offers a name for the branch until the person writes one.
-// VI: Hiện đúng phần của cách đã chọn, và gợi ý tên nhánh cho tới khi người dùng tự đặt.
+// Shows the branch part when asked for, and offers a branch name until the person writes one.
+// VI: Hiện phần nhánh khi được chọn, và gợi ý tên nhánh cho tới khi người dùng tự đặt.
 function follow() {
-   const { from, task, name, branch } = fields();
-   for (const label of form().querySelectorAll<HTMLElement>('[data-from]')) {
-      const used = label.dataset.from!.split(' ').includes(from.value);
-      label.hidden = !used;
-      label.querySelector('input')!.disabled = !used;
-   }
-   const source = { task, name }[from.value]?.value.trim().toLowerCase();
+   const { separate, branch, base, task } = fields();
+   find('#branch-part').hidden = !separate.checked;
+   const code = task.value.trim().toLowerCase();
+   const suggested = `feature/${code || 'session'}`;
    if (!branch.value || branch.value === branch.dataset.suggested) {
-      branch.value = branch.dataset.suggested = source ? `feature/${source}` : '';
+      branch.value = branch.dataset.suggested = suggested;
    }
+   base.placeholder = repositoryOf(folders[0])?.base ?? 'main';
    const title = known.get(task.value.trim().toUpperCase())?.title;
-   find('#task-title').textContent = from.value === 'task' && title ? visible(title) : '';
-   describe();
-}
-
-function describe() {
-   const { from, branch, base } = fields();
-   const [name, start] = [branch.value || '…', base.value || '…'];
-   const own = {
-      vi: `Nhánh ${name}, từ ${start} mới nhất`,
-      en: `Branch ${name}, from the newest ${start}`,
-   };
-   const other = { vi: `So sánh với ${start}`, en: `Compared with ${start}` };
-   find('#create summary').replaceChildren(say(from.value === 'branch' ? other : own));
-}
-
-function suggestBase() {
-   const { repository, base } = fields();
-   const chosen = app.repositories().find(({ path }) => path === repository.value);
-   base.value = chosen?.base ?? '';
-   describe();
-   void call<string[]>('branches', repository.value).then(({ value }) =>
-      find('#branches').replaceChildren(...(value ?? []).map((name) => new Option('', name)))
-   );
+   find('#task-title').textContent = title ? visible(title) : '';
 }
 
 async function create(event: Event) {
    event.preventDefault();
-   const { repository, agent, from, task, existing, name, base, branch } = fields();
+   const { separate, branch, base, task } = fields();
    const project = form().dataset.project;
-   localStorage.setItem('repository', repository.value);
-   localStorage.setItem('agent', agent.value);
-   if (project) localStorage.setItem(`repository:${project}`, repository.value);
+   localStorage.setItem('repository', folders[0]);
+   localStorage.setItem('agent', agent);
+   if (project) localStorage.setItem(`repository:${project}`, folders[0]);
+   const code = task.value.trim().toUpperCase();
    const { error, made } = await busy('#create form', () =>
       app.create({
-         repository: repository.value,
-         from: from.value,
-         name: from.value === 'task' ? task.value.trim().toUpperCase() : name.value.trim(),
+         folders,
+         agent,
+         model,
+         task: code || undefined,
+         branch: separate.checked ? branch.value.trim() : '',
          base: base.value.trim(),
-         branch: (from.value === 'branch' ? existing : branch).value.trim(),
       })
    );
    showFailure('#create-problem', error);
    if (!made) return;
    dialog().close();
    app.go(made);
-   if (agent.value !== 'none') app.start(made, (agent.value || undefined) as Agent | undefined);
+   app.start(made, agent === 'terminal' ? undefined : (agent as Agent));
    void learnTasks();
 }
 
@@ -274,12 +383,13 @@ async function look() {
    const turn = ++looking;
    const query = find<HTMLInputElement>('#quick input').value.trim();
    const words = query.toLowerCase();
-   const open = workspaces().map(({ path, branch }) => {
-      const title = known.get(taskOf(path) ?? '')?.title;
+   const open = workspaces().map((entry) => {
+      const task = taskOfEntry(entry);
+      const title = entry.session?.name || known.get(task ?? '')?.title;
       return {
-         label: visible([taskOf(path) ?? nameOf(path), title].filter(Boolean).join(' ')),
-         hint: branch,
-         act: () => app.go(path),
+         label: visible([task ?? nameOf(entry.path), title].filter(Boolean).join(' ')),
+         hint: entry.branch,
+         act: () => app.go(entry.key),
       };
    });
    jumps = open.filter(({ label, hint }) => `${label} ${hint}`.toLowerCase().includes(words));
@@ -328,11 +438,25 @@ export function prepareTasks(actions: Actions) {
       clearTimeout(timer);
       timer = window.setTimeout(() => void loadTasks(), PAUSE);
    });
-   form().addEventListener('input', ({ target }) =>
-      (target as HTMLElement).matches('[name=repository]') ? suggestBase() : follow()
-   );
+   form().addEventListener('input', follow);
    form().addEventListener('submit', (event) => void create(event));
    find('#cancel').addEventListener('click', () => dialog().close());
+   find('#agent-button').addEventListener('click', () => {
+      find('#agent-list').hidden = !find('#agent-list').hidden;
+   });
+   // A folder added from here joins this session at once. VI: Thư mục thêm từ đây vào ngay phiên này.
+   find('#folder-other').addEventListener('click', async () => {
+      const before = new Set(usable().map(({ path }) => path));
+      await app.addRepository();
+      const added = usable().find(({ path }) => !before.has(path));
+      if (added && folders.length < 5) folders = [...folders, added.path];
+      showFolders();
+   });
+   find('#folder-add').addEventListener('click', () => {
+      const chosen = find<HTMLSelectElement>('#folder-more').value;
+      if (chosen && !folders.includes(chosen)) folders = [...folders, chosen];
+      showFolders();
+   });
    const quick = find<HTMLDialogElement>('#quick');
    quick.addEventListener('input', () => void look());
    quick.addEventListener('keydown', (event) => {

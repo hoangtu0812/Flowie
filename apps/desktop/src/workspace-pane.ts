@@ -5,6 +5,7 @@ import { prepareChanges, showTask } from './changes-view';
 import { reloadCode } from './code-view';
 import type { Repository } from './git';
 import {
+   agentMark,
    busy,
    call,
    find,
@@ -19,9 +20,18 @@ import {
    type Failure,
 } from './pane-page';
 import { Place } from './places';
+import type { Entry } from './sessions';
 import { openSide, prepareSide, pullWords } from './side-view';
 import { prepareTaskPanel } from './task-panel';
-import { learnTasks, loadTasks, openCreate, openQuick, prepareTasks, taskFor } from './tasks-view';
+import {
+   learnTasks,
+   loadTasks,
+   openCreate,
+   openQuick,
+   prepareTasks,
+   taskFor,
+   taskNamed,
+} from './tasks-view';
 import {
    mostUrgent,
    openTerminal,
@@ -71,53 +81,68 @@ ipcRenderer.on('theme', (_event, theme) => {
    recolour();
 });
 
-type State = { repositories: Repository[]; task?: string; error?: Failure; made?: string };
+// A code folder with the sessions that run in it, as the app lists them (withSessions).
+// VI: Một thư mục code cùng các phiên chạy trong nó, theo cách app liệt kê (withSessions).
+type Folder = Omit<Repository, 'workspaces'> & { workspaces: Entry[] };
+type State = { repositories: Folder[]; task?: string; error?: Failure; made?: string };
 type Summary = { added: number; removed: number; untracked: number };
 
-let repositories: Repository[] = [];
+let repositories: Folder[] = [];
+// The key of the session on screen. VI: Khoá của phiên đang hiện.
 let shown: string | undefined;
 const places = new Map<string, Place>();
 const summaries = new Map<string, Summary>();
 const folded = new Set<string>(JSON.parse(localStorage.getItem('folded') ?? '[]'));
 
-// One workspace, or the list of tasks. VI: Một workspace, hoặc danh sách task.
-function go(path?: string) {
-   shown = path;
-   if (path && !places.has(path)) {
-      const place = new Place(path, (agent) => start(path, (agent || undefined) as Agent));
-      places.set(path, place);
+const entries = () => repositories.flatMap(({ workspaces }) => workspaces);
+const entryOf = (key?: string) => entries().find((entry) => entry.key === key);
+const taskOfEntry = ({ path, session }: Entry) => session?.task ?? taskOf(path);
+
+// One session, or the list of tasks. VI: Một phiên, hoặc danh sách task.
+function go(key?: string) {
+   const entry = entryOf(key);
+   shown = entry?.key;
+   if (entry && !places.has(entry.key)) {
+      const place = new Place(
+         entry.key,
+         entry.path,
+         (agent) => start(entry.key, (agent || undefined) as Agent),
+         entry.session
+      );
+      places.set(entry.key, place);
       find('#places').append(place.root);
    }
-   for (const [key, place] of places) place.root.hidden = key !== path;
-   find('#tasks').hidden = !!path;
-   find('#welcome').hidden = !!path;
-   find('#side').hidden = !path;
-   find('#show-tasks').ariaCurrent = String(!path);
-   for (const tab of places.get(path!)?.seen() ?? []) tab.shown?.();
-   openSide(places.get(path!));
-   if (path) void summarise(path);
+   for (const [other, place] of places) place.root.hidden = other !== shown;
+   find('#tasks').hidden = !!shown;
+   find('#welcome').hidden = !!shown;
+   find('#side').hidden = !shown;
+   find('#show-tasks').ariaCurrent = String(!shown);
+   for (const tab of places.get(shown!)?.seen() ?? []) tab.shown?.();
+   openSide(places.get(shown!));
+   if (entry) void summarise(entry.path);
    else void loadTasks();
    showTree();
 }
 
-const start = (path: string, agent?: Agent) =>
-   void openTerminal(places.get(path)!, agent, terminalChanged);
+const start = (key: string, agent?: Agent) =>
+   void openTerminal(places.get(key)!, agent, terminalChanged);
 
 // When an agent pauses, its files are worth reading again. Not when its terminal ends: the workspace may
 // be on its way out, and Windows removes no folder that git is reading.
 // VI: Khi agent tạm dừng thì nên đọc lại các file của nó. Terminal kết thúc thì không: workspace có thể
 // VI: đang bị xoá, mà Windows không xoá được thư mục git đang đọc.
-function terminalChanged(path: string, state?: string) {
+function terminalChanged(key: string, state?: string) {
    showTree();
-   if (state && !['working', 'open', 'stopped'].includes(state)) void refresh(path);
+   if (state && !['working', 'open', 'stopped'].includes(state)) void refresh(key);
 }
 
-function refresh(path: string) {
-   if (path === shown) {
-      openSide(places.get(path));
-      reloadCode(places.get(path));
+function refresh(key: string) {
+   if (key === shown) {
+      openSide(places.get(key));
+      reloadCode(places.get(key));
    }
-   return summarise(path);
+   const entry = entryOf(key);
+   return entry && summarise(entry.path);
 }
 
 async function summarise(path: string) {
@@ -133,18 +158,33 @@ const action = (vi: string, en: string, text: string, key: string, act: () => vo
    return button;
 };
 
-function workspaceItem({ path, branch }: { path: string; branch: string }) {
+// Removing a session forgets it; removing a branch folder made before sessions deletes the folder.
+// VI: Bỏ một phiên chỉ là quên nó; xoá thư mục nhánh tạo từ trước khi có phiên là xoá thư mục đó.
+const remove = ({ key, path, session }: Entry) =>
+   void (session ? ask('remove-session', key) : ask('remove-workspace', path));
+
+function workspaceItem(entry: Entry) {
+   const { key, path, branch, session } = entry;
    const { added = 0, removed = 0, untracked = 0 } = summaries.get(path) ?? {};
    const pull = pullWords(path);
-   const title = taskFor(path)?.title;
+   const task = taskOfEntry(entry);
+   const title = session?.name || taskNamed(task)?.title || taskFor(path)?.title;
+   const extra = (session?.folders.length ?? 1) - 1;
    const card = make(
       'button',
-      { className: 'card', data: { key: `go:${path}` }, title: path },
-      make('i', { className: 'dot', data: { state: mostUrgent(path) ?? '' } }),
+      { className: 'card', data: { key: `go:${key}` }, title: path },
+      session
+         ? agentMark(session.agent)
+         : make('i', { className: 'dot', data: { state: mostUrgent(key) ?? '' } }),
       make(
          'span',
          { className: 'names' },
-         make('strong', {}, placeName(path), title && ` ${visible(title)}`),
+         make(
+            'strong',
+            {},
+            session ? visible(title || task || nameOf(path)) : placeName(path),
+            !session && title && ` ${visible(title)}`
+         ),
          make(
             'span',
             { className: 'hint' },
@@ -152,12 +192,13 @@ function workspaceItem({ path, branch }: { path: string; branch: string }) {
             !!added && make('span', { className: 'added' }, ` +${added}`),
             !!removed && make('span', { className: 'removed' }, ` −${removed}`),
             !!untracked &&
-               say({ vi: ` · ${untracked} file mới`, en: ` · ${untracked} new file(s)` })
+               say({ vi: ` · ${untracked} file mới`, en: ` · ${untracked} new file(s)` }),
+            extra > 0 && say({ vi: ` · +${extra} thư mục`, en: ` · +${extra} folder(s)` })
          ),
          pull && make('span', { className: 'hint' }, say(pull))
       )
    );
-   card.addEventListener('click', () => go(path));
+   card.addEventListener('click', () => go(key));
    const item = make(
       'li',
       { className: 'workspace', data: { path } },
@@ -169,21 +210,21 @@ function workspaceItem({ path, branch }: { path: string; branch: string }) {
             'Mở thư mục',
             'Open folder',
             '↗',
-            `folder:${path}`,
+            `folder:${key}`,
             () => void ask('open-folder', path)
          ),
          action(
-            'Xoá workspace',
-            'Remove',
+            session ? 'Bỏ phiên' : 'Xoá workspace',
+            session ? 'Remove session' : 'Remove',
             '×',
-            `remove:${path}`,
-            () => void ask('remove-workspace', path)
+            `remove:${key}`,
+            () => remove(entry)
          )
       ),
       make(
          'ul',
          {},
-         ...terminalsOf(path).map(({ id, name, state, words }) => {
+         ...terminalsOf(key).map(({ id, name, state, words }) => {
             const button = make(
                'button',
                { className: 'terminal-item', data: { key: `terminal:${id}` } },
@@ -196,11 +237,11 @@ function workspaceItem({ path, branch }: { path: string; branch: string }) {
          })
       )
    );
-   item.ariaCurrent = String(path === shown);
+   item.ariaCurrent = String(key === shown);
    return item;
 }
 
-function repositoryItem({ path, remote, missing, workspaces }: Repository) {
+function repositoryItem({ path, remote, missing, plain, workspaces }: Folder) {
    const part = make(
       'details',
       { open: !folded.has(path), data: { repository: path } },
@@ -212,9 +253,7 @@ function repositoryItem({ path, remote, missing, workspaces }: Repository) {
       make(
          'span',
          { className: 'actions' },
-         action('Workspace mới', 'New workspace', '+', `new:${path}`, () =>
-            openCreate(undefined, path)
-         ),
+         action('Phiên mới', 'New session', '+', `new:${path}`, () => openCreate(undefined, path)),
          action(
             'Bỏ khỏi danh sách',
             'Take off the list',
@@ -228,6 +267,12 @@ function repositoryItem({ path, remote, missing, workspaces }: Repository) {
             'p',
             {},
             say({ vi: 'Không đọc được thư mục này.', en: 'This folder cannot be read.' })
+         ),
+      plain &&
+         make(
+            'p',
+            { className: 'hint' },
+            say({ vi: 'Không phải git: chạy thẳng trong thư mục.', en: 'Not git: runs in place.' })
          ),
       make('ul', {}, ...workspaces.map(workspaceItem))
    );
@@ -255,12 +300,14 @@ function tellTree() {
       shown,
       repositories: repositories.map(({ path, workspaces }) => ({
          path,
-         workspaces: workspaces.map((workspace) => ({
-            path: workspace.path,
-            branch: workspace.branch,
-            task: taskOf(workspace.path),
-            title: taskFor(workspace.path)?.title,
-            state: mostUrgent(workspace.path) ?? '',
+         workspaces: workspaces.map((entry) => ({
+            key: entry.key,
+            branch: entry.branch,
+            task: taskOfEntry(entry),
+            title: entry.session?.name || taskNamed(taskOfEntry(entry))?.title,
+            state: mostUrgent(entry.key) ?? '',
+            agent: entry.session?.agent,
+            folders: entry.session?.folders.length ?? 1,
          })),
       })),
    });
@@ -273,18 +320,18 @@ async function ask(channel: string, value?: unknown) {
    );
    const { error, task } = state;
    repositories = state.repositories;
-   if (channel !== 'create-workspace') showFailure('#problem', error);
-   const open = repositories.flatMap(({ workspaces }) => workspaces.map(({ path }) => path));
-   for (const [path, place] of places) {
-      if (open.includes(path)) continue;
-      places.delete(path);
+   if (channel !== 'create-session') showFailure('#problem', error);
+   const open = entries().map(({ key }) => key);
+   for (const [key, place] of places) {
+      if (open.includes(key)) continue;
+      places.delete(key);
       place.closeAll();
-      if (shown === path) go();
+      if (shown === key) go();
    }
    showTree();
    if (task) {
-      const there = open.find((path) => placeName(path) === task);
-      if (there) go(there);
+      const there = entries().find((entry) => taskOfEntry(entry) === task);
+      if (there) go(there.key);
       else void openCreate(task);
    }
    return state;
@@ -294,9 +341,7 @@ async function opened() {
    await ask('load');
    void learnTasks();
    if (!shown) void loadTasks();
-   for (const { workspaces } of repositories) {
-      for (const { path } of workspaces) if (path !== shown) void summarise(path);
-   }
+   for (const entry of entries()) if (entry.key !== shown) void summarise(entry.path);
    if (shown) void refresh(shown);
 }
 
@@ -335,7 +380,7 @@ addEventListener('DOMContentLoaded', () => {
       repositories: () => repositories,
       go,
       start,
-      create: (value) => ask('create-workspace', value),
+      create: (value) => ask('create-session', value),
       addRepository: () => ask('add-repository'),
       changed() {
          showTree();
@@ -372,16 +417,15 @@ addEventListener('DOMContentLoaded', () => {
    find('#welcome-new').addEventListener('click', () => void openCreate());
    // The same two actions as in the tree, for the workspace on screen; both ask the app first.
    // VI: Cùng hai thao tác như trên cây, cho workspace đang hiện; cả hai đều qua app hỏi trước.
-   find('#folder-here').addEventListener('click', () => shown && void ask('open-folder', shown));
-   find('#remove-here').addEventListener(
-      'click',
-      () => shown && void ask('remove-workspace', shown)
-   );
-   ipcRenderer.on('show-workspace', (_event, path: string) => {
-      if (repositories.some(({ workspaces }) => workspaces.some((entry) => entry.path === path))) {
-         go(path);
-      }
+   find('#folder-here').addEventListener('click', () => {
+      const entry = entryOf(shown);
+      if (entry) void ask('open-folder', entry.path);
    });
+   find('#remove-here').addEventListener('click', () => {
+      const entry = entryOf(shown);
+      if (entry) remove(entry);
+   });
+   ipcRenderer.on('show-workspace', (_event, key: string) => entryOf(key) && go(key));
    go();
    void opened();
 });

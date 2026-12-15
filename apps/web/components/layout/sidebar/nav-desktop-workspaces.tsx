@@ -10,6 +10,7 @@ import {
    SidebarMenuSubItem,
 } from '@/components/ui/sidebar';
 import { cn } from '@/lib/utils';
+import { AgentMark } from '@/components/layout/sidebar/agent-mark';
 import { FolderGit2, FolderPlus } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef } from 'react';
@@ -93,9 +94,14 @@ export function NavDesktopWorkspaces({ openWorkspace }: { openWorkspace: () => v
          <SidebarMenuSub className="mr-0 pr-0">
             {repository.workspaces.map((workspace) => {
                const state = STATES[workspace.state];
-               const name = workspace.task
-                  ? [workspace.task, workspace.title].filter(Boolean).join(' ')
-                  : workspace.branch;
+               // A session has a name of its own; a branch folder from before sessions is named by its task.
+               // VI: Phiên có tên riêng; thư mục nhánh có từ trước khi có phiên thì gọi theo task.
+               const name = workspace.agent
+                  ? workspace.title || workspace.task || workspace.branch
+                  : workspace.task
+                    ? [workspace.task, workspace.title].filter(Boolean).join(' ')
+                    : workspace.branch;
+               const more = (workspace.folders ?? 1) - 1;
                return (
                   <SidebarMenuSubItem key={workspace.id}>
                      <SidebarMenuSubButton
@@ -106,14 +112,21 @@ export function NavDesktopWorkspaces({ openWorkspace }: { openWorkspace: () => v
                            .join(' · ')}
                      >
                         <button type="button" onClick={() => show(workspace.id)}>
+                           {workspace.agent && <AgentMark agent={workspace.agent} />}
+                           <span className="truncate">{name}</span>
+                           {more > 0 && (
+                              <span className="text-muted-foreground ml-auto shrink-0 text-xs">
+                                 +{more}
+                              </span>
+                           )}
                            <span
                               aria-label={state ? tx(state.words) : undefined}
                               className={cn(
                                  'size-2 shrink-0 rounded-full',
+                                 more > 0 ? '' : 'ml-auto',
                                  state?.dot ?? 'border border-transparent'
                               )}
                            />
-                           <span className="truncate">{name}</span>
                         </button>
                      </SidebarMenuSubButton>
                   </SidebarMenuSubItem>

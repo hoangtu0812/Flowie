@@ -99,3 +99,21 @@ export function onDivide(
       if (keys.includes(key)) start()(key === keys[0] ? -STEP : STEP);
    });
 }
+
+// The mark of each agent. These strings are the app's own and hold nothing a person wrote.
+// VI: Dấu của từng agent. Các chuỗi này là của app, không chứa gì do người dùng viết.
+const MARKS: Record<string, string> = {
+   claude:
+      '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l1.6 6.4L20 7l-4.8 4.6L20 17l-6.4-1.4L12 22l-1.6-6.4L4 17l4.8-5.4L4 7l6.4 1.4z"/></svg>',
+   codex: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z"/><path d="M12 8v8M8.5 10l7 4M15.5 10l-7 4"/></svg>',
+   antigravity:
+      '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3l8 18h-4l-4-9-4 9H4z"/></svg>',
+   terminal:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 7l5 5-5 5M12 17h7"/></svg>',
+};
+
+export function agentMark(agent: string) {
+   const mark = make('span', { className: 'agent', data: { agent } });
+   mark.innerHTML = MARKS[agent] ?? MARKS.terminal;
+   return mark;
+}
