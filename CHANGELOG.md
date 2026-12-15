@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- The workspace pane in Flowie Desktop uses the theme and language chosen in Flowie, including a theme made by the person, and follows every change at once. (DTD-1649, #416)
+  VI: Pane workspace trong Flowie Desktop dùng đúng theme và ngôn ngữ đang chọn trên Flowie, kể cả theme tự tạo, và đổi theo ngay. (DTD-1649, #416)
 - Flowie Desktop can share its window between Flowie and a workspace pane, where Claude Code and Codex will run. The pane is empty for now, so installed copies do not show it yet. (DTD-1648, #415)
   VI: Cửa sổ Flowie Desktop chia được cho trang Flowie và một pane workspace, nơi Claude Code và Codex sẽ chạy. Pane hiện còn trống nên bản cài chưa hiện mục này. (DTD-1648, #415)
 - Flowie Desktop's installers now contain the part that runs a terminal, the first step towards working on a task with Claude Code or Codex inside the app. Nothing in the app uses it yet. (DTD-1647, #414)

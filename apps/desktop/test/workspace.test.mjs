@@ -90,6 +90,9 @@ after(async () => {
 test('the pane shares the window with Flowie and its width can be changed', async () => {
    assert.equal(await width(), undefined);
    await menu('Workspace');
+   // The mouse hits nothing until the pane is drawn, which takes longer the first time.
+   // VI: Chuột chưa trúng gì cho tới khi pane được vẽ, và lần đầu thì lâu hơn.
+   await inPane('new Promise((done) => requestAnimationFrame(() => setTimeout(done, 100)))');
    const { window, page: left, pane } = await layout();
    assert.equal(pane.width, 480);
    assert.deepEqual([left.x, left.width, pane.x], [0, window - 480, window - 480]);
@@ -180,6 +183,99 @@ test('nothing Flowie sends reaches the pane, even with the app inside its page',
    assert.equal(await width(), 333);
 });
 
+test('the pane takes the colours and language of Flowie, and nothing else', async () => {
+   const look = () =>
+      inPane(`(() => {
+         const { backgroundColor, color } = getComputedStyle(document.body);
+         const close = document.getElementById('close');
+         return {
+            background: backgroundColor, color, close: close.ariaLabel,
+            scheme: getComputedStyle(document.documentElement).colorScheme,
+            text: document.querySelector('main').innerText.split('\\n')[0],
+            image: getComputedStyle(document.body).backgroundImage,
+         };
+      })()`);
+   const onPage = async (change) => {
+      await page.evaluate(change);
+      await settle();
+      return look();
+   };
+   await page.addStyleTag({
+      content: `:root { --container: #fff; --foreground: oklch(0 0 0); color-scheme: light }
+         .dark { --container: rgb(16 16 17); --foreground: #eee; color-scheme: dark }
+         [data-app-theme='magic-blue'] { --container: #232236 }`,
+   });
+   const light = await onPage(() => {
+      document.documentElement.lang = 'en';
+   });
+   assert.deepEqual(light, {
+      background: 'rgb(255, 255, 255)',
+      color: 'oklch(0 0 0)',
+      close: 'Close',
+      scheme: 'light',
+      text: 'No repository yet',
+      image: 'none',
+   });
+   const dark = await onPage(() => {
+      document.documentElement.className = 'dark';
+      document.documentElement.lang = 'vi';
+   });
+   assert.deepEqual(
+      [dark.background, dark.color, dark.scheme, dark.close, dark.text],
+      ['rgb(16, 16, 17)', 'rgb(238, 238, 238)', 'dark', 'Đóng', 'Chưa có repository nào']
+   );
+   const variant = await onPage(() => (document.documentElement.dataset.appTheme = 'magic-blue'));
+   assert.equal(variant.background, 'rgb(35, 34, 54)');
+   const own = await onPage(() =>
+      document.documentElement.style.setProperty('--container', '#1c1a2b')
+   );
+   assert.equal(own.background, 'rgb(28, 26, 43)');
+
+   // A pane that opens later starts with the same look.
+   // VI: Pane tải lại sau đó cũng có ngay giao diện này.
+   await app.evaluate(({ webContents }, url) => {
+      webContents
+         .getAllWebContents()
+         .find((entry) => entry.getURL() === url)
+         .reload();
+   }, PANE);
+   await settle();
+   assert.deepEqual(await look(), own);
+
+   // The page still has the bridge the test above gave it, so it can send anything.
+   // VI: Trang vẫn còn cầu nối mà test ở trên cấp cho, nên gửi được bất cứ thứ gì.
+   asked.length = 0;
+   const sent = async (theme) => {
+      await page.evaluate((value) => window.broken.send('theme', value), theme);
+      await settle();
+   };
+   const values = [null, 'x', { colors: null }, { lang: {}, scheme: [], colors: { '--ring': {} } }];
+   for (const value of values) await sent(value);
+   await sent({
+      lang: '"><img src=x>',
+      scheme: 'dark; background: red',
+      colors: {
+         '--container': `url(${FLOWIE}/stolen)`,
+         '--foreground': 'red; background-image: none',
+         '--other': 'red',
+         'display': 'none',
+      },
+   });
+   const { background, color, ...rest } = await look();
+   assert.ok(!`${background}${color}`.includes('255, 0, 0'));
+   assert.deepEqual(rest, {
+      close: 'Đóng',
+      scheme: 'light',
+      text: 'Chưa có repository nào',
+      image: 'none',
+   });
+   assert.deepEqual(
+      await inPane(`[...document.documentElement.style].sort().join()`),
+      'color-scheme'
+   );
+   assert.deepEqual(asked, []);
+});
+
 test('Flowie can neither open nor read the pane', async () => {
    const pages = () => app.evaluate(({ webContents }) => webContents.getAllWebContents().length);
    const before = await pages();
@@ -236,9 +332,10 @@ test('the pane cannot leave its page or bring anything in', async () => {
 });
 
 test('hiding, coming back and quitting work with the pane open, and its width is kept', async () => {
+   const kept = (await width()) + 24;
    await inPane(`document.getElementById('divider').focus()`);
    await sendToPane({ type: 'keyDown', keyCode: 'Left' }, { type: 'keyUp', keyCode: 'Left' });
-   assert.equal(await width(), 357);
+   assert.equal(await width(), kept);
    const visible = () =>
       app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].isVisible());
    await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].close());
@@ -247,7 +344,7 @@ test('hiding, coming back and quitting work with the pane open, and its width is
    await app.evaluate(({ app: electron }) => void electron.emit('activate'));
    await settle();
    assert.equal(await visible(), true);
-   assert.equal(await width(), 357);
+   assert.equal(await width(), kept);
 
    const ended = once(app.process(), 'exit');
    await app.evaluate(({ app: electron }) => void setTimeout(() => electron.quit()));
@@ -256,5 +353,5 @@ test('hiding, coming back and quitting work with the pane open, and its width is
    await launch();
    assert.equal(await width(), undefined);
    await menu('Workspace');
-   assert.equal(await width(), 357);
+   assert.equal(await width(), kept);
 });
