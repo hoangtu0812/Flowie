@@ -22,8 +22,13 @@ function createFindBar(window: BaseWindow, page: WebContents) {
    const contents = bar.webContents;
    bars.set(page, bar);
 
+   // In the main window the page may share its width with the workspace pane.
+   // VI: Ở cửa sổ chính, trang có thể chia bề ngang với pane workspace.
+   const view = window.contentView.children.find(
+      (child) => child instanceof WebContentsView && child.webContents === page
+   );
    const place = () => {
-      const [width] = window.getContentSize();
+      const width = view?.getBounds().width ?? window.getContentSize()[0];
       bar.setBounds({ x: Math.max(0, width - WIDTH - 16), y: 8, width: WIDTH, height: HEIGHT });
    };
    const close = () => {
@@ -50,6 +55,7 @@ function createFindBar(window: BaseWindow, page: WebContents) {
    window.contentView.addChildView(bar);
    place();
    window.on('resize', place);
+   view?.on('bounds-changed', place);
    contents.loadFile(join(__dirname, '../find.html')).catch((error) => console.error(error));
    return bar;
 }

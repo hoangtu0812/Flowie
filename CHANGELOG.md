@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop can share its window between Flowie and a workspace pane, where Claude Code and Codex will run. The pane is empty for now, so installed copies do not show it yet. (DTD-1648, #415)
+  VI: Cửa sổ Flowie Desktop chia được cho trang Flowie và một pane workspace, nơi Claude Code và Codex sẽ chạy. Pane hiện còn trống nên bản cài chưa hiện mục này. (DTD-1648, #415)
 - Flowie Desktop's installers now contain the part that runs a terminal, the first step towards working on a task with Claude Code or Codex inside the app. Nothing in the app uses it yet. (DTD-1647, #414)
   VI: Bộ cài Flowie Desktop giờ có sẵn phần chạy terminal, bước đầu để làm task bằng Claude Code hoặc Codex ngay trong app. Chưa có chỗ nào trong app dùng tới. (DTD-1647, #414)
 - Flowie Desktop 0.4.0 can find text in the page with Ctrl+F (Cmd+F on a Mac) and print with Ctrl+P (Cmd+P). (DTD-1644, #413)
