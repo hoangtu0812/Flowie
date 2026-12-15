@@ -89,7 +89,7 @@ after(async () => {
 
 test('the pane shares the window with Flowie and its width can be changed', async () => {
    assert.equal(await width(), undefined);
-   await menu('Workspace');
+   await menu('AI Workspace');
    // The mouse hits nothing until the pane is drawn, which takes longer the first time.
    // VI: Chuột chưa trúng gì cho tới khi pane được vẽ, và lần đầu thì lâu hơn.
    await inPane('new Promise((done) => requestAnimationFrame(() => setTimeout(done, 100)))');
@@ -124,7 +124,7 @@ test('the pane shares the window with Flowie and its width can be changed', asyn
 });
 
 test('menus still act on Flowie, and the find bar stays on its side', async () => {
-   await menu('Workspace');
+   await menu('AI Workspace');
    const [bar] = await Promise.all([app.waitForEvent('window'), menu('Find in Page')]);
    await bar.locator('#text').fill('đường');
    await bar.waitForFunction(() => document.getElementById('count').textContent === '1/1');
@@ -161,17 +161,30 @@ test('nothing Flowie sends reaches the pane, even with the app inside its page',
    );
    await page.reload();
    const before = await width();
-   const answers = await page.evaluate(async () => {
+   const channels = [
+      ['width', 333],
+      ['close'],
+      ['load'],
+      ['add-repository'],
+      ['forget-repository', '/'],
+      ['create-workspace', { repository: '/', task: 'A-1', base: 'main', branch: 'x' }],
+      ['open-folder', '/'],
+      ['remove-workspace', '/'],
+   ];
+   const answers = await page.evaluate(async (channels) => {
       const results = [];
-      for (const [channel, value] of [['width', 333], ['close']]) {
+      for (const [channel, value] of channels) {
          for (const way of ['send', 'sendToHost', 'postMessage'])
             window.broken[way](channel, value);
          results.push(await window.broken.invoke(channel, value));
       }
       return results;
-   });
+   }, channels);
    await settle();
-   assert.deepEqual(answers, ['refused', 'refused']);
+   assert.deepEqual(
+      answers,
+      channels.map(() => 'refused')
+   );
    assert.equal(await width(), before);
 
    // The same message from the pane itself does arrive.
@@ -352,6 +365,6 @@ test('hiding, coming back and quitting work with the pane open, and its width is
 
    await launch();
    assert.equal(await width(), undefined);
-   await menu('Workspace');
+   await menu('AI Workspace');
    assert.equal(await width(), kept);
 });

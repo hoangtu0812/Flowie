@@ -114,29 +114,29 @@ test('customize sidebar rows share one height and reorder from the keyboard', as
       'agent',
    ]);
 
-   await dialog.getByRole('button', { name: 'Reorder Agent' }).focus();
+   await dialog.getByRole('button', { name: 'Reorder My issues' }).focus();
    await page.keyboard.press('Space');
-   for (let step = 0; step < 5; step++) await page.keyboard.press('ArrowUp');
+   for (let step = 0; step < 4; step++) await page.keyboard.press('ArrowUp');
    await page.keyboard.press('Space');
    await expect
       .poll(personalKeys)
-      .toEqual(['agent', 'inbox', 'reviews', 'approvals', 'service-desk', 'my-issues']);
+      .toEqual(['my-issues', 'inbox', 'reviews', 'approvals', 'service-desk', 'agent']);
    await page.keyboard.press('Escape');
    await expect(dialog).toHaveCount(0);
 
-   const agentAboveMyIssues = async () => {
-      const agent = await page.getByRole('link', { name: 'Agent', exact: true }).boundingBox();
+   const myIssuesAboveInbox = async () => {
+      const inbox = await page.getByRole('link', { name: 'Inbox', exact: true }).boundingBox();
       const myIssues = await page
          .getByRole('link', { name: 'My issues', exact: true })
          .boundingBox();
-      return Boolean(agent && myIssues && agent.y < myIssues.y);
+      return Boolean(inbox && myIssues && myIssues.y < inbox.y);
    };
-   await expect.poll(agentAboveMyIssues).toBe(true);
+   await expect.poll(myIssuesAboveInbox).toBe(true);
 
    await page.reload();
-   await expect.poll(agentAboveMyIssues).toBe(true);
+   await expect.poll(myIssuesAboveInbox).toBe(true);
    dialog = await openCustomize(page);
    await expect
       .poll(personalKeys)
-      .toEqual(['agent', 'inbox', 'reviews', 'approvals', 'service-desk', 'my-issues']);
+      .toEqual(['my-issues', 'inbox', 'reviews', 'approvals', 'service-desk', 'agent']);
 });

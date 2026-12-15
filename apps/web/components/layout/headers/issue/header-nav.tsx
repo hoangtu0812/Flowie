@@ -245,7 +245,7 @@ export default function HeaderNav() {
          </div>
 
          <div className="flex items-center gap-1 shrink-0">
-            {issue?.project && <OpenInSandbox issueId={issue.id} />}
+            {issue?.project && <OpenInSandbox issueId={issue.id} identifier={issue.identifier} />}
             {index >= 0 && (
                <span className="text-xs text-muted-foreground mr-1">
                   {index + 1} / {issues.length}

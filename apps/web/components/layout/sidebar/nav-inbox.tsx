@@ -5,10 +5,12 @@ import { useApprovalsStore } from '@/features/approvals/approvals-store';
 
 import {
    SidebarGroup,
+   SidebarGroupLabel,
    SidebarMenu,
    SidebarMenuBadge,
    SidebarMenuButton,
    SidebarMenuItem,
+   SidebarSeparator,
 } from '@/components/ui/sidebar';
 import { useNotificationsStore } from '@/store/notifications-store';
 import {
@@ -21,6 +23,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { sandboxEnabled } from '@/lib/sandbox';
+import { useDesktopWorkspace } from '@/features/navigation/use-desktop-workspace';
 import {
    Bot,
    ClipboardCheck,
@@ -28,6 +31,7 @@ import {
    GitPullRequestArrow,
    Inbox,
    LifeBuoy,
+   MonitorCog,
    SquareTerminal,
 } from 'lucide-react';
 
@@ -72,6 +76,10 @@ export function NavInbox() {
       void sandboxEnabled().then(setSandbox);
    }, []);
 
+   // Flowie Desktop gathers everything about AI in a group of its own.
+   // VI: Flowie Desktop gom mọi thứ về AI vào một nhóm riêng.
+   const openWorkspace = useDesktopWorkspace();
+
    useEffect(() => {
       void loadApprovals();
    }, [loadApprovals, orgId, latestDocumentEvent]);
@@ -95,46 +103,71 @@ export function NavInbox() {
       return isSidebarItemVisible(visibility[key], badges[key] ?? 0);
    });
 
-   return (
-      <SidebarGroup className="group-data-[collapsible=icon]:hidden">
-         <SidebarMenu>
-            {items.map((item) => {
-               const badge = badges[ITEM_KEYS[item.name]] ?? 0;
-               return (
-                  <SidebarMenuItem key={tx(item.name)}>
-                     <SidebarMenuButton asChild>
-                        <Link href={`/${orgId}${item.url}`}>
-                           <item.icon />
-                           <span>{tx(item.name)}</span>
-                        </Link>
-                     </SidebarMenuButton>
-                     {badge > 0 && (
-                        <SidebarMenuBadge className="text-muted-foreground">
-                           {badgeStyle === 'count' ? (
-                              badge > 99 ? (
-                                 '99+'
-                              ) : (
-                                 badge
-                              )
-                           ) : (
-                              <span className="size-1.5 rounded-full bg-muted-foreground inline-block" />
-                           )}
-                        </SidebarMenuBadge>
+   const isAi = (item: (typeof inboxItems)[number]) => item.name === 'Agent';
+   const showItems = (shown: typeof items) =>
+      shown.map((item) => {
+         const badge = badges[ITEM_KEYS[item.name]] ?? 0;
+         return (
+            <SidebarMenuItem key={tx(item.name)}>
+               <SidebarMenuButton asChild>
+                  <Link href={`/${orgId}${item.url}`}>
+                     <item.icon />
+                     <span>{tx(item.name)}</span>
+                  </Link>
+               </SidebarMenuButton>
+               {badge > 0 && (
+                  <SidebarMenuBadge className="text-muted-foreground">
+                     {badgeStyle === 'count' ? (
+                        badge > 99 ? (
+                           '99+'
+                        ) : (
+                           badge
+                        )
+                     ) : (
+                        <span className="size-1.5 rounded-full bg-muted-foreground inline-block" />
                      )}
-                  </SidebarMenuItem>
-               );
-            })}
-            {sandbox && (
-               <SidebarMenuItem>
-                  <SidebarMenuButton asChild>
-                     <Link href={`/${orgId}/sandbox`}>
-                        <SquareTerminal />
-                        <span>{tx('Sandbox')}</span>
-                     </Link>
-                  </SidebarMenuButton>
-               </SidebarMenuItem>
-            )}
-         </SidebarMenu>
-      </SidebarGroup>
+                  </SidebarMenuBadge>
+               )}
+            </SidebarMenuItem>
+         );
+      });
+   const sandboxItem = sandbox && (
+      <SidebarMenuItem>
+         <SidebarMenuButton asChild>
+            <Link href={`/${orgId}/sandbox`}>
+               <SquareTerminal />
+               <span>{tx('Sandbox')}</span>
+            </Link>
+         </SidebarMenuButton>
+      </SidebarMenuItem>
+   );
+
+   return (
+      <>
+         <SidebarGroup className="group-data-[collapsible=icon]:hidden">
+            <SidebarMenu>
+               {showItems(openWorkspace ? items.filter((item) => !isAi(item)) : items)}
+               {!openWorkspace && sandboxItem}
+            </SidebarMenu>
+         </SidebarGroup>
+         {openWorkspace && (
+            <>
+               <SidebarSeparator className="my-1" />
+               <SidebarGroup>
+                  <SidebarGroupLabel>AI Workspace</SidebarGroupLabel>
+                  <SidebarMenu>
+                     <SidebarMenuItem>
+                        <SidebarMenuButton onClick={() => openWorkspace()}>
+                           <MonitorCog />
+                           <span>{tx('On this computer')}</span>
+                        </SidebarMenuButton>
+                     </SidebarMenuItem>
+                     {showItems(items.filter(isAi))}
+                     {sandboxItem}
+                  </SidebarMenu>
+               </SidebarGroup>
+            </>
+         )}
+      </>
    );
 }

@@ -26,6 +26,11 @@ export function isFlowiePage(url: string, flowie: URL) {
    return protocol === 'blob:' || pathname === root || pathname.startsWith(`${root}/`);
 }
 
+export function isSignedOutPage(url: string, flowie: URL) {
+   const root = flowie.pathname.replace(/\/$/, '');
+   return isFlowiePage(url, flowie) && new URL(url).pathname.startsWith(`${root}/auth/`);
+}
+
 export function isSignInPage(url: string) {
    if (!URL.canParse(url)) return false;
    const { protocol, host } = new URL(url);

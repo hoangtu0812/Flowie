@@ -57,6 +57,7 @@ export const messages: Readonly<Record<string, string>> = {
    'My issues': 'Công việc của tôi',
    'Agent': 'Agent',
    'Sandbox': 'Sandbox',
+   'On this computer': 'Trên máy này',
    'Dashboard': 'Báo cáo',
    'Views': 'Chế độ xem',
    'Timesheet': 'Bảng chấm công',

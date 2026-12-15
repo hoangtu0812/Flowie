@@ -153,7 +153,7 @@ test('Flowie links stay in the app and the menu goes back and forward', async ()
 
    const [tab] = await Promise.all([app.waitForEvent('window'), page.click('#inside-tab')]);
    await tab.waitForURL(`${FLOWIE}/inside-tab`);
-   assert.equal(await tab.evaluate(() => window.flowieDesktop.version), 2);
+   assert.equal(await tab.evaluate(() => window.flowieDesktop.version), 3);
    await tab.click('#link', { noWaitAfter: true });
    await settle();
    assert.deepEqual(await opened(), [`${OUTSIDE}/link`]);
@@ -309,7 +309,7 @@ test('only Flowie gets the bridge and permissions', async () => {
       }));
    await home();
    assert.deepEqual(await read(), {
-      bridge: 2,
+      bridge: 3,
       node: 'undefined',
       notifications: 'granted',
       camera: 'denied',

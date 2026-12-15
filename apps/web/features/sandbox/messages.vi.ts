@@ -13,6 +13,7 @@ export const messages = {
    'Sign-ins are stored on the Flowie server, where its administrators can read them.':
       'Thông tin đăng nhập lưu trên máy chủ Flowie, quản trị viên máy chủ đọc được.',
    'Open with…': 'Mở bằng…',
+   'AI Workspace on this computer': 'AI Workspace trên máy này',
    'Loading…': 'Đang tải…',
    'No repository is configured for this project.': 'Dự án này chưa cấu hình repository.',
    'Open with {agent}': 'Mở bằng {agent}',

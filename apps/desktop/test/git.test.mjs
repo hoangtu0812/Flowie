@@ -1,0 +1,272 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { _electron } from '@playwright/test';
+import { createWorkspace, findRepository, remoteName } from '../dist/git.js';
+
+const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
+const server = createServer((request, response) => {
+   response.setHeader('Content-Type', 'text/html; charset=utf-8');
+   response.end(`<title>Flowie ${request.url}</title>`);
+});
+let home, mine, colleague, roots, app, page, pane;
+
+const git = (folder, ...args) =>
+   execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@localhost', ...args], {
+      cwd: folder,
+      encoding: 'utf8',
+      stdio: 'pipe',
+   }).trim();
+const commit = (folder, name, text = name) => {
+   writeFileSync(join(folder, name), text);
+   git(folder, 'add', name);
+   git(folder, 'commit', '-q', '-m', name);
+};
+const menuItem = (act) =>
+   app.evaluate(({ Menu }, act) => {
+      const item = Menu.getApplicationMenu().getMenuItemById('workspace');
+      if (act) item.click();
+      return item.enabled;
+   }, act);
+const isOpen = () =>
+   app.evaluate(({ BaseWindow }) =>
+      BaseWindow.getAllWindows()[0]
+         .contentView.children.slice(1)
+         .some((view) => view.getVisible())
+   );
+const until = async (what, check) => {
+   for (let turn = 0; turn < 100; turn++) {
+      if (await check()) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+   }
+   assert.fail(`waited too long for: ${what}`);
+};
+const answerDialog = (name, value) =>
+   app.evaluate(
+      ({ dialog }, { name, value }) => {
+         dialog[name] = async (_window, options) => {
+            global.asked = options;
+            return value;
+         };
+      },
+      { name, value }
+   );
+const askedFor = () => app.evaluate(() => global.asked);
+
+before(async () => {
+   home = await realpath(await mkdtemp(join(tmpdir(), 'flowie git ')));
+   roots = join(home, 'flowie-workspaces');
+   mine = join(home, 'đồ án');
+   colleague = join(home, 'colleague');
+   await mkdir(mine);
+   git(home, 'init', '-q', '--bare', '-b', 'main', 'origin.git');
+   git(mine, 'init', '-q', '-b', 'main');
+   git(mine, 'remote', 'add', 'origin', join(home, 'origin.git'));
+   commit(mine, 'first.txt');
+   git(mine, 'push', '-q', '-u', 'origin', 'main');
+   git(home, 'clone', '-q', 'origin.git', 'colleague');
+
+   server.listen(0, '127.0.0.1');
+   await once(server, 'listening');
+   app = await _electron.launch({
+      args: [APP, `--user-data-dir=${join(home, 'profile')}`],
+      env: {
+         ...process.env,
+         FLOWIE_DESKTOP_URL: `http://127.0.0.1:${server.address().port}/flowie`,
+      },
+   });
+   page = await app.firstWindow();
+   await page.waitForFunction(() => document.title.startsWith('Flowie'));
+   await app.evaluate(({ app: electron }, path) => electron.setPath('home', path), home);
+});
+
+after(async () => {
+   await app?.close().catch(() => {});
+   server.closeAllConnections();
+   server.close();
+   await rm(home, { recursive: true, force: true, maxRetries: 5 });
+});
+
+test('the workspace is there only while signed in', async () => {
+   const address = page.url();
+   assert.equal(await menuItem(), true);
+   await page.goto(`${address}/auth/login`);
+   await until('menu off', async () => !(await menuItem()));
+   await page.evaluate(() => window.flowieDesktop.openWorkspace('DTD-12'));
+   await menuItem(true);
+   await new Promise((resolve) => setTimeout(resolve, 500));
+   assert.equal(await isOpen(), false);
+
+   // Signing in does not load a new page.
+   // VI: Đăng nhập không tải trang mới.
+   await page.evaluate((url) => history.pushState({}, '', url), `${address}/team/inbox`);
+   await until('menu on', menuItem);
+   const opened = app.waitForEvent('window');
+   await menuItem(true);
+   pane = await opened;
+   await until('pane', isOpen);
+   await page.evaluate((url) => history.pushState({}, '', url), `${address}/auth/login`);
+   await until('pane closed', async () => !(await isOpen()));
+   await page.evaluate((url) => history.pushState({}, '', url), `${address}/team/inbox`);
+   await until('menu on', menuItem);
+   await menuItem(true);
+   await until('pane', isOpen);
+});
+
+test('a folder is added only when it is a repository with a remote', async () => {
+   await mkdir(join(home, 'plain'));
+   const add = async (path) => {
+      await answerDialog('showOpenDialog', { filePaths: path ? [path] : [] });
+      await pane.locator("[data-act='add-repository']:visible").click();
+      await pane.locator("main[aria-busy='false']").waitFor();
+   };
+   await add(join(home, 'plain'));
+   assert.match(await pane.locator('#problem').textContent(), /không phải repository git/);
+   await add();
+   assert.equal(await pane.locator('#problem').isVisible(), false);
+   assert.equal(await pane.locator('#empty').isVisible(), true);
+
+   await mkdir(join(mine, 'sub'));
+   await add(join(mine, 'sub'));
+   await add(mine);
+   assert.equal(await pane.locator('#repositories li').count(), 1);
+   assert.equal(await pane.locator("#repositories [data-name='name']").textContent(), 'đồ án');
+});
+
+test('a task opens as a new folder and branch only after the person agrees', async () => {
+   // The person is in the middle of something, and a colleague has pushed since.
+   // VI: Người dùng đang làm dở, và đồng nghiệp vừa push thêm.
+   git(mine, 'checkout', '-q', '-b', 'my-work');
+   writeFileSync(join(mine, 'first.txt'), 'half done');
+   commit(colleague, 'newest.txt');
+   git(colleague, 'push', '-q');
+
+   for (const bad of ['../DTD-1', 'DTD-1;id', '-DTD-1', 'DTD 1', '', { a: 1 }, 'dtd-1']) {
+      await page.evaluate((task) => window.flowieDesktop.openWorkspace(task), bad);
+   }
+   await new Promise((resolve) => setTimeout(resolve, 500));
+   assert.equal(await pane.locator('form').isVisible(), false);
+
+   await page.evaluate(() => window.flowieDesktop.openWorkspace('DTD-12'));
+   await pane.locator('form').waitFor();
+   const value = (name) => pane.locator(`[name='${name}']`).inputValue();
+   assert.deepEqual(
+      [await value('task'), await value('base'), await value('branch')],
+      ['DTD-12', 'main', 'feature/dtd-12']
+   );
+   assert.deepEqual(existsSync(roots) ? readdirSync(roots) : [], []);
+
+   await pane.locator("[name='branch']").fill('a..b');
+   await pane.locator('form .main').click();
+   await pane.locator('#problem:visible').waitFor();
+   assert.match(await pane.locator('#problem').textContent(), /Tên nhánh không hợp lệ: a\.\.b/);
+   await pane.locator("[name='branch']").fill('feature/dtd-12');
+   await pane.locator('form .main').click();
+   await pane.locator('#workspaces li').waitFor();
+
+   const folder = join(roots, 'đồ án', 'DTD-12');
+   assert.equal(readFileSync(join(folder, 'newest.txt'), 'utf8'), 'newest.txt');
+   assert.equal(git(folder, 'branch', '--show-current'), 'feature/dtd-12');
+   assert.equal(git(mine, 'branch', '--show-current'), 'my-work');
+   assert.equal(readFileSync(join(mine, 'first.txt'), 'utf8'), 'half done');
+   assert.equal(await pane.locator('form').isVisible(), false);
+
+   // Asking for the same task again shows what is there.
+   // VI: Mở lại cùng task thì hiện cái đã có.
+   await pane.reload();
+   await page.evaluate(() => window.flowieDesktop.openWorkspace('DTD-12'));
+   await pane.locator("#workspaces li[aria-current='true']").waitFor();
+   assert.equal(await pane.locator('form').isVisible(), false);
+});
+
+test('removing a workspace asks first, and commits stay in the branch', async () => {
+   const folder = join(roots, 'đồ án', 'DTD-12');
+   commit(folder, 'kept.txt');
+   writeFileSync(join(folder, 'lost.txt'), 'x');
+   const remove = async (response) => {
+      await answerDialog('showMessageBox', { response });
+      await pane.locator("[data-act='remove-workspace']").first().click();
+      await pane.locator("main[aria-busy='false']").waitFor();
+   };
+   await pane.locator("[data-act='forget-repository']").click();
+   await pane.locator('#problem:visible').waitFor();
+   await remove(1);
+   const { detail, defaultId, cancelId } = await askedFor();
+   assert.match(detail, /^.*DTD-12\n\n1 file chưa commit(.|\n)*1 commit chưa push/);
+   assert.deepEqual([defaultId, cancelId], [1, 1]);
+   assert.equal(readFileSync(join(folder, 'lost.txt'), 'utf8'), 'x');
+   await remove(0);
+   await until('folder gone', () => !existsSync(folder));
+   assert.equal(git(mine, 'log', '-1', '--format=%s', 'feature/dtd-12'), 'kept.txt');
+
+   await page.evaluate(() => window.flowieDesktop.openWorkspace('DTD-12'));
+   await pane.locator('form').waitFor();
+   await pane.locator('form .main').click();
+   await pane.locator('#workspaces li').waitFor();
+   assert.equal(existsSync(join(folder, 'kept.txt')), true);
+
+   // A folder deleted by hand can still be taken off the list.
+   // VI: Thư mục bị xoá bằng tay vẫn bỏ được khỏi danh sách.
+   await rm(folder, { recursive: true });
+   await remove(0);
+   assert.equal(await pane.locator('#workspaces li').count(), 0);
+   await pane.locator("[data-act='forget-repository']").click();
+   await pane.locator('#empty').waitFor();
+   assert.equal(existsSync(mine), true);
+});
+
+test('strange task codes and branches never reach git or the disk', async () => {
+   const before = readdirSync(home).sort().join();
+   const create = (task, base, branch) => createWorkspace(roots, mine, task, base, branch);
+   for (const task of [
+      '..',
+      '../../x',
+      'DTD-1/../..',
+      'DTD-1 ',
+      '-1',
+      'DTD-1\n',
+      '',
+      undefined,
+      {},
+   ]) {
+      await assert.rejects(create(task, 'main', 'x'), /task code/, `${task}`);
+   }
+   const names = [
+      '--upload-pack=touch pwned',
+      '-f',
+      'a b',
+      'a;b',
+      '../x',
+      'a..b',
+      'x.lock',
+      '@{-1}',
+   ];
+   for (const name of [...names, 'main:refs/heads/x', 'a\n', '', undefined]) {
+      await assert.rejects(create('DTD-1', name, 'x'), /branch name/, `base ${name}`);
+      await assert.rejects(create('DTD-1', 'main', name), /branch name/, `branch ${name}`);
+   }
+   assert.equal(readdirSync(home).sort().join(), before);
+   assert.deepEqual(readdirSync(join(roots, 'đồ án')), []);
+   assert.equal(git(mine, 'worktree', 'list').split('\n').length, 1);
+});
+
+test('a worktree leads to its repository, and addresses lose their passwords', async () => {
+   const other = join(home, 'other');
+   git(mine, 'worktree', 'add', '-q', other, 'main');
+   assert.equal(await findRepository(other), mine);
+   git(mine, 'worktree', 'remove', other);
+   for (const [url, name] of [
+      ['https://me:p@ss@github.com/bsr/flowie.git', 'github.com/bsr/flowie'],
+      ['git@github.com:bsr/flowie.git', 'github.com:bsr/flowie'],
+      ['https://bsr@dev.azure.com/bsr/x/_git/y', 'dev.azure.com/bsr/x/_git/y'],
+   ]) {
+      assert.equal(remoteName(url), name);
+   }
+});

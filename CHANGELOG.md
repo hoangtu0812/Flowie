@@ -21,6 +21,10 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop 0.5.0 has an AI Workspace for people who are signed in. Add a code folder on your computer, then open a task from "Open with…" (or type its code): after you confirm, the app makes a separate folder and branch for it from the newest code and leaves the folder you work in alone. Removing one says first what would be lost and keeps its branch. Running Claude Code and Codex inside it comes next. (DTD-1650, #417)
+  VI: Flowie Desktop 0.5.0 có AI Workspace cho người đã đăng nhập. Thêm thư mục code trên máy, rồi mở task từ "Mở bằng…" (hoặc gõ mã task): sau khi bạn xác nhận, app tạo thư mục và nhánh riêng từ mã mới nhất, không đụng tới thư mục bạn đang làm. Khi xoá, app báo trước những gì sẽ mất và giữ lại nhánh. Chạy Claude Code và Codex bên trong sẽ có ở bước sau. (DTD-1650, #417)
+- In Flowie Desktop, the sidebar gathers AI in one group, AI Workspace: the workspace on this computer, Agent and Sandbox. Browsers keep the sidebar as it was. (DTD-1650, #417)
+  VI: Trong Flowie Desktop, thanh bên gom các mục AI vào một nhóm AI Workspace: workspace trên máy này, Agent và Sandbox. Trên trình duyệt, thanh bên giữ nguyên. (DTD-1650, #417)
 - The workspace pane in Flowie Desktop uses the theme and language chosen in Flowie, including a theme made by the person, and follows every change at once. (DTD-1649, #416)
   VI: Pane workspace trong Flowie Desktop dùng đúng theme và ngôn ngữ đang chọn trên Flowie, kể cả theme tự tạo, và đổi theo ngay. (DTD-1649, #416)
 - Flowie Desktop can share its window between Flowie and a workspace pane, where Claude Code and Codex will run. The pane is empty for now, so installed copies do not show it yet. (DTD-1648, #415)
