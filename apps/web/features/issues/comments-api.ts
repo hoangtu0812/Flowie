@@ -78,14 +78,26 @@ export async function postIssueComment(
    issueId: string,
    content: string,
    options: { parentCommentId?: string; mentionIds?: string[]; clientRequestKey?: string } = {}
-): Promise<IssueComment> {
-   return data<IssueComment>(
-      await authenticatedFetch(`${api}/comments`, {
-         method: 'POST',
-         headers: { 'content-type': 'application/json' },
-         body: JSON.stringify({ workspaceId, issueId, content, ...options }),
-      })
-   );
+): Promise<IssueComment & { agentJobQueued?: boolean; agentJobError?: string }> {
+   const response = await authenticatedFetch(`${api}/comments`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workspaceId, issueId, content, ...options }),
+   });
+   const payload = (await response
+      .clone()
+      .json()
+      .catch(() => null)) as {
+      agentJob?: unknown;
+      agentJobError?: string;
+   } | null;
+   // A comment mentioning `@Claude` also hands the task to AI; the outcome rides along.
+   // VI: Comment có `@Claude` cũng giao task cho AI; kết quả đi kèm response.
+   return {
+      ...(await data<IssueComment>(response)),
+      agentJobQueued: Boolean(payload?.agentJob),
+      agentJobError: payload?.agentJobError,
+   };
 }
 
 export async function commentRequest<T>(

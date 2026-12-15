@@ -76,6 +76,8 @@ const STEPS = [
    ['pull_request', 'Open pull request'],
 ] as const;
 
+const pullRequestLabel = (url: string) => url.match(/\/(\d+)\/?$/)?.[1];
+
 function JobSteps({ job, tx }: { job: AgentJob; tx: Tx }) {
    const current = STEPS.findIndex(([key]) => key === job.step);
    return (
@@ -99,7 +101,11 @@ function JobSteps({ job, tx }: { job: AgentJob; tx: Tx }) {
                      <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
                   )}
                   {state === 'pending' && <Circle className="size-3.5" aria-hidden="true" />}
-                  {tx(label)}
+                  {tx(
+                     key === 'pull_request' && job.kind !== 'IMPLEMENT'
+                        ? 'Update pull request'
+                        : label
+                  )}
                </li>
             );
          })}
@@ -122,7 +128,11 @@ function LastJob({ job, tx }: { job: AgentJob; tx: Tx }) {
             rel="noopener noreferrer"
             className="flex items-center gap-1 text-xs text-primary hover:underline"
          >
-            {tx('Pull request opened, waiting for review')}
+            {tx(
+               job.kind === 'IMPLEMENT'
+                  ? 'Pull request opened, waiting for review'
+                  : 'Pull request updated, waiting for review'
+            )}
             <ArrowUpRight className="size-3.5" aria-hidden="true" />
          </a>
       );
@@ -154,9 +164,25 @@ function LastJob({ job, tx }: { job: AgentJob; tx: Tx }) {
  * VI: một nút khi dự án có nhiều repo) và job đang mở kèm nút huỷ. Tự làm mới mỗi 15 giây khi có job
  * VI: đang mở, vì máy nhận việc ở heartbeat kế tiếp.
  */
-export function IssueAgentJob({ issueId, assigneeId }: { issueId: string; assigneeId?: string }) {
+export function IssueAgentJob({
+   issueId,
+   assigneeId,
+   workspaceId: workspaceOverride,
+   pullRequestUrl,
+}: {
+   issueId: string;
+   assigneeId?: string;
+   /** Outside the issue page (a pull request page) the workspace comes from the caller. */
+   /** VI: Ngoài trang issue (trang pull request) workspace do nơi gọi truyền vào. */
+   workspaceId?: string;
+   /** Only follow-ups on this pull request, without the hand-off button. */
+   /** VI: Chỉ các việc tiếp tục trên pull request này, không có nút giao task. */
+   pullRequestUrl?: string;
+}) {
    const tx = useMessages(messages);
-   const workspaceId = useIssuesStore((state) => state.workspaceId);
+   const storeWorkspaceId = useIssuesStore((state) => state.workspaceId);
+   const workspaceId = workspaceOverride ?? storeWorkspaceId;
+   const loadIssue = useIssuesStore((state) => state.loadIssue);
    const gate = useRef(new SubmissionGate());
    const [readiness, setReadiness] = useState<AgentReadiness>();
    const [busy, setBusy] = useState(false);
@@ -169,8 +195,42 @@ export function IssueAgentJob({ issueId, assigneeId }: { issueId: string; assign
    useEffect(() => {
       void refresh().catch(() => setReadiness(undefined));
    }, [refresh, assigneeId]);
+   // A `@Claude` comment queues a job from the comment box. VI: Comment `@Claude` xếp job từ ô comment.
+   useEffect(() => {
+      const changed = (event: Event) => {
+         const detail = (
+            event as CustomEvent<{
+               issueId?: string;
+               agentJobQueued?: boolean;
+               agentJobError?: string;
+            }>
+         ).detail;
+         if (detail?.issueId !== issueId) return;
+         if (detail.agentJobQueued) toast.success(tx('Handed to AI.'));
+         if (detail.agentJobError)
+            toast.error(
+               tx('AI did not take the comment: {error}', { error: detail.agentJobError })
+            );
+         void refresh().catch(() => undefined);
+      };
+      window.addEventListener('flowie:issue-activity-changed', changed);
+      return () => window.removeEventListener('flowie:issue-activity-changed', changed);
+   }, [issueId, refresh, tx]);
 
    const open = readiness?.openJob;
+   // When a job ends the server has commented and moved the task: reload both.
+   // VI: Khi job kết thúc server đã comment và chuyển trạng thái task: tải lại cả hai.
+   const openId = open?.id;
+   const previous = useRef(openId);
+   useEffect(() => {
+      if (previous.current && !openId) {
+         void loadIssue(issueId).catch(() => undefined);
+         window.dispatchEvent(
+            new CustomEvent('flowie:issue-activity-changed', { detail: { issueId } })
+         );
+      }
+      previous.current = openId;
+   }, [openId, issueId, loadIssue]);
    useEffect(() => {
       if (!open) return;
       const timer = window.setInterval(() => void refresh().catch(() => undefined), 15_000);
@@ -195,6 +255,19 @@ export function IssueAgentJob({ issueId, assigneeId }: { issueId: string; assign
 
    if (!readiness) return null;
    const mapped = readiness.repositories.filter((repository) => repository.mapped);
+   const mappedIds = new Set(mapped.map((repository) => repository.id));
+   const pullRequests = readiness.pullRequests.filter(
+      (pull) => mappedIds.has(pull.repositoryId) && (!pullRequestUrl || pull.url === pullRequestUrl)
+   );
+   const followUp = (
+      pull: { url: string; repositoryId: string },
+      kind: 'FIX_CONFLICTS' | 'ADDRESS_REVIEW'
+   ) =>
+      void perform(
+         (workspace) =>
+            createAgentJob(workspace, issueId, pull.repositoryId, { kind, prUrl: pull.url }),
+         tx('Handed to AI.')
+      );
    return (
       <div className="flex flex-col gap-2 text-sm">
          {open ? (
@@ -233,9 +306,49 @@ export function IssueAgentJob({ issueId, assigneeId }: { issueId: string; assign
             </>
          ) : (
             <>
-               {readiness.lastJob && <LastJob job={readiness.lastJob} tx={tx} />}
+               {readiness.lastJob && !pullRequestUrl && <LastJob job={readiness.lastJob} tx={tx} />}
                <p className="text-xs text-muted-foreground">{readinessText(tx, readiness)}</p>
                {readiness.canQueue &&
+                  pullRequests.map((pull) => (
+                     <div key={pull.url} className="flex flex-col gap-1">
+                        {!pullRequestUrl && (
+                           <a
+                              href={pull.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="truncate text-xs text-muted-foreground hover:underline"
+                              title={pull.title ?? pull.url}
+                           >
+                              {tx('Pull request')} #{pullRequestLabel(pull.url)}
+                              {pull.title ? ` · ${pull.title}` : ''}
+                           </a>
+                        )}
+                        <div className="flex flex-wrap gap-1.5">
+                           <Button
+                              label={tx('Fix conflicts')}
+                              tooltip={tx(
+                                 'Merge the base branch into this pull request and let AI resolve the conflicts'
+                              )}
+                              size="sm"
+                              variant="secondary"
+                              isLoading={busy}
+                              onClick={() => followUp(pull, 'FIX_CONFLICTS')}
+                           />
+                           <Button
+                              label={tx('Address review')}
+                              tooltip={tx(
+                                 'Let AI make the changes the reviewers asked for on this pull request'
+                              )}
+                              size="sm"
+                              variant="secondary"
+                              isLoading={busy}
+                              onClick={() => followUp(pull, 'ADDRESS_REVIEW')}
+                           />
+                        </div>
+                     </div>
+                  ))}
+               {readiness.canQueue &&
+                  !pullRequestUrl &&
                   mapped.map((repository) => (
                      <Button
                         key={repository.id}

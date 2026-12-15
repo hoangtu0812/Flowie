@@ -151,27 +151,36 @@ async def create_label(
     db: AsyncSession = Depends(get_session),
 ) -> dict[str, dict[str, Any]]:
     await manager(db, payload.workspaceId, user['id'])
+    data = await add_label(db, payload)
+    await db.commit()
+    return {'data': data}
+
+
+async def add_label(db: AsyncSession, payload: CreateLabelInput) -> dict[str, Any]:
+    """Inserts a workspace label without committing, so MCP commits it with its idempotency
+    record; a duplicate name rolls back only its savepoint and answers 409.
+    VI: Thêm nhãn workspace mà không commit, để MCP commit cùng bản ghi idempotency; trùng tên chỉ
+    VI: rollback savepoint của nó và trả 409."""
     if payload.groupId:
         await _group_exists(db, payload.groupId, payload.workspaceId)
-    label_id, now = cuid(), utcnow()
+    label_id = cuid()
     try:
-        await db.execute(
-            CREATE_LABEL_INSERT_LABELS,
-            {
-                'id': label_id,
-                'workspace_id': payload.workspaceId,
-                'group_id': payload.groupId,
-                'name': _clean_name(payload.name),
-                'color': payload.color,
-                'description': _clean_description(payload.description),
-                'now': now,
-            },
-        )
-        await db.commit()
+        async with db.begin_nested():
+            await db.execute(
+                CREATE_LABEL_INSERT_LABELS,
+                {
+                    'id': label_id,
+                    'workspace_id': payload.workspaceId,
+                    'group_id': payload.groupId,
+                    'name': _clean_name(payload.name),
+                    'color': payload.color,
+                    'description': _clean_description(payload.description),
+                    'now': utcnow(),
+                },
+            )
     except IntegrityError as error:
-        await db.rollback()
         raise ApiError(409, 'A label with this name already exists.', 'Conflict') from error
-    return {'data': await _label_record(db, label_id, payload.workspaceId)}
+    return await _label_record(db, label_id, payload.workspaceId)
 
 
 @router.patch('/{label_id}')

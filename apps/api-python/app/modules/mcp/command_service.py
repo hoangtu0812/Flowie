@@ -6,6 +6,13 @@ from ..access.membership import manager
 from ..access.projects import team_write_role
 from ..agent_runs.api import locate_repository
 from ..attachments.api import delete_attachment_row
+from ..labels.api import CreateLabelInput, add_label
+from ..portfolio.projects_api import (
+    MilestoneInput,
+    SubProjectLabelInput,
+    add_milestone,
+    add_sub_project_label,
+)
 from ..ui_map import service as ui_map
 from ..work_items import comments, documents, issues
 from ..work_items.commands import REORDER_LOCK, reorder_update_unnest_sql
@@ -124,6 +131,14 @@ class CommandService:
             # VI: repository, và dự án phải nằm trong phạm vi cấp cho kết nối.
             await manager(self.db, self.principal.workspace_id, self.principal.user["id"])
             self.target = await self.policy.project(payload.projectId)
+        elif name in {"create_milestone", "create_sub_project"}:
+            # The web's rule: whoever may write in the project's team manages its planning.
+            # VI: Quy tắc của web: ai được ghi trong team của dự án thì quản lý kế hoạch của nó.
+            self.target = await self.policy.project(payload.projectId)
+            if self.target["team_id"]:
+                await team_write_role(self.db, self.target["team_id"], self.principal.user["id"])
+        elif name == "create_label":
+            await manager(self.db, self.principal.workspace_id, self.principal.user["id"])
         elif name == "create_issue":
             await self.policy.destination(payload.projectId, payload.teamId)
             if payload.parentIssueId:
@@ -416,6 +431,16 @@ class CommandService:
             return await locate_repository(
                 self.db, self.principal.workspace_id, self.principal.user["id"], payload
             )
+        if name == "create_milestone":
+            return await add_milestone(
+                self.db, self.subject["id"], MilestoneInput(workspaceId=workspace, **values)
+            )
+        if name == "create_sub_project":
+            return await add_sub_project_label(
+                self.db, self.subject["id"], SubProjectLabelInput(workspaceId=workspace, **values)
+            )
+        if name == "create_label":
+            return await add_label(self.db, CreateLabelInput(workspaceId=workspace, **values))
         if name == "upsert_feature_doc":
             return await upsert_feature_doc(self.db, self.principal, self.subject, payload)
         if name == "delete_attachment":

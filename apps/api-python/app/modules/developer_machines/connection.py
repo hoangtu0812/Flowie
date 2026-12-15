@@ -57,7 +57,11 @@ async def _heartbeat(factory, token: str, payload: service.Heartbeat) -> dict:
             )
         ).scalar_one_or_none()
         work = await agent_jobs.on_heartbeat(
-            db, {**machine, "active_slot": active, "repos": [{"url": url} for url in payload.repo_urls()]},
+            db,
+            {
+                **machine, "active_slot": active, "agent_version": payload.agentVersion,
+                "repos": [{"url": url} for url in payload.repo_urls()],
+            },
             [job[:40] for job in payload.jobs], payload.canRun,
         )
         await db.commit()

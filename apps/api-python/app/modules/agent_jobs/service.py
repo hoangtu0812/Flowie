@@ -17,13 +17,15 @@ VI: không được gia hạn kịp thì job quay lại hàng đợi; hết hạ
 
 from __future__ import annotations
 
+import re
 from datetime import timedelta
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ...core.audit_context import audit_agent, audit_source
 from ...core.clock import utcnow
 from ...core.errors import ApiError
 from ...core.identifiers import cuid
@@ -35,6 +37,7 @@ from ..work_items.contracts import CreateCommentInput, UpdateIssueInput
 from ..work_items.issue_activity import _write_activity
 from ..work_items.issue_queries import issue_row
 from ..work_items.issues import update_issue
+from ..work_items.lifecycle import actor_context
 from .commands import (
     CANCEL_UPDATE_AGENT_JOBS,
     CLAIM_UPDATE_AGENT_JOBS,
@@ -57,6 +60,7 @@ from .queries import (
     LATEST_SELECT_AGENT_JOBS,
     MACHINE_BUSY_SELECT_AGENT_JOBS,
     PROJECT_REPOSITORIES_SELECT_PROJECT_REPOSITORIES,
+    PULL_REQUESTS_SELECT_CODE_REVIEWS,
     STATUSES_SELECT_ISSUE_STATUSES,
     USER_MACHINES_SELECT_DEVELOPER_MACHINES,
     USER_SELECT_USERS,
@@ -75,6 +79,33 @@ QUEUEABLE = frozenset({"ready", "offline"})
 # Steps the agent reports while it works, in order; the task page draws them as a checklist.
 # VI: Các bước agent báo khi làm việc, theo thứ tự; trang task vẽ chúng thành danh sách kiểm.
 STEPS = ("received", "branch", "implementing", "testing", "pull_request")
+# Jobs that continue on an open pull request; older agents would open a new one, so they only go
+# to agents from this version on.
+# VI: Job làm tiếp trên pull request đang mở; agent cũ sẽ mở PR mới, nên chỉ giao cho agent từ phiên
+# VI: bản này trở lên.
+FOLLOW_UPS = ("FIX_CONFLICTS", "ADDRESS_REVIEW", "REQUEST")
+DONE_TEXT = {
+    "IMPLEMENT": ("AI opened a pull request for review:", "AI đã mở pull request chờ review:"),
+    "FIX_CONFLICTS": ("AI resolved the conflicts and updated the pull request:", "AI đã gỡ conflict và cập nhật pull request:"),
+    "ADDRESS_REVIEW": ("AI addressed the review comments and updated the pull request:", "AI đã xử lý góp ý review và cập nhật pull request:"),
+    "REQUEST": ("AI did what the comment asked and updated the pull request:", "AI đã làm theo comment và cập nhật pull request:"),
+}
+FOLLOW_UP_AGENT = (0, 2, 0)
+# Jobs asked for with `@Claude` carry the comment as a request, which older agents ignore.
+# VI: Job giao bằng `@Claude` mang comment làm yêu cầu, agent cũ bỏ qua yêu cầu này.
+REQUEST_AGENT = (0, 3, 0)
+MENTION = re.compile(r"(?<![\w@])@claude\b", re.IGNORECASE)
+
+
+def _version(value: str | None) -> tuple[int, ...]:
+    return tuple(int(part) for part in re.findall(r"\d+", value or "")[:3])
+
+
+def pull_request_repository(url: str) -> str | None:
+    """`github.com/acme/web` for `https://github.com/acme/web/pull/7` (Azure: `…/_git/web/pullrequest/7`).
+    VI: `github.com/acme/web` cho `https://github.com/acme/web/pull/7` (Azure: `…/_git/web/pullrequest/7`)."""
+    match = re.match(r"^(https://[^?#]+?)/(?:pull|pullrequest)/\d+/?$", url)
+    return canonical_repo_url(match[1]) if match else None
 
 
 class JobUpdate(BaseModel):
@@ -112,6 +143,9 @@ class JobInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     issueId: str = Field(min_length=1, max_length=100)
     repositoryId: str | None = Field(default=None, min_length=1, max_length=100)
+    kind: Literal["IMPLEMENT", "FIX_CONFLICTS", "ADDRESS_REVIEW"] = "IMPLEMENT"
+    # The open pull request a follow-up job continues on. VI: Pull request đang mở mà job tiếp tục làm.
+    prUrl: str | None = Field(default=None, max_length=500)
 
 
 def present(row) -> dict:
@@ -119,6 +153,8 @@ def present(row) -> dict:
         "id": row["id"],
         "issueId": row["issue_id"],
         "status": row["status"],
+        "kind": row.get("kind", "IMPLEMENT"),
+        "request": row.get("request"),
         "attempt": row["attempt"],
         "step": row["step"],
         "prUrl": row["pr_url"],
@@ -175,6 +211,12 @@ async def readiness(db: AsyncSession, workspace_id: str, issue_id: str, user: di
         state = "ready" if online else "offline"
     await expire_leases(db)
     latest = (await db.execute(LATEST_SELECT_AGENT_JOBS, {"issue": issue_id, "workspace": workspace_id})).mappings().first()
+    by_url = {canonical_repo_url(repo["repository_url"]): repo for repo in repos}
+    pull_requests: dict[str, dict] = {}
+    for row in (await db.execute(PULL_REQUESTS_SELECT_CODE_REVIEWS, {"issue": issue_id, "workspace": workspace_id})).mappings():
+        repo = by_url.get(pull_request_repository(row["url"]) or "")
+        if repo and (row["url"] not in pull_requests or row["title"]):
+            pull_requests[row["url"]] = {"url": row["url"], "title": row["title"], "repositoryId": repo["id"]}
     return {
         "state": state,
         "canQueue": state in QUEUEABLE,
@@ -184,6 +226,7 @@ async def readiness(db: AsyncSession, workspace_id: str, issue_id: str, user: di
             {"id": repo["id"], "name": repo["name"], "url": repo["repository_url"], "mapped": repo["id"] in mapped}
             for repo in repos
         ],
+        "pullRequests": sorted(pull_requests.values(), key=lambda item: item["url"]),
         "openJob": present(latest) if latest and latest["status"] in OPEN_STATES else None,
         "lastJob": present(latest) if latest else None,
     }
@@ -200,14 +243,53 @@ async def _may_manage(db: AsyncSession, workspace_id: str, issue: dict, user: di
 
 
 async def create_job(db: AsyncSession, workspace_id: str, user: dict, payload: JobInput) -> dict:
-    issue = await issue_row(db, payload.issueId, workspace_id, user["id"])
+    job = await _queue(db, workspace_id, user, payload.issueId, payload.kind, payload.prUrl, payload.repositoryId)
+    await db.commit()
+    return job
+
+
+async def request_from_comment(db: AsyncSession, workspace_id: str, user: dict, issue_id: str, content: str) -> dict | None:
+    """Queues a job for a comment that mentions `@Claude`, with the comment as the request: on the
+    task's open pull request when there is one (the link in the comment picks among several), else
+    as a new implementation. None when the comment does not mention Claude. Commits.
+    VI: Xếp job cho comment có `@Claude`, lấy comment làm yêu cầu: trên pull request đang mở của task
+    VI: nếu có (link trong comment chọn giữa nhiều PR), không thì làm mới. None khi comment không nhắc
+    VI: Claude. Có commit."""
+    if not MENTION.search(content):
+        return None
+    pull_requests = (await readiness(db, workspace_id, issue_id, user))["pullRequests"]
+    named = [item for item in pull_requests if item["url"] in content]
+    if len(pull_requests) > 1 and not named:
+        raise ApiError(400, "This task has several open pull requests; put the link of one in the comment.", "Bad Request")
+    target = (named or pull_requests or [None])[0]
+    job = await _queue(
+        db, workspace_id, user, issue_id, "REQUEST" if target else "IMPLEMENT", target["url"] if target else None, None,
+        content[:8000],
+    )
+    await db.commit()
+    return job
+
+
+async def _queue(
+    db: AsyncSession, workspace_id: str, user: dict, issue_id: str, kind: str, pr_url: str | None,
+    repository_id: str | None, request: str | None = None,
+) -> dict:
+    issue = await issue_row(db, issue_id, workspace_id, user["id"])
     await _may_manage(db, workspace_id, issue, user)
-    check = await readiness(db, workspace_id, payload.issueId, user)
+    check = await readiness(db, workspace_id, issue_id, user)
     if not check["canQueue"]:
         raise ApiError(409, f"This task cannot go to AI yet ({check['state']}).", "Conflict")
     usable = [repo for repo in check["repositories"] if repo["mapped"]]
-    if payload.repositoryId:
-        usable = [repo for repo in usable if repo["id"] == payload.repositoryId]
+    pull_request = None
+    if kind in FOLLOW_UPS:
+        # Only a pull request Flowie links to this task, never an arbitrary URL from the request.
+        # VI: Chỉ pull request Flowie đã liên kết với task, không nhận URL tuỳ ý từ request.
+        pull_request = next((item for item in check["pullRequests"] if item["url"] == pr_url), None)
+        if not pull_request:
+            raise ApiError(400, "Choose an open pull request of this task.", "Bad Request")
+        usable = [repo for repo in usable if repo["id"] == pull_request["repositoryId"]]
+    elif repository_id:
+        usable = [repo for repo in usable if repo["id"] == repository_id]
     elif len(usable) > 1:
         raise ApiError(400, "Choose which repository the AI should work in.", "Bad Request")
     if not usable:
@@ -219,19 +301,19 @@ async def create_job(db: AsyncSession, workspace_id: str, user: dict, payload: J
                 await db.execute(
                     CREATE_INSERT_AGENT_JOBS,
                     {
-                        "id": cuid(), "workspace": workspace_id, "issue": payload.issueId,
+                        "id": cuid(), "workspace": workspace_id, "issue": issue_id,
                         "user": check["assignee"]["id"], "requester": user["id"],
-                        "repository": usable[0]["id"], "now": now,
+                        "repository": usable[0]["id"], "kind": kind,
+                        "pr": pull_request["url"] if pull_request else None, "request": request, "now": now,
                     },
                 )
             ).mappings().one()
     except IntegrityError as error:
         raise ApiError(409, "This task already has an AI job in progress.", "Conflict") from error
     await _write_activity(
-        db, workspace_id, payload.issueId, user["id"], "agent_job.queued",
-        {"jobId": row["id"], "repository": usable[0]["name"]},
+        db, workspace_id, issue_id, user["id"], "agent_job.queued",
+        {"jobId": row["id"], "repository": usable[0]["name"], "kind": kind},
     )
-    await db.commit()
     return present({**row, "repository_name": usable[0]["name"]})
 
 
@@ -304,6 +386,9 @@ async def on_heartbeat(db: AsyncSession, machine: dict, held: list[str], can_run
         for job in (await db.execute(CLAIMABLE_SELECT_AGENT_JOBS, {"user": machine["user_id"]})).mappings().all():
             if not _mapped(machine, job["repository_url"]):
                 continue
+            needed = REQUEST_AGENT if job["request"] else FOLLOW_UP_AGENT if job["kind"] in FOLLOW_UPS else ()
+            if _version(machine["agent_version"]) < needed:
+                continue
             try:
                 async with db.begin_nested():
                     claimed = (
@@ -319,7 +404,9 @@ async def on_heartbeat(db: AsyncSession, machine: dict, held: list[str], can_run
                 comments = (await db.execute(CONTEXT_SELECT_COMMENTS, {"issue": job["issue_id"]})).mappings().all()
                 offer = {
                     "id": job["id"], "attempt": claimed, "workspaceId": job["workspace_id"], "issueId": job["issue_id"],
-                    "identifier": job["identifier"], "title": job["title"],
+                    "identifier": job["identifier"], "title": job["title"], "kind": job["kind"],
+                    "pullRequest": job["pr_url"] if job["kind"] in FOLLOW_UPS else None,
+                    "request": {"author": job["requester_name"], "content": job["request"]} if job["request"] else None,
                     "project": context["project_name"], "description": (context["description"] or "")[:20000],
                     "comments": [{"author": c["author"], "content": c["content"][:4000]} for c in comments],
                     "repository": {
@@ -355,6 +442,22 @@ async def apply_update(db: AsyncSession, machine: dict, update: JobUpdate) -> bo
     job = (await db.execute(HELD_SELECT_AGENT_JOBS, {"id": update.id, "machine": machine["id"]})).mappings().first()
     if not job:
         return False
+    # Comments, status moves and activities are written as the assignee but marked as AI work, like
+    # MCP writes, so the feed shows the AI badge with the machine's name.
+    # VI: Comment, chuyển trạng thái và activity ghi dưới tên assignee nhưng đánh dấu là việc của AI,
+    # VI: như ghi qua MCP, để feed hiện nhãn AI kèm tên máy.
+    source, agent = audit_source.set("AI"), audit_agent.set({"name": f"Claude Code · {machine['name']}"})
+    db.info["lifecycle_source"] = "AI"
+    try:
+        await actor_context(db, job["user_id"], source="AI")
+        return await _apply(db, job, update)
+    finally:
+        audit_source.reset(source)
+        audit_agent.reset(agent)
+        db.info.pop("lifecycle_source", None)
+
+
+async def _apply(db: AsyncSession, job, update: JobUpdate) -> bool:
     now = utcnow()
     user = dict((await db.execute(USER_SELECT_USERS, {"id": job["user_id"]})).mappings().one())
     if update.status == "RUNNING":
@@ -368,16 +471,16 @@ async def apply_update(db: AsyncSession, machine: dict, update: JobUpdate) -> bo
         if not update.prUrl:
             raise ApiError(400, "A finished job needs its pull request link.", "Bad Request")
         await db.execute(SUCCEED_UPDATE_AGENT_JOBS, {"id": job["id"], "pr": update.prUrl, "now": now})
+        english, vietnamese = DONE_TEXT.get(job["kind"], DONE_TEXT["IMPLEMENT"])
         await _comment_as(
             db, job["workspace_id"], job["issue_id"], job["user_id"],
-            f"AI opened a pull request for review: {update.prUrl}\n"
-            f"AI đã mở pull request chờ review: {update.prUrl}\n\n{(update.summary or '').strip()}".strip(),
+            f"{english} {update.prUrl}\n\n{vietnamese} {update.prUrl}\n\n{(update.summary or '').strip()}".strip(),
         )
         await _move(db, job, user, lambda name, _category: name == "technical review")
         return True
     error = (update.error or "The agent reported a failure.").strip()
     await db.execute(FAIL_UPDATE_AGENT_JOBS, {"id": job["id"], "error": error, "log": update.log, "now": now})
     await _comment_as(
-        db, job["workspace_id"], job["issue_id"], job["user_id"], f"AI job failed: {error}\nJob AI thất bại: {error}"
+        db, job["workspace_id"], job["issue_id"], job["user_id"], f"AI job failed: {error}\n\nJob AI thất bại: {error}"
     )
     return True

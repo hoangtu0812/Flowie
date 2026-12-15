@@ -98,6 +98,29 @@ async def verify_sub_projects():
             listed = (await list_sub_project_labels(project_a, workspace, viewer, db))["data"]
             assert [label["name"] for label in listed] == ["Mobile", "Web"]
 
+            # Dates: optional, end not before start, null clears one.
+            # VI: Ngày: tuỳ chọn, ngày kết thúc không trước ngày bắt đầu, null để xoá.
+            async def set_dates(**dates):
+                payload = UpdateSubProjectLabelInput(**dates)
+                return (await update_sub_project_label(project_a, web["id"], payload, workspace, owner, db))["data"]
+
+            dated = await set_dates(startDate="2026-11-01", endDate="2026-11-20")
+            assert (dated["startDate"].day, dated["endDate"].day) == (1, 20)
+            await expect_error(400, set_dates(endDate="2026-10-30"))
+            assert (await set_dates(startDate=None))["startDate"] is None
+            await expect_error(
+                400,
+                create_sub_project_label(
+                    project_a,
+                    SubProjectLabelInput(
+                        workspaceId=workspace, name="Late", color="#000000",
+                        startDate="2026-12-02", endDate="2026-12-01",
+                    ),
+                    owner,
+                    db,
+                ),
+            )
+
             # Assigning: two of the issue's project; another project's label is refused.
             # VI: Gán: hai sub project của dự án chứa issue; label của dự án khác bị từ chối.
             issue = (

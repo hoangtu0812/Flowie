@@ -82,6 +82,17 @@ export function useIssueActivity(issueId: string) {
       };
    }, [issueId, reload]);
 
+   // Another part of the page (the AI block when a job ends) reports new comments on this issue.
+   // VI: Phần khác của trang (khối AI khi job kết thúc) báo issue này có comment mới.
+   useEffect(() => {
+      const changed = (event: Event) => {
+         if ((event as CustomEvent<{ issueId?: string }>).detail?.issueId === issueId)
+            setReload((value) => value + 1);
+      };
+      window.addEventListener('flowie:issue-activity-changed', changed);
+      return () => window.removeEventListener('flowie:issue-activity-changed', changed);
+   }, [issueId]);
+
    const submit = useCallback(
       () =>
          gate.current.run(async () => {
@@ -103,6 +114,18 @@ export function useIssueActivity(issueId: string) {
                   mentionIds,
                   clientRequestKey: request.current.key,
                });
+               // The AI panel shows the outcome of a `@Claude` comment and reloads.
+               // VI: Mục AI hiện kết quả của comment `@Claude` và tải lại.
+               if (comment.agentJobQueued || comment.agentJobError)
+                  window.dispatchEvent(
+                     new CustomEvent('flowie:issue-activity-changed', {
+                        detail: {
+                           issueId,
+                           agentJobError: comment.agentJobError,
+                           agentJobQueued: comment.agentJobQueued,
+                        },
+                     })
+                  );
                if (current.current === scope) {
                   request.current = undefined;
                   setReplyTo(undefined);

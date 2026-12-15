@@ -187,14 +187,20 @@ export function DocumentSearchDialog({
 
    return (
       <Dialog open={open} onOpenChange={close}>
-         <DialogContent className="sm:max-w-[520px]">
+         {/* DialogContent is a grid whose implicit column is `auto`, so a long document title would
+             widen the column past the dialog and push the badges out; minmax(0,1fr) pins the column
+             to the dialog width so `truncate` takes effect.
+             VI: DialogContent là grid có cột ngầm định `auto`, nên tiêu đề tài liệu dài làm cột rộng
+             VI: hơn hộp thoại và đẩy badge ra ngoài; minmax(0,1fr) giữ cột bằng chiều rộng hộp thoại
+             VI: để `truncate` có tác dụng. */}
+         <DialogContent className="grid-cols-[minmax(0,1fr)] sm:max-w-[520px]">
             <DialogHeader>
                <DialogTitle>{tx('Link document')}</DialogTitle>
                <DialogDescription>
                   {tx('Pick a document from this project’s Docs to link to the task.')}
                </DialogDescription>
             </DialogHeader>
-            <div className="space-y-2">
+            <div className="min-w-0 space-y-2">
                <Input
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}

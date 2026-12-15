@@ -34,6 +34,7 @@ def test_readiness_queue_lease_and_cancel():
                 ws, team = seed["workspace_id"], seed["team_id"]
                 dev = await member(db, ws, team=team, name="Dev")
                 other = await member(db, ws, team=team, name="Other")
+                await db.commit()
                 now = utcnow()
                 project, repo = cuid(), cuid()
                 await db.execute(text("INSERT INTO projects(id,workspace_id,team_id,name,identifier,created_at,updated_at) VALUES (:id,:w,:t,'P','P',:now,:now)"),
@@ -223,7 +224,9 @@ def test_job_reports_move_the_task_and_comment():
             async with factory() as db:
                 ready = await jobs.readiness(db, ws, issue, dev)
                 status = (await db.execute(text("SELECT s.name FROM issues i JOIN issue_statuses s ON s.id=i.status_id WHERE i.id=:i"), {"i": issue})).scalar_one()
-                comment = (await db.execute(text("SELECT author_id,content FROM comments WHERE issue_id=:i AND author_id=:u"), {"i": issue, "u": dev["id"]})).one()
+                comment = (await db.execute(text("SELECT id,author_id,content FROM comments WHERE issue_id=:i AND author_id=:u"), {"i": issue, "u": dev["id"]})).one()
+                marked = (await db.execute(text("SELECT data->>'source', data->'agent'->>'name' FROM activities WHERE type='comment.created' AND data->>'commentId'=:c"), {"c": comment.id})).one()
+            assert marked[0] == "AI" and marked[1].startswith("Claude Code · ")
             assert ready["openJob"] is None and ready["lastJob"]["prUrl"] == "https://github.com/acme/web/pull/7"
             assert status == "Technical Review" and "pull/7" in comment.content and "Fixed totals." in comment.content
             with pytest.raises(ValueError):
@@ -238,8 +241,63 @@ def test_job_reports_move_the_task_and_comment():
                 last = (await jobs.readiness(db, ws, issue, dev))["lastJob"]
             assert (last["status"], last["error"], last["log"]) == ("FAILED", "Tests failed.", "1 failed")
 
+            # Follow-ups continue on a pull request the task already has, only on agents that support them.
+            # VI: Job tiếp tục làm trên pull request task đã có, chỉ giao cho agent hỗ trợ.
+            pull = "https://github.com/acme/web/pull/7"
             async with factory() as db:
-                await db.execute(text("DELETE FROM audit_logs WHERE actor_id = ANY(:ids)"), {"ids": [owner["id"], dev["id"]]})
+                ready = await jobs.readiness(db, ws, issue, dev)
+                assert ready["pullRequests"] == [{"url": pull, "title": None, "repositoryId": repo}]
+                await _status(400, jobs.create_job(db, ws, dev, jobs.JobInput(issueId=issue, kind="FIX_CONFLICTS", prUrl="https://github.com/acme/web/pull/8")))
+                await _status(400, jobs.create_job(db, ws, dev, jobs.JobInput(issueId=issue, kind="ADDRESS_REVIEW")))
+                follow = await jobs.create_job(db, ws, dev, jobs.JobInput(issueId=issue, kind="FIX_CONFLICTS", prUrl=pull))
+            assert follow["kind"] == "FIX_CONFLICTS" and follow["prUrl"] == pull
+            assert (await _heartbeat(factory, tokens[0], runner))["job"] is None
+            current = runner.model_copy(update={"agentVersion": "0.2.0"})
+            offered = (await _heartbeat(factory, tokens[0], current))["job"]
+            assert (offered["id"], offered["kind"], offered["pullRequest"]) == (follow["id"], "FIX_CONFLICTS", pull)
+            merged = jobs.JobUpdate.model_validate({"type": "job", "id": follow["id"], "status": "SUCCEEDED", "prUrl": pull, "summary": "Merged main."})
+            assert (await _job_report(factory, tokens[0], merged))["ok"] is True
+            async with factory() as db:
+                latest = (await db.execute(text("SELECT content FROM comments WHERE issue_id=:i ORDER BY created_at DESC LIMIT 1"), {"i": issue})).scalar_one()
+            assert "resolved the conflicts" in latest and "Merged main." in latest
+            assert jobs.pull_request_repository("https://dev.azure.com/o/p/_git/web/pullrequest/12") == "dev.azure.com/o/p/_git/web"
+
+            # `@Claude` in a comment queues a job on the open pull request with the comment as the request;
+            # the comment is kept when the writer may not hand the task to AI.
+            # VI: `@Claude` trong comment xếp job trên pull request đang mở với comment làm yêu cầu; comment
+            # VI: vẫn được giữ khi người viết không được giao task cho AI.
+            from app.modules.work_items.comments_api import (
+                create_comment as post_comment,
+            )
+            from app.modules.work_items.contracts import CreateCommentInput
+
+            async def say(user, content):
+                async with factory() as db:
+                    return await post_comment(CreateCommentInput(workspaceId=ws, issueId=issue, content=content), user, db)
+
+            async with factory() as db:
+                other = await member(db, ws, team=team, name="Other")
+                await db.commit()
+            assert "agentJob" not in await say(dev, "Looks fine, emailing claude@acme.com")
+            refused = await say(other, "@Claude please rename total")
+            assert refused["data"]["content"] == "@Claude please rename total" and "assignee" in refused["agentJobError"]
+            asked = await say(dev, "@claude rename total to grandTotal")
+            assert (asked["agentJob"]["kind"], asked["agentJob"]["prUrl"]) == ("REQUEST", pull)
+            assert (await _heartbeat(factory, tokens[0], current))["job"] is None
+            newest = runner.model_copy(update={"agentVersion": "0.3.0"})
+            offered = (await _heartbeat(factory, tokens[0], newest))["job"]
+            assert (offered["kind"], offered["pullRequest"]) == ("REQUEST", pull)
+            assert offered["request"] == {"author": "Dev", "content": "@claude rename total to grandTotal"}
+            busy = await say(dev, "@Claude also fix the tests")
+            assert "already has an AI job" in busy["agentJobError"]
+            renamed = jobs.JobUpdate.model_validate({"type": "job", "id": offered["id"], "status": "SUCCEEDED", "prUrl": pull, "summary": "Renamed."})
+            assert (await _job_report(factory, tokens[0], renamed))["ok"] is True
+            async with factory() as db:
+                latest = (await db.execute(text("SELECT content FROM comments WHERE issue_id=:i ORDER BY created_at DESC LIMIT 1"), {"i": issue})).scalar_one()
+            assert "did what the comment asked" in latest
+
+            async with factory() as db:
+                await db.execute(text("DELETE FROM audit_logs WHERE actor_id = ANY(:ids)"), {"ids": [owner["id"], dev["id"], other["id"]]})
                 await db.commit()
 
     asyncio.run(run())

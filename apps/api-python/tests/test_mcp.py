@@ -2327,6 +2327,70 @@ class McpIntegrationTests(unittest.IsolatedAsyncioTestCase):
             await configure(**location, idempotencyKey="repo-member")
         self.assertEqual(raised.exception.status_code, 403)
 
+    async def test_create_planning_records_over_mcp(self):
+        # Milestones, sub projects and labels made over MCP can be assigned with update_issue;
+        # duplicates answer 409 without breaking the call, and labels need an owner or admin.
+        # VI: Milestone, sub project và nhãn tạo qua MCP gán được bằng update_issue; trùng tên trả
+        # VI: 409 mà không làm hỏng lời gọi, và nhãn cần owner hoặc admin.
+        async def create(tool, **arguments):
+            # `name` is a tool argument here, so it cannot go through self.call(name, ...).
+            # VI: `name` là tham số của tool, nên không đi qua self.call(name, ...) được.
+            return (await self.application.call(self.principal, tool, arguments))["data"]
+
+        milestone_args = {"projectId": self.project, "title": "Go-live", "targetDate": "2026-12-22"}
+        milestone = await create("create_milestone", **milestone_args, idempotencyKey="ms-create")
+        self.assertEqual((milestone["title"], milestone["projectId"]), ("Go-live", self.project))
+        self.assertEqual(
+            await create("create_milestone", **milestone_args, idempotencyKey="ms-create"), milestone
+        )
+        sub = await create(
+            "create_sub_project", projectId=self.project, name="Form Builder", color="#3366ff",
+            idempotencyKey="sub-create",
+        )
+        label = await create("create_label", name="Docs", color="#00aa55", idempotencyKey="label-create")
+        for tool, arguments, status in [
+            ("create_sub_project", {"projectId": self.project, "name": "form builder", "color": "#111111"}, 409),
+            ("create_label", {"name": "Docs", "color": "#111111"}, 409),
+            ("create_milestone", {"projectId": self.other_project, "title": "Hidden"}, 404),
+            ("create_sub_project", {"projectId": self.other_project, "name": "X", "color": "#111111"}, 404),
+        ]:
+            with self.subTest(tool=tool, arguments=arguments), self.assertRaises(ApiError) as raised:
+                await create(tool, **arguments, idempotencyKey=f"dup-{tool}-{arguments['color'] if 'color' in arguments else 'ms'}")
+            self.assertEqual(raised.exception.status_code, status)
+
+        version = (await self.call("get_issue", issueId=self.issue["id"]))["version"]
+        await self.call(
+            "update_issue",
+            issueId=self.issue["id"],
+            expectedVersion=version,
+            milestoneId=milestone["id"],
+            subProjectLabelIds=[sub["id"]],
+            labelIds=[label["id"]],
+            idempotencyKey="assign-planning",
+        )
+        async with self.factory() as db:
+            stored = (
+                await db.execute(
+                    text("""SELECT i.milestone_id,
+                        (SELECT array_agg(label_id) FROM issue_sub_project_labels WHERE issue_id=i.id) AS subs,
+                        (SELECT array_agg(label_id) FROM issue_labels WHERE issue_id=i.id) AS labels
+                        FROM issues i WHERE i.id=:id"""),
+                    {"id": self.issue["id"]},
+                )
+            ).one()
+            self.assertEqual(tuple(stored), (milestone["id"], [sub["id"]], [label["id"]]))
+            await db.execute(
+                text("UPDATE workspace_members SET role='MEMBER' WHERE workspace_id=:w AND user_id=:u"),
+                {"w": self.workspace, "u": self.user["id"]},
+            )
+            await db.commit()
+        with self.assertRaises(ApiError) as raised:
+            await create("create_label", name="Mobile", color="#123456", idempotencyKey="label-member")
+        self.assertEqual(raised.exception.status_code, 403)
+        # Project planning follows the team role, not the workspace role.
+        # VI: Kế hoạch dự án theo vai trò team, không theo vai trò workspace.
+        await create("create_milestone", projectId=self.project, title="Member milestone", idempotencyKey="ms-member")
+
     async def test_ui_map_over_mcp(self):
         # An agent proposes screens for a task, reads them back and withdraws one; a repository of
         # a project outside the connection's grant stays hidden (DTD-1106).

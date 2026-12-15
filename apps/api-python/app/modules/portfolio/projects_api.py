@@ -100,6 +100,7 @@ from .queries import (
     PROJECT_ISSUE_ROWS_SELECT_ISSUE_CYCLES,
     PROJECT_ISSUE_ROWS_SELECT_ISSUE_LABELS,
     PROJECT_ISSUE_ROWS_SELECT_ISSUES,
+    PROJECT_ISSUE_ROWS_SELECT_SUB_PROJECT_LABELS,
     PROJECT_SELECT_INITIATIVE_PROJECTS,
     PROJECT_SELECT_ISSUES,
     PROJECT_SELECT_ISSUES_2,
@@ -241,11 +242,16 @@ class SubProjectLabelInput(BaseModel):
     workspaceId: str = Field(min_length=1)
     name: str = Field(min_length=1, max_length=60)
     color: str = Field(pattern=r'^#[0-9a-fA-F]{6}$')
+    startDate: str | None = None
+    endDate: str | None = None
 
 
 class UpdateSubProjectLabelInput(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=60)
     color: str | None = Field(default=None, pattern=r'^#[0-9a-fA-F]{6}$')
+    # Null clears a date. VI: Null xoá ngày.
+    startDate: str | None = None
+    endDate: str | None = None
     # True archives (kept on issues, no new assignments), false restores. VI: True lưu trữ (giữ trên issue, không gán mới), false khôi phục.
     archived: bool | None = None
 
@@ -970,9 +976,9 @@ async def project_issues(project_id: str, workspaceId: str = Query(min_length=1)
 async def _project_issue_rows(db: AsyncSession, project_id: str, workspace_id: str, user_id: str) -> list[dict[str, Any]]:
     """Every issue of a project with the relations the Project screens render.
 
-    Labels and cycles are fetched once for the whole page rather than per
-    issue, so the payload costs three queries no matter how large the project
-    grows.
+    Labels, cycles, blockers and sub projects are fetched once for the whole
+    page rather than per issue, so the query count stays fixed no matter how
+    large the project grows.
     """
 
     result = await db.execute(
@@ -992,6 +998,16 @@ async def _project_issue_rows(db: AsyncSession, project_id: str, workspace_id: s
         PROJECT_ISSUE_ROWS_SELECT_ISSUE_CYCLES,
         {'issue_ids': issue_ids},
     )
+
+    sub_projects = await db.execute(
+        PROJECT_ISSUE_ROWS_SELECT_SUB_PROJECT_LABELS,
+        {'issue_ids': issue_ids},
+    )
+    sub_project_labels: dict[str, list[dict[str, Any]]] = {}
+    for link in sub_projects.mappings().all():
+        sub_project_labels.setdefault(link['issue_id'], []).append(
+            {'id': link['id'], 'name': link['name'], 'color': link['color'], 'startDate': link['start_date'], 'endDate': link['end_date']}
+        )
 
     blockers = await db.execute(
         PROJECT_ISSUE_ROWS_SELECT_BLOCKERS,
@@ -1047,6 +1063,8 @@ async def _project_issue_rows(db: AsyncSession, project_id: str, workspace_id: s
             'assignee': {'id': row['assignee_id_value'], 'name': row['assignee_name'], 'avatarUrl': row['assignee_avatar_url']} if row['assignee_id_value'] else None,
             'labelLinks': label_links.get(row['id'], []),
             'cycleLinks': cycle_links.get(row['id'], []),
+            # Sub projects let the Timeline group by sub project. VI: Sub project giúp Timeline nhóm theo sub project.
+            'subProjectLabels': sub_project_labels.get(row['id'], []),
         }
         for row in rows
     ]
@@ -1159,11 +1177,18 @@ async def list_milestones(project_id: str, workspaceId: str = Query(min_length=1
 @router.post('/{project_id}/milestones')
 async def create_milestone(project_id: str, payload: MilestoneInput, user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, dict[str, Any]]:
     await _project(db, project_id, payload.workspaceId, user['id'], writing=True)
-    milestone_id, now = cuid(), utcnow()
-    await db.execute(CREATE_MILESTONE_INSERT_PROJECT_MILESTONES, {'id': milestone_id, 'workspace_id': payload.workspaceId, 'project_id': project_id, 'title': payload.title.strip(), 'description': payload.description, 'target_date': parse_date(payload.targetDate), 'position': payload.position or 0, 'now': now})
+    data = await add_milestone(db, project_id, payload)
     await db.commit()
+    return {'data': data}
+
+
+async def add_milestone(db: AsyncSession, project_id: str, payload: MilestoneInput) -> dict[str, Any]:
+    """Inserts a milestone without committing, so MCP commits it with its idempotency record.
+    VI: Thêm milestone mà không commit, để MCP commit cùng bản ghi idempotency."""
+    milestone_id = cuid()
+    await db.execute(CREATE_MILESTONE_INSERT_PROJECT_MILESTONES, {'id': milestone_id, 'workspace_id': payload.workspaceId, 'project_id': project_id, 'title': payload.title.strip(), 'description': payload.description, 'target_date': parse_date(payload.targetDate), 'position': payload.position or 0, 'now': utcnow()})
     result = await db.execute(CREATE_MILESTONE_SELECT_PROJECT_MILESTONES, {'id': milestone_id})
-    return {'data': _milestone(result.mappings().one())}
+    return _milestone(result.mappings().one())
 
 
 @router.patch('/{project_id}/milestones/{milestone_id}')
@@ -1194,7 +1219,7 @@ async def remove_milestone(project_id: str, milestone_id: str, workspaceId: str 
 def _sub_project_label(row: Any) -> dict[str, Any]:
     return {
         'id': row['id'], 'projectId': row['project_id'], 'name': row['name'], 'color': row['color'],
-        'archivedAt': row['archived_at'], 'createdAt': row['created_at'], 'updatedAt': row['updated_at'],
+        'startDate': row['start_date'], 'endDate': row['end_date'], 'archivedAt': row['archived_at'], 'createdAt': row['created_at'], 'updatedAt': row['updated_at'],
     }
 
 
@@ -1207,6 +1232,10 @@ async def _sub_project_label_name(db: AsyncSession, project_id: str, name: str, 
     taken = await db.execute(SUB_PROJECT_LABEL_NAME_TAKEN_SELECT_SUB_PROJECT_LABELS, {'project_id': project_id, 'name': name, 'id': label_id})
     if taken.scalar_one_or_none() is not None: raise ApiError(409, 'A sub project with this name already exists in the project.', 'Conflict')
     return name
+
+
+def _sub_project_dates(start: Any, end: Any) -> None:
+    if start and end and end < start: raise ApiError(400, 'Sub project end date cannot be before its start date.', 'Bad Request')
 
 
 @router.get('/{project_id}/sub-project-labels')
@@ -1222,20 +1251,33 @@ async def list_sub_project_labels(project_id: str, workspaceId: str = Query(min_
 @router.post('/{project_id}/sub-project-labels')
 async def create_sub_project_label(project_id: str, payload: SubProjectLabelInput, user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, dict[str, Any]]:
     await _project(db, project_id, payload.workspaceId, user['id'], writing=True)
-    name, label_id = await _sub_project_label_name(db, project_id, payload.name), cuid()
-    await db.execute(CREATE_SUB_PROJECT_LABEL_INSERT_SUB_PROJECT_LABELS, {'id': label_id, 'project_id': project_id, 'name': name, 'color': payload.color, 'now': utcnow()})
+    data = await add_sub_project_label(db, project_id, payload)
     await db.commit()
+    return {'data': data}
+
+
+async def add_sub_project_label(db: AsyncSession, project_id: str, payload: SubProjectLabelInput) -> dict[str, Any]:
+    """Inserts a sub project without committing, so MCP commits it with its idempotency record.
+    VI: Thêm sub project mà không commit, để MCP commit cùng bản ghi idempotency."""
+    name, label_id = await _sub_project_label_name(db, project_id, payload.name), cuid()
+    start, end = parse_date(payload.startDate), parse_date(payload.endDate)
+    _sub_project_dates(start, end)
+    await db.execute(CREATE_SUB_PROJECT_LABEL_INSERT_SUB_PROJECT_LABELS, {'id': label_id, 'project_id': project_id, 'name': name, 'color': payload.color, 'start_date': start, 'end_date': end, 'now': utcnow()})
     result = await db.execute(SUB_PROJECT_LABEL_SELECT_SUB_PROJECT_LABELS, {'id': label_id, 'project_id': project_id})
-    return {'data': _sub_project_label(result.mappings().one())}
+    return _sub_project_label(result.mappings().one())
 
 
 @router.patch('/{project_id}/sub-project-labels/{label_id}')
 async def update_sub_project_label(project_id: str, label_id: str, payload: UpdateSubProjectLabelInput, workspaceId: str = Query(min_length=1), user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, dict[str, Any]]:
     await _project(db, project_id, workspaceId, user['id'], writing=True)
     params: dict[str, Any] = {'id': label_id, 'project_id': project_id}
-    if (await db.execute(SUB_PROJECT_LABEL_SELECT_SUB_PROJECT_LABELS, params)).first() is None: raise ApiError(404, 'Sub project not found.', 'Not Found')
+    current = (await db.execute(SUB_PROJECT_LABEL_SELECT_SUB_PROJECT_LABELS, params)).mappings().first()
+    if current is None: raise ApiError(404, 'Sub project not found.', 'Not Found')
     values, sets = payload.model_dump(exclude_unset=True), []
-    if any(values[key] is None for key in values): raise ApiError(400, 'Sub project fields cannot be null.', 'Bad Request')
+    if any(values[key] is None for key in values if key not in ('startDate', 'endDate')): raise ApiError(400, 'Sub project fields cannot be null.', 'Bad Request')
+    if 'startDate' in values: params['start_date'] = parse_date(values['startDate']); sets.append('start_date = :start_date')
+    if 'endDate' in values: params['end_date'] = parse_date(values['endDate']); sets.append('end_date = :end_date')
+    _sub_project_dates(params.get('start_date', current['start_date']), params.get('end_date', current['end_date']))
     if 'name' in values: params['name'] = await _sub_project_label_name(db, project_id, values['name'], label_id); sets.append('name = :name')
     if 'color' in values: params['color'] = values['color']; sets.append('color = :color')
     if 'archived' in values: params['archived_at'] = utcnow() if values['archived'] else None; sets.append('archived_at = :archived_at')

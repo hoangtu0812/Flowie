@@ -12,5 +12,8 @@ export interface LabelInterface {
  */
 export interface SubProjectLabel extends LabelInterface {
    projectId?: string;
+   /** Optional schedule shown on the project Timeline. VI: Lịch tuỳ chọn, hiện trên Timeline dự án. */
+   startDate?: string | null;
+   endDate?: string | null;
    archivedAt?: string | null;
 }

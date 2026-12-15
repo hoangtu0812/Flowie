@@ -19,11 +19,36 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- Sub projects can have a start and an end date, set in Project settings next to each sub project. When the Timeline is grouped by sub project, a dated sub project shows its span as a bar under its name. (#391)
+  VI: Sub project có thể đặt ngày bắt đầu và ngày kết thúc, trong Project settings cạnh từng sub project. Khi Timeline nhóm theo sub project, sub project có ngày hiện khoảng thời gian thành một thanh dưới tên. (#391)
+- A project's Timeline can group tasks by milestone or by sub project, besides status: pick it from **Group** in the Timeline toolbar. A task in several sub projects shows in each of them. (#390)
+  VI: Timeline của dự án nhóm được task theo milestone hoặc sub project, ngoài trạng thái: chọn ở **Group** trên thanh công cụ Timeline. Task thuộc nhiều sub project hiện ở mỗi sub project đó. (#390)
+- AI assistants connected over MCP can now create milestones and sub projects in a project, and workspace labels, then put tasks into them. Milestones and sub projects need the same team role as on the web; labels need a workspace owner or admin. (#389)
+  VI: Trợ lý AI kết nối qua MCP giờ tạo được milestone và sub project trong dự án, cùng nhãn của workspace, rồi xếp task vào đó. Milestone và sub project cần cùng vai trò team như trên web; nhãn cần owner hoặc admin workspace. (#389)
+- Write `@Claude` and what you want in a task comment to hand the task to AI: on its open pull request the agent does what you asked and pushes to it, otherwise it implements the task with your comment in mind. Only the assignee or a workspace admin can; needs flowie-agent 0.3.0. (#388)
+  VI: Viết `@Claude` kèm yêu cầu trong comment của task để giao cho AI: nếu task có pull request đang mở, agent làm theo yêu cầu và đẩy lên PR đó, không thì làm task kèm yêu cầu trong comment. Chỉ người được giao hoặc admin workspace dùng được; cần flowie-agent 0.3.0. (#388)
+- An open pull request of a task can go back to AI: **Fix conflicts** merges the latest base branch and resolves the conflicts, **Address review** makes the changes reviewers asked for. Both push to the same pull request. Available from the task's AI section and the pull request page; needs flowie-agent 0.2.0 (reinstall it). (#387)
+  VI: Pull request đang mở của task có thể giao lại cho AI: **Sửa conflict** merge nhánh base mới nhất và gỡ conflict, **Xử lý góp ý review** sửa theo góp ý của reviewer. Cả hai đẩy lên chính pull request đó. Có ở mục AI của task và trang pull request; cần flowie-agent 0.2.0 (cài lại agent). (#387)
+- Reviews has an **All** tab listing every pull request, not only those assigned to or created by you. (#387)
+  VI: Reviews có tab **All** liệt kê mọi pull request, không chỉ PR giao cho bạn hoặc do bạn tạo. (#387)
+
+### Changed
+
+- The AI badge on comments and activity written by Claude shows the Claude logo. (#386)
+  VI: Nhãn AI trên comment và hoạt động do Claude ghi hiển thị logo Claude. (#386)
+
 ### Fixed
 
+- The Link document pop-up keeps long document titles inside the dialog, truncated, so the type and status badges no longer spill out of it. Web only; no API or schema change. (DTD-1065)
+  VI: Pop-up Link document giữ tiêu đề tài liệu dài trong hộp thoại và cắt bớt bằng dấu ba chấm, nên badge loại và trạng thái không còn tràn ra ngoài. Chỉ đổi web; không đổi API hay schema. (DTD-1065)
+- Comments and status changes an AI job writes on a task carry the AI badge with the machine's name, so they are not mistaken for the assignee typing them. (#384)
+  VI: Comment và thay đổi trạng thái do job AI ghi lên task có nhãn AI kèm tên máy, để không bị hiểu nhầm là assignee tự gõ. (#384)
+- When an AI job ends, the open task page shows the AI's comment and the new status without a reload. (#383)
+  VI: Khi job AI kết thúc, trang task đang mở hiện ngay comment của AI và trạng thái mới mà không cần tải lại trang. (#383)
 - The New sub-issue popup now uses the same rich-text description editor as Create issue, so images can be pasted, and lets you pick the issue type (Task, Bug, Epic) with the Bug fields. Rebuild `web` only.
   VI: Popup New sub-issue dùng cùng trình soạn mô tả rich text như Create issue nên dán được ảnh, và cho chọn loại issue (Task, Bug, Epic) kèm các trường Bug. Chỉ cần build lại `web`.
-
 - `flowie-agent install-service` on macOS keeps the shell's PATH, so the agent started at sign-in finds Claude Code, `gh` and Homebrew tools and Flowie no longer shows Claude Code as missing. Reinstall the agent and run `install-service` again. (#381)
   VI: `flowie-agent install-service` trên macOS giữ PATH của shell, nên agent tự chạy khi đăng nhập tìm thấy Claude Code, `gh` và công cụ Homebrew, và Flowie không còn báo thiếu Claude Code. Cài lại agent và chạy lại `install-service`. (#381)
 - `flowie-agent login` keeps waiting for approval when a poll is cut by the proxy or answered with a server error, instead of exiting. Reinstall the agent; no server change. (#380)
@@ -163,6 +188,11 @@ pull request and commit references, which are for us.
 
 - The project Timeline is back to its earlier layout: the Gantt view tried in DTD-1026 (#318, #319) is withdrawn because it was harder to read than the old timeline. The API keeps the extra `milestoneId` and `blockedBy` issue fields. Rebuild `web`. (DTD-1026, #320)
   VI: Timeline của dự án trở lại giao diện trước đây: bản Gantt thử trong DTD-1026 (#318, #319) được gỡ vì khó đọc hơn timeline cũ. API vẫn giữ hai trường `milestoneId` và `blockedBy` của issue. Build lại `web`.
+
+### Fixed
+
+- "Open on Azure DevOps" on a pull request now opens the pull request page instead of a page of raw JSON, including for pull requests synced before this fix. Rebuild `api`; no migration. (#355)
+  VI: "Open on Azure DevOps" trên pull request giờ mở trang pull request thay vì một trang JSON thô, kể cả với pull request đã đồng bộ trước bản sửa này. Build lại `api`; không có migration.
 
 ## [0.25.0] — 2026-11-19 14:31 +07
 
