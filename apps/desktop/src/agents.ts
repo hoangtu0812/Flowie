@@ -13,7 +13,7 @@ export type Agent = keyof typeof CHECKS;
 
 // An app opened from the Dock does not have the person's PATH; their shell does.
 // VI: App mở từ Dock không có PATH của người dùng; shell của họ thì có.
-async function personPath() {
+export async function personPath() {
    if (windows) return process.env.PATH;
    const shell = userInfo().shell ?? '/bin/zsh';
    const { stdout } = await promisify(execFile)(shell, ['-ilc', '/usr/bin/env'], {

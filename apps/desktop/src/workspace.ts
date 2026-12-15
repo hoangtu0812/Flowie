@@ -14,6 +14,7 @@ import {
    type WebContents,
 } from 'electron';
 import { whatIsMissing, type Agent } from './agents';
+import { changes, commit, createPullRequest, fileDiff, findPullRequest, push } from './changes';
 import {
    createWorkspace,
    describe,
@@ -203,15 +204,19 @@ function answerPane(contents: WebContents) {
       const folder = await root();
       return Promise.all(repositories().map((path) => describe(path, folder)));
    };
+   const attempt = async (act: () => unknown) => {
+      try {
+         return { value: await act() };
+      } catch (cause) {
+         const { vi, en } = cause as Problem;
+         return {
+            error: cause instanceof Problem ? { vi, en } : { detail: (cause as Error).message },
+         };
+      }
+   };
    const answer = (channel: string, act: (value: any) => unknown) =>
       contents.ipc.handle(channel, async (_event, value) => {
-         let error;
-         try {
-            await act(value);
-         } catch (cause) {
-            const { vi, en } = cause as Problem;
-            error = cause instanceof Problem ? { vi, en } : { detail: (cause as Error).message };
-         }
+         const { error } = await attempt(() => act(value));
          const asked = task;
          task = undefined;
          return { repositories: await list(), error, task: asked };
@@ -228,6 +233,25 @@ function answerPane(contents: WebContents) {
       if (repository) return repository;
       throw new Problem('Repository này không còn trong danh sách.', 'This repository is gone.');
    };
+
+   // These work in one workspace and answer with what was asked for.
+   // VI: Các kênh này làm việc trong một workspace và trả về đúng thứ được hỏi.
+   const inWorkspace = (
+      channel: string,
+      act: (path: string, base: string, ...values: any[]) => unknown
+   ) =>
+      contents.ipc.handle(channel, (_event, path, ...values) =>
+         attempt(async () => {
+            const { repository, workspace } = await findWorkspace(path);
+            return act(workspace.path, repository.base!, ...values);
+         })
+      );
+   inWorkspace('changes', changes);
+   inWorkspace('diff', fileDiff);
+   inWorkspace('commit', (path, _base, files, message) => commit(path, files, message));
+   inWorkspace('push', push);
+   inWorkspace('find-pull-request', findPullRequest);
+   inWorkspace('create-pull-request', (path, _base, request) => createPullRequest(path, request));
 
    answer('load', () => {});
    answer('add-repository', async () => {

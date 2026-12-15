@@ -19,7 +19,7 @@ const server = createServer((_request, response) => {
    response.end('<title>Flowie</title><p>Flowie</p>');
 });
 const cleanups = [];
-let FLOWIE, home, workspace, missing, app;
+let FLOWIE, home, workspace, missing, app, running;
 
 // Waits because programs, and Windows most of all, need time to start.
 // VI: Phải chờ vì chương trình cần thời gian khởi động, nhất là trên Windows.
@@ -116,6 +116,7 @@ before(async () => {
       args: [APP, `--user-data-dir=${profile}`],
       env: { ...process.env, ...agent.env, FLOWIE_DESKTOP_URL: FLOWIE },
    });
+   running = app.process();
    const page = await app.firstWindow();
    await page.waitForFunction(() => document.title === 'Flowie');
    await app.evaluate(({ app: electron, Menu, Notification, shell }, folder) => {
@@ -136,7 +137,9 @@ before(async () => {
 });
 
 after(async () => {
-   app.process().kill('SIGKILL');
+   // The app may have quit already, and then it can no longer be asked for its process.
+   // VI: App có thể đã thoát, khi đó không hỏi được tiến trình của nó nữa.
+   running?.kill('SIGKILL');
    server.closeAllConnections();
    server.close();
    for (const act of cleanups) await act();

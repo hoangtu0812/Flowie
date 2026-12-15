@@ -24,36 +24,57 @@ export class Problem extends Error {
    }
 }
 
+// Where a workspace's branch came from, kept in git's own settings of that branch.
+// VI: Nhánh của workspace được tạo từ đâu, ghi trong cấu hình git của chính nhánh đó.
+export const BASE = 'flowieBase';
+
 const run = promisify(execFile);
 const mac = process.platform === 'darwin';
 
-async function git(folder: string, ...args: string[]) {
+export const git = (folder: string, ...args: string[]) => runGit(folder, args);
+
+type Options = { input?: string; PATH?: string; maxBuffer?: number };
+
+export async function runGit(
+   folder: string,
+   args: string[],
+   { input, PATH = process.env.PATH, maxBuffer = 2 ** 26 }: Options = {}
+) {
    try {
-      const { stdout } = await run('git', ['-C', folder, ...args], {
+      const started = run('git', ['-C', folder, ...args], {
          // Windows looks for a program in the current folder first, and a repository must not be able
          // to bring its own git.exe.
          // VI: Windows tìm chương trình ở thư mục hiện tại trước, mà repository thì không được phép tự
          // VI: mang theo git.exe của nó.
          cwd: dirname(process.execPath),
-         maxBuffer: 2 ** 26,
+         maxBuffer,
          timeout: 10 * 60_000,
          env: {
             ...process.env,
+            PATH,
             // There is nobody to answer a question on a terminal.
             // VI: Không có ai trả lời câu hỏi trên terminal.
             GIT_TERMINAL_PROMPT: '0',
+            // Looking must not get in the way of an agent that is using git at the same moment.
+            // VI: Việc xem không được cản agent đang dùng git cùng lúc.
+            GIT_OPTIONAL_LOCKS: '0',
+            // A name such as [a].txt means that file, not a pattern.
+            // VI: Tên như [a].txt là đúng file đó, không phải mẫu tìm kiếm.
+            GIT_LITERAL_PATHSPECS: '1',
             // An app opened from the Dock does not find the sign-in helpers installed by Homebrew.
             // VI: App mở từ Dock không tìm thấy công cụ đăng nhập cài bằng Homebrew.
-            ...(mac && { PATH: `${process.env.PATH}:/opt/homebrew/bin:/usr/local/bin` }),
+            ...(mac && { PATH: `${PATH}:/opt/homebrew/bin:/usr/local/bin` }),
          },
       });
-      return stdout.trim();
+      // Git may end before it has read everything. VI: Git có thể kết thúc trước khi đọc hết.
+      started.child.stdin!.on('error', () => {}).end(input);
+      return (await started).stdout.trim();
    } catch (error) {
       const { code, stderr } = error as { code?: unknown; stderr?: string };
       if (code === 'ENOENT') {
          throw new Problem('Máy này chưa cài Git.', 'Git is not installed on this computer.');
       }
-      throw new Error(stderr?.trim() || String(error));
+      throw new Error(stderr?.trim() || String(error), { cause: error });
    }
 }
 
@@ -124,7 +145,7 @@ export function isTask(task: unknown): task is string {
    return typeof task === 'string' && /^[A-Z0-9]{1,12}-\d{1,9}$/.test(task);
 }
 
-async function checkBranch(repository: string, name: unknown) {
+export async function checkBranch(repository: string, name: unknown) {
    const good =
       typeof name === 'string' &&
       /^\w[\w./-]*$/.test(name) &&
@@ -167,6 +188,7 @@ export async function createWorkspace(
    );
    const start = known ? [folder, branch] : ['--no-track', '-b', branch, folder, remoteBase];
    await git(repository, 'worktree', 'add', '--quiet', ...start);
+   if (!known) await git(repository, 'config', `branch.${branch}.${BASE}`, base);
 }
 
 // What removing the folder would lose, and what would stay only in this computer's copy.

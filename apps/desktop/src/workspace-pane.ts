@@ -1,7 +1,9 @@
 import { ipcRenderer } from 'electron';
 import terminalStyle from '@xterm/xterm/css/xterm.css';
 import type { Agent } from './agents';
+import { openChanges, prepareChanges } from './changes-view';
 import type { Repository } from './git';
+import { find, language, nameOf, showFailure, taskOf, type Failure } from './pane-page';
 import type { Status } from './status';
 import { createScreen, type Screen } from './terminal-screen';
 
@@ -40,11 +42,9 @@ ipcRenderer.on('theme', (_event, theme) => {
 type State = {
    repositories: Repository[];
    task?: string;
-   error?: { vi?: string; en?: string; detail?: string };
+   error?: Failure;
 };
 
-const find = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
-const nameOf = (path: string) => path.split(/[\\/]/).pop()!;
 let repositories: Repository[] = [];
 let current: string | undefined;
 
@@ -61,8 +61,8 @@ const STATUS: Record<Status | 'open' | 'stopped', { vi: string; en: string }> = 
 };
 const screens = new Map<string, Screen>();
 let shown: Screen | undefined;
+let place: string | undefined;
 
-const language = () => (document.documentElement.lang === 'en' ? 'en' : 'vi');
 const statusOf = ({ running, status }: Screen) =>
    STATUS[running ? (status ?? 'open') : 'stopped'][language()];
 
@@ -75,18 +75,27 @@ function showStatus() {
       item.querySelector<HTMLElement>('.start')!.hidden = !!screen?.running;
       item.querySelector<HTMLElement>('[data-act=show-terminal]')!.hidden = !screen;
    }
-   find('#status').textContent = shown ? statusOf(shown) : '';
-   find('#stop').hidden = !shown?.running;
+   const here = screens.get(place!);
+   find('#status').textContent = here ? statusOf(here) : '';
+   find('#stop').hidden = !here?.running;
+   find('#see-terminal').hidden = !here || !!shown;
 }
 
-function showTerminal(path?: string) {
-   shown = path ? screens.get(path) : undefined;
+// The list, or one workspace's terminal or changes.
+// VI: Danh sách, hoặc terminal hay các thay đổi của một workspace.
+function go(path?: string, view: 'terminal' | 'changes' = 'terminal') {
+   place = path;
+   const changes = !!path && view === 'changes';
+   shown = path && !changes ? screens.get(path) : undefined;
    for (const screen of screens.values()) screen.holder.hidden = screen !== shown;
-   find('main').hidden = !!shown;
-   find('#terminal').hidden = find('#back').hidden = !shown;
-   find('#new').hidden = !!shown || !repositories.length;
-   find('h1').textContent = shown ? nameOf(shown.path) : 'AI Workspace';
+   find('main').hidden = !!path;
+   find('#back').hidden = !path;
+   find('#terminal').hidden = find('#see-changes').hidden = !shown;
+   find('#changes').hidden = !changes;
+   find('#new').hidden = !!path || !repositories.length;
+   find('h1').textContent = path ? nameOf(path) : 'AI Workspace';
    find('#missing').hidden = true;
+   if (changes) void openChanges(path);
    showStatus();
    shown?.fit();
    shown?.focus();
@@ -97,12 +106,12 @@ async function openTerminal(path: string, agent?: Agent) {
    const screen = createScreen(path, showStatus);
    screen.running = true;
    screens.set(path, screen);
-   showTerminal(path);
-   if (agent) screen.suggest(`${agent} "${firstRequest(nameOf(path))}"`);
+   go(path);
+   if (agent) screen.suggest(`${agent} "${firstRequest(path)}"`);
    if (!(await ask('open-terminal', { path, ...screen.size() }))) {
       screens.delete(path);
       screen.dispose();
-      return showTerminal();
+      return go();
    }
    // The window may have changed while the terminal was starting.
    // VI: Cửa sổ có thể đã đổi kích thước trong lúc terminal đang mở.
@@ -120,10 +129,8 @@ async function openTerminal(path: string, agent?: Agent) {
    for (const name of document.querySelectorAll('#missing code')) name.textContent = agent;
 }
 
-// The folder is named after the task, with a number when it is not the first.
-// VI: Thư mục mang tên task, thêm số nếu không phải cái đầu tiên.
-function firstRequest(folder: string) {
-   const task = /^[A-Z0-9]{1,12}-\d{1,9}/.exec(folder)?.[0];
+function firstRequest(path: string) {
+   const task = taskOf(path);
    if (!task) return '';
    return language() === 'en'
       ? `Work on task ${task}. First read it with get_issue_context of the Flowie MCP.`
@@ -141,10 +148,7 @@ function fill(template: string, act: string, texts: Record<string, string>) {
 
 function show(state: State) {
    repositories = state.repositories;
-   const { error } = state;
-   const problem = find('#problem');
-   problem.hidden = !error;
-   problem.textContent = error?.detail ?? error?.[language()] ?? '';
+   showFailure('#problem', state.error);
 
    const workspaces = repositories.flatMap(({ path, workspaces }) =>
       workspaces.map((entry) => ({ ...entry, repository: nameOf(path), task: nameOf(entry.path) }))
@@ -169,7 +173,7 @@ function show(state: State) {
    }
    find('#empty').hidden = repositories.length > 0;
    find('#lists').hidden = !repositories.length;
-   find('#new').hidden = !!shown || !repositories.length;
+   find('#new').hidden = !!place || !repositories.length;
    for (const [path, screen] of screens) {
       if (screen.running || workspaces.some((entry) => entry.path === path)) continue;
       screens.delete(path);
@@ -294,23 +298,27 @@ addEventListener('DOMContentLoaded', () => {
    document.body.addEventListener('click', ({ target }) => {
       const button = (target as Element).closest<HTMLElement>('[data-act]');
       const { act, value, agent } = button?.dataset ?? {};
-      if (act === 'show-terminal') showTerminal(value);
+      if (act === 'show-terminal') go(value);
+      else if (act === 'show-changes') go(value, 'changes');
       else if (act === 'start') void openTerminal(value!, agent as Agent | undefined);
       else if (act) void ask(act, value);
    });
    ipcRenderer.on('task', () => {
-      showTerminal();
+      go();
       void ask('load');
    });
 
-   find('#back').addEventListener('click', () => showTerminal());
-   find('#stop').addEventListener('click', () => ipcRenderer.send('stop', shown?.path));
+   find('#back').addEventListener('click', () => go());
+   find('#see-changes').addEventListener('click', () => go(place, 'changes'));
+   find('#see-terminal').addEventListener('click', () => go(place));
+   find('#stop').addEventListener('click', () => ipcRenderer.send('stop', place));
+   prepareChanges();
    new ResizeObserver(() => shown?.fit()).observe(find('#screens'));
    ipcRenderer.on('output', (_event, path, text) => screens.get(path)?.write(text));
    ipcRenderer.on('ended', (_event, path) => {
       screens.get(path)?.end();
       showStatus();
    });
-   ipcRenderer.on('show-terminal', (_event, path) => screens.has(path) && showTerminal(path));
+   ipcRenderer.on('show-terminal', (_event, path) => screens.has(path) && go(path));
    void ask('load');
 });

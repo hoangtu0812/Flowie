@@ -69,6 +69,8 @@ before(async () => {
    git(home, 'init', '-q', '--bare', '-b', 'main', 'origin.git');
    git(mine, 'init', '-q', '-b', 'main');
    git(mine, 'remote', 'add', 'origin', join(home, 'origin.git'));
+   git(mine, 'config', 'user.name', 'Test');
+   git(mine, 'config', 'user.email', 'test@localhost');
    commit(mine, 'first.txt');
    git(mine, 'push', '-q', '-u', 'origin', 'main');
    git(home, 'clone', '-q', 'origin.git', 'colleague');
@@ -152,10 +154,10 @@ test('a task opens as a new folder and branch only after the person agrees', asy
       await page.evaluate((task) => window.flowieDesktop.openWorkspace(task), bad);
    }
    await new Promise((resolve) => setTimeout(resolve, 500));
-   assert.equal(await pane.locator('form').isVisible(), false);
+   assert.equal(await pane.locator('main form').isVisible(), false);
 
    await page.evaluate(() => window.flowieDesktop.openWorkspace('DTD-12'));
-   await pane.locator('form').waitFor();
+   await pane.locator('main form').waitFor();
    const value = (name) => pane.locator(`[name='${name}']`).inputValue();
    assert.deepEqual(
       [await value('task'), await value('base'), await value('branch')],
@@ -164,11 +166,11 @@ test('a task opens as a new folder and branch only after the person agrees', asy
    assert.deepEqual(existsSync(roots) ? readdirSync(roots) : [], []);
 
    await pane.locator("[name='branch']").fill('a..b');
-   await pane.locator('form .main').click();
+   await pane.locator('main form .main').click();
    await pane.locator('#problem:visible').waitFor();
    assert.match(await pane.locator('#problem').textContent(), /Tên nhánh không hợp lệ: a\.\.b/);
    await pane.locator("[name='branch']").fill('feature/dtd-12');
-   await pane.locator('form .main').click();
+   await pane.locator('main form .main').click();
    await pane.locator('#workspaces li').waitFor();
 
    const folder = join(roots, 'đồ án', 'DTD-12');
@@ -176,14 +178,76 @@ test('a task opens as a new folder and branch only after the person agrees', asy
    assert.equal(git(folder, 'branch', '--show-current'), 'feature/dtd-12');
    assert.equal(git(mine, 'branch', '--show-current'), 'my-work');
    assert.equal(readFileSync(join(mine, 'first.txt'), 'utf8'), 'half done');
-   assert.equal(await pane.locator('form').isVisible(), false);
+   assert.equal(await pane.locator('main form').isVisible(), false);
 
    // Asking for the same task again shows what is there.
    // VI: Mở lại cùng task thì hiện cái đã có.
    await pane.reload();
    await page.evaluate(() => window.flowieDesktop.openWorkspace('DTD-12'));
    await pane.locator("#workspaces li[aria-current='true']").waitFor();
-   assert.equal(await pane.locator('form').isVisible(), false);
+   assert.equal(await pane.locator('main form').isVisible(), false);
+});
+
+test('changes are read, chosen, committed and pushed in the pane', async () => {
+   const folder = join(roots, 'đồ án', 'DTD-12');
+   const strange = '<img src=x onerror=window.ran=1>';
+   writeFileSync(join(folder, 'first.txt'), `${strange}\nif (admin\u202e) {}`);
+   writeFileSync(join(folder, 'báo cáo 12.txt'), 'một\n');
+   writeFileSync(join(folder, 'mine only.txt'), 'x');
+   const names = () => pane.locator("#files [data-name='name']").allTextContents();
+   const ready = () => pane.locator("#changes[aria-busy='false']").waitFor();
+   const count = (what) => pane.locator(`#${what}`).textContent();
+
+   await pane.locator("[data-act='show-changes']").click();
+   await ready();
+   assert.deepEqual(await names(), ['first.txt', 'báo cáo 12.txt', 'mine only.txt']);
+   assert.equal(await pane.locator('#changes h1, main').first().isVisible(), false);
+   assert.equal(await pane.locator('h1').textContent(), 'DTD-12');
+
+   const first = pane.locator('#files li', { hasText: 'first.txt' });
+   await first.locator('button').click();
+   await first.locator('pre').waitFor();
+   assert.deepEqual(await first.locator('pre .added').allTextContents(), [
+      `+${strange}`,
+      '+if (admin‹U+202E›) {}',
+   ]);
+   assert.equal(await pane.locator('#files img').count(), 0);
+   await first.locator('button').click();
+   assert.equal(await first.locator('pre').count(), 0);
+
+   await pane.locator('#files li', { hasText: 'mine only' }).locator('input').uncheck();
+   assert.equal(await count('chosen'), '2');
+   await pane.locator("[name='message']").fill('DTD-12 báo cáo');
+   await pane.locator('#commit .main').click();
+   await until('committed', async () => (await names()).join() === 'mine only.txt');
+   assert.equal(await count('unpushed'), '1');
+   assert.equal(git(folder, 'log', '-1', '--format=%s'), 'DTD-12 báo cáo');
+   assert.equal(await pane.locator("[name='message']").inputValue(), '');
+   assert.equal(await pane.locator('#files li input').isChecked(), false);
+   assert.equal(await pane.locator('#commit .main').isEnabled(), false);
+
+   await pane.locator("[data-all='true']").click();
+   await ready();
+   assert.deepEqual(await names(), ['báo cáo 12.txt', 'first.txt', 'mine only.txt']);
+   assert.equal(await pane.locator('#commit').isVisible(), false);
+
+   await pane.locator('#push').click();
+   await until('pushed', async () => (await count('unpushed')) === '0');
+   assert.equal(
+      git(home, '--git-dir=origin.git', 'log', '-1', '--format=%s', 'feature/dtd-12'),
+      'DTD-12 báo cáo'
+   );
+   assert.equal(await pane.locator('#push').isEnabled(), false);
+
+   // This repository is neither on GitHub nor on Azure DevOps.
+   // VI: Repository này không nằm trên GitHub hay Azure DevOps.
+   await pane.locator('#request').click();
+   await pane.locator('#changes-problem:visible').waitFor();
+   assert.match(await pane.locator('#changes-problem').textContent(), /GitHub và Azure DevOps/);
+   assert.equal(await pane.locator('#pull-request').isVisible(), false);
+   await pane.locator('#back').click();
+   assert.equal(await pane.locator('main').isVisible(), true);
+   git(folder, 'clean', '-fdq');
 });
 
 test('removing a workspace asks first, and commits stay in the branch', async () => {
@@ -207,8 +271,8 @@ test('removing a workspace asks first, and commits stay in the branch', async ()
    assert.equal(git(mine, 'log', '-1', '--format=%s', 'feature/dtd-12'), 'kept.txt');
 
    await page.evaluate(() => window.flowieDesktop.openWorkspace('DTD-12'));
-   await pane.locator('form').waitFor();
-   await pane.locator('form .main').click();
+   await pane.locator('main form').waitFor();
+   await pane.locator('main form .main').click();
    await pane.locator('#workspaces li').waitFor();
    assert.equal(existsSync(join(folder, 'kept.txt')), true);
 
