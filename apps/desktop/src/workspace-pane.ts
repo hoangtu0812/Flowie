@@ -1,5 +1,9 @@
 import { ipcRenderer } from 'electron';
+import terminalStyle from '@xterm/xterm/css/xterm.css';
+import type { Agent } from './agents';
 import type { Repository } from './git';
+import type { Status } from './status';
+import { createScreen, type Screen } from './terminal-screen';
 
 const STEP = 24;
 // The same list is in preload.ts. VI: Danh sách này cũng có trong preload.ts.
@@ -30,6 +34,7 @@ ipcRenderer.on('theme', (_event, theme) => {
       if (CSS.supports('color', color)) style.setProperty(name, color);
       else style.removeProperty(name);
    }
+   for (const screen of screens.values()) screen.setColors();
 });
 
 type State = {
@@ -42,6 +47,87 @@ const find = <T extends HTMLElement>(selector: string) => document.querySelector
 const nameOf = (path: string) => path.split(/[\\/]/).pop()!;
 let repositories: Repository[] = [];
 let current: string | undefined;
+
+const AGENTS = { claude: 'Claude Code', codex: 'Codex' };
+const STATUS: Record<Status | 'open' | 'stopped', { vi: string; en: string }> = {
+   blocked: { vi: 'Chờ bạn trả lời', en: 'Waiting for you' },
+   working: { vi: 'Đang làm', en: 'Working' },
+   error: { vi: 'Bị lỗi', en: 'Failed' },
+   done: { vi: 'Đã làm xong', en: 'Finished' },
+   idle: { vi: 'Chờ yêu cầu', en: 'Ready' },
+   open: { vi: 'Đang mở', en: 'Open' },
+   stopped: { vi: 'Đã dừng', en: 'Stopped' },
+};
+const screens = new Map<string, Screen>();
+let shown: Screen | undefined;
+
+const language = () => (document.documentElement.lang === 'en' ? 'en' : 'vi');
+const statusOf = ({ running, status }: Screen) =>
+   STATUS[running ? (status ?? 'open') : 'stopped'][language()];
+
+// What each workspace's terminal is doing, in the list and above the terminal.
+// VI: Terminal của từng workspace đang làm gì, ở danh sách và phía trên terminal.
+function showStatus() {
+   for (const item of document.querySelectorAll<HTMLElement>('#workspaces > li')) {
+      const screen = screens.get(item.dataset.path!);
+      item.querySelector('[data-name=status]')!.textContent = screen ? statusOf(screen) : '';
+      item.querySelector<HTMLElement>('.start')!.hidden = !!screen?.running;
+      item.querySelector<HTMLElement>('[data-act=show-terminal]')!.hidden = !screen;
+   }
+   find('#status').textContent = shown ? statusOf(shown) : '';
+   find('#stop').hidden = !shown?.running;
+}
+
+function showTerminal(path?: string) {
+   shown = path ? screens.get(path) : undefined;
+   for (const screen of screens.values()) screen.holder.hidden = screen !== shown;
+   find('main').hidden = !!shown;
+   find('#terminal').hidden = find('#back').hidden = !shown;
+   find('#new').hidden = !!shown || !repositories.length;
+   find('h1').textContent = shown ? nameOf(shown.path) : 'AI Workspace';
+   find('#missing').hidden = true;
+   showStatus();
+   shown?.fit();
+   shown?.focus();
+}
+
+async function openTerminal(path: string, agent?: Agent) {
+   screens.get(path)?.dispose();
+   const screen = createScreen(path, showStatus);
+   screen.running = true;
+   screens.set(path, screen);
+   showTerminal(path);
+   if (agent) screen.suggest(`${agent} "${firstRequest(nameOf(path))}"`);
+   if (!(await ask('open-terminal', { path, ...screen.size() }))) {
+      screens.delete(path);
+      screen.dispose();
+      return showTerminal();
+   }
+   // The window may have changed while the terminal was starting.
+   // VI: Cửa sổ có thể đã đổi kích thước trong lúc terminal đang mở.
+   ipcRenderer.send('size', path, screen.size());
+   if (!agent) return;
+   const missing = await ipcRenderer.invoke('what-is-missing', agent, path);
+   if (shown !== screen || !missing) return;
+   find('#missing').hidden = false;
+   for (const text of document.querySelectorAll<HTMLElement>('#missing > *')) {
+      text.hidden = text.dataset.missing !== missing;
+   }
+   for (const name of document.querySelectorAll('#missing [data-agent]')) {
+      name.textContent = AGENTS[agent];
+   }
+   for (const name of document.querySelectorAll('#missing code')) name.textContent = agent;
+}
+
+// The folder is named after the task, with a number when it is not the first.
+// VI: Thư mục mang tên task, thêm số nếu không phải cái đầu tiên.
+function firstRequest(folder: string) {
+   const task = /^[A-Z0-9]{1,12}-\d{1,9}/.exec(folder)?.[0];
+   if (!task) return '';
+   return language() === 'en'
+      ? `Work on task ${task}. First read it with get_issue_context of the Flowie MCP.`
+      : `Làm task ${task}. Trước hết đọc task bằng get_issue_context của Flowie MCP.`;
+}
 
 function fill(template: string, act: string, texts: Record<string, string>) {
    const item = find<HTMLTemplateElement>(template).content.cloneNode(true) as DocumentFragment;
@@ -57,8 +143,7 @@ function show(state: State) {
    const { error } = state;
    const problem = find('#problem');
    problem.hidden = !error;
-   problem.textContent =
-      error?.detail ?? error?.[document.documentElement.lang === 'en' ? 'en' : 'vi'] ?? '';
+   problem.textContent = error?.detail ?? error?.[language()] ?? '';
 
    const workspaces = repositories.flatMap(({ path, workspaces }) =>
       workspaces.map((entry) => ({ ...entry, repository: nameOf(path), task: nameOf(entry.path) }))
@@ -66,6 +151,7 @@ function show(state: State) {
    find('#workspaces').replaceChildren(
       ...workspaces.map(({ path, branch, repository, task }) => {
          const item = fill('#workspace', path, { task, branch: `${repository} · ${branch}` });
+         item.dataset.path = path;
          if (task === current || task.startsWith(`${current}-`)) item.ariaCurrent = 'true';
          return item;
       })
@@ -81,8 +167,15 @@ function show(state: State) {
       text.hidden = workspaces.length > 0;
    }
    find('#empty').hidden = repositories.length > 0;
-   find('#lists').hidden = find('#new').hidden = !repositories.length;
-   setLanguage(document.documentElement.lang as 'vi' | 'en');
+   find('#lists').hidden = !repositories.length;
+   find('#new').hidden = !!shown || !repositories.length;
+   for (const [path, screen] of screens) {
+      if (screen.running || workspaces.some((entry) => entry.path === path)) continue;
+      screens.delete(path);
+      screen.dispose();
+   }
+   setLanguage(language());
+   showStatus();
 }
 
 async function ask(channel: string, value?: unknown) {
@@ -146,6 +239,9 @@ function suggestBranch() {
 }
 
 addEventListener('DOMContentLoaded', () => {
+   document.head.append(
+      Object.assign(document.createElement('style'), { textContent: terminalStyle })
+   );
    setLanguage('vi');
    const divider = document.getElementById('divider')!;
    const resize = (width: number) => {
@@ -195,9 +291,25 @@ addEventListener('DOMContentLoaded', () => {
    find('#cancel').addEventListener('click', () => (form.hidden = true));
    find('#new').addEventListener('click', openForm);
    document.body.addEventListener('click', ({ target }) => {
-      const { act, value } = (target as Element).closest<HTMLElement>('[data-act]')?.dataset ?? {};
-      if (act) void ask(act, value);
+      const button = (target as Element).closest<HTMLElement>('[data-act]');
+      const { act, value, agent } = button?.dataset ?? {};
+      if (act === 'show-terminal') showTerminal(value);
+      else if (act === 'start') void openTerminal(value!, agent as Agent | undefined);
+      else if (act) void ask(act, value);
    });
-   ipcRenderer.on('task', () => void ask('load'));
+   ipcRenderer.on('task', () => {
+      showTerminal();
+      void ask('load');
+   });
+
+   find('#back').addEventListener('click', () => showTerminal());
+   find('#stop').addEventListener('click', () => ipcRenderer.send('stop', shown?.path));
+   new ResizeObserver(() => shown?.fit()).observe(find('#screens'));
+   ipcRenderer.on('output', (_event, path, text) => screens.get(path)?.write(text));
+   ipcRenderer.on('ended', (_event, path) => {
+      screens.get(path)?.end();
+      showStatus();
+   });
+   ipcRenderer.on('show-terminal', (_event, path) => screens.has(path) && showTerminal(path));
    void ask('load');
 });

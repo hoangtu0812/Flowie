@@ -1,14 +1,19 @@
+import { once } from 'node:events';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import {
    app,
    dialog,
+   Notification,
    session,
    shell,
+   utilityProcess,
    WebContentsView,
    type BaseWindow,
+   type UtilityProcess,
    type WebContents,
 } from 'electron';
+import { whatIsMissing, type Agent } from './agents';
 import {
    createWorkspace,
    describe,
@@ -23,6 +28,11 @@ import {
 
 const MIN_WIDTH = 320;
 const MAX_SHARE = 0.7;
+const NOTICES: Record<string, string> = {
+   blocked: 'đang chờ bạn trả lời / is waiting for you',
+   done: 'đã làm xong / has finished',
+   error: 'đã dừng vì lỗi / stopped with an error',
+};
 
 let window: BaseWindow;
 let page: WebContentsView;
@@ -32,6 +42,14 @@ let wanted = 480;
 let theme: unknown;
 let signedIn = false;
 let task: string | undefined;
+let showWindow: () => void;
+let openLink: (url: string) => void;
+let terminalHasKeys = false;
+
+// The running terminal of each workspace, by the workspace's folder.
+// VI: Terminal đang chạy của mỗi workspace, theo thư mục của workspace.
+const terminals = new Map<string, UtilityProcess>();
+let notice: Notification | undefined;
 
 // The pane keeps its data apart from Flowie's: it has no sign-in, and Flowie cannot read what it saves.
 // VI: Dữ liệu của pane tách khỏi dữ liệu của Flowie: pane không có phiên đăng nhập, và Flowie không đọc
@@ -53,7 +71,12 @@ export function lockPane(contents: WebContents) {
 
 // Shares the window between the Flowie page and the pane on its right.
 // VI: Chia cửa sổ giữa trang Flowie và pane ở bên phải.
-export function attachWorkspace(mainWindow: BaseWindow, mainPage: WebContentsView) {
+export function attachWorkspace(
+   mainWindow: BaseWindow,
+   mainPage: WebContentsView,
+   actions: { showWindow: () => void; openLink: (url: string) => void }
+) {
+   ({ showWindow, openLink } = actions);
    window = mainWindow;
    page = active = mainPage;
    layOut();
@@ -91,6 +114,23 @@ export function setSignedIn(value: boolean) {
    signedIn = value;
 }
 
+// Quitting stops everything that runs in the terminals, so the person decides.
+// VI: Thoát app là dừng mọi thứ đang chạy trong terminal, nên người dùng quyết định.
+export function mayQuit() {
+   if (!terminals.size) return true;
+   const names = [...terminals.keys()].map((path) => basename(path)).join(', ');
+   return (
+      dialog.showMessageBoxSync({
+         type: 'warning',
+         message: 'Thoát và dừng các terminal? / Quit and stop the terminals?',
+         detail: `AI Workspace: ${names}`,
+         buttons: ['Thoát / Quit', 'Ở lại / Stay'],
+         defaultId: 1,
+         cancelId: 1,
+      }) === 0
+   );
+}
+
 // The pane checks every value before using it.
 // VI: Pane kiểm tra từng giá trị trước khi dùng.
 export function setTheme(value: unknown) {
@@ -109,7 +149,13 @@ function layOut() {
 
 function createPane() {
    const view = new WebContentsView({
-      webPreferences: { preload: join(__dirname, 'workspace-pane.js'), session: paneSession() },
+      webPreferences: {
+         preload: join(__dirname, 'workspace-pane.js'),
+         session: paneSession(),
+         // Terminals go on, and must be read, while the pane is hidden.
+         // VI: Terminal vẫn chạy, và vẫn phải được đọc, trong lúc pane bị ẩn.
+         backgroundThrottling: false,
+      },
    });
    const contents = view.webContents;
    contents.session.setPermissionCheckHandler(() => false);
@@ -127,6 +173,7 @@ function createPane() {
    });
    contents.ipc.on('close', toggleWorkspace);
    answerPane(contents);
+   runTerminals(contents);
    contents.on('did-finish-load', () => theme && contents.send('theme', theme));
 
    view.setVisible(false);
@@ -205,6 +252,10 @@ function answerPane(contents: WebContents) {
       const problem = await shell.openPath((await findWorkspace(path)).workspace.path);
       if (problem) throw new Error(problem);
    });
+   answer('open-terminal', async ({ path, cols, rows }) => {
+      const { workspace } = await findWorkspace(path);
+      if (!terminals.has(workspace.path)) openTerminal(contents, workspace.path, cols, rows);
+   });
    answer('remove-workspace', async (path) => {
       const { repository, workspace } = await findWorkspace(path);
       const { files, commits } = await unsavedWork(workspace.path);
@@ -213,6 +264,8 @@ function answerPane(contents: WebContents) {
          message: 'Xoá workspace này? / Remove this workspace?',
          detail: [
             workspace.path,
+            terminals.has(workspace.path) &&
+               'Terminal đang chạy sẽ bị dừng.\nThe running terminal will be stopped.',
             files &&
                `${files} file chưa commit sẽ mất.\n${files} uncommitted file(s) will be lost.`,
             commits &&
@@ -225,6 +278,73 @@ function answerPane(contents: WebContents) {
          defaultId: 1,
          cancelId: 1,
       });
-      if (response === 0) await removeWorkspace(repository.path, workspace.path, files > 0);
+      if (response !== 0) return;
+      await stopTerminal(workspace.path);
+      await removeWorkspace(repository.path, workspace.path, files > 0);
+   });
+}
+
+function openTerminal(contents: WebContents, cwd: string, cols: number, rows: number) {
+   const terminal = utilityProcess.fork(
+      join(__dirname, 'terminal.js'),
+      [JSON.stringify({ cwd, cols, rows })],
+      { serviceName: 'Flowie Terminal' }
+   );
+   terminals.set(cwd, terminal);
+   terminal.on('message', (text) => contents.send('output', cwd, text));
+   terminal.on('exit', () => {
+      terminals.delete(cwd);
+      if (!contents.isDestroyed()) contents.send('ended', cwd);
+   });
+}
+
+async function stopTerminal(path: string) {
+   const terminal = terminals.get(path);
+   if (!terminal) return;
+   const ended = once(terminal, 'exit');
+   terminal.kill();
+   await ended;
+}
+
+function runTerminals(contents: WebContents) {
+   const { ipc } = contents;
+   for (const channel of ['input', 'size', 'read']) {
+      ipc.on(channel, (_event, path: string, value) => terminals.get(path)?.postMessage(value));
+   }
+   ipc.on('stop', (_event, path: string) => void stopTerminal(path));
+   ipc.on('link', (_event, url: string) => openLink(url));
+   ipc.handle('what-is-missing', (_event, agent: Agent, path: string) =>
+      terminals.has(path) ? whatIsMissing(agent, path) : undefined
+   );
+   ipc.on('status', (_event, path: string, status: string) => {
+      if (!NOTICES[status] || (window.isFocused() && pane?.getVisible())) return;
+      notice?.close();
+      notice = new Notification({ title: basename(path), body: `Agent ${NOTICES[status]}` });
+      notice.on('click', () => {
+         showWindow();
+         if (!pane?.getVisible()) toggleWorkspace();
+         contents.send('show-terminal', path);
+      });
+      notice.show();
+   });
+
+   // On Windows the menu would take Ctrl+R, Ctrl+W and others before the program in the terminal gets
+   // them. Ctrl+J stays with the app, so the keyboard can always leave the terminal.
+   // VI: Trên Windows, menu sẽ lấy mất Ctrl+R, Ctrl+W… trước khi chương trình trong terminal nhận được.
+   // VI: Ctrl+J vẫn thuộc về app, để luôn rời được terminal bằng bàn phím.
+   ipc.on('terminal-has-keys', (_event, value: boolean) => (terminalHasKeys = value));
+   contents.on('before-input-event', (_event, { control, key }) =>
+      contents.setIgnoreMenuShortcuts(
+         process.platform === 'win32' && terminalHasKeys && control && key.toLowerCase() !== 'j'
+      )
+   );
+
+   // A pane that starts again has lost its screens, so nothing could show these terminals any more.
+   // VI: Pane tải lại là mất màn hình, nên không còn gì hiện được các terminal này.
+   contents.on('did-finish-load', () => {
+      for (const path of terminals.keys()) void stopTerminal(path);
+   });
+   contents.on('render-process-gone', (_event, { reason }) => {
+      if (reason !== 'clean-exit') contents.reload();
    });
 }
