@@ -324,9 +324,9 @@ export default function ProjectUiMap({ projectId }: { projectId: string }) {
             <div className="p-6 text-sm text-muted-foreground">Loading…</div>
          ) : !screens.length ? (
             <div className="p-6 text-sm text-muted-foreground">
-               No screens yet. Use “Update from code” to let Claude Code or Codex build the screens
-               and design kit from this repository, or ask an AI client to draw them over MCP; a
-               task&apos;s prototype shows up here as a proposal.
+               No screens yet. Ask an AI client connected over MCP, such as Claude Code or Codex, to
+               build the screens and design kit from this repository; a task&apos;s prototype shows
+               up here as a proposal.
             </div>
          ) : (
             <Canvas
@@ -1249,7 +1249,8 @@ function KitGuidelines({ repositoryId, version }: { repositoryId: string; versio
       return (
          <p className="text-sm text-muted-foreground">
             No guidelines yet: how the product uses pages and dialogs, words its messages, shows
-            empty and error states and confirms dangerous actions. “Update from code” writes them.
+            empty and error states and confirms dangerous actions. An AI client writes them over
+            MCP.
          </p>
       );
    return <MarkdownPreview content={guidelines} />;
