@@ -30,6 +30,7 @@ import {
    attachWorkspace,
    isPane,
    lockPane,
+   mayQuit,
    openWorkspace,
    setSignedIn,
    setTheme,
@@ -155,6 +156,15 @@ function openOutside(url: string) {
    if (opensOutside(url)) shell.openExternal(url).catch((error) => console.error(error));
 }
 
+// A link in a terminal goes where the same link in a Flowie page would.
+// VI: Link trong terminal mở ở đúng nơi mà cùng link đó trong trang Flowie sẽ mở.
+function openFromTerminal(url: string) {
+   if (!isFlowiePage(url, FLOWIE)) return openOutside(url);
+   // A failed load is shown by the did-fail-load handler.
+   // VI: Lỗi tải trang đã được hiển thị ở handler did-fail-load.
+   new BrowserWindow({ webPreferences }).loadURL(url).catch(() => {});
+}
+
 // Electron also finds the main window here, although it is not a BrowserWindow.
 // VI: Electron trả về cả cửa sổ chính ở đây, dù nó không phải BrowserWindow.
 function childWindow(contents: WebContents) {
@@ -264,7 +274,7 @@ function openMainWindow() {
    mainWindow = window;
    mainPage = contents;
    window.contentView.addChildView(view);
-   attachWorkspace(window, view);
+   attachWorkspace(window, view, { showWindow: showMainWindow, openLink: openFromTerminal });
 
    // Closing only hides the window, so notifications keep arriving. To quit, the page is asked to
    // close first, so it can warn about unsaved changes, because BaseWindow does not own it.
@@ -379,7 +389,13 @@ if (app.requestSingleInstanceLock()) {
       event.preventDefault();
       openLink(link);
    });
-   app.on('before-quit', () => (quitting = true));
+   app.on('before-quit', (event) => {
+      if (quitting || mayQuit()) quitting = true;
+      else {
+         event.preventDefault();
+         cancelRestart();
+      }
+   });
    ipcMain.on('unread', (event, count: unknown, badge: unknown) => {
       if (!isFromFlowie(event) || childWindow(event.sender)) return;
       if (!Number.isSafeInteger(count) || typeof badge !== 'string') return;

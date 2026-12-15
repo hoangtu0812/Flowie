@@ -22,13 +22,26 @@ const terminal = spawn(
       cwd,
       cols,
       rows,
-      env: { LANG: 'en_US.UTF-8', ...process.env },
+      env: { LANG: 'en_US.UTF-8', COLORTERM: 'truecolor', ...process.env },
    }
 );
 
-terminal.onData((text) => process.parentPort.postMessage(text));
+// A program can print faster than the screen can show. It waits while too much is on the way.
+// VI: Chương trình có thể in nhanh hơn màn hình hiện kịp. Khi còn quá nhiều chữ chưa hiện thì nó phải chờ.
+const MOST = 200_000;
+const ENOUGH = 50_000;
+let onTheWay = 0;
+
+terminal.onData((text) => {
+   process.parentPort.postMessage(text);
+   onTheWay += text.length;
+   if (onTheWay > MOST) terminal.pause();
+});
 terminal.onExit(({ exitCode }) => process.exit(exitCode));
 process.parentPort.on('message', ({ data }) => {
    if (typeof data === 'string') terminal.write(data);
-   else terminal.resize(data.cols, data.rows);
+   else if (typeof data === 'number') {
+      onTheWay -= data;
+      if (onTheWay < ENOUGH) terminal.resume();
+   } else terminal.resize(data.cols, data.rows);
 });

@@ -29,6 +29,9 @@ if (process.argv[2] === 'screen') {
    });
    process.stdout.on('resize', size);
    show(`pids ${process.ppid} ${process.pid} ${child.pid}.`);
+} else if (process.argv[2] === 'fast') {
+   for (let line = 0; line < 50_000; line += 1) process.stdout.write(`${line} ${'x'.repeat(60)}\n`);
+   process.stdout.write(`the-${'end'}\n`);
 } else {
    const windows = process.platform === 'win32';
    const folder = join(import.meta.dirname, '../release/terminal');

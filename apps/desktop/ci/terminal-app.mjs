@@ -28,9 +28,10 @@ function open() {
    const terminal = utilityProcess.fork(join(import.meta.dirname, '../dist/terminal.js'), [size]);
    const exit = once(terminal, 'exit');
    let seen = '';
-   terminal.on('message', (text) => (seen += text));
-   return {
+   const one = {
       terminal,
+      received: 0,
+      reading: true,
       exit,
       send: (data) => terminal.postMessage(data),
       // Waits for text that arrived after the previous one.
@@ -54,6 +55,12 @@ function open() {
          return found.slice(1).map(Number);
       },
    };
+   terminal.on('message', (text) => {
+      seen += text;
+      one.received += text.length;
+      if (one.reading) terminal.postMessage(text.length);
+   });
+   return one;
 }
 
 async function check() {
@@ -78,6 +85,26 @@ async function check() {
    const [code] = await first.exit;
    if (code !== 7) throw new Error(`exit code ${code}`);
    await gone('leaving the shell closes the terminal', [shell]);
+
+   // A program that prints faster than the screen shows has to wait, and then goes on to its end.
+   // VI: Chương trình in nhanh hơn màn hình hiện kịp thì phải chờ, rồi in tiếp cho tới hết.
+   const fast = open();
+   await fast.see('a shell', /[%$>#] *$/);
+   fast.reading = false;
+   const before = fast.received;
+   fast.send(`${windows ? '& ' : ''}"${node}" "${script}" fast\r`);
+   for (let last = -1; last !== fast.received || last - before < 10_000;) {
+      last = fast.received;
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+   }
+   const unread = fast.received - before;
+   if (unread > 1_000_000) throw new Error(`not held back: ${unread}`);
+   console.log(`ok: held back after ${unread} characters`);
+   fast.reading = true;
+   fast.terminal.postMessage(unread);
+   await fast.see('the rest', /the-end/);
+   fast.terminal.kill();
+   await fast.exit;
 
    const second = open();
    const pids = await second.screen();

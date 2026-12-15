@@ -113,6 +113,40 @@
             margin: 4px 0;
             color: var(--muted-foreground);
          }
+         .tag:not(:empty) {
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            padding: 0 8px;
+            color: var(--muted-foreground);
+            font-size: 12px;
+            white-space: nowrap;
+         }
+         #terminal {
+            display: flex;
+            flex-direction: column;
+            height: calc(100vh - 45px);
+         }
+         #missing {
+            border-bottom: 1px solid var(--border);
+            padding: 8px 16px;
+            background: var(--accent);
+         }
+         #missing p {
+            margin: 0;
+            color: inherit;
+         }
+         #screens {
+            flex: 1;
+            min-height: 0;
+            padding: 8px 4px 8px 12px;
+         }
+         #screens > div {
+            height: 100%;
+            background: var(--container);
+            /* Not drawn: the terminal takes its selection colour from here.
+            VI: Không được vẽ ra: terminal lấy màu phần đang chọn từ đây. */
+            outline-color: color-mix(in srgb, var(--ring) 35%, var(--container));
+         }
          #empty {
             max-width: 40ch;
             margin: 15vh auto 0;
@@ -166,6 +200,13 @@
             flex: 1;
             min-width: 0;
          }
+         li.workspace {
+            flex-wrap: wrap;
+         }
+         li.workspace .row {
+            flex-basis: 100%;
+            flex-wrap: wrap;
+         }
          li p {
             margin: 0;
             overflow: hidden;
@@ -176,7 +217,12 @@
    </head>
    <body>
       <header>
+         <button class="icon" id="back" data-vi="Về danh sách" data-en="Back to the list" hidden>
+            ‹
+         </button>
          <h1>AI Workspace</h1>
+         <span class="tag" id="status" role="status"></span>
+         <button id="stop" hidden><span lang="vi">Dừng</span><span lang="en">Stop</span></button>
          <button class="icon" id="new" data-vi="Workspace mới" data-en="New workspace">＋</button>
          <button class="icon" id="close" data-vi="Đóng" data-en="Close">✕</button>
       </header>
@@ -251,10 +297,45 @@
             <ul id="repositories"></ul>
          </div>
       </main>
+      <section id="terminal" aria-label="Terminal" hidden>
+         <div id="missing" role="status" hidden>
+            <div data-missing="program">
+               <p lang="vi">
+                  Máy này chưa cài <span data-agent></span>. Cài xong thì mở lại terminal.
+               </p>
+               <p lang="en">
+                  <span data-agent></span> is not installed on this computer. Install it, then open
+                  the terminal again.
+               </p>
+            </div>
+            <div data-missing="sign-in">
+               <p lang="vi">
+                  <span data-agent></span> chưa đăng nhập. Chạy <code></code> trong terminal này và
+                  làm theo hướng dẫn.
+               </p>
+               <p lang="en">
+                  <span data-agent></span> is not signed in. Run <code></code> in this terminal and
+                  follow its steps.
+               </p>
+            </div>
+            <div data-missing="flowie">
+               <p lang="vi">
+                  <span data-agent></span> chưa có Flowie MCP nên chưa đọc được task. Trong Flowie,
+                  vào Cài đặt → Tích hợp → MCP để lấy lệnh cài.
+               </p>
+               <p lang="en">
+                  <span data-agent></span> has no Flowie MCP, so it cannot read the task yet. In
+                  Flowie, Settings → Integrations → MCP gives the command to add it.
+               </p>
+            </div>
+         </div>
+         <div id="screens"></div>
+      </section>
       <template id="workspace">
-         <li>
+         <li class="workspace">
             <div>
                <strong data-name="task"></strong>
+               <span class="tag" data-name="status"></span>
                <p data-name="branch"></p>
             </div>
             <button data-act="open-folder">
@@ -263,6 +344,16 @@
             <button class="icon" data-act="remove-workspace" data-vi="Xoá" data-en="Remove">
                ✕
             </button>
+            <div class="row">
+               <button data-act="show-terminal" hidden>
+                  <span lang="vi">Xem terminal</span><span lang="en">Show terminal</span>
+               </button>
+               <span class="row start">
+                  <button data-act="start" data-agent="claude">Claude Code</button>
+                  <button data-act="start" data-agent="codex">Codex</button>
+                  <button data-act="start">Terminal</button>
+               </span>
+            </div>
          </li>
       </template>
       <template id="repository">

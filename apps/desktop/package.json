@@ -1,21 +1,25 @@
 {
    "name": "@flowie/desktop",
    "productName": "Flowie",
-   "version": "0.5.0",
+   "version": "0.6.0",
    "description": "Flowie Desktop",
    "author": "BSR",
    "private": true,
    "main": "./dist/main.js",
    "scripts": {
-      "build": "tsc -p tsconfig.json",
+      "build": "tsc -p tsconfig.json && esbuild src/workspace-pane.ts --bundle --platform=node --external:electron --define:process=undefined --loader:.css=text --outfile=dist/workspace-pane.js --allow-overwrite",
       "dev": "pnpm build && electron .",
       "test": "pnpm build && install-electron && node --test --test-timeout=120000",
       "dist": "pnpm build && electron-builder --publish never"
    },
    "devDependencies": {
       "@playwright/test": "1.64.0",
+      "@xterm/addon-fit": "0.11.0",
+      "@xterm/addon-web-links": "0.12.0",
+      "@xterm/xterm": "6.0.0",
       "electron": "45.7.0",
       "electron-builder": "26.18.0",
+      "esbuild": "0.28.2",
       "typescript": "^5.8.3"
    },
    "dependencies": {

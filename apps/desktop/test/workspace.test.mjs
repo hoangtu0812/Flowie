@@ -170,6 +170,11 @@ test('nothing Flowie sends reaches the pane, even with the app inside its page',
       ['create-workspace', { repository: '/', task: 'A-1', base: 'main', branch: 'x' }],
       ['open-folder', '/'],
       ['remove-workspace', '/'],
+      ['open-terminal', { path: '/', cols: 80, rows: 24 }],
+      ['what-is-missing', 'claude'],
+      ['input', '/'],
+      ['stop', '/'],
+      ['link', 'https://example.com'],
    ];
    const answers = await page.evaluate(async (channels) => {
       const results = [];
