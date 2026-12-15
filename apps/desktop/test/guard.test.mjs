@@ -180,6 +180,43 @@ test('a file opened in a new tab downloads without leaving an empty window', asy
    assert.equal(await windows(), 1);
 });
 
+test('a right click offers what browsers offer', async () => {
+   await home();
+   await app.evaluate(({ Menu }) => {
+      globalThis.offered = [];
+      Menu.prototype.popup = function () {
+         globalThis.offered = this.items.map(({ label }) => label.split(' / ')[1]);
+         globalThis.contextMenu = this;
+      };
+   });
+   const offered = async (selector) => {
+      await app.evaluate(() => void (globalThis.offered = []));
+      await page.click(selector, { button: 'right' });
+      await settle();
+      return app.evaluate(() => globalThis.offered);
+   };
+   await page.evaluate(() => {
+      document.body.insertAdjacentHTML(
+         'beforeend',
+         '<p id="own">own menu</p><p id="plain" style="height:40px"></p><input id="field" value="" />'
+      );
+      document
+         .getElementById('own')
+         .addEventListener('contextmenu', (event) => event.preventDefault());
+   });
+   assert.deepEqual(await offered('#field'), ['Cut', 'Copy', 'Paste']);
+   assert.deepEqual(await offered('#own'), []);
+   assert.deepEqual(await offered('#plain'), []);
+   assert.ok((await offered('#inside')).includes('Copy link'));
+   const copied = await app.evaluate(({ clipboard }) => {
+      let text;
+      clipboard.writeText = (value) => void (text = value);
+      globalThis.contextMenu.items[0].click();
+      return text;
+   });
+   assert.equal(copied, `${FLOWIE}/inside`);
+});
+
 test('only Flowie gets the bridge and permissions', async () => {
    const read = () =>
       page.evaluate(async () => ({

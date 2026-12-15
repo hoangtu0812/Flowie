@@ -3,6 +3,7 @@ import {
    app,
    BaseWindow,
    BrowserWindow,
+   clipboard,
    dialog,
    ipcMain,
    Menu,
@@ -12,6 +13,7 @@ import {
    Tray,
    WebContentsView,
    type IpcMainEvent,
+   type MenuItemConstructorOptions,
    type WebContents,
 } from 'electron';
 import { hasFlowieOrigin, isFlowiePage, isSignInPage, linkedPage, opensOutside } from './addresses';
@@ -171,6 +173,39 @@ function guardPage(contents: WebContents) {
       }
       openOutside(url);
       return { action: 'deny' };
+   });
+
+   // Browsers offer these on a right click; Electron offers nothing. A page with a menu of its own
+   // keeps it.
+   // VI: Trình duyệt có sẵn các mục này khi bấm chuột phải, còn Electron thì không có gì. Chỗ nào trang
+   // VI: đã có menu riêng thì vẫn dùng menu đó.
+   contents.on('context-menu', (_event, { x, y, ...target }) => {
+      const { isEditable, editFlags, linkURL, mediaType, dictionarySuggestions } = target;
+      const items: MenuItemConstructorOptions[] = dictionarySuggestions.map((word) => ({
+         label: word,
+         click: () => contents.replaceMisspelling(word),
+      }));
+      if (linkURL) {
+         const click = () => clipboard.writeText(linkURL);
+         items.push({ label: 'Sao chép link / Copy link', click });
+      }
+      if (mediaType === 'image') {
+         const click = () => contents.copyImageAt(x, y);
+         items.push({ label: 'Sao chép ảnh / Copy image', click });
+      }
+      const copy = {
+         label: 'Sao chép / Copy',
+         enabled: editFlags.canCopy,
+         click: () => contents.copy(),
+      };
+      if (isEditable) {
+         items.push(
+            { label: 'Cắt / Cut', enabled: editFlags.canCut, click: () => contents.cut() },
+            copy,
+            { label: 'Dán / Paste', enabled: editFlags.canPaste, click: () => contents.paste() }
+         );
+      } else if (editFlags.canCopy) items.push(copy);
+      if (items.length) Menu.buildFromTemplate(items).popup();
    });
 
    // Electron silently keeps the page when it has unsaved changes; browsers ask, so the app asks.

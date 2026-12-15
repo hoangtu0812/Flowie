@@ -30,6 +30,18 @@ FLOWIE_DESKTOP_URL=http://localhost:3000 pnpm --filter @flowie/desktop dev
 pnpm --filter @flowie/desktop test
 ```
 
+The web app's own browser tests can also run inside the desktop app, to find anything that works only in
+a browser. Set up the database, the fixture and the web build as the `web-tests` job of
+`desktop-installers.yml` does, then:
+
+VI: Bộ test trình duyệt của web cũng chạy được bên trong app desktop, để tìm chỗ nào chỉ chạy đúng trong
+trình duyệt. Chuẩn bị database, dữ liệu mẫu và bản build web như job `web-tests` trong
+`desktop-installers.yml`, rồi:
+
+```bash
+pnpm --filter @flowie/web exec playwright test --config ../desktop/e2e/playwright.config.ts
+```
+
 ## Installers / Bộ cài
 
 Run the `desktop-installers` workflow by hand. It builds the Windows and macOS installers on clean
