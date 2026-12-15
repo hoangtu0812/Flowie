@@ -511,6 +511,7 @@ export function IssueSubIssues({
                   ...bug,
                   workspaceId,
                   teamId,
+                  projectId: issue.project?.id,
                   parentIssueId: issueId,
                   title: title.trim(),
                   description:

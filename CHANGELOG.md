@@ -59,6 +59,12 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- A sub-issue created from the "New sub-issue" pop-up now joins its parent's project; before, it had no project and was missing from the project's issue list. Sub-issues already created that way are not changed. Rebuild `web` only. (DTD-1140)
+  VI: Sub-issue tạo từ pop-up "New sub-issue" giờ nằm trong dự án của issue cha; trước đây nó không có dự án nên không hiện trong danh sách issue của dự án. Các sub-issue đã tạo như vậy không bị đổi. Chỉ cần build lại `web`. (DTD-1140)
+- Changing the Timeline zoom keeps the date in view instead of jumping to another year, so a copied link opens on the right date. This covers the project Timeline and the sub-issue Timeline. Rebuild `web` only. (DTD-1622)
+  VI: Đổi mức zoom của Timeline giữ nguyên ngày đang xem thay vì nhảy sang năm khác, nên link copy mở đúng ngày. Áp dụng cho Timeline dự án và Timeline sub-issue. Chỉ cần build lại `web`. (DTD-1622)
+- The Epic frame around a four-digit issue ID is no longer cut off in the issue list. Rebuild `web` only. (DTD-1620)
+  VI: Khung Epic quanh mã issue bốn chữ số không còn bị cắt trong danh sách issue. Chỉ cần build lại `web`. (DTD-1620)
 - Docs: a Draft linked to the project but filed outside its tree ("Linked to this project") can now be deleted from its row menu, and any Draft can be deleted from the document view and the document page, after a confirmation. Deleting archives the document as before (restorable from the Archive center). Rebuild `web` only. (DTD-1081)
   VI: Docs: bản nháp liên kết với dự án nhưng nằm ngoài cây của dự án ("Linked to this project") giờ xóa được từ menu của dòng, và mọi bản nháp xóa được từ khung xem và trang tài liệu, sau khi xác nhận. Xóa vẫn là lưu trữ tài liệu (khôi phục được ở Archive center). Chỉ cần build lại `web`. (DTD-1081)
 - Status icons now look the same everywhere: the Create issue pop-up and the sub-issue list (rows and status menu) use the same icon per status as the issue Properties panel, matched by status name instead of by category. Rebuild `web` only. (DTD-1233)
