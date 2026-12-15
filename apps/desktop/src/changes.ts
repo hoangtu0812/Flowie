@@ -1,7 +1,7 @@
 import { exec, execFile } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, open, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { personPath } from './agents';
 import { BASE, checkBranch, git, Problem, remoteName, runGit } from './git';
@@ -51,10 +51,10 @@ export async function changes(path: string, usualBase: string, all: boolean) {
    const { branch, base, start } = await startOf(path, usualBase);
    const from = await revision(path, usualBase, all);
    const published = `refs/remotes/origin/${branch}`;
-   const [tracked, untracked, subjects, isPublished] = await Promise.all([
+   const [tracked, untracked, commits, isPublished] = await Promise.all([
       git(path, 'diff', '--raw', '--numstat', '--no-renames', '--no-ext-diff', '-z', from),
       git(path, 'ls-files', '--others', '--exclude-standard', '-z'),
-      start ? git(path, 'log', '--format=%s', '--max-count=50', `${start}..HEAD`) : '',
+      start ? git(path, 'log', '--format=%h %s', '--max-count=50', `${start}..HEAD`) : '',
       git(path, 'rev-parse', '--verify', '--quiet', published).then(
          () => true,
          () => false
@@ -67,11 +67,64 @@ export async function changes(path: string, usualBase: string, all: boolean) {
       branch,
       base,
       files,
-      subjects: subjects.split('\n').filter(Boolean),
+      commits: commits
+         .split('\n')
+         .filter(Boolean)
+         .map((line) => ({ hash: line.split(' ')[0], subject: line.replace(/^\S+ /, '') })),
       unpushed: Number(await git(path, 'rev-list', '--count', 'HEAD', ...known)),
       isPublished,
    };
 }
+
+// How much a workspace has changed since it left its base.
+// VI: Workspace đã thay đổi bao nhiêu kể từ khi tách khỏi nhánh gốc.
+export async function summary(path: string, usualBase: string) {
+   const { start } = await startOf(path, usualBase);
+   const text = await git(path, 'diff', '--shortstat', '--no-ext-diff', start || 'HEAD');
+   const count = (what: string) => Number(new RegExp(`(\\d+) ${what}`).exec(text)?.[1] ?? 0);
+   const untracked = await git(path, 'ls-files', '--others', '--exclude-standard', '-z');
+   return {
+      added: count('insertion'),
+      removed: count('deletion'),
+      untracked: untracked.split('\0').filter(Boolean).length,
+   };
+}
+
+export async function listFiles(path: string) {
+   const text = await git(path, 'ls-files', '--cached', '--others', '--exclude-standard', '-z');
+   return [...new Set(text.split('\0').filter(Boolean))].sort();
+}
+
+// Only to read. A link that leads out of the workspace is not followed.
+// VI: Chỉ để xem. Không đi theo link trỏ ra ngoài workspace.
+export async function readFile(path: string, _base: string, name: string): Promise<Diff> {
+   const file = await realpath(join(path, name)).catch(() => {
+      throw new Problem('File này không còn nữa.', 'This file is gone.');
+   });
+   if (!file.startsWith((await realpath(path)) + sep)) {
+      throw new Problem('File này nằm ngoài workspace.', 'This file is outside the workspace.');
+   }
+   const handle = await open(file);
+   try {
+      const { size } = await handle.stat();
+      const { buffer, bytesRead } = await handle.read(
+         Buffer.alloc(Math.min(size, MOST_TEXT) || 1),
+         0
+      );
+      const content = buffer.subarray(0, bytesRead);
+      if (content.includes(0)) return { lines: [], cut: false, binary: true };
+      const lines = content.toString('utf8').split(/\r?\n/);
+      const short = shorten(lines);
+      return { ...short, cut: short.cut || size > MOST_TEXT, binary: false };
+   } finally {
+      await handle.close();
+   }
+}
+
+const shorten = (lines: string[]) => ({
+   lines: lines.slice(0, MOST_LINES).map((line) => line.slice(0, MOST_COLUMNS)),
+   cut: lines.length > MOST_LINES || lines.some((line) => line.length > MOST_COLUMNS),
+});
 
 // Git lists each file with its status first, and then each file with its line counts.
 // VI: Git liệt kê từng file kèm trạng thái trước, rồi tới từng file kèm số dòng.
@@ -114,11 +167,8 @@ export async function fileDiff(
    const lines = text.split('\n');
    const first = lines.findIndex((line) => line.startsWith('@@'));
    const body = first < 0 ? [] : lines.slice(first);
-   return {
-      lines: body.slice(0, MOST_LINES).map((line) => line.slice(0, MOST_COLUMNS)),
-      cut: cut || body.length > MOST_LINES || body.some((line) => line.length > MOST_COLUMNS),
-      binary: first < 0 && /^Binary files /m.test(text),
-   };
+   const short = shorten(body);
+   return { ...short, cut: cut || short.cut, binary: first < 0 && /^Binary files /m.test(text) };
 }
 
 // Only what was chosen, even when an agent has already staged something else.
@@ -166,8 +216,8 @@ async function placeFor(path: string) {
    const place = placeOf(await git(path, 'remote', 'get-url', 'origin'));
    if (place) return place;
    throw new Problem(
-      'App chỉ tạo được pull request trên GitHub và Azure DevOps.',
-      'The app can open pull requests on GitHub and Azure DevOps only.'
+      'App chỉ làm được với pull request trên GitHub và Azure DevOps.',
+      'The app works with pull requests on GitHub and Azure DevOps only.'
    );
 }
 
@@ -250,6 +300,51 @@ export async function findPullRequest(path: string) {
    await checkBranch(path, branch);
    const which = `--source-branch "${branch}" --status active --query "[0].pullRequestId"`;
    return azureLink(place, await az(`list ${which}`, place));
+}
+
+type Check = Record<string, string | undefined>;
+export type PullRequest = {
+   url: string;
+   title?: string;
+   state?: string;
+   checks?: { name: string; result: 'passed' | 'failed' | 'running' | 'skipped'; link: string }[];
+};
+
+// GitHub answers with two kinds: jobs of Actions, and states other services report.
+// VI: GitHub trả về hai loại: job của Actions, và trạng thái do dịch vụ khác báo.
+function readCheck(check: Check) {
+   const ended = check.state ?? (check.status === 'COMPLETED' ? check.conclusion : undefined);
+   const result =
+      ended === 'SUCCESS' || ended === 'NEUTRAL'
+         ? 'passed'
+         : ended === 'SKIPPED'
+           ? 'skipped'
+           : !ended || ended === 'PENDING' || ended === 'EXPECTED'
+             ? 'running'
+             : 'failed';
+   const name = [check.workflowName, check.name ?? check.context].filter(Boolean).join(' · ');
+   return { name, result, link: check.detailsUrl ?? check.targetUrl ?? '' } as const;
+}
+
+// The newest pull request of this branch, merged and closed ones too, with its checks.
+// VI: Pull request mới nhất của nhánh này, kể cả đã merge hay đã đóng, kèm các bước kiểm tra.
+export async function readPullRequest(path: string): Promise<PullRequest | undefined> {
+   const [branch, place] = [await branchOf(path), await placeFor(path)];
+   if (!('github' in place)) {
+      const url = await findPullRequest(path);
+      return url ? { url } : undefined;
+   }
+   const which = ['--repo', place.github, '--head', branch, '--state', 'all', '--limit', '1'];
+   const fields = 'url,title,state,isDraft,statusCheckRollup';
+   const [found] = JSON.parse(await gh(['pr', 'list', ...which, '--json', fields]));
+   if (!found) return;
+   const { url, title, state, isDraft, statusCheckRollup } = found;
+   return {
+      url,
+      title,
+      state: isDraft && state === 'OPEN' ? 'DRAFT' : state,
+      checks: (statusCheckRollup ?? []).map(readCheck),
+   };
 }
 
 export async function createPullRequest(path: string, { title, body, base }: Request) {

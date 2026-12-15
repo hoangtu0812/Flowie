@@ -26,6 +26,7 @@ import {
    opensOutside,
 } from './addresses';
 import { openFindBar } from './find';
+import { readTasks } from './tasks';
 import { cancelRestart, versionItems, watchUpdates } from './updates';
 import {
    attachWorkspace,
@@ -35,7 +36,9 @@ import {
    openWorkspace,
    setSignedIn,
    setTheme,
+   showFlowie,
    toggleWorkspace,
+   workspaceIsOpen,
 } from './workspace';
 
 // Installed copies always open the real server: an environment variable on someone's machine must
@@ -91,7 +94,9 @@ function openLink(link = '') {
       return;
    }
    showMainWindow();
-   if (url) mainPage.loadURL(url).catch(() => {});
+   if (!url) return;
+   showFlowie();
+   mainPage.loadURL(url).catch(() => {});
 }
 
 // Windows passes the link as an argument; macOS sends an event.
@@ -278,7 +283,11 @@ function openMainWindow() {
    mainWindow = window;
    mainPage = contents;
    window.contentView.addChildView(view);
-   attachWorkspace(window, view, { showWindow: showMainWindow, openLink: openFromTerminal });
+   attachWorkspace(window, view, {
+      showWindow: showMainWindow,
+      openLink: openFromTerminal,
+      tasks: readTasks(FLOWIE, () => contents.getURL()),
+   });
 
    // Closing only hides the window, so notifications keep arriving. To quit, the page is asked to
    // close first, so it can warn about unsaved changes, because BaseWindow does not own it.
@@ -328,7 +337,10 @@ function buildMenu() {
       (_item: unknown, window?: BaseWindow) => {
          const view = window?.contentView.children[0];
          if (window instanceof BrowserWindow) act(window.webContents, window);
-         else if (window && view instanceof WebContentsView) act(view.webContents, window);
+         // Not on a page nobody sees. VI: Không tác động vào trang đang không hiện.
+         else if (window && view instanceof WebContentsView && !workspaceIsOpen()) {
+            act(view.webContents, window);
+         }
       };
    const mac = process.platform === 'darwin';
    return Menu.buildFromTemplate([
@@ -417,8 +429,9 @@ if (app.requestSingleInstanceLock()) {
    ipcMain.on('show', (event) => {
       if (!isFromFlowie(event)) return;
       const child = childWindow(event.sender);
-      if (child) child.show();
-      else showMainWindow();
+      if (child) return child.show();
+      showMainWindow();
+      showFlowie();
    });
    app.on('web-contents-created', (_event, contents) =>
       isPane(contents) ? lockPane(contents) : guardPage(contents)

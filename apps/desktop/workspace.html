@@ -29,41 +29,86 @@
             display: none;
          }
          body {
+            display: flex;
             height: 100vh;
             margin: 0;
             overflow: hidden;
-            border-left: 1px solid var(--border);
             background: var(--container);
             color: var(--foreground);
-            box-sizing: border-box;
          }
-         #divider {
-            position: fixed;
-            inset: 0 auto 0 0;
-            width: 6px;
+         [hidden] {
+            display: none !important;
+         }
+         aside {
+            display: flex;
+            flex: none;
+            flex-direction: column;
+            min-height: 0;
+            box-sizing: border-box;
+            background: color-mix(in srgb, var(--foreground) 3%, var(--container));
+         }
+         main {
+            display: flex;
+            flex: 1;
+            flex-direction: column;
+            min-width: 240px;
+         }
+         #projects {
+            gap: 2px;
+            padding: 10px 8px;
+            overflow: auto;
+         }
+         #side {
+            max-width: 50vw;
+         }
+         .panel {
+            flex: 1;
+            min-height: 0;
+            overflow: auto;
+            padding: 12px;
+         }
+         [aria-busy='true'] {
+            opacity: 0.6;
+            cursor: progress;
+         }
+         .divider {
+            position: relative;
+            flex: none;
+            width: 1px;
+            background: var(--border);
             cursor: col-resize;
             touch-action: none;
          }
-         #divider:hover,
-         #divider:focus-visible {
-            outline: 0;
-            background: var(--ring);
+         [data-direction='column'] > .divider {
+            width: auto;
+            height: 1px;
+            cursor: row-resize;
          }
-         header {
-            display: flex;
-            align-items: center;
-            gap: 4px;
-            padding: 8px 8px 8px 16px;
-            border-bottom: 1px solid var(--border);
+         /* Wider to the mouse than to the eye. VI: Với chuột thì rộng hơn so với mắt thấy. */
+         .divider::after {
+            position: absolute;
+            z-index: 1;
+            inset: -3px;
+            content: '';
+         }
+         .divider:is(:hover, :focus-visible)::after {
+            background: var(--ring);
+            opacity: 0.5;
+         }
+         .divider:has(+ #side[hidden]) {
+            display: none;
+         }
+         .divider:focus-visible {
+            outline: 0;
          }
          h1,
          h2 {
-            flex: 1;
             margin: 0;
-            font-size: 13px;
+            font-size: 20px;
             font-weight: 600;
          }
          h2 {
+            flex: 1;
             color: var(--muted-foreground);
             font-size: 12px;
          }
@@ -72,6 +117,7 @@
          textarea,
          select {
             box-sizing: border-box;
+            min-width: 0;
             height: 28px;
             border: 1px solid var(--border);
             border-radius: 6px;
@@ -80,53 +126,78 @@
             color: inherit;
             font: inherit;
          }
+         select {
+            background: var(--container);
+         }
+         button {
+            white-space: nowrap;
+         }
          button.icon {
-            width: 28px;
+            flex: none;
+            width: 24px;
+            height: 24px;
             border-color: transparent;
             padding: 0;
+            color: var(--muted-foreground);
+            font-size: 15px;
+            line-height: 1;
          }
          button.main {
             border-color: var(--foreground);
             background: var(--foreground);
             color: var(--container);
          }
-         button:not(.main):hover {
+         button:not(.main):hover,
+         summary:hover {
             background: var(--accent);
          }
          button:disabled {
             opacity: 0.5;
          }
-         button[aria-pressed='true'] {
+         button:is([aria-pressed='true'], [aria-current='true']) {
             background: var(--accent);
+         }
+         .choices button,
+         .entry {
+            border-color: transparent;
+         }
+         .entry {
+            display: flex;
+            flex: none;
+            align-items: center;
+            gap: 8px;
+            padding: 0 8px;
+            text-align: left;
+         }
+         .entry span:first-child {
+            flex: 1;
+         }
+         kbd,
+         code,
+         .hint {
+            color: var(--muted-foreground);
+            font-size: 12px;
+         }
+         kbd {
+            font-family: inherit;
+         }
+         code {
+            font-family: ui-monospace, Menlo, Consolas, monospace;
          }
          textarea {
             height: auto;
             padding: 6px 10px;
             resize: vertical;
          }
-         input[type='checkbox'] {
+         input:is([type='checkbox'], [type='radio']) {
             flex: none;
             width: 14px;
             height: 14px;
             margin: 0;
          }
-         :is(button, input, textarea, select):focus-visible {
+         :is(button, input, textarea, select, summary):focus-visible {
             outline: 2px solid var(--ring);
-            outline-offset: 1px;
-         }
-         main,
-         #changes {
-            height: calc(100vh - 45px);
-            overflow: auto;
-            box-sizing: border-box;
-            padding: 16px;
-         }
-         :is(main, #changes)[aria-busy='true'] {
-            opacity: 0.6;
-            cursor: progress;
-         }
-         [hidden] {
-            display: none !important;
+            outline-offset: -1px;
          }
          p {
             margin: 4px 0;
@@ -140,146 +211,311 @@
             font-size: 12px;
             white-space: nowrap;
          }
-         #terminal {
-            display: flex;
-            flex-direction: column;
-            height: calc(100vh - 45px);
-         }
-         #missing {
-            border-bottom: 1px solid var(--border);
-            padding: 8px 16px;
-            background: var(--accent);
-         }
-         #missing p {
-            margin: 0;
-            color: inherit;
-         }
-         #screens {
-            flex: 1;
-            min-height: 0;
-            padding: 8px 4px 8px 12px;
-         }
-         #screens > div {
-            height: 100%;
-            background: var(--container);
-            /* Not drawn: the terminal takes its selection colour from here.
-            VI: Không được vẽ ra: terminal lấy màu phần đang chọn từ đây. */
-            outline-color: color-mix(in srgb, var(--ring) 35%, var(--container));
-         }
-         #empty {
-            max-width: 40ch;
-            margin: 15vh auto 0;
-            text-align: center;
-         }
-         #empty button {
-            margin-top: 12px;
-         }
          .problem {
-            margin: 0 0 16px;
-            border: 1px solid var(--border);
+            display: flex;
+            align-items: start;
+            gap: 8px;
+            margin: 8px;
+            border: 1px solid light-dark(#cf222e, #f85149);
             border-radius: 6px;
-            padding: 8px 12px;
-            color: var(--foreground);
+            padding: 6px 6px 6px 12px;
+         }
+         .problem span {
+            flex: 1;
+            min-width: 0;
             white-space: pre-wrap;
             overflow-wrap: anywhere;
-         }
-         form {
-            display: grid;
-            gap: 10px;
-            margin-bottom: 20px;
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            padding: 12px;
-         }
-         label {
-            display: grid;
-            gap: 4px;
          }
          .row {
             display: flex;
             align-items: center;
             gap: 8px;
          }
+         .wrap {
+            flex-wrap: wrap;
+         }
+         form,
+         label {
+            display: grid;
+            gap: 8px;
+            min-width: 0;
+         }
+         label {
+            gap: 4px;
+         }
          ul {
-            margin: 4px 0 20px;
+            margin: 0;
             padding: 0;
             list-style: none;
          }
-         li {
-            display: flex;
-            align-items: center;
-            gap: 4px;
-            border-radius: 6px;
-            padding: 6px 4px 6px 8px;
+         .dot {
+            display: inline-block;
+            flex: none;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: color-mix(in srgb, var(--muted-foreground) 50%, transparent);
          }
-         li[aria-current='true'] {
+         .dot:is([data-state='blocked'], [data-state='turn']) {
+            background: #e5a50a;
+         }
+         .dot:is([data-state='working'], [data-state='running']) {
+            background: #3b82f6;
+         }
+         .dot:is([data-state='done'], [data-state='passed']) {
+            background: #2da44e;
+         }
+         .dot:is([data-state='error'], [data-state='failed']) {
+            background: #e5484d;
+         }
+
+         /* Projects and their workspaces. VI: Dự án và các workspace. */
+         #projects > .row {
+            margin-top: 12px;
+            padding: 0 2px 0 8px;
+         }
+         #tree details,
+         .workspace {
+            position: relative;
+            border-radius: 6px;
+         }
+         #tree details > .actions,
+         .workspace > .actions {
+            position: absolute;
+            top: 4px;
+            right: 4px;
+            border-radius: 6px;
+            background: var(--container);
+            opacity: 0;
+         }
+         #tree details > .actions {
+            top: 2px;
+            background: none;
+         }
+         .workspace:hover > .actions,
+         .actions:focus-within,
+         #tree details:hover > .actions {
+            opacity: 1;
+         }
+         summary {
+            overflow: hidden;
+            border-radius: 6px;
+            padding: 4px 8px;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+         }
+         .workspace {
+            margin: 2px 0;
+            padding-bottom: 2px;
+         }
+         .workspace[aria-current='true'] {
             background: var(--accent);
          }
-         li div {
-            flex: 1;
-            min-width: 0;
-         }
-         li.workspace {
-            flex-wrap: wrap;
-         }
-         li.workspace .row {
-            flex-basis: 100%;
-            flex-wrap: wrap;
-         }
-         #changes > .row {
-            flex-wrap: wrap;
-            margin-bottom: 8px;
-         }
-         #changes label.row {
-            padding: 4px 8px;
-         }
-         #files li {
-            flex-wrap: wrap;
-            padding: 0 8px;
-         }
-         #files button {
+         .card,
+         .terminal-item {
             display: flex;
-            flex: 1;
-            gap: 8px;
             align-items: center;
-            min-width: 0;
+            gap: 8px;
+            width: 100%;
             border-color: transparent;
-            padding: 0 4px;
             text-align: left;
          }
-         #files button [data-name='name'] {
+         .card {
+            align-items: start;
+            height: auto;
+            padding: 5px 8px;
+         }
+         .card .dot {
+            margin-top: 6px;
+         }
+         .names {
+            display: grid;
             flex: 1;
             min-width: 0;
+         }
+         .names > * {
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
          }
-         #files .diff {
-            flex-basis: 100%;
-            max-height: 60vh;
-            margin: 4px 0 12px;
-            overflow: auto;
-            border: 1px solid var(--border);
+         .names strong {
+            font-weight: 500;
+         }
+         .terminal-item {
+            height: 24px;
+            padding: 0 8px 0 24px;
+            font-size: 12px;
+         }
+         .terminal-item .hint {
+            margin-left: auto;
+         }
+
+         /* Tabs and splits. VI: Tab và các khung chia. */
+         #places,
+         .split,
+         .group {
+            display: flex;
+            flex: 1 1 0;
+            min-width: 0;
+            min-height: 0;
+         }
+         #places:not(:has(> :not([hidden]))) {
+            display: none;
+         }
+         .split[data-direction='column'],
+         .group {
+            flex-direction: column;
+         }
+         .tabs {
+            display: flex;
+            flex: none;
+            align-items: center;
+            gap: 2px;
+            height: 36px;
+            border-bottom: 1px solid var(--border);
+            padding-right: 6px;
+            background: color-mix(in srgb, var(--foreground) 3%, var(--container));
+         }
+         .handles {
+            display: flex;
+            height: 100%;
+            overflow: auto hidden;
+            scrollbar-width: none;
+         }
+         .tab {
+            display: flex;
+            flex: none;
+            align-items: center;
+            border-right: 1px solid var(--border);
+            padding-right: 6px;
+            color: var(--muted-foreground);
+         }
+         .tab[aria-current='true'] {
+            background: var(--container);
+            color: var(--foreground);
+         }
+         .tab button:first-child {
+            height: 100%;
+            border: 0;
+            border-radius: 0;
+            padding: 0 4px 0 12px;
+            background: none;
+         }
+         .tab .dot {
+            margin-right: 8px;
+         }
+         .add::before {
+            content: '+';
+         }
+         .split-right {
+            margin-left: auto;
+         }
+         .split-right::before,
+         .split-down::before {
+            display: block;
+            width: 12px;
+            height: 10px;
+            margin: auto;
+            border: 1px solid currentColor;
+            border-radius: 2px;
+            background: linear-gradient(currentColor, currentColor) center / 1px 100% no-repeat;
+            content: '';
+         }
+         .split-down::before {
+            background-size: 100% 1px;
+         }
+         .launch {
+            display: grid;
+            flex: 1;
+            place-content: center;
+            justify-items: center;
+            gap: 12px;
+            padding: 16px;
+            text-align: center;
+         }
+         .launch .row {
+            flex-wrap: wrap;
+            justify-content: center;
+         }
+         .leave {
+            border-color: transparent;
+            color: var(--muted-foreground);
+         }
+         .place:not(:has(.divider)) .leave {
+            display: none;
+         }
+         .shell {
+            display: flex;
+            flex: 1;
+            flex-direction: column;
+            min-height: 0;
+            padding: 8px 4px 4px 10px;
+         }
+         .missing {
+            margin: 0 0 8px;
             border-radius: 6px;
-         }
-         #files .diff p {
             padding: 8px 12px;
-            white-space: normal;
+            background: var(--accent);
+            color: inherit;
          }
-         pre {
+         .screen {
+            flex: 1;
+            min-height: 0;
+            background: var(--container);
+            /* Not drawn: the terminal takes its selection colour from here.
+            VI: Không được vẽ ra: terminal lấy màu phần đang chọn từ đây. */
+            outline-color: color-mix(in srgb, var(--ring) 35%, var(--container));
+         }
+
+         /* Files and diffs. VI: File và diff. */
+         .code {
+            container-type: inline-size;
+            flex: 1;
+            min-height: 0;
+            overflow: auto;
+            outline: 0;
+         }
+         .code > p {
+            padding: 8px 12px;
+         }
+         .lines {
             width: max-content;
             min-width: 100%;
-            margin: 0;
+            padding: 8px 0;
+            tab-size: 4;
+         }
+         .line {
+            display: flex;
+         }
+         .line code {
+            flex: 1;
+            padding-right: 12px;
+            color: inherit;
+            line-height: 20px;
+            white-space: pre;
+         }
+         .line > :first-child {
+            position: sticky;
+            box-sizing: border-box;
+            left: 0;
+            flex: none;
+            width: 52px;
+            height: 20px;
+            border: 0;
+            border-radius: 0;
+            padding: 0 12px 0 0;
+            background: var(--container);
+            color: var(--muted-foreground);
             font:
-               12px/1.5 ui-monospace,
+               11px/20px ui-monospace,
                Menlo,
                Consolas,
                monospace;
-            tab-size: 4;
+            text-align: right;
          }
-         pre span {
-            display: block;
-            padding: 0 12px;
+         .line button:is(:hover, :focus-visible) {
+            background: var(--ring);
+            color: var(--container);
          }
          .added {
             color: light-dark(#116329, #7ee787);
@@ -287,23 +523,236 @@
          .removed {
             color: light-dark(#a40e26, #ffa198);
          }
-         .place {
+         .line.added {
+            background: light-dark(#dafbe1, #12361f);
+            color: inherit;
+         }
+         .line.removed {
+            background: light-dark(#ffebe9, #43191c);
+            color: inherit;
+         }
+         .line.place {
+            background: var(--accent);
             color: var(--muted-foreground);
          }
-         pre .added {
-            background: light-dark(#dafbe1, #12361f);
+         .note {
+            position: sticky;
+            left: 60px;
+            box-sizing: border-box;
+            width: min(480px, 100cqw - 80px);
+            margin: 8px 0 8px 60px;
+            border: 1px solid var(--ring);
+            border-radius: 8px;
+            padding: 10px 12px;
+            background: var(--accent);
          }
-         pre .removed {
-            background: light-dark(#ffebe9, #43191c);
+
+         /* The right side. VI: Cột bên phải. */
+         .choices {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+         }
+         #side > .choices {
+            flex: none;
+            height: 36px;
+            border-bottom: 1px solid var(--border);
+            padding: 0 8px;
+         }
+         #side .choices + .problem {
+            margin: 8px 0;
+         }
+         #changes > * {
+            margin-bottom: 10px;
+         }
+         #files-list li,
+         #changes li,
+         #checks li {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 1px 0;
+         }
+         #changes li button,
+         #checks li button,
+         #files button {
+            display: flex;
+            flex: 1;
+            align-items: center;
+            gap: 8px;
+            overflow: hidden;
+            border-color: transparent;
+            padding: 0 6px;
+            text-align: left;
+         }
+         #changes [data-name='name'],
+         #changes li p,
+         #checks li span:nth-child(2) {
+            flex: 1;
+            min-width: 0;
+            margin: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+         }
+         #changes li p {
+            color: inherit;
+         }
+         #task p {
+            flex: 1;
          }
          #publish p {
-            flex: 1;
-            min-width: 16ch;
             margin: 0;
             overflow-wrap: anywhere;
          }
-         li p {
+         #commit .main {
+            flex: 1;
+         }
+         #files button {
+            width: 100%;
+            height: 24px;
+         }
+         #files details > :not(summary) {
+            margin-left: 14px;
+         }
+         #files input {
+            width: 100%;
+            margin-bottom: 8px;
+         }
+         #files summary {
+            padding: 2px 6px;
+         }
+         #checks strong {
+            flex: 1;
+            overflow-wrap: anywhere;
+         }
+         #pull > * {
+            margin-bottom: 10px;
+         }
+
+         /* Tasks. VI: Danh sách task. */
+         #tasks {
+            display: flex;
+            flex: 1;
+            flex-direction: column;
+            gap: 12px;
+            min-height: 0;
+            padding: 20px 24px;
+         }
+         #find-task {
+            flex: 1;
+            min-width: 120px;
+            height: 32px;
+         }
+         #task-list {
+            min-height: 0;
+            overflow: auto;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+         }
+         #task-list:empty {
+            display: none;
+         }
+         #task-list li {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 8px 12px;
+         }
+         #task-list li + li {
+            border-top: 1px solid var(--border);
+         }
+         #task-list li:hover {
+            background: color-mix(in srgb, var(--accent) 50%, transparent);
+         }
+         #task-list code {
+            min-width: 72px;
+         }
+         #task-list .title {
+            overflow: hidden;
+            border-color: transparent;
+            padding: 0 4px;
+            text-overflow: ellipsis;
+         }
+         #task-list .title:hover {
+            background: none;
+            text-decoration: underline;
+         }
+         #task-list .hint {
+            margin-left: auto;
+            white-space: nowrap;
+         }
+
+         dialog {
+            width: min(520px, 90vw);
+            box-sizing: border-box;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 20px;
+            background: var(--container);
+            color: inherit;
+            box-shadow: 0 16px 48px rgb(0 0 0 / 35%);
+         }
+         dialog::backdrop {
+            background: rgb(0 0 0 / 45%);
+         }
+         #create form {
+            gap: 14px;
+         }
+         #create .pair {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+         }
+         #create :is(input:not([type='radio']), select) {
+            width: 100%;
+            height: 32px;
+         }
+         #create .problem {
             margin: 0;
+         }
+         #create details {
+            color: var(--muted-foreground);
+         }
+         #create summary {
+            padding: 2px 4px;
+         }
+         #create details label {
+            margin-top: 8px;
+         }
+         .end {
+            justify-content: end;
+         }
+         .choices label {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin-right: 12px;
+         }
+         #quick {
+            margin-top: 15vh;
+            padding: 8px;
+         }
+         #quick input {
+            width: 100%;
+            height: 36px;
+         }
+         #jumps {
+            max-height: 50vh;
+            margin-top: 8px;
+            overflow: auto;
+         }
+         #jumps li {
+            display: flex;
+            gap: 12px;
+            border-radius: 6px;
+            padding: 6px 10px;
+         }
+         #jumps li[aria-selected='true'] {
+            background: var(--accent);
+         }
+         #jumps span:first-child {
+            flex: 1;
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
@@ -311,25 +760,28 @@
       </style>
    </head>
    <body>
-      <header>
-         <button class="icon" id="back" data-vi="Về danh sách" data-en="Back to the list" hidden>
-            ‹
+      <aside id="projects">
+         <button class="entry" id="close">
+            <span><span lang="vi">← Về Flowie</span><span lang="en">← Back to Flowie</span></span>
          </button>
-         <h1>AI Workspace</h1>
-         <span class="tag" id="status" role="status"></span>
-         <button id="see-changes" hidden>
-            <span lang="vi">Thay đổi</span><span lang="en">Changes</span>
+         <button class="entry" id="show-quick">
+            <span><span lang="vi">Tìm nhanh</span><span lang="en">Quick search</span></span>
+            <kbd id="quick-key"></kbd>
          </button>
-         <button id="see-terminal" hidden>Terminal</button>
-         <button id="stop" hidden><span lang="vi">Dừng</span><span lang="en">Stop</span></button>
-         <button class="icon" id="new" data-vi="Workspace mới" data-en="New workspace">＋</button>
-         <button class="icon" id="close" data-vi="Đóng" data-en="Close">✕</button>
-      </header>
-      <main>
-         <div class="problem" id="problem" role="alert" hidden></div>
-         <div id="empty" hidden>
-            <strong lang="vi">Chưa có repository nào</strong>
-            <strong lang="en">No repository yet</strong>
+         <button class="entry" id="show-tasks">
+            <span><span lang="vi">Task của tôi</span><span lang="en">My tasks</span></span>
+            <span class="hint" id="task-count"></span>
+         </button>
+         <div class="row">
+            <h2><span lang="vi">Dự án trên máy này</span><span lang="en">Projects here</span></h2>
+            <button
+               class="icon add"
+               data-add-repository
+               data-vi="Thêm dự án"
+               data-en="Add a project"
+            ></button>
+         </div>
+         <div id="no-repositories" hidden>
             <p lang="vi">
                Thêm thư mục code trên máy này để mở task thành một workspace: một thư mục và một
                nhánh riêng, không đụng tới thư mục bạn đang làm.
@@ -338,14 +790,236 @@
                Add a code folder on this computer to open a task as a workspace: a folder and a
                branch of its own, away from the folder you work in.
             </p>
-            <button class="main" data-act="add-repository">
-               <span lang="vi">Thêm repository</span><span lang="en">Add a repository</span>
+            <button data-add-repository>
+               <span lang="vi">Thêm dự án</span><span lang="en">Add a project</span>
             </button>
          </div>
-         <form hidden>
-            <strong lang="vi">Tạo workspace</strong>
-            <strong lang="en">New workspace</strong>
-            <label>
+         <div id="tree"></div>
+      </aside>
+      <div
+         class="divider"
+         id="projects-divider"
+         data-vi="Độ rộng cột dự án"
+         data-en="Width of the projects"
+      ></div>
+      <main>
+         <div class="problem" id="problem" role="alert" hidden></div>
+         <section id="tasks">
+            <h1><span lang="vi">Task của tôi</span><span lang="en">My tasks</span></h1>
+            <div class="row wrap">
+               <div class="choices">
+                  <button data-tasks="mine">
+                     <span lang="vi">Được giao</span><span lang="en">Assigned</span>
+                  </button>
+                  <button data-tasks="project">
+                     <span lang="vi">Dự án</span><span lang="en">Project</span>
+                  </button>
+                  <button data-tasks="open">
+                     <span lang="vi">Đã có workspace</span><span lang="en">With a workspace</span>
+                  </button>
+               </div>
+               <select id="project" aria-label="Project" hidden></select>
+               <input
+                  id="find-task"
+                  type="search"
+                  data-vi="Tìm task Flowie…"
+                  data-en="Search Flowie tasks…"
+               />
+            </div>
+            <div class="problem" id="tasks-problem" role="alert" hidden></div>
+            <ul id="task-list"></ul>
+            <p id="no-tasks" hidden>
+               <span lang="vi">Không có task nào.</span><span lang="en">There are no tasks.</span>
+            </p>
+            <p id="more-tasks" hidden>
+               <span lang="vi">Đang hiện</span><span lang="en">Showing</span>
+               <span id="shown-tasks"></span>. <span lang="vi">Gõ vào ô tìm để thấy task khác.</span
+               ><span lang="en">Search to see others.</span>
+            </p>
+         </section>
+         <div id="places"></div>
+      </main>
+      <div
+         class="divider"
+         id="side-divider"
+         data-vi="Độ rộng cột phải"
+         data-en="Width of the right side"
+      ></div>
+      <aside id="side" hidden>
+         <div class="choices">
+            <button data-side="files">File</button>
+            <button data-side="changes">Git</button>
+            <button data-side="checks">
+               <span lang="vi">Kiểm tra</span><span lang="en">Checks</span>
+            </button>
+         </div>
+         <section class="panel" id="files" hidden>
+            <input id="find-file" type="search" data-vi="Tìm file…" data-en="Find a file…" />
+            <div class="problem" id="files-problem" role="alert" hidden></div>
+            <div id="tree-files"></div>
+         </section>
+         <section class="panel" id="changes" hidden>
+            <p>
+               <strong id="branch"></strong><br />
+               <span lang="vi">từ</span><span lang="en">from</span> <span id="base"></span>
+            </p>
+            <div class="choices">
+               <button data-all="false">
+                  <span lang="vi">Chưa commit</span><span lang="en">Not committed</span>
+               </button>
+               <button data-all="true">
+                  <span lang="vi">So với</span><span lang="en">Against</span>
+                  <span data-name="base"></span>
+               </button>
+               <button class="icon" id="reload" data-vi="Tải lại" data-en="Reload">↻</button>
+            </div>
+            <div class="problem" id="changes-problem" role="alert" hidden></div>
+            <h2>
+               <span lang="vi">Thay đổi</span><span lang="en">Changes</span> ·
+               <span id="change-count"></span>
+            </h2>
+            <p id="no-changes" hidden>
+               <span lang="vi">Không có thay đổi nào.</span
+               ><span lang="en">Nothing has changed.</span>
+            </p>
+            <label class="row" id="choose-all" hidden>
+               <input type="checkbox" /><span lang="vi">Chọn tất cả</span
+               ><span lang="en">Choose all</span>
+            </label>
+            <ul id="changed"></ul>
+            <p id="more-files" hidden>
+               <span lang="vi">Chỉ hiện 500 file đầu, trong tổng số</span
+               ><span lang="en">Only the first 500 are shown, out of</span>
+               <span id="file-count"></span>
+            </p>
+            <form id="commit" hidden>
+               <label>
+                  <span lang="vi">Nội dung commit</span><span lang="en">Commit message</span>
+                  <textarea name="message" rows="2" required></textarea>
+               </label>
+               <div class="row">
+                  <button class="main" value="push">
+                     <span lang="vi">Commit và push</span
+                     ><span lang="en">Commit and push</span> (<span id="chosen"></span>)
+                  </button>
+                  <button value="commit">
+                     <span lang="vi">Chỉ commit</span><span lang="en">Commit only</span>
+                  </button>
+               </div>
+            </form>
+            <div id="commits" hidden>
+               <h2>
+                  <span lang="vi">Đã commit trên nhánh</span
+                  ><span lang="en">Committed on the branch</span>
+               </h2>
+               <ul></ul>
+            </div>
+            <div class="row wrap" id="publish" hidden>
+               <p>
+                  <span id="unpushed"></span>
+                  <span lang="vi">commit chưa push</span><span lang="en">commit(s) not pushed</span>
+               </p>
+               <button id="push">Push</button>
+               <button id="request">
+                  <span lang="vi">Tạo pull request</span><span lang="en">Create pull request</span>
+               </button>
+               <button id="open-request" hidden>
+                  <span lang="vi">Mở pull request</span><span lang="en">Open pull request</span>
+               </button>
+            </div>
+            <div id="task" class="row" hidden>
+               <p id="task-words"></p>
+               <button id="open-task">
+                  <span lang="vi">Mở task</span><span lang="en">Open task</span>
+               </button>
+            </div>
+            <form id="pull-request" hidden>
+               <strong
+                  ><span lang="vi">Tạo pull request</span
+                  ><span lang="en">New pull request</span></strong
+               >
+               <label>
+                  <span lang="vi">Tiêu đề</span><span lang="en">Title</span>
+                  <input name="title" required maxlength="250" autocomplete="off" />
+               </label>
+               <p>
+                  <span lang="vi">Giữ mã task trong tiêu đề để pull request hiện trên task:</span
+                  ><span lang="en"
+                     >Keep the task code in the title, so the pull request shows on the task:</span
+                  >
+                  <span id="request-task"></span>
+               </p>
+               <label>
+                  <span lang="vi">Nội dung</span><span lang="en">Description</span>
+                  <textarea name="body" rows="6"></textarea>
+               </label>
+               <label>
+                  <span lang="vi">Vào nhánh</span><span lang="en">Into branch</span>
+                  <input name="target" required autocomplete="off" spellcheck="false" />
+               </label>
+               <p id="left-out" hidden>
+                  <span lang="vi">Các file chưa commit ở trên sẽ không có trong pull request.</span
+                  ><span lang="en"
+                     >The uncommitted files above will not be in the pull request.</span
+                  >
+               </p>
+               <div class="row">
+                  <button class="main">
+                     <span lang="vi">Push và tạo</span><span lang="en">Push and create</span>
+                  </button>
+                  <button type="button" id="cancel-request">
+                     <span lang="vi">Huỷ</span><span lang="en">Cancel</span>
+                  </button>
+               </div>
+            </form>
+         </section>
+         <section class="panel" id="checks" hidden>
+            <div class="row">
+               <h2>Pull request</h2>
+               <button class="icon" id="reload-checks" data-vi="Tải lại" data-en="Reload">↻</button>
+            </div>
+            <div class="problem" id="checks-problem" role="alert" hidden></div>
+            <p id="no-pull" hidden>
+               <span lang="vi">Nhánh này chưa có pull request. Tạo ở mục Git.</span
+               ><span lang="en">This branch has no pull request yet. Create one under Git.</span>
+            </p>
+            <div id="pull"></div>
+         </section>
+      </aside>
+      <dialog id="create" aria-labelledby="create-title">
+         <form>
+            <strong id="create-title"
+               ><span lang="vi">Tạo workspace</span><span lang="en">New workspace</span></strong
+            >
+            <div class="problem" id="create-problem" role="alert" hidden></div>
+            <div class="pair">
+               <label>
+                  <span lang="vi">Dự án trên máy này</span><span lang="en">Project here</span>
+                  <select name="repository" required></select>
+               </label>
+               <label>
+                  <span>Agent</span>
+                  <select name="agent">
+                     <option value="claude">Claude Code</option>
+                     <option value="codex">Codex</option>
+                     <option value="">Terminal</option>
+                     <option value="none">Chỉ tạo thư mục / Folder only</option>
+                  </select>
+               </label>
+            </div>
+            <div class="choices" role="radiogroup" aria-label="From">
+               <label><input type="radio" name="from" value="task" checked />Task</label>
+               <label>
+                  <input type="radio" name="from" value="branch" /><span lang="vi"
+                     >Nhánh có sẵn</span
+                  ><span lang="en">Existing branch</span>
+               </label>
+               <label>
+                  <input type="radio" name="from" value="name" /><span lang="vi">Tên tự đặt</span
+                  ><span lang="en">Own name</span>
+               </label>
+            </div>
+            <label data-from="task">
                <span lang="vi">Mã task</span><span lang="en">Task code</span>
                <input
                   name="task"
@@ -355,234 +1029,74 @@
                   autocomplete="off"
                   spellcheck="false"
                />
+               <span class="hint" id="task-title"></span>
             </label>
-            <label>
-               <span>Repository</span>
-               <select name="repository" required></select>
+            <label data-from="branch">
+               <span lang="vi">Nhánh</span><span lang="en">Branch</span>
+               <input
+                  name="existing"
+                  required
+                  list="branches"
+                  autocomplete="off"
+                  spellcheck="false"
+               />
             </label>
-            <label>
-               <span lang="vi">Từ nhánh</span><span lang="en">From branch</span>
-               <input name="base" required autocomplete="off" spellcheck="false" />
+            <datalist id="branches"></datalist>
+            <label data-from="name">
+               <span lang="vi">Tên, không dấu và không có khoảng trắng</span
+               ><span lang="en">Name, without spaces</span>
+               <input
+                  name="name"
+                  required
+                  maxlength="60"
+                  pattern="[A-Za-z0-9][A-Za-z0-9_\-]*"
+                  autocomplete="off"
+                  spellcheck="false"
+               />
             </label>
-            <label>
-               <span lang="vi">Nhánh của workspace</span><span lang="en">Workspace branch</span>
-               <input name="branch" required autocomplete="off" spellcheck="false" />
-            </label>
-            <p lang="vi">
-               App tải nhánh gốc mới nhất rồi tạo một thư mục mới. Nhánh đã có sẵn thì được mở lại.
-            </p>
-            <p lang="en">
-               The app fetches the newest base branch, then makes a new folder. A branch that
-               already exists is opened again.
-            </p>
-            <div class="row">
-               <button class="main"><span lang="vi">Tạo</span><span lang="en">Create</span></button>
+            <details>
+               <summary></summary>
+               <label data-from="task name">
+                  <span lang="vi">Nhánh của workspace</span><span lang="en">Workspace branch</span>
+                  <input name="branch" required autocomplete="off" spellcheck="false" />
+               </label>
+               <label>
+                  <span lang="vi">Từ nhánh</span><span lang="en">From branch</span>
+                  <input name="base" required autocomplete="off" spellcheck="false" />
+               </label>
+            </details>
+            <div class="row end">
                <button type="button" id="cancel">
                   <span lang="vi">Huỷ</span><span lang="en">Cancel</span>
                </button>
-            </div>
-         </form>
-         <div id="lists" hidden>
-            <h2>Workspace</h2>
-            <p class="none" lang="vi">Chưa có workspace nào. Mở từ một task, hoặc bấm ＋ ở trên.</p>
-            <p class="none" lang="en">No workspace yet. Open one from a task, or press ＋ above.</p>
-            <ul id="workspaces"></ul>
-            <div class="row">
-               <h2>Repository</h2>
-               <button data-act="add-repository">
-                  <span lang="vi">Thêm</span><span lang="en">Add</span>
-               </button>
-            </div>
-            <ul id="repositories"></ul>
-         </div>
-      </main>
-      <section id="terminal" aria-label="Terminal" hidden>
-         <div id="missing" role="status" hidden>
-            <div data-missing="program">
-               <p lang="vi">
-                  Máy này chưa cài <span data-agent></span>. Cài xong thì mở lại terminal.
-               </p>
-               <p lang="en">
-                  <span data-agent></span> is not installed on this computer. Install it, then open
-                  the terminal again.
-               </p>
-            </div>
-            <div data-missing="sign-in">
-               <p lang="vi">
-                  <span data-agent></span> chưa đăng nhập. Chạy <code></code> trong terminal này và
-                  làm theo hướng dẫn.
-               </p>
-               <p lang="en">
-                  <span data-agent></span> is not signed in. Run <code></code> in this terminal and
-                  follow its steps.
-               </p>
-            </div>
-            <div data-missing="flowie">
-               <p lang="vi">
-                  <span data-agent></span> chưa có Flowie MCP nên chưa đọc được task. Trong Flowie,
-                  vào Cài đặt → Tích hợp → MCP để lấy lệnh cài.
-               </p>
-               <p lang="en">
-                  <span data-agent></span> has no Flowie MCP, so it cannot read the task yet. In
-                  Flowie, Settings → Integrations → MCP gives the command to add it.
-               </p>
-            </div>
-         </div>
-         <div id="screens"></div>
-      </section>
-      <section id="changes" hidden>
-         <div class="row">
-            <button data-all="false">
-               <span lang="vi">Chưa commit</span><span lang="en">Not committed</span>
-            </button>
-            <button data-all="true">
-               <span lang="vi">So với</span><span lang="en">Against</span>
-               <span data-name="base"></span>
-            </button>
-            <button class="icon" id="reload" data-vi="Tải lại" data-en="Reload">↻</button>
-         </div>
-         <div class="problem" id="changes-problem" role="alert" hidden></div>
-         <p id="no-changes" hidden>
-            <span lang="vi">Không có thay đổi nào.</span><span lang="en">Nothing has changed.</span>
-         </p>
-         <label class="row" id="choose-all" hidden>
-            <input type="checkbox" /><span lang="vi">Chọn tất cả</span
-            ><span lang="en">Choose all</span>
-         </label>
-         <ul id="files"></ul>
-         <p id="more-files" hidden>
-            <span lang="vi">Chỉ hiện 500 file đầu, trong tổng số</span
-            ><span lang="en">Only the first 500 are shown, out of</span>
-            <span id="file-count"></span>
-         </p>
-         <form id="commit" hidden>
-            <label>
-               <span lang="vi">Nội dung commit</span><span lang="en">Commit message</span>
-               <textarea name="message" rows="2" required></textarea>
-            </label>
-            <div class="row">
-               <button class="main">Commit <span id="chosen"></span> file</button>
-            </div>
-         </form>
-         <div class="row" id="publish" hidden>
-            <p>
-               <span id="branch"></span> · <span id="unpushed"></span>
-               <span lang="vi">commit chưa push</span><span lang="en">commit(s) not pushed</span>
-            </p>
-            <button id="push">Push</button>
-            <button id="request">
-               <span lang="vi">Tạo pull request</span><span lang="en">Create pull request</span>
-            </button>
-            <button id="open-request" hidden>
-               <span lang="vi">Mở pull request</span><span lang="en">Open pull request</span>
-            </button>
-         </div>
-         <form id="pull-request" hidden>
-            <strong
-               ><span lang="vi">Tạo pull request</span
-               ><span lang="en">New pull request</span></strong
-            >
-            <label>
-               <span lang="vi">Tiêu đề</span><span lang="en">Title</span>
-               <input name="title" required maxlength="250" autocomplete="off" />
-            </label>
-            <p>
-               <span lang="vi">Giữ mã task trong tiêu đề để pull request hiện trên task:</span
-               ><span lang="en"
-                  >Keep the task code in the title, so the pull request shows on the task:</span
-               >
-               <span id="request-task"></span>
-            </p>
-            <label>
-               <span lang="vi">Nội dung</span><span lang="en">Description</span>
-               <textarea name="body" rows="6"></textarea>
-            </label>
-            <label>
-               <span lang="vi">Vào nhánh</span><span lang="en">Into branch</span>
-               <input name="target" required autocomplete="off" spellcheck="false" />
-            </label>
-            <p id="left-out" hidden>
-               <span lang="vi">Các file chưa commit ở trên sẽ không có trong pull request.</span
-               ><span lang="en">The uncommitted files above will not be in the pull request.</span>
-            </p>
-            <div class="row">
                <button class="main">
-                  <span lang="vi">Push và tạo</span><span lang="en">Push and create</span>
-               </button>
-               <button type="button" id="cancel-request">
-                  <span lang="vi">Huỷ</span><span lang="en">Cancel</span>
+                  <span lang="vi">Tạo và mở</span><span lang="en">Create and open</span>
                </button>
             </div>
          </form>
-      </section>
+      </dialog>
+      <dialog id="quick" aria-label="Quick search">
+         <input
+            role="combobox"
+            aria-expanded="true"
+            aria-controls="jumps"
+            autocomplete="off"
+            spellcheck="false"
+            data-vi="Tìm workspace hoặc task…"
+            data-en="Find a workspace or task…"
+         />
+         <ul id="jumps" role="listbox"></ul>
+      </dialog>
       <template id="file">
          <li>
             <input type="checkbox" />
-            <button aria-expanded="false">
-               <span data-name="status"></span>
+            <button>
+               <code data-name="status"></code>
                <span data-name="name"></span>
                <span class="added" data-name="added"></span>
                <span class="removed" data-name="removed"></span>
             </button>
          </li>
       </template>
-      <template id="workspace">
-         <li class="workspace">
-            <div>
-               <strong data-name="task"></strong>
-               <span class="tag" data-name="status"></span>
-               <p data-name="branch"></p>
-            </div>
-            <button data-act="open-folder">
-               <span lang="vi">Mở thư mục</span><span lang="en">Open folder</span>
-            </button>
-            <button class="icon" data-act="remove-workspace" data-vi="Xoá" data-en="Remove">
-               ✕
-            </button>
-            <div class="row">
-               <button data-act="show-terminal" hidden>
-                  <span lang="vi">Xem terminal</span><span lang="en">Show terminal</span>
-               </button>
-               <button data-act="show-changes">
-                  <span lang="vi">Thay đổi</span><span lang="en">Changes</span>
-               </button>
-               <span class="row start">
-                  <button data-act="start" data-agent="claude">Claude Code</button>
-                  <button data-act="start" data-agent="codex">Codex</button>
-                  <button data-act="start">Terminal</button>
-               </span>
-            </div>
-         </li>
-      </template>
-      <template id="repository">
-         <li>
-            <div>
-               <strong data-name="name"></strong>
-               <p data-name="remote"></p>
-               <p data-name="missing" hidden>
-                  <span lang="vi">Không đọc được thư mục này.</span>
-                  <span lang="en">This folder cannot be read.</span>
-               </p>
-            </div>
-            <button
-               class="icon"
-               data-act="forget-repository"
-               data-vi="Bỏ khỏi danh sách"
-               data-en="Take off the list"
-            >
-               ✕
-            </button>
-         </li>
-      </template>
-      <div
-         id="divider"
-         role="separator"
-         tabindex="0"
-         aria-orientation="vertical"
-         data-vi="Độ rộng workspace"
-         data-en="Workspace width"
-         aria-valuemin="320"
-         aria-valuemax="9999"
-      ></div>
    </body>
 </html>

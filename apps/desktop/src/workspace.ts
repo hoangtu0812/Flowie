@@ -14,8 +14,20 @@ import {
    type WebContents,
 } from 'electron';
 import { whatIsMissing, type Agent } from './agents';
-import { changes, commit, createPullRequest, fileDiff, findPullRequest, push } from './changes';
 import {
+   changes,
+   commit,
+   createPullRequest,
+   fileDiff,
+   findPullRequest,
+   listFiles,
+   push,
+   readFile,
+   readPullRequest,
+   summary,
+} from './changes';
+import {
+   branches,
    createWorkspace,
    describe,
    findRepository,
@@ -26,9 +38,8 @@ import {
    workspaceRoot,
    type Repository,
 } from './git';
+import type { readTasks } from './tasks';
 
-const MIN_WIDTH = 320;
-const MAX_SHARE = 0.7;
 const NOTICES: Record<string, string> = {
    blocked: 'đang chờ bạn trả lời / is waiting for you',
    turn: 'đang chờ bạn / is waiting for you',
@@ -40,17 +51,17 @@ let window: BaseWindow;
 let page: WebContentsView;
 let pane: WebContentsView | undefined;
 let active: WebContentsView;
-let wanted = 480;
 let theme: unknown;
 let signedIn = false;
 let task: string | undefined;
 let showWindow: () => void;
 let openLink: (url: string) => void;
+let tasks: ReturnType<typeof readTasks>;
 let terminalHasKeys = false;
 
-// The running terminal of each workspace, by the workspace's folder.
-// VI: Terminal đang chạy của mỗi workspace, theo thư mục của workspace.
-const terminals = new Map<string, UtilityProcess>();
+// The running terminals, by the number the pane gave each, with the workspace they are in.
+// VI: Các terminal đang chạy, theo số mà pane đặt cho từng cái, kèm workspace của chúng.
+const terminals = new Map<string, { process: UtilityProcess; path: string }>();
 let notice: Notification | undefined;
 
 // The pane keeps its data apart from Flowie's: it has no sign-in, and Flowie cannot read what it saves.
@@ -71,14 +82,18 @@ export function lockPane(contents: WebContents) {
    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
 }
 
-// Shares the window between the Flowie page and the pane on its right.
-// VI: Chia cửa sổ giữa trang Flowie và pane ở bên phải.
+// The window shows either the Flowie page or the workspace. The one out of sight goes on.
+// VI: Cửa sổ hiện trang Flowie hoặc workspace. Bên không hiện vẫn tiếp tục chạy.
 export function attachWorkspace(
    mainWindow: BaseWindow,
    mainPage: WebContentsView,
-   actions: { showWindow: () => void; openLink: (url: string) => void }
+   actions: {
+      showWindow: () => void;
+      openLink: (url: string) => void;
+      tasks: ReturnType<typeof readTasks>;
+   }
 ) {
-   ({ showWindow, openLink } = actions);
+   ({ showWindow, openLink, tasks } = actions);
    window = mainWindow;
    page = active = mainPage;
    layOut();
@@ -91,13 +106,25 @@ export function attachWorkspace(
    page.webContents.once('destroyed', () => pane?.webContents.close());
 }
 
+export const workspaceIsOpen = () => !!pane?.getVisible();
+
 export function toggleWorkspace() {
    if (!signedIn) return;
    pane ??= createPane();
-   pane.setVisible(!pane.getVisible());
+   const open = !pane.getVisible();
+   // Again on top: the find bar of the page may have come later.
+   // VI: Đưa lên trên cùng: ô tìm của trang có thể được tạo sau.
+   if (open) window.contentView.addChildView(pane);
+   pane.setVisible(open);
+   page.setVisible(!open);
    layOut();
-   active = pane.getVisible() ? pane : page;
+   active = open ? pane : page;
    active.webContents.focus();
+   if (open) pane.webContents.send('opened');
+}
+
+export function showFlowie() {
+   if (workspaceIsOpen()) toggleWorkspace();
 }
 
 // What a page asks for is only shown: the pane's form is where a person decides, and the page cannot
@@ -105,14 +132,14 @@ export function toggleWorkspace() {
 // VI: Điều trang web yêu cầu chỉ được hiện ra: người dùng quyết định ở form trong pane, nơi trang web
 // VI: không chạm tới được.
 export function openWorkspace(wantedTask: unknown) {
-   if (!pane?.getVisible()) toggleWorkspace();
+   if (!workspaceIsOpen()) toggleWorkspace();
    if (!isTask(wantedTask)) return;
    task = wantedTask;
    pane?.webContents.send('task');
 }
 
 export function setSignedIn(value: boolean) {
-   if (!value && pane?.getVisible()) toggleWorkspace();
+   if (!value) showFlowie();
    signedIn = value;
 }
 
@@ -120,7 +147,8 @@ export function setSignedIn(value: boolean) {
 // VI: Thoát app là dừng mọi thứ đang chạy trong terminal, nên người dùng quyết định.
 export function mayQuit() {
    if (!terminals.size) return true;
-   const names = [...terminals.keys()].map((path) => basename(path)).join(', ');
+   const paths = new Set([...terminals.values()].map(({ path }) => path));
+   const names = [...paths].map((path) => basename(path)).join(', ');
    return (
       dialog.showMessageBoxSync({
          type: 'warning',
@@ -142,11 +170,7 @@ export function setTheme(value: unknown) {
 
 function layOut() {
    const [width, height] = window.getContentSize();
-   const side = pane?.getVisible()
-      ? Math.round(Math.min(Math.max(wanted, MIN_WIDTH), width * MAX_SHARE))
-      : 0;
-   page.setBounds({ x: 0, y: 0, width: width - side, height });
-   pane?.setBounds({ x: width - side, y: 0, width: side, height });
+   for (const view of [page, pane]) view?.setBounds({ x: 0, y: 0, width, height });
 }
 
 function createPane() {
@@ -168,12 +192,7 @@ function createPane() {
 
    // Only this pane can send on its own channels; the same names sent by another page end nowhere.
    // VI: Chỉ pane này gửi được trên kênh của nó; trang khác gửi cùng tên kênh thì không tới đâu cả.
-   contents.ipc.on('width', (_event, width: number) => {
-      if (!Number.isFinite(width)) return;
-      wanted = width;
-      layOut();
-   });
-   contents.ipc.on('close', toggleWorkspace);
+   contents.ipc.on('close', showFlowie);
    answerPane(contents);
    runTerminals(contents);
    contents.on('did-finish-load', () => theme && contents.send('theme', theme));
@@ -216,10 +235,10 @@ function answerPane(contents: WebContents) {
    };
    const answer = (channel: string, act: (value: any) => unknown) =>
       contents.ipc.handle(channel, async (_event, value) => {
-         const { error } = await attempt(() => act(value));
+         const { error, value: made } = await attempt(() => act(value));
          const asked = task;
          task = undefined;
-         return { repositories: await list(), error, task: asked };
+         return { repositories: await list(), error, task: asked, made };
       });
    const findWorkspace = async (path: unknown) => {
       for (const repository of await list()) {
@@ -252,6 +271,18 @@ function answerPane(contents: WebContents) {
    inWorkspace('push', push);
    inWorkspace('find-pull-request', findPullRequest);
    inWorkspace('create-pull-request', (path, _base, request) => createPullRequest(path, request));
+   inWorkspace('pull-request', readPullRequest);
+   inWorkspace('summary', summary);
+   inWorkspace('files', listFiles);
+   inWorkspace('file', readFile);
+   inWorkspace('open-terminal', (path, _base, id, size) => openTerminal(contents, id, path, size));
+
+   const asking = (channel: string, act: (value: any) => unknown) =>
+      contents.ipc.handle(channel, (_event, value) => attempt(() => act(value)));
+   asking('branches', async (path) => branches((await findKnown(path)).path));
+   asking('tasks', tasks.list);
+   asking('projects', tasks.projects);
+   asking('find-tasks', (codes) => tasks.find(codes.filter(isTask).slice(0, 100)));
 
    answer('load', () => {});
    answer('add-repository', async () => {
@@ -269,17 +300,13 @@ function answerPane(contents: WebContents) {
       }
       saveRepositories(repositories().filter((entry) => entry !== path));
    });
-   answer('create-workspace', async ({ repository, task, base, branch }) => {
+   answer('create-workspace', async ({ repository, ...start }) => {
       const { path } = await findKnown(repository);
-      await createWorkspace(await root(), path, task, base, branch);
+      return createWorkspace(await root(), path, start);
    });
    answer('open-folder', async (path) => {
       const problem = await shell.openPath((await findWorkspace(path)).workspace.path);
       if (problem) throw new Error(problem);
-   });
-   answer('open-terminal', async ({ path, cols, rows }) => {
-      const { workspace } = await findWorkspace(path);
-      if (!terminals.has(workspace.path)) openTerminal(contents, workspace.path, cols, rows);
    });
    answer('remove-workspace', async (path) => {
       const { repository, workspace } = await findWorkspace(path);
@@ -289,8 +316,8 @@ function answerPane(contents: WebContents) {
          message: 'Xoá workspace này? / Remove this workspace?',
          detail: [
             workspace.path,
-            terminals.has(workspace.path) &&
-               'Terminal đang chạy sẽ bị dừng.\nThe running terminal will be stopped.',
+            running(workspace.path).length > 0 &&
+               'Các terminal đang chạy sẽ bị dừng.\nThe running terminals will be stopped.',
             files &&
                `${files} file chưa commit sẽ mất.\n${files} uncommitted file(s) will be lost.`,
             commits &&
@@ -304,27 +331,33 @@ function answerPane(contents: WebContents) {
          cancelId: 1,
       });
       if (response !== 0) return;
-      await stopTerminal(workspace.path);
+      await Promise.all(running(workspace.path).map(stopTerminal));
       await removeWorkspace(repository.path, workspace.path, files > 0);
    });
 }
 
-function openTerminal(contents: WebContents, cwd: string, cols: number, rows: number) {
-   const terminal = utilityProcess.fork(
+const running = (path: string) =>
+   [...terminals].filter(([, terminal]) => terminal.path === path).map(([id]) => id);
+
+type Size = { cols: number; rows: number };
+
+function openTerminal(contents: WebContents, id: string, path: string, { cols, rows }: Size) {
+   if (terminals.has(id)) return;
+   const started = utilityProcess.fork(
       join(__dirname, 'terminal.js'),
-      [JSON.stringify({ cwd, cols, rows })],
+      [JSON.stringify({ cwd: path, cols, rows })],
       { serviceName: 'Flowie Terminal' }
    );
-   terminals.set(cwd, terminal);
-   terminal.on('message', (text) => contents.send('output', cwd, text));
-   terminal.on('exit', () => {
-      terminals.delete(cwd);
-      if (!contents.isDestroyed()) contents.send('ended', cwd);
+   terminals.set(id, { process: started, path });
+   started.on('message', (text) => contents.send('output', id, text));
+   started.on('exit', () => {
+      terminals.delete(id);
+      if (!contents.isDestroyed()) contents.send('ended', id);
    });
 }
 
-async function stopTerminal(path: string) {
-   const terminal = terminals.get(path);
+async function stopTerminal(id: string) {
+   const terminal = terminals.get(id)?.process;
    if (!terminal) return;
    const ended = once(terminal, 'exit');
    terminal.kill();
@@ -334,21 +367,23 @@ async function stopTerminal(path: string) {
 function runTerminals(contents: WebContents) {
    const { ipc } = contents;
    for (const channel of ['input', 'size', 'read']) {
-      ipc.on(channel, (_event, path: string, value) => terminals.get(path)?.postMessage(value));
+      ipc.on(channel, (_event, id: string, value) => terminals.get(id)?.process.postMessage(value));
    }
-   ipc.on('stop', (_event, path: string) => void stopTerminal(path));
+   ipc.on('stop', (_event, id: string) => void stopTerminal(id));
    ipc.on('link', (_event, url: string) => openLink(url));
-   ipc.handle('what-is-missing', (_event, agent: Agent, path: string) =>
-      terminals.has(path) ? whatIsMissing(agent, path) : undefined
-   );
-   ipc.on('status', (_event, path: string, status: string) => {
-      if (!NOTICES[status] || (window.isFocused() && pane?.getVisible())) return;
+   ipc.handle('what-is-missing', (_event, agent: Agent, id: string) => {
+      const path = terminals.get(id)?.path;
+      return path && whatIsMissing(agent, path);
+   });
+   ipc.on('status', (_event, id: string, status: string) => {
+      const path = terminals.get(id)?.path;
+      if (!path || !NOTICES[status] || (window.isFocused() && workspaceIsOpen())) return;
       notice?.close();
       notice = new Notification({ title: basename(path), body: `Agent ${NOTICES[status]}` });
       notice.on('click', () => {
          showWindow();
-         if (!pane?.getVisible()) toggleWorkspace();
-         contents.send('show-terminal', path);
+         if (!workspaceIsOpen()) toggleWorkspace();
+         contents.send('show-terminal', id);
       });
       notice.show();
    });
@@ -367,7 +402,7 @@ function runTerminals(contents: WebContents) {
    // A pane that starts again has lost its screens, so nothing could show these terminals any more.
    // VI: Pane tải lại là mất màn hình, nên không còn gì hiện được các terminal này.
    contents.on('did-finish-load', () => {
-      for (const path of terminals.keys()) void stopTerminal(path);
+      for (const id of terminals.keys()) void stopTerminal(id);
    });
    contents.on('render-process-gone', (_event, { reason }) => {
       if (reason !== 'clean-exit') contents.reload();
