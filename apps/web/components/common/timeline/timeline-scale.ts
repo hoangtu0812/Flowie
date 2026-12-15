@@ -93,6 +93,18 @@ export const offsetFor = (iso: string, monthWidth: number): number => {
    return ((clamped - RANGE_START) / (RANGE_END - RANGE_START)) * totalWidthOf(monthWidth);
 };
 
+/**
+ * ISO date drawn at a pixel offset (the inverse of `offsetFor`); half a day of slack keeps the
+ * round trip on the same date despite rounding.
+ * VI: Ngày ISO nằm tại một offset pixel (ngược với `offsetFor`); nửa ngày dư giữ vòng đi-về đúng
+ * ngày dù có làm tròn.
+ */
+export const dateAtOffset = (offset: number, monthWidth: number): string => {
+   const time =
+      RANGE_START + (offset / totalWidthOf(monthWidth)) * (RANGE_END - RANGE_START) + DAY_MS / 2;
+   return new Date(Math.min(Math.max(time, RANGE_START), RANGE_END)).toISOString().slice(0, 10);
+};
+
 /* ------------------------------ Drag to reschedule ------------------------------ */
 
 /** Narrowest bar of a dated issue, so a one-day issue stays grabbable. */

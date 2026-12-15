@@ -13,6 +13,7 @@ import { Check, ChevronDown } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import {
    BIWEEKLY_DATES,
+   dateAtOffset,
    MONTHS,
    monthWidthOf,
    offsetFor,
@@ -43,12 +44,16 @@ export function TimelineFrame({
    focusIso,
    toolbarStart,
    className,
+   onViewChange,
 }: {
    children: (monthWidth: number) => ReactNode;
    defaultZoom?: TimelineZoom;
    focusIso?: string;
    toolbarStart?: ReactNode;
    className?: string;
+   /** Zoom and the date at the view's anchor, after a zoom change or a scroll.
+    * VI: Mức zoom và ngày tại điểm neo của khung nhìn, sau khi đổi zoom hoặc cuộn. */
+   onViewChange?: (view: { zoom: TimelineZoom; focusIso: string }) => void;
 }) {
    const [zoom, setZoom] = useState<TimelineZoom>(defaultZoom);
    const [todayIso, setTodayIso] = useState<string | null>(null);
@@ -60,10 +65,20 @@ export function TimelineFrame({
    const todayOffset = todayIso ? offsetFor(todayIso, monthWidth) : null;
    const todayLabel = todayIso ? format(parseISO(todayIso), 'MMM d').toUpperCase() : null;
 
+   const anchorOf = (element: HTMLElement) => Math.max(element.clientWidth / 3, 300);
+   const reportView = (nextZoom: TimelineZoom) => {
+      const element = scrollRef.current;
+      if (!element || !onViewChange) return;
+      onViewChange({
+         zoom: nextZoom,
+         focusIso: dateAtOffset(element.scrollLeft + anchorOf(element), monthWidthOf(nextZoom)),
+      });
+   };
+
    const scrollToOffset = useCallback((offset: number, smooth = true) => {
       const element = scrollRef.current;
       if (!element) return;
-      const anchor = Math.max(element.clientWidth / 3, 300);
+      const anchor = anchorOf(element);
       element.scrollTo({
          left: Math.max(0, offset - anchor),
          behavior: smooth ? 'smooth' : 'auto',
@@ -101,7 +116,13 @@ export function TimelineFrame({
                </DropdownMenuTrigger>
                <DropdownMenuContent align="end">
                   {ZOOM_LEVELS.map((level) => (
-                     <DropdownMenuItem key={level.id} onClick={() => setZoom(level.id)}>
+                     <DropdownMenuItem
+                        key={level.id}
+                        onClick={() => {
+                           setZoom(level.id);
+                           reportView(level.id);
+                        }}
+                     >
                         {level.label}
                         {level.id === zoom && <Check className="ml-auto size-4" />}
                      </DropdownMenuItem>
@@ -110,7 +131,11 @@ export function TimelineFrame({
             </DropdownMenu>
          </div>
 
-         <div ref={scrollRef} className="w-full flex-1 min-h-0 overflow-auto">
+         <div
+            ref={scrollRef}
+            onScroll={() => reportView(zoom)}
+            className="w-full flex-1 min-h-0 overflow-auto"
+         >
             <div style={{ width: totalWidth }} className="relative min-h-full">
                {/* Month scale: month names, weekly ticks and date labels */}
                <div className="sticky top-0 z-20 border-b bg-container select-none">

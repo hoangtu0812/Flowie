@@ -8,7 +8,13 @@ import {
    DropdownMenuItem,
    DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { barGeometry, dayWidthOf, offsetFor } from '@/components/common/timeline/timeline-scale';
+import {
+   barGeometry,
+   dayWidthOf,
+   offsetFor,
+   ZOOM_LEVELS,
+} from '@/components/common/timeline/timeline-scale';
+import { parseAsArrayOf, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs';
 import { TimelineFrame } from '@/components/common/timeline/timeline-frame';
 import { rescheduleIssue, useCanEditIssues } from '@/components/common/timeline/reschedule';
 import {
@@ -29,6 +35,23 @@ import { Check, ChevronDown, ChevronRight, FolderTree, Milestone } from 'lucide-
 import { type ReactNode, useMemo, useState } from 'react';
 
 type TimelineGrouping = 'status' | 'milestone' | 'subProject';
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Timeline view state kept in the URL so a copied link opens the same view: zoom, grouping,
+ * expanded parents and the date in view. Defaults are left out and invalid values ignored;
+ * updates replace the history entry.
+ * VI: Trạng thái xem Timeline giữ trên URL để link copy mở ra cùng chế độ xem: zoom, grouping,
+ * issue cha đang mở rộng và ngày đang xem. Giá trị mặc định không ghi, giá trị sai bị bỏ qua;
+ * cập nhật thay thế mục history.
+ */
+const timelineParams = {
+   zoom: parseAsStringLiteral(ZOOM_LEVELS.map((level) => level.id)),
+   group: parseAsStringLiteral(['status', 'milestone', 'subProject'] as const),
+   open: parseAsArrayOf(parseAsString),
+   from: parseAsString,
+};
 
 const GROUPINGS: { id: TimelineGrouping; label: string }[] = [
    { id: 'status', label: 'Status' },
@@ -137,9 +160,29 @@ export function ProjectIssuesTimeline({
     * VI: Tải lại dự án sau khi lưu trong panel hoặc kéo thả để thanh timeline đổi ngay. */
    onIssueChanged?: () => void;
 }) {
-   const [expandedParents, setExpandedParents] = useState<Set<string>>(new Set());
+   const [query, setQuery] = useQueryStates(timelineParams, {
+      history: 'replace',
+      throttleMs: 300,
+   });
    const [peekIssueId, setPeekIssueId] = useState<string | null>(null);
-   const [grouping, setGrouping] = useState<TimelineGrouping>('status');
+   const grouping: TimelineGrouping = query.group ?? 'status';
+   const setGrouping = (next: TimelineGrouping) =>
+      void setQuery({ group: next === 'status' ? null : next });
+   const expandedParents = useMemo(() => new Set(query.open ?? []), [query.open]);
+   const toggleParent = (id: string) => {
+      const next = new Set(expandedParents);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      void setQuery({ open: next.size ? [...next] : null });
+   };
+   const [opened] = useState(() => ({
+      zoom: query.zoom ?? 'week',
+      focusIso:
+         query.from && ISO_DATE.test(query.from) && !Number.isNaN(Date.parse(query.from))
+            ? query.from
+            : undefined,
+      today: new Date().toISOString().slice(0, 10),
+   }));
    const canEdit = useCanEditIssues();
 
    const tree = useMemo(() => issueTree(issues), [issues]);
@@ -269,14 +312,7 @@ export function ProjectIssuesTimeline({
                               : `Show sub-issues of ${item.title}`
                         }
                         aria-expanded={expanded}
-                        onClick={() =>
-                           setExpandedParents((current) => {
-                              const next = new Set(current);
-                              if (next.has(item.id)) next.delete(item.id);
-                              else next.add(item.id);
-                              return next;
-                           })
-                        }
+                        onClick={() => toggleParent(item.id)}
                         className="text-muted-foreground hover:text-foreground"
                      >
                         <ChevronRight
@@ -313,6 +349,16 @@ export function ProjectIssuesTimeline({
          )}
          <TimelineFrame
             className="h-full"
+            defaultZoom={opened.zoom}
+            focusIso={opened.focusIso}
+            onViewChange={({ zoom, focusIso }) =>
+               void setQuery({
+                  zoom: zoom === 'week' ? null : zoom,
+                  // The default view opens on today, so only another date is written.
+                  // VI: Mặc định mở ở hôm nay, nên chỉ ghi khi là ngày khác.
+                  from: focusIso === opened.today ? null : focusIso,
+               })
+            }
             toolbarStart={
                <DropdownMenu>
                   <DropdownMenuTrigger asChild>
