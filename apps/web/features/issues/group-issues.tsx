@@ -34,10 +34,12 @@ interface GroupIssuesProps {
    group: IssueGroupDescriptor;
    /** Issues of the group, already sorted upstream. */
    issues: Issue[];
+   /** Second-level groups shown under small headers in the List view; no reordering then. */
+   subGroups?: { group: IssueGroupDescriptor; issues: Issue[] }[];
    count: number;
 }
 
-export function GroupIssues({ group, issues, count }: GroupIssuesProps) {
+export function GroupIssues({ group, issues, subGroups, count }: GroupIssuesProps) {
    const manual = useDisplaySettingsStore(
       (state) => state.ordering === 'manual' && !state.columnSorts?.length
    );
@@ -128,35 +130,57 @@ export function GroupIssues({ group, issues, count }: GroupIssuesProps) {
          </div>
 
          {viewType === 'list' ? (
-            !collapsed && (
-               <ReorderProvider>
-                  <div className="space-y-0">
-                     {orderedIssues.map((issue) => (
-                        <ReorderRow
-                           key={issue.id}
-                           item={issue}
-                           items={orderedIssues}
-                           name={issue.identifier}
-                           entityType="issue"
-                           scope={`issue:${workspaceId}:${group.id}`}
-                           workspaceId={workspaceId}
-                           enabled={manual}
-                           optimistic={(source, target, placement) =>
-                              setOrderedIssues((current) =>
-                                 moveInList(current, source, target, placement)
-                              )
-                           }
-                           refresh={retryIssues}
-                        >
+            !collapsed && subGroups ? (
+               <div className="space-y-0">
+                  {subGroups.map((sub) => (
+                     <div key={sub.group.id}>
+                        <div className="flex items-center gap-2 pl-10 pr-6 h-8 bg-muted/30 text-xs">
+                           {sub.group.icon}
+                           <span className="font-medium">{sub.group.name}</span>
+                           <span className="text-muted-foreground">{sub.issues.length}</span>
+                        </div>
+                        {sub.issues.map((issue) => (
                            <IssueLine
+                              key={issue.id}
                               issue={issue}
                               layoutId={true}
                               subProjectGroupId={subProjectGroupId}
                            />
-                        </ReorderRow>
-                     ))}
-                  </div>
-               </ReorderProvider>
+                        ))}
+                     </div>
+                  ))}
+               </div>
+            ) : (
+               !collapsed && (
+                  <ReorderProvider>
+                     <div className="space-y-0">
+                        {orderedIssues.map((issue) => (
+                           <ReorderRow
+                              key={issue.id}
+                              item={issue}
+                              items={orderedIssues}
+                              name={issue.identifier}
+                              entityType="issue"
+                              scope={`issue:${workspaceId}:${group.id}`}
+                              workspaceId={workspaceId}
+                              enabled={manual}
+                              optimistic={(source, target, placement) =>
+                                 setOrderedIssues((current) =>
+                                    moveInList(current, source, target, placement)
+                                 )
+                              }
+                              refresh={retryIssues}
+                           >
+                              <IssueLine
+                                 issue={issue}
+                                 layoutId={true}
+                                 subProjectGroupId={subProjectGroupId}
+                              />
+                           </ReorderRow>
+                        ))}
+                     </div>
+                  </ReorderProvider>
+               )
             )
          ) : (
             <IssueGridList issues={issues} status={group.status} />

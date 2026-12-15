@@ -7,7 +7,7 @@ import { compareManual } from '@/features/manual-order/order';
 import { Issue, sortIssuesByPriority } from '@/types/issues';
 import { priorities } from '@/lib/priority-presentations';
 import { Status } from '@/lib/status-presentations';
-import { useDisplaySettingsStore } from '@/store/display-settings-store';
+import { useDisplaySettingsStore, type GroupingKey } from '@/store/display-settings-store';
 import { useFilterStore } from '@/store/filter-store';
 import { Box, ChevronDown, FolderTree, Milestone, User, X } from 'lucide-react';
 import { FC, useMemo, useState } from 'react';
@@ -41,6 +41,8 @@ interface GroupEntry {
    issues: Issue[];
    /** Count of issues in this group before the filter bar. */
    total: number;
+   /** Second-level groups of `issues` (List view with a sub-grouping), empty ones left out. */
+   subGroups?: { group: IssueGroupDescriptor; issues: Issue[] }[];
 }
 
 const sortIssues = (issues: Issue[], ordering: string): Issue[] => {
@@ -146,7 +148,7 @@ export const GroupedIssuesView: FC<GroupedIssuesViewProps> = ({
    error,
    onRetry,
 }) => {
-   const { grouping, ordering, columnSorts, completedIssues, showEmptyGroups } =
+   const { grouping, subGrouping, ordering, columnSorts, completedIssues, showEmptyGroups } =
       useDisplaySettingsStore();
    const columns = useIssueColumns();
    const { filters } = useFilterStore();
@@ -161,11 +163,15 @@ export const GroupedIssuesView: FC<GroupedIssuesViewProps> = ({
               )
             : list;
 
-      const visibleIssues = hideDone(issues);
-      const scopeIssues = hideDone(totalIssues);
+      const visibleAll = hideDone(issues);
+      const scopeAll = hideDone(totalIssues);
 
-      const buildGroups = (): { group: IssueGroupDescriptor; issues: Issue[]; total: number }[] => {
-         switch (grouping) {
+      const buildGroups = (
+         key: GroupingKey,
+         visibleIssues: Issue[],
+         scopeIssues: Issue[]
+      ): { group: IssueGroupDescriptor; issues: Issue[]; total: number }[] => {
+         switch (key) {
             case 'assignee': {
                const keyOf = (issue: Issue) => issue.assignee?.id ?? 'no-assignee';
                const totals = groupByKey(scopeIssues, keyOf);
@@ -299,11 +305,30 @@ export const GroupedIssuesView: FC<GroupedIssuesViewProps> = ({
          }
       };
 
-      return buildGroups().map((entry) => ({
+      const sorted = (list: Issue[]) => (columnSorts?.length ? list : sortIssues(list, ordering));
+      const subKey = !isViewTypeGrid && subGrouping !== grouping ? subGrouping : 'none';
+
+      return buildGroups(grouping, visibleAll, scopeAll).map((entry) => ({
          ...entry,
-         issues: columnSorts?.length ? entry.issues : sortIssues(entry.issues, ordering),
+         issues: sorted(entry.issues),
+         subGroups:
+            subKey === 'none'
+               ? undefined
+               : buildGroups(subKey, entry.issues, entry.issues)
+                    .filter((sub) => sub.issues.length > 0)
+                    .map((sub) => ({ group: sub.group, issues: sorted(sub.issues) })),
       }));
-   }, [issues, totalIssues, statuses, grouping, ordering, columnSorts, completedIssues]);
+   }, [
+      issues,
+      totalIssues,
+      statuses,
+      grouping,
+      subGrouping,
+      isViewTypeGrid,
+      ordering,
+      columnSorts,
+      completedIssues,
+   ]);
 
    const hiddenCount = Math.max(0, totalIssues.length - issues.length);
    const showFooter = hasActiveFilters && hiddenCount > 0;
@@ -382,6 +407,7 @@ export const GroupedIssuesView: FC<GroupedIssuesViewProps> = ({
                         key={entry.group.id}
                         group={entry.group}
                         issues={entry.issues}
+                        subGroups={entry.subGroups}
                         count={entry.issues.length}
                      />
                   ))}
