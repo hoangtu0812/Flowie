@@ -9,13 +9,11 @@ const QUIET = 400;
 
 export type Screen = ReturnType<typeof createScreen>;
 
-// The screen of one workspace's terminal. It stays in the page, hidden, while something else is shown,
-// so the program goes on and its state is still known.
-// VI: Màn hình terminal của một workspace. Nó vẫn nằm trong trang, ở trạng thái ẩn, khi đang xem thứ
-// VI: khác, nên chương trình vẫn chạy và app vẫn biết trạng thái của nó.
-export function createScreen(path: string, changed: () => void) {
-   const holder = document.createElement('div');
-   document.querySelector('#screens')!.append(holder);
+// The screen of one terminal. It stays in the page, hidden, while something else is shown, so the
+// program goes on and its state is still known.
+// VI: Màn hình của một terminal. Nó vẫn nằm trong trang, ở trạng thái ẩn, khi đang xem thứ khác, nên
+// VI: chương trình vẫn chạy và app vẫn biết trạng thái của nó.
+export function createScreen(id: string, holder: HTMLElement, changed: () => void) {
    const open = (_event: MouseEvent, url: string) => ipcRenderer.send('link', url);
    const name = (_event: MouseEvent, url: string) => (holder.title = url);
    const unname = () => (holder.title = '');
@@ -36,15 +34,20 @@ export function createScreen(path: string, changed: () => void) {
    const records: Parameters<typeof overall>[0] = new Map();
    let titled: Status | undefined;
    const screen = {
-      path,
+      id,
       holder,
       running: false,
       status: undefined as Status | undefined,
       size: () => ({ cols: terminal.cols, rows: terminal.rows }),
       focus: () => terminal.focus(),
-      fit: () => fit.fit(),
+      fit: () => {
+         if (holder.offsetParent) fit.fit();
+      },
+      // As the person would paste it: never sent, and a program is told that it was pasted.
+      // VI: Như khi người dùng tự dán: không bao giờ tự gửi, và chương trình được báo là chữ dán.
+      paste: (text: string) => terminal.paste(text),
       write: (text: string) =>
-         terminal.write(text, () => ipcRenderer.send('read', path, text.length)),
+         terminal.write(text, () => ipcRenderer.send('read', id, text.length)),
       // Typed once the shell is ready for it, and never sent: that is up to the person.
       // VI: Gõ sẵn khi shell đã sẵn sàng, và không bao giờ tự gửi: việc đó là của người dùng.
       suggest(command: string) {
@@ -53,7 +56,7 @@ export function createScreen(path: string, changed: () => void) {
             clearTimeout(timer);
             timer = window.setTimeout(() => {
                dispose();
-               ipcRenderer.send('input', path, command);
+               ipcRenderer.send('input', id, command);
             }, QUIET);
          });
       },
@@ -75,22 +78,26 @@ export function createScreen(path: string, changed: () => void) {
          terminal.options.disableStdin = true;
          const text = document.documentElement.lang === 'en' ? 'Stopped' : 'Đã dừng';
          terminal.write(`\r\n\x1b[0;2m[${text}]\x1b[0m\x1b[?25l`);
+         changed();
       },
       dispose() {
+         resized.disconnect();
          terminal.dispose();
-         holder.remove();
       },
    };
+
+   const resized = new ResizeObserver(() => screen.fit());
+   resized.observe(holder);
 
    const update = () => {
       const status = overall(records) ?? titled;
       if (status === screen.status) return;
       screen.status = status;
-      ipcRenderer.send('status', path, status);
+      ipcRenderer.send('status', id, status);
       changed();
    };
    terminal.parser.registerOscHandler(7501, (text) => {
-      if (text === '?') ipcRenderer.send('input', path, `\x1b]7501;${SUPPORTED}\x1b\\`);
+      if (text === '?') ipcRenderer.send('input', id, `\x1b]7501;${SUPPORTED}\x1b\\`);
       else report(records, text);
       update();
       return true;
@@ -105,8 +112,8 @@ export function createScreen(path: string, changed: () => void) {
       return true;
    });
 
-   terminal.onData((text) => ipcRenderer.send('input', path, text));
-   terminal.onResize((size) => ipcRenderer.send('size', path, size));
+   terminal.onData((text) => ipcRenderer.send('input', id, text));
+   terminal.onResize((size) => ipcRenderer.send('size', id, size));
    const keys = (value: boolean) => () => ipcRenderer.send('terminal-has-keys', value);
    terminal.textarea!.addEventListener('focus', keys(true));
    terminal.textarea!.addEventListener('blur', keys(false));
@@ -115,7 +122,7 @@ export function createScreen(path: string, changed: () => void) {
       // A new line in the request; on its own, Enter sends it.
       // VI: Xuống dòng trong lời yêu cầu; chỉ Enter thì gửi đi.
       if (key === 'Enter' && shiftKey) {
-         if (type === 'keydown') ipcRenderer.send('input', path, '\x1b\r');
+         if (type === 'keydown') ipcRenderer.send('input', id, '\x1b\r');
          event.preventDefault();
          return false;
       }

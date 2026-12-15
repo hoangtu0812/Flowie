@@ -19,7 +19,7 @@ const server = createServer((_request, response) => {
    response.end('<title>Flowie</title><p>Flowie</p>');
 });
 const cleanups = [];
-let FLOWIE, home, workspace, missing, app, running;
+let FLOWIE, home, workspace, missing, app, running, pane;
 
 // Waits because programs, and Windows most of all, need time to start.
 // VI: Phải chờ vì chương trình cần thời gian khởi động, nhất là trên Windows.
@@ -45,18 +45,19 @@ const click = (selector) => inPane(`document.querySelector(${JSON.stringify(sele
 const text = (selector) =>
    inPane(`((found) => (found?.checkVisibility() && found.innerText) || '')
       (document.querySelector(${JSON.stringify(selector)}))`);
+const SHOWN = '.place:not([hidden]) .shell:not([hidden])';
 // Lines of the terminal follow each other without a break where a long one wraps.
 // VI: Dòng dài bị ngắt trong terminal thì nối liền lại.
 const screen = () =>
    inPane(
-      `[...document.querySelectorAll('#screens > :not([hidden]) .xterm-rows > div')]
+      `[...document.querySelectorAll('${SHOWN} .xterm-rows > div')]
          .map((row) => row.textContent.replaceAll('\\u00a0', ' ')).join('')`
    );
 const sees = (what, pattern) => until(what, screen, (value) => pattern.test(value));
 const status = (value) =>
    until(
       value,
-      () => text('#status'),
+      () => text('.terminal-item .hint'),
       (seen) => seen === value
    );
 const send = (...events) =>
@@ -86,8 +87,10 @@ const answer = (choice) =>
       };
    }, choice);
 const asked = () => app.evaluate(() => globalThis.asked);
+const close = () => click('.place:not([hidden]) .tab[aria-current=true] .icon');
 const start = async (agent) => {
-   await click(`#workspaces [data-act=start]${agent ? `[data-agent=${agent}]` : ':last-child'}`);
+   await click('.card');
+   await click(`.place:not([hidden]) .launch:not([hidden]) [data-launch='${agent ?? ''}']`);
    if (agent) await sees('the suggested command', /get_issue_context.*Flowie MCP\."/);
 };
 
@@ -131,9 +134,10 @@ before(async () => {
    await page.evaluate(() => (document.documentElement.lang = 'en'));
    await until(
       'the workspace',
-      () => text('#workspaces strong'),
+      () => text('#tree .card strong'),
       (name) => name === 'DTD-12'
    );
+   pane = app.windows().find((view) => view.url() === PANE);
 });
 
 after(async () => {
@@ -150,7 +154,7 @@ test('an agent starts in the folder of the task once the person sends the reques
    await new Promise((resolve) => setTimeout(resolve, 1500));
    assert.doesNotMatch(await screen(), /asked/);
    await status('Open');
-   assert.equal(await text('#missing'), '');
+   assert.equal(await text(`${SHOWN} .missing`), '');
    await press('Enter');
    // No option is added to what the person sees. VI: Không thêm tuỳ chọn nào ngoài những gì đã hiện.
    await sees(
@@ -182,10 +186,27 @@ test('the state of the agent is shown, and told when Flowie is not in front', as
    await type('b');
    await until('the notification', told, (list) => list.length === 1);
    assert.match((await told())[0].join(), /^DTD-12,Agent .*is waiting for you$/);
-   await click('#back');
-   assert.equal(await text('#workspaces [data-name=status]'), 'Waiting for you');
+   // The notification leads there even from the Flowie page.
+   // VI: Thông báo dẫn tới đúng chỗ kể cả khi đang ở trang Flowie.
+   await click('#show-tasks');
+   assert.equal(await text('.shell'), '');
+   await click('#close');
    await app.evaluate(() => globalThis.told[0].emit('click'));
+   await until(
+      'the terminal again',
+      () => text(SHOWN),
+      (value) => value !== ''
+   );
    await status('Waiting for you');
+   const shown = () =>
+      app.evaluate(
+         ({ BaseWindow }, url) =>
+            BaseWindow.getAllWindows()[0]
+               .contentView.children.find((view) => view.webContents.getURL() === url)
+               .getVisible(),
+         PANE
+      );
+   assert.equal(await shown(), true);
    assert.ok(await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].isVisible()));
    await type('d');
    await status('Finished');
@@ -229,7 +250,7 @@ test('a link opens outside the app', async () => {
       'the link',
       () =>
          inPane(`(() => {
-            const row = [...document.querySelectorAll('#screens > :not([hidden]) .xterm-rows > div')]
+            const row = [...document.querySelectorAll('${SHOWN} .xterm-rows > div')]
                .find((row) => row.textContent.startsWith('https://example.com/a'));
             if (!row) return;
             const { left, top, height } = row.getBoundingClientRect();
@@ -248,28 +269,103 @@ test('a link opens outside the app', async () => {
    );
 });
 
-test('quitting asks first, and stopping and starting again work', async () => {
+test('terminals stand side by side, and a note reaches the agent without being sent', async () => {
+   await close();
+   await start('claude');
+   await press('Enter');
+   await sees('the request', /asked </);
+   await type('w');
+   await status('Working');
+   await writeFile(join(workspace, 'báo cáo.txt'), 'một\nhai\n');
+   await click('#reload');
+   const changed = '#changed li button';
+   await until(
+      'the new file',
+      () => text(changed),
+      (value) => value.includes('báo cáo.txt')
+   );
+   await click('.place .split-right');
+   await click(changed);
+   await until(
+      'the diff',
+      () => text('.line.added'),
+      (value) => value.includes('một')
+   );
+   const count = (selector) => inPane(`document.querySelectorAll('${selector}').length`);
+   assert.equal(await count('.group'), 2);
+   const note = async (words) => {
+      await click('.line.added [data-line]');
+      await inPane(`document.querySelector('.note textarea').value = ${JSON.stringify(words)}`);
+      await click('.note .main');
+   };
+
+   // While it asks something, a note could be taken as the answer.
+   // VI: Khi agent đang hỏi, ghi chú có thể bị hiểu là câu trả lời.
+   await inPane(`document.querySelector('.xterm-helper-textarea').focus()`);
+   await type('b');
+   await status('Waiting for you');
+   await note('yes');
+   assert.match(await text('.note'), /waiting for your answer/);
+   assert.doesNotMatch(await screen(), /yes/);
+
+   await inPane(`document.querySelector('.xterm-helper-textarea').focus()`);
+   await type('w');
+   await status('Working');
+   await note('sửa\ndòng \u001b này');
+   await sees('the note', /báo cáo\.txt, line 1: sửa dòng .*này/);
+   assert.doesNotMatch(await screen(), /sửa[^"]*(\\r|\\n|\\u001b \w)/);
+   assert.equal(await text('.note'), '');
+
+   // Closing the agent in the middle of its work asks first.
+   // VI: Đóng agent đang làm dở thì hỏi trước.
+   const questions = [];
+   const answers = [false, true];
+   const reply = (dialog) => {
+      questions.push(dialog.message());
+      return answers.shift() ? dialog.accept() : dialog.dismiss();
+   };
+   pane.on('dialog', reply);
+   await close();
+   assert.equal(await count('.terminal-item'), 1);
+   await close();
+   assert.equal(await count('.terminal-item'), 0);
+   assert.deepEqual(questions, Array(2).fill('Claude Code is still working. Stop it?'));
+   assert.equal(await count('.group'), 1);
+   pane.off('dialog', reply);
+   await close();
+
+   // Two of the same kind are told apart. VI: Hai terminal cùng loại vẫn phân biệt được.
+   await start();
+   await click('.place .add');
+   await start();
+   assert.deepEqual(
+      await inPane(`[...document.querySelectorAll('.tab')].map((tab) => tab.innerText.trim())`),
+      ['Terminal', 'Terminal 2'].map((name) => `${name}\n×`)
+   );
+   await close();
+});
+
+test('quitting asks first, and a program that ended leaves its last lines', async () => {
    await answer(1);
    await app.evaluate(({ app: electron }) => electron.quit());
    assert.deepEqual(await asked(), ['AI Workspace: DTD-12']);
    await type('echo still-$(echo here)');
    await press('Enter');
    await sees('the terminal after that', /still-here/);
-
-   await click('#stop');
+   await type('exit');
+   await press('Enter');
    await status('Stopped');
    await sees('the last lines', /still-here.*\[Stopped\]/);
-   await click('#back');
+   await close();
+
    await missing('flowie');
    await start('claude');
    await until(
       'what is missing',
-      () => text('#missing'),
+      () => text(`${SHOWN} .missing`),
       (value) => /no Flowie MCP/.test(value)
    );
-   await click('#stop');
-   await status('Stopped');
-   await click('#back');
+   await close();
 });
 
 test('removing a workspace stops its terminal first', async () => {
@@ -278,17 +374,17 @@ test('removing a workspace stops its terminal first', async () => {
    await type('echo ready-$(echo now)');
    await press('Enter');
    await sees('the terminal', /ready-now/);
-   await click('#back');
    await answer(0);
-   await click('#workspaces [data-act=remove-workspace]');
+   await click('.workspace [data-key^="remove:"]');
    await until(
       'the empty list',
-      () => text('#workspaces'),
+      () => text('#tree .workspace'),
       (value) => value === ''
    );
-   assert.match((await asked())[0], /The running terminal will be stopped\./);
+   assert.match((await asked())[0], /The running terminals will be stopped\./);
    assert.equal(await text('#problem'), '');
    assert.equal(existsSync(workspace), false);
+   assert.notEqual(await text('#tasks'), '');
 
    // Nothing runs any more, so nothing is asked. VI: Không còn gì chạy thì không hỏi nữa.
    await answer(1);

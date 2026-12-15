@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
-import { createWorkspace, findRepository, remoteName } from '../dist/git.js';
+import { branches, createWorkspace, findRepository, remoteName } from '../dist/git.js';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const server = createServer((request, response) => {
@@ -37,9 +37,9 @@ const menuItem = (act) =>
    }, act);
 const isOpen = () =>
    app.evaluate(({ BaseWindow }) =>
-      BaseWindow.getAllWindows()[0]
-         .contentView.children.slice(1)
-         .some((view) => view.getVisible())
+      BaseWindow.getAllWindows()[0].contentView.children.some(
+         (view) => view.getVisible() && view.webContents.getURL().startsWith('file:')
+      )
    );
 const until = async (what, check) => {
    for (let turn = 0; turn < 100; turn++) {
@@ -58,6 +58,10 @@ const answerDialog = (name, value) =>
       },
       { name, value }
    );
+const workspaces = () => pane.locator('#tree .workspace');
+const ready = (part) => pane.locator(`${part}[aria-busy='false']`).waitFor();
+// Those buttons are only drawn under the mouse. VI: Các nút này chỉ hiện khi rê chuột tới.
+const act = (key) => pane.locator(`[data-key^='${key}:']`).first().click();
 const askedFor = () => app.evaluate(() => global.asked);
 
 before(async () => {
@@ -126,20 +130,19 @@ test('a folder is added only when it is a repository with a remote', async () =>
    await mkdir(join(home, 'plain'));
    const add = async (path) => {
       await answerDialog('showOpenDialog', { filePaths: path ? [path] : [] });
-      await pane.locator("[data-act='add-repository']:visible").click();
-      await pane.locator("main[aria-busy='false']").waitFor();
+      await pane.locator('#projects [data-add-repository]').first().click();
+      await ready('#projects');
    };
    await add(join(home, 'plain'));
    assert.match(await pane.locator('#problem').textContent(), /không phải repository git/);
    await add();
    assert.equal(await pane.locator('#problem').isVisible(), false);
-   assert.equal(await pane.locator('#empty').isVisible(), true);
+   assert.equal(await pane.locator('#no-repositories').isVisible(), true);
 
    await mkdir(join(mine, 'sub'));
    await add(join(mine, 'sub'));
    await add(mine);
-   assert.equal(await pane.locator('#repositories li').count(), 1);
-   assert.equal(await pane.locator("#repositories [data-name='name']").textContent(), 'đồ án');
+   assert.deepEqual(await pane.locator('#tree summary').allTextContents(), ['đồ án']);
 });
 
 test('a task opens as a new folder and branch only after the person agrees', async () => {
@@ -154,38 +157,70 @@ test('a task opens as a new folder and branch only after the person agrees', asy
       await page.evaluate((task) => window.flowieDesktop.openWorkspace(task), bad);
    }
    await new Promise((resolve) => setTimeout(resolve, 500));
-   assert.equal(await pane.locator('main form').isVisible(), false);
+   assert.equal(await pane.locator('#create').isVisible(), false);
 
    await page.evaluate(() => window.flowieDesktop.openWorkspace('DTD-12'));
-   await pane.locator('main form').waitFor();
-   const value = (name) => pane.locator(`[name='${name}']`).inputValue();
+   await pane.locator('#create').waitFor();
+   const value = (name) => pane.locator(`#create [name='${name}']`).inputValue();
    assert.deepEqual(
       [await value('task'), await value('base'), await value('branch')],
       ['DTD-12', 'main', 'feature/dtd-12']
    );
    assert.deepEqual(existsSync(roots) ? readdirSync(roots) : [], []);
 
-   await pane.locator("[name='branch']").fill('a..b');
-   await pane.locator('main form .main').click();
-   await pane.locator('#problem:visible').waitFor();
-   assert.match(await pane.locator('#problem').textContent(), /Tên nhánh không hợp lệ: a\.\.b/);
-   await pane.locator("[name='branch']").fill('feature/dtd-12');
-   await pane.locator('main form .main').click();
-   await pane.locator('#workspaces li').waitFor();
+   await pane.locator("#create [name='agent']").selectOption('none');
+   await pane.locator('#create summary').click();
+   await pane.locator("#create [name='branch']").fill('a..b');
+   await pane.locator('#create .main').click();
+   await pane.locator('#create-problem:visible').waitFor();
+   assert.match(await pane.locator('#create-problem').textContent(), /không hợp lệ: a\.\.b/);
+   await pane.locator("#create [name='branch']").fill('feature/dtd-12');
+   await pane.locator('#create .main').click();
+   await workspaces().waitFor();
 
    const folder = join(roots, 'đồ án', 'DTD-12');
    assert.equal(readFileSync(join(folder, 'newest.txt'), 'utf8'), 'newest.txt');
    assert.equal(git(folder, 'branch', '--show-current'), 'feature/dtd-12');
    assert.equal(git(mine, 'branch', '--show-current'), 'my-work');
    assert.equal(readFileSync(join(mine, 'first.txt'), 'utf8'), 'half done');
-   assert.equal(await pane.locator('main form').isVisible(), false);
+   assert.equal(await pane.locator('#create').isVisible(), false);
 
    // Asking for the same task again shows what is there.
    // VI: Mở lại cùng task thì hiện cái đã có.
    await pane.reload();
    await page.evaluate(() => window.flowieDesktop.openWorkspace('DTD-12'));
-   await pane.locator("#workspaces li[aria-current='true']").waitFor();
-   assert.equal(await pane.locator('main form').isVisible(), false);
+   await pane.locator(".workspace[aria-current='true']").waitFor();
+   assert.equal(await pane.locator('#create').isVisible(), false);
+});
+
+test('a workspace also starts from an existing branch or a name', async () => {
+   git(colleague, 'push', '-q', 'origin', 'HEAD:refs/heads/theirs');
+   const create = async (from, fill) => {
+      await act('new');
+      await pane.locator(`#create [value='${from}']`).check();
+      await fill();
+      await pane.locator("#create [name='agent']").selectOption('none');
+      await pane.locator('#create .main').click();
+      await pane.locator('#create').waitFor({ state: 'hidden' });
+   };
+   git(mine, 'fetch', '-q');
+   assert.ok((await branches(mine)).includes('theirs'));
+   await create('branch', () => pane.locator("#create [name='existing']").fill('theirs'));
+   assert.equal(git(join(roots, 'đồ án', 'theirs'), 'branch', '--show-current'), 'theirs');
+   await create('name', async () => {
+      await pane.locator("#create [name='name']").fill('thu-nghiem');
+      assert.match(await pane.locator('#create summary').innerText(), /feature\/thu-nghiem/);
+   });
+   const own = join(roots, 'đồ án', 'thu-nghiem');
+   assert.equal(git(own, 'branch', '--show-current'), 'feature/thu-nghiem');
+   assert.equal(await workspaces().count(), 3);
+   for (const name of ['theirs', 'thu-nghiem']) {
+      await answerDialog('showMessageBox', { response: 0 });
+      await pane.locator('.workspace', { hasText: name }).locator("[data-key^='remove:']").click();
+      await until(`${name} gone`, () => !existsSync(join(roots, 'đồ án', name)));
+      await ready('#projects');
+   }
+   await pane.locator('.card').click();
 });
 
 test('changes are read, chosen, committed and pushed in the pane', async () => {
@@ -194,50 +229,67 @@ test('changes are read, chosen, committed and pushed in the pane', async () => {
    writeFileSync(join(folder, 'first.txt'), `${strange}\nif (admin\u202e) {}`);
    writeFileSync(join(folder, 'báo cáo 12.txt'), 'một\n');
    writeFileSync(join(folder, 'mine only.txt'), 'x');
-   const names = () => pane.locator("#files [data-name='name']").allTextContents();
-   const ready = () => pane.locator("#changes[aria-busy='false']").waitFor();
+   const names = () => pane.locator("#changed [data-name='name']").allTextContents();
    const count = (what) => pane.locator(`#${what}`).textContent();
 
-   await pane.locator("[data-act='show-changes']").click();
-   await ready();
+   await pane.locator('#reload').click();
+   await ready('#changes');
+   await until('three files', async () => (await names()).length === 3);
    assert.deepEqual(await names(), ['first.txt', 'báo cáo 12.txt', 'mine only.txt']);
-   assert.equal(await pane.locator('#changes h1, main').first().isVisible(), false);
-   assert.equal(await pane.locator('h1').textContent(), 'DTD-12');
 
-   const first = pane.locator('#files li', { hasText: 'first.txt' });
-   await first.locator('button').click();
-   await first.locator('pre').waitFor();
-   assert.deepEqual(await first.locator('pre .added').allTextContents(), [
+   await pane.locator('#changed li', { hasText: 'first.txt' }).locator('button').click();
+   await pane.locator('.line.added').first().waitFor();
+   assert.deepEqual(await pane.locator('.line.added code').allTextContents(), [
       `+${strange}`,
       '+if (admin‹U+202E›) {}',
    ]);
-   assert.equal(await pane.locator('#files img').count(), 0);
-   await first.locator('button').click();
-   assert.equal(await first.locator('pre').count(), 0);
+   assert.equal(await pane.locator('main img').count(), 0);
+   assert.equal(await pane.evaluate(() => window.ran), undefined);
+   // No agent runs, so a note has nowhere to go. VI: Không có agent nào chạy nên ghi chú không có chỗ tới.
+   await pane.locator('.line.added [data-line]').first().click();
+   await pane.locator('.note textarea').fill('x');
+   await pane.locator('.note .main').click();
+   assert.match(await pane.locator('.note').innerText(), /Chưa có agent nào đang chạy/);
+   await pane.locator('.tab .icon').click();
+   assert.equal(await pane.locator('.line').count(), 0);
 
-   await pane.locator('#files li', { hasText: 'mine only' }).locator('input').uncheck();
+   await pane.locator('#changed li', { hasText: 'mine only' }).locator('input').uncheck();
    assert.equal(await count('chosen'), '2');
-   await pane.locator("[name='message']").fill('DTD-12 báo cáo');
-   await pane.locator('#commit .main').click();
+   const message = pane.locator("#commit [name='message']");
+   await message.fill('DTD-12 báo cáo');
+   await pane.locator("#commit [value='commit']").click();
    await until('committed', async () => (await names()).join() === 'mine only.txt');
    assert.equal(await count('unpushed'), '1');
    assert.equal(git(folder, 'log', '-1', '--format=%s'), 'DTD-12 báo cáo');
-   assert.equal(await pane.locator("[name='message']").inputValue(), '');
-   assert.equal(await pane.locator('#files li input').isChecked(), false);
+   assert.match(await pane.locator('#commits').innerText(), /DTD-12 báo cáo/);
+   assert.equal(await message.inputValue(), '');
+   assert.equal(await pane.locator('#changed li input').isChecked(), false);
    assert.equal(await pane.locator('#commit .main').isEnabled(), false);
 
    await pane.locator("[data-all='true']").click();
-   await ready();
+   await until('all changes', async () => (await names()).length === 3);
    assert.deepEqual(await names(), ['báo cáo 12.txt', 'first.txt', 'mine only.txt']);
    assert.equal(await pane.locator('#commit').isVisible(), false);
 
+   const pushed = (subject) =>
+      until(
+         'pushed',
+         async () =>
+            (await count('unpushed')) === '0' &&
+            git(home, '--git-dir=origin.git', 'log', '-1', '--format=%s', 'feature/dtd-12') ===
+               subject
+      );
    await pane.locator('#push').click();
-   await until('pushed', async () => (await count('unpushed')) === '0');
-   assert.equal(
-      git(home, '--git-dir=origin.git', 'log', '-1', '--format=%s', 'feature/dtd-12'),
-      'DTD-12 báo cáo'
-   );
+   await pushed('DTD-12 báo cáo');
    assert.equal(await pane.locator('#push').isEnabled(), false);
+
+   // Both at once. VI: Làm cả hai cùng lúc.
+   await pane.locator("[data-all='false']").click();
+   await until('one file', async () => (await names()).length === 1);
+   await pane.locator('#choose-all input').check();
+   await message.fill('DTD-12 phần còn lại');
+   await pane.locator('#commit .main').click();
+   await pushed('DTD-12 phần còn lại');
 
    // This repository is neither on GitHub nor on Azure DevOps.
    // VI: Repository này không nằm trên GitHub hay Azure DevOps.
@@ -245,9 +297,16 @@ test('changes are read, chosen, committed and pushed in the pane', async () => {
    await pane.locator('#changes-problem:visible').waitFor();
    assert.match(await pane.locator('#changes-problem').textContent(), /GitHub và Azure DevOps/);
    assert.equal(await pane.locator('#pull-request').isVisible(), false);
-   await pane.locator('#back').click();
-   assert.equal(await pane.locator('main').isVisible(), true);
-   git(folder, 'clean', '-fdq');
+});
+
+test('files of the workspace are found and read', async () => {
+   await pane.locator("[data-side='files']").click();
+   await pane.locator('#find-file').fill('CÁO');
+   await until('the file', async () => (await pane.locator('#tree-files button').count()) === 1);
+   await pane.locator('#tree-files button').click();
+   await pane.locator('.line').first().waitFor();
+   assert.equal(await pane.locator('.line code').first().textContent(), 'một');
+   await pane.locator("[data-side='changes']").click();
 });
 
 test('removing a workspace asks first, and commits stay in the branch', async () => {
@@ -256,10 +315,10 @@ test('removing a workspace asks first, and commits stay in the branch', async ()
    writeFileSync(join(folder, 'lost.txt'), 'x');
    const remove = async (response) => {
       await answerDialog('showMessageBox', { response });
-      await pane.locator("[data-act='remove-workspace']").first().click();
-      await pane.locator("main[aria-busy='false']").waitFor();
+      await act('remove');
+      await ready('#projects');
    };
-   await pane.locator("[data-act='forget-repository']").click();
+   await act('forget');
    await pane.locator('#problem:visible').waitFor();
    await remove(1);
    const { detail, defaultId, cancelId } = await askedFor();
@@ -271,24 +330,25 @@ test('removing a workspace asks first, and commits stay in the branch', async ()
    assert.equal(git(mine, 'log', '-1', '--format=%s', 'feature/dtd-12'), 'kept.txt');
 
    await page.evaluate(() => window.flowieDesktop.openWorkspace('DTD-12'));
-   await pane.locator('main form').waitFor();
-   await pane.locator('main form .main').click();
-   await pane.locator('#workspaces li').waitFor();
+   await pane.locator('#create').waitFor();
+   await pane.locator('#create .main').click();
+   await workspaces().waitFor();
    assert.equal(existsSync(join(folder, 'kept.txt')), true);
 
    // A folder deleted by hand can still be taken off the list.
    // VI: Thư mục bị xoá bằng tay vẫn bỏ được khỏi danh sách.
    await rm(folder, { recursive: true });
    await remove(0);
-   assert.equal(await pane.locator('#workspaces li').count(), 0);
-   await pane.locator("[data-act='forget-repository']").click();
-   await pane.locator('#empty').waitFor();
+   assert.equal(await workspaces().count(), 0);
+   await act('forget');
+   await pane.locator('#no-repositories').waitFor();
    assert.equal(existsSync(mine), true);
 });
 
 test('strange task codes and branches never reach git or the disk', async () => {
    const before = readdirSync(home).sort().join();
-   const create = (task, base, branch) => createWorkspace(roots, mine, task, base, branch);
+   const create = (name, base, branch, from = 'task') =>
+      createWorkspace(roots, mine, { from, name, base, branch });
    for (const task of [
       '..',
       '../../x',
@@ -301,6 +361,8 @@ test('strange task codes and branches never reach git or the disk', async () => 
       {},
    ]) {
       await assert.rejects(create(task, 'main', 'x'), /task code/, `${task}`);
+      if (task !== '-1')
+         await assert.rejects(create(task, 'main', 'x', 'name'), /letters/, `${task}`);
    }
    const names = [
       '--upload-pack=touch pwned',
@@ -315,6 +377,7 @@ test('strange task codes and branches never reach git or the disk', async () => 
    for (const name of [...names, 'main:refs/heads/x', 'a\n', '', undefined]) {
       await assert.rejects(create('DTD-1', name, 'x'), /branch name/, `base ${name}`);
       await assert.rejects(create('DTD-1', 'main', name), /branch name/, `branch ${name}`);
+      await assert.rejects(create('', 'main', name, 'branch'), /branch name/, `own ${name}`);
    }
    assert.equal(readdirSync(home).sort().join(), before);
    assert.deepEqual(readdirSync(join(roots, 'đồ án')), []);

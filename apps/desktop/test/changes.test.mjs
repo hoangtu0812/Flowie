@@ -1,15 +1,26 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import changesModule from '../dist/changes.js';
 
-const { changes, commit, createPullRequest, fileDiff, findPullRequest, placeOf, push } =
-   changesModule;
+const {
+   changes,
+   commit,
+   createPullRequest,
+   fileDiff,
+   findPullRequest,
+   listFiles,
+   placeOf,
+   push,
+   readFile,
+   readPullRequest,
+   summary,
+} = changesModule;
 const TOOL = fileURLToPath(new URL('../ci/agent/tool.cjs', import.meta.url));
 const windows = process.platform === 'win32';
 let home, bin, colleague, work;
@@ -119,7 +130,12 @@ test('changed files are found whatever they are called', async () => {
    assert.deepEqual(await named(true), [...files.map(({ name }) => name), 'done.txt'].sort());
    assert.equal((await diff('picture.bin', 'A', true)).binary, true);
    for (const name of names) assert.equal((await diff(name, 'A', true)).lines[1], '+new');
-   assert.deepEqual((await state()).subjects, ['Tên có dấu', 'DTD-12 first step']);
+   const { commits } = await state();
+   assert.deepEqual(
+      commits.map(({ subject }) => subject),
+      ['Tên có dấu', 'DTD-12 first step']
+   );
+   assert.equal(commits[0].hash, git(work, 'rev-parse', '--short', 'HEAD'));
 });
 
 test('what others did on the base is not shown as a change of this workspace', async () => {
@@ -134,6 +150,33 @@ test('what others did on the base is not shown as a change of this workspace', a
    git(work, 'config', 'branch.feature/dtd-12.flowieBase', 'missing');
    await assert.rejects(state(true), /origin\/missing is not on this computer/);
    assert.deepEqual((await state()).files, []);
+});
+
+test('the size of the work is counted from the base', async () => {
+   await write('kept.txt', 'one\nthree\nfour\n');
+   await write('new.txt', 'x');
+   assert.deepEqual(await summary(work, 'main'), { added: 3, removed: 1, untracked: 1 });
+});
+
+test('files are listed and read, but only those inside the workspace', async () => {
+   await write('.gitignore', 'secret\n');
+   await write('secret', 'x');
+   await write('báo cáo.txt', 'một\nhai\n');
+   await write('picture.bin', Buffer.from([0, 1, 2, 0]));
+   await write('empty.txt', '');
+   const files = await listFiles(work);
+   assert.ok(files.includes('báo cáo.txt') && files.includes('kept.txt'));
+   assert.ok(!files.includes('secret'));
+   const read = (name) => readFile(work, 'main', name);
+   assert.deepEqual((await read('báo cáo.txt')).lines.slice(0, 2), ['một', 'hai']);
+   assert.equal((await read('picture.bin')).binary, true);
+   assert.ok(!(await read('empty.txt')).binary);
+   await writeFile(join(work, '..', 'outside.txt'), 'x');
+   await assert.rejects(read('../outside.txt'));
+   await assert.rejects(read(join(work, '..', 'outside.txt')));
+   if (windows) return;
+   await symlink(join(work, '..', 'outside.txt'), join(work, 'way out.txt'));
+   await assert.rejects(read('way out.txt'));
 });
 
 test('a diff stays small, and shows lines that look like something else', async () => {
@@ -225,6 +268,39 @@ test('a pull request on GitHub is pushed, then opened with gh', async () => {
 
    await answer({ list: { stdout: JSON.stringify([{ url }]) } });
    assert.equal(await findPullRequest(work), url);
+   const run = (name, conclusion, status = 'COMPLETED') => ({
+      __typename: 'CheckRun',
+      name,
+      status,
+      conclusion,
+      detailsUrl: `https://github.com/${name}`,
+   });
+   const rollup = [
+      run('build', 'SUCCESS'),
+      run('lint', 'FAILURE'),
+      run('e2e', '', 'IN_PROGRESS'),
+      run('docs', 'SKIPPED'),
+      {
+         __typename: 'StatusContext',
+         context: 'sonar',
+         state: 'PENDING',
+         targetUrl: 'javascript:x',
+      },
+   ];
+   const pull = { url, title: 'Lọc', state: 'OPEN', isDraft: false, statusCheckRollup: rollup };
+   await answer({ list: { stdout: JSON.stringify([pull]) } });
+   const { checks, ...rest } = await readPullRequest(work);
+   assert.deepEqual(rest, { url, title: 'Lọc', state: 'OPEN' });
+   assert.deepEqual(
+      checks.map(({ name, result }) => [name, result]),
+      [
+         ['build', 'passed'],
+         ['lint', 'failed'],
+         ['e2e', 'running'],
+         ['docs', 'skipped'],
+         ['sonar', 'running'],
+      ]
+   );
    await answer({ list: { stderr: 'To get started, please run: gh auth login\n', code: 4 } });
    await assert.rejects(
       findPullRequest(work),

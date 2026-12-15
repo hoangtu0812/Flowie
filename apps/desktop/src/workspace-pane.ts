@@ -1,13 +1,35 @@
 import { ipcRenderer } from 'electron';
 import terminalStyle from '@xterm/xterm/css/xterm.css';
 import type { Agent } from './agents';
-import { openChanges, prepareChanges } from './changes-view';
+import { prepareChanges, showTask } from './changes-view';
+import { reloadCode } from './code-view';
 import type { Repository } from './git';
-import { find, language, nameOf, showFailure, taskOf, type Failure } from './pane-page';
-import type { Status } from './status';
-import { createScreen, type Screen } from './terminal-screen';
+import {
+   busy,
+   call,
+   find,
+   make,
+   named,
+   nameOf,
+   onDivide,
+   say,
+   showFailure,
+   visible,
+   type Failure,
+} from './pane-page';
+import { Place } from './places';
+import { openSide, prepareSide, pullWords } from './side-view';
+import { learnTasks, loadTasks, openCreate, openQuick, prepareTasks, taskFor } from './tasks-view';
+import {
+   mostUrgent,
+   openTerminal,
+   placeName,
+   prepareTerminals,
+   recolour,
+   showTerminal,
+   terminalsOf,
+} from './terminals';
 
-const STEP = 24;
 // The same list is in preload.ts. VI: Danh sách này cũng có trong preload.ts.
 const COLORS = [
    '--container',
@@ -17,11 +39,15 @@ const COLORS = [
    '--accent',
    '--ring',
 ];
+const SIDES = { projects: [180, 260, 480], side: [220, 320, 700] } as const;
+const mac = navigator.platform.startsWith('Mac');
 
 function setLanguage(lang: 'vi' | 'en') {
    document.documentElement.lang = lang;
    for (const element of document.querySelectorAll<HTMLElement>('[data-vi]')) {
-      element.title = element.ariaLabel = element.dataset[lang]!;
+      element.ariaLabel = element.dataset[lang]!;
+      if (element instanceof HTMLInputElement) element.placeholder = element.ariaLabel;
+      else element.title = element.ariaLabel;
    }
 }
 
@@ -36,289 +62,277 @@ ipcRenderer.on('theme', (_event, theme) => {
       if (CSS.supports('color', color)) style.setProperty(name, color);
       else style.removeProperty(name);
    }
-   for (const screen of screens.values()) screen.setColors();
+   recolour();
 });
 
-type State = {
-   repositories: Repository[];
-   task?: string;
-   error?: Failure;
-};
+type State = { repositories: Repository[]; task?: string; error?: Failure; made?: string };
+type Summary = { added: number; removed: number; untracked: number };
 
 let repositories: Repository[] = [];
-let current: string | undefined;
+let shown: string | undefined;
+const places = new Map<string, Place>();
+const summaries = new Map<string, Summary>();
+const folded = new Set<string>(JSON.parse(localStorage.getItem('folded') ?? '[]'));
 
-const AGENTS = { claude: 'Claude Code', codex: 'Codex' };
-const STATUS: Record<Status | 'open' | 'stopped', { vi: string; en: string }> = {
-   blocked: { vi: 'Chờ bạn trả lời', en: 'Waiting for you' },
-   working: { vi: 'Đang làm', en: 'Working' },
-   error: { vi: 'Bị lỗi', en: 'Failed' },
-   done: { vi: 'Đã làm xong', en: 'Finished' },
-   turn: { vi: 'Đến lượt bạn', en: 'Your turn' },
-   idle: { vi: 'Chờ yêu cầu', en: 'Ready' },
-   open: { vi: 'Đang mở', en: 'Open' },
-   stopped: { vi: 'Đã dừng', en: 'Stopped' },
+// One workspace, or the list of tasks. VI: Một workspace, hoặc danh sách task.
+function go(path?: string) {
+   shown = path;
+   if (path && !places.has(path)) {
+      const place = new Place(path, (agent) => start(path, (agent || undefined) as Agent));
+      places.set(path, place);
+      find('#places').append(place.root);
+   }
+   for (const [key, place] of places) place.root.hidden = key !== path;
+   find('#tasks').hidden = !!path;
+   find('#side').hidden = !path;
+   find('#show-tasks').ariaCurrent = String(!path);
+   for (const tab of places.get(path!)?.seen() ?? []) tab.shown?.();
+   openSide(places.get(path!));
+   if (path) void summarise(path);
+   else void loadTasks();
+   showTree();
+}
+
+const start = (path: string, agent?: Agent) =>
+   void openTerminal(places.get(path)!, agent, terminalChanged);
+
+// When an agent stops, for whatever reason, its files are worth reading again.
+// VI: Khi agent dừng lại, vì lý do gì, thì nên đọc lại các file của nó.
+function terminalChanged(path: string, state?: string) {
+   showTree();
+   if (state && !['working', 'open'].includes(state)) void refresh(path);
+}
+
+function refresh(path: string) {
+   if (path === shown) {
+      openSide(places.get(path));
+      reloadCode(places.get(path));
+   }
+   return summarise(path);
+}
+
+async function summarise(path: string) {
+   const { value } = await call<Summary>('summary', path);
+   if (!value) return;
+   summaries.set(path, value);
+   showTree();
+}
+
+const action = (vi: string, en: string, text: string, key: string, act: () => void) => {
+   const button = named(make('button', { className: 'icon', data: { key } }, text), { vi, en });
+   button.addEventListener('click', act);
+   return button;
 };
-const screens = new Map<string, Screen>();
-let shown: Screen | undefined;
-let place: string | undefined;
 
-const statusOf = ({ running, status }: Screen) =>
-   STATUS[running ? (status ?? 'open') : 'stopped'][language()];
-
-// What each workspace's terminal is doing, in the list and above the terminal.
-// VI: Terminal của từng workspace đang làm gì, ở danh sách và phía trên terminal.
-function showStatus() {
-   for (const item of document.querySelectorAll<HTMLElement>('#workspaces > li')) {
-      const screen = screens.get(item.dataset.path!);
-      item.querySelector('[data-name=status]')!.textContent = screen ? statusOf(screen) : '';
-      item.querySelector<HTMLElement>('.start')!.hidden = !!screen?.running;
-      item.querySelector<HTMLElement>('[data-act=show-terminal]')!.hidden = !screen;
-   }
-   const here = screens.get(place!);
-   find('#status').textContent = here ? statusOf(here) : '';
-   find('#stop').hidden = !here?.running;
-   find('#see-terminal').hidden = !here || !!shown;
-}
-
-// The list, or one workspace's terminal or changes.
-// VI: Danh sách, hoặc terminal hay các thay đổi của một workspace.
-function go(path?: string, view: 'terminal' | 'changes' = 'terminal') {
-   place = path;
-   const changes = !!path && view === 'changes';
-   shown = path && !changes ? screens.get(path) : undefined;
-   for (const screen of screens.values()) screen.holder.hidden = screen !== shown;
-   find('main').hidden = !!path;
-   find('#back').hidden = !path;
-   find('#terminal').hidden = find('#see-changes').hidden = !shown;
-   find('#changes').hidden = !changes;
-   find('#new').hidden = !!path || !repositories.length;
-   find('h1').textContent = path ? nameOf(path) : 'AI Workspace';
-   find('#missing').hidden = true;
-   if (changes) void openChanges(path);
-   showStatus();
-   shown?.fit();
-   shown?.focus();
-}
-
-async function openTerminal(path: string, agent?: Agent) {
-   screens.get(path)?.dispose();
-   const screen = createScreen(path, showStatus);
-   screen.running = true;
-   screens.set(path, screen);
-   go(path);
-   if (agent) screen.suggest(`${agent} "${firstRequest(path)}"`);
-   if (!(await ask('open-terminal', { path, ...screen.size() }))) {
-      screens.delete(path);
-      screen.dispose();
-      return go();
-   }
-   // The window may have changed while the terminal was starting.
-   // VI: Cửa sổ có thể đã đổi kích thước trong lúc terminal đang mở.
-   ipcRenderer.send('size', path, screen.size());
-   if (!agent) return;
-   const missing = await ipcRenderer.invoke('what-is-missing', agent, path);
-   if (shown !== screen || !missing) return;
-   find('#missing').hidden = false;
-   for (const text of document.querySelectorAll<HTMLElement>('#missing > *')) {
-      text.hidden = text.dataset.missing !== missing;
-   }
-   for (const name of document.querySelectorAll('#missing [data-agent]')) {
-      name.textContent = AGENTS[agent];
-   }
-   for (const name of document.querySelectorAll('#missing code')) name.textContent = agent;
-}
-
-function firstRequest(path: string) {
-   const task = taskOf(path);
-   if (!task) return '';
-   return language() === 'en'
-      ? `Work on task ${task}. First read it with get_issue_context of the Flowie MCP.`
-      : `Làm task ${task}. Trước hết đọc task bằng get_issue_context của Flowie MCP.`;
-}
-
-function fill(template: string, act: string, texts: Record<string, string>) {
-   const item = find<HTMLTemplateElement>(template).content.cloneNode(true) as DocumentFragment;
-   for (const [name, text] of Object.entries(texts)) {
-      item.querySelector(`[data-name='${name}']`)!.textContent = text;
-   }
-   for (const button of item.querySelectorAll<HTMLElement>('button')) button.dataset.value = act;
-   return item.firstElementChild as HTMLElement;
-}
-
-function show(state: State) {
-   repositories = state.repositories;
-   showFailure('#problem', state.error);
-
-   const workspaces = repositories.flatMap(({ path, workspaces }) =>
-      workspaces.map((entry) => ({ ...entry, repository: nameOf(path), task: nameOf(entry.path) }))
+function workspaceItem({ path, branch }: { path: string; branch: string }) {
+   const { added = 0, removed = 0, untracked = 0 } = summaries.get(path) ?? {};
+   const pull = pullWords(path);
+   const title = taskFor(path)?.title;
+   const card = make(
+      'button',
+      { className: 'card', data: { key: `go:${path}` }, title: path },
+      make('i', { className: 'dot', data: { state: mostUrgent(path) ?? '' } }),
+      make(
+         'span',
+         { className: 'names' },
+         make('strong', {}, placeName(path), title && ` ${visible(title)}`),
+         make(
+            'span',
+            { className: 'hint' },
+            branch,
+            !!added && make('span', { className: 'added' }, ` +${added}`),
+            !!removed && make('span', { className: 'removed' }, ` −${removed}`),
+            !!untracked &&
+               say({ vi: ` · ${untracked} file mới`, en: ` · ${untracked} new file(s)` })
+         ),
+         pull && make('span', { className: 'hint' }, say(pull))
+      )
    );
-   find('#workspaces').replaceChildren(
-      ...workspaces.map(({ path, branch, repository, task }) => {
-         const item = fill('#workspace', path, { task, branch: `${repository} · ${branch}` });
-         item.dataset.path = path;
-         if (task === current || task.startsWith(`${current}-`)) item.ariaCurrent = 'true';
-         return item;
-      })
+   card.addEventListener('click', () => go(path));
+   const item = make(
+      'li',
+      { className: 'workspace', data: { path } },
+      card,
+      make(
+         'span',
+         { className: 'actions' },
+         action(
+            'Mở thư mục',
+            'Open folder',
+            '↗',
+            `folder:${path}`,
+            () => void ask('open-folder', path)
+         ),
+         action(
+            'Xoá workspace',
+            'Remove',
+            '×',
+            `remove:${path}`,
+            () => void ask('remove-workspace', path)
+         )
+      ),
+      make(
+         'ul',
+         {},
+         ...terminalsOf(path).map(({ id, name, state, words }) => {
+            const button = make(
+               'button',
+               { className: 'terminal-item', data: { key: `terminal:${id}` } },
+               make('i', { className: 'dot', data: { state } }),
+               name,
+               make('span', { className: 'hint' }, say(words))
+            );
+            button.addEventListener('click', () => showTerminal(id, go));
+            return make('li', {}, button);
+         })
+      )
    );
-   find('#repositories').replaceChildren(
-      ...repositories.map(({ path, remote = path, missing }) => {
-         const item = fill('#repository', path, { name: nameOf(path), remote });
-         item.querySelector<HTMLElement>("[data-name='missing']")!.hidden = !missing;
-         return item;
-      })
+   item.ariaCurrent = String(path === shown);
+   return item;
+}
+
+function repositoryItem({ path, remote, missing, workspaces }: Repository) {
+   const part = make(
+      'details',
+      { open: !folded.has(path), data: { repository: path } },
+      make(
+         'summary',
+         { title: remote ?? path, data: { key: `repository:${path}` } },
+         make('strong', {}, nameOf(path))
+      ),
+      make(
+         'span',
+         { className: 'actions' },
+         action('Workspace mới', 'New workspace', '+', `new:${path}`, () =>
+            openCreate(undefined, path)
+         ),
+         action(
+            'Bỏ khỏi danh sách',
+            'Take off the list',
+            '×',
+            `forget:${path}`,
+            () => void ask('forget-repository', path)
+         )
+      ),
+      missing &&
+         make(
+            'p',
+            {},
+            say({ vi: 'Không đọc được thư mục này.', en: 'This folder cannot be read.' })
+         ),
+      make('ul', {}, ...workspaces.map(workspaceItem))
    );
-   for (const text of document.querySelectorAll<HTMLElement>('.none')) {
-      text.hidden = workspaces.length > 0;
-   }
-   find('#empty').hidden = repositories.length > 0;
-   find('#lists').hidden = !repositories.length;
-   find('#new').hidden = !!place || !repositories.length;
-   for (const [path, screen] of screens) {
-      if (screen.running || workspaces.some((entry) => entry.path === path)) continue;
-      screens.delete(path);
-      screen.dispose();
-   }
-   setLanguage(language());
-   showStatus();
+   part.addEventListener('toggle', () => {
+      if (part.open) folded.delete(path);
+      else folded.add(path);
+      localStorage.setItem('folded', JSON.stringify([...folded]));
+   });
+   return part;
+}
+
+function showTree() {
+   const key = (document.activeElement as HTMLElement | null)?.dataset.key;
+   const tree = find('#tree');
+   tree.replaceChildren(...repositories.map(repositoryItem));
+   find('#no-repositories').hidden = repositories.length > 0;
+   if (key) tree.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.focus();
 }
 
 async function ask(channel: string, value?: unknown) {
-   const main = find('main');
-   main.inert = true;
-   main.ariaBusy = 'true';
-   try {
-      const state: State = await ipcRenderer.invoke(channel, value);
-      if (state.task) current = state.task;
-      show(state);
-      const existing = find("[aria-current='true']");
-      if (state.task) find('form').hidden = true;
-      if (state.task && !existing) openForm();
-      existing?.scrollIntoView({ block: 'nearest' });
-      return !state.error;
-   } finally {
-      main.inert = false;
-      main.ariaBusy = 'false';
+   const state = await busy(
+      '#projects',
+      () => ipcRenderer.invoke(channel, value) as Promise<State>
+   );
+   const { error, task } = state;
+   repositories = state.repositories;
+   if (channel !== 'create-workspace') showFailure('#problem', error);
+   const open = repositories.flatMap(({ workspaces }) => workspaces.map(({ path }) => path));
+   for (const [path, place] of places) {
+      if (open.includes(path)) continue;
+      places.delete(path);
+      place.closeAll();
+      if (shown === path) go();
    }
+   showTree();
+   if (task) {
+      const there = open.find((path) => placeName(path) === task);
+      if (there) go(there);
+      else void openCreate(task);
+   }
+   return state;
 }
 
-// Filled in for the task a person came from; nothing is made until they press Create.
-// VI: Điền sẵn theo task người dùng vừa mở; chưa tạo gì cho tới khi họ bấm Tạo.
-function openForm() {
-   const form = find<HTMLFormElement>('form');
-   const usable = repositories.filter(({ missing }) => !missing);
-   if (!usable.length) return;
-   const { task, repository, branch } = fields(form);
-   repository.replaceChildren(...usable.map(({ path }) => new Option(nameOf(path), path)));
-   const last = localStorage.getItem('repository');
-   if (usable.some(({ path }) => path === last)) repository.value = last!;
-   task.value = current ?? '';
-   branch.value = '';
-   form.hidden = false;
-   suggestBase();
-   suggestBranch();
-   (current ? form.querySelector<HTMLElement>('.main')! : task).focus();
+async function opened() {
+   await ask('load');
+   void learnTasks();
+   if (!shown) void loadTasks();
+   for (const { workspaces } of repositories) {
+      for (const { path } of workspaces) if (path !== shown) void summarise(path);
+   }
+   if (shown) void refresh(shown);
 }
 
-function fields(form: HTMLFormElement) {
-   return form.elements as unknown as {
-      task: HTMLInputElement;
-      repository: HTMLSelectElement;
-      base: HTMLInputElement;
-      branch: HTMLInputElement;
+// The widths of both sides are kept. VI: Độ rộng hai bên được giữ lại.
+function divide(name: keyof typeof SIDES, way: 1 | -1) {
+   const [least, usual, most] = SIDES[name];
+   const part = find(`#${name}`);
+   const set = (width: number) => {
+      const kept = Math.round(Math.min(Math.max(width, least), most));
+      part.style.width = `${kept}px`;
+      return kept;
    };
-}
-
-function suggestBase() {
-   const { repository, base } = fields(find('form'));
-   base.value = repositories.find(({ path }) => path === repository.value)?.base ?? '';
-}
-
-// The name follows the task until a person writes their own.
-// VI: Tên nhánh đi theo mã task cho tới khi người dùng tự đặt tên.
-function suggestBranch() {
-   const { task, branch } = fields(find('form'));
-   if (branch.value !== (branch.dataset.suggested ?? '') && branch.value) return;
-   const name = task.value.trim() && `feature/${task.value.trim().toLowerCase()}`;
-   branch.value = branch.dataset.suggested = name;
+   set(Number(localStorage.getItem(name)) || usual);
+   onDivide(find(`#${name}-divider`), true, () => {
+      const width = part.offsetWidth;
+      return (by) => localStorage.setItem(name, String(set(width + by * way)));
+   });
 }
 
 addEventListener('DOMContentLoaded', () => {
-   document.head.append(
-      Object.assign(document.createElement('style'), { textContent: terminalStyle })
-   );
+   document.head.append(make('style', { textContent: terminalStyle }));
    setLanguage('vi');
-   const divider = document.getElementById('divider')!;
-   const resize = (width: number) => {
-      ipcRenderer.send('width', width);
-      localStorage.setItem('width', String(width));
-   };
-   const saved = Number(localStorage.getItem('width'));
-   if (saved) resize(saved);
+   divide('projects', 1);
+   divide('side', -1);
+   for (const problem of document.querySelectorAll<HTMLElement>('.problem')) {
+      const close = action('Đóng', 'Close', '×', '', () => (problem.hidden = true));
+      problem.append(make('span', {}), close);
+   }
 
-   divider.addEventListener('pointerdown', (start) => {
-      const width = innerWidth;
-      const drag = (event: PointerEvent) => resize(width + start.screenX - event.screenX);
-      divider.setPointerCapture(start.pointerId);
-      divider.addEventListener('pointermove', drag);
-      divider.addEventListener(
-         'lostpointercapture',
-         () => divider.removeEventListener('pointermove', drag),
-         { once: true }
-      );
+   prepareTerminals(go);
+   prepareChanges(() => shown && void refresh(shown));
+   prepareSide(showTree);
+   prepareTasks({
+      repositories: () => repositories,
+      go,
+      start,
+      create: (value) => ask('create-workspace', value),
+      addRepository: () => ask('add-repository'),
+      changed() {
+         showTree();
+         showTask();
+      },
    });
-   divider.addEventListener('keydown', ({ key }) => {
-      if (key === 'ArrowLeft') resize(innerWidth + STEP);
-      if (key === 'ArrowRight') resize(innerWidth - STEP);
-   });
-   const describe = () => divider.setAttribute('aria-valuenow', String(innerWidth));
-   addEventListener('resize', describe);
-   describe();
-
-   document.getElementById('close')!.addEventListener('click', () => ipcRenderer.send('close'));
-
-   const form = find<HTMLFormElement>('form');
-   const { task, repository, base, branch } = fields(form);
-   task.addEventListener('input', suggestBranch);
-   repository.addEventListener('change', suggestBase);
-   form.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      current = task.value.trim().toUpperCase();
-      localStorage.setItem('repository', repository.value);
-      const made = await ask('create-workspace', {
-         repository: repository.value,
-         task: current,
-         base: base.value.trim(),
-         branch: branch.value.trim(),
-      });
-      if (made) form.hidden = true;
-   });
-   find('#cancel').addEventListener('click', () => (form.hidden = true));
-   find('#new').addEventListener('click', openForm);
-   document.body.addEventListener('click', ({ target }) => {
-      const button = (target as Element).closest<HTMLElement>('[data-act]');
-      const { act, value, agent } = button?.dataset ?? {};
-      if (act === 'show-terminal') go(value);
-      else if (act === 'show-changes') go(value, 'changes');
-      else if (act === 'start') void openTerminal(value!, agent as Agent | undefined);
-      else if (act) void ask(act, value);
-   });
-   ipcRenderer.on('task', () => {
-      go();
-      void ask('load');
-   });
-
-   find('#back').addEventListener('click', () => go());
-   find('#see-changes').addEventListener('click', () => go(place, 'changes'));
-   find('#see-terminal').addEventListener('click', () => go(place));
-   find('#stop').addEventListener('click', () => ipcRenderer.send('stop', place));
-   prepareChanges();
-   new ResizeObserver(() => shown?.fit()).observe(find('#screens'));
-   ipcRenderer.on('output', (_event, path, text) => screens.get(path)?.write(text));
-   ipcRenderer.on('ended', (_event, path) => {
-      screens.get(path)?.end();
-      showStatus();
-   });
-   ipcRenderer.on('show-terminal', (_event, path) => screens.has(path) && go(path));
-   void ask('load');
+   find('#close').addEventListener('click', () => ipcRenderer.send('close'));
+   find('#show-tasks').addEventListener('click', () => go());
+   find('#show-quick').addEventListener('click', openQuick);
+   find('#quick-key').textContent = mac ? '⌘K' : 'Ctrl+Shift+K';
+   for (const button of document.querySelectorAll('[data-add-repository]')) {
+      button.addEventListener('click', () => void ask('add-repository'));
+   }
+   // Ctrl+K alone belongs to the shell. VI: Riêng Ctrl+K thuộc về shell.
+   addEventListener(
+      'keydown',
+      (event) => {
+         if (event.key.toLowerCase() !== 'k') return;
+         if (mac ? !event.metaKey : !event.ctrlKey || !event.shiftKey) return;
+         event.preventDefault();
+         event.stopPropagation();
+         openQuick();
+      },
+      true
+   );
+   ipcRenderer.on('task', () => void ask('load'));
+   ipcRenderer.on('opened', () => void opened());
+   go();
+   void opened();
 });

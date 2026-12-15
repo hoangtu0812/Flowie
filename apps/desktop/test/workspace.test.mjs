@@ -63,14 +63,17 @@ const layout = () =>
    app.evaluate(({ BaseWindow }, url) => {
       const window = BaseWindow.getAllWindows()[0];
       const views = window.contentView.children;
+      const [flowie] = views.filter((view) => view.webContents.getURL().startsWith('http'));
       const pane = views.find((view) => view.webContents.getURL() === url);
+      const { width, height } = flowie.getBounds();
       return {
-         window: window.getContentSize()[0],
-         page: views[0].getBounds(),
-         pane: pane?.getVisible() ? pane.getBounds() : undefined,
+         size: window.getContentSize(),
+         flowie: flowie.getVisible() && [width, height],
+         pane: !!pane?.getVisible() && Object.values(pane.getBounds()),
       };
    }, PANE);
-const width = async () => (await layout()).pane?.width;
+const isOpen = async () => !!(await layout()).pane;
+const projectsWidth = () => inPane(`document.getElementById('projects').offsetWidth`);
 
 before(async () => {
    server.listen(0, '127.0.0.1');
@@ -87,57 +90,37 @@ after(async () => {
    await rm(profile, { recursive: true, force: true });
 });
 
-test('the pane shares the window with Flowie and its width can be changed', async () => {
-   assert.equal(await width(), undefined);
+test('the workspace takes the whole window, and Flowie goes on behind it', async () => {
+   assert.equal(await isOpen(), false);
+   await page.evaluate(() => (window.old = true));
    await menu('AI Workspace');
-   // The mouse hits nothing until the pane is drawn, which takes longer the first time.
-   // VI: Chuột chưa trúng gì cho tới khi pane được vẽ, và lần đầu thì lâu hơn.
-   await inPane('new Promise((done) => requestAnimationFrame(() => setTimeout(done, 100)))');
-   const { window, page: left, pane } = await layout();
-   assert.equal(pane.width, 480);
-   assert.deepEqual([left.x, left.width, pane.x], [0, window - 480, window - 480]);
-
-   const mouse = (type, x) => ({ type, x, y: 300, globalX: 800 + x, globalY: 300, button: 'left' });
-   await sendToPane(
-      mouse('mouseDown', 2),
-      { ...mouse('mouseMove', -98), modifiers: ['leftButtonDown'] },
-      mouse('mouseUp', -98),
-      mouse('mouseMove', -200)
-   );
-   assert.equal(await width(), 580);
-   await inPane(`document.getElementById('divider').focus()`);
-   await sendToPane({ type: 'keyDown', keyCode: 'Right' }, { type: 'keyUp', keyCode: 'Right' });
-   assert.equal(await width(), 556);
-
-   // Whatever is asked for, both sides stay usable.
-   // VI: Dù yêu cầu thế nào, cả hai bên vẫn dùng được.
-   await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].setContentSize(700, 600));
-   await settle();
-   assert.equal(await width(), 490);
+   const { size } = await layout();
+   assert.deepEqual(await layout(), { size, flowie: false, pane: [0, 0, ...size] });
    await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].setContentSize(1280, 800));
    await settle();
-   assert.equal(await width(), 556);
+   assert.deepEqual((await layout()).pane, [0, 0, 1280, 800]);
+
+   // A page out of sight is left alone by the menu. VI: Menu không đụng tới trang đang bị che.
+   await menu('Reload');
+   await menu('Find in Page');
+   assert.equal(await page.evaluate(() => window.old), true);
+
    await inPane(`document.getElementById('close').click()`);
    await settle();
-   assert.equal(await width(), undefined);
-   assert.equal((await layout()).page.width, 1280);
-});
-
-test('menus still act on Flowie, and the find bar stays on its side', async () => {
-   await menu('AI Workspace');
+   assert.deepEqual(await layout(), { size: [1280, 800], flowie: [1280, 800], pane: false });
    const [bar] = await Promise.all([app.waitForEvent('window'), menu('Find in Page')]);
    await bar.locator('#text').fill('đường');
    await bar.waitForFunction(() => document.getElementById('count').textContent === '1/1');
-   const right = await app.evaluate(({ BaseWindow }) => {
-      const views = BaseWindow.getAllWindows()[0].contentView.children;
-      const { x, width } = views.at(-1).getBounds();
-      return views[0].getBounds().width - x - width;
-   });
-   assert.equal(right, 16);
-   await bar.keyboard.press('Escape');
-   await page.evaluate(() => (window.old = true));
+   // The workspace comes above a find bar left open. VI: Workspace nằm trên ô tìm đang mở.
+   await menu('AI Workspace');
+   const top = await app.evaluate(({ BaseWindow }) =>
+      BaseWindow.getAllWindows()[0].contentView.children.at(-1).webContents.getURL()
+   );
+   assert.equal(top, PANE);
+   await menu('AI Workspace');
    await menu('Reload');
    assert.equal(await page.evaluate(() => window.old), undefined);
+   await menu('AI Workspace');
 });
 
 test('nothing Flowie sends reaches the pane, even with the app inside its page', async () => {
@@ -160,9 +143,7 @@ test('nothing Flowie sends reaches the pane, even with the app inside its page',
       broken
    );
    await page.reload();
-   const before = await width();
    const channels = [
-      ['width', 333],
       ['close'],
       ['load'],
       ['add-repository'],
@@ -181,6 +162,14 @@ test('nothing Flowie sends reaches the pane, even with the app inside its page',
       ['push', '/'],
       ['find-pull-request', '/'],
       ['create-pull-request', '/'],
+      ['pull-request', '/'],
+      ['summary', '/'],
+      ['files', '/'],
+      ['file', '/'],
+      ['branches', '/'],
+      ['tasks', {}],
+      ['projects'],
+      ['find-tasks', ['A-1']],
    ];
    const answers = await page.evaluate(async (channels) => {
       const results = [];
@@ -196,26 +185,27 @@ test('nothing Flowie sends reaches the pane, even with the app inside its page',
       answers,
       channels.map(() => 'refused')
    );
-   assert.equal(await width(), before);
+   assert.equal(await isOpen(), true);
 
    // The same message from the pane itself does arrive.
    // VI: Cùng lời gọi đó nhưng từ chính pane thì tới nơi.
    await app.evaluate(({ webContents }, url) => {
       const pane = webContents.getAllWebContents().find((entry) => entry.getURL() === url);
-      pane.ipc.emit('width', {}, 333);
+      pane.ipc.emit('close', {});
    }, PANE);
-   assert.equal(await width(), 333);
+   assert.equal(await isOpen(), false);
+   await menu('AI Workspace');
 });
 
 test('the pane takes the colours and language of Flowie, and nothing else', async () => {
    const look = () =>
       inPane(`(() => {
          const { backgroundColor, color } = getComputedStyle(document.body);
-         const close = document.getElementById('close');
+         const find = document.getElementById('find-task');
          return {
-            background: backgroundColor, color, close: close.ariaLabel,
+            background: backgroundColor, color, find: find.placeholder,
             scheme: getComputedStyle(document.documentElement).colorScheme,
-            text: document.querySelector('main').innerText.split('\\n')[0],
+            text: document.getElementById('close').innerText,
             image: getComputedStyle(document.body).backgroundImage,
          };
       })()`);
@@ -235,9 +225,9 @@ test('the pane takes the colours and language of Flowie, and nothing else', asyn
    assert.deepEqual(light, {
       background: 'rgb(255, 255, 255)',
       color: 'oklch(0 0 0)',
-      close: 'Close',
+      find: 'Search Flowie tasks…',
       scheme: 'light',
-      text: 'No repository yet',
+      text: '← Back to Flowie',
       image: 'none',
    });
    const dark = await onPage(() => {
@@ -245,8 +235,8 @@ test('the pane takes the colours and language of Flowie, and nothing else', asyn
       document.documentElement.lang = 'vi';
    });
    assert.deepEqual(
-      [dark.background, dark.color, dark.scheme, dark.close, dark.text],
-      ['rgb(16, 16, 17)', 'rgb(238, 238, 238)', 'dark', 'Đóng', 'Chưa có repository nào']
+      [dark.background, dark.color, dark.scheme, dark.find, dark.text],
+      ['rgb(16, 16, 17)', 'rgb(238, 238, 238)', 'dark', 'Tìm task Flowie…', '← Về Flowie']
    );
    const variant = await onPage(() => (document.documentElement.dataset.appTheme = 'magic-blue'));
    assert.equal(variant.background, 'rgb(35, 34, 54)');
@@ -288,9 +278,9 @@ test('the pane takes the colours and language of Flowie, and nothing else', asyn
    const { background, color, ...rest } = await look();
    assert.ok(!`${background}${color}`.includes('255, 0, 0'));
    assert.deepEqual(rest, {
-      close: 'Đóng',
+      find: 'Tìm task Flowie…',
       scheme: 'light',
-      text: 'Chưa có repository nào',
+      text: '← Về Flowie',
       image: 'none',
    });
    assert.deepEqual(
@@ -355,11 +345,19 @@ test('the pane cannot leave its page or bring anything in', async () => {
    assert.equal(await inPane('location.href'), PANE);
 });
 
-test('hiding, coming back and quitting work with the pane open, and its width is kept', async () => {
-   const kept = (await width()) + 24;
-   await inPane(`document.getElementById('divider').focus()`);
-   await sendToPane({ type: 'keyDown', keyCode: 'Left' }, { type: 'keyUp', keyCode: 'Left' });
-   assert.equal(await width(), kept);
+test('hiding, coming back and quitting work, and the chosen widths are kept', async () => {
+   const kept = (await projectsWidth()) + 24;
+   await inPane(`document.getElementById('projects-divider').focus()`);
+   await sendToPane({ type: 'keyDown', keyCode: 'Right' }, { type: 'keyUp', keyCode: 'Right' });
+   assert.equal(await projectsWidth(), kept);
+   const mouse = (type, x) => ({ type, x, y: 300, globalX: x, globalY: 300, button: 'left' });
+   await sendToPane(
+      mouse('mouseDown', kept),
+      { ...mouse('mouseMove', 900), modifiers: ['leftButtonDown'] },
+      mouse('mouseUp', 900),
+      mouse('mouseMove', 100)
+   );
+   assert.equal(await projectsWidth(), 480);
    const visible = () =>
       app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].isVisible());
    await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].close());
@@ -368,14 +366,14 @@ test('hiding, coming back and quitting work with the pane open, and its width is
    await app.evaluate(({ app: electron }) => void electron.emit('activate'));
    await settle();
    assert.equal(await visible(), true);
-   assert.equal(await width(), kept);
+   assert.equal(await isOpen(), true);
 
    const ended = once(app.process(), 'exit');
    await app.evaluate(({ app: electron }) => void setTimeout(() => electron.quit()));
    assert.deepEqual(await ended, [0, null]);
 
    await launch();
-   assert.equal(await width(), undefined);
+   assert.equal(await isOpen(), false);
    await menu('AI Workspace');
-   assert.equal(await width(), kept);
+   assert.equal(await projectsWidth(), 480);
 });

@@ -145,6 +145,38 @@ export function isTask(task: unknown): task is string {
    return typeof task === 'string' && /^[A-Z0-9]{1,12}-\d{1,9}$/.test(task);
 }
 
+// A workspace that is not for a task. Windows keeps some names for itself.
+// VI: Workspace không dành cho task nào. Windows giữ riêng một số tên.
+export function isName(name: unknown): name is string {
+   return (
+      typeof name === 'string' &&
+      /^[A-Za-z0-9][\w-]{0,59}$/.test(name) &&
+      !/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(name)
+   );
+}
+
+// The folder of a branch: the task in its name, or the name itself.
+// VI: Thư mục cho một nhánh: mã task có trong tên nhánh, hoặc chính tên nhánh.
+function folderName(branch: string) {
+   const task = /(?:^|\/)([a-z][a-z0-9]{0,11}-\d{1,9})(?![a-z0-9])/i.exec(branch)?.[1];
+   return (
+      task?.toUpperCase() ??
+      branch
+         .replace(/[^\w-]+/g, '-')
+         .replace(/^[_-]+/, '')
+         .slice(0, 60)
+   );
+}
+
+// The newest first, as this computer last saw them. VI: Mới nhất trước, theo lần cuối máy này thấy.
+export async function branches(repository: string) {
+   const which = ['refs/heads', 'refs/remotes/origin'];
+   const order = ['--sort=-committerdate', '--format=%(refname)', '--count=1000'];
+   const refs = (await git(repository, 'for-each-ref', ...order, ...which)).split('\n');
+   const names = refs.map((ref) => ref.trim().replace(/^refs\/(heads|remotes\/origin)\//, ''));
+   return [...new Set(names)].filter((name) => name && name !== 'HEAD');
+}
+
 export async function checkBranch(repository: string, name: unknown) {
    const good =
       typeof name === 'string' &&
@@ -156,39 +188,55 @@ export async function checkBranch(repository: string, name: unknown) {
    if (!good) throw new Problem(`Tên nhánh không hợp lệ: ${name}`, `Not a branch name: ${name}`);
 }
 
+export type Start = {
+   from: 'task' | 'name' | 'branch';
+   name: string;
+   base: string;
+   branch: string;
+};
+
 /**
  * A new folder outside the person's own checkout, on its own branch from the newest base. A branch that
  * is already there is opened again instead, with the work it has.
  * VI: Thư mục mới nằm ngoài bản đang làm của người dùng, trên nhánh riêng từ nhánh gốc mới nhất. Nhánh đã
  * VI: có sẵn thì được mở lại, cùng phần việc trong đó.
  */
-export async function createWorkspace(
-   root: string,
-   repository: string,
-   task: unknown,
-   base: string,
-   branch: string
-) {
-   if (!isTask(task)) {
-      throw new Problem(`Mã task không hợp lệ: ${task}`, `Not a task code: ${task}`);
+export async function createWorkspace(root: string, repository: string, start: Start) {
+   const { from, base, branch } = start;
+   if (from === 'task' && !isTask(start.name)) {
+      throw new Problem(`Mã task không hợp lệ: ${start.name}`, `Not a task code: ${start.name}`);
    }
    await checkBranch(repository, base);
    await checkBranch(repository, branch);
-   const remoteBase = `refs/remotes/origin/${base}`;
-   await git(repository, 'fetch', '--quiet', 'origin', `+refs/heads/${base}:${remoteBase}`);
-
-   const parent = join(root, basename(repository));
-   await mkdir(parent, { recursive: true });
-   let folder = join(parent, task);
-   for (let copy = 2; existsSync(folder); copy++) folder = join(parent, `${task}-${copy}`);
-
+   const name = from === 'branch' ? folderName(branch) : start.name;
+   if (!isName(name)) {
+      throw new Problem(
+         `Tên chỉ gồm chữ không dấu, số, - và _: ${name}`,
+         `A name has only letters, digits, - and _: ${name}`
+      );
+   }
+   const there = (other: string) => `refs/remotes/origin/${other}`;
+   const fetch = (other: string) =>
+      git(repository, 'fetch', '--quiet', 'origin', `+refs/heads/${other}:${there(other)}`);
+   await fetch(base);
    const known = await git(repository, 'show-ref', '--verify', `refs/heads/${branch}`).then(
       () => true,
       () => false
    );
-   const start = known ? [folder, branch] : ['--no-track', '-b', branch, folder, remoteBase];
-   await git(repository, 'worktree', 'add', '--quiet', ...start);
+   if (from === 'branch' && !known) await fetch(branch);
+
+   const parent = join(root, basename(repository));
+   await mkdir(parent, { recursive: true });
+   let folder = join(parent, name);
+   for (let copy = 2; existsSync(folder); copy++) folder = join(parent, `${name}-${copy}`);
+
+   const source =
+      from === 'branch'
+         ? ['--track', '-b', branch, folder, there(branch)]
+         : ['--no-track', '-b', branch, folder, there(base)];
+   await git(repository, 'worktree', 'add', '--quiet', ...(known ? [folder, branch] : source));
    if (!known) await git(repository, 'config', `branch.${branch}.${BASE}`, base);
+   return folder;
 }
 
 // What removing the folder would lose, and what would stay only in this computer's copy.
