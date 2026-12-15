@@ -230,7 +230,7 @@ export function IssueSubIssues({
    const [saving, setSaving] = useState(false);
    const [error, setError] = useState<string>();
    const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-   const savedSort = issue.subIssueSort ?? 'manual';
+   const savedSort = issue.subIssueSort ?? 'identifier-asc';
    const [sort, setSort] = useState<SubIssueSort>(savedSort);
    const [statuses, setStatuses] = useState<SubIssueStatus[]>([]);
    const { roots, children } = useMemo(() => issueTree(subIssues), [subIssues]);
