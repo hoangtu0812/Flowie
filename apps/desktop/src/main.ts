@@ -4,10 +4,14 @@ import {
    BaseWindow,
    BrowserWindow,
    dialog,
+   ipcMain,
    Menu,
+   nativeImage,
    session,
    shell,
+   Tray,
    WebContentsView,
+   type IpcMainEvent,
    type WebContents,
 } from 'electron';
 import { hasFlowieOrigin, isFlowiePage, isSignInPage, opensOutside } from './addresses';
@@ -27,23 +31,99 @@ const PERMISSIONS = new Set([
 ]);
 const ERR_ABORTED = -3;
 
+// Windows shows notifications only for a name it knows: the installer must give its shortcut the
+// same one.
+// VI: Windows chỉ hiện thông báo cho tên mà nó biết: bộ cài phải đặt đúng tên này cho shortcut.
+const APP_ID = 'io.flowie.desktop';
+
 const webPreferences = {
    preload: join(__dirname, 'preload.js'),
    additionalArguments: [`--flowie-origin=${FLOWIE.origin}`],
 };
 
 let mainWindow: BaseWindow | undefined;
+let tray: Tray;
+let quitting = false;
+let unread = { count: 0, badge: '' };
+
+function showMainWindow() {
+   if (!mainWindow) return;
+   if (mainWindow.isMinimized()) mainWindow.restore();
+   mainWindow.show();
+   mainWindow.focus();
+   // Windows forgets the overlay while the window is out of the taskbar.
+   // VI: Windows quên biểu tượng phủ trong lúc cửa sổ không có mặt trên taskbar.
+   showUnread();
+}
+
+function hideMainWindow(window: BaseWindow) {
+   // A full-screen window hidden on macOS leaves an empty black space behind.
+   // VI: Cửa sổ toàn màn hình bị ẩn trên macOS sẽ để lại một màn hình đen trống.
+   if (window.isFullScreen()) {
+      window.once('leave-full-screen', () => window.hide());
+      window.setFullScreen(false);
+   } else window.hide();
+}
+
+function showUnread() {
+   const { count, badge } = unread;
+   const text = count ? `Flowie · ${count} chưa đọc / unread` : 'Flowie';
+   tray.setToolTip(text);
+   if (process.platform === 'win32') {
+      mainWindow?.setOverlayIcon(count ? nativeImage.createFromDataURL(badge) : null, text);
+   } else app.setBadgeCount(count);
+}
+
+function buildTrayMenu() {
+   return Menu.buildFromTemplate([
+      { label: 'Mở Flowie / Open Flowie', click: showMainWindow },
+      {
+         label: 'Tự khởi động cùng máy / Open at login',
+         type: 'checkbox',
+         // From source this would register Electron itself, not Flowie.
+         // VI: Khi chạy từ mã nguồn, việc này sẽ đăng ký chính Electron chứ không phải Flowie.
+         enabled: app.isPackaged,
+         checked: app.getLoginItemSettings().openAtLogin,
+         click: ({ checked }) => app.setLoginItemSettings({ openAtLogin: checked }),
+      },
+      { type: 'separator' },
+      { label: 'Thoát / Quit', click: () => app.quit() },
+   ]);
+}
+
+function createTray() {
+   const windows = process.platform === 'win32';
+   tray = new Tray(join(__dirname, '../icons', windows ? 'icon.ico' : 'tray.png'));
+   // Built on every opening, because start at login can also be changed in the system's settings.
+   // VI: Dựng lại mỗi lần mở, vì tự khởi động còn có thể đổi trong cài đặt của hệ điều hành.
+   const openMenu = () => tray.popUpContextMenu(buildTrayMenu());
+   tray.on('click', windows ? showMainWindow : openMenu);
+   tray.on('right-click', openMenu);
+   showUnread();
+}
+
+// Only a top-level Flowie page may call the bridge.
+// VI: Chỉ trang Flowie ở khung chính mới được gọi bridge.
+function isFromFlowie({ sender, senderFrame }: IpcMainEvent) {
+   return senderFrame === sender.mainFrame && isFlowiePage(senderFrame.url, FLOWIE);
+}
 
 function openOutside(url: string) {
    if (opensOutside(url)) shell.openExternal(url).catch((error) => console.error(error));
 }
 
+// Electron also finds the main window here, although it is not a BrowserWindow.
+// VI: Electron trả về cả cửa sổ chính ở đây, dù nó không phải BrowserWindow.
+function childWindow(contents: WebContents) {
+   const window = BrowserWindow.fromWebContents(contents);
+   return window === mainWindow ? null : window;
+}
+
 // A link meant for a new tab that turns into a download or leaves Flowie would otherwise leave an
-// empty window behind. The main page is not a BrowserWindow, so it is never closed here.
-// VI: Link mở tab mới mà hoá ra là tải file hoặc rời Flowie sẽ để lại một cửa sổ trống. Trang chính
-// VI: không phải BrowserWindow nên không bao giờ bị đóng ở đây.
+// empty window behind.
+// VI: Link mở tab mới mà hoá ra là tải file hoặc rời Flowie sẽ để lại một cửa sổ trống.
 function closeEmptyWindow(contents: WebContents) {
-   if (!contents.getURL()) BrowserWindow.fromWebContents(contents)?.close();
+   if (!contents.getURL()) childWindow(contents)?.close();
 }
 
 // Applies to every page the app ever creates, including windows opened by Flowie itself.
@@ -81,6 +161,7 @@ function guardPage(contents: WebContents) {
          cancelId: 1,
       });
       if (choice === 0) event.preventDefault();
+      else quitting = false;
    });
 
    contents.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
@@ -111,18 +192,26 @@ function openMainWindow() {
    fillWindow();
    window.on('resize', fillWindow);
 
-   // BaseWindow does not own the page inside it: the page is asked to close first, so it can warn
-   // about unsaved changes, and only then does the window go and the app quit.
-   // VI: BaseWindow không sở hữu trang bên trong: trang được yêu cầu đóng trước để kịp cảnh báo thay
-   // VI: đổi chưa lưu, sau đó cửa sổ mới đóng và app thoát.
+   // Closing only hides the window, so notifications keep arriving. To quit, the page is asked to
+   // close first, so it can warn about unsaved changes, because BaseWindow does not own it.
+   // VI: Đóng chỉ là ẩn cửa sổ, để thông báo vẫn đến. Khi thoát, trang được yêu cầu đóng trước để kịp
+   // VI: cảnh báo thay đổi chưa lưu, vì BaseWindow không sở hữu trang.
    window.on('close', (event) => {
       event.preventDefault();
-      contents.close({ waitForBeforeUnload: true });
+      if (quitting) contents.close({ waitForBeforeUnload: true });
+      else hideMainWindow(window);
    });
    contents.on('destroyed', () => {
       window.destroy();
       mainWindow = undefined;
       app.quit();
+   });
+
+   // A newly loaded page has not said anything yet, and it may not be Flowie.
+   // VI: Trang vừa tải chưa gửi gì, và có thể không phải Flowie.
+   contents.on('did-navigate', () => {
+      unread = { count: 0, badge: '' };
+      showUnread();
    });
 
    // A failed load is shown by the did-fail-load handler.
@@ -178,11 +267,19 @@ function buildMenu() {
 }
 
 if (app.requestSingleInstanceLock()) {
-   app.on('second-instance', () => {
-      if (!mainWindow) return openMainWindow();
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.show();
-      mainWindow.focus();
+   app.setAppUserModelId(APP_ID);
+   app.on('before-quit', () => (quitting = true));
+   ipcMain.on('unread', (event, count: unknown, badge: unknown) => {
+      if (!isFromFlowie(event) || childWindow(event.sender)) return;
+      if (!Number.isSafeInteger(count) || typeof badge !== 'string') return;
+      unread = { count: Math.max(0, count as number), badge };
+      showUnread();
+   });
+   ipcMain.on('show', (event) => {
+      if (!isFromFlowie(event)) return;
+      const child = childWindow(event.sender);
+      if (child) child.show();
+      else showMainWindow();
    });
    app.on('web-contents-created', (_event, contents) => guardPage(contents));
    void app.whenReady().then(() => {
@@ -198,7 +295,10 @@ if (app.requestSingleInstanceLock()) {
          closeEmptyWindow(contents)
       );
       Menu.setApplicationMenu(buildMenu());
+      createTray();
       openMainWindow();
+      app.on('second-instance', showMainWindow);
+      app.on('activate', showMainWindow);
    });
 } else {
    app.quit();
