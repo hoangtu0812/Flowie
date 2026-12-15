@@ -38,7 +38,7 @@ before(async () => {
    const node = `"${process.execPath}" "${tool}"`;
    if (windows) {
       await copyFile(process.execPath, join(bin, 'gh.exe'));
-      await writeFile(join(bin, 'az.cmd'), `@${node} az %*\r\n`);
+      await writeFile(join(bin, 'az.cmd'), `@set NODE_OPTIONS=\r\n@${node} az %*\r\n`);
       process.env.NODE_OPTIONS = `--require "${tool.replaceAll('\\', '/')}"`;
       process.env.PATH = `${bin};${process.env.PATH}`;
    } else {
@@ -85,8 +85,8 @@ beforeEach(async () => {
 });
 
 test('changed files are found whatever they are called', async () => {
-   const names = ['báo cáo tháng 12.txt', '[a]*.txt', '-rf.txt', 'a b  c.txt', 'đồ án/sơ đồ.txt'];
-   if (!windows) names.push('two\nlines\t"x".txt', ':(top)x.txt');
+   const names = ['báo cáo tháng 12.txt', '[a].txt', '-rf.txt', 'a b  c.txt', 'đồ án/sơ đồ.txt'];
+   if (!windows) names.push('*.txt', 'two\nlines\t"x".txt', ':(top)x.txt');
    await mkdir(join(work, 'đồ án'));
    for (const name of names) await write(name, 'new\n');
    await write('picture.bin', Buffer.from([0, 1, 2, 0]));
