@@ -19,6 +19,7 @@ import {
 import { hasFlowieOrigin, isFlowiePage, isSignInPage, linkedPage, opensOutside } from './addresses';
 import { openFindBar } from './find';
 import { cancelRestart, versionItem, watchUpdates } from './updates';
+import { attachWorkspace, isPane, lockPane, toggleWorkspace } from './workspace';
 
 // Installed copies always open the real server: an environment variable on someone's machine must
 // not be able to point the app at a look-alike sign-in page.
@@ -248,13 +249,7 @@ function openMainWindow() {
    mainWindow = window;
    mainPage = contents;
    window.contentView.addChildView(view);
-
-   const fillWindow = () => {
-      const [width, height] = window.getContentSize();
-      view.setBounds({ x: 0, y: 0, width, height });
-   };
-   fillWindow();
-   window.on('resize', fillWindow);
+   attachWorkspace(window, view);
 
    // Closing only hides the window, so notifications keep arriving. To quit, the page is asked to
    // close first, so it can warn about unsaved changes, because BaseWindow does not own it.
@@ -281,14 +276,14 @@ function openMainWindow() {
    // A failed load is shown by the did-fail-load handler.
    // VI: Lỗi tải trang đã được hiển thị ở handler did-fail-load.
    contents.loadURL(firstPage).catch(() => {});
-
-   // A restored window gets the keyboard, but the page inside it does not until it is asked to.
-   // VI: Cửa sổ vừa mở lại nhận bàn phím, nhưng trang bên trong thì chưa cho tới khi được yêu cầu.
-   window.on('focus', () => contents.focus());
    contents.focus();
 }
 
 function buildMenu() {
+   const openWorkspace = () => {
+      showMainWindow();
+      toggleWorkspace();
+   };
    const onPage =
       (act: (contents: WebContents, window: BaseWindow) => void) =>
       (_item: unknown, window?: BaseWindow) => {
@@ -335,7 +330,14 @@ function buildMenu() {
             { role: 'zoomOut' },
             { type: 'separator' },
             { role: 'togglefullscreen' },
-            ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' as const }]),
+            ...(app.isPackaged
+               ? []
+               : [
+                    // Not for installed copies yet: the pane cannot do anything until DTD-1650.
+                    // VI: Bản cài chưa có mục này: pane chưa làm được gì cho tới DTD-1650.
+                    { label: 'Workspace', accelerator: 'CmdOrCtrl+J', click: openWorkspace },
+                    { role: 'toggleDevTools' as const },
+                 ]),
          ],
       },
       { role: 'windowMenu' },
@@ -362,7 +364,9 @@ if (app.requestSingleInstanceLock()) {
       if (child) child.show();
       else showMainWindow();
    });
-   app.on('web-contents-created', (_event, contents) => guardPage(contents));
+   app.on('web-contents-created', (_event, contents) =>
+      isPane(contents) ? lockPane(contents) : guardPage(contents)
+   );
    void app.whenReady().then(() => {
       session.defaultSession.setPermissionCheckHandler(
          (_contents, permission, origin) =>

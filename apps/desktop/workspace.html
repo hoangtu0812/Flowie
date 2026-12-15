@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="vi">
+   <head>
+      <meta charset="utf-8" />
+      <!-- Nothing runs or loads here: the pane's code is its preload, which this does not limit.
+      VI: Trang này không chạy và không nạp gì: mã của pane nằm ở preload, không bị giới hạn bởi dòng này. -->
+      <meta
+         http-equiv="Content-Security-Policy"
+         content="default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"
+      />
+      <title>Workspace</title>
+      <style>
+         :root {
+            color-scheme: light dark;
+            font:
+               13px/1.5 system-ui,
+               sans-serif;
+         }
+         body {
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+            border-left: 1px solid color-mix(in srgb, CanvasText 20%, Canvas);
+            box-sizing: border-box;
+         }
+         #divider {
+            position: fixed;
+            inset: 0 auto 0 0;
+            width: 6px;
+            cursor: col-resize;
+            touch-action: none;
+         }
+         #divider:hover,
+         #divider:focus-visible {
+            outline: 0;
+            background: Highlight;
+         }
+         header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 8px 8px 8px 16px;
+         }
+         h1 {
+            margin: 0;
+            font-size: 13px;
+            font-weight: 600;
+         }
+         button {
+            width: 28px;
+            height: 28px;
+            border: 0;
+            border-radius: 6px;
+            background: none;
+            font: inherit;
+         }
+         button:hover,
+         button:focus-visible {
+            background: color-mix(in srgb, CanvasText 12%, Canvas);
+         }
+         main {
+            max-width: 40ch;
+            margin: 20vh auto 0;
+            padding: 0 16px;
+            text-align: center;
+         }
+         p {
+            color: color-mix(in srgb, CanvasText 70%, Canvas);
+         }
+      </style>
+   </head>
+   <body>
+      <header>
+         <h1>Workspace</h1>
+         <button id="close" title="Đóng / Close" aria-label="Đóng / Close">✕</button>
+      </header>
+      <main>
+         <strong>Chưa có repository nào / No repository yet</strong>
+         <p>
+            Thêm thư mục code trên máy này để mở task thành một workspace: một nhánh riêng, một
+            terminal chạy Claude Code hoặc Codex.
+         </p>
+         <p>
+            Add a code folder on this computer to open a task as a workspace: its own branch and a
+            terminal that runs Claude Code or Codex.
+         </p>
+      </main>
+      <div
+         id="divider"
+         role="separator"
+         tabindex="0"
+         aria-orientation="vertical"
+         aria-label="Độ rộng workspace / Workspace width"
+         aria-valuemin="320"
+         aria-valuemax="9999"
+      ></div>
+   </body>
+</html>
