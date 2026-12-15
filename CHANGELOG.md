@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop has installers for Windows (64-bit) and Mac (Apple Silicon), built by running the `desktop-installers` workflow by hand. They are not signed yet, so both systems warn when opening them: use them for internal trials only. (DTD-1628, #410)
+  VI: Flowie Desktop có bộ cài cho Windows (64-bit) và Mac (Apple Silicon), build bằng cách chạy tay workflow `desktop-installers`. Bộ cài chưa được ký nên cả hai hệ điều hành đều cảnh báo khi mở: chỉ dùng để thử nội bộ. (DTD-1628, #410)
 - Flowie Desktop opens `flowie://` links straight on their page, for example `flowie://your-workspace/issue/DTD-1`, whether the app is closed, open or in the tray. Links that point outside Flowie are refused. Works once the app is installed; no server needs rebuilding. (DTD-1627, #409)
   VI: Flowie Desktop mở link `flowie://` vào thẳng trang, ví dụ `flowie://workspace-cua-ban/issue/DTD-1`, dù app đang tắt, đang mở hay ở khay. Link trỏ ra ngoài Flowie bị từ chối. Dùng được khi đã cài app; không cần build lại gì trên server. (DTD-1627, #409)
 - Flowie Desktop stays in the tray or menu bar when you close its window, so notifications keep arriving. Clicking one opens the Inbox, the app icon shows the unread count, and the tray menu can start Flowie when you sign in to your computer. Notifications need the website from #406. (DTD-1626, #407)

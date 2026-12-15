@@ -22,6 +22,7 @@ node_modules/
 # production
 /build
 dist/
+apps/desktop/release/
 
 # misc
 .DS_Store

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 
-const APP = fileURLToPath(new URL('..', import.meta.url));
+const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 
 // A stand-in for Flowie that signs the first visitor in with a cookie shaped like the real one.
 // VI: Server thay thế Flowie, đăng nhập lượt đầu bằng cookie có cùng thuộc tính với cookie thật.

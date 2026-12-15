@@ -1,0 +1,50 @@
+name: desktop-installers
+
+# Run by hand. Builds the Flowie Desktop installers on clean machines, then installs, uses and removes
+# each one there. It cannot be part of verify-mcp, which runs on every pull request: these machines are
+# slow and only desktop changes need them.
+# VI: Chạy bằng tay. Build bộ cài Flowie Desktop trên máy sạch, rồi cài, dùng thử và gỡ từng bản ngay tại
+# VI: đó. Không gộp vào verify-mcp vì workflow đó chạy ở mỗi pull request: các máy này chậm và chỉ thay
+# VI: đổi phần desktop mới cần.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '9.15.9'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter @flowie/desktop
+      - run: pnpm test
+      - run: pnpm run dist
+      # The installers are not signed yet, so they are for internal trials only.
+      # VI: Bộ cài chưa được ký, nên chỉ dùng để thử nội bộ.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flowie-desktop-${{ matrix.os }}
+          path: |
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.dmg
+          retention-days: 14
+      - name: Install, use and remove it
+        run: node ci/installed.mjs
