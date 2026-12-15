@@ -333,7 +333,9 @@ export function DocumentPreview({
                   />
                   {/* Comments belong to the current text, not to an older release. VI: Comment thuộc nội dung hiện tại, không thuộc bản phát hành cũ. */}
                   <DocumentComments documentId={shown ? undefined : document.id}>
-                     <MarkdownPreview content={content} documentMedia />
+                     <div data-print-area>
+                        <MarkdownPreview content={content} documentMedia />
+                     </div>
                   </DocumentComments>
                </VStack>
             </div>

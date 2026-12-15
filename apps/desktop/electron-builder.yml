@@ -9,6 +9,7 @@ files:
    - dist
    - icons
    - offline.html
+   - find.html
 # Where installed copies look for a newer version. See docs/release-process.md.
 # VI: Nơi bản đã cài tìm phiên bản mới. Xem docs/release-process.md.
 publish:

@@ -217,6 +217,88 @@ test('a right click offers what browsers offer', async () => {
    assert.equal(copied, `${FLOWIE}/inside`);
 });
 
+test('find in page counts, steps both ways and gives the page back', async () => {
+   await home();
+   await page.evaluate(() => {
+      document.body.insertAdjacentHTML('beforeend', '<p>Đường ống, đường ống, đường ống</p>');
+   });
+   const [bar] = await Promise.all([app.waitForEvent('window'), menu('Find in Page')]);
+   const count = (expected) =>
+      bar.waitForFunction(
+         (text) => document.getElementById('count').textContent === text,
+         expected
+      );
+   const shown = () =>
+      app.evaluate(({ BaseWindow }) =>
+         BaseWindow.getAllWindows()[0].contentView.children[1].getVisible()
+      );
+   await bar.locator('#text').pressSequentially('đường');
+   await count('1/3');
+   await bar.keyboard.press('Enter');
+   await count('2/3');
+   await bar.keyboard.press('Shift+Enter');
+   await bar.keyboard.press('Shift+Enter');
+   await count('3/3');
+   await bar.click('#next');
+   await count('1/3');
+   await bar.locator('#text').fill('không có chữ này');
+   await count('0/0');
+   await bar.locator('#text').fill('');
+   await count('');
+
+   await bar.locator('#text').fill('đường');
+   await count('1/3');
+   await bar.keyboard.press('Escape');
+   await settle();
+   assert.equal(await shown(), false);
+   assert.equal(await page.evaluate(() => String(getSelection()).toLowerCase()), 'đường');
+
+   // The bar comes back with the last word, goes on from there, and leaves with the page.
+   // VI: Thanh hiện lại với từ tìm lần trước, tìm tiếp từ đó, và biến mất cùng trang.
+   await menu('Find in Page');
+   await count('2/3');
+   assert.equal(await shown(), true);
+   await page.click('#inside');
+   await page.waitForURL(`${FLOWIE}/inside`);
+   await settle();
+   assert.equal(await shown(), false);
+});
+
+test('a window opened by Flowie has its own find bar, which goes away with it', async () => {
+   await home();
+   const pages = () => app.evaluate(({ webContents }) => webContents.getAllWebContents().length);
+   const before = await pages();
+   const [tab] = await Promise.all([app.waitForEvent('window'), page.click('#inside-tab')]);
+   await tab.waitForURL(`${FLOWIE}/inside-tab`);
+   const [bar] = await Promise.all([
+      app.waitForEvent('window'),
+      app.evaluate(({ Menu, BrowserWindow }) => {
+         const view = Menu.getApplicationMenu().items.find((item) => item.label === 'View');
+         const item = view.submenu.items.find((entry) => entry.label === 'Find in Page');
+         const window = BrowserWindow.getAllWindows().find(
+            (entry) => entry instanceof BrowserWindow && entry.webContents
+         );
+         item.click(undefined, window);
+      }),
+   ]);
+   await bar.locator('#text').fill('inside tab');
+   await bar.waitForFunction(() => document.getElementById('count').textContent === '1/1');
+   await tab.close();
+   await settle();
+   assert.equal(await pages(), before);
+});
+
+test('print opens the system dialog for the page', async () => {
+   await home();
+   await app.evaluate(({ webContents }) => {
+      for (const contents of webContents.getAllWebContents()) {
+         contents.print = () => void (globalThis.printed = contents.getURL());
+      }
+   });
+   await menu('Print…');
+   assert.equal(await app.evaluate(() => globalThis.printed), FLOWIE);
+});
+
 test('only Flowie gets the bridge and permissions', async () => {
    const read = () =>
       page.evaluate(async () => ({

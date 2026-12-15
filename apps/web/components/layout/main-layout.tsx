@@ -37,6 +37,7 @@ export default function MainLayout({ children, header, headersNumber = 2 }: Main
       <>
          {header}
          <div
+            data-print-area
             className={cn(
                'overflow-auto w-full',
                isEmptyHeader(header) ? 'h-full' : height[headersNumber as keyof typeof height]
