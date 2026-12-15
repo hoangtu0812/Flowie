@@ -493,13 +493,39 @@ test('a flowie:// link opens in the running app, even from the tray', async () =
    }
 });
 
+test('asking for a new version always gets an answer', async () => {
+   await home();
+   const ask = async (result) => {
+      await app.evaluate(
+         ({ dialog }, { result, updater }) => {
+            const { autoUpdater } = process.mainModule.require(updater);
+            autoUpdater.checkForUpdates = async () => {
+               if (typeof result === 'string') throw new Error(result);
+               return result;
+            };
+            globalThis.told = '';
+            dialog.showMessageBox = async ({ message, detail }) => {
+               globalThis.told += `${message} ${detail}\n`;
+            };
+         },
+         { result, updater: join(APP, 'node_modules', 'electron-updater') }
+      );
+      await trayMenu('Check for updates');
+      await settle();
+      return app.evaluate(() => globalThis.told);
+   };
+   assert.match(await ask({ isUpdateAvailable: false }), /Flowie is up to date\. \d+\.\d+\.\d+\n$/);
+   const found = { isUpdateAvailable: true, updateInfo: { version: '9.9.9' } };
+   assert.match(await ask(found), /Downloading Flowie 9\.9\.9\./);
+   assert.match(await ask('net::ERR_FAILED\nstack'), /did not work\. net::ERR_FAILED\n$/);
+});
+
 test('a new version waits for the person, and unsaved changes stop the restart', async () => {
    await home();
    assert.equal((await trayMenu('Version')).enabled, false);
-   const mac = process.platform === 'darwin';
    const installed = join(profile, 'installed');
    await app.evaluate(
-      ({ dialog, Notification }, { mac, installed, updater }) => {
+      ({ autoUpdater: system, dialog, Notification }, { installed, updater }) => {
          const require = process.mainModule.require;
          const { autoUpdater } = require(updater);
          autoUpdater.quitAndInstall = (...args) =>
@@ -507,20 +533,19 @@ test('a new version waits for the person, and unsaved changes stop the restart',
          globalThis.notices = 0;
          Notification.prototype.show = () => void (globalThis.notices += 1);
          dialog.showMessageBoxSync = () => 1;
-         const info = { version: '9.9.9', files: [{ url: 'Flowie-9.9.9-mac-arm64.dmg' }] };
          for (let check = 0; check < 2; check += 1) {
-            autoUpdater.emit(mac ? 'update-available' : 'update-downloaded', info);
+            autoUpdater.emit('update-downloaded', { version: '9.9.9' });
+            // macOS has the last word. VI: macOS là bên quyết định cuối cùng.
+            if (process.platform === 'darwin') {
+               if (globalThis.notices > check) throw new Error('offered too early');
+               system.emit('update-downloaded');
+            }
          }
       },
-      { mac, installed, updater: join(APP, 'node_modules', 'electron-updater') }
+      { installed, updater: join(APP, 'node_modules', 'electron-updater') }
    );
    assert.equal(await app.evaluate(() => globalThis.notices), 1);
 
-   if (mac) {
-      await trayMenu('Update to 9.9.9');
-      assert.deepEqual(await opened(), [`${FLOWIE}/api/v1/desktop/Flowie-9.9.9-mac-arm64.dmg`]);
-      return;
-   }
    await page.evaluate(() =>
       window.addEventListener('beforeunload', (event) => event.preventDefault())
    );

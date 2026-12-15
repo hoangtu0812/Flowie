@@ -6,8 +6,18 @@ name: desktop-installers
 # VI: Chạy bằng tay. Build bộ cài Flowie Desktop trên máy sạch, rồi cài, dùng thử và gỡ từng bản ngay tại
 # VI: đó. Không gộp vào verify-mcp vì workflow đó chạy ở mỗi pull request: các máy này chậm và chỉ thay
 # VI: đổi phần desktop mới cần.
+#
+# With `publish`, the installers then go to the GitHub release `desktop`, where installed copies look for
+# updates. See docs/release-process.md.
+# VI: Khi chọn `publish`, các bộ cài được đưa lên GitHub release `desktop`, nơi bản đã cài tìm bản cập
+# VI: nhật. Xem docs/release-process.md.
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish this version to everyone / Phát hành bản này cho mọi người
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -39,9 +49,8 @@ jobs:
       - run: pnpm run dist
       # An older build, to check that an installed copy moves to this one by itself.
       # VI: Một bản cũ hơn, để kiểm tra bản đã cài tự lên bản này.
-      - if: runner.os == 'Windows'
-        shell: bash
-        run: pnpm run dist -c.extraMetadata.version=0.0.1 -c.directories.output=release/old
+      - shell: bash
+        run: pnpm run dist -c.extraMetadata.version=0.0.1 -c.directories.output=release/old -c.publish.url=http://127.0.0.1:9335
       # The installers are not signed yet, so they are for internal trials only.
       # VI: Bộ cài chưa được ký, nên chỉ dùng để thử nội bộ.
       - uses: actions/upload-artifact@v4
@@ -50,6 +59,7 @@ jobs:
           path: |
             apps/desktop/release/*.exe
             apps/desktop/release/*.dmg
+            apps/desktop/release/*.zip
             apps/desktop/release/latest*.yml
           retention-days: 14
       - name: Use terminals in a package built the same way
@@ -114,3 +124,38 @@ jobs:
           pnpm --filter @flowie/web exec playwright install --with-deps chromium
           python scripts/seed-ui-regression.py
       - run: xvfb-run --auto-servernum --server-args="-screen 0 1600x1000x24" pnpm --filter @flowie/web exec playwright test --config ../desktop/e2e/playwright.config.ts --shard ${{ matrix.shard }}/3
+
+  publish:
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    needs: [installer, web-tests]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: built
+          merge-multiple: true
+      # The files that announce the version go last, so nobody is sent to an installer that is not there
+      # yet. An installer that is already published is never replaced: raise the version instead. The
+      # release is not "Latest", because that one belongs to the web app.
+      # VI: Hai file báo có bản mới được đưa lên sau cùng, để không ai bị trỏ tới bộ cài chưa có. Bộ cài đã
+      # VI: phát hành không bao giờ bị thay: hãy tăng số phiên bản. Release này không mang nhãn "Latest", vì
+      # VI: nhãn đó thuộc về bản web.
+      - run: |
+          version=$(jq -r .version apps/desktop/package.json)
+          gh release view desktop > /dev/null 2>&1 ||
+            gh release create desktop --latest=false --title "Flowie Desktop" --notes ""
+          gh release upload desktop built/*.exe built/*.dmg built/*.zip
+          gh release upload desktop built/latest.yml built/latest-mac.yml --clobber
+          gh release edit desktop --latest=false --title "Flowie Desktop $version" --notes "**Windows:** [Flowie-$version-win-x64.exe](https://github.com/$GH_REPO/releases/download/desktop/Flowie-$version-win-x64.exe)
+
+          **macOS (Apple Silicon):** [Flowie-$version-mac-arm64.dmg](https://github.com/$GH_REPO/releases/download/desktop/Flowie-$version-mac-arm64.dmg)
+
+          Bản đã cài tự tìm thấy phiên bản này. Bộ cài chưa được ký, nên Windows và macOS sẽ cảnh báo ở lần cài đầu. / Installed copies find this version by themselves. The installers are not signed yet, so Windows and macOS warn at the first install."

@@ -1,9 +1,11 @@
-import { app, Notification, shell, type MenuItemConstructorOptions } from 'electron';
-import { autoUpdater, type UpdateInfo } from 'electron-updater';
+import { app, autoUpdater as system, dialog, Notification } from 'electron';
+import type { MenuItemConstructorOptions } from 'electron';
+import { autoUpdater } from 'electron-updater';
 
 const EVERY = 4 * 60 * 60 * 1000;
+const mac = process.platform === 'darwin';
 
-let waiting: { version: string; start: () => void } | undefined;
+let waiting: string | undefined;
 let notice: Notification;
 let restarting = false;
 
@@ -13,56 +15,84 @@ export function cancelRestart() {
    restarting = false;
 }
 
-export function versionItem(): MenuItemConstructorOptions {
-   return waiting
-      ? {
-           label: `Cập nhật lên ${waiting.version} / Update to ${waiting.version}`,
-           click: waiting.start,
-        }
-      : { label: `Phiên bản / Version ${app.getVersion()}`, enabled: false };
+function restart() {
+   restarting = true;
+   app.quit();
 }
 
-function offer(version: string, action: string, start: () => void) {
+export function versionItems(): MenuItemConstructorOptions[] {
+   const version = { label: `Phiên bản / Version ${app.getVersion()}`, enabled: false };
+   if (waiting) {
+      return [version, { label: `Cập nhật lên ${waiting} / Update to ${waiting}`, click: restart }];
+   }
+   const label = 'Tìm bản mới / Check for updates';
+   return [version, { label, enabled: app.isPackaged, click: () => void checkNow() }];
+}
+
+function offer(version: string) {
    // Every later check reports the same version again.
    // VI: Mỗi lần kiểm tra sau đó đều báo lại cùng phiên bản này.
-   if (waiting?.version === version) return;
-   waiting = { version, start };
-   notice = new Notification({ title: `Flowie ${version}`, body: action });
-   notice.on('click', start);
+   if (waiting === version) return;
+   waiting = version;
+   notice = new Notification({
+      title: `Flowie ${version}`,
+      body: 'Bấm để khởi động lại lên bản mới. / Click to restart and update.',
+   });
+   notice.on('click', restart);
    notice.show();
 }
 
-export function watchUpdates(flowie: URL) {
+// The person asked, so they get an answer whatever it is.
+// VI: Người dùng đã hỏi nên luôn nhận được câu trả lời.
+async function checkNow() {
+   const tell = (message: string, detail?: string) =>
+      void dialog.showMessageBox({ message, detail, title: 'Flowie' });
+   try {
+      const found = await autoUpdater.checkForUpdates();
+      if (!found?.isUpdateAvailable) {
+         return tell('Flowie đang ở bản mới nhất. / Flowie is up to date.', app.getVersion());
+      }
+      const { version } = found.updateInfo;
+      tell(
+         `Đang tải Flowie ${version}. / Downloading Flowie ${version}.`,
+         'Tải xong app sẽ báo. / You will be told when it is ready.'
+      );
+      await found.downloadPromise;
+   } catch (error) {
+      tell(
+         'Chưa cập nhật được. / The update did not work.',
+         (error as Error).message.split('\n')[0]
+      );
+   }
+}
+
+export function watchUpdates() {
    autoUpdater.disableWebInstaller = true;
-   // The server sends whole files only.
-   // VI: Server chỉ gửi nguyên file.
+   // Only whole files are published. VI: Chỉ phát hành nguyên file.
    autoUpdater.disableDifferentialDownload = true;
 
-   if (process.platform === 'darwin') {
-      // shortcut: macOS installs updates only for apps signed with a Developer ID, so the person
-      // downloads the new version; remove this branch once Flowie has that certificate.
-      // VI: macOS chỉ tự cài bản cập nhật cho app ký bằng Developer ID, nên người dùng tự tải bản mới;
-      // VI: bỏ nhánh này khi Flowie có chứng chỉ đó.
-      autoUpdater.autoDownload = false;
-      autoUpdater.on('update-available', ({ version, files }: UpdateInfo) => {
-         const url = `${flowie.href}/api/v1/desktop/${encodeURIComponent(files[0].url)}`;
-         offer(
-            version,
-            'Có bản mới, bấm để tải. / A new version is ready to download.',
-            () => void shell.openExternal(url)
-         );
+   // macOS looks at the new app once more after the download, and may still refuse it.
+   // VI: macOS xem lại app mới một lần nữa sau khi tải xong, và vẫn có thể từ chối.
+   autoUpdater.on('update-downloaded', ({ version }) => {
+      if (mac) system.once('update-downloaded', () => offer(version));
+      else offer(version);
+   });
+
+   // Installing waits until every page has agreed to close: the installer would kill a page that is
+   // still asking about unsaved changes. Quitting without a restart installs too, by itself.
+   // VI: Chỉ cài khi mọi trang đã đồng ý đóng: bộ cài sẽ tắt ngang trang đang hỏi về thay đổi chưa lưu.
+   // VI: Thoát mà không khởi động lại thì bản mới cũng tự được cài.
+   if (mac) {
+      // Here the system closes the app itself, to open the new one after it.
+      // VI: Ở đây hệ thống tự đóng app, để mở bản mới ngay sau đó.
+      app.on('will-quit', (event) => {
+         if (!restarting) return;
+         restarting = false;
+         event.preventDefault();
+         system.once('error', () => app.quit());
+         autoUpdater.quitAndInstall(true, true);
       });
    } else {
-      autoUpdater.on('update-downloaded', ({ version }) =>
-         offer(version, 'Bấm để khởi động lại lên bản mới. / Click to restart and update.', () => {
-            restarting = true;
-            app.quit();
-         })
-      );
-      // Installing waits until the app has really quit: the installer would kill a page that is still
-      // asking about unsaved changes. Quitting without a restart installs too, by itself.
-      // VI: Chỉ cài khi app đã thật sự thoát: bộ cài sẽ tắt ngang trang đang hỏi về thay đổi chưa lưu.
-      // VI: Thoát mà không khởi động lại thì bản mới cũng tự được cài.
       app.on('quit', () => {
          if (restarting) autoUpdater.quitAndInstall(true, true);
       });

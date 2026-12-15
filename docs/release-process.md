@@ -98,47 +98,58 @@ phiên bản riêng trong `apps/desktop/package.json`, không đi theo phiên b�
 ### Publish a version / Ra một bản
 
 1. Raise `version` in `apps/desktop/package.json` and merge it. Installed copies only move to a higher
-   version.
-   VI: Tăng `version` trong `apps/desktop/package.json` rồi merge. Bản đã cài chỉ chuyển lên số cao hơn.
-2. Run the `desktop-installers` workflow on `main` and wait for it to pass. On Windows it also checks
-   that an older copy refuses a damaged update and installs the real one.
-   VI: Chạy workflow `desktop-installers` trên `main` và chờ đạt. Trên Windows, workflow còn kiểm tra bản
-   cũ từ chối file cập nhật bị hỏng và cài được file thật.
+   version, and a published installer is never replaced.
+   VI: Tăng `version` trong `apps/desktop/package.json` rồi merge. Bản đã cài chỉ chuyển lên số cao hơn, và
+   bộ cài đã phát hành không bao giờ bị thay.
+2. Run the `desktop-installers` workflow on `main` with `publish`. It builds and tests the installers on
+   clean Windows and macOS machines, checks that an older copy refuses a damaged update and installs the
+   real one, and only then puts them in the GitHub release `desktop`.
+   VI: Chạy workflow `desktop-installers` trên `main` với `publish`. Workflow build và thử bộ cài trên máy
+   Windows và macOS sạch, kiểm tra bản cũ từ chối file cập nhật bị hỏng và cài được file thật, rồi mới đưa
+   lên GitHub release `desktop`.
 
    ```bash
-   gh workflow run desktop-installers.yml --ref main
+   gh workflow run desktop-installers.yml --ref main -f publish=true
    ```
 
-3. Download both artifacts from that run and unpack them.
-   VI: Tải hai artifact của lượt chạy đó về và giải nén.
-4. On the server, copy the files into `desktop-releases/` in the Flowie checkout: first the `.exe` and
-   `.dmg`, **last** `latest.yml` and `latest-mac.yml`. Those two announce the version, so they must not
-   arrive before the files they name. No container needs restarting.
-   VI: Trên server, chép file vào `desktop-releases/` trong thư mục Flowie: `.exe` và `.dmg` trước,
-   `latest.yml` và `latest-mac.yml` **sau cùng**. Hai file này báo có bản mới, nên không được đến trước
-   các file mà chúng nhắc tới. Không cần khởi động lại container nào.
-5. Check the address people get the update from:
-   VI: Kiểm tra địa chỉ mà máy người dùng lấy bản cập nhật:
+   When a machine at GitHub fails, run only the failed jobs again: `gh run rerun <run> --failed`.
+   VI: Nếu máy của GitHub gặp sự cố, chỉ chạy lại phần hỏng bằng lệnh trên.
+3. Check the release and the file installed copies read:
+   VI: Kiểm tra bản phát hành và file mà các máy đã cài đọc:
 
    ```bash
-   curl -s https://poc-dtd.bsr.com.vn/flowie/api/v1/desktop/latest.yml
+   curl -sL https://github.com/hoangtu0812/Flowie/releases/download/desktop/latest.yml
    ```
 
-   New people install from the same folder, for example
-   `https://poc-dtd.bsr.com.vn/flowie/api/v1/desktop/Flowie-0.2.0-win-x64.exe`.
-   VI: Người mới cũng tải bộ cài từ thư mục này, theo ví dụ trên.
+   New people install from <https://github.com/hoangtu0812/Flowie/releases/tag/desktop>.
+   VI: Người mới tải bộ cài ở trang trên.
 
-Running copies look for a new version when they start and every four hours. Keep the previous version's
-files on the server for a rollback.
+Running copies look for a new version when they start and every four hours, and when the person chooses
+*Check for updates* in the tray menu. The release must stay out of "Latest", which belongs to the web app.
 
-VI: App đang chạy kiểm tra bản mới khi mở và bốn giờ một lần. Giữ lại file của bản trước trên server để
-quay lại khi cần.
+VI: App đang chạy tìm bản mới khi mở, bốn giờ một lần, và khi người dùng chọn *Tìm bản mới* ở menu khay.
+Release này không được mang nhãn "Latest", vì nhãn đó thuộc về bản web.
+
+Versions up to 0.7.0 look for updates on the Flowie server (`desktop-releases/`) instead, so they need one
+installation by hand.
+
+VI: Các bản từ 0.7.0 trở về trước tìm bản mới trên server Flowie (`desktop-releases/`), nên cần cài tay một
+lần.
 
 ### Roll back / Quay lại bản cũ
 
-1. Put the previous `latest.yml` and `latest-mac.yml` back. Copies that have not updated yet stay where
+1. Delete `latest.yml` and `latest-mac.yml` from the release. Copies that have not updated yet stay where
    they are.
-   VI: Đặt lại `latest.yml` và `latest-mac.yml` của bản trước. Máy chưa cập nhật sẽ giữ nguyên bản cũ.
+   VI: Xoá `latest.yml` và `latest-mac.yml` khỏi release. Máy chưa cập nhật sẽ giữ nguyên bản cũ.
+
+   ```bash
+   gh release delete-asset desktop latest.yml
+   ```
+
+   ```bash
+   gh release delete-asset desktop latest-mac.yml
+   ```
+
 2. Copies that already updated do not go back by themselves. Revert the change, raise the version again
    and publish it, so they move forward to the old behaviour.
    VI: Máy đã cập nhật không tự lùi lại. Hoàn tác thay đổi, tăng số phiên bản lần nữa rồi ra bản, để các
@@ -146,17 +157,18 @@ quay lại khi cần.
 
 ### Without signing certificates / Khi chưa có chứng chỉ ký
 
-- Windows updates are checked against the SHA-512 in `latest.yml` and travel over HTTPS. Someone who can
-  write to `desktop-releases/` could replace both files, so treat write access to the server as the
-  right to run programs on every computer with Flowie Desktop. Once the installer is signed, the app
+- Updates are checked against the SHA-512 in `latest.yml` or `latest-mac.yml` and travel over HTTPS.
+  Someone who can write to this GitHub repository could replace both files, so treat write access to it as
+  the right to run programs on every computer with Flowie Desktop. Once the installers are signed, the app
   also refuses an update from another publisher.
-- macOS cannot install an update by itself without a Developer ID. The app announces it and opens the
-  download instead.
+- On macOS the app is signed by name only (`sign-mac.cjs`), because without a certificate macOS would
+  refuse every other build. The app must be in Applications, not opened from the disk image.
 
 VI:
 
-- Trên Windows, bản cập nhật được đối chiếu với mã SHA-512 trong `latest.yml` và tải qua HTTPS. Người ghi
-  được vào `desktop-releases/` có thể thay cả hai file, nên hãy coi quyền ghi trên server như quyền chạy
-  chương trình trên mọi máy có Flowie Desktop. Khi bộ cài được ký, app còn từ chối bản cập nhật của nhà
-  phát hành khác.
-- macOS không tự cài được bản cập nhật nếu thiếu Developer ID. App chỉ báo có bản mới và mở link tải.
+- Bản cập nhật được đối chiếu với mã SHA-512 trong `latest.yml` hoặc `latest-mac.yml` và tải qua HTTPS.
+  Người ghi được vào repository GitHub này có thể thay cả hai file, nên hãy coi quyền ghi vào repository
+  như quyền chạy chương trình trên mọi máy có Flowie Desktop. Khi bộ cài được ký, app còn từ chối bản cập
+  nhật của nhà phát hành khác.
+- Trên macOS, app chỉ được ký theo tên (`sign-mac.cjs`), vì không có chứng chỉ thì macOS sẽ từ chối mọi bản
+  build khác. App phải nằm trong Applications, không mở thẳng từ file ảnh đĩa.
