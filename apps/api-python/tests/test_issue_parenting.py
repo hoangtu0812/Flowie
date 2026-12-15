@@ -188,7 +188,7 @@ async def verify_issue_parenting():
                 "2026-11-02", "2026-11-05", dated["version"])
 
             # The sub-issue sort rule is stored on the parent and only takes known values.
-            assert goal["subIssueSort"] == "manual"
+            assert goal["subIssueSort"] == "identifier-asc"
             saved = (await update_issue(
                 goal["id"], UpdateIssueInput(subIssueSort="status-desc"), workspace, owner, db
             ))["data"]
