@@ -523,6 +523,86 @@ class McpIntegrationTests(unittest.IsolatedAsyncioTestCase):
             await wide_call("search_issues", noProject=True, projectId=self.project)
         self.assertIn("noProject cannot be combined", mixed.exception.message)
 
+    async def test_issues_are_filtered_by_parent(self):
+        async def add(title, project, parent=None):
+            async with self.factory() as db:
+                created = await create_issue(
+                    CreateIssueInput(
+                        workspaceId=self.workspace, teamId=self.team, projectId=project,
+                        statusId=self.status, title=title, parentIssueId=parent,
+                    ),
+                    self.user, db,
+                )
+                await db.commit()
+                return created["data"]
+
+        async def ids(**filters):
+            """Reads every page, one issue at a time, to cover the cursor with each filter.
+            VI: Đọc mọi trang, mỗi trang một issue, để kiểm tra con trỏ với từng bộ lọc.
+            """
+            found, cursor = [], None
+            while True:
+                page = await self.call("search_issues", limit=1, cursor=cursor, **filters)
+                found += [item["id"] for item in page["items"]]
+                cursor = page["nextCursor"]
+                if not cursor:
+                    return sorted(found)
+
+        root = self.issue
+        first = await add("First child", self.project, root["id"])
+        second = await add("Second child", self.project, root["id"])
+        grandchild = await add("Grandchild", self.project, first["id"])
+        orphan = await add("Child of a hidden parent", self.project)
+        hidden_child = await add("Hidden child", self.other_project)
+        # Cross-project links are written directly, whatever the create rules allow.
+        # VI: Liên kết khác dự án được ghi thẳng, không phụ thuộc quy tắc tạo issue.
+        async with self.factory() as db:
+            for child, parent in [(orphan, self.other_issue), (hidden_child, root)]:
+                await db.execute(
+                    text("UPDATE issues SET parent_issue_id=:parent WHERE id=:id"),
+                    {"id": child["id"], "parent": parent["id"]},
+                )
+            await db.commit()
+
+        self.assertEqual(await ids(hasParent=False), sorted([root["id"], orphan["id"]]))
+        self.assertEqual(
+            await ids(hasParent=True), sorted([first["id"], second["id"], grandchild["id"]])
+        )
+        children = sorted([first["id"], second["id"]])
+        self.assertEqual(await ids(parentIssueId=root["identifier"]), children)
+        self.assertEqual(await ids(parentIssueId=root["id"], hasParent=True), children)
+        self.assertEqual(
+            await ids(hasParent=False, category="UNSTARTED", query="hidden"), [orphan["id"]]
+        )
+
+        items = {
+            item["id"]: (item["parentIssueId"], item["parentIdentifier"], item["subIssueCount"])
+            for item in (await self.call("search_issues"))["items"]
+        }
+        self.assertEqual(
+            items,
+            {
+                root["id"]: (None, None, 2),
+                first["id"]: (root["id"], root["identifier"], 1),
+                second["id"]: (root["id"], root["identifier"], 0),
+                grandchild["id"]: (first["id"], first["identifier"], 0),
+                orphan["id"]: (None, None, 0),
+            },
+        )
+        for issue_id, (parent_id, parent_identifier, _) in items.items():
+            issue = await self.call("get_issue", issueId=issue_id)
+            self.assertEqual(
+                (issue["parentIssueId"], issue["parentIdentifier"]), (parent_id, parent_identifier)
+            )
+            self.assertNotIn("parent", issue)
+
+        with self.assertRaises(ApiError) as hidden:
+            await self.call("search_issues", parentIssueId=self.other_issue["id"])
+        self.assertEqual(hidden.exception.status_code, 404)
+        with self.assertRaises(ApiError) as mixed:
+            await self.call("search_issues", parentIssueId=root["id"], hasParent=False)
+        self.assertIn("parentIssueId cannot be combined", mixed.exception.message)
+
     async def test_comment_retries_and_version_conflicts(self):
         args = {
             "issueId": self.issue["id"],

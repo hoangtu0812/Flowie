@@ -102,6 +102,16 @@ class SearchIssuesInput(PageInput):
     # VI: Chỉ issue chưa gắn project (việc cấp team). Kết nối giới hạn dự án không bao giờ thấy
     # VI: các issue này, nên với kết nối đó kết quả rỗng thay vì báo lỗi.
     noProject: bool = False
+    # Direct children of one issue (id or identifier), and whether the issue has a parent.
+    # VI: Con trực tiếp của một issue (id hoặc identifier), và issue có cha hay không.
+    parentIssueId: str | None = Field(default=None, min_length=1, max_length=100)
+    hasParent: bool | None = None
+
+    @model_validator(mode="after")
+    def parent_filters_agree(self):
+        if self.parentIssueId and self.hasParent is False:
+            raise ValueError("parentIssueId cannot be combined with hasParent=false.")
+        return self
 
     @model_validator(mode="after")
     def project_filters_need_a_project(self):
