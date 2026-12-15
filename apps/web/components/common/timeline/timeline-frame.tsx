@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import { format, parseISO } from 'date-fns';
 import { Check, ChevronDown } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
    BIWEEKLY_DATES,
    dateAtOffset,
@@ -75,6 +76,19 @@ export function TimelineFrame({
       });
    };
 
+   // Keep the date at the anchor in place: the canvas width changes with the zoom, so the same
+   // scroll position would be another date.
+   // VI: Giữ nguyên ngày tại điểm neo: độ rộng khung đổi theo zoom nên cùng vị trí cuộn sẽ là
+   // VI: ngày khác.
+   const changeZoom = (next: TimelineZoom) => {
+      const element = scrollRef.current;
+      const anchor = element ? anchorOf(element) : 0;
+      const position = element ? (element.scrollLeft + anchor) / totalWidth : 0;
+      flushSync(() => setZoom(next));
+      if (element) element.scrollLeft = position * totalWidthOf(monthWidthOf(next)) - anchor;
+      reportView(next);
+   };
+
    const scrollToOffset = useCallback((offset: number, smooth = true) => {
       const element = scrollRef.current;
       if (!element) return;
@@ -116,13 +130,7 @@ export function TimelineFrame({
                </DropdownMenuTrigger>
                <DropdownMenuContent align="end">
                   {ZOOM_LEVELS.map((level) => (
-                     <DropdownMenuItem
-                        key={level.id}
-                        onClick={() => {
-                           setZoom(level.id);
-                           reportView(level.id);
-                        }}
-                     >
+                     <DropdownMenuItem key={level.id} onClick={() => changeZoom(level.id)}>
                         {level.label}
                         {level.id === zoom && <Check className="ml-auto size-4" />}
                      </DropdownMenuItem>

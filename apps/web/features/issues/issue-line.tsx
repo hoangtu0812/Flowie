@@ -126,7 +126,7 @@ export function IssueLine({
                         <PrioritySelector priority={issue.priority} issueId={issue.id} />
                      )}
                      {displayProperties.id && (
-                        <span className="text-sm hidden sm:inline-block text-muted-foreground font-medium w-[78px] truncate shrink-0 mr-0.5">
+                        <span className="text-sm hidden sm:inline-block text-muted-foreground font-medium w-24 truncate shrink-0 mr-0.5">
                            <IssueIdBadge
                               identifier={issue.identifier}
                               issueType={issue.issueType}

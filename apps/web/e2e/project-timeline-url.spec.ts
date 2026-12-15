@@ -64,6 +64,10 @@ test('project timeline opens its view from the URL and writes changes back', asy
       await page.getByRole('button', { name: 'Month', exact: true }).click();
       await page.getByRole('menuitem', { name: 'Quarter' }).click();
       await expect.poll(() => param(page, 'zoom')).toBe('quarter');
+      // Changing the zoom keeps the date in view.
+      // VI: Đổi zoom vẫn giữ ngày đang xem.
+      await expect(childBar).toBeInViewport();
+      expect(param(page, 'from')).toBe('2027-03-03');
       await page.getByRole('button', { name: 'Group: Milestone' }).click();
       await page.getByRole('menuitem', { name: 'Status' }).click();
       await expect.poll(() => param(page, 'group')).toBeNull();

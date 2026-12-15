@@ -126,6 +126,23 @@ test('the sub-issue tree shows nested levels with progress, dates and a draggabl
       await expect(
          page.getByRole('button', { name: `Sub-issues of ${goal.identifier}` })
       ).toHaveText('0/1');
+
+      // A sub-issue created from the popup joins its parent's project.
+      // VI: Sub-issue tạo từ popup nằm trong dự án của issue cha.
+      await page.goto(`/${fixture.slug}/issue/${goal.identifier}`);
+      await page.getByRole('button', { name: 'New', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'New sub-issue', exact: true });
+      await dialog.getByPlaceholder('Sub-issue title').fill(`Tree Popup ${stamp}`);
+      const saved = page.waitForResponse(
+         (r) => r.url() === `${api}/issues` && r.request().method() === 'POST'
+      );
+      await dialog.getByRole('button', { name: 'Create sub-issue', exact: true }).click();
+      const popup = (await (await saved).json()).data as Created;
+      created.push(popup);
+      const detail = await context.request.get(
+         `${api}/issues/${popup.id}?workspaceId=${fixture.workspace_id}`
+      );
+      expect((await detail.json()).data.project?.id).toBe(fixture.projectId);
    } finally {
       for (const issue of created.reverse()) {
          await context.request.delete(
