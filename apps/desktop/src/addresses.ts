@@ -37,3 +37,20 @@ export function isSignInPage(url: string) {
 export function opensOutside(url: string) {
    return URL.canParse(url) && ['https:', 'http:', 'mailto:'].includes(new URL(url).protocol);
 }
+
+/**
+ * The page a `flowie://workspace/issue/DTD-1` link asks for, or nothing when it is not a Flowie page.
+ * Anyone can write such a link, so it must start with a plain path segment, which rules out other
+ * hosts, and must still be under Flowie's path once `..` is resolved. An encoded slash is refused
+ * because the server may decode it into a `..` that was not visible here.
+ * VI: Trang mà link `flowie://workspace/issue/DTD-1` muốn mở, hoặc không có gì nếu không phải trang
+ * VI: Flowie. Ai cũng viết được link này, nên nó phải bắt đầu bằng một đoạn đường dẫn thường (loại bỏ
+ * VI: host khác) và vẫn nằm dưới đường dẫn Flowie sau khi xử lý `..`. Dấu gạch chéo mã hoá bị từ chối vì
+ * VI: server có thể giải mã thành `..` mà ở đây không thấy.
+ */
+export function linkedPage(link: string, flowie: URL) {
+   const path = /^flowie:\/\/(?!api[/?#])([\w-]+(?:[/?#].*)?)$/i.exec(link)?.[1];
+   if (!path) return;
+   const url = new URL(`${flowie.href.replace(/\/$/, '')}/${path}`);
+   if (isFlowiePage(url.href, flowie) && !/%2f|%5c/i.test(url.pathname)) return url.href;
+}

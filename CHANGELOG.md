@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop opens `flowie://` links straight on their page, for example `flowie://your-workspace/issue/DTD-1`, whether the app is closed, open or in the tray. Links that point outside Flowie are refused. Works once the app is installed; no server needs rebuilding. (DTD-1627, #409)
+  VI: Flowie Desktop mở link `flowie://` vào thẳng trang, ví dụ `flowie://workspace-cua-ban/issue/DTD-1`, dù app đang tắt, đang mở hay ở khay. Link trỏ ra ngoài Flowie bị từ chối. Dùng được khi đã cài app; không cần build lại gì trên server. (DTD-1627, #409)
 - Flowie Desktop stays in the tray or menu bar when you close its window, so notifications keep arriving. Clicking one opens the Inbox, the app icon shows the unread count, and the tray menu can start Flowie when you sign in to your computer. Notifications need the website from #406. (DTD-1626, #407)
   VI: Đóng cửa sổ thì Flowie Desktop thu về khay hoặc menu bar, nên thông báo vẫn đến. Bấm thông báo thì mở Inbox, biểu tượng app có số chưa đọc, và menu ở khay cho phép tự khởi động Flowie cùng máy. Thông báo cần bản web từ #406. (DTD-1626, #407)
 - Flowie Desktop keeps Flowie and Microsoft sign-in inside the app and opens every other link in your normal browser. It remembers its window, asks before closing a page with unsaved changes, and shows a retry page when the server cannot be reached. Nothing to rebuild on the server. (DTD-1625, #405)
