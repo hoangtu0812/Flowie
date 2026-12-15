@@ -2,16 +2,10 @@ import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal } from '@xterm/xterm';
 import { ipcRenderer } from 'electron';
-import { overall, prompt, report, SUPPORTED, type Status } from './status';
+import { fromTitle, overall, prompt, report, SUPPORTED, type Status } from './status';
 
 const windows = navigator.platform.startsWith('Win');
 const QUIET = 400;
-
-// Windows drops sequences it does not know from what is typed, but lets single keys through, written
-// as ESC [ key ; scan code ; character ; down ; modifiers ; times _
-// VI: Windows bỏ các chuỗi lạ trong phần gõ vào, nhưng cho từng phím đi qua nếu viết theo dạng trên.
-const asTyped = (text: string) =>
-   windows ? [...text].map((key) => `\x1b[0;0;${key.charCodeAt(0)};1;0;1_`).join('') : text;
 
 export type Screen = ReturnType<typeof createScreen>;
 
@@ -39,7 +33,8 @@ export function createScreen(path: string, changed: () => void) {
    terminal.loadAddon(new WebLinksAddon(open, { hover: name, leave: unname }));
    terminal.open(holder);
 
-   const records = new Map<string, Status>();
+   const records: Parameters<typeof overall>[0] = new Map();
+   let titled: Status | undefined;
    const screen = {
       path,
       holder,
@@ -75,6 +70,7 @@ export function createScreen(path: string, changed: () => void) {
       end() {
          screen.running = false;
          records.clear();
+         titled = undefined;
          update();
          terminal.options.disableStdin = true;
          const text = document.documentElement.lang === 'en' ? 'Stopped' : 'Đã dừng';
@@ -87,18 +83,21 @@ export function createScreen(path: string, changed: () => void) {
    };
 
    const update = () => {
-      const status = overall(records);
+      const status = overall(records) ?? titled;
       if (status === screen.status) return;
       screen.status = status;
       ipcRenderer.send('status', path, status);
       changed();
    };
    terminal.parser.registerOscHandler(7501, (text) => {
-      if (text === '?') {
-         ipcRenderer.send('input', path, asTyped(`\x1b]7501;${SUPPORTED}\x1b\\`));
-      } else report(records, text);
+      if (text === '?') ipcRenderer.send('input', path, `\x1b]7501;${SUPPORTED}\x1b\\`);
+      else report(records, text);
       update();
       return true;
+   });
+   terminal.onTitleChange((title) => {
+      titled = fromTitle(title, titled);
+      update();
    });
    terminal.parser.registerOscHandler(133, (text) => {
       if (text.startsWith('A')) prompt(records);

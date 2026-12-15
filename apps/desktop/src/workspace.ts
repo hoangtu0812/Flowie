@@ -30,6 +30,7 @@ const MIN_WIDTH = 320;
 const MAX_SHARE = 0.7;
 const NOTICES: Record<string, string> = {
    blocked: 'đang chờ bạn trả lời / is waiting for you',
+   turn: 'đang chờ bạn / is waiting for you',
    done: 'đã làm xong / has finished',
    error: 'đã dừng vì lỗi / stopped with an error',
 };
