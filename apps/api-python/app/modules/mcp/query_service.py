@@ -399,6 +399,11 @@ class QueryService:
             params["sub_project"] = payload.subProjectLabelId
         if payload.noProject:
             filters.append("i.project_id IS NULL")
+        if payload.parentIssueId:
+            filters.append("i.parent_issue_id=:parent")
+            params["parent"] = (await self.policy.issue(payload.parentIssueId))["id"]
+        if payload.hasParent is not None:
+            filters.append(f"parent.id IS {'NOT ' if payload.hasParent else ''}NULL")
         if payload.milestoneId:
             filters.append("i.milestone_id=:milestone")
             params["milestone"] = payload.milestoneId
@@ -426,6 +431,10 @@ class QueryService:
             )
             params["today"] = date.fromisoformat(hcm_today())
         suffix = " AND " + " AND ".join(filters) if filters else ""
+        # The parent is joined through the same access clause: one this connection cannot see
+        # reads as no parent, here and in hasParent, so its existence is not disclosed.
+        # VI: Issue cha được nối qua cùng điều kiện quyền: cha mà kết nối không thấy được coi như
+        # VI: không có, cả ở đây và trong hasParent, nên không lộ việc nó tồn tại.
         return await self.page(
             "search_issues",
             payload,
@@ -433,12 +442,17 @@ class QueryService:
             i.project_id AS "projectId",i.team_id AS "teamId",i.assignee_id AS "assigneeId",
             i.status_id AS "statusId",s.name AS "statusName",s.category,i.version,
             i.due_date AS "dueDate",i.updated_at AS "updatedAt",
+            parent.id AS "parentIssueId",parent.identifier AS "parentIdentifier",
+            (SELECT COUNT(*) FROM issues child WHERE child.parent_issue_id=i.id
+                AND {self.policy.issue_clause("child")}) AS "subIssueCount",
             (SELECT COALESCE(json_agg(json_build_object('id',l.id,'name',l.name) ORDER BY lower(l.name)),'[]'::json)
                 FROM issue_sub_project_labels isl JOIN sub_project_labels l ON l.id=isl.label_id
                 WHERE isl.issue_id=i.id) AS "subProjectLabels",
             (SELECT json_build_object('id',m.id,'title',m.title) FROM project_milestones m
                 WHERE m.id=i.milestone_id) AS "milestone"
-            FROM issues i JOIN issue_statuses s ON s.id=i.status_id WHERE {self.policy.issue_clause()}{suffix}""",
+            FROM issues i JOIN issue_statuses s ON s.id=i.status_id
+            LEFT JOIN issues parent ON parent.id=i.parent_issue_id AND {self.policy.issue_clause("parent")}
+            WHERE {self.policy.issue_clause()}{suffix}""",
             params,
         )
 
@@ -542,10 +556,20 @@ class QueryService:
         result = await issue_row(
             self.db, row["id"], self.principal.workspace_id, self.principal.user["id"]
         )
-        # Related identifiers are resolved independently by get_issue_context.
-        result.pop("parentIssueId", None)
+        # Related identifiers are resolved independently by get_issue_context; the parent is named
+        # only when this connection may read it.
+        # VI: Các định danh liên quan được get_issue_context phân giải riêng; issue cha chỉ được nêu
+        # VI: khi kết nối này được phép đọc.
         result.pop("parent", None)
         result.pop("duplicateOfId", None)
+        parent = None
+        if row["parent_issue_id"]:
+            try:
+                parent = await self.policy.issue(row["parent_issue_id"])
+            except ApiError:
+                pass
+        result["parentIssueId"] = parent["id"] if parent else None
+        result["parentIdentifier"] = parent["identifier"] if parent else None
         return result
 
     async def document(self, payload) -> dict:

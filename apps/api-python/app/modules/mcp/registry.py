@@ -117,14 +117,14 @@ DEFINITIONS = (
     ),
     ToolDefinition(
         "search_issues",
-        "Search tasks and bugs by project, label, sub project, milestone, state, assignee and dates. noProject=true returns only issues filed under no project (team-level work); a connection bound to projects never sees those.",
+        "Search tasks and bugs by project, label, sub project, milestone, state, assignee and dates. noProject=true returns only issues filed under no project (team-level work); a connection bound to projects never sees those. hasParent=false returns only top-level issues, hasParent=true only sub-issues, and parentIssueId (id or identifier) only the direct sub-issues of that issue. Each item names its parent (parentIssueId, parentIdentifier; null when it has none this connection can read) and its subIssueCount.",
         c.SearchIssuesInput,
         "issues:read",
         "issues",
     ),
     ToolDefinition(
         "get_issue",
-        "Read an issue by ID or workspace issue identifier, including one filed under no project (projectId is then null).",
+        "Read an issue by ID or workspace issue identifier, including one filed under no project (projectId is then null). parentIssueId and parentIdentifier name its parent, or are null.",
         c.IssueInput,
         "issues:read",
         "issue",
