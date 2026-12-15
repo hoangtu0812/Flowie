@@ -194,3 +194,75 @@ test('a server that does not answer is said, and the rest goes on', async () => 
    await pane.locator('.card').first().click();
    await pane.locator('#branch', { hasText: /./ }).waitFor();
 });
+
+test('the sidebar sees the workspaces, never their folders, and shows one where it says', async () => {
+   const layout = () =>
+      app.evaluate(({ BaseWindow }) => {
+         const views = BaseWindow.getAllWindows()[0].contentView.children;
+         const pane = views.find((view) => view.webContents.getURL().endsWith('workspace.html'));
+         return {
+            page: views[0].getVisible(),
+            pane: pane.getVisible() && Object.values(pane.getBounds()),
+         };
+      });
+   await pane.locator('#close').click();
+   await page.evaluate(() => {
+      window.trees = [];
+      window.flowieDesktop.workspaces.onChange((tree) => window.trees.push(tree));
+   });
+   const tree = async () => page.evaluate(() => window.trees.at(-1));
+   await until('the tree', async () => (await tree())?.repositories?.[0]?.workspaces?.length === 2);
+   const { repositories } = await tree();
+   assert.equal(repositories[0].name, 'app');
+   const [first, second] = repositories[0].workspaces;
+   assert.deepEqual([first.task, first.title, first.branch], ['DTD-12', 'Lọc task', 'dtd-12']);
+   assert.equal(second.branch, 'xx-1');
+   assert.match(first.id, /^[0-9a-f-]{36}$/);
+   // No folder, by any spelling. VI: Không có thư mục nào, dù viết kiểu gì.
+   const text = JSON.stringify(await page.evaluate(() => window.trees));
+   const slash = String.fromCharCode(92);
+   for (const spelling of [
+      home,
+      home.replaceAll(slash, '/'),
+      home.replaceAll(slash, slash + slash),
+   ]) {
+      assert.ok(!text.includes(spelling), spelling);
+   }
+
+   // Something the app never gave does nothing. VI: Thứ app chưa từng cấp thì không làm gì.
+   const bridge = (call, ...values) =>
+      page.evaluate(
+         ([call, values]) => window.flowieDesktop.workspaces[call](...values),
+         [call, values]
+      );
+   await bridge('setBounds', { x: 240, y: 8, width: 600, height: 400 });
+   for (const id of ['', 'nope', home, { id: first.id }]) await bridge('show', id);
+   await until('nothing shown', async () => (await layout()).pane === false);
+
+   await bridge('show', first.id);
+   await until('beside the sidebar', async () => {
+      const { page: flowie, pane: box } = await layout();
+      return flowie && box?.join() === '240,8,600,400';
+   });
+   assert.equal(await pane.evaluate(() => document.body.dataset.mode), 'focus');
+   assert.equal(await pane.locator('#projects').isVisible(), false);
+   await until('marked as shown', async () => (await tree()).shown === first.id);
+
+   // A dialog of the page is never covered. VI: Hộp thoại của trang không bao giờ bị che.
+   await bridge('setBounds', null);
+   await until('out of the way', async () => (await layout()).pane === false);
+   await bridge('setBounds', { x: 240, y: 8, width: 600, height: 400 });
+   await until('back', async () => (await layout()).pane !== false);
+   await bridge('setBounds', { x: -5, y: 'top', width: 1, height: 1 });
+   await until('a strange box hides it', async () => (await layout()).pane === false);
+   await bridge('setBounds', { x: 240, y: 8, width: 600, height: 400 });
+
+   await bridge('hide');
+   await until('hidden', async () => (await layout()).pane === false);
+   assert.equal((await tree()).shown, undefined);
+   // Ctrl+J still opens home, beside the sidebar. VI: Ctrl+J vẫn mở chế độ nhà, cạnh sidebar.
+   await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('workspace').click());
+   await until('home', async () => (await layout()).pane?.join() === '240,8,600,400');
+   assert.equal(await pane.evaluate(() => document.body.dataset.mode), 'home');
+   assert.equal(await pane.locator('#projects').isVisible(), true);
+});

@@ -3,6 +3,26 @@ import { responseData } from '@/lib/http';
 import { loadCurrentUser } from '@/features/identity/current-user';
 import { withBasePath } from '@/lib/base-path';
 
+/**
+ * What Flowie Desktop says about the workspaces on this computer. It names folders only by their last
+ * part and each workspace by an id the app made; `state` is the agent that needs the person most.
+ * VI: Những gì Flowie Desktop cho biết về các workspace trên máy này. Thư mục chỉ có phần tên cuối, mỗi
+ * VI: workspace mang một id do app tạo; `state` là agent cần người dùng nhất.
+ */
+export type DesktopWorkspaceTree = {
+   shown?: string;
+   repositories: {
+      name: string;
+      workspaces: {
+         id: string;
+         task?: string;
+         title?: string;
+         branch: string;
+         state: string;
+      }[];
+   }[];
+};
+
 declare global {
    interface Window {
       /**
@@ -14,6 +34,18 @@ declare global {
          setUnreadCount?: (count: number) => void;
          show?: () => void;
          openWorkspace?: (task?: string) => void;
+         /**
+          * Version 4: the workspaces on this computer, read only, and where to show one.
+          * VI: Version 4: các workspace trên máy này, chỉ đọc, và nơi hiện một workspace.
+          */
+         workspaces?: {
+            onChange: (listener: (tree: DesktopWorkspaceTree) => void) => () => void;
+            show: (id: string) => void;
+            hide: () => void;
+            setBounds: (
+               box: { x: number; y: number; width: number; height: number } | null
+            ) => void;
+         };
       };
    }
 }

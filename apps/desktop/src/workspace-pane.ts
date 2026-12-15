@@ -14,6 +14,7 @@ import {
    onDivide,
    say,
    showFailure,
+   taskOf,
    visible,
    type Failure,
 } from './pane-page';
@@ -243,6 +244,25 @@ function showTree() {
    tree.replaceChildren(...repositories.map(repositoryItem));
    find('#no-repositories').hidden = repositories.length > 0;
    if (key) tree.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.focus();
+   tellTree();
+}
+
+// The same tree for the sidebar of Flowie. The app takes the folders out before the page sees it.
+// VI: Cũng cây này cho sidebar của Flowie. App bỏ thư mục ra trước khi trang nhìn thấy.
+function tellTree() {
+   ipcRenderer.send('summary', {
+      shown,
+      repositories: repositories.map(({ path, workspaces }) => ({
+         path,
+         workspaces: workspaces.map((workspace) => ({
+            path: workspace.path,
+            branch: workspace.branch,
+            task: taskOf(workspace.path),
+            title: taskFor(workspace.path)?.title,
+            state: mostUrgent(workspace.path) ?? '',
+         })),
+      })),
+   });
 }
 
 async function ask(channel: string, value?: unknown) {
@@ -342,6 +362,16 @@ addEventListener('DOMContentLoaded', () => {
    );
    ipcRenderer.on('task', () => void ask('load'));
    ipcRenderer.on('opened', () => void opened());
+   // Focus shows one workspace beside the sidebar of Flowie, which already lists them all.
+   // VI: Chế độ tập trung hiện một workspace cạnh sidebar Flowie, nơi đã liệt kê tất cả.
+   ipcRenderer.on('mode', (_event, mode: string) => {
+      document.body.dataset.mode = mode === 'focus' ? 'focus' : 'home';
+   });
+   ipcRenderer.on('show-workspace', (_event, path: string) => {
+      if (repositories.some(({ workspaces }) => workspaces.some((entry) => entry.path === path))) {
+         go(path);
+      }
+   });
    go();
    void opened();
 });

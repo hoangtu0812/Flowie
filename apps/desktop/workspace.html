@@ -100,6 +100,11 @@
             background: var(--ring);
             opacity: 0.5;
          }
+         /* One workspace beside the sidebar of Flowie, which lists the others.
+         VI: Một workspace cạnh sidebar Flowie, nơi liệt kê các workspace khác. */
+         body[data-mode='focus'] :is(#projects, #projects-divider) {
+            display: none;
+         }
          .divider:has(+ aside[hidden]) {
             display: none;
          }
