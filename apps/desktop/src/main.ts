@@ -8,6 +8,7 @@ import {
    ipcMain,
    Menu,
    nativeImage,
+   screen,
    session,
    shell,
    Tray,
@@ -262,11 +263,14 @@ function guardPage(contents: WebContents) {
 }
 
 function openMainWindow() {
+   // On macOS, a window that first covers the whole screen never remembers a size given to it later.
+   // VI: Trên macOS, cửa sổ ban đầu phủ kín màn hình thì không nhớ được kích thước chỉnh sau đó.
+   const { width, height } = screen.getPrimaryDisplay().workAreaSize;
    const window = new BaseWindow({
       name: 'main',
       windowStatePersistence: true,
-      width: 1280,
-      height: 800,
+      width: Math.min(1280, width - 80),
+      height: Math.min(800, height - 80),
       title: 'Flowie',
    });
    const view = new WebContentsView({ webPreferences });
