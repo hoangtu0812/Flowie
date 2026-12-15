@@ -25,7 +25,7 @@ import {
    opensOutside,
 } from './addresses';
 import { openFindBar } from './find';
-import { cancelRestart, versionItem, watchUpdates } from './updates';
+import { cancelRestart, versionItems, watchUpdates } from './updates';
 import {
    attachWorkspace,
    isPane,
@@ -130,7 +130,7 @@ function buildTrayMenu() {
          click: ({ checked }) => app.setLoginItemSettings({ openAtLogin: checked }),
       },
       { type: 'separator' },
-      versionItem(),
+      ...versionItems(),
       { label: 'Thoát / Quit', click: () => app.quit() },
    ]);
 }
@@ -434,7 +434,7 @@ if (app.requestSingleInstanceLock()) {
       Menu.setApplicationMenu(buildMenu());
       createTray();
       openMainWindow();
-      watchUpdates(FLOWIE);
+      watchUpdates();
       app.on('second-instance', (_event, args) => openLink(linkIn(args)));
       app.on('activate', showMainWindow);
    });

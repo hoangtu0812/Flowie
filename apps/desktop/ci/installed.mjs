@@ -14,11 +14,14 @@ import {
    writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 const RELEASE = join(import.meta.dirname, '../release');
 const PORT = 9333;
+// Where the older build looks for updates; see desktop-installers.yml.
+// VI: Nơi bản cũ tìm bản cập nhật; xem desktop-installers.yml.
+const UPDATES = 9335;
 const MENU = join(
    process.env.APPDATA ?? '',
    'Microsoft',
@@ -27,8 +30,14 @@ const MENU = join(
    'Programs',
    'Flowie.lnk'
 );
-const DATA = join(process.env.APPDATA ?? '', 'Flowie');
-const DOWNLOADS = join(process.env.LOCALAPPDATA ?? '', '@flowiedesktop-updater');
+const library = (...names) => join(homedir(), 'Library', ...names);
+const [DATA, DOWNLOADS] =
+   process.platform === 'win32'
+      ? [
+           join(process.env.APPDATA, 'Flowie'),
+           join(process.env.LOCALAPPDATA, '@flowiedesktop-updater'),
+        ]
+      : [library('Application Support', 'Flowie'), library('Caches', '@flowiedesktop-updater')];
 const STARTUP = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
 const run = (command, ...args) => execFileSync(command, args, { encoding: 'utf8' });
 const powershell = (script) => run('powershell', '-NoProfile', '-Command', script).trim();
@@ -96,8 +105,9 @@ const leftovers = () =>
    );
 
 const windows = {
-   install() {
-      run(installer('.exe'), '/S');
+   resources: () => join(dirname(windows.app), 'resources'),
+   install(folder) {
+      run(installer('.exe', folder), '/S');
       const command = powershell(
          "(Get-Item 'HKCU:\\Software\\Classes\\flowie\\shell\\open\\command').GetValue('')"
       );
@@ -114,66 +124,13 @@ const windows = {
    running: () => powershell('(Get-Process Flowie -ErrorAction SilentlyContinue).Count') > 0,
    stop: () => powershell('Stop-Process -Name Flowie -Force'),
    version: () => powershell(`(Get-Item '${windows.app}').VersionInfo.ProductVersion`),
-
-   // An older build is installed and told to look for updates on this computer, where the real
-   // release is waiting, first with one byte changed and then as it was built.
-   // VI: Cài một bản cũ hơn và cho nó tìm bản cập nhật ngay trên máy này, nơi bản phát hành thật đang
-   // VI: chờ: lần đầu bị sửa một byte, lần sau nguyên vẹn.
-   async update() {
-      const released = this.version();
-      run(installer('.exe', join(RELEASE, 'old')), '/S');
-      const old = this.version();
-      assert.notEqual(old, released);
-      writeFileSync(join(DATA, 'kept.txt'), '');
-      powershell(`Set-ItemProperty '${STARTUP}' 'io.flowie.desktop' '${this.app}'`);
-
-      let damaged = true;
-      let sent = 0;
-      const server = createServer((request, response) => {
-         const name = decodeURIComponent(
-            new URL(request.url, 'http://localhost').pathname.slice(1)
-         );
-         if (!existsSync(join(RELEASE, name))) return response.writeHead(404).end();
-         const file = readFileSync(join(RELEASE, name));
-         if (name.endsWith('.exe')) {
-            if (damaged) file[file.length >> 1] ^= 1;
-            response.on('finish', () => (sent += 1));
-         }
-         response.end(file);
-      });
-      await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-      const settings = join(dirname(this.app), 'resources', 'app-update.yml');
-      const yaml = readFileSync(settings, 'utf8');
-      assert.match(yaml, /url: https:\/\/poc-dtd\.bsr\.com\.vn\/flowie\/api\/v1\/desktop\s/);
-      writeFileSync(
-         settings,
-         yaml.replace(/url: .*/, `url: http://127.0.0.1:${server.address().port}`)
-      );
-
-      start();
-      await until('the damaged update was downloaded', () => sent === 1);
-      await pause(10);
-      await quit();
-      await pause(20);
-      assert.equal(this.version(), old);
-      console.log('ok: the damaged update was refused');
-
-      damaged = false;
-      start();
-      await until('the update is ready', () =>
-         existsSync(join(DOWNLOADS, 'pending', 'update-info.json'))
-      );
-      await pause(5);
-      await quit();
-      await until('quitting installed the update', () => this.version() === released);
+   startAtLogin: () =>
+      powershell(`Set-ItemProperty '${STARTUP}' 'io.flowie.desktop' '${windows.app}'`),
+   async check() {
       await until('the installer finished', () => existsSync(MENU));
-      server.close();
-      assert.ok(existsSync(join(DATA, 'kept.txt')), 'the update deleted the data');
-      assert.equal(leftovers(), `True ${this.app}`);
-      start();
-      await until('the updated Flowie opens', shows('poc-dtd.bsr.com.vn/flowie'));
-      await quit();
+      assert.equal(leftovers(), `True ${windows.app}`);
    },
+
    async remove() {
       const folder = dirname(this.app);
       assert.ok(existsSync(DATA) && existsSync(DOWNLOADS));
@@ -187,13 +144,22 @@ const windows = {
 
 const mac = {
    app: '/Applications/Flowie.app/Contents/MacOS/Flowie',
-   install() {
+   resources: () => '/Applications/Flowie.app/Contents/Resources',
+   install(folder = RELEASE) {
       // macOS may open a link in any copy of the app it has seen, such as the unpacked build.
       // VI: macOS có thể mở link bằng bất kỳ bản sao nào của app mà nó từng thấy, như bản build chưa
       // VI: đóng gói.
-      rmSync(join(RELEASE, 'mac-arm64'), { recursive: true, force: true });
+      rmSync(join(folder, 'mac-arm64'), { recursive: true, force: true });
       const disk = mkdtempSync(join(tmpdir(), 'flowie-dmg-'));
-      run('hdiutil', 'attach', installer('.dmg'), '-nobrowse', '-readonly', '-mountpoint', disk);
+      run(
+         'hdiutil',
+         'attach',
+         installer('.dmg', folder),
+         '-nobrowse',
+         '-readonly',
+         '-mountpoint',
+         disk
+      );
       try {
          rmSync('/Applications/Flowie.app', { recursive: true, force: true });
          cpSync(join(disk, 'Flowie.app'), '/Applications/Flowie.app', {
@@ -203,8 +169,16 @@ const mac = {
       } finally {
          run('hdiutil', 'detach', disk);
       }
-      run('codesign', '--verify', '--deep', '--strict', '/Applications/Flowie.app');
+      mac.check();
    },
+   check: () => run('codesign', '--verify', '--deep', '--strict', '/Applications/Flowie.app'),
+   version: () =>
+      run(
+         'defaults',
+         'read',
+         '/Applications/Flowie.app/Contents/Info.plist',
+         'CFBundleShortVersionString'
+      ).trim(),
    open: (link) => run('open', link),
    running: () => run('pgrep', '-f', `^${mac.app}$|^${mac.app} `).trim() !== '',
    stop: () => run('pkill', '-f', `^${mac.app}`),
@@ -214,6 +188,62 @@ const mac = {
 };
 
 const system = process.platform === 'win32' ? windows : mac;
+
+// An older build is installed, which looks for updates on this computer. The real release is waiting
+// there, first with one byte changed and then as it was built.
+// VI: Cài một bản cũ hơn, bản này tìm bản cập nhật ngay trên máy này. Bản phát hành thật đang chờ ở đó:
+// VI: lần đầu bị sửa một byte, lần sau nguyên vẹn.
+async function update() {
+   assert.match(
+      readFileSync(join(system.resources(), 'app-update.yml'), 'utf8'),
+      /url: https:\/\/github\.com\/hoangtu0812\/Flowie\/releases\/download\/desktop\s/
+   );
+   const released = system.version();
+   system.install(join(RELEASE, 'old'));
+   const old = system.version();
+   assert.notEqual(old, released);
+   writeFileSync(join(DATA, 'kept.txt'), '');
+   system.startAtLogin?.();
+
+   let damaged = true;
+   let sent = 0;
+   const server = createServer((request, response) => {
+      const name = decodeURIComponent(new URL(request.url, 'http://localhost').pathname.slice(1));
+      if (!existsSync(join(RELEASE, name))) return response.writeHead(404).end();
+      const file = readFileSync(join(RELEASE, name));
+      if (/\.(exe|zip)$/.test(name)) {
+         if (damaged) file[file.length >> 1] ^= 1;
+         response.on('finish', () => (sent += 1));
+      }
+      response.end(file);
+   });
+   await new Promise((resolve) => server.listen(UPDATES, '127.0.0.1', resolve));
+
+   start();
+   await until('the damaged update was downloaded', () => sent === 1);
+   await pause(10);
+   await quit();
+   await pause(20);
+   assert.equal(system.version(), old);
+   console.log('ok: the damaged update was refused');
+
+   damaged = false;
+   start();
+   await until('the update is ready', () =>
+      existsSync(join(DOWNLOADS, 'pending', 'update-info.json'))
+   );
+   await pause(15);
+   await quit();
+   await until('quitting installed the update', () => system.version() === released);
+   await pause(5);
+   await system.check();
+   server.close();
+   assert.ok(existsSync(join(DATA, 'kept.txt')), 'the update deleted the data');
+   start();
+   await until('the updated Flowie opens', shows('poc-dtd.bsr.com.vn/flowie'));
+   await quit();
+}
+
 system.install();
 console.log('ok: installed');
 
@@ -238,6 +268,6 @@ await until('the page of a link to a running Flowie', shows('/issue/CHECK-3'));
 
 system.stop();
 await stopped();
-await system.update?.();
+await update();
 await system.remove();
 console.log('ok: removed');

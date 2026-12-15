@@ -29,11 +29,12 @@ asarUnpack: node_modules/node-pty/prebuilds
 # node-pty comes with programs that work in every version of Electron.
 # VI: node-pty có sẵn phần chạy dùng được với mọi phiên bản Electron.
 npmRebuild: false
+afterSign: ./sign-mac.cjs
 # Where installed copies look for a newer version. See docs/release-process.md.
 # VI: Nơi bản đã cài tìm phiên bản mới. Xem docs/release-process.md.
 publish:
    provider: generic
-   url: https://poc-dtd.bsr.com.vn/flowie/api/v1/desktop
+   url: https://github.com/hoangtu0812/Flowie/releases/download/desktop
 
 # Closes the ways of making the installed program run code that is not in its package.
 # VI: Đóng các cách khiến chương trình đã cài chạy mã không nằm trong gói của nó.
@@ -62,13 +63,17 @@ mac:
    files: '!node_modules/node-pty/prebuilds/win32-*'
    category: public.app-category.productivity
    # Ad-hoc: macOS shows no notifications for an unsigned app. Gatekeeper still warns until there is
-   # a Developer ID certificate; then remove this line and set up notarization.
+   # a Developer ID certificate; then remove this line and afterSign, and set up notarization.
    # VI: Ký ad-hoc: macOS không hiện thông báo của app chưa ký. Gatekeeper vẫn cảnh báo cho tới khi có
-   # VI: chứng chỉ Developer ID; khi đó bỏ dòng này và cấu hình notarize.
+   # VI: chứng chỉ Developer ID; khi đó bỏ dòng này, bỏ afterSign, và cấu hình notarize.
    identity: '-'
    protocols:
       name: Flowie
       schemes: [flowie]
    target:
       - target: dmg
+        arch: arm64
+      # Installed copies update themselves from this one.
+      # VI: Bản đã cài tự cập nhật từ file này.
+      - target: zip
         arch: arm64
