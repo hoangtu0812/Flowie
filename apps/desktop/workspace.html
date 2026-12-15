@@ -237,6 +237,7 @@
          form,
          label {
             display: grid;
+            grid-template-columns: minmax(0, 1fr);
             gap: 8px;
             min-width: 0;
          }
@@ -678,9 +679,23 @@
             background: none;
             text-decoration: underline;
          }
+         #task-list [data-task],
+         #task-list .tag {
+            flex: none;
+         }
          #task-list .hint {
+            min-width: 0;
             margin-left: auto;
+            overflow: hidden;
+            text-overflow: ellipsis;
             white-space: nowrap;
+         }
+         .note .row {
+            flex-wrap: wrap;
+         }
+         .note button {
+            overflow: hidden;
+            text-overflow: ellipsis;
          }
 
          dialog {
