@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 
 const fixture = JSON.parse(readFileSync('.e2e-fixture.json', 'utf8')) as {
    slug: string;
+   userId: string;
    email: string;
    password: string;
 };
@@ -38,13 +39,6 @@ test('notifications arrive without a sidebar and reach Flowie Desktop', async ({
       });
    });
    let unread = 1;
-   let userId = '';
-   await page.route('**/api/v1/users/me', async (route) => {
-      const response = await route.fetch();
-      const body = await response.json();
-      userId = (body.data ?? body).id;
-      await route.fulfill({ response });
-   });
    await page.route('**/api/v1/notifications?*', (route) =>
       route.fulfill({
          json: {
@@ -83,7 +77,12 @@ test('notifications arrive without a sidebar and reach Flowie Desktop', async ({
    await page.evaluate(() =>
       Object.defineProperty(document, 'visibilityState', { get: () => 'hidden' })
    );
-   send(JSON.stringify({ type: 'notification.created', notification: { id: 'n1', userId } }));
+   send(
+      JSON.stringify({
+         type: 'notification.created',
+         notification: { id: 'n1', userId: fixture.userId },
+      })
+   );
    await expect.poll(async () => (await calls()).at(-1)).toBe(2);
 
    await page.waitForFunction(() => (window as unknown as { shown: unknown[] }).shown.length === 1);

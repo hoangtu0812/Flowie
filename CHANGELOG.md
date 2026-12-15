@@ -63,6 +63,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Tests: the new notification browser test no longer leaves a request open that could fail the next test. No rebuild needed. (DTD-1626, #408)
+  VI: Kiểm thử: test trình duyệt mới về thông báo không còn để lại request dở có thể làm hỏng test kế tiếp. Không cần build lại. (DTD-1626, #408)
 - New notifications now arrive while you are in Settings or using a narrow window. Before, live updates stopped whenever the sidebar was not on screen. The website also sends the unread count to Flowie Desktop. Rebuild: web. (DTD-1626, #406)
   VI: Thông báo mới giờ vẫn đến khi bạn đang ở Settings hoặc dùng cửa sổ hẹp. Trước đây cập nhật trực tiếp ngừng mỗi khi thanh bên không hiện. Website cũng gửi số thông báo chưa đọc cho Flowie Desktop. Cần build lại: web. (DTD-1626, #406)
 - A sub-issue created from the "New sub-issue" pop-up now joins its parent's project; before, it had no project and was missing from the project's issue list. Sub-issues already created that way are not changed. Rebuild `web` only. (DTD-1140)
