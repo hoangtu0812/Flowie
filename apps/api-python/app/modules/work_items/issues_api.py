@@ -512,6 +512,7 @@ async def list_sub_issues(
             'createdAt': row['created_at'],
             'version': row['version'],
             'priority': row['priority'],
+            'issueType': row['issue_type'],
             'status': {
                 'id': row['status_id'],
                 'name': row['status_name'],

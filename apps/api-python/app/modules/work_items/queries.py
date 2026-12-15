@@ -757,7 +757,7 @@ DESCENDANT_IDS_SELECT_ISSUES = text(
 LIST_SUB_ISSUES_SELECT_ISSUES = text(
     '''SELECT child.id, child.identifier, child.title, child.parent_issue_id, child.due_date, child.manual_order,
                       child.start_date, child.target_date, child.created_at, child.version,
-                      child.priority::text AS priority,
+                      child.priority::text AS priority, child.issue_type::text AS issue_type,
                       status.id AS status_id, status.name AS status_name,
                       status.color AS status_color, status.category AS status_category,
                       assignee.id AS assignee_id, assignee.name AS assignee_name,

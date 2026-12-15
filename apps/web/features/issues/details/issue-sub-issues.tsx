@@ -60,6 +60,7 @@ import { ReorderRow, ReorderProvider } from '@/features/manual-order/reorder-row
 import { outsideParent } from '@/lib/issue-span';
 import type { Issue } from '@/types/issues';
 import { rescheduleIssue, useCanEditIssues } from '@/components/common/timeline/reschedule';
+import { IssueIdBadge } from '../issue-id-badge';
 import { IssueSubIssuesTimeline, type TimelineSubIssueRow } from './issue-sub-issues-timeline';
 
 const api = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
@@ -79,6 +80,7 @@ type SubIssue = {
    identifier: string;
    title: string;
    parentIssueId: string | null;
+   issueType?: string;
    dueDate: string | null;
    startDate: string | null;
    targetDate: string | null;
@@ -384,7 +386,7 @@ export function IssueSubIssues({
                      className="flex min-w-0 flex-1 items-center gap-2"
                   >
                      <span className="text-muted-foreground shrink-0 text-xs font-medium">
-                        {subIssue.identifier}
+                        <IssueIdBadge identifier={subIssue.identifier} issueType={subIssue.issueType} />
                      </span>
                      <span className="truncate font-medium">{subIssue.title}</span>
                   </Link>
