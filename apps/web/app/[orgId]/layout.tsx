@@ -7,6 +7,7 @@ import { IssueActionDialog } from '@/features/issues/issue-action-dialog';
 import { IssueRelationDialog } from '@/features/issues/issue-relation-dialog';
 import { CommandPalette } from '@/components/layout/command-palette';
 import { BodyInteractionGuard } from '@/components/layout/body-interaction-guard';
+import { NotificationSync } from '@/components/common/notification-sync';
 import { PresenceHeartbeat } from '@/components/common/presence-heartbeat';
 import { PreferenceSync } from '@/features/identity/preference-sync';
 import { ReleaseAnnouncement } from '@/features/identity/release-announcement';
@@ -25,6 +26,7 @@ export default function WorkspaceLayout({ children }: { children: React.ReactNod
          <WorkspaceCanonicalRoute />
          <BodyInteractionGuard />
          <PresenceHeartbeat />
+         <NotificationSync />
          <PreferenceSync />
          <CreateIssueModalProvider />
          <IssueActionDialog />

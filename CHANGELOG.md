@@ -61,6 +61,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- New notifications now arrive while you are in Settings or using a narrow window. Before, live updates stopped whenever the sidebar was not on screen. The website also sends the unread count to Flowie Desktop. Rebuild: web. (DTD-1626, #406)
+  VI: Thông báo mới giờ vẫn đến khi bạn đang ở Settings hoặc dùng cửa sổ hẹp. Trước đây cập nhật trực tiếp ngừng mỗi khi thanh bên không hiện. Website cũng gửi số thông báo chưa đọc cho Flowie Desktop. Cần build lại: web. (DTD-1626, #406)
 - A sub-issue created from the "New sub-issue" pop-up now joins its parent's project; before, it had no project and was missing from the project's issue list. Sub-issues already created that way are not changed. Rebuild `web` only. (DTD-1140)
   VI: Sub-issue tạo từ pop-up "New sub-issue" giờ nằm trong dự án của issue cha; trước đây nó không có dự án nên không hiện trong danh sách issue của dự án. Các sub-issue đã tạo như vậy không bị đổi. Chỉ cần build lại `web`. (DTD-1140)
 - Changing the Timeline zoom keeps the date in view instead of jumping to another year, so a copied link opens on the right date. This covers the project Timeline and the sub-issue Timeline. Rebuild `web` only. (DTD-1622)
