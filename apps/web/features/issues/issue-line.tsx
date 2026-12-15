@@ -16,6 +16,7 @@ import {
 import { IssueDateCell, IssueEffortCell } from './issue-inline-cells';
 import { FittedChips } from './fitted-chips';
 import { IssueIdBadge } from './issue-id-badge';
+import { IssueTagsCell } from './issue-tags-cell';
 import { LabelBadge } from './label-badge';
 import { SubProjectBadge } from './sub-project-badge';
 import { otherSubProjects } from './sub-project-groups';
@@ -60,14 +61,21 @@ export function IssueLine({
       switch (key) {
          case 'labels':
             return (
-               <FittedChips items={issue.labels} render={(shown) => <LabelBadge label={shown} />} />
+               <IssueTagsCell issue={issue} kind="labels">
+                  <FittedChips
+                     items={issue.labels}
+                     render={(shown) => <LabelBadge label={shown} />}
+                  />
+               </IssueTagsCell>
             );
          case 'subProjects':
             return (
-               <FittedChips
-                  items={otherSubProjects(issue.subProjectLabels ?? [], subProjectGroupId)}
-                  render={(shown) => <SubProjectBadge labels={shown} />}
-               />
+               <IssueTagsCell issue={issue} kind="subProjects">
+                  <FittedChips
+                     items={otherSubProjects(issue.subProjectLabels ?? [], subProjectGroupId)}
+                     render={(shown) => <SubProjectBadge labels={shown} />}
+                  />
+               </IssueTagsCell>
             );
          case 'milestone':
             return issue.milestone && <MilestoneBadge milestone={issue.milestone} />;
@@ -119,7 +127,10 @@ export function IssueLine({
                      )}
                      {displayProperties.id && (
                         <span className="text-sm hidden sm:inline-block text-muted-foreground font-medium w-[78px] truncate shrink-0 mr-0.5">
-                           <IssueIdBadge identifier={issue.identifier} issueType={issue.issueType} />
+                           <IssueIdBadge
+                              identifier={issue.identifier}
+                              issueType={issue.issueType}
+                           />
                         </span>
                      )}
                      <IssueParentIndicator parent={issue.parent} />
