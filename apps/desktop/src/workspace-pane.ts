@@ -54,6 +54,7 @@ const STATUS: Record<Status | 'open' | 'stopped', { vi: string; en: string }> = 
    working: { vi: 'Đang làm', en: 'Working' },
    error: { vi: 'Bị lỗi', en: 'Failed' },
    done: { vi: 'Đã làm xong', en: 'Finished' },
+   turn: { vi: 'Đến lượt bạn', en: 'Your turn' },
    idle: { vi: 'Chờ yêu cầu', en: 'Ready' },
    open: { vi: 'Đang mở', en: 'Open' },
    stopped: { vi: 'Đã dừng', en: 'Stopped' },

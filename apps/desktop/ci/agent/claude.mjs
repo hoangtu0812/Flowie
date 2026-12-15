@@ -15,10 +15,13 @@ process.stdout.write(`asked <${args.join('|')}>\r\n\x1b]7501;?\x1b\\`);
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', (text) => {
    if (text.includes('7501;?:states=')) process.stdout.write('supported\r\n');
-   const state = { w: 'working', b: 'blocked', d: 'done' }[text];
+   const state = { w: 'working', b: 'blocked', d: 'done', c: 'clear' }[text];
+   const title = { 1: '✳ Claude Code', 2: '◐ Task', 3: '✳ Task' }[text];
    if (state) say(state);
+   else if (title) process.stdout.write(`\x1b]0;${title}\x07`);
    else if (text === 'q') {
       say('clear');
+      process.stdout.write('\x1b]0;\x07');
       process.exit();
    } else process.stdout.write(`key ${JSON.stringify(text)}\r\n`);
 });

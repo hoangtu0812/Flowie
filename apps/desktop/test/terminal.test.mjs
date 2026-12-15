@@ -154,7 +154,8 @@ test('an agent starts in the folder of the task once the person sends the reques
       'the request',
       /asked <Work on task DTD-12\. First read it with get_issue_context of the Flowie MCP\.>/
    );
-   await sees('its answer to the question about states', /supported/);
+   // Windows does not let the answer through. VI: Windows không cho câu trả lời đi qua.
+   if (!windows) await sees('its answer to the question about states', /supported/);
 });
 
 test('the state of the agent is shown, and told when Flowie is not in front', async () => {
@@ -186,6 +187,16 @@ test('the state of the agent is shown, and told when Flowie is not in front', as
    await type('d');
    await status('Finished');
    assert.equal((await told()).length, 2);
+
+   // Without those reports, the title says it. VI: Không có các báo cáo đó thì tiêu đề cho biết.
+   await type('c');
+   await status('Open');
+   await type('1');
+   await type('2');
+   await status('Working');
+   await type('3');
+   await status('Your turn');
+   await until('its notification', told, (list) => list.length === 3);
 });
 
 test('keys reach the program', async () => {

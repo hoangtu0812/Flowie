@@ -2,7 +2,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal } from '@xterm/xterm';
 import { ipcRenderer } from 'electron';
-import { overall, prompt, report, SUPPORTED, type Status } from './status';
+import { fromTitle, overall, prompt, report, SUPPORTED, type Status } from './status';
 
 const windows = navigator.platform.startsWith('Win');
 const QUIET = 400;
@@ -33,7 +33,8 @@ export function createScreen(path: string, changed: () => void) {
    terminal.loadAddon(new WebLinksAddon(open, { hover: name, leave: unname }));
    terminal.open(holder);
 
-   const records = new Map<string, Status>();
+   const records: Parameters<typeof overall>[0] = new Map();
+   let titled: Status | undefined;
    const screen = {
       path,
       holder,
@@ -69,6 +70,7 @@ export function createScreen(path: string, changed: () => void) {
       end() {
          screen.running = false;
          records.clear();
+         titled = undefined;
          update();
          terminal.options.disableStdin = true;
          const text = document.documentElement.lang === 'en' ? 'Stopped' : 'Đã dừng';
@@ -81,7 +83,7 @@ export function createScreen(path: string, changed: () => void) {
    };
 
    const update = () => {
-      const status = overall(records);
+      const status = overall(records) ?? titled;
       if (status === screen.status) return;
       screen.status = status;
       ipcRenderer.send('status', path, status);
@@ -92,6 +94,10 @@ export function createScreen(path: string, changed: () => void) {
       else report(records, text);
       update();
       return true;
+   });
+   terminal.onTitleChange((title) => {
+      titled = fromTitle(title, titled);
+      update();
    });
    terminal.parser.registerOscHandler(133, (text) => {
       if (text.startsWith('A')) prompt(records);
