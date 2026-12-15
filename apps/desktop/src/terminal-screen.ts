@@ -7,6 +7,12 @@ import { overall, prompt, report, SUPPORTED, type Status } from './status';
 const windows = navigator.platform.startsWith('Win');
 const QUIET = 400;
 
+// Windows drops sequences it does not know from what is typed, but lets single keys through, written
+// as ESC [ key ; scan code ; character ; down ; modifiers ; times _
+// VI: Windows bỏ các chuỗi lạ trong phần gõ vào, nhưng cho từng phím đi qua nếu viết theo dạng trên.
+const asTyped = (text: string) =>
+   windows ? [...text].map((key) => `\x1b[0;0;${key.charCodeAt(0)};1;0;1_`).join('') : text;
+
 export type Screen = ReturnType<typeof createScreen>;
 
 // The screen of one workspace's terminal. It stays in the page, hidden, while something else is shown,
@@ -88,8 +94,9 @@ export function createScreen(path: string, changed: () => void) {
       changed();
    };
    terminal.parser.registerOscHandler(7501, (text) => {
-      if (text === '?') ipcRenderer.send('input', path, `\x1b]7501;${SUPPORTED}\x1b\\`);
-      else report(records, text);
+      if (text === '?') {
+         ipcRenderer.send('input', path, asTyped(`\x1b]7501;${SUPPORTED}\x1b\\`));
+      } else report(records, text);
       update();
       return true;
    });
