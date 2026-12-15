@@ -77,7 +77,7 @@ interface DisplaySettingsState {
    resetDisplaySettings: () => void;
 }
 
-const DEFAULTS = {
+export const DISPLAY_DEFAULTS = {
    columnSorts: [] as ColumnSort[],
    grouping: 'status' as GroupingKey,
    subGrouping: 'none' as GroupingKey,
@@ -100,7 +100,7 @@ const DEFAULTS = {
 export const useDisplaySettingsStore = create<DisplaySettingsState>()(
    persist(
       (set) => ({
-         ...DEFAULTS,
+         ...DISPLAY_DEFAULTS,
          toggleColumnSort: (key, additive) =>
             set((state) => ({
                columnSorts: toggleColumnSort(state.columnSorts ?? [], key, additive),
@@ -119,7 +119,7 @@ export const useDisplaySettingsStore = create<DisplaySettingsState>()(
          setCompletedIssues: (completedIssues) => set({ completedIssues }),
          setShowSubIssues: (showSubIssues) => set({ showSubIssues }),
          setShowEmptyGroups: (showEmptyGroups) => set({ showEmptyGroups }),
-         resetDisplaySettings: () => set({ ...DEFAULTS }),
+         resetDisplaySettings: () => set({ ...DISPLAY_DEFAULTS }),
       }),
       {
          name: 'display-settings',
