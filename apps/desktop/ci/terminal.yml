@@ -1,0 +1,16 @@
+# The package that terminal.mjs checks: built like Flowie, but it starts terminal-app.mjs.
+# VI: Gói mà terminal.mjs kiểm tra: build như Flowie, nhưng chạy terminal-app.mjs.
+extends: ./electron-builder.yml
+appId: io.flowie.desktop.terminal
+productName: Terminal
+directories:
+   output: release/terminal
+files:
+   - dist
+   - ci/terminal-app.mjs
+extraMetadata:
+   main: ci/terminal-app.mjs
+# Otherwise macOS may open flowie:// links in this package instead of Flowie.
+# VI: Nếu không, macOS có thể mở link flowie:// bằng gói này thay vì Flowie.
+mac:
+   protocols: []

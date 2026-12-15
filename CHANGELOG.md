@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop's installers now contain the part that runs a terminal, the first step towards working on a task with Claude Code or Codex inside the app. Nothing in the app uses it yet. (DTD-1647, #414)
+  VI: Bộ cài Flowie Desktop giờ có sẵn phần chạy terminal, bước đầu để làm task bằng Claude Code hoặc Codex ngay trong app. Chưa có chỗ nào trong app dùng tới. (DTD-1647, #414)
 - Flowie Desktop 0.4.0 can find text in the page with Ctrl+F (Cmd+F on a Mac) and print with Ctrl+P (Cmd+P). (DTD-1644, #413)
   VI: Flowie Desktop 0.4.0 tìm được chữ trong trang bằng Ctrl+F (Cmd+F trên Mac) và in bằng Ctrl+P (Cmd+P). (DTD-1644, #413)
 - Printing a document, in a browser or in the app, now gives all of its pages without the menus around it, with black text in a dark theme and each diagram on one page. It used to stop after the first screen. (DTD-1644, #413)

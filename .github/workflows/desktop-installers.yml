@@ -52,6 +52,10 @@ jobs:
             apps/desktop/release/*.dmg
             apps/desktop/release/latest*.yml
           retention-days: 14
+      - name: Use terminals in a package built the same way
+        run: |
+          pnpm exec electron-builder --dir --publish never --config ci/terminal.yml
+          node ci/terminal.mjs
       - name: Install, use and remove it
         run: node ci/installed.mjs
 

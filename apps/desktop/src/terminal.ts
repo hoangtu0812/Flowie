@@ -1,0 +1,34 @@
+// One terminal, in a process of its own started with utilityProcess.fork: a crash here takes down
+// neither Flowie nor another terminal. Stopping this process closes the terminal and everything that
+// runs in it, so there is one way to close it, whether a person closes it, Flowie quits or crashes.
+// VI: Một terminal, chạy trong tiến trình riêng mở bằng utilityProcess.fork: hỏng ở đây không kéo theo
+// VI: Flowie hay terminal khác. Dừng tiến trình này là đóng terminal và mọi thứ đang chạy trong đó, nên
+// VI: chỉ có một cách đóng, dù người dùng đóng, Flowie thoát hay Flowie bị sập.
+import { userInfo } from 'node:os';
+import { spawn } from 'node-pty';
+
+const { cwd, cols, rows } = JSON.parse(process.argv[2]);
+const windows = process.platform === 'win32';
+
+// An app opened from the Dock has neither the person's PATH nor a language. A login shell sets the
+// first; without the second, bash takes one Vietnamese letter for several.
+// VI: App mở từ Dock không có PATH của người dùng và không có ngôn ngữ. Shell đăng nhập đặt PATH; thiếu
+// VI: ngôn ngữ thì bash coi một chữ tiếng Việt là nhiều ký tự.
+const terminal = spawn(
+   windows ? 'powershell.exe' : (userInfo().shell ?? '/bin/zsh'),
+   windows ? [] : ['-l'],
+   {
+      name: 'xterm-256color',
+      cwd,
+      cols,
+      rows,
+      env: { LANG: 'en_US.UTF-8', ...process.env },
+   }
+);
+
+terminal.onData((text) => process.parentPort.postMessage(text));
+terminal.onExit(({ exitCode }) => process.exit(exitCode));
+process.parentPort.on('message', ({ data }) => {
+   if (typeof data === 'string') terminal.write(data);
+   else terminal.resize(data.cols, data.rows);
+});
