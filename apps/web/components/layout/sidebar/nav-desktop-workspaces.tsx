@@ -68,10 +68,13 @@ export function NavDesktopWorkspaces({ openWorkspace }: { openWorkspace: () => v
 
    if (!desktop?.tree) return null;
    const { tree, show } = desktop;
+   // An app older than bridge version 5 has no folder picker to open, so it gets its workspace view.
+   // VI: App cũ hơn bridge version 5 không mở được hộp chọn thư mục, nên mở AI Workspace của nó.
+   const addFolder = desktop.addFolder ?? openWorkspace;
    if (!tree.repositories.length) {
       return (
          <SidebarMenuItem>
-            <SidebarMenuButton onClick={openWorkspace}>
+            <SidebarMenuButton onClick={addFolder}>
                <FolderPlus />
                <span>{tx('Add a code folder')}</span>
             </SidebarMenuButton>
@@ -80,10 +83,13 @@ export function NavDesktopWorkspaces({ openWorkspace }: { openWorkspace: () => v
    }
    return tree.repositories.map((repository, index) => (
       <SidebarMenuItem key={`${repository.name}-${index}`}>
-         <SidebarMenuButton onClick={openWorkspace} title={repository.name}>
+         <div
+            title={repository.name}
+            className="text-sidebar-foreground flex h-8 items-center gap-2 px-2 text-sm [&>svg]:size-4 [&>svg]:shrink-0"
+         >
             <FolderGit2 />
-            <span>{repository.name}</span>
-         </SidebarMenuButton>
+            <span className="truncate">{repository.name}</span>
+         </div>
          <SidebarMenuSub className="mr-0 pr-0">
             {repository.workspaces.map((workspace) => {
                const state = STATES[workspace.state];

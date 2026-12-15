@@ -244,8 +244,11 @@ test('the sidebar sees the workspaces, never their folders, and shows one where 
       const { page: flowie, pane: box } = await layout();
       return flowie && box?.join() === '240,8,600,400';
    });
-   assert.equal(await pane.evaluate(() => document.body.dataset.mode), 'focus');
+   assert.equal(await pane.evaluate(() => document.body.dataset.beside), 'true');
    assert.equal(await pane.locator('#projects').isVisible(), false);
+   // The open workspace carries its own two actions. VI: Workspace đang mở có sẵn hai thao tác của nó.
+   assert.ok(await pane.locator('#folder-here').isVisible());
+   assert.ok(await pane.locator('#remove-here').isVisible());
    await until('marked as shown', async () => (await tree()).shown === first.id);
 
    // A dialog of the page is never covered. VI: Hộp thoại của trang không bao giờ bị che.
@@ -260,9 +263,33 @@ test('the sidebar sees the workspaces, never their folders, and shows one where 
    await bridge('hide');
    await until('hidden', async () => (await layout()).pane === false);
    assert.equal((await tree()).shown, undefined);
-   // Ctrl+J still opens home, beside the sidebar. VI: Ctrl+J vẫn mở chế độ nhà, cạnh sidebar.
+   // Ctrl+J opens it again beside the sidebar, still without a navigation of its own.
+   // VI: Ctrl+J mở lại cạnh sidebar, vẫn không có điều hướng riêng.
    await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('workspace').click());
-   await until('home', async () => (await layout()).pane?.join() === '240,8,600,400');
-   assert.equal(await pane.evaluate(() => document.body.dataset.mode), 'home');
-   assert.equal(await pane.locator('#projects').isVisible(), true);
+   await until('beside', async () => (await layout()).pane?.join() === '240,8,600,400');
+   assert.equal(await pane.locator('#projects').isVisible(), false);
+
+   // + of the sidebar opens the New workspace form at once. VI: Nút + của sidebar mở ngay form New workspace.
+   await page.evaluate(() => window.flowieDesktop.openWorkspace());
+   await pane.locator('#create[open]').waitFor();
+   await pane.locator('#cancel').click();
+
+   // Nothing open: a welcome, not the task table. VI: Chưa mở gì: màn chào, không phải bảng task.
+   await pane.evaluate(() => document.getElementById('show-tasks').click());
+   await until('welcome', () => pane.locator('#welcome').isVisible());
+   assert.equal(await pane.locator('#tasks').isVisible(), false);
+
+   // The folder comes from the system's picker, here a stand-in for it.
+   // VI: Thư mục đến từ hộp chọn của hệ điều hành, ở đây là bản giả của nó.
+   const other = join(home, 'other');
+   execFileSync('git', ['clone', '-q', join(home, 'origin'), other], { stdio: 'pipe' });
+   await app.evaluate(({ dialog }, folder) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
+   }, other);
+   await bridge('addFolder');
+   await until('two folders', async () => (await tree()).repositories.length === 2);
+   assert.deepEqual(
+      (await tree()).repositories.map(({ name }) => name),
+      ['app', 'other']
+   );
 });

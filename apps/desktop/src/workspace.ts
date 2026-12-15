@@ -81,10 +81,6 @@ let taskShown = false;
 let paneOpen = false;
 let content: Rectangle | null | undefined;
 
-// Home shows the pane's own tree of projects; focus shows one workspace, whose tree is in the sidebar.
-// VI: Chế độ nhà hiện cây dự án của pane; chế độ tập trung chỉ hiện một workspace, cây đã có ở sidebar.
-let mode: 'home' | 'focus' = 'home';
-
 // The last tree the pane drew. The Flowie page sees it without any folder: each workspace is named by
 // an id made here, which is the only thing the page can send back.
 // VI: Cây mà pane vẽ gần nhất. Trang Flowie thấy cây này mà không có thư mục nào: mỗi workspace mang một
@@ -161,14 +157,14 @@ export function attachWorkspace(
 export const workspaceIsOpen = () => paneOpen;
 
 export function toggleWorkspace() {
-   if (signedIn) setOpen(!paneOpen, 'home');
+   if (signedIn) setOpen(!paneOpen);
 }
 
 export function showFlowie() {
    if (paneOpen) setOpen(false);
 }
 
-function setOpen(open: boolean, wanted?: typeof mode) {
+function setOpen(open: boolean) {
    pane ??= createPane();
    const opening = open && !paneOpen;
    if (opening) {
@@ -178,7 +174,6 @@ function setOpen(open: boolean, wanted?: typeof mode) {
       if (taskView) window.contentView.addChildView(taskView);
    }
    paneOpen = open;
-   if (wanted) setMode(wanted);
    showViews();
    active = open ? pane : page;
    active.webContents.focus();
@@ -186,30 +181,47 @@ function setOpen(open: boolean, wanted?: typeof mode) {
    publish();
 }
 
-function setMode(wanted: typeof mode) {
-   mode = wanted;
-   tellMode();
-}
-
-// Focus hides the pane's tree, so it needs a Flowie page whose sidebar lists the workspaces: one that
-// has reported its content area. Beside an older website the pane always shows its tree.
-// VI: Chế độ tập trung ẩn cây của pane, nên cần trang Flowie có sidebar liệt kê workspace: trang đã báo
-// VI: vùng nội dung. Cạnh website cũ, pane luôn hiện cây của nó.
-function tellMode() {
-   pane?.webContents.send('mode', content === undefined ? 'home' : mode);
+// Beside a Flowie sidebar that lists the workspaces, which a page shows by reporting its content area,
+// the pane has no navigation of its own: no project tree, no task table. Beside an older website it
+// keeps them, since nothing else lists the workspaces there.
+// VI: Cạnh sidebar Flowie có liệt kê workspace, tức trang đã báo vùng nội dung, pane không có điều
+// VI: hướng riêng: không cây dự án, không bảng task. Cạnh website cũ thì giữ lại, vì ở đó không có gì khác
+// VI: liệt kê workspace.
+const beside = () => content !== undefined;
+function tellBeside() {
+   pane?.webContents.send('beside', beside());
 }
 
 // What a page asks for is only shown: the pane's form is where a person decides, and the page cannot
 // reach it.
 // VI: Điều trang web yêu cầu chỉ được hiện ra: người dùng quyết định ở form trong pane, nơi trang web
 // VI: không chạm tới được.
+//
+// Beside the sidebar, the + of AI Workspace and "Open with…" of a task page open the New workspace
+// form at once, with the task filled in when there is one.
+// VI: Cạnh sidebar, nút + của AI Workspace và "Mở bằng…" của trang task mở ngay form New workspace, điền
+// VI: sẵn task nếu có.
 export function openWorkspace(wantedTask: unknown) {
    if (!signedIn) return;
-   if (paneOpen) setMode('home');
-   else setOpen(true, 'home');
-   if (!isTask(wantedTask)) return;
-   task = wantedTask;
-   pane?.webContents.send('task');
+   if (!paneOpen) setOpen(true);
+   if (isTask(wantedTask)) {
+      task = wantedTask;
+      pane?.webContents.send('task');
+   } else if (beside()) pane?.webContents.send('create');
+}
+
+// Opens the system's folder picker for a code folder to add; the page never names a folder.
+// VI: Mở hộp chọn thư mục của hệ điều hành để thêm thư mục code; trang không bao giờ chỉ ra thư mục nào.
+export async function addFolder() {
+   if (!signedIn) return;
+   pane ??= createPane();
+   try {
+      if (await addRepository()) pane.webContents.send('task');
+   } catch (cause) {
+      const { vi, en } = cause as Problem;
+      const words = cause instanceof Problem ? `${vi}\n${en}` : (cause as Error).message;
+      await dialog.showMessageBox(window, { type: 'warning', message: words });
+   }
 }
 
 // The Flowie page names a workspace by the id it was given; any other value does nothing.
@@ -217,8 +229,7 @@ export function openWorkspace(wantedTask: unknown) {
 export function showWorkspace(id: unknown) {
    const path = typeof id === 'string' ? paths.get(id) : undefined;
    if (!signedIn || !path) return;
-   if (paneOpen) setMode('focus');
-   else setOpen(true, 'focus');
+   if (!paneOpen) setOpen(true);
    pane?.webContents.send('show-workspace', path);
    publish();
 }
@@ -254,10 +265,7 @@ export function workspaceTree() {
             state: STATES.has(workspace.state) ? (workspace.state as string) : '',
          })),
    }));
-   const shown =
-      paneOpen && mode === 'focus' && typeof tree?.shown === 'string'
-         ? ids.get(tree.shown)
-         : undefined;
+   const shown = paneOpen && typeof tree?.shown === 'string' ? ids.get(tree.shown) : undefined;
    return { shown, repositories };
 }
 
@@ -314,7 +322,7 @@ export function setTheme(value: unknown) {
 // The Flowie page is always shown, except under a workspace that covers the whole window.
 // VI: Trang Flowie luôn hiện, trừ khi bị workspace phủ kín cả cửa sổ.
 function showViews() {
-   tellMode();
+   tellBeside();
    pane?.setVisible(paneOpen && content !== null);
    page.setVisible(!(paneOpen && content === undefined));
    layOut();
@@ -462,7 +470,7 @@ function createPane() {
    runTerminals(contents);
    contents.on('did-finish-load', () => {
       if (theme) contents.send('theme', theme);
-      tellMode();
+      tellBeside();
    });
 
    view.setVisible(false);
@@ -482,6 +490,16 @@ function repositories(): string[] {
 }
 
 const saveRepositories = (paths: string[]) => writeFileSync(listFile(), JSON.stringify(paths));
+
+// The folder must be a git repository with an origin remote (findRepository); true when one was added.
+// VI: Thư mục phải là repository git có remote origin (findRepository); trả true khi đã thêm.
+async function addRepository() {
+   const { filePaths } = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
+   if (!filePaths.length) return false;
+   const path = await findRepository(filePaths[0]);
+   saveRepositories([...new Set([...repositories(), path])]);
+   return true;
+}
 
 // Every answer is the whole list as it is now, with what went wrong when something did.
 // VI: Mỗi câu trả lời là toàn bộ danh sách hiện có, kèm lỗi nếu có.
@@ -553,12 +571,7 @@ function answerPane(contents: WebContents) {
    asking('find-tasks', (codes) => tasks.find(codes.filter(isTask).slice(0, 100)));
 
    answer('load', () => {});
-   answer('add-repository', async () => {
-      const { filePaths } = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
-      if (!filePaths.length) return;
-      const path = await findRepository(filePaths[0]);
-      saveRepositories([...new Set([...repositories(), path])]);
-   });
+   answer('add-repository', addRepository);
    answer('forget-repository', async (path) => {
       if ((await findKnown(path)).workspaces.length) {
          throw new Problem(
@@ -663,8 +676,7 @@ function runTerminals(contents: WebContents) {
       notice = new Notification({ title: basename(path), body: `Agent ${NOTICES[status]}` });
       notice.on('click', () => {
          showWindow();
-         if (paneOpen) setMode('focus');
-         else setOpen(true, 'focus');
+         if (!paneOpen) setOpen(true);
          contents.send('show-terminal', id);
       });
       notice.show();

@@ -68,9 +68,10 @@ test('Flowie Desktop lists the workspaces in the sidebar and shows one beside it
          show: (id: string) => calls.push(['show', id]),
          hide: () => calls.push(['hide']),
          setBounds: (box: unknown) => calls.push(['bounds', box]),
+         addFolder: () => calls.push(['addFolder']),
       };
       const openWorkspace = (...task: unknown[]) => calls.push(['open', ...task]);
-      Object.assign(window, { calls, flowieDesktop: { version: 4, openWorkspace, workspaces } });
+      Object.assign(window, { calls, flowieDesktop: { version: 5, openWorkspace, workspaces } });
    });
    const calls = () => page.evaluate(() => (window as unknown as { calls: unknown[][] }).calls);
    const lastBounds = async () =>
@@ -107,6 +108,34 @@ test('Flowie Desktop lists the workspaces in the sidebar and shows one beside it
 
    await group.getByRole('button', { name: 'New workspace' }).click();
    expect(await calls()).toContainEqual(['open']);
+});
+
+// With no code folder yet, the group offers to add one, and the app opens the system's folder picker.
+// VI: Chưa có thư mục code thì nhóm mời thêm một thư mục, và app mở hộp chọn thư mục của hệ điều hành.
+test('Flowie Desktop asks the app for a folder when there is none yet', async ({ page }) => {
+   await page.addInitScript(() => {
+      const calls: unknown[][] = [];
+      const workspaces = {
+         onChange: (listener: (value: { repositories: [] }) => void) => {
+            setTimeout(() => listener({ repositories: [] }));
+            return () => {};
+         },
+         show: () => {},
+         hide: () => {},
+         setBounds: () => {},
+         addFolder: () => calls.push(['addFolder']),
+      };
+      const openWorkspace = (...task: unknown[]) => calls.push(['open', ...task]);
+      Object.assign(window, { calls, flowieDesktop: { version: 5, openWorkspace, workspaces } });
+   });
+   await signIn(page);
+   const group = page
+      .locator('[data-sidebar="group"]')
+      .filter({ has: page.getByText('AI Workspace', { exact: true }) });
+   await group.getByRole('button', { name: 'Add a code folder' }).click();
+   expect(await page.evaluate(() => (window as unknown as { calls: unknown[][] }).calls)).toEqual([
+      ['addFolder'],
+   ]);
 });
 
 // An installed copy can be older than the website, and then it has no workspace to open.

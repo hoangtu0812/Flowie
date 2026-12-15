@@ -45,6 +45,11 @@ declare global {
             setBounds: (
                box: { x: number; y: number; width: number; height: number } | null
             ) => void;
+            /**
+             * Version 5: the app opens the system's folder picker; the page never names a folder.
+             * VI: Version 5: app mở hộp chọn thư mục của hệ điều hành; trang không bao giờ chỉ ra thư mục.
+             */
+            addFolder?: () => void;
          };
       };
    }

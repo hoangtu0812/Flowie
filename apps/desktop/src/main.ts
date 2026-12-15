@@ -31,6 +31,7 @@ import { openFindBar } from './find';
 import { readTasks } from './tasks';
 import { cancelRestart, versionItems, watchUpdates } from './updates';
 import {
+   addFolder,
    attachWorkspace,
    isPane,
    isTaskView,
@@ -459,6 +460,9 @@ if (app.requestSingleInstanceLock()) {
    });
    ipcMain.on('workspace-bounds', (event, box: unknown) => {
       if (isMainFlowie(event)) setContent(box);
+   });
+   ipcMain.on('workspace-add-folder', (event) => {
+      if (isMainFlowie(event)) void addFolder();
    });
    ipcMain.on('show', (event) => {
       if (!isFromFlowie(event)) return;

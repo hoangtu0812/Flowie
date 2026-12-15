@@ -55,7 +55,7 @@ function shareTheme() {
 // VI: của riêng bridge: tăng khi thêm chức năng vào bridge, để web biết app cũ hỗ trợ những gì.
 if (location.origin === origin) {
    contextBridge.exposeInMainWorld('flowieDesktop', {
-      version: 4,
+      version: 5,
       setUnreadCount: (count: number) => ipcRenderer.send('unread', count, drawBadge(count)),
       show: () => ipcRenderer.send('show'),
       openWorkspace: (task?: string) => ipcRenderer.send('open-workspace', task),
@@ -73,6 +73,9 @@ if (location.origin === origin) {
          show: (id: string) => ipcRenderer.send('workspace-show', id),
          hide: () => ipcRenderer.send('workspace-hide'),
          setBounds: (box: unknown) => ipcRenderer.send('workspace-bounds', box),
+         // Version 5. The person picks the folder in the system's dialog.
+         // VI: Version 5. Người dùng chọn thư mục trong hộp thoại của hệ điều hành.
+         addFolder: () => ipcRenderer.send('workspace-add-folder'),
       },
    });
    addEventListener('DOMContentLoaded', shareTheme);

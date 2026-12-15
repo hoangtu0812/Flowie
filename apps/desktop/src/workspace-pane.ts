@@ -90,6 +90,7 @@ function go(path?: string) {
    }
    for (const [key, place] of places) place.root.hidden = key !== path;
    find('#tasks').hidden = !!path;
+   find('#welcome').hidden = !!path;
    find('#side').hidden = !path;
    find('#show-tasks').ariaCurrent = String(!path);
    for (const tab of places.get(path!)?.seen() ?? []) tab.shown?.();
@@ -362,11 +363,20 @@ addEventListener('DOMContentLoaded', () => {
    );
    ipcRenderer.on('task', () => void ask('load'));
    ipcRenderer.on('opened', () => void opened());
-   // Focus shows one workspace beside the sidebar of Flowie, which already lists them all.
-   // VI: Chế độ tập trung hiện một workspace cạnh sidebar Flowie, nơi đã liệt kê tất cả.
-   ipcRenderer.on('mode', (_event, mode: string) => {
-      document.body.dataset.mode = mode === 'focus' ? 'focus' : 'home';
+   // Beside the sidebar of Flowie the pane has no navigation of its own; see workspace.ts.
+   // VI: Cạnh sidebar Flowie, pane không có điều hướng riêng; xem workspace.ts.
+   ipcRenderer.on('beside', (_event, value: boolean) => {
+      document.body.dataset.beside = String(value === true);
    });
+   ipcRenderer.on('create', () => void openCreate());
+   find('#welcome-new').addEventListener('click', () => void openCreate());
+   // The same two actions as in the tree, for the workspace on screen; both ask the app first.
+   // VI: Cùng hai thao tác như trên cây, cho workspace đang hiện; cả hai đều qua app hỏi trước.
+   find('#folder-here').addEventListener('click', () => shown && void ask('open-folder', shown));
+   find('#remove-here').addEventListener(
+      'click',
+      () => shown && void ask('remove-workspace', shown)
+   );
    ipcRenderer.on('show-workspace', (_event, path: string) => {
       if (repositories.some(({ workspaces }) => workspaces.some((entry) => entry.path === path))) {
          go(path);

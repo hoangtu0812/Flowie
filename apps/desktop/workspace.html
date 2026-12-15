@@ -100,10 +100,35 @@
             background: var(--ring);
             opacity: 0.5;
          }
-         /* One workspace beside the sidebar of Flowie, which lists the others.
-         VI: Một workspace cạnh sidebar Flowie, nơi liệt kê các workspace khác. */
-         body[data-mode='focus'] :is(#projects, #projects-divider) {
+         /* Beside the sidebar of Flowie, which lists the workspaces, the pane has no navigation of its
+         own; the welcome stands in for the task table. Beside an older website it is the other way round.
+         VI: Cạnh sidebar Flowie, nơi liệt kê các workspace, pane không có điều hướng riêng; màn chào thay
+         cho bảng task. Cạnh website cũ thì ngược lại. */
+         body[data-beside='true'] :is(#projects, #projects-divider, #tasks),
+         body:not([data-beside='true']) #welcome {
             display: none;
+         }
+         #welcome {
+            display: flex;
+            flex: 1;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            padding: 24px;
+            color: var(--muted-foreground);
+            text-align: center;
+         }
+         #welcome strong {
+            color: var(--foreground);
+            font-size: 15px;
+         }
+         #welcome p {
+            max-width: 26rem;
+            margin: 0;
+         }
+         #side > .choices .icon:first-of-type {
+            margin-left: auto;
          }
          .divider:has(+ aside[hidden]) {
             display: none;
@@ -866,6 +891,28 @@
                ><span lang="en">Search to see others.</span>
             </p>
          </section>
+         <section id="welcome" hidden>
+            <strong>
+               <span lang="vi">Chọn một workspace ở sidebar, hoặc tạo mới.</span
+               ><span lang="en">Choose a workspace in the sidebar, or start a new one.</span>
+            </strong>
+            <p lang="vi">
+               Mỗi workspace là một thư mục và một nhánh riêng, tạo từ nhánh gốc mới nhất. Thư mục
+               bạn đang làm không bị động tới.
+            </p>
+            <p lang="en">
+               Each workspace is a folder and a branch of its own, made from the newest base branch.
+               The folder you work in is left alone.
+            </p>
+            <div class="row">
+               <button class="main" id="welcome-new">
+                  <span lang="vi">Workspace mới</span><span lang="en">New workspace</span>
+               </button>
+               <button data-add-repository>
+                  <span lang="vi">Thêm thư mục code</span><span lang="en">Add a code folder</span>
+               </button>
+            </div>
+         </section>
          <div id="places"></div>
       </main>
       <div
@@ -880,6 +927,17 @@
             <button data-side="changes">Git</button>
             <button data-side="checks">
                <span lang="vi">Kiểm tra</span><span lang="en">Checks</span>
+            </button>
+            <button class="icon" id="folder-here" data-vi="Mở thư mục" data-en="Open folder">
+               ↗
+            </button>
+            <button
+               class="icon"
+               id="remove-here"
+               data-vi="Xoá workspace…"
+               data-en="Remove workspace…"
+            >
+               ×
             </button>
          </div>
          <section class="panel" id="files" hidden>
