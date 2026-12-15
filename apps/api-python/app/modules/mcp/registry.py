@@ -330,6 +330,15 @@ DEFINITIONS = (
         extra_scopes=("documents:read",),
     ),
     ToolDefinition(
+        "delete_document",
+        "Delete a Draft document, for example one created by mistake: it moves to the Archive center, where a person can restore it. Documents In review or Approved are refused, as is a user who may not write in the document's team. Send the document's current version as expectedVersion.",
+        c.DeleteDocumentTool,
+        "documents:write",
+        "delete_document",
+        True,
+        extra_scopes=("documents:read",),
+    ),
+    ToolDefinition(
         "upsert_feature_doc",
         "Create or update the FDS or TDS of a module/feature in the issue's project document tree (missing folders are created), add a change-log row for the issue and link the document to it. Call get_feature_docs first; for an existing document send edits (exact oldText replaced by newText), otherwise the full content.",
         c.UpsertFeatureDocTool,

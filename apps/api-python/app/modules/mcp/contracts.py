@@ -455,6 +455,10 @@ class LinkDocumentTool(WriteInput, DocumentInput):
         return self
 
 
+class DeleteDocumentTool(VersionInput, DocumentInput):
+    pass
+
+
 class RestoreDocumentTool(VersionInput, DocumentInput):
     revisionVersion: int = Field(ge=1)
     # Off by default: the agent already has what it wrote; the result carries version and outline.

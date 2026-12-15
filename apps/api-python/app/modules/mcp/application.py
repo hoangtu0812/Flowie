@@ -258,6 +258,13 @@ class ToolApplication:
             data = compact_comment(data)
         elif tool.name in {"create_document", "update_document", "restore_document"}:
             data = compact_document(data, payload.includeContent)
+        if tool.name in {"create_document", "update_document", "restore_document", "upsert_feature_doc"}:
+            # A link the user can open to check what the agent wrote.
+            # VI: Link người dùng mở được để kiểm tra nội dung agent vừa ghi.
+            slug = (
+                await db.execute(READ_SELECT_WORKSPACES, {"id": principal.workspace_id})
+            ).mappings().one()["slug"]
+            data["url"] = f"{self.settings.app_url}/{slug}/documents/{data['id']}"
         result = {
             "data": data,
             "correlationId": correlation,
