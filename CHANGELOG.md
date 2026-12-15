@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop keeps Flowie and Microsoft sign-in inside the app and opens every other link in your normal browser. It remembers its window, asks before closing a page with unsaved changes, and shows a retry page when the server cannot be reached. Nothing to rebuild on the server. (DTD-1625, #405)
+  VI: Flowie Desktop chỉ mở Flowie và trang đăng nhập Microsoft trong app, mọi link khác mở bằng trình duyệt thường dùng. App nhớ vị trí cửa sổ, hỏi trước khi đóng trang còn thay đổi chưa lưu, và hiện trang thử lại khi không kết nối được server. Không cần build lại gì trên server. (DTD-1625, #405)
 - MCP: agents can filter issues by parent. `search_issues` takes `hasParent` (`false` for top-level issues only, `true` for sub-issues only) and `parentIssueId` (direct sub-issues of one issue, by id or identifier), and each item returns `parentIssueId`, `parentIdentifier` and `subIssueCount`; `get_issue` returns the parent too. A parent the connection cannot read is reported as no parent. Rebuild `api` only. (DTD-991) (#402)
   VI: MCP: agent lọc được issue theo cha. `search_issues` nhận `hasParent` (`false` chỉ issue top-level, `true` chỉ sub-issue) và `parentIssueId` (con trực tiếp của một issue, theo id hoặc identifier), mỗi item trả `parentIssueId`, `parentIdentifier` và `subIssueCount`; `get_issue` cũng trả issue cha. Issue cha mà kết nối không được đọc được coi như không có. Chỉ cần build lại `api`. (DTD-991)
 - Flowie Desktop, first step: `apps/desktop` opens the live Flowie website in its own window and keeps you signed in between launches. It runs from source for now; there is no installer yet, and no server needs rebuilding. (DTD-1624, #403)
