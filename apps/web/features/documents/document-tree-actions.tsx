@@ -90,7 +90,8 @@ export async function mutateTreeItem(
 function useActionItems(
    target: TreeTarget | undefined,
    busy: boolean,
-   onAction: (action: TreeAction, target: TreeTarget) => void
+   onAction: (action: TreeAction, target: TreeTarget) => void,
+   only?: TreeAction[]
 ) {
    const tx = useMessages(messages);
    const item = (action: TreeAction, label: string, icon: ReactNode) => ({
@@ -103,24 +104,31 @@ function useActionItems(
    });
    return [
       ...(target?.kind === 'folder'
-         ? [item('edit', tx('Edit folder'), <Icon icon={Pencil} />)]
+         ? [{ action: 'edit' as const, ...item('edit', tx('Edit folder'), <Icon icon={Pencil} />) }]
          : []),
-      item('move', tx('Move…'), <Icon icon={ArrowRightLeft} />),
-      { ...item('delete', tx('Delete…'), <Icon icon={Trash2} />), variant: 'destructive' as const },
-   ];
+      { action: 'move' as const, ...item('move', tx('Move…'), <Icon icon={ArrowRightLeft} />) },
+      {
+         action: 'delete' as const,
+         ...item('delete', tx('Delete…'), <Icon icon={Trash2} />),
+         variant: 'destructive' as const,
+      },
+   ].filter((entry) => !only || only.includes(entry.action));
 }
 
 export function TreeItemMenu({
    target,
    busy,
    onAction,
+   only,
 }: {
    target: TreeTarget;
    busy: boolean;
    onAction: (action: TreeAction, target: TreeTarget) => void;
+   /** Offers only these actions. VI: Chỉ hiện các thao tác này. */
+   only?: TreeAction[];
 }) {
    const tx = useMessages(messages);
-   const items = useActionItems(target, busy, onAction);
+   const items = useActionItems(target, busy, onAction, only);
    return (
       <DropdownMenu modal={false}>
          <DropdownMenuTrigger asChild>

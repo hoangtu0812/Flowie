@@ -284,11 +284,16 @@ export function ProjectDocs({ projectId }: { projectId: string }) {
          </span>
       ),
       startContent: document.icon,
-      endContent: !document.linked && tree.canManage !== false && (
+      // A linked document may be filed in another project's tree, so it is not moved from here;
+      // a Draft (for example one created by mistake) can still be deleted.
+      // VI: Tài liệu liên kết có thể nằm trong cây của dự án khác nên không di chuyển từ đây;
+      // VI: bản nháp (ví dụ tạo nhầm) vẫn xóa được.
+      endContent: tree.canManage !== false && (!document.linked || document.status === 'DRAFT') && (
          <TreeItemMenu
             target={{ kind: 'document', value: document }}
             busy={busy}
             onAction={onTreeAction}
+            only={document.linked ? ['delete'] : undefined}
          />
       ),
       isSelected: previewDocument?.id === document.id,
@@ -537,6 +542,12 @@ export function ProjectDocs({ projectId }: { projectId: string }) {
                      }
                      onConfigureSharepoint={() => setDialog('sharepoint')}
                      onReviewChanged={() => void reload()}
+                     onDelete={
+                        tree.canManage !== false
+                           ? () =>
+                                onTreeAction('delete', { kind: 'document', value: previewDocument })
+                           : undefined
+                     }
                   />
                ) : previewFile ? (
                   <PdfPreview file={previewFile} />

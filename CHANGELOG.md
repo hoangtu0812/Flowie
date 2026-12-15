@@ -55,6 +55,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Docs: a Draft linked to the project but filed outside its tree ("Linked to this project") can now be deleted from its row menu, and any Draft can be deleted from the document view and the document page, after a confirmation. Deleting archives the document as before (restorable from the Archive center). Rebuild `web` only. (DTD-1081)
+  VI: Docs: bản nháp liên kết với dự án nhưng nằm ngoài cây của dự án ("Linked to this project") giờ xóa được từ menu của dòng, và mọi bản nháp xóa được từ khung xem và trang tài liệu, sau khi xác nhận. Xóa vẫn là lưu trữ tài liệu (khôi phục được ở Archive center). Chỉ cần build lại `web`. (DTD-1081)
 - Status icons now look the same everywhere: the Create issue pop-up and the sub-issue list (rows and status menu) use the same icon per status as the issue Properties panel, matched by status name instead of by category. Rebuild `web` only. (DTD-1233)
   VI: Icon status giờ đồng nhất ở mọi nơi: pop-up Create issue và danh sách sub-issue (dòng và menu status) dùng cùng icon cho từng status như panel Properties của issue, khớp theo tên status thay vì theo category. Chỉ cần build lại `web`. (DTD-1233)
 - The Link document pop-up keeps long document titles inside the dialog, truncated, so the type and status badges no longer spill out of it. Web only; no API or schema change. (DTD-1065)

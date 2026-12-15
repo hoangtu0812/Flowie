@@ -8,7 +8,21 @@ import { toast } from 'sonner';
 import { MarkdownDocumentEditor } from '@/features/teams/markdown-document-editor';
 import type { LiveDocument } from '@/features/teams/use-live-team';
 import { getDocument, documentRequest } from './document-api';
-import { updateTreeDocument, type ProjectTreeDocument } from './project-docs-api';
+import {
+   archiveTreeDocument,
+   updateTreeDocument,
+   type ProjectTreeDocument,
+} from './project-docs-api';
+import {
+   AlertDialog,
+   AlertDialogAction,
+   AlertDialogCancel,
+   AlertDialogContent,
+   AlertDialogDescription,
+   AlertDialogFooter,
+   AlertDialogHeader,
+   AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { DocumentPreview } from './doc-preview';
 import { QueryState } from '@/components/common/query-state';
 import { LoadingState } from '@/components/common/loading-state';
@@ -46,7 +60,8 @@ export function DocumentView({
    const { orgId } = useParams<{ orgId: string }>();
    const [document, setDocument] = useState<ProjectTreeDocument>(),
       [error, setError] = useState<string>(),
-      [editing, setEditing] = useState(false);
+      [editing, setEditing] = useState(false),
+      [deleting, setDeleting] = useState<'confirm' | 'busy'>();
    usePageEntity(pageTitle ? document?.title : undefined);
    const load = useCallback(
       () =>
@@ -90,7 +105,50 @@ export function DocumentView({
                   .finally(reload)
             }
             onClose={onClose}
+            onDelete={() => setDeleting('confirm')}
          />
+         <AlertDialog
+            open={Boolean(deleting)}
+            onOpenChange={(visible) => !visible && deleting !== 'busy' && setDeleting(undefined)}
+         >
+            <AlertDialogContent>
+               <AlertDialogHeader>
+                  <AlertDialogTitle>
+                     {tx('Delete {value0}?', { value0: document.title })}
+                  </AlertDialogTitle>
+                  <AlertDialogDescription>
+                     {tx('The document will be archived. Its history and task links are retained.')}
+                  </AlertDialogDescription>
+               </AlertDialogHeader>
+               <AlertDialogFooter>
+                  <AlertDialogCancel disabled={deleting === 'busy'}>
+                     {tx('Cancel')}
+                  </AlertDialogCancel>
+                  <AlertDialogAction
+                     disabled={deleting === 'busy'}
+                     variant="destructive"
+                     onClick={(event) => {
+                        event.preventDefault();
+                        setDeleting('busy');
+                        void archiveTreeDocument(document.id, document.version)
+                           .then(() => {
+                              setDeleting(undefined);
+                              onChanged?.();
+                              onClose();
+                           })
+                           .catch((reason) => {
+                              setDeleting('confirm');
+                              toast.error(
+                                 reason instanceof Error ? reason.message : tx('Could not save.')
+                              );
+                           });
+                     }}
+                  >
+                     {tx('Delete')}
+                  </AlertDialogAction>
+               </AlertDialogFooter>
+            </AlertDialogContent>
+         </AlertDialog>
          {editing && (
             <MarkdownDocumentEditor
                document={document}

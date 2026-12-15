@@ -14,6 +14,7 @@ import {
    PanelLeft,
    Pencil,
    Send,
+   Trash2,
    Undo2,
    X,
 } from 'lucide-react';
@@ -93,6 +94,7 @@ export function DocumentPreview({
    onConfigureSharepoint,
    onClose,
    onReviewChanged,
+   onDelete,
 }: {
    document: ProjectTreeDocument;
    /** The project publishes to SharePoint. VI: Dự án đang phát hành lên SharePoint. */
@@ -109,6 +111,9 @@ export function DocumentPreview({
    /** Reloads the document after a review action changed it (a change request returns it to
     * Draft). VI: Tải lại tài liệu sau thao tác duyệt làm nó đổi (yêu cầu sửa đưa về Nháp). */
    onReviewChanged?: () => void;
+   /** Adds Delete for a Draft (asked to confirm by the host). VI: Thêm nút Xóa cho bản nháp (nơi
+    * VI: dùng hỏi xác nhận). */
+   onDelete?: () => void;
 }) {
    const tx = useMessages(messages);
    const locale = useUiPreferencesStore((state) => state.locale);
@@ -215,6 +220,12 @@ export function DocumentPreview({
                      <Pencil className="size-3.5" />
                      {tx('Edit')}
                   </Button>
+                  {onDelete && document.status === 'DRAFT' && (
+                     <Button size="xs" variant="ghost" onClick={onDelete}>
+                        <Trash2 className="size-3.5" />
+                        {tx('Delete…')}
+                     </Button>
+                  )}
                   {onClose && (
                      <Button size="xs" variant="ghost" onClick={onClose} aria-label={tx('Close')}>
                         <X className="size-3.5" />
