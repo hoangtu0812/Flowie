@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- In the issue list and the sub-issue list, the issue ID is framed by type: Epic purple with gold sparkles, Bug red, Task plain. Rebuild `web` and `api`. (DTD-1620)
+  VI: Ở danh sách issue và sub-issue, mã issue có khung theo loại: Epic khung tím kèm sao vàng, Bug khung đỏ, Task thường không khung. Cần build lại `web` và `api`. (DTD-1620)
 - Sub projects can have a start and an end date, set in Project settings next to each sub project. When the Timeline is grouped by sub project, a dated sub project shows its span as a bar under its name. (#391)
   VI: Sub project có thể đặt ngày bắt đầu và ngày kết thúc, trong Project settings cạnh từng sub project. Khi Timeline nhóm theo sub project, sub project có ngày hiện khoảng thời gian thành một thanh dưới tên. (#391)
 - A project's Timeline can group tasks by milestone or by sub project, besides status: pick it from **Group** in the Timeline toolbar. A task in several sub projects shows in each of them. (#390)
