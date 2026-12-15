@@ -69,6 +69,7 @@
          }
          button,
          input,
+         textarea,
          select {
             box-sizing: border-box;
             height: 28px;
@@ -92,17 +93,35 @@
          button:not(.main):hover {
             background: var(--accent);
          }
-         :is(button, input, select):focus-visible {
+         button:disabled {
+            opacity: 0.5;
+         }
+         button[aria-pressed='true'] {
+            background: var(--accent);
+         }
+         textarea {
+            height: auto;
+            padding: 6px 10px;
+            resize: vertical;
+         }
+         input[type='checkbox'] {
+            flex: none;
+            width: 14px;
+            height: 14px;
+            margin: 0;
+         }
+         :is(button, input, textarea, select):focus-visible {
             outline: 2px solid var(--ring);
             outline-offset: 1px;
          }
-         main {
+         main,
+         #changes {
             height: calc(100vh - 45px);
             overflow: auto;
             box-sizing: border-box;
             padding: 16px;
          }
-         main[aria-busy='true'] {
+         :is(main, #changes)[aria-busy='true'] {
             opacity: 0.6;
             cursor: progress;
          }
@@ -155,7 +174,7 @@
          #empty button {
             margin-top: 12px;
          }
-         #problem {
+         .problem {
             margin: 0 0 16px;
             border: 1px solid var(--border);
             border-radius: 6px;
@@ -207,6 +226,82 @@
             flex-basis: 100%;
             flex-wrap: wrap;
          }
+         #changes > .row {
+            flex-wrap: wrap;
+            margin-bottom: 8px;
+         }
+         #changes label.row {
+            padding: 4px 8px;
+         }
+         #files li {
+            flex-wrap: wrap;
+            padding: 0 8px;
+         }
+         #files button {
+            display: flex;
+            flex: 1;
+            gap: 8px;
+            align-items: center;
+            min-width: 0;
+            border-color: transparent;
+            padding: 0 4px;
+            text-align: left;
+         }
+         #files button [data-name='name'] {
+            flex: 1;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+         }
+         #files .diff {
+            flex-basis: 100%;
+            max-height: 60vh;
+            margin: 4px 0 12px;
+            overflow: auto;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+         }
+         #files .diff p {
+            padding: 8px 12px;
+            white-space: normal;
+         }
+         pre {
+            width: max-content;
+            min-width: 100%;
+            margin: 0;
+            font:
+               12px/1.5 ui-monospace,
+               Menlo,
+               Consolas,
+               monospace;
+            tab-size: 4;
+         }
+         pre span {
+            display: block;
+            padding: 0 12px;
+         }
+         .added {
+            color: light-dark(#116329, #7ee787);
+         }
+         .removed {
+            color: light-dark(#a40e26, #ffa198);
+         }
+         .place {
+            color: var(--muted-foreground);
+         }
+         pre .added {
+            background: light-dark(#dafbe1, #12361f);
+         }
+         pre .removed {
+            background: light-dark(#ffebe9, #43191c);
+         }
+         #publish p {
+            flex: 1;
+            min-width: 16ch;
+            margin: 0;
+            overflow-wrap: anywhere;
+         }
          li p {
             margin: 0;
             overflow: hidden;
@@ -222,12 +317,16 @@
          </button>
          <h1>AI Workspace</h1>
          <span class="tag" id="status" role="status"></span>
+         <button id="see-changes" hidden>
+            <span lang="vi">Thay đổi</span><span lang="en">Changes</span>
+         </button>
+         <button id="see-terminal" hidden>Terminal</button>
          <button id="stop" hidden><span lang="vi">Dừng</span><span lang="en">Stop</span></button>
          <button class="icon" id="new" data-vi="Workspace mới" data-en="New workspace">＋</button>
          <button class="icon" id="close" data-vi="Đóng" data-en="Close">✕</button>
       </header>
       <main>
-         <div id="problem" role="alert" hidden></div>
+         <div class="problem" id="problem" role="alert" hidden></div>
          <div id="empty" hidden>
             <strong lang="vi">Chưa có repository nào</strong>
             <strong lang="en">No repository yet</strong>
@@ -331,6 +430,102 @@
          </div>
          <div id="screens"></div>
       </section>
+      <section id="changes" hidden>
+         <div class="row">
+            <button data-all="false">
+               <span lang="vi">Chưa commit</span><span lang="en">Not committed</span>
+            </button>
+            <button data-all="true">
+               <span lang="vi">So với</span><span lang="en">Against</span>
+               <span data-name="base"></span>
+            </button>
+            <button class="icon" id="reload" data-vi="Tải lại" data-en="Reload">↻</button>
+         </div>
+         <div class="problem" id="changes-problem" role="alert" hidden></div>
+         <p id="no-changes" hidden>
+            <span lang="vi">Không có thay đổi nào.</span><span lang="en">Nothing has changed.</span>
+         </p>
+         <label class="row" id="choose-all" hidden>
+            <input type="checkbox" /><span lang="vi">Chọn tất cả</span
+            ><span lang="en">Choose all</span>
+         </label>
+         <ul id="files"></ul>
+         <p id="more-files" hidden>
+            <span lang="vi">Chỉ hiện 500 file đầu, trong tổng số</span
+            ><span lang="en">Only the first 500 are shown, out of</span>
+            <span id="file-count"></span>
+         </p>
+         <form id="commit" hidden>
+            <label>
+               <span lang="vi">Nội dung commit</span><span lang="en">Commit message</span>
+               <textarea name="message" rows="2" required></textarea>
+            </label>
+            <div class="row">
+               <button class="main">Commit <span id="chosen"></span> file</button>
+            </div>
+         </form>
+         <div class="row" id="publish" hidden>
+            <p>
+               <span id="branch"></span> · <span id="unpushed"></span>
+               <span lang="vi">commit chưa push</span><span lang="en">commit(s) not pushed</span>
+            </p>
+            <button id="push">Push</button>
+            <button id="request">
+               <span lang="vi">Tạo pull request</span><span lang="en">Create pull request</span>
+            </button>
+            <button id="open-request" hidden>
+               <span lang="vi">Mở pull request</span><span lang="en">Open pull request</span>
+            </button>
+         </div>
+         <form id="pull-request" hidden>
+            <strong
+               ><span lang="vi">Tạo pull request</span
+               ><span lang="en">New pull request</span></strong
+            >
+            <label>
+               <span lang="vi">Tiêu đề</span><span lang="en">Title</span>
+               <input name="title" required maxlength="250" autocomplete="off" />
+            </label>
+            <p>
+               <span lang="vi">Giữ mã task trong tiêu đề để pull request hiện trên task:</span
+               ><span lang="en"
+                  >Keep the task code in the title, so the pull request shows on the task:</span
+               >
+               <span id="request-task"></span>
+            </p>
+            <label>
+               <span lang="vi">Nội dung</span><span lang="en">Description</span>
+               <textarea name="body" rows="6"></textarea>
+            </label>
+            <label>
+               <span lang="vi">Vào nhánh</span><span lang="en">Into branch</span>
+               <input name="target" required autocomplete="off" spellcheck="false" />
+            </label>
+            <p id="left-out" hidden>
+               <span lang="vi">Các file chưa commit ở trên sẽ không có trong pull request.</span
+               ><span lang="en">The uncommitted files above will not be in the pull request.</span>
+            </p>
+            <div class="row">
+               <button class="main">
+                  <span lang="vi">Push và tạo</span><span lang="en">Push and create</span>
+               </button>
+               <button type="button" id="cancel-request">
+                  <span lang="vi">Huỷ</span><span lang="en">Cancel</span>
+               </button>
+            </div>
+         </form>
+      </section>
+      <template id="file">
+         <li>
+            <input type="checkbox" />
+            <button aria-expanded="false">
+               <span data-name="status"></span>
+               <span data-name="name"></span>
+               <span class="added" data-name="added"></span>
+               <span class="removed" data-name="removed"></span>
+            </button>
+         </li>
+      </template>
       <template id="workspace">
          <li class="workspace">
             <div>
@@ -347,6 +542,9 @@
             <div class="row">
                <button data-act="show-terminal" hidden>
                   <span lang="vi">Xem terminal</span><span lang="en">Show terminal</span>
+               </button>
+               <button data-act="show-changes">
+                  <span lang="vi">Thay đổi</span><span lang="en">Changes</span>
                </button>
                <span class="row start">
                   <button data-act="start" data-agent="claude">Claude Code</button>
