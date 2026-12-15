@@ -38,6 +38,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Sub-issues of a new issue are sorted by Issue ID ascending by default instead of Manual. Picking Manual (or dragging) is still saved per issue and shown again on the next visit; issues that already exist keep their current sort. Run the migration and rebuild `web` and `api`. (DTD-1565)
+  VI: Sub-issue của issue mới mặc định sắp theo Issue ID tăng dần thay vì Manual. Chọn Manual (hoặc kéo thả) vẫn được lưu theo từng issue và hiện lại lần mở sau; issue đã có giữ nguyên cách sắp hiện tại. Cần chạy migration và build lại `web`, `api`. (DTD-1565)
 - The AI badge on comments and activity written by Claude shows the Claude logo. (#386)
   VI: Nhãn AI trên comment và hoạt động do Claude ghi hiển thị logo Claude. (#386)
 

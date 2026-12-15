@@ -244,7 +244,7 @@ function asIssue(native: NativeIssue): Issue {
       milestone: native.milestone ?? null,
       createdAt: native.createdAt,
       manualOrder: native.manualOrder,
-      subIssueSort: native.subIssueSort ?? 'manual',
+      subIssueSort: native.subIssueSort ?? 'identifier-asc',
       cycleId: native.cycleLinks?.[0]?.cycleId ?? '',
       releaseIds: native.releaseLinks?.map((link) => link.releaseId) ?? [],
       project: native.project
