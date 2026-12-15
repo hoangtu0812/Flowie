@@ -258,13 +258,18 @@ test('a link opens outside the app', async () => {
          })()`),
       Boolean
    );
-   await send({ type: 'mouseMove', ...place });
-   await new Promise((resolve) => setTimeout(resolve, 300));
+   // A redraw between the two makes the terminal forget what the mouse is on, so it is moved again.
+   // VI: Nếu màn hình vẽ lại ở giữa thì terminal quên chuột đang ở đâu, nên phải rê lại.
    const button = { button: 'left', clickCount: 1, ...place };
-   await send({ type: 'mouseDown', ...button }, { type: 'mouseUp', ...button });
    await until(
       'the opened link',
-      () => app.evaluate(() => globalThis.opened),
+      async () => {
+         await send({ type: 'mouseMove', x: place.x, y: place.y + 60 });
+         await send({ type: 'mouseMove', ...place });
+         await new Promise((resolve) => setTimeout(resolve, 300));
+         await send({ type: 'mouseDown', ...button }, { type: 'mouseUp', ...button });
+         return app.evaluate(() => globalThis.opened);
+      },
       (url) => url === 'https://example.com/a'
    );
 });
@@ -338,11 +343,13 @@ test('terminals stand side by side, and a note reaches the agent without being s
    await start();
    await click('.place .add');
    await start();
+   await sees('the second shell', /[%$>#] *$/);
    assert.deepEqual(
       await inPane(`[...document.querySelectorAll('.tab')].map((tab) => tab.innerText.trim())`),
       ['Terminal', 'Terminal 2'].map((name) => `${name}\n×`)
    );
    await close();
+   await sees('the first shell', /[%$>#] *$/);
 });
 
 test('quitting asks first, and a program that ended leaves its last lines', async () => {

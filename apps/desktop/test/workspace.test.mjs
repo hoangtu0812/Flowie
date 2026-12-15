@@ -96,9 +96,13 @@ test('the workspace takes the whole window, and Flowie goes on behind it', async
    await menu('AI Workspace');
    const { size } = await layout();
    assert.deepEqual(await layout(), { size, flowie: false, pane: [0, 0, ...size] });
-   await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].setContentSize(1280, 800));
+   const smaller = [1000, 600];
+   await app.evaluate(
+      ({ BaseWindow }, size) => BaseWindow.getAllWindows()[0].setContentSize(...size),
+      smaller
+   );
    await settle();
-   assert.deepEqual((await layout()).pane, [0, 0, 1280, 800]);
+   assert.deepEqual((await layout()).pane, [0, 0, ...smaller]);
 
    // A page out of sight is left alone by the menu. VI: Menu không đụng tới trang đang bị che.
    await menu('Reload');
@@ -107,7 +111,7 @@ test('the workspace takes the whole window, and Flowie goes on behind it', async
 
    await inPane(`document.getElementById('close').click()`);
    await settle();
-   assert.deepEqual(await layout(), { size: [1280, 800], flowie: [1280, 800], pane: false });
+   assert.deepEqual(await layout(), { size: smaller, flowie: smaller, pane: false });
    const [bar] = await Promise.all([app.waitForEvent('window'), menu('Find in Page')]);
    await bar.locator('#text').fill('đường');
    await bar.waitForFunction(() => document.getElementById('count').textContent === '1/1');
