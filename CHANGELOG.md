@@ -47,6 +47,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Status icons now look the same everywhere: the Create issue pop-up and the sub-issue list (rows and status menu) use the same icon per status as the issue Properties panel, matched by status name instead of by category. Rebuild `web` only. (DTD-1233)
+  VI: Icon status giờ đồng nhất ở mọi nơi: pop-up Create issue và danh sách sub-issue (dòng và menu status) dùng cùng icon cho từng status như panel Properties của issue, khớp theo tên status thay vì theo category. Chỉ cần build lại `web`. (DTD-1233)
 - The Link document pop-up keeps long document titles inside the dialog, truncated, so the type and status badges no longer spill out of it. Web only; no API or schema change. (DTD-1065)
   VI: Pop-up Link document giữ tiêu đề tài liệu dài trong hộp thoại và cắt bớt bằng dấu ba chấm, nên badge loại và trạng thái không còn tràn ra ngoài. Chỉ đổi web; không đổi API hay schema. (DTD-1065)
 - Comments and status changes an AI job writes on a task carry the AI badge with the machine's name, so they are not mistaken for the assignee typing them. (#384)

@@ -19,12 +19,7 @@ import { Input } from '@/components/ui/input';
 import dynamic from 'next/dynamic';
 import { DraftImages } from '@/components/common/markdown/draft-images';
 import { uploadAttachment } from '@/lib/attachments';
-import {
-   BugFieldsForm,
-   IssueTypeSelector,
-   emptyBug,
-   type BugFields,
-} from '../bug-fields';
+import { BugFieldsForm, IssueTypeSelector, emptyBug, type BugFields } from '../bug-fields';
 import { draftDescriptionForServer, type DraftIssueImage } from '../draft-issue-images';
 import { useIssuesStore } from '@/store/issues-store';
 import { authenticatedFetch } from '@/lib/workspaces';
@@ -34,10 +29,6 @@ import {
    ChevronRight,
    ChevronsDownUp,
    ChevronsUpDown,
-   Circle,
-   CircleCheck,
-   CircleDashed,
-   CircleX,
    GanttChart,
    List,
    ListPlus,
@@ -60,6 +51,7 @@ import { ReorderRow, ReorderProvider } from '@/features/manual-order/reorder-row
 import { outsideParent } from '@/lib/issue-span';
 import type { Issue } from '@/types/issues';
 import { rescheduleIssue, useCanEditIssues } from '@/components/common/timeline/reschedule';
+import { presentationFor } from '@/lib/status-presentations';
 import { IssueIdBadge } from '../issue-id-badge';
 import { IssueSubIssuesTimeline, type TimelineSubIssueRow } from './issue-sub-issues-timeline';
 
@@ -106,16 +98,12 @@ const asUser = (assignee: SubIssue['assignee']): User | null =>
       : null;
 
 const StatusIcon = ({ status }: { status: SubIssueStatus }) => {
-   const category = status.category.toLowerCase();
-   const Icon =
-      category === 'completed'
-         ? CircleCheck
-         : category === 'canceled'
-           ? CircleX
-           : category === 'backlog' || category === 'triage'
-             ? CircleDashed
-             : Circle;
-   return <Icon className="size-4 shrink-0" style={{ color: status.color }} />;
+   const Icon = presentationFor(status.name, status.category).icon;
+   return (
+      <span className="shrink-0">
+         <Icon />
+      </span>
+   );
 };
 
 const ProgressBadge = ({ items }: { items: SubIssue[] | undefined }) => {
@@ -386,7 +374,10 @@ export function IssueSubIssues({
                      className="flex min-w-0 flex-1 items-center gap-2"
                   >
                      <span className="text-muted-foreground shrink-0 text-xs font-medium">
-                        <IssueIdBadge identifier={subIssue.identifier} issueType={subIssue.issueType} />
+                        <IssueIdBadge
+                           identifier={subIssue.identifier}
+                           issueType={subIssue.issueType}
+                        />
                      </span>
                      <span className="truncate font-medium">{subIssue.title}</span>
                   </Link>
@@ -522,7 +513,8 @@ export function IssueSubIssues({
                   teamId,
                   parentIssueId: issueId,
                   title: title.trim(),
-                  description: draftDescriptionForServer(description, imagesRef.current) || undefined,
+                  description:
+                     draftDescriptionForServer(description, imagesRef.current) || undefined,
                }),
             });
             if (!response.ok) {
@@ -536,7 +528,12 @@ export function IssueSubIssues({
          const created = createdRef.current;
          for (const image of imagesRef.current) {
             if (description.includes(image.url) && !image.uploaded)
-               image.uploaded = await uploadAttachment(workspaceId, 'issue', created.id, image.file);
+               image.uploaded = await uploadAttachment(
+                  workspaceId,
+                  'issue',
+                  created.id,
+                  image.file
+               );
          }
          if (imagesRef.current.length) {
             const response = await authenticatedFetch(

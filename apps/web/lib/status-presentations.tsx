@@ -214,6 +214,22 @@ export const displayOrderedStatus: Status[] = [...status].sort(
       status.indexOf(a) - status.indexOf(b)
 );
 
+/**
+ * Presentation (icon) of a team status: by name first, so every screen draws the same icon as the
+ * issue properties panel, then by category.
+ * VI: Icon của một status theo team: ưu tiên khớp tên để mọi màn hình vẽ cùng icon với panel
+ * properties của issue, sau đó mới theo category.
+ */
+export function presentationFor(name: string, category: string): Status {
+   const key = name.trim().toLowerCase();
+   const lower = category.toLowerCase();
+   return (
+      status.find((candidate) => candidate.name.toLowerCase() === key) ??
+      status.find((candidate) => candidate.category === lower) ??
+      status.find((candidate) => candidate.id === 'to-do')!
+   );
+}
+
 export function getStatusesByCategory(categories: StatusCategory[]): Status[] {
    return displayOrderedStatus.filter((s) => categories.includes(s.category));
 }
