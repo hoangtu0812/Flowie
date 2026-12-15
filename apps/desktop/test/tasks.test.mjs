@@ -138,7 +138,7 @@ test('tasks are read with the sign-in of the app, which is renewed once', async 
    assert.equal(mine, 0);
 });
 
-test('a workspace carries its task, and the task opens in Flowie', async () => {
+test('a workspace carries its task, and the task opens beside it', async () => {
    const cards = pane.locator('#tree .card strong');
    await until('the title', async () =>
       (await cards.allTextContents()).includes('DTD-12 Lọc task')
@@ -148,14 +148,19 @@ test('a workspace carries its task, and the task opens in Flowie', async () => {
    await pane.locator("#commit [name='message']").waitFor({ state: 'attached' });
    assert.equal(await pane.locator("#commit [name='message']").inputValue(), 'Lọc task (DTD-12)');
    assert.match(await pane.locator('#task-words').textContent(), /DTD-12 · Todo/);
-   // In a window of its own, so the work stays where it is.
-   // VI: Trong cửa sổ riêng, nên phần việc đang làm vẫn ở nguyên đó.
+   // Beside the workspace, in the same window, so the work stays where it is.
+   // VI: Cạnh workspace, trong cùng cửa sổ, nên phần việc đang làm vẫn ở nguyên đó.
+   const windows = () => app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().length);
+   const before = await windows();
    const [task] = await Promise.all([
       app.waitForEvent('window'),
       pane.locator('#open-task').click(),
    ]);
    await until('the task', () => task.url() === `${flowie}/team/issue/DTD-12`);
-   await task.close();
+   assert.equal(await windows(), before);
+   await pane.locator('#task-panel:not([hidden])').waitFor();
+   await pane.locator('#task-panel-close').click();
+   await pane.locator('#task-panel').waitFor({ state: 'hidden' });
    await pane.locator('#branch', { hasText: /./ }).waitFor();
 });
 

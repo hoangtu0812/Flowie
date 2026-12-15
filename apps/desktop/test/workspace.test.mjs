@@ -181,6 +181,10 @@ test('nothing Flowie sends reaches the pane, even with the app inside its page',
       ['tasks', {}],
       ['projects'],
       ['find-tasks', ['A-1']],
+      ['link', `${FLOWIE}/phong-a/issue/A-1`],
+      ['task-bounds', { x: 0, y: 0, width: 800, height: 600 }],
+      ['task-close'],
+      ['task-out'],
    ];
    const answers = await page.evaluate(async (channels) => {
       const results = [];
@@ -387,4 +391,99 @@ test('hiding, coming back and quitting work, and the chosen widths are kept', as
    assert.equal(await isOpen(), false);
    await menu('AI Workspace');
    assert.equal(await projectsWidth(), 480);
+});
+
+test('a task opens beside the workspace, not in a window of its own', async () => {
+   await inPane(`document.querySelector('dialog[open]')?.close()`);
+   if (!(await isOpen())) await menu('AI Workspace');
+   const task = `${FLOWIE}/phong-a/issue/DTD-7`;
+   const fromPane = (channel, ...values) =>
+      app.evaluate(
+         ({ webContents }, { url, channel, values }) => {
+            const pane = webContents.getAllWebContents().find((entry) => entry.getURL() === url);
+            pane.ipc.emit(channel, {}, ...values);
+         },
+         { url: PANE, channel, values }
+      );
+   const taskView = () =>
+      app.evaluate(({ BaseWindow }, task) => {
+         const window = BaseWindow.getAllWindows()[0];
+         const views = window.contentView.children;
+         const view = views.find((entry) => entry.webContents.getURL() === task);
+         return (
+            view && {
+               visible: view.getVisible(),
+               bounds: view.getBounds(),
+               top: views.at(-1) === view,
+               windows: BaseWindow.getAllWindows().length,
+            }
+         );
+      }, task);
+   const slot = () =>
+      inPane(`(() => {
+         const { x, y, width, height } = document.getElementById('task-slot').getBoundingClientRect();
+         return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height),
+            code: document.getElementById('task-panel-code').textContent,
+            hidden: document.getElementById('task-panel').hidden };
+      })()`);
+   const waitFor = async (check) => {
+      for (let turn = 0; turn < 100; turn++) {
+         if (await check()) return;
+         await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      assert.fail('timed out');
+   };
+
+   const windows = await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().length);
+   await fromPane('link', task);
+   await waitFor(async () => (await taskView())?.visible);
+   const shown = await taskView();
+   const { code, hidden, ...box } = await slot();
+   assert.deepEqual([code, hidden], ['DTD-7', false]);
+   assert.deepEqual(shown.bounds, box);
+   assert.equal(shown.top, true);
+   assert.equal(shown.windows, windows);
+   assert.ok(box.width >= 300);
+
+   // The page beside the workspace has no bridge, so it can neither steer the app nor reopen the pane.
+   // VI: Trang cạnh workspace không có bridge, nên không điều khiển được app hay mở lại pane.
+   const bridge = await app.evaluate(({ webContents }, task) => {
+      const view = webContents.getAllWebContents().find((entry) => entry.getURL() === task);
+      return view.executeJavaScript('typeof window.flowieDesktop');
+   }, task);
+   assert.equal(bridge, 'undefined');
+
+   // A dialog of the pane is never covered. VI: Hộp thoại của pane không bao giờ bị che.
+   await inPane(`document.getElementById('quick').showModal()`);
+   await waitFor(async () => !(await taskView()).visible);
+   await inPane(`document.getElementById('quick').close()`);
+   await waitFor(async () => (await taskView()).visible);
+
+   // Going back to Flowie hides it, and it is there again with the workspace.
+   // VI: Về Flowie thì nó ẩn đi, mở lại workspace thì nó có lại.
+   await menu('AI Workspace');
+   assert.equal((await taskView()).visible, false);
+   await menu('AI Workspace');
+   await waitFor(async () => (await taskView()).visible);
+   assert.equal((await taskView()).top, true);
+
+   // Other Flowie pages still open in a window. VI: Trang Flowie khác vẫn mở trong cửa sổ.
+   const [other] = await Promise.all([
+      app.waitForEvent('window'),
+      fromPane('link', `${FLOWIE}/phong-a/inbox`),
+   ]);
+   assert.equal(other.url(), `${FLOWIE}/phong-a/inbox`);
+   await other.close();
+
+   await inPane(`document.getElementById('task-panel-close').click()`);
+   await waitFor(async () => !(await taskView()).visible);
+   assert.equal((await slot()).hidden, true);
+
+   // Open in Flowie puts the task in the main window. VI: Mở trong Flowie đưa task vào cửa sổ chính.
+   await fromPane('link', task);
+   await waitFor(async () => (await taskView())?.visible);
+   await inPane(`document.getElementById('task-panel-out').click()`);
+   await settle();
+   assert.equal(await isOpen(), false);
+   assert.equal(page.url(), task);
 });

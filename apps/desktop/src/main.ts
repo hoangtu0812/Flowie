@@ -24,6 +24,7 @@ import {
    isSignInPage,
    linkedPage,
    opensOutside,
+   taskPage,
 } from './addresses';
 import { openFindBar } from './find';
 import { readTasks } from './tasks';
@@ -31,6 +32,7 @@ import { cancelRestart, versionItems, watchUpdates } from './updates';
 import {
    attachWorkspace,
    isPane,
+   isTaskView,
    lockPane,
    mayQuit,
    openWorkspace,
@@ -171,6 +173,15 @@ function openFromTerminal(url: string) {
    new BrowserWindow({ webPreferences }).loadURL(url).catch(() => {});
 }
 
+// Shows a Flowie page in the main window, in place of the workspace.
+// VI: Hiện một trang Flowie ở cửa sổ chính, thay cho workspace.
+function showInFlowie(url: string) {
+   if (!mainPage || !isFlowiePage(url, FLOWIE)) return;
+   showMainWindow();
+   showFlowie();
+   mainPage.loadURL(url).catch(() => {});
+}
+
 // Electron also finds the main window here, although it is not a BrowserWindow.
 // VI: Electron trả về cả cửa sổ chính ở đây, dù nó không phải BrowserWindow.
 function childWindow(contents: WebContents) {
@@ -287,6 +298,8 @@ function openMainWindow() {
       showWindow: showMainWindow,
       openLink: openFromTerminal,
       tasks: readTasks(FLOWIE, () => contents.getURL()),
+      taskPage: (url) => taskPage(url, FLOWIE),
+      showInFlowie,
    });
 
    // Closing only hides the window, so notifications keep arriving. To quit, the page is asked to
@@ -437,13 +450,18 @@ if (app.requestSingleInstanceLock()) {
       isPane(contents) ? lockPane(contents) : guardPage(contents)
    );
    void app.whenReady().then(() => {
-      session.defaultSession.setPermissionCheckHandler(
-         (_contents, permission, origin) =>
-            PERMISSIONS.has(permission) && hasFlowieOrigin(origin, FLOWIE)
-      );
+      // The task page beside the workspace is a second Flowie page: notifications come from the main one
+      // only, or each would arrive twice.
+      // VI: Trang task cạnh workspace là trang Flowie thứ hai: thông báo chỉ đến từ trang chính, nếu không
+      // VI: mỗi thông báo sẽ hiện hai lần.
+      const allowed = (contents: WebContents | null, permission: string, origin: string) =>
+         PERMISSIONS.has(permission) &&
+         hasFlowieOrigin(origin, FLOWIE) &&
+         !(permission === 'notifications' && contents && isTaskView(contents));
+      session.defaultSession.setPermissionCheckHandler(allowed);
       session.defaultSession.setPermissionRequestHandler(
-         (_contents, permission, respond, { requestingUrl }) =>
-            respond(PERMISSIONS.has(permission) && hasFlowieOrigin(requestingUrl, FLOWIE))
+         (contents, permission, respond, { requestingUrl }) =>
+            respond(allowed(contents, permission, requestingUrl))
       );
       session.defaultSession.on('will-download', (_event, _item, contents) =>
          closeEmptyWindow(contents)
