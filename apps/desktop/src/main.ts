@@ -14,7 +14,7 @@ import {
    type IpcMainEvent,
    type WebContents,
 } from 'electron';
-import { hasFlowieOrigin, isFlowiePage, isSignInPage, opensOutside } from './addresses';
+import { hasFlowieOrigin, isFlowiePage, isSignInPage, linkedPage, opensOutside } from './addresses';
 
 // Installed copies always open the real server: an environment variable on someone's machine must
 // not be able to point the app at a look-alike sign-in page.
@@ -42,6 +42,8 @@ const webPreferences = {
 };
 
 let mainWindow: BaseWindow | undefined;
+let mainPage: WebContents | undefined;
+let firstPage = FLOWIE.href;
 let tray: Tray;
 let quitting = false;
 let unread = { count: 0, badge: '' };
@@ -54,6 +56,26 @@ function showMainWindow() {
    // Windows forgets the overlay while the window is out of the taskbar.
    // VI: Windows quên biểu tượng phủ trong lúc cửa sổ không có mặt trên taskbar.
    showUnread();
+}
+
+// A link that started the app arrives before there is a window, so it becomes the first page. One
+// that is missing or refused only brings the window to the front.
+// VI: Link dùng để mở app đến trước khi có cửa sổ, nên nó thành trang đầu tiên. Không có link hoặc
+// VI: link bị từ chối thì chỉ đưa cửa sổ lên trước.
+function openLink(link = '') {
+   const url = linkedPage(link, FLOWIE);
+   if (!mainPage) {
+      if (url) firstPage = url;
+      return;
+   }
+   showMainWindow();
+   if (url) mainPage.loadURL(url).catch(() => {});
+}
+
+// Windows passes the link as an argument; macOS sends an event.
+// VI: Windows truyền link qua tham số; macOS gửi qua sự kiện.
+function linkIn(args: string[]) {
+   return args.find((argument) => /^flowie:/i.test(argument));
 }
 
 function hideMainWindow(window: BaseWindow) {
@@ -183,6 +205,7 @@ function openMainWindow() {
    const view = new WebContentsView({ webPreferences });
    const contents = view.webContents;
    mainWindow = window;
+   mainPage = contents;
    window.contentView.addChildView(view);
 
    const fillWindow = () => {
@@ -203,7 +226,7 @@ function openMainWindow() {
    });
    contents.on('destroyed', () => {
       window.destroy();
-      mainWindow = undefined;
+      mainWindow = mainPage = undefined;
       app.quit();
    });
 
@@ -216,7 +239,7 @@ function openMainWindow() {
 
    // A failed load is shown by the did-fail-load handler.
    // VI: Lỗi tải trang đã được hiển thị ở handler did-fail-load.
-   contents.loadURL(FLOWIE.href).catch(() => {});
+   contents.loadURL(firstPage).catch(() => {});
 
    // A restored window gets the keyboard, but the page inside it does not until it is asked to.
    // VI: Cửa sổ vừa mở lại nhận bàn phím, nhưng trang bên trong thì chưa cho tới khi được yêu cầu.
@@ -268,6 +291,11 @@ function buildMenu() {
 
 if (app.requestSingleInstanceLock()) {
    app.setAppUserModelId(APP_ID);
+   openLink(linkIn(process.argv));
+   app.on('open-url', (event, link) => {
+      event.preventDefault();
+      openLink(link);
+   });
    app.on('before-quit', () => (quitting = true));
    ipcMain.on('unread', (event, count: unknown, badge: unknown) => {
       if (!isFromFlowie(event) || childWindow(event.sender)) return;
@@ -294,10 +322,13 @@ if (app.requestSingleInstanceLock()) {
       session.defaultSession.on('will-download', (_event, _item, contents) =>
          closeEmptyWindow(contents)
       );
+      // `--` stops a crafted link from being read as an option on Windows.
+      // VI: `--` ngăn một link cố ý bị hiểu thành tuỳ chọn dòng lệnh trên Windows.
+      if (app.isPackaged) app.setAsDefaultProtocolClient('flowie', process.execPath, ['--']);
       Menu.setApplicationMenu(buildMenu());
       createTray();
       openMainWindow();
-      app.on('second-instance', showMainWindow);
+      app.on('second-instance', (_event, args) => openLink(linkIn(args)));
       app.on('activate', showMainWindow);
    });
 } else {

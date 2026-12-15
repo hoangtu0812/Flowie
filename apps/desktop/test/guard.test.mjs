@@ -329,6 +329,45 @@ test('a second copy hands over to the first', async () => {
    assert.equal(await visible(), true);
 });
 
+test('a flowie:// link that starts the app opens its page', async () => {
+   const fresh = await _electron.launch({
+      args: [APP, `--user-data-dir=${join(profile, 'link')}`, 'flowie://inside'],
+      env: { ...process.env, FLOWIE_DESKTOP_URL: FLOWIE },
+   });
+   await (await fresh.firstWindow()).waitForURL(`${FLOWIE}/inside`);
+   await fresh.close();
+});
+
+test('a flowie:// link opens in the running app, even from the tray', async () => {
+   const follow = {
+      // Windows starts a second copy; macOS sends an event.
+      // VI: Windows khởi động một bản thứ hai; macOS gửi sự kiện.
+      windows: (link) =>
+         spawnSync(ELECTRON, [APP, `--user-data-dir=${profile}`, '--', link], {
+            env: { ...process.env, FLOWIE_DESKTOP_URL: FLOWIE },
+            timeout: 15000,
+         }),
+      mac: (link) =>
+         app.evaluate(({ app }, url) => app.emit('open-url', { preventDefault() {} }, url), link),
+   };
+   for (const [system, open] of Object.entries(follow)) {
+      await home();
+      await closeWindow();
+      await settle();
+      await open('flowie://inside');
+      await page.waitForURL(`${FLOWIE}/inside`);
+      assert.equal(await visible(), true, system);
+
+      await closeWindow();
+      await settle();
+      await open('flowie://../other-site');
+      await settle();
+      assert.equal(page.url(), `${FLOWIE}/inside`, system);
+      assert.equal(await visible(), true, system);
+      assert.deepEqual(await opened(), [], system);
+   }
+});
+
 test('unsaved changes are asked about, and the window reopens where it was', async () => {
    await home();
    await page.evaluate(() =>
@@ -349,6 +388,17 @@ test('unsaved changes are asked about, and the window reopens where it was', asy
          },
          { choice, bounds }
       );
+
+   // A link from another program must not throw the draft away either.
+   // VI: Link từ chương trình khác cũng không được làm mất bản nháp.
+   await app.evaluate(({ app, dialog }) => {
+      globalThis.asked = 0;
+      dialog.showMessageBoxSync = () => ((globalThis.asked += 1), 1);
+      app.emit('open-url', { preventDefault() {} }, 'flowie://inside');
+   });
+   await settle();
+   assert.equal(await app.evaluate(() => globalThis.asked), 1);
+   assert.equal(page.url(), FLOWIE);
 
    await quit(1);
    await settle();
