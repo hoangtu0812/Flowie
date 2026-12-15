@@ -10,6 +10,24 @@ files:
    - icons
    - offline.html
    - find.html
+   # Of node-pty, only the program for this system is needed: the rest is source code, debug symbols
+   # and a console that Windows already has.
+   # VI: Của node-pty chỉ cần phần chạy cho hệ điều hành này: còn lại là mã nguồn, ký hiệu gỡ lỗi và
+   # VI: một console mà Windows đã có sẵn.
+   - '!node_modules/node-addon-api'
+   - '!node_modules/node-pty/{binding.gyp,deps,scripts,src,third_party,build,typings}'
+   - '!node_modules/node-pty/prebuilds/*/{*.pdb,conpty}'
+   - '!node_modules/node-pty/prebuilds/{linux-*,darwin-x64,win32-arm64}'
+# Only programs leave the package, because the system cannot start them from inside it. Code stays in,
+# where its integrity is checked.
+# VI: Chỉ phần chạy nằm ngoài gói, vì hệ điều hành không mở được nó từ bên trong. Mã vẫn ở trong gói,
+# VI: nơi được kiểm tra toàn vẹn.
+asar:
+   smartUnpack: false
+asarUnpack: node_modules/node-pty/prebuilds
+# node-pty comes with programs that work in every version of Electron.
+# VI: node-pty có sẵn phần chạy dùng được với mọi phiên bản Electron.
+npmRebuild: false
 # Where installed copies look for a newer version. See docs/release-process.md.
 # VI: Nơi bản đã cài tìm phiên bản mới. Xem docs/release-process.md.
 publish:
@@ -27,6 +45,7 @@ electronFuses:
 
 win:
    icon: icons/icon.ico
+   files: '!node_modules/node-pty/prebuilds/darwin-*'
    target:
       - target: nsis
         arch: x64
@@ -39,6 +58,7 @@ nsis:
 
 mac:
    icon: icons/icon.icns
+   files: '!node_modules/node-pty/prebuilds/win32-*'
    category: public.app-category.productivity
    # Ad-hoc: macOS shows no notifications for an unsigned app. Gatekeeper still warns until there is
    # a Developer ID certificate; then remove this line and set up notarization.

@@ -1,0 +1,12 @@
+# The package that terminal.mjs checks: built like Flowie, but it starts terminal-app.mjs.
+# VI: Gói mà terminal.mjs kiểm tra: build như Flowie, nhưng chạy terminal-app.mjs.
+extends: ./electron-builder.yml
+appId: io.flowie.desktop.terminal
+productName: Terminal
+directories:
+   output: release/terminal
+files:
+   - dist
+   - ci/terminal-app.mjs
+extraMetadata:
+   main: ci/terminal-app.mjs
