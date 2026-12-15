@@ -16,6 +16,12 @@ test.afterEach(async ({ context }) => {
       );
       expect(response.ok()).toBeTruthy();
    }
+   // The shared parent goes back to the default sub-issue sort.
+   // VI: Issue cha dùng chung trở về cách sắp sub-issue mặc định.
+   await context.request.patch(
+      `${api}/issues/${fixture.issues[0].id}?workspaceId=${fixture.workspace_id}`,
+      { data: { subIssueSort: 'identifier-asc' } }
+   );
 });
 
 test.beforeEach(async ({ page }) => {
@@ -243,6 +249,16 @@ test('sub-issues reorder among siblings and retain nested children', async ({ pa
             await context.request.patch(
                `${api}/issues/${b.id}?workspaceId=${fixture.workspace_id}`,
                { data: { statusId: done.id } }
+            )
+         ).ok()
+      ).toBeTruthy();
+      // Sub-issues sort by Issue ID by default (DTD-1565); dragging is offered under Manual only.
+      // VI: Sub-issue mặc định sắp theo Issue ID (DTD-1565); chỉ chế độ Manual mới cho kéo thả.
+      expect(
+         (
+            await context.request.patch(
+               `${api}/issues/${parent.id}?workspaceId=${fixture.workspace_id}`,
+               { data: { subIssueSort: 'manual' } }
             )
          ).ok()
       ).toBeTruthy();
