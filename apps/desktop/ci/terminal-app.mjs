@@ -15,6 +15,13 @@ const alive = (pid) => {
       return false;
    }
 };
+async function gone(what, pids) {
+   for (let turn = 0; turn < 150 && pids.some(alive); turn += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+   }
+   if (pids.some(alive)) throw new Error(`still running: ${what}`);
+   console.log(`ok: ${what}`);
+}
 
 function open() {
    const size = JSON.stringify({ cwd: tmpdir(), cols: 80, rows: 24 });
@@ -58,28 +65,24 @@ async function check() {
    first.send(`echo "path ${windows ? '$env:PATH UTF-8' : '$PATH $LANG'} end"\r`);
    await first.see("the person's PATH and a language", /path [^$]*flowie-path[^$]*UTF-8 end/);
 
-   const pids = await first.screen();
+   const [shell, ...program] = await first.screen();
    first.send('ế');
    await first.see('a Vietnamese key in a full-screen program', /phím ế\./);
    first.send({ cols: 100, rows: 30 });
    await first.see('the new size', /size 100x30\./);
    first.send('q');
+   await gone('the program ends', program);
    first.send('echo "back-$(echo 42)"\r');
    await first.see('the shell after the program', /back-42/);
    first.send('exit 7\r');
    const [code] = await first.exit;
    if (code !== 7) throw new Error(`exit code ${code}`);
-   if (pids.some(alive)) throw new Error('the program is still running');
-   console.log('ok: leaving the shell closes the terminal');
+   await gone('leaving the shell closes the terminal', [shell]);
 
    const second = open();
-   const open2 = await second.screen();
+   const pids = await second.screen();
    second.terminal.kill();
-   for (let turn = 0; turn < 150 && open2.some(alive); turn += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-   }
-   if (open2.some(alive)) throw new Error('still running after the terminal was closed');
-   console.log('ok: closing the terminal stops everything in it');
+   await gone('closing the terminal stops everything in it', pids);
 }
 
 async function main() {
