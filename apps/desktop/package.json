@@ -1,0 +1,17 @@
+{
+   "name": "@flowie/desktop",
+   "productName": "Flowie",
+   "version": "0.1.0",
+   "private": true,
+   "main": "./dist/main.js",
+   "scripts": {
+      "build": "tsc -p tsconfig.json",
+      "dev": "pnpm build && electron .",
+      "test": "pnpm build && node --test"
+   },
+   "devDependencies": {
+      "@playwright/test": "1.64.0",
+      "electron": "45.7.0",
+      "typescript": "^5.8.3"
+   }
+}
