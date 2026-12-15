@@ -10,7 +10,9 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 
-const APP = fileURLToPath(new URL('..', import.meta.url));
+// Without a trailing separator: on Windows Playwright quotes this, and `\"` would escape the quote.
+// VI: Không có dấu phân cách ở cuối: trên Windows Playwright bọc nháy chuỗi này, và `\"` sẽ làm hỏng dấu nháy.
+const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const ELECTRON = createRequire(import.meta.url)('electron');
 
 const listen = async (server, port = 0) => {
@@ -250,15 +252,18 @@ test('closing hides the window and Flowie, the tray or a notification bring it b
 
 test('the unread count follows Flowie and nobody else', async () => {
    const count = (value) => page.evaluate((n) => window.flowieDesktop.setUnreadCount(n), value);
+   // Windows has no Dock number; the next test covers what it shows instead.
+   // VI: Windows không có số trên Dock; test kế tiếp kiểm tra phần thay thế.
+   const dock = (value) => (process.platform === 'win32' ? 0 : value);
    const shown = () =>
       app.evaluate(({ app }) => [app.getBadgeCount(), globalThis.tooltip.match(/\d+/)?.[0]]);
    await home();
    await count(3);
    await settle();
-   assert.deepEqual(await shown(), [3, '3']);
+   assert.deepEqual(await shown(), [dock(3), '3']);
    await count('many');
    await settle();
-   assert.deepEqual(await shown(), [3, '3']);
+   assert.deepEqual(await shown(), [dock(3), '3']);
 
    // A page outside Flowie has no bridge, so the message is sent for it.
    // VI: Trang ngoài Flowie không có bridge, nên test gửi hộ tin nhắn.
@@ -376,7 +381,7 @@ test('unsaved changes are asked about, and the window reopens where it was', asy
    // Browsers only honour beforeunload after the person has interacted with the page.
    // VI: Trình duyệt chỉ áp dụng beforeunload sau khi người dùng đã thao tác với trang.
    await page.mouse.click(5, 400);
-   const bounds = { x: 120, y: 90, width: 1000, height: 700 };
+   const bounds = { x: 120, y: 90, width: 800, height: 500 };
    const quit = (choice) =>
       app.evaluate(
          ({ app, BaseWindow, dialog }, { choice, bounds }) => {

@@ -1,0 +1,46 @@
+# Must equal APP_ID in src/main.ts, or Windows shows notifications under another name.
+# VI: Phải bằng APP_ID trong src/main.ts, nếu không Windows hiện thông báo dưới tên khác.
+appId: io.flowie.desktop
+productName: Flowie
+artifactName: Flowie-${version}-${os}-${arch}.${ext}
+directories:
+   output: release
+files:
+   - dist
+   - icons
+   - offline.html
+
+# Closes the ways of making the installed program run code that is not in its package.
+# VI: Đóng các cách khiến chương trình đã cài chạy mã không nằm trong gói của nó.
+electronFuses:
+   runAsNode: false
+   enableNodeOptionsEnvironmentVariable: false
+   enableNodeCliInspectArguments: false
+   enableEmbeddedAsarIntegrityValidation: true
+   onlyLoadAppFromAsar: true
+
+win:
+   icon: icons/icon.ico
+   target:
+      - target: nsis
+        arch: x64
+# Installs for the current person only, so no administrator rights are needed.
+# VI: Chỉ cài cho người đang dùng, nên không cần quyền quản trị.
+nsis:
+   include: installer.nsh
+   deleteAppDataOnUninstall: true
+
+mac:
+   icon: icons/icon.icns
+   category: public.app-category.productivity
+   # Ad-hoc: macOS shows no notifications for an unsigned app. Gatekeeper still warns until there is
+   # a Developer ID certificate; then remove this line and set up notarization.
+   # VI: Ký ad-hoc: macOS không hiện thông báo của app chưa ký. Gatekeeper vẫn cảnh báo cho tới khi có
+   # VI: chứng chỉ Developer ID; khi đó bỏ dòng này và cấu hình notarize.
+   identity: '-'
+   protocols:
+      name: Flowie
+      schemes: [flowie]
+   target:
+      - target: dmg
+        arch: arm64

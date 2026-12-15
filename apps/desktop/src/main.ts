@@ -322,9 +322,6 @@ if (app.requestSingleInstanceLock()) {
       session.defaultSession.on('will-download', (_event, _item, contents) =>
          closeEmptyWindow(contents)
       );
-      // `--` stops a crafted link from being read as an option on Windows.
-      // VI: `--` ngăn một link cố ý bị hiểu thành tuỳ chọn dòng lệnh trên Windows.
-      if (app.isPackaged) app.setAsDefaultProtocolClient('flowie', process.execPath, ['--']);
       Menu.setApplicationMenu(buildMenu());
       createTray();
       openMainWindow();

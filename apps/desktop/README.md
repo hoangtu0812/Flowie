@@ -29,3 +29,29 @@ FLOWIE_DESKTOP_URL=http://localhost:3000 pnpm --filter @flowie/desktop dev
 ```bash
 pnpm --filter @flowie/desktop test
 ```
+
+## Installers / Bộ cài
+
+Run the `desktop-installers` workflow by hand. It builds the Windows and macOS installers on clean
+machines, then installs, uses and removes each one. Download them from the finished run.
+
+VI: Chạy tay workflow `desktop-installers`. Workflow build bộ cài Windows và macOS trên máy sạch, rồi
+cài, dùng thử và gỡ từng bản. Tải bộ cài ở trang của lượt chạy đã xong.
+
+```bash
+gh workflow run desktop-installers.yml --ref main
+```
+
+They are not signed yet, for internal trials only. On Windows choose _More info → Run anyway_. On macOS
+open Flowie once, then allow it in _System Settings → Privacy & Security_.
+
+VI: Bộ cài chưa được ký, chỉ để thử nội bộ. Trên Windows chọn _More info → Run anyway_. Trên macOS mở
+Flowie một lần, rồi cho phép trong _System Settings → Privacy & Security_.
+
+To build for the computer you are on, into `apps/desktop/release`:
+
+VI: Build cho chính máy đang dùng, kết quả ở `apps/desktop/release`:
+
+```bash
+pnpm --filter @flowie/desktop run dist
+```
