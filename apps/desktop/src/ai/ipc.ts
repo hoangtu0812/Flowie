@@ -1,0 +1,133 @@
+// The AI Workspace channels, on the pane's own webContents.ipc so that no other page can call them, in
+// Orca's `<namespace>:<verb>` naming. Every request answers `{ value }` or `{ error }`.
+// VI: Các kênh của AI Workspace, gắn vào webContents.ipc của riêng pane nên không trang nào khác gọi được,
+// VI: đặt tên theo kiểu `<namespace>:<verb>` của Orca. Mỗi yêu cầu trả về `{ value }` hoặc `{ error }`.
+import { dialog, shell, type BaseWindow, type WebContents } from 'electron';
+import { detectAgents, startupCommand } from './agents';
+import { Problem } from './git';
+import type { Ptys } from './pty';
+import type { Store } from './store';
+import type { AgentId, CreateWorktreeRequest, Settings, WorkspaceSession } from './types';
+import type { Workspaces } from './workspaces';
+
+const AGENT_IDS = new Set(['claude', 'codex', 'antigravity']);
+
+export type Failure = { vi?: string; en?: string; detail?: string };
+
+async function attempt<T>(act: () => Promise<T> | T): Promise<{ value?: T; error?: Failure }> {
+   try {
+      return { value: await act() };
+   } catch (cause) {
+      if (cause instanceof Problem) return { error: { vi: cause.vi, en: cause.en } };
+      return { error: { detail: (cause as Error).message } };
+   }
+}
+
+const text = (value: unknown, most = 400) =>
+   typeof value === 'string' ? value.slice(0, most) : '';
+
+export function answerPane(
+   contents: WebContents,
+   window: () => BaseWindow,
+   {
+      workspaces,
+      store,
+      ptys,
+      close,
+   }: { workspaces: Workspaces; store: Store; ptys: Ptys; close: () => void }
+) {
+   const { ipc } = contents;
+   const handle = (channel: string, act: (...values: any[]) => unknown) =>
+      ipc.handle(channel, (_event, ...values) => attempt(async () => act(...values)));
+
+   handle('repos:list', () => workspaces.list());
+   handle('repos:pick', async () => {
+      const { filePaths } = await dialog.showOpenDialog(window(), {
+         properties: ['openDirectory'],
+      });
+      return filePaths[0] ? workspaces.addRepo(filePaths[0]) : undefined;
+   });
+   handle('repos:remove', (repoId) => workspaces.removeRepo(text(repoId)));
+   handle('repos:settle-found', (repoId, show) =>
+      workspaces.settleFound(text(repoId), show === true)
+   );
+
+   handle('worktrees:suggest-name', (repoId) => workspaces.suggestName(text(repoId)));
+   handle('worktrees:base-ref', (repoId) => workspaces.baseRefs(text(repoId)));
+   handle('worktrees:create', (request: CreateWorktreeRequest) =>
+      workspaces.create({
+         repoId: text(request?.repoId),
+         name: text(request?.name, 120) || undefined,
+         branch: text(request?.branch, 200) || undefined,
+         branchMode: request?.branchMode === 'existing' ? 'existing' : 'new',
+         baseRef: text(request?.baseRef, 200) || undefined,
+         agent: AGENT_IDS.has(request?.agent as string) ? request.agent : null,
+         prompt: text(request?.prompt, 20_000) || undefined,
+         parentWorktreeId: text(request?.parentWorktreeId) || undefined,
+      })
+   );
+   handle('worktrees:check-removal', (id) =>
+      workspaces.checkRemoval(text(id), ptys.running(text(id)).length)
+   );
+   handle('worktrees:remove', async (id, force) => {
+      await ptys.killWorktree(text(id));
+      return workspaces.remove(text(id), force === true);
+   });
+   handle('worktrees:update-meta', (id, change) => {
+      const allowed = ['displayName', 'isPinned', 'isUnread', 'lastActivityAt'] as const;
+      const clean = Object.fromEntries(
+         allowed.filter((key) => change && key in change).map((key) => [key, change[key]])
+      );
+      workspaces.updateMeta(text(id), clean);
+   });
+   // Only a worktree the app lists is opened, by its id. VI: Chỉ mở worktree app đang liệt kê, theo id.
+   handle('worktrees:open-folder', async (id) => {
+      const listed = (await workspaces.list()).flatMap(({ worktrees }) => worktrees);
+      const worktree = listed.find((one) => one.id === text(id));
+      if (!worktree) throw new Problem('Worktree này không còn nữa.', 'This worktree is gone.');
+      const failure = await shell.openPath(worktree.path);
+      if (failure) throw new Error(failure);
+   });
+
+   handle('agents:detect', detectAgents);
+   handle('agents:startup-command', (agent: AgentId, prompt) =>
+      AGENT_IDS.has(agent) ? startupCommand(agent, text(prompt, 20_000)) : undefined
+   );
+
+   handle('session:get', () => store.get().session);
+   // Sent, not asked: arrives in order before a quit, which writes the file (mayQuit flushes it).
+   // VI: Gửi chứ không hỏi: tới đúng thứ tự trước khi thoát, lúc đó file được ghi (mayQuit gọi flush).
+   ipc.on('session:set', (_event, session: WorkspaceSession) => {
+      if (session && typeof session === 'object')
+         store.update((state) => (state.session = session));
+   });
+   handle('settings:get', () => store.get().settings);
+   handle('settings:set', (change: Partial<Settings>) =>
+      store.update((state) => {
+         state.settings = { ...state.settings, ...change };
+      })
+   );
+
+   // A terminal starts in the folder of a worktree the app lists, never in a folder the pane names.
+   // VI: Terminal mở trong thư mục của worktree app đang liệt kê, không bao giờ ở thư mục pane tự nêu.
+   handle('pty:spawn', async (options) => {
+      const listed = (await workspaces.list()).flatMap(({ worktrees }) => worktrees);
+      const worktree = listed.find((one) => one.id === text(options?.worktreeId));
+      if (!worktree) throw new Problem('Worktree này không còn nữa.', 'This worktree is gone.');
+      workspaces.updateMeta(worktree.id, { lastActivityAt: Date.now() });
+      return ptys.spawn({
+         ptyId: text(options?.ptyId) || undefined,
+         worktreeId: worktree.id,
+         cwd: worktree.path,
+         paneKey: text(options?.paneKey),
+         cols: Number(options?.cols) || 80,
+         rows: Number(options?.rows) || 24,
+         command: text(options?.command, 20_000) || undefined,
+      });
+   });
+   ipc.on('pty:write', (_event, id, data) => ptys.write(text(id), data));
+   ipc.on('pty:resize', (_event, id, cols, rows) => ptys.resize(text(id), cols, rows));
+   ipc.on('pty:read', (_event, id, count) => ptys.read(text(id), count));
+   handle('pty:kill', (id) => ptys.kill(text(id)));
+   ipc.on('app:close', close);
+}

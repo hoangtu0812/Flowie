@@ -1,0 +1,319 @@
+// Repos and their worktrees, after Orca (src/main/ipc/repos, src/main/ipc/worktrees): adding a repo,
+// listing the worktrees git knows with the ones shown and hidden, creating and removing worktrees.
+// VI: Repo và worktree của nó, theo Orca: thêm repo, liệt kê worktree git biết cùng các worktree hiện và
+// VI: ẩn, tạo và xoá worktree.
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
+import {
+   addWorktree,
+   branchExists,
+   commonDir,
+   defaultBaseRef,
+   deleteBranchIfMerged,
+   isValidBranchName,
+   listWorktrees,
+   Problem,
+   removeWorktree,
+   repoRoot,
+   unsavedWork,
+   userName,
+} from './git';
+import { branchFor, sanitizeBranchName, sanitizeWorktreeName, suggestName } from './naming';
+import type { Store } from './store';
+import type {
+   CreateWorktreeRequest,
+   RemoveCheck,
+   Repo,
+   RepoListing,
+   Worktree,
+   WorktreeMeta,
+} from './types';
+
+const BADGES = ['#3b82f6', '#f59e0b', '#10b981', '#ec4899', '#8b5cf6', '#06b6d4', '#ef4444'];
+
+export const worktreeId = (repoId: string, path: string) => `${repoId}::${path}`;
+const samePath = (one: string, other: string) =>
+   resolve(one).toLowerCase() === resolve(other).toLowerCase();
+
+export class Workspaces {
+   constructor(private readonly store: Store) {}
+
+   repos() {
+      return this.store.get().repos;
+   }
+
+   repo(repoId: string) {
+      const found = this.repos().find(({ id }) => id === repoId);
+      if (!found) throw new Problem('Dự án này không còn nữa.', 'This project is gone.');
+      return found;
+   }
+
+   // A folder inside a repo, or a linked worktree of one, leads to that repo; the same repo is never
+   // added twice.
+   // VI: Thư mục con của repo, hay worktree liên kết của nó, đều dẫn về đúng repo đó; một repo không bao
+   // VI: giờ được thêm hai lần.
+   async addRepo(folder: string): Promise<Repo> {
+      let path = folder;
+      let kind: Repo['kind'] = 'folder';
+      try {
+         const common = await commonDir(folder);
+         path = basename(common) === '.git' ? dirname(common) : await repoRoot(folder);
+         kind = 'git';
+      } catch {
+         // Not git: Orca lets a plain folder be a project too. VI: Không phải git: Orca vẫn cho thư mục
+         // VI: thường làm dự án.
+      }
+      const known = this.repos().find((repo) => samePath(repo.path, path));
+      if (known) return known;
+      const repo: Repo = {
+         id: randomUUID(),
+         path: path.replaceAll('\\', '/'),
+         displayName: basename(path),
+         badgeColor: BADGES[this.repos().length % BADGES.length],
+         addedAt: Date.now(),
+         kind,
+      };
+      this.store.update((state) => state.repos.push(repo));
+      return repo;
+   }
+
+   removeRepo(repoId: string) {
+      this.store.update((state) => {
+         state.repos = state.repos.filter(({ id }) => id !== repoId);
+      });
+   }
+
+   private meta(id: string): WorktreeMeta {
+      return this.store.get().worktreeMeta[id] ?? {};
+   }
+
+   updateMeta(id: string, change: Partial<WorktreeMeta>) {
+      this.store.update((state) => {
+         state.worktreeMeta[id] = { ...state.worktreeMeta[id], ...change };
+      });
+   }
+
+   // The worktrees git lists, the shown ones first in Orca's rules: the main checkout, the ones this app
+   // made, and found ones the person chose to show. Found ones not yet seen make the hidden count.
+   // VI: Các worktree git liệt kê; được hiện theo quy tắc của Orca: bản checkout chính, worktree app này
+   // VI: tạo, và worktree tìm thấy mà người dùng chọn hiện. Worktree tìm thấy chưa xem được đếm là đang ẩn.
+   async list(): Promise<RepoListing[]> {
+      return Promise.all(
+         this.repos().map(async (repo) => {
+            if (repo.kind === 'folder') {
+               const id = worktreeId(repo.id, repo.path);
+               const main: Worktree = {
+                  ...this.meta(id),
+                  id,
+                  repoId: repo.id,
+                  path: repo.path,
+                  head: '',
+                  branch: '',
+                  isMainWorktree: true,
+                  name: repo.displayName,
+               };
+               return { repo, worktrees: existsSync(repo.path) ? [main] : [], hiddenCount: 0 };
+            }
+            try {
+               const found = (await listWorktrees(repo.path)).filter(({ isBare }) => !isBare);
+               const all = found.map((git): Worktree => {
+                  const id = worktreeId(repo.id, git.path);
+                  return {
+                     ...this.meta(id),
+                     ...git,
+                     id,
+                     repoId: repo.id,
+                     name: git.isMainWorktree ? repo.displayName : basename(git.path),
+                     parentWorktreeId: this.lineage()[id]?.parentWorktreeId,
+                  };
+               });
+               const imported = repo.importedWorktreePaths ?? [];
+               const shown = all.filter(
+                  (worktree) =>
+                     worktree.isMainWorktree ||
+                     worktree.flowieCreatedAt ||
+                     imported.some((path) => samePath(path, worktree.path))
+               );
+               const hidden = all.filter(
+                  (worktree) =>
+                     !shown.includes(worktree) &&
+                     !(repo.hiddenWorktreePaths ?? []).some((path) => samePath(path, worktree.path))
+               );
+               return {
+                  repo,
+                  worktrees: shown.filter(({ isArchived }) => !isArchived),
+                  hiddenCount: hidden.length,
+               };
+            } catch (error) {
+               return { repo, worktrees: [], hiddenCount: 0, error: (error as Error).message };
+            }
+         })
+      );
+   }
+
+   // "Show" imports every found worktree; "Keep hidden" stops counting them.
+   // VI: "Hiện" đưa mọi worktree tìm thấy vào danh sách; "Giữ ẩn" thì thôi không đếm chúng nữa.
+   async settleFound(repoId: string, show: boolean) {
+      const repo = this.repo(repoId);
+      const paths = (await listWorktrees(repo.path))
+         .filter(({ isMainWorktree, isBare }) => !isMainWorktree && !isBare)
+         .map(({ path }) => path);
+      this.store.update(() => {
+         if (show) repo.importedWorktreePaths = paths;
+         else repo.hiddenWorktreePaths = paths;
+      });
+   }
+
+   lineage() {
+      return this.store.get().worktreeLineageById;
+   }
+
+   children(id: string) {
+      return Object.values(this.lineage())
+         .filter(({ parentWorktreeId }) => parentWorktreeId === id)
+         .map(({ worktreeId: child }) => child);
+   }
+
+   async suggestName(repoId: string) {
+      const repo = this.repo(repoId);
+      const used = [
+         ...(this.store.get().retiredWorktreeNamesByRepo[repoId] ?? []),
+         ...(repo.kind === 'git' ? await listWorktrees(repo.path) : []).map(({ path }) =>
+            basename(path)
+         ),
+      ];
+      return suggestName(used);
+   }
+
+   async baseRefs(repoId: string) {
+      const repo = this.repo(repoId);
+      return { default: repo.worktreeBaseRef ?? (await defaultBaseRef(repo.path)) };
+   }
+
+   // Orca's creation: a safe name, a branch `<prefix>/<name>` (or one that exists), a folder
+   // `<workspaceDir>/<repo>/<name>`, `git worktree add`, then the meta that marks it as made here.
+   // VI: Cách Orca tạo: tên an toàn, nhánh `<tiền tố>/<tên>` (hoặc nhánh có sẵn), thư mục
+   // VI: `<workspaceDir>/<repo>/<tên>`, `git worktree add`, rồi meta đánh dấu do app này tạo.
+   async create(request: CreateWorktreeRequest): Promise<Worktree> {
+      const repo = this.repo(request.repoId);
+      if (repo.kind !== 'git') {
+         throw new Problem(
+            'Thư mục không phải git thì không tạo được worktree.',
+            'A folder that is not git cannot have worktrees.'
+         );
+      }
+      const { settings } = this.store.get();
+      const name = sanitizeWorktreeName(request.name ?? '') || (await this.suggestName(repo.id));
+      const existing = request.branchMode === 'existing';
+      let branch = request.branch ? sanitizeBranchName(request.branch) : '';
+      if (!branch) {
+         const prefix =
+            settings.branchPrefix === 'none'
+               ? ''
+               : settings.branchPrefix === 'custom'
+                 ? settings.branchPrefixCustom
+                 : await userName(repo.path);
+         branch = branchFor(name, prefix);
+      }
+      if (!(await isValidBranchName(branch))) {
+         throw new Problem(
+            `Tên nhánh không hợp lệ: ${branch}`,
+            `Not a valid branch name: ${branch}`
+         );
+      }
+      if (existing && !(await branchExists(repo.path, branch))) {
+         throw new Problem(`Chưa có nhánh ${branch}.`, `There is no branch ${branch}.`);
+      }
+      if (!existing) {
+         for (let tier = 2; await branchExists(repo.path, branch); tier += 1) {
+            branch = `${branch.replace(/-\d+$/, '')}-${tier}`;
+         }
+      }
+      const root = settings.nestWorkspaces
+         ? join(settings.workspaceDir, sanitizeWorktreeName(repo.displayName) || 'repo')
+         : settings.workspaceDir;
+      let path = join(root, name);
+      for (let tier = 2; existsSync(path); tier += 1) path = join(root, `${name}-${tier}`);
+      await mkdir(dirname(path), { recursive: true });
+      const base = request.baseRef?.trim() || (await this.baseRefs(repo.id)).default;
+      await addWorktree(repo.path, path, branch, { existing, base });
+
+      const created = (await listWorktrees(repo.path)).find((one) => samePath(one.path, path));
+      if (!created) throw new Error(`git did not list ${path}`);
+      const id = worktreeId(repo.id, created.path);
+      const now = Date.now();
+      this.store.update((state) => {
+         state.worktreeMeta[id] = {
+            flowieCreatedAt: now,
+            createdAt: now,
+            lastActivityAt: now,
+            baseRef: base,
+            createdWithAgent: request.agent ?? undefined,
+         };
+         if (request.parentWorktreeId) {
+            state.worktreeLineageById[id] = {
+               worktreeId: id,
+               parentWorktreeId: request.parentWorktreeId,
+               origin: 'manual',
+               createdAt: now,
+            };
+         }
+      });
+      return {
+         ...this.meta(id),
+         ...created,
+         id,
+         repoId: repo.id,
+         name: basename(created.path),
+      };
+   }
+
+   private async find(id: string) {
+      const [repoId] = id.split('::');
+      const repo = this.repo(repoId);
+      const path = id.slice(repoId.length + 2);
+      const found =
+         repo.kind === 'git'
+            ? (await listWorktrees(repo.path)).find((one) => samePath(one.path, path))
+            : undefined;
+      return { repo, path, found };
+   }
+
+   async checkRemoval(id: string, runningTerminals: number): Promise<RemoveCheck> {
+      const { path, found } = await this.find(id);
+      const { files, commits } = found ? await unsavedWork(path) : { files: 0, commits: 0 };
+      return {
+         dirtyFiles: files,
+         unpushedCommits: commits,
+         locked: !!found?.locked,
+         children: this.children(id),
+         runningTerminals,
+         isMainWorktree: !!found?.isMainWorktree,
+      };
+   }
+
+   // The main checkout never goes. Unmerged branches are kept and said so.
+   // VI: Bản checkout chính không bao giờ bị xoá. Nhánh chưa merge được giữ lại và báo ra.
+   async remove(id: string, force: boolean) {
+      const { repo, path, found } = await this.find(id);
+      if (found?.isMainWorktree) {
+         throw new Problem(
+            'Không xoá được worktree chính.',
+            'The main worktree cannot be removed.'
+         );
+      }
+      if (found) await removeWorktree(repo.path, path, force);
+      const branchKept = found?.branch
+         ? !(await deleteBranchIfMerged(repo.path, found.branch))
+         : false;
+      this.store.update((state) => {
+         delete state.worktreeMeta[id];
+         delete state.worktreeLineageById[id];
+         const retired = (state.retiredWorktreeNamesByRepo[repo.id] ??= []);
+         retired.push(basename(path));
+      });
+      return { branchKept: branchKept ? found!.branch : undefined };
+   }
+}

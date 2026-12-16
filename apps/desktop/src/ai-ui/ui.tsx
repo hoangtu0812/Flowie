@@ -1,0 +1,241 @@
+// Small building blocks in Orca's style: icon buttons, status glyphs, agent logos, menus and dialogs.
+// VI: Các khối nhỏ theo kiểu Orca: nút icon, dấu trạng thái, logo agent, menu và hộp thoại.
+import clsx from 'clsx';
+import { CircleCheck, CircleHelp } from 'lucide-react';
+import { useEffect, useRef, type ReactNode } from 'react';
+import type { AgentId, AgentState } from '../ai/types';
+import { AGENT_MARKS } from './agent-marks';
+
+export const cn = clsx;
+
+export function IconButton({
+   label,
+   onClick,
+   children,
+   active,
+   className,
+   disabled,
+}: {
+   label: string;
+   onClick?: () => void;
+   children: ReactNode;
+   active?: boolean;
+   className?: string;
+   disabled?: boolean;
+}) {
+   return (
+      <button
+         type="button"
+         title={label}
+         aria-label={label}
+         disabled={disabled}
+         onClick={onClick}
+         className={cn(
+            'inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground',
+            'hover:bg-foreground/8 hover:text-foreground disabled:opacity-40 [&_svg]:size-[15px]',
+            active && 'bg-foreground/10 text-foreground',
+            className
+         )}
+      >
+         {children}
+      </button>
+   );
+}
+
+// The agent's logo as its maker draws it; a plain terminal gets a terminal mark.
+// VI: Logo agent đúng như nhà sản xuất vẽ; terminal thường dùng dấu terminal.
+export function AgentLogo({ agent, className }: { agent?: AgentId; className?: string }) {
+   return (
+      <span
+         className={cn('inline-flex size-[15px] shrink-0 [&_svg]:size-full', className)}
+         dangerouslySetInnerHTML={{
+            __html: AGENT_MARKS[agent ?? 'terminal'] ?? AGENT_MARKS.terminal,
+         }}
+      />
+   );
+}
+
+// Orca's status glyphs: a yellow arc spinning while working, an orange question while it needs you, a
+// green check when done, a grey dot otherwise.
+// VI: Dấu trạng thái của Orca: vòng vàng xoay khi đang làm, dấu hỏi cam khi cần bạn, tích xanh khi xong,
+// VI: chấm xám trong các trường hợp khác.
+export function StatusGlyph({ state }: { state?: AgentState | 'inactive' }) {
+   if (state === 'working') {
+      return (
+         <span className="inline-flex size-3 shrink-0 items-center justify-center">
+            <span className="size-[9px] animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />
+         </span>
+      );
+   }
+   if (state === 'blocked' || state === 'waiting') {
+      return <CircleHelp className="size-3 shrink-0 text-agent-question" strokeWidth={2.4} />;
+   }
+   if (state === 'done')
+      return <CircleCheck className="size-3 shrink-0 text-agent-done" strokeWidth={2.2} />;
+   if (state === 'failed') {
+      return (
+         <span className="inline-flex size-3 shrink-0 items-center justify-center">
+            <span className="size-1.5 rounded-full bg-destructive" />
+         </span>
+      );
+   }
+   return (
+      <span className="inline-flex size-3 shrink-0 items-center justify-center">
+         <span
+            className={cn(
+               'size-[7px] rounded-full',
+               state === 'idle' ? 'bg-agent-done' : 'bg-muted-foreground/40'
+            )}
+         />
+      </span>
+   );
+}
+
+// A popover that closes on a click elsewhere or Escape. VI: Popover đóng khi bấm chỗ khác hoặc Escape.
+export function Popover({
+   open,
+   onClose,
+   className,
+   children,
+}: {
+   open: boolean;
+   onClose: () => void;
+   className?: string;
+   children: ReactNode;
+}) {
+   const box = useRef<HTMLDivElement>(null);
+   useEffect(() => {
+      if (!open) return;
+      const away = (event: MouseEvent) => {
+         if (!box.current?.contains(event.target as Node)) onClose();
+      };
+      const escape = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
+      const timer = setTimeout(() => addEventListener('mousedown', away));
+      addEventListener('keydown', escape);
+      return () => {
+         clearTimeout(timer);
+         removeEventListener('mousedown', away);
+         removeEventListener('keydown', escape);
+      };
+   }, [open, onClose]);
+   if (!open) return null;
+   return (
+      <div
+         ref={box}
+         className={cn(
+            'absolute z-40 min-w-56 rounded-lg border border-border bg-popover p-1 shadow-floating backdrop-blur-xl',
+            className
+         )}
+      >
+         {children}
+      </div>
+   );
+}
+
+export function MenuItem({
+   children,
+   onClick,
+   disabled,
+   hint,
+}: {
+   children: ReactNode;
+   onClick?: () => void;
+   disabled?: boolean;
+   hint?: ReactNode;
+}) {
+   return (
+      <button
+         type="button"
+         disabled={disabled}
+         onClick={onClick}
+         className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-foreground/8 disabled:opacity-45 disabled:hover:bg-transparent [&_svg]:size-[15px]"
+      >
+         {children}
+         {hint && <span className="ml-auto text-xs text-muted-foreground">{hint}</span>}
+      </button>
+   );
+}
+
+export const MenuLabel = ({ children }: { children: ReactNode }) => (
+   <div className="px-2 pt-1.5 pb-0.5 text-2xs text-muted-foreground">{children}</div>
+);
+
+export function Dialog({
+   open,
+   onClose,
+   children,
+   width = 'w-[540px]',
+}: {
+   open: boolean;
+   onClose: () => void;
+   children: ReactNode;
+   width?: string;
+}) {
+   useEffect(() => {
+      if (!open) return;
+      const escape = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
+      addEventListener('keydown', escape);
+      return () => removeEventListener('keydown', escape);
+   }, [open, onClose]);
+   if (!open) return null;
+   return (
+      <div
+         className="fixed inset-0 z-50 flex items-center justify-center bg-black/45"
+         onMouseDown={(event) => event.target === event.currentTarget && onClose()}
+      >
+         <div
+            role="dialog"
+            className={cn(
+               'flex max-h-[90vh] flex-col gap-4 overflow-auto rounded-xl border border-border bg-card p-6 shadow-floating',
+               width
+            )}
+         >
+            {children}
+         </div>
+      </div>
+   );
+}
+
+export function Button({
+   children,
+   onClick,
+   primary,
+   disabled,
+   type = 'button',
+   className,
+}: {
+   children: ReactNode;
+   onClick?: () => void;
+   primary?: boolean;
+   disabled?: boolean;
+   type?: 'button' | 'submit';
+   className?: string;
+}) {
+   return (
+      <button
+         type={type}
+         disabled={disabled}
+         onClick={onClick}
+         className={cn(
+            'inline-flex h-8 items-center justify-center gap-1.5 rounded-md px-3 text-[13px] font-medium disabled:opacity-50',
+            primary
+               ? 'bg-primary text-primary-foreground hover:bg-primary/90'
+               : 'border border-border hover:bg-foreground/6',
+            className
+         )}
+      >
+         {children}
+      </button>
+   );
+}
+
+// "49m", "3h", "now", as Orca's short time ago. VI: "49m", "3h", "now", như thời gian rút gọn của Orca.
+export function shortTimeAgo(at?: number) {
+   if (!at) return '';
+   const minutes = Math.floor((Date.now() - at) / 60_000);
+   if (minutes < 1) return 'now';
+   if (minutes < 60) return `${minutes}m`;
+   const hours = Math.floor(minutes / 60);
+   if (hours < 24) return `${hours}h`;
+   return `${Math.floor(hours / 24)}d`;
+}

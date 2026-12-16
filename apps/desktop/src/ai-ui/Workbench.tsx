@@ -1,0 +1,265 @@
+// The tab area of a worktree, as Orca's tab groups: a split tree of groups, each with a strip of pill
+// tabs (agent logo and state), a + menu and pane actions; an empty group shows a small launch card.
+// VI: Vùng tab của một worktree, như nhóm tab của Orca: cây chia khung các nhóm, mỗi nhóm có dải tab dạng
+// VI: viên thuốc (logo và trạng thái agent), menu + và thao tác khung; nhóm trống hiện thẻ mở nhỏ.
+import { Columns2, Ellipsis, Plus, Rows2, SquareTerminal, X } from 'lucide-react';
+import { useRef, useState } from 'react';
+import type { AgentId, LayoutNode, Tab, TabGroup } from '../ai/types';
+import {
+   activateTab,
+   AGENT_NAMES,
+   closeGroup,
+   closeTab,
+   newTab,
+   setRatio,
+   showProblem,
+   splitGroup,
+   useApp,
+   useSay,
+} from './store';
+import { cleanTitle, TerminalPane } from './TerminalPane';
+import { AgentLogo, cn, IconButton, MenuItem, MenuLabel, Popover, StatusGlyph } from './ui';
+
+const NO_TABS: Tab[] = [];
+
+export function Workbench({ worktreeId, visible }: { worktreeId: string; visible: boolean }) {
+   const layout = useApp((state) => state.layoutByWorktree[worktreeId]);
+   if (!layout) return null;
+   return (
+      <div className="absolute inset-0 flex" style={{ visibility: visible ? 'visible' : 'hidden' }}>
+         <Node worktreeId={worktreeId} node={layout} path="" />
+      </div>
+   );
+}
+
+function Node({ worktreeId, node, path }: { worktreeId: string; node: LayoutNode; path: string }) {
+   const box = useRef<HTMLDivElement>(null);
+   if (node.type === 'leaf') return <GroupPanel worktreeId={worktreeId} groupId={node.id} />;
+   const row = node.direction === 'horizontal';
+   const ratio = node.ratio ?? 0.5;
+   const drag = (event: React.PointerEvent) => {
+      const bounds = box.current!.getBoundingClientRect();
+      const move = (moved: PointerEvent) =>
+         setRatio(
+            worktreeId,
+            path,
+            row
+               ? (moved.clientX - bounds.left) / bounds.width
+               : (moved.clientY - bounds.top) / bounds.height
+         );
+      const up = () => {
+         removeEventListener('pointermove', move);
+         removeEventListener('pointerup', up);
+      };
+      addEventListener('pointermove', move);
+      addEventListener('pointerup', up);
+      event.preventDefault();
+   };
+   return (
+      <div ref={box} className={cn('flex min-h-0 min-w-0 flex-1', row ? 'flex-row' : 'flex-col')}>
+         <div className="flex min-h-0 min-w-0" style={{ flex: `${ratio} 1 0` }}>
+            <Node worktreeId={worktreeId} node={node.first} path={`${path}0`} />
+         </div>
+         {/* A 1px seam, wider to the mouse. VI: Đường ranh 1px, rộng hơn với chuột. */}
+         <div
+            onPointerDown={drag}
+            className={cn(
+               'relative z-10 shrink-0 bg-border after:absolute after:content-[""]',
+               row
+                  ? 'w-px cursor-col-resize after:inset-y-0 after:-inset-x-[7px]'
+                  : 'h-px cursor-row-resize after:inset-x-0 after:-inset-y-[7px]'
+            )}
+         />
+         <div className="flex min-h-0 min-w-0" style={{ flex: `${1 - ratio} 1 0` }}>
+            <Node worktreeId={worktreeId} node={node.second} path={`${path}1`} />
+         </div>
+      </div>
+   );
+}
+
+function GroupPanel({ worktreeId, groupId }: { worktreeId: string; groupId: string }) {
+   const say = useSay();
+   const group = useApp((state) =>
+      state.groupsByWorktree[worktreeId]?.find(({ id }) => id === groupId)
+   ) as TabGroup | undefined;
+   const tabs = useApp((state) => state.tabsByWorktree[worktreeId]) ?? NO_TABS;
+   const focused = useApp((state) => state.activeGroupIdByWorktree[worktreeId] === groupId);
+   const groupCount = useApp((state) => state.groupsByWorktree[worktreeId]?.length ?? 1);
+   const [menu, setMenu] = useState<'new' | 'pane' | null>(null);
+   if (!group) return null;
+   const mine = group.tabOrder
+      .map((id) => tabs.find((tab) => tab.id === id))
+      .filter(Boolean) as Tab[];
+   const start = (agent?: AgentId) => {
+      setMenu(null);
+      void newTab(worktreeId, { agent, groupId }).catch(showProblem);
+   };
+   return (
+      <section
+         className="flex min-h-0 min-w-0 flex-1 flex-col"
+         onPointerDown={() =>
+            !focused &&
+            useApp.setState((state) => ({
+               activeGroupIdByWorktree: { ...state.activeGroupIdByWorktree, [worktreeId]: groupId },
+            }))
+         }
+      >
+         <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border px-1.5">
+            <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
+               {mine.map((tab) => (
+                  <TabPill
+                     key={tab.id}
+                     tab={tab}
+                     active={group.activeTabId === tab.id}
+                     soft={!focused}
+                     onClick={() => activateTab(worktreeId, groupId, tab.id)}
+                  />
+               ))}
+            </div>
+            <div className="relative">
+               <IconButton
+                  label={say({ vi: 'Tab mới', en: 'New tab' })}
+                  onClick={() => setMenu('new')}
+               >
+                  <Plus />
+               </IconButton>
+               <Popover
+                  open={menu === 'new'}
+                  onClose={() => setMenu(null)}
+                  className="top-8 left-0 w-64"
+               >
+                  <NewMenu onPick={start} />
+               </Popover>
+            </div>
+            <div className="relative ml-auto">
+               <IconButton label="Pane actions" onClick={() => setMenu('pane')}>
+                  <Ellipsis />
+               </IconButton>
+               <Popover
+                  open={menu === 'pane'}
+                  onClose={() => setMenu(null)}
+                  className="top-8 right-0 w-52"
+               >
+                  <MenuItem
+                     onClick={() => {
+                        setMenu(null);
+                        splitGroup(worktreeId, groupId, 'horizontal');
+                     }}
+                  >
+                     <Columns2 />
+                     {say({ vi: 'Chia sang phải', en: 'Split right' })}
+                  </MenuItem>
+                  <MenuItem
+                     onClick={() => {
+                        setMenu(null);
+                        splitGroup(worktreeId, groupId, 'vertical');
+                     }}
+                  >
+                     <Rows2 />
+                     {say({ vi: 'Chia xuống dưới', en: 'Split down' })}
+                  </MenuItem>
+                  <MenuItem
+                     disabled={groupCount < 2}
+                     onClick={() => {
+                        setMenu(null);
+                        closeGroup(worktreeId, groupId);
+                     }}
+                  >
+                     <X />
+                     {say({ vi: 'Đóng khung', en: 'Close pane' })}
+                  </MenuItem>
+               </Popover>
+            </div>
+         </div>
+         <div className="relative min-h-0 flex-1">
+            {mine.map((tab) => (
+               <TerminalPane key={tab.id} tab={tab} visible={group.activeTabId === tab.id} />
+            ))}
+            {!mine.length && <PaneLanding onPick={start} />}
+         </div>
+      </section>
+   );
+}
+
+function TabPill({
+   tab,
+   active,
+   soft,
+   onClick,
+}: {
+   tab: Tab;
+   active: boolean;
+   soft: boolean;
+   onClick: () => void;
+}) {
+   const status = useApp((state) => state.agentStatus[`${tab.id}:main`]);
+   const title = (status && cleanTitle(status.title)) || tab.customLabel || tab.label;
+   return (
+      <div
+         onClick={onClick}
+         onAuxClick={(event) => event.button === 1 && closeTab(tab)}
+         className={cn(
+            'group/tab flex h-[26px] max-w-[220px] min-w-[88px] shrink-0 items-center gap-1.5 rounded-md pr-1 pl-2 text-[12.5px]',
+            active
+               ? cn('bg-pill-active text-foreground', soft && 'opacity-80')
+               : 'text-muted-foreground hover:bg-foreground/6'
+         )}
+      >
+         {(status || tab.launchAgent) && <StatusGlyph state={status?.state ?? 'idle'} />}
+         {tab.launchAgent ? (
+            <AgentLogo agent={tab.launchAgent} />
+         ) : (
+            <SquareTerminal className="size-[15px]" />
+         )}
+         <span className="min-w-0 flex-1 truncate">{title}</span>
+         <button
+            type="button"
+            aria-label="Close tab"
+            onClick={(event) => {
+               event.stopPropagation();
+               closeTab(tab);
+            }}
+            className="inline-flex size-4 items-center justify-center rounded-sm opacity-0 group-hover/tab:opacity-70 hover:bg-foreground/10"
+         >
+            <X className="size-3" />
+         </button>
+      </div>
+   );
+}
+
+function NewMenu({ onPick }: { onPick: (agent?: AgentId) => void }) {
+   const say = useSay();
+   const agents = useApp((state) => state.agents);
+   return (
+      <>
+         <MenuLabel>Agents</MenuLabel>
+         {agents.map(({ id, installed }) => (
+            <MenuItem
+               key={id}
+               disabled={!installed}
+               onClick={() => onPick(id)}
+               hint={!installed && say({ vi: 'chưa cài', en: 'not installed' })}
+            >
+               <AgentLogo agent={id} />
+               {say({ vi: `${AGENT_NAMES[id]} mới`, en: `New ${AGENT_NAMES[id]} agent` })}
+            </MenuItem>
+         ))}
+         <MenuLabel>{say({ vi: 'Mới', en: 'New' })}</MenuLabel>
+         <MenuItem onClick={() => onPick()}>
+            <SquareTerminal />
+            {say({ vi: 'Terminal mới', en: 'New Terminal' })}
+         </MenuItem>
+      </>
+   );
+}
+
+// Orca's empty pane: a centred card with the agents and a terminal. VI: Khung trống kiểu Orca.
+function PaneLanding({ onPick }: { onPick: (agent?: AgentId) => void }) {
+   return (
+      <div className="absolute inset-0 flex items-center justify-center">
+         <div className="w-[380px] rounded-xl border border-border p-1.5">
+            <NewMenu onPick={onPick} />
+         </div>
+      </div>
+   );
+}

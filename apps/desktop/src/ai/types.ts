@@ -1,0 +1,184 @@
+// The AI Workspace model, after Orca's (stablyai/orca, MIT): a Repo owns git worktrees; each worktree
+// has tab groups laid out as a split tree; a terminal tab runs a pty, and an agent runs in a terminal.
+// Shared by the main process and the interface, so it holds plain data only.
+// VI: Mô hình AI Workspace, theo Orca (stablyai/orca, MIT): một Repo có các git worktree; mỗi worktree có
+// VI: các nhóm tab xếp thành cây chia khung; tab terminal chạy một pty, và agent chạy trong terminal.
+// VI: Dùng chung cho tiến trình chính và giao diện, nên chỉ chứa dữ liệu thuần.
+
+export type Repo = {
+   id: string;
+   path: string;
+   displayName: string;
+   badgeColor: string;
+   addedAt: number;
+   kind: 'git' | 'folder';
+   // A base ref chosen for this repo; otherwise the detected default (origin/HEAD, main, master…).
+   // VI: Nhánh gốc chọn riêng cho repo; không có thì dùng nhánh mặc định dò được.
+   worktreeBaseRef?: string;
+   // Worktrees found on disk that the person chose to show. VI: Worktree tìm thấy mà người dùng chọn hiện.
+   importedWorktreePaths?: string[];
+   // Worktrees found on disk the person chose to keep hidden. VI: Worktree tìm thấy mà người dùng chọn ẩn.
+   hiddenWorktreePaths?: string[];
+};
+
+export type WorktreeMeta = {
+   displayName?: string;
+   isPinned?: boolean;
+   isArchived?: boolean;
+   isUnread?: boolean;
+   lastActivityAt?: number;
+   createdAt?: number;
+   createdWithAgent?: AgentId;
+   baseRef?: string;
+   // Set when this app made the worktree: it decides ownership and visibility.
+   // VI: Có khi app này tạo worktree: quyết định quyền sở hữu và việc hiện hay ẩn.
+   flowieCreatedAt?: number;
+};
+
+export type Worktree = WorktreeMeta & {
+   // `${repoId}::${path}` VI: `${repoId}::${path}`
+   id: string;
+   repoId: string;
+   path: string;
+   head: string;
+   // Short branch name, '' when detached. VI: Tên nhánh ngắn, rỗng khi detached.
+   branch: string;
+   isMainWorktree: boolean;
+   locked?: boolean;
+   prunable?: boolean;
+   name: string;
+   // From the lineage the app keeps; children are listed under their parent.
+   // VI: Từ quan hệ cha–con app lưu; worktree con được liệt kê dưới worktree cha.
+   parentWorktreeId?: string;
+};
+
+export type WorktreeLineage = {
+   worktreeId: string;
+   parentWorktreeId: string;
+   origin: 'manual' | 'orchestration' | 'cli';
+   createdAt: number;
+};
+
+// A repo as the interface lists it: the worktrees shown, and how many found ones are hidden.
+// VI: Một repo như giao diện liệt kê: các worktree được hiện, và số worktree tìm thấy đang ẩn.
+export type RepoListing = {
+   repo: Repo;
+   worktrees: Worktree[];
+   hiddenCount: number;
+   error?: string;
+};
+
+export type AgentId = 'claude' | 'codex' | 'antigravity';
+
+export type AgentInfo = {
+   id: AgentId;
+   name: string;
+   installed: boolean;
+   version?: string;
+};
+
+// The split tree of tab groups in one worktree, and of panes inside one terminal tab.
+// VI: Cây chia khung của các nhóm tab trong một worktree, và của các khung trong một tab terminal.
+export type LayoutNode =
+   | { type: 'leaf'; id: string }
+   | {
+        type: 'split';
+        direction: 'horizontal' | 'vertical';
+        first: LayoutNode;
+        second: LayoutNode;
+        ratio?: number;
+     };
+
+export type TabContent = 'terminal' | 'agent-session';
+
+export type Tab = {
+   id: string;
+   groupId: string;
+   worktreeId: string;
+   contentType: TabContent;
+   label: string;
+   customLabel: string | null;
+   // The agent started in this tab, shown before it reports anything. VI: Agent mở trong tab này.
+   launchAgent?: AgentId;
+   createdAt: number;
+};
+
+export type TabGroup = {
+   id: string;
+   worktreeId: string;
+   activeTabId: string | null;
+   tabOrder: string[];
+};
+
+// What a terminal tab runs when its pty first starts. VI: Lệnh tab terminal chạy khi pty khởi động lần đầu.
+export type PendingStartup = { command?: string; launchAgent?: AgentId };
+
+export type AgentState = 'working' | 'blocked' | 'waiting' | 'done' | 'failed' | 'idle';
+
+// One agent pane's state, by `${tabId}:${leafId}`. VI: Trạng thái một khung agent, theo `${tabId}:${leafId}`.
+export type AgentStatus = {
+   paneKey: string;
+   tabId: string;
+   worktreeId: string;
+   agent?: AgentId;
+   state: AgentState;
+   title: string;
+   stateStartedAt: number;
+   updatedAt: number;
+};
+
+export type WorkspaceSession = {
+   activeWorktreeId: string | null;
+   tabsByWorktree: Record<string, Tab[]>;
+   groupsByWorktree: Record<string, TabGroup[]>;
+   layoutByWorktree: Record<string, LayoutNode>;
+   activeGroupIdByWorktree: Record<string, string>;
+   pendingStartupByTabId: Record<string, PendingStartup>;
+   // The pty each terminal tab runs, to reattach after the interface reloads.
+   // VI: Pty mà mỗi tab terminal đang chạy, để gắn lại sau khi giao diện tải lại.
+   ptyIdByTabId: Record<string, string>;
+};
+
+export type Settings = {
+   workspaceDir: string;
+   nestWorkspaces: boolean;
+   branchPrefix: 'git-username' | 'custom' | 'none';
+   branchPrefixCustom: string;
+   defaultAgent: AgentId | null;
+};
+
+export type PersistedState = {
+   schemaVersion: 1;
+   repos: Repo[];
+   worktreeMeta: Record<string, WorktreeMeta>;
+   worktreeLineageById: Record<string, WorktreeLineage>;
+   retiredWorktreeNamesByRepo: Record<string, string[]>;
+   settings: Settings;
+   session: WorkspaceSession;
+};
+
+export type CreateWorktreeRequest = {
+   repoId: string;
+   name?: string;
+   branch?: string;
+   // 'new' makes a branch from the base; 'existing' checks out one that is there.
+   // VI: 'new' tạo nhánh mới từ nhánh gốc; 'existing' mở nhánh đã có.
+   branchMode?: 'new' | 'existing';
+   baseRef?: string;
+   agent?: AgentId | null;
+   prompt?: string;
+   parentWorktreeId?: string;
+};
+
+export type RemoveCheck = {
+   dirtyFiles: number;
+   unpushedCommits: number;
+   locked: boolean;
+   children: string[];
+   runningTerminals: number;
+   isMainWorktree: boolean;
+};
+
+// Words in both languages; the interface shows the one the person reads.
+// VI: Lời ở cả hai thứ tiếng; giao diện hiện thứ tiếng người dùng đọc.
+export type Words = { vi: string; en: string };

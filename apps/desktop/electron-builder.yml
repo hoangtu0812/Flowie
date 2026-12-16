@@ -10,7 +10,7 @@ files:
    - icons
    - offline.html
    - find.html
-   - workspace.html
+   - ai.html
    # Of node-pty, only the program for this system is needed: the rest is source code, debug symbols
    # and a console that Windows already has.
    # VI: Của node-pty chỉ cần phần chạy cho hệ điều hành này: còn lại là mã nguồn, ký hiệu gỡ lỗi và

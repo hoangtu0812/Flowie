@@ -1,0 +1,387 @@
+// The left sidebar, as Orca's: search and nav rows, then Projects with this computer, each project and
+// its worktree cards. A card shows its state, name and "primary", the branch, and one row per agent
+// (state, logo, what it is doing, time), with child worktrees under their parent.
+// VI: Sidebar trái, như của Orca: tìm và các dòng điều hướng, rồi Projects gồm máy này, từng dự án và thẻ
+// VI: worktree. Thẻ hiện trạng thái, tên và "primary", nhánh, và mỗi agent một dòng (trạng thái, logo, việc
+// VI: đang làm, thời gian), worktree con nằm dưới worktree cha.
+import {
+   ArrowLeft,
+   Bell,
+   CalendarClock,
+   Crosshair,
+   Ellipsis,
+   FolderGit2,
+   FolderOpen,
+   FolderPlus,
+   GitFork,
+   Globe,
+   Monitor,
+   PanelLeft,
+   Plus,
+   Search,
+   Settings,
+   Trash2,
+} from 'lucide-react';
+import { useState } from 'react';
+import type { AgentStatus, Repo, Worktree } from '../ai/types';
+import { api } from './api';
+import { refresh, selectWorktree, showProblem, useApp, useSay } from './store';
+import { cleanTitle } from './TerminalPane';
+import { AgentLogo, cn, IconButton, MenuItem, Popover, shortTimeAgo, StatusGlyph } from './ui';
+
+const URGENCY = ['blocked', 'waiting', 'working', 'failed', 'done', 'idle'] as const;
+
+export function Sidebar() {
+   const say = useSay();
+   const listings = useApp((state) => state.listings);
+   const statuses = useApp((state) => state.agentStatus);
+   const needs = Object.values(statuses).filter(
+      ({ state }) => state === 'blocked' || state === 'waiting'
+   ).length;
+   const addProject = async () => {
+      try {
+         if (await api.repos.pick()) await refresh();
+      } catch (cause) {
+         showProblem(cause);
+      }
+   };
+   return (
+      <aside className="flex w-[280px] shrink-0 flex-col bg-shell-frame">
+         <div className="flex h-9 shrink-0 items-center gap-1 pr-2 pl-3">
+            <button
+               type="button"
+               className="font-bold"
+               onClick={() => selectWorktree(null)}
+               title={say({ vi: 'Màn chào', en: 'Home' })}
+            >
+               Flowie
+            </button>
+            <IconButton
+               label={say({ vi: 'Ẩn sidebar (Ctrl+B)', en: 'Toggle sidebar (Ctrl+B)' })}
+               onClick={() => useApp.setState({ sidebarOpen: false })}
+            >
+               <PanelLeft />
+            </IconButton>
+            <span className="flex-1" />
+            <IconButton
+               label={say({
+                  vi: 'Về Flowie (phiên vẫn chạy)',
+                  en: 'Back to Flowie (sessions keep running)',
+               })}
+               onClick={() => api.app.close()}
+            >
+               <ArrowLeft />
+            </IconButton>
+         </div>
+         <nav className="flex flex-col gap-0.5 px-2 pt-1">
+            <NavRow icon={<Search />} muted>
+               <span className="flex-1">{say({ vi: 'Tìm', en: 'Search' })}</span>
+               <kbd className="font-mono text-2xs">Ctrl K</kbd>
+            </NavRow>
+            <NavRow icon={<Bell />}>
+               <span className="flex-1">Activity</span>
+               {!!needs && (
+                  <span className="rounded-full bg-agent-question/25 px-1.5 text-2xs">{needs}</span>
+               )}
+            </NavRow>
+            <NavRow icon={<CalendarClock />} disabled>
+               <span className="flex-1">Automations</span>
+               <span className="text-2xs text-muted-foreground">
+                  {say({ vi: 'sắp có', en: 'soon' })}
+               </span>
+            </NavRow>
+         </nav>
+         <div className="mt-2.5 mr-2 ml-2 flex h-7 items-center pl-2.5 text-xs text-muted-foreground">
+            <span className="flex-1">Projects</span>
+            <IconButton
+               label={say({ vi: 'Thêm dự án', en: 'Add project' })}
+               onClick={() => void addProject()}
+            >
+               <FolderPlus />
+            </IconButton>
+            <IconButton
+               label={say({ vi: 'Tạo worktree (Ctrl N)', en: 'New worktree (Ctrl N)' })}
+               onClick={() => useApp.setState({ create: { open: true } })}
+            >
+               <Plus />
+            </IconButton>
+         </div>
+         <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2 pl-2">
+            {!!listings.length && (
+               <div className="my-1 flex h-[30px] items-center gap-2 rounded-lg border border-border bg-foreground/4 px-2.5 font-semibold">
+                  <Monitor className="size-[15px]" />
+                  <span className="flex-1">{say({ vi: 'Máy này', en: 'This computer' })}</span>
+                  <span className="rounded-full bg-foreground/10 px-1.5 text-2xs font-medium text-muted-foreground">
+                     {listings.length}
+                  </span>
+               </div>
+            )}
+            {listings.map((listing) => (
+               <Project key={listing.repo.id} {...listing} />
+            ))}
+            {!listings.length && (
+               <button
+                  type="button"
+                  onClick={() => void addProject()}
+                  className="mt-2 w-full rounded-lg border border-dashed border-border p-3 text-left text-muted-foreground hover:bg-foreground/4"
+               >
+                  {say({ vi: 'Thêm một dự án để bắt đầu.', en: 'Add a project to get started.' })}
+               </button>
+            )}
+         </div>
+         <div className="flex shrink-0 items-center border-t border-border px-2 py-1.5">
+            <IconButton label="Settings" onClick={() => useApp.setState({ view: 'settings' })}>
+               <Settings />
+            </IconButton>
+            <span className="flex-1" />
+            <IconButton
+               label={say({ vi: 'Tới worktree đang mở', en: 'Reveal current' })}
+               onClick={() =>
+                  document
+                     .querySelector('[data-current=true]')
+                     ?.scrollIntoView({ block: 'nearest' })
+               }
+            >
+               <Crosshair />
+            </IconButton>
+         </div>
+      </aside>
+   );
+}
+
+function NavRow({
+   icon,
+   children,
+   muted,
+   disabled,
+}: {
+   icon: React.ReactNode;
+   children: React.ReactNode;
+   muted?: boolean;
+   disabled?: boolean;
+}) {
+   return (
+      <button
+         type="button"
+         disabled={disabled}
+         className={cn(
+            'flex h-[30px] items-center gap-2 rounded-md px-2.5 text-left [&_svg]:size-[15px]',
+            muted
+               ? 'bg-foreground/6 text-muted-foreground'
+               : 'text-foreground/85 hover:bg-foreground/6',
+            disabled && 'opacity-60 hover:bg-transparent'
+         )}
+      >
+         {icon}
+         {children}
+      </button>
+   );
+}
+
+function Project({
+   repo,
+   worktrees,
+   hiddenCount,
+   error,
+}: {
+   repo: Repo;
+   worktrees: Worktree[];
+   hiddenCount: number;
+   error?: string;
+}) {
+   const say = useSay();
+   const [menu, setMenu] = useState(false);
+   const children = (parent: string) => worktrees.filter((one) => parentOf(one) === parent);
+   const roots = worktrees
+      .filter((one) => !parentOf(one) || !worktrees.some(({ id }) => id === parentOf(one)))
+      .sort((one, other) => Number(other.isMainWorktree) - Number(one.isMainWorktree));
+   const settle = (show: boolean) =>
+      void api.repos.settleFound(repo.id, show).then(refresh, showProblem);
+   return (
+      <div className="mt-1">
+         <div className="group/project flex h-[30px] items-center gap-2 px-2.5 text-[13.5px] font-semibold">
+            {repo.kind === 'git' ? (
+               <Globe className="size-[15px]" style={{ color: repo.badgeColor }} />
+            ) : (
+               <FolderOpen className="size-[15px]" style={{ color: repo.badgeColor }} />
+            )}
+            <span className="min-w-0 flex-1 truncate">{repo.displayName}</span>
+            <span className="relative flex opacity-0 group-hover/project:opacity-100">
+               <IconButton
+                  label={say({ vi: 'Tạo worktree', en: 'New worktree' })}
+                  onClick={() => useApp.setState({ create: { open: true, repoId: repo.id } })}
+               >
+                  <Plus />
+               </IconButton>
+               <IconButton label="Project actions" onClick={() => setMenu(true)}>
+                  <Ellipsis />
+               </IconButton>
+               <Popover open={menu} onClose={() => setMenu(false)} className="top-7 right-0 w-56">
+                  <MenuItem
+                     onClick={() => {
+                        setMenu(false);
+                        void api.repos.remove(repo.id).then(refresh, showProblem);
+                     }}
+                  >
+                     <Trash2 />
+                     {say({ vi: 'Bỏ dự án khỏi danh sách', en: 'Remove project' })}
+                  </MenuItem>
+               </Popover>
+            </span>
+         </div>
+         {error && <p className="px-2.5 text-xs text-destructive">{error}</p>}
+         {roots.map((worktree) => (
+            <Card key={worktree.id} worktree={worktree} kids={children(worktree.id)} />
+         ))}
+         {hiddenCount > 0 && (
+            <div className="flex items-center gap-1 px-2.5 py-1 text-xs text-muted-foreground">
+               <span className="flex-1">
+                  {say({
+                     vi: `Đang ẩn ${hiddenCount} worktree tìm thấy`,
+                     en: `Hiding ${hiddenCount} discovered worktree${hiddenCount > 1 ? 's' : ''}`,
+                  })}
+               </span>
+               <button type="button" className="hover:text-foreground" onClick={() => settle(true)}>
+                  {say({ vi: 'Hiện', en: 'Show' })}
+               </button>
+               ·
+               <button
+                  type="button"
+                  className="hover:text-foreground"
+                  onClick={() => settle(false)}
+               >
+                  {say({ vi: 'Giữ ẩn', en: 'Keep hidden' })}
+               </button>
+            </div>
+         )}
+      </div>
+   );
+}
+
+const parentOf = (worktree: Worktree) => worktree.parentWorktreeId;
+
+function Card({ worktree, kids }: { worktree: Worktree; kids: Worktree[] }) {
+   const say = useSay();
+   const current = useApp((state) => state.activeWorktreeId === worktree.id);
+   const tabs = useApp((state) => state.tabsByWorktree[worktree.id]);
+   const statuses = useApp((state) => state.agentStatus);
+   const [open, setOpen] = useState(true);
+   const [menu, setMenu] = useState(false);
+   // Orca's inline agent rows: one per agent tab, with the state it last reported.
+   // VI: Dòng agent trong thẻ như Orca: mỗi tab agent một dòng, kèm trạng thái gần nhất nó báo.
+   const rows = (tabs ?? [])
+      .map((tab) => ({ tab, status: statuses[`${tab.id}:main`] as AgentStatus | undefined }))
+      .filter(({ tab, status }) => tab.launchAgent || status);
+   const state = URGENCY.find((one) => rows.some(({ status }) => status?.state === one));
+   return (
+      <div className="ml-1">
+         <div
+            data-current={current}
+            onClick={() => selectWorktree(worktree.id)}
+            className={cn(
+               'group/card relative my-0.5 rounded-[10px] border px-2 pt-1.5 pb-1',
+               current
+                  ? 'border-border bg-foreground/9'
+                  : 'border-transparent hover:bg-foreground/5'
+            )}
+         >
+            <div className="flex items-center gap-2 text-[13.5px]">
+               <StatusGlyph state={state ?? (tabs?.length ? 'idle' : undefined)} />
+               <span className="min-w-0 truncate">{worktree.displayName || worktree.name}</span>
+               {worktree.isMainWorktree && (
+                  <span className="shrink-0 rounded-[5px] bg-foreground/9 px-1.5 text-3xs text-muted-foreground">
+                     primary
+                  </span>
+               )}
+               {!!kids.length && (
+                  <button
+                     type="button"
+                     onClick={(event) => {
+                        event.stopPropagation();
+                        setOpen(!open);
+                     }}
+                     className="inline-flex h-[18px] shrink-0 items-center gap-1 rounded-[5px] border border-border px-1.5 text-2xs text-muted-foreground"
+                  >
+                     <GitFork className="size-3" />
+                     {say({ vi: `${kids.length} con`, en: `${kids.length} children` })}
+                  </button>
+               )}
+               <span className="relative ml-auto flex opacity-0 group-hover/card:opacity-100">
+                  <IconButton
+                     label="Worktree actions"
+                     className="size-5"
+                     onClick={() => setMenu(true)}
+                  >
+                     <Ellipsis />
+                  </IconButton>
+                  <Popover
+                     open={menu}
+                     onClose={() => setMenu(false)}
+                     className="top-6 right-0 w-56"
+                  >
+                     <MenuItem
+                        onClick={() => {
+                           setMenu(false);
+                           void api.worktrees.openFolder(worktree.id).catch(showProblem);
+                        }}
+                     >
+                        <FolderGit2 />
+                        {say({ vi: 'Mở thư mục', en: 'Open folder' })}
+                     </MenuItem>
+                     <MenuItem
+                        onClick={() => {
+                           setMenu(false);
+                           useApp.setState({
+                              create: {
+                                 open: true,
+                                 repoId: worktree.repoId,
+                                 parentWorktreeId: worktree.id,
+                              },
+                           });
+                        }}
+                     >
+                        <GitFork />
+                        {say({ vi: 'Tạo worktree con…', en: 'New child worktree…' })}
+                     </MenuItem>
+                     <MenuItem
+                        disabled={worktree.isMainWorktree}
+                        onClick={() => {
+                           setMenu(false);
+                           useApp.setState({ removing: worktree.id });
+                        }}
+                     >
+                        <Trash2 />
+                        {say({ vi: 'Xoá worktree…', en: 'Delete worktree…' })}
+                     </MenuItem>
+                  </Popover>
+               </span>
+            </div>
+            <div className="truncate pl-5 font-mono text-xs text-muted-foreground">
+               {worktree.branch || worktree.head.slice(0, 8) || ' '}
+            </div>
+            {rows.map(({ tab, status }) => (
+               <div
+                  key={tab.id}
+                  className="flex items-center gap-1.5 py-0.5 pl-5 text-xs text-foreground/85"
+               >
+                  <StatusGlyph state={status?.state ?? 'idle'} />
+                  <AgentLogo agent={tab.launchAgent} />
+                  <span className="min-w-0 flex-1 truncate">
+                     {(status && cleanTitle(status.title)) || tab.label}
+                  </span>
+                  <span className="w-7 shrink-0 text-right text-2xs text-muted-foreground">
+                     {shortTimeAgo(status?.stateStartedAt ?? tab.createdAt)}
+                  </span>
+               </div>
+            ))}
+         </div>
+         {open && !!kids.length && (
+            <div className="ml-3 border-l border-border pl-1">
+               {kids.map((kid) => (
+                  <Card key={kid.id} worktree={kid} kids={[]} />
+               ))}
+            </div>
+         )}
+      </div>
+   );
+}

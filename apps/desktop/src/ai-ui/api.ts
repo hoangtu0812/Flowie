@@ -1,0 +1,95 @@
+// The interface's only way to the main process: the channels of src/ai/ipc.ts. A request that fails
+// throws its Failure, so callers show it where it happened.
+// VI: Cách duy nhất giao diện nói chuyện với tiến trình chính: các kênh trong src/ai/ipc.ts. Yêu cầu thất
+// VI: bại thì ném ra Failure, để nơi gọi hiện lỗi ngay tại chỗ.
+import { ipcRenderer } from 'electron';
+import type {
+   AgentId,
+   AgentInfo,
+   CreateWorktreeRequest,
+   RemoveCheck,
+   Repo,
+   RepoListing,
+   Settings,
+   Worktree,
+   WorkspaceSession,
+} from '../ai/types';
+
+export type Failure = { vi?: string; en?: string; detail?: string };
+
+export class RequestFailed extends Error {
+   constructor(readonly failure: Failure) {
+      super(failure.en ?? failure.detail ?? 'Failed');
+   }
+}
+
+async function call<T>(channel: string, ...values: unknown[]): Promise<T> {
+   const { value, error } = (await ipcRenderer.invoke(channel, ...values)) as {
+      value?: T;
+      error?: Failure;
+   };
+   if (error) throw new RequestFailed(error);
+   return value as T;
+}
+
+export const api = {
+   repos: {
+      list: () => call<RepoListing[]>('repos:list'),
+      pick: () => call<Repo | undefined>('repos:pick'),
+      remove: (repoId: string) => call<void>('repos:remove', repoId),
+      settleFound: (repoId: string, show: boolean) =>
+         call<void>('repos:settle-found', repoId, show),
+   },
+   worktrees: {
+      suggestName: (repoId: string) => call<string>('worktrees:suggest-name', repoId),
+      baseRef: (repoId: string) => call<{ default: string }>('worktrees:base-ref', repoId),
+      create: (request: CreateWorktreeRequest) => call<Worktree>('worktrees:create', request),
+      checkRemoval: (id: string) => call<RemoveCheck>('worktrees:check-removal', id),
+      remove: (id: string, force: boolean) =>
+         call<{ branchKept?: string }>('worktrees:remove', id, force),
+      updateMeta: (id: string, change: Record<string, unknown>) =>
+         call<void>('worktrees:update-meta', id, change),
+      openFolder: (id: string) => call<void>('worktrees:open-folder', id),
+   },
+   agents: {
+      detect: () => call<AgentInfo[]>('agents:detect'),
+      startupCommand: (agent: AgentId, prompt?: string) =>
+         call<string>('agents:startup-command', agent, prompt),
+   },
+   session: {
+      get: () => call<WorkspaceSession>('session:get'),
+      set: (session: WorkspaceSession) => ipcRenderer.send('session:set', session),
+   },
+   settings: {
+      get: () => call<Settings>('settings:get'),
+      set: (change: Partial<Settings>) => call<void>('settings:set', change),
+   },
+   pty: {
+      spawn: (options: {
+         ptyId?: string;
+         worktreeId: string;
+         paneKey: string;
+         cols: number;
+         rows: number;
+         command?: string;
+      }) => call<{ id: string; replay: string; reattached: boolean }>('pty:spawn', options),
+      write: (id: string, data: string) => ipcRenderer.send('pty:write', id, data),
+      resize: (id: string, cols: number, rows: number) =>
+         ipcRenderer.send('pty:resize', id, cols, rows),
+      read: (id: string, count: number) => ipcRenderer.send('pty:read', id, count),
+      kill: (id: string) => call<void>('pty:kill', id),
+      onData: (listen: (id: string, data: string) => void) =>
+         ipcRenderer.on('ai:pty:data', (_event, id, data) => listen(id, data)),
+      onExit: (listen: (id: string, code: number) => void) =>
+         ipcRenderer.on('ai:pty:exit', (_event, id, code) => listen(id, code)),
+   },
+   app: {
+      close: () => ipcRenderer.send('app:close'),
+      terminalHasKeys: (value: boolean) => ipcRenderer.send('app:terminal-has-keys', value),
+      openLink: (url: string) => ipcRenderer.send('app:open-link', url),
+      on: (
+         channel: 'app:theme' | 'app:create-worktree' | 'app:show-worktree',
+         listen: (value: any) => void
+      ) => ipcRenderer.on(channel, (_event, value) => listen(value)),
+   },
+};
