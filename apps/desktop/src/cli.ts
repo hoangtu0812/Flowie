@@ -22,6 +22,7 @@ const USAGE = `flowie — Flowie orchestration
   flowie worktree list | show [<id>] | rm <id>
   flowie worktree create --name <name> [--parent current|<id>] [--no-parent] [--agent <agent> --prompt "<brief>"]
   flowie skills get orchestration
+  flowie pair devices | revoke <device-id>
 
 Add --json for machine-readable output.`;
 
@@ -64,6 +65,9 @@ export function commandOf(words: string[], options: Record<string, string | bool
             ...(options['no-parent'] ? { parent: 'none' } : {}),
          },
       };
+   }
+   if (first === 'pair' && (second === 'devices' || second === 'revoke')) {
+      return { command: `pair.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
    }
    if (first === 'skills' && second === 'get')
       return { command: 'skills.get', options: { name: rest[0] } };

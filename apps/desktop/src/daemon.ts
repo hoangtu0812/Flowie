@@ -20,13 +20,15 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Socket } from 'node:net';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { app } from 'electron';
 import { Chats } from './ai/chat';
 import { Problem } from './ai/git';
 import { Orchestration } from './ai/orchestration';
 import { Ptys } from './ai/pty';
-import type { AgentId, Settings } from './ai/types';
+import type { AgentId, Settings, Tab } from './ai/types';
+import type { OverviewTab, OverviewWorktree } from './mobile/protocol';
+import { MobileServer } from './mobile/server';
 
 export const PROTOCOL = 1;
 // Left with nothing running and nobody connected, the daemon waits this long before it ends.
@@ -123,8 +125,11 @@ export function runDaemon(home: string) {
    const everyone = (message: object) => {
       for (const client of watchers()) write(client, message);
    };
-   const event = (channel: string, ...values: unknown[]) =>
+   let mobile: MobileServer | undefined;
+   const event = (channel: string, ...values: unknown[]) => {
       everyone({ type: 'event', channel, values });
+      mobile?.event(channel, values);
+   };
 
    const state = (): DaemonState => ({ ptys: ptys.list(), working: chats.working() });
    const changed = () => {
@@ -214,12 +219,92 @@ export function runDaemon(home: string) {
       'chat.configure': (chatId, change) => chats.configure(chatId, change),
       'chat.forkCommand': (chatId) => chats.forkCommand(chatId),
       'chat.close': (chatId) => chats.close(chatId),
-      'orch.run': (command, options, caller) =>
-         orchestration.run(String(command), options ?? {}, caller ?? {}),
+      'orch.run': (command, options, caller) => {
+         // `flowie pair devices|revoke` manage the phones. VI: `flowie pair devices|revoke` quản lý điện thoại.
+         if (command === 'pair.devices') return mobile!.status().devices;
+         if (command === 'pair.revoke') return mobile!.revoke(String(options?.id ?? '')).devices;
+         return orchestration.run(String(command), options ?? {}, caller ?? {});
+      },
+      'mobile.status': () => mobile!.status(),
+      'mobile.enable': (on) => mobile!.enable(on === true),
+      'mobile.offer': (tailscale, lifetime) =>
+         mobile!.offer(
+            typeof tailscale === 'boolean' ? tailscale : undefined,
+            Number.isFinite(lifetime) ? Number(lifetime) : undefined
+         ),
+      'mobile.revoke': (deviceId) => mobile!.revoke(String(deviceId)),
       'orch.workers': () => orchestration.workers(),
       'orch.forgetWorktree': (worktreeId) => orchestration.forgetWorktree(worktreeId),
       state,
       'quit': () => void quit(),
+   };
+
+   // What a phone sees first: each worktree with open tabs, its chats and terminals and their state,
+   // read from what the app saved, so it works while the app is closed.
+   // VI: Điều điện thoại thấy đầu tiên: mỗi worktree có tab đang mở, các chat và terminal cùng trạng thái, đọc
+   // VI: từ những gì app đã lưu, nên vẫn chạy khi app đóng.
+   type Saved = {
+      repos?: { id: string; displayName: string }[];
+      session?: { tabsByWorktree?: Record<string, Tab[]>; ptyIdByTabId?: Record<string, string> };
+   };
+   const savedWorkspace = (): Saved => {
+      try {
+         return JSON.parse(readFileSync(join(home, 'ai-workspace.json'), 'utf8')) as Saved;
+      } catch {
+         return {};
+      }
+   };
+   const worktreePath = (worktreeId: string) => {
+      const repoId = worktreeId.split('::')[0];
+      const known = (savedWorkspace().repos ?? []).some(({ id }) => id === repoId);
+      if (!known || !worktreeId.includes('::')) {
+         throw new Problem('Không có worktree này.', 'There is no such worktree.');
+      }
+      return worktreeId.slice(repoId.length + 2);
+   };
+   const overview = (): OverviewWorktree[] => {
+      const saved = savedWorkspace();
+      const live = new Map(ptys.list().map((pty) => [pty.id, pty]));
+      const ptyIds = saved.session?.ptyIdByTabId ?? {};
+      return Object.entries(saved.session?.tabsByWorktree ?? {}).flatMap(([worktreeId, tabs]) => {
+         const repo = (saved.repos ?? []).find(({ id }) => id === worktreeId.split('::')[0]);
+         if (!repo) return [];
+         return [
+            {
+               id: worktreeId,
+               name: basename(worktreeId.slice(repo.id.length + 2)),
+               repo: repo.displayName,
+               tabs: tabs.flatMap((tab): OverviewTab[] => {
+                  const label = tab.customLabel || tab.label;
+                  if (tab.chatId) {
+                     const state = chats.stateOf(tab.chatId);
+                     return [
+                        {
+                           id: tab.id,
+                           kind: 'chat',
+                           label,
+                           agent: state?.agent ?? tab.launchAgent ?? 'claude',
+                           chatId: tab.chatId,
+                           status: state?.status ?? 'idle',
+                        },
+                     ];
+                  }
+                  if (tab.contentType !== 'terminal') return [];
+                  const ptyId = ptyIds[tab.id];
+                  return [
+                     {
+                        id: tab.id,
+                        kind: 'terminal',
+                        label,
+                        agent: tab.launchAgent,
+                        ptyId,
+                        status: ptyId && live.get(ptyId)?.alive ? 'running' : 'ended',
+                     },
+                  ];
+               }),
+            },
+         ];
+      });
    };
 
    // Stops every terminal and chat, then ends. VI: Dừng mọi terminal và chat, rồi kết thúc.
@@ -291,11 +376,14 @@ export function runDaemon(home: string) {
 
    function stayOrLeave() {
       clearTimeout(leaving);
+      // With mobile on, the daemon stays for the phone. VI: Bật mobile thì daemon ở lại cho điện thoại.
+      if (mobile?.status().enabled) return;
       const busy = ptys.list().some(({ alive }) => alive) || chats.working() > 0;
       if (!busy && !watchers().length) leaving = setTimeout(leave, LINGER);
    }
 
    function leave() {
+      mobile?.close();
       chats.closeAll();
       try {
          const file = JSON.parse(readFileSync(daemonFile(home), 'utf8')) as DaemonFile;
@@ -339,6 +427,21 @@ export function runDaemon(home: string) {
          if (!watchers().length) ptys.release();
          stayOrLeave();
       });
+   });
+
+   // A phone calls the app's chat and terminal methods, plus its own two.
+   // VI: Điện thoại gọi các method chat và terminal của app, cộng hai method riêng.
+   mobile = new MobileServer(home, {
+      call: async (method, args) => {
+         if (method === 'mobile.overview') return overview();
+         if (method === 'pty.history') return ptys.history(String(args[0]));
+         if (method === 'chat.open') {
+            const [chatId, worktreeId, agent] = args as [string, string, AgentId];
+            folders.set(worktreeId, worktreePath(worktreeId));
+            return chats.open(chatId, worktreeId, agent);
+         }
+         return methods[method](...args);
+      },
    });
 
    void app.whenReady().then(() => {

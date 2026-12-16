@@ -1,3 +1,6 @@
 packages:
    - apps/*
+   # The phone app has its own install (apps/mobile/pnpm-workspace.yaml).
+   # VI: App điện thoại cài riêng (apps/mobile/pnpm-workspace.yaml).
+   - '!apps/mobile'
    - packages/*

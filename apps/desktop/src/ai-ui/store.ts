@@ -46,6 +46,7 @@ type State = WorkspaceSession & {
    rightOpen: boolean;
    create: { open: boolean; repoId?: string; parentWorktreeId?: string };
    removing?: string;
+   mobileOpen?: boolean;
    problem?: Failure;
 };
 

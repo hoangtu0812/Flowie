@@ -18,7 +18,7 @@ import {
 } from './source';
 import { isChatAgent } from './chat';
 import type { Usage } from './usage';
-import type { PaneChats, Terminals } from '../daemon-link';
+import type { PaneChats, PaneMobile, Terminals } from '../daemon-link';
 import type { Store } from './store';
 import type {
    AgentId,
@@ -54,6 +54,7 @@ export function answerPane(
       ptys,
       chats,
       usage,
+      mobile,
       close,
    }: {
       workspaces: Workspaces;
@@ -61,6 +62,7 @@ export function answerPane(
       ptys: Terminals;
       chats: PaneChats;
       usage: Usage;
+      mobile: PaneMobile;
       close: () => void;
    }
 ) {
@@ -253,6 +255,11 @@ export function answerPane(
       })
    );
    handle('chat:fork', (chatId) => chats.forkCommand(text(chatId, 64)));
+   // Phones: the daemon pairs them; the pane only asks. VI: Điện thoại: daemon ghép đôi; pane chỉ hỏi.
+   handle('mobile:status', () => mobile.status());
+   handle('mobile:enable', (on) => mobile.enable(on === true));
+   handle('mobile:offer', (tailscale) => mobile.offer(tailscale === true ? true : tailscale === false ? false : undefined));
+   handle('mobile:revoke', (deviceId) => mobile.revoke(text(deviceId, 64)));
    // Plan usage starts being read when the pane first asks for it. VI: Usage bắt đầu được đọc khi pane hỏi lần đầu.
    let usageStarted = false;
    handle('usage:get', () => {

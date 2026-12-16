@@ -6,6 +6,7 @@ import { ipcRenderer } from 'electron';
 import type {
    AgentAccount,
    AgentId,
+   MobileStatus,
    ProviderUsage,
    AgentInfo,
    ChatAnswer,
@@ -71,6 +72,13 @@ export const api = {
    session: {
       get: () => call<WorkspaceSession>('session:get'),
       set: (session: WorkspaceSession) => ipcRenderer.send('session:set', session),
+   },
+   mobile: {
+      status: () => call<MobileStatus>('mobile:status'),
+      enable: (on: boolean) => call<MobileStatus>('mobile:enable', on),
+      offer: (tailscale?: boolean) =>
+         call<{ url: string; qr: string; expires: number }>('mobile:offer', tailscale),
+      revoke: (deviceId: string) => call<MobileStatus>('mobile:revoke', deviceId),
    },
    usage: {
       get: () => call<ProviderUsage[]>('usage:get'),

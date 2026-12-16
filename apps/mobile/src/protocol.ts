@@ -1,0 +1,194 @@
+// The Flowie mobile protocol, shared word for word by the desktop and the phone app (a test keeps
+// apps/mobile/src/protocol.ts identical). After Orca's paired E2EE, a phone is paired by a QR code
+// and every frame after the handshake is end-to-end encrypted:
+//
+// - The pairing code `flowie://pair?code=<base64url JSON>` carries the desktop's addresses, its static
+//   X25519 public key (which the phone pins) and a one-time ticket that ends after ten minutes.
+// - Each connection: the phone sends `hello` with its static and an ephemeral public key and a nonce;
+//   the desktop answers `challenge` with its ephemeral key and nonce. Both derive two keys with
+//   HKDF-SHA256 from the static–static and ephemeral–ephemeral X25519 secrets, salted by both nonces:
+//   one per direction. Only the holders of both static private keys can derive them, and each
+//   connection's keys are new.
+// - Frames are AES-256-GCM with the frame number as the nonce, which must go up by one each time: a
+//   replayed, reordered or altered frame ends the connection.
+// - The phone's first sealed frame is `auth`, with the ticket when it is being paired.
+//
+// VI: Giao thức mobile của Flowie, desktop và app điện thoại dùng y hệt nhau (một test giữ cho
+// VI: apps/mobile/src/protocol.ts giống hệt). Theo E2EE ghép đôi của Orca, điện thoại được ghép đôi bằng mã
+// VI: QR và mọi khung tin sau bước bắt tay đều được mã hoá đầu cuối:
+// VI: - Mã ghép đôi `flowie://pair?code=<base64url JSON>` chứa địa chỉ desktop, khoá công khai X25519 tĩnh của
+// VI:   desktop (điện thoại ghim lại) và một vé dùng một lần, hết hạn sau mười phút.
+// VI: - Mỗi kết nối: điện thoại gửi `hello` với khoá công khai tĩnh, khoá tạm thời và một nonce; desktop đáp
+// VI:   `challenge` với khoá tạm thời và nonce của nó. Hai bên dẫn xuất hai khoá bằng HKDF-SHA256 từ bí mật X25519
+// VI:   tĩnh–tĩnh và tạm thời–tạm thời, muối là hai nonce: mỗi chiều một khoá. Chỉ ai giữ cả hai khoá riêng tĩnh
+// VI:   mới dẫn xuất được, và mỗi kết nối có khoá mới.
+// VI: - Khung tin dùng AES-256-GCM với số thứ tự làm nonce, phải tăng đúng một mỗi lần: khung bị phát lại, đảo
+// VI:   thứ tự hay sửa đổi sẽ cắt kết nối.
+// VI: - Khung mã hoá đầu tiên của điện thoại là `auth`, kèm vé khi đang ghép đôi.
+import { gcm } from '@noble/ciphers/aes';
+import { x25519 } from '@noble/curves/ed25519';
+import { hkdf } from '@noble/hashes/hkdf';
+import { sha256 } from '@noble/hashes/sha2';
+
+export const PROTOCOL_VERSION = 1;
+export const PAIRING_LIFETIME = 10 * 60_000;
+// The most one frame may carry, so a peer cannot fill the memory. VI: Tối đa một khung được mang.
+export const MOST_FRAME = 8 * 1024 * 1024;
+
+export type PairingOffer = {
+   v: number;
+   name: string;
+   endpoints: string[];
+   key: string;
+   ticket: string;
+   expires: number;
+};
+
+export type KeyPair = { secret: Uint8Array; public: Uint8Array };
+
+// What `mobile.overview` returns: worktrees with their open chats and terminals.
+// VI: Kết quả của `mobile.overview`: các worktree cùng chat và terminal đang mở.
+export type OverviewTab = {
+   id: string;
+   kind: 'chat' | 'terminal';
+   label: string;
+   agent?: string;
+   chatId?: string;
+   ptyId?: string;
+   status: string;
+};
+export type OverviewWorktree = { id: string; name: string; repo: string; tabs: OverviewTab[] };
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+// Base64 without Buffer, which React Native lacks. VI: Base64 không dùng Buffer, thứ React Native không có.
+const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+export function toBase64(bytes: Uint8Array) {
+   let text = '';
+   for (let at = 0; at < bytes.length; at += 3) {
+      const [a, b = 0, c = 0] = [bytes[at], bytes[at + 1], bytes[at + 2]];
+      const word = (a << 16) | (b << 8) | c;
+      text += ALPHABET[(word >> 18) & 63] + ALPHABET[(word >> 12) & 63];
+      text += at + 1 < bytes.length ? ALPHABET[(word >> 6) & 63] : '=';
+      text += at + 2 < bytes.length ? ALPHABET[word & 63] : '=';
+   }
+   return text;
+}
+
+export function fromBase64(text: string) {
+   const clean = text.replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '');
+   if (!/^[A-Za-z0-9+/]*$/.test(clean) || clean.length % 4 === 1) {
+      throw new Error('Not base64.');
+   }
+   const bytes = new Uint8Array(Math.floor((clean.length * 3) / 4));
+   let bits = 0;
+   let value = 0;
+   let at = 0;
+   for (const char of clean) {
+      value = (value << 6) | ALPHABET.indexOf(char);
+      bits += 6;
+      if (bits >= 8) {
+         bits -= 8;
+         bytes[at++] = (value >> bits) & 255;
+      }
+   }
+   return bytes;
+}
+
+const toBase64Url = (bytes: Uint8Array) =>
+   toBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+export function newKeyPair(): KeyPair {
+   const secret = x25519.utils.randomSecretKey();
+   return { secret, public: x25519.getPublicKey(secret) };
+}
+
+export function encodeOffer(offer: PairingOffer) {
+   return `flowie://pair?code=${toBase64Url(encoder.encode(JSON.stringify(offer)))}`;
+}
+
+// Reads a pairing code, refusing anything but this exact shape. VI: Đọc mã ghép đôi, từ chối mọi dạng khác.
+export function decodeOffer(text: string): PairingOffer {
+   const code = /^flowie:\/\/pair\?code=([A-Za-z0-9_-]{20,4000})$/.exec(text.trim())?.[1];
+   if (!code) throw new Error('This is not a Flowie pairing code.');
+   const offer = JSON.parse(decoder.decode(fromBase64(code))) as PairingOffer;
+   if (
+      offer.v !== PROTOCOL_VERSION ||
+      typeof offer.key !== 'string' ||
+      typeof offer.ticket !== 'string' ||
+      !Array.isArray(offer.endpoints) ||
+      !offer.endpoints.every((one) => typeof one === 'string' && /^wss?:\/\//.test(one)) ||
+      typeof offer.expires !== 'number'
+   ) {
+      throw new Error('This pairing code is not one this app understands.');
+   }
+   if (offer.expires < Date.now()) throw new Error('This pairing code has expired.');
+   return offer;
+}
+
+export type Keys = { send: Uint8Array; receive: Uint8Array };
+
+// The two directional keys of one connection. VI: Hai khoá theo chiều của một kết nối.
+export function deriveKeys(args: {
+   side: 'phone' | 'desktop';
+   ourStatic: Uint8Array;
+   theirStatic: Uint8Array;
+   ourEphemeral: Uint8Array;
+   theirEphemeral: Uint8Array;
+   phoneNonce: Uint8Array;
+   desktopNonce: Uint8Array;
+}): Keys {
+   const statics = x25519.getSharedSecret(args.ourStatic, args.theirStatic);
+   const ephemerals = x25519.getSharedSecret(args.ourEphemeral, args.theirEphemeral);
+   const material = new Uint8Array([...statics, ...ephemerals]);
+   const salt = new Uint8Array([...args.phoneNonce, ...args.desktopNonce]);
+   const out = hkdf(sha256, material, salt, encoder.encode('flowie-mobile-v1'), 64);
+   const phoneToDesktop = out.slice(0, 32);
+   const desktopToPhone = out.slice(32, 64);
+   return args.side === 'phone'
+      ? { send: phoneToDesktop, receive: desktopToPhone }
+      : { send: desktopToPhone, receive: phoneToDesktop };
+}
+
+const nonceOf = (count: number) => {
+   const nonce = new Uint8Array(12);
+   new DataView(nonce.buffer).setUint32(8, count >>> 0);
+   new DataView(nonce.buffer).setUint32(4, Math.floor(count / 2 ** 32));
+   return nonce;
+};
+
+// One direction of a connection: seals or opens frames in order. VI: Một chiều của kết nối: niêm hoặc mở khung theo thứ tự.
+export class Channel {
+   private sent = 0;
+   private received = 0;
+
+   constructor(private readonly keys: Keys) {}
+
+   seal(message: unknown) {
+      const count = this.sent++;
+      const sealed = gcm(this.keys.send, nonceOf(count)).encrypt(
+         encoder.encode(JSON.stringify(message))
+      );
+      return JSON.stringify({ t: 'x', n: count, c: toBase64(sealed) });
+   }
+
+   // Throws on a frame out of order or altered; the caller ends the connection.
+   // VI: Ném lỗi khi khung sai thứ tự hay bị sửa; nơi gọi sẽ cắt kết nối.
+   open(frame: string): unknown {
+      if (frame.length > MOST_FRAME) throw new Error('Frame too large.');
+      const parsed = JSON.parse(frame) as { t?: string; n?: number; c?: string };
+      if (parsed.t !== 'x' || parsed.n !== this.received || typeof parsed.c !== 'string') {
+         throw new Error('Frame out of order.');
+      }
+      const plain = gcm(this.keys.receive, nonceOf(this.received)).decrypt(fromBase64(parsed.c));
+      this.received += 1;
+      return JSON.parse(decoder.decode(plain));
+   }
+}
+
+export const randomBytes = (length: number) => {
+   const bytes = new Uint8Array(length);
+   globalThis.crypto.getRandomValues(bytes);
+   return bytes;
+};

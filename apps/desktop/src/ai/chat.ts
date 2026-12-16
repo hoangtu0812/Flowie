@@ -293,6 +293,11 @@ export class Chats {
       this.add(this.chat(chatId), card);
    }
 
+   // The live state of an open chat. VI: Trạng thái hiện tại của một chat đang mở.
+   stateOf(chatId: string) {
+      return this.all.get(chatId)?.state;
+   }
+
    agentOf(chatId: string) {
       return this.all.get(chatId)?.state.agent;
    }
