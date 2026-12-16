@@ -99,7 +99,7 @@ test('Codex’s notify ends the turn and gives the thread id', () => {
 });
 
 test('typed commands get Flowie’s hooks; a session resumes only with a safe id', () => {
-   const files = { claudeSettings: 'C:\\Users\\A B\\hooks\\claude-settings.json', script: 'C:/Users/A B/cli.js' };
+   const files = { claudeSettings: 'C:\\Users\\A B\\hooks\\claude-settings.json', notify: ['node', 'C:/Users/A B/cli.js', 'hook', 'codex'] };
    assert.equal(withHooks('claude', files), 'claude --settings "C:/Users/A B/hooks/claude-settings.json"');
    assert.equal(
       withHooks('claude --resume abc123 --fork-session', files),

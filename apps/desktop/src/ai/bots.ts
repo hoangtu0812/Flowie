@@ -86,10 +86,14 @@ export const lookSchedule = (look: Bot['look']): Schedule => ({
 
 // Look around may read and suggest, nothing else, as Orca's bot-look-around-policy.ts: reading tools,
 // read-only commands of flowie, git and gh, and `flowie bot suggest`. A command that chains another or
-// writes to a file is refused whatever it starts with.
+// writes to a file is refused whatever it starts with, and git and gh are checked argument by argument
+// (listing branches and remotes only, no --output, one GET for `gh api`, no other host). Fetching or
+// searching the web is not offered: a URL or a query can carry what was read out of the computer.
 // VI: Look around chỉ được đọc và gợi ý, như bot-look-around-policy.ts của Orca: tool đọc, lệnh chỉ đọc của
-// VI: flowie, git và gh, và `flowie bot suggest`. Lệnh nối thêm lệnh khác hay ghi ra file bị từ chối dù bắt đầu bằng gì.
-const READ_TOOLS = new Set(['Read', 'Glob', 'Grep', 'LS', 'WebFetch', 'WebSearch', 'TodoWrite']);
+// VI: flowie, git và gh, và `flowie bot suggest`. Lệnh nối thêm lệnh khác hay ghi ra file bị từ chối dù bắt đầu bằng
+// VI: gì, và git, gh được xét từng tham số (chỉ liệt kê nhánh và remote, không --output, `gh api` chỉ một GET, không
+// VI: host khác). Không có tải hay tìm trên web: URL hay câu tìm kiếm có thể mang những gì đã đọc ra khỏi máy.
+const READ_TOOLS = new Set(['Read', 'Glob', 'Grep', 'LS', 'TodoWrite']);
 const READ_COMMANDS = [
    /^flowie bot (suggest|list|chats)\b/,
    /^flowie bot item (list|show)\b/,
@@ -114,13 +118,82 @@ function unquoted(command: string) {
    return quote ? `${out}"` : out;
 }
 
+// The command's words with their quotes taken off. VI: Các từ của lệnh, đã bỏ dấu nháy.
+export function wordsOf(command: string) {
+   const words: string[] = [];
+   let word = '';
+   let quote = '';
+   let started = false;
+   for (const char of command) {
+      if (quote) {
+         if (char === quote) quote = '';
+         else word += char;
+      } else if (char === '"' || char === "'") {
+         quote = char;
+         started = true;
+      } else if (/\s/.test(char)) {
+         if (started || word) words.push(word);
+         word = '';
+         started = false;
+      } else word += char;
+   }
+   if (started || word) words.push(word);
+   return words;
+}
+
+const BRANCH_LISTING = new Set([
+   '-a', '--all', '-r', '--remotes', '-v', '-vv', '--verbose', '-l', '--list', '--show-current',
+   '--no-color', '--color', '--column', '--no-column', '-i', '--ignore-case', '--omit-empty',
+]);
+const BRANCH_VALUES = new Set(['--contains', '--no-contains', '--merged', '--no-merged', '--points-at', '--sort', '--format']);
+
+// git: reading subcommands, with `branch` and `remote` kept to listing. VI: git: lệnh con chỉ đọc, `branch` và `remote` chỉ liệt kê.
+function gitReads(args: string[]) {
+   const [sub, ...rest] = args;
+   if (rest.some((arg) => /^--(output|ext-diff|textconv|exec|upload-pack|receive-pack)\b/.test(arg))) return false;
+   if (['status', 'log', 'diff', 'show', 'rev-parse', 'blame'].includes(sub)) return true;
+   if (sub === 'branch') {
+      let listing = false;
+      for (let at = 0; at < rest.length; at += 1) {
+         const arg = rest[at];
+         const [flag] = arg.split('=');
+         if (BRANCH_LISTING.has(arg)) listing ||= arg === '-l' || arg === '--list';
+         else if (BRANCH_VALUES.has(flag)) at += arg.includes('=') ? 0 : 1;
+         // A pattern is fine after --list; any other word names a branch to make. VI: Mẫu tên được phép sau --list; từ khác là tên nhánh sẽ tạo.
+         else if (!(listing && !arg.startsWith('-'))) return false;
+      }
+      return true;
+   }
+   if (sub === 'remote') {
+      const plain = rest.filter((arg) => arg !== '-v' && arg !== '--verbose');
+      if (!plain.length) return true;
+      return (plain[0] === 'show' || plain[0] === 'get-url') && plain.slice(1).every((arg) => !arg.startsWith('-') || ['-n', '--all', '--push'].includes(arg));
+   }
+   return false;
+}
+
+// gh: one GET for `gh api`, nothing sent to another host or read from a file. VI: gh: `gh api` chỉ một GET, không gửi tới host khác hay đọc từ file.
+function ghReads(args: string[]) {
+   if (args.some((arg) => /^--hostname\b|^--input\b/.test(arg))) return false;
+   if (args[0] !== 'api') return true;
+   const methods = args.flatMap((arg, at) =>
+      arg === '-X' || arg === '--method' ? [args[at + 1] ?? ''] : /^(-X|--method=)(.+)/.exec(arg)?.slice(2, 3) ?? []
+   );
+   if (methods.length !== 1 || methods[0].toUpperCase() !== 'GET') return false;
+   return !args.some((arg, at) => (args[at - 1] === '-F' || args[at - 1] === '--field' || /^(-F|--field=)/.test(arg)) && arg.includes('=@'));
+}
+
 export function lookGuard(toolName: string, input: Record<string, unknown>): true | string {
    if (READ_TOOLS.has(toolName)) return true;
    if (toolName !== 'Bash') return LOOK_REFUSAL;
    const command = String(input.command ?? '').trim();
    const bare = unquoted(command);
    if (/[;&|<>`\n]|\$\(/.test(bare)) return LOOK_REFUSAL;
-   return READ_COMMANDS.some((pattern) => pattern.test(command)) ? true : LOOK_REFUSAL;
+   if (!READ_COMMANDS.some((pattern) => pattern.test(command))) return LOOK_REFUSAL;
+   const [program, ...args] = wordsOf(command);
+   if (program === 'git' && !gitReads(args)) return LOOK_REFUSAL;
+   if (program === 'gh' && !ghReads(args)) return LOOK_REFUSAL;
+   return true;
 }
 
 export class Bots {
@@ -254,6 +327,7 @@ export class Bots {
          '',
          '## Tools',
          'Run these with the `flowie` command:',
+         '- Text with quotes, `%` or `!` goes safest from a file: write it, then pass `--<option>-file <path>`, e.g. `--comment-file note.txt`.',
          '- Track a deliverable or decision your owner cares about: `flowie bot item add --title "<title>" --done-means "<when it is done>" [--description "<details>"] [--status planned|in-progress]`',
          '- Update it: `flowie bot item set <n> [--status planned|in-progress|waiting|needs-you] [--comment "<text>"] [--note "<what will wake you>"] [--ask "<question?>" --option "<label>" ... --recommended <n>]`',
          '- Close it: `flowie bot item done <n> [--note "<result>"]`, or `flowie bot item cancel <n> --reason "<why>"`',

@@ -116,6 +116,7 @@ function connect(pairing: Pairing, ticket?: string): Promise<Outcome> {
          set((now) => ({ status: { ...now.status, [pairing.id]: status } }));
          if (status === 'online') {
             refresh(pairing.id, 0);
+            sendWatch(pairing.id);
             set((now) => ({
                hosts: now.hosts.map((one) => (one.id === pairing.id ? { ...one, lastSeen: Date.now() } : one)),
             }));
@@ -201,6 +202,36 @@ export function call<T = unknown>(hostId: string, method: string, ...args: unkno
    if (!link) return Promise.reject(new Error('Not paired.'));
    return link.call<T>(method, ...args);
 }
+
+// The terminals and chats each computer's screens look at; the computer sends their streams only to
+// a phone that looks, and is told again after every reconnect.
+// VI: Các terminal và chat mà màn hình của từng máy đang xem; máy tính chỉ gửi luồng dữ liệu của chúng cho điện thoại
+// VI: đang xem, và được báo lại sau mỗi lần kết nối lại.
+const watching = new Map<string, Map<string, number>>();
+
+function sendWatch(hostId: string) {
+   const keys = [...(watching.get(hostId)?.keys() ?? [])];
+   const ids = (kind: string) => keys.filter((key) => key.startsWith(`${kind}:`)).map((key) => key.slice(kind.length + 1));
+   void call(hostId, 'mobile.watch', { ptys: ids('pty'), chats: ids('chat') }).catch(() => {});
+}
+
+export function watch(hostId: string, kind: 'pty' | 'chat', id: string) {
+   const key = `${kind}:${id}`;
+   const all = watching.get(hostId) ?? new Map<string, number>();
+   watching.set(hostId, all);
+   all.set(key, (all.get(key) ?? 0) + 1);
+   sendWatch(hostId);
+   return () => {
+      const left = (all.get(key) ?? 1) - 1;
+      if (left > 0) all.set(key, left);
+      else all.delete(key);
+      sendWatch(hostId);
+   };
+}
+
+// Whether the computer skipped part of a stream while the phone was behind. VI: Máy tính có bỏ qua một phần luồng khi điện thoại tụt lại không.
+export const resynced = (channel: string, values: unknown[], key: string) =>
+   channel === 'mobile:resync' && Array.isArray(values[0]) && (values[0] as unknown[]).includes(key);
 
 export function listen(hostId: string, handler: (channel: string, values: unknown[]) => void) {
    const all = listeners.get(hostId) ?? new Set();

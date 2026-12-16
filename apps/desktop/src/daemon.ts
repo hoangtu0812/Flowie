@@ -8,22 +8,29 @@
 // VI: tiến trình riêng (terminal.js).
 //
 // Clients speak NDJSON over a named pipe (Windows) or a Unix socket (macOS), never over the network.
-// The first line must be {"type":"hello","token":…} with the token in daemon.json, a file only the
-// person can read; anything else closes the connection. The pipe's name is random too, so another
-// account on the computer cannot open it first. After that a client calls methods from a fixed list
-// ({"type":"call","id","method","args"} → "result" or "error") and hears every event.
+// The first line must be {"type":"hello","token":…}; the token says who the client is, never the client:
+// - the app's key, which the app makes, hands over in FLOWIE_DAEMON_KEY when it starts the daemon and
+//   keeps sealed with safeStorage. The daemon drops it from its environment at once, so no terminal,
+//   chat or agent inherits it. The app calls every method and hears every event.
+// - the CLI token in daemon.json, which every agent can read through FLOWIE_HOME. It runs `orch.run`
+//   and nothing else, so an agent cannot answer its own permission requests or widen its own access.
+// Anything else closes the connection. The pipe's name is random too, so another account on the
+// computer cannot open it first.
 // VI: Client nói chuyện bằng NDJSON qua named pipe (Windows) hoặc Unix socket (macOS), không bao giờ qua mạng.
-// VI: Dòng đầu tiên phải là {"type":"hello","token":…} với token trong daemon.json, file chỉ người dùng đọc
-// VI: được; gửi gì khác là bị cắt kết nối. Tên pipe cũng ngẫu nhiên, nên tài khoản khác trên máy không thể
-// VI: mở trước. Sau đó client gọi các method trong một danh sách cố định ({"type":"call","id","method","args"}
-// VI: → "result" hoặc "error") và nghe mọi sự kiện.
+// VI: Dòng đầu tiên phải là {"type":"hello","token":…}; token cho biết client là ai, client không tự khai:
+// VI: - khoá của app: app tạo, trao qua FLOWIE_DAEMON_KEY khi mở daemon và giữ dạng niêm bằng safeStorage. Daemon
+// VI:   xoá nó khỏi môi trường ngay, nên không terminal, chat hay agent nào thừa hưởng. App gọi được mọi method và
+// VI:   nghe mọi sự kiện.
+// VI: - token CLI trong daemon.json, mọi agent đọc được qua FLOWIE_HOME. Nó chỉ chạy `orch.run`, nên agent không
+// VI:   thể tự duyệt yêu cầu cấp quyền của mình hay tự nới quyền.
+// VI: Gửi gì khác là bị cắt kết nối. Tên pipe cũng ngẫu nhiên, nên tài khoản khác trên máy không thể mở trước.
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Socket } from 'node:net';
 import { hostname } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, delimiter, join } from 'node:path';
 import { spawn } from 'node:child_process';
-import { app, Notification } from 'electron';
+import { app, Notification, safeStorage } from 'electron';
 import { Notices, NOTICES, type NoticeSettings, type Place } from './ai/notices';
 import { Chats } from './ai/chat';
 import { Problem } from './ai/git';
@@ -44,7 +51,8 @@ import { MobileServer } from './mobile/server';
 import { Bots } from './ai/bots';
 import type { ChatRecord } from './ai/types';
 
-export const PROTOCOL = 1;
+// 2: the app and the CLI have tokens of their own. VI: 2: app và CLI có token riêng.
+export const PROTOCOL = 2;
 // Left with nothing running and nobody connected, the daemon waits this long before it ends.
 // VI: Khi không còn gì chạy và không ai kết nối, daemon chờ chừng này rồi mới thoát.
 const LINGER = 5_000;
@@ -79,16 +87,41 @@ const ORCHESTRATION: Settings['orchestration'] = {
 // installed app cli.js sits outside the archive, where Node can read it.
 // VI: Lệnh `flowie` agent chạy: một shim cạnh daemon mở cli.js bằng Node. Trong bản cài, cli.js nằm ngoài
 // VI: gói nén để Node đọc được.
+// What runs cli.js: Node when the person has it, which starts fastest, or else Flowie itself with
+// --flowie-cli (entry.ts), so `flowie`, the agent hooks and Codex's notify work on a computer without
+// Node. FLOWIE_CLI_RUNTIME=app chooses Flowie (tests do).
+// VI: Thứ chạy cli.js: Node nếu người dùng có, mở nhanh nhất, không thì chính Flowie với --flowie-cli (entry.ts),
+// VI: nên `flowie`, hook của agent và notify của Codex chạy được trên máy không có Node. FLOWIE_CLI_RUNTIME=app chọn
+// VI: Flowie (test làm vậy).
+export function cliRuntime(cli: string) {
+   const windows = process.platform === 'win32';
+   const node = (process.env.PATH ?? '')
+      .split(delimiter)
+      .some((folder) => folder && existsSync(join(folder, windows ? 'node.exe' : 'node')));
+   if (node && process.env.FLOWIE_CLI_RUNTIME !== 'app') return ['node', cli];
+   return [process.execPath, ...(app.isPackaged ? [] : [app.getAppPath()]), '--flowie-cli', '--'];
+}
+
 function writeShims(home: string) {
    const bin = join(home, 'bin');
    const cli = join(__dirname, 'cli.js').replace(/app\.asar([\\/])/, 'app.asar.unpacked$1');
+   const runtime = cliRuntime(cli);
+   const quoted = runtime.map((part) => (/^[\w.-]+$/.test(part) ? part : `"${part}"`)).join(' ');
    mkdirSync(bin, { recursive: true });
-   writeFileSync(join(bin, 'flowie.cmd'), `@node "${cli}" %*\r\n`);
-   writeFileSync(join(bin, 'flowie'), `#!/bin/sh\nexec node "${cli}" "$@"\n`, { mode: 0o755 });
-   return { bin, cli };
+   writeFileSync(join(bin, 'flowie.cmd'), `@${quoted} %*\r\n`);
+   writeFileSync(join(bin, 'flowie'), `#!/bin/sh\nexec ${quoted} "$@"\n`, { mode: 0o755 });
+   return { bin, cli, runtime };
 }
 
 export function runDaemon(home: string) {
+   // The app's key, taken out of the environment before anything starts a child.
+   // VI: Khoá của app, lấy ra khỏi môi trường trước khi bất cứ thứ gì mở tiến trình con.
+   const appKey = process.env.FLOWIE_DAEMON_KEY ?? '';
+   delete process.env.FLOWIE_DAEMON_KEY;
+   if (appKey.length < 32) {
+      app.exit(1);
+      return;
+   }
    const clients = new Set<Client>();
    const token = randomBytes(32).toString('hex');
    const windows = process.platform === 'win32';
@@ -105,7 +138,7 @@ export function runDaemon(home: string) {
    >();
    let nextAsk = 1;
    const shims = writeShims(home);
-   const hookFiles = writeHookFiles(home, shims.cli);
+   const hookFiles = writeHookFiles(home, shims.runtime);
    // Orchestration settings are the app's; the daemon reads them as saved.
    // VI: Cài đặt điều phối là của app; daemon đọc theo bản đã lưu.
    const orchestrationSettings = (): Settings['orchestration'] => {
@@ -660,22 +693,19 @@ export function runDaemon(home: string) {
    function heard(client: Client, message: Record<string, unknown>) {
       if (!client.ok) {
          const given = Buffer.from(typeof message.token === 'string' ? message.token : '');
-         const wanted = Buffer.from(token);
-         if (
-            message.type !== 'hello' ||
-            given.length !== wanted.length ||
-            !timingSafeEqual(given, wanted)
-         ) {
-            return client.socket.destroy();
-         }
+         const same = (wanted: string) =>
+            given.length === Buffer.byteLength(wanted) && timingSafeEqual(given, Buffer.from(wanted));
+         const role = message.type !== 'hello' ? undefined : same(appKey) ? 'app' : same(token) ? 'cli' : undefined;
+         if (!role) return client.socket.destroy();
          client.ok = true;
-         client.role = message.role === 'cli' ? 'cli' : 'app';
+         client.role = role;
          clearTimeout(leaving);
+         // The CLI is not told what runs. VI: CLI không được biết những gì đang chạy.
          return write(client, {
             type: 'welcome',
             version: app.getVersion(),
             protocol: PROTOCOL,
-            state: state(),
+            ...(role === 'app' ? { state: state() } : {}),
          });
       }
       if (message.type === 'call') void call(client, message);
@@ -753,7 +783,7 @@ export function runDaemon(home: string) {
 
    // A phone calls the app's chat and terminal methods, plus its own two.
    // VI: Điện thoại gọi các method chat và terminal của app, cộng hai method riêng.
-   mobile = new MobileServer(home, {
+   const startMobile = () => new MobileServer(home, {
       call: async (method, args) => {
          if (method === 'mobile.overview') return overview();
          if (method === 'mobile.home') return homeView();
@@ -769,9 +799,15 @@ export function runDaemon(home: string) {
          }
          return methods[method](...args);
       },
+   }, {
+      // The private key is sealed with the system's keychain. VI: Khoá riêng được niêm bằng kho khoá của hệ thống.
+      seal: (text) => (safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(text).toString('base64') : undefined),
+      open: (sealed) => safeStorage.decryptString(Buffer.from(sealed, 'base64')),
    });
 
    void app.whenReady().then(() => {
+      // safeStorage works once the app is ready. VI: safeStorage dùng được khi app đã sẵn sàng.
+      mobile = startMobile();
       // Windows names the notifications after the app's id. VI: Windows đặt tên thông báo theo id của app.
       app.setAppUserModelId('io.flowie.desktop');
       notices.needs(needs());

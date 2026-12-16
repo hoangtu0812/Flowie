@@ -35,7 +35,8 @@ Bots (inside a bot's chat):
   flowie automations create --name "<name>" --prompt "<what to do>" (--every hourly|daily|weekdays|weekly [--time HH:MM] [--day 0-6] | --cron "<m h dom mon dow>" | --once --at <ISO time>) [--runs-in new|home]
   flowie automations list | show <id> | edit <id> [...] | remove <id> | run <id> | runs <id>
 
-Add --json for machine-readable output.`;
+Add --json for machine-readable output. Text with quotes, % or ! goes safest from a file:
+--<option>-file <path>, for example --comment-file note.txt or --prompt-file task.md.`;
 
 // "--name x" and "--name=x" become options; other words are positional. VI: "--name x" và "--name=x" thành tuỳ chọn.
 export function parse(argv: string[]) {
@@ -200,9 +201,30 @@ async function hook(agent: string, given?: string) {
    }
 }
 
-async function main() {
-   if (process.argv[2] === 'hook') return hook(process.argv[3] ?? '', process.argv[4]);
-   const { words, options } = parse(process.argv.slice(2));
+// `--<name>-file <path>` gives an option's text from a UTF-8 file, so quotes, `%` and `!` reach Flowie
+// untouched even through cmd.exe (flowie.cmd). VI: `--<tên>-file <đường dẫn>` lấy chữ của tuỳ chọn từ file UTF-8,
+// VI: nên dấu nháy, `%` và `!` tới Flowie nguyên vẹn kể cả khi qua cmd.exe (flowie.cmd).
+export function withFiles(options: Record<string, string | boolean | string[]>) {
+   const given = { ...options };
+   for (const [key, value] of Object.entries(options)) {
+      if (!key.endsWith('-file') || typeof value !== 'string') continue;
+      delete given[key];
+      given[key.slice(0, -5)] = readFileSync(value, 'utf8').replace(/\r?\n$/, '');
+   }
+   return given;
+}
+
+export async function run(argv: string[]) {
+   if (argv[0] === 'hook') return hook(argv[1] ?? '', argv[2]);
+   const parsed = parse(argv);
+   const words = parsed.words;
+   let options: Record<string, string | boolean | string[]>;
+   try {
+      options = withFiles(parsed.options);
+   } catch (cause) {
+      console.error(`flowie: cannot read ${(cause as Error).message}`);
+      process.exit(2);
+   }
    const wanted = commandOf(words, options);
    if (!wanted || options.help) {
       console.log(USAGE);
@@ -260,4 +282,4 @@ async function main() {
    });
 }
 
-if (require.main === module) void main();
+if (require.main === module) void run(process.argv.slice(2));

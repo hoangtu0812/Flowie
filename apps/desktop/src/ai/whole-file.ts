@@ -9,7 +9,7 @@ import { renameSync, writeFileSync } from 'node:fs';
 
 const pause = new Int32Array(new SharedArrayBuffer(4));
 
-export function writeWhole(file: string, text: string) {
+export function writeWhole(file: string, text: string | Uint8Array) {
    const temporary = `${file}.tmp`;
    writeFileSync(temporary, text);
    for (let turn = 0; turn < 6; turn += 1) {
