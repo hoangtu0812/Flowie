@@ -16,6 +16,7 @@ import {
    ShieldCheck,
    ShieldX,
    X,
+   Sparkles,
 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { AgentState, ChatRecord, ChatState, Tab } from '../../ai/types';
@@ -306,8 +307,8 @@ function TurnView({
    // Orchestration cards never fold away: they say who started or answered whom.
    // VI: Thẻ điều phối không bao giờ bị gấp: chúng cho biết ai đã mở hay trả lời ai.
    const before = end ? work.slice(0, answerFrom) : [];
-   const cards = before.filter((record) => record.kind === 'orchestration');
-   const folded = before.filter((record) => record.kind !== 'orchestration');
+   const cards = before.filter((record) => record.kind === 'orchestration' || record.kind === 'bot');
+   const folded = before.filter((record) => record.kind !== 'orchestration' && record.kind !== 'bot');
    const shown = end ? work.slice(answerFrom) : work;
    return (
       <>
@@ -410,6 +411,19 @@ function Item({ record, root }: { record: ChatRecord; root?: string }) {
       }
       case 'orchestration':
          return <OrchestrationCard record={record} />;
+      case 'bot':
+         return (
+            <div className="flex items-center gap-2 text-[13px] text-muted-foreground" data-bot-note={record.event}>
+               <Sparkles className="size-[15px]" />
+               <span className="min-w-0 truncate">
+                  {record.event === 'automation'
+                     ? `Automation · ${record.text}`
+                     : record.event === 'answer'
+                       ? `You: ${record.text}`
+                       : record.text}
+               </span>
+            </div>
+         );
       case 'switch':
          return (
             <div className="flex items-center gap-2 text-[12.5px] text-muted-foreground">

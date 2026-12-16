@@ -311,6 +311,16 @@ export type ChatRecord =
         at: number;
         worktreeId?: string;
         chatId?: string;
+     }
+   // A bot's note in its chat: it was created, an automation or Look around started this run, or its
+   // owner answered an item. VI: Ghi chú của bot trong chat: bot vừa được tạo, automation hay Look around mở
+   // VI: lượt này, hoặc chủ bot trả lời một item.
+   | {
+        kind: 'bot';
+        id: string;
+        event: 'created' | 'automation' | 'look' | 'tidy' | 'answer' | 'check';
+        text: string;
+        at: number;
      };
 
 export type ChatState = {

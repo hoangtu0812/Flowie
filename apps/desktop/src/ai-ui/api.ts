@@ -25,6 +25,8 @@ import type {
    SourceStatus,
 } from '../ai/types';
 
+import type { AutomationRun, AutomationView, Bot, BotChat, BotView } from '../ai/bot-types';
+
 export type Failure = { vi?: string; en?: string; detail?: string };
 
 export class RequestFailed extends Error {
@@ -72,6 +74,35 @@ export const api = {
    session: {
       get: () => call<WorkspaceSession>('session:get'),
       set: (session: WorkspaceSession) => ipcRenderer.send('session:set', session),
+   },
+   // Bots and their automations, run by the daemon. VI: Bot và automation của chúng, do daemon chạy.
+   bots: {
+      list: () => call<BotView[]>('bots:call', 'bots.list'),
+      create: (options: { name: string; agent?: AgentId; purpose?: string }) =>
+         call<Bot>('bots:call', 'bots.create', options),
+      update: (botId: string, change: Record<string, unknown>) =>
+         call<Bot>('bots:call', 'bots.update', botId, change),
+      remove: (botId: string) => call<void>('bots:call', 'bots.remove', botId),
+      newChat: (botId: string, title?: string) => call<BotChat>('bots:call', 'bots.newChat', botId, title),
+      closeChat: (botId: string, chatId: string) => call<void>('bots:call', 'bots.closeChat', botId, chatId),
+      answer: (botId: string, number: number, text: string) =>
+         call<void>('bots:call', 'bots.answer', botId, number, text),
+      startSuggestion: (id: string) =>
+         call<{ ask: string; chatId: string }>('bots:call', 'bots.startSuggestion', id),
+      dismissSuggestion: (id: string) => call<void>('bots:call', 'bots.dismissSuggestion', id),
+      lookNow: (botId: string) => call<string>('bots:call', 'bots.lookNow', botId),
+      tidyNow: (botId: string) => call<string>('bots:call', 'bots.tidyNow', botId),
+      undoMemory: (botId: string, changeId: string) => call<void>('bots:call', 'bots.undoMemory', botId, changeId),
+      onChanged: (listen: () => void) => ipcRenderer.on('ai:bots:changed', () => listen()),
+   },
+   automations: {
+      list: () => call<AutomationView[]>('bots:call', 'automations.list'),
+      create: (botId: string, options: Record<string, unknown>) =>
+         call<AutomationView>('bots:call', 'automations.create', botId, options),
+      update: (id: string, change: Record<string, unknown>) =>
+         call<AutomationView>('bots:call', 'automations.update', id, change),
+      remove: (id: string) => call<void>('bots:call', 'automations.remove', id),
+      run: (id: string) => call<AutomationRun>('bots:call', 'automations.run', id),
    },
    mobile: {
       status: () => call<MobileStatus>('mobile:status'),

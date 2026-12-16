@@ -30,7 +30,7 @@ export const AGENT_NAMES: Record<AgentId, string> = {
    antigravity: 'Antigravity',
 };
 
-type View = 'workspace' | 'settings' | 'activity';
+type View = 'workspace' | 'settings' | 'activity' | 'bot' | 'automations';
 
 type State = WorkspaceSession & {
    loaded: boolean;
@@ -48,6 +48,12 @@ type State = WorkspaceSession & {
    removing?: string;
    mobileOpen?: boolean;
    problem?: Failure;
+   // The bot shown, its open chat, the New bot dialog, and messages waiting in a chat's box.
+   // VI: Bot đang hiện, chat đang mở của nó, hộp thoại Bot mới, và tin nhắn chờ sẵn trong ô nhập của chat.
+   botId?: string;
+   botChatId?: string;
+   newBotOpen?: boolean;
+   drafts: Record<string, string>;
 };
 
 export const useApp = create<State>(() => ({
@@ -64,6 +70,7 @@ export const useApp = create<State>(() => ({
    agentStatus: {},
    usage: [],
    view: 'workspace',
+   drafts: {},
    lang: 'vi',
    dark: matchMedia('(prefers-color-scheme: dark)').matches,
    sidebarOpen: true,
@@ -519,7 +526,8 @@ export async function openChat(chatId: string, worktreeId: string, agent?: Agent
 // A chat tab is named after the agent it runs, which changes when the chat switches agent.
 // VI: Tab chat mang tên agent nó chạy, tên đổi khi chat chuyển agent.
 export function nameChatTab(tab: Tab, agent: AgentId) {
-   if (tab.launchAgent === agent) return;
+   // A bot's chat has no tab of its own. VI: Chat của bot không có tab riêng.
+   if (tab.launchAgent === agent || tab.worktreeId.startsWith('bot::')) return;
    set((state) => ({
       tabsByWorktree: {
          ...state.tabsByWorktree,

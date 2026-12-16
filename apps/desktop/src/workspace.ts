@@ -12,7 +12,7 @@ import { Usage } from './ai/usage';
 import { Store } from './ai/store';
 import { Workspaces } from './ai/workspaces';
 import { Problem } from './ai/git';
-import { chatsOf, Daemon, mobileOf, terminalsOf } from './daemon-link';
+import { botsOf, chatsOf, Daemon, mobileOf, terminalsOf } from './daemon-link';
 import { isRestarting } from './updates';
 
 let window: BaseWindow;
@@ -89,6 +89,7 @@ function model() {
       ptys: terminalsOf(daemon),
       chats: chatsOf(daemon),
       mobile: mobileOf(daemon),
+      bots: botsOf(daemon),
       usage,
    };
 }

@@ -16,11 +16,19 @@ import {
 } from './inbox';
 import { AGENT_NAMES, activateTab, selectWorktree, useApp, useSay, worktreeById } from './store';
 import { AgentLogo, Button, cn, shortTimeAgo, StatusGlyph } from './ui';
+import { showBot, useBots } from './bot-store';
 
 type Filter = 'needs' | 'done' | 'failed' | 'all';
 
 // Opens the agent's worktree and tab. VI: Mở worktree và tab của agent.
 function open(worktreeId: string, tabId: string) {
+   // A bot's chat opens on the bot's page. VI: Chat của bot mở trên trang của bot.
+   if (worktreeId.startsWith('bot::')) {
+      const bot = useBots.getState().bots.find(({ folder }) => `bot::${folder}` === worktreeId);
+      if (bot) showBot(bot.id, tabId.replace(/^bot-tab-/, ''));
+      markTabRead(tabId);
+      return;
+   }
    selectWorktree(worktreeId);
    const groups = useApp.getState().groupsByWorktree[worktreeId] ?? [];
    const group = groups.find(({ tabOrder }) => tabOrder.includes(tabId));
@@ -30,6 +38,9 @@ function open(worktreeId: string, tabId: string) {
 
 // The worktree and its project, as the row's last line. VI: Worktree và dự án của nó, ở dòng cuối.
 function placeOf(worktreeId: string) {
+   if (worktreeId.startsWith('bot::')) {
+      return useBots.getState().bots.find(({ folder }) => `bot::${folder}` === worktreeId)?.name ?? '';
+   }
    const worktree = worktreeById(worktreeId);
    if (!worktree) return '';
    const listing = useApp.getState().listings.find(({ repo }) => repo.id === worktree.repoId);
@@ -43,6 +54,12 @@ export function ActivityPage() {
    const [filter, setFilter] = useState<Filter>('all');
    const statuses = useApp((state) => state.agentStatus);
    const results = useInbox((state) => state.results);
+   const bots = useBots((state) => state.bots);
+   // Items a bot set to Needs you, as prototype v3's "Nunu · Waiting for your answer".
+   // VI: Item mà bot đặt Needs you, như "Nunu · Waiting for your answer" của prototype v3.
+   const botTodo = bots.flatMap((bot) =>
+      bot.items.filter(({ status }) => status === 'needs_you').map((item) => ({ bot, item }))
+   );
    const todo = Object.values(statuses)
       .filter(needsYou)
       .sort((a, b) => b.stateStartedAt - a.stateStartedAt);
@@ -51,12 +68,16 @@ export function ActivityPage() {
    );
    const showTodo = filter === 'all' || filter === 'needs';
    const chips: { key: Filter; label: string; glyph?: 'blocked' | 'done' | 'failed' }[] = [
-      { key: 'needs', label: `Needs you${todo.length ? ` ${todo.length}` : ''}`, glyph: 'blocked' },
+      {
+         key: 'needs',
+         label: `Needs you${todo.length + botTodo.length ? ` ${todo.length + botTodo.length}` : ''}`,
+         glyph: 'blocked',
+      },
       { key: 'done', label: 'Done', glyph: 'done' },
       { key: 'failed', label: 'Failed', glyph: 'failed' },
       { key: 'all', label: 'All' },
    ];
-   const empty = !(showTodo && todo.length) && !earlier.length;
+   const empty = !(showTodo && todo.length + botTodo.length) && !earlier.length;
    return (
       <div className="absolute inset-0 flex flex-col" data-activity>
          <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-3.5">
@@ -93,9 +114,20 @@ export function ActivityPage() {
                   </button>
                ))}
             </div>
-            {showTodo && !!todo.length && (
+            {showTodo && !!(todo.length + botTodo.length) && (
                <>
                   <Heading>To do</Heading>
+                  {botTodo.map(({ bot, item }) => (
+                     <Row
+                        key={`${bot.id}#${item.number}`}
+                        title={`${bot.name} · Waiting for your answer`}
+                        detail={item.ask ?? item.title}
+                        place={bot.chats.find(({ chatId }) => chatId === item.chatId)?.title === 'Home' || !item.chatId ? 'Home Chat' : (bot.chats.find(({ chatId }) => chatId === item.chatId)?.title ?? 'Home Chat')}
+                        at={item.updatedAt}
+                        unread
+                        onClick={() => showBot(bot.id)}
+                     />
+                  ))}
                   {todo.map((status) => (
                      <TodoRow key={status.paneKey} status={status} />
                   ))}

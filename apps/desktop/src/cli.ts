@@ -24,13 +24,32 @@ const USAGE = `flowie — Flowie orchestration
   flowie skills get orchestration
   flowie pair devices | revoke <device-id>
 
+Bots (inside a bot's chat):
+  flowie bot item add --title "<title>" --done-means "<when done>" [--description "<details>"] [--status planned|in-progress]
+  flowie bot item set <n> [--status planned|in-progress|waiting|needs-you] [--comment "<text>"] [--note "<what wakes you>"] [--ask "<question?>" --option "<label>"... --recommended <n>]
+  flowie bot item comment <n> --text "<text>" | done <n> [--note "<result>"] | cancel <n> --reason "<why>"
+  flowie bot item list [--all] | show <n>
+  flowie bot suggest --title "<title>" --why "<why>" --ask "<message>" [--link <url>]   (Look around only)
+  flowie bot memory forget --fact "<its words>"
+  flowie bot list | chats [--all] | new-chat
+  flowie automations create --name "<name>" --prompt "<what to do>" (--every hourly|daily|weekdays|weekly [--time HH:MM] [--day 0-6] | --cron "<m h dom mon dow>" | --once --at <ISO time>) [--runs-in new|home]
+  flowie automations list | show <id> | edit <id> [...] | remove <id> | run <id> | runs <id>
+
 Add --json for machine-readable output.`;
 
 // "--name x" and "--name=x" become options; other words are positional. VI: "--name x" và "--name=x" thành tuỳ chọn.
 export function parse(argv: string[]) {
    const words: string[] = [];
-   const options: Record<string, string | boolean> = {};
-   const flags = new Set(['keep-open', 'no-parent', 'wait', 'json', 'all', 'help']);
+   const options: Record<string, string | boolean | string[]> = {};
+   // A flag given twice, such as --option, keeps every value. VI: Cờ đưa hai lần, như --option, giữ mọi giá trị.
+   const put = (key: string, value: string | boolean) => {
+      const before = options[key];
+      options[key] =
+         before === undefined || typeof value === 'boolean' || typeof before === 'boolean'
+            ? value
+            : [...(Array.isArray(before) ? before : [before]), value];
+   };
+   const flags = new Set(['keep-open', 'no-parent', 'wait', 'json', 'all', 'help', 'once']);
    for (let at = 0; at < argv.length; at += 1) {
       const word = argv[at];
       if (!word.startsWith('--')) {
@@ -38,15 +57,15 @@ export function parse(argv: string[]) {
          continue;
       }
       const [key, inline] = word.slice(2).split(/=(.*)/s);
-      if (inline !== undefined) options[key] = inline;
-      else if (flags.has(key)) options[key] = true;
-      else options[key] = argv[(at += 1)] ?? '';
+      if (inline !== undefined) put(key, inline);
+      else if (flags.has(key)) put(key, true);
+      else put(key, argv[(at += 1)] ?? '');
    }
    return { words, options };
 }
 
 // The command and options the daemon understands. VI: Lệnh và tuỳ chọn daemon hiểu.
-export function commandOf(words: string[], options: Record<string, string | boolean>) {
+export function commandOf(words: string[], options: Record<string, string | boolean | string[]>) {
    const [first, second, ...rest] = words;
    const camel = (key: string) =>
       key.replace(/-(\w)/g, (_, letter: string) => letter.toUpperCase());
@@ -69,6 +88,21 @@ export function commandOf(words: string[], options: Record<string, string | bool
    if (first === 'pair' && (second === 'devices' || second === 'revoke')) {
       return { command: `pair.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
    }
+   // `flowie bot item <verb> [<n>]`, `flowie bot memory forget`, `flowie bot <verb>`.
+   // VI: `flowie bot item <động từ> [<n>]`, `flowie bot memory forget`, `flowie bot <động từ>`.
+   if (first === 'bot' && second === 'item' && rest[0]) {
+      return { command: `bot.item.${rest[0]}`, options: { ...given, ...(rest[1] ? { id: rest[1] } : {}) } };
+   }
+   if (first === 'bot' && second === 'memory' && rest[0] === 'forget') {
+      return { command: 'bot.memory.forget', options: given };
+   }
+   if (first === 'bot' && second) return { command: `bot.${second}`, options: given };
+   if (first === 'automations' && second) {
+      return {
+         command: `automations.${second === 'show' ? 'runs' : second}`,
+         options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) },
+      };
+   }
    if (first === 'skills' && second === 'get')
       return { command: 'skills.get', options: { name: rest[0] } };
    if (first === 'send')
@@ -86,7 +120,9 @@ function show(command: string, value: unknown) {
       if (!value.length) return command === 'check' ? 'No new mail.' : 'Nothing.';
       return value
          .map((item: Record<string, unknown>) =>
-            'text' in item
+            'number' in item && 'status' in item
+               ? `#${item.number} [${item.status}${item.stale ? ', stale' : ''}] ${item.title}${item.ask ? `\n   asks: ${item.ask}` : ''}`
+               : 'text' in item
                ? `[${item.type}] from ${item.fromName} (${item.from}):\n${item.text}`
                : JSON.stringify(item)
          )
