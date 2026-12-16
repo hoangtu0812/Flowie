@@ -6,7 +6,15 @@ import css from 'ai-ui.css';
 import { createRoot } from 'react-dom/client';
 import { api } from './api';
 import { App, openWorktree } from './App';
-import { listenToChats, load, useApp } from './store';
+import {
+   closeWorkerTab,
+   listenToChats,
+   load,
+   openWorkerTab,
+   refresh,
+   showProblem,
+   useApp,
+} from './store';
 
 // Only light or dark and the language are taken from the Flowie page.
 // VI: Chỉ lấy sáng/tối và ngôn ngữ từ trang Flowie.
@@ -20,6 +28,10 @@ api.app.on('app:theme', (theme) => {
 listenToChats();
 api.app.on('app:create-worktree', () => useApp.setState({ create: { open: true } }));
 api.app.on('app:show-worktree', (id) => typeof id === 'string' && openWorktree(id));
+// Worktrees and workers the `flowie` CLI made or ended. VI: Worktree và worker mà CLI `flowie` tạo hay kết thúc.
+api.app.on('app:worktrees-changed', () => void refresh());
+api.app.on('ai:orch:open', (open) => void openWorkerTab(open).catch(showProblem));
+api.app.on('ai:orch:close', ({ chatId }) => typeof chatId === 'string' && closeWorkerTab(chatId));
 
 addEventListener('DOMContentLoaded', () => {
    const style = document.createElement('style');

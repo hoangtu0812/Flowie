@@ -47,7 +47,11 @@ export class Daemon {
 
    constructor(
       private readonly onEvent: (channel: string, values: unknown[]) => void,
-      private readonly onState: () => void
+      private readonly onState: () => void,
+      // Answers the daemon's questions about worktrees, which the app owns.
+      // VI: Trả lời câu hỏi của daemon về worktree, thứ do app quản lý.
+      private readonly onAsk: (method: string, args: unknown[]) => Promise<unknown> = () =>
+         Promise.reject(new Error('Not answered here.'))
    ) {}
 
    // Says hello to the daemon in daemon.json; false when nobody answers or the token is refused.
@@ -61,7 +65,9 @@ export class Daemon {
             const timer = setTimeout(() => socket.destroy(), 3000);
             socket.setEncoding('utf8');
             socket.on('connect', () =>
-               socket.write(`${JSON.stringify({ type: 'hello', token: file.token })}\n`)
+               socket.write(
+                  `${JSON.stringify({ type: 'hello', token: file.token, role: 'app' })}\n`
+               )
             );
             socket.on('error', () => socket.destroy());
             socket.on('close', () => {
@@ -107,6 +113,20 @@ export class Daemon {
       } else if (message.type === 'state') {
          this.state = message.state as DaemonState;
          this.onState();
+      } else if (message.type === 'ask') {
+         const { id, method, args } = message;
+         void this.onAsk(String(method), Array.isArray(args) ? args : []).then(
+            (value) => this.answer({ type: 'answer', id, value: value ?? null }),
+            (cause: unknown) =>
+               this.answer({
+                  type: 'answer',
+                  id,
+                  error:
+                     cause instanceof Problem
+                        ? { vi: cause.vi, en: cause.en }
+                        : { message: String((cause as Error)?.message ?? cause) },
+               })
+         );
       } else if (message.type === 'result' || message.type === 'error') {
          const wait = this.waiting.get(Number(message.id));
          if (!wait) return;
@@ -185,6 +205,10 @@ export class Daemon {
    // VI: Lời gọi không ai chờ câu trả lời, như một phím gõ vào terminal.
    tell(method: string, ...args: unknown[]) {
       void this.call(method, ...args).catch(() => {});
+   }
+
+   private answer(message: object) {
+      if (this.socket && !this.socket.destroyed) this.socket.write(`${JSON.stringify(message)}\n`);
    }
 
    running(worktreeId?: string) {

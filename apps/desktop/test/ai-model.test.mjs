@@ -175,3 +175,37 @@ test('usage replies become windows named by their length', () => {
    assert.equal(resetTime(1797429651), 1797429651000);
    assert.equal(resetTime('2030-01-01T00:00:00Z'), Date.UTC(2030, 0, 1));
 });
+
+test('flowie CLI words become the command the daemon runs', () => {
+   const { parse, commandOf } = require('../dist/cli.js');
+   const run = (...argv) => {
+      const { words, options } = parse(argv);
+      return commandOf(words, options);
+   };
+   assert.deepEqual(
+      run(
+         'worker',
+         'start',
+         '--agent',
+         'codex',
+         '--task=Do it',
+         '--keep-open',
+         '--request-id',
+         'r1'
+      ),
+      {
+         command: 'worker.start',
+         options: { agent: 'codex', task: 'Do it', keepOpen: true, requestId: 'r1' },
+      }
+   );
+   assert.deepEqual(run('send', '--to', 'coordinator', '--type', 'question', 'Which', 'table?'), {
+      command: 'send',
+      options: { to: 'coordinator', type: 'question', text: 'Which table?' },
+   });
+   assert.deepEqual(run('worktree', 'create', '--name', 'x', '--no-parent').options.parent, 'none');
+   assert.deepEqual(run('skills', 'get', 'orchestration'), {
+      command: 'skills.get',
+      options: { name: 'orchestration' },
+   });
+   assert.equal(run('nonsense'), undefined);
+});

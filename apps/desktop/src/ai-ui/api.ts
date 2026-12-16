@@ -54,6 +54,8 @@ export const api = {
       baseRef: (repoId: string) => call<{ default: string }>('worktrees:base-ref', repoId),
       create: (request: CreateWorktreeRequest) => call<Worktree>('worktrees:create', request),
       checkRemoval: (id: string) => call<RemoveCheck>('worktrees:check-removal', id),
+      setParent: (id: string, parentId: string | null) =>
+         call<void>('worktrees:set-parent', id, parentId),
       remove: (id: string, force: boolean) =>
          call<{ branchKept?: string }>('worktrees:remove', id, force),
       updateMeta: (id: string, change: Record<string, unknown>) =>
@@ -143,7 +145,13 @@ export const api = {
       terminalHasKeys: (value: boolean) => ipcRenderer.send('app:terminal-has-keys', value),
       openLink: (url: string) => ipcRenderer.send('app:open-link', url),
       on: (
-         channel: 'app:theme' | 'app:create-worktree' | 'app:show-worktree',
+         channel:
+            | 'app:theme'
+            | 'app:create-worktree'
+            | 'app:show-worktree'
+            | 'app:worktrees-changed'
+            | 'ai:orch:open'
+            | 'ai:orch:close',
          listen: (value: any) => void
       ) => ipcRenderer.on(channel, (_event, value) => listen(value)),
    },

@@ -4,12 +4,16 @@
 // VI: Bản giả của Claude Code nói giao thức stream-json mà Agent SDK điều khiển: trả lời control request,
 // VI: gửi chữ chạy dần, xin quyền trước khi ghi file hay rời chế độ Plan, và có lượt chạy chậm để dừng
 // VI: được. Nội dung prompt quyết định cách chạy.
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const argv = process.argv.slice(2);
+// Runs the `flowie` CLI the daemon gives every agent. VI: Chạy CLI `flowie` mà daemon cấp cho mọi agent.
+const flowie = (...args) =>
+   execFileSync('node', [process.env.FLOWIE_CLI, ...args], { encoding: 'utf8', env: process.env });
 // The account and MCP checks the Settings page runs. VI: Các lệnh kiểm tra tài khoản và MCP mà trang Settings chạy.
 if (argv.join(' ') === 'auth status') {
    console.log(
@@ -169,7 +173,55 @@ async function turn(prompt) {
          skills: [],
       });
    }
-   if (/slow/i.test(prompt)) {
+   // Orchestration: the coordinator starts two workers with the real `flowie` CLI; a worker reports
+   // done. VI: Điều phối: agent điều phối mở hai worker bằng CLI `flowie` thật; worker báo xong.
+   if (/You are a dispatched worker/.test(prompt)) {
+      const out = flowie('worker', 'done', '--summary', 'API part done on its branch.');
+      await say(`Worker finished. ${out.trim()}`);
+   } else if (/orchestrate/i.test(prompt)) {
+      const api = flowie(
+         'worker',
+         'start',
+         '--agent',
+         'claude',
+         '--name',
+         'api-part',
+         '--task',
+         'Build the API part',
+         '--request-id',
+         'start-api',
+         '--json'
+      );
+      const sql = flowie(
+         'worker',
+         'start',
+         '--agent',
+         'codex',
+         '--name',
+         'sql-part',
+         '--task',
+         'Do the SQL part',
+         '--request-id',
+         'start-sql',
+         '--json'
+      );
+      // The same request id again runs nothing twice. VI: Gửi lại cùng request id thì không chạy lặp.
+      const again = flowie(
+         'worker',
+         'start',
+         '--agent',
+         'codex',
+         '--name',
+         'sql-part',
+         '--task',
+         'Do the SQL part',
+         '--request-id',
+         'start-sql',
+         '--json'
+      );
+      log(`orchestrate ${api.trim()} ${sql.trim()} ${again.trim()}`);
+      await say('Started 2 workers.');
+   } else if (/slow/i.test(prompt)) {
       await say(Array.from({ length: 60 }, (_, index) => `word${index} `).join(''), 150);
    } else if (/write/i.test(prompt)) {
       await say('I will write notes.md. ');

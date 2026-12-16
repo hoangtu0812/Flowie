@@ -18,13 +18,15 @@
 // VI: mở trước. Sau đó client gọi các method trong một danh sách cố định ({"type":"call","id","method","args"}
 // VI: → "result" hoặc "error") và nghe mọi sự kiện.
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { chmodSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Socket } from 'node:net';
 import { join } from 'node:path';
 import { app } from 'electron';
 import { Chats } from './ai/chat';
 import { Problem } from './ai/git';
+import { Orchestration } from './ai/orchestration';
 import { Ptys } from './ai/pty';
+import type { AgentId, Settings } from './ai/types';
 
 export const PROTOCOL = 1;
 // Left with nothing running and nobody connected, the daemon waits this long before it ends.
@@ -46,7 +48,29 @@ export type DaemonState = {
    working: number;
 };
 
-type Client = { socket: Socket; ok: boolean };
+// The app sees events and answers the daemon's questions; the `flowie` CLI may only run commands.
+// VI: App nhận sự kiện và trả lời câu hỏi của daemon; CLI `flowie` chỉ được chạy lệnh.
+type Client = { socket: Socket; ok: boolean; role: 'app' | 'cli' };
+
+const ORCHESTRATION: Settings['orchestration'] = {
+   enabled: true,
+   depth: 2,
+   autoClose: true,
+   coordinatorApproves: false,
+};
+
+// The `flowie` command agents run: a shim beside the daemon that starts cli.js with Node. In the
+// installed app cli.js sits outside the archive, where Node can read it.
+// VI: Lệnh `flowie` agent chạy: một shim cạnh daemon mở cli.js bằng Node. Trong bản cài, cli.js nằm ngoài
+// VI: gói nén để Node đọc được.
+function writeShims(home: string) {
+   const bin = join(home, 'bin');
+   const cli = join(__dirname, 'cli.js').replace(/app\.asar([\\/])/, 'app.asar.unpacked$1');
+   mkdirSync(bin, { recursive: true });
+   writeFileSync(join(bin, 'flowie.cmd'), `@node "${cli}" %*\r\n`);
+   writeFileSync(join(bin, 'flowie'), `#!/bin/sh\nexec node "${cli}" "$@"\n`, { mode: 0o755 });
+   return { bin, cli };
+}
 
 export function runDaemon(home: string) {
    const clients = new Set<Client>();
@@ -59,6 +83,32 @@ export function runDaemon(home: string) {
    // VI: Chat chạy trong thư mục app cho biết của mỗi worktree khi mở chat ở đó.
    const folders = new Map<string, string>();
    let leaving: NodeJS.Timeout | undefined;
+   const asks = new Map<
+      number,
+      { resolve: (value: unknown) => void; reject: (error: Error) => void }
+   >();
+   let nextAsk = 1;
+   const shims = writeShims(home);
+   // Orchestration settings are the app's; the daemon reads them as saved.
+   // VI: Cài đặt điều phối là của app; daemon đọc theo bản đã lưu.
+   const orchestrationSettings = (): Settings['orchestration'] => {
+      try {
+         const saved = JSON.parse(readFileSync(join(home, 'ai-workspace.json'), 'utf8')) as {
+            settings?: { orchestration?: Partial<Settings['orchestration']> };
+         };
+         return { ...ORCHESTRATION, ...saved.settings?.orchestration };
+      } catch {
+         return ORCHESTRATION;
+      }
+   };
+   // What every terminal and chat gets so its agent can run `flowie`. VI: Mọi terminal và chat đều nhận để agent chạy được `flowie`.
+   const flowieEnv = (extra: Record<string, string>) => ({
+      FLOWIE_BIN: shims.bin,
+      FLOWIE_CLI: shims.cli,
+      FLOWIE_HOME: home,
+      ...(orchestrationSettings().enabled ? { FLOWIE_ORCHESTRATION: '1' } : {}),
+      ...extra,
+   });
 
    app.disableHardwareAcceleration();
    app.dock?.hide();
@@ -69,7 +119,7 @@ export function runDaemon(home: string) {
    const write = (client: Client, message: object) => {
       if (!client.socket.destroyed) client.socket.write(`${JSON.stringify(message)}\n`);
    };
-   const watchers = () => [...clients].filter(({ ok }) => ok);
+   const watchers = () => [...clients].filter(({ ok, role }) => ok && role === 'app');
    const everyone = (message: object) => {
       for (const client of watchers()) write(client, message);
    };
@@ -82,7 +132,12 @@ export function runDaemon(home: string) {
       stayOrLeave();
    };
 
-   const ptys = new Ptys(event, changed, () => watchers().length > 0);
+   const ptys = new Ptys(
+      event,
+      changed,
+      () => watchers().length > 0,
+      (ptyId, worktreeId) => flowieEnv({ FLOWIE_PTY_ID: ptyId, FLOWIE_WORKTREE_ID: worktreeId })
+   );
    const chats = new Chats(
       join(home, 'ai-chats'),
       (channel, ...values) => {
@@ -94,8 +149,44 @@ export function runDaemon(home: string) {
          const folder = folders.get(worktreeId);
          if (!folder) throw new Problem('Worktree này đã mất.', 'This worktree is gone.');
          return folder;
-      }
+      },
+      ({ chatId, worktreeId }) =>
+         flowieEnv({ FLOWIE_CHAT_ID: chatId, FLOWIE_WORKTREE_ID: worktreeId })
    );
+
+   // Asks the app, which owns the worktrees. VI: Hỏi app, nơi quản lý worktree.
+   const ask = (method: string, args: unknown[]) => {
+      const app = watchers()[0];
+      if (!app) {
+         return Promise.reject(
+            new Problem(
+               'Hãy mở Flowie để tạo hoặc xem worktree.',
+               'Open Flowie to create or look at worktrees.'
+            )
+         );
+      }
+      const id = nextAsk++;
+      return new Promise<unknown>((resolve, reject) => {
+         asks.set(id, { resolve, reject });
+         write(app, { type: 'ask', id, method, args });
+      });
+   };
+   const openChat = (chatId: string, worktreeId: string, agent: AgentId, folder: string) => {
+      folders.set(worktreeId, folder);
+      chats.open(chatId, worktreeId, agent);
+   };
+   const orchestration = new Orchestration(join(home, 'orchestration.json'), {
+      openChat,
+      message: (chatId, text) => chats.message(chatId, text),
+      notify: (chatId, card, text) => chats.notify(chatId, card, text),
+      note: (chatId, card) => chats.note(chatId, card),
+      closeChat: (chatId) => chats.close(chatId),
+      chatAgent: (chatId) => chats.agentOf(chatId),
+      typeInto: (ptyId, text) => ptys.write(ptyId, text),
+      ask,
+      emit: event,
+      settings: orchestrationSettings,
+   });
 
    // The methods a client may call, and nothing else. VI: Các method client được gọi, ngoài ra không gì khác.
    const methods: Record<string, (...args: any[]) => unknown> = {
@@ -104,7 +195,12 @@ export function runDaemon(home: string) {
       'pty.resize': (id, cols, rows) => ptys.resize(id, cols, rows),
       'pty.read': (id, count) => ptys.read(id, count),
       'pty.kill': (id) => ptys.kill(id),
-      'pty.killWorktree': (worktreeId) => ptys.killWorktree(worktreeId),
+      'pty.killWorktree': async (worktreeId) => {
+         chats.closeWorktree(worktreeId);
+         await ptys.killWorktree(worktreeId);
+         // Agents need a moment to let go of the folder. VI: Agent cần một chút để buông thư mục.
+         await new Promise((resolve) => setTimeout(resolve, 500));
+      },
       'chat.open': (chatId, worktreeId, agent, folder) => {
          if (typeof worktreeId === 'string' && typeof folder === 'string') {
             folders.set(worktreeId, folder);
@@ -118,6 +214,10 @@ export function runDaemon(home: string) {
       'chat.configure': (chatId, change) => chats.configure(chatId, change),
       'chat.forkCommand': (chatId) => chats.forkCommand(chatId),
       'chat.close': (chatId) => chats.close(chatId),
+      'orch.run': (command, options, caller) =>
+         orchestration.run(String(command), options ?? {}, caller ?? {}),
+      'orch.workers': () => orchestration.workers(),
+      'orch.forgetWorktree': (worktreeId) => orchestration.forgetWorktree(worktreeId),
       state,
       'quit': () => void quit(),
    };
@@ -133,7 +233,9 @@ export function runDaemon(home: string) {
 
    async function call(client: Client, message: Record<string, unknown>) {
       const { id, method, args } = message;
-      const run = typeof method === 'string' ? methods[method] : undefined;
+      // The CLI runs orchestration commands and nothing else. VI: CLI chỉ chạy lệnh điều phối.
+      const allowed = client.role === 'app' || method === 'orch.run';
+      const run = typeof method === 'string' && allowed ? methods[method] : undefined;
       if (!run || !Array.isArray(args)) {
          return write(client, { type: 'error', id, error: { message: 'Unknown method.' } });
       }
@@ -163,6 +265,7 @@ export function runDaemon(home: string) {
             return client.socket.destroy();
          }
          client.ok = true;
+         client.role = message.role === 'cli' ? 'cli' : 'app';
          clearTimeout(leaving);
          return write(client, {
             type: 'welcome',
@@ -172,6 +275,18 @@ export function runDaemon(home: string) {
          });
       }
       if (message.type === 'call') void call(client, message);
+      else if (message.type === 'answer' && client.role === 'app') {
+         const waiting = asks.get(Number(message.id));
+         asks.delete(Number(message.id));
+         const error = message.error as { vi?: string; en?: string; message?: string } | undefined;
+         if (!error) waiting?.resolve(message.value);
+         else
+            waiting?.reject(
+               error.vi && error.en
+                  ? new Problem(error.vi, error.en)
+                  : new Error(error.message ?? 'The app refused.')
+            );
+      }
    }
 
    function stayOrLeave() {
@@ -192,7 +307,7 @@ export function runDaemon(home: string) {
    }
 
    const server = createServer((socket) => {
-      const client: Client = { socket, ok: false };
+      const client: Client = { socket, ok: false, role: 'app' };
       clients.add(client);
       let rest = '';
       socket.setEncoding('utf8');

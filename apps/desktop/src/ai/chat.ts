@@ -8,8 +8,9 @@
 // VI: Mỗi agent chạy sau một engine (chat-claude.ts điều khiển Claude Code qua Agent SDK, chat-codex.ts điều
 // VI: khiển `codex app-server`); file này giữ phần dùng chung: journal trên đĩa, hàng đợi, Stop, và việc
 // VI: chuyển một chat từ agent này sang agent khác.
+import { writeWhole } from './whole-file';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CLAUDE_MODELS, ClaudeEngine } from './chat-claude';
 import { AntigravityEngine } from './chat-antigravity';
@@ -70,6 +71,8 @@ export interface Room {
    // VI: Phiên riêng của agent: id của nó, và agent đã ghi phiên chưa để có thể resume.
    readonly session: { id?: string; started: boolean };
    cwd(): Promise<string>;
+   // Variables the agent's process gets, such as the Flowie CLI. VI: Biến môi trường tiến trình agent nhận, như CLI Flowie.
+   env(): Record<string, string>;
    add(record: ChatRecord): void;
    changed(record: ChatRecord): void;
    find(id: string): ChatRecord | undefined;
@@ -122,12 +125,14 @@ export class Chats {
    private readonly all = new Map<string, Chat>();
    private readonly saveTimers = new Map<string, NodeJS.Timeout>();
    private readonly sendTimers = new Map<string, NodeJS.Timeout>();
+   private readonly cards = new Map<string, ChatRecord>();
    private askedCodex = false;
 
    constructor(
       private readonly folder: string,
       private readonly send: (channel: string, ...values: unknown[]) => void,
-      private readonly cwdOf: (worktreeId: string) => Promise<string>
+      private readonly cwdOf: (worktreeId: string) => Promise<string>,
+      private readonly envOf: (state: ChatState) => Record<string, string> = () => ({})
    ) {
       mkdirSync(folder, { recursive: true });
    }
@@ -232,6 +237,7 @@ export class Chats {
          records: chat.records,
          session: chat.session,
          cwd: () => this.cwdOf(chat.state.worktreeId),
+         env: () => this.envOf(chat.state),
          add: (record) => this.add(chat, record),
          changed: (record) => this.changed(chat, record),
          find: (id) => chat.records.find((one) => one.id === id),
@@ -267,6 +273,30 @@ export class Chats {
       }
    }
 
+   // A message from orchestration: shown as its card instead of a bubble, and queued like any other
+   // while the agent works.
+   // VI: Tin nhắn từ điều phối: hiện thành thẻ thay cho bong bóng, và xếp hàng như tin khác khi agent đang làm.
+   async notify(chatId: string, card: ChatRecord, text: string) {
+      const chat = this.chat(chatId);
+      if (chat.state.status === 'idle' || chat.state.status === 'failed') {
+         await this.deliver(chat, text, card);
+      } else {
+         const id = randomUUID();
+         this.cards.set(id, card);
+         chat.state.queued.push({ id, text, quiet: true });
+         this.publish(chat);
+      }
+   }
+
+   // A card that only shows, such as "Started worker". VI: Thẻ chỉ để hiện, như "Started worker".
+   note(chatId: string, card: ChatRecord) {
+      this.add(this.chat(chatId), card);
+   }
+
+   agentOf(chatId: string) {
+      return this.all.get(chatId)?.state.agent;
+   }
+
    // Drops a queued message, or sends it now when the agent is free. VI: Bỏ tin nhắn đợi, hoặc gửi ngay khi rảnh.
    async unqueue(chatId: string, id: string, sendNow = false) {
       const chat = this.chat(chatId);
@@ -276,10 +306,10 @@ export class Chats {
       if (item && sendNow) await this.message(chatId, item.text);
    }
 
-   private async deliver(chat: Chat, text: string) {
+   private async deliver(chat: Chat, text: string, card?: ChatRecord) {
       if (chat.state.switchTo) this.switchAgent(chat);
       const id = randomUUID();
-      this.add(chat, { kind: 'user', id, text, at: Date.now() });
+      this.add(chat, card ?? { kind: 'user', id, text, at: Date.now() });
       chat.state.status = chat.engine ? 'working' : 'starting';
       chat.state.turnStartedAt = Date.now();
       this.publish(chat);
@@ -347,7 +377,9 @@ export class Chats {
       chat.holdQueue = false;
       if (next) {
          this.publish(chat);
-         void this.deliver(chat, next.text);
+         const card = this.cards.get(next.id);
+         this.cards.delete(next.id);
+         void this.deliver(chat, next.text, card);
       }
    }
 
@@ -481,6 +513,15 @@ export class Chats {
       this.all.delete(chatId);
    }
 
+   // A worktree about to be removed has its chats closed first: an agent working in the folder
+   // would keep it from being deleted.
+   // VI: Worktree sắp bị xoá thì đóng chat của nó trước: agent đang làm trong thư mục sẽ khiến không xoá được.
+   closeWorktree(worktreeId: string) {
+      for (const chat of [...this.all.values()]) {
+         if (chat.state.worktreeId === worktreeId) this.close(chat.state.chatId);
+      }
+   }
+
    // Chats in the middle of a turn, which quitting would cut off. VI: Chat đang giữa lượt, thoát sẽ cắt ngang.
    working() {
       return [...this.all.values()].filter(
@@ -583,7 +624,6 @@ export class Chats {
          records: chat.records,
       };
       const file = this.file(chatId);
-      writeFileSync(`${file}.tmp`, JSON.stringify(saved));
-      renameSync(`${file}.tmp`, file);
+      writeWhole(file, JSON.stringify(saved));
    }
 }

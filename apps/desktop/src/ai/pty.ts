@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { join } from 'node:path';
 import { utilityProcess, type UtilityProcess } from 'electron';
-import { pathOfPerson } from './agents';
+import { pathOfPerson, withFlowie } from './agents';
 
 // What a reattaching screen is given back to draw. VI: Những gì màn hình gắn lại được trả về để vẽ.
 const REPLAY = 400_000;
@@ -46,7 +46,12 @@ export class Ptys {
       // never waits for a screen that is not there.
       // VI: Có màn hình nào đang hiện terminal không; không có thì output coi như đã đọc ngay, để agent không
       // VI: phải chờ một màn hình không tồn tại.
-      private readonly watched: () => boolean = () => true
+      private readonly watched: () => boolean = () => true,
+      // Flowie's own variables for the shell, such as the `flowie` CLI. VI: Biến riêng của Flowie cho shell, như CLI `flowie`.
+      private readonly envOf: (
+         ptyId: string,
+         worktreeId: string
+      ) => Record<string, string> = () => ({})
    ) {}
 
    // A pty that still runs is reattached and its recent output given back; otherwise a new shell
@@ -64,12 +69,16 @@ export class Ptys {
          [JSON.stringify({ cwd: options.cwd, cols: options.cols, rows: options.rows })],
          {
             serviceName: 'Flowie Terminal',
-            env: {
-               ...process.env,
-               PATH,
-               FLOWIE_WORKTREE_ID: options.worktreeId,
-               FLOWIE_PANE_KEY: options.paneKey,
-            },
+            env: withFlowie(
+               {
+                  ...process.env,
+                  PATH,
+                  FLOWIE_WORKTREE_ID: options.worktreeId,
+                  FLOWIE_PANE_KEY: options.paneKey,
+                  FLOWIE_PTY_ID: id,
+               },
+               this.envOf(id, options.worktreeId)
+            ),
          }
       );
       const pty: Pty = {

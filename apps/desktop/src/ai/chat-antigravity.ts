@@ -11,7 +11,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { app } from 'electron';
 import { findAntigravity } from './agent-path';
-import { noteAccount, pathOfPerson } from './agents';
+import { noteAccount, pathOfPerson, withFlowie } from './agents';
 import type { ChatChange, Engine, Room } from './chat';
 import { Problem } from './git';
 import { Connection } from './jsonrpc';
@@ -166,11 +166,10 @@ export class AntigravityEngine implements Engine {
       ]);
       this.closing = false;
       this.fullAccess = room.state.permissionMode === 'bypassPermissions';
-      const env: Record<string, string | undefined> = {
-         ...process.env,
-         PATH,
-         AGY_CLI_DISABLE_AUTO_UPDATE: 'true',
-      };
+      const env = withFlowie(
+         { ...process.env, PATH, AGY_CLI_DISABLE_AUTO_UPDATE: 'true' },
+         room.env()
+      );
       delete env.ELECTRON_RUN_AS_NODE;
       const args = [
          'acp',

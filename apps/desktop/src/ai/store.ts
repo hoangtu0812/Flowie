@@ -4,7 +4,8 @@
 // VI: Những gì AI Workspace lưu trên đĩa: một file JSON trong userData, ghi nguyên khối (ghi file tạm rồi
 // VI: đổi tên) để có sập cũng không để lại nửa file. Orca giữ cùng các phần đó trong SQLite; ở đây một file
 // VI: là đủ.
-import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { writeWhole } from './whole-file';
+import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { PersistedState, Settings, WorkspaceSession } from './types';
@@ -26,6 +27,7 @@ export const defaultSettings = (): Settings => ({
    branchPrefixCustom: '',
    defaultAgent: 'claude',
    usage: { claude: true, codex: true, show: 'used' },
+   orchestration: { enabled: true, depth: 2, autoClose: true, coordinatorApproves: false },
 });
 
 const empty = (): PersistedState => ({
@@ -83,8 +85,6 @@ export class Store {
    flush() {
       clearTimeout(this.timer);
       this.timer = undefined;
-      const temporary = `${this.file}.tmp`;
-      writeFileSync(temporary, JSON.stringify(this.state));
-      renameSync(temporary, this.file);
+      writeWhole(this.file, JSON.stringify(this.state));
    }
 }

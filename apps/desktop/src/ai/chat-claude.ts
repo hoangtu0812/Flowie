@@ -12,8 +12,9 @@ import type {
    SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk' with { 'resolution-mode': 'import' };
 import { findClaude } from './agent-path';
-import { pathOfPerson } from './agents';
+import { pathOfPerson, withFlowie } from './agents';
 import type { ChatChange, Engine, Room } from './chat';
+import { ORCHESTRATION_HINT } from './orchestration-guide';
 import { Problem } from './git';
 import type { ChatAnswer, ChatModel, ChatRecord } from './types';
 
@@ -112,11 +113,10 @@ export class ClaudeEngine implements Engine {
       const { room } = this;
       const { query } = await loadSdk();
       const [cwd, program, PATH] = await Promise.all([room.cwd(), findClaude(), pathOfPerson()]);
-      const env: Record<string, string | undefined> = {
-         ...process.env,
-         PATH,
-         CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1',
-      };
+      const env = withFlowie(
+         { ...process.env, PATH, CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1' },
+         room.env()
+      );
       // A Flowie started from inside Claude Code must not make the agent think it is nested.
       // VI: Flowie mở từ bên trong Claude Code không được khiến agent tưởng mình chạy lồng.
       delete env.CLAUDECODE;
@@ -135,7 +135,13 @@ export class ClaudeEngine implements Engine {
             pathToClaudeCodeExecutable: program,
             ...(/\.[cm]?js$/i.test(program) ? { executable: 'node' as const } : {}),
             includePartialMessages: true,
-            systemPrompt: { type: 'preset', preset: 'claude_code' },
+            // The orchestration hint joins Claude Code's own prompt when Flowie allows workers.
+            // VI: Gợi ý điều phối được nối vào prompt của Claude Code khi Flowie cho phép worker.
+            systemPrompt: {
+               type: 'preset',
+               preset: 'claude_code',
+               ...(env.FLOWIE_ORCHESTRATION === '1' ? { append: ORCHESTRATION_HINT } : {}),
+            },
             settingSources: ['user', 'project', 'local'],
             permissionMode: state.permissionMode,
             // Lets the person switch to Full access later; the mode itself stays theirs to choose.

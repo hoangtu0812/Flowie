@@ -101,6 +101,9 @@ export function answerPane(
       await ptys.killWorktree(text(id));
       return workspaces.remove(text(id), force === true);
    });
+   handle('worktrees:set-parent', (id, parentId) =>
+      workspaces.setParent(text(id), text(parentId) || null)
+   );
    handle('worktrees:update-meta', (id, change) => {
       const allowed = ['displayName', 'isPinned', 'isUnread', 'lastActivityAt'] as const;
       const clean = Object.fromEntries(

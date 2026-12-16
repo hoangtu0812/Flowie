@@ -7,6 +7,7 @@
 // VI: thread, gửi dần các item của từng lượt và hỏi trước khi chạy lệnh hay sửa file. Lượt làm gì tuỳ yêu
 // VI: cầu: "run" xin chạy lệnh, "edit" xin ghi notes.md, "plan" viết kế hoạch trong chế độ Plan, "slow" gửi
 // VI: chữ một lúc và có thể bị dừng; còn lại được lặp lại kèm thiết lập của lượt. `codex fork <id>` in id.
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -97,6 +98,20 @@ async function turn(thread, turnId, params) {
    emit('turn/started', { turn: { id: turnId, status: 'inProgress', items: [] } });
    const model = params.model ?? params.collaborationMode?.settings?.model ?? 'gpt-fake';
    const collab = params.collaborationMode?.mode ?? 'none';
+
+   // A dispatched worker reports done with the real `flowie` CLI. VI: Worker được giao việc báo xong bằng CLI `flowie` thật.
+   if (/You are a dispatched worker/.test(text)) {
+      const out = execFileSync(
+         'node',
+         [process.env.FLOWIE_CLI, 'worker', 'done', '--summary', 'SQL part done.'],
+         {
+            encoding: 'utf8',
+            env: process.env,
+         }
+      );
+      await say(`Worker finished. ${out.trim()}`);
+      return end();
+   }
 
    if (/\brun\b/.test(last)) {
       const item = {
