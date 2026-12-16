@@ -18,6 +18,7 @@ import type {
    ProviderUsage,
    Settings,
    WorkspaceSession,
+   PullRequestView,
 } from '../ai/types';
 import { api, RequestFailed, type Failure } from './api';
 import { forgetResults, noteStatus } from './inbox';
@@ -57,6 +58,8 @@ type State = WorkspaceSession & {
    botChatId?: string;
    newBotOpen?: boolean;
    drafts: Record<string, string>;
+   // What the pane last read about each worktree's pull request. VI: Những gì pane đọc gần nhất về pull request của mỗi worktree.
+   pullRequests: Record<string, PullRequestView>;
 };
 
 const LISTING_KEY = 'flowie.sidebar.listing';
@@ -96,6 +99,7 @@ export const useApp = create<State>(() => ({
    usage: [],
    view: 'workspace',
    drafts: {},
+   pullRequests: {},
    listing: readListing(),
    lang: 'vi',
    dark: matchMedia('(prefers-color-scheme: dark)').matches,
@@ -634,4 +638,12 @@ export function closeWorkerTab(chatId: string) {
       .flat()
       .find((one) => one.chatId === chatId);
    if (tab) closeTab(tab);
+}
+
+// Reads a worktree's pull request again and keeps it for the panels and the sidebar card.
+// VI: Đọc lại pull request của worktree và giữ cho các panel và thẻ ở sidebar.
+export async function loadPullRequest(worktreeId: string) {
+   const view = await api.git.pullRequest(worktreeId);
+   set((state) => ({ pullRequests: { ...state.pullRequests, [worktreeId]: view } }));
+   return view;
 }

@@ -25,6 +25,16 @@ if (argv.join(' ') === 'mcp get flowie') {
    console.log('flowie:\n  Status: ✔ Connected');
    process.exit(0);
 }
+// One-shot `claude -p` (Generate in Source Control): the diff comes on stdin.
+// VI: `claude -p` chạy một lần (Generate trong Source Control): diff đến qua stdin.
+if (argv[0] === '-p') {
+   let diff = '';
+   process.stdin.setEncoding('utf8');
+   for await (const chunk of process.stdin) diff += chunk;
+   if (process.env.FAKE_CLAUDE_LOG) appendFileSync(process.env.FAKE_CLAUDE_LOG, `oneshot ${JSON.stringify(argv)} diff ${diff.length} ${/promo\.ts/.test(diff)}\n`);
+   process.stdout.write('Apply VAT before EU promo discounts\n\n- Compute VAT on the full price first\n');
+   process.exit(0);
+}
 if (argv.includes('--version')) {
    process.stdout.write('9.9.9 (Claude Code, fake)\n');
    process.exit(0);

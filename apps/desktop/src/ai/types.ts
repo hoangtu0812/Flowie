@@ -247,6 +247,19 @@ export type Change = {
    removed: number;
 };
 
+// A branch's pull request as the pane shows it (hosting.ts). VI: Pull request của nhánh như pane hiện (hosting.ts).
+export type PullRequestView = {
+   hosting: 'github' | 'azure' | 'none';
+   pr?: {
+      number: number;
+      url: string;
+      title: string;
+      state: 'open' | 'draft' | 'merged' | 'closed';
+      checks: { name: string; state: 'success' | 'failure' | 'pending' | 'skipped'; url?: string }[];
+   };
+   problem?: string;
+};
+
 export type SourceStatus = {
    branch: string;
    base: string;
