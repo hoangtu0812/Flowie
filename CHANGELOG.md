@@ -141,6 +141,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- In Flowie Desktop's chat, the Full access mode now says what it risks: the agent runs any command and changes any file without asking, even when a task's text tells it to, so use it only for tasks you trust. (#463)
+  VI: Trong chat của Flowie Desktop, chế độ Full access giờ nói rõ rủi ro: agent tự chạy mọi lệnh và sửa mọi file mà không hỏi, kể cả khi nội dung task bảo làm vậy, nên chỉ dùng với task bạn tin.
 - Sub-issues of a new issue are sorted by Issue ID ascending by default instead of Manual. Picking Manual (or dragging) is still saved per issue and shown again on the next visit; issues that already exist keep their current sort. Run the migration and rebuild `web` and `api`. (DTD-1565)
   VI: Sub-issue của issue mới mặc định sắp theo Issue ID tăng dần thay vì Manual. Chọn Manual (hoặc kéo thả) vẫn được lưu theo từng issue và hiện lại lần mở sau; issue đã có giữ nguyên cách sắp hiện tại. Cần chạy migration và build lại `web`, `api`. (DTD-1565)
 - The AI badge on comments and activity written by Claude shows the Claude logo. (#386)
