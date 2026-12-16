@@ -25,6 +25,7 @@ import {
 import { useState } from 'react';
 import type { AgentStatus, Repo, Worktree } from '../ai/types';
 import { api } from './api';
+import { needsYou, useInbox } from './inbox';
 import { refresh, selectWorktree, showProblem, useApp, useSay } from './store';
 import { cleanTitle } from './TerminalPane';
 import { AgentLogo, cn, IconButton, MenuItem, Popover, shortTimeAgo, StatusGlyph } from './ui';
@@ -35,9 +36,11 @@ export function Sidebar() {
    const say = useSay();
    const listings = useApp((state) => state.listings);
    const statuses = useApp((state) => state.agentStatus);
-   const needs = Object.values(statuses).filter(
-      ({ state }) => state === 'blocked' || state === 'waiting'
-   ).length;
+   const view = useApp((state) => state.view);
+   const unread = useInbox((state) => state.results.filter(({ read }) => !read).length);
+   // The count Orca puts on Activity: what waits on you plus results not yet seen.
+   // VI: Số Orca đặt trên Activity: việc đang chờ bạn cộng kết quả chưa xem.
+   const needs = Object.values(statuses).filter(needsYou).length + unread;
    const addProject = async () => {
       try {
          if (await api.repos.pick()) await refresh();
@@ -78,7 +81,11 @@ export function Sidebar() {
                <span className="flex-1">{say({ vi: 'Tìm', en: 'Search' })}</span>
                <kbd className="font-mono text-2xs">Ctrl K</kbd>
             </NavRow>
-            <NavRow icon={<Bell />}>
+            <NavRow
+               icon={<Bell />}
+               active={view === 'activity'}
+               onClick={() => useApp.setState({ view: 'activity' })}
+            >
                <span className="flex-1">Activity</span>
                {!!needs && (
                   <span className="rounded-full bg-agent-question/25 px-1.5 text-2xs">{needs}</span>
@@ -154,21 +161,28 @@ function NavRow({
    children,
    muted,
    disabled,
+   active,
+   onClick,
 }: {
    icon: React.ReactNode;
    children: React.ReactNode;
    muted?: boolean;
    disabled?: boolean;
+   active?: boolean;
+   onClick?: () => void;
 }) {
    return (
       <button
          type="button"
          disabled={disabled}
+         onClick={onClick}
          className={cn(
             'flex h-[30px] items-center gap-2 rounded-md px-2.5 text-left [&_svg]:size-[15px]',
             muted
                ? 'bg-foreground/6 text-muted-foreground'
-               : 'text-foreground/85 hover:bg-foreground/6',
+               : active
+                 ? 'bg-foreground/9 text-foreground'
+                 : 'text-foreground/85 hover:bg-foreground/6',
             disabled && 'opacity-60 hover:bg-transparent'
          )}
       >
@@ -273,6 +287,24 @@ function Card({ worktree, kids }: { worktree: Worktree; kids: Worktree[] }) {
       .map((tab) => ({ tab, status: statuses[`${tab.id}:main`] as AgentStatus | undefined }))
       .filter(({ tab, status }) => tab.launchAgent || status);
    const state = URGENCY.find((one) => rows.some(({ status }) => status?.state === one));
+   // Plain values, so the card renders again only when they change. VI: Giá trị đơn giản để thẻ chỉ vẽ lại khi chúng đổi.
+   const unread = useInbox(
+      (inbox) => inbox.results.filter((one) => one.worktreeId === worktree.id && !one.read).length
+   );
+   const failed = useInbox((inbox) =>
+      inbox.results.some(
+         (one) => one.worktreeId === worktree.id && !one.read && one.kind === 'failed'
+      )
+   );
+   // Orca's attention slot: what in this worktree wants the person, most urgent first.
+   // VI: Ô chú ý của Orca: điều gì trong worktree này cần người dùng, khẩn nhất trước.
+   const slot = rows.some(({ status }) => status && needsYou(status))
+      ? { glyph: 'blocked' as const, vi: 'Đang chờ bạn', en: 'Waiting on you' }
+      : failed
+        ? { glyph: 'failed' as const, vi: 'Lượt cuối bị lỗi', en: 'Last turn failed' }
+        : unread
+          ? { glyph: 'done' as const, vi: 'Có kết quả chưa xem', en: 'Unread result' }
+          : undefined;
    return (
       <div className="ml-1">
          <div
@@ -359,6 +391,15 @@ function Card({ worktree, kids }: { worktree: Worktree; kids: Worktree[] }) {
             <div className="truncate pl-5 font-mono text-xs text-muted-foreground">
                {worktree.branch || worktree.head.slice(0, 8) || ' '}
             </div>
+            {slot && (
+               <div
+                  data-slot={slot.en}
+                  className="flex items-center gap-1.5 py-0.5 pl-5 text-xs text-foreground/85"
+               >
+                  <StatusGlyph state={slot.glyph} />
+                  {say(slot)}
+               </div>
+            )}
             {rows.map(({ tab, status }) => (
                <div
                   key={tab.id}

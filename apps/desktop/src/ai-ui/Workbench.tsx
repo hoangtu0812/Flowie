@@ -12,7 +12,8 @@ import {
    SquareTerminal,
    X,
 } from 'lucide-react';
-import { createContext, useContext, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { markTabRead, useInbox } from './inbox';
 import type { AgentId, LayoutNode, Tab, TabGroup } from '../ai/types';
 import { ChatPane } from './chat/ChatPane';
 import { CodeView } from './CodeView';
@@ -103,6 +104,14 @@ function GroupPanel({ worktreeId, groupId }: { worktreeId: string; groupId: stri
    const group = useApp((state) =>
       state.groupsByWorktree[worktreeId]?.find(({ id }) => id === groupId)
    ) as TabGroup | undefined;
+   // A result is read once its tab is in view. VI: Kết quả thành đã đọc khi tab của nó được hiện.
+   const inView = shown ? group?.activeTabId : undefined;
+   const unseen = useInbox((inbox) =>
+      inView ? inbox.results.some(({ tabId, read }) => tabId === inView && !read) : false
+   );
+   useEffect(() => {
+      if (inView && unseen) markTabRead(inView);
+   }, [inView, unseen]);
    const tabs = useApp((state) => state.tabsByWorktree[worktreeId]) ?? NO_TABS;
    const focused = useApp((state) => state.activeGroupIdByWorktree[worktreeId] === groupId);
    const groupCount = useApp((state) => state.groupsByWorktree[worktreeId]?.length ?? 1);

@@ -130,6 +130,9 @@ export type AgentStatus = {
    agent?: AgentId;
    state: AgentState;
    title: string;
+   // One line on what the agent is doing or asks for, e.g. "Run a command? npm test".
+   // VI: Một dòng về việc agent đang làm hay đang hỏi, ví dụ "Run a command? npm test".
+   detail?: string;
    stateStartedAt: number;
    updatedAt: number;
 };

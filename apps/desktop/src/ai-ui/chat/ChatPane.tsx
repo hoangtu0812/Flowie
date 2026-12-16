@@ -69,16 +69,56 @@ function turnsOf(records: ChatRecord[]) {
    return turns;
 }
 
-const agentState = (state: ChatState, ended: boolean): AgentState =>
-   state.status === 'working' || state.status === 'starting'
-      ? 'working'
-      : state.status === 'waiting'
-        ? 'blocked'
-        : state.status === 'failed'
-          ? 'failed'
-          : ended
-            ? 'done'
-            : 'idle';
+type Approval = Extract<ChatRecord, { kind: 'approval' }>;
+type Ended = Extract<ChatRecord, { kind: 'turn' }>;
+
+// The chat's state as an agent state, with one line for the Activity inbox: what is asked, how the
+// last turn ended, or why it failed. A permission card waiting counts as blocked even when the turn
+// itself has ended, as Codex's plan card does. A stopped turn is done, not failed.
+// VI: Trạng thái chat dưới dạng trạng thái agent, kèm một dòng cho hộp Activity: đang hỏi gì, lượt cuối kết
+// VI: thúc ra sao, hoặc vì sao lỗi. Thẻ xin quyền đang chờ tính là blocked kể cả khi lượt đã xong, như thẻ
+// VI: kế hoạch của Codex. Lượt bị Stop là done, không phải failed.
+function statusOf(
+   state: ChatState,
+   records: ChatRecord[],
+   approval: Approval | undefined,
+   end: Ended | undefined,
+   root?: string
+): { state: AgentState; detail?: string } {
+   if (approval) {
+      const { verb, target } = describeTool(approval.toolName, approval.input, root);
+      const questions = approval.input.questions as { question?: string }[] | undefined;
+      return {
+         state: 'blocked',
+         detail:
+            approval.toolName === 'ExitPlanMode'
+               ? 'Plan ready for review'
+               : approval.toolName === 'AskUserQuestion'
+                 ? questions?.[0]?.question
+                 : approval.toolName === 'Bash'
+                   ? `Run a command? ${target}`
+                   : ['Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Patch'].includes(
+                          approval.toolName
+                       )
+                     ? `Edit ${target}?`
+                     : approval.title || `${verb} ${target}`.trim(),
+      };
+   }
+   if (state.status === 'working' || state.status === 'starting') return { state: 'working' };
+   if (state.status === 'waiting') return { state: 'blocked' };
+   const notice = records.findLast((record) => record.kind === 'notice' && record.tone === 'error');
+   if (state.status === 'failed') {
+      return {
+         state: 'failed',
+         detail: notice?.kind === 'notice' ? notice.text.split('\n')[0] : undefined,
+      };
+   }
+   if (!end) return { state: 'idle' };
+   if (end.isError && end.error && end.error !== 'Interrupted by the user.') {
+      return { state: 'failed', detail: end.error.split('\n')[0] };
+   }
+   return { state: 'done', detail: `Done in ${took(end.ms)}` };
+}
 
 export function ChatPane({ tab, visible }: { tab: Tab; visible: boolean }) {
    const say = useSay();
@@ -130,12 +170,12 @@ export function ChatPane({ tab, visible }: { tab: Tab; visible: boolean }) {
          tabId: tab.id,
          worktreeId: tab.worktreeId,
          agent,
-         state: agentState(state, !!turns.at(-1)?.end),
+         ...statusOf(state, records ?? [], approval, turns.at(-1)?.end, root),
          title: firstAsk?.kind === 'user' ? firstAsk.text.split('\n')[0].slice(0, 60) : '',
          stateStartedAt: state.turnStartedAt ?? now,
          updatedAt: now,
       });
-   }, [state?.status, state?.agent, records?.length]);
+   }, [state?.status, state?.agent, records?.length, approval?.id]);
 
    // Follows the newest words unless the person has scrolled up. VI: Theo chữ mới nhất trừ khi người dùng cuộn lên.
    useLayoutEffect(() => {
