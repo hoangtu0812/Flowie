@@ -15,8 +15,6 @@ export type Repo = {
    // A base ref chosen for this repo; otherwise the detected default (origin/HEAD, main, master…).
    // VI: Nhánh gốc chọn riêng cho repo; không có thì dùng nhánh mặc định dò được.
    worktreeBaseRef?: string;
-   // Worktrees found on disk that the person chose to show. VI: Worktree tìm thấy mà người dùng chọn hiện.
-   importedWorktreePaths?: string[];
    // Worktrees found on disk the person chose to keep hidden. VI: Worktree tìm thấy mà người dùng chọn ẩn.
    hiddenWorktreePaths?: string[];
 };
@@ -47,6 +45,9 @@ export type Worktree = WorktreeMeta & {
    locked?: boolean;
    prunable?: boolean;
    name: string;
+   // Found on disk, not made by this app: listed behind the "Hiding N discovered worktrees" row.
+   // VI: Tìm thấy trên đĩa, không do app này tạo: nằm sau dòng "Đang ẩn N worktree tìm thấy".
+   discovered?: true;
    // From the lineage the app keeps; children are listed under their parent.
    // VI: Từ quan hệ cha–con app lưu; worktree con được liệt kê dưới worktree cha.
    parentWorktreeId?: string;
@@ -59,12 +60,11 @@ export type WorktreeLineage = {
    createdAt: number;
 };
 
-// A repo as the interface lists it: the worktrees shown, and how many found ones are hidden.
-// VI: Một repo như giao diện liệt kê: các worktree được hiện, và số worktree tìm thấy đang ẩn.
+// A repo as the interface lists it: its worktrees, the discovered ones flagged.
+// VI: Một repo như giao diện liệt kê: các worktree của nó, worktree tìm thấy được đánh dấu.
 export type RepoListing = {
    repo: Repo;
    worktrees: Worktree[];
-   hiddenCount: number;
    error?: string;
 };
 

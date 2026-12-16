@@ -137,6 +137,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- AI Workspace folds worktrees it did not create behind one "Hiding N discovered worktrees" row, as Orca does: click the row to show them in place and again to fold them, or × to keep them hidden. Worktrees made earlier with the old Show button go back behind the row.
+  VI: AI Workspace gập các worktree không do nó tạo vào một dòng "Đang ẩn N worktree tìm thấy", như Orca: bấm dòng để hiện chúng tại chỗ, bấm lần nữa để gập lại, hoặc bấm × để giữ ẩn. Các worktree trước đây được đưa vào bằng nút Hiện cũ quay lại sau dòng này.
 - Sub-issues of a new issue are sorted by Issue ID ascending by default instead of Manual. Picking Manual (or dragging) is still saved per issue and shown again on the next visit; issues that already exist keep their current sort. Run the migration and rebuild `web` and `api`. (DTD-1565)
   VI: Sub-issue của issue mới mặc định sắp theo Issue ID tăng dần thay vì Manual. Chọn Manual (hoặc kéo thả) vẫn được lưu theo từng issue và hiện lại lần mở sau; issue đã có giữ nguyên cách sắp hiện tại. Cần chạy migration và build lại `web`, `api`. (DTD-1565)
 - The AI badge on comments and activity written by Claude shows the Claude logo. (#386)
