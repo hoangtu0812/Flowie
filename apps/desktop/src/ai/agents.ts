@@ -182,20 +182,79 @@ export async function inspectAgent(id: AgentId): Promise<AgentAccount> {
    return { signedIn, plan, mcp: await mcpCheck };
 }
 
-// A prompt quoted for the shell the terminal runs: PowerShell on Windows, a POSIX shell elsewhere.
-// VI: Yêu cầu được đặt trong dấu nháy cho shell mà terminal chạy: PowerShell trên Windows, shell POSIX
-// VI: ở nơi khác.
-export function quoteForShell(text: string) {
-   const line = text.replace(/[\r\n]+/g, ' ').trim();
-   return `'${line.replaceAll("'", windows ? "''" : "'\\''")}'`;
+// What a terminal runs a prompt through. On Windows the terminal is PowerShell 5.1, which hands a native
+// program its argument wrapped in "…" without escaping what is inside; a `.cmd` shim (npm's agents) then
+// passes the line through cmd.exe, which reads quotes but not backslashes. So the quoting depends on the
+// program PowerShell finds for the command:
+// - 'program' (an .exe, or npm's .ps1 shim, which calls node.exe the same way): `"` becomes `\"`, with the
+//   backslashes before it doubled, as the program's own argument parser expects.
+//   A prompt with `"` starts with a space, because PowerShell 5.1 counts `\"` as a quote when it decides
+//   whether to wrap the argument, and would otherwise pass it unwrapped, split at its spaces.
+// - 'batch' (.cmd/.bat): `"` becomes `""`, so cmd.exe sees the whole prompt inside one quoted run and
+//   `&`, `|`, `<`, `>` stay text; the prompt always holds a space, so PowerShell always wraps it.
+// Inside PowerShell's single quotes, `'` and the curly quotes it also takes for one (‘ ’ ‚ ‛) are doubled,
+// so a prompt pasted from Word or the web cannot end the string early. Other shells get POSIX quoting.
+// What cmd.exe still does: `%NAME%` of a defined variable is replaced by its value, which changes the
+// words but runs nothing.
+// VI: Cách terminal chuyển prompt. Trên Windows terminal là PowerShell 5.1: nó đưa tham số cho chương trình ngoài
+// VI: trong "…" mà không thoát ký tự bên trong; shim `.cmd` (agent cài bằng npm) lại cho dòng lệnh qua cmd.exe, nơi
+// VI: đọc dấu nháy nhưng không hiểu dấu gạch ngược. Vì vậy cách đặt nháy tuỳ chương trình PowerShell tìm thấy:
+// VI: - 'program' (.exe, hoặc shim .ps1 của npm, gọi node.exe theo cùng cách): `"` thành `\"`, nhân đôi các dấu `\`
+// VI:   đứng trước nó, đúng như bộ đọc tham số của chương trình mong đợi.
+// VI:   Prompt có `"` được thêm khoảng trắng ở đầu, vì PowerShell 5.1 đếm `\"` là dấu nháy khi quyết định có bọc
+// VI:   tham số không, và nếu không sẽ đưa nguyên không bọc, bị tách ở các khoảng trắng.
+// VI: - 'batch' (.cmd/.bat): `"` thành `""`, nên cmd.exe thấy cả prompt nằm trong một đoạn nháy và `&`, `|`, `<`, `>`
+// VI:   vẫn là chữ; prompt luôn có khoảng trắng nên PowerShell luôn bọc nháy.
+// VI: Trong nháy đơn của PowerShell, `'` và các nháy cong nó cũng coi là nháy đơn (‘ ’ ‚ ‛) được nhân đôi, nên prompt
+// VI: dán từ Word hay web không thể đóng chuỗi sớm. Shell khác dùng cách đặt nháy POSIX.
+// VI: Điều cmd.exe vẫn làm: `%TÊN%` của biến đã có được thay bằng giá trị, làm đổi chữ nhưng không chạy gì.
+export type ShellTarget = 'program' | 'batch';
+
+export function quoteForShell(text: string, target: ShellTarget = 'program', onWindows = windows) {
+   let line = text.replace(/[\r\n]+/g, ' ').trim();
+   if (!onWindows) return `'${line.replaceAll("'", "'\\''")}'`;
+   line = line.replace(/(\\*)"/g, (_, slashes: string) => `${slashes}${slashes}${target === 'batch' ? '""' : '\\"'}`);
+   if (target === 'batch' && !/\s/.test(line)) line += ' ';
+   // PowerShell 5.1 counts `\"` as a quote when it decides whether to wrap; a space first makes it wrap.
+   // VI: PowerShell 5.1 đếm `\"` là dấu nháy khi quyết định có bọc hay không; khoảng trắng đứng đầu khiến nó bọc.
+   if (target === 'program' && line.includes('"')) line = ` ${line}`;
+   if (/\s/.test(line)) line = line.replace(/(\\+)$/, '$1$1');
+   return `'${line.replace(/['‘’‚‛]/g, (quote) => quote + quote)}'`;
+}
+
+// Which kind of program PowerShell runs for a command, asked once per command. VI: PowerShell chạy loại chương trình nào cho một lệnh, hỏi một lần mỗi lệnh.
+const targets = new Map<string, Promise<ShellTarget>>();
+export function shellTargetOf(command: string): Promise<ShellTarget> {
+   if (!windows || !/^[\w.-]+$/.test(command)) return Promise.resolve('program');
+   let found = targets.get(command);
+   if (!found) {
+      found = pathOfPerson().then((PATH) =>
+         run(
+            'powershell.exe',
+            [
+               '-NoProfile',
+               '-NonInteractive',
+               '-Command',
+               `(Get-Command -Name ${command} -CommandType Application,ExternalScript -ErrorAction SilentlyContinue | Select-Object -First 1).Path`,
+            ],
+            { timeout: 15_000, windowsHide: true, env: { ...process.env, PATH } }
+         ).then(
+            ({ stdout }) => (/\.(cmd|bat)\s*$/i.test(stdout) ? 'batch' : 'program'),
+            () => 'program' as const
+         )
+      );
+      targets.set(command, found);
+   }
+   return found;
 }
 
 // The command a terminal tab types to start an agent, with the first request when there is one.
 // VI: Lệnh tab terminal gõ để mở agent, kèm yêu cầu đầu tiên nếu có.
-export function startupCommand(agent: AgentId, prompt?: string) {
+export async function startupCommand(agent: AgentId, prompt?: string) {
    const { command, prompt: way } = AGENT_CATALOG[agent];
    if (!prompt?.trim()) return command;
-   return `${command} ${way === 'argv-separator' ? '-- ' : ''}${quoteForShell(prompt)}`;
+   const quoted = quoteForShell(prompt, await shellTargetOf(command));
+   return `${command} ${way === 'argv-separator' ? '-- ' : ''}${quoted}`;
 }
 
 // An agent's environment with Flowie's own variables, and Flowie's bin folder (the `flowie` CLI)
