@@ -11,6 +11,8 @@ import type { AgentAccount, AgentId } from '../ai/types';
 import { api } from './api';
 import {
    setDefaultAgent,
+   NOTICE_DEFAULTS,
+   setNoticeSettings,
    setOrchestrationSettings,
    setUsageSettings,
    showProblem,
@@ -140,6 +142,10 @@ export function SettingsPage() {
                Orchestration
             </h3>
             <OrchestrationSettings />
+            <h3 className="mt-3 mb-0 text-2xs font-semibold tracking-[0.05em] text-muted-foreground uppercase">
+               {say({ vi: 'Thông báo', en: 'Notifications' })}
+            </h3>
+            <NoticeSettingsRows />
          </div>
       </div>
    );
@@ -315,5 +321,95 @@ function withCode(text: string) {
       ) : (
          part
       )
+   );
+}
+
+// Which notifications the computer shows while Flowie is not in front, and the quiet hours.
+// VI: Những thông báo máy tính hiện khi Flowie không ở phía trước, và giờ yên lặng.
+function NoticeSettingsRows() {
+   const say = useSay();
+   const current = useApp((state) => state.settings?.notifications) ?? NOTICE_DEFAULTS;
+   const change = (value: Parameters<typeof setNoticeSettings>[0]) => void setNoticeSettings(value).catch(showProblem);
+   const rows: { key: 'needs' | 'done' | 'failed'; title: { vi: string; en: string }; detail: { vi: string; en: string } }[] = [
+      {
+         key: 'needs',
+         title: { vi: 'Agent cần bạn', en: 'An agent needs you' },
+         detail: {
+            vi: 'Xin quyền, kế hoạch chờ duyệt, câu hỏi của agent hay của bot.',
+            en: 'Permission requests, plans to review, questions from agents or bots.',
+         },
+      },
+      {
+         key: 'done',
+         title: { vi: 'Agent đã xong', en: 'An agent finished' },
+         detail: { vi: 'Một lượt chat kết thúc.', en: 'A chat turn ended.' },
+      },
+      {
+         key: 'failed',
+         title: { vi: 'Lượt bị lỗi', en: 'A turn failed' },
+         detail: { vi: 'Một lượt chat dừng vì lỗi.', en: 'A chat turn stopped with an error.' },
+      },
+   ];
+   return (
+      <>
+         {rows.map(({ key, title, detail }) => (
+            <div key={key} className="flex items-center gap-3 rounded-[10px] border border-border px-3.5 py-3">
+               <div className="min-w-0 flex-1">
+                  <b>{say(title)}</b>
+                  <div className="text-[12.5px] text-muted-foreground">{say(detail)}</div>
+               </div>
+               <button
+                  type="button"
+                  role="switch"
+                  aria-checked={current[key]}
+                  aria-label={say(title)}
+                  onClick={() => change({ [key]: !current[key] })}
+                  className={cn(
+                     'relative h-5 w-[34px] shrink-0 rounded-full transition-colors',
+                     current[key] ? 'bg-primary' : 'bg-foreground/15'
+                  )}
+               >
+                  <span
+                     className={cn(
+                        'absolute top-[3px] size-[14px] rounded-full bg-background transition-all',
+                        current[key] ? 'left-[17px]' : 'left-[3px]'
+                     )}
+                  />
+               </button>
+            </div>
+         ))}
+         <div className="flex items-center gap-3 rounded-[10px] border border-border px-3.5 py-3">
+            <div className="min-w-0 flex-1">
+               <b>{say({ vi: 'Giờ yên lặng', en: 'Quiet hours' })}</b>
+               <div className="text-[12.5px] text-muted-foreground">
+                  {say({
+                     vi: 'Không hiện thông báo trong khoảng này. Để trống để luôn báo.',
+                     en: 'No notifications in this window. Leave empty to always notify.',
+                  })}
+               </div>
+            </div>
+            <input
+               type="time"
+               aria-label={say({ vi: 'Từ', en: 'From' })}
+               value={current.quietFrom}
+               onChange={(event) => change({ quietFrom: event.target.value })}
+               className="h-7 rounded-md border border-border bg-background px-1.5 text-xs"
+            />
+            <span className="text-xs text-muted-foreground">–</span>
+            <input
+               type="time"
+               aria-label={say({ vi: 'Đến', en: 'To' })}
+               value={current.quietTo}
+               onChange={(event) => change({ quietTo: event.target.value })}
+               className="h-7 rounded-md border border-border bg-background px-1.5 text-xs"
+            />
+         </div>
+         <p className="m-0 text-[12.5px] text-muted-foreground">
+            {say({
+               vi: 'Thông báo chỉ hiện khi cửa sổ Flowie không ở phía trước, và vẫn có khi đã đóng app. Bấm vào thì mở đúng chat.',
+               en: 'Notifications show only while no Flowie window is in front, and even after the app is closed. Clicking one opens its chat.',
+            })}
+         </p>
+      </>
    );
 }

@@ -22,7 +22,9 @@ import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:
 import { createServer, type Socket } from 'node:net';
 import { hostname } from 'node:os';
 import { basename, join } from 'node:path';
-import { app } from 'electron';
+import { spawn } from 'node:child_process';
+import { app, Notification } from 'electron';
+import { Notices, NOTICES, type NoticeSettings, type Place } from './ai/notices';
 import { Chats } from './ai/chat';
 import { Problem } from './ai/git';
 import { Orchestration } from './ai/orchestration';
@@ -139,6 +141,7 @@ export function runDaemon(home: string) {
    const event = (channel: string, ...values: unknown[]) => {
       everyone({ type: 'event', channel, values });
       mobile?.event(channel, values);
+      if (channel === 'ai:bots:changed') checkNeeds();
    };
 
    const state = (): DaemonState => ({ ptys: ptys.list(), working: chats.working() });
@@ -158,6 +161,7 @@ export function runDaemon(home: string) {
       (channel, ...values) => {
          event(channel, ...values);
          // A chat that starts or ends a turn changes what is running. VI: Chat bắt đầu hay xong lượt làm đổi việc đang chạy.
+         if (channel === 'ai:chat:record' && (values[1] as { kind?: string })?.kind === 'approval') checkNeeds();
          if (channel === 'ai:chat:state') {
             changed();
             turnWatch(String(values[0]), (values[1] as { status?: string })?.status);
@@ -313,6 +317,10 @@ export function runDaemon(home: string) {
          if (command === 'pair.revoke') return mobile!.revoke(String(options?.id ?? '')).devices;
          return orchestration.run(String(command), options ?? {}, caller ?? {});
       },
+      // A Flowie window gained or lost focus. VI: Cửa sổ Flowie được hay mất focus.
+      'app.focus': (on) => void (appFocused = on === true),
+      // What a notification's click does, for the app and for tests. VI: Việc cú bấm thông báo làm, cho app và cho test.
+      'notify.open': (place) => openPlace((place ?? {}) as Place),
       'bots.list': () => bots.list(),
       'bots.create': (options) => bots.create(options ?? {}),
       'bots.update': (botId, change) => bots.update(String(botId), change ?? {}),
@@ -438,6 +446,7 @@ export function runDaemon(home: string) {
       };
       results.unshift(item);
       results.splice(50);
+      notices.result(item);
       mobile?.event('mobile:result', [item]);
    }
    // Every request waiting for the person, in any open chat, and every bot question.
@@ -502,6 +511,57 @@ export function runDaemon(home: string) {
       ),
       sessions: ptys.list().filter(({ alive }) => alive).length + chats.working(),
    });
+
+   // The computer's notifications (notices.ts). The app tells whether a Flowie window has focus; a click
+   // goes to the app when it runs, and starts it on that place when it does not.
+   // VI: Thông báo của máy tính (notices.ts). App cho biết cửa sổ Flowie có đang focus không; cú bấm được gửi tới
+   // VI: app khi app đang chạy, và mở app tại đúng chỗ đó khi app chưa chạy.
+   // Until the app says otherwise its window counts as in front, so nothing shows while the person looks.
+   // VI: Cho tới khi app báo khác, cửa sổ được coi là đang ở phía trước, để không hiện gì khi người dùng đang xem.
+   let appFocused = true;
+   const shown = new Set<Notification>();
+   const noticeSettings = (): NoticeSettings => {
+      try {
+         const saved = JSON.parse(readFileSync(join(home, 'ai-workspace.json'), 'utf8')) as {
+            settings?: { notifications?: Partial<NoticeSettings> };
+         };
+         return { ...NOTICES, ...saved.settings?.notifications };
+      } catch {
+         return NOTICES;
+      }
+   };
+   const openPlace = (place: Place) => {
+      if (watchers().length) return event('ai:notify:open', place);
+      const link = `flowie://ai-workspace/open?place=${encodeURIComponent(JSON.stringify(place))}`;
+      const args = process.argv.slice(1).filter((arg) => !arg.startsWith('--flowie-daemon'));
+      spawn(process.execPath, [...args, link], { detached: true, stdio: 'ignore' }).unref();
+   };
+   const notices = new Notices({
+      settings: noticeSettings,
+      focused: () => appFocused && watchers().length > 0,
+      show: (notice, click) => {
+         if (!Notification.isSupported()) return;
+         const toast = new Notification({ title: notice.title, body: notice.body });
+         // Kept until it closes, or its click is lost to the garbage collector.
+         // VI: Giữ tới khi đóng, nếu không cú bấm sẽ mất khi bộ dọn rác chạy.
+         shown.add(toast);
+         toast.on('click', () => {
+            shown.delete(toast);
+            click();
+         });
+         toast.on('close', () => shown.delete(toast));
+         toast.show();
+      },
+      open: openPlace,
+   });
+   let needsTimer: NodeJS.Timeout | undefined;
+   function checkNeeds() {
+      if (needsTimer) return;
+      needsTimer = setTimeout(() => {
+         needsTimer = undefined;
+         notices.needs(needs());
+      }, 150);
+   }
 
    // Stops every terminal and chat, then ends. VI: Dừng mọi terminal và chat, rồi kết thúc.
    async function quit() {
@@ -648,6 +708,9 @@ export function runDaemon(home: string) {
    });
 
    void app.whenReady().then(() => {
+      // Windows names the notifications after the app's id. VI: Windows đặt tên thông báo theo id của app.
+      app.setAppUserModelId('io.flowie.desktop');
+      notices.needs(needs());
       if (!windows) rmSync(pipe, { force: true });
       server.listen(pipe, () => {
          if (!windows) chmodSync(pipe, 0o600);

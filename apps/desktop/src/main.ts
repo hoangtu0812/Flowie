@@ -42,6 +42,7 @@ import {
    toggleWorkspace,
    readWorkspaces,
    workspaceIsOpen,
+   openPlace,
 } from './workspace';
 
 // Installed copies always open the real server: an environment variable on someone's machine must
@@ -91,6 +92,17 @@ function showMainWindow() {
 // VI: Link dùng để mở app đến trước khi có cửa sổ, nên nó thành trang đầu tiên. Không có link hoặc
 // VI: link bị từ chối thì chỉ đưa cửa sổ lên trước.
 function openLink(link = '') {
+   // A notification that started the app names a place in AI Workspace. VI: Thông báo mở app nêu một chỗ trong AI Workspace.
+   const place = /^flowie:\/\/ai-workspace\/open\?place=([^&#]+)/i.exec(link)?.[1];
+   if (place) {
+      try {
+         const parsed = JSON.parse(decodeURIComponent(place)) as unknown;
+         openPlace(parsed);
+      } catch {
+         // A broken link opens nothing. VI: Link hỏng thì không mở gì.
+      }
+      return;
+   }
    const url = linkedPage(link, FLOWIE);
    if (!mainPage) {
       if (url) firstPage = url;
@@ -291,7 +303,7 @@ function openMainWindow() {
    mainWindow = window;
    mainPage = contents;
    window.contentView.addChildView(view);
-   attachWorkspace(window, view, { openLink: openFromTerminal });
+   attachWorkspace(window, view, { openLink: openFromTerminal, show: showMainWindow });
 
    // Closing only hides the window, so notifications keep arriving. To quit, the page is asked to
    // close first, so it can warn about unsaved changes, because BaseWindow does not own it.

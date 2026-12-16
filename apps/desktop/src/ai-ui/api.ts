@@ -189,6 +189,7 @@ export const api = {
             | 'app:theme'
             | 'app:create-worktree'
             | 'app:show-worktree'
+            | 'app:open-place'
             | 'app:worktrees-changed'
             | 'ai:orch:open'
             | 'ai:orch:close',

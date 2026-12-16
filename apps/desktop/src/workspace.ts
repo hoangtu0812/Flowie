@@ -47,13 +47,15 @@ export function lockPane(contents: WebContents) {
 }
 
 let openLink: (url: string) => void = () => {};
+let showWindow: () => void = () => {};
+let pendingPlace: unknown;
 
 export function attachWorkspace(
    mainWindow: BaseWindow,
    mainPage: WebContentsView,
-   actions: { openLink: (url: string) => void }
+   actions: { openLink: (url: string) => void; show: () => void }
 ) {
-   ({ openLink } = actions);
+   ({ openLink, show: showWindow } = actions);
    window = mainWindow;
    page = active = mainPage;
    layOut();
@@ -61,6 +63,12 @@ export function attachWorkspace(
    window.contentView.on('bounds-changed', layOut);
    page.webContents.on('focus', () => (active = page));
    window.on('focus', () => active.webContents.focus());
+   // The daemon stays quiet while a Flowie window has focus; tests say it themselves (FLOWIE_NOTIFY_FOCUS=test).
+   // VI: Daemon im lặng khi cửa sổ Flowie đang được focus; test tự báo điều này (FLOWIE_NOTIFY_FOCUS=test).
+   if (process.env.FLOWIE_NOTIFY_FOCUS !== 'test') {
+      window.on('focus', () => void daemon?.call('app.focus', true).catch(() => {}));
+      window.on('blur', () => void daemon?.call('app.focus', false).catch(() => {}));
+   }
    page.webContents.once('destroyed', () => pane?.webContents.close());
 }
 
@@ -71,11 +79,16 @@ function model() {
    // VI: Terminal và chat chạy trong daemon phiên; sự kiện của nó được chuyển tới pane.
    daemon ??= new Daemon(
       (channel, values) => {
+         if (channel === 'ai:notify:open') return openPlace(values[0]);
          if (pane && !pane.webContents.isDestroyed()) pane.webContents.send(channel, ...values);
       },
       () => void publish(),
       (method, args) => answerDaemon(method, args)
    );
+   // The daemon learns at once whether a Flowie window is in front. VI: Daemon biết ngay cửa sổ Flowie có ở phía trước không.
+   if (window && process.env.FLOWIE_NOTIFY_FOCUS !== 'test') {
+      void daemon.call('app.focus', window.isFocused()).catch(() => {});
+   }
    const settings = store;
    usage ??= new Usage(
       (all) => {
@@ -185,6 +198,23 @@ export function openWorkspace(_task?: unknown) {
    pane?.webContents.send('app:create-worktree');
 }
 
+// A notification's place: the window comes forward on AI Workspace, which opens the chat, bot or Activity.
+// VI: Nơi của một thông báo: cửa sổ hiện lên ở AI Workspace, rồi mở chat, bot hay Activity tương ứng.
+export function openPlace(place: unknown) {
+   if (!place || typeof place !== 'object') return;
+   // Before the window and sign-in are ready, the place waits. VI: Trước khi cửa sổ và đăng nhập sẵn sàng, chỗ cần mở phải chờ.
+   if (!signedIn || !window) {
+      pendingPlace = place;
+      return;
+   }
+   pendingPlace = undefined;
+   showWindow();
+   if (!paneOpen) setOpen(true);
+   const send = () => pane?.webContents.send('app:open-place', place);
+   if (pane?.webContents.isLoading()) pane.webContents.once('did-finish-load', send);
+   else send();
+}
+
 export function showWorkspace(id: unknown) {
    const worktreeId = typeof id === 'string' ? worktreeIds.get(id) : undefined;
    if (!signedIn || !worktreeId) return;
@@ -236,6 +266,7 @@ async function publish() {
 export function setSignedIn(value: boolean) {
    if (!value) showFlowie();
    signedIn = value;
+   if (value && pendingPlace) openPlace(pendingPlace);
 }
 
 // The Flowie sidebar asks once drawn; the model is read then, without making the pane.

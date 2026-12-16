@@ -177,6 +177,16 @@ export async function setOrchestrationSettings(change: Partial<Settings['orchest
    await api.settings.set({ orchestration });
 }
 
+// Changes which notifications the computer shows; the daemon reads them for the next one.
+// VI: Đổi những thông báo máy tính hiện; daemon đọc chúng cho thông báo kế tiếp.
+export const NOTICE_DEFAULTS = { needs: true, done: true, failed: true, quietFrom: '', quietTo: '' };
+export async function setNoticeSettings(change: Partial<NonNullable<Settings['notifications']>>) {
+   const settings = get().settings ?? (await api.settings.get());
+   const notifications = { ...NOTICE_DEFAULTS, ...settings.notifications, ...get().settings?.notifications, ...change };
+   set((state) => ({ settings: { ...(state.settings ?? settings), notifications } }));
+   await api.settings.set({ notifications });
+}
+
 export async function setDefaultAgent(agent: AgentId) {
    await api.settings.set({ defaultAgent: agent });
    set((state) => ({ settings: state.settings && { ...state.settings, defaultAgent: agent } }));

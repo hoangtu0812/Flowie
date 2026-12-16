@@ -1,0 +1,131 @@
+// The computer's own notifications for AI Workspace, after Orca's notification delivery service
+// (src/main/notifications/notification-delivery-service.ts): a new request for the person (a permission
+// card, a plan, an agent's question, a bot's question) and a finished or failed turn, as the person
+// chose in Settings. Nothing shows while a Flowie window has focus or in the quiet hours; notices that
+// come close together are gathered into one. Clicking one opens its chat, its bot, or Activity.
+// VI: Thông báo của chính máy tính cho AI Workspace, theo dịch vụ gửi thông báo của Orca: yêu cầu mới cần người
+// VI: dùng (thẻ xin quyền, kế hoạch, câu hỏi của agent, câu hỏi của bot) và lượt đã xong hay bị lỗi, theo lựa chọn
+// VI: trong Settings. Không hiện gì khi cửa sổ Flowie đang được focus hay trong giờ yên lặng; các thông báo đến sát
+// VI: nhau được gộp làm một. Bấm vào thì mở chat, bot hoặc Activity tương ứng.
+import { appendFileSync } from 'node:fs';
+import type { NeedItem, ResultItem } from '../mobile/protocol';
+import type { NoticeSettings } from './types';
+
+// Quiet hours are "HH:MM" both, or empty for none; they may pass midnight.
+// VI: Giờ yên lặng là cả hai dạng "HH:MM", hoặc rỗng; có thể qua nửa đêm.
+export type { NoticeSettings };
+export const NOTICES: NoticeSettings = { needs: true, done: true, failed: true, quietFrom: '', quietTo: '' };
+
+// Where a click goes. VI: Nơi một cú bấm dẫn tới.
+export type Place = { worktreeId?: string; chatId?: string; botId?: string; activity?: boolean };
+export type Notice = { title: string; body: string; place: Place; kind: 'needs' | 'done' | 'failed' };
+
+const GATHER_MS = Number(process.env.FLOWIE_NOTIFY_GATHER_MS) || 1500;
+const NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
+const agentName = (agent: string) => NAMES[agent] ?? agent;
+const keyOf = (need: NeedItem) => (need.kind === 'approval' ? need.approvalId : `${need.botId}#${need.number}`);
+
+const minutes = (time: string) => {
+   const match = /^(\d{1,2}):(\d{2})$/.exec(time);
+   return match ? Number(match[1]) * 60 + Number(match[2]) : undefined;
+};
+export function quiet(settings: NoticeSettings, now = new Date()) {
+   const from = minutes(settings.quietFrom);
+   const to = minutes(settings.quietTo);
+   if (from === undefined || to === undefined || from === to) return false;
+   const at = now.getHours() * 60 + now.getMinutes();
+   return from < to ? at >= from && at < to : at >= from || at < to;
+}
+
+export type NoticesHost = {
+   settings(): NoticeSettings;
+   focused(): boolean;
+   show(notice: Notice, click: () => void): void;
+   open(place: Place): void;
+};
+
+export class Notices {
+   private known = new Set<string>();
+   private primed = false;
+   private waiting: Notice[] = [];
+   private timer?: NodeJS.Timeout;
+
+   constructor(private readonly host: NoticesHost) {}
+
+   // The requests now waiting; only those not seen before become notices. The first call learns what
+   // is already there without telling.
+   // VI: Các yêu cầu đang chờ; chỉ yêu cầu chưa thấy trước đó thành thông báo. Lần gọi đầu chỉ ghi nhận những gì
+   // VI: đã có mà không báo.
+   needs(all: NeedItem[]) {
+      const keys = new Set(all.map(keyOf));
+      const fresh = this.primed ? all.filter((need) => !this.known.has(keyOf(need))) : [];
+      this.known = keys;
+      this.primed = true;
+      for (const need of fresh) {
+         this.add(
+            need.kind === 'approval'
+               ? {
+                    kind: 'needs',
+                    title: `${agentName(need.agent)} cần bạn · ${need.worktree}`,
+                    body:
+                       need.tool === 'Bash'
+                          ? `Chạy lệnh? ${need.detail}`
+                          : need.tool === 'ExitPlanMode'
+                            ? 'Kế hoạch chờ duyệt.'
+                            : need.tool === 'AskUserQuestion'
+                              ? 'Agent hỏi bạn.'
+                              : `${need.tool}${need.detail ? ` ${need.detail}` : ''}?`,
+                    place: { worktreeId: need.worktreeId, chatId: need.chatId },
+                 }
+               : {
+                    kind: 'needs',
+                    title: `${need.bot} hỏi bạn`,
+                    body: need.ask,
+                    place: { botId: need.botId },
+                 }
+         );
+      }
+   }
+
+   result(item: ResultItem) {
+      this.add({
+         kind: item.failed ? 'failed' : 'done',
+         title: `${agentName(item.agent)} ${item.failed ? 'bị lỗi' : 'đã xong'} · ${item.worktree}`,
+         body: item.text || (item.failed ? 'Lượt vừa rồi bị lỗi.' : 'Đã xong.'),
+         place: { worktreeId: item.worktreeId, chatId: item.chatId },
+      });
+   }
+
+   private add(notice: Notice) {
+      const settings = this.host.settings();
+      if (!settings[notice.kind] || quiet(settings) || this.host.focused()) return;
+      this.waiting.push(notice);
+      if (!this.timer) this.timer = setTimeout(() => this.flush(), GATHER_MS);
+   }
+
+   // One notice as it is; several as one that opens Activity. VI: Một thông báo giữ nguyên; nhiều thì gộp làm một, mở Activity.
+   private flush() {
+      this.timer = undefined;
+      const all = this.waiting.splice(0);
+      if (!all.length || this.host.focused()) return;
+      const notice: Notice =
+         all.length === 1
+            ? all[0]
+            : {
+                 kind: all.some(({ kind }) => kind === 'needs') ? 'needs' : all[0].kind,
+                 title: all.some(({ kind }) => kind === 'needs')
+                    ? `${all.filter(({ kind }) => kind === 'needs').length} việc cần bạn`
+                    : `${all.length} lượt đã kết thúc`,
+                 body: all.map(({ title }) => title).slice(0, 3).join('\n'),
+                 place: { activity: true },
+              };
+      if (process.env.FLOWIE_NOTIFY_LOG) {
+         try {
+            appendFileSync(process.env.FLOWIE_NOTIFY_LOG, `${JSON.stringify(notice)}\n`);
+         } catch {
+            // The log is for tests only. VI: Log chỉ dùng cho test.
+         }
+      }
+      this.host.show(notice, () => this.host.open(notice.place));
+   }
+}
