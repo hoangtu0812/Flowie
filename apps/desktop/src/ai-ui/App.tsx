@@ -11,7 +11,7 @@ import {
    ListChecks,
    PanelLeft,
    PanelRight,
-   SquareTerminal,
+   Activity,
    X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -26,6 +26,7 @@ import { AutomationsPage } from './AutomationsPage';
 import { BotPage, NewBotDialog } from './BotPage';
 import { SettingsPage } from './SettingsPage';
 import { UsageBar } from './UsageBar';
+import { useBots } from './bot-store';
 import { Sidebar } from './Sidebar';
 import {
    AGENT_NAMES,
@@ -216,24 +217,44 @@ function RightSidebar({ worktreeId }: { worktreeId: string }) {
    );
 }
 
+// The status bar, after prototype v3: plan usage on the left; on the right the sessions running (each
+// terminal, and each chat that is working or waiting), which go on after the app closes, then what
+// needs the person, bots' items included, as Activity counts them.
+// VI: Thanh dưới, theo prototype v3: usage gói bên trái; bên phải là số phiên đang chạy (mỗi terminal, và mỗi
+// VI: chat đang làm hay đang chờ), vẫn chạy sau khi đóng app, rồi số việc cần người dùng, tính cả item của bot,
+// VI: đúng như Activity đếm.
 function StatusBar() {
    const say = useSay();
    const statuses = useApp((state) => state.agentStatus);
    const terminals = useApp((state) => Object.keys(state.ptyIdByTabId).length);
-   const needs = Object.values(statuses).filter(
-      ({ state }) => state === 'blocked' || state === 'waiting'
+   // The tabs come whole and the chat ids are worked out here, so the selector stays stable.
+   // VI: Lấy nguyên danh sách tab rồi tính id chat ở đây, để selector giữ ổn định.
+   const tabs = useApp((state) => state.tabsByWorktree);
+   const chatTabs = new Set(
+      Object.values(tabs)
+         .flat()
+         .filter(({ contentType }) => contentType === 'agent-session')
+         .map(({ id }) => id)
+   );
+   const botNeeds = useBots((state) => state.bots.reduce((sum, bot) => sum + bot.needsYou, 0));
+   const busyChats = Object.values(statuses).filter(
+      ({ tabId, state }) => (chatTabs.has(tabId) || tabId.startsWith('bot-tab-')) && (state === 'working' || state === 'blocked')
    ).length;
+   const sessions = terminals + busyChats;
+   const needs =
+      Object.values(statuses).filter(({ state }) => state === 'blocked' || state === 'waiting').length +
+      botNeeds;
    return (
       <footer className="flex h-6 shrink-0 items-center gap-4 px-3.5 text-xs text-muted-foreground">
-         <span className="flex items-center gap-1.5">
-            <SquareTerminal className="size-[13px]" />
+         <UsageBar />
+         <span className="flex-1" />
+         <span className="flex items-center gap-1.5" data-sessions={sessions}>
+            <Activity className="size-[13px]" />
             {say({
-               vi: `${terminals} terminal đang chạy`,
-               en: `${terminals} terminal${terminals === 1 ? '' : 's'} running`,
+               vi: `${sessions} phiên chạy · vẫn chạy khi đóng app`,
+               en: `${sessions} running · keeps running when the app closes`,
             })}
          </span>
-         <span className="flex-1" />
-         <UsageBar />
          {!!needs && (
             <button
                type="button"

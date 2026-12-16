@@ -48,6 +48,9 @@ type State = WorkspaceSession & {
    removing?: string;
    mobileOpen?: boolean;
    problem?: Failure;
+   // How the sidebar lists worktrees, kept on this computer. VI: Cách sidebar liệt kê worktree, lưu trên máy này.
+   listing: { sort: 'default' | 'recent' | 'name'; hideMain: boolean };
+   host?: string;
    // The bot shown, its open chat, the New bot dialog, and messages waiting in a chat's box.
    // VI: Bot đang hiện, chat đang mở của nó, hộp thoại Bot mới, và tin nhắn chờ sẵn trong ô nhập của chat.
    botId?: string;
@@ -55,6 +58,28 @@ type State = WorkspaceSession & {
    newBotOpen?: boolean;
    drafts: Record<string, string>;
 };
+
+const LISTING_KEY = 'flowie.sidebar.listing';
+function readListing(): State['listing'] {
+   try {
+      const saved = JSON.parse(localStorage.getItem(LISTING_KEY) ?? '{}') as Partial<State['listing']>;
+      return {
+         sort: saved.sort === 'recent' || saved.sort === 'name' ? saved.sort : 'default',
+         hideMain: saved.hideMain === true,
+      };
+   } catch {
+      return { sort: 'default', hideMain: false };
+   }
+}
+export function setListing(change: Partial<State['listing']>) {
+   const listing = { ...useApp.getState().listing, ...change };
+   useApp.setState({ listing });
+   try {
+      localStorage.setItem(LISTING_KEY, JSON.stringify(listing));
+   } catch {
+      // The choice lasts until the app closes. VI: Lựa chọn giữ tới khi đóng app.
+   }
+}
 
 export const useApp = create<State>(() => ({
    activeWorktreeId: null,
@@ -71,6 +96,7 @@ export const useApp = create<State>(() => ({
    usage: [],
    view: 'workspace',
    drafts: {},
+   listing: readListing(),
    lang: 'vi',
    dark: matchMedia('(prefers-color-scheme: dark)').matches,
    sidebarOpen: true,

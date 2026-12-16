@@ -22,12 +22,14 @@ import {
    Search,
    Settings,
    Trash2,
+   CircleHelp,
+   SlidersHorizontal,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { AgentStatus, Repo, Worktree } from '../ai/types';
 import { api } from './api';
 import { needsYou, useInbox } from './inbox';
-import { refresh, selectWorktree, showProblem, useApp, useSay } from './store';
+import { refresh, selectWorktree, setListing, showProblem, useApp, useSay } from './store';
 import { cleanTitle } from './TerminalPane';
 import { BotTile } from './BotPage';
 import { showBot, useBots } from './bot-store';
@@ -38,6 +40,7 @@ import {
    Dialog,
    IconButton,
    MenuItem,
+   MenuLabel,
    Popover,
    shortTimeAgo,
    StatusGlyph,
@@ -55,6 +58,10 @@ export function Sidebar() {
    // VI: Số Orca đặt trên Activity: việc đang chờ bạn cộng kết quả chưa xem.
    const botNeeds = useBots((state) => state.bots.reduce((sum, bot) => sum + bot.needsYou, 0));
    const needs = Object.values(statuses).filter(needsYou).length + unread + botNeeds;
+   const host = useApp((state) => state.host);
+   useEffect(() => {
+      if (!host) void api.app.host().then((name) => useApp.setState({ host: name }), () => {});
+   }, []);
    const addProject = async () => {
       try {
          if (await api.repos.pick()) await refresh();
@@ -119,6 +126,7 @@ export function Sidebar() {
          <Bots />
          <div className="mt-2.5 mr-2 ml-2 flex h-7 items-center pl-2.5 text-xs text-muted-foreground">
             <span className="flex-1">Projects</span>
+            <ListingOptions />
             <IconButton
                label={say({ vi: 'Thêm dự án', en: 'Add project' })}
                onClick={() => void addProject()}
@@ -136,7 +144,9 @@ export function Sidebar() {
             {!!listings.length && (
                <div className="my-1 flex h-[30px] items-center gap-2 rounded-lg border border-border bg-foreground/4 px-2.5 font-semibold">
                   <Monitor className="size-[15px]" />
-                  <span className="flex-1">{say({ vi: 'Máy này', en: 'This computer' })}</span>
+                  <span className="min-w-0 flex-1 truncate" title={say({ vi: 'Máy này', en: 'This computer' })}>
+                     {host || say({ vi: 'Máy này', en: 'This computer' })}
+                  </span>
                   <span className="rounded-full bg-foreground/10 px-1.5 text-2xs font-medium text-muted-foreground">
                      {listings.length}
                   </span>
@@ -159,6 +169,7 @@ export function Sidebar() {
             <IconButton label="Settings" onClick={() => useApp.setState({ view: 'settings' })}>
                <Settings />
             </IconButton>
+            <Help />
             <span className="flex-1" />
             <IconButton
                label={say({ vi: 'Tới worktree đang mở', en: 'Reveal current' })}
@@ -225,6 +236,77 @@ function Bots() {
    );
 }
 
+// "Display options", as prototype v3's sliders button beside Projects: the order of worktrees and
+// whether each project's main worktree shows. VI: "Tuỳ chọn hiển thị", như nút thanh trượt cạnh Projects của
+// VI: prototype v3: thứ tự worktree và có hiện worktree chính của từng dự án không.
+function ListingOptions() {
+   const say = useSay();
+   const listing = useApp((state) => state.listing);
+   const [open, setOpen] = useState(false);
+   const sorts = [
+      { value: 'default', vi: 'Mặc định', en: 'Default' },
+      { value: 'recent', vi: 'Hoạt động gần nhất', en: 'Most recent' },
+      { value: 'name', vi: 'Theo tên', en: 'By name' },
+   ] as const;
+   return (
+      <span className="relative">
+         <IconButton label={say({ vi: 'Tuỳ chọn hiển thị', en: 'Display options' })} onClick={() => setOpen(!open)}>
+            <SlidersHorizontal />
+         </IconButton>
+         <Popover open={open} onClose={() => setOpen(false)} className="top-7 right-0">
+            <MenuLabel>{say({ vi: 'Sắp xếp worktree', en: 'Sort worktrees' })}</MenuLabel>
+            {sorts.map((sort) => (
+               <MenuItem key={sort.value} onClick={() => setListing({ sort: sort.value })} hint={listing.sort === sort.value ? '✓' : undefined}>
+                  {say(sort)}
+               </MenuItem>
+            ))}
+            <MenuLabel>{say({ vi: 'Hiển thị', en: 'Show' })}</MenuLabel>
+            <MenuItem onClick={() => setListing({ hideMain: !listing.hideMain })} hint={listing.hideMain ? undefined : '✓'}>
+               {say({ vi: 'Worktree chính của dự án', en: 'Each project’s main worktree' })}
+            </MenuItem>
+         </Popover>
+      </span>
+   );
+}
+
+// Help beside Settings, as in prototype v3: the keyboard shortcuts. VI: Help cạnh Settings, như prototype v3: các phím tắt.
+function Help() {
+   const say = useSay();
+   const [open, setOpen] = useState(false);
+   const keys: [string, { vi: string; en: string }][] = [
+      ['Ctrl N', { vi: 'Tạo worktree', en: 'New worktree' }],
+      ['Ctrl Enter', { vi: 'Tạo (trong hộp thoại)', en: 'Create (in the dialog)' }],
+      ['Ctrl B', { vi: 'Ẩn/hiện sidebar', en: 'Toggle the sidebar' }],
+      ['Ctrl L', { vi: 'Ẩn/hiện cột phải', en: 'Toggle the right sidebar' }],
+      ['Enter', { vi: 'Gửi tin trong chat', en: 'Send in a chat' }],
+      ['Shift Enter', { vi: 'Xuống dòng', en: 'New line' }],
+      ['/', { vi: 'Lệnh của agent', en: 'The agent’s commands' }],
+      ['@', { vi: 'Nhắc tới một file', en: 'Mention a file' }],
+   ];
+   return (
+      <span className="relative">
+         <IconButton label="Help" onClick={() => setOpen(!open)}>
+            <CircleHelp />
+         </IconButton>
+         <Popover open={open} onClose={() => setOpen(false)} className="bottom-8 left-0 w-72">
+            <MenuLabel>{say({ vi: 'Phím tắt', en: 'Keyboard shortcuts' })}</MenuLabel>
+            {keys.map(([key, label]) => (
+               <div key={key} className="flex items-center gap-2 px-2 py-1 text-[13px]">
+                  <span className="flex-1">{say(label)}</span>
+                  <kbd className="font-mono text-2xs text-muted-foreground">{key}</kbd>
+               </div>
+            ))}
+            <div className="px-2 pt-1.5 pb-1 text-xs text-muted-foreground">
+               {say({
+                  vi: 'Có gì mới: menu Help › What’s new của cửa sổ Flowie.',
+                  en: 'What’s new: Help › What’s new in the Flowie window.',
+               })}
+            </div>
+         </Popover>
+      </span>
+   );
+}
+
 function NavRow({
    icon,
    children,
@@ -275,9 +357,21 @@ function Project({
    const say = useSay();
    const [menu, setMenu] = useState(false);
    const children = (parent: string) => worktrees.filter((one) => parentOf(one) === parent);
+   const listing = useApp((state) => state.listing);
+   const label = (one: Worktree) => (one.displayName || one.name).toLowerCase();
+   // The main worktree first, then the order the person chose. VI: Worktree chính trước, rồi theo thứ tự người dùng chọn.
    const roots = worktrees
       .filter((one) => !parentOf(one) || !worktrees.some(({ id }) => id === parentOf(one)))
-      .sort((one, other) => Number(other.isMainWorktree) - Number(one.isMainWorktree));
+      .filter((one) => !(listing.hideMain && one.isMainWorktree))
+      .sort(
+         (one, other) =>
+            Number(other.isMainWorktree) - Number(one.isMainWorktree) ||
+            (listing.sort === 'recent'
+               ? (other.lastActivityAt ?? 0) - (one.lastActivityAt ?? 0)
+               : listing.sort === 'name'
+                 ? label(one).localeCompare(label(other))
+                 : 0)
+      );
    const settle = (show: boolean) =>
       void api.repos.settleFound(repo.id, show).then(refresh, showProblem);
    return (

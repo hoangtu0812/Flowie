@@ -3,6 +3,7 @@
 // VI: Các kênh của AI Workspace, gắn vào webContents.ipc của riêng pane nên không trang nào khác gọi được,
 // VI: đặt tên theo kiểu `<namespace>:<verb>` của Orca. Mỗi yêu cầu trả về `{ value }` hoặc `{ error }`.
 import { dialog, shell, type BaseWindow, type WebContents } from 'electron';
+import { hostname } from 'node:os';
 import { detectAgents, inspectAgent, startupCommand } from './agents';
 import { defaultBaseRef, Problem } from './git';
 import {
@@ -176,6 +177,8 @@ export function answerPane(
       AGENT_IDS.has(agent) ? startupCommand(agent, text(prompt, 20_000)) : undefined
    );
 
+   // The computer's name, which the sidebar shows as prototype v3 does. VI: Tên máy, sidebar hiện như prototype v3.
+   handle('app:host', () => hostname());
    handle('session:get', () => store.get().session);
    // Sent, not asked: arrives in order before a quit, which writes the file (mayQuit flushes it).
    // VI: Gửi chứ không hỏi: tới đúng thứ tự trước khi thoát, lúc đó file được ghi (mayQuit gọi flush).

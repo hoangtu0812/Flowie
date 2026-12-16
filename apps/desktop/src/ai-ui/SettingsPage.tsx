@@ -256,7 +256,7 @@ function OrchestrationSettings() {
             >
                <div className="min-w-0 flex-1">
                   <b>{say(title)}</b>
-                  <div className="text-[12.5px] text-muted-foreground">{say(detail)}</div>
+                  <div className="text-[12.5px] text-muted-foreground">{withCode(say(detail))}</div>
                </div>
                <button
                   type="button"
@@ -302,5 +302,18 @@ function OrchestrationSettings() {
             </select>
          </div>
       </>
+   );
+}
+
+// Words in `backticks` shown as code, as prototype v3 writes commands. VI: Chữ trong `dấu huyền` hiện thành mã, như prototype v3 ghi lệnh.
+function withCode(text: string) {
+   return text.split(/`([^`]+)`/).map((part, index) =>
+      index % 2 ? (
+         <code key={index} className="font-mono text-[12px] text-foreground/85">
+            {part}
+         </code>
+      ) : (
+         part
+      )
    );
 }

@@ -180,6 +180,7 @@ export const api = {
          ipcRenderer.on('ai:chat:state', (_event, chatId, state) => listen(chatId, state)),
    },
    app: {
+      host: () => call<string>('app:host'),
       close: () => ipcRenderer.send('app:close'),
       terminalHasKeys: (value: boolean) => ipcRenderer.send('app:terminal-has-keys', value),
       openLink: (url: string) => ipcRenderer.send('app:open-link', url),
