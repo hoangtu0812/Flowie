@@ -15,11 +15,14 @@ import {
    Square,
    SquareTerminal,
    type LucideIcon,
+   Paperclip,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ChatAttachment } from '../../ai/types';
+import { AttachmentChip } from './Attachment';
 import type { AgentId, ChatModel, ChatPermissionMode, ChatState, Tab } from '../../ai/types';
 import { api } from '../api';
-import { AGENT_NAMES, newTab, showProblem, useApp, useSay } from '../store';
+import { AGENT_NAMES, newTab, showFailure, showProblem, useApp, useSay } from '../store';
 import { AgentLogo, cn, MenuItem, MenuLabel, Popover } from '../ui';
 
 export const MODES: Record<
@@ -89,6 +92,40 @@ function tokenAt(text: string, caret: number) {
 export function Composer({ chatId, state, tab }: { chatId: string; state: ChatState; tab: Tab }) {
    const say = useSay();
    const [text, setText] = useState('');
+   // Files waiting to go with the next message, with their thumbnails. VI: File chờ gửi cùng tin nhắn tới, kèm ảnh thu nhỏ.
+   const [attached, setAttached] = useState<{ file: ChatAttachment; preview: string }[]>([]);
+   const picker = useRef<HTMLInputElement>(null);
+   const attach = async (files: File[]) => {
+      for (const file of files) {
+         if (attachedCount.current >= 5) {
+            showFailure({ vi: 'Tối đa 5 file mỗi tin nhắn.', en: 'At most 5 files a message.' });
+            return;
+         }
+         const image = /^image\/(png|jpeg|gif|webp)$/.test(file.type);
+         if (file.size > (image ? 5 : 10) * 1024 * 1024) {
+            showFailure({
+               vi: image ? `Ảnh ${file.name} lớn hơn 5 MB.` : `File ${file.name} lớn hơn 10 MB.`,
+               en: image ? `The image ${file.name} is over 5 MB.` : `The file ${file.name} is over 10 MB.`,
+            });
+            continue;
+         }
+         const buffer = new Uint8Array(await file.arrayBuffer());
+         let binary = '';
+         for (let at = 0; at < buffer.length; at += 0x8000) binary += String.fromCharCode(...buffer.subarray(at, at + 0x8000));
+         const base64 = btoa(binary);
+         const kept = await api.chat
+            .attach(chatId, file.name || 'pasted.png', file.type || 'application/octet-stream', base64)
+            .catch((cause) => {
+               showProblem(cause);
+               return undefined;
+            });
+         if (!kept) continue;
+         attachedCount.current += 1;
+         setAttached((before) => [...before, { file: kept, preview: image ? `data:${file.type};base64,${base64}` : '' }]);
+      }
+   };
+   const attachedCount = useRef(0);
+   attachedCount.current = attached.length;
    // A message put in the box from elsewhere, such as a bot's suggestion, unsent.
    // VI: Tin nhắn được đặt vào ô từ nơi khác, như gợi ý của bot, chưa gửi.
    const draft = useApp((app) => app.drafts[chatId]);
@@ -150,10 +187,12 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
 
    const send = () => {
       const message = text.trim();
-      if (!message) return;
+      if (!message && !attached.length) return;
       setText('');
       setCaret(0);
-      api.chat.send(chatId, message).catch(showProblem);
+      const files = attached.map(({ file }) => file);
+      setAttached([]);
+      api.chat.send(chatId, message, files).catch(showProblem);
    };
 
    const configure = (change: Parameters<typeof api.chat.configure>[1]) => {
@@ -225,11 +264,48 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
                ))}
             </div>
          )}
+         {!!attached.length && (
+            <div className="flex flex-wrap gap-1.5 pb-1.5" data-attached>
+               {attached.map(({ file, preview }, index) => (
+                  <AttachmentChip
+                     key={file.path}
+                     file={file}
+                     preview={preview}
+                     onRemove={() => setAttached((before) => before.filter((_one, at) => at !== index))}
+                  />
+               ))}
+            </div>
+         )}
+         <input
+            ref={picker}
+            type="file"
+            multiple
+            hidden
+            data-attach-input
+            onChange={(event) => {
+               void attach([...(event.target.files ?? [])]);
+               event.target.value = '';
+            }}
+         />
          <textarea
             ref={box}
             value={text}
             rows={2}
             data-chat-input
+            // A pasted screenshot or file joins the message. VI: Ảnh chụp hay file được dán vào đi cùng tin nhắn.
+            onPaste={(event) => {
+               const files = [...event.clipboardData.files];
+               if (!files.length) return;
+               event.preventDefault();
+               void attach(files);
+            }}
+            onDragOver={(event) => event.dataTransfer.types.includes('Files') && event.preventDefault()}
+            onDrop={(event) => {
+               const files = [...event.dataTransfer.files];
+               if (!files.length) return;
+               event.preventDefault();
+               void attach(files);
+            }}
             onChange={(event) => {
                setText(event.target.value);
                setCaret(event.target.selectionStart);
@@ -261,6 +337,15 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
             className="block min-h-10 w-full resize-none border-0 bg-transparent text-[14px] outline-none placeholder:text-muted-foreground"
          />
          <div className="flex items-center gap-1 pt-1">
+            <button
+               type="button"
+               aria-label={say({ vi: 'Đính kèm file', en: 'Attach files' })}
+               title={say({ vi: 'Đính kèm file hoặc ảnh (hay kéo thả, Ctrl+V)', en: 'Attach files or images (or drop, Ctrl+V)' })}
+               onClick={() => picker.current?.click()}
+               className="inline-flex size-[26px] items-center justify-center rounded-md text-muted-foreground hover:bg-foreground/6"
+            >
+               <Paperclip className="size-[14px]" />
+            </button>
             <div className="relative">
                <button
                   type="button"

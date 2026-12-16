@@ -3,6 +3,9 @@
 // VI: Các kênh của AI Workspace, gắn vào webContents.ipc của riêng pane nên không trang nào khác gọi được,
 // VI: đặt tên theo kiểu `<namespace>:<verb>` của Orca. Mỗi yêu cầu trả về `{ value }` hoặc `{ error }`.
 import { dialog, shell, type BaseWindow, type WebContents } from 'electron';
+import { Attachments } from './attachments';
+import { app as electronApp } from 'electron';
+import { join as nodeJoin } from 'node:path';
 import { hostname } from 'node:os';
 import { detectAgents, inspectAgent, startupCommand } from './agents';
 import { defaultBaseRef, Problem } from './git';
@@ -70,6 +73,7 @@ export function answerPane(
    }
 ) {
    const { ipc } = contents;
+   const kept = new Attachments(nodeJoin(electronApp.getPath('userData'), 'ai-attachments'));
    const handle = (channel: string, act: (...values: any[]) => unknown) =>
       ipc.handle(channel, (_event, ...values) => attempt(async () => act(...values)));
 
@@ -232,9 +236,14 @@ export function answerPane(
          worktree.path
       );
    });
-   handle('chat:send', (chatId, message) =>
-      chats.message(text(chatId, 64), text(message, 100_000))
+   handle('chat:send', (chatId, message, attachments) =>
+      chats.message(text(chatId, 64), text(message, 100_000), kept.check(attachments))
    );
+   // A picked, dropped or pasted file, kept for the chat. VI: File đã chọn, kéo thả hay dán, được giữ cho chat.
+   handle('chat:attach', (chatId, name, mime, base64) =>
+      kept.save(text(chatId, 64), text(name, 200), text(mime, 100), text(base64, 20_000_000))
+   );
+   handle('chat:attachment', (path, mime) => kept.dataUrl(text(path, 2000), text(mime, 100)));
    handle('chat:unqueue', (chatId, id, sendNow) =>
       chats.unqueue(text(chatId, 64), text(id, 64), sendNow === true)
    );

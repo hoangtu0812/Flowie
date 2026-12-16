@@ -10,6 +10,7 @@ import type {
    ProviderUsage,
    AgentInfo,
    ChatAnswer,
+   ChatAttachment,
    ChatEffort,
    ChatPermissionMode,
    ChatRecord,
@@ -157,7 +158,11 @@ export const api = {
    chat: {
       open: (chatId: string, worktreeId: string, agent?: AgentId) =>
          call<ChatSnapshot>('chat:open', chatId, worktreeId, agent),
-      send: (chatId: string, text: string) => call<void>('chat:send', chatId, text),
+      send: (chatId: string, text: string, attachments?: ChatAttachment[]) =>
+         call<void>('chat:send', chatId, text, attachments ?? []),
+      attach: (chatId: string, name: string, mime: string, base64: string) =>
+         call<ChatAttachment>('chat:attach', chatId, name, mime, base64),
+      attachmentData: (path: string, mime: string) => call<string>('chat:attachment', path, mime),
       unqueue: (chatId: string, id: string, sendNow = false) =>
          call<void>('chat:unqueue', chatId, id, sendNow),
       answer: (chatId: string, approvalId: string, answer: ChatAnswer) =>

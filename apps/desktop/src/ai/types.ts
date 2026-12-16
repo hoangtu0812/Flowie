@@ -272,7 +272,7 @@ export type ChatModel = { value: string; label: string; description?: string; ef
 export type ChatStatus = 'idle' | 'starting' | 'working' | 'waiting' | 'failed';
 
 export type ChatRecord =
-   | { kind: 'user'; id: string; text: string; at: number }
+   | { kind: 'user'; id: string; text: string; at: number; attachments?: ChatAttachment[] }
    | { kind: 'text'; id: string; text: string; parent?: string; done?: boolean }
    | { kind: 'thinking'; id: string; text: string; parent?: string; done?: boolean }
    | {
@@ -355,10 +355,13 @@ export type ChatState = {
    commands: string[];
    // `quiet` items come from orchestration and show as cards, not in the queue.
    // VI: Mục `quiet` đến từ điều phối và hiện thành thẻ, không nằm trong hàng đợi.
-   queued: { id: string; text: string; quiet?: boolean }[];
+   queued: { id: string; text: string; quiet?: boolean; attachments?: ChatAttachment[] }[];
 };
 
 export type ChatSnapshot = ChatState & { records: ChatRecord[] };
+
+// A file sent with a chat message, kept by Flowie (attachments.ts). VI: File gửi kèm tin nhắn chat, Flowie giữ (attachments.ts).
+export type ChatAttachment = { name: string; mime: string; path: string; size: number };
 
 export type ChatAnswer = {
    decision: 'allow' | 'allow-session' | 'deny';

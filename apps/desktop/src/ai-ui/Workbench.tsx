@@ -29,6 +29,7 @@ import {
    splitGroup,
    useApp,
    useSay,
+   renameTab,
 } from './store';
 import { cleanTitle, TerminalPane } from './TerminalPane';
 import { AgentLogo, cn, IconButton, MenuItem, MenuLabel, Popover, StatusGlyph } from './ui';
@@ -242,7 +243,9 @@ function TabPill({
    onClick: () => void;
 }) {
    const status = useApp((state) => state.agentStatus[`${tab.id}:main`]);
-   const title = (status && cleanTitle(status.title)) || tab.customLabel || tab.label;
+   const title = tab.customLabel || (status && cleanTitle(status.title)) || tab.label;
+   const [naming, setNaming] = useState<string>();
+   const say = useSay();
    return (
       <div
          data-tab-kind={tab.contentType}
@@ -265,7 +268,35 @@ function TabPill({
          ) : (
             <SquareTerminal className="size-[15px]" />
          )}
-         <span className="min-w-0 flex-1 truncate">{title}</span>
+         {naming === undefined ? (
+            <span
+               className="min-w-0 flex-1 truncate"
+               title={say({ vi: 'Bấm đúp để đổi tên', en: 'Double-click to rename' })}
+               onDoubleClick={(event) => {
+                  event.stopPropagation();
+                  setNaming(title);
+               }}
+            >
+               {title}
+            </span>
+         ) : (
+            <input
+               autoFocus
+               value={naming}
+               aria-label={say({ vi: 'Tên tab', en: 'Tab name' })}
+               onClick={(event) => event.stopPropagation()}
+               onChange={(event) => setNaming(event.target.value)}
+               onBlur={() => {
+                  renameTab(tab, naming);
+                  setNaming(undefined);
+               }}
+               onKeyDown={(event) => {
+                  if (event.key === 'Enter') event.currentTarget.blur();
+                  if (event.key === 'Escape') setNaming(undefined);
+               }}
+               className="min-w-0 flex-1 rounded border border-border bg-background px-1 text-[12.5px] outline-none"
+            />
+         )}
          <button
             type="button"
             aria-label="Close tab"

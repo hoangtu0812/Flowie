@@ -334,6 +334,11 @@ for await (const line of createInterface({ input: process.stdin })) {
       const content = message.message.content;
       const text =
          typeof content === 'string' ? content : content.map((part) => part.text ?? '').join('');
+      // Images the person attached. VI: Ảnh người dùng đính kèm.
+      if (Array.isArray(content)) {
+         const images = content.filter((part) => part.type === 'image');
+         if (images.length) log(`images ${images.length} ${images.map((part) => `${part.source?.media_type}:${part.source?.data?.length}`).join(' ')}`);
+      }
       turns = turns.then(() => turn(text));
    }
 }

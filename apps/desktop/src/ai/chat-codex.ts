@@ -8,6 +8,8 @@
 // VI: một lượt; Codex gửi dần các item của lượt (tin nhắn, suy luận, lệnh, thay đổi file, lời gọi tool) và hỏi
 // VI: trước khi chạy lệnh hay sửa file khi chế độ quyền yêu cầu.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { filesNote, isImage } from './attachments';
+import type { ChatAttachment } from './types';
 import { app } from 'electron';
 import { findCodex } from './agent-path';
 import { pathOfPerson, withFlowie } from './agents';
@@ -157,7 +159,7 @@ export class CodexEngine implements Engine {
 
    constructor(private readonly room: Room) {}
 
-   async send(text: string, id: string) {
+   async send(text: string, id: string, attachments: ChatAttachment[] = []) {
       await (this.starting ??= this.start().catch((cause: unknown) => {
          this.starting = undefined;
          throw cause;
@@ -175,7 +177,10 @@ export class CodexEngine implements Engine {
       const reply = await connection.request('turn/start', {
          threadId: this.threadId,
          clientUserMessageId: id,
-         input: [{ type: 'text', text, text_elements: [] }],
+         input: [
+            { type: 'text', text: text + filesNote(attachments.filter((one) => !isImage(one))), text_elements: [] },
+            ...attachments.filter(isImage).map(({ path }) => ({ type: 'localImage', path })),
+         ],
          approvalPolicy: policy.approvalPolicy,
          sandboxPolicy: policy.sandboxPolicy,
          ...(state.model !== 'default' ? { model: state.model } : {}),

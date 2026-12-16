@@ -4,6 +4,8 @@
 // VI: Claude Code phía sau một chat native, theo phiên Claude có cấu trúc của Orca: mỗi chat một tiến trình
 // VI: `claude` sống lâu, điều khiển bằng query() của Agent SDK với hàng đợi prompt.
 import { randomUUID } from 'node:crypto';
+import { base64Of, filesNote, isImage } from './attachments';
+import type { ChatAttachment } from './types';
 import type {
    PermissionResult,
    PermissionUpdate,
@@ -98,14 +100,25 @@ export class ClaudeEngine implements Engine {
 
    constructor(private readonly room: Room) {}
 
-   async send(text: string, id: string) {
+   async send(text: string, id: string, attachments: ChatAttachment[] = []) {
       if (!this.query) await this.start();
+      const images = attachments.filter(isImage);
+      const words = text + filesNote(attachments.filter((one) => !isImage(one)));
+      const content = images.length
+         ? [
+              ...images.map((image) => ({
+                 type: 'image' as const,
+                 source: { type: 'base64' as const, media_type: image.mime, data: base64Of(image) },
+              })),
+              { type: 'text' as const, text: words || ' ' },
+           ]
+         : words;
       this.inbox?.push({
          type: 'user',
          uuid: id,
          session_id: this.room.session.id,
          parent_tool_use_id: null,
-         message: { role: 'user', content: text },
+         message: { role: 'user', content },
       } as SDKUserMessage);
    }
 
