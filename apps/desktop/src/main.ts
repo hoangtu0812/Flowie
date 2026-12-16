@@ -297,6 +297,14 @@ function openMainWindow() {
       width: Math.min(1280, width - 80),
       height: Math.min(800, height - 80),
       title: 'Flowie',
+      // No system title bar or menu bar, as in Orca: the app draws its own (workspace.ts, the pane), and
+      // the system keeps only its window buttons.
+      // VI: Không có thanh tiêu đề hay thanh menu của hệ thống, như Orca: app tự vẽ thanh của mình (workspace.ts, pane),
+      // VI: hệ thống chỉ giữ các nút cửa sổ.
+      titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden',
+      ...(process.platform === 'darwin'
+         ? { trafficLightPosition: { x: 12, y: 11 } }
+         : { titleBarOverlay: { color: '#f5f5f5', symbolColor: '#3a3a3a', height: 36 } }),
    });
    const view = new WebContentsView({ webPreferences });
    const contents = view.webContents;

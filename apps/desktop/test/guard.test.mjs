@@ -230,7 +230,7 @@ test('find in page counts, steps both ways and gives the page back', async () =>
       );
    const shown = () =>
       app.evaluate(({ BaseWindow }) =>
-         BaseWindow.getAllWindows()[0].contentView.children[1].getVisible()
+         BaseWindow.getAllWindows()[0].contentView.children.find((view) => view.webContents?.getURL().endsWith('find.html')).getVisible()
       );
    await bar.locator('#text').pressSequentially('đường');
    await count('1/3');
