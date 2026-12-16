@@ -1,0 +1,4 @@
+# The phone app installs on its own, as Orca's mobile does: React Native's packages stay out of the
+# monorepo's lockfile. VI: App điện thoại cài riêng, như mobile của Orca: gói React Native không vào lockfile chung.
+packages:
+   - .

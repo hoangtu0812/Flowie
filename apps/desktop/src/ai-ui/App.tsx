@@ -21,6 +21,7 @@ import { ActivityPage } from './Activity';
 import { api } from './api';
 import { CreateWorktree } from './CreateWorktree';
 import { Explorer, SourceControl } from './RightPanels';
+import { MobileDialog } from './MobileDialog';
 import { SettingsPage } from './SettingsPage';
 import { UsageBar } from './UsageBar';
 import { Sidebar } from './Sidebar';
@@ -103,6 +104,7 @@ export function App() {
          <StatusBar />
          <CreateWorktree />
          <RemoveWorktree />
+         <MobileDialog />
          <Problem />
       </div>
    );

@@ -142,6 +142,12 @@ export class Ptys {
       }
    }
 
+   // What a terminal printed lately, for a phone that opens it. VI: Những gì terminal in gần đây, cho điện thoại mở nó.
+   history(id: string) {
+      const pty = this.all.get(id);
+      return pty ? { alive: pty.alive, replay: pty.replay.join('') } : { alive: false, replay: '' };
+   }
+
    // What a client needs to know about each terminal. VI: Điều client cần biết về từng terminal.
    list() {
       return [...this.all.values()].map(({ id, worktreeId, paneKey, alive }) => ({

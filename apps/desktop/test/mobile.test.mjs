@@ -1,0 +1,344 @@
+// The phone link end to end, with a client that speaks the same protocol as the app (dist/mobile/
+// protocol.js) over a real WebSocket: pairing with a one-time QR ticket, the overview, a chat and a
+// terminal driven from the phone, and the security rules — a spent, wrong or expired ticket, an
+// altered or replayed frame, and a revoked device are all refused, and the audit log never keeps what
+// was typed.
+// VI: Kết nối điện thoại từ đầu tới cuối, với một client nói đúng giao thức của app (dist/mobile/protocol.js)
+// VI: qua WebSocket thật: ghép đôi bằng vé QR dùng một lần, phần tổng quan, một chat và một terminal điều khiển
+// VI: từ điện thoại, và các luật bảo mật — vé đã dùng, sai hay hết hạn, khung bị sửa hay phát lại, và thiết bị
+// VI: đã thu hồi đều bị từ chối, còn nhật ký không bao giờ giữ nội dung đã gõ.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync } from 'node:fs';
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { _electron } from '@playwright/test';
+import { createRequire } from 'node:module';
+import { connect as pipeConnect } from 'node:net';
+import { stopDaemon } from './stop-daemon.mjs';
+
+const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
+const PORT = 20000 + Math.floor(Math.random() * 30000);
+const FAKE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
+const server = createServer((_request, response) => {
+   response.setHeader('Content-Type', 'text/html; charset=utf-8');
+   response.end('<title>Flowie</title><p>Flowie</p>');
+});
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
+let FLOWIE, home, profile, bin, folder, app, pane, running;
+
+async function until(what, read) {
+   for (let turn = 0; turn < 200; turn += 1) {
+      if (await read()) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+   }
+   throw new Error(`not seen: ${what}`);
+}
+
+async function launch() {
+   app = await _electron.launch({
+      args: [APP, `--user-data-dir=${profile}`],
+      env: {
+         ...process.env,
+         FLOWIE_DESKTOP_URL: FLOWIE,
+         FLOWIE_CLAUDE_PATH: FAKE,
+         FAKE_CLAUDE_LOG: join(home, 'fake.log'),
+         FLOWIE_MOBILE_PORT: String(PORT),
+         // `claude --version` finds the stand-in first. VI: `claude --version` gặp bản giả trước.
+         PATH: `${bin}${delimiter}${process.env.PATH}`,
+      },
+   });
+   running = app.process();
+   const page = await app.firstWindow();
+   await page.waitForFunction(() => document.title === 'Flowie');
+   await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('workspace').click());
+   await until('the pane', () => app.windows().some((window) => window.url().endsWith('ai.html')));
+   pane = app.windows().find((window) => window.url().endsWith('ai.html'));
+   await pane.waitForLoadState('domcontentloaded');
+   pane.on('pageerror', (error) => console.log('[pane error]', error.message));
+   await app.evaluate(({ webContents }) => {
+      const view = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
+      view.send('app:theme', { scheme: 'dark', lang: 'en' });
+   });
+}
+
+async function quit() {
+   // "Stop all and quit": these tests want every session to end with the app.
+   // VI: "Dừng hết và thoát": các test này muốn mọi phiên kết thúc cùng app.
+   await app.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 1));
+   const ended = once(running, 'exit');
+   await app.evaluate(({ app: electron }) => void setTimeout(() => electron.quit()));
+   await ended;
+}
+
+const chat = () => pane.locator('[data-chat]').first();
+const input = () => pane.locator('[data-chat-input]').first();
+async function send(text) {
+   await input().fill(text);
+   await input().press('Enter');
+}
+
+before(async () => {
+   server.listen(0, '127.0.0.1');
+   await once(server, 'listening');
+   FLOWIE = `http://127.0.0.1:${server.address().port}/flowie`;
+   home = await realpath(await mkdtemp(join(tmpdir(), 'flowie-mobile-')));
+   bin = join(home, 'bin');
+   await mkdir(bin);
+   if (process.platform === 'win32') {
+      await writeFile(join(bin, 'claude.cmd'), `@node "${FAKE}" %*\r\n`);
+   } else {
+      await writeFile(join(bin, 'claude'), `#!/bin/sh\nexec node "${FAKE}" "$@"\n`);
+      await chmod(join(bin, 'claude'), 0o755);
+   }
+   const origin = join(home, 'origin');
+   await mkdir(origin);
+   git(origin, 'init', '-q', '-b', 'main');
+   git(
+      origin,
+      '-c',
+      'user.name=T',
+      '-c',
+      'user.email=t@e.com',
+      'commit',
+      '-q',
+      '--allow-empty',
+      '-m',
+      'first'
+   );
+   const repository = join(home, 'acme-web');
+   git(home, 'clone', '-q', origin, repository);
+   git(repository, 'config', 'user.name', 'Tu Pham');
+   profile = join(home, 'profile');
+   await mkdir(profile);
+   await writeFile(
+      join(profile, 'ai-workspace.json'),
+      JSON.stringify({
+         schemaVersion: 1,
+         repos: [
+            {
+               id: 'acme',
+               path: repository.replaceAll('\\', '/'),
+               displayName: 'acme-web',
+               badgeColor: '#3b82f6',
+               addedAt: 1,
+               kind: 'git',
+            },
+         ],
+         settings: { workspaceDir: join(home, 'workspaces') },
+      })
+   );
+   folder = join(home, 'workspaces', 'acme-web', 'Say-hello');
+});
+
+after(async () => {
+   stopDaemon(profile);
+   // On Windows a killed Electron leaves its agents running and holding the folder; the tree goes too.
+   // VI: Trên Windows, Electron bị kill để lại agent đang chạy giữ thư mục; dừng cả cây tiến trình.
+   if (process.platform === 'win32' && running?.pid && running.exitCode === null) {
+      try {
+         execFileSync('taskkill', ['/PID', String(running.pid), '/T', '/F'], { stdio: 'ignore' });
+      } catch {}
+   }
+   running?.kill('SIGKILL');
+   server.closeAllConnections();
+   server.close();
+   await new Promise((resolve) => setTimeout(resolve, 500));
+   await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+
+const require = createRequire(import.meta.url);
+const P = require('../dist/mobile/protocol.js');
+const WebSocket = require('ws');
+
+// Calls the daemon as the app does, to turn mobile on and make pairing codes.
+// VI: Gọi daemon như app, để bật mobile và tạo mã ghép đôi.
+async function daemonCall(method, ...args) {
+   const { pipe, token } = JSON.parse(await readFile(join(profile, 'daemon.json'), 'utf8'));
+   return new Promise((resolve, reject) => {
+      const socket = pipeConnect(pipe);
+      let rest = '';
+      socket.setEncoding('utf8');
+      socket.on('connect', () => socket.write(`${JSON.stringify({ type: 'hello', token, role: 'app' })}\n`));
+      socket.on('data', (chunk) => {
+         rest += chunk;
+         for (let end; (end = rest.indexOf('\n')) >= 0; ) {
+            const message = JSON.parse(rest.slice(0, end));
+            rest = rest.slice(end + 1);
+            if (message.type === 'welcome') socket.write(`${JSON.stringify({ type: 'call', id: 1, method, args })}\n`);
+            else if (message.type === 'result') (socket.destroy(), resolve(message.value));
+            else if (message.type === 'error') (socket.destroy(), reject(new Error(message.error.message)));
+         }
+      });
+   });
+}
+
+// A phone: its own keys, the handshake, sealed calls and the events it hears.
+// VI: Một điện thoại: khoá riêng, bắt tay, lời gọi đã niêm và các sự kiện nó nghe.
+function phone(offer, keys = P.newKeyPair(), { ticket = offer.ticket, name = 'Test phone' } = {}) {
+   return new Promise((resolve) => {
+      const socket = new WebSocket(`ws://127.0.0.1:${PORT}`);
+      const ephemeral = P.newKeyPair();
+      const nonce = P.randomBytes(16);
+      const events = [];
+      const waiting = new Map();
+      let channel;
+      let next = 1;
+      const client = {
+         socket,
+         keys,
+         events,
+         frames: [],
+         closed: new Promise((done) => socket.on('close', (code) => done(code))),
+         call: (method, ...args) =>
+            new Promise((done, fail) => {
+               const id = next++;
+               waiting.set(id, { done, fail });
+               const frame = channel.seal({ type: 'call', id, method, args });
+               client.frames.push(frame);
+               socket.send(frame);
+            }),
+      };
+      socket.on('close', (code) => resolve({ ...client, refused: code }));
+      socket.on('open', () =>
+         socket.send(
+            JSON.stringify({ t: 'hello', v: 1, key: P.toBase64(keys.public), eph: P.toBase64(ephemeral.public), nonce: P.toBase64(nonce) })
+         )
+      );
+      socket.on('message', (data) => {
+         const text = data.toString();
+         if (!channel) {
+            const challenge = JSON.parse(text);
+            channel = new P.Channel(
+               P.deriveKeys({
+                  side: 'phone',
+                  ourStatic: keys.secret,
+                  theirStatic: P.fromBase64(offer.key),
+                  ourEphemeral: ephemeral.secret,
+                  theirEphemeral: P.fromBase64(challenge.eph),
+                  phoneNonce: nonce,
+                  desktopNonce: P.fromBase64(challenge.nonce),
+               })
+            );
+            client.channel = channel;
+            return socket.send(channel.seal({ t: 'auth', ticket, name }));
+         }
+         const message = channel.open(text);
+         if (message.t === 'welcome') resolve({ ...client, welcome: message });
+         else if (message.type === 'event') events.push(message);
+         else if (waiting.has(message.id)) {
+            const { done, fail } = waiting.get(message.id);
+            waiting.delete(message.id);
+            if (message.type === 'result') done(message.value);
+            else fail(new Error(message.error?.message));
+         }
+      });
+   });
+}
+
+let offer;
+let paired;
+
+test('a phone pairs with a one-time QR ticket and sees the worktrees, chats and terminals', async () => {
+   await launch();
+   await pane.getByText('acme-web', { exact: true }).first().waitFor();
+   for (const [name, agent] of [
+      ['Say hello', 'claude'],
+      ['Shell work', ''],
+   ]) {
+      await pane.keyboard.press('Control+n');
+      await pane.getByRole('dialog').waitFor();
+      await pane.locator('[role=dialog] select').nth(1).selectOption(agent);
+      await pane.locator('[role=dialog] input').first().fill(name);
+      await pane.keyboard.press('Control+Enter');
+      await pane.getByRole('dialog').waitFor({ state: 'detached' });
+   }
+   await until('the shell', async () => /[>$#%] *$/m.test(await pane.locator('.xterm-rows').last().innerText()));
+   await new Promise((resolve) => setTimeout(resolve, 800));
+   const made = await daemonCall('mobile.offer');
+   assert.match(made.qr, /^data:image\/png;base64,/);
+   offer = P.decodeOffer(made.url);
+   assert.ok(offer.endpoints.length > 0);
+   paired = await phone(offer);
+   assert.ok(paired.welcome?.device);
+   const overview = await paired.call('mobile.overview');
+   const chat = overview.find(({ name }) => name === 'Say-hello').tabs.find(({ kind }) => kind === 'chat');
+   const shell = overview.find(({ name }) => name === 'Shell-work').tabs.find(({ kind }) => kind === 'terminal');
+   assert.equal(chat.agent, 'claude');
+   assert.equal(shell.status, 'running');
+   paired.chat = chat;
+   paired.shell = shell;
+   paired.worktree = overview.find(({ name }) => name === 'Say-hello').id;
+});
+
+test('the phone chats with the agent and types into the terminal through the sealed channel', async () => {
+   await paired.call('chat.open', paired.chat.chatId, paired.worktree, 'claude');
+   await paired.call('chat.message', paired.chat.chatId, 'hello from the phone');
+   await until('the answer', () =>
+      paired.events.some(({ channel, values }) => channel === 'ai:chat:record' && /Echo: hello from the phone/.test(values[1]?.text ?? ''))
+   );
+   // The app shows the same chat. VI: App hiện đúng chat đó.
+   await pane.locator('[data-current]', { hasText: 'Say-hello' }).click();
+   await pane.locator('[data-chat]:visible').getByText(/Echo: hello from the phone/).waitFor();
+   const { alive } = await paired.call('pty.history', paired.shell.ptyId);
+   assert.equal(alive, true);
+   await paired.call('pty.write', paired.shell.ptyId, 'echo typed-on-the-phone\r');
+   await until('the echo', () =>
+      paired.events.some(({ channel, values }) => channel === 'ai:pty:data' && values[1]?.includes('typed-on-the-phone'))
+   );
+   await assert.rejects(paired.call('pty.kill', paired.shell.ptyId), /Not allowed/);
+});
+
+test('a spent ticket, a stranger and an altered or replayed frame are refused', async () => {
+   const spent = await phone(offer);
+   assert.equal(spent.refused, 4000);
+   const stranger = await phone(offer, undefined, { ticket: P.toBase64(P.randomBytes(32)) });
+   assert.equal(stranger.refused, 4000);
+   // The paired phone comes back without a ticket. VI: Điện thoại đã ghép đôi quay lại không cần vé.
+   const again = await phone(offer, paired.keys, { ticket: '' });
+   assert.equal(again.welcome.device, paired.welcome.device);
+   const frame = JSON.parse(again.channel.seal({ type: 'call', id: 9, method: 'mobile.overview', args: [] }));
+   frame.c = P.toBase64(P.fromBase64(frame.c).map((byte, at) => (at === 3 ? byte ^ 1 : byte)));
+   again.socket.send(JSON.stringify(frame));
+   assert.equal(await again.closed, 4000);
+   const third = await phone(offer, paired.keys, { ticket: '' });
+   await third.call('mobile.overview');
+   third.socket.send(third.frames[0]);
+   assert.equal(await third.closed, 4000);
+});
+
+test('revoking the phone cuts it off, and the audit log keeps calls but not what was typed', async () => {
+   const live = await phone(offer, paired.keys, { ticket: '' });
+   await daemonCall('mobile.revoke', paired.welcome.device);
+   assert.equal(await live.closed, 4001);
+   const after = await phone(offer, paired.keys, { ticket: '' });
+   assert.equal(after.refused, 4000);
+   const log = await readFile(join(profile, 'mobile-audit.log'), 'utf8');
+   assert.match(log, /"event":"paired"/);
+   assert.match(log, /"method":"pty.write".*"24 chars"/);
+   assert.doesNotMatch(log, /typed-on-the-phone/);
+   const status = await daemonCall('mobile.status');
+   assert.equal(status.devices.length, 0);
+});
+
+test('an expired ticket is refused, and turning mobile off closes the port', async () => {
+   const made = await daemonCall('mobile.offer', null, 1);
+   const late = JSON.parse(Buffer.from(made.url.split('code=')[1], 'base64url').toString());
+   await new Promise((resolve) => setTimeout(resolve, 50));
+   const refused = await phone({ ...late, expires: Date.now() + 60_000 });
+   // The phone may lie about the time; the desktop's own clock decides. VI: Điện thoại có thể khai sai giờ; đồng hồ desktop quyết định.
+   assert.equal(refused.refused, 4000);
+   await daemonCall('mobile.enable', false);
+   const shut = await new Promise((resolve) => {
+      const socket = new WebSocket(`ws://127.0.0.1:${PORT}`);
+      socket.on('error', () => resolve(true));
+      socket.on('open', () => resolve(false));
+   });
+   assert.equal(shut, true);
+   await quit();
+});

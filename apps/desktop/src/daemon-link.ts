@@ -12,7 +12,7 @@ import { app } from 'electron';
 import type { ChatChange } from './ai/chat';
 import { Problem } from './ai/git';
 import type { SpawnOptions } from './ai/pty';
-import type { AgentId, ChatAnswer, ChatSnapshot } from './ai/types';
+import type { AgentId, ChatAnswer, ChatSnapshot, MobileStatus } from './ai/types';
 import { daemonFile, PROTOCOL, type DaemonFile, type DaemonState } from './daemon';
 
 type Message = Record<string, unknown> & { type: string };
@@ -272,3 +272,16 @@ export function chatsOf(daemon: Daemon) {
 
 export type Terminals = ReturnType<typeof terminalsOf>;
 export type PaneChats = ReturnType<typeof chatsOf>;
+
+// Phone pairing as the pane uses it. VI: Ghép đôi điện thoại như pane dùng.
+export function mobileOf(daemon: Daemon) {
+   return {
+      status: () => daemon.call<MobileStatus>('mobile.status'),
+      enable: (on: boolean) => daemon.call<MobileStatus>('mobile.enable', on),
+      offer: (tailscale?: boolean) =>
+         daemon.call<{ url: string; qr: string; expires: number }>('mobile.offer', tailscale ?? null),
+      revoke: (deviceId: string) => daemon.call<MobileStatus>('mobile.revoke', deviceId),
+   };
+}
+
+export type PaneMobile = ReturnType<typeof mobileOf>;

@@ -8,6 +8,7 @@ import {
    ArrowLeft,
    Bell,
    CalendarClock,
+   Smartphone,
    Crosshair,
    Ellipsis,
    FolderGit2,
@@ -100,6 +101,9 @@ export function Sidebar() {
                {!!needs && (
                   <span className="rounded-full bg-agent-question/25 px-1.5 text-2xs">{needs}</span>
                )}
+            </NavRow>
+            <NavRow icon={<Smartphone />} onClick={() => useApp.setState({ mobileOpen: true })}>
+               <span className="flex-1">Mobile</span>
             </NavRow>
             <NavRow icon={<CalendarClock />} disabled>
                <span className="flex-1">Automations</span>

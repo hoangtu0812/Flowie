@@ -344,3 +344,11 @@ export type ChatAnswer = {
    message?: string;
    answers?: Record<string, string>;
 };
+
+// Phones paired with this computer, as the pane shows them. VI: Điện thoại đã ghép đôi với máy này, như pane hiện.
+export type MobileStatus = {
+   enabled: boolean;
+   port: number;
+   endpoints: { url: string; tailscale: boolean }[];
+   devices: { id: string; name: string; pairedAt: number; lastSeen?: number; online: boolean }[];
+};
