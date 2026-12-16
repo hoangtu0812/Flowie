@@ -235,7 +235,14 @@ export function answerPane(
          cols: Number(options?.cols) || 80,
          rows: Number(options?.rows) || 24,
          command: text(options?.command, 20_000) || undefined,
+         agent: AGENT_IDS.has(options?.agent) ? options.agent : undefined,
       });
+   });
+   // The daemon's terminal agents, and "Continue in chat". VI: Agent trong terminal của daemon, và "Continue in chat".
+   handle('pty:agents', () => ptys.agents());
+   handle('pty:adopt', (ptyId, chatId) => {
+      if (!/^[0-9a-f-]{36}$/i.test(text(chatId, 64))) throw new Problem('Mã chat không hợp lệ.', 'This chat id is not valid.');
+      return ptys.adopt(text(ptyId, 64), text(chatId, 64));
    });
    ipc.on('pty:write', (_event, id, data) => ptys.write(text(id), data));
    ipc.on('pty:resize', (_event, id, cols, rows) => ptys.resize(text(id), cols, rows));

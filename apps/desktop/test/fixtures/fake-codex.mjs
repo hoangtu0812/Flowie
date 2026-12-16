@@ -13,9 +13,14 @@ import { appendFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
-const [command, ...rest] = process.argv.slice(2);
+// `-c key=value` overrides come before the subcommand, as Flowie's notify does in a terminal.
+// VI: Ghi đè `-c key=value` đứng trước lệnh con, như notify Flowie chèn khi chạy trong terminal.
+const given = process.argv.slice(2);
+const overrides = [];
+while (given[0] === '-c') overrides.push(given.splice(0, 2)[1]);
+const [command, ...rest] = given;
 if (command === 'fork') {
-   console.log(`forked ${rest[0]}`);
+   console.log(`forked ${rest[0]}${overrides.some((one) => one.startsWith('notify=')) ? ' with notify' : ''}`);
    process.exit(0);
 }
 // The account and MCP checks the Settings page runs. VI: Các lệnh kiểm tra tài khoản và MCP mà trang Settings chạy.

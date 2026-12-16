@@ -8,7 +8,7 @@
 // VI: trong Settings. Không hiện gì khi cửa sổ Flowie đang được focus hay trong giờ yên lặng; các thông báo đến sát
 // VI: nhau được gộp làm một. Bấm vào thì mở chat, bot hoặc Activity tương ứng.
 import { appendFileSync } from 'node:fs';
-import type { NeedItem, ResultItem } from '../mobile/protocol';
+import { needKey, type NeedItem, type ResultItem } from '../mobile/protocol';
 import type { NoticeSettings } from './types';
 
 // Quiet hours are "HH:MM" both, or empty for none; they may pass midnight.
@@ -17,13 +17,13 @@ export type { NoticeSettings };
 export const NOTICES: NoticeSettings = { needs: true, done: true, failed: true, quietFrom: '', quietTo: '' };
 
 // Where a click goes. VI: Nơi một cú bấm dẫn tới.
-export type Place = { worktreeId?: string; chatId?: string; botId?: string; activity?: boolean };
+export type Place = { worktreeId?: string; chatId?: string; tabId?: string; botId?: string; activity?: boolean };
 export type Notice = { title: string; body: string; place: Place; kind: 'needs' | 'done' | 'failed' };
 
 const GATHER_MS = Number(process.env.FLOWIE_NOTIFY_GATHER_MS) || 1500;
 const NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
 const agentName = (agent: string) => NAMES[agent] ?? agent;
-const keyOf = (need: NeedItem) => (need.kind === 'approval' ? need.approvalId : `${need.botId}#${need.number}`);
+const keyOf = needKey;
 
 const minutes = (time: string) => {
    const match = /^(\d{1,2}):(\d{2})$/.exec(time);
@@ -77,7 +77,14 @@ export class Notices {
                               : `${need.tool}${need.detail ? ` ${need.detail}` : ''}?`,
                     place: { worktreeId: need.worktreeId, chatId: need.chatId },
                  }
-               : {
+               : need.kind === 'terminal'
+                 ? {
+                      kind: 'needs',
+                      title: `${agentName(need.agent)} cần bạn · ${need.worktree}`,
+                      body: need.detail || 'Agent trong terminal đang chờ duyệt.',
+                      place: { worktreeId: need.worktreeId, tabId: need.tabId },
+                   }
+                 : {
                     kind: 'needs',
                     title: `${need.bot} hỏi bạn`,
                     body: need.ask,

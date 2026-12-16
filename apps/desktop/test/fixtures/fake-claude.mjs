@@ -4,9 +4,10 @@
 // VI: Bản giả của Claude Code nói giao thức stream-json mà Agent SDK điều khiển: trả lời control request,
 // VI: gửi chữ chạy dần, xin quyền trước khi ghi file hay rời chế độ Plan, và có lượt chạy chậm để dừng
 // VI: được. Nội dung prompt quyết định cách chạy.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -34,6 +35,63 @@ if (argv[0] === '-p') {
    if (process.env.FAKE_CLAUDE_LOG) appendFileSync(process.env.FAKE_CLAUDE_LOG, `oneshot ${JSON.stringify(argv)} diff ${diff.length} ${/promo\.ts/.test(diff)}\n`);
    process.stdout.write('Apply VAT before EU promo discounts\n\n- Compute VAT on the full price first\n');
    process.exit(0);
+}
+// Claude Code in a terminal, started by Flowie with --settings: it runs the hooks in that file through a
+// shell as Claude Code does, keeps a transcript, asks before writing a file, and resumes with --resume.
+// VI: Claude Code trong terminal, do Flowie mở với --settings: chạy các hook trong file đó qua shell như Claude
+// VI: Code thật, ghi transcript, hỏi trước khi ghi file, và resume bằng --resume.
+if (argv.includes('--settings') && !argv.includes('--input-format')) {
+   const at = argv.indexOf('--settings');
+   const { hooks } = JSON.parse(readFileSync(argv[at + 1], 'utf8'));
+   const rest = argv.filter((_, index) => index !== at && index !== at + 1);
+   const resumeAt = rest.indexOf('--resume');
+   const sessionId = resumeAt >= 0 ? rest[resumeAt + 1] : randomUUID();
+   const words = rest.filter((one, index) => !one.startsWith('--') && !(resumeAt >= 0 && index === resumeAt + 1));
+   const first = words[0];
+   const transcript = join(tmpdir(), `fake-claude-${sessionId}.jsonl`);
+   const fire = (event, fields = {}) => {
+      for (const group of hooks[event] ?? []) {
+         for (const one of group.hooks) {
+            execSync(one.command, {
+               input: JSON.stringify({ hook_event_name: event, session_id: sessionId, transcript_path: transcript, cwd: process.cwd(), ...fields }),
+               stdio: ['pipe', 'ignore', 'inherit'],
+            });
+         }
+      }
+   };
+   const note = (type, text) =>
+      appendFileSync(transcript, `${JSON.stringify({ type, timestamp: new Date().toISOString(), message: { content: type === 'user' ? text : [{ type: 'text', text }] } })}\n`);
+   process.stdout.write(`${resumeAt >= 0 ? 'resumed' : 'new'} session ${sessionId}\r\n`);
+   fire('SessionStart', { source: resumeAt >= 0 ? 'resume' : 'startup' });
+   let asking = false;
+   const turn = (line) => {
+      const text = line.trim();
+      if (!text) return;
+      if (asking) {
+         asking = false;
+         fire('PostToolUse', { tool_name: 'Write', tool_input: { file_path: 'notes.md' } });
+         process.stdout.write(text === 'y' ? 'Wrote notes.md\r\n> ' : 'Skipped\r\n> ');
+         note('assistant', 'Wrote notes.md');
+         fire('Stop');
+         return;
+      }
+      fire('UserPromptSubmit', { prompt: text });
+      note('user', text);
+      if (/write/.test(text)) {
+         asking = true;
+         fire('PreToolUse', { tool_name: 'Write', tool_input: { file_path: 'notes.md', content: 'x'.repeat(50_000) } });
+         fire('Notification', { notification_type: 'permission_prompt', message: 'Claude needs your permission to use Write' });
+         process.stdout.write('Allow Write notes.md? (y/n) ');
+         return;
+      }
+      process.stdout.write(`Echo: ${text}\r\n> `);
+      note('assistant', `Echo: ${text}`);
+      fire('Stop');
+   };
+   if (first) turn(first);
+   else process.stdout.write('> ');
+   createInterface({ input: process.stdin }).on('line', turn);
+   await new Promise(() => {});
 }
 if (argv.includes('--version')) {
    process.stdout.write('9.9.9 (Claude Code, fake)\n');

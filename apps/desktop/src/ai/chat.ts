@@ -10,7 +10,7 @@
 // VI: chuyển một chat từ agent này sang agent khác.
 import { writeWhole } from './whole-file';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CLAUDE_MODELS, ClaudeEngine } from './chat-claude';
 import { AntigravityEngine } from './chat-antigravity';
@@ -278,6 +278,33 @@ export class Chats {
          settle: (id, state, answer) => this.settle(chat, id, state, answer),
          say: (text) => void this.message(chat.state.chatId, text),
       };
+   }
+
+   // "Continue in chat": a session that ran in a terminal becomes this chat's, started, so the first
+   // message resumes it; what was said comes along when it is known. An existing chat is never written over.
+   // VI: "Continue in chat": phiên đã chạy trong terminal trở thành phiên của chat này, coi như đã bắt đầu, nên tin
+   // VI: nhắn đầu tiên resume nó; những gì đã nói được mang theo khi biết. Chat đã có thì không bao giờ bị ghi đè.
+   adopt(chatId: string, worktreeId: string, agent: ChatAgent, sessionId: string, records: ChatRecord[]) {
+      const file = this.file(chatId);
+      if (this.all.has(chatId) || existsSync(file)) {
+         throw new Problem('Cuộc chat này đã có.', 'This chat already exists.');
+      }
+      const saved: Saved = {
+         chatId,
+         worktreeId,
+         agent,
+         model: 'default',
+         permissionMode: 'default',
+         effort: DEFAULT_EFFORT[agent],
+         sessionId,
+         started: true,
+         records: [
+            ...records,
+            { kind: 'notice', id: randomUUID(), text: 'Continued from the terminal.', tone: 'info' },
+         ],
+      };
+      writeWhole(file, JSON.stringify(saved));
+      return this.open(chatId, worktreeId, agent);
    }
 
    // A message sent while the agent works waits in the queue, as in Orca, and goes after the turn.

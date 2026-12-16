@@ -6,18 +6,53 @@
 // VI: phiên (daemon.ts), nên vẫn chạy khi app đã đóng.
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { utilityProcess, type UtilityProcess } from 'electron';
 import { pathOfPerson, withFlowie } from './agents';
+import { writeWhole } from './whole-file';
+import type { AgentId } from './types';
 
 // What a reattaching screen is given back to draw. VI: Những gì màn hình gắn lại được trả về để vẽ.
 const REPLAY = 400_000;
+// The end of a terminal kept on disk, after Orca's daemon history, and how often it is written.
+// VI: Phần cuối của terminal giữ trên đĩa, theo lịch sử daemon của Orca, và tần suất ghi.
+const KEPT = 200_000;
+const SAVE_EVERY = 2_000;
+const KEEP_DAYS = 30;
+const ID = /^[0-9a-f-]{36}$/i;
+
+// What is kept of a terminal so it can come back after the daemon ended, as on a restart.
+// VI: Những gì giữ lại của terminal để mở lại được sau khi daemon đã dừng, như khi khởi động lại máy.
+export type KeptTerminal = {
+   ptyId: string;
+   worktreeId: string;
+   paneKey: string;
+   agent?: AgentId;
+   sessionId?: string;
+   replay: string;
+   savedAt: number;
+};
+
+// How the daemon follows its terminals: their agents, and what they print. VI: Cách daemon theo dõi terminal: agent và những gì chúng in.
+export type PtyWatch = {
+   started?: (pty: { id: string; worktreeId: string; paneKey: string; agent?: AgentId }) => void;
+   output?: (id: string, text: string) => void;
+   ended?: (id: string) => void;
+   // The agent session a terminal runs, kept with its history. VI: Phiên agent terminal đang chạy, giữ cùng lịch sử.
+   sessionOf?: (id: string) => { agent?: AgentId; sessionId?: string } | undefined;
+   // A command Flowie types, with the agent's hooks put in. VI: Lệnh Flowie gõ, có chèn hook của agent.
+   prepare?: (command: string) => string;
+   // The command that resumes a kept session. VI: Lệnh resume một phiên đã giữ.
+   resume?: (agent?: AgentId, sessionId?: string) => string | undefined;
+};
 
 type Pty = {
    id: string;
    worktreeId: string;
    paneKey: string;
    process: UtilityProcess;
+   agent?: AgentId;
    replay: string[];
    size: number;
    alive: boolean;
@@ -34,10 +69,12 @@ export type SpawnOptions = {
    cols: number;
    rows: number;
    command?: string;
+   agent?: AgentId;
 };
 
 export class Ptys {
    private readonly all = new Map<string, Pty>();
+   private readonly saveTimers = new Map<string, NodeJS.Timeout>();
 
    constructor(
       private readonly send: (channel: string, ...values: unknown[]) => void,
@@ -51,8 +88,68 @@ export class Ptys {
       private readonly envOf: (
          ptyId: string,
          worktreeId: string
-      ) => Record<string, string> = () => ({})
-   ) {}
+      ) => Record<string, string> = () => ({}),
+      private readonly watch: PtyWatch = {},
+      // Where terminals are kept on disk; none keeps nothing. VI: Nơi giữ terminal trên đĩa; không có thì không giữ.
+      private readonly historyDir?: string
+   ) {
+      if (!historyDir) return;
+      mkdirSync(historyDir, { recursive: true });
+      // A terminal left for a month is not coming back. VI: Terminal bỏ cả tháng sẽ không quay lại nữa.
+      for (const name of readdirSync(historyDir)) {
+         const file = join(historyDir, name);
+         if (Date.now() - statSync(file).mtimeMs > KEEP_DAYS * 86_400_000) rmSync(file, { force: true });
+      }
+   }
+
+   private keptFile(id: string) {
+      return this.historyDir && ID.test(id) ? join(this.historyDir, `${id}.json`) : undefined;
+   }
+
+   private kept(id: string): KeptTerminal | undefined {
+      const file = this.keptFile(id);
+      if (!file) return undefined;
+      try {
+         const kept = JSON.parse(readFileSync(file, 'utf8')) as KeptTerminal;
+         return typeof kept.replay === 'string' ? kept : undefined;
+      } catch {
+         return undefined;
+      }
+   }
+
+   private save(pty: Pty) {
+      clearTimeout(this.saveTimers.get(pty.id));
+      this.saveTimers.delete(pty.id);
+      const file = this.keptFile(pty.id);
+      if (!file) return;
+      const about = this.watch.sessionOf?.(pty.id);
+      const kept: KeptTerminal = {
+         ptyId: pty.id,
+         worktreeId: pty.worktreeId,
+         paneKey: pty.paneKey,
+         agent: about?.agent ?? pty.agent,
+         sessionId: about?.sessionId,
+         replay: pty.replay.join('').slice(-KEPT),
+         savedAt: Date.now(),
+      };
+      writeWhole(file, JSON.stringify(kept));
+   }
+
+   private saveSoon(pty: Pty) {
+      if (!this.historyDir || this.saveTimers.has(pty.id)) return;
+      this.saveTimers.set(
+         pty.id,
+         setTimeout(() => this.save(pty), SAVE_EVERY)
+      );
+   }
+
+   // Writes every terminal now, as the daemon leaves. VI: Ghi mọi terminal ngay, khi daemon rời đi.
+   flush() {
+      for (const id of [...this.saveTimers.keys()]) {
+         const pty = this.all.get(id);
+         if (pty) this.save(pty);
+      }
+   }
 
    // A pty that still runs is reattached and its recent output given back; otherwise a new shell
    // starts, and its startup command is typed once the shell has printed its first line.
@@ -61,6 +158,20 @@ export class Ptys {
    async spawn(options: SpawnOptions) {
       const known = options.ptyId ? this.all.get(options.ptyId) : undefined;
       if (known?.alive) return { id: known.id, replay: known.replay.join(''), reattached: true };
+      // A terminal from before the daemon ended comes back with its screen and its agent's session.
+      // VI: Terminal từ trước khi daemon dừng quay lại cùng màn hình và phiên agent của nó.
+      const kept = options.ptyId && !known ? this.kept(options.ptyId) : undefined;
+      let command = options.command;
+      let restored = '';
+      if (kept && kept.worktreeId === options.worktreeId) {
+         command = this.watch.resume?.(kept.agent ?? options.agent, kept.sessionId);
+         const when = new Date(kept.savedAt).toLocaleString();
+         restored =
+            `${kept.replay}\x1b[?1049l\x1b[0m\r\n\x1b[2m── Restored from ${when}` +
+            `${command ? ` · resuming the ${kept.agent === 'codex' ? 'Codex' : 'Claude Code'} session` : ''} ──\x1b[0m\r\n`;
+         rmSync(this.keptFile(kept.ptyId)!, { force: true });
+      }
+      if (command) command = this.watch.prepare?.(command) ?? command;
 
       const PATH = await pathOfPerson();
       const id = randomUUID();
@@ -86,33 +197,38 @@ export class Ptys {
          worktreeId: options.worktreeId,
          paneKey: options.paneKey,
          process: started,
-         replay: [],
-         size: 0,
+         agent: options.agent ?? kept?.agent,
+         replay: restored ? [restored] : [],
+         size: restored.length,
          alive: true,
          sent: 0,
          acked: 0,
       };
       this.all.set(id, pty);
-      let typed = !options.command;
+      this.watch.started?.({ id, worktreeId: pty.worktreeId, paneKey: pty.paneKey, agent: pty.agent });
+      let typed = !command;
       started.on('message', (text: string) => {
          pty.replay.push(text);
          pty.size += text.length;
          while (pty.size > REPLAY && pty.replay.length > 1) pty.size -= pty.replay.shift()!.length;
          pty.sent += text.length;
          this.send('ai:pty:data', id, text);
+         this.watch.output?.(id, text);
+         this.saveSoon(pty);
          if (!this.watched()) this.release(pty);
          if (!typed) {
             typed = true;
-            started.postMessage(`${options.command}\r`);
+            started.postMessage(`${command}\r`);
          }
       });
       started.on('exit', (code) => {
          pty.alive = false;
+         this.watch.ended?.(id);
          this.send('ai:pty:exit', id, code);
          this.changed();
       });
       this.changed();
-      return { id, replay: '', reattached: false };
+      return { id, replay: restored, reattached: false, restored: !!restored };
    }
 
    write(id: string, data: unknown) {
@@ -158,9 +274,16 @@ export class Ptys {
       }));
    }
 
-   async kill(id: string) {
+   // A tab that closes forgets its terminal on disk too; "Stop all and quit" keeps it to come back.
+   // VI: Tab đóng thì quên cả terminal trên đĩa; "Dừng hết và thoát" giữ lại để mở lại được.
+   async kill(id: string, forget = true) {
       const pty = this.all.get(id);
       this.all.delete(id);
+      clearTimeout(this.saveTimers.get(id));
+      this.saveTimers.delete(id);
+      if (pty && !forget) this.save(pty);
+      const file = this.keptFile(id);
+      if (forget && file) rmSync(file, { force: true });
       if (!pty?.alive) return;
       const ended = once(pty.process, 'exit');
       pty.process.kill();

@@ -8,14 +8,18 @@
 // VI: máy tính và điện thoại.
 import * as Notifications from 'expo-notifications';
 import { AppState } from 'react-native';
-import type { NeedItem } from './protocol';
-import { getState, watchNews } from './store';
+import { needKey, type NeedItem } from './protocol';
+import { getState, navigate, watchNews } from './store';
 import { openPlace } from './screens';
 import { AGENT_NAMES } from './ui';
 
-const keyOf = (need: NeedItem) => (need.kind === 'approval' ? need.approvalId : `${need.botId}#${need.number}`);
+const keyOf = needKey;
 
-async function show(title: string, body: string, data: { hostId: string; worktreeId: string; chatId?: string }) {
+async function show(
+   title: string,
+   body: string,
+   data: { hostId: string; worktreeId?: string; chatId?: string; ptyId?: string; title?: string }
+) {
    if (AppState.currentState === 'active') return;
    await Notifications.scheduleNotificationAsync({ content: { title, body, data }, trigger: null }).catch(() => {});
 }
@@ -31,8 +35,16 @@ export async function startNotifications() {
    });
    await Notifications.requestPermissionsAsync().catch(() => undefined);
    Notifications.addNotificationResponseReceivedListener((response) => {
-      const data = response.notification.request.content.data as { hostId?: string; worktreeId?: string; chatId?: string };
-      if (data.hostId && data.worktreeId) openPlace(data.hostId, data.worktreeId, data.chatId);
+      const data = response.notification.request.content.data as {
+         hostId?: string;
+         worktreeId?: string;
+         chatId?: string;
+         ptyId?: string;
+         title?: string;
+      };
+      // A terminal agent's request opens its terminal. VI: Yêu cầu của agent trong terminal mở đúng terminal đó.
+      if (data.hostId && data.ptyId) navigate({ name: 'terminal', hostId: data.hostId, ptyId: data.ptyId, title: data.title ?? 'Terminal' });
+      else if (data.hostId && data.worktreeId) openPlace(data.hostId, data.worktreeId, data.chatId);
    });
    watchNews(
       (hostId, before, after) => {
@@ -45,6 +57,12 @@ export async function startNotifications() {
                   hostId,
                   worktreeId: need.worktreeId,
                   chatId: need.chatId,
+               });
+            } else if (need.kind === 'terminal') {
+               void show(`${AGENT_NAMES[need.agent] ?? need.agent} cần bạn · ${need.worktree}`, need.detail || 'Agent trong terminal đang chờ duyệt.', {
+                  hostId,
+                  ptyId: need.ptyId,
+                  title: need.worktree,
                });
             } else {
                const bot = after.bots.find(({ id }) => id === need.botId);

@@ -270,7 +270,7 @@ test('Continue in terminal forks the Codex thread in a terminal tab', async () =
             .last()
             .innerText()
             .catch(() => '')
-      ).includes(`forked ${threadId}`)
+      ).includes(`forked ${threadId} with notify`)
    );
 });
 

@@ -57,9 +57,10 @@ export function tileOf(name: string) {
 // Where a notification leads: Activity, a bot (or a bot's chat), or a worktree on the tab of its chat.
 // VI: Nơi một thông báo dẫn tới: Activity, một bot (hay chat của bot), hoặc worktree ở đúng tab chat của nó.
 export function openPlace(place: unknown) {
-   const { worktreeId, chatId, botId, activity } = (place ?? {}) as {
+   const { worktreeId, chatId, tabId, botId, activity } = (place ?? {}) as {
       worktreeId?: string;
       chatId?: string;
+      tabId?: string;
       botId?: string;
       activity?: boolean;
    };
@@ -79,7 +80,7 @@ export function openPlace(place: unknown) {
    }
    if (!worktreeId) return;
    selectWorktree(worktreeId);
-   const tab = (useApp.getState().tabsByWorktree[worktreeId] ?? []).find((one) => one.chatId === chatId);
+   const tab = (useApp.getState().tabsByWorktree[worktreeId] ?? []).find((one) => (tabId ? one.id === tabId : one.chatId === chatId));
    const group = tab && (useApp.getState().groupsByWorktree[worktreeId] ?? []).find(({ tabOrder }) => tabOrder.includes(tab.id));
    if (tab && group) activateTab(worktreeId, group.id, tab.id);
 }

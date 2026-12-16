@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, RefreshControl, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Chat } from './chat';
-import type { BotSummary, NeedItem, OverviewTab, OverviewWorktree } from './protocol';
+import { needKey, type BotSummary, type NeedItem, type OverviewTab, type OverviewWorktree } from './protocol';
 import {
    back,
    call,
@@ -37,6 +37,13 @@ const statusColor = (status?: string) =>
 
 // Opens where a chat lives: a bot's page for a bot's chat, else the worktree on that chat.
 // VI: Mở nơi chứa chat: trang bot nếu là chat của bot, nếu không thì worktree ở đúng chat đó.
+// A terminal whose agent the daemon follows shows that agent's state. VI: Terminal có agent được daemon theo dõi thì hiện trạng thái agent.
+const AGENT_STATUS: Record<string, string> = { blocked: 'waiting', working: 'working', failed: 'failed', done: 'done' };
+const withAgentState = (tab: OverviewTab): OverviewTab =>
+   tab.kind === 'terminal' && tab.status === 'running' && tab.agentState && AGENT_STATUS[tab.agentState]
+      ? { ...tab, status: AGENT_STATUS[tab.agentState] }
+      : tab;
+
 export function openPlace(hostId: string, worktreeId: string, chatId?: string) {
    if (worktreeId.startsWith('bot::')) {
       const bot = getState().homes[hostId]?.bots.find(({ folder }) => `bot::${folder}` === worktreeId);
@@ -241,6 +248,26 @@ function NeedCard({ hostId, need }: { hostId: string; need: NeedItem }) {
          </Card>
       );
    }
+   // A terminal agent is answered in its terminal. VI: Agent trong terminal được trả lời ngay trong terminal.
+   if (need.kind === 'terminal') {
+      return (
+         <Card accent={STATE.needs}>
+            <Text style={{ color: colors.muted, fontSize: 12 }}>
+               {AGENT_NAMES[need.agent] ?? need.agent} · {need.worktree} · Terminal
+            </Text>
+            <Text style={{ color: colors.text, fontWeight: '600' }}>Agent trong terminal chờ duyệt</Text>
+            {!!need.detail && (
+               <Text numberOfLines={3} style={{ fontFamily: MONO, fontSize: 12, color: colors.text, backgroundColor: colors.subtle, borderRadius: 6, padding: 7 }}>
+                  {need.detail}
+               </Text>
+            )}
+            <View style={{ flexDirection: 'row', gap: 7 }}>
+               <View style={{ flex: 1 }} />
+               <Button small variant="primary" label="Mở terminal" onPress={() => navigate({ name: 'terminal', hostId, ptyId: need.ptyId, title: need.worktree })} />
+            </View>
+         </Card>
+      );
+   }
    return (
       <Card accent={STATE.needs}>
          <Text style={{ color: colors.muted, fontSize: 12 }}>
@@ -268,7 +295,8 @@ function NeedCard({ hostId, need }: { hostId: string; need: NeedItem }) {
 function WorktreeCard({ hostId, worktree }: { hostId: string; worktree: OverviewWorktree }) {
    const { colors } = useColors();
    const order = ['waiting', 'failed', 'working', 'starting', 'running'];
-   const top = [...worktree.tabs].sort((a, b) => (order.indexOf(a.status) + 1 || 9) - (order.indexOf(b.status) + 1 || 9))[0];
+   const tabs = worktree.tabs.map(withAgentState);
+   const top = [...tabs].sort((a, b) => (order.indexOf(a.status) + 1 || 9) - (order.indexOf(b.status) + 1 || 9))[0];
    const open = (tab: OverviewTab) =>
       tab.kind === 'terminal' && tab.ptyId
          ? navigate({ name: 'terminal', hostId, ptyId: tab.ptyId, title: worktree.name })
@@ -281,7 +309,7 @@ function WorktreeCard({ hostId, worktree }: { hostId: string; worktree: Overview
                {worktree.name}
             </Text>
          </View>
-         {worktree.tabs.map((tab) => (
+         {tabs.map((tab) => (
             <View key={tab.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                {tab.kind === 'chat' ? <Letter letter={AGENT_NAMES[tab.agent ?? ''] ?? 'C'} /> : <Text style={{ color: colors.muted, width: 20, textAlign: 'center' }}>›_</Text>}
                <Text numberOfLines={1} style={{ flex: 1, color: colors.text, fontSize: 13 }}>
@@ -344,7 +372,7 @@ export function Host({ hostId, tab }: { hostId: string; tab: Extract<Route, { na
                      <>
                         <Section color={STATE.needs}>Cần bạn · {view.needs.length}</Section>
                         {view.needs.map((need) => (
-                           <NeedCard key={need.kind === 'approval' ? need.approvalId : `${need.botId}#${need.number}`} hostId={hostId} need={need} />
+                           <NeedCard key={needKey(need)} hostId={hostId} need={need} />
                         ))}
                      </>
                   )}
@@ -381,7 +409,7 @@ export function Host({ hostId, tab }: { hostId: string; tab: Extract<Route, { na
                      <>
                         <Section>To do</Section>
                         {activity.todo.map((need) => (
-                           <NeedCard key={need.kind === 'approval' ? need.approvalId : `${need.botId}#${need.number}`} hostId={hostId} need={need} />
+                           <NeedCard key={needKey(need)} hostId={hostId} need={need} />
                         ))}
                      </>
                   )}

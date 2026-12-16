@@ -29,6 +29,8 @@ import { Chats } from './ai/chat';
 import { Problem } from './ai/git';
 import { Orchestration } from './ai/orchestration';
 import { Ptys } from './ai/pty';
+import { claudeTranscript } from './ai/adopt';
+import { resumeCommand, TerminalAgents, withHooks, writeHookFiles } from './ai/terminal-agents';
 import type { AgentId, Settings, Tab } from './ai/types';
 import type {
    BotSummary,
@@ -103,6 +105,7 @@ export function runDaemon(home: string) {
    >();
    let nextAsk = 1;
    const shims = writeShims(home);
+   const hookFiles = writeHookFiles(home, shims.cli);
    // Orchestration settings are the app's; the daemon reads them as saved.
    // VI: Cài đặt điều phối là của app; daemon đọc theo bản đã lưu.
    const orchestrationSettings = (): Settings['orchestration'] => {
@@ -150,11 +153,27 @@ export function runDaemon(home: string) {
       stayOrLeave();
    };
 
+   // Each terminal's agent, from its hooks and its screen (terminal-agents.ts). VI: Agent của từng terminal, từ hook và màn hình (terminal-agents.ts).
+   const agents = new TerminalAgents(
+      (status) => {
+         event('ai:agent:status', status);
+         checkNeeds();
+      },
+      (ptyId, text) => ptys.write(ptyId, text)
+   );
    const ptys = new Ptys(
       event,
       changed,
       () => watchers().length > 0,
-      (ptyId, worktreeId) => flowieEnv({ FLOWIE_PTY_ID: ptyId, FLOWIE_WORKTREE_ID: worktreeId })
+      (ptyId, worktreeId) => flowieEnv({ FLOWIE_PTY_ID: ptyId, FLOWIE_WORKTREE_ID: worktreeId }),
+      {
+         started: ({ id, worktreeId, paneKey, agent }) => agents.track(id, worktreeId, paneKey, agent),
+         output: (id, text) => agents.output(id, text),
+         sessionOf: (id) => agents.sessionOf(id),
+         prepare: (command) => withHooks(command, hookFiles),
+         resume: resumeCommand,
+      },
+      join(home, 'terminal-history')
    );
    const chats = new Chats(
       join(home, 'ai-chats'),
@@ -287,8 +306,31 @@ export function runDaemon(home: string) {
       'pty.write': (id, data) => ptys.write(id, data),
       'pty.resize': (id, cols, rows) => ptys.resize(id, cols, rows),
       'pty.read': (id, count) => ptys.read(id, count),
-      'pty.kill': (id) => ptys.kill(id),
+      'pty.kill': (id) => {
+         agents.forget(String(id));
+         return ptys.kill(id);
+      },
+      // Every terminal agent's state, for a window that opens. VI: Trạng thái mọi agent terminal, cho cửa sổ vừa mở.
+      'pty.agents': () => agents.list(),
+      // "Continue in chat": the terminal's agent stops and a native chat resumes its session.
+      // VI: "Continue in chat": agent trong terminal dừng và một chat native resume phiên của nó.
+      'pty.adopt': async (ptyId, chatId) => {
+         const about = agents.sessionOf(String(ptyId));
+         const pty = ptys.list().find(({ id }) => id === ptyId);
+         if (!pty || !about?.sessionId || (about.agent !== 'claude' && about.agent !== 'codex')) {
+            throw new Problem(
+               'Terminal này chưa có phiên Claude Code hay Codex để chuyển sang chat.',
+               'This terminal has no Claude Code or Codex session to continue in chat.'
+            );
+         }
+         agents.forget(pty.id);
+         await ptys.kill(pty.id);
+         const records = about.agent === 'claude' && about.transcript ? claudeTranscript(about.transcript) : [];
+         chats.adopt(String(chatId), pty.worktreeId, about.agent, about.sessionId, records);
+         return { agent: about.agent, worktreeId: pty.worktreeId };
+      },
       'pty.killWorktree': async (worktreeId) => {
+         for (const { id } of ptys.running(worktreeId)) agents.forget(id);
          chats.closeWorktree(worktreeId);
          await ptys.killWorktree(worktreeId);
          // Agents need a moment to let go of the folder. VI: Agent cần một chút để buông thư mục.
@@ -309,6 +351,10 @@ export function runDaemon(home: string) {
       'chat.forkCommand': (chatId) => chats.forkCommand(chatId),
       'chat.close': (chatId) => chats.close(chatId),
       'orch.run': (command, options, caller) => {
+         // `flowie hook <agent>` from a terminal agent's hooks. VI: `flowie hook <agent>` từ hook của agent trong terminal.
+         if (command === 'hook') {
+            return agents.hook(caller?.ptyId, String(options?.agent ?? ''), (options?.payload ?? {}) as Record<string, unknown>);
+         }
          // `flowie bot …` and `flowie automations …` belong to the bots. VI: `flowie bot …` và `flowie automations …` thuộc về bot.
          if (/^(bot|automations)\./.test(String(command))) {
             return bots.run(String(command), options ?? {}, caller?.chatId);
@@ -405,14 +451,16 @@ export function runDaemon(home: string) {
                   }
                   if (tab.contentType !== 'terminal') return [];
                   const ptyId = ptyIds[tab.id];
+                  const agent = agents.list().find((status) => status.ptyId === ptyId);
                   return [
                      {
                         id: tab.id,
                         kind: 'terminal',
                         label,
-                        agent: tab.launchAgent,
+                        agent: agent?.agent ?? tab.launchAgent,
                         ptyId,
                         status: ptyId && live.get(ptyId)?.alive ? 'running' : 'ended',
+                        agentState: agent?.state,
                      },
                   ];
                }),
@@ -471,6 +519,20 @@ export function runDaemon(home: string) {
             tool: asking.toolName,
             detail: String(input.command ?? input.file_path ?? input.plan ?? asking.title ?? '').slice(0, 400),
             at: state.turnStartedAt ?? Date.now(),
+         });
+      }
+      // An agent in a terminal that waits for approval. VI: Agent trong terminal đang chờ duyệt.
+      for (const status of agents.list()) {
+         if (status.state !== 'blocked' || !status.ptyId) continue;
+         found.push({
+            kind: 'terminal',
+            ptyId: status.ptyId,
+            tabId: status.tabId,
+            worktreeId: status.worktreeId,
+            worktree: placeOf(status.worktreeId),
+            agent: status.agent ?? 'claude',
+            detail: (status.detail ?? status.title ?? '').slice(0, 400),
+            at: status.stateStartedAt,
          });
       }
       for (const bot of bots.list()) {
@@ -567,7 +629,7 @@ export function runDaemon(home: string) {
    // Stops every terminal and chat, then ends. VI: Dừng mọi terminal và chat, rồi kết thúc.
    async function quit() {
       chats.closeAll();
-      await Promise.all(ptys.list().map(({ id }) => ptys.kill(id)));
+      await Promise.all(ptys.list().map(({ id }) => ptys.kill(id, false)));
       everyone({ type: 'bye' });
       for (const client of clients) client.socket.end();
       leave();
@@ -642,6 +704,7 @@ export function runDaemon(home: string) {
 
    function leave() {
       bots.flush();
+      ptys.flush();
       mobile?.close();
       chats.closeAll();
       try {

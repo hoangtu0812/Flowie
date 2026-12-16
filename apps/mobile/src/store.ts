@@ -104,6 +104,7 @@ function connect(pairing: Pairing, ticket?: string): Promise<Outcome> {
             channel === 'ai:chat:state' ||
             channel === 'ai:bots:changed' ||
             channel === 'ai:pty:exit' ||
+            channel === 'ai:agent:status' ||
             channel === 'mobile:result' ||
             (channel === 'ai:chat:record' && (values[1] as { kind?: string })?.kind === 'approval')
          ) {
