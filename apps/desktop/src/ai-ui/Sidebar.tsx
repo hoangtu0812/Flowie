@@ -21,12 +21,13 @@ import {
    SlidersHorizontal,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { AgentStatus, Repo, Worktree } from '../ai/types';
+import type { AgentStatus, Repo, Tab, Worktree } from '../ai/types';
 import { api } from './api';
 import { needsYou, useInbox } from './inbox';
 import { refresh, selectWorktree, setListing, showProblem, useApp, useSay } from './store';
 import { cleanTitle } from './TerminalPane';
 import { BotTile } from './BotPage';
+import { took } from './chat/activity';
 import { NewBotMenu } from './NewBot';
 import { CheckGlyph, checksSummary } from './RightPanels';
 import { showBot, useBots } from './bot-store';
@@ -41,6 +42,7 @@ import {
    Popover,
    shortTimeAgo,
    StatusGlyph,
+   useTicking,
 } from './ui';
 
 const URGENCY = ['blocked', 'waiting', 'working', 'failed', 'done', 'idle'] as const;
@@ -563,19 +565,7 @@ function Card({ worktree, kids }: { worktree: Worktree; kids: Worktree[] }) {
                </div>
             )}
             {rows.map(({ tab, status }) => (
-               <div
-                  key={tab.id}
-                  className="flex items-center gap-1.5 py-0.5 pl-5 text-xs text-foreground/85"
-               >
-                  <StatusGlyph state={status?.state ?? 'idle'} />
-                  <AgentLogo agent={tab.launchAgent} />
-                  <span className="min-w-0 flex-1 truncate">
-                     {(status && cleanTitle(status.title)) || tab.label}
-                  </span>
-                  <span className="w-7 shrink-0 text-right text-2xs text-muted-foreground">
-                     {shortTimeAgo(status?.stateStartedAt ?? tab.createdAt)}
-                  </span>
-               </div>
+               <AgentRow key={tab.id} tab={tab} status={status} />
             ))}
          </div>
          {open && !!kids.length && <Kids kids={kids} />}
@@ -681,5 +671,34 @@ function ChooseParent({ worktree, onClose }: { worktree: Worktree; onClose: () =
             </Button>
          </div>
       </Dialog>
+   );
+}
+
+
+// One agent on a worktree card, after Orca's: its chat's name, how long it has worked (or when it last
+// did), and while it works, the step running now and for how long.
+// VI: Một agent trên thẻ worktree, theo Orca: tên chat của nó, đã làm bao lâu (hoặc lần cuối làm lúc nào), và khi đang làm thì
+// VI: bước đang chạy cùng thời gian của bước đó.
+function AgentRow({ tab, status }: { tab: Tab; status?: AgentStatus }) {
+   const working = status?.state === 'working';
+   useTicking(working);
+   const now = Date.now();
+   return (
+      <div className="flex flex-col py-0.5 pl-5 text-xs" data-agent-row={tab.id}>
+         <div className="flex items-center gap-1.5 text-foreground/85">
+            <StatusGlyph state={status?.state ?? 'idle'} />
+            <AgentLogo agent={status?.agent ?? tab.launchAgent} />
+            <span className="min-w-0 flex-1 truncate">{tab.customLabel || (status && cleanTitle(status.title)) || tab.label}</span>
+            <span className={cn('shrink-0 text-right text-2xs tabular-nums', working ? 'text-agent-working' : 'text-muted-foreground')} data-agent-time>
+               {working && status ? took(now - status.stateStartedAt) : shortTimeAgo(status?.stateStartedAt ?? tab.createdAt)}
+            </span>
+         </div>
+         {working && status?.detail && (
+            <div className="flex min-w-0 items-center gap-1 pl-[18px] text-2xs text-muted-foreground" data-agent-doing>
+               <span className="min-w-0 truncate font-mono">{status.detail}</span>
+               {!!status.since && <span className="shrink-0 tabular-nums">· {took(now - status.since)}</span>}
+            </div>
+         )}
+      </div>
    );
 }

@@ -2,7 +2,7 @@
 // VI: Các khối nhỏ theo kiểu Orca: nút icon, dấu trạng thái, logo agent, menu và hộp thoại.
 import clsx from 'clsx';
 import { CircleCheck, CircleHelp } from 'lucide-react';
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { AgentId, AgentState } from '../ai/types';
 import { AGENT_MARKS } from './agent-marks';
 
@@ -254,4 +254,14 @@ export function shortTimeAgo(at?: number) {
    const hours = Math.floor(minutes / 60);
    if (hours < 24) return `${hours}h`;
    return `${Math.floor(hours / 24)}d`;
+}
+
+// Redraws every second while asked to, for times that count up. VI: Vẽ lại mỗi giây khi được yêu cầu, cho thời gian đếm lên.
+export function useTicking(on: boolean) {
+   const [, tick] = useState(0);
+   useEffect(() => {
+      if (!on) return;
+      const timer = setInterval(() => tick((count) => count + 1), 1000);
+      return () => clearInterval(timer);
+   }, [on]);
 }

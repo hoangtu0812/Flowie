@@ -192,7 +192,7 @@ test('Create worktree with Antigravity opens a chat on `agy acp` that streams th
       .getByText(/^Worked for/)
       .first()
       .click();
-   await chat().getByText('Thinking', { exact: true }).waitFor();
+   await chat().getByText(/^(Thinking|Thought for \d+s)$/).waitFor();
 });
 
 test("a command waits for permission; Allow picks agy's allow-once option", async () => {

@@ -646,7 +646,16 @@ export class Chats {
       this.save(chat);
    }
 
+   // A step's clock: when it starts and when it is done, whatever the engine.
+   // VI: Đồng hồ của một bước: khi bắt đầu và khi xong, bất kể engine nào.
+   private stamp(record: ChatRecord) {
+      if (record.kind !== 'tool' && record.kind !== 'thinking') return;
+      record.startedAt ??= Date.now();
+      if (record.done) record.endedAt ??= Date.now();
+   }
+
    private add(chat: Chat, record: ChatRecord) {
+      this.stamp(record);
       chat.records.push(record);
       if (chat.records.length > MOST_RECORDS) {
          chat.records.splice(0, chat.records.length - MOST_RECORDS);
@@ -676,6 +685,7 @@ export class Chats {
    // Streaming text changes many times a second; the pane is told at most every 50 ms per record.
    // VI: Chữ đang chạy đổi nhiều lần mỗi giây; pane chỉ được báo tối đa 50 ms một lần cho mỗi bản ghi.
    private changed(chat: Chat, record: ChatRecord) {
+      this.stamp(record);
       const key = `${chat.state.chatId}:${record.id}`;
       if (!this.sendTimers.has(key)) {
          this.sendTimers.set(
