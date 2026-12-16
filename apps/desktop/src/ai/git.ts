@@ -1,0 +1,166 @@
+// Git, through the git program, as Orca does (src/main/git): worktree listing, adding, removing and
+// the checks before a removal.
+// VI: Git, qua chương trình git, như Orca làm (src/main/git): liệt kê, thêm, xoá worktree và các bước
+// VI: kiểm tra trước khi xoá.
+import { execFile } from 'node:child_process';
+import { dirname } from 'node:path';
+import { promisify } from 'node:util';
+
+const run = promisify(execFile);
+const mac = process.platform === 'darwin';
+
+// A failure with words of its own; git's own failures are shown as git wrote them.
+// VI: Lỗi có lời giải thích riêng; lỗi của git thì hiện đúng như git viết.
+export class Problem extends Error {
+   constructor(
+      readonly vi: string,
+      readonly en: string
+   ) {
+      super(en);
+   }
+}
+
+export async function git(folder: string, ...args: string[]) {
+   try {
+      const { stdout } = await run('git', ['-C', folder, ...args], {
+         // Windows looks for a program in the current folder first, and a repository must not be able
+         // to bring its own git.exe.
+         // VI: Windows tìm chương trình ở thư mục hiện tại trước, mà repository thì không được mang
+         // VI: theo git.exe của nó.
+         cwd: dirname(process.execPath),
+         maxBuffer: 2 ** 26,
+         timeout: 10 * 60_000,
+         windowsHide: true,
+         env: {
+            ...process.env,
+            // Nobody answers a question on a terminal here. VI: Ở đây không ai trả lời câu hỏi trên terminal.
+            GIT_TERMINAL_PROMPT: '0',
+            // Reading must not get in the way of an agent using git at the same moment.
+            // VI: Việc đọc không được cản agent đang dùng git cùng lúc.
+            GIT_OPTIONAL_LOCKS: '0',
+            ...(mac && { PATH: `${process.env.PATH}:/opt/homebrew/bin:/usr/local/bin` }),
+         },
+      });
+      return stdout.trimEnd();
+   } catch (error) {
+      const { code, stderr } = error as { code?: unknown; stderr?: string };
+      if (code === 'ENOENT') {
+         throw new Problem('Máy này chưa cài Git.', 'Git is not installed on this computer.');
+      }
+      throw new Error(stderr?.trim() || String(error), { cause: error });
+   }
+}
+
+export type GitWorktree = {
+   path: string;
+   head: string;
+   branch: string;
+   isBare: boolean;
+   isMainWorktree: boolean;
+   locked: boolean;
+   prunable: boolean;
+};
+
+// `git worktree list --porcelain`: blocks separated by a blank line, the first block is the main one.
+// VI: `git worktree list --porcelain`: các khối cách nhau một dòng trống, khối đầu là worktree chính.
+export function parseWorktrees(text: string): GitWorktree[] {
+   return text
+      .split(/\r?\n\r?\n/)
+      .map((block) => block.split(/\r?\n/).filter(Boolean))
+      .filter((lines) => lines[0]?.startsWith('worktree '))
+      .map((lines, index) => {
+         const value = (key: string) =>
+            lines.find((line) => line === key || line.startsWith(`${key} `))?.slice(key.length + 1);
+         const has = (key: string) =>
+            lines.some((line) => line === key || line.startsWith(`${key} `));
+         return {
+            path: value('worktree')!,
+            head: value('HEAD') ?? '',
+            branch: (value('branch') ?? '').replace(/^refs\/heads\//, ''),
+            isBare: has('bare'),
+            isMainWorktree: index === 0,
+            locked: has('locked'),
+            prunable: has('prunable'),
+         };
+      });
+}
+
+export const listWorktrees = async (repoPath: string) =>
+   parseWorktrees(await git(repoPath, 'worktree', 'list', '--porcelain'));
+
+export const repoRoot = (folder: string) => git(folder, 'rev-parse', '--show-toplevel');
+
+// The common git folder, the same for a repo and all its linked worktrees.
+// VI: Thư mục git chung, giống nhau cho repo và mọi worktree liên kết của nó.
+export const commonDir = (folder: string) =>
+   git(folder, 'rev-parse', '--path-format=absolute', '--git-common-dir');
+
+export async function isValidBranchName(name: string) {
+   return git('.', 'check-ref-format', '--branch', name).then(
+      () => true,
+      () => false
+   );
+}
+
+const exists = (folder: string, ref: string) =>
+   git(folder, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`).then(
+      () => true,
+      () => false
+   );
+
+// The base a new worktree starts from when none is chosen, in Orca's order.
+// VI: Nhánh gốc mặc định cho worktree mới khi không chọn, theo thứ tự của Orca.
+export async function defaultBaseRef(repoPath: string) {
+   const head = await git(
+      repoPath,
+      'symbolic-ref',
+      '--quiet',
+      '--short',
+      'refs/remotes/origin/HEAD'
+   ).catch(() => '');
+   for (const ref of [head, 'origin/main', 'origin/master', 'main', 'master']) {
+      if (ref && (await exists(repoPath, ref))) return ref;
+   }
+   return 'HEAD';
+}
+
+export const branchExists = (repoPath: string, branch: string) =>
+   exists(repoPath, `refs/heads/${branch}`);
+
+export async function addWorktree(
+   repoPath: string,
+   path: string,
+   branch: string,
+   { existing, base }: { existing: boolean; base: string }
+) {
+   if (existing) return git(repoPath, 'worktree', 'add', path, branch);
+   return git(repoPath, 'worktree', 'add', '--no-track', '-b', branch, path, base);
+}
+
+// What removing would lose. VI: Những gì sẽ mất nếu xoá.
+export async function unsavedWork(path: string) {
+   const files = (await git(path, 'status', '--porcelain').catch(() => ''))
+      .split('\n')
+      .filter(Boolean).length;
+   const commits = Number(
+      (await git(path, 'rev-list', '--count', '@{upstream}..HEAD').catch(() => '')) ||
+         (await git(path, 'rev-list', '--count', 'HEAD', '--not', '--remotes').catch(() => '0'))
+   );
+   return { files, commits: Number.isFinite(commits) ? commits : 0 };
+}
+
+export async function removeWorktree(repoPath: string, path: string, force: boolean) {
+   await git(repoPath, 'worktree', 'remove', ...(force ? ['--force'] : []), '--', path);
+}
+
+// The branch is deleted only when it holds nothing that is not elsewhere; otherwise it is kept.
+// VI: Nhánh chỉ bị xoá khi không có gì chưa nằm ở nơi khác; nếu không thì giữ lại.
+export async function deleteBranchIfMerged(repoPath: string, branch: string) {
+   if (!branch) return false;
+   return git(repoPath, 'branch', '-d', '--', branch).then(
+      () => true,
+      () => false
+   );
+}
+
+export const userName = (repoPath: string) => git(repoPath, 'config', 'user.name').catch(() => '');

@@ -1,0 +1,383 @@
+// The interface's state, one zustand store as in Orca (src/renderer/src/store): repos and worktrees from
+// the main process, tabs and tab groups per worktree with their split tree, agent status per pane, and
+// what the screen shows. The tab part is saved as the session and comes back after a restart.
+// VI: Trạng thái giao diện, một store zustand như Orca: repo và worktree từ tiến trình chính, tab và nhóm tab
+// VI: theo worktree cùng cây chia khung, trạng thái agent theo khung, và những gì màn hình đang hiện. Phần tab
+// VI: được lưu thành phiên và có lại sau khi mở lại app.
+import { create } from 'zustand';
+import type {
+   AgentId,
+   AgentInfo,
+   AgentStatus,
+   LayoutNode,
+   RepoListing,
+   Tab,
+   TabGroup,
+   WorkspaceSession,
+} from '../ai/types';
+import { api, RequestFailed, type Failure } from './api';
+
+const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+
+export const AGENT_NAMES: Record<AgentId, string> = {
+   claude: 'Claude Code',
+   codex: 'Codex',
+   antigravity: 'Antigravity',
+};
+
+type View = 'workspace' | 'settings';
+
+type State = WorkspaceSession & {
+   loaded: boolean;
+   listings: RepoListing[];
+   agents: AgentInfo[];
+   agentStatus: Record<string, AgentStatus>;
+   view: View;
+   lang: 'vi' | 'en';
+   dark: boolean;
+   sidebarOpen: boolean;
+   rightOpen: boolean;
+   create: { open: boolean; repoId?: string; parentWorktreeId?: string };
+   removing?: string;
+   problem?: Failure;
+};
+
+export const useApp = create<State>(() => ({
+   activeWorktreeId: null,
+   tabsByWorktree: {},
+   groupsByWorktree: {},
+   layoutByWorktree: {},
+   activeGroupIdByWorktree: {},
+   pendingStartupByTabId: {},
+   ptyIdByTabId: {},
+   loaded: false,
+   listings: [],
+   agents: [],
+   agentStatus: {},
+   view: 'workspace',
+   lang: 'vi',
+   dark: matchMedia('(prefers-color-scheme: dark)').matches,
+   sidebarOpen: true,
+   rightOpen: true,
+   create: { open: false },
+}));
+
+const set = useApp.setState;
+const get = useApp.getState;
+
+export function showProblem(cause: unknown) {
+   set({ problem: cause instanceof RequestFailed ? cause.failure : { detail: String(cause) } });
+}
+
+export const allWorktrees = () => get().listings.flatMap(({ worktrees }) => worktrees);
+export const worktreeById = (id: string | null | undefined) =>
+   allWorktrees().find((one) => one.id === id);
+
+export async function refresh() {
+   try {
+      const listings = await api.repos.list();
+      set({ listings });
+      const known = new Set(listings.flatMap(({ worktrees }) => worktrees.map(({ id }) => id)));
+      const { activeWorktreeId } = get();
+      if (activeWorktreeId && !known.has(activeWorktreeId)) set({ activeWorktreeId: null });
+   } catch (cause) {
+      showProblem(cause);
+   }
+}
+
+export async function load() {
+   const [session] = await Promise.all([api.session.get().catch(() => undefined), refresh()]);
+   if (session) set({ ...session, ptyIdByTabId: session.ptyIdByTabId ?? {} });
+   set({ loaded: true });
+   void api.agents.detect().then((agents) => set({ agents }), showProblem);
+   // Sent whenever the tab part changes, as Orca's session patch; the main process writes it a little
+   // later, and at once on quit.
+   // VI: Gửi mỗi khi phần tab đổi, như session patch của Orca; tiến trình chính ghi xuống chậm một chút, và
+   // VI: ghi ngay khi thoát.
+   useApp.subscribe((state, before) => {
+      const keys = [
+         'activeWorktreeId',
+         'tabsByWorktree',
+         'groupsByWorktree',
+         'layoutByWorktree',
+         'activeGroupIdByWorktree',
+         'pendingStartupByTabId',
+         'ptyIdByTabId',
+      ] as const;
+      if (keys.every((key) => state[key] === before[key])) return;
+      api.session.set(Object.fromEntries(keys.map((key) => [key, state[key]])) as WorkspaceSession);
+   });
+}
+
+export function selectWorktree(worktreeId: string | null) {
+   set({ activeWorktreeId: worktreeId, view: 'workspace' });
+   if (worktreeId) ensureGroup(worktreeId);
+}
+
+export function ensureGroup(worktreeId: string) {
+   const groups = get().groupsByWorktree[worktreeId];
+   if (groups?.length) return groups[0].id;
+   const group: TabGroup = { id: uid(), worktreeId, activeTabId: null, tabOrder: [] };
+   set((state) => ({
+      groupsByWorktree: { ...state.groupsByWorktree, [worktreeId]: [group] },
+      layoutByWorktree: { ...state.layoutByWorktree, [worktreeId]: { type: 'leaf', id: group.id } },
+      activeGroupIdByWorktree: { ...state.activeGroupIdByWorktree, [worktreeId]: group.id },
+   }));
+   return group.id;
+}
+
+const replaceGroup = (state: State, worktreeId: string, group: TabGroup) => ({
+   ...state.groupsByWorktree,
+   [worktreeId]: (state.groupsByWorktree[worktreeId] ?? []).map((one) =>
+      one.id === group.id ? group : one
+   ),
+});
+
+// A terminal tab, with an agent started in it when one is asked for, as Orca's launch in a tab.
+// VI: Một tab terminal, mở agent trong đó khi được yêu cầu, như cách Orca mở agent trong tab.
+export async function newTab(
+   worktreeId: string,
+   { agent, prompt, groupId }: { agent?: AgentId; prompt?: string; groupId?: string } = {}
+) {
+   const group = groupId ?? get().activeGroupIdByWorktree[worktreeId] ?? ensureGroup(worktreeId);
+   const command = agent ? await api.agents.startupCommand(agent, prompt) : undefined;
+   const tab: Tab = {
+      id: uid(),
+      groupId: group,
+      worktreeId,
+      contentType: 'terminal',
+      label: agent ? AGENT_NAMES[agent] : 'Terminal',
+      customLabel: null,
+      launchAgent: agent,
+      createdAt: Date.now(),
+   };
+   set((state) => {
+      const current = state.groupsByWorktree[worktreeId]?.find(({ id }) => id === group);
+      if (!current) return {};
+      return {
+         tabsByWorktree: {
+            ...state.tabsByWorktree,
+            [worktreeId]: [...(state.tabsByWorktree[worktreeId] ?? []), tab],
+         },
+         groupsByWorktree: replaceGroup(state, worktreeId, {
+            ...current,
+            activeTabId: tab.id,
+            tabOrder: [...current.tabOrder, tab.id],
+         }),
+         activeGroupIdByWorktree: { ...state.activeGroupIdByWorktree, [worktreeId]: group },
+         pendingStartupByTabId: command
+            ? { ...state.pendingStartupByTabId, [tab.id]: { command, launchAgent: agent } }
+            : state.pendingStartupByTabId,
+      };
+   });
+   return tab;
+}
+
+export function activateTab(worktreeId: string, groupId: string, tabId: string) {
+   set((state) => {
+      const group = state.groupsByWorktree[worktreeId]?.find(({ id }) => id === groupId);
+      if (!group) return {};
+      return {
+         groupsByWorktree: replaceGroup(state, worktreeId, { ...group, activeTabId: tabId }),
+         activeGroupIdByWorktree: { ...state.activeGroupIdByWorktree, [worktreeId]: groupId },
+      };
+   });
+}
+
+export function closeTab(tab: Tab) {
+   const ptyId = get().ptyIdByTabId[tab.id];
+   if (ptyId) void api.pty.kill(ptyId);
+   set((state) => {
+      const group = state.groupsByWorktree[tab.worktreeId]?.find(({ id }) => id === tab.groupId);
+      const order = group ? group.tabOrder.filter((id) => id !== tab.id) : [];
+      const index = group ? group.tabOrder.indexOf(tab.id) : -1;
+      const { [tab.id]: _pty, ...ptyIdByTabId } = state.ptyIdByTabId;
+      const { [tab.id]: _pending, ...pendingStartupByTabId } = state.pendingStartupByTabId;
+      const agentStatus = Object.fromEntries(
+         Object.entries(state.agentStatus).filter(([, entry]) => entry.tabId !== tab.id)
+      );
+      return {
+         tabsByWorktree: {
+            ...state.tabsByWorktree,
+            [tab.worktreeId]: (state.tabsByWorktree[tab.worktreeId] ?? []).filter(
+               ({ id }) => id !== tab.id
+            ),
+         },
+         groupsByWorktree: group
+            ? replaceGroup(state, tab.worktreeId, {
+                 ...group,
+                 tabOrder: order,
+                 activeTabId:
+                    group.activeTabId === tab.id
+                       ? (order[Math.max(0, index - 1)] ?? null)
+                       : group.activeTabId,
+              })
+            : state.groupsByWorktree,
+         ptyIdByTabId,
+         pendingStartupByTabId,
+         agentStatus,
+      };
+   });
+}
+
+// Splitting puts a new, empty group beside the one split, as Orca's pane split.
+// VI: Chia khung đặt một nhóm mới, trống, cạnh nhóm được chia, như cách Orca chia khung.
+export function splitGroup(
+   worktreeId: string,
+   groupId: string,
+   direction: 'horizontal' | 'vertical'
+) {
+   const group: TabGroup = { id: uid(), worktreeId, activeTabId: null, tabOrder: [] };
+   const split = (node: LayoutNode): LayoutNode =>
+      node.type === 'leaf'
+         ? node.id === groupId
+            ? {
+                 type: 'split',
+                 direction,
+                 first: node,
+                 second: { type: 'leaf', id: group.id },
+                 ratio: 0.5,
+              }
+            : node
+         : { ...node, first: split(node.first), second: split(node.second) };
+   set((state) => ({
+      groupsByWorktree: {
+         ...state.groupsByWorktree,
+         [worktreeId]: [...(state.groupsByWorktree[worktreeId] ?? []), group],
+      },
+      layoutByWorktree: {
+         ...state.layoutByWorktree,
+         [worktreeId]: split(state.layoutByWorktree[worktreeId] ?? { type: 'leaf', id: groupId }),
+      },
+      activeGroupIdByWorktree: { ...state.activeGroupIdByWorktree, [worktreeId]: group.id },
+   }));
+}
+
+// A group goes with its tabs; the last group of a worktree stays. VI: Nhóm đóng cùng các tab; nhóm cuối giữ lại.
+export function closeGroup(worktreeId: string, groupId: string) {
+   const state = get();
+   const groups = state.groupsByWorktree[worktreeId] ?? [];
+   if (groups.length < 2) return;
+   for (const tab of (state.tabsByWorktree[worktreeId] ?? []).filter(
+      (one) => one.groupId === groupId
+   )) {
+      closeTab(tab);
+   }
+   const drop = (node: LayoutNode): LayoutNode | undefined => {
+      if (node.type === 'leaf') return node.id === groupId ? undefined : node;
+      const first = drop(node.first);
+      const second = drop(node.second);
+      if (!first) return second;
+      if (!second) return first;
+      return { ...node, first, second };
+   };
+   const rest = groups.filter(({ id }) => id !== groupId);
+   set((now) => ({
+      groupsByWorktree: { ...now.groupsByWorktree, [worktreeId]: rest },
+      layoutByWorktree: {
+         ...now.layoutByWorktree,
+         [worktreeId]: drop(now.layoutByWorktree[worktreeId]!) ?? { type: 'leaf', id: rest[0].id },
+      },
+      activeGroupIdByWorktree: { ...now.activeGroupIdByWorktree, [worktreeId]: rest[0].id },
+   }));
+}
+
+export function setRatio(worktreeId: string, path: string, ratio: number) {
+   const update = (node: LayoutNode, at: string): LayoutNode => {
+      if (node.type === 'leaf') return node;
+      if (at === path) return { ...node, ratio: Math.min(0.85, Math.max(0.15, ratio)) };
+      return {
+         ...node,
+         first: update(node.first, `${at}0`),
+         second: update(node.second, `${at}1`),
+      };
+   };
+   set((state) => ({
+      layoutByWorktree: {
+         ...state.layoutByWorktree,
+         [worktreeId]: update(state.layoutByWorktree[worktreeId]!, ''),
+      },
+   }));
+}
+
+export function setPtyId(tabId: string, ptyId: string) {
+   set((state) => {
+      const { [tabId]: _done, ...pendingStartupByTabId } = state.pendingStartupByTabId;
+      return { ptyIdByTabId: { ...state.ptyIdByTabId, [tabId]: ptyId }, pendingStartupByTabId };
+   });
+}
+
+export function setAgentStatus(entry: AgentStatus) {
+   set((state) => {
+      const before = state.agentStatus[entry.paneKey];
+      const stateStartedAt =
+         before && before.state === entry.state ? before.stateStartedAt : entry.stateStartedAt;
+      return {
+         agentStatus: { ...state.agentStatus, [entry.paneKey]: { ...entry, stateStartedAt } },
+      };
+   });
+}
+
+// Dropping a removed worktree's tabs and layout. VI: Bỏ tab và bố cục của worktree đã xoá.
+export function forgetWorktree(worktreeId: string) {
+   set((state) => {
+      const without = <T>(record: Record<string, T>) => {
+         const { [worktreeId]: _gone, ...rest } = record;
+         return rest;
+      };
+      return {
+         tabsByWorktree: without(state.tabsByWorktree),
+         groupsByWorktree: without(state.groupsByWorktree),
+         layoutByWorktree: without(state.layoutByWorktree),
+         activeGroupIdByWorktree: without(state.activeGroupIdByWorktree),
+         activeWorktreeId: state.activeWorktreeId === worktreeId ? null : state.activeWorktreeId,
+      };
+   });
+}
+
+export const say = (words: { vi: string; en: string }) => words[get().lang];
+
+// Words in the person's language, re-drawn when it changes. VI: Lời theo ngôn ngữ người dùng, vẽ lại khi đổi.
+export function useSay() {
+   const lang = useApp((state) => state.lang);
+   return (words: { vi: string; en: string }) => words[lang];
+}
+
+// A diff or file opens in the active group, reusing the tab already showing it, as Orca's editor tabs.
+// VI: Diff hoặc file mở ở nhóm đang dùng, dùng lại tab đang hiện nó, như tab editor của Orca.
+export function openContentTab(
+   worktreeId: string,
+   { contentType, path, staged }: { contentType: 'diff' | 'file'; path: string; staged?: boolean }
+) {
+   const groupId = get().activeGroupIdByWorktree[worktreeId] ?? ensureGroup(worktreeId);
+   const known = (get().tabsByWorktree[worktreeId] ?? []).find(
+      (tab) => tab.contentType === contentType && tab.path === path && !!tab.staged === !!staged
+   );
+   if (known) return activateTab(worktreeId, known.groupId, known.id);
+   const tab: Tab = {
+      id: uid(),
+      groupId,
+      worktreeId,
+      contentType,
+      label: path.split('/').pop() ?? path,
+      customLabel: null,
+      path,
+      staged,
+      createdAt: Date.now(),
+   };
+   set((state) => {
+      const group = state.groupsByWorktree[worktreeId]?.find(({ id }) => id === groupId);
+      if (!group) return {};
+      return {
+         tabsByWorktree: {
+            ...state.tabsByWorktree,
+            [worktreeId]: [...(state.tabsByWorktree[worktreeId] ?? []), tab],
+         },
+         groupsByWorktree: replaceGroup(state, worktreeId, {
+            ...group,
+            activeTabId: tab.id,
+            tabOrder: [...group.tabOrder, tab.id],
+         }),
+      };
+   });
+}

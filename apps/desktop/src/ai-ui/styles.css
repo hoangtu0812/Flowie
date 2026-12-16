@@ -1,0 +1,125 @@
+/* AI Workspace styles. Tokens follow Orca's src/renderer/src/assets/main.css (stablyai/orca, MIT):
+   neutral greys for the chrome, colour only for state, a grey frame with the work on a hairline card.
+   VI: Style của AI Workspace. Token theo main.css của Orca (stablyai/orca, MIT): xám trung tính cho khung,
+   màu chỉ dành cho trạng thái, khung xám với phần làm việc trên một thẻ viền mảnh. */
+@import 'tailwindcss' source('.');
+@import '@xterm/xterm/css/xterm.css';
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+   --color-background: var(--background);
+   --color-foreground: var(--foreground);
+   --color-card: var(--card);
+   --color-popover: var(--popover);
+   --color-primary: var(--primary);
+   --color-primary-foreground: var(--primary-foreground);
+   --color-muted: var(--muted);
+   --color-muted-foreground: var(--muted-foreground);
+   --color-accent: var(--accent);
+   --color-border: var(--border);
+   --color-ring: var(--ring);
+   --color-destructive: var(--destructive);
+   --color-shell-frame: var(--shell-frame);
+   --color-sidebar-accent: var(--sidebar-accent);
+   --color-pill-active: var(--tab-active);
+   --color-agent-working: var(--agent-working);
+   --color-agent-question: var(--agent-question);
+   --color-agent-done: var(--agent-done);
+   --color-unread: var(--unread);
+   --color-added: var(--added);
+   --color-removed: var(--removed);
+   --font-sans: Geist, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+   --font-mono: 'Geist Mono', 'Cascadia Mono', Consolas, ui-monospace, monospace;
+   --text-2xs: 0.6875rem;
+   --text-3xs: 0.625rem;
+   --radius-sm: 6px;
+   --radius-md: 8px;
+   --radius-lg: 10px;
+   --radius-xl: 14px;
+   --shadow-floating: 0 10px 24px rgb(0 0 0 / 0.18);
+}
+
+:root {
+   --background: #ffffff;
+   --foreground: #0a0a0a;
+   --card: #ffffff;
+   --popover: rgb(255 255 255 / 0.92);
+   --primary: #171717;
+   --primary-foreground: #fafafa;
+   --muted: #f5f5f5;
+   --muted-foreground: #696969;
+   --accent: #f5f5f5;
+   --border: #e5e5e5;
+   --ring: #a1a1a1;
+   --destructive: #e40014;
+   --shell-frame: #f5f5f5;
+   --sidebar-accent: #eaeaea;
+   --tab-active: color-mix(in srgb, #0a0a0a 14%, #f5f5f5);
+   --agent-working: #eab308;
+   --agent-question: #ea580c;
+   --agent-done: #10b981;
+   --unread: #3b82f6;
+   --added: #16a34a;
+   --removed: #dc2626;
+   color-scheme: light;
+}
+
+.dark {
+   --background: #0a0a0a;
+   --foreground: #f0f0f0;
+   --card: #171717;
+   --popover: rgb(23 23 23 / 0.94);
+   --primary: #e5e5e5;
+   --primary-foreground: #171717;
+   --muted: #262626;
+   --muted-foreground: #a3a3a3;
+   --accent: #2f2f2f;
+   --border: rgb(255 255 255 / 0.08);
+   --ring: #737373;
+   --destructive: #ff6568;
+   --shell-frame: #2a2a2a;
+   --sidebar-accent: #353535;
+   --tab-active: color-mix(in srgb, #f0f0f0 20%, #2a2a2a);
+   --added: #4ade80;
+   --removed: #f87171;
+   color-scheme: dark;
+}
+
+@layer base {
+   html,
+   body,
+   #root {
+      height: 100%;
+      margin: 0;
+   }
+   body {
+      background: var(--shell-frame);
+      color: var(--foreground);
+      font: 13px/1.5 var(--font-sans);
+      letter-spacing: 0.01em;
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+      user-select: none;
+   }
+   input,
+   textarea {
+      user-select: text;
+   }
+   button {
+      cursor: default;
+   }
+   * {
+      border-color: var(--border);
+   }
+}
+
+@keyframes spin {
+   to {
+      transform: rotate(360deg);
+   }
+}
+
+.xterm .xterm-viewport {
+   background-color: transparent !important;
+}

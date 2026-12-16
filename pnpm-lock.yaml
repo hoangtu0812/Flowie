@@ -27,6 +27,15 @@ importers:
       '@playwright/test':
         specifier: 1.64.0
         version: 1.64.0
+      '@tailwindcss/postcss':
+        specifier: 4.0.8
+        version: 4.0.8
+      '@types/react':
+        specifier: 19.0.10
+        version: 19.0.10
+      '@types/react-dom':
+        specifier: 19.0.4
+        version: 19.0.4(@types/react@19.0.10)
       '@xterm/addon-fit':
         specifier: 0.11.0
         version: 0.11.0
@@ -36,6 +45,9 @@ importers:
       '@xterm/xterm':
         specifier: 6.0.0
         version: 6.0.0
+      clsx:
+        specifier: 2.1.1
+        version: 2.1.1
       electron:
         specifier: 45.7.0
         version: 45.7.0
@@ -45,9 +57,27 @@ importers:
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
+      lucide-react:
+        specifier: 0.476.0
+        version: 0.476.0(react@19.0.1)
+      postcss:
+        specifier: 8.5.3
+        version: 8.5.3
+      react:
+        specifier: 19.0.1
+        version: 19.0.1
+      react-dom:
+        specifier: 19.0.1
+        version: 19.0.1(react@19.0.1)
+      tailwindcss:
+        specifier: 4.0.8
+        version: 4.0.8
       typescript:
         specifier: ^5.8.3
         version: 5.9.3
+      zustand:
+        specifier: 5.0.3
+        version: 5.0.3(@types/react@19.0.10)(react@19.0.1)(use-sync-external-store@1.7.0(react@19.0.1))
 
   apps/web:
     dependencies:
@@ -4383,10 +4413,6 @@ packages:
     engines: {node: '>=10'}
     hasBin: true
 
-  jiti@2.4.2:
-    resolution: {integrity: sha512-rg9zJN+G4n2nfJl5MW3BMygZX56zKPNVEYYqq7adpmMh4Jn2QNEwhvQlFy6jPVdcod7txZtKHWnyZiA3a0zP7A==}
-    hasBin: true
-
   jiti@2.7.0:
     resolution: {integrity: sha512-AC/7JofJvZGrrneWNaEnJeOLUx+JlGt7tNa0wZiRPT4MY1wmfKjt2+6O2p2uz2+skll8OZZmJMNqeke7kKbNgQ==}
     hasBin: true
@@ -8074,7 +8100,7 @@ snapshots:
   '@tailwindcss/node@4.0.8':
     dependencies:
       enhanced-resolve: 5.18.1
-      jiti: 2.4.2
+      jiti: 2.7.0
       tailwindcss: 4.0.8
 
   '@tailwindcss/oxide-android-arm64@4.0.8':
@@ -8907,7 +8933,7 @@ snapshots:
       dotenv: 16.6.1
       exsolve: 1.1.1
       giget: 2.0.0
-      jiti: 2.4.2
+      jiti: 2.7.0
       ohash: 2.0.12
       pathe: 2.0.3
       perfect-debounce: 1.0.0
@@ -10531,8 +10557,6 @@ snapshots:
       async: 3.2.6
       filelist: 1.0.6
       picocolors: 1.1.1
-
-  jiti@2.4.2: {}
 
   jiti@2.7.0: {}
 

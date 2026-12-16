@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const {
+   sanitizeWorktreeName,
+   sanitizeBranchName,
+   suggestName,
+   branchFor,
+} = require('../dist/ai/naming.js');
+const { parseWorktrees } = require('../dist/ai/git.js');
+const { Store } = require('../dist/ai/store.js');
+
+test('worktree names keep Vietnamese letters and lose what git or Windows refuse', () => {
+   assert.equal(sanitizeWorktreeName('Sửa lỗi đăng nhập'), 'Sửa-lỗi-đăng-nhập');
+   assert.equal(sanitizeWorktreeName('../a//b..c.lock'), 'a-b.c-lock');
+   assert.equal(sanitizeWorktreeName('con'), 'con-');
+   assert.equal(sanitizeWorktreeName('---'), '');
+   assert.equal(sanitizeBranchName('feature/ new thing /x..y'), 'feature/new-thing/x.y');
+});
+
+test('suggested names are never ones used before, and branches carry the prefix', () => {
+   const used = ['orca', 'Octopus'];
+   for (let turn = 0; turn < 50; turn += 1) {
+      assert.ok(!['orca', 'octopus'].includes(suggestName(used)));
+   }
+   assert.equal(branchFor('salmon', 'Tu Pham'), 'tu-pham/salmon');
+   assert.equal(branchFor('salmon', ''), 'salmon');
+});
+
+test('git worktree list is read with the first entry as the main worktree', () => {
+   const listed = parseWorktrees(
+      [
+         'worktree C:/src/app',
+         'HEAD 1111',
+         'branch refs/heads/main',
+         '',
+         'worktree C:/w/app/salmon',
+         'HEAD 2222',
+         'branch refs/heads/tu/salmon',
+         'locked',
+         '',
+         'worktree C:/w/app/old',
+         'HEAD 3333',
+         'detached',
+         'prunable gitdir file points to non-existent location',
+      ].join('\n')
+   );
+   assert.deepEqual(
+      listed.map(({ path, branch, isMainWorktree, locked, prunable }) => [
+         path,
+         branch,
+         isMainWorktree,
+         locked,
+         prunable,
+      ]),
+      [
+         ['C:/src/app', 'main', true, false, false],
+         ['C:/w/app/salmon', 'tu/salmon', false, true, false],
+         ['C:/w/app/old', '', false, false, true],
+      ]
+   );
+});
+
+test('the saved state is written whole and a damaged file starts empty', async () => {
+   const folder = await mkdtemp(join(tmpdir(), 'flowie-store-'));
+   try {
+      const file = join(folder, 'ai-workspace.json');
+      await writeFile(file, '{ damaged');
+      const store = new Store(file);
+      assert.deepEqual(store.get().repos, []);
+      assert.equal(store.get().settings.branchPrefix, 'git-username');
+      store.update((state) => state.repos.push({ id: 'r' }));
+      store.flush();
+      assert.equal(JSON.parse(await readFile(file, 'utf8')).repos[0].id, 'r');
+   } finally {
+      await rm(folder, { recursive: true, force: true });
+   }
+});
