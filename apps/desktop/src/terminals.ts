@@ -94,48 +94,10 @@ export async function openTerminal(
       : others.length
         ? `Terminal ${others.length + 1}`
         : 'Terminal';
-   const missing = make('p', { className: 'missing', role: 'status', hidden: true });
-   const holder = make('div', { className: 'screen' });
-   const dot = make('i', { className: 'dot' });
-   let terminal: Terminal;
-
-   place.open(id, () => ({
-      label: make('span', {}, dot, name),
-      body: make('div', { className: 'shell' }, missing, holder),
-      shown() {
-         terminal?.screen.fit();
-         terminal?.screen.focus();
-      },
-      // Closing the tab of an agent in the middle of something would lose it.
-      // VI: Đóng tab của agent đang làm dở là mất phần việc đó.
-      mayClose: () =>
-         !['working', 'blocked'].includes(stateOf(terminal)) ||
-         confirm(
-            language() === 'en'
-               ? `${name} is still working. Stop it?`
-               : `${name} đang làm dở. Dừng lại?`
-         ),
-      closed() {
-         ipcRenderer.send('stop', id);
-         terminal.screen.dispose();
-         terminals.delete(id);
-         changed(key);
-      },
-   }));
-   const screen = createScreen(id, holder, () => {
-      dot.dataset.state = stateOf(terminal);
-      changed(key, stateOf(terminal));
-   });
-   screen.running = true;
-   terminal = { screen, place, name, agent, used: performance.now(), dot };
-   terminals.set(id, terminal);
-   holder.addEventListener('focusin', () => (terminal.used = performance.now()));
-   screen.fit();
-   screen.focus();
+   const { screen, missing } = addTab(place, id, name, agent, changed);
    if (agent) screen.suggest(`${agent}${agentArguments(place, agent)}${firstRequest(place)}`);
-   const { error } = await call('open-terminal', path, id, screen.size());
+   const { error } = await call('open-terminal', path, id, screen.size(), { key, name, agent });
    showFailure('#problem', error);
-   dot.dataset.state = stateOf(terminal);
    if (error) {
       screen.running = false;
       return place.close(place.find(id)!);
@@ -150,6 +112,82 @@ export async function openTerminal(
    if (!what) return;
    missing.hidden = false;
    missing.append(say(MISSING[what](name, agent)));
+}
+
+/**
+ * Shows again a terminal that the session daemon kept while the app or the pane was closed: what it
+ * printed is drawn first (the daemon sends it), then it goes on as if it had never been away.
+ * VI: Hiện lại một terminal mà daemon phiên đã giữ trong lúc app hoặc pane đóng: những gì nó đã in được vẽ
+ * VI: trước (daemon gửi lại), rồi tiếp tục như chưa từng rời đi.
+ */
+export function keepTerminal(
+   place: Place,
+   { id, name, agent }: { id: string; name: string; agent?: Agent },
+   changed: (key: string, state?: string) => void
+) {
+   if (terminals.has(id)) return;
+   const { screen } = addTab(place, id, name, agent, changed, false);
+   ipcRenderer.send('attach', id);
+   ipcRenderer.send('size', id, screen.size());
+   changed(place.key);
+}
+
+// The tab and screen of one terminal. VI: Tab và màn hình của một terminal.
+function addTab(
+   place: Place,
+   id: string,
+   name: string,
+   agent: Agent | undefined,
+   changed: (key: string, state?: string) => void,
+   show = true
+) {
+   const { key } = place;
+   const missing = make('p', { className: 'missing', role: 'status', hidden: true });
+   const holder = make('div', { className: 'screen' });
+   const dot = make('i', { className: 'dot' });
+   let terminal: Terminal;
+
+   place.open(
+      id,
+      () => ({
+         label: make('span', {}, dot, name),
+         body: make('div', { className: 'shell' }, missing, holder),
+         shown() {
+            terminal?.screen.fit();
+            terminal?.screen.focus();
+         },
+         // Closing the tab of an agent in the middle of something would lose it.
+         // VI: Đóng tab của agent đang làm dở là mất phần việc đó.
+         mayClose: () =>
+            !['working', 'blocked'].includes(stateOf(terminal)) ||
+            confirm(
+               language() === 'en'
+                  ? `${name} is still working. Stop it?`
+                  : `${name} đang làm dở. Dừng lại?`
+            ),
+         closed() {
+            ipcRenderer.send('stop', id);
+            terminal.screen.dispose();
+            terminals.delete(id);
+            changed(key);
+         },
+      }),
+      show
+   );
+   const screen = createScreen(id, holder, () => {
+      dot.dataset.state = stateOf(terminal);
+      changed(key, stateOf(terminal));
+   });
+   screen.running = true;
+   terminal = { screen, place, name, agent, used: performance.now(), dot };
+   terminals.set(id, terminal);
+   holder.addEventListener('focusin', () => (terminal.used = performance.now()));
+   dot.dataset.state = stateOf(terminal);
+   if (show) {
+      screen.fit();
+      screen.focus();
+   }
+   return { screen, missing };
 }
 
 export function showTerminal(id: string, go: (key: string) => void) {

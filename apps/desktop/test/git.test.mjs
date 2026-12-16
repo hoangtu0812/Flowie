@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
+import { stopDaemon } from './stop-daemon.mjs';
 import { branches, createWorkspace, findRepository, remoteName } from '../dist/git.js';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
@@ -101,7 +102,12 @@ before(async () => {
 });
 
 after(async () => {
+   // Anything still running is stopped with the app. VI: Mọi thứ còn chạy đều dừng cùng app.
+   await app
+      ?.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 1))
+      .catch(() => {});
    await app?.close().catch(() => {});
+   stopDaemon(join(home, 'profile'));
    server.closeAllConnections();
    server.close();
    await rm(home, { recursive: true, force: true, maxRetries: 5 });
@@ -204,6 +210,12 @@ test('a task opens as a new folder and branch only after the person agrees', asy
    await page.evaluate(() => window.flowieDesktop.openWorkspace('DTD-12'));
    await pane.locator(".workspace[aria-current='true']").waitFor();
    assert.equal(await pane.locator('#create').isVisible(), false);
+   // Its terminal ran on in the session daemon while the pane reloaded, and is shown again.
+   // VI: Terminal của nó vẫn chạy trong daemon phiên khi pane tải lại, và được hiện lại.
+   const kept = pane.locator('.place:not([hidden]) .tab', { hasText: 'Terminal' });
+   await kept.waitFor();
+   await kept.locator('.icon').click();
+   await pane.locator('.place:not([hidden]) .tab').waitFor({ state: 'detached' });
 });
 
 test('a session runs in the folder itself, or on a branch that is there or named anew', async () => {

@@ -54,7 +54,13 @@ export class Place {
 
    // Opens the tab where the person last was, or goes to the one that is already there.
    // VI: Mở tab ở nơi người dùng vừa dùng, hoặc chuyển tới tab đã có sẵn.
-   open(key: string, create: () => Omit<Tab, 'key' | 'handle'> & { label: Node | string }) {
+   // `show` false puts the tab behind the others, as a terminal shown again after a restart.
+   // VI: `show` là false thì tab nằm sau các tab khác, như terminal được hiện lại sau khi mở lại app.
+   open(
+      key: string,
+      create: () => Omit<Tab, 'key' | 'handle'> & { label: Node | string },
+      show = true
+   ) {
       const known = this.find(key);
       if (known) return this.activate(known);
       const { label, ...parts } = create();
@@ -78,8 +84,13 @@ export class Place {
       });
       handle.addEventListener('dragend', () => (this.dragged = undefined));
       this.tabs.set(handle, tab);
+      const before = [...this.tabs.values()].find(
+         (other) =>
+            other !== tab && !other.body.hidden && other.handle.closest('.group') === this.group
+      );
       this.put(tab, this.group);
-      this.activate(tab);
+      if (show || !before) this.activate(tab);
+      else this.activate(before);
    }
 
    find(key: string) {

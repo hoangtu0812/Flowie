@@ -8,6 +8,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { _electron } from '@playwright/test';
+import { stopDaemon } from './stop-daemon.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const PANE = pathToFileURL(join(APP, 'workspace.html')).href;
@@ -94,6 +95,7 @@ before(async () => {
 
 after(async () => {
    await app.close().catch(() => {});
+   stopDaemon(profile);
    server.closeAllConnections();
    server.close();
    await rm(profile, { recursive: true, force: true });

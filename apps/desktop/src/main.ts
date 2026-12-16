@@ -29,7 +29,7 @@ import {
 } from './addresses';
 import { openFindBar } from './find';
 import { readTasks } from './tasks';
-import { cancelRestart, versionItems, watchUpdates } from './updates';
+import { cancelRestart, isRestarting, versionItems, watchUpdates } from './updates';
 import {
    addFolder,
    attachWorkspace,
@@ -43,6 +43,7 @@ import {
    setTheme,
    showFlowie,
    showWorkspace,
+   stopTerminals,
    toggleWorkspace,
    readWorkspaces,
    workspaceIsOpen,
@@ -428,12 +429,18 @@ if (app.requestSingleInstanceLock()) {
       event.preventDefault();
       openLink(link);
    });
+   // The person may leave the terminals running in the session daemon, stop them, or stay.
+   // VI: Người dùng có thể để terminal chạy tiếp trong daemon phiên, dừng chúng, hoặc ở lại.
    app.on('before-quit', (event) => {
-      if (quitting || mayQuit()) quitting = true;
-      else {
-         event.preventDefault();
-         cancelRestart();
-      }
+      if (quitting) return;
+      const choice = mayQuit(isRestarting());
+      if (choice === 'quit') return void (quitting = true);
+      event.preventDefault();
+      if (choice === 'stay') return cancelRestart();
+      void stopTerminals().then(() => {
+         quitting = true;
+         app.quit();
+      });
    });
    ipcMain.on('unread', (event, count: unknown, badge: unknown) => {
       if (!isFromFlowie(event) || childWindow(event.sender)) return;

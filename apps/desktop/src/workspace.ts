@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import {
@@ -8,11 +7,9 @@ import {
    Notification,
    session,
    shell,
-   utilityProcess,
    WebContentsView,
    type BaseWindow,
    type Rectangle,
-   type UtilityProcess,
    type WebContents,
 } from 'electron';
 import { installedAgents, whatIsMissing, type Agent } from './agents';
@@ -28,6 +25,7 @@ import {
    readPullRequest,
    summary,
 } from './changes';
+import { linkDaemon, type Link, type Message } from './daemon-link';
 import {
    branches,
    checkBranch,
@@ -101,9 +99,15 @@ const ids = new Map<string, string>();
 const paths = new Map<string, string>();
 const STATES = new Set(['blocked', 'turn', 'error', 'working', 'done', 'idle', 'open', 'stopped']);
 
-// The running terminals, by the number the pane gave each, with the workspace they are in.
-// VI: Các terminal đang chạy, theo số mà pane đặt cho từng cái, kèm workspace của chúng.
-const terminals = new Map<string, { process: UtilityProcess; path: string }>();
+// The terminals the session daemon keeps (daemon.ts), by the id the pane gave each, with the folder they
+// run in and what the pane needs to show them again. `attached` are those the pane shows now.
+// VI: Các terminal daemon phiên đang giữ (daemon.ts), theo id mà pane đặt cho từng cái, kèm thư mục chúng
+// VI: chạy và những gì pane cần để hiện lại. `attached` là những cái pane đang hiện.
+type Info = { path: string; key: string; name: string; agent?: Agent };
+const terminals = new Map<string, Info & { running: boolean }>();
+const attached = new Set<string>();
+const removed = new Map<string, () => void>();
+let link: Promise<Link | undefined> | undefined;
 let notice: Notification | undefined;
 
 // The pane keeps its data apart from Flowie's: it has no sign-in, and Flowie cannot read what it saves.
@@ -282,9 +286,14 @@ export function workspaceTree() {
    return { shown, repositories };
 }
 
+// While the app quits, the pane may still report a tree after the Flowie page is gone; Electron then
+// gives the view no webContents at all.
+// VI: Trong lúc app thoát, pane có thể vẫn báo cây sau khi trang Flowie đã mất; khi đó Electron trả về
+// VI: view không còn webContents.
 function publish() {
-   if (drawnTree !== undefined && !page.webContents.isDestroyed()) {
-      page.webContents.send('workspaces', workspaceTree());
+   const contents = page.webContents as WebContents | undefined;
+   if (drawnTree !== undefined && contents && !contents.isDestroyed()) {
+      contents.send('workspaces', workspaceTree());
    }
 }
 
@@ -307,22 +316,42 @@ export function readWorkspaces() {
 
 export const isTaskView = (contents: WebContents) => contents === taskView?.webContents;
 
-// Quitting stops everything that runs in the terminals, so the person decides.
-// VI: Thoát app là dừng mọi thứ đang chạy trong terminal, nên người dùng quyết định.
-export function mayQuit() {
-   if (!terminals.size) return true;
-   const paths = new Set([...terminals.values()].map(({ path }) => path));
-   const names = [...paths].map((path) => basename(path)).join(', ');
-   return (
-      dialog.showMessageBoxSync({
-         type: 'warning',
-         message: 'Thoát và dừng các terminal? / Quit and stop the terminals?',
-         detail: `AI Workspace: ${names}`,
-         buttons: ['Thoát / Quit', 'Ở lại / Stay'],
-         defaultId: 1,
-         cancelId: 1,
-      }) === 0
+// Terminals go on in the daemon after the app quits, unless the person stops them. An update must
+// stop them: the installer replaces the program the daemon runs.
+// VI: Terminal vẫn chạy trong daemon sau khi app thoát, trừ khi người dùng dừng chúng. Cập nhật thì phải
+// VI: dừng: bộ cài thay chính chương trình mà daemon đang chạy.
+export function mayQuit(updating: boolean): 'quit' | 'stop' | 'stay' {
+   const paths = new Set(
+      [...terminals.values()].filter(({ running }) => running).map(({ path }) => path)
    );
+   if (!paths.size) return 'quit';
+   const choices = updating ? (['stop', 'stay'] as const) : (['quit', 'stop', 'stay'] as const);
+   const words = {
+      quit: 'Thoát, terminal vẫn chạy / Quit, terminals keep running',
+      stop: updating
+         ? 'Dừng terminal và cập nhật / Stop the terminals and update'
+         : 'Dừng terminal và thoát / Stop the terminals and quit',
+      stay: 'Ở lại / Stay',
+   };
+   const response = dialog.showMessageBoxSync({
+      type: 'warning',
+      message: updating
+         ? 'Cập nhật sẽ dừng các terminal. / Updating stops the terminals.'
+         : 'Các terminal đang chạy. / Terminals are running.',
+      detail: `AI Workspace: ${[...paths].map((path) => basename(path)).join(', ')}`,
+      buttons: choices.map((choice) => words[choice]),
+      defaultId: 0,
+      cancelId: choices.length - 1,
+   });
+   return choices[response] ?? 'stay';
+}
+
+// Stops every terminal and the daemon with them. VI: Dừng mọi terminal và cả daemon.
+export async function stopTerminals() {
+   const linked = await link;
+   if (!linked) return;
+   linked.send({ type: 'quit' });
+   await Promise.race([linked.closed, new Promise((resolve) => setTimeout(resolve, 5000))]);
 }
 
 // The pane checks every value before using it.
@@ -602,7 +631,9 @@ function answerPane(contents: WebContents) {
    inWorkspace('summary', summary);
    inWorkspace('files', listFiles);
    inWorkspace('file', readFile);
-   inWorkspace('open-terminal', (path, _base, id, size) => openTerminal(contents, id, path, size));
+   inWorkspace('open-terminal', (path, _base, id, size, info) =>
+      openTerminal(contents, id, path, size, info)
+   );
 
    const asking = (channel: string, act: (value: any) => unknown) =>
       contents.ipc.handle(channel, (_event, value) => attempt(() => act(value)));
@@ -768,39 +799,131 @@ function answerPane(contents: WebContents) {
 }
 
 const running = (path: string) =>
-   [...terminals].filter(([, terminal]) => terminal.path === path).map(([id]) => id);
+   [...terminals]
+      .filter(([, terminal]) => terminal.path === path && terminal.running)
+      .map(([id]) => id);
 
 type Size = { cols: number; rows: number };
 
-function openTerminal(contents: WebContents, id: string, path: string, { cols, rows }: Size) {
-   if (terminals.has(id)) return;
-   const started = utilityProcess.fork(
-      join(__dirname, 'terminal.js'),
-      [JSON.stringify({ cwd: path, cols, rows })],
-      { serviceName: 'Flowie Terminal' }
-   );
-   terminals.set(id, { process: started, path });
-   started.on('message', (text) => contents.send('output', id, text));
-   started.on('exit', () => {
+// What the daemon says goes to the pane, for the terminals the pane shows.
+// VI: Những gì daemon báo được chuyển cho pane, với các terminal pane đang hiện.
+function heard(message: Message) {
+   const contents = pane?.webContents;
+   const tell = (channel: string, ...values: unknown[]) => {
+      if (contents && !contents.isDestroyed()) contents.send(channel, ...values);
+   };
+   const id = String(message.id);
+   if (message.type === 'added') {
+      const info = infoOf(message.info);
+      if (info) terminals.set(id, { ...info, running: message.running === true });
+   } else if (message.type === 'output' && attached.has(id)) tell('output', id, message.data);
+   else if (message.type === 'history' && attached.has(id)) {
+      if (message.data) tell('output', id, message.data);
+      if (!message.running) tell('ended', id);
+   } else if (message.type === 'exited') {
+      const terminal = terminals.get(id);
+      if (terminal) terminal.running = false;
+      if (attached.has(id)) tell('ended', id);
+   } else if (message.type === 'removed' || message.type === 'refused') {
+      if (message.type === 'refused' && attached.has(id)) tell('ended', id);
       terminals.delete(id);
-      if (!contents.isDestroyed()) contents.send('ended', id);
-   });
+      attached.delete(id);
+      removed.get(id)?.();
+      removed.delete(id);
+   }
+}
+
+// The daemon is only started for a terminal; to list the ones kept, an existing daemon is enough.
+// A daemon that goes away ends every terminal it kept.
+// VI: Daemon chỉ được mở khi cần một terminal; để liệt kê những cái đang giữ thì chỉ cần daemon có sẵn.
+// VI: Daemon mất đi thì mọi terminal nó giữ đều kết thúc.
+function daemon(start: boolean): Promise<Link | undefined> {
+   if (link) {
+      return link.then((linked) => {
+         if (linked || !start) return linked;
+         link = undefined;
+         return daemon(true);
+      });
+   }
+   link = linkDaemon(start, heard).then(
+      (linked) => {
+         if (!linked) return;
+         for (const kept of linked.terminals) heard({ type: 'added', ...kept });
+         void linked.closed.then(() => {
+            link = undefined;
+            for (const id of terminals.keys()) heard({ type: 'exited', id });
+            for (const id of terminals.keys()) heard({ type: 'removed', id });
+         });
+         return linked;
+      },
+      (error) => {
+         console.error(error);
+         return undefined;
+      }
+   );
+   return link;
+}
+
+function infoOf(value: unknown): Info | undefined {
+   const info = value as Record<string, unknown> | null;
+   if (!info || typeof info.path !== 'string' || typeof info.key !== 'string') return;
+   return {
+      path: info.path,
+      key: info.key.slice(0, 300),
+      name: cleanName(info.name) || 'Terminal',
+      agent: info.agent === 'claude' || info.agent === 'codex' ? info.agent : undefined,
+   };
+}
+
+async function openTerminal(
+   _contents: WebContents,
+   id: string,
+   path: string,
+   { cols, rows }: Size,
+   wanted: unknown
+) {
+   if (terminals.has(id) || typeof id !== 'string') return;
+   const info = infoOf({ ...(wanted as object), path });
+   const linked = await daemon(true);
+   if (!linked || !info)
+      throw new Problem('Không mở được terminal.', 'The terminal could not open.');
+   attached.add(id);
+   terminals.set(id, { ...info, running: true });
+   linked.send({ type: 'open', id, cwd: path, cols, rows, info });
 }
 
 async function stopTerminal(id: string) {
-   const terminal = terminals.get(id)?.process;
-   if (!terminal) return;
-   const ended = once(terminal, 'exit');
-   terminal.kill();
-   await ended;
+   const linked = await link;
+   if (!linked || !terminals.has(id)) return;
+   const gone = new Promise<void>((resolve) => removed.set(id, resolve));
+   linked.send({ type: 'stop', id });
+   await gone;
 }
 
 function runTerminals(contents: WebContents) {
    const { ipc } = contents;
-   for (const channel of ['input', 'size', 'read']) {
-      ipc.on(channel, (_event, id: string, value) => terminals.get(id)?.process.postMessage(value));
-   }
+   const send = (message: Message) => void link?.then((linked) => linked?.send(message));
+   ipc.on('input', (_event, id: string, data: unknown) => send({ type: 'input', id, data }));
+   ipc.on('size', (_event, id: string, size: Size) => send({ type: 'resize', id, ...size }));
+   ipc.on('read', (_event, id: string, count: unknown) => send({ type: 'read', id, count }));
    ipc.on('stop', (_event, id: string) => void stopTerminal(id));
+   // The terminals the daemon kept, for the pane to show again after the app or the pane started anew.
+   // VI: Các terminal daemon đang giữ, để pane hiện lại sau khi app hoặc pane mở lại.
+   ipc.handle('kept-terminals', async () => {
+      await daemon(false);
+      return [...terminals].map(([id, { key, name, agent, running }]) => ({
+         id,
+         key,
+         name,
+         agent,
+         running,
+      }));
+   });
+   ipc.on('attach', (_event, id: string) => {
+      if (!terminals.has(id) || attached.has(id)) return;
+      attached.add(id);
+      send({ type: 'attach', id });
+   });
    ipc.on('link', (_event, url: string) => {
       const task = typeof url === 'string' ? taskPage(url) : undefined;
       if (task) showTask(contents, task);
@@ -843,10 +966,11 @@ function runTerminals(contents: WebContents) {
       )
    );
 
-   // A pane that starts again has lost its screens, so nothing could show these terminals any more.
-   // VI: Pane tải lại là mất màn hình, nên không còn gì hiện được các terminal này.
+   // A pane that starts again has lost its screens; it asks for the terminals again (kept-terminals).
+   // VI: Pane tải lại là mất màn hình; nó sẽ hỏi lại các terminal (kept-terminals).
    contents.on('did-finish-load', () => {
-      for (const id of terminals.keys()) void stopTerminal(id);
+      for (const id of attached) send({ type: 'detach', id });
+      attached.clear();
    });
    contents.on('render-process-gone', (_event, { reason }) => {
       if (reason !== 'clean-exit') contents.reload();

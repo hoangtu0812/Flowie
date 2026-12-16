@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
+import { stopDaemon } from './stop-daemon.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const STRANGE = '<img src=x onerror=window.ran=1>';
@@ -109,7 +110,12 @@ before(async () => {
 });
 
 after(async () => {
+   // Anything still running is stopped with the app. VI: Mọi thứ còn chạy đều dừng cùng app.
+   await app
+      ?.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 1))
+      .catch(() => {});
    await app?.close().catch(() => {});
+   stopDaemon(join(home, 'profile'));
    server.closeAllConnections();
    server.close();
    await rm(home, { recursive: true, force: true, maxRetries: 5 });

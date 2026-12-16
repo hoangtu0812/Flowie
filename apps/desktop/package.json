@@ -1,11 +1,11 @@
 {
    "name": "@flowie/desktop",
    "productName": "Flowie",
-   "version": "0.13.0",
+   "version": "0.14.0",
    "description": "Flowie Desktop",
    "author": "BSR",
    "private": true,
-   "main": "./dist/main.js",
+   "main": "./dist/entry.js",
    "scripts": {
       "build": "tsc -p tsconfig.json && esbuild src/workspace-pane.ts --bundle --platform=node --external:electron --define:process=undefined --loader:.css=text --outfile=dist/workspace-pane.js --allow-overwrite",
       "dev": "pnpm build && electron .",

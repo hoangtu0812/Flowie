@@ -33,6 +33,7 @@ import {
    taskNamed,
 } from './tasks-view';
 import {
+   keepTerminal,
    mostUrgent,
    openTerminal,
    placeName,
@@ -98,20 +99,27 @@ const entries = () => repositories.flatMap(({ workspaces }) => workspaces);
 const entryOf = (key?: string) => entries().find((entry) => entry.key === key);
 const taskOfEntry = ({ path, session }: Entry) => session?.task ?? taskOf(path);
 
-// One session, or the list of tasks. VI: Một phiên, hoặc danh sách task.
-function go(key?: string) {
-   const entry = entryOf(key);
-   shown = entry?.key;
-   if (entry && !places.has(entry.key)) {
-      const place = new Place(
+function placeOf(entry: Entry) {
+   let place = places.get(entry.key);
+   if (!place) {
+      place = new Place(
          entry.key,
          entry.path,
          (agent) => start(entry.key, (agent || undefined) as Agent),
          entry.session
       );
+      place.root.hidden = entry.key !== shown;
       places.set(entry.key, place);
       find('#places').append(place.root);
    }
+   return place;
+}
+
+// One session, or the list of tasks. VI: Một phiên, hoặc danh sách task.
+function go(key?: string) {
+   const entry = entryOf(key);
+   shown = entry?.key;
+   if (entry) placeOf(entry);
    for (const [other, place] of places) place.root.hidden = other !== shown;
    find('#tasks').hidden = !!shown;
    find('#welcome').hidden = !!shown;
@@ -337,8 +345,22 @@ async function ask(channel: string, value?: unknown) {
    return state;
 }
 
+// The terminals the session daemon kept go back to their sessions; one whose session is gone stays
+// in the daemon until the app quits with "Stop the terminals".
+// VI: Các terminal daemon phiên đang giữ được đưa về đúng phiên; terminal mà phiên đã mất thì vẫn nằm
+// VI: trong daemon cho tới khi thoát app bằng "Dừng terminal".
+async function keepTerminals() {
+   const kept = (await ipcRenderer.invoke('kept-terminals')) as
+      { id: string; key: string; name: string; agent?: Agent }[] | undefined;
+   for (const terminal of kept ?? []) {
+      const entry = entryOf(terminal.key);
+      if (entry) keepTerminal(placeOf(entry), terminal, terminalChanged);
+   }
+}
+
 async function opened() {
    await ask('load');
+   await keepTerminals();
    void learnTasks();
    if (!shown) void loadTasks();
    for (const entry of entries()) if (entry.key !== shown) void summarise(entry.path);

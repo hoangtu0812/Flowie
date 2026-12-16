@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { _electron } from '@playwright/test';
+import { stopDaemon } from './stop-daemon.mjs';
 import { installAgent } from '../ci/agent/install.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
@@ -113,6 +114,7 @@ before(async () => {
    git(repository, 'worktree', 'add', '-q', '-b', 'feature/dtd-12', workspace);
 
    const profile = await mkdtemp(join(tmpdir(), 'flowie-terminal-'));
+   cleanups.push(() => stopDaemon(profile));
    cleanups.push(() => rm(profile, { recursive: true, force: true }));
    await writeFile(join(profile, 'repositories.json'), JSON.stringify([repository]));
    app = await _electron.launch({
@@ -353,7 +355,8 @@ test('terminals stand side by side, and a note reaches the agent without being s
 });
 
 test('quitting asks first, and a program that ended leaves its last lines', async () => {
-   await answer(1);
+   // Staying is the last of the three choices. VI: Ở lại là lựa chọn cuối trong ba lựa chọn.
+   await answer(2);
    await app.evaluate(({ app: electron }) => electron.quit());
    assert.deepEqual(await asked(), ['AI Workspace: DTD-12']);
    await type('echo still-$(echo here)');
