@@ -1,10 +1,11 @@
 // The plan usage in the status bar, after Orca's status-bar usage and prototype v3: per agent a logo,
 // a 48×6 bar and "12% 2h 48m · 74% 4d 6h" (the 5-hour window and the week, each with when it resets),
-// then a refresh button. A window at its limit says "Hit limit · resets …". Clicking an agent opens its
-// windows, plan and when they were read. Nothing here ever shows an error box.
+// then a refresh button. A window at its limit says "Hit limit · resets …". Clicking an agent opens one
+// panel with every agent's windows, plan and when they were read. Nothing here ever shows an error box.
 // VI: Usage gói ở thanh dưới, theo Orca và prototype v3: mỗi agent một logo, thanh 48×6 và "12% 2h 48m · 74%
 // VI: 4d 6h" (cửa sổ 5 giờ và tuần, kèm lúc làm mới), rồi nút làm mới. Cửa sổ đã chạm giới hạn ghi "Hit limit ·
-// VI: resets …". Bấm một agent thì mở các cửa sổ, gói và lúc đọc số liệu. Không chỗ nào bung hộp báo lỗi.
+// VI: resets …". Bấm một agent thì mở một bảng gồm cửa sổ, gói và lúc đọc số liệu của mọi agent. Không chỗ nào
+// VI: bung hộp báo lỗi.
 import { RefreshCw } from 'lucide-react';
 import { useState } from 'react';
 import type { ProviderUsage, UsageWindow } from '../ai/types';
@@ -52,44 +53,45 @@ export function UsageBar() {
    const say = useSay();
    const usage = useApp((state) => state.usage);
    const left = useApp((state) => state.settings?.usage?.show === 'left');
-   const [open, setOpen] = useState<ProviderUsage['agent'] | null>(null);
+   const [open, setOpen] = useState(false);
    const [busy, setBusy] = useState(false);
    if (!usage.length) return null;
+   const refresh = () => {
+      setBusy(true);
+      void api.usage
+         .refresh()
+         .then((all) => useApp.setState({ usage: all }))
+         .catch(() => {})
+         .finally(() => setBusy(false));
+   };
+   const read = Math.max(...usage.map(({ checkedAt }) => checkedAt));
    return (
-      <span className="flex items-center gap-3" data-usage>
+      <span className="relative flex items-center gap-3" data-usage>
          {usage.map((one) => {
             const session = one.windows.find(({ key }) => key === 'session') ?? one.windows[0];
             const stale = one.checkedAt > 0 && Date.now() - one.checkedAt > STALE;
             return (
-               <span key={one.agent} className="relative">
-                  <button
-                     type="button"
-                     data-usage-agent={one.agent}
-                     onClick={() => setOpen(open === one.agent ? null : one.agent)}
-                     className={cn(
-                        'flex h-[18px] items-center gap-1.5 rounded px-1 hover:bg-foreground/8',
-                        stale && 'opacity-60'
-                     )}
-                  >
-                     <AgentLogo agent={one.agent} className="size-[13px]" />
-                     {session && (
-                        <span className="h-1.5 w-12 overflow-hidden rounded-full bg-foreground/12">
-                           <span
-                              className={cn('block h-full', tone(session.usedPercent))}
-                              style={{ width: `${Math.min(100, session.usedPercent)}%` }}
-                           />
-                        </span>
-                     )}
-                     <span className="font-mono text-[11px]">{summary(one, left)}</span>
-                  </button>
-                  <Popover
-                     open={open === one.agent}
-                     onClose={() => setOpen(null)}
-                     className="right-0 bottom-6 w-72"
-                  >
-                     <Details usage={one} left={left} />
-                  </Popover>
-               </span>
+               <button
+                  key={one.agent}
+                  type="button"
+                  data-usage-agent={one.agent}
+                  onClick={() => setOpen(!open)}
+                  className={cn(
+                     'flex h-[18px] items-center gap-1.5 rounded px-1 hover:bg-foreground/8',
+                     stale && 'opacity-60'
+                  )}
+               >
+                  <AgentLogo agent={one.agent} className="size-[13px]" />
+                  {session && (
+                     <span className="h-1.5 w-12 overflow-hidden rounded-full bg-foreground/12">
+                        <span
+                           className={cn('block h-full', tone(session.usedPercent))}
+                           style={{ width: `${Math.min(100, session.usedPercent)}%` }}
+                        />
+                     </span>
+                  )}
+                  <span className="font-mono text-[11px]">{summary(one, left)}</span>
+               </button>
             );
          })}
          <button
@@ -97,27 +99,62 @@ export function UsageBar() {
             aria-label={say({ vi: 'Làm mới usage', en: 'Refresh usage' })}
             title={say({ vi: 'Làm mới usage', en: 'Refresh usage' })}
             disabled={busy}
-            onClick={() => {
-               setBusy(true);
-               void api.usage
-                  .refresh()
-                  .then((all) => useApp.setState({ usage: all }))
-                  .catch(() => {})
-                  .finally(() => setBusy(false));
-            }}
+            onClick={refresh}
             className="inline-flex size-[18px] items-center justify-center rounded hover:bg-foreground/8"
          >
             <RefreshCw className={cn('size-3', busy && 'animate-spin')} />
          </button>
+         {/* Every agent in one panel, as prototype v3's Usage popover.
+             VI: Mọi agent trong một bảng, như popover Usage của prototype v3. */}
+         <Popover open={open} onClose={() => setOpen(false)} className="bottom-6 left-0 w-80">
+            <div className="flex flex-col gap-1 p-1" data-usage-panel>
+               <div className="flex items-center gap-2 px-2 pt-1 text-[12.5px]">
+                  <b className="flex-1">Usage</b>
+                  {read > 0 && (
+                     <span className="text-xs text-muted-foreground">
+                        {say({ vi: 'cập nhật', en: 'updated' })} {ago(read, say)}
+                     </span>
+                  )}
+                  <button
+                     type="button"
+                     aria-label={say({ vi: 'Làm mới', en: 'Refresh' })}
+                     onClick={refresh}
+                     className="inline-flex size-6 items-center justify-center rounded hover:bg-foreground/8"
+                  >
+                     <RefreshCw className={cn('size-3.5', busy && 'animate-spin')} />
+                  </button>
+               </div>
+               {usage.map((one) => (
+                  <Details key={one.agent} usage={one} left={left} />
+               ))}
+               <div className="px-2 pb-1 text-xs text-muted-foreground">
+                  {say({
+                     vi: 'Hết lượt thì agent dừng và hiện “Hit limit · resets …”.',
+                     en: 'At the limit an agent stops and shows “Hit limit · resets …”.',
+                  })}
+               </div>
+            </div>
+         </Popover>
       </span>
    );
+}
+
+// "3 phút trước", "now". VI: "3 phút trước", "vừa xong".
+function ago(at: number, say: ReturnType<typeof useSay>) {
+   const minutes = Math.max(0, Math.round((Date.now() - at) / 60_000));
+   return minutes < 1
+      ? say({ vi: 'vừa xong', en: 'just now' })
+      : say({ vi: `${minutes} phút trước`, en: `${minutes} min ago` });
 }
 
 function Details({ usage, left }: { usage: ProviderUsage; left: boolean }) {
    const say = useSay();
    const stale = usage.checkedAt > 0 && Date.now() - usage.checkedAt > STALE;
    return (
-      <div className="flex flex-col gap-2.5 p-2 text-[12.5px]" data-usage-details={usage.agent}>
+      <div
+         className="flex flex-col gap-2 rounded-md p-2 text-[12.5px] [&+&]:border-t [&+&]:border-border"
+         data-usage-details={usage.agent}
+      >
          <div className="flex items-center gap-2">
             <AgentLogo agent={usage.agent} />
             <b>{AGENT_NAMES[usage.agent]}</b>

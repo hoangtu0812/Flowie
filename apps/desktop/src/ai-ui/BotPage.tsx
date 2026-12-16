@@ -132,20 +132,30 @@ export function BotPage() {
 }
 
 function Heading({ children }: { children: React.ReactNode }) {
-   return <div className="mt-3 mb-1 text-xs font-semibold text-muted-foreground">{children}</div>;
+   return (
+      <div className="mt-4 mb-1 text-2xs font-semibold tracking-[0.05em] text-muted-foreground uppercase">
+         {children}
+      </div>
+   );
 }
 
 function BotHome({ bot, onSettings }: { bot: BotView; onSettings: () => void }) {
    const say = useSay();
-   const lang = useApp((state) => state.lang);
    const [menu, setMenu] = useState(false);
    const [projects, setProjects] = useState(false);
    const listings = useApp((state) => state.listings);
    const open = bot.items.filter(({ status }) => ['needs_you', 'working', 'waiting', 'planned'].includes(status));
    const needs = open.filter(({ status }) => status === 'needs_you');
    const others = open.filter(({ status }) => status !== 'needs_you');
-   const time = (at?: number) =>
-      at ? new Date(at).toLocaleTimeString(lang === 'vi' ? 'vi-VN' : 'en-US', { hour: 'numeric', minute: '2-digit' }) : '';
+   // "12 PM", "3:30 PM", as prototype v3 writes the next run. VI: "12 PM", "3:30 PM", như prototype v3 ghi lần chạy tới.
+   const time = (at?: number) => {
+      if (!at) return '';
+      const when = new Date(at);
+      return when.toLocaleTimeString('en-US', {
+         hour: 'numeric',
+         ...(when.getMinutes() ? { minute: '2-digit' } : {}),
+      });
+   };
    return (
       <aside className="flex w-[300px] shrink-0 flex-col overflow-y-auto border-l border-border px-3 py-2" data-bot-home>
          <div className="flex items-center gap-2">

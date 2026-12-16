@@ -245,6 +245,23 @@ export function ToolDetail({ name, input, root }: { name: string; input: Input; 
    );
 }
 
+// A tool still running, or waiting for the person's answer, reads in the present: "Writing notes.md",
+// not "Wrote notes.md" before anything was written.
+// VI: Tool đang chạy, hoặc đang chờ người dùng trả lời, được ghi ở thì hiện tại: "Writing notes.md", chứ không
+// VI: phải "Wrote notes.md" khi chưa ghi gì.
+const DOING: Record<string, string> = {
+   Read: 'Reading',
+   Edited: 'Editing',
+   Wrote: 'Writing',
+   Ran: 'Running',
+   Searched: 'Searching',
+   Listed: 'Listing',
+   Fetched: 'Fetching',
+   'Searched the web for': 'Searching the web for',
+   'Updated the to-do list': 'Updating the to-do list',
+   'Proposed a plan': 'Proposing a plan',
+};
+
 export function ToolRow({ tool, root }: { tool: Tool; root?: string }) {
    const [open, setOpen] = useState(false);
    const {
@@ -269,7 +286,7 @@ export function ToolRow({ tool, root }: { tool: Tool; root?: string }) {
                   <span className="size-[10px] animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />
                </span>
             )}
-            <span className="shrink-0">{verb}</span>
+            <span className="shrink-0">{tool.done ? verb : (DOING[verb] ?? verb)}</span>
             {target && (
                <b
                   className={cn(

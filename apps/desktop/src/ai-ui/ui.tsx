@@ -2,7 +2,7 @@
 // VI: Các khối nhỏ theo kiểu Orca: nút icon, dấu trạng thái, logo agent, menu và hộp thoại.
 import clsx from 'clsx';
 import { CircleCheck, CircleHelp } from 'lucide-react';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import type { AgentId, AgentState } from '../ai/types';
 import { AGENT_MARKS } from './agent-marks';
 
@@ -42,15 +42,20 @@ export function IconButton({
    );
 }
 
-// The agent's logo as its maker draws it; a plain terminal gets a terminal mark.
-// VI: Logo agent đúng như nhà sản xuất vẽ; terminal thường dùng dấu terminal.
+// The agent's logo as its maker draws it; a plain terminal gets a terminal mark. A mark that names its
+// own parts (Antigravity's mask) gets ids of its own each time it is drawn: with the same id twice in the
+// page, `url(#…)` may point at a copy inside a hidden tab and the logo comes out empty.
+// VI: Logo agent đúng như nhà sản xuất vẽ; terminal thường dùng dấu terminal. Logo tự đặt id cho các phần của
+// VI: nó (mask của Antigravity) được cấp id riêng mỗi lần vẽ: nếu trang có hai id trùng nhau, `url(#…)` có thể trỏ
+// VI: vào bản nằm trong tab đang ẩn và logo hiện ra trống.
 export function AgentLogo({ agent, className }: { agent?: AgentId; className?: string }) {
+   const own = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+   const mark = AGENT_MARKS[agent ?? 'terminal'] ?? AGENT_MARKS.terminal;
+   const html = mark.replace(/(id="|url\(#|href="#)([^")]+)/g, `$1$2-${own}`);
    return (
       <span
          className={cn('inline-flex size-[15px] shrink-0 [&_svg]:size-full', className)}
-         dangerouslySetInnerHTML={{
-            __html: AGENT_MARKS[agent ?? 'terminal'] ?? AGENT_MARKS.terminal,
-         }}
+         dangerouslySetInnerHTML={{ __html: html }}
       />
    );
 }
