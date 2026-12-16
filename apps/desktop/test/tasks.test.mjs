@@ -111,9 +111,7 @@ before(async () => {
 
 after(async () => {
    // Anything still running is stopped with the app. VI: Mọi thứ còn chạy đều dừng cùng app.
-   await app
-      ?.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 1))
-      .catch(() => {});
+   await app?.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 1)).catch(() => {});
    await app?.close().catch(() => {});
    stopDaemon(join(home, 'profile'));
    server.closeAllConnections();
