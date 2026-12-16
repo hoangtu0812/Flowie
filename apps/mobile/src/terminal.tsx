@@ -9,7 +9,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ScrollView, Text, TextInput, View } from 'react-native';
 import { WebView as NativeWebView, type WebViewMessageEvent, type WebViewProps } from 'react-native-webview';
-import { call, listen } from './store';
+import { call, listen, resynced, watch } from './store';
 import { XTERM_SCRIPT, XTERM_STYLE } from './terminal-engine.generated';
 import { MONO, useColors } from './theme';
 import { Button } from './ui';
@@ -72,11 +72,17 @@ export function Terminal({ hostId, ptyId }: { hostId: string; ptyId: string }) {
    useEffect(() => {
       ready.current = false;
       waiting.current = [];
-      void call<{ alive: boolean; replay: string }>(hostId, 'pty.history', ptyId).then(({ alive: on, replay }) => {
-         setAlive(on);
-         show(replay);
-      }, () => {});
-      return listen(hostId, (channel, values) => {
+      // The whole screen again: at first, and after the computer skipped output for a slow connection.
+      // VI: Cả màn hình lần nữa: lúc đầu, và sau khi máy tính bỏ qua output vì kết nối chậm.
+      const load = (again: boolean) =>
+         void call<{ alive: boolean; replay: string }>(hostId, 'pty.history', ptyId).then(({ alive: on, replay }) => {
+            setAlive(on);
+            show(again ? `\x1bc${replay}` : replay);
+         }, () => {});
+      load(false);
+      const unwatch = watch(hostId, 'pty', ptyId);
+      const unlisten = listen(hostId, (channel, values) => {
+         if (resynced(channel, values, `pty:${ptyId}`)) return load(true);
          if (values[0] !== ptyId) return;
          if (channel === 'ai:pty:data') show(String(values[1]));
          if (channel === 'ai:pty:exit') {
@@ -84,6 +90,10 @@ export function Terminal({ hostId, ptyId }: { hostId: string; ptyId: string }) {
             show('\r\n\x1b[2m[the terminal has ended]\x1b[0m\r\n');
          }
       });
+      return () => {
+         unwatch();
+         unlisten();
+      };
    }, [hostId, ptyId]);
 
    // Ctrl with a letter sends that control character. VI: Ctrl kèm một chữ gửi ký tự điều khiển tương ứng.

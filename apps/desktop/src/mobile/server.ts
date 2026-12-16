@@ -33,10 +33,35 @@ import {
 export const MOBILE_PORT = Number(process.env.FLOWIE_MOBILE_PORT) || 6780;
 // A handshake that is not done by then is cut. VI: Bắt tay chưa xong sau chừng này thì bị cắt.
 const HANDSHAKE_TIME = 10_000;
+// The port listens on every network, so handshakes are limited: so many a minute from one address,
+// and so many unfinished at once. VI: Cổng nghe trên mọi mạng nên số lần bắt tay bị giới hạn: chừng này mỗi phút
+// VI: từ một địa chỉ, và chừng này lượt chưa xong cùng lúc.
+const TRIES_A_MINUTE = Number(process.env.FLOWIE_MOBILE_TRIES) || 20;
+const MOST_UNFINISHED = 50;
+// Above this much unsent, a terminal's output or a chat's records wait for the phone to catch up; below
+// the lower mark the phone is told to read them again. VI: Khi chưa gửi quá mức này, output terminal hay bản ghi chat
+// VI: được bỏ qua chờ điện thoại theo kịp; dưới mức thấp, điện thoại được báo đọc lại.
+const HIGH_WATER = 2 * 1024 * 1024;
+const LOW_WATER = 256 * 1024;
 
 export type Device = { id: string; name: string; key: string; pairedAt: number; lastSeen?: number };
-type Saved = { enabled: boolean; secret: string; public: string; devices: Device[] };
-type Session = { socket: WebSocket; channel: Channel; device: Device };
+// `sealed` is the desktop's private key sealed with safeStorage; `secret` is the plain key, kept only
+// where nothing can seal it. VI: `sealed` là khoá riêng của desktop đã niêm bằng safeStorage; `secret` là khoá dạng rõ,
+// VI: chỉ giữ ở nơi không niêm được.
+type Saved = { enabled: boolean; secret?: string; sealed?: string; public: string; devices: Device[] };
+// What a phone looks at: only those terminals and chats send it their stream. A phone that never said
+// (an older app) gets everything, as before. VI: Điện thoại đang xem gì: chỉ các terminal và chat đó gửi luồng dữ liệu
+// VI: cho nó. Điện thoại chưa từng báo (app cũ) nhận tất cả, như trước.
+type Session = {
+   socket: WebSocket;
+   channel: Channel;
+   device: Device;
+   watch?: Set<string>;
+   dropped: Set<string>;
+};
+// Seals the private key with the system's keychain (Electron's safeStorage in the daemon).
+// VI: Niêm khoá riêng bằng kho khoá của hệ thống (safeStorage của Electron trong daemon).
+export type KeySeal = { seal(text: string): string | undefined; open(sealed: string): string };
 
 // The methods a phone may call: the app's own for chats and terminals, plus the overview.
 // VI: Các method điện thoại được gọi: chính các method của app cho chat và terminal, cộng phần tổng quan.
@@ -44,6 +69,7 @@ const ALLOWED = new Set([
    'mobile.overview',
    'mobile.home',
    'mobile.activity',
+   'mobile.watch',
    'bots.answer',
    'bots.startSuggestion',
    'bots.dismissSuggestion',
@@ -85,31 +111,41 @@ export class MobileServer {
    private failure?: string;
    private readonly sessions = new Set<Session>();
    private readonly tickets = new Map<string, number>();
+   private readonly tries = new Map<string, number[]>();
+   private unfinished = 0;
+   private secret: string;
 
    constructor(
       private readonly home: string,
-      private readonly host: MobileHost
+      private readonly host: MobileHost,
+      private readonly keys: KeySeal = { seal: () => undefined, open: (sealed) => sealed }
    ) {
       const file = join(home, 'mobile.json');
+      let secret: string | undefined;
       try {
          this.saved = JSON.parse(readFileSync(file, 'utf8')) as Saved;
-         fromBase64(this.saved.secret);
+         secret = this.saved.sealed ? keys.open(this.saved.sealed) : this.saved.secret;
+         if (fromBase64(secret ?? '').length !== 32) throw new Error('no key');
       } catch {
          const pair = newKeyPair();
-         this.saved = {
-            enabled: false,
-            secret: toBase64(pair.secret),
-            public: toBase64(pair.public),
-            devices: [],
-         };
-         this.save();
+         secret = toBase64(pair.secret);
+         this.saved = { enabled: false, public: toBase64(pair.public), devices: [] };
       }
+      this.secret = secret!;
+      // A key kept plain by an older version is sealed now; paired phones go on working.
+      // VI: Khoá do bản cũ giữ dạng rõ được niêm ngay; điện thoại đã ghép đôi vẫn dùng tiếp được.
+      this.save();
       if (this.saved.enabled) this.open();
    }
 
-   // The desktop's private key lives here, readable only by the person. VI: Khoá riêng của desktop nằm đây, chỉ người dùng đọc được.
+   // The desktop's private key is sealed when the system can; the file is the person's alone.
+   // VI: Khoá riêng của desktop được niêm khi hệ thống làm được; file chỉ của người dùng.
    private save() {
       const file = join(this.home, 'mobile.json');
+      const sealed = this.keys.seal(this.secret);
+      this.saved = sealed
+         ? { ...this.saved, sealed, secret: undefined }
+         : { ...this.saved, secret: this.secret, sealed: undefined };
       writeWhole(file, JSON.stringify(this.saved));
       try {
          chmodSync(file, 0o600);
@@ -202,13 +238,48 @@ export class MobileServer {
       return this.status();
    }
 
-   // Every daemon event reaches the phones, sealed. VI: Mọi sự kiện của daemon tới điện thoại, đã niêm.
-   event(channel: string, values: unknown[]) {
-      for (const session of this.sessions) {
-         if (session.socket.readyState === session.socket.OPEN) {
-            session.socket.send(session.channel.seal({ type: 'event', channel, values }));
-         }
+   // A stream a phone sees only while it looks: a terminal's output, a chat's records other than a
+   // permission request. VI: Luồng điện thoại chỉ nhận khi đang xem: output terminal, bản ghi chat trừ yêu cầu cấp quyền.
+   private static streamOf(channel: string, values: unknown[]) {
+      if (channel === 'ai:pty:data') return `pty:${String(values[0])}`;
+      if (channel === 'ai:chat:record' && (values[1] as { kind?: string })?.kind !== 'approval') {
+         return `chat:${String(values[0])}`;
       }
+      return undefined;
+   }
+
+   // Daemon events reach the phones, sealed: small ones to every phone, a stream to those that look at
+   // it, and nothing more while a phone's connection is behind.
+   // VI: Sự kiện của daemon tới điện thoại, đã niêm: sự kiện nhỏ tới mọi điện thoại, luồng dữ liệu tới điện thoại đang
+   // VI: xem nó, và không gửi thêm khi kết nối của điện thoại đang tụt lại.
+   event(channel: string, values: unknown[]) {
+      const stream = MobileServer.streamOf(channel, values);
+      for (const session of this.sessions) {
+         const { socket } = session;
+         if (socket.readyState !== socket.OPEN) continue;
+         if (session.dropped.size && socket.bufferedAmount < LOW_WATER) {
+            socket.send(session.channel.seal({ type: 'event', channel: 'mobile:resync', values: [[...session.dropped]] }));
+            session.dropped.clear();
+         }
+         if (stream && session.watch && !session.watch.has(stream)) continue;
+         if (stream && socket.bufferedAmount > HIGH_WATER) {
+            session.dropped.add(stream);
+            continue;
+         }
+         socket.send(session.channel.seal({ type: 'event', channel, values }));
+      }
+   }
+
+   // Too many handshakes from one address in a minute, or too many unfinished, are turned away.
+   // VI: Quá nhiều lần bắt tay từ một địa chỉ trong một phút, hay quá nhiều lượt chưa xong, đều bị từ chối.
+   private turnedAway(address: string) {
+      const now = Date.now();
+      const recent = (this.tries.get(address) ?? []).filter((at) => now - at < 60_000);
+      recent.push(now);
+      this.tries.set(address, recent);
+      if (this.tries.size > 1000) this.tries.delete(this.tries.keys().next().value!);
+      if (recent.length === TRIES_A_MINUTE + 1) this.audit(undefined, 'throttled', { address });
+      return recent.length > TRIES_A_MINUTE || this.unfinished >= MOST_UNFINISHED;
    }
 
    private open() {
@@ -224,9 +295,11 @@ export class MobileServer {
             resolve();
          });
       });
-      this.server.on('connection', (socket, request) =>
-         this.greet(socket, request.socket.remoteAddress ?? '')
-      );
+      this.server.on('connection', (socket, request) => {
+         const address = request.socket.remoteAddress ?? '';
+         if (this.turnedAway(address)) return socket.close(4003, 'too many tries');
+         this.greet(socket, address);
+      });
       this.server.on('error', (error) => this.audit(undefined, 'server-error', { error: error.message }));
    }
 
@@ -242,6 +315,12 @@ export class MobileServer {
       let channel: Channel | undefined;
       let phoneKey: Uint8Array | undefined;
       let session: Session | undefined;
+      let finished = false;
+      this.unfinished += 1;
+      const finish = () => {
+         if (!finished) this.unfinished -= 1;
+         finished = true;
+      };
       const fail = (why: string) => {
          this.audit(session?.device, 'refused', { address, why });
          socket.close(4000, 'refused');
@@ -249,6 +328,7 @@ export class MobileServer {
       const timer = setTimeout(() => !session && fail('handshake timed out'), HANDSHAKE_TIME);
       socket.on('close', () => {
          clearTimeout(timer);
+         finish();
          if (session) this.sessions.delete(session);
       });
       socket.on('message', (data) => {
@@ -268,7 +348,7 @@ export class MobileServer {
                channel = new Channel(
                   deriveKeys({
                      side: 'desktop',
-                     ourStatic: fromBase64(this.saved.secret),
+                     ourStatic: fromBase64(this.secret),
                      theirStatic: phoneKey,
                      ourEphemeral: ephemeral.secret,
                      theirEphemeral: phoneEphemeral,
@@ -289,6 +369,7 @@ export class MobileServer {
             if (!session) return this.authenticate(socket, channel, phoneKey!, message, address, (made) => {
                session = made;
                clearTimeout(timer);
+               finish();
             }, fail);
             void this.call(session, message);
          } catch {
@@ -327,7 +408,7 @@ export class MobileServer {
       }
       device.lastSeen = Date.now();
       this.save();
-      const session: Session = { socket, channel, device };
+      const session: Session = { socket, channel, device, dropped: new Set() };
       this.sessions.add(session);
       done(session);
       this.audit(device, 'connected', { address });
@@ -342,6 +423,13 @@ export class MobileServer {
       };
       if (message.type !== 'call' || typeof method !== 'string' || !ALLOWED.has(method) || !Array.isArray(args)) {
          return reply({ type: 'error', error: { message: 'Not allowed.' } });
+      }
+      // What the phone looks at now: at most 50 terminals and 50 chats. VI: Những gì điện thoại đang xem: tối đa 50 terminal và 50 chat.
+      if (method === 'mobile.watch') {
+         const given = (args[0] ?? {}) as { ptys?: unknown; chats?: unknown };
+         const ids = (list: unknown) => (Array.isArray(list) ? list : []).filter((id) => typeof id === 'string').slice(0, 50) as string[];
+         session.watch = new Set([...ids(given.ptys).map((id) => `pty:${id}`), ...ids(given.chats).map((id) => `chat:${id}`)]);
+         return reply({ type: 'result', value: null });
       }
       // What was typed into a terminal is not kept, only its length. VI: Nội dung gõ vào terminal không lưu, chỉ độ dài.
       this.audit(device, 'call', {

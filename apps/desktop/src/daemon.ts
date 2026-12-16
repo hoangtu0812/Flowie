@@ -30,7 +30,7 @@ import { createServer, type Socket } from 'node:net';
 import { hostname } from 'node:os';
 import { basename, delimiter, join } from 'node:path';
 import { spawn } from 'node:child_process';
-import { app, Notification } from 'electron';
+import { app, Notification, safeStorage } from 'electron';
 import { Notices, NOTICES, type NoticeSettings, type Place } from './ai/notices';
 import { Chats } from './ai/chat';
 import { Problem } from './ai/git';
@@ -783,7 +783,7 @@ export function runDaemon(home: string) {
 
    // A phone calls the app's chat and terminal methods, plus its own two.
    // VI: Điện thoại gọi các method chat và terminal của app, cộng hai method riêng.
-   mobile = new MobileServer(home, {
+   const startMobile = () => new MobileServer(home, {
       call: async (method, args) => {
          if (method === 'mobile.overview') return overview();
          if (method === 'mobile.home') return homeView();
@@ -799,9 +799,15 @@ export function runDaemon(home: string) {
          }
          return methods[method](...args);
       },
+   }, {
+      // The private key is sealed with the system's keychain. VI: Khoá riêng được niêm bằng kho khoá của hệ thống.
+      seal: (text) => (safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(text).toString('base64') : undefined),
+      open: (sealed) => safeStorage.decryptString(Buffer.from(sealed, 'base64')),
    });
 
    void app.whenReady().then(() => {
+      // safeStorage works once the app is ready. VI: safeStorage dùng được khi app đã sẵn sàng.
+      mobile = startMobile();
       // Windows names the notifications after the app's id. VI: Windows đặt tên thông báo theo id của app.
       app.setAppUserModelId('io.flowie.desktop');
       notices.needs(needs());

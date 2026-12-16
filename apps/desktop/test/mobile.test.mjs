@@ -296,6 +296,22 @@ test('the phone chats with the agent and types into the terminal through the sea
    await assert.rejects(paired.call('pty.kill', paired.shell.ptyId), /Not allowed/);
 });
 
+test('a phone gets a terminal’s output only while it watches it, and the desktop key is sealed', async () => {
+   // Nothing watched: the output stays on the computer. VI: Không xem gì: output ở lại trên máy tính.
+   await paired.call('mobile.watch', { ptys: [], chats: [] });
+   const seen = (word) => paired.events.some(({ channel, values }) => channel === 'ai:pty:data' && values[1]?.includes(word));
+   await paired.call('pty.write', paired.shell.ptyId, 'echo unwatched-output\r');
+   await new Promise((resolve) => setTimeout(resolve, 1500));
+   assert.equal(seen('unwatched-output'), false);
+   await paired.call('mobile.watch', { ptys: [paired.shell.ptyId], chats: [paired.chat.chatId] });
+   await paired.call('pty.write', paired.shell.ptyId, 'echo watched-output\r');
+   await until('the watched output', () => seen('watched-output'));
+   // The private key is kept sealed, never plain. VI: Khoá riêng được giữ dạng niêm, không bao giờ dạng rõ.
+   const saved = JSON.parse(await readFile(join(profile, 'mobile.json'), 'utf8'));
+   assert.equal(saved.secret, undefined);
+   assert.ok(saved.sealed.length > 40);
+});
+
 test('the phone home lists what needs you, answered from the phone, and Activity the turns that ended', async () => {
    const first = await paired.call('mobile.home');
    assert.ok(first.host);
@@ -356,6 +372,19 @@ test('an expired ticket is refused, and turning mobile off closes the port', asy
    const refused = await phone({ ...late, expires: Date.now() + 60_000 });
    // The phone may lie about the time; the desktop's own clock decides. VI: Điện thoại có thể khai sai giờ; đồng hồ desktop quyết định.
    assert.equal(refused.refused, 4000);
+   // Too many handshakes from one address within a minute are turned away. VI: Quá nhiều lần bắt tay từ một địa chỉ trong một phút bị từ chối.
+   const codes = await Promise.all(
+      Array.from({ length: 25 }, () =>
+         new Promise((resolve) => {
+            const socket = new WebSocket(`ws://127.0.0.1:${PORT}`);
+            socket.on('close', (code) => resolve(code));
+            socket.on('error', () => resolve('error'));
+            socket.on('open', () => setTimeout(() => socket.close(), 300));
+         })
+      )
+   );
+   assert.ok(codes.includes(4003), JSON.stringify(codes));
+   assert.match(await readFile(join(profile, 'mobile-audit.log'), 'utf8'), /"event":"throttled"/);
    await daemonCall('mobile.enable', false);
    const shut = await new Promise((resolve) => {
       const socket = new WebSocket(`ws://127.0.0.1:${PORT}`);

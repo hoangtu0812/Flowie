@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActionSheetIOS, Alert, FlatList, Platform, Pressable, Text, TextInput, View } from 'react-native';
 import { Markdown } from './markdown';
-import { call, listen } from './store';
+import { call, listen, watch, resynced } from './store';
 import { MONO, STATE, useColors } from './theme';
 import { AGENT_NAMES, Button, Chip, Dot } from './ui';
 
@@ -123,14 +123,20 @@ export function Chat({
    useEffect(() => {
       setRecords([]);
       setFailed('');
-      void call<ChatState & { records: Record[] }>(hostId, 'chat.open', chatId, worktreeId, agent ?? 'claude').then(
-         ({ records: all, ...rest }) => {
-            setRecords(all);
-            setState(rest);
-         },
-         (cause: Error) => setFailed(cause.message)
-      );
-      return listen(hostId, (channel, values) => {
+      // The chat as the computer has it: at first, and after records were skipped for a slow connection.
+      // VI: Chat như máy tính đang có: lúc đầu, và sau khi bản ghi bị bỏ qua vì kết nối chậm.
+      const load = () =>
+         void call<ChatState & { records: Record[] }>(hostId, 'chat.open', chatId, worktreeId, agent ?? 'claude').then(
+            ({ records: all, ...rest }) => {
+               setRecords(all);
+               setState(rest);
+            },
+            (cause: Error) => setFailed(cause.message)
+         );
+      load();
+      const unwatch = watch(hostId, 'chat', chatId);
+      const unlisten = listen(hostId, (channel, values) => {
+         if (resynced(channel, values, `chat:${chatId}`)) return load();
          if (values[0] !== chatId) return;
          if (channel === 'ai:chat:state') setState(values[1] as ChatState);
          if (channel === 'ai:chat:record') {
@@ -141,6 +147,10 @@ export function Chat({
             });
          }
       });
+      return () => {
+         unwatch();
+         unlisten();
+      };
    }, [hostId, chatId]);
 
    const pending = [...records].reverse().find((record) => record.kind === 'approval' && record.state === 'pending') as
