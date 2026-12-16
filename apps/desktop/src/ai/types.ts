@@ -104,6 +104,9 @@ export type Tab = {
    // VI: Tab diff hoặc file: đường dẫn tương đối trong worktree, và diff có phải phần đã stage không.
    path?: string;
    staged?: boolean;
+   // An agent-session tab: its chat, whose id is also the agent's own session id.
+   // VI: Tab agent-session: cuộc chat của nó, id cũng là id phiên của chính agent.
+   chatId?: string;
    createdAt: number;
 };
 
@@ -207,4 +210,69 @@ export type SourceStatus = {
    branchAdded: number;
    branchRemoved: number;
    commits: { hash: string; subject: string }[];
+};
+
+// A native chat with a coding agent, after Orca's structured agent sessions: what the person and the
+// agent said, the tools it ran with their results, the permissions it asked for, and each finished turn.
+// VI: Chat native với coding agent, theo phiên agent có cấu trúc của Orca: người dùng và agent nói gì,
+// VI: tool agent đã chạy cùng kết quả, các lần xin quyền, và từng lượt đã xong.
+export type ChatPermissionMode = 'default' | 'acceptEdits' | 'plan' | 'bypassPermissions';
+export type ChatEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export type ChatStatus = 'idle' | 'starting' | 'working' | 'waiting' | 'failed';
+
+export type ChatRecord =
+   | { kind: 'user'; id: string; text: string; at: number }
+   | { kind: 'text'; id: string; text: string; parent?: string; done?: boolean }
+   | { kind: 'thinking'; id: string; text: string; parent?: string; done?: boolean }
+   | {
+        kind: 'tool';
+        id: string;
+        name: string;
+        input: Record<string, unknown>;
+        parent?: string;
+        result?: string;
+        isError?: boolean;
+        done?: boolean;
+     }
+   | {
+        kind: 'approval';
+        id: string;
+        toolName: string;
+        input: Record<string, unknown>;
+        title?: string;
+        description?: string;
+        state: 'pending' | 'allowed' | 'denied' | 'cancelled';
+        answer?: string;
+     }
+   | {
+        kind: 'turn';
+        id: string;
+        ms: number;
+        costUsd?: number;
+        isError: boolean;
+        error?: string;
+        at: number;
+     }
+   | { kind: 'notice'; id: string; text: string; tone: 'info' | 'error' };
+
+export type ChatState = {
+   chatId: string;
+   worktreeId: string;
+   agent: AgentId;
+   status: ChatStatus;
+   model: string;
+   permissionMode: ChatPermissionMode;
+   effort: ChatEffort;
+   turnStartedAt?: number;
+   models: { value: string; label: string; description?: string }[];
+   commands: string[];
+   queued: { id: string; text: string }[];
+};
+
+export type ChatSnapshot = ChatState & { records: ChatRecord[] };
+
+export type ChatAnswer = {
+   decision: 'allow' | 'allow-session' | 'deny';
+   message?: string;
+   answers?: Record<string, string>;
 };

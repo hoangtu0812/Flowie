@@ -11,6 +11,7 @@ import { api, RequestFailed } from './api';
 import {
    allWorktrees,
    AGENT_NAMES,
+   newChatTab,
    newTab,
    refresh,
    selectWorktree,
@@ -79,7 +80,9 @@ export function CreateWorktree() {
          });
          await refresh();
          selectWorktree(worktree.id);
-         await newTab(worktree.id, { agent: agent || undefined, prompt: sentence || undefined });
+         if (agent === 'claude') newChatTab(worktree.id, { prompt: sentence || undefined });
+         else
+            await newTab(worktree.id, { agent: agent || undefined, prompt: sentence || undefined });
          if (more) setText('');
          else close();
       } catch (cause) {

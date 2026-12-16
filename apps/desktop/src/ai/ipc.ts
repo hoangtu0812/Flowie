@@ -16,9 +16,16 @@ import {
    stage,
    unstage,
 } from './source';
+import type { Chats } from './chat';
 import type { Ptys } from './pty';
 import type { Store } from './store';
-import type { AgentId, CreateWorktreeRequest, Settings, WorkspaceSession } from './types';
+import type {
+   AgentId,
+   ChatAnswer,
+   CreateWorktreeRequest,
+   Settings,
+   WorkspaceSession,
+} from './types';
 import type { Workspaces } from './workspaces';
 
 const AGENT_IDS = new Set(['claude', 'codex', 'antigravity']);
@@ -44,8 +51,9 @@ export function answerPane(
       workspaces,
       store,
       ptys,
+      chats,
       close,
-   }: { workspaces: Workspaces; store: Store; ptys: Ptys; close: () => void }
+   }: { workspaces: Workspaces; store: Store; ptys: Ptys; chats: Chats; close: () => void }
 ) {
    const { ipc } = contents;
    const handle = (channel: string, act: (...values: any[]) => unknown) =>
@@ -181,5 +189,43 @@ export function answerPane(
    ipc.on('pty:resize', (_event, id, cols, rows) => ptys.resize(text(id), cols, rows));
    ipc.on('pty:read', (_event, id, count) => ptys.read(text(id), count));
    handle('pty:kill', (id) => ptys.kill(text(id)));
+   // Native chats. A chat opens only in a worktree the app lists; its agent runs in that folder.
+   // VI: Chat native. Chat chỉ mở trong worktree app đang liệt kê; agent chạy trong thư mục đó.
+   handle('chat:open', async (chatId, worktreeId) => {
+      const { worktree } = await worktreeOf(worktreeId);
+      workspaces.updateMeta(worktree.id, { lastActivityAt: Date.now() });
+      return chats.open(text(chatId, 64), worktree.id);
+   });
+   handle('chat:send', (chatId, message) =>
+      chats.message(text(chatId, 64), text(message, 100_000))
+   );
+   handle('chat:unqueue', (chatId, id, sendNow) =>
+      chats.unqueue(text(chatId, 64), text(id, 64), sendNow === true)
+   );
+   handle('chat:answer', (chatId, approvalId, answer: ChatAnswer) =>
+      chats.answer(text(chatId, 64), text(approvalId, 200), {
+         decision: ['allow', 'allow-session', 'deny'].includes(answer?.decision)
+            ? answer.decision
+            : 'deny',
+         message: text(answer?.message, 4000) || undefined,
+         answers:
+            answer?.answers && typeof answer.answers === 'object'
+               ? Object.fromEntries(
+                    Object.entries(answer.answers)
+                       .slice(0, 20)
+                       .map(([key, value]) => [text(key, 2000), text(value, 4000)])
+                 )
+               : undefined,
+      })
+   );
+   handle('chat:stop', (chatId) => chats.stop(text(chatId, 64)));
+   handle('chat:configure', (chatId, change) =>
+      chats.configure(text(chatId, 64), {
+         model: text(change?.model, 200) || undefined,
+         permissionMode: change?.permissionMode,
+         effort: change?.effort,
+      })
+   );
+   handle('chat:close', (chatId) => chats.close(text(chatId, 64)));
    ipc.on('app:close', close);
 }

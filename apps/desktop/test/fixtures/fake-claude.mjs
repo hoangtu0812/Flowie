@@ -1,0 +1,242 @@
+// A stand-in for Claude Code that speaks the stream-json protocol the Agent SDK drives: it answers
+// control requests, streams text, asks permission before writing a file or leaving plan mode, and runs a
+// slow turn that can be interrupted. The prompt picks the behaviour.
+// VI: Bản giả của Claude Code nói giao thức stream-json mà Agent SDK điều khiển: trả lời control request,
+// VI: gửi chữ chạy dần, xin quyền trước khi ghi file hay rời chế độ Plan, và có lượt chạy chậm để dừng
+// VI: được. Nội dung prompt quyết định cách chạy.
+import { randomUUID } from 'node:crypto';
+import { appendFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+
+const argv = process.argv.slice(2);
+if (argv.includes('--version')) {
+   process.stdout.write('9.9.9 (Claude Code, fake)\n');
+   process.exit(0);
+}
+// Flags come as `--name=value` or as `--name value`. VI: Cờ có dạng `--name=value` hoặc `--name value`.
+const flag = (name) => {
+   const joined = argv.find((one) => one.startsWith(`${name}=`));
+   if (joined) return joined.slice(name.length + 1);
+   const at = argv.indexOf(name);
+   return at >= 0 ? argv[at + 1] : undefined;
+};
+const resumed = flag('--resume') !== undefined;
+const session = flag('--resume') ?? flag('--session-id') ?? randomUUID();
+let mode = flag('--permission-mode') ?? 'default';
+let model = flag('--model') ?? 'default';
+let effort = flag('--effort') ?? 'high';
+const log = (line) =>
+   process.env.FAKE_CLAUDE_LOG && appendFileSync(process.env.FAKE_CLAUDE_LOG, `${line}\n`);
+log(`argv ${JSON.stringify(argv)}`);
+
+const out = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const answers = new Map();
+let initialized = false;
+let interrupted = false;
+let turns = Promise.resolve();
+
+const base = () => ({ uuid: randomUUID(), session_id: session, parent_tool_use_id: null });
+
+async function say(text, slow = 0) {
+   const id = `msg_${randomUUID()}`;
+   out({ type: 'stream_event', ...base(), event: { type: 'message_start', message: { id } } });
+   out({
+      type: 'stream_event',
+      ...base(),
+      event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+   });
+   const words = text.split(/(?<= )/);
+   let sent = '';
+   for (const word of words) {
+      if (interrupted) break;
+      sent += word;
+      out({
+         type: 'stream_event',
+         ...base(),
+         event: {
+            type: 'content_block_delta',
+            index: 0,
+            delta: { type: 'text_delta', text: word },
+         },
+      });
+      if (slow) await wait(slow);
+   }
+   out({ type: 'stream_event', ...base(), event: { type: 'content_block_stop', index: 0 } });
+   out({
+      type: 'assistant',
+      ...base(),
+      message: { id, role: 'assistant', model, content: [{ type: 'text', text: sent }] },
+   });
+}
+
+async function ask(toolName, input, toolUseId) {
+   const requestId = randomUUID();
+   const answered = new Promise((resolve) => answers.set(requestId, resolve));
+   out({
+      type: 'control_request',
+      request_id: requestId,
+      request: {
+         subtype: 'can_use_tool',
+         tool_name: toolName,
+         input,
+         tool_use_id: toolUseId,
+         permission_suggestions: [
+            {
+               type: 'addRules',
+               rules: [{ toolName }],
+               behavior: 'allow',
+               destination: 'localSettings',
+            },
+         ],
+      },
+   });
+   return answered;
+}
+
+async function useTool(name, input) {
+   const id = `toolu_${randomUUID().replaceAll('-', '')}`;
+   out({
+      type: 'assistant',
+      ...base(),
+      message: {
+         id: `msg_${randomUUID()}`,
+         role: 'assistant',
+         model,
+         content: [{ type: 'tool_use', id, name, input }],
+      },
+   });
+   const free = name !== 'ExitPlanMode' && (mode === 'bypassPermissions' || mode === 'acceptEdits');
+   const answer = free ? { behavior: 'allow', updatedInput: input } : await ask(name, input, id);
+   log(`answer ${JSON.stringify(answer)}`);
+   const allowed = answer?.behavior === 'allow';
+   if (allowed && name === 'Write')
+      writeFileSync(join(process.cwd(), input.file_path), input.content);
+   if (allowed && Array.isArray(answer.updatedPermissions)) {
+      for (const update of answer.updatedPermissions)
+         if (update.type === 'setMode') mode = update.mode;
+   }
+   out({
+      type: 'user',
+      ...base(),
+      message: {
+         role: 'user',
+         content: [
+            {
+               type: 'tool_result',
+               tool_use_id: id,
+               is_error: !allowed,
+               content: allowed
+                  ? `Wrote ${input.file_path ?? name}`
+                  : `Denied: ${answer?.message ?? ''}`,
+            },
+         ],
+      },
+   });
+   return answer;
+}
+
+async function turn(prompt) {
+   interrupted = false;
+   const started = Date.now();
+   if (!initialized) {
+      initialized = true;
+      out({
+         type: 'system',
+         subtype: 'init',
+         ...base(),
+         apiKeySource: 'none',
+         claude_code_version: 'fake',
+         cwd: process.cwd(),
+         tools: ['Write', 'ExitPlanMode'],
+         mcp_servers: [],
+         model,
+         permissionMode: mode,
+         slash_commands: ['review', 'compact'],
+         output_style: 'default',
+         skills: [],
+      });
+   }
+   if (/slow/i.test(prompt)) {
+      await say(Array.from({ length: 60 }, (_, index) => `word${index} `).join(''), 150);
+   } else if (/write/i.test(prompt)) {
+      await say('I will write notes.md. ');
+      const answer = await useTool('Write', {
+         file_path: 'notes.md',
+         content: 'notes from the agent\n',
+      });
+      await say(answer.behavior === 'allow' ? 'Done writing.' : `Not written: ${answer.message}`);
+   } else if (/plan/i.test(prompt)) {
+      const answer = await useTool('ExitPlanMode', { plan: '1. Read the code\n2. Change it' });
+      await say(
+         answer.behavior === 'allow' ? `Plan approved, mode ${mode}.` : 'Keeping to the plan.'
+      );
+   } else {
+      await say(
+         `Echo: ${prompt} | model ${model} | mode ${mode} | effort ${effort} | ${resumed ? 'resumed' : 'new'} ${session}`
+      );
+   }
+   out({
+      type: 'result',
+      subtype: interrupted ? 'error_during_execution' : 'success',
+      ...base(),
+      duration_ms: Date.now() - started,
+      duration_api_ms: 1,
+      is_error: interrupted,
+      num_turns: 1,
+      result: '',
+      total_cost_usd: 0.0012,
+      usage: { input_tokens: 1, output_tokens: 1 },
+      modelUsage: {},
+      permission_denials: [],
+      ...(interrupted ? { errors: ['Interrupted by the user.'] } : {}),
+   });
+}
+
+const reply = (requestId, response = {}) =>
+   out({
+      type: 'control_response',
+      response: { subtype: 'success', request_id: requestId, response },
+   });
+
+for await (const line of createInterface({ input: process.stdin })) {
+   if (!line.trim()) continue;
+   const message = JSON.parse(line);
+   log(`in ${message.type} ${message.request?.subtype ?? message.response?.subtype ?? ''}`);
+   if (message.type === 'control_request') {
+      const { subtype } = message.request;
+      if (subtype === 'initialize') {
+         reply(message.request_id, {
+            commands: [{ name: 'review', description: 'Review the changes', argumentHint: '' }],
+            agents: [],
+            output_style: 'default',
+            available_output_styles: ['default'],
+            models: [
+               { value: 'default', displayName: 'Default (fake)', description: 'The fake default' },
+               { value: 'opus', displayName: 'Opus', description: 'Most capable' },
+               { value: 'haiku', displayName: 'Haiku', description: 'Fastest' },
+            ],
+            account: {},
+         });
+      } else {
+         if (subtype === 'set_permission_mode') mode = message.request.mode;
+         if (subtype === 'set_model') model = message.request.model ?? 'default';
+         if (subtype === 'apply_flag_settings')
+            effort = message.request.settings?.effortLevel ?? effort;
+         if (subtype === 'interrupt') interrupted = true;
+         log(`control ${JSON.stringify(message.request)}`);
+         reply(message.request_id);
+      }
+   } else if (message.type === 'control_response') {
+      const { request_id: requestId, response } = message.response;
+      answers.get(requestId)?.(response);
+      answers.delete(requestId);
+   } else if (message.type === 'user') {
+      const content = message.message.content;
+      const text =
+         typeof content === 'string' ? content : content.map((part) => part.text ?? '').join('');
+      turns = turns.then(() => turn(text));
+   }
+}
+await turns;

@@ -1,0 +1,362 @@
+// An agent-session tab, after Orca's native chat: the person's messages as bubbles; each turn of the
+// agent as "Working for…" while it runs and "Worked for… ›" once done, folding its tools and thinking
+// away and leaving its answer; queued messages; and the permission card or the message box at the foot.
+// VI: Tab agent-session, theo chat native của Orca: tin nhắn của người dùng thành bong bóng; mỗi lượt của
+// VI: agent hiện "Working for…" khi đang chạy và "Worked for… ›" khi xong, gấp tool và phần suy nghĩ lại,
+// VI: chỉ để câu trả lời; tin nhắn đang đợi; và thẻ xin quyền hoặc ô nhập ở dưới cùng.
+import {
+   Brain,
+   ChevronDown,
+   ChevronRight,
+   CircleAlert,
+   Clock,
+   ShieldCheck,
+   ShieldX,
+   X,
+} from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import type { AgentState, ChatRecord, ChatState, Tab } from '../../ai/types';
+import { api } from '../api';
+import {
+   clearPendingStartup,
+   openChat,
+   setAgentStatus,
+   showProblem,
+   useApp,
+   useChats,
+   useSay,
+   worktreeById,
+} from '../store';
+import { Button, cn, IconButton } from '../ui';
+import { ApprovalCard } from './Approval';
+import { Composer } from './Composer';
+import { Markdown } from './Markdown';
+import { describeTool, ToolRow } from './tools';
+
+type Turn = {
+   user?: Extract<ChatRecord, { kind: 'user' }>;
+   work: ChatRecord[];
+   end?: Extract<ChatRecord, { kind: 'turn' }>;
+};
+
+// "4s", "1m 12s", as Orca writes how long a turn took. VI: "4s", "1m 12s", như Orca ghi thời gian một lượt.
+export function took(ms: number) {
+   const seconds = Math.max(0, Math.round(ms / 1000));
+   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+}
+
+// Records grouped into turns: a message from the person, what the agent did, and how the turn ended.
+// VI: Bản ghi gom thành lượt: tin nhắn của người dùng, những gì agent làm, và lượt kết thúc ra sao.
+function turnsOf(records: ChatRecord[]) {
+   const turns: Turn[] = [];
+   let current: Turn | undefined;
+   for (const record of records) {
+      if (record.kind === 'user') {
+         current = { user: record, work: [] };
+         turns.push(current);
+      } else if (record.kind === 'turn') {
+         if (!current) turns.push((current = { work: [] }));
+         current.end = record;
+         current = undefined;
+      } else {
+         if (!current) turns.push((current = { work: [] }));
+         if (record.kind !== 'approval' || record.state !== 'pending') current.work.push(record);
+      }
+   }
+   return turns;
+}
+
+const agentState = (state: ChatState, ended: boolean): AgentState =>
+   state.status === 'working' || state.status === 'starting'
+      ? 'working'
+      : state.status === 'waiting'
+        ? 'blocked'
+        : state.status === 'failed'
+          ? 'failed'
+          : ended
+            ? 'done'
+            : 'idle';
+
+export function ChatPane({ tab, visible }: { tab: Tab; visible: boolean }) {
+   const say = useSay();
+   const chatId = tab.chatId!;
+   const chat = useChats((chats) => chats[chatId]);
+   const pending = useApp((state) => state.pendingStartupByTabId[tab.id]);
+   const root = useApp(() => worktreeById(tab.worktreeId)?.path);
+   const [failed, setFailed] = useState('');
+   const scroller = useRef<HTMLDivElement>(null);
+   const stuck = useRef(true);
+
+   useEffect(() => {
+      openChat(chatId, tab.worktreeId).catch((cause) => {
+         setFailed(String((cause as Error).message ?? cause));
+         showProblem(cause);
+      });
+   }, [chatId, tab.worktreeId]);
+
+   // The first request from Create worktree or the launch card goes once the chat is open.
+   // VI: Yêu cầu đầu tiên từ Create worktree hay launch card được gửi khi chat đã mở.
+   useEffect(() => {
+      if (!chat || !pending?.command) return;
+      clearPendingStartup(tab.id);
+      api.chat.send(chatId, pending.command).catch(showProblem);
+   }, [!!chat, pending?.command]);
+
+   const records = chat?.records;
+   const state = chat?.state;
+   const turns = records ? turnsOf(records) : [];
+   const approval = records
+      ?.slice()
+      .reverse()
+      .find((record) => record.kind === 'approval' && record.state === 'pending') as
+      Extract<ChatRecord, { kind: 'approval' }> | undefined;
+   const firstAsk = records?.find((record) => record.kind === 'user');
+
+   // The tab and the sidebar show this chat's state as any agent's. VI: Tab và sidebar hiện trạng thái chat.
+   useEffect(() => {
+      if (!state) return;
+      const now = Date.now();
+      setAgentStatus({
+         paneKey: `${tab.id}:main`,
+         tabId: tab.id,
+         worktreeId: tab.worktreeId,
+         agent: 'claude',
+         state: agentState(state, !!turns.at(-1)?.end),
+         title: firstAsk?.kind === 'user' ? firstAsk.text.split('\n')[0].slice(0, 60) : '',
+         stateStartedAt: state.turnStartedAt ?? now,
+         updatedAt: now,
+      });
+   }, [state?.status, records?.length]);
+
+   // Follows the newest words unless the person has scrolled up. VI: Theo chữ mới nhất trừ khi người dùng cuộn lên.
+   useLayoutEffect(() => {
+      const box = scroller.current;
+      if (box && stuck.current) box.scrollTop = box.scrollHeight;
+   }, [records, approval?.id]);
+
+   // "Working for" counts up each second. VI: "Working for" đếm lên mỗi giây.
+   const [, tick] = useState(0);
+   const working =
+      state?.status === 'working' || state?.status === 'starting' || state?.status === 'waiting';
+   useEffect(() => {
+      if (!working || !visible) return;
+      const timer = setInterval(() => tick((count) => count + 1), 1000);
+      return () => clearInterval(timer);
+   }, [working, visible]);
+
+   return (
+      <div
+         className="absolute inset-0 flex flex-col bg-background"
+         style={{ visibility: visible ? 'visible' : 'hidden' }}
+         data-chat={chatId}
+      >
+         <div
+            ref={scroller}
+            onScroll={(event) => {
+               const box = event.currentTarget;
+               stuck.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+            }}
+            className="min-h-0 flex-1 overflow-auto px-[22px] pt-[18px] pb-2.5"
+         >
+            <div className="mx-auto flex max-w-[720px] flex-col gap-3.5 text-[14px] leading-[1.6]">
+               {!chat && !failed && <p className="text-muted-foreground">…</p>}
+               {failed && <p className="text-destructive">{failed}</p>}
+               {chat && !records?.length && (
+                  <div className="mt-[18vh] flex flex-col items-center gap-2 text-center text-muted-foreground">
+                     <span className="text-[15px] font-medium text-foreground">Claude Code</span>
+                     {say({
+                        vi: 'Hỏi hay giao việc cho Claude trong worktree này.',
+                        en: 'Ask Claude anything, or give it work in this worktree.',
+                     })}
+                  </div>
+               )}
+               {turns.map((turn, index) => (
+                  <TurnView
+                     key={turn.user?.id ?? turn.work[0]?.id ?? index}
+                     turn={turn}
+                     live={index === turns.length - 1 && working}
+                     startedAt={state?.turnStartedAt}
+                     root={root}
+                  />
+               ))}
+            </div>
+         </div>
+         {state && !!state.queued.length && (
+            <div className="flex flex-col gap-1.5 pb-1.5">
+               {state.queued.map(({ id, text }) => (
+                  <div
+                     key={id}
+                     className="mx-auto flex w-[calc(100%-44px)] max-w-[720px] items-center gap-2 rounded-lg border border-dashed border-border px-2.5 py-1.5 text-[13px]"
+                  >
+                     <Clock className="size-[14px] shrink-0 text-muted-foreground" />
+                     <span className="min-w-0 flex-1 truncate">{text}</span>
+                     <span className="rounded-full bg-foreground/8 px-2 text-2xs text-muted-foreground">
+                        Queued
+                     </span>
+                     {!working && (
+                        <Button
+                           className="h-6"
+                           onClick={() => api.chat.unqueue(chatId, id, true).catch(showProblem)}
+                        >
+                           {say({ vi: 'Gửi ngay', en: 'Send now' })}
+                        </Button>
+                     )}
+                     <IconButton
+                        label={say({ vi: 'Bỏ', en: 'Remove' })}
+                        className="size-6"
+                        onClick={() => api.chat.unqueue(chatId, id).catch(showProblem)}
+                     >
+                        <X />
+                     </IconButton>
+                  </div>
+               ))}
+            </div>
+         )}
+         {chat &&
+            state &&
+            (approval ? (
+               <ApprovalCard key={approval.id} chatId={chatId} approval={approval} root={root} />
+            ) : (
+               <Composer chatId={chatId} state={state} />
+            ))}
+      </div>
+   );
+}
+
+function TurnView({
+   turn,
+   live,
+   startedAt,
+   root,
+}: {
+   turn: Turn;
+   live: boolean;
+   startedAt?: number;
+   root?: string;
+}) {
+   const [open, setOpen] = useState(false);
+   const { user, work, end } = turn;
+   // A finished turn keeps its last words out; what came before folds under "Worked for".
+   // VI: Lượt đã xong để lời cuối ở ngoài; phần trước đó gấp vào "Worked for".
+   const isAnswer = (record: ChatRecord) =>
+      (record.kind === 'text' && !record.parent) || record.kind === 'notice';
+   let answerFrom = work.length;
+   if (end) while (answerFrom > 0 && isAnswer(work[answerFrom - 1])) answerFrom -= 1;
+   const folded = end ? work.slice(0, answerFrom) : [];
+   const shown = end ? work.slice(answerFrom) : work;
+   return (
+      <>
+         {user && (
+            <div className="max-w-[80%] self-end rounded-[14px] bg-foreground/8 px-[13px] py-[7px] whitespace-pre-wrap select-text">
+               {user.text}
+            </div>
+         )}
+         {end && !!folded.length && (
+            <button
+               type="button"
+               onClick={() => setOpen(!open)}
+               className="flex w-full items-center gap-1 border-b border-border pb-2 text-left text-[13.5px] text-muted-foreground"
+            >
+               Worked for {took(end.ms)}
+               {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+            </button>
+         )}
+         {open && <Work records={folded} root={root} />}
+         <Work records={shown} root={root} />
+         {end?.isError && end.error && (
+            <div className="text-[13px] text-muted-foreground">{end.error}</div>
+         )}
+         {live && (
+            <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
+               <span className="size-[10px] animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />
+               Working for {took(Date.now() - (startedAt ?? Date.now()))}
+            </div>
+         )}
+      </>
+   );
+}
+
+function Work({ records, root }: { records: ChatRecord[]; root?: string }) {
+   return (
+      <>
+         {records.map((record) => (
+            <Nested key={record.id} nested={'parent' in record && !!record.parent}>
+               <Item record={record} root={root} />
+            </Nested>
+         ))}
+      </>
+   );
+}
+
+// What a subagent did sits indented under the agent that started it. VI: Việc của subagent thụt vào trong.
+const Nested = ({ nested, children }: { nested: boolean; children: ReactNode }) =>
+   nested ? <div className="border-l border-border pl-3">{children}</div> : <>{children}</>;
+
+function Item({ record, root }: { record: ChatRecord; root?: string }) {
+   const [open, setOpen] = useState(false);
+   switch (record.kind) {
+      case 'text':
+         return <Markdown text={record.text} />;
+      case 'thinking':
+         return record.text ? (
+            <div className="flex flex-col gap-1 text-[13.5px] text-muted-foreground">
+               <button
+                  type="button"
+                  onClick={() => setOpen(!open)}
+                  className="flex items-center gap-1.5"
+               >
+                  <Brain className="size-[15px]" />
+                  Thinking
+                  {open ? (
+                     <ChevronDown className="size-3.5" />
+                  ) : (
+                     <ChevronRight className="size-3.5" />
+                  )}
+               </button>
+               {open && <div className="pl-6 whitespace-pre-wrap italic">{record.text}</div>}
+            </div>
+         ) : null;
+      case 'tool':
+         return <ToolRow tool={record} root={root} />;
+      case 'approval': {
+         const { verb, target } = describeTool(record.toolName, record.input, root);
+         const allowed = record.state === 'allowed';
+         const Icon = allowed ? ShieldCheck : ShieldX;
+         return (
+            <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
+               <Icon
+                  className={cn(
+                     'size-[15px]',
+                     allowed ? 'text-agent-done' : 'text-muted-foreground'
+                  )}
+               />
+               {record.state === 'allowed'
+                  ? 'Allowed'
+                  : record.state === 'denied'
+                    ? 'Denied'
+                    : 'Not answered'}
+               <span className="min-w-0 truncate">
+                  {record.toolName === 'ExitPlanMode' ? 'the plan' : `${verb} ${target}`.trim()}
+               </span>
+               {record.answer && <span className="truncate italic">“{record.answer}”</span>}
+            </div>
+         );
+      }
+      case 'notice':
+         return (
+            <div
+               className={cn(
+                  'flex gap-2 rounded-lg border px-3 py-2 text-[13px] whitespace-pre-wrap',
+                  record.tone === 'error'
+                     ? 'border-destructive/40 bg-destructive/6 text-destructive'
+                     : 'border-border text-muted-foreground'
+               )}
+            >
+               <CircleAlert className="mt-0.5 size-4 shrink-0" />
+               <span className="min-w-0 select-text">{record.text}</span>
+            </div>
+         );
+      default:
+         return null;
+   }
+}

@@ -1,0 +1,215 @@
+// How a tool call reads in the chat, after Orca's tool rows: an icon, a verb and what it acted on
+// ("Read src/a.ts", "Ran pnpm test", "Edited CHANGELOG.md +6 −1"). A row opens to show the command,
+// the change as a diff, or the result.
+// VI: Cách một lần gọi tool hiện trong chat, theo dòng tool của Orca: biểu tượng, động từ và đối tượng
+// VI: ("Read src/a.ts", "Ran pnpm test", "Edited CHANGELOG.md +6 −1"). Mở dòng ra để xem lệnh, thay đổi
+// VI: dạng diff, hoặc kết quả.
+import {
+   Bot,
+   ChevronDown,
+   ChevronRight,
+   FilePen,
+   FilePlus,
+   FileText,
+   FolderSearch,
+   Globe,
+   ListChecks,
+   Search,
+   SquareTerminal,
+   Wrench,
+   type LucideIcon,
+} from 'lucide-react';
+import { useState } from 'react';
+import type { ChatRecord } from '../../ai/types';
+import { cn } from '../ui';
+
+type Tool = Extract<ChatRecord, { kind: 'tool' }>;
+type Input = Record<string, unknown>;
+
+const lines = (value: unknown) =>
+   typeof value === 'string' && value ? value.replace(/\n$/, '').split('\n').length : 0;
+const str = (value: unknown) => (typeof value === 'string' ? value : '');
+
+// A path inside the worktree is shown relative to it. VI: Đường dẫn trong worktree hiện tương đối.
+export function shortPath(path: string, root?: string) {
+   const clean = path.replaceAll('\\', '/');
+   const base = root?.replaceAll('\\', '/').replace(/\/$/, '');
+   return base && clean.toLowerCase().startsWith(`${base.toLowerCase()}/`)
+      ? clean.slice(base.length + 1)
+      : clean;
+}
+
+export type ToolSummary = {
+   icon: LucideIcon;
+   verb: string;
+   target: string;
+   added?: number;
+   removed?: number;
+   mono?: boolean;
+};
+
+export function describeTool(name: string, input: Input, root?: string): ToolSummary {
+   const file = shortPath(str(input.file_path ?? input.notebook_path ?? input.path), root);
+   switch (name) {
+      case 'Read':
+         return { icon: FileText, verb: 'Read', target: file };
+      case 'Edit':
+         return {
+            icon: FilePen,
+            verb: 'Edited',
+            target: file,
+            added: lines(input.new_string),
+            removed: lines(input.old_string),
+         };
+      case 'MultiEdit': {
+         const edits = Array.isArray(input.edits) ? (input.edits as Input[]) : [];
+         return {
+            icon: FilePen,
+            verb: 'Edited',
+            target: file,
+            added: edits.reduce((sum, edit) => sum + lines(edit.new_string), 0),
+            removed: edits.reduce((sum, edit) => sum + lines(edit.old_string), 0),
+         };
+      }
+      case 'Write':
+         return { icon: FilePlus, verb: 'Wrote', target: file, added: lines(input.content) };
+      case 'NotebookEdit':
+         return { icon: FilePen, verb: 'Edited', target: file };
+      case 'Bash':
+         return { icon: SquareTerminal, verb: 'Ran', target: str(input.command), mono: true };
+      case 'Grep':
+         return { icon: Search, verb: 'Searched', target: str(input.pattern), mono: true };
+      case 'Glob':
+         return { icon: FolderSearch, verb: 'Listed', target: str(input.pattern), mono: true };
+      case 'WebFetch':
+         return { icon: Globe, verb: 'Fetched', target: str(input.url) };
+      case 'WebSearch':
+         return { icon: Globe, verb: 'Searched the web for', target: str(input.query) };
+      case 'Task':
+      case 'Agent':
+         return { icon: Bot, verb: 'Agent', target: str(input.description) };
+      case 'TodoWrite':
+         return { icon: ListChecks, verb: 'Updated the to-do list', target: '' };
+      case 'ExitPlanMode':
+         return { icon: ListChecks, verb: 'Proposed a plan', target: '' };
+      default:
+         return {
+            icon: Wrench,
+            verb: name.replace(/^mcp__/, '').replaceAll('__', ' · '),
+            target: '',
+         };
+   }
+}
+
+// Old and new text of an edit as removed and added lines. VI: Văn bản cũ và mới của lần sửa thành dòng bớt/thêm.
+export function EditDiff({ before, after }: { before: string; after: string }) {
+   const removed = before ? before.replace(/\n$/, '').split('\n') : [];
+   const added = after ? after.replace(/\n$/, '').split('\n') : [];
+   return (
+      <div className="max-h-72 overflow-auto rounded-lg border border-border font-mono text-[12px] leading-5">
+         <div className="w-max min-w-full">
+            {removed.map((line, index) => (
+               <div key={`r${index}`} className="flex bg-removed/12">
+                  <span className="w-5 shrink-0 text-center text-removed">−</span>
+                  <span className="pr-4 whitespace-pre">{line}</span>
+               </div>
+            ))}
+            {added.map((line, index) => (
+               <div key={`a${index}`} className="flex bg-added/12">
+                  <span className="w-5 shrink-0 text-center text-added">+</span>
+                  <span className="pr-4 whitespace-pre">{line}</span>
+               </div>
+            ))}
+         </div>
+      </div>
+   );
+}
+
+export function ToolDetail({ name, input }: { name: string; input: Input }) {
+   if (name === 'Edit')
+      return <EditDiff before={str(input.old_string)} after={str(input.new_string)} />;
+   if (name === 'MultiEdit' && Array.isArray(input.edits)) {
+      return (
+         <div className="flex flex-col gap-1.5">
+            {(input.edits as Input[]).map((edit, index) => (
+               <EditDiff key={index} before={str(edit.old_string)} after={str(edit.new_string)} />
+            ))}
+         </div>
+      );
+   }
+   if (name === 'Write') return <EditDiff before="" after={str(input.content)} />;
+   if (name === 'Bash') {
+      return (
+         <pre className="overflow-x-auto rounded-lg bg-foreground/6 px-3 py-2 font-mono text-[12px] whitespace-pre-wrap">
+            {str(input.command)}
+         </pre>
+      );
+   }
+   return (
+      <pre className="max-h-60 overflow-auto rounded-lg bg-foreground/6 px-3 py-2 font-mono text-[12px] whitespace-pre-wrap">
+         {JSON.stringify(input, null, 2)}
+      </pre>
+   );
+}
+
+export function ToolRow({ tool, root }: { tool: Tool; root?: string }) {
+   const [open, setOpen] = useState(false);
+   const {
+      icon: Icon,
+      verb,
+      target,
+      added,
+      removed,
+      mono,
+   } = describeTool(tool.name, tool.input, root);
+   return (
+      <div className="flex flex-col gap-1.5">
+         <button
+            type="button"
+            onClick={() => setOpen(!open)}
+            className="group/tool flex min-w-0 items-center gap-2 text-left text-[13.5px] text-muted-foreground"
+         >
+            {tool.done ? (
+               <Icon className={cn('size-[15px] shrink-0', tool.isError && 'text-destructive')} />
+            ) : (
+               <span className="inline-flex size-[15px] shrink-0 items-center justify-center">
+                  <span className="size-[10px] animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />
+               </span>
+            )}
+            <span className="shrink-0">{verb}</span>
+            {target && (
+               <b
+                  className={cn(
+                     'min-w-0 truncate font-normal text-foreground',
+                     mono && 'font-mono text-[12.5px]'
+                  )}
+               >
+                  {target}
+               </b>
+            )}
+            {!!added && <span className="shrink-0 text-added">+{added}</span>}
+            {!!removed && <span className="shrink-0 text-removed">−{removed}</span>}
+            {open ? (
+               <ChevronDown className="size-3.5 shrink-0" />
+            ) : (
+               <ChevronRight className="size-3.5 shrink-0 opacity-0 group-hover/tool:opacity-100" />
+            )}
+         </button>
+         {open && (
+            <div className="flex flex-col gap-1.5 pl-6">
+               <ToolDetail name={tool.name} input={tool.input} />
+               {tool.result && (
+                  <pre
+                     className={cn(
+                        'max-h-60 overflow-auto rounded-lg border border-border px-3 py-2 font-mono text-[12px] whitespace-pre-wrap select-text',
+                        tool.isError && 'text-destructive'
+                     )}
+                  >
+                     {tool.result}
+                  </pre>
+               )}
+            </div>
+         )}
+      </div>
+   );
+}

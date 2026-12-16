@@ -14,12 +14,14 @@ import {
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { AgentId, LayoutNode, Tab, TabGroup } from '../ai/types';
+import { ChatPane } from './chat/ChatPane';
 import { CodeView } from './CodeView';
 import {
    activateTab,
    AGENT_NAMES,
    closeGroup,
    closeTab,
+   newChatTab,
    newTab,
    setRatio,
    showProblem,
@@ -100,9 +102,10 @@ function GroupPanel({ worktreeId, groupId }: { worktreeId: string; groupId: stri
    const mine = group.tabOrder
       .map((id) => tabs.find((tab) => tab.id === id))
       .filter(Boolean) as Tab[];
-   const start = (agent?: AgentId) => {
+   const start = (agent?: AgentId, inTerminal = false) => {
       setMenu(null);
-      void newTab(worktreeId, { agent, groupId }).catch(showProblem);
+      if (agent === 'claude' && !inTerminal) newChatTab(worktreeId, { groupId });
+      else void newTab(worktreeId, { agent, groupId }).catch(showProblem);
    };
    return (
       <section
@@ -185,6 +188,8 @@ function GroupPanel({ worktreeId, groupId }: { worktreeId: string; groupId: stri
             {mine.map((tab) =>
                tab.contentType === 'terminal' ? (
                   <TerminalPane key={tab.id} tab={tab} visible={group.activeTabId === tab.id} />
+               ) : tab.contentType === 'agent-session' && tab.chatId ? (
+                  <ChatPane key={tab.id} tab={tab} visible={group.activeTabId === tab.id} />
                ) : (
                   <CodeView key={tab.id} tab={tab} visible={group.activeTabId === tab.id} />
                )
@@ -245,9 +250,14 @@ function TabPill({
    );
 }
 
-function NewMenu({ onPick }: { onPick: (agent?: AgentId) => void }) {
+// Claude Code opens as a native chat, as in Orca, or in a terminal when asked; the other agents run in a
+// terminal until their chats come (DTD-1675, DTD-1676).
+// VI: Claude Code mở thành chat native như Orca, hoặc trong terminal khi chọn; các agent khác chạy trong
+// VI: terminal cho tới khi có chat riêng (DTD-1675, DTD-1676).
+function NewMenu({ onPick }: { onPick: (agent?: AgentId, inTerminal?: boolean) => void }) {
    const say = useSay();
    const agents = useApp((state) => state.agents);
+   const claude = agents.find(({ id }) => id === 'claude');
    return (
       <>
          <MenuLabel>Agents</MenuLabel>
@@ -262,6 +272,12 @@ function NewMenu({ onPick }: { onPick: (agent?: AgentId) => void }) {
                {say({ vi: `${AGENT_NAMES[id]} mới`, en: `New ${AGENT_NAMES[id]} agent` })}
             </MenuItem>
          ))}
+         {claude?.installed && (
+            <MenuItem onClick={() => onPick('claude', true)}>
+               <SquareTerminal />
+               {say({ vi: 'Claude Code trong terminal', en: 'Claude Code in a terminal' })}
+            </MenuItem>
+         )}
          <MenuLabel>{say({ vi: 'Mới', en: 'New' })}</MenuLabel>
          <MenuItem onClick={() => onPick()}>
             <SquareTerminal />
@@ -272,7 +288,7 @@ function NewMenu({ onPick }: { onPick: (agent?: AgentId) => void }) {
 }
 
 // Orca's empty pane: a centred card with the agents and a terminal. VI: Khung trống kiểu Orca.
-function PaneLanding({ onPick }: { onPick: (agent?: AgentId) => void }) {
+function PaneLanding({ onPick }: { onPick: (agent?: AgentId, inTerminal?: boolean) => void }) {
    return (
       <div className="absolute inset-0 flex items-center justify-center">
          <div className="w-[380px] rounded-xl border border-border p-1.5">

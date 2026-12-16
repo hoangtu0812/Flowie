@@ -47,17 +47,13 @@ export function CodeView({ tab, visible }: { tab: Tab; visible: boolean }) {
       const request =
          tab.contentType === 'diff'
             ? api.git.diff(tab.worktreeId, tab.path!, !!tab.staged).then(diffLines)
-            : api.files
-                 .read(tab.worktreeId, tab.path!)
-                 .then((text) =>
-                    text
-                       .split('\n')
-                       .map((line, index) => ({
-                          kind: 'same' as const,
-                          text: line,
-                          now: index + 1,
-                       }))
-                 );
+            : api.files.read(tab.worktreeId, tab.path!).then((text) =>
+                 text.split('\n').map((line, index) => ({
+                    kind: 'same' as const,
+                    text: line,
+                    now: index + 1,
+                 }))
+              );
       request.then(setLines, (cause) => {
          const failure = cause instanceof RequestFailed ? cause.failure : { detail: String(cause) };
          setProblem(

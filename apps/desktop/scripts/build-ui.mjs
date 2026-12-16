@@ -26,7 +26,9 @@ await build({
    entryPoints: [join(app, 'src/ai-ui/main.tsx')],
    outfile: join(app, 'dist/ai-pane.js'),
    bundle: true,
-   platform: 'node',
+   // A sandboxed preload has no Node modules, only electron: packages are taken in their browser builds.
+   // VI: Preload sandbox không có module Node, chỉ có electron: các gói được lấy bản cho trình duyệt.
+   platform: 'browser',
    format: 'cjs',
    external: ['electron'],
    jsx: 'automatic',
