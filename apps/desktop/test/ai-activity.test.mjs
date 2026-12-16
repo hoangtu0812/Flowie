@@ -149,6 +149,11 @@ after(async () => {
 const activity = () => pane.locator('[data-activity]');
 const navActivity = () => pane.getByRole('button', { name: /^Activity/ }).first();
 const goToActivity = () => navActivity().click();
+// The number on the rail's Activity button, empty when there is none. VI: Con số trên nút Activity của thanh dọc, rỗng khi không có.
+const activityCount = async () => {
+   const badge = pane.locator('[data-rail-count="Activity"]');
+   return (await badge.count()) ? (await badge.innerText()).trim() : '';
+};
 
 test('a permission request is a to-do in the inbox, the sidebar count and the status bar', async () => {
    await launch();
@@ -167,14 +172,14 @@ test('a permission request is a to-do in the inbox, the sidebar count and the st
    await pane.getByRole('button', { name: '1 needs you' }).click();
    await activity().getByText('Claude Code · Say hello wants your approval').waitFor();
    await activity().getByText('Edit notes.md?').waitFor();
-   assert.equal(await navActivity().innerText(), 'Activity\n1');
+   assert.equal(await activityCount(), '1');
    // A to-do stays unread whatever Mark all read says. VI: To-do vẫn chưa đọc dù bấm Mark all read.
    assert.equal(await activity().locator('[data-unread=true]').count(), 1);
    await activity().getByText('Claude Code · Say hello wants your approval').click();
    await pane.getByRole('button', { name: 'Allow for this session' }).click();
    await chat().getByText('Done writing.').waitFor();
    await pane.getByRole('button', { name: '1 needs you' }).waitFor({ state: 'detached' });
-   assert.equal(await navActivity().innerText(), 'Activity');
+   assert.equal(await activityCount(), '');
 });
 
 test('a turn that ends while the person looks elsewhere leaves an unread result; opening it reads it', async () => {
@@ -187,7 +192,7 @@ test('a turn that ends while the person looks elsewhere leaves an unread result;
    await fresh.waitFor({ timeout: 20_000 });
    assert.equal(await fresh.count(), 1);
    assert.match(await fresh.innerText(), /Claude Code finished · Say hello\nDone in \d+s/);
-   assert.equal(await navActivity().innerText(), 'Activity\n1');
+   assert.equal(await activityCount(), '1');
    await pane.locator('[data-slot="Unread result"]').waitFor();
    await fresh.click();
    await chat()
@@ -195,7 +200,7 @@ test('a turn that ends while the person looks elsewhere leaves an unread result;
       .last()
       .waitFor();
    await pane.locator('[data-slot="Unread result"]').waitFor({ state: 'detached' });
-   assert.equal(await navActivity().innerText(), 'Activity');
+   assert.equal(await activityCount(), '');
 });
 
 test('Mark all read reads the results, Clear empties the page, and results survive a restart', async () => {

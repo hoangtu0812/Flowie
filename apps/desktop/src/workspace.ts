@@ -6,7 +6,7 @@
 // VI: mở được nó, đọc danh sách worktree không kèm thư mục, và hiện một worktree.
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { app, dialog, session, WebContentsView, type BaseWindow, type WebContents } from 'electron';
+import { app, dialog, Menu, session, WebContentsView, type BaseWindow, type WebContents } from 'electron';
 import { answerPane } from './ai/ipc';
 import { Usage } from './ai/usage';
 import { Store } from './ai/store';
@@ -17,6 +17,7 @@ import { isRestarting } from './updates';
 
 let window: BaseWindow;
 let page: WebContentsView;
+let bar: WebContentsView | undefined;
 let pane: WebContentsView | undefined;
 let active: WebContentsView;
 let theme: unknown;
@@ -58,6 +59,7 @@ export function attachWorkspace(
    ({ openLink, show: showWindow } = actions);
    window = mainWindow;
    page = active = mainPage;
+   bar = createTitleBar();
    layOut();
    window.on('resize', layOut);
    window.contentView.on('bounds-changed', layOut);
@@ -186,8 +188,63 @@ function setOpen(open: boolean) {
 
 function layOut() {
    const [width, height] = window.getContentSize();
-   page.setBounds({ x: 0, y: 0, width, height });
+   // The Flowie page sits under the window's own title bar; AI Workspace draws its own and covers all.
+   // VI: Trang Flowie nằm dưới thanh tiêu đề riêng của cửa sổ; AI Workspace tự vẽ thanh của nó và phủ toàn bộ.
+   bar?.setBounds({ x: 0, y: 0, width, height: TITLE_BAR });
+   bar?.setVisible(!paneOpen);
+   page.setBounds({ x: 0, y: TITLE_BAR, width, height: Math.max(0, height - TITLE_BAR) });
    pane?.setBounds({ x: 0, y: 0, width, height });
+}
+
+// The window's own title bar over the Flowie page (title-bar.html), after Orca's: the window has no
+// system title bar or menu bar. Its menu button opens the app menu, which keeps every shortcut.
+// VI: Thanh tiêu đề riêng của cửa sổ phía trên trang Flowie (title-bar.html), theo Orca: cửa sổ không có thanh tiêu đề hay
+// VI: thanh menu của hệ thống. Nút menu mở menu của app, nơi vẫn giữ mọi phím tắt.
+export const TITLE_BAR = 36;
+const dark = () => (theme as { scheme?: string } | undefined)?.scheme === 'dark';
+
+function createTitleBar() {
+   const view = new WebContentsView({ webPreferences: { preload: join(__dirname, 'title-bar.js') } });
+   const contents = view.webContents;
+   contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+   contents.on('will-navigate', (event) => event.preventDefault());
+   contents.ipc.on('title-bar', (_event, action: unknown, x: unknown, y: unknown) => {
+      const history = page.webContents.navigationHistory;
+      if (action === 'back' && history.canGoBack()) history.goBack();
+      else if (action === 'forward' && history.canGoForward()) history.goForward();
+      else if (action === 'workspace') toggleWorkspace();
+      else if (action === 'menu') popUpMenu(Number(x) || 0, Number(y) || 0);
+   });
+   contents.on('did-finish-load', showChrome);
+   page.webContents.on('did-navigate', showChrome);
+   page.webContents.on('did-navigate-in-page', showChrome);
+   window.contentView.addChildView(view);
+   // It loads once the Flowie page (or the retry page) is ready, so the page stays the window's first.
+   // VI: Nó tải khi trang Flowie (hoặc trang thử lại) đã sẵn sàng, để trang vẫn là trang đầu tiên của cửa sổ.
+   page.webContents.once('dom-ready', () => {
+      if (!contents.isDestroyed()) contents.loadFile(join(__dirname, '../title-bar.html')).catch((error) => console.error(error));
+   });
+   return view;
+}
+
+// The app menu, from a title bar's menu button. VI: Menu của app, mở từ nút menu của một thanh tiêu đề.
+export function popUpMenu(x: number, y: number) {
+   Menu.getApplicationMenu()?.popup({ window, x: Math.round(x), y: Math.round(y) });
+}
+
+// The title bar and the window's buttons follow the page's theme. VI: Thanh tiêu đề và nút cửa sổ theo giao diện của trang.
+function showChrome() {
+   const history = page.webContents.navigationHistory;
+   bar?.webContents.send('state', { dark: dark(), back: history.canGoBack(), forward: history.canGoForward(), workspace: signedIn });
+   if (process.platform !== 'darwin') {
+      try {
+         window.setTitleBarOverlay(
+            dark() ? { color: '#2a2a2a', symbolColor: '#e5e5e5' } : { color: '#f5f5f5', symbolColor: '#3a3a3a' }
+         );
+      } catch {
+         // A window without an overlay. VI: Cửa sổ không có overlay.
+      }
+   }
 }
 
 // From the Flowie page: open AI Workspace, with Create worktree when nothing is named.
@@ -266,6 +323,7 @@ async function publish() {
 export function setSignedIn(value: boolean) {
    if (!value) showFlowie();
    signedIn = value;
+   showChrome();
    if (value && pendingPlace) openPlace(pendingPlace);
 }
 
@@ -319,6 +377,7 @@ export function mayQuit(): 'quit' | 'stay' | 'later' {
 export function setTheme(value: unknown) {
    theme = value;
    pane?.webContents.send('app:theme', theme);
+   showChrome();
 }
 
 function createPane() {
@@ -343,6 +402,8 @@ function createPane() {
    // VI: Trên Windows, menu sẽ lấy mất Ctrl+R, Ctrl+W… trước terminal; Ctrl+J vẫn thuộc về app để luôn rời
    // VI: được bằng bàn phím.
    contents.ipc.on('app:terminal-has-keys', (_event, value: boolean) => (terminalHasKeys = value));
+   // The pane's title bar opens the app menu too. VI: Thanh tiêu đề của pane cũng mở được menu của app.
+   contents.ipc.on('app:menu', (_event, x: unknown, y: unknown) => popUpMenu(Number(x) || 0, Number(y) || 0));
    // A link in a terminal goes where the same link in a Flowie page would.
    // VI: Link trong terminal mở đúng nơi mà cùng link đó trong trang Flowie sẽ mở.
    contents.ipc.on('app:open-link', (_event, url: unknown) => {

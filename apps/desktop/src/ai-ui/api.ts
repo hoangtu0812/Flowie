@@ -228,6 +228,8 @@ export const api = {
    app: {
       host: () => call<string>('app:host'),
       close: () => ipcRenderer.send('app:close'),
+      // The app menu, from the title bar. VI: Menu của app, từ thanh tiêu đề.
+      menu: (x: number, y: number) => ipcRenderer.send('app:menu', x, y),
       terminalHasKeys: (value: boolean) => ipcRenderer.send('app:terminal-has-keys', value),
       openLink: (url: string) => ipcRenderer.send('app:open-link', url),
       on: (

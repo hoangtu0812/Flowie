@@ -9,7 +9,6 @@ import {
    GitBranch,
    History,
    ListChecks,
-   PanelLeft,
    PanelRight,
    Activity,
    X,
@@ -43,6 +42,7 @@ import {
 } from './store';
 import { AgentLogo, Button, cn, Dialog, IconButton, MenuItem, MenuLabel, StatusGlyph } from './ui';
 import { Workbench } from './Workbench';
+import { Rail, TitleBar } from './Chrome';
 
 export function App() {
    const sidebarOpen = useApp((state) => state.sidebarOpen);
@@ -54,7 +54,6 @@ export function App() {
    const opened = useApp(useShallow((state) => Object.keys(state.layoutByWorktree)));
    const loaded = useApp((state) => state.loaded);
    const listings = useApp((state) => state.listings);
-   const say = useSay();
 
    useEffect(() => {
       const keys = (event: KeyboardEvent) => {
@@ -75,19 +74,10 @@ export function App() {
    const showWork = view === 'workspace' && worktree;
    return (
       <div className="flex h-full flex-col">
+         <TitleBar />
          <div className="flex min-h-0 flex-1">
-            {sidebarOpen ? (
-               <Sidebar />
-            ) : (
-               <div className="flex w-10 shrink-0 flex-col items-center pt-1.5">
-                  <IconButton
-                     label={say({ vi: 'Hiện sidebar (Ctrl+B)', en: 'Show sidebar (Ctrl+B)' })}
-                     onClick={() => useApp.setState({ sidebarOpen: true })}
-                  >
-                     <PanelLeft />
-                  </IconButton>
-               </div>
-            )}
+            <Rail />
+            {sidebarOpen && <Sidebar />}
             <main
                className={cn(
                   'relative mt-1.5 flex min-w-0 flex-1 overflow-hidden rounded-t-lg border border-b-0 border-border bg-background',

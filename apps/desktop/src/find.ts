@@ -1,5 +1,6 @@
 import { join } from 'node:path';
-import { WebContentsView, type BaseWindow, type WebContents } from 'electron';
+import { BrowserWindow, WebContentsView, type BaseWindow, type WebContents } from 'electron';
+import { TITLE_BAR } from './workspace';
 
 const WIDTH = 360;
 const HEIGHT = 44;
@@ -24,7 +25,9 @@ function createFindBar(window: BaseWindow, page: WebContents) {
 
    const place = () => {
       const [width] = window.getContentSize();
-      bar.setBounds({ x: Math.max(0, width - WIDTH - 16), y: 8, width: WIDTH, height: HEIGHT });
+      // The main window's page starts below its own title bar. VI: Trang của cửa sổ chính bắt đầu dưới thanh tiêu đề riêng.
+      const top = window instanceof BrowserWindow ? 0 : TITLE_BAR;
+      bar.setBounds({ x: Math.max(0, width - WIDTH - 16), y: top + 8, width: WIDTH, height: HEIGHT });
    };
    const close = () => {
       if (!bar.getVisible()) return;
