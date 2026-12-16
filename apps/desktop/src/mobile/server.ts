@@ -1,9 +1,9 @@
 // The phone side of the session daemon, after Orca's paired runtime (src/main/runtime/rpc/*): a
-// WebSocket server on port 6768 that is open only while the person has mobile turned on. A phone pairs
+// WebSocket server on port 6780 that is open only while the person has mobile turned on. A phone pairs
 // once with a QR code and its own key; after that every frame is end-to-end encrypted (protocol.ts).
 // A paired phone may do what the app does with chats and terminals, including typing into a terminal,
 // as the person chose; every call is written to mobile-audit.log, and a device can be revoked at once.
-// VI: Phía điện thoại của daemon phiên, theo runtime ghép đôi của Orca: máy chủ WebSocket cổng 6768 chỉ mở khi
+// VI: Phía điện thoại của daemon phiên, theo runtime ghép đôi của Orca: máy chủ WebSocket cổng 6780 chỉ mở khi
 // VI: người dùng bật mobile. Điện thoại ghép đôi một lần bằng mã QR và khoá riêng của nó; sau đó mọi khung tin
 // VI: được mã hoá đầu cuối (protocol.ts). Điện thoại đã ghép đôi làm được những gì app làm với chat và terminal,
 // VI: kể cả gõ vào terminal, theo lựa chọn của người dùng; mọi lời gọi được ghi vào mobile-audit.log, và thiết bị
@@ -13,6 +13,7 @@ import { hostname, networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import QRCode from 'qrcode';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { Problem } from '../ai/git';
 import { writeWhole } from '../ai/whole-file';
 import {
    Channel,
@@ -27,7 +28,9 @@ import {
    toBase64,
 } from './protocol';
 
-export const MOBILE_PORT = Number(process.env.FLOWIE_MOBILE_PORT) || 6768;
+// Orca's own phone server takes 6768, and both apps may run on one computer.
+// VI: Server điện thoại của Orca chiếm 6768, và hai app có thể cùng chạy trên một máy.
+export const MOBILE_PORT = Number(process.env.FLOWIE_MOBILE_PORT) || 6780;
 // A handshake that is not done by then is cut. VI: Bắt tay chưa xong sau chừng này thì bị cắt.
 const HANDSHAKE_TIME = 10_000;
 
@@ -74,6 +77,7 @@ export class MobileServer {
    private saved: Saved;
    private server?: WebSocketServer;
    private listening: Promise<void> = Promise.resolve();
+   private failure?: string;
    private readonly sessions = new Set<Session>();
    private readonly tickets = new Map<string, number>();
 
@@ -138,14 +142,33 @@ export class MobileServer {
       if (on) this.open();
       else this.shut();
       await this.listening;
+      if (on) this.refuseIfShut();
       return this.status();
+   }
+
+   // A port another program holds is said plainly instead of showing a code no phone can use.
+   // VI: Cổng bị chương trình khác giữ thì báo rõ, thay vì hiện mã mà điện thoại không dùng được.
+   private refuseIfShut() {
+      if (!this.failure) return;
+      throw new Problem(
+         this.failure === 'EADDRINUSE'
+            ? `Cổng ${MOBILE_PORT} cho điện thoại đang bị chương trình khác dùng. Hãy đóng chương trình đó rồi thử lại.`
+            : `Không mở được cổng ${MOBILE_PORT} cho điện thoại (${this.failure}).`,
+         this.failure === 'EADDRINUSE'
+            ? `Port ${MOBILE_PORT} for phones is in use by another program. Close it and try again.`
+            : `Could not open port ${MOBILE_PORT} for phones (${this.failure}).`
+      );
    }
 
    // A one-time pairing code for the QR, ending after ten minutes. VI: Mã ghép đôi dùng một lần cho QR, hết hạn sau mười phút.
    // The app may ask for a shorter life (tests do), never a longer one. VI: App có thể xin thời hạn ngắn hơn (test làm vậy), không bao giờ dài hơn.
    async offer(tailscale?: boolean, lifetime = PAIRING_LIFETIME) {
       if (!this.saved.enabled) await this.enable(true);
+      // A port that failed earlier is tried again. VI: Cổng lỗi trước đó được thử lại.
+      if (this.failure) this.shut();
+      this.open();
       await this.listening;
+      this.refuseIfShut();
       const ticket = toBase64(randomBytes(32));
       const expires = Date.now() + Math.min(Math.max(1, lifetime), PAIRING_LIFETIME);
       this.tickets.set(ticket, expires);
@@ -188,9 +211,13 @@ export class MobileServer {
       const server = new WebSocketServer({ host: '0.0.0.0', port: MOBILE_PORT, maxPayload: MOST_FRAME });
       this.server = server;
       // A busy port is reported, not thrown, so the daemon keeps running. VI: Cổng bận thì báo, không ném lỗi, để daemon vẫn chạy.
+      this.failure = undefined;
       this.listening = new Promise((resolve) => {
          server.once('listening', () => resolve());
-         server.once('error', () => resolve());
+         server.once('error', (error: NodeJS.ErrnoException) => {
+            this.failure = error.code ?? error.message;
+            resolve();
+         });
       });
       this.server.on('connection', (socket, request) =>
          this.greet(socket, request.socket.remoteAddress ?? '')
