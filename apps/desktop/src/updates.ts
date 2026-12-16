@@ -15,6 +15,8 @@ export function cancelRestart() {
    restarting = false;
 }
 
+export const isRestarting = () => restarting;
+
 function restart() {
    restarting = true;
    app.quit();

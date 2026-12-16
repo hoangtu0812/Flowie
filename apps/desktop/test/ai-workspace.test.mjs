@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
+import { stopDaemon } from './stop-daemon.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const server = createServer((_request, response) => {
@@ -45,7 +46,9 @@ async function launch() {
 }
 
 async function quit() {
-   await app.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 0));
+   // "Stop all and quit": these tests want every session to end with the app.
+   // VI: "Dừng hết và thoát": các test này muốn mọi phiên kết thúc cùng app.
+   await app.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 1));
    const ended = once(running, 'exit');
    await app.evaluate(({ app: electron }) => void setTimeout(() => electron.quit()));
    await ended;
@@ -100,6 +103,7 @@ before(async () => {
 });
 
 after(async () => {
+   stopDaemon(profile);
    running?.kill('SIGKILL');
    server.closeAllConnections();
    server.close();

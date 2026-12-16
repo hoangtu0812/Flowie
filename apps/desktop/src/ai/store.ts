@@ -72,9 +72,12 @@ export class Store {
       this.schedule();
    }
 
+   // Written at most 300 ms after the first change, however many follow: changes that keep coming
+   // must not put the write off forever.
+   // VI: Ghi chậm nhất 300 ms sau thay đổi đầu tiên, dù có thêm bao nhiêu thay đổi: thay đổi đến liên tục
+   // VI: không được làm việc ghi bị hoãn mãi.
    private schedule() {
-      clearTimeout(this.timer);
-      this.timer = setTimeout(() => this.flush(), 300);
+      this.timer ??= setTimeout(() => this.flush(), 300);
    }
 
    flush() {

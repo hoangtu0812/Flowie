@@ -16,9 +16,9 @@ import {
    stage,
    unstage,
 } from './source';
-import { isChatAgent, type Chats } from './chat';
+import { isChatAgent } from './chat';
 import type { Usage } from './usage';
-import type { Ptys } from './pty';
+import type { PaneChats, Terminals } from '../daemon-link';
 import type { Store } from './store';
 import type {
    AgentId,
@@ -58,8 +58,8 @@ export function answerPane(
    }: {
       workspaces: Workspaces;
       store: Store;
-      ptys: Ptys;
-      chats: Chats;
+      ptys: Terminals;
+      chats: PaneChats;
       usage: Usage;
       close: () => void;
    }
@@ -211,7 +211,12 @@ export function answerPane(
    handle('chat:open', async (chatId, worktreeId, agent) => {
       const { worktree } = await worktreeOf(worktreeId);
       workspaces.updateMeta(worktree.id, { lastActivityAt: Date.now() });
-      return chats.open(text(chatId, 64), worktree.id, isChatAgent(agent) ? agent : 'claude');
+      return chats.open(
+         text(chatId, 64),
+         worktree.id,
+         isChatAgent(agent) ? agent : 'claude',
+         worktree.path
+      );
    });
    handle('chat:send', (chatId, message) =>
       chats.message(text(chatId, 64), text(message, 100_000))

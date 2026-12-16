@@ -8,11 +8,11 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { app, dialog, session, WebContentsView, type BaseWindow, type WebContents } from 'electron';
 import { answerPane } from './ai/ipc';
-import { Chats } from './ai/chat';
 import { Usage } from './ai/usage';
-import { Ptys } from './ai/pty';
 import { Store } from './ai/store';
 import { Workspaces } from './ai/workspaces';
+import { chatsOf, Daemon, terminalsOf } from './daemon-link';
+import { isRestarting } from './updates';
 
 let window: BaseWindow;
 let page: WebContentsView;
@@ -23,8 +23,7 @@ let signedIn = false;
 let paneOpen = false;
 let store: Store | undefined;
 let workspaces: Workspaces | undefined;
-let ptys: Ptys | undefined;
-let chats: Chats | undefined;
+let daemon: Daemon | undefined;
 let usage: Usage | undefined;
 let terminalHasKeys = false;
 
@@ -67,24 +66,13 @@ export function attachWorkspace(
 function model() {
    store ??= new Store(join(app.getPath('userData'), 'ai-workspace.json'));
    workspaces ??= new Workspaces(store);
-   ptys ??= new Ptys(
-      (channel, ...values) => {
+   // Terminals and chats run in the session daemon; its events go on to the pane.
+   // VI: Terminal và chat chạy trong daemon phiên; sự kiện của nó được chuyển tới pane.
+   daemon ??= new Daemon(
+      (channel, values) => {
          if (pane && !pane.webContents.isDestroyed()) pane.webContents.send(channel, ...values);
       },
       () => void publish()
-   );
-   const listed = workspaces;
-   chats ??= new Chats(
-      join(app.getPath('userData'), 'ai-chats'),
-      (channel, ...values) => {
-         if (pane && !pane.webContents.isDestroyed()) pane.webContents.send(channel, ...values);
-      },
-      async (worktreeId) => {
-         const all = (await listed.list()).flatMap(({ worktrees }) => worktrees);
-         const worktree = all.find(({ id }) => id === worktreeId);
-         if (!worktree) throw new Error('This worktree is gone.');
-         return worktree.path;
-      }
    );
    const settings = store;
    usage ??= new Usage(
@@ -93,7 +81,13 @@ function model() {
       },
       (agent) => settings.get().settings.usage?.[agent] !== false
    );
-   return { store, workspaces, ptys, chats, usage };
+   return {
+      store,
+      workspaces,
+      ptys: terminalsOf(daemon),
+      chats: chatsOf(daemon),
+      usage,
+   };
 }
 
 export const workspaceIsOpen = () => paneOpen;
@@ -167,7 +161,7 @@ export async function workspaceTree() {
             id: idOf(worktree.id),
             title: worktree.displayName || worktree.name,
             branch: worktree.branch,
-            state: ptys?.running(worktree.id).length ? 'open' : '',
+            state: daemon?.running(worktree.id).length ? 'open' : '',
             agent: worktree.createdWithAgent,
             folders: 1,
          })),
@@ -193,27 +187,43 @@ export function readWorkspaces() {
    return workspaceTree();
 }
 
-// Quitting stops the terminals for now (the session daemon, DTD-1664, will keep them), so the person
-// decides.
-// VI: Thoát app hiện vẫn dừng terminal (daemon phiên, DTD-1664, sẽ giữ chúng), nên người dùng quyết định.
-export function mayQuit() {
+// Terminals and chats live in the session daemon, so quitting the app can leave them running: the
+// person chooses, as in Orca. An update must stop them, since the installer replaces the program the
+// daemon runs. "later" means the daemon is being stopped and the app quits again once it has.
+// VI: Terminal và chat sống trong daemon phiên, nên thoát app có thể để chúng chạy tiếp: người dùng chọn, như
+// VI: Orca. Khi cập nhật thì phải dừng, vì bộ cài thay chương trình mà daemon đang chạy. "later" nghĩa là daemon
+// VI: đang được dừng và app sẽ thoát lại khi xong.
+export function mayQuit(): 'quit' | 'stay' | 'later' {
    store?.flush();
-   const count = ptys?.running().length ?? 0;
-   const talking = chats?.working() ?? 0;
-   const quit =
-      (!count && !talking) ||
-      dialog.showMessageBoxSync({
-         type: 'warning',
-         message:
-            'Thoát và dừng các terminal và agent đang chạy? / Quit and stop the running terminals and agents?',
-         detail: `AI Workspace: ${count} terminal, ${talking} chat`,
-         buttons: ['Thoát / Quit', 'Ở lại / Stay'],
-         defaultId: 1,
-         cancelId: 1,
-      }) === 0;
-   // Chats keep their journal, so the next start resumes each session. VI: Chat giữ journal để lần sau resume.
-   if (quit) chats?.closeAll();
-   return quit;
+   if (!daemon) return 'quit';
+   const count = daemon.running().length;
+   const talking = daemon.state.working;
+   const stopThenQuit = () => {
+      void daemon!.quit().then(() => app.quit());
+      return 'later' as const;
+   };
+   if (isRestarting()) return count || talking ? stopThenQuit() : (daemon.disconnect(), 'quit');
+   if (!count && !talking) {
+      daemon.disconnect();
+      return 'quit';
+   }
+   const choice = dialog.showMessageBoxSync({
+      type: 'question',
+      message: 'Thoát Flowie? / Quit Flowie?',
+      detail: `AI Workspace: ${count} terminal, ${talking} chat đang chạy / running`,
+      buttons: [
+         'Thoát, phiên vẫn chạy / Quit, keep them running',
+         'Dừng hết và thoát / Stop all and quit',
+         'Ở lại / Stay',
+      ],
+      defaultId: 0,
+      cancelId: 2,
+   });
+   if (choice === 0) {
+      daemon.disconnect();
+      return 'quit';
+   }
+   return choice === 1 ? stopThenQuit() : 'stay';
 }
 
 // Only light or dark and the language are taken from the page. VI: Chỉ lấy sáng/tối và ngôn ngữ từ trang.

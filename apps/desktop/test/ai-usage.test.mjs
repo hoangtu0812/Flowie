@@ -16,6 +16,7 @@ import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
+import { stopDaemon } from './stop-daemon.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE_CODEX = join(APP, 'test', 'fixtures', 'fake-codex.mjs');
@@ -109,7 +110,9 @@ async function launch() {
 }
 
 async function quit() {
-   await app.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 0));
+   // "Stop all and quit": these tests want every session to end with the app.
+   // VI: "Dừng hết và thoát": các test này muốn mọi phiên kết thúc cùng app.
+   await app.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 1));
    const ended = once(running, 'exit');
    await app.evaluate(({ app: electron }) => void setTimeout(() => electron.quit()));
    await ended;
@@ -202,6 +205,7 @@ before(async () => {
 });
 
 after(async () => {
+   stopDaemon(profile);
    // On Windows a killed Electron leaves its agents running and holding the folder; the tree goes too.
    // VI: Trên Windows, Electron bị kill để lại agent đang chạy giữ thư mục; dừng cả cây tiến trình.
    if (process.platform === 'win32' && running?.pid && running.exitCode === null) {
@@ -244,11 +248,12 @@ test('Settings switch the bar to what is left and turn Codex off', async () => {
    await cluster('claude').getByText('58% 2h 48m · 41% 4d 6h').waitFor();
    await pane.getByRole('switch', { name: 'Usage codex' }).click();
    await cluster('codex').waitFor({ state: 'detached' });
-   await until('the saved setting', async () =>
-      (await readFile(join(profile, 'ai-workspace.json'), 'utf8')).includes(
-         '"usage":{"claude":true,"codex":false,"show":"left"}'
-      )
-   );
+   await until('the saved setting', async () => {
+      const { usage } = JSON.parse(
+         await readFile(join(profile, 'ai-workspace.json'), 'utf8')
+      ).settings;
+      return usage?.codex === false && usage?.claude === true && usage?.show === 'left';
+   });
 });
 
 test('an expired Claude sign-in says so and is not sent out', async () => {

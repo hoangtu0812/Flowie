@@ -1,11 +1,11 @@
 {
    "name": "@flowie/desktop",
    "productName": "Flowie",
-   "version": "0.18.0",
+   "version": "0.19.0",
    "description": "Flowie Desktop",
    "author": "BSR",
    "private": true,
-   "main": "./dist/main.js",
+   "main": "./dist/entry.js",
    "scripts": {
       "build": "tsc -p tsconfig.json && tsc -p tsconfig.ui.json && node scripts/build-ui.mjs",
       "dev": "pnpm build && electron .",

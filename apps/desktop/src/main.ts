@@ -410,10 +410,14 @@ if (app.requestSingleInstanceLock()) {
       openLink(link);
    });
    app.on('before-quit', (event) => {
-      if (quitting || mayQuit()) quitting = true;
+      if (quitting) return;
+      const answer = mayQuit();
+      if (answer === 'quit') quitting = true;
       else {
          event.preventDefault();
-         cancelRestart();
+         // Stopping the daemon first keeps a pending update restart; staying cancels it.
+         // VI: Đang dừng daemon thì vẫn giữ lần khởi động lại để cập nhật; ở lại thì huỷ.
+         if (answer === 'stay') cancelRestart();
       }
    });
    ipcMain.on('unread', (event, count: unknown, badge: unknown) => {

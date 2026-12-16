@@ -1,0 +1,244 @@
+// The session daemon, after Orca's process host: Flowie started again with --flowie-daemon=<userData>,
+// without a window. It runs the AI Workspace terminals (Ptys) and native chats (Chats), so terminals,
+// the agents in them and chat agents go on while the app is closed, and the app finds them again when
+// it comes back. Each terminal still runs in a process of its own (terminal.js).
+// VI: Daemon phiên, theo process host của Orca: chính Flowie được mở lại với --flowie-daemon=<userData>, không
+// VI: có cửa sổ. Nó chạy terminal (Ptys) và chat native (Chats) của AI Workspace, nên terminal, agent trong đó và
+// VI: agent chat vẫn chạy khi app đã đóng, và app tìm lại được chúng khi mở lại. Mỗi terminal vẫn chạy trong
+// VI: tiến trình riêng (terminal.js).
+//
+// Clients speak NDJSON over a named pipe (Windows) or a Unix socket (macOS), never over the network.
+// The first line must be {"type":"hello","token":…} with the token in daemon.json, a file only the
+// person can read; anything else closes the connection. The pipe's name is random too, so another
+// account on the computer cannot open it first. After that a client calls methods from a fixed list
+// ({"type":"call","id","method","args"} → "result" or "error") and hears every event.
+// VI: Client nói chuyện bằng NDJSON qua named pipe (Windows) hoặc Unix socket (macOS), không bao giờ qua mạng.
+// VI: Dòng đầu tiên phải là {"type":"hello","token":…} với token trong daemon.json, file chỉ người dùng đọc
+// VI: được; gửi gì khác là bị cắt kết nối. Tên pipe cũng ngẫu nhiên, nên tài khoản khác trên máy không thể
+// VI: mở trước. Sau đó client gọi các method trong một danh sách cố định ({"type":"call","id","method","args"}
+// VI: → "result" hoặc "error") và nghe mọi sự kiện.
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { chmodSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type Socket } from 'node:net';
+import { join } from 'node:path';
+import { app } from 'electron';
+import { Chats } from './ai/chat';
+import { Problem } from './ai/git';
+import { Ptys } from './ai/pty';
+
+export const PROTOCOL = 1;
+// Left with nothing running and nobody connected, the daemon waits this long before it ends.
+// VI: Khi không còn gì chạy và không ai kết nối, daemon chờ chừng này rồi mới thoát.
+const LINGER = 5_000;
+
+export type DaemonFile = {
+   pid: number;
+   pipe: string;
+   token: string;
+   version: string;
+   protocol: number;
+};
+export const daemonFile = (home: string) => join(home, 'daemon.json');
+
+// What the daemon runs, as the app needs to know it without asking. VI: Những gì daemon đang chạy, để app biết mà không phải hỏi.
+export type DaemonState = {
+   ptys: { id: string; worktreeId: string; paneKey: string; alive: boolean }[];
+   working: number;
+};
+
+type Client = { socket: Socket; ok: boolean };
+
+export function runDaemon(home: string) {
+   const clients = new Set<Client>();
+   const token = randomBytes(32).toString('hex');
+   const windows = process.platform === 'win32';
+   const pipe = windows
+      ? `\\\\.\\pipe\\flowie-${randomBytes(16).toString('hex')}`
+      : join(home, 'daemon.sock');
+   // Chats run in the folder the app names for each worktree when it opens a chat there.
+   // VI: Chat chạy trong thư mục app cho biết của mỗi worktree khi mở chat ở đó.
+   const folders = new Map<string, string>();
+   let leaving: NodeJS.Timeout | undefined;
+
+   app.disableHardwareAcceleration();
+   app.dock?.hide();
+   // No window is ever opened, so nothing ends the daemon but itself.
+   // VI: Daemon không mở cửa sổ nào, nên chỉ chính nó mới tự kết thúc.
+   app.on('window-all-closed', () => {});
+
+   const write = (client: Client, message: object) => {
+      if (!client.socket.destroyed) client.socket.write(`${JSON.stringify(message)}\n`);
+   };
+   const watchers = () => [...clients].filter(({ ok }) => ok);
+   const everyone = (message: object) => {
+      for (const client of watchers()) write(client, message);
+   };
+   const event = (channel: string, ...values: unknown[]) =>
+      everyone({ type: 'event', channel, values });
+
+   const state = (): DaemonState => ({ ptys: ptys.list(), working: chats.working() });
+   const changed = () => {
+      everyone({ type: 'state', state: state() });
+      stayOrLeave();
+   };
+
+   const ptys = new Ptys(event, changed, () => watchers().length > 0);
+   const chats = new Chats(
+      join(home, 'ai-chats'),
+      (channel, ...values) => {
+         event(channel, ...values);
+         // A chat that starts or ends a turn changes what is running. VI: Chat bắt đầu hay xong lượt làm đổi việc đang chạy.
+         if (channel === 'ai:chat:state') changed();
+      },
+      async (worktreeId) => {
+         const folder = folders.get(worktreeId);
+         if (!folder) throw new Problem('Worktree này đã mất.', 'This worktree is gone.');
+         return folder;
+      }
+   );
+
+   // The methods a client may call, and nothing else. VI: Các method client được gọi, ngoài ra không gì khác.
+   const methods: Record<string, (...args: any[]) => unknown> = {
+      'pty.spawn': (options) => ptys.spawn(options),
+      'pty.write': (id, data) => ptys.write(id, data),
+      'pty.resize': (id, cols, rows) => ptys.resize(id, cols, rows),
+      'pty.read': (id, count) => ptys.read(id, count),
+      'pty.kill': (id) => ptys.kill(id),
+      'pty.killWorktree': (worktreeId) => ptys.killWorktree(worktreeId),
+      'chat.open': (chatId, worktreeId, agent, folder) => {
+         if (typeof worktreeId === 'string' && typeof folder === 'string') {
+            folders.set(worktreeId, folder);
+         }
+         return chats.open(chatId, worktreeId, agent);
+      },
+      'chat.message': (chatId, text) => chats.message(chatId, text),
+      'chat.unqueue': (chatId, id, sendNow) => chats.unqueue(chatId, id, sendNow),
+      'chat.answer': (chatId, approvalId, answer) => chats.answer(chatId, approvalId, answer),
+      'chat.stop': (chatId) => chats.stop(chatId),
+      'chat.configure': (chatId, change) => chats.configure(chatId, change),
+      'chat.forkCommand': (chatId) => chats.forkCommand(chatId),
+      'chat.close': (chatId) => chats.close(chatId),
+      state,
+      'quit': () => void quit(),
+   };
+
+   // Stops every terminal and chat, then ends. VI: Dừng mọi terminal và chat, rồi kết thúc.
+   async function quit() {
+      chats.closeAll();
+      await Promise.all(ptys.list().map(({ id }) => ptys.kill(id)));
+      everyone({ type: 'bye' });
+      for (const client of clients) client.socket.end();
+      leave();
+   }
+
+   async function call(client: Client, message: Record<string, unknown>) {
+      const { id, method, args } = message;
+      const run = typeof method === 'string' ? methods[method] : undefined;
+      if (!run || !Array.isArray(args)) {
+         return write(client, { type: 'error', id, error: { message: 'Unknown method.' } });
+      }
+      try {
+         write(client, { type: 'result', id, value: (await run(...args)) ?? null });
+      } catch (cause) {
+         write(client, {
+            type: 'error',
+            id,
+            error:
+               cause instanceof Problem
+                  ? { vi: cause.vi, en: cause.en, message: cause.en }
+                  : { message: String((cause as Error)?.message ?? cause) },
+         });
+      }
+   }
+
+   function heard(client: Client, message: Record<string, unknown>) {
+      if (!client.ok) {
+         const given = Buffer.from(typeof message.token === 'string' ? message.token : '');
+         const wanted = Buffer.from(token);
+         if (
+            message.type !== 'hello' ||
+            given.length !== wanted.length ||
+            !timingSafeEqual(given, wanted)
+         ) {
+            return client.socket.destroy();
+         }
+         client.ok = true;
+         clearTimeout(leaving);
+         return write(client, {
+            type: 'welcome',
+            version: app.getVersion(),
+            protocol: PROTOCOL,
+            state: state(),
+         });
+      }
+      if (message.type === 'call') void call(client, message);
+   }
+
+   function stayOrLeave() {
+      clearTimeout(leaving);
+      const busy = ptys.list().some(({ alive }) => alive) || chats.working() > 0;
+      if (!busy && !watchers().length) leaving = setTimeout(leave, LINGER);
+   }
+
+   function leave() {
+      chats.closeAll();
+      try {
+         const file = JSON.parse(readFileSync(daemonFile(home), 'utf8')) as DaemonFile;
+         if (file.pid === process.pid) rmSync(daemonFile(home), { force: true });
+      } catch {
+         // Another daemon may have taken its place. VI: Có thể daemon khác đã thế chỗ.
+      }
+      setTimeout(() => app.exit(0), 200);
+   }
+
+   const server = createServer((socket) => {
+      const client: Client = { socket, ok: false };
+      clients.add(client);
+      let rest = '';
+      socket.setEncoding('utf8');
+      socket.on('data', (chunk: string) => {
+         rest += chunk;
+         // A stranger that never ends a line is not let to fill the memory.
+         // VI: Kết nối lạ gửi mãi không xuống dòng thì không được làm đầy bộ nhớ.
+         if ((!client.ok && rest.length > 4096) || rest.length > 64 * 1024 * 1024) {
+            return socket.destroy();
+         }
+         let end: number;
+         while ((end = rest.indexOf('\n')) >= 0) {
+            const line = rest.slice(0, end);
+            rest = rest.slice(end + 1);
+            try {
+               const message = JSON.parse(line);
+               if (message && typeof message === 'object') heard(client, message);
+               else socket.destroy();
+            } catch {
+               socket.destroy();
+            }
+            if (socket.destroyed) return;
+         }
+      });
+      socket.on('error', () => socket.destroy());
+      socket.on('close', () => {
+         clients.delete(client);
+         // With no screen left, what terminals printed counts as read. VI: Không còn màn hình thì output coi như đã đọc.
+         if (!watchers().length) ptys.release();
+         stayOrLeave();
+      });
+   });
+
+   void app.whenReady().then(() => {
+      if (!windows) rmSync(pipe, { force: true });
+      server.listen(pipe, () => {
+         if (!windows) chmodSync(pipe, 0o600);
+         const file: DaemonFile = {
+            pid: process.pid,
+            pipe,
+            token,
+            version: app.getVersion(),
+            protocol: PROTOCOL,
+         };
+         writeFileSync(daemonFile(home), JSON.stringify(file), { mode: 0o600 });
+         stayOrLeave();
+      });
+   });
+}
