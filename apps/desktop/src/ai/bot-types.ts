@@ -1,0 +1,111 @@
+// What bots are, shared by the daemon (bots.ts) and the pane, with nothing that needs Node.
+// VI: Bot là gì, dùng chung cho daemon (bots.ts) và pane, không có gì cần Node.
+import type { Schedule } from './schedule';
+import type { ChatPermissionMode } from './types';
+
+// The agents a bot can run, as in chat.ts. VI: Các agent bot có thể chạy, như trong chat.ts.
+type ChatAgent = 'claude' | 'codex' | 'antigravity';
+
+export type LookEvery = 'every-4h' | 'every-2h' | 'twice-daily' | 'mornings';
+export type BotChatKind = 'home' | 'chat' | 'automation' | 'look' | 'tidy';
+export type BotChat = { chatId: string; title: string; kind: BotChatKind; createdAt: number; ended?: boolean };
+export type Bot = {
+   id: string;
+   name: string;
+   folder: string;
+   agent: ChatAgent;
+   permissionMode?: ChatPermissionMode;
+   project?: string;
+   homeChatId: string;
+   chats: BotChat[];
+   createdAt: number;
+   homeTurns: number;
+   itemsStaleDays: number;
+   look: {
+      on: boolean;
+      every: LookEvery;
+      weekdaysOnly: boolean;
+      focus: string;
+      lastRunAt?: number;
+      running?: string;
+      failures: number;
+   };
+   tidy: { on: boolean; at: string; lastRunAt?: number; checkedAt?: number; running?: string; failures: number; lastError?: string };
+};
+
+export type ItemStatus = 'planned' | 'working' | 'waiting' | 'needs_you' | 'done' | 'canceled';
+export const OPEN_STATUSES: ItemStatus[] = ['planned', 'working', 'waiting', 'needs_you'];
+export type BotItem = {
+   botId: string;
+   number: number;
+   title: string;
+   description?: string;
+   doneMeans?: string;
+   status: ItemStatus;
+   ask?: string;
+   options?: string[];
+   recommended?: number;
+   note?: string;
+   comments: { at: number; by: 'bot' | 'owner'; text: string }[];
+   chatId?: string;
+   createdAt: number;
+   updatedAt: number;
+   closedAt?: number;
+};
+export type Suggestion = {
+   id: string;
+   botId: string;
+   title: string;
+   why: string;
+   ask: string;
+   link?: string;
+   status: 'open' | 'started' | 'dismissed' | 'replaced';
+   runChatId: string;
+   createdAt: number;
+};
+export type AutomationRun = {
+   id: string;
+   at: number;
+   trigger: 'scheduled' | 'manual';
+   chatId?: string;
+   status: 'started' | 'failed' | 'missed';
+   error?: string;
+};
+export type Automation = {
+   id: string;
+   botId: string;
+   name: string;
+   prompt: string;
+   schedule: Schedule;
+   runsIn: 'new' | 'home';
+   enabled: boolean;
+   nextRunAt?: number;
+   lastRunAt?: number;
+   createdAt: number;
+   runs: AutomationRun[];
+};
+
+
+// A bot as the app lists it: its record and what is derived for the sidebar and its Home column.
+// VI: Bot như app liệt kê: bản ghi cùng những gì suy ra cho sidebar và cột Home.
+export type BotView = Bot & {
+   home: string;
+   working: number;
+   waiting: number;
+   needsYou: number;
+   lastText: string;
+   lastActivityAt: number;
+   items: (BotItem & { stale: boolean })[];
+   suggestions: Suggestion[];
+   automations: (Automation & { describe: { vi: string; en: string } })[];
+   lookNextAt?: number;
+   memoryChanges: {
+      id: string;
+      at: number;
+      by: string;
+      added: string[];
+      removed: string[];
+      undoable: boolean;
+   }[];
+};
+export type AutomationView = Automation & { botName: string; describe: { vi: string; en: string } };

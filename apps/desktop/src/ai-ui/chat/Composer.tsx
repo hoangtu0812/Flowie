@@ -19,7 +19,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AgentId, ChatModel, ChatPermissionMode, ChatState, Tab } from '../../ai/types';
 import { api } from '../api';
-import { AGENT_NAMES, newTab, showProblem, useSay } from '../store';
+import { AGENT_NAMES, newTab, showProblem, useApp, useSay } from '../store';
 import { AgentLogo, cn, MenuItem, MenuLabel, Popover } from '../ui';
 
 export const MODES: Record<
@@ -89,6 +89,18 @@ function tokenAt(text: string, caret: number) {
 export function Composer({ chatId, state, tab }: { chatId: string; state: ChatState; tab: Tab }) {
    const say = useSay();
    const [text, setText] = useState('');
+   // A message put in the box from elsewhere, such as a bot's suggestion, unsent.
+   // VI: Tin nhắn được đặt vào ô từ nơi khác, như gợi ý của bot, chưa gửi.
+   const draft = useApp((app) => app.drafts[chatId]);
+   useEffect(() => {
+      if (!draft) return;
+      setText(draft);
+      useApp.setState((app) => {
+         const { [chatId]: _taken, ...rest } = app.drafts;
+         return { drafts: rest };
+      });
+      requestAnimationFrame(() => box.current?.focus());
+   }, [draft]);
    const [caret, setCaret] = useState(0);
    const [menu, setMenu] = useState<'mode' | 'model' | null>(null);
    const [pick, setPick] = useState(0);

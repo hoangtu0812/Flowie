@@ -22,6 +22,8 @@ import { api } from './api';
 import { CreateWorktree } from './CreateWorktree';
 import { Explorer, SourceControl } from './RightPanels';
 import { MobileDialog } from './MobileDialog';
+import { AutomationsPage } from './AutomationsPage';
+import { BotPage, NewBotDialog } from './BotPage';
 import { SettingsPage } from './SettingsPage';
 import { UsageBar } from './UsageBar';
 import { Sidebar } from './Sidebar';
@@ -97,6 +99,8 @@ export function App() {
                ))}
                {view === 'settings' && <SettingsPage />}
                {view === 'activity' && <ActivityPage />}
+               {view === 'bot' && <BotPage />}
+               {view === 'automations' && <AutomationsPage />}
                {view === 'workspace' && !worktree && loaded && <Landing empty={!listings.length} />}
             </main>
             {showWork && rightOpen && <RightSidebar worktreeId={worktree.id} />}
@@ -105,6 +109,7 @@ export function App() {
          <CreateWorktree />
          <RemoveWorktree />
          <MobileDialog />
+         <NewBotDialog />
          <Problem />
       </div>
    );

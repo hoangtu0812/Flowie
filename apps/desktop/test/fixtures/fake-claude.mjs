@@ -49,6 +49,8 @@ const out = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const answers = new Map();
 let initialized = false;
+// What the SDK adds to the system prompt, sent with initialize. VI: Phần SDK thêm vào system prompt, gửi kèm initialize.
+let appended = '';
 let interrupted = false;
 let turns = Promise.resolve();
 
@@ -173,9 +175,41 @@ async function turn(prompt) {
          skills: [],
       });
    }
-   // Orchestration: the coordinator starts two workers with the real `flowie` CLI; a worker reports
-   // done. VI: Điều phối: agent điều phối mở hai worker bằng CLI `flowie` thật; worker báo xong.
-   if (/You are a dispatched worker/.test(prompt)) {
+   // A bot: its first greeting, an item that needs the owner, an automation, Look around and Tidy
+   // memory, each through the real `flowie` CLI. VI: Bot: lời chào đầu, item cần chủ, automation, Look
+   // VI: around và Tidy memory, mỗi việc qua CLI `flowie` thật.
+   if (/you were just created/.test(prompt)) {
+      log(`bot-prompt ${/You are \S+, a bot that runs in Flowie/.test(appended) ? 'appended' : 'missing'}`);
+      await say('Hi! What should I start on?');
+   } else if (/^track the deploy/.test(prompt)) {
+      flowie('bot', 'item', 'add', '--title', 'Deploy dev to 90.53', '--done-means', 'Dev runs on 90.53');
+      flowie('bot', 'item', 'set', '1', '--status', 'needs-you', '--ask', 'Deploy now?', '--option', 'Yes', '--option', 'Later', '--recommended', '1');
+      await say('Tracked as #1.');
+   } else if (/your owner answered item #1/.test(prompt)) {
+      const answer = /<<<\n([\s\S]*?)\n>>>/.exec(prompt)?.[1] ?? '';
+      await say(`Thanks, got "${answer}".`);
+   } else if (/^schedule the report/.test(prompt)) {
+      const made = JSON.parse(flowie('automations', 'create', '--name', 'Morning report', '--prompt', 'Write the morning report', '--every', 'daily', '--time', '09:00', '--json'));
+      await say(`Scheduled ${made.id}.`);
+   } else if (/^Write the morning report/.test(prompt)) {
+      await say('Report written.');
+   } else if (/^Look around:/.test(prompt)) {
+      flowie('bot', 'suggest', '--title', 'Review PR #12', '--why', 'It waits on you since Monday.', '--ask', 'Review PR #12 with me');
+      flowie('bot', 'suggest', '--title', 'Update DTD-1553', '--why', 'Its status is old.', '--ask', 'Update DTD-1553 on Flowie');
+      const read = await useTool('Bash', { command: 'git status' });
+      const push = await useTool('Bash', { command: 'git push origin main' });
+      const sneak = await useTool('Bash', { command: 'git status && rm -rf .' });
+      log(`look ${read.behavior} ${push.behavior} ${push.message ?? ''} ${sneak.behavior}`);
+      await say('[quiet]');
+   } else if (/^Tidy-up:/.test(prompt)) {
+      const now = new Date();
+      const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      const current = /## Current MEMORY\.md\n([\s\S]*?)\n\n## Your chats/.exec(prompt)?.[1] ?? '';
+      const head = current.split('\n').filter((line) => !line.startsWith('- '));
+      const facts = current.split('\n').filter((line) => line.startsWith('- '));
+      const next = [...head, `- ${day} Owner deploys dev to 90.53 before testing`, ...facts].join('\n');
+      await say(`BEGIN MEMORY.md\n${next}\nEND MEMORY.md\nBEGIN memory/deploys.md\n- ${day} Dev server is 192.168.90.53\nEND memory/deploys.md`);
+   } else if (/You are a dispatched worker/.test(prompt)) {
       const out = flowie('worker', 'done', '--summary', 'API part done on its branch.');
       await say(`Worker finished. ${out.trim()}`);
    } else if (/orchestrate/i.test(prompt)) {
@@ -270,6 +304,7 @@ for await (const line of createInterface({ input: process.stdin })) {
    if (message.type === 'control_request') {
       const { subtype } = message.request;
       if (subtype === 'initialize') {
+         appended = message.request.appendSystemPrompt ?? '';
          reply(message.request_id, {
             commands: [{ name: 'review', description: 'Review the changes', argumentHint: '' }],
             agents: [],

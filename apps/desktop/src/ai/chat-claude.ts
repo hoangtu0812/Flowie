@@ -123,6 +123,10 @@ export class ClaudeEngine implements Engine {
       delete env.ELECTRON_RUN_AS_NODE;
       const inbox = new Inbox();
       const { session, state } = room;
+      const rules = room.rules();
+      const append = [env.FLOWIE_ORCHESTRATION === '1' ? ORCHESTRATION_HINT : '', rules.append ?? '']
+         .filter(Boolean)
+         .join('\n\n');
       session.id ??= randomUUID();
       this.inbox = inbox;
       this.stderr = '';
@@ -137,13 +141,12 @@ export class ClaudeEngine implements Engine {
             includePartialMessages: true,
             // The orchestration hint joins Claude Code's own prompt when Flowie allows workers.
             // VI: Gợi ý điều phối được nối vào prompt của Claude Code khi Flowie cho phép worker.
-            systemPrompt: {
-               type: 'preset',
-               preset: 'claude_code',
-               ...(env.FLOWIE_ORCHESTRATION === '1' ? { append: ORCHESTRATION_HINT } : {}),
-            },
-            settingSources: ['user', 'project', 'local'],
-            permissionMode: state.permissionMode,
+            systemPrompt: { type: 'preset', preset: 'claude_code', ...(append ? { append } : {}) },
+            // A run whose requests Flowie decides ignores the person's allow rules, which would pass it by.
+            // VI: Lượt chạy do Flowie quyết định yêu cầu thì bỏ qua quy tắc allow của người dùng, vốn sẽ vượt qua nó.
+            settingSources: rules.ownSettingsOnly ? [] : ['user', 'project', 'local'],
+            ...(rules.noTools ? { tools: [] } : {}),
+            permissionMode: rules.permissionMode ?? state.permissionMode,
             // Lets the person switch to Full access later; the mode itself stays theirs to choose.
             // VI: Cho phép người dùng chuyển sang Full access sau; chế độ vẫn do họ chọn.
             allowDangerouslySkipPermissions: true,

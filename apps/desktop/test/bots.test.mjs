@@ -1,0 +1,282 @@
+// Bots end to end with the fake Claude Code, which drives the real `flowie` CLI: a bot made from the
+// sidebar greets its owner in its Home Chat with its folder written; an item set to Needs you shows in
+// the bot's Home column and in Activity, and the owner's answer reaches the bot; an automation made by
+// the bot runs from the Automations page and on its schedule; Look around fills Suggestions while every
+// command that writes is refused, and Start puts the suggestion in the Home Chat's box; Tidy memory
+// writes a checked MEMORY.md that Undo puts back.
+// VI: Bot từ đầu tới cuối với Claude Code giả, vốn chạy CLI `flowie` thật: bot tạo từ sidebar chào chủ trong
+// VI: Home Chat và thư mục của nó được ghi; item đặt Needs you hiện ở cột Home của bot và trong Activity, câu trả
+// VI: lời của chủ tới được bot; automation do bot tạo chạy từ trang Automations và theo lịch; Look around điền
+// VI: Suggestions trong khi mọi lệnh ghi bị từ chối, và Start đặt gợi ý vào ô nhập của Home Chat; Tidy memory
+// VI: ghi MEMORY.md đã kiểm, và Undo trả lại như cũ.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync } from 'node:fs';
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { _electron } from '@playwright/test';
+import { createRequire } from 'node:module';
+import { connect as pipeConnect } from 'node:net';
+import { stopDaemon } from './stop-daemon.mjs';
+
+const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
+const PORT = 20000 + Math.floor(Math.random() * 30000);
+const FAKE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
+const server = createServer((_request, response) => {
+   response.setHeader('Content-Type', 'text/html; charset=utf-8');
+   response.end('<title>Flowie</title><p>Flowie</p>');
+});
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
+let FLOWIE, home, profile, bin, folder, app, pane, running;
+
+async function until(what, read) {
+   for (let turn = 0; turn < 200; turn += 1) {
+      if (await read()) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+   }
+   throw new Error(`not seen: ${what}`);
+}
+
+async function launch() {
+   app = await _electron.launch({
+      args: [APP, `--user-data-dir=${profile}`],
+      env: {
+         ...process.env,
+         FLOWIE_DESKTOP_URL: FLOWIE,
+         FLOWIE_CLAUDE_PATH: FAKE,
+         FAKE_CLAUDE_LOG: join(home, 'fake.log'),
+         FLOWIE_MOBILE_PORT: String(PORT),
+         FLOWIE_BOTS_DIR: join(home, 'bots'),
+         FLOWIE_BOT_TICK_MS: '1000',
+         // `claude --version` finds the stand-in first. VI: `claude --version` gặp bản giả trước.
+         PATH: `${bin}${delimiter}${process.env.PATH}`,
+      },
+   });
+   running = app.process();
+   const page = await app.firstWindow();
+   await page.waitForFunction(() => document.title === 'Flowie');
+   await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('workspace').click());
+   await until('the pane', () => app.windows().some((window) => window.url().endsWith('ai.html')));
+   pane = app.windows().find((window) => window.url().endsWith('ai.html'));
+   await pane.waitForLoadState('domcontentloaded');
+   pane.on('pageerror', (error) => console.log('[pane error]', error.message));
+   await app.evaluate(({ webContents }) => {
+      const view = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
+      view.send('app:theme', { scheme: 'dark', lang: 'en' });
+   });
+}
+
+async function quit() {
+   // "Stop all and quit": these tests want every session to end with the app.
+   // VI: "Dừng hết và thoát": các test này muốn mọi phiên kết thúc cùng app.
+   await app.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 1));
+   const ended = once(running, 'exit');
+   await app.evaluate(({ app: electron }) => void setTimeout(() => electron.quit()));
+   await ended;
+}
+
+const chat = () => pane.locator('[data-chat]').first();
+const input = () => pane.locator('[data-chat-input]').first();
+async function send(text) {
+   await input().fill(text);
+   await input().press('Enter');
+}
+
+before(async () => {
+   server.listen(0, '127.0.0.1');
+   await once(server, 'listening');
+   FLOWIE = `http://127.0.0.1:${server.address().port}/flowie`;
+   home = await realpath(await mkdtemp(join(tmpdir(), 'flowie-bots-')));
+   bin = join(home, 'bin');
+   await mkdir(bin);
+   if (process.platform === 'win32') {
+      await writeFile(join(bin, 'claude.cmd'), `@node "${FAKE}" %*\r\n`);
+   } else {
+      await writeFile(join(bin, 'claude'), `#!/bin/sh\nexec node "${FAKE}" "$@"\n`);
+      await chmod(join(bin, 'claude'), 0o755);
+   }
+   const origin = join(home, 'origin');
+   await mkdir(origin);
+   git(origin, 'init', '-q', '-b', 'main');
+   git(
+      origin,
+      '-c',
+      'user.name=T',
+      '-c',
+      'user.email=t@e.com',
+      'commit',
+      '-q',
+      '--allow-empty',
+      '-m',
+      'first'
+   );
+   const repository = join(home, 'acme-web');
+   git(home, 'clone', '-q', origin, repository);
+   git(repository, 'config', 'user.name', 'Tu Pham');
+   profile = join(home, 'profile');
+   await mkdir(profile);
+   await writeFile(
+      join(profile, 'ai-workspace.json'),
+      JSON.stringify({
+         schemaVersion: 1,
+         repos: [
+            {
+               id: 'acme',
+               path: repository.replaceAll('\\', '/'),
+               displayName: 'acme-web',
+               badgeColor: '#3b82f6',
+               addedAt: 1,
+               kind: 'git',
+            },
+         ],
+         settings: { workspaceDir: join(home, 'workspaces') },
+      })
+   );
+   folder = join(home, 'workspaces', 'acme-web', 'Say-hello');
+});
+
+after(async () => {
+   stopDaemon(profile);
+   // On Windows a killed Electron leaves its agents running and holding the folder; the tree goes too.
+   // VI: Trên Windows, Electron bị kill để lại agent đang chạy giữ thư mục; dừng cả cây tiến trình.
+   if (process.platform === 'win32' && running?.pid && running.exitCode === null) {
+      try {
+         execFileSync('taskkill', ['/PID', String(running.pid), '/T', '/F'], { stdio: 'ignore' });
+      } catch {}
+   }
+   running?.kill('SIGKILL');
+   server.closeAllConnections();
+   server.close();
+   await new Promise((resolve) => setTimeout(resolve, 500));
+   await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+
+// Calls the daemon as the app does, to turn mobile on and make pairing codes.
+// VI: Gọi daemon như app, để bật mobile và tạo mã ghép đôi.
+async function daemonCall(method, ...args) {
+   const { pipe, token } = JSON.parse(await readFile(join(profile, 'daemon.json'), 'utf8'));
+   return new Promise((resolve, reject) => {
+      const socket = pipeConnect(pipe);
+      let rest = '';
+      socket.setEncoding('utf8');
+      socket.on('connect', () => socket.write(`${JSON.stringify({ type: 'hello', token, role: 'app' })}\n`));
+      socket.on('data', (chunk) => {
+         rest += chunk;
+         for (let end; (end = rest.indexOf('\n')) >= 0; ) {
+            const message = JSON.parse(rest.slice(0, end));
+            rest = rest.slice(end + 1);
+            if (message.type === 'welcome') socket.write(`${JSON.stringify({ type: 'call', id: 1, method, args })}\n`);
+            else if (message.type === 'result') (socket.destroy(), resolve(message.value));
+            else if (message.type === 'error') (socket.destroy(), reject(new Error(message.error.message)));
+         }
+      });
+   });
+}
+
+
+const botHome = () => join(home, 'bots', 'nunu');
+const homeColumn = () => pane.locator('[data-bot-home]');
+const shownChat = () => pane.locator('[data-chat]:visible').first();
+const today = () => {
+   const now = new Date();
+   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+};
+
+test('a bot made from the sidebar greets its owner in its Home Chat, with its folder written', async () => {
+   await launch();
+   await pane.getByText('acme-web', { exact: true }).first().waitFor();
+   await pane.locator('[data-bots] button[aria-label="New bot"]').click();
+   await pane.getByPlaceholder('Name, e.g. Nunu').fill('Nunu');
+   await pane.getByPlaceholder('What the bot is for (optional)').fill('Keeps the dev server and its tasks in order.');
+   await pane.getByRole('button', { name: 'Create bot' }).click();
+   await pane.locator('[data-bot="Nunu"]').waitFor();
+   await shownChat().getByText('Hi! What should I start on?').waitFor();
+   assert.match(await readFile(join(botHome(), 'SOUL.md'), 'utf8'), /Keeps the dev server/);
+   assert.match(await readFile(join(botHome(), 'MEMORY.md'), 'utf8'), /^# Memory/);
+   assert.match(await readFile(join(botHome(), 'AGENTS.md'), 'utf8'), /You are Nunu, a bot that runs in Flowie/);
+   assert.equal(await readFile(join(botHome(), 'CLAUDE.md'), 'utf8'), '@AGENTS.md\n');
+   assert.match(await readFile(join(home, 'fake.log'), 'utf8'), /bot-prompt appended/);
+   await pane.locator('[data-bot-row="Nunu"]').getByText(/Hi! What should I start on\?/).waitFor();
+   await homeColumn().getByText('Nothing needs you').waitFor();
+});
+
+test('an item the bot sets to Needs you shows in its Home column and Activity, and the answer reaches it', async () => {
+   await send('track the deploy');
+   await shownChat().getByText('Tracked as #1.').waitFor();
+   const card = homeColumn().locator('[data-needs-you="1"]');
+   await card.getByText('Deploy now?').waitFor();
+   await pane.locator('[data-bot-row="Nunu"]').getByText(/1 needs you/).waitFor();
+   await pane.getByRole('button', { name: /^Activity/ }).click();
+   await pane.getByText('Nunu · Waiting for your answer').waitFor();
+   await pane.getByText('Nunu · Waiting for your answer').click();
+   await pane.locator('[data-bot="Nunu"]').waitFor();
+   await homeColumn().locator('[data-needs-you="1"]').getByRole('button', { name: 'Yes' }).click();
+   await shownChat().getByText('Thanks, got "Yes".').waitFor();
+   await homeColumn().locator('[data-item="1"]').getByText('In progress').waitFor();
+});
+
+test('an automation the bot made runs from the Automations page and on its schedule', async () => {
+   await send('schedule the report');
+   await shownChat().getByText(/Scheduled \w+\./).waitFor();
+   await homeColumn().locator('[data-automation="Morning report"]').waitFor();
+   await pane.getByRole('button', { name: 'Automations' }).click();
+   const row = pane.locator('[data-automation-row="Morning report"]');
+   await row.getByText(/Daily at 09:00/).waitFor();
+   await row.getByRole('button', { name: 'Run now' }).click();
+   await pane.locator('[data-bot-chat="Morning report"]').waitFor();
+   await shownChat().getByText('Report written.').waitFor();
+   // A one-time automation runs by itself on the bots' clock. VI: Automation một lần tự chạy theo đồng hồ của bot.
+   const bots = await daemonCall('bots.list');
+   await daemonCall('automations.create', bots[0].id, {
+      name: 'Reminder',
+      prompt: 'Write the morning report again',
+      schedule: { kind: 'once', at: Date.now() + 1500 },
+   });
+   await until('the scheduled run', async () =>
+      (await daemonCall('bots.list'))[0].chats.some(({ title }) => title === 'Reminder')
+   );
+   await until('the one-time automation is gone', async () =>
+      !(await daemonCall('automations.list')).some(({ name }) => name === 'Reminder')
+   );
+});
+
+test('Look around suggests while every command that writes is refused; Start fills the Home Chat box', async () => {
+   await pane.locator('[data-bot-row="Nunu"]').click();
+   await homeColumn().locator('[data-automation="look"]').getByText(/Look now/).click();
+   await homeColumn().locator('[data-suggestion="Review PR #12"]').waitFor();
+   await until('the look ended', async () => !(await daemonCall('bots.list'))[0].look.running);
+   const log = await readFile(join(home, 'fake.log'), 'utf8');
+   assert.match(log, /look allow deny Looking around can only read\. Suggest this as a next step instead\. deny/);
+   // The run ignored the person's allow rules. VI: Lượt chạy bỏ qua quy tắc allow của người dùng.
+   assert.match(log, /"--setting-sources(=|",")"/);
+   await homeColumn()
+      .locator('[data-suggestion="Update DTD-1553"]')
+      .getByRole('button', { name: 'Dismiss' })
+      .click();
+   await until('dismissed', async () => !(await homeColumn().locator('[data-suggestion="Update DTD-1553"]').count()));
+   await homeColumn()
+      .locator('[data-suggestion="Review PR #12"]')
+      .getByRole('button', { name: 'Start' })
+      .click();
+   await until('the draft', async () => (await input().inputValue()) === 'Review PR #12 with me');
+});
+
+test('Tidy memory writes a checked MEMORY.md and a topic file, and Undo puts it back', async () => {
+   await homeColumn().getByRole('button', { name: 'Settings' }).click();
+   await pane.getByRole('button', { name: 'Tidy now' }).click();
+   const line = `- ${today()} Owner deploys dev to 90.53 before testing`;
+   await until('the tidy-up', async () => (await readFile(join(botHome(), 'MEMORY.md'), 'utf8')).includes(line));
+   assert.match(await readFile(join(botHome(), 'memory', 'deploys.md'), 'utf8'), /192\.168\.90\.53/);
+   const changes = pane.locator('[data-memory-changes]');
+   await changes.getByText(`+ ${line}`).waitFor();
+   await changes.getByRole('button', { name: 'Undo' }).first().click();
+   await until('undone', async () => !(await readFile(join(botHome(), 'MEMORY.md'), 'utf8')).includes(line));
+   assert.match(await readFile(join(botHome(), 'memory', 'archive.md'), 'utf8'), /Owner deploys dev/);
+   await pane.keyboard.press('Escape');
+   await quit();
+});

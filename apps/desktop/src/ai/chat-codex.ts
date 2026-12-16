@@ -164,7 +164,7 @@ export class CodexEngine implements Engine {
       }));
       const { state } = this.room;
       const connection = this.connection!;
-      const policy = codexPolicy(state.permissionMode, this.cwd);
+      const policy = codexPolicy(this.room.rules().permissionMode ?? state.permissionMode, this.cwd);
       const model = state.model !== 'default' ? state.model : this.threadModel;
       const efforts = state.models.find(
          ({ value }) => value === (state.model === 'default' ? this.threadModel : state.model)
@@ -232,12 +232,17 @@ export class CodexEngine implements Engine {
             () => {}
          );
          const { session, state } = room;
-         const policy = codexPolicy(state.permissionMode, cwd);
+         const rules = room.rules();
+         const policy = codexPolicy(rules.permissionMode ?? state.permissionMode, cwd);
+         const developerInstructions = [
+            room.env().FLOWIE_ORCHESTRATION === '1' ? ORCHESTRATION_HINT : '',
+            rules.append ?? '',
+         ]
+            .filter(Boolean)
+            .join('\n\n');
          const settings = {
             cwd,
-            ...(room.env().FLOWIE_ORCHESTRATION === '1'
-               ? { developerInstructions: ORCHESTRATION_HINT }
-               : {}),
+            ...(developerInstructions ? { developerInstructions } : {}),
             approvalPolicy: policy.approvalPolicy,
             sandbox: policy.sandbox,
             ...(state.model !== 'default' ? { model: state.model } : {}),

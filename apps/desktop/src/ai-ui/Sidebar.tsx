@@ -29,6 +29,8 @@ import { api } from './api';
 import { needsYou, useInbox } from './inbox';
 import { refresh, selectWorktree, showProblem, useApp, useSay } from './store';
 import { cleanTitle } from './TerminalPane';
+import { BotTile } from './BotPage';
+import { showBot, useBots } from './bot-store';
 import {
    AgentLogo,
    Button,
@@ -51,7 +53,8 @@ export function Sidebar() {
    const unread = useInbox((state) => state.results.filter(({ read }) => !read).length);
    // The count Orca puts on Activity: what waits on you plus results not yet seen.
    // VI: Số Orca đặt trên Activity: việc đang chờ bạn cộng kết quả chưa xem.
-   const needs = Object.values(statuses).filter(needsYou).length + unread;
+   const botNeeds = useBots((state) => state.bots.reduce((sum, bot) => sum + bot.needsYou, 0));
+   const needs = Object.values(statuses).filter(needsYou).length + unread + botNeeds;
    const addProject = async () => {
       try {
          if (await api.repos.pick()) await refresh();
@@ -105,13 +108,15 @@ export function Sidebar() {
             <NavRow icon={<Smartphone />} onClick={() => useApp.setState({ mobileOpen: true })}>
                <span className="flex-1">Mobile</span>
             </NavRow>
-            <NavRow icon={<CalendarClock />} disabled>
+            <NavRow
+               icon={<CalendarClock />}
+               active={view === 'automations'}
+               onClick={() => useApp.setState({ view: 'automations' })}
+            >
                <span className="flex-1">Automations</span>
-               <span className="text-2xs text-muted-foreground">
-                  {say({ vi: 'sắp có', en: 'soon' })}
-               </span>
             </NavRow>
          </nav>
+         <Bots />
          <div className="mt-2.5 mr-2 ml-2 flex h-7 items-center pl-2.5 text-xs text-muted-foreground">
             <span className="flex-1">Projects</span>
             <IconButton
@@ -167,6 +172,56 @@ export function Sidebar() {
             </IconButton>
          </div>
       </aside>
+   );
+}
+
+// Bots, after prototype v3: each bot's tile, name, a line of what it is doing and when it last spoke.
+// VI: Bots, theo prototype v3: ô chữ của mỗi bot, tên, một dòng việc nó đang làm và lần cuối nó nói.
+function Bots() {
+   const say = useSay();
+   const bots = useBots((state) => state.bots);
+   const view = useApp((state) => state.view);
+   const shown = useApp((state) => state.botId);
+   return (
+      <div className="px-2" data-bots>
+         <div className="mt-2.5 flex h-7 items-center pl-2.5 text-xs text-muted-foreground">
+            <span className="flex-1">Bots</span>
+            <IconButton label={say({ vi: 'Bot mới', en: 'New bot' })} onClick={() => useApp.setState({ newBotOpen: true })}>
+               <Plus />
+            </IconButton>
+         </div>
+         {bots.map((bot) => {
+            const line = [
+               bot.needsYou ? `${bot.needsYou} needs you` : '',
+               bot.working ? `${bot.working} working` : '',
+            ]
+               .filter(Boolean)
+               .join(' · ');
+            return (
+               <button
+                  key={bot.id}
+                  type="button"
+                  data-bot-row={bot.name}
+                  onClick={() => showBot(bot.id)}
+                  className={cn(
+                     'flex w-full items-start gap-2 rounded-md px-2.5 py-1.5 text-left',
+                     view === 'bot' && shown === bot.id ? 'bg-foreground/9' : 'hover:bg-foreground/6'
+                  )}
+               >
+                  <BotTile name={bot.name} size="size-5" />
+                  <span className="flex min-w-0 flex-1 flex-col">
+                     <span className="flex items-center gap-2">
+                        <span className="min-w-0 flex-1 truncate font-medium">{bot.name}</span>
+                        <span className="text-2xs text-muted-foreground">{shortTimeAgo(bot.lastActivityAt)}</span>
+                     </span>
+                     <span className={cn('truncate text-xs', bot.needsYou ? 'text-agent-question' : 'text-muted-foreground')}>
+                        {[line, bot.lastText].filter(Boolean).join(' · ') || say({ vi: 'Chưa có gì', en: 'Nothing yet' })}
+                     </span>
+                  </span>
+               </button>
+            );
+         })}
+      </div>
    );
 }
 

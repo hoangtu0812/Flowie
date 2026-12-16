@@ -253,7 +253,7 @@ export function terminalsOf(daemon: Daemon) {
 
 export function chatsOf(daemon: Daemon) {
    return {
-      open: (chatId: string, worktreeId: string, agent: AgentId, folder: string) =>
+      open: (chatId: string, worktreeId: string, agent: AgentId, folder?: string) =>
          daemon.call<ChatSnapshot>('chat.open', chatId, worktreeId, agent, folder),
       message: (chatId: string, text: string) => daemon.call('chat.message', chatId, text),
       unqueue: (chatId: string, id: string, sendNow: boolean) =>
@@ -285,3 +285,33 @@ export function mobileOf(daemon: Daemon) {
 }
 
 export type PaneMobile = ReturnType<typeof mobileOf>;
+
+// The bot and automation methods the pane may call. VI: Các method bot và automation pane được gọi.
+export const BOT_METHODS = new Set([
+   'bots.list',
+   'bots.create',
+   'bots.update',
+   'bots.remove',
+   'bots.newChat',
+   'bots.closeChat',
+   'bots.answer',
+   'bots.startSuggestion',
+   'bots.dismissSuggestion',
+   'bots.lookNow',
+   'bots.tidyNow',
+   'bots.undoMemory',
+   'automations.list',
+   'automations.create',
+   'automations.update',
+   'automations.remove',
+   'automations.run',
+]);
+export function botsOf(daemon: Daemon) {
+   return {
+      call: (method: string, args: unknown[]) => {
+         if (!BOT_METHODS.has(method)) return Promise.reject(new Error('Unknown method.'));
+         return daemon.call(method, ...args);
+      },
+   };
+}
+export type PaneBots = ReturnType<typeof botsOf>;

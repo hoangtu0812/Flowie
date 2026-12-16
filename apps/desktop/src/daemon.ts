@@ -29,6 +29,8 @@ import { Ptys } from './ai/pty';
 import type { AgentId, Settings, Tab } from './ai/types';
 import type { OverviewTab, OverviewWorktree } from './mobile/protocol';
 import { MobileServer } from './mobile/server';
+import { Bots } from './ai/bots';
+import type { ChatRecord } from './ai/types';
 
 export const PROTOCOL = 1;
 // Left with nothing running and nobody connected, the daemon waits this long before it ends.
@@ -148,15 +150,20 @@ export function runDaemon(home: string) {
       (channel, ...values) => {
          event(channel, ...values);
          // A chat that starts or ends a turn changes what is running. VI: Chat bắt đầu hay xong lượt làm đổi việc đang chạy.
-         if (channel === 'ai:chat:state') changed();
+         if (channel === 'ai:chat:state') {
+            changed();
+            turnWatch(String(values[0]), (values[1] as { status?: string })?.status);
+         }
       },
       async (worktreeId) => {
-         const folder = folders.get(worktreeId);
+         // A bot's chats run in its home folder. VI: Chat của bot chạy trong thư mục nhà của nó.
+         const folder = folders.get(worktreeId) ?? bots?.folderOf(worktreeId);
          if (!folder) throw new Problem('Worktree này đã mất.', 'This worktree is gone.');
          return folder;
       },
       ({ chatId, worktreeId }) =>
-         flowieEnv({ FLOWIE_CHAT_ID: chatId, FLOWIE_WORKTREE_ID: worktreeId })
+         flowieEnv({ FLOWIE_CHAT_ID: chatId, FLOWIE_WORKTREE_ID: worktreeId }),
+      (state) => bots?.rulesOf(state) ?? {}
    );
 
    // Asks the app, which owns the worktrees. VI: Hỏi app, nơi quản lý worktree.
@@ -180,6 +187,74 @@ export function runDaemon(home: string) {
       folders.set(worktreeId, folder);
       chats.open(chatId, worktreeId, agent);
    };
+   // Who waits for a chat's turn to end, and whether the chat was busy since. VI: Ai chờ lượt của chat kết thúc, và chat đã bận chưa.
+   const busySince = new Set<string>();
+   const turnWaiters = new Map<string, (() => void)[]>();
+   function turnWatch(chatId: string, status?: string) {
+      if (status && status !== 'idle' && status !== 'failed') {
+         busySince.add(chatId);
+         return;
+      }
+      if (!busySince.delete(chatId)) return;
+      bots?.turnEnded(chatId);
+      for (const done of turnWaiters.get(chatId) ?? []) done();
+      turnWaiters.delete(chatId);
+   }
+   const lastReply = (records: ChatRecord[]) => {
+      let start = records.length;
+      while (start > 0 && !['user', 'bot', 'orchestration'].includes(records[start - 1].kind)) start -= 1;
+      const after = records.slice(start);
+      const turn = after.filter((record) => record.kind === 'turn').at(-1);
+      return {
+         reply: after
+            .filter((record) => record.kind === 'text' && !record.parent)
+            .map((record) => (record.kind === 'text' ? record.text : ''))
+            .join('\n'),
+         failed: turn?.kind === 'turn' ? turn.isError : false,
+         error: turn?.kind === 'turn' ? turn.error : undefined,
+      };
+   };
+   // What was said in a chat after a time, as plain lines. VI: Những gì đã nói trong chat sau một thời điểm, thành dòng chữ.
+   const transcript = (chatId: string, since: number) => {
+      let at = 0;
+      let last = 0;
+      const lines: string[] = [];
+      for (const record of chats.recordsOf(chatId)) {
+         if ('at' in record && typeof record.at === 'number') at = record.at;
+         if (at <= since) continue;
+         if (record.kind === 'user') lines.push(`You: ${record.text}`);
+         else if (record.kind === 'text' && !record.parent && record.text.trim() !== '[quiet]') {
+            lines.push(`Bot: ${record.text}`);
+         } else continue;
+         last = Math.max(last, at);
+      }
+      return { text: lines.join('\n'), last };
+   };
+   const bots: Bots = new Bots(join(home, 'bots.json'), {
+      openChat: (chatId, worktreeId, agent) => void chats.open(chatId, worktreeId, agent),
+      message: (chatId, text) => chats.message(chatId, text),
+      notify: (chatId, card, text) => chats.notify(chatId, card, text),
+      waitTurn: (chatId, ms) =>
+         new Promise((resolve) => {
+            const finish = () => {
+               clearTimeout(timer);
+               resolve(lastReply(chats.recordsOf(chatId)));
+            };
+            const timer = setTimeout(() => {
+               void chats.stop(chatId).catch(() => {});
+               resolve({ reply: '', failed: true, error: 'The run took too long.' });
+            }, ms);
+            turnWaiters.set(chatId, [...(turnWaiters.get(chatId) ?? []), finish]);
+         }),
+      stateOf: (chatId) => chats.stateOf(chatId),
+      transcript,
+      closeChat: (chatId) => chats.close(chatId),
+      emit: event,
+      orchestration: () => orchestrationSettings().enabled,
+   });
+   // The bots' clock. VI: Đồng hồ của bot.
+   setInterval(() => void bots.tick(), Number(process.env.FLOWIE_BOT_TICK_MS) || 30_000).unref();
+
    const orchestration = new Orchestration(join(home, 'orchestration.json'), {
       openChat,
       message: (chatId, text) => chats.message(chatId, text),
@@ -220,11 +295,32 @@ export function runDaemon(home: string) {
       'chat.forkCommand': (chatId) => chats.forkCommand(chatId),
       'chat.close': (chatId) => chats.close(chatId),
       'orch.run': (command, options, caller) => {
+         // `flowie bot …` and `flowie automations …` belong to the bots. VI: `flowie bot …` và `flowie automations …` thuộc về bot.
+         if (/^(bot|automations)\./.test(String(command))) {
+            return bots.run(String(command), options ?? {}, caller?.chatId);
+         }
          // `flowie pair devices|revoke` manage the phones. VI: `flowie pair devices|revoke` quản lý điện thoại.
          if (command === 'pair.devices') return mobile!.status().devices;
          if (command === 'pair.revoke') return mobile!.revoke(String(options?.id ?? '')).devices;
          return orchestration.run(String(command), options ?? {}, caller ?? {});
       },
+      'bots.list': () => bots.list(),
+      'bots.create': (options) => bots.create(options ?? {}),
+      'bots.update': (botId, change) => bots.update(String(botId), change ?? {}),
+      'bots.remove': (botId) => bots.remove(String(botId)),
+      'bots.newChat': (botId, title) => bots.newChat(String(botId), 'chat', String(title ?? 'Chat')),
+      'bots.closeChat': (botId, chatId) => bots.closeChat(String(botId), String(chatId)),
+      'bots.answer': (botId, number, text) => bots.answer(String(botId), Number(number), String(text ?? '')),
+      'bots.startSuggestion': (id) => bots.startSuggestion(String(id)),
+      'bots.dismissSuggestion': (id) => bots.dismissSuggestion(String(id)),
+      'bots.lookNow': (botId) => bots.lookNow(String(botId)),
+      'bots.tidyNow': (botId) => bots.tidyNow(String(botId)),
+      'bots.undoMemory': (botId, changeId) => bots.undoMemory(String(botId), String(changeId)),
+      'automations.list': () => bots.allAutomations(),
+      'automations.create': (botId, options) => bots.createAutomation(String(botId), options ?? {}),
+      'automations.update': (id, change) => bots.updateAutomation(String(id), change ?? {}),
+      'automations.remove': (id) => bots.removeAutomation(String(id)),
+      'automations.run': (id) => bots.runAutomation(String(id)),
       'mobile.status': () => mobile!.status(),
       'mobile.enable': (on) => mobile!.enable(on === true),
       'mobile.offer': (tailscale, lifetime) =>
@@ -376,13 +472,15 @@ export function runDaemon(home: string) {
 
    function stayOrLeave() {
       clearTimeout(leaving);
-      // With mobile on, the daemon stays for the phone. VI: Bật mobile thì daemon ở lại cho điện thoại.
-      if (mobile?.status().enabled) return;
+      // With mobile on, the daemon stays for the phone; with anything scheduled, for the bots.
+      // VI: Bật mobile thì daemon ở lại cho điện thoại; có gì hẹn giờ thì ở lại cho bot.
+      if (mobile?.status().enabled || bots.scheduled()) return;
       const busy = ptys.list().some(({ alive }) => alive) || chats.working() > 0;
       if (!busy && !watchers().length) leaving = setTimeout(leave, LINGER);
    }
 
    function leave() {
+      bots.flush();
       mobile?.close();
       chats.closeAll();
       try {

@@ -61,6 +61,22 @@ export type ChatChange = {
    agent?: AgentId;
 };
 
+// What a chat's owner adds to how it runs, as a bot does (bots.ts): words joined to the agent's system
+// prompt, a decision on each permission request made without the person, the person's own allow rules left
+// out so nothing passes the decision, and a run with no tools at all.
+// VI: Những gì chủ của chat thêm vào cách nó chạy, như bot (bots.ts): lời nối vào system prompt của agent, quyết
+// VI: định cho mỗi yêu cầu cấp quyền mà không cần người dùng, bỏ quy tắc allow riêng của người dùng để không gì
+// VI: vượt qua quyết định đó, và lượt chạy không có tool nào.
+export type ChatRules = {
+   append?: string;
+   // true allows, a string refuses with that reason, undefined asks the person.
+   // VI: true là cho phép, chuỗi là từ chối với lý do đó, undefined là hỏi người dùng.
+   guard?: (toolName: string, input: Record<string, unknown>) => true | string | undefined;
+   ownSettingsOnly?: boolean;
+   noTools?: boolean;
+   permissionMode?: ChatPermissionMode;
+};
+
 export type TurnEnd = { ms: number; isError: boolean; error?: string; costUsd?: number };
 
 // What an engine may do to its chat. VI: Những gì một engine được làm với chat của nó.
@@ -73,6 +89,7 @@ export interface Room {
    cwd(): Promise<string>;
    // Variables the agent's process gets, such as the Flowie CLI. VI: Biến môi trường tiến trình agent nhận, như CLI Flowie.
    env(): Record<string, string>;
+   rules(): ChatRules;
    add(record: ChatRecord): void;
    changed(record: ChatRecord): void;
    find(id: string): ChatRecord | undefined;
@@ -132,7 +149,8 @@ export class Chats {
       private readonly folder: string,
       private readonly send: (channel: string, ...values: unknown[]) => void,
       private readonly cwdOf: (worktreeId: string) => Promise<string>,
-      private readonly envOf: (state: ChatState) => Record<string, string> = () => ({})
+      private readonly envOf: (state: ChatState) => Record<string, string> = () => ({}),
+      private readonly rulesOf: (state: ChatState) => ChatRules = () => ({})
    ) {
       mkdirSync(folder, { recursive: true });
    }
@@ -238,6 +256,7 @@ export class Chats {
          session: chat.session,
          cwd: () => this.cwdOf(chat.state.worktreeId),
          env: () => this.envOf(chat.state),
+         rules: () => this.rulesOf(chat.state),
          add: (record) => this.add(chat, record),
          changed: (record) => this.changed(chat, record),
          find: (id) => chat.records.find((one) => one.id === id),
@@ -291,6 +310,18 @@ export class Chats {
    // A card that only shows, such as "Started worker". VI: Thẻ chỉ để hiện, như "Started worker".
    note(chatId: string, card: ChatRecord) {
       this.add(this.chat(chatId), card);
+   }
+
+   // A chat's records, from memory when it is open, else from its journal. VI: Bản ghi của chat, từ bộ nhớ khi đang mở, nếu không thì từ journal.
+   recordsOf(chatId: string): ChatRecord[] {
+      const open = this.all.get(chatId);
+      if (open) return open.records;
+      try {
+         const saved = JSON.parse(readFileSync(this.file(chatId), 'utf8')) as Saved;
+         return Array.isArray(saved.records) ? saved.records : [];
+      } catch {
+         return [];
+      }
    }
 
    // The live state of an open chat. VI: Trạng thái hiện tại của một chat đang mở.
@@ -568,6 +599,24 @@ export class Chats {
       }
       this.send('ai:chat:record', chat.state.chatId, record);
       this.save(chat);
+      // A request the chat's rules decide is answered at once, whatever the engine.
+      // VI: Yêu cầu mà luật của chat quyết định thì được trả lời ngay, bất kể engine nào.
+      if (record.kind === 'approval' && record.state === 'pending') {
+         const decided = this.rulesOf(chat.state).guard?.(record.toolName, record.input as Record<string, unknown>);
+         if (decided !== undefined) {
+            setImmediate(() => {
+               try {
+                  this.answer(
+                     chat.state.chatId,
+                     record.id,
+                     decided === true ? { decision: 'allow' } : { decision: 'deny', message: decided }
+                  );
+               } catch {
+                  // The request ended meanwhile. VI: Yêu cầu đã kết thúc trong lúc đó.
+               }
+            });
+         }
+      }
    }
 
    // Streaming text changes many times a second; the pane is told at most every 50 ms per record.

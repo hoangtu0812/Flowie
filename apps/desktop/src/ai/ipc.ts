@@ -18,7 +18,7 @@ import {
 } from './source';
 import { isChatAgent } from './chat';
 import type { Usage } from './usage';
-import type { PaneChats, PaneMobile, Terminals } from '../daemon-link';
+import type { PaneBots, PaneChats, PaneMobile, Terminals } from '../daemon-link';
 import type { Store } from './store';
 import type {
    AgentId,
@@ -55,6 +55,7 @@ export function answerPane(
       chats,
       usage,
       mobile,
+      bots,
       close,
    }: {
       workspaces: Workspaces;
@@ -63,6 +64,7 @@ export function answerPane(
       chats: PaneChats;
       usage: Usage;
       mobile: PaneMobile;
+      bots: PaneBots;
       close: () => void;
    }
 ) {
@@ -214,6 +216,10 @@ export function answerPane(
    // Native chats. A chat opens only in a worktree the app lists; its agent runs in that folder.
    // VI: Chat native. Chat chỉ mở trong worktree app đang liệt kê; agent chạy trong thư mục đó.
    handle('chat:open', async (chatId, worktreeId, agent) => {
+      // A bot's chat runs in its home, which the daemon knows. VI: Chat của bot chạy trong thư mục nhà, daemon biết chỗ đó.
+      if (typeof worktreeId === 'string' && worktreeId.startsWith('bot::')) {
+         return chats.open(text(chatId, 64), text(worktreeId, 200), isChatAgent(agent) ? agent : 'claude');
+      }
       const { worktree } = await worktreeOf(worktreeId);
       workspaces.updateMeta(worktree.id, { lastActivityAt: Date.now() });
       return chats.open(
@@ -256,6 +262,7 @@ export function answerPane(
    );
    handle('chat:fork', (chatId) => chats.forkCommand(text(chatId, 64)));
    // Phones: the daemon pairs them; the pane only asks. VI: Điện thoại: daemon ghép đôi; pane chỉ hỏi.
+   handle('bots:call', (method, ...args) => bots.call(text(method, 64), args));
    handle('mobile:status', () => mobile.status());
    handle('mobile:enable', (on) => mobile.enable(on === true));
    handle('mobile:offer', (tailscale) => mobile.offer(tailscale === true ? true : tailscale === false ? false : undefined));
