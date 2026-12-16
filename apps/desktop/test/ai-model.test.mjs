@@ -14,6 +14,7 @@ const {
 } = require('../dist/ai/naming.js');
 const { parseWorktrees } = require('../dist/ai/git.js');
 const { Store } = require('../dist/ai/store.js');
+const { programInShim } = require('../dist/ai/claude-path.js');
 
 test('worktree names keep Vietnamese letters and lose what git or Windows refuse', () => {
    assert.equal(sanitizeWorktreeName('Sửa lỗi đăng nhập'), 'Sửa-lỗi-đăng-nhập');
@@ -80,4 +81,18 @@ test('the saved state is written whole and a damaged file starts empty', async (
    } finally {
       await rm(folder, { recursive: true, force: true });
    }
+});
+
+test('the claude.cmd shim npm installs on Windows names the program to run', () => {
+   const shim = [
+      '@ECHO off',
+      'SETLOCAL',
+      'CALL :find_dp0',
+      '"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe"   %*',
+   ].join('\r\n');
+   assert.equal(
+      programInShim('C:/npm', shim).replaceAll('\\', '/'),
+      'C:/npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe'
+   );
+   assert.equal(programInShim('C:/npm', '@echo off'), undefined);
 });

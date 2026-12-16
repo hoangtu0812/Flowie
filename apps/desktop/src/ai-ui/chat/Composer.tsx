@@ -1,0 +1,323 @@
+// Orca's message box: Enter sends and Shift+Enter starts a new line; `/` offers the agent's commands
+// and `@` the worktree's files. Below it: the permission mode (with Plan), the model and effort, and Send,
+// which becomes Stop while the agent works. A message sent while it works is queued.
+// VI: Ô nhập của Orca: Enter để gửi, Shift+Enter xuống dòng; `/` gợi ý lệnh của agent và `@` gợi ý file
+// VI: trong worktree. Bên dưới: chế độ quyền (kèm Plan), model và effort, và nút Gửi, thành Stop khi agent
+// VI: đang làm. Tin nhắn gửi lúc agent đang làm được xếp hàng.
+import {
+   ArrowUp,
+   Check,
+   ChevronDown,
+   FileCheck,
+   ListChecks,
+   Shield,
+   ShieldQuestion,
+   Square,
+   type LucideIcon,
+} from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ChatEffort, ChatPermissionMode, ChatState } from '../../ai/types';
+import { api } from '../api';
+import { showProblem, useSay } from '../store';
+import { AgentLogo, cn, MenuItem, MenuLabel, Popover } from '../ui';
+
+export const MODES: Record<
+   ChatPermissionMode,
+   { icon: LucideIcon; label: string; vi: string; en: string; tone?: string }
+> = {
+   default: {
+      icon: ShieldQuestion,
+      label: 'Ask for approval',
+      vi: 'Hỏi trước khi sửa file và chạy lệnh',
+      en: 'Asks before editing files and running commands',
+   },
+   acceptEdits: {
+      icon: FileCheck,
+      label: 'Accept edits',
+      vi: 'Tự cho sửa file; lệnh khác vẫn hỏi',
+      en: 'Edits files freely; still asks for other commands',
+   },
+   bypassPermissions: {
+      icon: Shield,
+      label: 'Full access',
+      vi: 'Không bao giờ hỏi',
+      en: 'Never asks',
+      tone: 'text-amber-500',
+   },
+   plan: {
+      icon: ListChecks,
+      label: 'Plan mode',
+      vi: 'Lên kế hoạch trước, chưa sửa gì',
+      en: 'Plans first and changes nothing yet',
+      tone: 'text-unread',
+   },
+};
+
+const EFFORTS: { value: ChatEffort; label: string }[] = [
+   { value: 'low', label: 'Low' },
+   { value: 'medium', label: 'Med' },
+   { value: 'high', label: 'High' },
+   { value: 'xhigh', label: 'XHigh' },
+   { value: 'max', label: 'Max' },
+];
+
+// The word being typed at the caret when it starts with `/` (at the start) or `@`.
+// VI: Từ đang gõ tại con trỏ khi nó bắt đầu bằng `/` (ở đầu) hoặc `@`.
+function tokenAt(text: string, caret: number) {
+   const before = text.slice(0, caret);
+   const match = /(^|\s)([/@])([^\s]*)$/.exec(before);
+   if (!match) return undefined;
+   const [, , sign, word] = match;
+   if (sign === '/' && before.trim() !== `/${word}`) return undefined;
+   return { sign, word, start: caret - word.length - 1 };
+}
+
+export function Composer({ chatId, state }: { chatId: string; state: ChatState }) {
+   const say = useSay();
+   const [text, setText] = useState('');
+   const [caret, setCaret] = useState(0);
+   const [menu, setMenu] = useState<'mode' | 'model' | null>(null);
+   const [pick, setPick] = useState(0);
+   const [files, setFiles] = useState<string[]>();
+   const box = useRef<HTMLTextAreaElement>(null);
+   const working = state.status !== 'idle' && state.status !== 'failed';
+   const token = tokenAt(text, caret);
+
+   useEffect(() => {
+      if (token?.sign === '@' && !files) {
+         api.files.list(state.worktreeId).then(setFiles, () => setFiles([]));
+      }
+   }, [token?.sign, files, state.worktreeId]);
+
+   const suggestions = useMemo(() => {
+      if (!token) return [];
+      const word = token.word.toLowerCase();
+      if (token.sign === '/') {
+         return state.commands
+            .filter((command) => command.toLowerCase().includes(word))
+            .slice(0, 12)
+            .map((command) => ({ label: `/${command}`, insert: `/${command} ` }));
+      }
+      return (files ?? [])
+         .filter((file) => file.toLowerCase().includes(word))
+         .slice(0, 12)
+         .map((file) => ({ label: file, insert: `@${file} ` }));
+   }, [token?.sign, token?.word, state.commands, files]);
+
+   useEffect(() => setPick(0), [token?.sign, token?.word]);
+
+   useEffect(() => {
+      const area = box.current;
+      if (!area) return;
+      area.style.height = 'auto';
+      area.style.height = `${Math.min(area.scrollHeight, 220)}px`;
+   }, [text]);
+
+   const complete = (insert: string) => {
+      if (!token) return;
+      const next = text.slice(0, token.start) + insert + text.slice(caret);
+      setText(next);
+      const at = token.start + insert.length;
+      setCaret(at);
+      requestAnimationFrame(() => box.current?.setSelectionRange(at, at));
+   };
+
+   const send = () => {
+      const message = text.trim();
+      if (!message) return;
+      setText('');
+      setCaret(0);
+      api.chat.send(chatId, message).catch(showProblem);
+   };
+
+   const configure = (change: Parameters<typeof api.chat.configure>[1]) => {
+      setMenu(null);
+      api.chat.configure(chatId, change).catch(showProblem);
+   };
+
+   const mode = MODES[state.permissionMode];
+   const ModeIcon = mode.icon;
+   const modelLabel = state.models.find(({ value }) => value === state.model)?.label ?? state.model;
+   const effortLabel = EFFORTS.find(({ value }) => value === state.effort)?.label;
+
+   return (
+      <div className="relative mx-auto mb-3 w-[calc(100%-44px)] max-w-[720px] rounded-xl border border-border bg-foreground/3 px-3 pt-2.5 pb-2">
+         {!!suggestions.length && (
+            <div className="absolute right-0 bottom-full left-0 z-30 mb-1.5 max-h-64 overflow-auto rounded-lg border border-border bg-popover p-1 shadow-floating backdrop-blur-xl">
+               {suggestions.map(({ label, insert }, index) => (
+                  <button
+                     key={label}
+                     type="button"
+                     onMouseDown={(event) => {
+                        event.preventDefault();
+                        complete(insert);
+                     }}
+                     className={cn(
+                        'block w-full truncate rounded-md px-2 py-1 text-left font-mono text-[12.5px]',
+                        index === pick ? 'bg-foreground/10' : 'hover:bg-foreground/6'
+                     )}
+                  >
+                     {label}
+                  </button>
+               ))}
+            </div>
+         )}
+         <textarea
+            ref={box}
+            value={text}
+            rows={2}
+            data-chat-input
+            onChange={(event) => {
+               setText(event.target.value);
+               setCaret(event.target.selectionStart);
+            }}
+            onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
+            onKeyDown={(event) => {
+               if (suggestions.length) {
+                  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                     event.preventDefault();
+                     const step = event.key === 'ArrowDown' ? 1 : -1;
+                     setPick((pick + step + suggestions.length) % suggestions.length);
+                     return;
+                  }
+                  if (event.key === 'Enter' || event.key === 'Tab') {
+                     event.preventDefault();
+                     complete(suggestions[pick].insert);
+                     return;
+                  }
+               }
+               if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  send();
+               }
+            }}
+            placeholder={say({
+               vi: 'Hỏi gì cũng được, @ để nhắc file, / cho lệnh',
+               en: 'Ask anything, @ to mention files, / for commands',
+            })}
+            className="block min-h-10 w-full resize-none border-0 bg-transparent text-[14px] outline-none placeholder:text-muted-foreground"
+         />
+         <div className="flex items-center gap-1 pt-1">
+            <div className="relative">
+               <button
+                  type="button"
+                  onClick={() => setMenu('mode')}
+                  className={cn(
+                     'inline-flex h-[26px] items-center gap-1 rounded-md px-2 text-[12.5px] font-medium hover:bg-foreground/6',
+                     mode.tone ?? 'text-muted-foreground'
+                  )}
+               >
+                  <ModeIcon className="size-[14px]" />
+                  {mode.label}
+                  <ChevronDown className="size-3" />
+               </button>
+               <Popover
+                  open={menu === 'mode'}
+                  onClose={() => setMenu(null)}
+                  className="bottom-8 left-0 w-80"
+               >
+                  {(['default', 'acceptEdits', 'bypassPermissions'] as const).map((value) => {
+                     const { icon: Icon, label, vi, en } = MODES[value];
+                     return (
+                        <MenuItem key={value} onClick={() => configure({ permissionMode: value })}>
+                           <Icon />
+                           <span className="flex flex-col">
+                              {label}
+                              <span className="text-xs text-muted-foreground">
+                                 {say({ vi, en })}
+                              </span>
+                           </span>
+                           {state.permissionMode === value && <Check className="ml-auto" />}
+                        </MenuItem>
+                     );
+                  })}
+                  <div className="my-1 border-t border-border" />
+                  <MenuItem onClick={() => configure({ permissionMode: 'plan' })}>
+                     <ListChecks />
+                     <span className="flex flex-col">
+                        Plan mode
+                        <span className="text-xs text-muted-foreground">{say(MODES.plan)}</span>
+                     </span>
+                     {state.permissionMode === 'plan' && <Check className="ml-auto" />}
+                  </MenuItem>
+               </Popover>
+            </div>
+            <span className="ml-auto" />
+            <div className="relative">
+               <button
+                  type="button"
+                  onClick={() => setMenu('model')}
+                  className="inline-flex h-[26px] items-center gap-1.5 rounded-md px-2 text-[12.5px] hover:bg-foreground/6"
+               >
+                  <AgentLogo agent="claude" className="size-[14px]" />
+                  {modelLabel}
+                  <span className="text-muted-foreground">{effortLabel}</span>
+                  <ChevronDown className="size-3" />
+               </button>
+               <Popover
+                  open={menu === 'model'}
+                  onClose={() => setMenu(null)}
+                  className="right-0 bottom-8 w-72"
+               >
+                  <MenuLabel>Claude Code</MenuLabel>
+                  {state.models.map(({ value, label, description }) => (
+                     <MenuItem key={value} onClick={() => configure({ model: value })}>
+                        <AgentLogo agent="claude" />
+                        <span className="flex min-w-0 flex-col">
+                           {label}
+                           {description && (
+                              <span className="truncate text-xs text-muted-foreground">
+                                 {description}
+                              </span>
+                           )}
+                        </span>
+                        {state.model === value && <Check className="ml-auto" />}
+                     </MenuItem>
+                  ))}
+                  <div className="my-1 border-t border-border" />
+                  <MenuLabel>Effort</MenuLabel>
+                  <div className="flex gap-1 px-2 pt-0.5 pb-2">
+                     {EFFORTS.map(({ value, label }) => (
+                        <button
+                           key={value}
+                           type="button"
+                           onClick={() => configure({ effort: value })}
+                           className={cn(
+                              'h-6 rounded-md px-2 text-xs',
+                              state.effort === value
+                                 ? 'bg-pill-active text-foreground'
+                                 : 'text-muted-foreground hover:bg-foreground/6'
+                           )}
+                        >
+                           {label}
+                        </button>
+                     ))}
+                  </div>
+               </Popover>
+            </div>
+            {working && !text.trim() ? (
+               <button
+                  type="button"
+                  aria-label="Stop"
+                  title="Stop"
+                  onClick={() => api.chat.stop(chatId).catch(showProblem)}
+                  className="inline-flex size-[30px] items-center justify-center rounded-full bg-primary text-primary-foreground"
+               >
+                  <Square className="size-3 fill-current" />
+               </button>
+            ) : (
+               <button
+                  type="button"
+                  aria-label={say({ vi: 'Gửi', en: 'Send' })}
+                  title={say({ vi: 'Gửi', en: 'Send' })}
+                  disabled={!text.trim()}
+                  onClick={send}
+                  className="inline-flex size-[30px] items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-40"
+               >
+                  <ArrowUp className="size-4" />
+               </button>
+            )}
+         </div>
+      </div>
+   );
+}

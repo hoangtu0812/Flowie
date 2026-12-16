@@ -6,6 +6,12 @@ import { ipcRenderer } from 'electron';
 import type {
    AgentId,
    AgentInfo,
+   ChatAnswer,
+   ChatEffort,
+   ChatPermissionMode,
+   ChatRecord,
+   ChatSnapshot,
+   ChatState,
    CreateWorktreeRequest,
    RemoveCheck,
    Repo,
@@ -97,6 +103,25 @@ export const api = {
    files: {
       list: (id: string) => call<string[]>('files:list', id),
       read: (id: string, path: string) => call<string>('files:read', id, path),
+   },
+   chat: {
+      open: (chatId: string, worktreeId: string) =>
+         call<ChatSnapshot>('chat:open', chatId, worktreeId),
+      send: (chatId: string, text: string) => call<void>('chat:send', chatId, text),
+      unqueue: (chatId: string, id: string, sendNow = false) =>
+         call<void>('chat:unqueue', chatId, id, sendNow),
+      answer: (chatId: string, approvalId: string, answer: ChatAnswer) =>
+         call<void>('chat:answer', chatId, approvalId, answer),
+      stop: (chatId: string) => call<void>('chat:stop', chatId),
+      configure: (
+         chatId: string,
+         change: { model?: string; permissionMode?: ChatPermissionMode; effort?: ChatEffort }
+      ) => call<void>('chat:configure', chatId, change),
+      close: (chatId: string) => call<void>('chat:close', chatId),
+      onRecord: (listen: (chatId: string, record: ChatRecord) => void) =>
+         ipcRenderer.on('ai:chat:record', (_event, chatId, record) => listen(chatId, record)),
+      onState: (listen: (chatId: string, state: ChatState) => void) =>
+         ipcRenderer.on('ai:chat:state', (_event, chatId, state) => listen(chatId, state)),
    },
    app: {
       close: () => ipcRenderer.send('app:close'),

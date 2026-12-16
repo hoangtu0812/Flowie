@@ -19,6 +19,11 @@ files:
    - '!node_modules/node-pty/{binding.gyp,deps,scripts,src,third_party,build,typings}'
    - '!node_modules/node-pty/prebuilds/*/{*.pdb,conpty}'
    - '!node_modules/node-pty/prebuilds/{linux-*,darwin-x64,win32-arm64}'
+   # The Agent SDK brings its own copy of Claude Code (about 300 MB); chats run the person's installed
+   # Claude Code instead, so the copy stays out.
+   # VI: Agent SDK kèm bản Claude Code riêng (khoảng 300 MB); chat chạy Claude Code người dùng đã cài, nên
+   # VI: bản này không được đóng gói.
+   - '!node_modules/@anthropic-ai/claude-agent-sdk-*'
 # Only programs leave the package, because the system cannot start them from inside it. Code stays in,
 # where its integrity is checked.
 # VI: Chỉ phần chạy nằm ngoài gói, vì hệ điều hành không mở được nó từ bên trong. Mã vẫn ở trong gói,

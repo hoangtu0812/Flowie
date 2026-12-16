@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { app, dialog, session, WebContentsView, type BaseWindow, type WebContents } from 'electron';
 import { answerPane } from './ai/ipc';
+import { Chats } from './ai/chat';
 import { Ptys } from './ai/pty';
 import { Store } from './ai/store';
 import { Workspaces } from './ai/workspaces';
@@ -22,6 +23,7 @@ let paneOpen = false;
 let store: Store | undefined;
 let workspaces: Workspaces | undefined;
 let ptys: Ptys | undefined;
+let chats: Chats | undefined;
 let terminalHasKeys = false;
 
 // The Flowie page names a worktree only by an id made here. VI: Trang Flowie chỉ gọi worktree bằng id tạo ở đây.
@@ -69,7 +71,20 @@ function model() {
       },
       () => void publish()
    );
-   return { store, workspaces, ptys };
+   const listed = workspaces;
+   chats ??= new Chats(
+      join(app.getPath('userData'), 'ai-chats'),
+      (channel, ...values) => {
+         if (pane && !pane.webContents.isDestroyed()) pane.webContents.send(channel, ...values);
+      },
+      async (worktreeId) => {
+         const all = (await listed.list()).flatMap(({ worktrees }) => worktrees);
+         const worktree = all.find(({ id }) => id === worktreeId);
+         if (!worktree) throw new Error('This worktree is gone.');
+         return worktree.path;
+      }
+   );
+   return { store, workspaces, ptys, chats };
 }
 
 export const workspaceIsOpen = () => paneOpen;
@@ -175,17 +190,21 @@ export function readWorkspaces() {
 export function mayQuit() {
    store?.flush();
    const count = ptys?.running().length ?? 0;
-   if (!count) return true;
-   return (
+   const talking = chats?.working() ?? 0;
+   const quit =
+      (!count && !talking) ||
       dialog.showMessageBoxSync({
          type: 'warning',
-         message: 'Thoát và dừng các terminal? / Quit and stop the terminals?',
-         detail: `AI Workspace: ${count} terminal`,
+         message:
+            'Thoát và dừng các terminal và agent đang chạy? / Quit and stop the running terminals and agents?',
+         detail: `AI Workspace: ${count} terminal, ${talking} chat`,
          buttons: ['Thoát / Quit', 'Ở lại / Stay'],
          defaultId: 1,
          cancelId: 1,
-      }) === 0
-   );
+      }) === 0;
+   // Chats keep their journal, so the next start resumes each session. VI: Chat giữ journal để lần sau resume.
+   if (quit) chats?.closeAll();
+   return quit;
 }
 
 // Only light or dark and the language are taken from the page. VI: Chỉ lấy sáng/tối và ngôn ngữ từ trang.

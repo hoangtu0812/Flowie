@@ -9,6 +9,8 @@ import type {
    AgentId,
    AgentInfo,
    AgentStatus,
+   ChatRecord,
+   ChatState,
    LayoutNode,
    RepoListing,
    Tab,
@@ -173,6 +175,58 @@ export async function newTab(
    return tab;
 }
 
+// A native chat tab, after Orca's agent-session tabs. The first request waits as the tab's pending
+// startup until the chat has opened, so a restart in between does not lose it.
+// VI: Tab chat native, theo tab agent-session của Orca. Yêu cầu đầu tiên nằm trong pending startup của tab
+// VI: cho tới khi chat mở xong, nên mở lại app giữa chừng cũng không mất.
+export function newChatTab(
+   worktreeId: string,
+   { prompt, groupId }: { prompt?: string; groupId?: string } = {}
+) {
+   const group = groupId ?? get().activeGroupIdByWorktree[worktreeId] ?? ensureGroup(worktreeId);
+   const tab: Tab = {
+      id: uid(),
+      groupId: group,
+      worktreeId,
+      contentType: 'agent-session',
+      label: AGENT_NAMES.claude,
+      customLabel: null,
+      launchAgent: 'claude',
+      chatId: crypto.randomUUID(),
+      createdAt: Date.now(),
+   };
+   set((state) => {
+      const current = state.groupsByWorktree[worktreeId]?.find(({ id }) => id === group);
+      if (!current) return {};
+      return {
+         tabsByWorktree: {
+            ...state.tabsByWorktree,
+            [worktreeId]: [...(state.tabsByWorktree[worktreeId] ?? []), tab],
+         },
+         groupsByWorktree: replaceGroup(state, worktreeId, {
+            ...current,
+            activeTabId: tab.id,
+            tabOrder: [...current.tabOrder, tab.id],
+         }),
+         activeGroupIdByWorktree: { ...state.activeGroupIdByWorktree, [worktreeId]: group },
+         pendingStartupByTabId: prompt?.trim()
+            ? {
+                 ...state.pendingStartupByTabId,
+                 [tab.id]: { command: prompt, launchAgent: 'claude' },
+              }
+            : state.pendingStartupByTabId,
+      };
+   });
+   return tab;
+}
+
+export function clearPendingStartup(tabId: string) {
+   set((state) => {
+      const { [tabId]: _done, ...pendingStartupByTabId } = state.pendingStartupByTabId;
+      return { pendingStartupByTabId };
+   });
+}
+
 export function activateTab(worktreeId: string, groupId: string, tabId: string) {
    set((state) => {
       const group = state.groupsByWorktree[worktreeId]?.find(({ id }) => id === groupId);
@@ -187,6 +241,13 @@ export function activateTab(worktreeId: string, groupId: string, tabId: string) 
 export function closeTab(tab: Tab) {
    const ptyId = get().ptyIdByTabId[tab.id];
    if (ptyId) void api.pty.kill(ptyId);
+   if (tab.chatId) {
+      void api.chat.close(tab.chatId);
+      useChats.setState((chats) => {
+         const { [tab.chatId!]: _closed, ...rest } = chats;
+         return rest;
+      }, true);
+   }
    set((state) => {
       const group = state.groupsByWorktree[tab.worktreeId]?.find(({ id }) => id === tab.groupId);
       const order = group ? group.tabOrder.filter((id) => id !== tab.id) : [];
@@ -380,4 +441,33 @@ export function openContentTab(
          }),
       };
    });
+}
+
+// Open chats as the main process reports them: their state and their records in order.
+// VI: Các chat đang mở theo báo cáo của tiến trình chính: trạng thái và bản ghi theo thứ tự.
+export type ChatView = { state: ChatState; records: ChatRecord[] };
+export const useChats = create<Record<string, ChatView>>(() => ({}));
+
+export async function openChat(chatId: string, worktreeId: string) {
+   const { records, ...state } = await api.chat.open(chatId, worktreeId);
+   useChats.setState({ [chatId]: { state, records } });
+}
+
+// A record replaces the one with its id, or comes last. VI: Bản ghi thay bản cùng id, hoặc thêm vào cuối.
+export function listenToChats() {
+   api.chat.onState((chatId, state) =>
+      useChats.setState((chats) => (chats[chatId] ? { [chatId]: { ...chats[chatId], state } } : {}))
+   );
+   api.chat.onRecord((chatId, record) =>
+      useChats.setState((chats) => {
+         const chat = chats[chatId];
+         if (!chat) return {};
+         const records = chat.records.slice();
+         let index = records.length - 1;
+         while (index >= 0 && records[index].id !== record.id) index -= 1;
+         if (index >= 0) records[index] = record;
+         else records.push(record);
+         return { [chatId]: { ...chat, records } };
+      })
+   );
 }
