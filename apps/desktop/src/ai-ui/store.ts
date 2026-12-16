@@ -126,9 +126,11 @@ export async function load() {
 // The agent Create worktree and the New menu offer first. VI: Agent mà Create worktree và menu Mới đưa ra trước.
 // Changes which agents' usage shows and how. VI: Đổi usage của agent nào được hiện và hiện thế nào.
 export async function setUsageSettings(change: Partial<Settings['usage']>) {
-   const before = get().settings?.usage ?? { claude: true, codex: true, show: 'used' as const };
-   const usage = { ...before, ...change };
-   set((state) => ({ settings: state.settings && { ...state.settings, usage } }));
+   // Settings not loaded yet are read first, so a change never resets the others.
+   // VI: Settings chưa nạp thì đọc trước, để một thay đổi không làm mất các lựa chọn khác.
+   const settings = get().settings ?? (await api.settings.get());
+   const usage = { ...settings.usage, ...get().settings?.usage, ...change };
+   set((state) => ({ settings: { ...(state.settings ?? settings), usage } }));
    await api.settings.set({ usage });
 }
 

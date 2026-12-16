@@ -15,6 +15,7 @@ import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
+import { stopDaemon } from './stop-daemon.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
@@ -60,7 +61,9 @@ async function launch() {
 }
 
 async function quit() {
-   await app.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 0));
+   // "Stop all and quit": these tests want every session to end with the app.
+   // VI: "Dừng hết và thoát": các test này muốn mọi phiên kết thúc cùng app.
+   await app.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 1));
    const ended = once(running, 'exit');
    await app.evaluate(({ app: electron }) => void setTimeout(() => electron.quit()));
    await ended;
@@ -127,6 +130,7 @@ before(async () => {
 });
 
 after(async () => {
+   stopDaemon(profile);
    // On Windows a killed Electron leaves its agents running and holding the folder; the tree goes too.
    // VI: Trên Windows, Electron bị kill để lại agent đang chạy giữ thư mục; dừng cả cây tiến trình.
    if (process.platform === 'win32' && running?.pid && running.exitCode === null) {

@@ -1,9 +1,9 @@
 // Terminals for AI Workspace tabs, behind the interface Orca's pty daemon offers (createOrAttach, write,
-// resize, kill): each runs in a process of its own (terminal.js). For now they live with the app; the
-// session daemon (DTD-1664) will take this same interface over.
+// resize, kill): each runs in a process of its own (terminal.js). They live in the session daemon
+// (daemon.ts), so they go on while the app is closed.
 // VI: Terminal cho các tab của AI Workspace, sau giao diện mà daemon pty của Orca cung cấp (createOrAttach,
-// VI: write, resize, kill): mỗi terminal chạy trong tiến trình riêng (terminal.js). Hiện chúng sống cùng app;
-// VI: daemon phiên (DTD-1664) sẽ nhận lại đúng giao diện này.
+// VI: write, resize, kill): mỗi terminal chạy trong tiến trình riêng (terminal.js). Chúng sống trong daemon
+// VI: phiên (daemon.ts), nên vẫn chạy khi app đã đóng.
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { join } from 'node:path';
@@ -21,6 +21,9 @@ type Pty = {
    replay: string[];
    size: number;
    alive: boolean;
+   // Characters printed, and how many of them were read. VI: Số ký tự đã in, và bao nhiêu đã được đọc.
+   sent: number;
+   acked: number;
 };
 
 export type SpawnOptions = {
@@ -38,7 +41,12 @@ export class Ptys {
 
    constructor(
       private readonly send: (channel: string, ...values: unknown[]) => void,
-      private readonly changed: () => void
+      private readonly changed: () => void,
+      // Whether a screen shows the terminals; with none, output counts as read at once, so an agent
+      // never waits for a screen that is not there.
+      // VI: Có màn hình nào đang hiện terminal không; không có thì output coi như đã đọc ngay, để agent không
+      // VI: phải chờ một màn hình không tồn tại.
+      private readonly watched: () => boolean = () => true
    ) {}
 
    // A pty that still runs is reattached and its recent output given back; otherwise a new shell
@@ -72,6 +80,8 @@ export class Ptys {
          replay: [],
          size: 0,
          alive: true,
+         sent: 0,
+         acked: 0,
       };
       this.all.set(id, pty);
       let typed = !options.command;
@@ -79,7 +89,9 @@ export class Ptys {
          pty.replay.push(text);
          pty.size += text.length;
          while (pty.size > REPLAY && pty.replay.length > 1) pty.size -= pty.replay.shift()!.length;
+         pty.sent += text.length;
          this.send('ai:pty:data', id, text);
+         if (!this.watched()) this.release(pty);
          if (!typed) {
             typed = true;
             started.postMessage(`${options.command}\r`);
@@ -105,7 +117,30 @@ export class Ptys {
 
    // The screen read this many characters; the terminal may print more. VI: Màn hình đã đọc chừng này ký tự.
    read(id: string, count: unknown) {
-      if (Number.isSafeInteger(count)) this.all.get(id)?.process.postMessage(count);
+      const pty = this.all.get(id);
+      if (!pty || !Number.isSafeInteger(count) || (count as number) <= 0) return;
+      const given = Math.min(count as number, pty.sent - pty.acked);
+      pty.acked += given;
+      if (pty.alive && given) pty.process.postMessage(given);
+   }
+
+   // Everything printed counts as read, as when the last screen goes away. VI: Mọi thứ đã in coi như đã đọc.
+   release(only?: Pty) {
+      for (const pty of only ? [only] : this.all.values()) {
+         const given = pty.sent - pty.acked;
+         pty.acked = pty.sent;
+         if (pty.alive && given) pty.process.postMessage(given);
+      }
+   }
+
+   // What a client needs to know about each terminal. VI: Điều client cần biết về từng terminal.
+   list() {
+      return [...this.all.values()].map(({ id, worktreeId, paneKey, alive }) => ({
+         id,
+         worktreeId,
+         paneKey,
+         alive,
+      }));
    }
 
    async kill(id: string) {
