@@ -80,15 +80,11 @@ let taskView: WebContentsView | undefined;
 let taskBounds: Rectangle | undefined;
 let taskShown = false;
 
-// The person wants the workspace shown. It sits on the content area the Flowie page reports (CSS
-// pixels of the page): unknown while the page has never reported, as an older website never does, and
-// then the workspace covers the whole window as it used to; null while something of the page, such as
-// a dialog, must stay uncovered.
-// VI: Người dùng muốn workspace hiện ra. Nó nằm trên vùng nội dung mà trang Flowie báo (pixel CSS của
-// VI: trang): chưa biết khi trang chưa từng báo, như website cũ, và khi đó workspace phủ cả cửa sổ như
-// VI: trước; null khi có thứ gì của trang, như hộp thoại, không được bị che.
+// The person wants the workspace shown. Like Orca, it is a mode of its own that covers the whole
+// window, with its own navigation; the rail's back arrow returns to the Flowie page.
+// VI: Người dùng muốn workspace hiện ra. Như Orca, đây là một chế độ riêng phủ cả cửa sổ, có điều hướng
+// VI: riêng; mũi tên quay lại trên rail đưa về trang Flowie.
 let paneOpen = false;
-let content: Rectangle | null | undefined;
 
 // The last tree the pane drew. The Flowie page sees it without any folder: each workspace is named by
 // an id made here, which is the only thing the page can send back.
@@ -128,10 +124,8 @@ export function lockPane(contents: WebContents) {
    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
 }
 
-// The workspace lies on the content area of the Flowie page, beside its sidebar. The one out of sight
-// goes on.
-// VI: Workspace nằm trên vùng nội dung của trang Flowie, cạnh sidebar của trang. Bên không hiện vẫn
-// VI: tiếp tục chạy.
+// The workspace and the Flowie page take turns filling the window. The one out of sight goes on.
+// VI: Workspace và trang Flowie lần lượt phủ cả cửa sổ. Bên không hiện vẫn tiếp tục chạy.
 export function attachWorkspace(
    mainWindow: BaseWindow,
    mainPage: WebContentsView,
@@ -157,12 +151,6 @@ export function attachWorkspace(
    // VI: Cửa sổ vừa mở lại nhận bàn phím, nhưng bên trong thì chưa có gì nhận cho tới khi được yêu cầu.
    page.webContents.on('focus', () => (active = page));
    window.on('focus', () => active.webContents.focus());
-   // A page just loaded has not said where its content is, and may be an older website.
-   // VI: Trang vừa tải chưa báo vùng nội dung ở đâu, và có thể là website cũ.
-   page.webContents.on('did-navigate', () => {
-      content = undefined;
-      showViews();
-   });
    page.webContents.once('destroyed', () => {
       pane?.webContents.close();
       taskView?.webContents.close();
@@ -196,33 +184,20 @@ function setOpen(open: boolean) {
    publish();
 }
 
-// Beside a Flowie sidebar that lists the workspaces, which a page shows by reporting its content area,
-// the pane has no navigation of its own: no project tree, no task table. Beside an older website it
-// keeps them, since nothing else lists the workspaces there.
-// VI: Cạnh sidebar Flowie có liệt kê workspace, tức trang đã báo vùng nội dung, pane không có điều
-// VI: hướng riêng: không cây dự án, không bảng task. Cạnh website cũ thì giữ lại, vì ở đó không có gì khác
-// VI: liệt kê workspace.
-const beside = () => content !== undefined;
-function tellBeside() {
-   pane?.webContents.send('beside', beside());
-}
-
 // What a page asks for is only shown: the pane's form is where a person decides, and the page cannot
 // reach it.
 // VI: Điều trang web yêu cầu chỉ được hiện ra: người dùng quyết định ở form trong pane, nơi trang web
 // VI: không chạm tới được.
 //
-// Beside the sidebar, the + of AI Workspace and "Open with…" of a task page open the New workspace
-// form at once, with the task filled in when there is one.
-// VI: Cạnh sidebar, nút + của AI Workspace và "Mở bằng…" của trang task mở ngay form New workspace, điền
-// VI: sẵn task nếu có.
+// The + of AI Workspace in the Flowie sidebar opens the New session form at once.
+// VI: Nút + của AI Workspace trong sidebar Flowie mở ngay form Phiên mới.
 export function openWorkspace(wantedTask: unknown) {
    if (!signedIn) return;
    if (!paneOpen) setOpen(true);
    if (isTask(wantedTask)) {
       task = wantedTask;
       pane?.webContents.send('task');
-   } else if (beside()) pane?.webContents.send('create');
+   } else if (wantedTask === undefined) pane?.webContents.send('create');
 }
 
 // Opens the system's folder picker for a code folder to add; the page never names a folder.
@@ -249,10 +224,10 @@ export function showWorkspace(id: unknown) {
    publish();
 }
 
-export function setContent(value: unknown) {
-   content = value === null ? null : (boundsOf(value) ?? null);
-   showViews();
-}
+// The page still reports its content area (bridge version 4), which the workspace no longer needs: it
+// covers the whole window.
+// VI: Trang vẫn báo vùng nội dung (bridge version 4), nhưng workspace không cần nữa vì nó phủ cả cửa sổ.
+export function setContent(_value: unknown) {}
 
 // The workspaces as the Flowie page may see them. VI: Các workspace theo cách trang Flowie được thấy.
 export function workspaceTree() {
@@ -361,35 +336,18 @@ export function setTheme(value: unknown) {
    pane?.webContents.send('theme', theme);
 }
 
-// The Flowie page is always shown, except under a workspace that covers the whole window.
-// VI: Trang Flowie luôn hiện, trừ khi bị workspace phủ kín cả cửa sổ.
+// Either the Flowie page or the workspace fills the window. VI: Trang Flowie hoặc workspace phủ cả cửa sổ.
 function showViews() {
-   tellBeside();
-   pane?.setVisible(paneOpen && content !== null);
-   page.setVisible(!(paneOpen && content === undefined));
+   pane?.setVisible(paneOpen);
+   page.setVisible(!paneOpen);
    layOut();
 }
 
 function layOut() {
    const [width, height] = window.getContentSize();
    page.setBounds({ x: 0, y: 0, width, height });
-   pane?.setBounds(paneBounds(width, height));
+   pane?.setBounds({ x: 0, y: 0, width, height });
    placeTask();
-}
-
-// The page measures in its own pixels, which zooming makes larger; the box stays inside the window.
-// VI: Trang đo bằng pixel của nó, và phóng to làm pixel lớn hơn; khung luôn nằm trong cửa sổ.
-function paneBounds(width: number, height: number): Rectangle {
-   if (!content) return { x: 0, y: 0, width, height };
-   const zoom = page.webContents.getZoomFactor();
-   const x = Math.min(Math.round(content.x * zoom), width);
-   const y = Math.min(Math.round(content.y * zoom), height);
-   return {
-      x,
-      y,
-      width: Math.min(Math.round(content.width * zoom), width - x),
-      height: Math.min(Math.round(content.height * zoom), height - y),
-   };
 }
 
 // Without a preload the page has no `flowieDesktop`: it cannot open the workspace inside itself, and
@@ -512,7 +470,6 @@ function createPane() {
    runTerminals(contents);
    contents.on('did-finish-load', () => {
       if (theme) contents.send('theme', theme);
-      tellBeside();
    });
 
    view.setVisible(false);

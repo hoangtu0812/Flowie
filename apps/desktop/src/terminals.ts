@@ -1,6 +1,6 @@
 import { ipcRenderer } from 'electron';
 import type { Agent } from './agents';
-import { call, language, make, nameOf, say, showFailure, taskOf } from './pane-page';
+import { agentMark, call, language, make, nameOf, say, showFailure, taskOf } from './pane-page';
 import type { Place } from './places';
 import type { Status } from './status';
 import { createScreen, type Screen } from './terminal-screen';
@@ -51,6 +51,7 @@ export const terminalsOf = (key: string) =>
       .filter(([, { place }]) => place.key === key)
       .map(([id, terminal]) => ({
          id,
+         agent: terminal.agent,
          name: terminal.name,
          state: stateOf(terminal),
          words: STATUS[stateOf(terminal)],
@@ -150,7 +151,7 @@ function addTab(
    place.open(
       id,
       () => ({
-         label: make('span', {}, dot, name),
+         label: make('span', { className: 'label' }, agentMark(agent ?? 'terminal'), name, dot),
          body: make('div', { className: 'shell' }, missing, holder),
          shown() {
             terminal?.screen.fit();

@@ -223,7 +223,7 @@ test('the pane takes the colours and language of Flowie, and nothing else', asyn
          return {
             background: backgroundColor, color, find: find.placeholder,
             scheme: getComputedStyle(document.documentElement).colorScheme,
-            text: document.getElementById('close').innerText,
+            text: document.getElementById('close').ariaLabel,
             image: getComputedStyle(document.body).backgroundImage,
          };
       })()`);
@@ -245,7 +245,7 @@ test('the pane takes the colours and language of Flowie, and nothing else', asyn
       color: 'oklch(0 0 0)',
       find: 'Search Flowie tasks…',
       scheme: 'light',
-      text: '← Back to Flowie',
+      text: 'Back to Flowie (sessions keep running)',
       image: 'none',
    });
    const dark = await onPage(() => {
@@ -254,7 +254,13 @@ test('the pane takes the colours and language of Flowie, and nothing else', asyn
    });
    assert.deepEqual(
       [dark.background, dark.color, dark.scheme, dark.find, dark.text],
-      ['rgb(16, 16, 17)', 'rgb(238, 238, 238)', 'dark', 'Tìm task Flowie…', '← Về Flowie']
+      [
+         'rgb(16, 16, 17)',
+         'rgb(238, 238, 238)',
+         'dark',
+         'Tìm task Flowie…',
+         'Về Flowie (phiên vẫn chạy)',
+      ]
    );
    const variant = await onPage(() => (document.documentElement.dataset.appTheme = 'magic-blue'));
    assert.equal(variant.background, 'rgb(35, 34, 54)');
@@ -298,7 +304,7 @@ test('the pane takes the colours and language of Flowie, and nothing else', asyn
    assert.deepEqual(rest, {
       find: 'Tìm task Flowie…',
       scheme: 'light',
-      text: '← Về Flowie',
+      text: 'Về Flowie (phiên vẫn chạy)',
       image: 'none',
    });
    assert.deepEqual(
@@ -365,12 +371,14 @@ test('the pane cannot leave its page or bring anything in', async () => {
 
 test('hiding, coming back and quitting work, and the chosen widths are kept', async () => {
    const kept = (await projectsWidth()) + 24;
+   // The divider sits after the rail. VI: Thanh chia nằm sau rail.
+   const rail = await inPane(`document.getElementById('rail').offsetWidth`);
    await inPane(`document.getElementById('projects-divider').focus()`);
    await sendToPane({ type: 'keyDown', keyCode: 'Right' }, { type: 'keyUp', keyCode: 'Right' });
    assert.equal(await projectsWidth(), kept);
    const mouse = (type, x) => ({ type, x, y: 300, globalX: x, globalY: 300, button: 'left' });
    await sendToPane(
-      mouse('mouseDown', kept),
+      mouse('mouseDown', rail + kept),
       { ...mouse('mouseMove', 900), modifiers: ['leftButtonDown'] },
       mouse('mouseUp', 900),
       mouse('mouseMove', 100)

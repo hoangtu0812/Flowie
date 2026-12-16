@@ -1,4 +1,4 @@
-import { make, named, onDivide, say } from './pane-page';
+import { agentMark, make, named, onDivide, say } from './pane-page';
 
 const SMALLEST = 120;
 
@@ -149,7 +149,12 @@ export class Place {
          return made;
       };
       const start = (agent: string, name: string) => {
-         const made = make('button', { data: { launch: agent } }, name);
+         const made = make(
+            'button',
+            { data: { launch: agent } },
+            agentMark(agent || 'terminal'),
+            name
+         );
          made.addEventListener('click', () => {
             this.group = group;
             this.launch(agent);

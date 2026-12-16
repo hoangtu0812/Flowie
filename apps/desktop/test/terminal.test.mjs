@@ -190,7 +190,7 @@ test('the state of the agent is shown, and told when Flowie is not in front', as
    assert.match((await told())[0].join(), /^DTD-12,Agent .*is waiting for you$/);
    // The notification leads there even from the Flowie page.
    // VI: Thông báo dẫn tới đúng chỗ kể cả khi đang ở trang Flowie.
-   await click('#show-tasks');
+   await click('#rail-home');
    assert.equal(await text('.shell'), '');
    await click('#close');
    await app.evaluate(() => globalThis.told[0].emit('click'));
@@ -284,6 +284,7 @@ test('terminals stand side by side, and a note reaches the agent without being s
    await type('w');
    await status('Working');
    await writeFile(join(workspace, 'báo cáo.txt'), 'một\nhai\n');
+   await click("[data-side='changes']");
    await click('#reload');
    const changed = '#changed li button';
    await until(
@@ -446,7 +447,7 @@ test('removing a workspace stops its terminal first', async () => {
    assert.match((await asked())[0], /The running terminals will be stopped\./);
    assert.equal(await text('#problem'), '');
    assert.equal(existsSync(workspace), false);
-   assert.notEqual(await text('#tasks'), '');
+   assert.notEqual(await text('#welcome'), '');
 
    // Nothing runs any more, so nothing is asked. VI: Không còn gì chạy thì không hỏi nữa.
    await answer(1);

@@ -21,7 +21,7 @@ import {
 } from './pane-page';
 import { Place } from './places';
 import type { Entry } from './sessions';
-import { openSide, prepareSide, pullWords } from './side-view';
+import { openSide, prepareSide, pullWords, showSidePart } from './side-view';
 import { prepareTaskPanel } from './task-panel';
 import {
    learnTasks,
@@ -91,6 +91,11 @@ type Summary = { added: number; removed: number; untracked: number };
 let repositories: Folder[] = [];
 // The key of the session on screen. VI: Khoá của phiên đang hiện.
 let shown: string | undefined;
+// The Flowie task list is kept for a later integration and opens only when asked (#show-tasks); with no
+// session on screen the pane shows its own welcome, as Orca does.
+// VI: Danh sách task Flowie được giữ cho lần tích hợp sau và chỉ mở khi được gọi (#show-tasks); không có
+// VI: phiên nào đang hiện thì pane hiện màn chào của chính nó, như Orca.
+let tasksWanted = false;
 const places = new Map<string, Place>();
 const summaries = new Map<string, Summary>();
 const folded = new Set<string>(JSON.parse(localStorage.getItem('folded') ?? '[]'));
@@ -120,16 +125,134 @@ function go(key?: string) {
    const entry = entryOf(key);
    shown = entry?.key;
    if (entry) placeOf(entry);
+   if (shown) tasksWanted = false;
    for (const [other, place] of places) place.root.hidden = other !== shown;
-   find('#tasks').hidden = !!shown;
-   find('#welcome').hidden = !!shown;
+   find('#tasks').hidden = !!shown || !tasksWanted;
+   find('#welcome').hidden = !!shown || tasksWanted;
    find('#side').hidden = !shown;
    find('#show-tasks').ariaCurrent = String(!shown);
    for (const tab of places.get(shown!)?.seen() ?? []) tab.shown?.();
    openSide(places.get(shown!));
    if (entry) void summarise(entry.path);
-   else void loadTasks();
+   else if (tasksWanted) void loadTasks();
    showTree();
+}
+
+// What the agents of a session are doing, in a few words: "2 agents: 1 working, 1 waiting".
+// VI: Các agent của một phiên đang làm gì, trong vài chữ: "2 agent: 1 đang làm, 1 chờ bạn".
+function agentSummary(key: string) {
+   const agents = terminalsOf(key).filter(({ agent }) => agent);
+   if (!agents.length) return undefined;
+   const count = (states: string[]) => agents.filter(({ state }) => states.includes(state)).length;
+   const working = count(['working']);
+   const waiting = count(['blocked', 'turn']);
+   const parts = [
+      working && { vi: `${working} đang làm`, en: `${working} working` },
+      waiting && { vi: `${waiting} chờ bạn`, en: `${waiting} waiting` },
+   ].filter(Boolean) as { vi: string; en: string }[];
+   const head = {
+      vi: `${agents.length} agent`,
+      en: `${agents.length} agent${agents.length > 1 ? 's' : ''}`,
+   };
+   return {
+      vi: [head.vi, parts.map(({ vi }) => vi).join(', ')].filter(Boolean).join(': '),
+      en: [head.en, parts.map(({ en }) => en).join(', ')].filter(Boolean).join(': '),
+   };
+}
+
+// Home on the right: what needs the person in every session, then the session on screen with its folders
+// and terminals.
+// VI: Home ở cột phải: những gì cần người dùng trong mọi phiên, rồi phiên đang hiện với thư mục và terminal.
+function showHome() {
+   const needs = entries().flatMap((entry) =>
+      terminalsOf(entry.key)
+         .filter(({ state }) => state === 'blocked' || state === 'turn')
+         .map((terminal) => ({ entry, terminal }))
+   );
+   const line = (...parts: (Node | string | false | undefined)[]) =>
+      make('div', { className: 'line-item' }, ...parts);
+   const needItems = needs.map(({ entry, terminal }) => {
+      const open = make('button', { className: 'small' }, say({ vi: 'Mở', en: 'Open' }));
+      open.addEventListener('click', () => showTerminal(terminal.id, go));
+      return line(
+         make('i', { className: 'dot', data: { state: terminal.state } }),
+         make(
+            'span',
+            { className: 'grow' },
+            `${terminal.name} · ${visible(entry.session?.name || nameOf(entry.path))}`
+         ),
+         open
+      );
+   });
+   const entry = entryOf(shown);
+   const folders = entry?.session?.folders ?? (entry ? [entry.path] : []);
+   find('#home').replaceChildren(
+      make(
+         'section',
+         {},
+         make('h3', {}, say({ vi: 'Cần bạn', en: 'Needs you' })),
+         ...(needItems.length
+            ? needItems
+            : [make('p', {}, say({ vi: 'Không có gì cần bạn.', en: 'Nothing needs you.' }))])
+      ),
+      ...(entry
+         ? [
+              make(
+                 'section',
+                 {},
+                 make('h3', {}, say({ vi: 'Phiên', en: 'Session' })),
+                 line(
+                    entry.session ? agentMark(entry.session.agent) : agentMark('terminal'),
+                    make(
+                       'strong',
+                       { className: 'grow' },
+                       visible(entry.session?.name || nameOf(entry.path))
+                    )
+                 ),
+                 ...folders.map((folder, index) =>
+                    line(
+                       make('span', { className: 'grow hint', title: folder }, nameOf(folder)),
+                       index === 0 && make('span', { className: 'hint' }, entry.branch)
+                    )
+                 )
+              ),
+              make(
+                 'section',
+                 {},
+                 make('h3', {}, say({ vi: 'Agent và terminal', en: 'Agents and terminals' })),
+                 ...(terminalsOf(entry.key).length
+                    ? terminalsOf(entry.key).map(({ id, agent, name, state, words }) => {
+                         const open = make('button', { className: 'line-item plain' });
+                         open.append(
+                            agentMark(agent ?? 'terminal'),
+                            make('span', { className: 'grow' }, name),
+                            make('span', { className: 'hint' }, say(words)),
+                            make('i', { className: 'dot', data: { state } })
+                         );
+                         open.addEventListener('click', () => showTerminal(id, go));
+                         return open;
+                      })
+                    : [make('p', {}, say({ vi: 'Chưa mở gì.', en: 'Nothing open yet.' }))])
+              ),
+           ]
+         : [])
+   );
+}
+
+// The status bar: the agents on this computer and how many terminals run in the session daemon.
+// VI: Thanh trạng thái: các agent trên máy và số terminal đang chạy trong daemon phiên.
+function showStatus() {
+   const running = entries()
+      .flatMap(({ key }) => terminalsOf(key))
+      .filter(({ state }) => state !== 'stopped');
+   find('#status-running').replaceChildren(
+      say({
+         vi: `${running.length} đang chạy · phiên vẫn chạy khi đóng app`,
+         en: `${running.length} running · sessions keep running when the app closes`,
+      })
+   );
+   const needs = running.filter(({ state }) => state === 'blocked' || state === 'turn').length;
+   find('#rail-activity').dataset.count = needs ? String(needs) : '';
 }
 
 const start = (key: string, agent?: Agent) =>
@@ -193,6 +316,7 @@ function workspaceItem(entry: Entry) {
             session ? visible(title || task || nameOf(path)) : placeName(path),
             !session && title && ` ${visible(title)}`
          ),
+         agentSummary(key) && make('span', { className: 'hint' }, say(agentSummary(key)!)),
          make(
             'span',
             { className: 'hint' },
@@ -299,6 +423,8 @@ function showTree() {
    find('#no-repositories').hidden = repositories.length > 0;
    if (key) tree.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.focus();
    tellTree();
+   showStatus();
+   if (!find('#home').hidden) showHome();
 }
 
 // The same tree for the sidebar of Flowie. The app takes the folders out before the page sees it.
@@ -367,6 +493,44 @@ async function opened() {
    if (shown) void refresh(shown);
 }
 
+// The agents installed on this computer, on the welcome and in the status bar.
+// VI: Các agent đã cài trên máy, ở màn chào và thanh trạng thái.
+async function showAgents() {
+   const { value } = await call<Record<string, boolean>>('agents');
+   const names: [string, string][] = [
+      ['claude', 'Claude Code'],
+      ['codex', 'Codex'],
+      ['antigravity', 'Antigravity'],
+   ];
+   find('#welcome-agents').replaceChildren(
+      ...names.map(([agent, name]) =>
+         make(
+            'div',
+            { className: 'agent-card', data: { installed: String(!!value?.[agent]) } },
+            agentMark(agent),
+            make('strong', {}, name),
+            make(
+               'span',
+               { className: 'hint' },
+               say(
+                  value?.[agent]
+                     ? { vi: 'Đã cài', en: 'Installed' }
+                     : { vi: 'Chưa cài', en: 'Not installed' }
+               )
+            )
+         )
+      )
+   );
+   find('#status-agents').replaceChildren(
+      ...names
+         .filter(([agent]) => value?.[agent])
+         .map(([agent, name]) => {
+            const one = make('span', { className: 'row', title: name }, agentMark(agent), name);
+            return one;
+         })
+   );
+}
+
 // The widths of both sides are kept. VI: Độ rộng hai bên được giữ lại.
 function divide(name: keyof typeof SIDES, way: 1 | -1) {
    const [least, usual, most] = SIDES[name];
@@ -396,7 +560,7 @@ addEventListener('DOMContentLoaded', () => {
 
    prepareTerminals(go);
    prepareChanges(() => shown && void refresh(shown));
-   prepareSide(showTree);
+   prepareSide(showTree, showHome);
    prepareTaskPanel();
    prepareTasks({
       repositories: () => repositories,
@@ -410,7 +574,19 @@ addEventListener('DOMContentLoaded', () => {
       },
    });
    find('#close').addEventListener('click', () => ipcRenderer.send('close'));
-   find('#show-tasks').addEventListener('click', () => go());
+   find('#show-tasks').addEventListener('click', () => {
+      tasksWanted = true;
+      go();
+   });
+   find('#rail-home').addEventListener('click', () => go());
+   find('#rail-activity').addEventListener('click', () => {
+      const first = entries().find(({ key }) =>
+         ['blocked', 'turn'].includes(mostUrgent(key) ?? '')
+      );
+      if (!shown && first) go(first.key);
+      showSidePart('home');
+   });
+   void showAgents();
    find('#show-quick').addEventListener('click', openQuick);
    find('#quick-key').textContent = mac ? '⌘K' : 'Ctrl+Shift+K';
    for (const button of document.querySelectorAll('[data-add-repository]')) {
@@ -430,11 +606,6 @@ addEventListener('DOMContentLoaded', () => {
    );
    ipcRenderer.on('task', () => void ask('load'));
    ipcRenderer.on('opened', () => void opened());
-   // Beside the sidebar of Flowie the pane has no navigation of its own; see workspace.ts.
-   // VI: Cạnh sidebar Flowie, pane không có điều hướng riêng; xem workspace.ts.
-   ipcRenderer.on('beside', (_event, value: boolean) => {
-      document.body.dataset.beside = String(value === true);
-   });
    ipcRenderer.on('create', () => void openCreate());
    find('#welcome-new').addEventListener('click', () => void openCreate());
    // The same two actions as in the tree, for the workspace on screen; both ask the app first.

@@ -30,11 +30,169 @@
          }
          body {
             display: flex;
+            flex-direction: column;
             height: 100vh;
             margin: 0;
             overflow: hidden;
             background: var(--container);
             color: var(--foreground);
+         }
+         /* Like Orca: a rail, the projects, the tabs in the centre and the right side above a status
+         bar. VI: Như Orca: rail, danh sách dự án, các tab ở giữa và cột phải, phía trên thanh trạng thái. */
+         #frame {
+            display: flex;
+            flex: 1;
+            min-height: 0;
+         }
+         #rail {
+            display: flex;
+            flex: none;
+            flex-direction: column;
+            align-items: center;
+            gap: 4px;
+            width: 46px;
+            box-sizing: border-box;
+            border-right: 1px solid var(--border);
+            padding: 8px 0;
+            background: color-mix(in srgb, var(--foreground) 3%, var(--container));
+         }
+         #rail button {
+            position: relative;
+            width: 30px;
+            height: 30px;
+            border-color: transparent;
+            padding: 0;
+            color: var(--muted-foreground);
+         }
+         #rail button[aria-current='true'] {
+            background: var(--accent);
+            color: var(--foreground);
+         }
+         #rail svg,
+         #status svg {
+            width: 16px;
+            height: 16px;
+            vertical-align: middle;
+         }
+         #rail .grow {
+            flex: 1;
+         }
+         #rail-activity:not([data-count=''])::after {
+            position: absolute;
+            top: 3px;
+            right: 3px;
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: #e5a50a;
+            content: '';
+         }
+         #status {
+            display: flex;
+            flex: none;
+            align-items: center;
+            gap: 14px;
+            height: 26px;
+            border-top: 1px solid var(--border);
+            padding: 0 12px;
+            color: var(--muted-foreground);
+            font-size: 12px;
+            background: color-mix(in srgb, var(--foreground) 3%, var(--container));
+         }
+         #status-agents {
+            display: flex;
+            gap: 12px;
+         }
+         #status .agent {
+            width: 14px;
+            height: 14px;
+         }
+         #status-running {
+            margin-left: auto;
+         }
+         #show-tasks {
+            display: none;
+         }
+         #home section {
+            display: grid;
+            gap: 6px;
+            margin-bottom: 16px;
+         }
+         #home h3 {
+            margin: 0;
+            color: var(--muted-foreground);
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+         }
+         .line-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            min-width: 0;
+         }
+         button.line-item {
+            width: 100%;
+            border-color: transparent;
+            padding: 0 4px;
+            text-align: left;
+         }
+         .grow {
+            flex: 1;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+         }
+         button.small {
+            height: 22px;
+            padding: 0 8px;
+            font-size: 12px;
+         }
+         #welcome-agents {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 10px;
+            margin: 6px 0;
+         }
+         .agent-card {
+            display: grid;
+            justify-items: start;
+            gap: 4px;
+            width: 150px;
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 12px;
+            color: var(--foreground);
+            text-align: left;
+         }
+         .agent-card[data-installed='false'] {
+            opacity: 0.5;
+         }
+         .agent-card .agent {
+            width: 24px;
+            height: 24px;
+         }
+         .tab .label {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+         }
+         .tab .label .dot {
+            margin: 0 0 0 2px;
+         }
+         .tab .agent {
+            width: 16px;
+            height: 16px;
+         }
+         .launch button {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            height: 34px;
+            padding: 0 14px;
          }
          [hidden] {
             display: none !important;
@@ -99,14 +257,6 @@
          .divider:is(:hover, :focus-visible)::after {
             background: var(--ring);
             opacity: 0.5;
-         }
-         /* Beside the sidebar of Flowie, which lists the workspaces, the pane has no navigation of its
-         own; the welcome stands in for the task table. Beside an older website it is the other way round.
-         VI: Cạnh sidebar Flowie, nơi liệt kê các workspace, pane không có điều hướng riêng; màn chào thay
-         cho bảng task. Cạnh website cũ thì ngược lại. */
-         body[data-beside='true'] :is(#projects, #projects-divider, #tasks),
-         body:not([data-beside='true']) #welcome {
-            display: none;
          }
          #welcome {
             display: flex;
@@ -344,8 +494,17 @@
             margin: 2px 0;
             padding-bottom: 2px;
          }
+         .workspace {
+            border: 1px solid transparent;
+            border-radius: 8px;
+         }
          .workspace[aria-current='true'] {
+            border-color: var(--border);
             background: var(--accent);
+         }
+         .workspace > ul {
+            margin: 0 6px 4px 22px;
+            border-left: 1px solid var(--border);
          }
          .card,
          .terminal-item {
@@ -855,8 +1014,9 @@
             padding: 0 8px;
             font-size: 12px;
          }
-         /* Each agent with its own mark and colour, drawn inline because the page loads no image.
-         VI: Mỗi agent có dấu và màu riêng, vẽ ngay trong trang vì trang không nạp ảnh nào. */
+         /* Each agent with its maker's logo (agent-marks.ts), drawn inline because the page loads no
+         image. VI: Mỗi agent với logo của nhà sản xuất (agent-marks.ts), vẽ ngay trong trang vì trang không
+         nạp ảnh nào. */
          .agent {
             display: inline-flex;
             flex: none;
@@ -867,22 +1027,12 @@
             border-radius: 5px;
          }
          .agent svg {
-            width: 14px;
-            height: 14px;
-         }
-         .agent[data-agent='claude'] {
-            background: #d97757;
-            color: #fff;
-         }
-         .agent[data-agent='codex'] {
-            background: #111;
-            color: #fff;
-         }
-         .agent[data-agent='antigravity'] {
-            background: linear-gradient(135deg, #4285f4, #a142f4);
-            color: #fff;
+            width: 100%;
+            height: 100%;
          }
          .agent[data-agent='terminal'] {
+            box-sizing: border-box;
+            padding: 3px;
             border: 1px solid var(--border);
             background: var(--accent);
             color: var(--foreground);
@@ -927,288 +1077,369 @@
       </style>
    </head>
    <body>
-      <aside id="projects">
-         <button class="entry" id="close">
-            <span><span lang="vi">← Về Flowie</span><span lang="en">← Back to Flowie</span></span>
-         </button>
-         <button class="entry" id="show-quick">
-            <span><span lang="vi">Tìm nhanh</span><span lang="en">Quick search</span></span>
-            <kbd id="quick-key"></kbd>
-         </button>
-         <button class="entry" id="show-tasks">
-            <span><span lang="vi">Task của tôi</span><span lang="en">My tasks</span></span>
-            <span class="hint" id="task-count"></span>
-         </button>
-         <div class="row">
-            <h2><span lang="vi">Dự án trên máy này</span><span lang="en">Projects here</span></h2>
+      <div id="frame">
+         <nav id="rail" aria-label="AI Workspace">
             <button
-               class="icon add"
-               data-add-repository
-               data-vi="Thêm dự án"
-               data-en="Add a project"
-            ></button>
-         </div>
-         <div id="no-repositories" hidden>
-            <p lang="vi">
-               Thêm thư mục code trên máy này để mở task thành một workspace: một thư mục và một
-               nhánh riêng, không đụng tới thư mục bạn đang làm.
-            </p>
-            <p lang="en">
-               Add a code folder on this computer to open a task as a workspace: a folder and a
-               branch of its own, away from the folder you work in.
-            </p>
-            <button data-add-repository>
-               <span lang="vi">Thêm dự án</span><span lang="en">Add a project</span>
-            </button>
-         </div>
-         <div id="tree"></div>
-      </aside>
-      <div
-         class="divider"
-         id="projects-divider"
-         data-vi="Độ rộng cột dự án"
-         data-en="Width of the projects"
-      ></div>
-      <main>
-         <div class="problem" id="problem" role="alert" hidden></div>
-         <section id="tasks">
-            <h1><span lang="vi">Task của tôi</span><span lang="en">My tasks</span></h1>
-            <div class="row wrap">
-               <div class="choices">
-                  <button data-tasks="mine">
-                     <span lang="vi">Được giao</span><span lang="en">Assigned</span>
-                  </button>
-                  <button data-tasks="project">
-                     <span lang="vi">Dự án</span><span lang="en">Project</span>
-                  </button>
-                  <button data-tasks="open">
-                     <span lang="vi">Đã có workspace</span><span lang="en">With a workspace</span>
-                  </button>
-               </div>
-               <select id="project" aria-label="Project" hidden></select>
-               <input
-                  id="find-task"
-                  type="search"
-                  data-vi="Tìm task Flowie…"
-                  data-en="Search Flowie tasks…"
-               />
-            </div>
-            <div class="problem" id="tasks-problem" role="alert" hidden></div>
-            <ul id="task-list"></ul>
-            <p id="no-tasks" hidden>
-               <span lang="vi">Không có task nào.</span><span lang="en">There are no tasks.</span>
-            </p>
-            <p id="more-tasks" hidden>
-               <span lang="vi">Đang hiện</span><span lang="en">Showing</span>
-               <span id="shown-tasks"></span>. <span lang="vi">Gõ vào ô tìm để thấy task khác.</span
-               ><span lang="en">Search to see others.</span>
-            </p>
-         </section>
-         <section id="welcome" hidden>
-            <strong>
-               <span lang="vi">Chọn một workspace ở sidebar, hoặc tạo mới.</span
-               ><span lang="en">Choose a workspace in the sidebar, or start a new one.</span>
-            </strong>
-            <p lang="vi">
-               Mỗi workspace là một thư mục và một nhánh riêng, tạo từ nhánh gốc mới nhất. Thư mục
-               bạn đang làm không bị động tới.
-            </p>
-            <p lang="en">
-               Each workspace is a folder and a branch of its own, made from the newest base branch.
-               The folder you work in is left alone.
-            </p>
-            <div class="row">
-               <button class="main" id="welcome-new">
-                  <span lang="vi">Workspace mới</span><span lang="en">New workspace</span>
-               </button>
-               <button data-add-repository>
-                  <span lang="vi">Thêm thư mục code</span><span lang="en">Add a code folder</span>
-               </button>
-            </div>
-         </section>
-         <div id="places"></div>
-      </main>
-      <div
-         class="divider"
-         id="side-divider"
-         data-vi="Độ rộng cột phải"
-         data-en="Width of the right side"
-      ></div>
-      <aside id="side" hidden>
-         <div class="choices">
-            <button data-side="files">File</button>
-            <button data-side="changes">Git</button>
-            <button data-side="checks">
-               <span lang="vi">Kiểm tra</span><span lang="en">Checks</span>
-            </button>
-            <button class="icon" id="folder-here" data-vi="Mở thư mục" data-en="Open folder">
-               ↗
-            </button>
-            <button
-               class="icon"
-               id="remove-here"
-               data-vi="Xoá workspace…"
-               data-en="Remove workspace…"
+               id="close"
+               data-vi="Về Flowie (phiên vẫn chạy)"
+               data-en="Back to Flowie (sessions keep running)"
             >
-               ×
-            </button>
-         </div>
-         <section class="panel" id="files" hidden>
-            <input id="find-file" type="search" data-vi="Tìm file…" data-en="Find a file…" />
-            <div class="problem" id="files-problem" role="alert" hidden></div>
-            <div id="tree-files"></div>
-         </section>
-         <section class="panel" id="changes" hidden>
-            <p>
-               <strong id="branch"></strong><br />
-               <span lang="vi">từ</span><span lang="en">from</span> <span id="base"></span>
-            </p>
-            <div class="choices">
-               <button data-all="false">
-                  <span lang="vi">Chưa commit</span><span lang="en">Not committed</span>
-               </button>
-               <button data-all="true">
-                  <span lang="vi">So với</span><span lang="en">Against</span>
-                  <span data-name="base"></span>
-               </button>
-               <button class="icon" id="reload" data-vi="Tải lại" data-en="Reload">↻</button>
-            </div>
-            <div class="problem" id="changes-problem" role="alert" hidden></div>
-            <h2>
-               <span lang="vi">Thay đổi</span><span lang="en">Changes</span> ·
-               <span id="change-count"></span>
-            </h2>
-            <p id="no-changes" hidden>
-               <span lang="vi">Không có thay đổi nào.</span
-               ><span lang="en">Nothing has changed.</span>
-            </p>
-            <label class="row" id="choose-all" hidden>
-               <input type="checkbox" /><span lang="vi">Chọn tất cả</span
-               ><span lang="en">Choose all</span>
-            </label>
-            <ul id="changed"></ul>
-            <p id="more-files" hidden>
-               <span lang="vi">Chỉ hiện 500 file đầu, trong tổng số</span
-               ><span lang="en">Only the first 500 are shown, out of</span>
-               <span id="file-count"></span>
-            </p>
-            <form id="commit" hidden>
-               <label>
-                  <span lang="vi">Nội dung commit</span><span lang="en">Commit message</span>
-                  <textarea name="message" rows="2" required></textarea>
-               </label>
-               <div class="row">
-                  <button class="main" value="push">
-                     <span lang="vi">Commit và push</span
-                     ><span lang="en">Commit and push</span> (<span id="chosen"></span>)
-                  </button>
-                  <button value="commit">
-                     <span lang="vi">Chỉ commit</span><span lang="en">Commit only</span>
-                  </button>
-               </div>
-            </form>
-            <div id="commits" hidden>
-               <h2>
-                  <span lang="vi">Đã commit trên nhánh</span
-                  ><span lang="en">Committed on the branch</span>
-               </h2>
-               <ul></ul>
-            </div>
-            <div class="row wrap" id="publish" hidden>
-               <p>
-                  <span id="unpushed"></span>
-                  <span lang="vi">commit chưa push</span><span lang="en">commit(s) not pushed</span>
-               </p>
-               <button id="push">Push</button>
-               <button id="request">
-                  <span lang="vi">Tạo pull request</span><span lang="en">Create pull request</span>
-               </button>
-               <button id="open-request" hidden>
-                  <span lang="vi">Mở pull request</span><span lang="en">Open pull request</span>
-               </button>
-            </div>
-            <div id="task" class="row" hidden>
-               <p id="task-words"></p>
-               <button id="open-task">
-                  <span lang="vi">Mở task</span><span lang="en">Open task</span>
-               </button>
-            </div>
-            <form id="pull-request" hidden>
-               <strong
-                  ><span lang="vi">Tạo pull request</span
-                  ><span lang="en">New pull request</span></strong
+               <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
                >
-               <label>
-                  <span lang="vi">Tiêu đề</span><span lang="en">Title</span>
-                  <input name="title" required maxlength="250" autocomplete="off" />
-               </label>
-               <p>
-                  <span lang="vi">Giữ mã task trong tiêu đề để pull request hiện trên task:</span
-                  ><span lang="en"
-                     >Keep the task code in the title, so the pull request shows on the task:</span
-                  >
-                  <span id="request-task"></span>
+                  <path d="m12 19-7-7 7-7" />
+                  <path d="M19 12H5" />
+               </svg>
+            </button>
+            <button id="rail-home" aria-current="true" data-vi="Workspace" data-en="Workspaces">
+               <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+               >
+                  <path d="m12 2 10 5-10 5L2 7z" />
+                  <path d="m2 12 10 5 10-5" />
+                  <path d="m2 17 10 5 10-5" />
+               </svg>
+            </button>
+            <button id="rail-activity" data-count="" data-vi="Cần bạn" data-en="Needs you">
+               <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+               >
+                  <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                  <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+               </svg>
+            </button>
+            <button disabled data-vi="Bot (sắp có)" data-en="Bots (coming)">
+               <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+               >
+                  <rect x="3" y="11" width="18" height="10" rx="2" />
+                  <circle cx="12" cy="5" r="2" />
+                  <path d="M12 7v4" />
+               </svg>
+            </button>
+            <span class="grow"></span>
+         </nav>
+         <aside id="projects">
+            <button class="entry" id="show-quick">
+               <span><span lang="vi">Tìm nhanh</span><span lang="en">Quick search</span></span>
+               <kbd id="quick-key"></kbd>
+            </button>
+            <button class="entry" id="show-tasks">
+               <span><span lang="vi">Task của tôi</span><span lang="en">My tasks</span></span>
+               <span class="hint" id="task-count"></span>
+            </button>
+            <div class="row">
+               <h2><span lang="vi">Dự án</span><span lang="en">Projects</span></h2>
+               <button
+                  class="icon add"
+                  data-add-repository
+                  data-vi="Thêm dự án"
+                  data-en="Add a project"
+               ></button>
+            </div>
+            <div id="no-repositories" hidden>
+               <p lang="vi">
+                  Thêm thư mục code trên máy này để mở task thành một workspace: một thư mục và một
+                  nhánh riêng, không đụng tới thư mục bạn đang làm.
                </p>
-               <label>
-                  <span lang="vi">Nội dung</span><span lang="en">Description</span>
-                  <textarea name="body" rows="6"></textarea>
-               </label>
-               <label>
-                  <span lang="vi">Vào nhánh</span><span lang="en">Into branch</span>
-                  <input name="target" required autocomplete="off" spellcheck="false" />
-               </label>
-               <p id="left-out" hidden>
-                  <span lang="vi">Các file chưa commit ở trên sẽ không có trong pull request.</span
-                  ><span lang="en"
-                     >The uncommitted files above will not be in the pull request.</span
-                  >
+               <p lang="en">
+                  Add a code folder on this computer to open a task as a workspace: a folder and a
+                  branch of its own, away from the folder you work in.
                </p>
+               <button data-add-repository>
+                  <span lang="vi">Thêm dự án</span><span lang="en">Add a project</span>
+               </button>
+            </div>
+            <div id="tree"></div>
+         </aside>
+         <div
+            class="divider"
+            id="projects-divider"
+            data-vi="Độ rộng cột dự án"
+            data-en="Width of the projects"
+         ></div>
+         <main>
+            <div class="problem" id="problem" role="alert" hidden></div>
+            <section id="tasks">
+               <h1><span lang="vi">Task của tôi</span><span lang="en">My tasks</span></h1>
+               <div class="row wrap">
+                  <div class="choices">
+                     <button data-tasks="mine">
+                        <span lang="vi">Được giao</span><span lang="en">Assigned</span>
+                     </button>
+                     <button data-tasks="project">
+                        <span lang="vi">Dự án</span><span lang="en">Project</span>
+                     </button>
+                     <button data-tasks="open">
+                        <span lang="vi">Đã có workspace</span
+                        ><span lang="en">With a workspace</span>
+                     </button>
+                  </div>
+                  <select id="project" aria-label="Project" hidden></select>
+                  <input
+                     id="find-task"
+                     type="search"
+                     data-vi="Tìm task Flowie…"
+                     data-en="Search Flowie tasks…"
+                  />
+               </div>
+               <div class="problem" id="tasks-problem" role="alert" hidden></div>
+               <ul id="task-list"></ul>
+               <p id="no-tasks" hidden>
+                  <span lang="vi">Không có task nào.</span
+                  ><span lang="en">There are no tasks.</span>
+               </p>
+               <p id="more-tasks" hidden>
+                  <span lang="vi">Đang hiện</span><span lang="en">Showing</span>
+                  <span id="shown-tasks"></span>.
+                  <span lang="vi">Gõ vào ô tìm để thấy task khác.</span
+                  ><span lang="en">Search to see others.</span>
+               </p>
+            </section>
+            <section id="welcome" hidden>
+               <strong>
+                  <span lang="vi">Làm việc cùng các coding agent</span
+                  ><span lang="en">Work with your coding agents</span>
+               </strong>
+               <p lang="vi">
+                  Chọn một phiên ở bên trái, hoặc mở phiên mới với agent đã cài trên máy. Phiên vẫn
+                  chạy khi bạn đóng app.
+               </p>
+               <p lang="en">
+                  Choose a session on the left, or start one with an agent installed on this
+                  computer. Sessions keep running when you close the app.
+               </p>
+               <div id="welcome-agents"></div>
                <div class="row">
-                  <button class="main">
-                     <span lang="vi">Push và tạo</span><span lang="en">Push and create</span>
+                  <button class="main" id="welcome-new">
+                     <span lang="vi">Phiên mới</span><span lang="en">New session</span>
                   </button>
-                  <button type="button" id="cancel-request">
-                     <span lang="vi">Huỷ</span><span lang="en">Cancel</span>
+                  <button data-add-repository>
+                     <span lang="vi">Thêm thư mục dự án</span
+                     ><span lang="en">Add a project folder</span>
                   </button>
                </div>
-            </form>
-         </section>
-         <section class="panel" id="checks" hidden>
-            <div class="row">
-               <h2>Pull request</h2>
-               <button class="icon" id="reload-checks" data-vi="Tải lại" data-en="Reload">↻</button>
+            </section>
+            <div id="places"></div>
+         </main>
+         <div
+            class="divider"
+            id="side-divider"
+            data-vi="Độ rộng cột phải"
+            data-en="Width of the right side"
+         ></div>
+         <aside id="side" hidden>
+            <div class="choices">
+               <button data-side="home">Home</button>
+               <button data-side="files">File</button>
+               <button data-side="changes">Git</button>
+               <button data-side="checks">
+                  <span lang="vi">Kiểm tra</span><span lang="en">Checks</span>
+               </button>
+               <button class="icon" id="folder-here" data-vi="Mở thư mục" data-en="Open folder">
+                  ↗
+               </button>
+               <button
+                  class="icon"
+                  id="remove-here"
+                  data-vi="Xoá workspace…"
+                  data-en="Remove workspace…"
+               >
+                  ×
+               </button>
             </div>
-            <div class="problem" id="checks-problem" role="alert" hidden></div>
-            <p id="no-pull" hidden>
-               <span lang="vi">Nhánh này chưa có pull request. Tạo ở mục Git.</span
-               ><span lang="en">This branch has no pull request yet. Create one under Git.</span>
-            </p>
-            <div id="pull"></div>
-         </section>
-      </aside>
-      <div
-         class="divider"
-         id="task-panel-divider"
-         data-vi="Độ rộng cột task"
-         data-en="Width of the task"
-      ></div>
-      <!-- The task page is laid over #task-slot by the app; nothing of it is part of this page.
+            <section class="panel" id="home" hidden></section>
+            <section class="panel" id="files" hidden>
+               <input id="find-file" type="search" data-vi="Tìm file…" data-en="Find a file…" />
+               <div class="problem" id="files-problem" role="alert" hidden></div>
+               <div id="tree-files"></div>
+            </section>
+            <section class="panel" id="changes" hidden>
+               <p>
+                  <strong id="branch"></strong><br />
+                  <span lang="vi">từ</span><span lang="en">from</span> <span id="base"></span>
+               </p>
+               <div class="choices">
+                  <button data-all="false">
+                     <span lang="vi">Chưa commit</span><span lang="en">Not committed</span>
+                  </button>
+                  <button data-all="true">
+                     <span lang="vi">So với</span><span lang="en">Against</span>
+                     <span data-name="base"></span>
+                  </button>
+                  <button class="icon" id="reload" data-vi="Tải lại" data-en="Reload">↻</button>
+               </div>
+               <div class="problem" id="changes-problem" role="alert" hidden></div>
+               <h2>
+                  <span lang="vi">Thay đổi</span><span lang="en">Changes</span> ·
+                  <span id="change-count"></span>
+               </h2>
+               <p id="no-changes" hidden>
+                  <span lang="vi">Không có thay đổi nào.</span
+                  ><span lang="en">Nothing has changed.</span>
+               </p>
+               <label class="row" id="choose-all" hidden>
+                  <input type="checkbox" /><span lang="vi">Chọn tất cả</span
+                  ><span lang="en">Choose all</span>
+               </label>
+               <ul id="changed"></ul>
+               <p id="more-files" hidden>
+                  <span lang="vi">Chỉ hiện 500 file đầu, trong tổng số</span
+                  ><span lang="en">Only the first 500 are shown, out of</span>
+                  <span id="file-count"></span>
+               </p>
+               <form id="commit" hidden>
+                  <label>
+                     <span lang="vi">Nội dung commit</span><span lang="en">Commit message</span>
+                     <textarea name="message" rows="2" required></textarea>
+                  </label>
+                  <div class="row">
+                     <button class="main" value="push">
+                        <span lang="vi">Commit và push</span
+                        ><span lang="en">Commit and push</span> (<span id="chosen"></span>)
+                     </button>
+                     <button value="commit">
+                        <span lang="vi">Chỉ commit</span><span lang="en">Commit only</span>
+                     </button>
+                  </div>
+               </form>
+               <div id="commits" hidden>
+                  <h2>
+                     <span lang="vi">Đã commit trên nhánh</span
+                     ><span lang="en">Committed on the branch</span>
+                  </h2>
+                  <ul></ul>
+               </div>
+               <div class="row wrap" id="publish" hidden>
+                  <p>
+                     <span id="unpushed"></span>
+                     <span lang="vi">commit chưa push</span
+                     ><span lang="en">commit(s) not pushed</span>
+                  </p>
+                  <button id="push">Push</button>
+                  <button id="request">
+                     <span lang="vi">Tạo pull request</span
+                     ><span lang="en">Create pull request</span>
+                  </button>
+                  <button id="open-request" hidden>
+                     <span lang="vi">Mở pull request</span><span lang="en">Open pull request</span>
+                  </button>
+               </div>
+               <div id="task" class="row" hidden>
+                  <p id="task-words"></p>
+                  <button id="open-task">
+                     <span lang="vi">Mở task</span><span lang="en">Open task</span>
+                  </button>
+               </div>
+               <form id="pull-request" hidden>
+                  <strong
+                     ><span lang="vi">Tạo pull request</span
+                     ><span lang="en">New pull request</span></strong
+                  >
+                  <label>
+                     <span lang="vi">Tiêu đề</span><span lang="en">Title</span>
+                     <input name="title" required maxlength="250" autocomplete="off" />
+                  </label>
+                  <p>
+                     <span lang="vi">Giữ mã task trong tiêu đề để pull request hiện trên task:</span
+                     ><span lang="en"
+                        >Keep the task code in the title, so the pull request shows on the
+                        task:</span
+                     >
+                     <span id="request-task"></span>
+                  </p>
+                  <label>
+                     <span lang="vi">Nội dung</span><span lang="en">Description</span>
+                     <textarea name="body" rows="6"></textarea>
+                  </label>
+                  <label>
+                     <span lang="vi">Vào nhánh</span><span lang="en">Into branch</span>
+                     <input name="target" required autocomplete="off" spellcheck="false" />
+                  </label>
+                  <p id="left-out" hidden>
+                     <span lang="vi"
+                        >Các file chưa commit ở trên sẽ không có trong pull request.</span
+                     ><span lang="en"
+                        >The uncommitted files above will not be in the pull request.</span
+                     >
+                  </p>
+                  <div class="row">
+                     <button class="main">
+                        <span lang="vi">Push và tạo</span><span lang="en">Push and create</span>
+                     </button>
+                     <button type="button" id="cancel-request">
+                        <span lang="vi">Huỷ</span><span lang="en">Cancel</span>
+                     </button>
+                  </div>
+               </form>
+            </section>
+            <section class="panel" id="checks" hidden>
+               <div class="row">
+                  <h2>Pull request</h2>
+                  <button class="icon" id="reload-checks" data-vi="Tải lại" data-en="Reload">
+                     ↻
+                  </button>
+               </div>
+               <div class="problem" id="checks-problem" role="alert" hidden></div>
+               <p id="no-pull" hidden>
+                  <span lang="vi">Nhánh này chưa có pull request. Tạo ở mục Git.</span
+                  ><span lang="en">This branch has no pull request yet. Create one under Git.</span>
+               </p>
+               <div id="pull"></div>
+            </section>
+         </aside>
+         <div
+            class="divider"
+            id="task-panel-divider"
+            data-vi="Độ rộng cột task"
+            data-en="Width of the task"
+         ></div>
+         <!-- The task page is laid over #task-slot by the app; nothing of it is part of this page.
       VI: Trang task được app đặt đè lên #task-slot; không phần nào của nó thuộc trang này. -->
-      <aside id="task-panel" hidden>
-         <div class="choices">
-            <strong id="task-panel-code"></strong>
-            <button
-               class="icon"
-               id="task-panel-out"
-               data-vi="Mở trong Flowie"
-               data-en="Open in Flowie"
-            >
-               ↗
-            </button>
-            <button class="icon" id="task-panel-close" data-vi="Đóng" data-en="Close">×</button>
-         </div>
-         <div id="task-slot"></div>
-      </aside>
+         <aside id="task-panel" hidden>
+            <div class="choices">
+               <strong id="task-panel-code"></strong>
+               <button
+                  class="icon"
+                  id="task-panel-out"
+                  data-vi="Mở trong Flowie"
+                  data-en="Open in Flowie"
+               >
+                  ↗
+               </button>
+               <button class="icon" id="task-panel-close" data-vi="Đóng" data-en="Close">×</button>
+            </div>
+            <div id="task-slot"></div>
+         </aside>
+      </div>
+      <footer id="status">
+         <span id="status-agents"></span>
+         <span id="status-running"></span>
+      </footer>
       <dialog id="create" aria-labelledby="create-title">
          <form>
             <strong id="create-title"

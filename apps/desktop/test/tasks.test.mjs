@@ -107,6 +107,10 @@ before(async () => {
    const opened = app.waitForEvent('window');
    await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('workspace').click());
    pane = await opened;
+   // The Flowie task list is kept for a later integration and opens only when asked.
+   // VI: Danh sách task Flowie được giữ cho lần tích hợp sau và chỉ mở khi được gọi.
+   await pane.waitForLoadState('domcontentloaded');
+   await pane.evaluate(() => document.getElementById('show-tasks').click());
 });
 
 after(async () => {
@@ -149,6 +153,8 @@ test('a workspace carries its task, and the task opens beside it', async () => {
    );
    assert.ok((await cards.allTextContents()).includes('XX-1'));
    await pane.locator('#task-list li', { hasText: 'DTD-12' }).locator('[data-task]').click();
+   // The right side opens on Home; the task's words are under Git. VI: Cột phải mở ở Home; chữ của task nằm ở Git.
+   await pane.locator("[data-side='changes']").click();
    await pane.locator("#commit [name='message']").waitFor({ state: 'attached' });
    assert.equal(await pane.locator("#commit [name='message']").inputValue(), 'Lọc task (DTD-12)');
    assert.match(await pane.locator('#task-words').textContent(), /DTD-12 · Todo/);
@@ -169,7 +175,7 @@ test('a workspace carries its task, and the task opens beside it', async () => {
 });
 
 test('searching, choosing a project and jumping find the right ones', async () => {
-   await pane.locator('#show-tasks').click();
+   await pane.evaluate(() => document.getElementById('show-tasks').click());
    await pane.locator('#find-task').fill('excel');
    await until('one task', async () => (await codes()).join() === 'IBP-7');
    await pane.locator('#find-task').fill('');
@@ -243,45 +249,46 @@ test('the sidebar sees the workspaces, never their folders, and shows one where 
    for (const id of ['', 'nope', home, { id: first.id }]) await bridge('show', id);
    await until('nothing shown', async () => (await layout()).pane === false);
 
-   await bridge('show', first.id);
-   await until('beside the sidebar', async () => {
+   // Shown, the workspace covers the whole window with its own navigation, as Orca does; the box the
+   // page reports changes nothing.
+   // VI: Khi hiện, workspace phủ cả cửa sổ với điều hướng riêng, như Orca; khung trang báo không đổi gì.
+   const whole = async () =>
+      (
+         await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].getContentSize())
+      ).join();
+   const covers = async () => {
       const { page: flowie, pane: box } = await layout();
-      return flowie && box?.join() === '240,8,600,400';
-   });
-   assert.equal(await pane.evaluate(() => document.body.dataset.beside), 'true');
-   assert.equal(await pane.locator('#projects').isVisible(), false);
+      return !flowie && box && box.slice(2).join() === (await whole()) && box[0] === 0;
+   };
+   await bridge('show', first.id);
+   await until('the whole window', covers);
+   assert.equal(await pane.locator('#projects').isVisible(), true);
    // The open workspace carries its own two actions. VI: Workspace đang mở có sẵn hai thao tác của nó.
    assert.ok(await pane.locator('#folder-here').isVisible());
    assert.ok(await pane.locator('#remove-here').isVisible());
    await until('marked as shown', async () => (await tree()).shown === first.id);
-
-   // A dialog of the page is never covered. VI: Hộp thoại của trang không bao giờ bị che.
    await bridge('setBounds', null);
-   await until('out of the way', async () => (await layout()).pane === false);
-   await bridge('setBounds', { x: 240, y: 8, width: 600, height: 400 });
-   await until('back', async () => (await layout()).pane !== false);
-   await bridge('setBounds', { x: -5, y: 'top', width: 1, height: 1 });
-   await until('a strange box hides it', async () => (await layout()).pane === false);
-   await bridge('setBounds', { x: 240, y: 8, width: 600, height: 400 });
+   assert.ok(await covers());
 
    await bridge('hide');
    await until('hidden', async () => (await layout()).pane === false);
+   assert.equal((await layout()).page, true);
    assert.equal((await tree()).shown, undefined);
-   // Ctrl+J opens it again beside the sidebar, still without a navigation of its own.
-   // VI: Ctrl+J mở lại cạnh sidebar, vẫn không có điều hướng riêng.
+   // Ctrl+J opens it again. VI: Ctrl+J mở lại.
    await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('workspace').click());
-   await until('beside', async () => (await layout()).pane?.join() === '240,8,600,400');
-   assert.equal(await pane.locator('#projects').isVisible(), false);
+   await until('the whole window again', covers);
 
-   // + of the sidebar opens the New workspace form at once. VI: Nút + của sidebar mở ngay form New workspace.
+   // + of the sidebar opens the New session form at once. VI: Nút + của sidebar mở ngay form Phiên mới.
    await page.evaluate(() => window.flowieDesktop.openWorkspace());
    await pane.locator('#create[open]').waitFor();
    await pane.locator('#cancel').click();
 
-   // Nothing open: a welcome, not the task table. VI: Chưa mở gì: màn chào, không phải bảng task.
-   await pane.evaluate(() => document.getElementById('show-tasks').click());
+   // The rail's first button leads to the welcome, not the task table.
+   // VI: Nút đầu của rail dẫn về màn chào, không phải bảng task.
+   await pane.locator('#rail-home').click();
    await until('welcome', () => pane.locator('#welcome').isVisible());
    assert.equal(await pane.locator('#tasks').isVisible(), false);
+   assert.equal(await pane.locator('#welcome-agents .agent-card').count(), 3);
 
    // The folder comes from the system's picker, here a stand-in for it.
    // VI: Thư mục đến từ hộp chọn của hệ điều hành, ở đây là bản giả của nó.

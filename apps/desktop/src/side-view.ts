@@ -21,7 +21,8 @@ const RESULTS = {
 };
 
 let place: Place | undefined;
-let side = 'changes';
+let side = 'home';
+let drawHome: () => void = () => {};
 let files: string[] = [];
 let timer: number | undefined;
 let changed: () => void;
@@ -32,12 +33,15 @@ export function openSide(shown?: Place) {
       find('#tree-files').replaceChildren();
    }
    place = shown;
-   for (const panel of ['files', 'changes', 'checks']) find(`#${panel}`).hidden = panel !== side;
+   for (const panel of ['home', 'files', 'changes', 'checks']) {
+      find(`#${panel}`).hidden = panel !== side;
+   }
    for (const button of document.querySelectorAll<HTMLElement>('[data-side]')) {
       button.ariaPressed = String(button.dataset.side === side);
    }
    clearTimeout(timer);
    if (!place) return;
+   if (side === 'home') drawHome();
    if (side === 'files') void loadFiles();
    if (side === 'changes') void openChanges(place);
    void loadPull();
@@ -177,8 +181,18 @@ export function pullWords(path: string) {
    };
 }
 
-export function prepareSide(tell: () => void) {
+// Shows one part of the right side, as its tab or the rail's Activity button does.
+// VI: Hiện một phần của cột phải, như tab của nó hoặc nút Activity trên rail.
+export function showSidePart(part: 'home' | 'files' | 'changes' | 'checks') {
+   side = part;
+   openSide(place);
+}
+
+// `home` draws the Home part, which the pane fills from its sessions and terminals.
+// VI: `home` vẽ phần Home, do pane điền từ các phiên và terminal của nó.
+export function prepareSide(tell: () => void, home: () => void) {
    changed = tell;
+   drawHome = home;
    for (const button of document.querySelectorAll<HTMLElement>('[data-side]')) {
       button.addEventListener('click', () => {
          side = button.dataset.side!;

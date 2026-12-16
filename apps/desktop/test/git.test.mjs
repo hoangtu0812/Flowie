@@ -277,6 +277,8 @@ test('changes are read, chosen, committed and pushed in the pane', async () => {
    const names = () => pane.locator("#changed [data-name='name']").allTextContents();
    const count = (what) => pane.locator(`#${what}`).textContent();
 
+   // The right side opens on Home; Git is one click away. VI: Cột phải mở ở Home; Git cách một cú bấm.
+   await pane.locator("[data-side='changes']").click();
    await pane.locator('#reload').click();
    await ready('#changes');
    await until('three files', async () => (await names()).length === 3);
