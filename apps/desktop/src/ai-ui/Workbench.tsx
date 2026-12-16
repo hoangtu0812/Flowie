@@ -2,9 +2,19 @@
 // tabs (agent logo and state), a + menu and pane actions; an empty group shows a small launch card.
 // VI: Vùng tab của một worktree, như nhóm tab của Orca: cây chia khung các nhóm, mỗi nhóm có dải tab dạng
 // VI: viên thuốc (logo và trạng thái agent), menu + và thao tác khung; nhóm trống hiện thẻ mở nhỏ.
-import { Columns2, Ellipsis, Plus, Rows2, SquareTerminal, X } from 'lucide-react';
+import {
+   Columns2,
+   Ellipsis,
+   FileCode2,
+   FileDiff,
+   Plus,
+   Rows2,
+   SquareTerminal,
+   X,
+} from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { AgentId, LayoutNode, Tab, TabGroup } from '../ai/types';
+import { CodeView } from './CodeView';
 import {
    activateTab,
    AGENT_NAMES,
@@ -172,9 +182,13 @@ function GroupPanel({ worktreeId, groupId }: { worktreeId: string; groupId: stri
             </div>
          </div>
          <div className="relative min-h-0 flex-1">
-            {mine.map((tab) => (
-               <TerminalPane key={tab.id} tab={tab} visible={group.activeTabId === tab.id} />
-            ))}
+            {mine.map((tab) =>
+               tab.contentType === 'terminal' ? (
+                  <TerminalPane key={tab.id} tab={tab} visible={group.activeTabId === tab.id} />
+               ) : (
+                  <CodeView key={tab.id} tab={tab} visible={group.activeTabId === tab.id} />
+               )
+            )}
             {!mine.length && <PaneLanding onPick={start} />}
          </div>
       </section>
@@ -206,7 +220,11 @@ function TabPill({
          )}
       >
          {(status || tab.launchAgent) && <StatusGlyph state={status?.state ?? 'idle'} />}
-         {tab.launchAgent ? (
+         {tab.contentType === 'diff' ? (
+            <FileDiff className="size-[15px]" />
+         ) : tab.contentType === 'file' ? (
+            <FileCode2 className="size-[15px]" />
+         ) : tab.launchAgent ? (
             <AgentLogo agent={tab.launchAgent} />
          ) : (
             <SquareTerminal className="size-[15px]" />

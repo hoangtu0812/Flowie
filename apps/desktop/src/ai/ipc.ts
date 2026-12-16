@@ -4,7 +4,18 @@
 // VI: đặt tên theo kiểu `<namespace>:<verb>` của Orca. Mỗi yêu cầu trả về `{ value }` hoặc `{ error }`.
 import { dialog, shell, type BaseWindow, type WebContents } from 'electron';
 import { detectAgents, startupCommand } from './agents';
-import { Problem } from './git';
+import { defaultBaseRef, Problem } from './git';
+import {
+   commit,
+   discard,
+   fileDiff,
+   listFiles,
+   push,
+   readWorktreeFile,
+   sourceStatus,
+   stage,
+   unstage,
+} from './source';
 import type { Ptys } from './pty';
 import type { Store } from './store';
 import type { AgentId, CreateWorktreeRequest, Settings, WorkspaceSession } from './types';
@@ -88,6 +99,47 @@ export function answerPane(
       const failure = await shell.openPath(worktree.path);
       if (failure) throw new Error(failure);
    });
+
+   // Source control and files of a worktree, named by its id; the folder comes from the list.
+   // VI: Quản lý mã nguồn và file của một worktree, gọi theo id; thư mục lấy từ danh sách.
+   const worktreeOf = async (id: unknown) => {
+      const listing = (await workspaces.list()).find(({ worktrees }) =>
+         worktrees.some((one) => one.id === text(id))
+      );
+      const worktree = listing?.worktrees.find((one) => one.id === text(id));
+      if (!listing || !worktree)
+         throw new Problem('Worktree này không còn nữa.', 'This worktree is gone.');
+      return { repo: listing.repo, worktree };
+   };
+   const files = (value: unknown) =>
+      (Array.isArray(value) ? value : [])
+         .filter((one): one is string => typeof one === 'string')
+         .slice(0, 2000);
+   handle('git:status', async (id) => {
+      const { repo, worktree } = await worktreeOf(id);
+      const base = worktree.baseRef ?? repo.worktreeBaseRef ?? (await defaultBaseRef(repo.path));
+      return sourceStatus(worktree.path, base);
+   });
+   handle('git:diff', async (id, file, staged) =>
+      fileDiff((await worktreeOf(id)).worktree.path, text(file, 2000), staged === true)
+   );
+   handle('git:stage', async (id, list) =>
+      stage((await worktreeOf(id)).worktree.path, files(list))
+   );
+   handle('git:unstage', async (id, list) =>
+      unstage((await worktreeOf(id)).worktree.path, files(list))
+   );
+   handle('git:discard', async (id, list) =>
+      discard((await worktreeOf(id)).worktree.path, files(list))
+   );
+   handle('git:commit', async (id, message) =>
+      commit((await worktreeOf(id)).worktree.path, text(message, 20_000))
+   );
+   handle('git:push', async (id) => push((await worktreeOf(id)).worktree.path));
+   handle('files:list', async (id) => listFiles((await worktreeOf(id)).worktree.path));
+   handle('files:read', async (id, file) =>
+      readWorktreeFile((await worktreeOf(id)).worktree.path, text(file, 2000))
+   );
 
    handle('agents:detect', detectAgents);
    handle('agents:startup-command', (agent: AgentId, prompt) =>

@@ -149,6 +149,23 @@ test('a group splits into an empty pane with Orca’s launch card, and tabs come
    await until('both terminals again', async () => (await pane.locator('.xterm').count()) === 2);
 });
 
+test('Source Control lists a change, commits it and shows the commit on the branch', async () => {
+   const folder = join(home, 'workspaces', 'acme-web', 'Speed-up-checkout-CI');
+   await pane.locator('[data-current]', { hasText: 'Speed-up-checkout-CI' }).click();
+   await writeFile(join(folder, 'cache.md'), 'cache the checkout steps');
+   await pane.getByText('cache.md').first().waitFor();
+   await pane.getByText('cache.md').first().click();
+   await pane.getByText('cache the checkout steps').waitFor();
+   await pane.getByPlaceholder('Message (Ctrl+Enter to commit)').fill('Cache checkout steps');
+   await pane.getByRole('button', { name: 'Commit all' }).click();
+   await until(
+      'the commit',
+      () => git(folder, 'log', '-1', '--format=%s') === 'Cache checkout steps'
+   );
+   await pane.getByText('Committed on branch').waitFor();
+   await pane.getByText('Cache checkout steps').waitFor();
+});
+
 test('deleting a worktree says what would be lost, and the main worktree cannot go', async () => {
    const folder = join(home, 'workspaces', 'acme-web', 'Speed-up-checkout-CI');
    await writeFile(join(folder, 'notes.txt'), 'x');
@@ -160,7 +177,10 @@ test('deleting a worktree says what would be lost, and the main worktree cannot 
    await pane.getByText('running terminal(s) will be stopped.').waitFor();
    await pane.getByRole('button', { name: 'Delete', exact: true }).click();
    await until('the folder gone', () => !existsSync(folder));
-   assert.doesNotMatch(git(repository, 'branch', '--list'), /Speed-up/);
+   // The branch holds a commit that is nowhere else, so it is kept and said so.
+   // VI: Nhánh có commit chưa nằm ở đâu khác nên được giữ lại và có báo.
+   await pane.getByText('is not merged, so it was kept').waitFor();
+   assert.match(git(repository, 'branch', '--list'), /Speed-up-checkout-CI/);
 
    const main = pane.locator('[data-current]', { hasText: 'primary' });
    await main.hover();

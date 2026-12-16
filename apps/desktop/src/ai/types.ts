@@ -89,7 +89,7 @@ export type LayoutNode =
         ratio?: number;
      };
 
-export type TabContent = 'terminal' | 'agent-session';
+export type TabContent = 'terminal' | 'agent-session' | 'diff' | 'file';
 
 export type Tab = {
    id: string;
@@ -100,6 +100,10 @@ export type Tab = {
    customLabel: string | null;
    // The agent started in this tab, shown before it reports anything. VI: Agent mở trong tab này.
    launchAgent?: AgentId;
+   // A diff or file tab: the file, relative to the worktree, and whether the diff is of staged changes.
+   // VI: Tab diff hoặc file: đường dẫn tương đối trong worktree, và diff có phải phần đã stage không.
+   path?: string;
+   staged?: boolean;
    createdAt: number;
 };
 
@@ -182,3 +186,25 @@ export type RemoveCheck = {
 // Words in both languages; the interface shows the one the person reads.
 // VI: Lời ở cả hai thứ tiếng; giao diện hiện thứ tiếng người dùng đọc.
 export type Words = { vi: string; en: string };
+
+// What the Source Control panel shows. VI: Những gì panel Source Control hiện.
+export type Change = {
+   path: string;
+   // A git status letter: M, A, D, R, C, U, or ? for a new file. VI: Chữ trạng thái của git.
+   status: string;
+   added: number;
+   removed: number;
+};
+
+export type SourceStatus = {
+   branch: string;
+   base: string;
+   ahead: number;
+   behind: number;
+   hasUpstream: boolean;
+   staged: Change[];
+   unstaged: Change[];
+   branchAdded: number;
+   branchRemoved: number;
+   commits: { hash: string; subject: string }[];
+};

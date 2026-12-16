@@ -342,3 +342,42 @@ export function useSay() {
    const lang = useApp((state) => state.lang);
    return (words: { vi: string; en: string }) => words[lang];
 }
+
+// A diff or file opens in the active group, reusing the tab already showing it, as Orca's editor tabs.
+// VI: Diff hoặc file mở ở nhóm đang dùng, dùng lại tab đang hiện nó, như tab editor của Orca.
+export function openContentTab(
+   worktreeId: string,
+   { contentType, path, staged }: { contentType: 'diff' | 'file'; path: string; staged?: boolean }
+) {
+   const groupId = get().activeGroupIdByWorktree[worktreeId] ?? ensureGroup(worktreeId);
+   const known = (get().tabsByWorktree[worktreeId] ?? []).find(
+      (tab) => tab.contentType === contentType && tab.path === path && !!tab.staged === !!staged
+   );
+   if (known) return activateTab(worktreeId, known.groupId, known.id);
+   const tab: Tab = {
+      id: uid(),
+      groupId,
+      worktreeId,
+      contentType,
+      label: path.split('/').pop() ?? path,
+      customLabel: null,
+      path,
+      staged,
+      createdAt: Date.now(),
+   };
+   set((state) => {
+      const group = state.groupsByWorktree[worktreeId]?.find(({ id }) => id === groupId);
+      if (!group) return {};
+      return {
+         tabsByWorktree: {
+            ...state.tabsByWorktree,
+            [worktreeId]: [...(state.tabsByWorktree[worktreeId] ?? []), tab],
+         },
+         groupsByWorktree: replaceGroup(state, worktreeId, {
+            ...group,
+            activeTabId: tab.id,
+            tabOrder: [...group.tabOrder, tab.id],
+         }),
+      };
+   });
+}

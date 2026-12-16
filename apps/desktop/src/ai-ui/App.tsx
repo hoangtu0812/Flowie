@@ -19,6 +19,7 @@ import { useShallow } from 'zustand/react/shallow';
 import type { RemoveCheck } from '../ai/types';
 import { api } from './api';
 import { CreateWorktree } from './CreateWorktree';
+import { Explorer, SourceControl } from './RightPanels';
 import { Sidebar } from './Sidebar';
 import {
    AGENT_NAMES,
@@ -237,18 +238,23 @@ function RightSidebar({ worktreeId }: { worktreeId: string }) {
                <PanelRight />
             </IconButton>
          </div>
-         <div className="flex flex-col gap-2 p-3.5 text-[12.5px]">
-            <div className="flex items-center gap-2 font-mono">
-               <GitBranch className="size-[14px]" />
-               {worktree?.branch || '—'}
-            </div>
-            <p className="m-0 text-muted-foreground">
-               {say({
-                  vi: 'Explorer, Source Control và Checks làm ở bước sau của AI Workspace.',
-                  en: 'Explorer, Source Control and Checks come in a later step.',
-               })}
+         {panel === 'scm' && worktree?.branch !== undefined && (
+            <SourceControl worktreeId={worktreeId} />
+         )}
+         {panel === 'files' && <Explorer worktreeId={worktreeId} />}
+         {(panel === 'checks' || panel === 'agents') && (
+            <p className="m-0 p-3.5 text-[12.5px] text-muted-foreground">
+               {panel === 'checks'
+                  ? say({
+                       vi: 'Checks của pull request có ở bước sau.',
+                       en: 'Pull request checks come in a later step.',
+                    })
+                  : say({
+                       vi: 'Lịch sử phiên agent có ở bước chat (DTD-1674).',
+                       en: 'Agent session history comes with chat (DTD-1674).',
+                    })}
             </p>
-         </div>
+         )}
       </aside>
    );
 }

@@ -13,6 +13,7 @@ import type {
    Settings,
    Worktree,
    WorkspaceSession,
+   SourceStatus,
 } from '../ai/types';
 
 export type Failure = { vi?: string; en?: string; detail?: string };
@@ -82,6 +83,20 @@ export const api = {
          ipcRenderer.on('ai:pty:data', (_event, id, data) => listen(id, data)),
       onExit: (listen: (id: string, code: number) => void) =>
          ipcRenderer.on('ai:pty:exit', (_event, id, code) => listen(id, code)),
+   },
+   git: {
+      status: (id: string) => call<SourceStatus>('git:status', id),
+      diff: (id: string, path: string, staged: boolean) =>
+         call<string>('git:diff', id, path, staged),
+      stage: (id: string, paths: string[]) => call<void>('git:stage', id, paths),
+      unstage: (id: string, paths: string[]) => call<void>('git:unstage', id, paths),
+      discard: (id: string, paths: string[]) => call<void>('git:discard', id, paths),
+      commit: (id: string, message: string) => call<void>('git:commit', id, message),
+      push: (id: string) => call<void>('git:push', id),
+   },
+   files: {
+      list: (id: string) => call<string[]>('files:list', id),
+      read: (id: string, path: string) => call<string>('files:read', id, path),
    },
    app: {
       close: () => ipcRenderer.send('app:close'),

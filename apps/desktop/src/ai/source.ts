@@ -1,0 +1,183 @@
+// Source control and files of one worktree, as Orca's right sidebar uses them: changes split into
+// staged and not staged, their diffs, staging, discarding, committing, pushing, the commits on the
+// branch, and the worktree's files.
+// VI: Quản lý mã nguồn và file của một worktree, như cột phải của Orca dùng: thay đổi chia thành đã stage
+// VI: và chưa, diff của chúng, stage, huỷ thay đổi, commit, push, các commit trên nhánh, và file của
+// VI: worktree.
+import { readFile, rm, stat } from 'node:fs/promises';
+import { isAbsolute, join, relative, resolve } from 'node:path';
+import { git, Problem } from './git';
+import type { Change, SourceStatus } from './types';
+
+const MOST_FILES = 2000;
+const MOST_BYTES = 1_000_000;
+
+// A file named by the interface must stay inside the worktree. VI: File giao diện nêu phải nằm trong worktree.
+function inside(root: string, file: string) {
+   const full = resolve(root, file);
+   const away = relative(root, full);
+   if (!file || away.startsWith('..') || isAbsolute(away)) {
+      throw new Problem('File này nằm ngoài worktree.', 'This file is outside the worktree.');
+   }
+   return full;
+}
+
+function numstat(text: string) {
+   const counts = new Map<string, [number, number]>();
+   for (const line of text.split('\n').filter(Boolean)) {
+      const [added, removed, ...name] = line.split('\t');
+      counts.set(
+         name
+            .join('\t')
+            .replace(/^.*=> /, '')
+            .replace(/[{}]/g, ''),
+         [Number(added) || 0, Number(removed) || 0]
+      );
+   }
+   return counts;
+}
+
+export async function sourceStatus(root: string, base: string): Promise<SourceStatus> {
+   const porcelain = await git(root, 'status', '--porcelain=v1', '-z', '--untracked-files=all');
+   const entries = porcelain.split('\0').filter(Boolean);
+   const staged: Change[] = [];
+   const unstaged: Change[] = [];
+   const [cachedStat, workStat] = await Promise.all([
+      git(root, 'diff', '--cached', '--numstat').catch(() => ''),
+      git(root, 'diff', '--numstat').catch(() => ''),
+   ]);
+   const cached = numstat(cachedStat);
+   const work = numstat(workStat);
+   for (
+      let index = 0;
+      index < entries.length && staged.length + unstaged.length < MOST_FILES;
+      index++
+   ) {
+      const entry = entries[index];
+      const x = entry[0];
+      const y = entry[1];
+      const path = entry.slice(3);
+      // A rename carries its old name as the next entry. VI: Đổi tên mang tên cũ ở mục kế tiếp.
+      if (x === 'R' || x === 'C') index++;
+      if (x === '?') {
+         unstaged.push({ path, status: '?', added: 0, removed: 0 });
+         continue;
+      }
+      if (x !== ' ') {
+         const [added, removed] = cached.get(path) ?? [0, 0];
+         staged.push({ path, status: x, added, removed });
+      }
+      if (y !== ' ') {
+         const [added, removed] = work.get(path) ?? [0, 0];
+         unstaged.push({ path, status: y, added, removed });
+      }
+   }
+   const branch = await git(root, 'branch', '--show-current').catch(() => '');
+   const counts = await git(
+      root,
+      'rev-list',
+      '--left-right',
+      '--count',
+      '@{upstream}...HEAD'
+   ).catch(() => '');
+   const [behind, ahead] = counts ? counts.split(/\s+/).map(Number) : [0, 0];
+   const mergeBase = await git(root, 'merge-base', base, 'HEAD').catch(() => '');
+   let branchAdded = 0;
+   let branchRemoved = 0;
+   let commits: SourceStatus['commits'] = [];
+   if (mergeBase) {
+      for (const [, [added, removed]] of numstat(await git(root, 'diff', '--numstat', mergeBase))) {
+         branchAdded += added;
+         branchRemoved += removed;
+      }
+      commits = (await git(root, 'log', '--format=%H%x1f%s', '-n', '50', `${mergeBase}..HEAD`))
+         .split('\n')
+         .filter(Boolean)
+         .map((line) => {
+            const [hash, subject] = line.split('\x1f');
+            return { hash, subject };
+         });
+   }
+   return {
+      branch,
+      base,
+      ahead: ahead || 0,
+      behind: behind || 0,
+      hasUpstream: !!counts,
+      staged,
+      unstaged,
+      branchAdded,
+      branchRemoved,
+      commits,
+   };
+}
+
+export async function fileDiff(root: string, file: string, staged: boolean) {
+   const full = inside(root, file);
+   const tracked = await git(root, 'ls-files', '--error-unmatch', '--', file).then(
+      () => true,
+      () => false
+   );
+   if (!tracked && !staged) {
+      const text = await readText(full);
+      return text
+         .split('\n')
+         .map((line) => `+${line}`)
+         .join('\n');
+   }
+   return git(root, 'diff', ...(staged ? ['--cached'] : []), '--', file);
+}
+
+async function readText(full: string) {
+   const { size } = await stat(full);
+   if (size > MOST_BYTES) {
+      throw new Problem('File quá lớn để xem ở đây.', 'This file is too large to show here.');
+   }
+   const bytes = await readFile(full);
+   if (bytes.subarray(0, 8000).includes(0)) {
+      throw new Problem('File nhị phân, không hiện được.', 'This is a binary file.');
+   }
+   return bytes.toString('utf8');
+}
+
+export const readWorktreeFile = (root: string, file: string) => readText(inside(root, file));
+
+const names = (root: string, files: string[]) =>
+   files.map((file) => relative(root, inside(root, file)));
+
+export const stage = (root: string, files: string[]) =>
+   git(root, 'add', '--', ...names(root, files));
+
+export const unstage = (root: string, files: string[]) =>
+   git(root, 'restore', '--staged', '--', ...names(root, files));
+
+// Tracked files go back to their last commit; new files are deleted.
+// VI: File đã theo dõi trở về commit gần nhất; file mới thì bị xoá.
+export async function discard(root: string, files: string[]) {
+   for (const file of names(root, files)) {
+      const tracked = await git(root, 'ls-files', '--error-unmatch', '--', file).then(
+         () => true,
+         () => false
+      );
+      if (tracked) await git(root, 'restore', '--worktree', '--', file);
+      else await rm(join(root, file), { force: true, recursive: true });
+   }
+}
+
+export async function commit(root: string, message: string) {
+   if (!message.trim()) throw new Problem('Hãy viết nội dung commit.', 'Write a commit message.');
+   await git(root, 'commit', '-m', message);
+}
+
+// A branch without an upstream is published to origin under the same name.
+// VI: Nhánh chưa có upstream được đẩy lên origin cùng tên.
+export async function push(root: string) {
+   const upstream = await git(root, 'rev-parse', '--abbrev-ref', '@{upstream}').catch(() => '');
+   if (upstream) await git(root, 'push');
+   else await git(root, 'push', '-u', 'origin', 'HEAD');
+}
+
+export async function listFiles(root: string) {
+   const listed = await git(root, 'ls-files', '-co', '--exclude-standard', '-z');
+   return listed.split('\0').filter(Boolean).slice(0, 50_000);
+}
