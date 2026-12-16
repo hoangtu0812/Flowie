@@ -185,7 +185,10 @@ test('a permission request is a to-do in the inbox, the sidebar count and the st
 test('a turn that ends while the person looks elsewhere leaves an unread result; opening it reads it', async () => {
    await send('a slow one');
    await chat().getByText(/word3/).waitFor();
+   // Activity opens beside the chat, so the person looks at Automations instead.
+   // VI: Activity mở bên cạnh chat, nên người dùng chuyển sang xem Automations.
    await goToActivity();
+   await pane.getByRole('button', { name: 'Automations', exact: true }).click();
    // The earlier turn's result is already read; the slow one arrives unread.
    // VI: Kết quả lượt trước đã đọc; lượt chậm tới ở trạng thái chưa đọc.
    const fresh = activity().locator('[data-unread=true]');
@@ -193,7 +196,10 @@ test('a turn that ends while the person looks elsewhere leaves an unread result;
    assert.equal(await fresh.count(), 1);
    assert.match(await fresh.innerText(), /Claude Code finished · Say hello\nDone in \d+s/);
    assert.equal(await activityCount(), '1');
+   // The card in the sidebar column says so too. VI: Thẻ trong cột sidebar cũng báo như vậy.
+   await pane.getByRole('button', { name: 'Workspaces', exact: true }).click();
    await pane.locator('[data-slot="Unread result"]').waitFor();
+   await goToActivity();
    await fresh.click();
    await chat()
       .getByText(/word59/)
@@ -207,6 +213,7 @@ test('Mark all read reads the results, Clear empties the page, and results survi
    await send('a slow one');
    await chat().getByText(/word3/).last().waitFor();
    await goToActivity();
+   await pane.getByRole('button', { name: 'Automations', exact: true }).click();
    await activity().locator('[data-unread=true]').waitFor({ timeout: 20_000 });
    await activity().getByRole('button', { name: 'Mark all read' }).click();
    assert.equal(await activity().locator('[data-unread=true]').count(), 0);
