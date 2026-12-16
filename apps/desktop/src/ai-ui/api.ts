@@ -105,8 +105,8 @@ export const api = {
       read: (id: string, path: string) => call<string>('files:read', id, path),
    },
    chat: {
-      open: (chatId: string, worktreeId: string) =>
-         call<ChatSnapshot>('chat:open', chatId, worktreeId),
+      open: (chatId: string, worktreeId: string, agent?: AgentId) =>
+         call<ChatSnapshot>('chat:open', chatId, worktreeId, agent),
       send: (chatId: string, text: string) => call<void>('chat:send', chatId, text),
       unqueue: (chatId: string, id: string, sendNow = false) =>
          call<void>('chat:unqueue', chatId, id, sendNow),
@@ -115,8 +115,14 @@ export const api = {
       stop: (chatId: string) => call<void>('chat:stop', chatId),
       configure: (
          chatId: string,
-         change: { model?: string; permissionMode?: ChatPermissionMode; effort?: ChatEffort }
+         change: {
+            model?: string;
+            permissionMode?: ChatPermissionMode;
+            effort?: ChatEffort;
+            agent?: AgentId;
+         }
       ) => call<void>('chat:configure', chatId, change),
+      fork: (chatId: string) => call<{ agent: AgentId; command: string }>('chat:fork', chatId),
       close: (chatId: string) => call<void>('chat:close', chatId),
       onRecord: (listen: (chatId: string, record: ChatRecord) => void) =>
          ipcRenderer.on('ai:chat:record', (_event, chatId, record) => listen(chatId, record)),

@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import type { ChatRecord } from '../../ai/types';
+import { diffCounts } from '../../ai/diff';
 import { cn } from '../ui';
 
 type Tool = Extract<ChatRecord, { kind: 'tool' }>;
@@ -88,7 +89,23 @@ export function describeTool(name: string, input: Input, root?: string): ToolSum
       case 'Task':
       case 'Agent':
          return { icon: Bot, verb: 'Agent', target: str(input.description) };
+      case 'Patch': {
+         // Codex's file change: one or more files, each with a unified diff.
+         // VI: Thay đổi file của Codex: một hay nhiều file, mỗi file một unified diff.
+         const changes = patchChanges(input);
+         const counts = changes.map(({ diff }) => diffCounts(diff));
+         return {
+            icon: changes.some(({ kind }) => kind === 'add') ? FilePlus : FilePen,
+            verb:
+               changes.every(({ kind }) => kind === 'add') && changes.length ? 'Wrote' : 'Edited',
+            target:
+               changes.length === 1 ? shortPath(changes[0].path, root) : `${changes.length} files`,
+            added: counts.reduce((sum, { added }) => sum + added, 0),
+            removed: counts.reduce((sum, { removed }) => sum + removed, 0),
+         };
+      }
       case 'TodoWrite':
+      case 'UpdatePlan':
          return { icon: ListChecks, verb: 'Updated the to-do list', target: '' };
       case 'ExitPlanMode':
          return { icon: ListChecks, verb: 'Proposed a plan', target: '' };
@@ -125,7 +142,83 @@ export function EditDiff({ before, after }: { before: string; after: string }) {
    );
 }
 
-export function ToolDetail({ name, input }: { name: string; input: Input }) {
+type Change = { path: string; kind: string; diff: string };
+
+export function patchChanges(input: Input): Change[] {
+   const changes = Array.isArray(input.changes) ? (input.changes as Input[]) : [];
+   return changes.map((change) => ({
+      path: str(change.path),
+      kind: str((change.kind as Input | undefined)?.type ?? change.kind),
+      diff: str(change.diff),
+   }));
+}
+
+// A unified diff drawn line by line. VI: Unified diff vẽ từng dòng.
+function UnifiedDiff({ diff }: { diff: string }) {
+   const rows = diff.replace(/\n$/, '').split('\n');
+   return (
+      <div className="max-h-72 overflow-auto rounded-lg border border-border font-mono text-[12px] leading-5">
+         <div className="w-max min-w-full">
+            {rows.map((line, index) => {
+               const added = line.startsWith('+') && !line.startsWith('+++');
+               const removed = line.startsWith('-') && !line.startsWith('---');
+               return (
+                  <div
+                     key={index}
+                     className={cn(
+                        'pr-4 pl-2 whitespace-pre',
+                        added && 'bg-added/12',
+                        removed && 'bg-removed/12',
+                        line.startsWith('@@') && 'text-muted-foreground'
+                     )}
+                  >
+                     {line || ' '}
+                  </div>
+               );
+            })}
+         </div>
+      </div>
+   );
+}
+
+const STEP_MARK: Record<string, string> = { completed: '✓', inProgress: '▸', pending: '○' };
+
+export function ToolDetail({ name, input, root }: { name: string; input: Input; root?: string }) {
+   if (name === 'Patch') {
+      return (
+         <div className="flex flex-col gap-1.5">
+            {patchChanges(input).map(({ path, kind, diff }) => (
+               <div key={path} className="flex flex-col gap-1">
+                  <span className="font-mono text-[12px] text-muted-foreground">
+                     {kind === 'add' ? 'new ' : kind === 'delete' ? 'deleted ' : ''}
+                     {shortPath(path, root)}
+                  </span>
+                  {diff && <UnifiedDiff diff={diff} />}
+               </div>
+            ))}
+         </div>
+      );
+   }
+   if (name === 'UpdatePlan' && Array.isArray(input.plan)) {
+      return (
+         <div className="flex flex-col gap-0.5 text-[13px]">
+            {(input.plan as Input[]).map((step, index) => (
+               <div
+                  key={index}
+                  className={cn(
+                     'flex gap-2',
+                     step.status === 'completed' && 'text-muted-foreground line-through'
+                  )}
+               >
+                  <span className="w-3 shrink-0 text-center">
+                     {STEP_MARK[str(step.status)] ?? '○'}
+                  </span>
+                  {str(step.step)}
+               </div>
+            ))}
+         </div>
+      );
+   }
    if (name === 'Edit')
       return <EditDiff before={str(input.old_string)} after={str(input.new_string)} />;
    if (name === 'MultiEdit' && Array.isArray(input.edits)) {
@@ -197,7 +290,7 @@ export function ToolRow({ tool, root }: { tool: Tool; root?: string }) {
          </button>
          {open && (
             <div className="flex flex-col gap-1.5 pl-6">
-               <ToolDetail name={tool.name} input={tool.input} />
+               <ToolDetail name={tool.name} input={tool.input} root={root} />
                {tool.result && (
                   <pre
                      className={cn(

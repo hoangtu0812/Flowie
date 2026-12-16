@@ -5,6 +5,7 @@
 // VI: agent hiện "Working for…" khi đang chạy và "Worked for… ›" khi xong, gấp tool và phần suy nghĩ lại,
 // VI: chỉ để câu trả lời; tin nhắn đang đợi; và thẻ xin quyền hoặc ô nhập ở dưới cùng.
 import {
+   ArrowLeftRight,
    Brain,
    ChevronDown,
    ChevronRight,
@@ -18,7 +19,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import type { AgentState, ChatRecord, ChatState, Tab } from '../../ai/types';
 import { api } from '../api';
 import {
+   AGENT_NAMES,
    clearPendingStartup,
+   nameChatTab,
    openChat,
    setAgentStatus,
    showProblem,
@@ -88,7 +91,7 @@ export function ChatPane({ tab, visible }: { tab: Tab; visible: boolean }) {
    const stuck = useRef(true);
 
    useEffect(() => {
-      openChat(chatId, tab.worktreeId).catch((cause) => {
+      openChat(chatId, tab.worktreeId, tab.launchAgent).catch((cause) => {
          setFailed(String((cause as Error).message ?? cause));
          showProblem(cause);
       });
@@ -111,6 +114,12 @@ export function ChatPane({ tab, visible }: { tab: Tab; visible: boolean }) {
       .find((record) => record.kind === 'approval' && record.state === 'pending') as
       Extract<ChatRecord, { kind: 'approval' }> | undefined;
    const firstAsk = records?.find((record) => record.kind === 'user');
+   const agent = state?.agent ?? tab.launchAgent ?? 'claude';
+   const name = AGENT_NAMES[agent];
+
+   useEffect(() => {
+      if (state) nameChatTab(tab, state.agent);
+   }, [state?.agent]);
 
    // The tab and the sidebar show this chat's state as any agent's. VI: Tab và sidebar hiện trạng thái chat.
    useEffect(() => {
@@ -120,13 +129,13 @@ export function ChatPane({ tab, visible }: { tab: Tab; visible: boolean }) {
          paneKey: `${tab.id}:main`,
          tabId: tab.id,
          worktreeId: tab.worktreeId,
-         agent: 'claude',
+         agent,
          state: agentState(state, !!turns.at(-1)?.end),
          title: firstAsk?.kind === 'user' ? firstAsk.text.split('\n')[0].slice(0, 60) : '',
          stateStartedAt: state.turnStartedAt ?? now,
          updatedAt: now,
       });
-   }, [state?.status, records?.length]);
+   }, [state?.status, state?.agent, records?.length]);
 
    // Follows the newest words unless the person has scrolled up. VI: Theo chữ mới nhất trừ khi người dùng cuộn lên.
    useLayoutEffect(() => {
@@ -163,10 +172,10 @@ export function ChatPane({ tab, visible }: { tab: Tab; visible: boolean }) {
                {failed && <p className="text-destructive">{failed}</p>}
                {chat && !records?.length && (
                   <div className="mt-[18vh] flex flex-col items-center gap-2 text-center text-muted-foreground">
-                     <span className="text-[15px] font-medium text-foreground">Claude Code</span>
+                     <span className="text-[15px] font-medium text-foreground">{name}</span>
                      {say({
-                        vi: 'Hỏi hay giao việc cho Claude trong worktree này.',
-                        en: 'Ask Claude anything, or give it work in this worktree.',
+                        vi: `Hỏi hay giao việc cho ${name} trong worktree này.`,
+                        en: `Ask ${name} anything, or give it work in this worktree.`,
                      })}
                   </div>
                )}
@@ -215,9 +224,15 @@ export function ChatPane({ tab, visible }: { tab: Tab; visible: boolean }) {
          {chat &&
             state &&
             (approval ? (
-               <ApprovalCard key={approval.id} chatId={chatId} approval={approval} root={root} />
+               <ApprovalCard
+                  key={approval.id}
+                  chatId={chatId}
+                  approval={approval}
+                  root={root}
+                  agentName={name}
+               />
             ) : (
-               <Composer chatId={chatId} state={state} />
+               <Composer chatId={chatId} state={state} tab={tab} />
             ))}
       </div>
    );
@@ -342,6 +357,15 @@ function Item({ record, root }: { record: ChatRecord; root?: string }) {
             </div>
          );
       }
+      case 'switch':
+         return (
+            <div className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
+               <span className="h-px flex-1 bg-border" />
+               <ArrowLeftRight className="size-3.5" />
+               Switched from {AGENT_NAMES[record.from]} to {AGENT_NAMES[record.to]}
+               <span className="h-px flex-1 bg-border" />
+            </div>
+         );
       case 'notice':
          return (
             <div

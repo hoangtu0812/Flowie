@@ -16,7 +16,7 @@ import {
    stage,
    unstage,
 } from './source';
-import type { Chats } from './chat';
+import { isChatAgent, type Chats } from './chat';
 import type { Ptys } from './pty';
 import type { Store } from './store';
 import type {
@@ -191,10 +191,10 @@ export function answerPane(
    handle('pty:kill', (id) => ptys.kill(text(id)));
    // Native chats. A chat opens only in a worktree the app lists; its agent runs in that folder.
    // VI: Chat native. Chat chỉ mở trong worktree app đang liệt kê; agent chạy trong thư mục đó.
-   handle('chat:open', async (chatId, worktreeId) => {
+   handle('chat:open', async (chatId, worktreeId, agent) => {
       const { worktree } = await worktreeOf(worktreeId);
       workspaces.updateMeta(worktree.id, { lastActivityAt: Date.now() });
-      return chats.open(text(chatId, 64), worktree.id);
+      return chats.open(text(chatId, 64), worktree.id, isChatAgent(agent) ? agent : 'claude');
    });
    handle('chat:send', (chatId, message) =>
       chats.message(text(chatId, 64), text(message, 100_000))
@@ -223,9 +223,11 @@ export function answerPane(
       chats.configure(text(chatId, 64), {
          model: text(change?.model, 200) || undefined,
          permissionMode: change?.permissionMode,
-         effort: change?.effort,
+         effort: text(change?.effort, 20) || undefined,
+         agent: isChatAgent(change?.agent) ? change.agent : undefined,
       })
    );
+   handle('chat:fork', (chatId) => chats.forkCommand(text(chatId, 64)));
    handle('chat:close', (chatId) => chats.close(text(chatId, 64)));
    ipc.on('app:close', close);
 }

@@ -139,10 +139,16 @@ const replaceGroup = (state: State, worktreeId: string, group: TabGroup) => ({
 // VI: Một tab terminal, mở agent trong đó khi được yêu cầu, như cách Orca mở agent trong tab.
 export async function newTab(
    worktreeId: string,
-   { agent, prompt, groupId }: { agent?: AgentId; prompt?: string; groupId?: string } = {}
+   {
+      agent,
+      prompt,
+      groupId,
+      command: given,
+   }: { agent?: AgentId; prompt?: string; groupId?: string; command?: string } = {}
 ) {
    const group = groupId ?? get().activeGroupIdByWorktree[worktreeId] ?? ensureGroup(worktreeId);
-   const command = agent ? await api.agents.startupCommand(agent, prompt) : undefined;
+   // A given command, such as a chat's fork, is typed as it is. VI: Lệnh được đưa sẵn, như fork của chat, gõ nguyên văn.
+   const command = given ?? (agent ? await api.agents.startupCommand(agent, prompt) : undefined);
    const tab: Tab = {
       id: uid(),
       groupId: group,
@@ -181,7 +187,11 @@ export async function newTab(
 // VI: cho tới khi chat mở xong, nên mở lại app giữa chừng cũng không mất.
 export function newChatTab(
    worktreeId: string,
-   { prompt, groupId }: { prompt?: string; groupId?: string } = {}
+   {
+      agent = 'claude',
+      prompt,
+      groupId,
+   }: { agent?: 'claude' | 'codex'; prompt?: string; groupId?: string } = {}
 ) {
    const group = groupId ?? get().activeGroupIdByWorktree[worktreeId] ?? ensureGroup(worktreeId);
    const tab: Tab = {
@@ -189,9 +199,9 @@ export function newChatTab(
       groupId: group,
       worktreeId,
       contentType: 'agent-session',
-      label: AGENT_NAMES.claude,
+      label: AGENT_NAMES[agent],
       customLabel: null,
-      launchAgent: 'claude',
+      launchAgent: agent,
       chatId: crypto.randomUUID(),
       createdAt: Date.now(),
    };
@@ -212,7 +222,7 @@ export function newChatTab(
          pendingStartupByTabId: prompt?.trim()
             ? {
                  ...state.pendingStartupByTabId,
-                 [tab.id]: { command: prompt, launchAgent: 'claude' },
+                 [tab.id]: { command: prompt, launchAgent: agent },
               }
             : state.pendingStartupByTabId,
       };
@@ -448,9 +458,23 @@ export function openContentTab(
 export type ChatView = { state: ChatState; records: ChatRecord[] };
 export const useChats = create<Record<string, ChatView>>(() => ({}));
 
-export async function openChat(chatId: string, worktreeId: string) {
-   const { records, ...state } = await api.chat.open(chatId, worktreeId);
+export async function openChat(chatId: string, worktreeId: string, agent?: AgentId) {
+   const { records, ...state } = await api.chat.open(chatId, worktreeId, agent);
    useChats.setState({ [chatId]: { state, records } });
+}
+
+// A chat tab is named after the agent it runs, which changes when the chat switches agent.
+// VI: Tab chat mang tên agent nó chạy, tên đổi khi chat chuyển agent.
+export function nameChatTab(tab: Tab, agent: AgentId) {
+   if (tab.launchAgent === agent) return;
+   set((state) => ({
+      tabsByWorktree: {
+         ...state.tabsByWorktree,
+         [tab.worktreeId]: (state.tabsByWorktree[tab.worktreeId] ?? []).map((one) =>
+            one.id === tab.id ? { ...one, launchAgent: agent, label: AGENT_NAMES[agent] } : one
+         ),
+      },
+   }));
 }
 
 // A record replaces the one with its id, or comes last. VI: Bản ghi thay bản cùng id, hoặc thêm vào cuối.

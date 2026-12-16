@@ -1,131 +1,122 @@
-// Native chats with Claude Code, after Orca's structured Claude sessions
-// (src/main/claude/claude-stream-json-connection.ts and structured/*): one long-lived `claude` per chat,
-// driven by the Agent SDK's query() with a queue of prompts. What the agent streams becomes records the
-// pane draws; a tool that needs permission waits for the person's answer.
-// VI: Chat native với Claude Code, theo phiên Claude có cấu trúc của Orca: mỗi chat một tiến trình `claude`
-// VI: sống lâu, điều khiển bằng query() của Agent SDK với hàng đợi prompt. Những gì agent gửi về thành bản
-// VI: ghi để pane vẽ; tool cần quyền thì chờ người dùng trả lời.
+// Native chats with coding agents, after Orca's structured agent sessions: what the agent streams becomes
+// records the pane draws, a tool that needs permission waits for the person's answer, and a message sent
+// while the agent works waits in a queue. Each agent runs behind an engine (chat-claude.ts drives Claude
+// Code through the Agent SDK, chat-codex.ts drives `codex app-server`); this file keeps what they share:
+// the journal on disk, the queue, Stop, and moving a chat from one agent to another.
+// VI: Chat native với coding agent, theo phiên agent có cấu trúc của Orca: những gì agent gửi về thành bản ghi
+// VI: để pane vẽ, tool cần quyền thì chờ người dùng trả lời, và tin nhắn gửi lúc agent đang làm thì xếp hàng.
+// VI: Mỗi agent chạy sau một engine (chat-claude.ts điều khiển Claude Code qua Agent SDK, chat-codex.ts điều
+// VI: khiển `codex app-server`); file này giữ phần dùng chung: journal trên đĩa, hàng đợi, Stop, và việc
+// VI: chuyển một chat từ agent này sang agent khác.
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type {
-   PermissionResult,
-   PermissionUpdate,
-   Query,
-   SDKMessage,
-   SDKUserMessage,
-} from '@anthropic-ai/claude-agent-sdk' with { 'resolution-mode': 'import' };
-import { pathOfPerson } from './agents';
-import { findClaude } from './claude-path';
+import { CLAUDE_MODELS, ClaudeEngine } from './chat-claude';
+import { CodexEngine, listCodexModels } from './chat-codex';
 import { Problem } from './git';
+import { carryOver } from './handoff';
 import type {
+   AgentId,
    ChatAnswer,
    ChatEffort,
+   ChatModel,
    ChatPermissionMode,
    ChatRecord,
    ChatSnapshot,
    ChatState,
+   ChatStatus,
 } from './types';
 
 // Kept per chat on disk and in memory. VI: Giới hạn lưu cho mỗi chat trên đĩa và trong bộ nhớ.
 const MOST_RECORDS = 3000;
-const MOST_RESULT = 20_000;
 const MODES = new Set<ChatPermissionMode>(['default', 'acceptEdits', 'plan', 'bypassPermissions']);
-const EFFORTS = new Set<ChatEffort>(['low', 'medium', 'high', 'xhigh', 'max']);
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-// The models offered before the agent has said which it has. VI: Model đưa ra trước khi agent báo danh sách.
-const MODELS = [
-   { value: 'default', label: 'Default' },
-   { value: 'opus', label: 'Opus' },
-   { value: 'sonnet', label: 'Sonnet' },
-   { value: 'haiku', label: 'Haiku' },
-];
+// The agents a chat can run. VI: Các agent mà một chat có thể chạy.
+export type ChatAgent = 'claude' | 'codex';
+const CHAT_AGENTS: ChatAgent[] = ['claude', 'codex'];
+export const isChatAgent = (agent: unknown): agent is ChatAgent =>
+   agent === 'claude' || agent === 'codex';
 
-type Sdk = typeof import('@anthropic-ai/claude-agent-sdk', {
-   with: { 'resolution-mode': 'import' },
-});
+const DEFAULT_EFFORT: Record<ChatAgent, string> = { claude: 'high', codex: 'medium' };
 
-// The SDK is an ES module and changes its environment on load, so it is loaded only when a chat starts.
-// VI: SDK là ES module và đổi môi trường khi nạp, nên chỉ nạp khi một chat bắt đầu.
-let sdk: Promise<Sdk> | undefined;
-const loadSdk = () => (sdk ??= import('@anthropic-ai/claude-agent-sdk'));
+// The models each agent last listed, shared by every chat so the switch menu can offer them.
+// VI: Model mỗi agent liệt kê gần nhất, dùng chung cho mọi chat để menu chuyển agent đưa ra được.
+const known = new Map<ChatAgent, ChatModel[]>([
+   ['claude', CLAUDE_MODELS],
+   ['codex', [{ value: 'default', label: 'Default' }]],
+]);
 
-// The prompts of one chat, handed to query() as they are sent. VI: Các prompt của một chat, đưa cho query().
-class Inbox implements AsyncIterable<SDKUserMessage> {
-   private readonly items: SDKUserMessage[] = [];
-   private waiting?: (result: IteratorResult<SDKUserMessage>) => void;
-   private ended = false;
+export type ChatChange = {
+   model?: string;
+   permissionMode?: ChatPermissionMode;
+   effort?: ChatEffort;
+   agent?: AgentId;
+};
 
-   push(message: SDKUserMessage) {
-      const waiting = this.waiting;
-      this.waiting = undefined;
-      if (waiting) waiting({ value: message, done: false });
-      else this.items.push(message);
-   }
+export type TurnEnd = { ms: number; isError: boolean; error?: string; costUsd?: number };
 
-   end() {
-      this.ended = true;
-      this.waiting?.({ value: undefined, done: true });
-      this.waiting = undefined;
-   }
-
-   [Symbol.asyncIterator](): AsyncIterator<SDKUserMessage> {
-      return {
-         next: () => {
-            const item = this.items.shift();
-            if (item) return Promise.resolve({ value: item, done: false });
-            if (this.ended) return Promise.resolve({ value: undefined, done: true });
-            return new Promise((resolve) => (this.waiting = resolve));
-         },
-      };
-   }
+// What an engine may do to its chat. VI: Những gì một engine được làm với chat của nó.
+export interface Room {
+   readonly state: ChatState;
+   readonly records: ChatRecord[];
+   // The agent's own session: its id, and whether the agent has written it so it can be resumed.
+   // VI: Phiên riêng của agent: id của nó, và agent đã ghi phiên chưa để có thể resume.
+   readonly session: { id?: string; started: boolean };
+   cwd(): Promise<string>;
+   add(record: ChatRecord): void;
+   changed(record: ChatRecord): void;
+   find(id: string): ChatRecord | undefined;
+   status(status: ChatStatus): void;
+   models(models: ChatModel[]): void;
+   save(): void;
+   publish(): void;
+   ended(end: TurnEnd): void;
+   failed(cause: unknown): void;
+   settle(id: string, state: 'allowed' | 'denied' | 'cancelled', answer?: string): void;
+   // A message from the person that the engine sends on their behalf, as after approving a plan.
+   // VI: Tin nhắn của người dùng mà engine gửi thay họ, như sau khi duyệt kế hoạch.
+   say(text: string): void;
 }
 
-type Pending = {
-   toolName: string;
-   input: Record<string, unknown>;
-   suggestions?: PermissionUpdate[];
-   resolve: (result: PermissionResult) => void;
-};
+// One running agent behind a chat. VI: Một agent đang chạy phía sau chat.
+export interface Engine {
+   // Starts the agent when it is not running, then sends the message. VI: Mở agent nếu chưa chạy rồi gửi tin.
+   send(text: string, id: string): Promise<void>;
+   answer(approvalId: string, answer: ChatAnswer): void;
+   stop(): Promise<void>;
+   configure(change: ChatChange): Promise<void>;
+   close(): void;
+}
 
 type Chat = {
    state: ChatState;
    records: ChatRecord[];
-   // The agent has written its transcript, so the next start resumes it. VI: Agent đã ghi transcript.
-   started: boolean;
-   query?: Query;
-   inbox?: Inbox;
-   pending: Map<string, Pending>;
-   // Streamed blocks of the current message, by their index. VI: Khối đang chạy của tin nhắn, theo chỉ số.
-   streaming: Map<number, string>;
-   stderr: string;
+   session: { id?: string; started: boolean };
+   engine?: Engine;
+   room: Room;
    stopTimer?: NodeJS.Timeout;
    // After Stop the queue waits for the person instead of going on. VI: Sau Stop hàng đợi chờ người dùng.
    holdQueue?: boolean;
+   // The next message carries the conversation so far to a new agent. VI: Tin tiếp theo mang cuộc trò chuyện sang agent mới.
+   carry?: boolean;
 };
 
-type Saved = Pick<ChatState, 'chatId' | 'worktreeId' | 'model' | 'permissionMode' | 'effort'> & {
+type Saved = Pick<
+   ChatState,
+   'chatId' | 'worktreeId' | 'agent' | 'model' | 'permissionMode' | 'effort'
+> & {
+   sessionId?: string;
    started: boolean;
+   carry?: boolean;
    records: ChatRecord[];
 };
-
-const textOf = (content: unknown): string =>
-   typeof content === 'string'
-      ? content
-      : Array.isArray(content)
-        ? content
-             .map((block) =>
-                block && typeof block === 'object' && 'text' in block ? String(block.text) : ''
-             )
-             .filter(Boolean)
-             .join('\n')
-        : '';
 
 export class Chats {
    private readonly all = new Map<string, Chat>();
    private readonly saveTimers = new Map<string, NodeJS.Timeout>();
    private readonly sendTimers = new Map<string, NodeJS.Timeout>();
+   private askedCodex = false;
 
    constructor(
       private readonly folder: string,
@@ -148,9 +139,10 @@ export class Chats {
       return chat;
    }
 
-   // Opens a chat from its journal, or starts an empty one. Nothing runs until the first message.
-   // VI: Mở chat từ journal, hoặc tạo chat trống. Chưa chạy gì cho tới tin nhắn đầu tiên.
-   open(chatId: string, worktreeId: string): ChatSnapshot {
+   // Opens a chat from its journal, or starts an empty one with the agent its tab asked for. Nothing
+   // runs until the first message.
+   // VI: Mở chat từ journal, hoặc tạo chat trống với agent mà tab yêu cầu. Chưa chạy gì cho tới tin nhắn đầu.
+   open(chatId: string, worktreeId: string, agent: ChatAgent = 'claude'): ChatSnapshot {
       let chat = this.all.get(chatId);
       if (!chat) {
          const file = this.file(chatId);
@@ -160,28 +152,41 @@ export class Chats {
          } catch {
             // A new chat, or a damaged journal that starts again empty. VI: Chat mới, hoặc journal hỏng.
          }
+         const runs = isChatAgent(saved.agent) ? saved.agent : agent;
+         const records = Array.isArray(saved.records) ? saved.records : [];
          chat = {
             state: {
                chatId,
                worktreeId: saved.worktreeId ?? worktreeId,
-               agent: 'claude',
+               agent: runs,
                status: 'idle',
                model: typeof saved.model === 'string' ? saved.model : 'default',
                permissionMode:
                   saved.permissionMode && MODES.has(saved.permissionMode)
                      ? saved.permissionMode
                      : 'default',
-               effort: saved.effort && EFFORTS.has(saved.effort) ? saved.effort : 'high',
-               models: MODELS,
+               effort: typeof saved.effort === 'string' ? saved.effort : DEFAULT_EFFORT[runs],
+               models: known.get(runs) ?? [],
+               others: [],
+               canFork: false,
                commands: [],
                queued: [],
             },
-            records: Array.isArray(saved.records) ? saved.records : [],
-            started: saved.started === true,
-            pending: new Map(),
-            streaming: new Map(),
-            stderr: '',
-         };
+            records,
+            // A journal from before agents could change used the chat id as Claude's session id.
+            // VI: Journal từ trước khi đổi được agent dùng id chat làm id phiên Claude.
+            session: {
+               id:
+                  typeof saved.sessionId === 'string'
+                     ? saved.sessionId
+                     : runs === 'claude'
+                       ? chatId
+                       : undefined,
+               started: saved.started === true,
+            },
+            carry: saved.carry === true,
+         } as Omit<Chat, 'room'> as Chat;
+         chat.room = this.roomOf(chat);
          // An answer lost with the app cannot come any more. VI: Câu trả lời mất theo app sẽ không tới nữa.
          for (const record of chat.records) {
             if (record.kind === 'approval' && record.state === 'pending')
@@ -189,7 +194,58 @@ export class Chats {
          }
          this.all.set(chatId, chat);
       }
+      this.refresh(chat);
+      this.askCodexModels(chat);
       return { ...chat.state, records: chat.records };
+   }
+
+   // Once per run, Codex is asked for its models so every chat can offer to switch to them.
+   // VI: Mỗi lần chạy app hỏi Codex danh sách model một lần, để mọi chat đề nghị chuyển sang được.
+   private askCodexModels(chat: Chat) {
+      if (this.askedCodex) return;
+      this.askedCodex = true;
+      void this.cwdOf(chat.state.worktreeId)
+         .then(listCodexModels)
+         .then((models) => {
+            if (models.length < 2) return;
+            known.set('codex', models);
+            for (const one of this.all.values()) {
+               if (one.state.agent === 'codex' && one.state.models.length < 2)
+                  one.state.models = models;
+               this.publish(one);
+            }
+         })
+         .catch(() => {
+            this.askedCodex = false;
+         });
+   }
+
+   private roomOf(chat: Chat): Room {
+      return {
+         state: chat.state,
+         records: chat.records,
+         session: chat.session,
+         cwd: () => this.cwdOf(chat.state.worktreeId),
+         add: (record) => this.add(chat, record),
+         changed: (record) => this.changed(chat, record),
+         find: (id) => chat.records.find((one) => one.id === id),
+         status: (status) => {
+            chat.state.status = status;
+            this.publish(chat);
+         },
+         models: (models) => {
+            if (!models.length) return;
+            known.set(chat.state.agent as ChatAgent, models);
+            chat.state.models = models;
+            this.publish(chat);
+         },
+         save: () => this.save(chat),
+         publish: () => this.publish(chat),
+         ended: (end) => this.ended(chat, end),
+         failed: (cause) => this.fail(chat, cause),
+         settle: (id, state, answer) => this.settle(chat, id, state, answer),
+         say: (text) => void this.message(chat.state.chatId, text),
+      };
    }
 
    // A message sent while the agent works waits in the queue, as in Orca, and goes after the turn.
@@ -215,332 +271,86 @@ export class Chats {
    }
 
    private async deliver(chat: Chat, text: string) {
+      if (chat.state.switchTo) this.switchAgent(chat);
       const id = randomUUID();
       this.add(chat, { kind: 'user', id, text, at: Date.now() });
-      chat.state.status = chat.query ? 'working' : 'starting';
+      chat.state.status = chat.engine ? 'working' : 'starting';
       chat.state.turnStartedAt = Date.now();
       this.publish(chat);
+      // The first message to a new agent brings the conversation so far, as Orca's handoff does.
+      // VI: Tin nhắn đầu tiên tới agent mới mang theo cuộc trò chuyện trước đó, như handoff của Orca.
+      const prompt = chat.carry ? carryOver(chat.records.slice(0, -1), text) : text;
       try {
-         if (!chat.query) await this.start(chat);
+         chat.engine ??=
+            chat.state.agent === 'codex' ? new CodexEngine(chat.room) : new ClaudeEngine(chat.room);
+         await chat.engine.send(prompt, id);
+         if (chat.carry) {
+            chat.carry = false;
+            this.save(chat);
+         }
       } catch (cause) {
          this.fail(chat, cause);
-         return;
-      }
-      chat.inbox?.push({
-         type: 'user',
-         uuid: id,
-         session_id: chat.state.chatId,
-         parent_tool_use_id: null,
-         message: { role: 'user', content: text },
-      } as SDKUserMessage);
-   }
-
-   private async start(chat: Chat) {
-      const { query } = await loadSdk();
-      const [cwd, program, PATH] = await Promise.all([
-         this.cwdOf(chat.state.worktreeId),
-         findClaude(),
-         pathOfPerson(),
-      ]);
-      const env: Record<string, string | undefined> = {
-         ...process.env,
-         PATH,
-         CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1',
-      };
-      // A Flowie started from inside Claude Code must not make the agent think it is nested.
-      // VI: Flowie mở từ bên trong Claude Code không được khiến agent tưởng mình chạy lồng.
-      delete env.CLAUDECODE;
-      delete env.ELECTRON_RUN_AS_NODE;
-      const inbox = new Inbox();
-      const { chatId } = chat.state;
-      chat.inbox = inbox;
-      chat.stderr = '';
-      chat.streaming.clear();
-      const running = query({
-         prompt: inbox,
-         options: {
-            cwd,
-            env,
-            pathToClaudeCodeExecutable: program,
-            ...(/\.[cm]?js$/i.test(program) ? { executable: 'node' as const } : {}),
-            includePartialMessages: true,
-            systemPrompt: { type: 'preset', preset: 'claude_code' },
-            settingSources: ['user', 'project', 'local'],
-            permissionMode: chat.state.permissionMode,
-            // Lets the person switch to Full access later; the mode itself stays theirs to choose.
-            // VI: Cho phép người dùng chuyển sang Full access sau; chế độ vẫn do họ chọn.
-            allowDangerouslySkipPermissions: true,
-            ...(chat.state.model !== 'default' ? { model: chat.state.model } : {}),
-            effort: chat.state.effort,
-            // The chat id is the agent's session id: given on the first start, resumed after.
-            // VI: Id chat là id phiên của agent: đưa vào lần đầu, các lần sau thì resume.
-            ...(chat.started ? { resume: chatId } : { sessionId: chatId }),
-            canUseTool: (toolName, input, options) =>
-               new Promise<PermissionResult>((resolve) => {
-                  const id = options.toolUseID || randomUUID();
-                  chat.pending.set(id, {
-                     toolName,
-                     input,
-                     suggestions: options.suggestions,
-                     resolve,
-                  });
-                  this.add(chat, {
-                     kind: 'approval',
-                     id,
-                     toolName,
-                     input,
-                     title: options.title,
-                     description: options.description ?? options.decisionReason,
-                     state: 'pending',
-                  });
-                  chat.state.status = 'waiting';
-                  this.publish(chat);
-                  options.signal.addEventListener('abort', () => {
-                     if (!chat.pending.delete(id)) return;
-                     this.settleApproval(chat, id, 'cancelled');
-                     resolve({ behavior: 'deny', message: 'Cancelled.' });
-                  });
-               }),
-            stderr: (data) => {
-               chat.stderr = (chat.stderr + data).slice(-4000);
-            },
-         },
-      });
-      chat.query = running;
-      void this.read(chat, running);
-   }
-
-   private async read(chat: Chat, query: Query) {
-      try {
-         for await (const message of query) this.take(chat, message);
-         if (chat.query === query && chat.state.status !== 'idle') {
-            this.fail(chat, new Error(chat.stderr.trim() || 'Claude Code stopped.'));
-         }
-      } catch (cause) {
-         if (chat.query === query) {
-            const detail = chat.stderr.trim();
-            this.fail(chat, detail ? new Error(`${(cause as Error).message}\n${detail}`) : cause);
-         }
-      } finally {
-         if (chat.query === query) {
-            chat.query = undefined;
-            chat.inbox = undefined;
-            for (const [id, pending] of chat.pending) {
-               this.settleApproval(chat, id, 'cancelled');
-               pending.resolve({ behavior: 'deny', message: 'Cancelled.' });
-            }
-            chat.pending.clear();
-         }
       }
    }
 
-   private take(chat: Chat, message: SDKMessage) {
-      const parent =
-         'parent_tool_use_id' in message ? (message.parent_tool_use_id ?? undefined) : undefined;
-      switch (message.type) {
-         case 'system':
-            if (message.subtype === 'init') {
-               chat.started = true;
-               chat.state.commands = message.slash_commands ?? [];
-               void chat.query?.supportedModels().then(
-                  (models) => {
-                     if (!models.length) return;
-                     chat.state.models = models.map(({ value, displayName, description }) => ({
-                        value,
-                        label: displayName,
-                        description,
-                     }));
-                     this.publish(chat);
-                  },
-                  () => {}
-               );
-               this.save(chat);
-               this.publish(chat);
-            }
-            return;
-         case 'stream_event': {
-            const event = message.event;
-            if (event.type === 'message_start') {
-               chat.streaming.clear();
-            } else if (event.type === 'content_block_start') {
-               const block = event.content_block;
-               const id = `s:${message.uuid}:${event.index}`;
-               if (block.type === 'text') {
-                  this.add(chat, { kind: 'text', id, text: block.text, parent });
-               } else if (block.type === 'thinking') {
-                  this.add(chat, { kind: 'thinking', id, text: '', parent });
-               } else {
-                  return;
-               }
-               chat.streaming.set(event.index, id);
-            } else if (event.type === 'content_block_delta') {
-               const id = chat.streaming.get(event.index);
-               const record = id ? chat.records.find((one) => one.id === id) : undefined;
-               if (event.delta.type === 'text_delta' && record?.kind === 'text') {
-                  record.text += event.delta.text;
-                  this.changed(chat, record);
-               } else if (event.delta.type === 'thinking_delta' && record?.kind === 'thinking') {
-                  record.text += event.delta.thinking;
-                  this.changed(chat, record);
-               }
-            }
-            return;
+   // The agent picked in the model menu takes over: the old one ends, a divider marks the place, and
+   // the new agent starts a session of its own.
+   // VI: Agent được chọn trong menu model nhận việc: agent cũ dừng, một vạch đánh dấu chỗ chuyển, và agent mới
+   // VI: mở phiên riêng của nó.
+   private switchAgent(chat: Chat) {
+      const { state } = chat;
+      const from = state.agent;
+      const to = state.switchTo as ChatAgent;
+      state.switchTo = undefined;
+      chat.engine?.close();
+      chat.engine = undefined;
+      state.agent = to;
+      state.models = known.get(to) ?? [];
+      state.commands = [];
+      chat.session.id = undefined;
+      chat.session.started = false;
+      chat.carry = chat.records.some((record) => record.kind === 'user');
+      this.add(chat, { kind: 'switch', id: randomUUID(), from, to, at: Date.now() });
+   }
+
+   // A turn has ended: unfinished words are closed, the time is recorded, and the queue goes on unless
+   // the person pressed Stop.
+   // VI: Một lượt đã xong: chữ còn dở được đóng lại, thời gian được ghi, và hàng đợi tiếp tục trừ khi người
+   // VI: dùng đã bấm Stop.
+   private ended(chat: Chat, end: TurnEnd) {
+      clearTimeout(chat.stopTimer);
+      for (const record of chat.records) {
+         if (
+            (record.kind === 'text' || record.kind === 'thinking' || record.kind === 'tool') &&
+            !record.done
+         ) {
+            record.done = true;
+            this.changed(chat, record);
          }
-         case 'assistant':
-            for (const block of message.message.content) {
-               if (block.type === 'text' || block.type === 'thinking') {
-                  const text = block.type === 'text' ? block.text : block.thinking;
-                  // The streamed copy of this block becomes the final one. VI: Bản đang chạy thành bản cuối.
-                  const streamed = chat.records.find(
-                     (one) => one.kind === block.type && one.id.startsWith('s:') && !one.done
-                  ) as Extract<ChatRecord, { kind: 'text' | 'thinking' }> | undefined;
-                  if (streamed) {
-                     streamed.text = text;
-                     streamed.done = true;
-                     this.changed(chat, streamed);
-                  } else if (text) {
-                     this.add(chat, {
-                        kind: block.type,
-                        id: randomUUID(),
-                        text,
-                        parent,
-                        done: true,
-                     });
-                  }
-               } else if (block.type === 'tool_use') {
-                  const existing = chat.records.find((one) => one.id === block.id);
-                  if (existing?.kind === 'tool') {
-                     existing.input = block.input as Record<string, unknown>;
-                     this.changed(chat, existing);
-                  } else {
-                     this.add(chat, {
-                        kind: 'tool',
-                        id: block.id,
-                        name: block.name,
-                        input: (block.input ?? {}) as Record<string, unknown>,
-                        parent,
-                     });
-                  }
-               }
-            }
-            if (chat.state.status === 'starting') {
-               chat.state.status = 'working';
-               this.publish(chat);
-            }
-            return;
-         case 'user': {
-            const content = message.message.content;
-            if (!Array.isArray(content)) return;
-            for (const block of content) {
-               if (block.type !== 'tool_result') continue;
-               const tool = chat.records.find((one) => one.id === block.tool_use_id);
-               if (tool?.kind !== 'tool') continue;
-               tool.result = textOf(block.content).slice(0, MOST_RESULT);
-               tool.isError = block.is_error === true;
-               tool.done = true;
-               this.changed(chat, tool);
-            }
-            return;
-         }
-         case 'result': {
-            clearTimeout(chat.stopTimer);
-            for (const record of chat.records) {
-               if ((record.kind === 'text' || record.kind === 'thinking') && !record.done) {
-                  record.done = true;
-                  this.changed(chat, record);
-               }
-            }
-            const failed = message.subtype !== 'success';
-            this.add(chat, {
-               kind: 'turn',
-               id: randomUUID(),
-               ms: message.duration_ms,
-               costUsd: message.total_cost_usd,
-               isError: message.is_error,
-               error: failed ? message.errors?.join('\n') || undefined : undefined,
-               at: Date.now(),
-            });
-            chat.streaming.clear();
-            chat.state.status = 'idle';
-            chat.state.turnStartedAt = undefined;
-            this.publish(chat);
-            this.save(chat);
-            const next = chat.holdQueue ? undefined : chat.state.queued.shift();
-            chat.holdQueue = false;
-            if (next) {
-               this.publish(chat);
-               void this.deliver(chat, next.text);
-            }
-            return;
-         }
-         default:
-            return;
+      }
+      this.add(chat, { kind: 'turn', id: randomUUID(), ...end, at: Date.now() });
+      chat.state.status = 'idle';
+      chat.state.turnStartedAt = undefined;
+      this.publish(chat);
+      this.save(chat);
+      const next = chat.holdQueue ? undefined : chat.state.queued.shift();
+      chat.holdQueue = false;
+      if (next) {
+         this.publish(chat);
+         void this.deliver(chat, next.text);
       }
    }
 
    // The person's answer to a permission request. VI: Câu trả lời của người dùng cho một lần xin quyền.
    answer(chatId: string, approvalId: string, answer: ChatAnswer) {
       const chat = this.chat(chatId);
-      const pending = chat.pending.get(approvalId);
-      if (!pending) {
+      if (!chat.engine) {
          throw new Problem('Yêu cầu này đã hết hiệu lực.', 'This request is no longer open.');
       }
-      chat.pending.delete(approvalId);
-      const note = answer.message?.trim().slice(0, 4000) || undefined;
-      let result: PermissionResult;
-      if (answer.decision === 'deny') {
-         result = {
-            behavior: 'deny',
-            message:
-               note ??
-               (pending.toolName === 'ExitPlanMode'
-                  ? 'The user wants to keep planning. Do not start yet.'
-                  : 'The user denied this.'),
-         };
-      } else if (pending.toolName === 'ExitPlanMode') {
-         // Approving a plan leaves plan mode, as Claude Code itself does. VI: Duyệt kế hoạch thì rời chế độ Plan.
-         chat.state.permissionMode = 'default';
-         result = {
-            behavior: 'allow',
-            updatedInput: pending.input,
-            updatedPermissions: [{ type: 'setMode', mode: 'default', destination: 'session' }],
-         };
-      } else if (pending.toolName === 'AskUserQuestion') {
-         result = {
-            behavior: 'allow',
-            updatedInput: { ...pending.input, answers: answer.answers ?? {} },
-         };
-      } else {
-         result = { behavior: 'allow', updatedInput: pending.input };
-         if (answer.decision === 'allow-session') {
-            // The rules the agent suggests, kept only for this session. VI: Quy tắc agent gợi ý, chỉ cho phiên này.
-            const kept = (pending.suggestions ?? []).map(
-               (one) => ({ ...one, destination: 'session' }) as PermissionUpdate
-            );
-            result.updatedPermissions = kept.length
-               ? kept
-               : [
-                    {
-                       type: 'addRules',
-                       rules: [{ toolName: pending.toolName }],
-                       behavior: 'allow',
-                       destination: 'session',
-                    },
-                 ];
-         }
-      }
-      this.settleApproval(
-         chat,
-         approvalId,
-         answer.decision === 'deny' ? 'denied' : 'allowed',
-         note
-      );
-      chat.state.status = 'working';
-      this.publish(chat);
-      pending.resolve(result);
+      chat.engine.answer(approvalId, answer);
    }
 
-   private settleApproval(
+   private settle(
       chat: Chat,
       id: string,
       state: 'allowed' | 'denied' | 'cancelled',
@@ -558,18 +368,9 @@ export class Chats {
    async stop(chatId: string) {
       const chat = this.chat(chatId);
       chat.holdQueue = true;
-      for (const [id, pending] of chat.pending) {
-         this.settleApproval(chat, id, 'cancelled');
-         pending.resolve({
-            behavior: 'deny',
-            message: 'The user stopped this turn.',
-            interrupt: true,
-         });
-      }
-      chat.pending.clear();
-      await chat.query?.interrupt().catch(() => {});
-      // The agent answers an interrupt with a result; if it does not, the turn ends here.
-      // VI: Agent trả lời lệnh dừng bằng một result; nếu không, lượt kết thúc tại đây.
+      await chat.engine?.stop().catch(() => {});
+      // The agent answers an interrupt by ending the turn; if it does not, the turn ends here.
+      // VI: Agent trả lời lệnh dừng bằng cách kết thúc lượt; nếu không, lượt kết thúc tại đây.
       clearTimeout(chat.stopTimer);
       chat.stopTimer = setTimeout(() => {
          if (chat.state.status === 'idle') return;
@@ -579,26 +380,71 @@ export class Chats {
       }, 3000);
    }
 
-   async configure(
-      chatId: string,
-      change: { model?: string; permissionMode?: ChatPermissionMode; effort?: ChatEffort }
-   ) {
+   // Changes the model, effort or permission mode, which the running agent takes at once; or picks
+   // another agent, which takes over with the next message.
+   // VI: Đổi model, effort hay chế độ quyền, agent đang chạy nhận ngay; hoặc chọn agent khác, agent đó nhận
+   // VI: việc từ tin nhắn tiếp theo.
+   async configure(chatId: string, change: ChatChange) {
       const chat = this.chat(chatId);
-      const { query } = chat;
-      if (typeof change.model === 'string' && change.model) {
-         chat.state.model = change.model.slice(0, 200);
-         await query?.setModel(chat.state.model === 'default' ? undefined : chat.state.model);
-      }
-      if (change.permissionMode && MODES.has(change.permissionMode)) {
-         chat.state.permissionMode = change.permissionMode;
-         await query?.setPermissionMode(change.permissionMode);
-      }
-      if (change.effort && EFFORTS.has(change.effort)) {
-         chat.state.effort = change.effort;
-         await query?.applyFlagSettings({ effortLevel: change.effort });
+      const { state } = chat;
+      if (change.agent !== undefined && isChatAgent(change.agent)) {
+         const target = change.agent;
+         if (target === state.agent) {
+            state.switchTo = undefined;
+         } else if (!chat.records.length) {
+            // Nothing has been said, so the chat simply becomes the other agent's.
+            // VI: Chưa nói gì nên chat chỉ đơn giản thành của agent kia.
+            chat.engine?.close();
+            chat.engine = undefined;
+            state.agent = target;
+            state.switchTo = undefined;
+            state.models = known.get(target) ?? [];
+            chat.session.id = undefined;
+            chat.session.started = false;
+         } else {
+            state.switchTo = target;
+         }
+         state.model = change.model?.slice(0, 200) || 'default';
+         const efforts = known.get(target)?.find(({ value }) => value === state.model)?.efforts;
+         if (efforts && !efforts.includes(state.effort)) state.effort = DEFAULT_EFFORT[target];
+         if (target === state.agent && !state.switchTo)
+            await chat.engine?.configure({ model: state.model });
+      } else {
+         const live: ChatChange = {};
+         if (typeof change.model === 'string' && change.model) {
+            state.model = live.model = change.model.slice(0, 200);
+         }
+         if (change.permissionMode && MODES.has(change.permissionMode)) {
+            state.permissionMode = live.permissionMode = change.permissionMode;
+         }
+         if (typeof change.effort === 'string' && /^[a-z]{1,20}$/.test(change.effort)) {
+            state.effort = live.effort = change.effort;
+         }
+         // A model picked while a switch waits belongs to the next agent. VI: Model chọn khi đang chờ chuyển thuộc về agent kế.
+         if (!state.switchTo) await chat.engine?.configure(live);
       }
       this.save(chat);
       this.publish(chat);
+   }
+
+   // The command a terminal runs to continue this chat's session on its own, after Orca's "Continue in
+   // terminal": a fork, so the chat and the terminal never write the same session.
+   // VI: Lệnh terminal chạy để tiếp tục phiên của chat này, theo "Continue in terminal" của Orca: một bản fork,
+   // VI: để chat và terminal không bao giờ cùng ghi một phiên.
+   forkCommand(chatId: string): { agent: ChatAgent; command: string } {
+      const chat = this.chat(chatId);
+      const { id, started } = chat.session;
+      if (!id || !started || !ID.test(id)) {
+         throw new Problem(
+            'Phiên này chưa có gì để tiếp tục. Gửi một tin nhắn trước.',
+            'This session has nothing to continue yet. Send a message first.'
+         );
+      }
+      const agent = chat.state.agent as ChatAgent;
+      return {
+         agent,
+         command: agent === 'codex' ? `codex fork ${id}` : `claude --resume ${id} --fork-session`,
+      };
    }
 
    // A closed tab ends its agent; the journal stays so history can show it later.
@@ -606,21 +452,10 @@ export class Chats {
    close(chatId: string) {
       const chat = this.all.get(chatId);
       if (!chat) return;
-      this.end(chat);
+      chat.engine?.close();
+      chat.engine = undefined;
       this.flush(chat);
       this.all.delete(chatId);
-   }
-
-   private end(chat: Chat) {
-      const { query, inbox } = chat;
-      chat.query = undefined;
-      chat.inbox = undefined;
-      inbox?.end();
-      query?.close();
-      for (const [, pending] of chat.pending) {
-         pending.resolve({ behavior: 'deny', message: 'Closed.' });
-      }
-      chat.pending.clear();
    }
 
    // Chats in the middle of a turn, which quitting would cut off. VI: Chat đang giữa lượt, thoát sẽ cắt ngang.
@@ -632,7 +467,8 @@ export class Chats {
 
    closeAll() {
       for (const chat of this.all.values()) {
-         this.end(chat);
+         chat.engine?.close();
+         chat.engine = undefined;
          this.flush(chat);
       }
    }
@@ -650,7 +486,8 @@ export class Chats {
       });
       chat.state.status = 'failed';
       chat.state.turnStartedAt = undefined;
-      this.end(chat);
+      chat.engine?.close();
+      chat.engine = undefined;
       this.publish(chat);
       this.save(chat);
    }
@@ -680,7 +517,18 @@ export class Chats {
       this.save(chat);
    }
 
+   // What the state derives from the session and from the other agents. VI: Phần trạng thái suy ra từ phiên và agent khác.
+   private refresh(chat: Chat) {
+      const { state, session } = chat;
+      state.canFork = session.started && !!session.id;
+      state.others = CHAT_AGENTS.filter((agent) => agent !== state.agent).map((agent) => ({
+         agent,
+         models: known.get(agent) ?? [],
+      }));
+   }
+
    private publish(chat: Chat) {
+      this.refresh(chat);
       this.send('ai:chat:state', chat.state.chatId, chat.state);
    }
 
@@ -696,16 +544,19 @@ export class Chats {
    // Written whole through a temporary file, so a crash never leaves half a journal.
    // VI: Ghi trọn qua file tạm nên app sập không để lại journal dở dang.
    private flush(chat: Chat) {
-      const { chatId, worktreeId, model, permissionMode, effort } = chat.state;
+      const { chatId, worktreeId, agent, model, permissionMode, effort } = chat.state;
       clearTimeout(this.saveTimers.get(chatId));
       this.saveTimers.delete(chatId);
       const saved: Saved = {
          chatId,
          worktreeId,
+         agent,
          model,
          permissionMode,
          effort,
-         started: chat.started,
+         sessionId: chat.session.id,
+         started: chat.session.started,
+         carry: chat.carry,
          records: chat.records,
       };
       const file = this.file(chatId);

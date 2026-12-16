@@ -1,0 +1,416 @@
+// Claude Code behind a native chat, after Orca's structured Claude sessions
+// (src/main/claude/claude-stream-json-connection.ts and structured/*): one long-lived `claude` per chat,
+// driven by the Agent SDK's query() with a queue of prompts.
+// VI: Claude Code phía sau một chat native, theo phiên Claude có cấu trúc của Orca: mỗi chat một tiến trình
+// VI: `claude` sống lâu, điều khiển bằng query() của Agent SDK với hàng đợi prompt.
+import { randomUUID } from 'node:crypto';
+import type {
+   PermissionResult,
+   PermissionUpdate,
+   Query,
+   SDKMessage,
+   SDKUserMessage,
+} from '@anthropic-ai/claude-agent-sdk' with { 'resolution-mode': 'import' };
+import { findClaude } from './agent-path';
+import { pathOfPerson } from './agents';
+import type { ChatChange, Engine, Room } from './chat';
+import { Problem } from './git';
+import type { ChatAnswer, ChatModel, ChatRecord } from './types';
+
+const MOST_RESULT = 20_000;
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+// The models offered before the agent has said which it has. VI: Model đưa ra trước khi agent báo danh sách.
+export const CLAUDE_MODELS: ChatModel[] = [
+   { value: 'default', label: 'Default', efforts: EFFORTS },
+   { value: 'opus', label: 'Opus', efforts: EFFORTS },
+   { value: 'sonnet', label: 'Sonnet', efforts: EFFORTS },
+   { value: 'haiku', label: 'Haiku', efforts: EFFORTS },
+];
+
+type Sdk = typeof import('@anthropic-ai/claude-agent-sdk', {
+   with: { 'resolution-mode': 'import' },
+});
+
+// The SDK is an ES module and changes its environment on load, so it is loaded only when a chat starts.
+// VI: SDK là ES module và đổi môi trường khi nạp, nên chỉ nạp khi một chat bắt đầu.
+let sdk: Promise<Sdk> | undefined;
+const loadSdk = () => (sdk ??= import('@anthropic-ai/claude-agent-sdk'));
+
+// The prompts of one chat, handed to query() as they are sent. VI: Các prompt của một chat, đưa cho query().
+class Inbox implements AsyncIterable<SDKUserMessage> {
+   private readonly items: SDKUserMessage[] = [];
+   private waiting?: (result: IteratorResult<SDKUserMessage>) => void;
+   private ended = false;
+
+   push(message: SDKUserMessage) {
+      const waiting = this.waiting;
+      this.waiting = undefined;
+      if (waiting) waiting({ value: message, done: false });
+      else this.items.push(message);
+   }
+
+   end() {
+      this.ended = true;
+      this.waiting?.({ value: undefined, done: true });
+      this.waiting = undefined;
+   }
+
+   [Symbol.asyncIterator](): AsyncIterator<SDKUserMessage> {
+      return {
+         next: () => {
+            const item = this.items.shift();
+            if (item) return Promise.resolve({ value: item, done: false });
+            if (this.ended) return Promise.resolve({ value: undefined, done: true });
+            return new Promise((resolve) => (this.waiting = resolve));
+         },
+      };
+   }
+}
+
+type Pending = {
+   toolName: string;
+   input: Record<string, unknown>;
+   suggestions?: PermissionUpdate[];
+   resolve: (result: PermissionResult) => void;
+};
+
+const textOf = (content: unknown): string =>
+   typeof content === 'string'
+      ? content
+      : Array.isArray(content)
+        ? content
+             .map((block) =>
+                block && typeof block === 'object' && 'text' in block ? String(block.text) : ''
+             )
+             .filter(Boolean)
+             .join('\n')
+        : '';
+
+export class ClaudeEngine implements Engine {
+   private query?: Query;
+   private inbox?: Inbox;
+   private readonly pending = new Map<string, Pending>();
+   // Streamed blocks of the current message, by their index. VI: Khối đang chạy của tin nhắn, theo chỉ số.
+   private readonly streaming = new Map<number, string>();
+   private stderr = '';
+
+   constructor(private readonly room: Room) {}
+
+   async send(text: string, id: string) {
+      if (!this.query) await this.start();
+      this.inbox?.push({
+         type: 'user',
+         uuid: id,
+         session_id: this.room.session.id,
+         parent_tool_use_id: null,
+         message: { role: 'user', content: text },
+      } as SDKUserMessage);
+   }
+
+   private async start() {
+      const { room } = this;
+      const { query } = await loadSdk();
+      const [cwd, program, PATH] = await Promise.all([room.cwd(), findClaude(), pathOfPerson()]);
+      const env: Record<string, string | undefined> = {
+         ...process.env,
+         PATH,
+         CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1',
+      };
+      // A Flowie started from inside Claude Code must not make the agent think it is nested.
+      // VI: Flowie mở từ bên trong Claude Code không được khiến agent tưởng mình chạy lồng.
+      delete env.CLAUDECODE;
+      delete env.ELECTRON_RUN_AS_NODE;
+      const inbox = new Inbox();
+      const { session, state } = room;
+      session.id ??= randomUUID();
+      this.inbox = inbox;
+      this.stderr = '';
+      this.streaming.clear();
+      const running = query({
+         prompt: inbox,
+         options: {
+            cwd,
+            env,
+            pathToClaudeCodeExecutable: program,
+            ...(/\.[cm]?js$/i.test(program) ? { executable: 'node' as const } : {}),
+            includePartialMessages: true,
+            systemPrompt: { type: 'preset', preset: 'claude_code' },
+            settingSources: ['user', 'project', 'local'],
+            permissionMode: state.permissionMode,
+            // Lets the person switch to Full access later; the mode itself stays theirs to choose.
+            // VI: Cho phép người dùng chuyển sang Full access sau; chế độ vẫn do họ chọn.
+            allowDangerouslySkipPermissions: true,
+            ...(state.model !== 'default' ? { model: state.model } : {}),
+            ...(EFFORTS.includes(state.effort)
+               ? { effort: state.effort as 'low' | 'medium' | 'high' | 'xhigh' | 'max' }
+               : {}),
+            // The session id is given on the first start and resumed after. VI: Id phiên đưa vào lần đầu, sau đó resume.
+            ...(session.started ? { resume: session.id } : { sessionId: session.id }),
+            canUseTool: (toolName, input, options) =>
+               new Promise<PermissionResult>((resolve) => {
+                  const id = options.toolUseID || randomUUID();
+                  this.pending.set(id, {
+                     toolName,
+                     input,
+                     suggestions: options.suggestions,
+                     resolve,
+                  });
+                  room.add({
+                     kind: 'approval',
+                     id,
+                     toolName,
+                     input,
+                     title: options.title,
+                     description: options.description ?? options.decisionReason,
+                     state: 'pending',
+                  });
+                  room.status('waiting');
+                  options.signal.addEventListener('abort', () => {
+                     if (!this.pending.delete(id)) return;
+                     room.settle(id, 'cancelled');
+                     resolve({ behavior: 'deny', message: 'Cancelled.' });
+                  });
+               }),
+            stderr: (data) => {
+               this.stderr = (this.stderr + data).slice(-4000);
+            },
+         },
+      });
+      this.query = running;
+      void this.read(running);
+   }
+
+   private async read(query: Query) {
+      const { room } = this;
+      try {
+         for await (const message of query) this.take(message);
+         if (this.query === query && room.state.status !== 'idle') {
+            room.failed(new Error(this.stderr.trim() || 'Claude Code stopped.'));
+         }
+      } catch (cause) {
+         if (this.query === query) {
+            const detail = this.stderr.trim();
+            room.failed(detail ? new Error(`${(cause as Error).message}\n${detail}`) : cause);
+         }
+      } finally {
+         if (this.query === query) {
+            this.query = undefined;
+            this.inbox = undefined;
+            for (const [id, pending] of this.pending) {
+               room.settle(id, 'cancelled');
+               pending.resolve({ behavior: 'deny', message: 'Cancelled.' });
+            }
+            this.pending.clear();
+         }
+      }
+   }
+
+   private take(message: SDKMessage) {
+      const { room } = this;
+      const parent =
+         'parent_tool_use_id' in message ? (message.parent_tool_use_id ?? undefined) : undefined;
+      switch (message.type) {
+         case 'system':
+            if (message.subtype === 'init') {
+               room.session.started = true;
+               room.state.commands = message.slash_commands ?? [];
+               void this.query?.supportedModels().then(
+                  (models) =>
+                     room.models(
+                        models.map(({ value, displayName, description }) => ({
+                           value,
+                           label: displayName,
+                           description,
+                           efforts: EFFORTS,
+                        }))
+                     ),
+                  () => {}
+               );
+               room.save();
+               room.publish();
+            }
+            return;
+         case 'stream_event': {
+            const event = message.event;
+            if (event.type === 'message_start') {
+               this.streaming.clear();
+            } else if (event.type === 'content_block_start') {
+               const block = event.content_block;
+               const id = `s:${message.uuid}:${event.index}`;
+               if (block.type === 'text') {
+                  room.add({ kind: 'text', id, text: block.text, parent });
+               } else if (block.type === 'thinking') {
+                  room.add({ kind: 'thinking', id, text: '', parent });
+               } else {
+                  return;
+               }
+               this.streaming.set(event.index, id);
+            } else if (event.type === 'content_block_delta') {
+               const id = this.streaming.get(event.index);
+               const record = id ? room.find(id) : undefined;
+               if (event.delta.type === 'text_delta' && record?.kind === 'text') {
+                  record.text += event.delta.text;
+                  room.changed(record);
+               } else if (event.delta.type === 'thinking_delta' && record?.kind === 'thinking') {
+                  record.text += event.delta.thinking;
+                  room.changed(record);
+               }
+            }
+            return;
+         }
+         case 'assistant':
+            for (const block of message.message.content) {
+               if (block.type === 'text' || block.type === 'thinking') {
+                  const text = block.type === 'text' ? block.text : block.thinking;
+                  // The streamed copy of this block becomes the final one. VI: Bản đang chạy thành bản cuối.
+                  const streamed = room.records.find(
+                     (one) => one.kind === block.type && one.id.startsWith('s:') && !one.done
+                  ) as Extract<ChatRecord, { kind: 'text' | 'thinking' }> | undefined;
+                  if (streamed) {
+                     streamed.text = text;
+                     streamed.done = true;
+                     room.changed(streamed);
+                  } else if (text) {
+                     room.add({ kind: block.type, id: randomUUID(), text, parent, done: true });
+                  }
+               } else if (block.type === 'tool_use') {
+                  const existing = room.find(block.id);
+                  if (existing?.kind === 'tool') {
+                     existing.input = block.input as Record<string, unknown>;
+                     room.changed(existing);
+                  } else {
+                     room.add({
+                        kind: 'tool',
+                        id: block.id,
+                        name: block.name,
+                        input: (block.input ?? {}) as Record<string, unknown>,
+                        parent,
+                     });
+                  }
+               }
+            }
+            if (room.state.status === 'starting') room.status('working');
+            return;
+         case 'user': {
+            const content = message.message.content;
+            if (!Array.isArray(content)) return;
+            for (const block of content) {
+               if (block.type !== 'tool_result') continue;
+               const tool = room.find(block.tool_use_id);
+               if (tool?.kind !== 'tool') continue;
+               tool.result = textOf(block.content).slice(0, MOST_RESULT);
+               tool.isError = block.is_error === true;
+               tool.done = true;
+               room.changed(tool);
+            }
+            return;
+         }
+         case 'result': {
+            this.streaming.clear();
+            const failed = message.subtype !== 'success';
+            room.ended({
+               ms: message.duration_ms,
+               costUsd: message.total_cost_usd,
+               isError: message.is_error,
+               error: failed ? message.errors?.join('\n') || undefined : undefined,
+            });
+            return;
+         }
+         default:
+            return;
+      }
+   }
+
+   answer(approvalId: string, answer: ChatAnswer) {
+      const { room } = this;
+      const pending = this.pending.get(approvalId);
+      if (!pending) {
+         throw new Problem('Yêu cầu này đã hết hiệu lực.', 'This request is no longer open.');
+      }
+      this.pending.delete(approvalId);
+      const note = answer.message?.trim().slice(0, 4000) || undefined;
+      let result: PermissionResult;
+      if (answer.decision === 'deny') {
+         result = {
+            behavior: 'deny',
+            message:
+               note ??
+               (pending.toolName === 'ExitPlanMode'
+                  ? 'The user wants to keep planning. Do not start yet.'
+                  : 'The user denied this.'),
+         };
+      } else if (pending.toolName === 'ExitPlanMode') {
+         // Approving a plan leaves plan mode, as Claude Code itself does. VI: Duyệt kế hoạch thì rời chế độ Plan.
+         room.state.permissionMode = 'default';
+         result = {
+            behavior: 'allow',
+            updatedInput: pending.input,
+            updatedPermissions: [{ type: 'setMode', mode: 'default', destination: 'session' }],
+         };
+      } else if (pending.toolName === 'AskUserQuestion') {
+         result = {
+            behavior: 'allow',
+            updatedInput: { ...pending.input, answers: answer.answers ?? {} },
+         };
+      } else {
+         result = { behavior: 'allow', updatedInput: pending.input };
+         if (answer.decision === 'allow-session') {
+            // The rules the agent suggests, kept only for this session. VI: Quy tắc agent gợi ý, chỉ cho phiên này.
+            const kept = (pending.suggestions ?? []).map(
+               (one) => ({ ...one, destination: 'session' }) as PermissionUpdate
+            );
+            result.updatedPermissions = kept.length
+               ? kept
+               : [
+                    {
+                       type: 'addRules',
+                       rules: [{ toolName: pending.toolName }],
+                       behavior: 'allow',
+                       destination: 'session',
+                    },
+                 ];
+         }
+      }
+      room.settle(approvalId, answer.decision === 'deny' ? 'denied' : 'allowed', note);
+      room.status('working');
+      pending.resolve(result);
+   }
+
+   async stop() {
+      for (const [id, pending] of this.pending) {
+         this.room.settle(id, 'cancelled');
+         pending.resolve({
+            behavior: 'deny',
+            message: 'The user stopped this turn.',
+            interrupt: true,
+         });
+      }
+      this.pending.clear();
+      await this.query?.interrupt().catch(() => {});
+   }
+
+   async configure(change: ChatChange) {
+      const { query } = this;
+      if (!query) return;
+      if (change.model) await query.setModel(change.model === 'default' ? undefined : change.model);
+      if (change.permissionMode) await query.setPermissionMode(change.permissionMode);
+      if (change.effort && EFFORTS.includes(change.effort)) {
+         await query.applyFlagSettings({
+            effortLevel: change.effort as 'low' | 'medium' | 'high' | 'xhigh' | 'max',
+         });
+      }
+   }
+
+   close() {
+      const { query, inbox } = this;
+      this.query = undefined;
+      this.inbox = undefined;
+      inbox?.end();
+      query?.close();
+      for (const [, pending] of this.pending) {
+         pending.resolve({ behavior: 'deny', message: 'Closed.' });
+      }
+      this.pending.clear();
+   }
+}

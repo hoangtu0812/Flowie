@@ -1,0 +1,82 @@
+// Where the person's own Claude Code and Codex are. The app never runs a copy of its own: Orca also passes the
+// installed CLI to the Agent SDK, whose fallback is a bundled binary the app does not ship.
+// VI: Claude Code và Codex của người dùng nằm ở đâu. App không chạy bản riêng: Orca cũng đưa CLI đã cài cho Agent
+// VI: SDK, vì nếu không SDK dùng bản đi kèm mà app không đóng gói.
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { pathOfPerson } from './agents';
+import { Problem } from './git';
+
+const windows = process.platform === 'win32';
+
+// npm installs a `claude.cmd` shim on Windows; the program it starts is named inside it as
+// `"%dp0%\node_modules\...\claude.exe"`. The SDK needs that program, since it cannot start a .cmd.
+// VI: Trên Windows npm cài shim `claude.cmd`; chương trình nó mở được ghi bên trong dạng
+// VI: `"%dp0%\node_modules\...\claude.exe"`. SDK cần chương trình đó vì không mở được file .cmd.
+export function programInShim(folder: string, shim: string) {
+   const named = /"%~?dp0%?\\([^"]+\.(?:exe|js|cjs|mjs))"/i.exec(shim)?.[1];
+   return named ? join(folder, named) : undefined;
+}
+
+// The person's own program for an agent, as their terminal would find it: a pinned path first (tests
+// pin a stand-in), then each PATH folder and the agent's usual install folders. On Windows a `.cmd`
+// shim is read for the program it starts, since a .cmd cannot be started without a shell.
+// VI: Chương trình agent của người dùng, tìm như terminal của họ: đường dẫn được ghim trước (test ghim bản
+// VI: giả), rồi từng thư mục trong PATH và thư mục cài đặt quen thuộc của agent. Trên Windows, shim `.cmd`
+// VI: được đọc để lấy chương trình nó mở, vì không mở được file .cmd nếu không có shell.
+async function findProgram(
+   name: string,
+   pinned: string | undefined,
+   extra: string[],
+   missing: Problem
+) {
+   if (pinned && existsSync(pinned)) return pinned;
+   const folders = ((await pathOfPerson()) ?? '').split(delimiter).filter(Boolean);
+   folders.push(...extra);
+   for (const folder of folders) {
+      if (windows) {
+         const program = join(folder, `${name}.exe`);
+         if (existsSync(program)) return program;
+         const shim = join(folder, `${name}.cmd`);
+         if (existsSync(shim)) {
+            const target = programInShim(folder, readFileSync(shim, 'utf8'));
+            if (target && existsSync(target)) return target;
+         }
+      } else {
+         const program = join(folder, name);
+         if (existsSync(program)) return realpathSync(program);
+      }
+   }
+   throw missing;
+}
+
+export function findClaude(): Promise<string> {
+   return findProgram(
+      'claude',
+      process.env.FLOWIE_CLAUDE_PATH,
+      [join(homedir(), '.local', 'bin'), join(homedir(), '.claude', 'local')],
+      new Problem(
+         'Chưa thấy Claude Code trên máy này. Cài Claude Code rồi mở lại tab chat.',
+         'Claude Code is not installed on this computer. Install it, then open the chat again.'
+      )
+   );
+}
+
+// The Codex app for Windows puts its CLI under Programs/OpenAI/Codex/bin, which is not always on PATH.
+// VI: App Codex cho Windows đặt CLI trong Programs/OpenAI/Codex/bin, không phải lúc nào cũng có trong PATH.
+export function findCodex(): Promise<string> {
+   const local = process.env.LOCALAPPDATA;
+   return findProgram(
+      'codex',
+      process.env.FLOWIE_CODEX_PATH,
+      [
+         join(homedir(), '.local', 'bin'),
+         ...(windows && local ? [join(local, 'Programs', 'OpenAI', 'Codex', 'bin')] : []),
+      ],
+      new Problem(
+         'Chưa thấy Codex trên máy này. Cài Codex CLI rồi mở lại tab chat.',
+         'Codex is not installed on this computer. Install the Codex CLI, then open the chat again.'
+      )
+   );
+}

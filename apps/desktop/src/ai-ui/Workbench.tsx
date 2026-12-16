@@ -12,7 +12,7 @@ import {
    SquareTerminal,
    X,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { createContext, useContext, useRef, useState } from 'react';
 import type { AgentId, LayoutNode, Tab, TabGroup } from '../ai/types';
 import { ChatPane } from './chat/ChatPane';
 import { CodeView } from './CodeView';
@@ -34,12 +34,20 @@ import { AgentLogo, cn, IconButton, MenuItem, MenuLabel, Popover, StatusGlyph } 
 
 const NO_TABS: Tab[] = [];
 
+// Whether this worktree is the one shown. A tab sets `visibility: visible` on itself, which would
+// override a hidden parent, so each tab is told directly.
+// VI: Worktree này có đang được hiện không. Tab tự đặt `visibility: visible`, sẽ đè lên cha đang ẩn, nên
+// VI: từng tab được báo trực tiếp.
+const Shown = createContext(true);
+
 export function Workbench({ worktreeId, visible }: { worktreeId: string; visible: boolean }) {
    const layout = useApp((state) => state.layoutByWorktree[worktreeId]);
    if (!layout) return null;
    return (
       <div className="absolute inset-0 flex" style={{ visibility: visible ? 'visible' : 'hidden' }}>
-         <Node worktreeId={worktreeId} node={layout} path="" />
+         <Shown.Provider value={visible}>
+            <Node worktreeId={worktreeId} node={layout} path="" />
+         </Shown.Provider>
       </div>
    );
 }
@@ -91,6 +99,7 @@ function Node({ worktreeId, node, path }: { worktreeId: string; node: LayoutNode
 
 function GroupPanel({ worktreeId, groupId }: { worktreeId: string; groupId: string }) {
    const say = useSay();
+   const shown = useContext(Shown);
    const group = useApp((state) =>
       state.groupsByWorktree[worktreeId]?.find(({ id }) => id === groupId)
    ) as TabGroup | undefined;
@@ -104,7 +113,8 @@ function GroupPanel({ worktreeId, groupId }: { worktreeId: string; groupId: stri
       .filter(Boolean) as Tab[];
    const start = (agent?: AgentId, inTerminal = false) => {
       setMenu(null);
-      if (agent === 'claude' && !inTerminal) newChatTab(worktreeId, { groupId });
+      if ((agent === 'claude' || agent === 'codex') && !inTerminal)
+         newChatTab(worktreeId, { agent, groupId });
       else void newTab(worktreeId, { agent, groupId }).catch(showProblem);
    };
    return (
@@ -187,11 +197,23 @@ function GroupPanel({ worktreeId, groupId }: { worktreeId: string; groupId: stri
          <div className="relative min-h-0 flex-1">
             {mine.map((tab) =>
                tab.contentType === 'terminal' ? (
-                  <TerminalPane key={tab.id} tab={tab} visible={group.activeTabId === tab.id} />
+                  <TerminalPane
+                     key={tab.id}
+                     tab={tab}
+                     visible={shown && group.activeTabId === tab.id}
+                  />
                ) : tab.contentType === 'agent-session' && tab.chatId ? (
-                  <ChatPane key={tab.id} tab={tab} visible={group.activeTabId === tab.id} />
+                  <ChatPane
+                     key={tab.id}
+                     tab={tab}
+                     visible={shown && group.activeTabId === tab.id}
+                  />
                ) : (
-                  <CodeView key={tab.id} tab={tab} visible={group.activeTabId === tab.id} />
+                  <CodeView
+                     key={tab.id}
+                     tab={tab}
+                     visible={shown && group.activeTabId === tab.id}
+                  />
                )
             )}
             {!mine.length && <PaneLanding onPick={start} />}
@@ -215,6 +237,7 @@ function TabPill({
    const title = (status && cleanTitle(status.title)) || tab.customLabel || tab.label;
    return (
       <div
+         data-tab-kind={tab.contentType}
          onClick={onClick}
          onAuxClick={(event) => event.button === 1 && closeTab(tab)}
          className={cn(
@@ -250,14 +273,16 @@ function TabPill({
    );
 }
 
-// Claude Code opens as a native chat, as in Orca, or in a terminal when asked; the other agents run in a
-// terminal until their chats come (DTD-1675, DTD-1676).
-// VI: Claude Code mở thành chat native như Orca, hoặc trong terminal khi chọn; các agent khác chạy trong
-// VI: terminal cho tới khi có chat riêng (DTD-1675, DTD-1676).
+// Claude Code and Codex open as native chats, as in Orca, or in a terminal when asked; Antigravity runs
+// in a terminal until its chat comes (DTD-1676).
+// VI: Claude Code và Codex mở thành chat native như Orca, hoặc trong terminal khi chọn; Antigravity chạy trong
+// VI: terminal cho tới khi có chat riêng (DTD-1676).
 function NewMenu({ onPick }: { onPick: (agent?: AgentId, inTerminal?: boolean) => void }) {
    const say = useSay();
    const agents = useApp((state) => state.agents);
-   const claude = agents.find(({ id }) => id === 'claude');
+   const chatting = agents.filter(
+      ({ id, installed }) => installed && (id === 'claude' || id === 'codex')
+   );
    return (
       <>
          <MenuLabel>Agents</MenuLabel>
@@ -272,12 +297,15 @@ function NewMenu({ onPick }: { onPick: (agent?: AgentId, inTerminal?: boolean) =
                {say({ vi: `${AGENT_NAMES[id]} mới`, en: `New ${AGENT_NAMES[id]} agent` })}
             </MenuItem>
          ))}
-         {claude?.installed && (
-            <MenuItem onClick={() => onPick('claude', true)}>
+         {chatting.map(({ id }) => (
+            <MenuItem key={`${id}-terminal`} onClick={() => onPick(id, true)}>
                <SquareTerminal />
-               {say({ vi: 'Claude Code trong terminal', en: 'Claude Code in a terminal' })}
+               {say({
+                  vi: `${AGENT_NAMES[id]} trong terminal`,
+                  en: `${AGENT_NAMES[id]} in a terminal`,
+               })}
             </MenuItem>
-         )}
+         ))}
          <MenuLabel>{say({ vi: 'Mới', en: 'New' })}</MenuLabel>
          <MenuItem onClick={() => onPick()}>
             <SquareTerminal />

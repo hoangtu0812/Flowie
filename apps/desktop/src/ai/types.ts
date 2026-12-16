@@ -217,7 +217,10 @@ export type SourceStatus = {
 // VI: Chat native với coding agent, theo phiên agent có cấu trúc của Orca: người dùng và agent nói gì,
 // VI: tool agent đã chạy cùng kết quả, các lần xin quyền, và từng lượt đã xong.
 export type ChatPermissionMode = 'default' | 'acceptEdits' | 'plan' | 'bypassPermissions';
-export type ChatEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+// Reasoning effort as the agent names it: Claude's low…max, or what each Codex model lists.
+// VI: Mức effort theo tên agent đặt: low…max của Claude, hoặc mức mà từng model Codex liệt kê.
+export type ChatEffort = string;
+export type ChatModel = { value: string; label: string; description?: string; efforts?: string[] };
 export type ChatStatus = 'idle' | 'starting' | 'working' | 'waiting' | 'failed';
 
 export type ChatRecord =
@@ -253,7 +256,10 @@ export type ChatRecord =
         error?: string;
         at: number;
      }
-   | { kind: 'notice'; id: string; text: string; tone: 'info' | 'error' };
+   | { kind: 'notice'; id: string; text: string; tone: 'info' | 'error' }
+   // The chat moved to another agent here, after Orca's harness switch divider.
+   // VI: Chat chuyển sang agent khác tại đây, theo vạch harness switch của Orca.
+   | { kind: 'switch'; id: string; from: AgentId; to: AgentId; at: number };
 
 export type ChatState = {
    chatId: string;
@@ -264,7 +270,15 @@ export type ChatState = {
    permissionMode: ChatPermissionMode;
    effort: ChatEffort;
    turnStartedAt?: number;
-   models: { value: string; label: string; description?: string }[];
+   models: ChatModel[];
+   // Another agent picked in the model menu, which takes over with the next message.
+   // VI: Agent khác được chọn trong menu model, sẽ nhận việc từ tin nhắn tiếp theo.
+   switchTo?: AgentId;
+   // The other agents this chat can move to, with the models known for each.
+   // VI: Các agent khác mà chat có thể chuyển sang, kèm model đã biết của từng agent.
+   others: { agent: AgentId; models: ChatModel[] }[];
+   // The agent's own session can be continued in a terminal. VI: Phiên của agent có thể tiếp tục trong terminal.
+   canFork: boolean;
    commands: string[];
    queued: { id: string; text: string }[];
 };
