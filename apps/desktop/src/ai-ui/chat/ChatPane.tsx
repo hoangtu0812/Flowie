@@ -13,7 +13,13 @@ import {
    ChevronUp,
    CircleAlert,
    Clock,
+   MessageSquareShare,
+   Minus,
+   Plus,
+   RotateCcw,
+   Settings2,
    ShieldCheck,
+   SquareTerminal,
    ShieldX,
    X,
    Sparkles,
@@ -24,18 +30,22 @@ import { api } from '../api';
 import {
    activateTab,
    AGENT_NAMES,
+   CHAT_SIZE,
+   CHAT_WIDTHS,
    clearPendingStartup,
+   newTab,
    nameChatTab,
    openChat,
    selectWorktree,
    setAgentStatus,
+   setChatView,
    showProblem,
    useApp,
    useChats,
    useSay,
    worktreeById,
 } from '../store';
-import { AgentLogo, Button, cn, IconButton } from '../ui';
+import { AgentLogo, Button, cn, IconButton, MenuItem, Popover } from '../ui';
 import { ApprovalCard } from './Approval';
 import { AttachmentChip } from './Attachment';
 import { Composer } from './Composer';
@@ -205,6 +215,22 @@ export function ChatPane({ tab, visible }: { tab: Tab; visible: boolean }) {
       if (box && stuck.current) box.scrollTop = box.scrollHeight;
    }, [records, approval?.id]);
 
+   // Ctrl+= / Ctrl+- / Ctrl+0 change the text size of the chat in view, as in Orca.
+   // VI: Ctrl+= / Ctrl+- / Ctrl+0 đổi cỡ chữ của chat đang xem, như Orca.
+   const view = useApp((app) => app.chatView);
+   useEffect(() => {
+      if (!visible) return;
+      const keys = (event: KeyboardEvent) => {
+         if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+         const step = event.key === '=' || event.key === '+' ? 1 : event.key === '-' ? -1 : event.key === '0' ? 0 : undefined;
+         if (step === undefined) return;
+         event.preventDefault();
+         setChatView({ size: step ? useApp.getState().chatView.size + step : CHAT_SIZE.normal });
+      };
+      addEventListener('keydown', keys);
+      return () => removeEventListener('keydown', keys);
+   }, [visible]);
+
    // "Working for" counts up each second. VI: "Working for" đếm lên mỗi giây.
    const [, tick] = useState(0);
    const working =
@@ -218,18 +244,19 @@ export function ChatPane({ tab, visible }: { tab: Tab; visible: boolean }) {
    return (
       <div
          className="absolute inset-0 flex flex-col bg-background"
-         style={{ visibility: visible ? 'visible' : 'hidden' }}
+         style={{ visibility: visible ? 'visible' : 'hidden', ['--chat-width' as string]: CHAT_WIDTHS[view.width] }}
          data-chat={chatId}
       >
+         {chat && state && <ChatToolbar chatId={chatId} state={state} tab={tab} />}
          <div
             ref={scroller}
             onScroll={(event) => {
                const box = event.currentTarget;
                stuck.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
             }}
-            className="min-h-0 flex-1 overflow-auto px-[22px] pt-[18px] pb-2.5"
+            className="min-h-0 flex-1 overflow-auto px-[22px] pt-11 pb-2.5"
          >
-            <div className="mx-auto flex max-w-[720px] flex-col gap-3.5 text-[14px] leading-[1.6]">
+            <div className="mx-auto flex max-w-[var(--chat-width)] flex-col gap-3.5 leading-[1.6]" style={{ fontSize: view.size }}>
                {!chat && !failed && <p className="text-muted-foreground">…</p>}
                {failed && <p className="text-destructive">{failed}</p>}
                {chat && !records?.length && (
@@ -259,7 +286,7 @@ export function ChatPane({ tab, visible }: { tab: Tab; visible: boolean }) {
                   .map(({ id, text }) => (
                      <div
                         key={id}
-                        className="mx-auto flex w-[calc(100%-44px)] max-w-[720px] items-center gap-2 rounded-lg border border-dashed border-border px-2.5 py-1.5 text-[13px]"
+                        className="mx-auto flex w-[calc(100%-44px)] max-w-[var(--chat-width)] items-center gap-2 rounded-lg border border-dashed border-border px-2.5 py-1.5 text-[13px]"
                      >
                         <Clock className="size-[14px] shrink-0 text-muted-foreground" />
                         <span className="min-w-0 flex-1 truncate">{text}</span>
@@ -531,6 +558,97 @@ function OrchestrationCard({ record }: { record: Extract<ChatRecord, { kind: 'or
          {open && (
             <div className="text-[13.5px] whitespace-pre-wrap select-text">{record.text}</div>
          )}
+      </div>
+   );
+}
+
+// The chat's corner, after Orca's: Hand off to agent (the next message goes to another agent with the
+// conversation so far), Continue in terminal, and the text size and width.
+// VI: Góc của chat, theo Orca: Hand off to agent (tin nhắn kế tiếp tới agent khác, mang theo cuộc trò chuyện), Continue
+// VI: in terminal, và cỡ chữ cùng độ rộng.
+function ChatToolbar({ chatId, state, tab }: { chatId: string; state: ChatState; tab: Tab }) {
+   const say = useSay();
+   const installed = useApp((app) => app.agents);
+   const view = useApp((app) => app.chatView);
+   const [menu, setMenu] = useState<'hand' | 'view' | null>(null);
+   const others = (['claude', 'codex', 'antigravity'] as const).filter(
+      (one) => one !== (state.switchTo ?? state.agent) && installed.find(({ id }) => id === one)?.installed !== false
+   );
+   const fork = () =>
+      api.chat
+         .fork(chatId)
+         .then(({ agent, command }) => newTab(tab.worktreeId, { agent, command, groupId: tab.groupId }))
+         .catch(showProblem);
+   const shortcut = (keys: string) => <span className="ml-auto pl-3 text-[11.5px] text-muted-foreground">{keys}</span>;
+   return (
+      <div className="absolute top-2 right-3 z-10 flex items-center gap-0.5" data-chat-toolbar>
+         <span className="relative">
+            <IconButton label="Hand off to agent" className="size-7" onClick={() => setMenu('hand')}>
+               <MessageSquareShare />
+            </IconButton>
+            <Popover open={menu === 'hand'} onClose={() => setMenu(null)} className="top-8 right-0 w-56">
+               <div className="px-2.5 pt-1.5 pb-1 text-[11.5px] text-muted-foreground">
+                  {say({ vi: 'Tin nhắn kế tiếp tới agent khác, kèm cuộc trò chuyện', en: 'The next message goes to another agent, with the conversation' })}
+               </div>
+               {others.map((one) => (
+                  <MenuItem
+                     key={one}
+                     onClick={() => {
+                        setMenu(null);
+                        api.chat.configure(chatId, { agent: one }).catch(showProblem);
+                     }}
+                  >
+                     <AgentLogo agent={one} />
+                     {AGENT_NAMES[one]}
+                  </MenuItem>
+               ))}
+            </Popover>
+         </span>
+         <IconButton label="Continue in terminal" className="size-7" disabled={!state.canFork} onClick={fork}>
+            <SquareTerminal />
+         </IconButton>
+         <span className="relative">
+            <IconButton label={say({ vi: 'Hiển thị chat', en: 'Chat display' })} className="size-7" onClick={() => setMenu('view')}>
+               <Settings2 />
+            </IconButton>
+            <Popover open={menu === 'view'} onClose={() => setMenu(null)} className="top-8 right-0 w-60" >
+               <div data-chat-view className="py-1 text-[13px]">
+                  <div className="flex items-center px-2.5 py-1 text-[11.5px] text-muted-foreground">
+                     <span className="flex-1">{say({ vi: 'Cỡ chữ', en: 'Text size' })}</span>
+                     <span data-chat-size>{view.size} px</span>
+                  </div>
+                  <MenuItem disabled={view.size >= CHAT_SIZE.most} onClick={() => setChatView({ size: view.size + 1 })}>
+                     <Plus />
+                     {say({ vi: 'Tăng cỡ chữ', en: 'Increase font size' })}
+                     {shortcut('Ctrl+=')}
+                  </MenuItem>
+                  <MenuItem disabled={view.size <= CHAT_SIZE.least} onClick={() => setChatView({ size: view.size - 1 })}>
+                     <Minus />
+                     {say({ vi: 'Giảm cỡ chữ', en: 'Decrease font size' })}
+                     {shortcut('Ctrl+-')}
+                  </MenuItem>
+                  <MenuItem disabled={view.size === CHAT_SIZE.normal} onClick={() => setChatView({ size: CHAT_SIZE.normal })}>
+                     <RotateCcw />
+                     {say({ vi: 'Đặt lại', en: 'Reset' })}
+                     {shortcut('Ctrl+0')}
+                  </MenuItem>
+                  <div className="my-1 border-t border-border" />
+                  <div className="px-2.5 py-1 text-[11.5px] text-muted-foreground">{say({ vi: 'Độ rộng', en: 'Width' })}</div>
+                  {(
+                     [
+                        ['comfortable', { vi: 'Vừa phải', en: 'Comfortable' }],
+                        ['wide', { vi: 'Rộng', en: 'Wide' }],
+                        ['full', { vi: 'Toàn bộ', en: 'Full' }],
+                     ] as const
+                  ).map(([value, label]) => (
+                     <MenuItem key={value} onClick={() => setChatView({ width: value })}>
+                        <span className={cn('size-1.5 rounded-full', view.width === value ? 'bg-foreground' : 'bg-transparent')} />
+                        {say(label)}
+                     </MenuItem>
+                  ))}
+               </div>
+            </Popover>
+         </span>
       </div>
    );
 }
