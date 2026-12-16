@@ -559,6 +559,11 @@ export class Chats {
    }
 
    // Chats in the middle of a turn, which quitting would cut off. VI: Chat đang giữa lượt, thoát sẽ cắt ngang.
+   // The chats open in memory. VI: Các chat đang mở trong bộ nhớ.
+   openIds() {
+      return [...this.all.keys()];
+   }
+
    working() {
       return [...this.all.values()].filter(
          ({ state }) => state.status !== 'idle' && state.status !== 'failed'

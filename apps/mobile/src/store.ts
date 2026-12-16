@@ -1,0 +1,238 @@
+// The phone app's state: the paired computers and their links, what each computer last told us (home and
+// activity), the settings, and the screen stack. One small store read with useStore(selector); selectors
+// return parts of the state as they are, never new objects, so React re-renders only on real change.
+// VI: Trạng thái của app điện thoại: các máy đã ghép đôi và kết nối, những gì mỗi máy báo gần nhất (trang chính và
+// VI: activity), cài đặt, và chồng màn hình. Một store nhỏ đọc bằng useStore(selector); selector trả về đúng phần
+// VI: của state, không tạo object mới, để React chỉ vẽ lại khi có thay đổi thật.
+import * as SecureStore from 'expo-secure-store';
+import { useSyncExternalStore } from 'react';
+import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing } from './link';
+import type { HomeView, NeedItem, ResultItem } from './protocol';
+
+export type Route =
+   | { name: 'hosts' }
+   | { name: 'pair' }
+   | { name: 'host'; hostId: string; tab: 'worktrees' | 'activity' | 'bots' }
+   | { name: 'session'; hostId: string; worktreeId: string; tabId?: string; draft?: string }
+   | { name: 'terminal'; hostId: string; ptyId: string; title: string }
+   | { name: 'bot'; hostId: string; botId: string; draft?: string }
+   | { name: 'settings' };
+
+export type Settings = {
+   theme: 'system' | 'light' | 'dark';
+   notify: { needs: boolean; done: boolean; failed: boolean };
+};
+
+type State = {
+   loaded: boolean;
+   hosts: Pairing[];
+   status: Record<string, LinkStatus>;
+   homes: Record<string, HomeView | undefined>;
+   activity: Record<string, { todo: NeedItem[]; earlier: ResultItem[] } | undefined>;
+   settings: Settings;
+   stack: Route[];
+};
+
+const HOSTS_KEY = 'flowie.hosts';
+const OLD_KEY = 'flowie.pairing';
+const SETTINGS_KEY = 'flowie.settings';
+
+let state: State = {
+   loaded: false,
+   hosts: [],
+   status: {},
+   homes: {},
+   activity: {},
+   settings: { theme: 'system', notify: { needs: true, done: true, failed: false } },
+   stack: [{ name: 'hosts' }],
+};
+const watchers = new Set<() => void>();
+const set = (change: Partial<State> | ((now: State) => Partial<State>)) => {
+   state = { ...state, ...(typeof change === 'function' ? change(state) : change) };
+   for (const watch of watchers) watch();
+};
+export const getState = () => state;
+export function useStore<T>(pick: (now: State) => T) {
+   return useSyncExternalStore(
+      (watch) => {
+         watchers.add(watch);
+         return () => void watchers.delete(watch);
+      },
+      () => pick(state)
+   );
+}
+
+// ---- Screens. VI: Màn hình.
+
+export const navigate = (route: Route) => set((now) => ({ stack: [...now.stack, route] }));
+export const replace = (route: Route) => set((now) => ({ stack: [...now.stack.slice(0, -1), route] }));
+export const back = () => {
+   if (state.stack.length <= 1) return false;
+   set((now) => ({ stack: now.stack.slice(0, -1) }));
+   return true;
+};
+export const home = () => set({ stack: [{ name: 'hosts' }] });
+
+// ---- Computers. VI: Máy tính.
+
+const links = new Map<string, Link>();
+const listeners = new Map<string, Set<(channel: string, values: unknown[]) => void>>();
+const refreshTimers = new Map<string, ReturnType<typeof setTimeout>>();
+let onNews: (hostId: string, before: HomeView | undefined, after: HomeView) => void = () => {};
+let onResult: (hostId: string, result: ResultItem) => void = () => {};
+
+// Notifications hook in here. VI: Thông báo gắn vào đây.
+export function watchNews(
+   news: typeof onNews,
+   result: typeof onResult
+) {
+   onNews = news;
+   onResult = result;
+}
+
+const saveHosts = () => SecureStore.setItemAsync(HOSTS_KEY, JSON.stringify(state.hosts));
+
+export const hostName = (host?: Pairing) => host?.label || host?.name || '';
+
+function connect(pairing: Pairing, ticket?: string): Promise<Outcome> {
+   links.get(pairing.id)?.close();
+   const link = new Link(
+      pairing,
+      (channel, values) => {
+         if (channel === 'mobile:result') onResult(pairing.id, values[0] as ResultItem);
+         if (
+            channel === 'ai:chat:state' ||
+            channel === 'ai:bots:changed' ||
+            channel === 'ai:pty:exit' ||
+            channel === 'mobile:result' ||
+            (channel === 'ai:chat:record' && (values[1] as { kind?: string })?.kind === 'approval')
+         ) {
+            refresh(pairing.id);
+         }
+         for (const listen of listeners.get(pairing.id) ?? []) listen(channel, values);
+      },
+      (status) => {
+         set((now) => ({ status: { ...now.status, [pairing.id]: status } }));
+         if (status === 'online') {
+            refresh(pairing.id, 0);
+            set((now) => ({
+               hosts: now.hosts.map((one) => (one.id === pairing.id ? { ...one, lastSeen: Date.now() } : one)),
+            }));
+            void saveHosts();
+         }
+      }
+   );
+   links.set(pairing.id, link);
+   return link.connect(ticket);
+}
+
+export async function load() {
+   const [saved, old, settings] = await Promise.all([
+      SecureStore.getItemAsync(HOSTS_KEY),
+      SecureStore.getItemAsync(OLD_KEY),
+      SecureStore.getItemAsync(SETTINGS_KEY),
+   ]);
+   let hosts = saved ? (JSON.parse(saved) as Pairing[]) : [];
+   // The single pairing of version 0.1 becomes the first computer. VI: Lần ghép đôi duy nhất của bản 0.1 thành máy đầu tiên.
+   if (!hosts.length && old) {
+      const one = JSON.parse(old) as Omit<Pairing, 'id' | 'pairedAt'>;
+      hosts = [{ ...one, id: 'first', pairedAt: Date.now() }];
+      await SecureStore.setItemAsync(HOSTS_KEY, JSON.stringify(hosts));
+      await SecureStore.deleteItemAsync(OLD_KEY);
+   }
+   set({
+      loaded: true,
+      hosts,
+      settings: settings ? { ...state.settings, ...(JSON.parse(settings) as Settings) } : state.settings,
+   });
+   for (const host of hosts) void connect(host);
+}
+
+// Pairs with a new computer; it is kept only when the computer welcomes this phone.
+// VI: Ghép đôi với máy mới; chỉ giữ lại khi máy tính chào điện thoại này.
+export async function pair(code: string): Promise<{ hostId?: string; problem?: string }> {
+   let made: ReturnType<typeof pairingFrom>;
+   try {
+      made = pairingFrom(code);
+   } catch (cause) {
+      return {
+         problem: /expired/i.test(String((cause as Error).message))
+            ? 'Mã đã hết hạn (10 phút). Trên máy tính bấm Tạo mã mới rồi quét lại.'
+            : 'Đây không phải mã ghép đôi của Flowie. Hãy quét mã trong AI Workspace › Mobile.',
+      };
+   }
+   set((now) => ({ hosts: [...now.hosts, made.pairing] }));
+   const outcome = await connect(made.pairing, made.ticket);
+   if (outcome === 'welcome') {
+      await saveHosts();
+      return { hostId: made.pairing.id };
+   }
+   links.get(made.pairing.id)?.close();
+   links.delete(made.pairing.id);
+   set((now) => ({ hosts: now.hosts.filter(({ id }) => id !== made.pairing.id) }));
+   return {
+      problem:
+         outcome === 'refused'
+            ? 'Mã này đã dùng hoặc đã hết hạn. Trên máy tính bấm Tạo mã mới rồi quét lại.'
+            : `Không tới được ${made.pairing.name}. Kiểm tra điện thoại cùng Wi-Fi với máy tính (hoặc bật Tailscale), và cho phép Flowie qua tường lửa của máy tính.`,
+   };
+}
+
+export async function forget(hostId: string) {
+   links.get(hostId)?.close();
+   links.delete(hostId);
+   set((now) => ({ hosts: now.hosts.filter(({ id }) => id !== hostId), homes: { ...now.homes, [hostId]: undefined } }));
+   await saveHosts();
+}
+
+export async function rename(hostId: string, label: string) {
+   set((now) => ({ hosts: now.hosts.map((one) => (one.id === hostId ? { ...one, label: label.trim() || undefined } : one)) }));
+   await saveHosts();
+}
+
+export const reconnect = (hostId: string) => {
+   const host = state.hosts.find(({ id }) => id === hostId);
+   if (host) void connect(host);
+};
+
+export function call<T = unknown>(hostId: string, method: string, ...args: unknown[]) {
+   const link = links.get(hostId);
+   if (!link) return Promise.reject(new Error('Not paired.'));
+   return link.call<T>(method, ...args);
+}
+
+export function listen(hostId: string, handler: (channel: string, values: unknown[]) => void) {
+   const all = listeners.get(hostId) ?? new Set();
+   all.add(handler);
+   listeners.set(hostId, all);
+   return () => void all.delete(handler);
+}
+
+// The computer's home again, at most every 400 ms. VI: Lấy lại trang chính của máy, tối đa 400 ms một lần.
+export function refresh(hostId: string, wait = 400) {
+   if (refreshTimers.has(hostId)) return;
+   refreshTimers.set(
+      hostId,
+      setTimeout(() => {
+         refreshTimers.delete(hostId);
+         void call<HomeView>(hostId, 'mobile.home').then(
+            (view) => {
+               const before = state.homes[hostId];
+               set((now) => ({ homes: { ...now.homes, [hostId]: view } }));
+               onNews(hostId, before, view);
+            },
+            () => {}
+         );
+      }, wait)
+   );
+}
+
+export async function loadActivity(hostId: string) {
+   const activity = await call<{ todo: NeedItem[]; earlier: ResultItem[] }>(hostId, 'mobile.activity');
+   set((now) => ({ activity: { ...now.activity, [hostId]: activity } }));
+}
+
+export async function setSettings(change: Partial<Settings>) {
+   set((now) => ({ settings: { ...now.settings, ...change } }));
+   await SecureStore.setItemAsync(SETTINGS_KEY, JSON.stringify(state.settings));
+}

@@ -1,10 +1,9 @@
-// The phone's link to Flowie on the computer: the handshake of protocol.ts over a WebSocket, each
-// address of the pairing tried in turn (Tailscale first), sealed calls with answers, the desktop's
-// events, and reconnecting after a drop unless the desktop refused or revoked this phone.
-// VI: Kết nối của điện thoại tới Flowie trên máy tính: bắt tay theo protocol.ts qua WebSocket, thử lần lượt
-// VI: từng địa chỉ của lần ghép đôi (Tailscale trước), lời gọi đã niêm có trả lời, sự kiện của desktop, và tự
-// VI: kết nối lại khi rớt mạng trừ khi desktop từ chối hoặc thu hồi điện thoại này.
-import * as SecureStore from 'expo-secure-store';
+// The phone's link to one paired computer: the handshake of protocol.ts over a WebSocket, each address
+// of the pairing tried in turn (Tailscale first), sealed calls with answers, the computer's events, and
+// reconnecting after a drop unless the computer refused or revoked this phone.
+// VI: Kết nối của điện thoại tới một máy tính đã ghép đôi: bắt tay theo protocol.ts qua WebSocket, thử lần lượt
+// VI: từng địa chỉ (Tailscale trước), lời gọi đã niêm có trả lời, sự kiện của máy tính, và tự kết nối lại khi rớt
+// VI: mạng trừ khi máy tính từ chối hoặc thu hồi điện thoại này.
 import {
    Channel,
    decodeOffer,
@@ -17,42 +16,37 @@ import {
 } from './protocol';
 
 export type Pairing = {
+   id: string;
+   // The name the person gave it; the computer's own name otherwise. VI: Tên người dùng đặt; nếu không thì tên máy.
+   label?: string;
    name: string;
    endpoints: string[];
    desktopKey: string;
    secret: string;
    public: string;
-   device?: string;
+   pairedAt: number;
+   lastSeen?: number;
 };
-
-const STORE_KEY = 'flowie.pairing';
-
-// The phone's keys live in the system keystore. VI: Khoá của điện thoại nằm trong kho khoá của hệ thống.
-export async function loadPairing(): Promise<Pairing | undefined> {
-   const saved = await SecureStore.getItemAsync(STORE_KEY);
-   return saved ? (JSON.parse(saved) as Pairing) : undefined;
-}
-
-export const savePairing = (pairing: Pairing) =>
-   SecureStore.setItemAsync(STORE_KEY, JSON.stringify(pairing));
-export const forgetPairing = () => SecureStore.deleteItemAsync(STORE_KEY);
 
 // A new pairing from a scanned or pasted code, with fresh keys for this phone.
 // VI: Lần ghép đôi mới từ mã đã quét hay dán, kèm khoá mới cho điện thoại này.
 export function pairingFrom(code: string) {
-   const offer = decodeOffer(code);
+   const offer = decodeOffer(code.trim());
    const keys = newKeyPair();
    const pairing: Pairing = {
+      id: toBase64(randomBytes(9)).replace(/[+/=]/g, 'x'),
       name: offer.name,
       endpoints: offer.endpoints,
       desktopKey: offer.key,
       secret: toBase64(keys.secret),
       public: toBase64(keys.public),
+      pairedAt: Date.now(),
    };
    return { pairing, ticket: offer.ticket };
 }
 
 export type LinkStatus = 'connecting' | 'online' | 'offline' | 'refused';
+export type Outcome = 'welcome' | 'refused' | 'unreachable';
 type Waiting = { done: (value: unknown) => void; fail: (error: Error) => void };
 
 export class Link {
@@ -67,29 +61,30 @@ export class Link {
    constructor(
       private readonly pairing: Pairing,
       private readonly onEvent: (channel: string, values: unknown[]) => void,
-      private readonly onStatus: (status: LinkStatus, device?: string) => void
+      private readonly onStatus: (status: LinkStatus) => void
    ) {}
 
-   private set(status: LinkStatus, device?: string) {
+   private set(status: LinkStatus) {
       this.status = status;
-      this.onStatus(status, device);
+      this.onStatus(status);
    }
 
    // Tries each address until one welcomes this phone. VI: Thử từng địa chỉ tới khi có địa chỉ chào điện thoại này.
-   async connect(ticket?: string) {
+   async connect(ticket?: string): Promise<Outcome> {
       this.stopped = false;
+      clearTimeout(this.retry);
       this.set('connecting');
       for (const endpoint of this.pairing.endpoints) {
          const outcome = await this.attempt(endpoint, ticket);
-         if (outcome === 'welcome') return true;
+         if (outcome === 'welcome') return outcome;
          if (outcome === 'refused') {
             this.set('refused');
-            return false;
+            return outcome;
          }
       }
       this.set('offline');
       this.later();
-      return false;
+      return 'unreachable';
    }
 
    private later() {
@@ -98,13 +93,13 @@ export class Link {
    }
 
    private attempt(endpoint: string, ticket?: string) {
-      return new Promise<'welcome' | 'refused' | 'unreachable'>((resolve) => {
+      return new Promise<Outcome>((resolve) => {
          const socket = new WebSocket(endpoint);
          const ephemeral = newKeyPair();
          const nonce = randomBytes(16);
          let welcomed = false;
          let channel: Channel | undefined;
-         const timer = setTimeout(() => socket.close(), 8000);
+         const timer = setTimeout(() => socket.close(), 6000);
          socket.onopen = () =>
             socket.send(
                JSON.stringify({
@@ -145,7 +140,7 @@ export class Link {
                         desktopNonce: fromBase64(challenge.nonce),
                      })
                   );
-                  socket.send(channel.seal({ t: 'auth', ticket: ticket ?? '', name: 'Phone' }));
+                  socket.send(channel.seal({ t: 'auth', ticket: ticket ?? '', name: 'Flowie AI phone' }));
                   return;
                }
                const message = channel.open(text) as Record<string, unknown>;
@@ -154,7 +149,7 @@ export class Link {
                   clearTimeout(timer);
                   this.socket = socket;
                   this.channel = channel;
-                  this.set('online', String(message.device));
+                  this.set('online');
                   return resolve('welcome');
                }
                if (message.type === 'event') {
@@ -163,10 +158,7 @@ export class Link {
                   const wait = this.waiting.get(message.id)!;
                   this.waiting.delete(message.id);
                   if (message.type === 'result') wait.done(message.value);
-                  else
-                     wait.fail(
-                        new Error(String((message.error as { message?: string })?.message ?? 'Refused.'))
-                     );
+                  else wait.fail(new Error(String((message.error as { message?: string })?.message ?? 'Refused.')));
                }
             } catch {
                // A frame that does not open ends the connection. VI: Khung không mở được thì cắt kết nối.

@@ -1,25 +1,30 @@
 {
    "name": "@flowie/mobile",
-   "version": "0.1.0",
+   "version": "0.2.0",
    "private": true,
    "main": "index.ts",
    "scripts": {
       "start": "expo start",
       "android": "expo run:android",
-      "typecheck": "tsc --noEmit",
-      "bundle": "expo export --platform android --output-dir dist"
+      "typecheck": "node scripts/build-terminal-engine.mjs && tsc --noEmit",
+      "bundle": "expo export --platform android --output-dir dist",
+      "postinstall": "node scripts/build-terminal-engine.mjs"
    },
    "dependencies": {
       "@noble/ciphers": "1.3.0",
       "@noble/curves": "1.9.7",
       "@noble/hashes": "1.8.2",
+      "@xterm/xterm": "6.0.0",
       "expo": "58.1.0",
       "expo-camera": "58.0.14",
       "expo-crypto": "58.0.9",
+      "expo-notifications": "58.1.10",
       "expo-secure-store": "58.0.3",
       "expo-status-bar": "58.0.5",
       "react": "19.3.1",
-      "react-native": "0.88.1"
+      "react-native": "0.88.1",
+      "react-native-safe-area-context": "5.11.1",
+      "react-native-webview": "14.0.1"
    },
    "devDependencies": {
       "@types/react": "19.1.17",

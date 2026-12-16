@@ -2,7 +2,7 @@
    "expo": {
       "name": "Flowie AI",
       "slug": "flowie-mobile",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "scheme": "flowie",
       "orientation": "default",
       "userInterfaceStyle": "automatic",
@@ -12,17 +12,28 @@
          "infoPlist": {
             "NSCameraUsageDescription": "Flowie scans the pairing code shown on your computer.",
             "NSLocalNetworkUsageDescription": "Flowie connects to Flowie on your computer over your network.",
-            "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true }
+            "NSAppTransportSecurity": {
+               "NSAllowsLocalNetworking": true
+            }
          }
       },
       "android": {
          "package": "vn.com.bsr.flowie.mobile",
          "usesCleartextTraffic": true,
-         "permissions": ["android.permission.CAMERA"]
+         "permissions": [
+            "android.permission.CAMERA",
+            "android.permission.POST_NOTIFICATIONS"
+         ]
       },
       "plugins": [
-         ["expo-camera", { "cameraPermission": "Flowie scans the pairing code shown on your computer." }],
-         "expo-secure-store"
+         [
+            "expo-camera",
+            {
+               "cameraPermission": "Flowie scans the pairing code shown on your computer."
+            }
+         ],
+         "expo-secure-store",
+         "expo-notifications"
       ]
    }
 }

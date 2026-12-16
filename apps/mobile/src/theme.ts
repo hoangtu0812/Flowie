@@ -1,0 +1,54 @@
+// The phone app's colours, from Flowie's design kit (the UI Map's tokens) for light and the desktop's
+// dark theme for dark, so the phone looks like the rest of Flowie.
+// VI: Màu của app điện thoại, lấy từ kit giao diện của Flowie (token của UI Map) cho nền sáng và theme tối của
+// VI: desktop cho nền tối, để điện thoại trông giống phần còn lại của Flowie.
+import { Platform, useColorScheme } from 'react-native';
+import { useStore } from './store';
+
+const light = {
+   bg: '#f9f9fa',
+   card: '#ffffff',
+   text: '#09090b',
+   muted: '#71717b',
+   border: '#e4e4e7',
+   subtle: '#f4f4f5',
+   primary: '#18181b',
+   onPrimary: '#fafafa',
+   destructive: '#e7000b',
+   terminal: '#0b0b0c',
+   terminalText: '#ececee',
+};
+const dark: typeof light = {
+   bg: '#0b0b0c',
+   card: '#141416',
+   text: '#ececee',
+   muted: '#8d8d95',
+   border: '#26262b',
+   subtle: '#1c1c20',
+   primary: '#ececee',
+   onPrimary: '#0b0b0c',
+   destructive: '#f85149',
+   terminal: '#0b0b0c',
+   terminalText: '#ececee',
+};
+
+// Agent and work states, the same on both themes (the kit's status colours).
+// VI: Trạng thái agent và công việc, giống nhau ở hai theme (màu trạng thái của kit).
+export const STATE = {
+   needs: '#f2790f',
+   working: '#facc15',
+   done: '#22c55e',
+   failed: '#eb5757',
+   idle: '#95a2b3',
+};
+
+export const MONO = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
+
+export type Colors = typeof light;
+
+export function useColors() {
+   const system = useColorScheme();
+   const chosen = useStore((state) => state.settings.theme);
+   const scheme = chosen === 'system' ? system : chosen;
+   return { colors: scheme === 'dark' ? dark : light, dark: scheme === 'dark' };
+}
