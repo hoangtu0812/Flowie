@@ -21,6 +21,10 @@ if (args[0] === '--conversation') {
    console.log(`continued ${args[1]}`);
    process.exit(0);
 }
+if (args.join(' ') === 'mcp list') {
+   console.log('No MCP servers configured.');
+   process.exit(0);
+}
 if (args[0] !== 'acp') {
    console.log('1.5.31-fake');
    process.exit(0);

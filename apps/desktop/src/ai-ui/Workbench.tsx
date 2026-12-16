@@ -285,7 +285,11 @@ function TabPill({
 // VI: Mọi agent mở thành chat native như Orca, hoặc trong terminal khi chọn.
 function NewMenu({ onPick }: { onPick: (agent?: AgentId, inTerminal?: boolean) => void }) {
    const say = useSay();
-   const agents = useApp((state) => state.agents);
+   const listed = useApp((state) => state.agents);
+   const defaultAgent = useApp((state) => state.settings?.defaultAgent);
+   const agents = [...listed].sort(
+      (a, b) => Number(b.id === defaultAgent) - Number(a.id === defaultAgent)
+   );
    const chatting = agents.filter(({ installed }) => installed);
    return (
       <>
@@ -295,7 +299,11 @@ function NewMenu({ onPick }: { onPick: (agent?: AgentId, inTerminal?: boolean) =
                key={id}
                disabled={!installed}
                onClick={() => onPick(id)}
-               hint={!installed && say({ vi: 'chưa cài', en: 'not installed' })}
+               hint={
+                  !installed
+                     ? say({ vi: 'chưa cài', en: 'not installed' })
+                     : id === defaultAgent && 'Default'
+               }
             >
                <AgentLogo agent={id} />
                {say({ vi: `${AGENT_NAMES[id]} mới`, en: `New ${AGENT_NAMES[id]} agent` })}

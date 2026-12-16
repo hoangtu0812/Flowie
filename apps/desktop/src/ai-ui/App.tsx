@@ -21,6 +21,7 @@ import { ActivityPage } from './Activity';
 import { api } from './api';
 import { CreateWorktree } from './CreateWorktree';
 import { Explorer, SourceControl } from './RightPanels';
+import { SettingsPage } from './SettingsPage';
 import { Sidebar } from './Sidebar';
 import {
    AGENT_NAMES,
@@ -148,60 +149,6 @@ function Landing({ empty }: { empty: boolean }) {
                <FolderPlus className="size-4" />
                Add project
             </Button>
-         </div>
-      </div>
-   );
-}
-
-function SettingsPage() {
-   const say = useSay();
-   const agents = useApp((state) => state.agents);
-   return (
-      <div className="flex-1 overflow-auto px-8 py-6">
-         <div className="flex max-w-[760px] flex-col gap-3">
-            <div className="flex items-center">
-               <h1 className="m-0 flex-1 text-xl font-semibold">Settings</h1>
-               <IconButton
-                  label={say({ vi: 'Đóng', en: 'Close' })}
-                  onClick={() => useApp.setState({ view: 'workspace' })}
-               >
-                  <X />
-               </IconButton>
-            </div>
-            <h3 className="mt-3 mb-0 text-2xs font-semibold tracking-[0.05em] text-muted-foreground uppercase">
-               {say({ vi: 'Agent trên máy này', en: 'Agents on this computer' })}
-            </h3>
-            {agents.map(({ id, name, installed, version }) => (
-               <div
-                  key={id}
-                  className={cn(
-                     'flex items-center gap-3 rounded-lg border border-border px-4 py-3',
-                     !installed && 'opacity-60'
-                  )}
-               >
-                  <AgentLogo agent={id} className="size-[22px]" />
-                  <div className="flex-1">
-                     <b>{name}</b>{' '}
-                     {version && (
-                        <span className="font-mono text-xs text-muted-foreground">v{version}</span>
-                     )}
-                     <div className="text-xs text-muted-foreground">
-                        {installed
-                           ? say({ vi: 'Đã cài', en: 'Installed' })
-                           : say({ vi: 'Chưa cài', en: 'Not installed' })}
-                     </div>
-                  </div>
-               </div>
-            ))}
-            <h3 className="mt-3 mb-0 text-2xs font-semibold tracking-[0.05em] text-muted-foreground uppercase">
-               Orchestration · Usage
-            </h3>
-            <p className="m-0 text-muted-foreground">
-               {say({
-                  vi: 'Điều phối nhiều agent (DTD-1678) và hạn mức sử dụng (DTD-1661) sẽ có ở các bước sau.',
-                  en: 'Orchestration (DTD-1678) and usage limits (DTD-1661) come in later steps.',
-               })}
-            </p>
          </div>
       </div>
    );

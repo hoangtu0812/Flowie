@@ -75,7 +75,13 @@ export type AgentInfo = {
    name: string;
    installed: boolean;
    version?: string;
+   chat: 'claude-sdk' | 'codex-app-server' | 'acp';
+   install: { url: string; command?: string };
 };
+
+// What an agent says about its account. `signedIn: null` means it cannot tell until it runs.
+// VI: Điều agent cho biết về tài khoản của nó. `signedIn: null` nghĩa là chưa biết cho tới khi agent chạy.
+export type AgentAccount = { signedIn: boolean | null; plan?: string; mcp: boolean };
 
 // The split tree of tab groups in one worktree, and of panes inside one terminal tab.
 // VI: Cây chia khung của các nhóm tab trong một worktree, và của các khung trong một tab terminal.

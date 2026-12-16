@@ -12,6 +12,7 @@ import {
    allWorktrees,
    AGENT_NAMES,
    newChatTab,
+   preferredAgent,
    newTab,
    refresh,
    selectWorktree,
@@ -44,8 +45,7 @@ export function CreateWorktree() {
       setRepoId(create.repoId ?? gitRepos[0]?.id ?? '');
       setText('');
       setProblem('');
-      const installed = agents.find(({ installed }) => installed);
-      setAgent(installed?.id ?? '');
+      setAgent(preferredAgent() ?? '');
    }, [create.open]);
 
    useEffect(() => {

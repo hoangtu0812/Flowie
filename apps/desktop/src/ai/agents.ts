@@ -1,26 +1,66 @@
-// The coding agents this computer may run, after Orca's catalog
-// (src/shared/agent-launch/catalog/tui-agent-config.ts): how to find each one and how to start it with a
-// first request.
-// VI: Các coding agent máy này có thể chạy, theo danh mục của Orca: cách tìm từng agent và cách mở nó
-// VI: kèm yêu cầu đầu tiên.
+// The coding agents this computer may run, as one table after Orca's catalog
+// (src/shared/agent-launch/catalog/tui-agent-config.ts): how to find and start each one, how its chat
+// runs, how to ask it whether it is signed in and has Flowie's MCP server, and how to install it.
+// The interface reads this table, so adding an agent needs no interface code.
+// VI: Các coding agent máy này có thể chạy, gom thành một bảng theo danh mục của Orca: cách tìm và mở từng
+// VI: agent, chat của nó chạy ra sao, cách hỏi nó đã đăng nhập và có MCP server của Flowie chưa, và cách cài.
+// VI: Giao diện đọc từ bảng này, nên thêm agent không cần sửa code giao diện.
 import { execFile } from 'node:child_process';
-import { userInfo } from 'node:os';
-import { dirname } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { homedir, userInfo } from 'node:os';
+import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import type { AgentId, AgentInfo } from './types';
+import type { AgentAccount, AgentId, AgentInfo } from './types';
 
-type AgentConfig = {
+export type AgentSpec = {
    name: string;
    command: string;
    // How the first request reaches the agent: as an argument after `--`, or as a plain argument.
    // VI: Yêu cầu đầu tiên tới agent thế nào: làm tham số sau `--`, hoặc tham số thường.
    prompt: 'argv-separator' | 'argv';
+   // How its native chat runs. VI: Chat native của nó chạy bằng gì.
+   chat: 'claude-sdk' | 'codex-app-server' | 'acp';
+   // The flag that adds a folder to the agent's workspace. VI: Cờ thêm một thư mục vào workspace của agent.
+   addDir?: string;
+   // Arguments that print whether Flowie's MCP server is set up. VI: Tham số in ra MCP server Flowie đã cài chưa.
+   mcpCheck: string[];
+   install: { url: string; command?: string };
 };
 
-export const AGENTS: Record<AgentId, AgentConfig> = {
-   claude: { name: 'Claude Code', command: 'claude', prompt: 'argv-separator' },
-   codex: { name: 'Codex', command: 'codex', prompt: 'argv' },
-   antigravity: { name: 'Antigravity', command: 'agy', prompt: 'argv' },
+export const AGENT_CATALOG: Record<AgentId, AgentSpec> = {
+   claude: {
+      name: 'Claude Code',
+      command: 'claude',
+      prompt: 'argv-separator',
+      chat: 'claude-sdk',
+      addDir: '--add-dir',
+      mcpCheck: ['mcp', 'get', 'flowie'],
+      install: {
+         url: 'https://docs.anthropic.com/en/docs/claude-code/setup',
+         command: 'npm install -g @anthropic-ai/claude-code',
+      },
+   },
+   codex: {
+      name: 'Codex',
+      command: 'codex',
+      prompt: 'argv',
+      chat: 'codex-app-server',
+      addDir: '--add-dir',
+      mcpCheck: ['mcp', 'get', 'flowie'],
+      install: {
+         url: 'https://developers.openai.com/codex/cli',
+         command: 'npm install -g @openai/codex',
+      },
+   },
+   antigravity: {
+      name: 'Antigravity',
+      command: 'agy',
+      prompt: 'argv',
+      chat: 'acp',
+      addDir: '--add-dir',
+      mcpCheck: ['mcp', 'list'],
+      install: { url: 'https://antigravity.google/download' },
+   },
 };
 
 const windows = process.platform === 'win32';
@@ -39,25 +79,107 @@ export function pathOfPerson() {
    return personPath;
 }
 
+// Runs one of the catalog's own commands with fixed arguments. On Windows a shell finds the npm
+// `.cmd` shims; nothing the person typed is ever part of the line.
+// VI: Chạy một lệnh của danh mục với tham số cố định. Trên Windows cần shell để tìm shim `.cmd` của npm;
+// VI: không có gì người dùng gõ nằm trong dòng lệnh.
+async function ask(id: AgentId, args: string[], timeout = 15_000) {
+   const PATH = await pathOfPerson();
+   return run(AGENT_CATALOG[id].command, args, {
+      timeout,
+      windowsHide: true,
+      shell: windows,
+      // Not the folder of a repository, which could bring its own claude.cmd.
+      // VI: Không chạy trong thư mục repository, nơi có thể có sẵn claude.cmd giả.
+      cwd: dirname(process.execPath),
+      env: { ...process.env, PATH, NoDefaultCurrentDirectoryInExePath: '1' },
+   }).then(
+      // Some answers come on stderr (`codex login status` does), so both are read.
+      // VI: Một số câu trả lời ra stderr (`codex login status` là vậy), nên đọc cả hai.
+      ({ stdout, stderr }) => ({ ok: true, stdout: `${stdout}\n${stderr}`.trim() }),
+      (error: { stdout?: string; stderr?: string }) => ({
+         ok: false,
+         stdout: `${error.stdout ?? ''}\n${error.stderr ?? ''}`.trim(),
+      })
+   );
+}
+
 // Which agents are installed, and their version, by running `<command> --version`.
 // VI: Agent nào đã cài, và phiên bản, bằng cách chạy `<lệnh> --version`.
 export async function detectAgents(): Promise<AgentInfo[]> {
-   const PATH = await pathOfPerson();
    return Promise.all(
-      (Object.keys(AGENTS) as AgentId[]).map(async (id) => {
-         const { stdout } = await run(AGENTS[id].command, ['--version'], {
-            timeout: 15_000,
-            windowsHide: true,
-            shell: windows,
-            // Not the folder of a repository, which could bring its own claude.cmd.
-            // VI: Không chạy trong thư mục repository, nơi có thể có sẵn claude.cmd giả.
-            cwd: dirname(process.execPath),
-            env: { ...process.env, PATH, NoDefaultCurrentDirectoryInExePath: '1' },
-         }).catch(() => ({ stdout: '' }));
-         const version = /\d+\.\d+(\.\d+)?/.exec(stdout)?.[0];
-         return { id, name: AGENTS[id].name, installed: !!stdout.trim(), version };
+      (Object.keys(AGENT_CATALOG) as AgentId[]).map(async (id) => {
+         // A missing command fails; its error text must not pass for a version.
+         // VI: Lệnh không có thì thất bại; lời báo lỗi không được coi là phiên bản.
+         const { ok, stdout } = await ask(id, ['--version']);
+         const version = ok ? /\d+\.\d+(\.\d+)?/.exec(stdout)?.[0] : undefined;
+         const { name, chat, install } = AGENT_CATALOG[id];
+         return { id, name, chat, install, installed: ok && !!stdout, version };
       })
    );
+}
+
+// A plan as people say it. VI: Tên gói theo cách người dùng gọi.
+const title = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
+export const planName = (brand: string, plan?: string) =>
+   plan ? `${brand} ${title(plan)}` : undefined;
+
+// Accounts seen while an agent ran, for agents with no way to ask without opening the keyring.
+// VI: Tài khoản thấy được khi agent chạy, cho agent không hỏi được mà không mở keyring.
+const seen = new Map<AgentId, string>();
+export function noteAccount(agent: AgentId, plan: string) {
+   if (plan) seen.set(agent, plan);
+}
+
+// The Codex plan is a claim in the ID token Codex saved; only the plan name is read from it.
+// VI: Gói Codex là một claim trong ID token Codex đã lưu; chỉ đọc tên gói từ đó.
+function codexPlan(): string | undefined {
+   try {
+      // Codex keeps its home in CODEX_HOME when set, as the CLI does. VI: Codex đặt thư mục ở CODEX_HOME nếu có, như CLI.
+      const home = process.env.CODEX_HOME || join(homedir(), '.codex');
+      const auth = JSON.parse(readFileSync(join(home, 'auth.json'), 'utf8')) as {
+         tokens?: { id_token?: string };
+      };
+      const payload = auth.tokens?.id_token?.split('.')[1];
+      if (!payload) return undefined;
+      const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as Record<
+         string,
+         { chatgpt_plan_type?: string } | undefined
+      >;
+      return claims['https://api.openai.com/auth']?.chatgpt_plan_type;
+   } catch {
+      return undefined;
+   }
+}
+
+// Whether an installed agent is signed in, on which plan, and whether Flowie's MCP server is set up.
+// `null` means it could not be told without the agent running.
+// VI: Agent đã cài có đăng nhập chưa, gói gì, và MCP server của Flowie đã cài chưa. `null` nghĩa là chưa
+// VI: biết được nếu agent không chạy.
+export async function inspectAgent(id: AgentId): Promise<AgentAccount> {
+   const mcpCheck = ask(id, AGENT_CATALOG[id].mcpCheck, 20_000).then(
+      ({ ok, stdout }) => ok && /flowie/i.test(stdout)
+   );
+   let signedIn: boolean | null = null;
+   let plan: string | undefined;
+   if (id === 'claude') {
+      const { stdout } = await ask(id, ['auth', 'status']);
+      try {
+         const status = JSON.parse(stdout) as { loggedIn?: boolean; subscriptionType?: string };
+         signedIn = status.loggedIn === true;
+         plan = planName('Claude', status.subscriptionType);
+      } catch {
+         signedIn = null;
+      }
+   } else if (id === 'codex') {
+      const { ok, stdout } = await ask(id, ['login', 'status']);
+      signedIn = ok && /logged in/i.test(stdout);
+      plan = signedIn ? planName('ChatGPT', codexPlan()) : undefined;
+   } else if (seen.has(id)) {
+      signedIn = true;
+      plan = seen.get(id);
+   }
+   return { signedIn, plan, mcp: await mcpCheck };
 }
 
 // A prompt quoted for the shell the terminal runs: PowerShell on Windows, a POSIX shell elsewhere.
@@ -71,7 +193,7 @@ export function quoteForShell(text: string) {
 // The command a terminal tab types to start an agent, with the first request when there is one.
 // VI: Lệnh tab terminal gõ để mở agent, kèm yêu cầu đầu tiên nếu có.
 export function startupCommand(agent: AgentId, prompt?: string) {
-   const { command, prompt: way } = AGENTS[agent];
+   const { command, prompt: way } = AGENT_CATALOG[agent];
    if (!prompt?.trim()) return command;
    return `${command} ${way === 'argv-separator' ? '-- ' : ''}${quoteForShell(prompt)}`;
 }
