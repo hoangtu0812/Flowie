@@ -238,11 +238,13 @@ const CLAUDE_EVENTS = [
    'SessionEnd',
 ];
 
-export function writeHookFiles(home: string, cli: string) {
+// `runtime` is what runs the `flowie` CLI (daemon.ts cliRuntime): node and cli.js, or Flowie itself.
+// VI: `runtime` là thứ chạy CLI `flowie` (cliRuntime trong daemon.ts): node và cli.js, hoặc chính Flowie.
+export function writeHookFiles(home: string, runtime: string[]) {
    const folder = join(home, 'hooks');
    mkdirSync(folder, { recursive: true });
-   const script = cli.replaceAll('\\', '/');
-   const command = `node "${script}" hook claude`;
+   const parts = runtime.map((part) => part.replaceAll('\\', '/'));
+   const command = `${parts.map((part) => (/^[\w.-]+$/.test(part) ? part : `"${part}"`)).join(' ')} hook claude`;
    const settings = {
       hooks: Object.fromEntries(
          CLAUDE_EVENTS.map((event) => [event, [{ hooks: [{ type: 'command', command, timeout: 10 }] }]])
@@ -250,18 +252,19 @@ export function writeHookFiles(home: string, cli: string) {
    };
    const file = join(folder, 'claude-settings.json');
    writeFileSync(file, JSON.stringify(settings, null, 2));
-   return { claudeSettings: file, script };
+   return { claudeSettings: file, notify: [...parts, 'hook', 'codex'] };
 }
 
 // A command Flowie types into a terminal, with its hooks put in: Claude Code gets --settings, Codex a
 // notify program. Quoting holds in PowerShell, cmd and POSIX shells alike; other commands pass unchanged.
 // VI: Lệnh Flowie gõ vào terminal, có chèn hook: Claude Code nhận --settings, Codex nhận chương trình notify. Cách
 // VI: đặt nháy đúng cho cả PowerShell, cmd và shell POSIX; lệnh khác giữ nguyên.
-export function withHooks(command: string, files: { claudeSettings: string; script: string }) {
+export function withHooks(command: string, files: { claudeSettings: string; notify: string[] }) {
    const settings = files.claudeSettings.replaceAll('\\', '/');
    if (/^claude(\s|$)/.test(command)) return command.replace(/^claude/, `claude --settings "${settings}"`);
    if (/^codex(\s|$)/.test(command)) {
-      return command.replace(/^codex/, `codex -c "notify=['node','${files.script}','hook','codex']"`);
+      const program = files.notify.map((part) => `'${part}'`).join(',');
+      return command.replace(/^codex/, `codex -c "notify=[${program}]"`);
    }
    return command;
 }

@@ -25,10 +25,10 @@
 // VI:   thể tự duyệt yêu cầu cấp quyền của mình hay tự nới quyền.
 // VI: Gửi gì khác là bị cắt kết nối. Tên pipe cũng ngẫu nhiên, nên tài khoản khác trên máy không thể mở trước.
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Socket } from 'node:net';
 import { hostname } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, delimiter, join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { app, Notification } from 'electron';
 import { Notices, NOTICES, type NoticeSettings, type Place } from './ai/notices';
@@ -87,13 +87,30 @@ const ORCHESTRATION: Settings['orchestration'] = {
 // installed app cli.js sits outside the archive, where Node can read it.
 // VI: Lệnh `flowie` agent chạy: một shim cạnh daemon mở cli.js bằng Node. Trong bản cài, cli.js nằm ngoài
 // VI: gói nén để Node đọc được.
+// What runs cli.js: Node when the person has it, which starts fastest, or else Flowie itself with
+// --flowie-cli (entry.ts), so `flowie`, the agent hooks and Codex's notify work on a computer without
+// Node. FLOWIE_CLI_RUNTIME=app chooses Flowie (tests do).
+// VI: Thứ chạy cli.js: Node nếu người dùng có, mở nhanh nhất, không thì chính Flowie với --flowie-cli (entry.ts),
+// VI: nên `flowie`, hook của agent và notify của Codex chạy được trên máy không có Node. FLOWIE_CLI_RUNTIME=app chọn
+// VI: Flowie (test làm vậy).
+export function cliRuntime(cli: string) {
+   const windows = process.platform === 'win32';
+   const node = (process.env.PATH ?? '')
+      .split(delimiter)
+      .some((folder) => folder && existsSync(join(folder, windows ? 'node.exe' : 'node')));
+   if (node && process.env.FLOWIE_CLI_RUNTIME !== 'app') return ['node', cli];
+   return [process.execPath, ...(app.isPackaged ? [] : [app.getAppPath()]), '--flowie-cli', '--'];
+}
+
 function writeShims(home: string) {
    const bin = join(home, 'bin');
    const cli = join(__dirname, 'cli.js').replace(/app\.asar([\\/])/, 'app.asar.unpacked$1');
+   const runtime = cliRuntime(cli);
+   const quoted = runtime.map((part) => (/^[\w.-]+$/.test(part) ? part : `"${part}"`)).join(' ');
    mkdirSync(bin, { recursive: true });
-   writeFileSync(join(bin, 'flowie.cmd'), `@node "${cli}" %*\r\n`);
-   writeFileSync(join(bin, 'flowie'), `#!/bin/sh\nexec node "${cli}" "$@"\n`, { mode: 0o755 });
-   return { bin, cli };
+   writeFileSync(join(bin, 'flowie.cmd'), `@${quoted} %*\r\n`);
+   writeFileSync(join(bin, 'flowie'), `#!/bin/sh\nexec ${quoted} "$@"\n`, { mode: 0o755 });
+   return { bin, cli, runtime };
 }
 
 export function runDaemon(home: string) {
@@ -121,7 +138,7 @@ export function runDaemon(home: string) {
    >();
    let nextAsk = 1;
    const shims = writeShims(home);
-   const hookFiles = writeHookFiles(home, shims.cli);
+   const hookFiles = writeHookFiles(home, shims.runtime);
    // Orchestration settings are the app's; the daemon reads them as saved.
    // VI: Cài đặt điều phối là của app; daemon đọc theo bản đã lưu.
    const orchestrationSettings = (): Settings['orchestration'] => {

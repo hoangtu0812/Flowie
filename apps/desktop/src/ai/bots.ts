@@ -327,6 +327,7 @@ export class Bots {
          '',
          '## Tools',
          'Run these with the `flowie` command:',
+         '- Text with quotes, `%` or `!` goes safest from a file: write it, then pass `--<option>-file <path>`, e.g. `--comment-file note.txt`.',
          '- Track a deliverable or decision your owner cares about: `flowie bot item add --title "<title>" --done-means "<when it is done>" [--description "<details>"] [--status planned|in-progress]`',
          '- Update it: `flowie bot item set <n> [--status planned|in-progress|waiting|needs-you] [--comment "<text>"] [--note "<what will wake you>"] [--ask "<question?>" --option "<label>" ... --recommended <n>]`',
          '- Close it: `flowie bot item done <n> [--note "<result>"]`, or `flowie bot item cancel <n> --reason "<why>"`',

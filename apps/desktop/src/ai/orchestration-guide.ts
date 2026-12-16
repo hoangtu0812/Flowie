@@ -28,6 +28,8 @@ in your own worktree stay with you.
   from \`flowie worktree list\`.
 - Start independent workers together, then **end your turn**. Flowie wakes you with each worker's
   update; never poll and never run watch scripts.
+- A task or message with quotes, \`%\` or \`!\` goes safest from a file: write it, then pass
+  \`--task-file <path>\` (any option takes \`--<option>-file\`).
 - Pick a fresh \`--request-id\` for each start. If a start fails, do not retry with a new id: rerun
   with the same id or tell the user.
 - Add \`--keep-open\` when the user wants to keep working in the worker's chat afterwards.

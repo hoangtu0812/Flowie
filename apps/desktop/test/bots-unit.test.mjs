@@ -10,7 +10,7 @@ const require = createRequire(import.meta.url);
 const { nextRun, checkSchedule, parseCron } = require('../dist/ai/schedule.js');
 const { readTidyAnswer, checkTidy } = require('../dist/ai/bot-memory.js');
 const { lookGuard, LOOK_REFUSAL } = require('../dist/ai/bots.js');
-const { parse, commandOf } = require('../dist/cli.js');
+const { parse, commandOf, withFiles } = require('../dist/cli.js');
 
 const at = (text) => new Date(text).getTime();
 
@@ -132,4 +132,17 @@ test('the CLI keeps a repeated flag and routes bot and automation commands', () 
    assert.equal(commandOf(['bot', 'memory', 'forget'], { fact: 'x' }).command, 'bot.memory.forget');
    assert.equal(commandOf(['bot', 'suggest'], {}).command, 'bot.suggest');
    assert.deepEqual(commandOf(['automations', 'remove', 'ab12'], {}), { command: 'automations.remove', options: { id: 'ab12' } });
+});
+
+test('an option can come from a file, untouched by any shell', async () => {
+   const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+   const { tmpdir } = await import('node:os');
+   const { join } = await import('node:path');
+   const folder = await mkdtemp(join(tmpdir(), 'flowie-file-'));
+   const note = join(folder, 'note.txt');
+   await writeFile(note, '50% "done"! & more\n');
+   const { options } = parse(['bot', 'item', 'set', '3', '--comment-file', note, '--status', 'waiting']);
+   assert.deepEqual(withFiles(options), { comment: '50% "done"! & more', status: 'waiting' });
+   assert.throws(() => withFiles({ 'prompt-file': join(folder, 'missing.md') }));
+   await rm(folder, { recursive: true, force: true });
 });
