@@ -20,6 +20,14 @@ export class Problem extends Error {
    }
 }
 
+// The GitHub login owning a remote address, over https or ssh; undefined anywhere else.
+// VI: Login GitHub sở hữu một địa chỉ remote, qua https hay ssh; nơi khác thì undefined.
+export function githubOwner(url: string) {
+   return /^(?:https?:\/\/(?:[^@/]*@)?|ssh:\/\/(?:[^@/]*@)?|[^@/:]*@)?github\.com[:/]([\w-]{1,39})\/[\w.-]+?(?:\.git)?\/?$/i.exec(
+      url.trim()
+   )?.[1];
+}
+
 export async function git(folder: string, ...args: string[]) {
    try {
       const { stdout } = await run('git', ['-C', folder, ...args], {

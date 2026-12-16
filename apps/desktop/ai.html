@@ -2,13 +2,13 @@
 <html lang="vi">
    <head>
       <meta charset="utf-8" />
-      <!-- Nothing runs or loads here: the interface is drawn by the pane's preload (dist/ai-pane.js),
-      which this does not limit.
-      VI: Trang này không chạy và không nạp gì: giao diện do preload của pane vẽ (dist/ai-pane.js), không bị
-      giới hạn bởi dòng này. -->
+      <!-- Nothing runs here and only GitHub avatars load: the interface is drawn by the pane's preload
+      (dist/ai-pane.js), which this does not limit.
+      VI: Trang này không chạy gì và chỉ nạp avatar GitHub: giao diện do preload của pane vẽ
+      (dist/ai-pane.js), không bị giới hạn bởi dòng này. -->
       <meta
          http-equiv="Content-Security-Policy"
-         content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'"
+         content="default-src 'none'; style-src 'unsafe-inline'; img-src data: https://avatars.githubusercontent.com; form-action 'none'; base-uri 'none'"
       />
       <title>AI Workspace</title>
    </head>

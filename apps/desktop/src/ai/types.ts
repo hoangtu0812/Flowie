@@ -65,6 +65,9 @@ export type RepoListing = {
    repo: Repo;
    worktrees: Worktree[];
    hiddenCount: number;
+   // Whose GitHub picture the sidebar shows, when origin is on GitHub.
+   // VI: Ảnh GitHub của ai được sidebar hiện, khi origin nằm trên GitHub.
+   githubOwner?: string;
    error?: string;
 };
 

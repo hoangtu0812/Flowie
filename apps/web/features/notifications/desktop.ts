@@ -13,6 +13,11 @@ export type DesktopWorkspaceTree = {
    shown?: string;
    repositories: {
       name: string;
+      /**
+       * The GitHub login owning the `origin` remote; absent elsewhere and in older apps.
+       * VI: Login GitHub sở hữu remote `origin`; không có nếu ở nơi khác hoặc app cũ hơn.
+       */
+      owner?: string;
       workspaces: {
          id: string;
          task?: string;
