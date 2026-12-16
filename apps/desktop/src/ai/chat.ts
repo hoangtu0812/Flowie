@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CLAUDE_MODELS, ClaudeEngine } from './chat-claude';
+import { AntigravityEngine } from './chat-antigravity';
 import { CodexEngine, listCodexModels } from './chat-codex';
 import { Problem } from './git';
 import { carryOver } from './handoff';
@@ -33,18 +34,23 @@ const MODES = new Set<ChatPermissionMode>(['default', 'acceptEdits', 'plan', 'by
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 // The agents a chat can run. VI: Các agent mà một chat có thể chạy.
-export type ChatAgent = 'claude' | 'codex';
-const CHAT_AGENTS: ChatAgent[] = ['claude', 'codex'];
+export type ChatAgent = 'claude' | 'codex' | 'antigravity';
+const CHAT_AGENTS: ChatAgent[] = ['claude', 'codex', 'antigravity'];
 export const isChatAgent = (agent: unknown): agent is ChatAgent =>
-   agent === 'claude' || agent === 'codex';
+   agent === 'claude' || agent === 'codex' || agent === 'antigravity';
 
-const DEFAULT_EFFORT: Record<ChatAgent, string> = { claude: 'high', codex: 'medium' };
+const DEFAULT_EFFORT: Record<ChatAgent, string> = {
+   claude: 'high',
+   codex: 'medium',
+   antigravity: 'high',
+};
 
 // The models each agent last listed, shared by every chat so the switch menu can offer them.
 // VI: Model mỗi agent liệt kê gần nhất, dùng chung cho mọi chat để menu chuyển agent đưa ra được.
 const known = new Map<ChatAgent, ChatModel[]>([
    ['claude', CLAUDE_MODELS],
    ['codex', [{ value: 'default', label: 'Default' }]],
+   ['antigravity', [{ value: 'default', label: 'Default' }]],
 ]);
 
 export type ChatChange = {
@@ -282,7 +288,11 @@ export class Chats {
       const prompt = chat.carry ? carryOver(chat.records.slice(0, -1), text) : text;
       try {
          chat.engine ??=
-            chat.state.agent === 'codex' ? new CodexEngine(chat.room) : new ClaudeEngine(chat.room);
+            chat.state.agent === 'codex'
+               ? new CodexEngine(chat.room)
+               : chat.state.agent === 'antigravity'
+                 ? new AntigravityEngine(chat.room)
+                 : new ClaudeEngine(chat.room);
          await chat.engine.send(prompt, id);
          if (chat.carry) {
             chat.carry = false;
@@ -428,9 +438,11 @@ export class Chats {
    }
 
    // The command a terminal runs to continue this chat's session on its own, after Orca's "Continue in
-   // terminal": a fork, so the chat and the terminal never write the same session.
+   // terminal": a fork, so the chat and the terminal never write the same session. agy cannot fork, so
+   // its chat lets go of the conversation and the terminal continues it.
    // VI: Lệnh terminal chạy để tiếp tục phiên của chat này, theo "Continue in terminal" của Orca: một bản fork,
-   // VI: để chat và terminal không bao giờ cùng ghi một phiên.
+   // VI: để chat và terminal không bao giờ cùng ghi một phiên. agy không fork được, nên chat của nó buông cuộc
+   // VI: trò chuyện và terminal tiếp tục nó.
    forkCommand(chatId: string): { agent: ChatAgent; command: string } {
       const chat = this.chat(chatId);
       const { id, started } = chat.session;
@@ -441,6 +453,17 @@ export class Chats {
          );
       }
       const agent = chat.state.agent as ChatAgent;
+      if (agent === 'antigravity') {
+         if (chat.state.status !== 'idle' && chat.state.status !== 'failed') {
+            throw new Problem(
+               'Đợi Antigravity làm xong lượt này rồi mới tiếp tục trong terminal.',
+               'Wait for Antigravity to finish this turn before continuing in a terminal.'
+            );
+         }
+         chat.engine?.close();
+         chat.engine = undefined;
+         return { agent, command: `agy --conversation ${id}` };
+      }
       return {
          agent,
          command: agent === 'codex' ? `codex fork ${id}` : `claude --resume ${id} --fork-session`,

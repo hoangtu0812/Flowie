@@ -1,0 +1,541 @@
+// Antigravity behind a native chat, after Orca's ACP sessions (src/main/acp/* and the Antigravity
+// dialect in acp-dialects/antigravity-dialect.ts): one `agy acp` per chat, spoken to in the Agent Client
+// Protocol (JSON-RPC 2.0, one message per line). A chat is an ACP session; each message is a
+// `session/prompt` whose progress arrives as `session/update` notifications; a tool that needs
+// permission arrives as `session/request_permission`. The chat runs on the login `agy` already has.
+// VI: Antigravity phía sau một chat native, theo phiên ACP của Orca: mỗi chat một `agy acp`, nói chuyện bằng
+// VI: Agent Client Protocol (JSON-RPC 2.0, mỗi dòng một tin). Một chat là một phiên ACP; mỗi tin nhắn là một
+// VI: `session/prompt`, tiến độ tới qua notification `session/update`; tool cần quyền tới qua
+// VI: `session/request_permission`. Chat dùng phiên đăng nhập sẵn có của `agy`.
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { app } from 'electron';
+import { findAntigravity } from './agent-path';
+import { pathOfPerson } from './agents';
+import type { ChatChange, Engine, Room } from './chat';
+import { Problem } from './git';
+import { Connection } from './jsonrpc';
+import type { ChatAnswer, ChatModel, ChatPermissionMode, ChatRecord } from './types';
+
+type Json = Record<string, unknown>;
+type Tool = Extract<ChatRecord, { kind: 'tool' }>;
+type Option = { optionId: string; kind: string };
+
+const MOST_RESULT = 20_000;
+const str = (value: unknown) => (typeof value === 'string' ? value : '');
+const obj = (value: unknown) =>
+   value && typeof value === 'object' && !Array.isArray(value) ? (value as Json) : {};
+
+// The chat's permission modes as agy's session modes. Full access is a launch flag instead, so agy
+// approves everything; its mode stays Default.
+// VI: Chế độ quyền của chat theo mode phiên của agy. Full access là cờ khi chạy, để agy tự duyệt mọi thứ;
+// VI: mode của nó vẫn là Default.
+const MODE: Record<ChatPermissionMode, string> = {
+   default: 'default',
+   acceptEdits: 'accept-edits',
+   plan: 'plan',
+   bypassPermissions: 'default',
+};
+
+// Antigravity names its command fields in several spellings; Orca reads them all.
+// VI: Antigravity đặt tên trường lệnh theo nhiều kiểu; Orca đọc hết.
+function commandOf(raw: Json) {
+   return {
+      command: str(raw.CommandLine ?? raw.command_line ?? raw.commandLine ?? raw.command),
+      cwd: str(raw.Cwd ?? raw.WorkingDirectory ?? raw.working_dir ?? raw.workingDir ?? raw.cwd),
+   };
+}
+
+// An ACP tool call as one of the chat's tool rows: a diff becomes an edit, a command a Bash run, a
+// read a Read; anything else keeps the agent's own title.
+// VI: Lời gọi tool ACP thành một dòng tool của chat: diff thành sửa file, lệnh thành Bash, đọc thành Read;
+// VI: còn lại giữ tiêu đề của chính agent.
+export function acpTool(call: Json): Pick<Tool, 'name' | 'input'> {
+   const raw = obj(call.rawInput);
+   const title = str(call.title);
+   const content = Array.isArray(call.content) ? (call.content as Json[]) : [];
+   const diff = content.find((part) => part.type === 'diff');
+   if (diff) {
+      const before = diff.oldText;
+      return typeof before === 'string' && before
+         ? {
+              name: 'Edit',
+              input: {
+                 file_path: str(diff.path),
+                 old_string: before,
+                 new_string: str(diff.newText),
+              },
+           }
+         : { name: 'Write', input: { file_path: str(diff.path), content: str(diff.newText) } };
+   }
+   const where = Array.isArray(call.locations) ? str((call.locations as Json[])[0]?.path) : '';
+   switch (call.kind) {
+      case 'execute': {
+         const { command, cwd } = commandOf(raw);
+         return { name: 'Bash', input: { command: command || title, cwd } };
+      }
+      case 'read':
+         return {
+            name: 'Read',
+            input: { file_path: where || str(raw.path ?? raw.file_path) || title },
+         };
+      case 'search':
+         return { name: 'Grep', input: { pattern: str(raw.query ?? raw.pattern) || title } };
+      case 'fetch':
+         return { name: 'WebFetch', input: { url: str(raw.url) || title } };
+      default:
+         return { name: title || str(call.kind) || 'Tool', input: raw };
+   }
+}
+
+// What a tool call returned, as text. VI: Kết quả của lời gọi tool, dạng chữ.
+function resultOf(call: Json) {
+   const content = Array.isArray(call.content) ? (call.content as Json[]) : [];
+   const texts = content
+      .filter((part) => part.type === 'content')
+      .map((part) => str(obj(part.content).text))
+      .filter(Boolean);
+   const raw = obj(call.rawOutput);
+   const output = str(raw.stdout ?? raw.combinedOutput ?? raw.combined_output ?? raw.output);
+   return (texts.join('\n') || output).slice(-MOST_RESULT);
+}
+
+export class AntigravityEngine implements Engine {
+   private child?: ChildProcessWithoutNullStreams;
+   private connection?: Connection;
+   private starting?: Promise<void>;
+   private sessionId?: string;
+   private closing = false;
+   private prompting = false;
+   // Whether the running agy was started with Full access. VI: agy đang chạy có được mở với Full access không.
+   private fullAccess = false;
+   // While an old session loads, agy replays it; the chat already shows it. VI: Khi tải phiên cũ, agy phát lại; chat đã có.
+   private loading = false;
+   private turnStartedAt = 0;
+   private turns = 0;
+   // The records the current streamed words go into. VI: Bản ghi đang nhận chữ chạy dần.
+   private textId?: string;
+   private thoughtId?: string;
+   private next = 0;
+   // ACP chunks carry no ids, so records are named per engine; the journal outlives the counters.
+   // VI: Chunk ACP không có id nên bản ghi được đặt tên theo engine; journal sống lâu hơn bộ đếm.
+   private readonly run = randomUUID().slice(0, 8);
+   // The settings agy last reported or was given, by config id. VI: Thiết lập agy báo hay được đặt gần nhất, theo id.
+   private readonly applied = new Map<string, string>();
+   private configs = new Set<string>();
+   private readonly pending = new Map<string, { rpcId: number | string; options: Option[] }>();
+
+   constructor(private readonly room: Room) {}
+
+   async send(text: string, _id: string) {
+      // Full access is a launch flag: a change restarts agy, which resumes the same session.
+      // VI: Full access là cờ khi chạy: đổi thì mở lại agy, agy resume đúng phiên đó.
+      const wantFull = this.room.state.permissionMode === 'bypassPermissions';
+      if (this.child && wantFull !== this.fullAccess) this.shutdown();
+      await (this.starting ??= this.start().catch((cause: unknown) => {
+         this.starting = undefined;
+         throw cause;
+      }));
+      await this.apply();
+      const connection = this.connection!;
+      this.textId = undefined;
+      this.thoughtId = undefined;
+      this.turns += 1;
+      this.turnStartedAt = Date.now();
+      this.prompting = true;
+      void connection
+         .request(
+            'session/prompt',
+            { sessionId: this.sessionId, prompt: [{ type: 'text', text }] },
+            0
+         )
+         .then(
+            (reply) => this.finish(str(reply.stopReason) || 'end_turn'),
+            (error: Error) => {
+               if (connection === this.connection) this.finish('error', error.message);
+            }
+         );
+   }
+
+   private async start() {
+      const { room } = this;
+      const [cwd, program, PATH] = await Promise.all([
+         room.cwd(),
+         findAntigravity(),
+         pathOfPerson(),
+      ]);
+      this.closing = false;
+      this.fullAccess = room.state.permissionMode === 'bypassPermissions';
+      const env: Record<string, string | undefined> = {
+         ...process.env,
+         PATH,
+         AGY_CLI_DISABLE_AUTO_UPDATE: 'true',
+      };
+      delete env.ELECTRON_RUN_AS_NODE;
+      const args = [
+         'acp',
+         '--add-dir',
+         cwd,
+         ...(this.fullAccess ? ['--dangerously-skip-permissions'] : []),
+      ];
+      const script = /\.[cm]?js$/i.test(program);
+      const child = spawn(script ? 'node' : program, [...(script ? [program] : []), ...args], {
+         cwd,
+         env,
+         stdio: ['pipe', 'pipe', 'pipe'],
+         windowsHide: true,
+      });
+      this.child = child;
+      const connection = new Connection(
+         child,
+         (method, params) => this.notification(method, params),
+         (id, method, params) => this.request(id, method, params),
+         true
+      );
+      this.connection = connection;
+      const gone = new Promise<never>((_, reject) => {
+         child.once('error', (error) => reject(error));
+         child.once('exit', (code) => {
+            const error = new Error(
+               connection.stderr.trim() || `Antigravity stopped (exit code ${code}).`
+            );
+            connection.dropAll(error);
+            reject(error);
+            if (this.child === child && !this.closing) {
+               this.child = undefined;
+               this.connection = undefined;
+               this.starting = undefined;
+               room.failed(error);
+            }
+         });
+      });
+      gone.catch(() => {});
+      const open = async () => {
+         const init = await connection.request('initialize', {
+            protocolVersion: 1,
+            clientCapabilities: {
+               fs: { readTextFile: false, writeTextFile: false },
+               terminal: false,
+            },
+            clientInfo: { name: 'flowie_desktop', title: 'Flowie', version: app.getVersion() },
+         });
+         const capabilities = obj(init.agentCapabilities);
+         const sessions = obj(capabilities.sessionCapabilities);
+         const { session } = room;
+         let reply: Json;
+         try {
+            if (session.started && session.id) {
+               // A saved session is resumed when agy can, or loaded and its replay ignored.
+               // VI: Phiên đã lưu được resume nếu agy hỗ trợ, hoặc được load và bỏ qua phần phát lại.
+               const params = { sessionId: session.id, cwd, mcpServers: [] };
+               if ('resume' in sessions) {
+                  reply = await connection.request('session/resume', params);
+               } else {
+                  this.loading = true;
+                  reply = await connection.request('session/load', params).finally(() => {
+                     this.loading = false;
+                  });
+               }
+               this.sessionId = session.id;
+            } else {
+               reply = await connection.request('session/new', { cwd, mcpServers: [] });
+               this.sessionId = str(reply.sessionId);
+            }
+         } catch (cause) {
+            // Most often agy has no login yet. VI: Thường là agy chưa đăng nhập.
+            throw new Problem(
+               `Antigravity chưa mở được phiên: ${(cause as Error).message}\nNếu chưa đăng nhập, chạy \`agy\` trong terminal để đăng nhập rồi thử lại.`,
+               `Antigravity could not open a session: ${(cause as Error).message}\nIf it is not signed in, run \`agy\` in a terminal to sign in, then try again.`
+            );
+         }
+         this.readSettings(reply);
+         session.id = this.sessionId;
+         session.started = true;
+         room.save();
+         room.publish();
+      };
+      await Promise.race([open(), gone]);
+   }
+
+   // agy lists its models, thinking levels and modes as config options. VI: agy liệt kê model, mức suy nghĩ và mode dạng config option.
+   private readSettings(reply: Json) {
+      const options = Array.isArray(reply.configOptions) ? (reply.configOptions as Json[]) : [];
+      if (!options.length) return;
+      this.configs = new Set(options.map((option) => str(option.id)));
+      for (const option of options) this.applied.set(str(option.id), str(option.currentValue));
+      const choices = (id: string) =>
+         ((options.find((option) => option.id === id)?.options ?? []) as Json[]).map((choice) => ({
+            value: str(choice.value),
+            label: str(choice.name) || str(choice.value),
+            description: str(choice.description) || undefined,
+         }));
+      const efforts = choices('thought_level').map(({ value }) => value);
+      const models: ChatModel[] = [
+         { value: 'default', label: 'Default', efforts: efforts.length ? efforts : undefined },
+         ...choices('model').map((model) => ({
+            ...model,
+            efforts: efforts.length ? efforts : undefined,
+         })),
+      ];
+      if (models.length > 1) this.room.models(models);
+   }
+
+   // Sends the settings the person picked that agy does not have yet. VI: Gửi thiết lập người dùng chọn mà agy chưa có.
+   private async apply() {
+      const { state } = this.room;
+      const wanted: [string, string | undefined][] = [
+         ['model', state.model !== 'default' ? state.model : undefined],
+         ['thought_level', state.effort],
+         ['mode', MODE[state.permissionMode]],
+      ];
+      for (const [configId, value] of wanted) {
+         if (!value || !this.configs.has(configId) || this.applied.get(configId) === value)
+            continue;
+         try {
+            await this.connection!.request('session/set_config_option', {
+               sessionId: this.sessionId,
+               configId,
+               value,
+            });
+            this.applied.set(configId, value);
+         } catch (cause) {
+            this.room.add({
+               kind: 'notice',
+               id: `n:${Date.now()}:${configId}`,
+               text: `Antigravity: ${(cause as Error).message}`,
+               tone: 'info',
+            });
+         }
+      }
+   }
+
+   private finish(stopReason: string, error?: string) {
+      if (!this.prompting) return;
+      this.prompting = false;
+      for (const [id, pending] of this.pending) {
+         this.room.settle(id, 'cancelled');
+         this.connection?.reply(pending.rpcId, { outcome: { outcome: 'cancelled' } });
+      }
+      this.pending.clear();
+      this.textId = undefined;
+      this.thoughtId = undefined;
+      this.room.ended({
+         ms: Date.now() - this.turnStartedAt,
+         isError: stopReason !== 'end_turn',
+         error:
+            stopReason === 'cancelled'
+               ? 'Interrupted by the user.'
+               : stopReason === 'end_turn'
+                 ? undefined
+                 : error || `The turn ended: ${stopReason}.`,
+      });
+   }
+
+   // Streamed words go into the open record of their kind, or a new one after a tool.
+   // VI: Chữ chạy dần đi vào bản ghi đang mở cùng loại, hoặc bản ghi mới sau một tool.
+   private stream(kind: 'text' | 'thinking', words: string) {
+      const { room } = this;
+      const key = kind === 'text' ? 'textId' : 'thoughtId';
+      const open = this[key] ? room.find(this[key]!) : undefined;
+      if (open && open.kind === kind) {
+         open.text += words;
+         room.changed(open);
+         return;
+      }
+      const id = `g:${this.run}:${this.turns}:${(this.next += 1)}`;
+      this[key] = id;
+      room.add({ kind, id, text: words });
+   }
+
+   private notification(method: string, params: Json) {
+      const { room } = this;
+      if (method !== 'session/update' || this.loading) return;
+      if (params.sessionId !== undefined && params.sessionId !== this.sessionId) return;
+      const update = obj(params.update);
+      if (room.state.status === 'starting') room.status('working');
+      switch (update.sessionUpdate) {
+         case 'agent_message_chunk':
+            this.thoughtId = undefined;
+            this.stream('text', str(obj(update.content).text));
+            return;
+         case 'agent_thought_chunk':
+            this.stream('thinking', str(obj(update.content).text));
+            return;
+         case 'tool_call': {
+            this.textId = undefined;
+            this.thoughtId = undefined;
+            const id = `t:${str(update.toolCallId)}`;
+            if (room.find(id)) return this.toolUpdate(update);
+            room.add({
+               kind: 'tool',
+               id,
+               ...acpTool(update),
+               result: resultOf(update) || undefined,
+               done: update.status === 'completed' || update.status === 'failed',
+               isError: update.status === 'failed',
+            });
+            return;
+         }
+         case 'tool_call_update':
+            this.toolUpdate(update);
+            return;
+         case 'plan': {
+            const entries = Array.isArray(update.entries) ? (update.entries as Json[]) : [];
+            const input = {
+               plan: entries.map((entry) => ({
+                  step: str(entry.content),
+                  status: entry.status === 'in_progress' ? 'inProgress' : str(entry.status),
+               })),
+            };
+            const id = `plan:${this.run}:${this.turns}`;
+            const record = room.find(id);
+            if (record?.kind === 'tool') {
+               record.input = input;
+               room.changed(record);
+            } else {
+               room.add({ kind: 'tool', id, name: 'UpdatePlan', input, done: true });
+            }
+            return;
+         }
+         case 'available_commands_update': {
+            const commands = Array.isArray(update.availableCommands)
+               ? (update.availableCommands as Json[]).map((command) => str(command.name))
+               : [];
+            room.state.commands = commands.filter(Boolean);
+            room.publish();
+            return;
+         }
+         case 'current_mode_update':
+            this.applied.set('mode', str(update.currentModeId));
+            return;
+         case 'config_option_update':
+            this.readSettings(update);
+            return;
+         default:
+            return;
+      }
+   }
+
+   private toolUpdate(update: Json) {
+      const record = this.room.find(`t:${str(update.toolCallId)}`);
+      if (record?.kind !== 'tool') return;
+      if (update.rawInput !== undefined || update.content !== undefined || update.title) {
+         const mapped = acpTool({
+            kind: record.name === 'Bash' ? 'execute' : undefined,
+            ...update,
+         });
+         if (mapped.name !== 'Tool' && Object.keys(mapped.input).length) {
+            record.name = mapped.name;
+            record.input = mapped.input;
+         }
+      }
+      const result = resultOf(update);
+      if (result) record.result = result;
+      if (update.status === 'completed' || update.status === 'failed') {
+         record.done = true;
+         record.isError = update.status === 'failed';
+      }
+      this.room.changed(record);
+   }
+
+   // agy asks before a tool runs; the person picks one of its options. VI: agy hỏi trước khi chạy tool.
+   private request(rpcId: number | string, method: string, params: Json) {
+      const { room } = this;
+      if (method !== 'session/request_permission') {
+         this.connection?.refuse(rpcId, `Flowie does not support ${method}.`);
+         return;
+      }
+      const call = obj(params.toolCall);
+      const known = room.find(`t:${str(call.toolCallId)}`);
+      const tool =
+         known?.kind === 'tool' && !call.rawInput && !call.content
+            ? { name: known.name, input: known.input }
+            : acpTool(call);
+      const id = `a:${rpcId}`;
+      const options = (Array.isArray(params.options) ? (params.options as Json[]) : []).map(
+         (option) => ({ optionId: str(option.optionId), kind: str(option.kind) })
+      );
+      this.pending.set(id, { rpcId, options });
+      room.add({
+         kind: 'approval',
+         id,
+         toolName: tool.name,
+         input: tool.input,
+         title: str(call.title) || undefined,
+         state: 'pending',
+      });
+      room.status('waiting');
+   }
+
+   answer(approvalId: string, answer: ChatAnswer) {
+      const { room } = this;
+      const pending = this.pending.get(approvalId);
+      if (!pending) {
+         throw new Problem('Yêu cầu này đã hết hiệu lực.', 'This request is no longer open.');
+      }
+      this.pending.delete(approvalId);
+      const note = answer.message?.trim().slice(0, 4000) || undefined;
+      const allowed = answer.decision !== 'deny';
+      const wanted =
+         answer.decision === 'allow-session'
+            ? ['allow_always', 'allow_once']
+            : answer.decision === 'allow'
+              ? ['allow_once', 'allow_always']
+              : ['reject_once', 'reject_always'];
+      const option = wanted
+         .map((kind) => pending.options.find((one) => one.kind === kind))
+         .find(Boolean);
+      this.connection?.reply(
+         pending.rpcId,
+         option
+            ? { outcome: { outcome: 'selected', optionId: option.optionId } }
+            : { outcome: { outcome: 'cancelled' } }
+      );
+      room.settle(approvalId, allowed ? 'allowed' : 'denied', note);
+      // The words sent with a refusal follow as the next message. VI: Lời kèm khi từ chối được gửi thành tin kế tiếp.
+      if (!allowed && note) room.state.queued.unshift({ id: `n:${Date.now()}`, text: note });
+      room.status('working');
+   }
+
+   async stop() {
+      for (const [id, pending] of this.pending) {
+         this.room.settle(id, 'cancelled');
+         this.connection?.reply(pending.rpcId, { outcome: { outcome: 'cancelled' } });
+      }
+      this.pending.clear();
+      if (this.sessionId) this.connection?.notify('session/cancel', { sessionId: this.sessionId });
+   }
+
+   // Model, thinking level and mode are sent before the next prompt; Full access waits for a restart
+   // there too. VI: Model, mức suy nghĩ và mode được gửi trước prompt kế tiếp; Full access cũng chờ mở lại ở đó.
+   async configure(_change: ChatChange) {
+      if (this.connection && !this.prompting) await this.apply().catch(() => {});
+   }
+
+   private shutdown() {
+      this.closing = true;
+      const child = this.child;
+      this.child = undefined;
+      this.starting = undefined;
+      this.connection?.dropAll(new Error('Closed.'));
+      this.connection = undefined;
+      this.applied.clear();
+      if (!child || child.exitCode !== null) return;
+      // agy starts commands of its own; on Windows the whole tree goes with it.
+      // VI: agy mở các lệnh riêng; trên Windows cả cây tiến trình được dừng cùng.
+      if (process.platform === 'win32' && child.pid) {
+         spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }).on(
+            'error',
+            () => child.kill()
+         );
+      } else {
+         child.kill();
+      }
+   }
+
+   close() {
+      this.pending.clear();
+      this.prompting = false;
+      this.shutdown();
+   }
+}
