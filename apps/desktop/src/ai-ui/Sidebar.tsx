@@ -32,6 +32,7 @@ import { needsYou, useInbox } from './inbox';
 import { refresh, selectWorktree, setListing, showProblem, useApp, useSay } from './store';
 import { cleanTitle } from './TerminalPane';
 import { BotTile } from './BotPage';
+import { CheckGlyph, checksSummary } from './RightPanels';
 import { showBot, useBots } from './bot-store';
 import {
    AgentLogo,
@@ -438,6 +439,9 @@ function Project({
 const parentOf = (worktree: Worktree) => worktree.parentWorktreeId;
 
 function Card({ worktree, kids }: { worktree: Worktree; kids: Worktree[] }) {
+   // The pull request the pane knows for this worktree. VI: Pull request pane đã biết của worktree này.
+   const pull = useApp((state) => state.pullRequests[worktree.id]);
+   const summary = checksSummary(pull);
    const say = useSay();
    const current = useApp((state) => state.activeWorktreeId === worktree.id);
    const tabs = useApp((state) => state.tabsByWorktree[worktree.id]);
@@ -487,6 +491,16 @@ function Card({ worktree, kids }: { worktree: Worktree; kids: Worktree[] }) {
                {worktree.isMainWorktree && (
                   <span className="shrink-0 rounded-[5px] bg-foreground/9 px-1.5 text-3xs text-muted-foreground">
                      primary
+                  </span>
+               )}
+               {pull?.pr && pull.pr.state !== 'closed' && (
+                  <span
+                     data-card-pr={pull.pr.number}
+                     title={`${pull.pr.title}${summary.text ? ` · ${summary.text}` : ''}`}
+                     className="inline-flex h-[18px] shrink-0 items-center gap-1 rounded-[5px] border border-border px-1.5 text-2xs text-muted-foreground"
+                  >
+                     #{pull.pr.number}
+                     {summary.state !== 'none' && <CheckGlyph state={summary.state} />}
                   </span>
                )}
                {!!kids.length && (

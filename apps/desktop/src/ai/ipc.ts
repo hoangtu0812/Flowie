@@ -3,6 +3,8 @@
 // VI: Các kênh của AI Workspace, gắn vào webContents.ipc của riêng pane nên không trang nào khác gọi được,
 // VI: đặt tên theo kiểu `<namespace>:<verb>` của Orca. Mỗi yêu cầu trả về `{ value }` hoặc `{ error }`.
 import { dialog, shell, type BaseWindow, type WebContents } from 'electron';
+import { commitMessage } from './commit-message';
+import { createPullRequest, pullRequestOf } from './hosting';
 import { Attachments } from './attachments';
 import { app as electronApp } from 'electron';
 import { join as nodeJoin } from 'node:path';
@@ -165,6 +167,25 @@ export function answerPane(
       commit((await worktreeOf(id)).worktree.path, text(message, 20_000))
    );
    handle('git:push', async (id) => push((await worktreeOf(id)).worktree.path));
+   // Pull requests and checks (hosting.ts), and Generate (commit-message.ts).
+   // VI: Pull request và checks (hosting.ts), và Generate (commit-message.ts).
+   handle('git:pr', async (id) => {
+      const { worktree } = await worktreeOf(id);
+      return pullRequestOf(worktree.path, worktree.branch);
+   });
+   handle('git:create-pr', async (id, options: { title?: unknown; body?: unknown; draft?: unknown }) => {
+      const { repo, worktree } = await worktreeOf(id);
+      const base = worktree.baseRef ?? repo.worktreeBaseRef ?? (await defaultBaseRef(repo.path));
+      return createPullRequest(worktree.path, {
+         title: text(options?.title, 250),
+         body: text(options?.body, 60_000),
+         base,
+         draft: options?.draft === true,
+      });
+   });
+   handle('git:generate', async (id) =>
+      commitMessage((await worktreeOf(id)).worktree.path, store.get().settings.defaultAgent ?? 'claude')
+   );
    handle('files:list', async (id) => listFiles((await worktreeOf(id)).worktree.path));
    handle('files:read', async (id, file) =>
       readWorktreeFile((await worktreeOf(id)).worktree.path, text(file, 2000))

@@ -1,0 +1,223 @@
+// Pull requests and their checks for a worktree's branch, after Orca's src/main/github and
+// src/main/azure-devops: GitHub through the person's `gh`, Azure DevOps through their `az repos`. Both
+// run without a shell (on Windows `az` is started as the Azure CLI's own Python), so a title or a
+// description can never become a command. Anything else is "no hosting": only Push is offered.
+// VI: Pull request và checks của nhánh worktree, theo src/main/github và src/main/azure-devops của Orca: GitHub
+// VI: qua `gh` của người dùng, Azure DevOps qua `az repos` của họ. Cả hai chạy không qua shell (trên Windows `az`
+// VI: được mở bằng chính Python của Azure CLI), nên tiêu đề hay mô tả không bao giờ thành lệnh. Nơi khác là
+// VI: "không có hosting": chỉ có Push.
+import { execFile } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { delimiter, join } from 'node:path';
+import { promisify } from 'node:util';
+import { pathOfPerson } from './agents';
+import { programInShim } from './agent-path';
+import { git, Problem } from './git';
+
+const run = promisify(execFile);
+const windows = process.platform === 'win32';
+
+export type Hosting = 'github' | 'azure' | 'none';
+export type CheckState = 'success' | 'failure' | 'pending' | 'skipped';
+export type Check = { name: string; state: CheckState; url?: string };
+export type PullRequest = {
+   number: number;
+   url: string;
+   title: string;
+   state: 'open' | 'draft' | 'merged' | 'closed';
+   checks: Check[];
+};
+import type { PullRequestView } from './types';
+
+// Which service the worktree's origin lives on; tests may say it. VI: Origin của worktree nằm trên dịch vụ nào; test có thể chỉ định.
+export async function hostingOf(root: string): Promise<Hosting> {
+   const forced = process.env.FLOWIE_GIT_HOSTING;
+   if (forced === 'github' || forced === 'azure' || forced === 'none') return forced;
+   const url = await git(root, 'remote', 'get-url', 'origin').catch(() => '');
+   if (/github\.com[:/]/i.test(url)) return 'github';
+   if (/dev\.azure\.com|\.visualstudio\.com|ssh\.dev\.azure\.com/i.test(url)) return 'azure';
+   return 'none';
+}
+
+// The person's program, as their terminal finds it; a pinned path first (tests pin a stand-in).
+// VI: Chương trình của người dùng, tìm như terminal của họ; đường dẫn được ghim trước (test ghim bản giả).
+async function tool(name: 'gh' | 'az'): Promise<{ program: string; prefix: string[] } | undefined> {
+   const pinned = name === 'gh' ? process.env.FLOWIE_GH_PATH : process.env.FLOWIE_AZ_PATH;
+   if (pinned && existsSync(pinned)) {
+      return /\.[cm]?js$/i.test(pinned) ? { program: 'node', prefix: [pinned] } : { program: pinned, prefix: [] };
+   }
+   const folders = ((await pathOfPerson()) ?? process.env.PATH ?? '').split(delimiter).filter(Boolean);
+   if (windows && name === 'az') folders.push(join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Microsoft SDKs', 'Azure', 'CLI2', 'wbin'));
+   for (const folder of folders) {
+      if (!windows) {
+         if (existsSync(join(folder, name))) return { program: join(folder, name), prefix: [] };
+         continue;
+      }
+      if (existsSync(join(folder, `${name}.exe`))) return { program: join(folder, `${name}.exe`), prefix: [] };
+      const shim = join(folder, `${name}.cmd`);
+      if (existsSync(shim)) {
+         const text = readFileSync(shim, 'utf8');
+         const target = programInShim(folder, text);
+         // az.cmd starts "%~dp0\..\python.exe -IBm azure.cli". VI: az.cmd mở "%~dp0\..\python.exe -IBm azure.cli".
+         if (target && existsSync(target)) {
+            return { program: target, prefix: /-IBm azure\.cli/.test(text) ? ['-IBm', 'azure.cli'] : [] };
+         }
+      }
+   }
+   return undefined;
+}
+
+async function call(name: 'gh' | 'az', root: string, args: string[]) {
+   const found = await tool(name);
+   if (!found) {
+      throw new Problem(
+         name === 'gh'
+            ? 'Chưa thấy GitHub CLI (gh). Cài gh rồi chạy `gh auth login`.'
+            : 'Chưa thấy Azure CLI (az). Cài az, thêm `az extension add --name azure-devops`, rồi `az login`.',
+         name === 'gh'
+            ? 'The GitHub CLI (gh) is not installed. Install it and run `gh auth login`.'
+            : 'The Azure CLI (az) is not installed. Install it, add `az extension add --name azure-devops`, then `az login`.'
+      );
+   }
+   try {
+      const { stdout } = await run(found.program, [...found.prefix, ...args], {
+         cwd: root,
+         windowsHide: true,
+         maxBuffer: 2 ** 24,
+         timeout: 60_000,
+         env: { ...process.env, GH_PROMPT_DISABLED: '1', AZURE_CORE_ONLY_SHOW_ERRORS: 'true' },
+      });
+      return stdout;
+   } catch (cause) {
+      const detail = String((cause as { stderr?: string }).stderr || (cause as Error).message).trim().split('\n').slice(-3).join('\n');
+      throw new Problem(`${name} báo lỗi: ${detail}`, `${name} failed: ${detail}`);
+   }
+}
+
+const gitHubState = (value: string): CheckState => {
+   const text = value.toUpperCase();
+   if (['SUCCESS', 'NEUTRAL'].includes(text)) return 'success';
+   if (['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE'].includes(text)) return 'failure';
+   if (['SKIPPED', 'STALE'].includes(text)) return 'skipped';
+   return 'pending';
+};
+
+const azureState = (value: string): CheckState => {
+   const text = value.toLowerCase();
+   if (['approved', 'succeeded'].includes(text)) return 'success';
+   if (['rejected', 'failed', 'broken'].includes(text)) return 'failure';
+   if (['notapplicable', 'skipped'].includes(text)) return 'skipped';
+   return 'pending';
+};
+
+// The open pull request of the branch, with its checks. VI: Pull request đang mở của nhánh, kèm checks.
+export async function pullRequestOf(root: string, branch: string): Promise<PullRequestView> {
+   const hosting = await hostingOf(root);
+   if (hosting === 'none' || !branch) return { hosting };
+   try {
+      if (hosting === 'github') {
+         const found = JSON.parse(
+            await call('gh', root, ['pr', 'list', '--head', branch, '--state', 'all', '--limit', '1', '--json', 'number,url,title,state,isDraft,statusCheckRollup'])
+         ) as {
+            number: number;
+            url: string;
+            title: string;
+            state: string;
+            isDraft: boolean;
+            statusCheckRollup?: { name?: string; context?: string; conclusion?: string; status?: string; state?: string; detailsUrl?: string; targetUrl?: string }[];
+         }[];
+         const pr = found[0];
+         if (!pr) return { hosting };
+         return {
+            hosting,
+            pr: {
+               number: pr.number,
+               url: pr.url,
+               title: pr.title,
+               state: pr.state === 'MERGED' ? 'merged' : pr.state === 'CLOSED' ? 'closed' : pr.isDraft ? 'draft' : 'open',
+               checks: (pr.statusCheckRollup ?? []).map((check) => ({
+                  name: check.name || check.context || 'check',
+                  state: gitHubState(check.conclusion || check.state || (check.status === 'COMPLETED' ? 'SUCCESS' : 'PENDING')),
+                  url: check.detailsUrl || check.targetUrl,
+               })),
+            },
+         };
+      }
+      const found = JSON.parse(
+         await call('az', root, ['repos', 'pr', 'list', '--source-branch', branch, '--status', 'all', '--top', '1', '--output', 'json'])
+      ) as { pullRequestId: number; title: string; status: string; isDraft?: boolean; repository?: { webUrl?: string } }[];
+      const pr = found[0];
+      if (!pr) return { hosting };
+      const policies = JSON.parse(
+         await call('az', root, ['repos', 'pr', 'policy', 'list', '--id', String(pr.pullRequestId), '--output', 'json']).catch(() => '[]')
+      ) as { status: string; configuration?: { type?: { displayName?: string } } }[];
+      return {
+         hosting,
+         pr: {
+            number: pr.pullRequestId,
+            url: `${pr.repository?.webUrl ?? ''}/pullrequest/${pr.pullRequestId}`,
+            title: pr.title,
+            state: pr.status === 'completed' ? 'merged' : pr.status === 'abandoned' ? 'closed' : pr.isDraft ? 'draft' : 'open',
+            checks: policies.map((policy) => ({
+               name: policy.configuration?.type?.displayName ?? 'Policy',
+               state: azureState(policy.status),
+            })),
+         },
+      };
+   } catch (cause) {
+      return { hosting, problem: (cause as Problem).vi ? `${(cause as Problem).vi}\n${(cause as Problem).en}` : (cause as Error).message };
+   }
+}
+
+// Pushes the branch, then opens its pull request into the base. VI: Đẩy nhánh lên, rồi mở pull request vào nhánh gốc.
+export async function createPullRequest(
+   root: string,
+   options: { title: string; body: string; base: string; draft: boolean }
+) {
+   const hosting = await hostingOf(root);
+   if (hosting === 'none') {
+      throw new Problem('Origin của worktree này không phải GitHub hay Azure DevOps.', 'This worktree’s origin is not on GitHub or Azure DevOps.');
+   }
+   const title = options.title.trim().slice(0, 250);
+   if (!title) throw new Problem('Hãy đặt tiêu đề cho pull request.', 'Give the pull request a title.');
+   const branch = await git(root, 'branch', '--show-current');
+   const upstream = await git(root, 'rev-parse', '--abbrev-ref', '@{upstream}').catch(() => '');
+   if (upstream) await git(root, 'push');
+   else await git(root, 'push', '-u', 'origin', 'HEAD');
+   const base = options.base.replace(/^origin\//, '');
+   if (hosting === 'github') {
+      await call('gh', root, [
+         'pr',
+         'create',
+         '--head',
+         branch,
+         '--base',
+         base,
+         '--title',
+         title,
+         '--body',
+         options.body.slice(0, 60_000),
+         ...(options.draft ? ['--draft'] : []),
+      ]);
+   } else {
+      await call('az', root, [
+         'repos',
+         'pr',
+         'create',
+         '--source-branch',
+         branch,
+         '--target-branch',
+         base,
+         '--title',
+         title,
+         '--description',
+         options.body.slice(0, 4000) || title,
+         '--draft',
+         String(options.draft),
+         '--output',
+         'json',
+      ]);
+   }
+   return pullRequestOf(root, branch);
+}
+

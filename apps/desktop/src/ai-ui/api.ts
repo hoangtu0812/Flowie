@@ -24,6 +24,7 @@ import type {
    Worktree,
    WorkspaceSession,
    SourceStatus,
+   PullRequestView,
 } from '../ai/types';
 
 import type { AutomationRun, AutomationView, Bot, BotChat, BotView } from '../ai/bot-types';
@@ -150,6 +151,10 @@ export const api = {
       discard: (id: string, paths: string[]) => call<void>('git:discard', id, paths),
       commit: (id: string, message: string) => call<void>('git:commit', id, message),
       push: (id: string) => call<void>('git:push', id),
+      pullRequest: (id: string) => call<PullRequestView>('git:pr', id),
+      createPullRequest: (id: string, options: { title: string; body: string; draft: boolean }) =>
+         call<PullRequestView>('git:create-pr', id, options),
+      generate: (id: string) => call<string>('git:generate', id),
    },
    files: {
       list: (id: string) => call<string[]>('files:list', id),

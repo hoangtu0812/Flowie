@@ -20,7 +20,7 @@ import type { RemoveCheck } from '../ai/types';
 import { ActivityPage } from './Activity';
 import { api } from './api';
 import { CreateWorktree } from './CreateWorktree';
-import { Explorer, SourceControl } from './RightPanels';
+import { Checks, Explorer, SourceControl } from './RightPanels';
 import { MobileDialog } from './MobileDialog';
 import { AutomationsPage } from './AutomationsPage';
 import { BotPage, NewBotDialog } from './BotPage';
@@ -200,14 +200,10 @@ function RightSidebar({ worktreeId }: { worktreeId: string }) {
             <SourceControl worktreeId={worktreeId} />
          )}
          {panel === 'files' && <Explorer worktreeId={worktreeId} />}
-         {(panel === 'checks' || panel === 'agents') && (
+         {panel === 'checks' && <Checks worktreeId={worktreeId} />}
+         {panel === 'agents' && (
             <p className="m-0 p-3.5 text-[12.5px] text-muted-foreground">
-               {panel === 'checks'
-                  ? say({
-                       vi: 'Checks của pull request có ở bước sau.',
-                       en: 'Pull request checks come in a later step.',
-                    })
-                  : say({
+               {say({
                        vi: 'Lịch sử phiên agent có ở bước chat (DTD-1674).',
                        en: 'Agent session history comes with chat (DTD-1674).',
                     })}

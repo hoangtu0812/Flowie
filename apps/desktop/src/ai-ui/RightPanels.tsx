@@ -3,6 +3,12 @@
 // VI: Các panel của cột phải, như của Orca: Source Control (thay đổi đã và chưa stage, commit, push, commit
 // VI: trên nhánh) và Explorer (file của worktree). Bấm một dòng để mở diff hay file thành tab.
 import {
+   CircleCheck,
+   CircleDashed,
+   CircleX,
+   ExternalLink,
+   GitPullRequest,
+   Sparkles,
    ChevronDown,
    ChevronRight,
    File,
@@ -16,10 +22,10 @@ import {
    Upload,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import type { Change, SourceStatus } from '../ai/types';
+import type { Change, PullRequestView, SourceStatus } from '../ai/types';
 import { api } from './api';
-import { openContentTab, showProblem, useSay } from './store';
-import { Button, cn, IconButton } from './ui';
+import { loadPullRequest, openContentTab, showProblem, useApp, useSay } from './store';
+import { Button, cn, Dialog, IconButton } from './ui';
 
 const STATUS_COLOUR: Record<string, string> = {
    'M': 'text-agent-working',
@@ -36,11 +42,27 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
    const [message, setMessage] = useState('');
    const [busy, setBusy] = useState(false);
    const load = () => void api.git.status(worktreeId).then(setStatus, showProblem);
+   const pull = useApp((state) => state.pullRequests[worktreeId]);
+   const [creating, setCreating] = useState(false);
+   const [writing, setWriting] = useState(false);
    useEffect(() => {
       load();
+      void loadPullRequest(worktreeId).catch(() => {});
       const timer = setInterval(load, 5000);
-      return () => clearInterval(timer);
+      const slow = setInterval(() => void loadPullRequest(worktreeId).catch(() => {}), 30_000);
+      return () => {
+         clearInterval(timer);
+         clearInterval(slow);
+      };
    }, [worktreeId]);
+   // Generate: the default agent writes the message from the diff. VI: Generate: agent mặc định viết message từ diff.
+   const generate = () => {
+      setWriting(true);
+      void api.git
+         .generate(worktreeId)
+         .then(setMessage, showProblem)
+         .finally(() => setWriting(false));
+   };
    const act = async (work: () => Promise<unknown>) => {
       setBusy(true);
       try {
@@ -81,6 +103,7 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
                   <RefreshCw />
                </IconButton>
             </div>
+            {pull?.pr && <PullRequestLine view={pull} />}
             <textarea
                value={message}
                onChange={(event) => setMessage(event.target.value)}
@@ -108,6 +131,20 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
                   {nothingStaged ? say({ vi: 'Commit tất cả', en: 'Commit all' }) : 'Commit'}
                </Button>
                <Button
+                  disabled={busy || writing || (!status.staged.length && !status.unstaged.length)}
+                  onClick={generate}
+               >
+                  <Sparkles className={cn('size-4', writing && 'animate-pulse')} />
+                  {writing ? say({ vi: 'Đang viết…', en: 'Writing…' }) : 'Generate'}
+               </Button>
+            </div>
+            {pull && pull.hosting !== 'none' && (!pull.pr || pull.pr.state === 'closed' || pull.pr.state === 'merged') ? (
+               <Button disabled={busy || !status.commits.length} onClick={() => setCreating(true)}>
+                  <GitPullRequest className="size-4" />
+                  Push & Create PR
+               </Button>
+            ) : (
+               <Button
                   disabled={busy || (status.hasUpstream && !status.ahead)}
                   onClick={() => void act(() => api.git.push(worktreeId))}
                >
@@ -116,7 +153,7 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
                      ? `Push${status.ahead ? ` ${status.ahead}` : ''}`
                      : say({ vi: 'Đẩy nhánh lên', en: 'Publish branch' })}
                </Button>
-            </div>
+            )}
          </div>
          <Section
             title={say({ vi: 'Đã stage', en: 'Staged Changes' })}
@@ -240,6 +277,17 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
             <p className="m-0 px-3 pt-3 text-muted-foreground">
                {say({ vi: 'Không có thay đổi nào.', en: 'No changes.' })}
             </p>
+         )}
+         {creating && (
+            <CreatePullRequest
+               worktreeId={worktreeId}
+               status={status}
+               onClose={() => setCreating(false)}
+               onDone={() => {
+                  setCreating(false);
+                  load();
+               }}
+            />
          )}
       </div>
    );
@@ -453,6 +501,177 @@ function FileRow({
       >
          <File className="size-[14px] shrink-0 text-muted-foreground" />
          <span className="truncate">{label}</span>
+      </div>
+   );
+}
+
+// A pull request's checks in a word and a glyph. VI: Checks của pull request gói trong một chữ và một dấu.
+export function checksSummary(view?: PullRequestView) {
+   const checks = view?.pr?.checks ?? [];
+   if (!checks.length) return { state: 'none' as const, text: '' };
+   const failed = checks.filter(({ state }) => state === 'failure').length;
+   const pending = checks.filter(({ state }) => state === 'pending').length;
+   const passed = checks.filter(({ state }) => state === 'success').length;
+   if (failed) return { state: 'failure' as const, text: `${failed} failed` };
+   if (pending) return { state: 'pending' as const, text: `${pending} running` };
+   return { state: 'success' as const, text: `${passed} passed` };
+}
+
+export function CheckGlyph({ state }: { state: 'success' | 'failure' | 'pending' | 'skipped' | 'none' }) {
+   if (state === 'success') return <CircleCheck className="size-[14px] shrink-0 text-agent-done" />;
+   if (state === 'failure') return <CircleX className="size-[14px] shrink-0 text-destructive" />;
+   if (state === 'pending') return <CircleDashed className="size-[14px] shrink-0 animate-spin text-agent-working" />;
+   return <CircleDashed className="size-[14px] shrink-0 text-muted-foreground" />;
+}
+
+function PullRequestLine({ view }: { view: PullRequestView }) {
+   const pr = view.pr!;
+   const summary = checksSummary(view);
+   return (
+      <button
+         type="button"
+         data-pull-request={pr.number}
+         onClick={() => api.app.openLink(pr.url)}
+         className="flex items-center gap-2 rounded-md border border-border px-2 py-1 text-left text-[12.5px] hover:bg-foreground/5"
+      >
+         <GitPullRequest className="size-[14px] shrink-0" />
+         <span className="min-w-0 flex-1 truncate">
+            #{pr.number} {pr.title}
+         </span>
+         <span className="text-2xs text-muted-foreground">{pr.state}</span>
+         {summary.state !== 'none' && <CheckGlyph state={summary.state} />}
+         <ExternalLink className="size-3 shrink-0 text-muted-foreground" />
+      </button>
+   );
+}
+
+// Push & Create PR, after the prototype: a title from the branch's first commit, a description listing
+// its commits, Draft, then push and open. VI: Push & Create PR, theo prototype: tiêu đề từ commit đầu của nhánh, mô
+// VI: tả liệt kê các commit, Draft, rồi push và mở PR.
+function CreatePullRequest({
+   worktreeId,
+   status,
+   onClose,
+   onDone,
+}: {
+   worktreeId: string;
+   status: SourceStatus;
+   onClose: () => void;
+   onDone: () => void;
+}) {
+   const say = useSay();
+   const first = status.commits.at(-1)?.subject ?? status.branch;
+   const [title, setTitle] = useState(first);
+   const [body, setBody] = useState(status.commits.map(({ subject }) => `- ${subject}`).reverse().join('\n'));
+   const [draft, setDraft] = useState(false);
+   const [busy, setBusy] = useState(false);
+   const create = () => {
+      setBusy(true);
+      void api.git
+         .createPullRequest(worktreeId, { title, body, draft })
+         .then((view) => {
+            useApp.setState((state) => ({ pullRequests: { ...state.pullRequests, [worktreeId]: view } }));
+            onDone();
+         }, showProblem)
+         .finally(() => setBusy(false));
+   };
+   return (
+      <Dialog open onClose={onClose}>
+         <h2 className="m-0 text-lg font-semibold">Push & Create PR</h2>
+         <p className="m-0 text-[13px] text-muted-foreground">
+            {status.branch} → {status.base.replace(/^origin\//, '')}
+         </p>
+         <input
+            value={title}
+            aria-label={say({ vi: 'Tiêu đề', en: 'Title' })}
+            onChange={(event) => setTitle(event.target.value)}
+            className="h-9 rounded-md border border-border bg-transparent px-2.5 text-[13px]"
+         />
+         <textarea
+            value={body}
+            aria-label={say({ vi: 'Mô tả', en: 'Description' })}
+            onChange={(event) => setBody(event.target.value)}
+            rows={6}
+            className="rounded-md border border-border bg-transparent p-2.5 text-[13px]"
+         />
+         <label className="flex items-center gap-2 text-[13px]">
+            <input type="checkbox" checked={draft} onChange={(event) => setDraft(event.target.checked)} />
+            Draft
+         </label>
+         <div className="flex justify-end gap-2">
+            <Button onClick={onClose}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
+            <Button primary disabled={busy || !title.trim()} onClick={create}>
+               {busy ? say({ vi: 'Đang tạo…', en: 'Creating…' }) : say({ vi: 'Push & tạo PR', en: 'Push & create PR' })}
+            </Button>
+         </div>
+      </Dialog>
+   );
+}
+
+// The Checks panel: the branch's pull request and each of its checks. VI: Panel Checks: pull request của nhánh và từng check.
+export function Checks({ worktreeId }: { worktreeId: string }) {
+   const say = useSay();
+   const view = useApp((state) => state.pullRequests[worktreeId]);
+   const [busy, setBusy] = useState(false);
+   const reload = () => {
+      setBusy(true);
+      void loadPullRequest(worktreeId)
+         .catch(showProblem)
+         .finally(() => setBusy(false));
+   };
+   useEffect(() => {
+      reload();
+      const timer = setInterval(() => void loadPullRequest(worktreeId).catch(() => {}), 30_000);
+      return () => clearInterval(timer);
+   }, [worktreeId]);
+   return (
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3 text-[13px]" data-checks>
+         <div className="flex items-center gap-2">
+            <b className="flex-1">Checks</b>
+            <IconButton label={say({ vi: 'Tải lại', en: 'Refresh' })} onClick={reload} className="size-6">
+               <RefreshCw className={cn(busy && 'animate-spin')} />
+            </IconButton>
+         </div>
+         {!view ? (
+            <span className="text-muted-foreground">…</span>
+         ) : view.problem ? (
+            <span className="whitespace-pre-wrap text-destructive">{view.problem}</span>
+         ) : view.hosting === 'none' ? (
+            <span className="text-muted-foreground">
+               {say({
+                  vi: 'Origin của worktree này không phải GitHub hay Azure DevOps, nên không có pull request.',
+                  en: 'This worktree’s origin is not on GitHub or Azure DevOps, so there are no pull requests.',
+               })}
+            </span>
+         ) : !view.pr ? (
+            <span className="text-muted-foreground">
+               {say({
+                  vi: 'Nhánh này chưa có pull request. Dùng Push & Create PR ở Source Control.',
+                  en: 'This branch has no pull request yet. Use Push & Create PR in Source Control.',
+               })}
+            </span>
+         ) : (
+            <>
+               <PullRequestLine view={view} />
+               {!view.pr.checks.length && (
+                  <span className="text-muted-foreground">{say({ vi: 'Chưa có check nào.', en: 'No checks yet.' })}</span>
+               )}
+               {view.pr.checks.map((check) => (
+                  <button
+                     key={check.name}
+                     type="button"
+                     data-check={check.name}
+                     disabled={!check.url}
+                     onClick={() => check.url && api.app.openLink(check.url)}
+                     className="flex items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-foreground/5 disabled:hover:bg-transparent"
+                  >
+                     <CheckGlyph state={check.state} />
+                     <span className="min-w-0 flex-1 truncate">{check.name}</span>
+                     <span className="text-2xs text-muted-foreground">{check.state}</span>
+                  </button>
+               ))}
+            </>
+         )}
       </div>
    );
 }
