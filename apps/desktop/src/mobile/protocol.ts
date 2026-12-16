@@ -59,6 +59,63 @@ export type OverviewTab = {
 };
 export type OverviewWorktree = { id: string; name: string; repo: string; tabs: OverviewTab[] };
 
+// What needs the person: a permission request in any open chat, or a bot's question.
+// VI: Những gì cần người dùng: yêu cầu cấp quyền trong chat đang mở, hoặc câu hỏi của bot.
+export type NeedItem =
+   | {
+        kind: 'approval';
+        chatId: string;
+        worktreeId: string;
+        worktree: string;
+        agent: string;
+        approvalId: string;
+        tool: string;
+        detail: string;
+        at: number;
+     }
+   | {
+        kind: 'bot';
+        botId: string;
+        bot: string;
+        chatId: string;
+        number: number;
+        title: string;
+        ask: string;
+        options: string[];
+        recommended?: number;
+        at: number;
+     };
+// A turn that ended, for Activity's Earlier. VI: Lượt đã kết thúc, cho mục Earlier của Activity.
+export type ResultItem = {
+   chatId: string;
+   worktreeId: string;
+   worktree: string;
+   agent: string;
+   failed: boolean;
+   text: string;
+   at: number;
+};
+export type BotSummary = {
+   id: string;
+   name: string;
+   folder: string;
+   agent: string;
+   homeChatId: string;
+   needsYou: number;
+   working: number;
+   lastText: string;
+   lastActivityAt: number;
+   suggestions: { id: string; title: string; why: string }[];
+};
+// What `mobile.home` returns. VI: Kết quả của `mobile.home`.
+export type HomeView = {
+   host: string;
+   worktrees: OverviewWorktree[];
+   needs: NeedItem[];
+   bots: BotSummary[];
+   sessions: number;
+};
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 

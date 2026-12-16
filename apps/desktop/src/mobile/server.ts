@@ -42,6 +42,11 @@ type Session = { socket: WebSocket; channel: Channel; device: Device };
 // VI: Các method điện thoại được gọi: chính các method của app cho chat và terminal, cộng phần tổng quan.
 const ALLOWED = new Set([
    'mobile.overview',
+   'mobile.home',
+   'mobile.activity',
+   'bots.answer',
+   'bots.startSuggestion',
+   'bots.dismissSuggestion',
    'chat.open',
    'chat.message',
    'chat.unqueue',

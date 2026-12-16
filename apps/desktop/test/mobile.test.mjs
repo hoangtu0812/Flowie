@@ -294,6 +294,27 @@ test('the phone chats with the agent and types into the terminal through the sea
    await assert.rejects(paired.call('pty.kill', paired.shell.ptyId), /Not allowed/);
 });
 
+test('the phone home lists what needs you, answered from the phone, and Activity the turns that ended', async () => {
+   const first = await paired.call('mobile.home');
+   assert.ok(first.host);
+   assert.ok(first.worktrees.some(({ name }) => name === 'Say-hello'));
+   assert.equal(first.needs.length, 0);
+   const activity = await paired.call('mobile.activity');
+   assert.ok(activity.earlier.some(({ text, worktree }) => /Echo: hello from the phone/.test(text) && worktree === 'Say-hello'));
+   // A write asks permission; the phone sees it and allows it. VI: Lệnh ghi xin quyền; điện thoại thấy và cho phép.
+   await paired.call('chat.message', paired.chat.chatId, 'write the notes');
+   let need;
+   await until('the request', async () => {
+      need = (await paired.call('mobile.home')).needs.find(({ kind }) => kind === 'approval');
+      return !!need;
+   });
+   assert.equal(need.tool, 'Write');
+   assert.equal(need.worktree, 'Say-hello');
+   await paired.call('chat.answer', need.chatId, need.approvalId, { decision: 'allow' });
+   await until('answered', async () => !(await paired.call('mobile.home')).needs.length);
+   await until('the result event', () => paired.events.some(({ channel }) => channel === 'mobile:result'));
+});
+
 test('a spent ticket, a stranger and an altered or replayed frame are refused', async () => {
    const spent = await phone(offer);
    assert.equal(spent.refused, 4000);

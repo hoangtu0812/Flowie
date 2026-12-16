@@ -20,6 +20,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Socket } from 'node:net';
+import { hostname } from 'node:os';
 import { basename, join } from 'node:path';
 import { app } from 'electron';
 import { Chats } from './ai/chat';
@@ -27,7 +28,14 @@ import { Problem } from './ai/git';
 import { Orchestration } from './ai/orchestration';
 import { Ptys } from './ai/pty';
 import type { AgentId, Settings, Tab } from './ai/types';
-import type { OverviewTab, OverviewWorktree } from './mobile/protocol';
+import type {
+   BotSummary,
+   HomeView,
+   NeedItem,
+   OverviewTab,
+   OverviewWorktree,
+   ResultItem,
+} from './mobile/protocol';
 import { MobileServer } from './mobile/server';
 import { Bots } from './ai/bots';
 import type { ChatRecord } from './ai/types';
@@ -197,6 +205,7 @@ export function runDaemon(home: string) {
       }
       if (!busySince.delete(chatId)) return;
       bots?.turnEnded(chatId);
+      noteResult(chatId);
       for (const done of turnWaiters.get(chatId) ?? []) done();
       turnWaiters.delete(chatId);
    }
@@ -403,6 +412,97 @@ export function runDaemon(home: string) {
       });
    };
 
+   // The name a phone shows for a chat's place: a worktree's folder, or a bot's name.
+   // VI: Tên điện thoại hiện cho nơi của chat: thư mục worktree, hoặc tên bot.
+   const placeOf = (worktreeId: string) => {
+      if (worktreeId.startsWith('bot::')) {
+         return bots.list().find(({ folder }) => `bot::${folder}` === worktreeId)?.name ?? 'Bot';
+      }
+      return basename(worktreeId.split('::').slice(1).join('::')) || worktreeId;
+   };
+   // Turns that ended lately, newest first, for the phone's Activity.
+   // VI: Các lượt vừa kết thúc, mới nhất trước, cho Activity của điện thoại.
+   const results: ResultItem[] = [];
+   function noteResult(chatId: string) {
+      const state = chats.stateOf(chatId);
+      if (!state) return;
+      const end = lastReply(chats.recordsOf(chatId));
+      const item: ResultItem = {
+         chatId,
+         worktreeId: state.worktreeId,
+         worktree: placeOf(state.worktreeId),
+         agent: state.agent,
+         failed: end.failed || state.status === 'failed',
+         text: (end.failed ? end.error || 'The turn failed.' : end.reply).replace(/\s+/g, ' ').trim().slice(0, 240),
+         at: Date.now(),
+      };
+      results.unshift(item);
+      results.splice(50);
+      mobile?.event('mobile:result', [item]);
+   }
+   // Every request waiting for the person, in any open chat, and every bot question.
+   // VI: Mọi yêu cầu đang chờ người dùng, trong mọi chat đang mở, và mọi câu hỏi của bot.
+   const needs = (): NeedItem[] => {
+      const found: NeedItem[] = [];
+      for (const chatId of chats.openIds()) {
+         const state = chats.stateOf(chatId);
+         if (!state) continue;
+         const records = chats.recordsOf(chatId);
+         const asking = [...records].reverse().find((record) => record.kind === 'approval' && record.state === 'pending');
+         if (asking?.kind !== 'approval') continue;
+         const input = asking.input as Record<string, unknown>;
+         found.push({
+            kind: 'approval',
+            chatId,
+            worktreeId: state.worktreeId,
+            worktree: placeOf(state.worktreeId),
+            agent: state.agent,
+            approvalId: asking.id,
+            tool: asking.toolName,
+            detail: String(input.command ?? input.file_path ?? input.plan ?? asking.title ?? '').slice(0, 400),
+            at: state.turnStartedAt ?? Date.now(),
+         });
+      }
+      for (const bot of bots.list()) {
+         for (const item of bot.items) {
+            if (item.status !== 'needs_you') continue;
+            found.push({
+               kind: 'bot',
+               botId: bot.id,
+               bot: bot.name,
+               chatId: item.chatId ?? bot.homeChatId,
+               number: item.number,
+               title: item.title,
+               ask: item.ask ?? item.title,
+               options: (item.options ?? []).map((option) => option.split('|')[0].trim()),
+               recommended: item.recommended,
+               at: item.updatedAt,
+            });
+         }
+      }
+      return found.sort((a, b) => b.at - a.at);
+   };
+   const homeView = (): HomeView => ({
+      host: hostname(),
+      worktrees: overview(),
+      needs: needs(),
+      bots: bots.list().map(
+         (bot): BotSummary => ({
+            id: bot.id,
+            name: bot.name,
+            folder: bot.folder,
+            agent: bot.agent,
+            homeChatId: bot.homeChatId,
+            needsYou: bot.needsYou,
+            working: bot.working,
+            lastText: bot.lastText,
+            lastActivityAt: bot.lastActivityAt,
+            suggestions: bot.suggestions.map(({ id, title, why }) => ({ id, title, why })),
+         })
+      ),
+      sessions: ptys.list().filter(({ alive }) => alive).length + chats.working(),
+   });
+
    // Stops every terminal and chat, then ends. VI: Dừng mọi terminal và chat, rồi kết thúc.
    async function quit() {
       chats.closeAll();
@@ -532,10 +632,15 @@ export function runDaemon(home: string) {
    mobile = new MobileServer(home, {
       call: async (method, args) => {
          if (method === 'mobile.overview') return overview();
+         if (method === 'mobile.home') return homeView();
+         if (method === 'mobile.activity') return { todo: needs(), earlier: results };
          if (method === 'pty.history') return ptys.history(String(args[0]));
          if (method === 'chat.open') {
             const [chatId, worktreeId, agent] = args as [string, string, AgentId];
-            folders.set(worktreeId, worktreePath(worktreeId));
+            // A bot's chat runs in the bot's home, which the daemon knows. VI: Chat của bot chạy trong nhà của bot, daemon biết chỗ đó.
+            if (!worktreeId.startsWith('bot::') || !bots.folderOf(worktreeId)) {
+               folders.set(worktreeId, worktreePath(worktreeId));
+            }
             return chats.open(chatId, worktreeId, agent);
          }
          return methods[method](...args);
