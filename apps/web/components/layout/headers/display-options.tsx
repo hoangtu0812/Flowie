@@ -61,6 +61,7 @@ export function DisplayOptions() {
       grouping,
       subGrouping,
       ordering,
+      columnSorts,
       orderCompletedByRecency,
       completedIssues,
       showSubIssues,
@@ -169,9 +170,16 @@ export function DisplayOptions() {
                      <ArrowUpNarrowWide className="size-3.5" />
                      Ordering
                   </span>
-                  <Select value={ordering} onValueChange={(v) => setOrdering(v as OrderingKey)}>
+                  {/* While a column header sorts the list, no ordering applies, so the select shows
+                      that instead and any choice, the previous one included, takes effect.
+                      VI: Khi tiêu đề cột đang sort danh sách thì không ordering nào áp dụng, nên ô chọn
+                      VI: hiện điều đó và mọi lựa chọn, kể cả lựa chọn cũ, đều có tác dụng. */}
+                  <Select
+                     value={columnSorts?.length ? '' : ordering}
+                     onValueChange={(v) => setOrdering(v as OrderingKey)}
+                  >
                      <SelectTrigger className="h-7 w-36 text-xs">
-                        <SelectValue />
+                        <SelectValue placeholder="Column sort" />
                      </SelectTrigger>
                      <SelectContent>
                         {ORDERINGS.map((option) => (
