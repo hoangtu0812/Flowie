@@ -18,6 +18,7 @@ import type {
    WorkspaceSession,
 } from '../ai/types';
 import { api, RequestFailed, type Failure } from './api';
+import { forgetResults, noteStatus } from './inbox';
 
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
@@ -27,7 +28,7 @@ export const AGENT_NAMES: Record<AgentId, string> = {
    antigravity: 'Antigravity',
 };
 
-type View = 'workspace' | 'settings';
+type View = 'workspace' | 'settings' | 'activity';
 
 type State = WorkspaceSession & {
    loaded: boolean;
@@ -249,6 +250,7 @@ export function activateTab(worktreeId: string, groupId: string, tabId: string) 
 }
 
 export function closeTab(tab: Tab) {
+   forgetResults(({ tabId }) => tabId === tab.id);
    const ptyId = get().ptyIdByTabId[tab.id];
    if (ptyId) void api.pty.kill(ptyId);
    if (tab.chatId) {
@@ -379,6 +381,7 @@ export function setPtyId(tabId: string, ptyId: string) {
 }
 
 export function setAgentStatus(entry: AgentStatus) {
+   noteStatus(get().agentStatus[entry.paneKey], entry);
    set((state) => {
       const before = state.agentStatus[entry.paneKey];
       const stateStartedAt =
@@ -391,6 +394,7 @@ export function setAgentStatus(entry: AgentStatus) {
 
 // Dropping a removed worktree's tabs and layout. VI: Bỏ tab và bố cục của worktree đã xoá.
 export function forgetWorktree(worktreeId: string) {
+   forgetResults((result) => result.worktreeId === worktreeId);
    set((state) => {
       const without = <T>(record: Record<string, T>) => {
          const { [worktreeId]: _gone, ...rest } = record;

@@ -17,6 +17,7 @@ import {
 import { useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { RemoveCheck } from '../ai/types';
+import { ActivityPage } from './Activity';
 import { api } from './api';
 import { CreateWorktree } from './CreateWorktree';
 import { Explorer, SourceControl } from './RightPanels';
@@ -92,6 +93,7 @@ export function App() {
                   <Workbench key={id} worktreeId={id} visible={!!showWork && id === active} />
                ))}
                {view === 'settings' && <SettingsPage />}
+               {view === 'activity' && <ActivityPage />}
                {view === 'workspace' && !worktree && loaded && <Landing empty={!listings.length} />}
             </main>
             {showWork && rightOpen && <RightSidebar worktreeId={worktree.id} />}
@@ -277,10 +279,14 @@ function StatusBar() {
          </span>
          <span className="flex-1" />
          {!!needs && (
-            <span className="flex h-[18px] items-center gap-1.5 rounded-full bg-foreground/8 px-2 text-foreground">
+            <button
+               type="button"
+               onClick={() => useApp.setState({ view: 'activity' })}
+               className="flex h-[18px] items-center gap-1.5 rounded-full bg-foreground/8 px-2 text-foreground hover:bg-foreground/12"
+            >
                <StatusGlyph state="blocked" />
                {say({ vi: `${needs} cần bạn`, en: `${needs} need${needs === 1 ? 's' : ''} you` })}
-            </span>
+            </button>
          )}
       </footer>
    );

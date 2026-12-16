@@ -75,6 +75,9 @@ export function TerminalPane({ tab, visible }: { tab: Tab; visible: boolean }) {
       const records = new Map<string, AgentState>();
       let titled: AgentState | undefined;
       let lastTitle = '';
+      // The program's own one-line message (OSC 7501 `msg`), e.g. "approve Write: notes.md".
+      // VI: Dòng mô tả của chính chương trình (`msg` của OSC 7501), ví dụ "approve Write: notes.md".
+      let message = '';
       let ptyId: string | undefined;
       const report = () => {
          const states = [...records.values()];
@@ -88,6 +91,7 @@ export function TerminalPane({ tab, visible }: { tab: Tab; visible: boolean }) {
             agent: tab.launchAgent,
             state,
             title: cleanTitle(lastTitle),
+            detail: message || undefined,
             stateStartedAt: Date.now(),
             updatedAt: Date.now(),
          });
@@ -99,8 +103,12 @@ export function TerminalPane({ tab, visible }: { tab: Tab; visible: boolean }) {
                text.split(':').map((pair) => pair.split(/=(.*)/s).map((part) => part.trim()))
             );
             const id = fields.id ?? '';
-            if (fields.state === 'clear') records.clear();
-            else if (fields.state)
+            if (fields.msg !== undefined) message = decodeMessage(fields.msg);
+            if (fields.state === 'clear') {
+               records.clear();
+               message = '';
+            }
+            if (fields.state && fields.state !== 'clear')
                records.set(id, fields.state === 'error' ? 'failed' : (fields.state as AgentState));
          }
          report();
@@ -172,4 +180,18 @@ export function TerminalPane({ tab, visible }: { tab: Tab; visible: boolean }) {
 }
 
 // What the agent is doing, from its title without the spinner. VI: Agent đang làm gì, từ tiêu đề bỏ dấu xoay.
+// OSC 7501 sends `msg` as base64 of UTF-8 text; anything that does not decode, or carries control
+// characters, is dropped, as Orca's parser does.
+// VI: OSC 7501 gửi `msg` dạng base64 của chữ UTF-8; phần không giải mã được, hay có ký tự điều khiển, bị bỏ,
+// VI: như bộ đọc của Orca.
+export function decodeMessage(encoded: string) {
+   try {
+      const bytes = Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0));
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      return /[\u0000-\u001f\u007f-\u009f]/.test(text) ? '' : text.slice(0, 200);
+   } catch {
+      return '';
+   }
+}
+
 export const cleanTitle = (title: string) => title.replace(/^[◐◑◒◓✳⠀-⣿]\s*/, '').trim();
