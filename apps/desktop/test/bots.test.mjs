@@ -192,17 +192,37 @@ const today = () => {
 test('a bot made from the sidebar greets its owner in its Home Chat, with its folder written', async () => {
    await launch();
    await pane.getByText('acme-web', { exact: true }).first().waitFor();
-   await pane.locator('[data-bots] button[aria-label="New bot"]').click();
-   await pane.getByPlaceholder('Name, e.g. Nunu').fill('Nunu');
-   await pane.getByPlaceholder('What the bot is for (optional)').fill('Keeps the dev server and its tasks in order.');
-   await pane.getByRole('button', { name: 'Create bot' }).click();
+   // New bot ▸ Start from scratch, as in Orca. VI: New bot ▸ Start from scratch, như Orca.
+   await pane.locator('[data-bots] button[aria-label="New bot or group"]').click();
+   await pane.getByRole('button', { name: 'New bot', exact: true }).hover();
+   await pane.getByRole('button', { name: 'Start from scratch' }).click();
+   const dialog = pane.locator('[data-new-bot]');
+   await dialog.getByLabel('Name').fill('Nunu');
+   await dialog.getByLabel('Identity').fill('Keeps the dev server and its tasks in order.');
+   // A mascot on pink. VI: Mascot trên nền hồng.
+   await dialog.getByRole('button', { name: 'Change picture' }).click();
+   await pane.getByRole('button', { name: 'Next picture' }).click();
+   await pane.getByRole('button', { name: 'Pink', exact: true }).click();
+   // Sonnet at low effort, from Orca's agent picker. VI: Sonnet với effort thấp, từ bộ chọn agent kiểu Orca.
+   await dialog.locator('[data-agent-picker]').click();
+   await pane.locator('[data-model="claude:sonnet"]').click();
+   await pane.locator('[data-agent-menu]').getByRole('button', { name: 'Low', exact: true }).click();
+   await dialog.getByLabel('Name').press('Control+Enter');
    await pane.locator('[data-bot="Nunu"]').waitFor();
+   const [made] = await daemonCall('bots.list');
+   assert.equal(made.picture.color, '#f3d1dc');
+   assert.ok(Number.isInteger(made.picture.mascot));
+   assert.equal(made.model, 'sonnet');
+   assert.equal(made.effort, 'low');
+   await pane.locator('[data-bot-row="Nunu"] [data-bot-picture]').waitFor();
    await shownChat().getByText('Hi! What should I start on?').waitFor();
    assert.match(await readFile(join(botHome(), 'SOUL.md'), 'utf8'), /Keeps the dev server/);
    assert.match(await readFile(join(botHome(), 'MEMORY.md'), 'utf8'), /^# Memory/);
    assert.match(await readFile(join(botHome(), 'AGENTS.md'), 'utf8'), /You are Nunu, a bot that runs in Flowie/);
    assert.equal(await readFile(join(botHome(), 'CLAUDE.md'), 'utf8'), '@AGENTS.md\n');
    assert.match(await readFile(join(home, 'fake.log'), 'utf8'), /bot-prompt appended/);
+   // The first turn already ran with the bot's model and effort. VI: Lượt đầu đã chạy với model và effort của bot.
+   assert.match(await readFile(join(home, 'fake.log'), 'utf8'), /"--effort=low","--model=sonnet"/);
    await pane.locator('[data-bot-row="Nunu"]').getByText(/Hi! What should I start on\?/).waitFor();
    await homeColumn().getByText('Nothing needs you').waitFor();
 });

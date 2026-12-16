@@ -49,6 +49,7 @@ import type {
 } from './mobile/protocol';
 import { MobileServer } from './mobile/server';
 import { Bots } from './ai/bots';
+import { BOT_TEMPLATES } from './ai/bot-templates';
 import type { ChatRecord } from './ai/types';
 
 // 2: the app and the CLI have tokens of their own. VI: 2: app và CLI có token riêng.
@@ -314,6 +315,7 @@ export function runDaemon(home: string) {
       stateOf: (chatId) => chats.stateOf(chatId),
       transcript,
       closeChat: (chatId) => chats.close(chatId),
+      configure: (chatId, change) => chats.configure(chatId, change),
       emit: event,
       orchestration: () => orchestrationSettings().enabled,
    });
@@ -403,6 +405,10 @@ export function runDaemon(home: string) {
       'notify.open': (place) => openPlace((place ?? {}) as Place),
       'bots.list': () => bots.list(),
       'bots.create': (options) => bots.create(options ?? {}),
+      // What the New bot dialog offers. VI: Những gì hộp thoại New bot đưa ra.
+      'bots.models': () => chats.models(),
+      'bots.templates': () => BOT_TEMPLATES,
+      'bots.importable': () => bots.importable(),
       'bots.update': (botId, change) => bots.update(String(botId), change ?? {}),
       'bots.remove': (botId) => bots.remove(String(botId)),
       'bots.newChat': (botId, title) => bots.newChat(String(botId), 'chat', String(title ?? 'Chat')),

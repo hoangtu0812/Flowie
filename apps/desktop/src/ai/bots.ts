@@ -8,25 +8,27 @@
 // VI: automation đánh thức nó theo lịch, Look around chỉ đọc để điền Suggestions cho chủ, và Tidy memory hằng
 // VI: đêm. Mọi thứ chạy trong daemon phiên, nên vẫn chạy khi app đóng.
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { BotMemory, checkTidy, looksSecret, MEMORY_HEADER, readTidyAnswer } from './bot-memory';
 import type { ChatAgent, ChatRules } from './chat';
 import { Problem } from './git';
 import { checkSchedule, describeSchedule, nextRun, ScheduleProblem, type Schedule } from './schedule';
-import type { ChatRecord, ChatState } from './types';
+import type { ChatPermissionMode, ChatRecord, ChatState } from './types';
+import { BOT_TEMPLATES } from './bot-templates';
 import type {
    Automation,
    AutomationRun,
    Bot,
    BotChat,
    BotItem,
+   BotPicture,
    ItemStatus,
    LookEvery,
    Suggestion,
 } from './bot-types';
-import { OPEN_STATUSES } from './bot-types';
+import { MASCOTS, OPEN_STATUSES } from './bot-types';
 import { writeWhole } from './whole-file';
 
 export const BOT_PREFIX = 'bot::';
@@ -60,9 +62,13 @@ export type BotsHost = {
    // What the person and the agent said in a chat after a time. VI: Những gì người dùng và agent nói trong chat sau một thời điểm.
    transcript(chatId: string, since: number): { text: string; last: number };
    closeChat(chatId: string): void;
+   // Sets a chat's model or effort. VI: Đặt model hay effort cho một chat.
+   configure(chatId: string, change: { model?: string; effort?: string }): Promise<unknown>;
    emit(channel: string, ...values: unknown[]): void;
    orchestration(): boolean;
 };
+
+const MODES_OF_BOT = new Set<ChatPermissionMode>(['default', 'acceptEdits', 'bypassPermissions', 'plan']);
 
 export const botsRoot = () => process.env.FLOWIE_BOTS_DIR || join(homedir(), '.flowie', 'bots');
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -409,6 +415,7 @@ export class Bots {
          return {
             ...bot,
             home: this.homeOf(bot),
+            pictureUrl: this.pictureUrl(bot),
             working: states.filter((state) => state && state.status !== 'idle' && state.status !== 'failed').length,
             waiting: states.filter((state) => state?.status === 'waiting').length,
             needsYou: items.filter(({ status }) => status === 'needs_you').length,
@@ -425,10 +432,115 @@ export class Bots {
       });
    }
 
+   // A chat of the bot, with the model and effort the bot was given. VI: Một chat của bot, với model và effort bot được giao.
+   private openChat(bot: Bot, chatId: string) {
+      this.host.openChat(chatId, BOT_PREFIX + bot.folder, bot.agent);
+      if (!bot.model && !bot.effort) return Promise.resolve();
+      return this.host
+         .configure(chatId, { ...(bot.model ? { model: bot.model } : {}), ...(bot.effort ? { effort: bot.effort } : {}) })
+         .catch(() => {});
+   }
+
+   // The bot's own image, read once per change. VI: Ảnh riêng của bot, đọc lại khi đổi.
+   private readonly pictures = new Map<string, { at: number; url: string }>();
+   private pictureUrl(bot: Bot) {
+      if (!bot.picture?.image) return undefined;
+      const file = join(this.homeOf(bot), 'avatar.png');
+      try {
+         const at = statSync(file).mtimeMs;
+         const kept = this.pictures.get(bot.id);
+         if (kept && kept.at === at) return kept.url;
+         const url = `data:image/png;base64,${readFileSync(file).toString('base64')}`;
+         this.pictures.set(bot.id, { at, url });
+         return url;
+      } catch {
+         return undefined;
+      }
+   }
+
+   // A picture as the dialog sends it: a mascot number, a #rrggbb color, and maybe a PNG made at 256 px.
+   // VI: Ảnh như hộp thoại gửi: số mascot, màu #rrggbb, và có thể một PNG đã thu về 256 px.
+   private pictureFrom(bot: Bot, given: unknown, image: unknown): BotPicture | undefined {
+      const raw = (given ?? {}) as { mascot?: unknown; color?: unknown };
+      const mascot = Number.isInteger(raw.mascot) && (raw.mascot as number) >= 0 && (raw.mascot as number) < MASCOTS ? (raw.mascot as number) : 0;
+      const color = typeof raw.color === 'string' && /^#[0-9a-f]{6}$/i.test(raw.color) ? raw.color.toLowerCase() : '#cfe3f7';
+      if (typeof image === 'string' && image) {
+         const match = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(image);
+         const bytes = match ? Buffer.from(match[1], 'base64') : Buffer.alloc(0);
+         // A PNG of sane size only. VI: Chỉ nhận PNG kích thước hợp lý.
+         if (bytes.length < 8 || bytes.length > 1_500_000 || bytes.readUInt32BE(0) !== 0x89504e47) {
+            throw new Problem('Ảnh không dùng được. Hãy chọn ảnh PNG hoặc JPG.', 'That picture could not be used. Pick a PNG or JPG image.');
+         }
+         mkdirSync(this.homeOf(bot), { recursive: true });
+         writeFileSync(join(this.homeOf(bot), 'avatar.png'), bytes);
+         return { mascot, color, image: true };
+      }
+      if (given === undefined) return bot.picture;
+      return { mascot, color };
+   }
+
+   // Bots another app keeps on this computer, for "Import from another app": OpenClaw's workspaces and
+   // Hermes's home, under the person's home folder (FLOWIE_IMPORT_HOME in tests).
+   // VI: Bot của app khác trên máy này, cho "Import from another app": workspace của OpenClaw và
+   // VI: thư mục nhà của Hermes, trong thư mục nhà của người dùng (FLOWIE_IMPORT_HOME khi test).
+   importable() {
+      const found: { app: string; name: string; path: string }[] = [];
+      const nameIn = (folder: string, fallback: string) => {
+         for (const file of ['IDENTITY.md', 'SOUL.md']) {
+            try {
+               const text = readFileSync(join(folder, file), 'utf8');
+               const named = /^\s*(?:-\s*)?\**name\**\s*:\s*(.+)$/im.exec(text)?.[1] ?? /^#\s+(.+)$/m.exec(text)?.[1];
+               if (named?.trim()) return named.replace(/[*_`]/g, '').trim().slice(0, 60);
+            } catch {
+               // Not there. VI: Không có.
+            }
+         }
+         return fallback;
+      };
+      const looksLikeBot = (folder: string) =>
+         ['SOUL.md', 'IDENTITY.md', 'MEMORY.md', 'AGENTS.md'].some((file) => existsSync(join(folder, file))) ||
+         existsSync(join(folder, 'memories'));
+      const home = process.env.FLOWIE_IMPORT_HOME || homedir();
+      const claw = join(home, '.openclaw');
+      try {
+         for (const entry of readdirSync(claw, { withFileTypes: true })) {
+            if (!entry.isDirectory() || !/^workspace/.test(entry.name)) continue;
+            const folder = join(claw, entry.name);
+            if (looksLikeBot(folder)) found.push({ app: 'OpenClaw', name: nameIn(folder, entry.name.replace(/^workspace-?/, '') || 'OpenClaw'), path: folder });
+         }
+      } catch {
+         // No OpenClaw. VI: Không có OpenClaw.
+      }
+      const hermes = join(home, '.hermes');
+      if (looksLikeBot(hermes)) found.push({ app: 'Hermes', name: nameIn(hermes, 'Hermes'), path: hermes });
+      return found;
+   }
+
    // ---- What the owner does. VI: Những gì chủ bot làm.
 
-   async create(options: { name: string; agent?: ChatAgent; purpose?: string }) {
+   async create(options: {
+      name: string;
+      agent?: ChatAgent;
+      purpose?: string;
+      model?: string;
+      effort?: string;
+      permissionMode?: ChatPermissionMode;
+      project?: string;
+      picture?: unknown;
+      image?: string;
+      template?: string;
+      importFrom?: { app?: string; path?: string };
+   }) {
       const name = clip(options.name, 60);
+      if (this.store.bots.some((bot) => bot.name.toLowerCase() === name.toLowerCase())) {
+         throw new Problem(`Đã có bot tên ${name}.`, `You already have a bot named ${name}.`);
+      }
+      const template = options.template ? BOT_TEMPLATES.find(({ id }) => id === options.template) : undefined;
+      if (options.template && !template) throw new Problem('Không có template này.', 'There is no such template.');
+      const importPath = clip(options.importFrom?.path, 1000);
+      if (importPath && !(isAbsolute(importPath) && statSync(importPath, { throwIfNoEntry: false })?.isDirectory())) {
+         throw new Problem('Không thấy thư mục của bot cũ.', "The old bot's folder is not there.");
+      }
       if (!name) throw new Problem('Hãy đặt tên cho bot.', 'Give the bot a name.');
       const base =
          name
@@ -447,7 +559,11 @@ export class Bots {
          id: randomUUID(),
          name,
          folder,
-         agent: options.agent ?? 'claude',
+         agent: options.agent === 'codex' || options.agent === 'antigravity' ? options.agent : 'claude',
+         ...(clip(options.model, 80) ? { model: clip(options.model, 80) } : {}),
+         ...(clip(options.effort, 20) ? { effort: clip(options.effort, 20) } : {}),
+         ...(options.permissionMode && MODES_OF_BOT.has(options.permissionMode) ? { permissionMode: options.permissionMode } : {}),
+         ...(clip(options.project, 400) ? { project: clip(options.project, 400) } : {}),
          homeChatId: randomUUID(),
          chats: [],
          createdAt: Date.now(),
@@ -457,19 +573,38 @@ export class Bots {
          tidy: { on: true, at: '03:00', failures: 0 },
       };
       bot.chats.push({ chatId: bot.homeChatId, title: 'Home', kind: 'home', createdAt: bot.createdAt });
-      this.writeHome(bot, options.purpose);
+      bot.picture = this.pictureFrom(bot, options.picture ?? template ?? {}, options.image);
+      this.writeHome(bot, clip(options.purpose, 4000) || template?.identity);
       this.store.bots.push(bot);
+      // A template's schedules come turned off: what they work on is chosen in the first chat.
+      // VI: Lịch chạy của template được tạo ở trạng thái tắt: chúng làm việc trên gì được chọn trong chat đầu tiên.
+      for (const schedule of template?.schedules ?? []) {
+         this.createAutomation(bot.id, { name: schedule.name, prompt: schedule.prompt, schedule: schedule.schedule, enabled: false });
+      }
       this.save();
-      this.host.openChat(bot.homeChatId, BOT_PREFIX + bot.folder, bot.agent);
+      // The first turn already runs with the chosen model and effort. VI: Lượt đầu đã chạy với model và effort đã chọn.
+      await this.openChat(bot, bot.homeChatId);
+      const first = [
+         'Flowie: you were just created. Start your first-run setup.',
+         template ? `You come from the "${template.name.en}" template. What to do first: ${template.firstChat}` : '',
+         template?.schedules.length
+            ? `Your schedules (${template.schedules.map(({ name: one }) => one).join(', ')}) start turned off; turn them on with \`flowie automations edit <id> --enabled true\` once your owner has said what they cover.`
+            : '',
+         importPath
+            ? `Your owner brought you over from ${clip(options.importFrom?.app, 40) || 'another app'}. The old bot lives in ${importPath}. Read its identity, soul, notes about the owner and memory files there without changing them, then set yourself up: rewrite your SOUL.md and MEMORY.md from what you learned, and tell your owner what you brought over and what you left behind.`
+            : '',
+      ].filter(Boolean);
       await this.host.notify(
          bot.homeChatId,
          { kind: 'bot', id: randomUUID(), event: 'created', text: `${bot.name} was created.`, at: Date.now() },
-         'Flowie: you were just created. Start your first-run setup.'
+         first.join('\n\n')
       );
       return bot;
    }
 
-   update(botId: string, change: Partial<Pick<Bot, 'name' | 'agent' | 'permissionMode' | 'project' | 'itemsStaleDays'>> & {
+   update(botId: string, change: Partial<Pick<Bot, 'name' | 'agent' | 'permissionMode' | 'project' | 'itemsStaleDays' | 'model' | 'effort'>> & {
+      picture?: unknown;
+      image?: string;
       look?: Partial<Pick<Bot['look'], 'on' | 'every' | 'weekdaysOnly' | 'focus'>>;
       tidy?: Partial<Pick<Bot['tidy'], 'on' | 'at'>>;
    }) {
@@ -478,6 +613,9 @@ export class Bots {
       if (change.agent) bot.agent = change.agent;
       if (change.permissionMode !== undefined) bot.permissionMode = change.permissionMode || undefined;
       if (change.project !== undefined) bot.project = clip(change.project, 400) || undefined;
+      if (change.model !== undefined) bot.model = clip(change.model, 80) || undefined;
+      if (change.effort !== undefined) bot.effort = clip(change.effort, 20) || undefined;
+      if (change.picture !== undefined || change.image) bot.picture = this.pictureFrom(bot, change.picture ?? bot.picture ?? {}, change.image);
       if (change.itemsStaleDays !== undefined && [3, 5, 7, 14, 3650].includes(change.itemsStaleDays)) {
          bot.itemsStaleDays = change.itemsStaleDays;
       }
@@ -562,7 +700,7 @@ export class Bots {
          item.chatId && bot.chats.some(({ chatId: one, ended }) => one === item.chatId && !ended)
             ? item.chatId
             : bot.homeChatId;
-      this.host.openChat(chatId, BOT_PREFIX + bot.folder, bot.agent);
+      this.openChat(bot, chatId);
       await this.host.notify(
          chatId,
          { kind: 'bot', id: randomUUID(), event: 'answer', text: `Answered #${item.number}: ${words}`, at: Date.now() },
@@ -729,7 +867,7 @@ export class Bots {
          if (automation.runsIn === 'new') chat.kind = 'automation';
          run.chatId = chat.chatId;
          this.save();
-         this.host.openChat(chat.chatId, BOT_PREFIX + bot.folder, bot.agent);
+         this.openChat(bot, chat.chatId);
          const once =
             automation.schedule.kind === 'once'
                ? `\n\n[Flowie: it is ${new Date().toISOString()}, the time you were asked to act at. This is the only run.]`
@@ -797,7 +935,7 @@ export class Bots {
 
    private async look(bot: Bot, chat: BotChat) {
       try {
-         this.host.openChat(chat.chatId, BOT_PREFIX + bot.folder, bot.agent);
+         this.openChat(bot, chat.chatId);
          await this.host.notify(
             chat.chatId,
             { kind: 'bot', id: randomUUID(), event: 'look', text: 'Look around', at: Date.now() },
@@ -878,7 +1016,7 @@ export class Bots {
       const checkedAt = Date.now();
       try {
          const before = this.readHome(bot, 'MEMORY.md') || MEMORY_HEADER;
-         this.host.openChat(chat.chatId, BOT_PREFIX + bot.folder, bot.agent);
+         this.openChat(bot, chat.chatId);
          await this.host.notify(
             chat.chatId,
             { kind: 'bot', id: randomUUID(), event: 'tidy', text: 'Tidy memory', at: Date.now() },
@@ -985,7 +1123,7 @@ export class Bots {
          if (item.botId !== bot.id || item.status !== 'waiting' || now - item.updatedAt < WAITING_CHECK_MS) continue;
          item.updatedAt = now;
          this.save();
-         this.host.openChat(bot.homeChatId, BOT_PREFIX + bot.folder, bot.agent);
+         this.openChat(bot, bot.homeChatId);
          await this.host
             .notify(
                bot.homeChatId,

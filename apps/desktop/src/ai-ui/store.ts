@@ -5,6 +5,7 @@
 // VI: theo worktree cùng cây chia khung, trạng thái agent theo khung, và những gì màn hình đang hiện. Phần tab
 // VI: được lưu thành phiên và có lại sau khi mở lại app.
 import { create } from 'zustand';
+import type { NewBotState } from './NewBot';
 import type {
    AgentId,
    AgentInfo,
@@ -56,7 +57,7 @@ type State = WorkspaceSession & {
    // VI: Bot đang hiện, chat đang mở của nó, hộp thoại Bot mới, và tin nhắn chờ sẵn trong ô nhập của chat.
    botId?: string;
    botChatId?: string;
-   newBotOpen?: boolean;
+   newBot?: NewBotState;
    drafts: Record<string, string>;
    // What the pane last read about each worktree's pull request. VI: Những gì pane đọc gần nhất về pull request của mỗi worktree.
    pullRequests: Record<string, PullRequestView>;

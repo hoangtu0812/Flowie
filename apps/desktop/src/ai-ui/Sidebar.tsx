@@ -32,6 +32,7 @@ import { needsYou, useInbox } from './inbox';
 import { refresh, selectWorktree, setListing, showProblem, useApp, useSay } from './store';
 import { cleanTitle } from './TerminalPane';
 import { BotTile } from './BotPage';
+import { NewBotMenu } from './NewBot';
 import { CheckGlyph, checksSummary } from './RightPanels';
 import { showBot, useBots } from './bot-store';
 import {
@@ -194,13 +195,19 @@ function Bots() {
    const bots = useBots((state) => state.bots);
    const view = useApp((state) => state.view);
    const shown = useApp((state) => state.botId);
+   const [menu, setMenu] = useState(false);
    return (
       <div className="px-2" data-bots>
          <div className="mt-2.5 flex h-7 items-center pl-2.5 text-xs text-muted-foreground">
             <span className="flex-1">Bots</span>
-            <IconButton label={say({ vi: 'Bot mới', en: 'New bot' })} onClick={() => useApp.setState({ newBotOpen: true })}>
-               <Plus />
-            </IconButton>
+            <span className="relative">
+               <IconButton label={say({ vi: 'Bot hoặc nhóm mới', en: 'New bot or group' })} onClick={() => setMenu(true)}>
+                  <Plus />
+               </IconButton>
+               <Popover open={menu} onClose={() => setMenu(false)} className="top-7 left-0 w-auto">
+                  <NewBotMenu onClose={() => setMenu(false)} />
+               </Popover>
+            </span>
          </div>
          {bots.map((bot) => {
             const line = [
@@ -220,7 +227,7 @@ function Bots() {
                      view === 'bot' && shown === bot.id ? 'bg-foreground/9' : 'hover:bg-foreground/6'
                   )}
                >
-                  <BotTile name={bot.name} size="size-5" />
+                  <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-5" />
                   <span className="flex min-w-0 flex-1 flex-col">
                      <span className="flex items-center gap-2">
                         <span className="min-w-0 flex-1 truncate font-medium">{bot.name}</span>

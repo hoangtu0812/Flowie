@@ -324,6 +324,9 @@ export type PaneMobile = ReturnType<typeof mobileOf>;
 export const BOT_METHODS = new Set([
    'bots.list',
    'bots.create',
+   'bots.models',
+   'bots.templates',
+   'bots.importable',
    'bots.update',
    'bots.remove',
    'bots.newChat',

@@ -303,6 +303,11 @@ export function answerPane(
    handle('chat:fork', (chatId) => chats.forkCommand(text(chatId, 64)));
    // Phones: the daemon pairs them; the pane only asks. VI: Điện thoại: daemon ghép đôi; pane chỉ hỏi.
    handle('bots:call', (method, ...args) => bots.call(text(method, 64), args));
+   // "Import from another app": the old bot's folder, chosen by the person. VI: "Import from another app": thư mục bot cũ do người dùng chọn.
+   handle('bots:pick-folder', async () => {
+      const { filePaths } = await dialog.showOpenDialog(window(), { properties: ['openDirectory'] });
+      return filePaths[0];
+   });
    handle('mobile:status', () => mobile.status());
    handle('mobile:enable', (on) => mobile.enable(on === true));
    handle('mobile:offer', (tailscale) => mobile.offer(tailscale === true ? true : tailscale === false ? false : undefined));

@@ -26,9 +26,11 @@ import type {
    SourceStatus,
    PullRequestView,
    AgentStatus,
+   ChatModel,
 } from '../ai/types';
 
 import type { AutomationRun, AutomationView, Bot, BotChat, BotView } from '../ai/bot-types';
+import type { BotTemplate } from '../ai/bot-templates';
 
 export type Failure = { vi?: string; en?: string; detail?: string };
 
@@ -46,6 +48,21 @@ async function call<T>(channel: string, ...values: unknown[]): Promise<T> {
    if (error) throw new RequestFailed(error);
    return value as T;
 }
+
+// What the New bot dialog sends. VI: Những gì hộp thoại New bot gửi đi.
+export type NewBotOptions = {
+   name: string;
+   agent?: AgentId;
+   purpose?: string;
+   model?: string;
+   effort?: string;
+   permissionMode?: ChatPermissionMode;
+   project?: string;
+   picture?: { mascot: number; color: string };
+   image?: string;
+   template?: string;
+   importFrom?: { app: string; path: string };
+};
 
 export const api = {
    repos: {
@@ -81,8 +98,12 @@ export const api = {
    // Bots and their automations, run by the daemon. VI: Bot và automation của chúng, do daemon chạy.
    bots: {
       list: () => call<BotView[]>('bots:call', 'bots.list'),
-      create: (options: { name: string; agent?: AgentId; purpose?: string }) =>
-         call<Bot>('bots:call', 'bots.create', options),
+      create: (options: NewBotOptions) => call<Bot>('bots:call', 'bots.create', options),
+      models: () =>
+         call<{ agent: AgentId; models: ChatModel[]; effort: string }[]>('bots:call', 'bots.models'),
+      templates: () => call<BotTemplate[]>('bots:call', 'bots.templates'),
+      importable: () => call<{ app: string; name: string; path: string }[]>('bots:call', 'bots.importable'),
+      pickFolder: () => call<string | undefined>('bots:pick-folder'),
       update: (botId: string, change: Record<string, unknown>) =>
          call<Bot>('bots:call', 'bots.update', botId, change),
       remove: (botId: string) => call<void>('bots:call', 'bots.remove', botId),

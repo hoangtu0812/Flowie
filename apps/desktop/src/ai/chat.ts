@@ -11,6 +11,7 @@
 import { writeWhole } from './whole-file';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { CLAUDE_MODELS, ClaudeEngine } from './chat-claude';
 import { AntigravityEngine } from './chat-antigravity';
@@ -278,6 +279,23 @@ export class Chats {
          settle: (id, state, answer) => this.settle(chat, id, state, answer),
          say: (text) => void this.message(chat.state.chatId, text),
       };
+   }
+
+   // Every agent's models, for choosing one before any chat exists (the New bot dialog). Codex is asked
+   // once, in the home folder, when nothing has asked it yet.
+   // VI: Model của mọi agent, để chọn trước khi có chat nào (hộp thoại New bot). Codex được hỏi một lần, trong thư mục
+   // VI: nhà, nếu chưa ai hỏi.
+   async models() {
+      if (!this.askedCodex) {
+         this.askedCodex = true;
+         const models = await Promise.race([
+            listCodexModels(homedir()).catch(() => []),
+            new Promise<ChatModel[]>((resolve) => setTimeout(() => resolve([]), 8000)),
+         ]);
+         if (models.length > 1) known.set('codex', models);
+         else this.askedCodex = false;
+      }
+      return CHAT_AGENTS.map((agent) => ({ agent, models: known.get(agent) ?? [], effort: DEFAULT_EFFORT[agent] }));
    }
 
    // "Continue in chat": a session that ran in a terminal becomes this chat's, started, so the first

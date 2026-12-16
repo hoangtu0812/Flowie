@@ -18,13 +18,18 @@ import {
 import { useEffect, useState } from 'react';
 import type { BotView, LookEvery } from '../ai/bot-types';
 import type { AgentId, ChatPermissionMode, Tab } from '../ai/types';
+import { BotPictureView } from './mascots';
+import type { BotPicture } from '../ai/bot-types';
 import { api } from './api';
 import { refreshBots, showBot, tileOf, useBots } from './bot-store';
 import { ChatPane } from './chat/ChatPane';
 import { AGENT_NAMES, showProblem, useApp, useSay } from './store';
 import { Button, cn, Dialog, IconButton, MenuItem, Popover, shortTimeAgo } from './ui';
 
-export function BotTile({ name, size = 'size-5' }: { name: string; size?: string }) {
+// A bot's picture, or the first letter of its name on a color when it has none (older bots).
+// VI: Ảnh của bot, hoặc chữ cái đầu của tên trên nền màu khi bot chưa có ảnh (bot cũ).
+export function BotTile({ name, size = 'size-5', picture, url }: { name: string; size?: string; picture?: BotPicture; url?: string }) {
+   if (picture || url) return <BotPictureView picture={picture} url={url} label={name} className={size} />;
    return (
       <span
          className={cn(
@@ -86,7 +91,7 @@ export function BotPage() {
                         className="flex items-center gap-1.5"
                         onClick={() => useApp.setState({ botChatId: chat.chatId })}
                      >
-                        {chat.kind === 'home' ? <BotTile name={bot.name} size="size-4" /> : chat.kind === 'automation' ? <CalendarClock className="size-3.5" /> : null}
+                        {chat.kind === 'home' ? <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-4" /> : chat.kind === 'automation' ? <CalendarClock className="size-3.5" /> : null}
                         <span className="max-w-[160px] truncate">{chat.title}</span>
                      </button>
                      {chat.kind !== 'home' && (
@@ -159,7 +164,7 @@ function BotHome({ bot, onSettings }: { bot: BotView; onSettings: () => void }) 
    return (
       <aside className="flex w-[300px] shrink-0 flex-col overflow-y-auto border-l border-border px-3 py-2" data-bot-home>
          <div className="flex items-center gap-2">
-            <BotTile name={bot.name} size="size-6" />
+            <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-6" />
             <b className="min-w-0 flex-1 truncate">{bot.name}</b>
             <IconButton label="Settings" onClick={onSettings}>
                <Gear />
@@ -388,7 +393,7 @@ function BotSettings({ bot, open, onClose }: { bot: BotView; open: boolean; onCl
    return (
       <Dialog open={open} onClose={onClose} width="w-[560px]">
          <div className="flex items-center gap-2">
-            <BotTile name={bot.name} size="size-6" />
+            <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-6" />
             <h2 className="m-0 flex-1 text-lg font-semibold">{bot.name}</h2>
             <IconButton label={say({ vi: 'Đóng', en: 'Close' })} onClick={onClose}>
                <X />
@@ -504,74 +509,6 @@ function BotSettings({ bot, open, onClose }: { bot: BotView; open: boolean; onCl
                   ))}
                </div>
             )}
-         </div>
-      </Dialog>
-   );
-}
-
-// "New bot", after prototype v3's "+" beside Bots. VI: "Bot mới", theo nút "+" cạnh Bots của prototype v3.
-export function NewBotDialog() {
-   const say = useSay();
-   const open = useApp((state) => !!state.newBotOpen);
-   const [name, setName] = useState('');
-   const [agent, setAgent] = useState<AgentId>('claude');
-   const [purpose, setPurpose] = useState('');
-   const [busy, setBusy] = useState(false);
-   const close = () => useApp.setState({ newBotOpen: false });
-   useEffect(() => {
-      if (open) {
-         setName('');
-         setPurpose('');
-      }
-   }, [open]);
-   const create = () => {
-      if (!name.trim() || busy) return;
-      setBusy(true);
-      void api.bots
-         .create({ name, agent, purpose })
-         .then((bot) => {
-            close();
-            useBots.setState((state) => ({ bots: state.bots }));
-            refreshBots();
-            setTimeout(() => showBot(bot.id, bot.homeChatId), 350);
-         }, showProblem)
-         .finally(() => setBusy(false));
-   };
-   return (
-      <Dialog open={open} onClose={close}>
-         <h2 className="m-0 text-lg font-semibold">{say({ vi: 'Bot mới', en: 'New bot' })}</h2>
-         <p className="m-0 text-[13px] text-muted-foreground">
-            {say({
-               vi: 'Bot có Home Chat riêng, nhớ những gì bạn dặn, theo dõi việc cho bạn và chạy việc theo lịch.',
-               en: 'A bot has its own Home Chat, remembers what you tell it, tracks work for you and runs work on a schedule.',
-            })}
-         </p>
-         <input
-            autoFocus
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            onKeyDown={(event) => event.key === 'Enter' && create()}
-            placeholder={say({ vi: 'Tên, ví dụ Nunu', en: 'Name, e.g. Nunu' })}
-            className={cn(field, 'h-9')}
-         />
-         <select className={field} value={agent} onChange={(event) => setAgent(event.target.value as AgentId)}>
-            {(['claude', 'codex', 'antigravity'] as const).map((one) => (
-               <option key={one} value={one}>
-                  {AGENT_NAMES[one]}
-               </option>
-            ))}
-         </select>
-         <textarea
-            value={purpose}
-            onChange={(event) => setPurpose(event.target.value)}
-            placeholder={say({ vi: 'Bot dùng để làm gì (không bắt buộc)', en: 'What the bot is for (optional)' })}
-            className="min-h-20 rounded-md border border-border bg-transparent p-2 text-[13px]"
-         />
-         <div className="flex justify-end gap-2">
-            <Button onClick={close}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
-            <Button primary disabled={!name.trim() || busy} onClick={create}>
-               {say({ vi: 'Tạo bot', en: 'Create bot' })}
-            </Button>
          </div>
       </Dialog>
    );

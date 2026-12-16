@@ -114,13 +114,19 @@ export function Popover({
       const away = (event: MouseEvent) => {
          if (!box.current?.contains(event.target as Node)) onClose();
       };
-      const escape = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
+      // Escape closes the popover only, not the dialog it sits in: it is heard first and goes no further.
+      // VI: Escape chỉ đóng popover, không đóng hộp thoại chứa nó: popover nghe trước và chặn lại.
+      const escape = (event: KeyboardEvent) => {
+         if (event.key !== 'Escape') return;
+         event.stopImmediatePropagation();
+         onClose();
+      };
       const timer = setTimeout(() => addEventListener('mousedown', away));
-      addEventListener('keydown', escape);
+      addEventListener('keydown', escape, true);
       return () => {
          clearTimeout(timer);
          removeEventListener('mousedown', away);
-         removeEventListener('keydown', escape);
+         removeEventListener('keydown', escape, true);
       };
    }, [open, onClose]);
    if (!open) return null;
@@ -170,11 +176,14 @@ export function Dialog({
    onClose,
    children,
    width = 'w-[540px]',
+   bare = false,
 }: {
    open: boolean;
    onClose: () => void;
    children: ReactNode;
    width?: string;
+   // Without padding, for a dialog that draws its own parts. VI: Không padding, cho hộp thoại tự vẽ các phần của nó.
+   bare?: boolean;
 }) {
    useEffect(() => {
       if (!open) return;
@@ -191,7 +200,9 @@ export function Dialog({
          <div
             role="dialog"
             className={cn(
-               'flex max-h-[90vh] flex-col gap-4 overflow-auto rounded-xl border border-border bg-card p-6 shadow-floating',
+               'flex max-h-[90vh] flex-col rounded-xl border border-border bg-card shadow-floating',
+               // A bare dialog lets its pickers float outside it, as Orca's do. VI: Hộp thoại bare cho bộ chọn nổi ra ngoài, như của Orca.
+               bare ? 'overflow-visible p-0' : 'gap-4 overflow-auto p-6',
                width
             )}
          >
