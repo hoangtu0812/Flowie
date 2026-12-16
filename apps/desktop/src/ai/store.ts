@@ -25,6 +25,7 @@ export const defaultSettings = (): Settings => ({
    branchPrefix: 'git-username',
    branchPrefixCustom: '',
    defaultAgent: 'claude',
+   usage: { claude: true, codex: true, show: 'used' },
 });
 
 const empty = (): PersistedState => ({

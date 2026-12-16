@@ -6,6 +6,7 @@ import { ipcRenderer } from 'electron';
 import type {
    AgentAccount,
    AgentId,
+   ProviderUsage,
    AgentInfo,
    ChatAnswer,
    ChatEffort,
@@ -68,6 +69,12 @@ export const api = {
    session: {
       get: () => call<WorkspaceSession>('session:get'),
       set: (session: WorkspaceSession) => ipcRenderer.send('session:set', session),
+   },
+   usage: {
+      get: () => call<ProviderUsage[]>('usage:get'),
+      refresh: () => call<ProviderUsage[]>('usage:refresh'),
+      onChange: (listen: (usage: ProviderUsage[]) => void) =>
+         ipcRenderer.on('ai:usage', (_event, usage) => listen(usage)),
    },
    settings: {
       get: () => call<Settings>('settings:get'),

@@ -15,6 +15,7 @@ import type {
    RepoListing,
    Tab,
    TabGroup,
+   ProviderUsage,
    Settings,
    WorkspaceSession,
 } from '../ai/types';
@@ -36,6 +37,7 @@ type State = WorkspaceSession & {
    listings: RepoListing[];
    agents: AgentInfo[];
    settings?: Settings;
+   usage: ProviderUsage[];
    agentStatus: Record<string, AgentStatus>;
    view: View;
    lang: 'vi' | 'en';
@@ -59,6 +61,7 @@ export const useApp = create<State>(() => ({
    listings: [],
    agents: [],
    agentStatus: {},
+   usage: [],
    view: 'workspace',
    lang: 'vi',
    dark: matchMedia('(prefers-color-scheme: dark)').matches,
@@ -96,6 +99,11 @@ export async function load() {
    set({ loaded: true });
    void api.agents.detect().then((agents) => set({ agents }), showProblem);
    void api.settings.get().then((settings) => set({ settings }), showProblem);
+   api.usage.onChange((usage) => set({ usage }));
+   void api.usage.get().then(
+      (usage) => set({ usage }),
+      () => {}
+   );
    // Sent whenever the tab part changes, as Orca's session patch; the main process writes it a little
    // later, and at once on quit.
    // VI: Gửi mỗi khi phần tab đổi, như session patch của Orca; tiến trình chính ghi xuống chậm một chút, và
@@ -116,6 +124,14 @@ export async function load() {
 }
 
 // The agent Create worktree and the New menu offer first. VI: Agent mà Create worktree và menu Mới đưa ra trước.
+// Changes which agents' usage shows and how. VI: Đổi usage của agent nào được hiện và hiện thế nào.
+export async function setUsageSettings(change: Partial<Settings['usage']>) {
+   const before = get().settings?.usage ?? { claude: true, codex: true, show: 'used' as const };
+   const usage = { ...before, ...change };
+   set((state) => ({ settings: state.settings && { ...state.settings, usage } }));
+   await api.settings.set({ usage });
+}
+
 export async function setDefaultAgent(agent: AgentId) {
    await api.settings.set({ defaultAgent: agent });
    set((state) => ({ settings: state.settings && { ...state.settings, defaultAgent: agent } }));
