@@ -21,6 +21,7 @@ import { ActivityPage } from './Activity';
 import { api } from './api';
 import { CreateWorktree } from './CreateWorktree';
 import { Checks, Explorer, SourceControl } from './RightPanels';
+import { SessionHistory } from './SessionHistory';
 import { MobileDialog } from './MobileDialog';
 import { AutomationsPage } from './AutomationsPage';
 import { BotPage } from './BotPage';
@@ -202,14 +203,7 @@ function RightSidebar({ worktreeId }: { worktreeId: string }) {
          )}
          {panel === 'files' && <Explorer worktreeId={worktreeId} />}
          {panel === 'checks' && <Checks worktreeId={worktreeId} />}
-         {panel === 'agents' && (
-            <p className="m-0 p-3.5 text-[12.5px] text-muted-foreground">
-               {say({
-                       vi: 'Lịch sử phiên agent có ở bước chat (DTD-1674).',
-                       en: 'Agent session history comes with chat (DTD-1674).',
-                    })}
-            </p>
-         )}
+         {panel === 'agents' && <SessionHistory worktreeId={worktreeId} />}
       </aside>
    );
 }

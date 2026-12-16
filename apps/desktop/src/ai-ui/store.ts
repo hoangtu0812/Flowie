@@ -52,6 +52,7 @@ type State = WorkspaceSession & {
    problem?: Failure;
    // How the sidebar lists worktrees, kept on this computer. VI: Cách sidebar liệt kê worktree, lưu trên máy này.
    listing: { sort: 'default' | 'recent' | 'name'; hideMain: boolean };
+   chatView: ChatLook;
    host?: string;
    // The bot shown, its open chat, the New bot dialog, and messages waiting in a chat's box.
    // VI: Bot đang hiện, chat đang mở của nó, hộp thoại Bot mới, và tin nhắn chờ sẵn trong ô nhập của chat.
@@ -62,6 +63,36 @@ type State = WorkspaceSession & {
    // What the pane last read about each worktree's pull request. VI: Những gì pane đọc gần nhất về pull request của mỗi worktree.
    pullRequests: Record<string, PullRequestView>;
 };
+
+// The chat's text size and width, after Orca's chat display settings; kept on this computer.
+// VI: Cỡ chữ và độ rộng của chat, theo cài đặt hiển thị chat của Orca; lưu trên máy này.
+export type ChatLook = { size: number; width: 'comfortable' | 'wide' | 'full' };
+export const CHAT_SIZE = { least: 11, most: 18, normal: 14 };
+export const CHAT_WIDTHS: Record<ChatLook['width'], string> = { comfortable: '720px', wide: '960px', full: '100%' };
+const CHAT_VIEW_KEY = 'flowie.chat.view';
+function readChatView(): ChatLook {
+   try {
+      const saved = JSON.parse(localStorage.getItem(CHAT_VIEW_KEY) ?? '{}') as Partial<ChatLook>;
+      const size = Number(saved.size);
+      return {
+         size: size >= CHAT_SIZE.least && size <= CHAT_SIZE.most ? size : CHAT_SIZE.normal,
+         width: saved.width === 'wide' || saved.width === 'full' ? saved.width : 'comfortable',
+      };
+   } catch {
+      return { size: CHAT_SIZE.normal, width: 'comfortable' };
+   }
+}
+export function setChatView(change: Partial<ChatLook>) {
+   const before = useApp.getState().chatView;
+   const size = Math.min(CHAT_SIZE.most, Math.max(CHAT_SIZE.least, change.size ?? before.size));
+   const chatView = { ...before, ...change, size };
+   useApp.setState({ chatView });
+   try {
+      localStorage.setItem(CHAT_VIEW_KEY, JSON.stringify(chatView));
+   } catch {
+      // A private window keeps it for this run only. VI: Cửa sổ riêng tư chỉ giữ trong lần chạy này.
+   }
+}
 
 const LISTING_KEY = 'flowie.sidebar.listing';
 function readListing(): State['listing'] {
@@ -102,6 +133,7 @@ export const useApp = create<State>(() => ({
    drafts: {},
    pullRequests: {},
    listing: readListing(),
+   chatView: readChatView(),
    lang: 'vi',
    dark: matchMedia('(prefers-color-scheme: dark)').matches,
    sidebarOpen: true,

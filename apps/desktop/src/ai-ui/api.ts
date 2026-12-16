@@ -31,6 +31,7 @@ import type {
 
 import type { AutomationRun, AutomationView, Bot, BotChat, BotView } from '../ai/bot-types';
 import type { BotTemplate } from '../ai/bot-templates';
+import type { HistorySession } from '../ai/session-history';
 
 export type Failure = { vi?: string; en?: string; detail?: string };
 
@@ -94,6 +95,13 @@ export const api = {
    session: {
       get: () => call<WorkspaceSession>('session:get'),
       set: (session: WorkspaceSession) => ipcRenderer.send('session:set', session),
+   },
+   // Agent session history (session-history.ts). VI: Lịch sử phiên agent (session-history.ts).
+   history: {
+      list: () => call<(HistorySession & { search: string })[]>('history:list'),
+      adopt: (key: string, chatId: string, worktreeId: string, agent: AgentId) =>
+         call<void>('history:adopt', key, chatId, worktreeId, agent),
+      openLog: (key: string) => call<void>('history:open-log', key),
    },
    // Bots and their automations, run by the daemon. VI: Bot và automation của chúng, do daemon chạy.
    bots: {

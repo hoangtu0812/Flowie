@@ -302,7 +302,7 @@ export class Chats {
    // message resumes it; what was said comes along when it is known. An existing chat is never written over.
    // VI: "Continue in chat": phiên đã chạy trong terminal trở thành phiên của chat này, coi như đã bắt đầu, nên tin
    // VI: nhắn đầu tiên resume nó; những gì đã nói được mang theo khi biết. Chat đã có thì không bao giờ bị ghi đè.
-   adopt(chatId: string, worktreeId: string, agent: ChatAgent, sessionId: string, records: ChatRecord[]) {
+   adopt(chatId: string, worktreeId: string, agent: ChatAgent, sessionId: string | undefined, records: ChatRecord[], note = 'Continued from the terminal.') {
       const file = this.file(chatId);
       if (this.all.has(chatId) || existsSync(file)) {
          throw new Problem('Cuộc chat này đã có.', 'This chat already exists.');
@@ -314,12 +314,12 @@ export class Chats {
          model: 'default',
          permissionMode: 'default',
          effort: DEFAULT_EFFORT[agent],
+         // Without a session the conversation so far goes to the agent with the first message (a hand-off).
+         // VI: Không có phiên thì cuộc trò chuyện tới giờ được gửi cho agent cùng tin nhắn đầu tiên (hand-off).
          sessionId,
-         started: true,
-         records: [
-            ...records,
-            { kind: 'notice', id: randomUUID(), text: 'Continued from the terminal.', tone: 'info' },
-         ],
+         started: !!sessionId,
+         carry: !sessionId,
+         records: [...records, { kind: 'notice', id: randomUUID(), text: note, tone: 'info' }],
       };
       writeWhole(file, JSON.stringify(saved));
       return this.open(chatId, worktreeId, agent);
