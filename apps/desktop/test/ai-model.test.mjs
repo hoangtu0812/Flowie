@@ -14,7 +14,9 @@ const {
 } = require('../dist/ai/naming.js');
 const { parseWorktrees } = require('../dist/ai/git.js');
 const { Store } = require('../dist/ai/store.js');
-const { programInShim } = require('../dist/ai/claude-path.js');
+const { programInShim } = require('../dist/ai/agent-path.js');
+const { carryOver, HANDOFF_START, HANDOFF_END } = require('../dist/ai/handoff.js');
+const { diffCounts } = require('../dist/ai/diff.js');
 
 test('worktree names keep Vietnamese letters and lose what git or Windows refuse', () => {
    assert.equal(sanitizeWorktreeName('Sửa lỗi đăng nhập'), 'Sửa-lỗi-đăng-nhập');
@@ -95,4 +97,44 @@ test('the claude.cmd shim npm installs on Windows names the program to run', () 
       'C:/npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe'
    );
    assert.equal(programInShim('C:/npm', '@echo off'), undefined);
+});
+
+test('the context carried to a new agent keeps the key messages within Orca budgets', () => {
+   const records = [
+      { kind: 'user', id: 'u1', text: 'first request', at: 1 },
+      ...Array.from({ length: 40 }, (_, index) => [
+         { kind: 'user', id: `m${index}`, text: `middle ${index} ${'x'.repeat(2000)}`, at: 2 },
+         { kind: 'text', id: `t${index}`, text: `reply ${index}` },
+      ]).flat(),
+      {
+         kind: 'tool',
+         id: 'k',
+         name: 'Bash',
+         input: { command: 'y'.repeat(5000) },
+         result: 'z'.repeat(9000),
+      },
+      { kind: 'user', id: 'u2', text: 'latest request', at: 3 },
+      { kind: 'text', id: 't2', text: 'latest answer' },
+   ];
+   const text = carryOver(records, 'go on');
+   assert.ok(text.startsWith(HANDOFF_START));
+   assert.ok(text.endsWith(`${HANDOFF_END}\n\ngo on`));
+   for (const kept of [
+      '[user] first request',
+      '[user] latest request',
+      '[assistant] latest answer',
+   ]) {
+      assert.ok(text.includes(kept), kept);
+   }
+   assert.ok(text.includes('omitted'));
+   assert.ok(text.length < 37_000 + 1000);
+   // Kept in the order it happened. VI: Giữ đúng thứ tự đã diễn ra.
+   assert.ok(text.indexOf('first request') < text.indexOf('latest request'));
+});
+
+test('a unified diff counts its added and removed lines', () => {
+   assert.deepEqual(diffCounts('--- a/x\n+++ b/x\n@@ -1 +1,2 @@\n-old\n+new\n+more\n'), {
+      added: 2,
+      removed: 1,
+   });
 });

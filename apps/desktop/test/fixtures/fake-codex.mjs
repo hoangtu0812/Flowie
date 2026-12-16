@@ -1,0 +1,221 @@
+// A stand-in for `codex` in tests. `codex app-server` speaks the app-server's JSON-RPC, one message
+// per line: it opens threads, streams each turn's items and asks before running a command or changing
+// a file. What a turn does depends on the request: "run" asks to run a command, "edit" asks to write
+// notes.md, "plan" writes a plan in plan mode, "slow" streams for a while and can be interrupted;
+// anything else is echoed with the settings the turn ran with. `codex fork <id>` prints the id.
+// VI: Bản giả của `codex` cho test. `codex app-server` nói JSON-RPC của app-server, mỗi dòng một tin: mở
+// VI: thread, gửi dần các item của từng lượt và hỏi trước khi chạy lệnh hay sửa file. Lượt làm gì tuỳ yêu
+// VI: cầu: "run" xin chạy lệnh, "edit" xin ghi notes.md, "plan" viết kế hoạch trong chế độ Plan, "slow" gửi
+// VI: chữ một lúc và có thể bị dừng; còn lại được lặp lại kèm thiết lập của lượt. `codex fork <id>` in id.
+import { randomUUID } from 'node:crypto';
+import { appendFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+
+const [command, ...rest] = process.argv.slice(2);
+if (command === 'fork') {
+   console.log(`forked ${rest[0]}`);
+   process.exit(0);
+}
+if (command !== 'app-server') {
+   console.log('codex-cli 0.0.0-fake');
+   process.exit(0);
+}
+
+const log = (entry) => {
+   if (process.env.FAKE_CODEX_LOG)
+      appendFileSync(process.env.FAKE_CODEX_LOG, `${JSON.stringify(entry)}\n`);
+};
+const write = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const MODELS = [
+   { id: 'gpt-fake', model: 'gpt-fake', displayName: 'GPT Fake', isDefault: true },
+   { id: 'gpt-mini', model: 'gpt-mini', displayName: 'GPT Mini', isDefault: false },
+].map((model) => ({
+   ...model,
+   description: '',
+   hidden: false,
+   supportedReasoningEfforts: ['low', 'medium', 'high'].map((reasoningEffort) => ({
+      reasoningEffort,
+      description: '',
+   })),
+   defaultReasoningEffort: 'medium',
+}));
+
+const threads = new Map();
+const answers = new Map();
+let nextRequest = 1;
+let cwd = process.cwd();
+
+// A request to Flowie, answered later through its id. VI: Yêu cầu gửi Flowie, được trả lời sau qua id.
+function ask(method, params) {
+   const id = `srv-${nextRequest++}`;
+   write({ id, method, params });
+   return new Promise((resolve) => answers.set(id, resolve));
+}
+
+async function turn(thread, turnId, params) {
+   const text = params.input.map((part) => part.text ?? '').join('\n');
+   const last = text.split('\n\n').at(-1);
+   const base = { threadId: thread.id, turnId };
+   const emit = (method, extra) => write({ method, params: { ...base, ...extra } });
+   const say = async (words, delay = 0) => {
+      const id = randomUUID();
+      emit('item/started', {
+         item: { type: 'agentMessage', id, text: '' },
+         startedAtMs: Date.now(),
+      });
+      for (const word of words.split(' ')) {
+         if (thread.interrupted) break;
+         emit('item/agentMessage/delta', { itemId: id, delta: `${word} ` });
+         if (delay) await sleep(delay);
+      }
+      emit('item/completed', {
+         item: { type: 'agentMessage', id, text: thread.interrupted ? '' : words },
+         completedAtMs: Date.now(),
+      });
+   };
+   const end = (status = thread.interrupted ? 'interrupted' : 'completed') =>
+      write({
+         method: 'turn/completed',
+         params: {
+            threadId: thread.id,
+            turn: { id: turnId, status, error: null, durationMs: 1200, items: [] },
+         },
+      });
+
+   emit('turn/started', { turn: { id: turnId, status: 'inProgress', items: [] } });
+   const model = params.model ?? params.collaborationMode?.settings?.model ?? 'gpt-fake';
+   const collab = params.collaborationMode?.mode ?? 'none';
+
+   if (/\brun\b/.test(last)) {
+      const item = {
+         type: 'commandExecution',
+         id: 'cmd-1',
+         command: 'npm test',
+         cwd,
+         status: 'inProgress',
+         aggregatedOutput: null,
+         exitCode: null,
+      };
+      emit('item/started', { item, startedAtMs: Date.now() });
+      const { decision } = await ask('item/commandExecution/requestApproval', {
+         ...base,
+         itemId: 'cmd-1',
+         command: 'npm test',
+         cwd,
+         reason: 'Runs the test suite',
+      });
+      log({ approval: 'command', decision });
+      if (decision === 'accept' || decision === 'acceptForSession') {
+         emit('item/commandExecution/outputDelta', { itemId: 'cmd-1', delta: '1 passing\n' });
+         emit('item/completed', {
+            item: { ...item, status: 'completed', aggregatedOutput: '1 passing\n', exitCode: 0 },
+         });
+         await say('Tests passed.');
+      } else {
+         emit('item/completed', { item: { ...item, status: 'declined' } });
+         if (decision === 'cancel') return end('interrupted');
+         await say('Not run.');
+      }
+      return end();
+   }
+
+   if (/\bedit\b/.test(last)) {
+      const changes = [
+         { path: join(cwd, 'notes.md'), kind: { type: 'add' }, diff: '+notes from codex\n' },
+      ];
+      const item = { type: 'fileChange', id: 'patch-1', changes, status: 'inProgress' };
+      emit('item/started', { item, startedAtMs: Date.now() });
+      const { decision } = await ask('item/fileChange/requestApproval', {
+         ...base,
+         itemId: 'patch-1',
+      });
+      log({ approval: 'file', decision });
+      if (decision === 'accept' || decision === 'acceptForSession') {
+         writeFileSync(join(cwd, 'notes.md'), 'notes from codex\n');
+         emit('item/completed', { item: { ...item, status: 'completed' } });
+         await say('Edited.');
+      } else {
+         emit('item/completed', { item: { ...item, status: 'declined' } });
+         await say('Not edited.');
+      }
+      return end();
+   }
+
+   if (/\bplan\b/.test(last) && collab === 'plan') {
+      emit('turn/plan/updated', {
+         explanation: null,
+         plan: [
+            { step: 'Read the code', status: 'completed' },
+            { step: 'Fix the bug', status: 'pending' },
+         ],
+      });
+      const plan = '1. Read the code\n2. Fix the bug';
+      emit('item/started', { item: { type: 'plan', id: 'plan-1', text: '' } });
+      emit('item/plan/delta', { itemId: 'plan-1', delta: plan });
+      emit('item/completed', { item: { type: 'plan', id: 'plan-1', text: plan } });
+      return end();
+   }
+
+   if (/\bslow\b/.test(last)) {
+      const words = Array.from({ length: 60 }, (_, index) => `word${index}`).join(' ');
+      await say(words, 150);
+      return end();
+   }
+
+   const carried = text.includes('[Conversation context carried over') ? ' | carried' : '';
+   const knew = text.includes('Echo: hello claude') ? ' | knew claude' : '';
+   await say(
+      `Echo: ${last} | model ${model} | mode ${params.approvalPolicy}/${params.sandboxPolicy?.type} | collab ${collab} | effort ${params.effort ?? 'none'} | ${thread.resumed ? 'resumed' : 'new'} ${thread.id}${carried}${knew}`
+   );
+   return end();
+}
+
+createInterface({ input: process.stdin }).on('line', (line) => {
+   if (!line.trim()) return;
+   const message = JSON.parse(line);
+   log(message);
+   if (message.id !== undefined && !message.method) {
+      answers.get(message.id)?.(message.result ?? {});
+      answers.delete(message.id);
+      return;
+   }
+   const { id, method, params = {} } = message;
+   const reply = (result) => write({ id, result });
+   switch (method) {
+      case 'initialize':
+         return reply({ userAgent: 'fake-codex/0.0.0', platformFamily: process.platform });
+      case 'initialized':
+         return;
+      case 'model/list':
+         return reply({ data: MODELS, nextCursor: null });
+      case 'thread/start':
+      case 'thread/resume': {
+         cwd = params.cwd ?? cwd;
+         const thread = {
+            id: method === 'thread/resume' ? params.threadId : randomUUID(),
+            resumed: method === 'thread/resume',
+         };
+         threads.set(thread.id, thread);
+         return reply({ thread: { id: thread.id }, model: params.model ?? 'gpt-fake', cwd });
+      }
+      case 'turn/start': {
+         const thread = threads.get(params.threadId);
+         if (!thread) return write({ id, error: { code: -32600, message: 'no such thread' } });
+         thread.interrupted = false;
+         const turnId = randomUUID();
+         reply({ turn: { id: turnId, status: 'inProgress', items: [] } });
+         void turn(thread, turnId, params);
+         return;
+      }
+      case 'turn/interrupt': {
+         const thread = threads.get(params.threadId);
+         if (thread) thread.interrupted = true;
+         return reply({});
+      }
+      default:
+         return write({ id, error: { code: -32601, message: `unknown method ${method}` } });
+   }
+});

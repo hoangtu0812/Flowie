@@ -127,6 +127,13 @@ before(async () => {
 });
 
 after(async () => {
+   // On Windows a killed Electron leaves its agents running and holding the folder; the tree goes too.
+   // VI: Trên Windows, Electron bị kill để lại agent đang chạy giữ thư mục; dừng cả cây tiến trình.
+   if (process.platform === 'win32' && running?.pid && running.exitCode === null) {
+      try {
+         execFileSync('taskkill', ['/PID', String(running.pid), '/T', '/F'], { stdio: 'ignore' });
+      } catch {}
+   }
    running?.kill('SIGKILL');
    server.closeAllConnections();
    server.close();

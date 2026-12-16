@@ -13,12 +13,13 @@ import {
    Shield,
    ShieldQuestion,
    Square,
+   SquareTerminal,
    type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ChatEffort, ChatPermissionMode, ChatState } from '../../ai/types';
+import type { AgentId, ChatModel, ChatPermissionMode, ChatState, Tab } from '../../ai/types';
 import { api } from '../api';
-import { showProblem, useSay } from '../store';
+import { AGENT_NAMES, newTab, showProblem, useSay } from '../store';
 import { AgentLogo, cn, MenuItem, MenuLabel, Popover } from '../ui';
 
 export const MODES: Record<
@@ -53,13 +54,26 @@ export const MODES: Record<
    },
 };
 
-const EFFORTS: { value: ChatEffort; label: string }[] = [
-   { value: 'low', label: 'Low' },
-   { value: 'medium', label: 'Med' },
-   { value: 'high', label: 'High' },
-   { value: 'xhigh', label: 'XHigh' },
-   { value: 'max', label: 'Max' },
-];
+// Codex names the same modes after its sandbox, as Orca does. VI: Codex gọi các chế độ theo sandbox, như Orca.
+const CODEX_MODES: Partial<typeof MODES> = {
+   default: {
+      ...MODES.default,
+      vi: 'Chỉ đọc; hỏi trước khi sửa file hay chạy lệnh',
+      en: 'Reads only; asks before editing files or running commands',
+   },
+   acceptEdits: {
+      ...MODES.acceptEdits,
+      label: 'Auto',
+      vi: 'Tự làm trong worktree; hỏi khi cần ra ngoài',
+      en: 'Works freely in the worktree; asks to go outside it',
+   },
+};
+const modesOf = (agent: AgentId) => (agent === 'codex' ? { ...MODES, ...CODEX_MODES } : MODES);
+
+const EFFORT_LABELS: Record<string, string> = { medium: 'Med', xhigh: 'XHigh' };
+const effortLabel = (effort: string) =>
+   EFFORT_LABELS[effort] ?? effort.charAt(0).toUpperCase() + effort.slice(1);
+const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 // The word being typed at the caret when it starts with `/` (at the start) or `@`.
 // VI: Từ đang gõ tại con trỏ khi nó bắt đầu bằng `/` (ở đầu) hoặc `@`.
@@ -72,7 +86,7 @@ function tokenAt(text: string, caret: number) {
    return { sign, word, start: caret - word.length - 1 };
 }
 
-export function Composer({ chatId, state }: { chatId: string; state: ChatState }) {
+export function Composer({ chatId, state, tab }: { chatId: string; state: ChatState; tab: Tab }) {
    const say = useSay();
    const [text, setText] = useState('');
    const [caret, setCaret] = useState(0);
@@ -135,13 +149,50 @@ export function Composer({ chatId, state }: { chatId: string; state: ChatState }
       api.chat.configure(chatId, change).catch(showProblem);
    };
 
-   const mode = MODES[state.permissionMode];
+   // The agent the next message goes to, and its models. VI: Agent nhận tin nhắn kế tiếp, và model của nó.
+   const next = state.switchTo ?? state.agent;
+   const modes = modesOf(next);
+   const mode = modes[state.permissionMode];
    const ModeIcon = mode.icon;
-   const modelLabel = state.models.find(({ value }) => value === state.model)?.label ?? state.model;
-   const effortLabel = EFFORTS.find(({ value }) => value === state.effort)?.label;
+   const models: ChatModel[] =
+      next === state.agent
+         ? state.models
+         : (state.others.find(({ agent }) => agent === next)?.models ?? []);
+   const picked = models.find(({ value }) => value === state.model);
+   const modelLabel = picked?.label ?? state.model;
+   const efforts = picked?.efforts ?? models[0]?.efforts ?? CLAUDE_EFFORTS;
+   const sections = [{ agent: state.agent, models: state.models }, ...state.others];
+
+   // The session goes on in a terminal tab as a fork, after Orca's "Continue in terminal".
+   // VI: Phiên tiếp tục trong một tab terminal dưới dạng fork, theo "Continue in terminal" của Orca.
+   const continueInTerminal = () =>
+      api.chat
+         .fork(chatId)
+         .then(({ agent, command }) =>
+            newTab(tab.worktreeId, { agent, command, groupId: tab.groupId })
+         )
+         .catch(showProblem);
 
    return (
       <div className="relative mx-auto mb-3 w-[calc(100%-44px)] max-w-[720px] rounded-xl border border-border bg-foreground/3 px-3 pt-2.5 pb-2">
+         {state.switchTo && (
+            <div className="mb-1.5 flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
+               <AgentLogo agent={state.switchTo} className="size-[13px]" />
+               <span>
+                  {say({
+                     vi: `Chuyển sang ${AGENT_NAMES[state.switchTo]} từ tin nhắn tiếp theo`,
+                     en: `Switches to ${AGENT_NAMES[state.switchTo]} for your next message`,
+                  })}
+               </span>
+               <button
+                  type="button"
+                  onClick={() => configure({ agent: state.agent })}
+                  className="ml-auto rounded px-1.5 hover:bg-foreground/6 hover:text-foreground"
+               >
+                  {say({ vi: 'Giữ nguyên', en: 'Undo' })}
+               </button>
+            </div>
+         )}
          {!!suggestions.length && (
             <div className="absolute right-0 bottom-full left-0 z-30 mb-1.5 max-h-64 overflow-auto rounded-lg border border-border bg-popover p-1 shadow-floating backdrop-blur-xl">
                {suggestions.map(({ label, insert }, index) => (
@@ -217,7 +268,7 @@ export function Composer({ chatId, state }: { chatId: string; state: ChatState }
                   className="bottom-8 left-0 w-80"
                >
                   {(['default', 'acceptEdits', 'bypassPermissions'] as const).map((value) => {
-                     const { icon: Icon, label, vi, en } = MODES[value];
+                     const { icon: Icon, label, vi, en } = modes[value];
                      return (
                         <MenuItem key={value} onClick={() => configure({ permissionMode: value })}>
                            <Icon />
@@ -243,15 +294,25 @@ export function Composer({ chatId, state }: { chatId: string; state: ChatState }
                </Popover>
             </div>
             <span className="ml-auto" />
+            <button
+               type="button"
+               aria-label="Continue in terminal"
+               title={say({ vi: 'Tiếp tục trong terminal', en: 'Continue in terminal' })}
+               disabled={!state.canFork || state.agent !== next}
+               onClick={continueInTerminal}
+               className="inline-flex size-[26px] items-center justify-center rounded-md text-muted-foreground hover:bg-foreground/6 hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent"
+            >
+               <SquareTerminal className="size-[14px]" />
+            </button>
             <div className="relative">
                <button
                   type="button"
                   onClick={() => setMenu('model')}
                   className="inline-flex h-[26px] items-center gap-1.5 rounded-md px-2 text-[12.5px] hover:bg-foreground/6"
                >
-                  <AgentLogo agent="claude" className="size-[14px]" />
+                  <AgentLogo agent={next} className="size-[14px]" />
                   {modelLabel}
-                  <span className="text-muted-foreground">{effortLabel}</span>
+                  <span className="text-muted-foreground">{effortLabel(state.effort)}</span>
                   <ChevronDown className="size-3" />
                </button>
                <Popover
@@ -259,25 +320,43 @@ export function Composer({ chatId, state }: { chatId: string; state: ChatState }
                   onClose={() => setMenu(null)}
                   className="right-0 bottom-8 w-72"
                >
-                  <MenuLabel>Claude Code</MenuLabel>
-                  {state.models.map(({ value, label, description }) => (
-                     <MenuItem key={value} onClick={() => configure({ model: value })}>
-                        <AgentLogo agent="claude" />
-                        <span className="flex min-w-0 flex-col">
-                           {label}
-                           {description && (
-                              <span className="truncate text-xs text-muted-foreground">
-                                 {description}
+                  {/* Picking another agent's model moves the chat to that agent, as in Orca's
+                      harness switch. VI: Chọn model của agent khác thì chuyển chat sang agent đó, như
+                      harness switch của Orca. */}
+                  {sections.map(({ agent, models: list }) => (
+                     <div key={agent} className="max-h-72 overflow-auto">
+                        <MenuLabel>{AGENT_NAMES[agent]}</MenuLabel>
+                        {list.map(({ value, label, description }) => (
+                           <MenuItem
+                              key={`${agent}:${value}`}
+                              onClick={() =>
+                                 configure(
+                                    agent === state.agent && !state.switchTo
+                                       ? { model: value }
+                                       : { agent, model: value }
+                                 )
+                              }
+                           >
+                              <AgentLogo agent={agent} />
+                              <span className="flex min-w-0 flex-col">
+                                 {label}
+                                 {description && (
+                                    <span className="truncate text-xs text-muted-foreground">
+                                       {description}
+                                    </span>
+                                 )}
                               </span>
-                           )}
-                        </span>
-                        {state.model === value && <Check className="ml-auto" />}
-                     </MenuItem>
+                              {next === agent && state.model === value && (
+                                 <Check className="ml-auto" />
+                              )}
+                           </MenuItem>
+                        ))}
+                     </div>
                   ))}
                   <div className="my-1 border-t border-border" />
                   <MenuLabel>Effort</MenuLabel>
-                  <div className="flex gap-1 px-2 pt-0.5 pb-2">
-                     {EFFORTS.map(({ value, label }) => (
+                  <div className="flex flex-wrap gap-1 px-2 pt-0.5 pb-2">
+                     {efforts.map((value) => (
                         <button
                            key={value}
                            type="button"
@@ -289,7 +368,7 @@ export function Composer({ chatId, state }: { chatId: string; state: ChatState }
                                  : 'text-muted-foreground hover:bg-foreground/6'
                            )}
                         >
-                           {label}
+                           {effortLabel(value)}
                         </button>
                      ))}
                   </div>

@@ -1,0 +1,314 @@
+// The native Codex chat end to end, with a stand-in `codex app-server` (fixtures/fake-codex.mjs): the
+// answer streams, a command and a file change wait for permission, plan mode ends in "Implement the
+// plan", Stop ends a turn, the thread resumes after a restart, a Claude chat moves to Codex with the
+// conversation so far, and Continue in terminal forks the session in a terminal tab.
+// VI: Chat native Codex từ đầu tới cuối, với `codex app-server` giả (fixtures/fake-codex.mjs): câu trả lời
+// VI: chạy dần, lệnh và thay đổi file chờ xin quyền, chế độ Plan kết thúc bằng "Implement the plan", Stop dừng
+// VI: lượt, thread được resume sau khi mở lại app, chat Claude chuyển sang Codex kèm cuộc trò chuyện trước đó,
+// VI: và Continue in terminal fork phiên trong một tab terminal.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { _electron } from '@playwright/test';
+
+const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
+const FAKE_CODEX = join(APP, 'test', 'fixtures', 'fake-codex.mjs');
+const FAKE_CLAUDE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
+const server = createServer((_request, response) => {
+   response.setHeader('Content-Type', 'text/html; charset=utf-8');
+   response.end('<title>Flowie</title><p>Flowie</p>');
+});
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
+let FLOWIE, home, profile, bin, folder, app, pane, running;
+
+async function until(what, read) {
+   for (let turn = 0; turn < 200; turn += 1) {
+      if (await read()) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+   }
+   throw new Error(`not seen: ${what}`);
+}
+
+async function launch() {
+   app = await _electron.launch({
+      args: [APP, `--user-data-dir=${profile}`],
+      env: {
+         ...process.env,
+         FLOWIE_DESKTOP_URL: FLOWIE,
+         FLOWIE_CODEX_PATH: FAKE_CODEX,
+         FLOWIE_CLAUDE_PATH: FAKE_CLAUDE,
+         FAKE_CODEX_LOG: join(home, 'codex.log'),
+         FAKE_CLAUDE_LOG: join(home, 'claude.log'),
+         // Agent detection and the forked terminal find the stand-ins first.
+         // VI: Việc dò agent và terminal fork gặp bản giả trước.
+         PATH: `${bin}${delimiter}${process.env.PATH}`,
+      },
+   });
+   running = app.process();
+   const page = await app.firstWindow();
+   await page.waitForFunction(() => document.title === 'Flowie');
+   await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('workspace').click());
+   await until('the pane', () => app.windows().some((window) => window.url().endsWith('ai.html')));
+   pane = app.windows().find((window) => window.url().endsWith('ai.html'));
+   await pane.waitForLoadState('domcontentloaded');
+   pane.on('pageerror', (error) => console.log('[pane error]', error.message));
+   await app.evaluate(({ webContents }) => {
+      const view = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
+      view.send('app:theme', { scheme: 'dark', lang: 'en' });
+   });
+}
+
+async function quit() {
+   await app.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 0));
+   const ended = once(running, 'exit');
+   await app.evaluate(({ app: electron }) => void setTimeout(() => electron.quit()));
+   await ended;
+}
+
+const chat = () => pane.locator('[data-chat]:visible').first();
+const input = () => pane.locator('[data-chat]:visible [data-chat-input]').first();
+async function send(text) {
+   await input().fill(text);
+   await input().press('Enter');
+}
+
+async function createWorktree(name, agent) {
+   await pane.keyboard.press('Control+n');
+   await pane.getByRole('dialog').waitFor();
+   await pane.locator('[role=dialog] select').nth(1).selectOption(agent);
+   await pane.locator('[role=dialog] input').first().fill(name);
+   await pane.keyboard.press('Control+Enter');
+   await pane.getByRole('dialog').waitFor({ state: 'detached' });
+}
+
+before(async () => {
+   server.listen(0, '127.0.0.1');
+   await once(server, 'listening');
+   FLOWIE = `http://127.0.0.1:${server.address().port}/flowie`;
+   home = await realpath(await mkdtemp(join(tmpdir(), 'flowie-codex-')));
+   bin = join(home, 'bin');
+   await mkdir(bin);
+   for (const [name, fake] of [
+      ['codex', FAKE_CODEX],
+      ['claude', FAKE_CLAUDE],
+   ]) {
+      if (process.platform === 'win32') {
+         await writeFile(join(bin, `${name}.cmd`), `@node "${fake}" %*\r\n`);
+      } else {
+         await writeFile(join(bin, name), `#!/bin/sh\nexec node "${fake}" "$@"\n`);
+         await chmod(join(bin, name), 0o755);
+      }
+   }
+   const origin = join(home, 'origin');
+   await mkdir(origin);
+   git(origin, 'init', '-q', '-b', 'main');
+   git(
+      origin,
+      '-c',
+      'user.name=T',
+      '-c',
+      'user.email=t@e.com',
+      'commit',
+      '-q',
+      '--allow-empty',
+      '-m',
+      'first'
+   );
+   const repository = join(home, 'acme-web');
+   git(home, 'clone', '-q', origin, repository);
+   git(repository, 'config', 'user.name', 'Tu Pham');
+   profile = join(home, 'profile');
+   await mkdir(profile);
+   await writeFile(
+      join(profile, 'ai-workspace.json'),
+      JSON.stringify({
+         schemaVersion: 1,
+         repos: [
+            {
+               id: 'acme',
+               path: repository.replaceAll('\\', '/'),
+               displayName: 'acme-web',
+               badgeColor: '#3b82f6',
+               addedAt: 1,
+               kind: 'git',
+            },
+         ],
+         settings: { workspaceDir: join(home, 'workspaces') },
+      })
+   );
+   folder = join(home, 'workspaces', 'acme-web', 'Say-hello');
+});
+
+after(async () => {
+   // On Windows a killed Electron leaves its agents running and holding the folder; the tree goes too.
+   // VI: Trên Windows, Electron bị kill để lại agent đang chạy giữ thư mục; dừng cả cây tiến trình.
+   if (process.platform === 'win32' && running?.pid && running.exitCode === null) {
+      try {
+         execFileSync('taskkill', ['/PID', String(running.pid), '/T', '/F'], { stdio: 'ignore' });
+      } catch {}
+   }
+   running?.kill('SIGKILL');
+   server.closeAllConnections();
+   server.close();
+   await new Promise((resolve) => setTimeout(resolve, 500));
+   await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+
+test('Create worktree with Codex opens a chat that streams the answer from a new thread', async () => {
+   await launch();
+   await pane.getByText('acme-web', { exact: true }).first().waitFor();
+   await createWorktree('Say hello', 'codex');
+   await chat().getByText('Say hello', { exact: true }).waitFor();
+   await chat()
+      .getByText(
+         /Echo: Say hello \| model gpt-fake \| mode on-request\/readOnly \| collab default \| effort medium \| new/
+      )
+      .waitFor();
+   const log = await readFile(join(home, 'codex.log'), 'utf8');
+   assert.match(log, /"clientInfo":\{"name":"flowie_desktop"/);
+   assert.match(log, /"experimentalApi":true/);
+   assert.match(log, /"method":"thread\/start".*"sandbox":"read-only"/);
+   // The model menu lists what Codex reported. VI: Menu model liệt kê những gì Codex báo.
+   await pane
+      .getByRole('button', { name: /Default/ })
+      .last()
+      .click();
+   await pane.getByRole('button', { name: 'GPT Mini' }).waitFor();
+   await pane.keyboard.press('Escape');
+});
+
+test('a command waits for permission; Allow runs it and shows its output', async () => {
+   await send('please run the tests');
+   await pane.getByText('Run a command?').waitFor();
+   await pane.getByText('npm test').first().waitFor();
+   await pane.getByRole('button', { name: 'Allow', exact: true }).click();
+   await chat().getByText('Tests passed.').waitFor();
+   assert.match(
+      await readFile(join(home, 'codex.log'), 'utf8'),
+      /"approval":"command","decision":"accept"/
+   );
+});
+
+test('a file change shows its diff; Allow for this session writes it, Deny declines it', async () => {
+   await send('edit the notes');
+   await pane.getByText('Edit notes.md?').waitFor();
+   await pane.getByText('+notes from codex').waitFor();
+   await pane.getByRole('button', { name: 'Allow for this session' }).click();
+   await chat().getByText('Edited.', { exact: true }).waitFor();
+   assert.equal(await readFile(join(folder, 'notes.md'), 'utf8'), 'notes from codex\n');
+   await send('edit them again');
+   await pane.getByText('Edit notes.md?').waitFor();
+   await pane.getByRole('button', { name: 'Deny', exact: true }).click();
+   await chat().getByText('Not edited.').waitFor();
+   const log = await readFile(join(home, 'codex.log'), 'utf8');
+   assert.match(log, /"approval":"file","decision":"acceptForSession"/);
+   assert.match(log, /"approval":"file","decision":"decline"/);
+});
+
+test('plan mode ends in a plan to approve; approving implements it outside plan mode', async () => {
+   await pane.getByRole('button', { name: /Ask for approval/ }).click();
+   await pane.getByRole('button', { name: /Plan mode/ }).click();
+   await send('make a plan');
+   await pane.getByText('Ready to start?').waitFor();
+   await pane.getByText('Fix the bug').first().waitFor();
+   await pane.getByRole('button', { name: 'Approve plan' }).click();
+   await chat()
+      .getByText(
+         /Echo: Implement the plan\. \| model gpt-fake \| mode on-request\/readOnly \| collab default/
+      )
+      .waitFor();
+   assert.match(
+      await readFile(join(home, 'codex.log'), 'utf8'),
+      /"collaborationMode":\{"mode":"plan"/
+   );
+});
+
+test('Full access and another model apply to the next turn; Stop ends a turn at once', async () => {
+   await pane.getByRole('button', { name: /Ask for approval/ }).click();
+   await pane.getByRole('button', { name: /Full access/ }).click();
+   await pane
+      .getByRole('button', { name: /Default/ })
+      .last()
+      .click();
+   await pane.getByRole('button', { name: 'GPT Mini' }).click();
+   await send('which settings');
+   await chat()
+      .getByText(/Echo: which settings \| model gpt-mini \| mode never\/dangerFullAccess/)
+      .waitFor();
+   await send('a slow one');
+   await chat().getByText(/word3/).waitFor();
+   await pane.getByRole('button', { name: 'Stop' }).click();
+   await chat().getByText('Interrupted by the user.').waitFor();
+   assert.equal(
+      await chat()
+         .getByText(/word59/)
+         .count(),
+      0
+   );
+   assert.match(await readFile(join(home, 'codex.log'), 'utf8'), /"method":"turn\/interrupt"/);
+});
+
+test('Continue in terminal forks the Codex thread in a terminal tab', async () => {
+   const log = await readFile(join(home, 'codex.log'), 'utf8');
+   const threadId = /"method":"thread\/start".*?\n.*?"threadId":"([0-9a-f-]{36})"/s.exec(log)?.[1];
+   assert.ok(threadId);
+   await pane.getByRole('button', { name: 'Continue in terminal' }).click();
+   await until('the fork', async () =>
+      (
+         await pane
+            .locator('.xterm-rows')
+            .last()
+            .innerText()
+            .catch(() => '')
+      ).includes(`forked ${threadId}`)
+   );
+});
+
+test('after a restart the Codex chat resumes the same thread', async () => {
+   await quit();
+   await launch();
+   await pane.locator('[data-tab-kind="agent-session"]').first().click();
+   await chat()
+      .getByText(/Echo: Say hello/)
+      .waitFor();
+   await send('after restart');
+   await chat()
+      .getByText(/Echo: after restart \| model gpt-mini .* resumed/)
+      .waitFor();
+   assert.match(await readFile(join(home, 'codex.log'), 'utf8'), /"method":"thread\/resume"/);
+});
+
+test('a Claude chat moves to Codex with the conversation so far', async () => {
+   await createWorktree('Switch me', 'claude');
+   await send('hello claude');
+   await chat()
+      .getByText(/Echo: hello claude/)
+      .waitFor();
+   await pane
+      .getByRole('button', { name: /Default/ })
+      .last()
+      .click();
+   await pane.getByRole('button', { name: 'GPT Fake' }).click();
+   await pane.getByText('Switches to Codex for your next message').waitFor();
+   await send('what did I say');
+   // Only the shown worktree's chat is visible, though both are open.
+   // VI: Chỉ chat của worktree đang hiện là thấy được, dù cả hai đều đang mở.
+   assert.equal(await pane.locator('[data-chat]:visible').count(), 1);
+   await chat().getByText('Switched from Claude Code to Codex').waitFor();
+   await chat()
+      .getByText(/Echo: what did I say \| model gpt-fake .* new .* \| carried \| knew claude/)
+      .waitFor();
+   // The next message goes on in the same Codex thread without the context again.
+   // VI: Tin nhắn sau tiếp tục trong cùng thread Codex, không gửi lại ngữ cảnh.
+   await send('and now');
+   await chat()
+      .getByText(/Echo: and now \| .* new [0-9a-f-]{36}$/)
+      .waitFor();
+   await quit();
+});

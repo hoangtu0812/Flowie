@@ -80,7 +80,8 @@ export function CreateWorktree() {
          });
          await refresh();
          selectWorktree(worktree.id);
-         if (agent === 'claude') newChatTab(worktree.id, { prompt: sentence || undefined });
+         if (agent === 'claude' || agent === 'codex')
+            newChatTab(worktree.id, { agent, prompt: sentence || undefined });
          else
             await newTab(worktree.id, { agent: agent || undefined, prompt: sentence || undefined });
          if (more) setText('');

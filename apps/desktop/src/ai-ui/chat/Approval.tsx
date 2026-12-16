@@ -25,10 +25,12 @@ export function ApprovalCard({
    chatId,
    approval,
    root,
+   agentName = 'Claude',
 }: {
    chatId: string;
    approval: Approval;
    root?: string;
+   agentName?: string;
 }) {
    const say = useSay();
    const [note, setNote] = useState('');
@@ -69,7 +71,13 @@ export function ApprovalCard({
                   Keep planning
                </Button>
             </div>
-            <NoteBox note={note} setNote={setNote} onSend={() => void answer('deny')} busy={busy} />
+            <NoteBox
+               note={note}
+               setNote={setNote}
+               onSend={() => void answer('deny')}
+               busy={busy}
+               agentName={agentName}
+            />
          </div>
       );
    }
@@ -150,7 +158,7 @@ export function ApprovalCard({
    const title =
       toolName === 'Bash'
          ? say({ vi: 'Chạy lệnh này?', en: 'Run a command?' })
-         : ['Edit', 'MultiEdit', 'Write', 'NotebookEdit'].includes(toolName)
+         : ['Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Patch'].includes(toolName)
            ? say({ vi: `Sửa ${target}?`, en: `Edit ${target}?` })
            : approval.title || say({ vi: `Dùng ${toolName}?`, en: `Use ${toolName}?` });
    return (
@@ -162,7 +170,7 @@ export function ApprovalCard({
          {approval.description && approval.description !== verb && (
             <div className="text-[13px] text-muted-foreground">{approval.description}</div>
          )}
-         <ToolDetail name={toolName} input={input} />
+         <ToolDetail name={toolName} input={input} root={root} />
          <div className="flex flex-wrap gap-2">
             <Button primary disabled={busy} onClick={() => void answer('allow')}>
                Allow
@@ -174,7 +182,13 @@ export function ApprovalCard({
                Deny
             </Button>
          </div>
-         <NoteBox note={note} setNote={setNote} onSend={() => void answer('deny')} busy={busy} />
+         <NoteBox
+            note={note}
+            setNote={setNote}
+            onSend={() => void answer('deny')}
+            busy={busy}
+            agentName={agentName}
+         />
       </div>
    );
 }
@@ -185,11 +199,13 @@ function NoteBox({
    setNote,
    onSend,
    busy,
+   agentName,
 }: {
    note: string;
    setNote: (note: string) => void;
    onSend: () => void;
    busy: boolean;
+   agentName: string;
 }) {
    const say = useSay();
    return (
@@ -204,8 +220,8 @@ function NoteBox({
             }
          }}
          placeholder={say({
-            vi: 'Hoặc bảo Claude làm khác đi… (Enter để gửi)',
-            en: 'Or tell Claude what to do instead… (Enter to send)',
+            vi: `Hoặc bảo ${agentName} làm khác đi… (Enter để gửi)`,
+            en: `Or tell ${agentName} what to do instead… (Enter to send)`,
          })}
          className="h-8 rounded-md border border-border bg-background px-2.5 text-[13px] outline-none focus:border-ring"
       />
