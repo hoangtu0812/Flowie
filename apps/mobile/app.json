@@ -2,7 +2,7 @@
    "expo": {
       "name": "Flowie AI",
       "slug": "flowie-mobile",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "scheme": "flowie",
       "orientation": "default",
       "userInterfaceStyle": "automatic",

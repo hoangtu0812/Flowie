@@ -1,21 +1,18 @@
-// One terminal tab: xterm bound to a pty in the main process. It stays mounted, hidden, while other
-// tabs show, as Orca's retained panes do, so a program keeps running and its state stays known. The
-// agent's state comes from what the program says about itself: OSC 7501 (Claude Code and Codex) or,
-// failing that, its title (a spinner while working, ✳ when it is the person's turn).
-// VI: Một tab terminal: xterm nối với một pty ở tiến trình chính. Nó vẫn được gắn, ở trạng thái ẩn, khi tab
-// VI: khác đang hiện, như các khung giữ lại của Orca, nên chương trình vẫn chạy và vẫn biết trạng thái. Trạng
-// VI: thái agent lấy từ điều chương trình tự báo: OSC 7501 (Claude Code và Codex), không có thì từ tiêu đề
-// VI: (đang xoay khi làm, ✳ khi đến lượt người dùng).
+// One terminal tab: xterm bound to a pty in the session daemon. It stays mounted, hidden, while other
+// tabs show, as Orca's retained panes do. The agent's state is worked out in the daemon from its hooks
+// and its screen (terminal-agents.ts); with a known Claude Code or Codex session the pane offers
+// "Continue in chat".
+// VI: Một tab terminal: xterm nối với một pty trong daemon phiên. Nó vẫn được gắn, ở trạng thái ẩn, khi tab khác
+// VI: đang hiện, như các khung giữ lại của Orca. Trạng thái agent được daemon tính từ hook và màn hình
+// VI: (terminal-agents.ts); khi biết phiên Claude Code hay Codex, pane có nút "Continue in chat".
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal } from '@xterm/xterm';
-import { useEffect, useRef } from 'react';
-import type { AgentState, Tab } from '../ai/types';
+import { MessageSquareShare } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import type { Tab } from '../ai/types';
 import { api } from './api';
-import { setAgentStatus, setPtyId, showProblem, useApp } from './store';
-
-const SUPPORTED = '?:states=blocked,working,error,done,idle:kinds=permission,question,auth';
-const ORDER: AgentState[] = ['blocked', 'working', 'failed', 'done', 'idle'];
+import { continueInChat, setPtyId, showProblem, useApp, useSay } from './store';
 
 // Every screen, by pty, to route output. VI: Mọi màn hình, theo pty, để chuyển output tới đúng chỗ.
 const screens = new Map<string, Terminal>();
@@ -72,54 +69,7 @@ export function TerminalPane({ tab, visible }: { tab: Tab; visible: boolean }) {
       fit.current = fitting;
 
       const paneKey = `${tab.id}:main`;
-      const records = new Map<string, AgentState>();
-      let titled: AgentState | undefined;
-      let lastTitle = '';
-      // The program's own one-line message (OSC 7501 `msg`), e.g. "approve Write: notes.md".
-      // VI: Dòng mô tả của chính chương trình (`msg` của OSC 7501), ví dụ "approve Write: notes.md".
-      let message = '';
       let ptyId: string | undefined;
-      const report = () => {
-         const states = [...records.values()];
-         let state = ORDER.find((one) => states.includes(one)) ?? titled;
-         if (!state && !tab.launchAgent) return;
-         state ??= 'idle';
-         setAgentStatus({
-            paneKey,
-            tabId: tab.id,
-            worktreeId: tab.worktreeId,
-            agent: tab.launchAgent,
-            state,
-            title: cleanTitle(lastTitle),
-            detail: message || undefined,
-            stateStartedAt: Date.now(),
-            updatedAt: Date.now(),
-         });
-      };
-      screen.parser.registerOscHandler(7501, (text) => {
-         if (text === '?' && ptyId) api.pty.write(ptyId, `\x1b]7501;${SUPPORTED}\x1b\\`);
-         else {
-            const fields = Object.fromEntries(
-               text.split(':').map((pair) => pair.split(/=(.*)/s).map((part) => part.trim()))
-            );
-            const id = fields.id ?? '';
-            if (fields.msg !== undefined) message = decodeMessage(fields.msg);
-            if (fields.state === 'clear') {
-               records.clear();
-               message = '';
-            }
-            if (fields.state && fields.state !== 'clear')
-               records.set(id, fields.state === 'error' ? 'failed' : (fields.state as AgentState));
-         }
-         report();
-         return true;
-      });
-      screen.onTitleChange((title) => {
-         lastTitle = title;
-         if (/^[◐◑◒◓⠀-⣿]/.test(title)) titled = 'working';
-         else if (title.startsWith('✳')) titled = titled === 'working' ? 'done' : 'idle';
-         report();
-      });
       screen.onData((data) => ptyId && api.pty.write(ptyId, data));
       screen.onResize(({ cols, rows }) => ptyId && api.pty.resize(ptyId, cols, rows));
       screen.textarea?.addEventListener('focus', () => api.app.terminalHasKeys(true));
@@ -135,6 +85,7 @@ export function TerminalPane({ tab, visible }: { tab: Tab; visible: boolean }) {
             cols: screen.cols,
             rows: screen.rows,
             command: ptyIdByTabId[tab.id] ? undefined : pendingStartupByTabId[tab.id]?.command,
+            agent: tab.launchAgent,
          })
          .then(({ id, replay }) => {
             ptyId = id;
@@ -142,7 +93,6 @@ export function TerminalPane({ tab, visible }: { tab: Tab; visible: boolean }) {
             if (replay) screen.write(replay);
             setPtyId(tab.id, id);
             api.pty.resize(id, screen.cols, screen.rows);
-            if (tab.launchAgent) report();
          }, showProblem);
 
       const observer = new ResizeObserver(() => {
@@ -175,23 +125,38 @@ export function TerminalPane({ tab, visible }: { tab: Tab; visible: boolean }) {
          style={{ visibility: visible ? 'visible' : 'hidden' }}
       >
          <div ref={holder} className="size-full bg-background" />
+         <ContinueInChat tab={tab} />
       </div>
    );
 }
 
-// What the agent is doing, from its title without the spinner. VI: Agent đang làm gì, từ tiêu đề bỏ dấu xoay.
-// OSC 7501 sends `msg` as base64 of UTF-8 text; anything that does not decode, or carries control
-// characters, is dropped, as Orca's parser does.
-// VI: OSC 7501 gửi `msg` dạng base64 của chữ UTF-8; phần không giải mã được, hay có ký tự điều khiển, bị bỏ,
-// VI: như bộ đọc của Orca.
-export function decodeMessage(encoded: string) {
-   try {
-      const bytes = Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0));
-      const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-      return /[\u0000-\u001f\u007f-\u009f]/.test(text) ? '' : text.slice(0, 200);
-   } catch {
-      return '';
+// Shown once the daemon knows the Claude Code or Codex session and the agent is not in a turn.
+// VI: Hiện khi daemon biết phiên Claude Code hay Codex và agent không đang trong lượt.
+function ContinueInChat({ tab }: { tab: Tab }) {
+   const say = useSay();
+   const status = useApp((state) => state.agentStatus[`${tab.id}:main`]);
+   const [busy, setBusy] = useState(false);
+   if (!status?.sessionId || (status.agent !== 'claude' && status.agent !== 'codex') || status.state === 'working') {
+      return null;
    }
+   return (
+      <button
+         type="button"
+         data-continue-in-chat
+         disabled={busy}
+         onClick={() => {
+            setBusy(true);
+            void continueInChat(tab)
+               .catch(showProblem)
+               .finally(() => setBusy(false));
+         }}
+         className="absolute top-2 right-4 inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-background/90 px-2.5 text-[12.5px] shadow-sm hover:bg-foreground/6 disabled:opacity-60"
+      >
+         <MessageSquareShare className="size-[14px]" />
+         {say({ vi: 'Tiếp tục trong chat', en: 'Continue in chat' })}
+      </button>
+   );
 }
 
+// What the agent is doing, from its title without the spinner. VI: Agent đang làm gì, từ tiêu đề bỏ dấu xoay.
 export const cleanTitle = (title: string) => title.replace(/^[◐◑◒◓✳⠀-⣿]\s*/, '').trim();

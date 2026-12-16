@@ -56,6 +56,8 @@ export type OverviewTab = {
    chatId?: string;
    ptyId?: string;
    status: string;
+   // A terminal agent's state, worked out in the daemon. VI: Trạng thái agent trong terminal, tính ở daemon.
+   agentState?: string;
 };
 export type OverviewWorktree = { id: string; name: string; repo: string; tabs: OverviewTab[] };
 
@@ -70,6 +72,18 @@ export type NeedItem =
         agent: string;
         approvalId: string;
         tool: string;
+        detail: string;
+        at: number;
+     }
+   // An agent in a terminal that waits for approval; it is answered in the terminal.
+   // VI: Agent trong terminal đang chờ duyệt; trả lời ngay trong terminal.
+   | {
+        kind: 'terminal';
+        ptyId: string;
+        tabId: string;
+        worktreeId: string;
+        worktree: string;
+        agent: string;
         detail: string;
         at: number;
      }
@@ -115,6 +129,15 @@ export type HomeView = {
    bots: BotSummary[];
    sessions: number;
 };
+
+// One key per request, so a request is told only once; a terminal agent that asks again is a new one.
+// VI: Mỗi yêu cầu một khoá, để mỗi yêu cầu chỉ báo một lần; agent trong terminal hỏi lại là yêu cầu mới.
+export const needKey = (need: NeedItem) =>
+   need.kind === 'approval'
+      ? need.approvalId
+      : need.kind === 'terminal'
+        ? `${need.ptyId}@${need.at}`
+        : `${need.botId}#${need.number}`;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();

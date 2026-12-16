@@ -25,6 +25,7 @@ import type {
    WorkspaceSession,
    SourceStatus,
    PullRequestView,
+   AgentStatus,
 } from '../ai/types';
 
 import type { AutomationRun, AutomationView, Bot, BotChat, BotView } from '../ai/bot-types';
@@ -131,7 +132,13 @@ export const api = {
          cols: number;
          rows: number;
          command?: string;
+         agent?: AgentId;
       }) => call<{ id: string; replay: string; reattached: boolean }>('pty:spawn', options),
+      agents: () => call<AgentStatus[]>('pty:agents'),
+      adopt: (ptyId: string, chatId: string) =>
+         call<{ agent: AgentId; worktreeId: string }>('pty:adopt', ptyId, chatId),
+      onAgent: (listen: (status: AgentStatus) => void) =>
+         ipcRenderer.on('ai:agent:status', (_event, status) => listen(status)),
       write: (id: string, data: string) => ipcRenderer.send('pty:write', id, data),
       resize: (id: string, cols: number, rows: number) =>
          ipcRenderer.send('pty:resize', id, cols, rows),

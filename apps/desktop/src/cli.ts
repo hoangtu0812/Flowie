@@ -131,7 +131,77 @@ function show(command: string, value: unknown) {
    return JSON.stringify(value, null, 2);
 }
 
+// The few fields of a hook's payload the daemon reads, cut short: a tool's input can hold a whole file.
+// VI: Vài trường trong payload của hook mà daemon đọc, cắt ngắn: input của tool có thể chứa cả một file.
+export function hookFields(payload: Record<string, unknown>) {
+   const cut = (value: unknown) => (typeof value === 'string' ? value.slice(0, 400) : undefined);
+   const input = (payload.tool_input ?? {}) as Record<string, unknown>;
+   return {
+      hook_event_name: cut(payload.hook_event_name),
+      session_id: cut(payload.session_id),
+      transcript_path: cut(payload.transcript_path),
+      tool_name: cut(payload.tool_name),
+      tool_input: {
+         command: cut(input.command),
+         file_path: cut(input.file_path),
+         path: cut(input.path),
+         pattern: cut(input.pattern),
+         url: cut(input.url),
+         description: cut(input.description),
+      },
+      prompt: cut(payload.prompt),
+      message: cut(payload.message),
+      notification_type: cut(payload.notification_type),
+      error: cut(payload.error),
+      type: cut(payload.type),
+      'thread-id': cut(payload['thread-id']),
+   };
+}
+
+// `flowie hook <agent> [<json>]`, run by an agent's hooks: Claude Code gives the payload on stdin, Codex's
+// notify as the last argument. It tells the daemon and prints nothing, and it always ends with 0 within a
+// few seconds, so a missing or busy daemon never slows or blocks the agent.
+// VI: `flowie hook <agent> [<json>]`, do hook của agent chạy: Claude Code đưa payload qua stdin, notify của Codex
+// VI: đưa ở tham số cuối. Lệnh báo cho daemon và không in gì, luôn thoát 0 trong vài giây, nên daemon vắng hay bận
+// VI: không bao giờ làm chậm hay chặn agent.
+async function hook(agent: string, given?: string) {
+   const done = () => process.exit(0);
+   setTimeout(done, 3000).unref();
+   const home = process.env.FLOWIE_HOME;
+   const ptyId = process.env.FLOWIE_PTY_ID;
+   if (!home || !ptyId) return done();
+   let text = given ?? '';
+   if (given === undefined) {
+      process.stdin.setEncoding('utf8');
+      for await (const chunk of process.stdin) {
+         text += chunk;
+         if (text.length > 4 * 1024 * 1024) break;
+      }
+   }
+   let payload: Record<string, unknown>;
+   try {
+      payload = hookFields(JSON.parse(text) as Record<string, unknown>);
+      const { pipe, token } = JSON.parse(readFileSync(join(home, 'daemon.json'), 'utf8')) as { pipe: string; token: string };
+      const socket = connect(pipe);
+      socket.setEncoding('utf8');
+      socket.on('error', done);
+      socket.on('connect', () => socket.write(`${JSON.stringify({ type: 'hello', token, role: 'cli' })}\n`));
+      socket.on('data', (chunk: string) => {
+         if (chunk.includes('"welcome"')) {
+            const call = { type: 'call', id: 1, method: 'orch.run', args: ['hook', { agent, payload }, { ptyId }] };
+            socket.write(`${JSON.stringify(call)}\n`);
+         } else if (/"(result|error)"/.test(chunk)) {
+            socket.end();
+            done();
+         }
+      });
+   } catch {
+      done();
+   }
+}
+
 async function main() {
+   if (process.argv[2] === 'hook') return hook(process.argv[3] ?? '', process.argv[4]);
    const { words, options } = parse(process.argv.slice(2));
    const wanted = commandOf(words, options);
    if (!wanted || options.help) {

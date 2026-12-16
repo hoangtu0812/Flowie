@@ -139,6 +139,10 @@ export type AgentStatus = {
    // One line on what the agent is doing or asks for, e.g. "Run a command? npm test".
    // VI: Một dòng về việc agent đang làm hay đang hỏi, ví dụ "Run a command? npm test".
    detail?: string;
+   // The terminal and the agent session it runs, from the daemon (terminal-agents.ts).
+   // VI: Terminal và phiên agent nó đang chạy, do daemon cho biết (terminal-agents.ts).
+   ptyId?: string;
+   sessionId?: string;
    stateStartedAt: number;
    updatedAt: number;
 };

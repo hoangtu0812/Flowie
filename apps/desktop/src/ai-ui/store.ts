@@ -141,6 +141,9 @@ export async function load() {
    void api.agents.detect().then((agents) => set({ agents }), showProblem);
    void api.settings.get().then((settings) => set({ settings }), showProblem);
    api.usage.onChange((usage) => set({ usage }));
+   // Terminal agents are followed by the daemon; the pane shows what it says. VI: Daemon theo dõi agent trong terminal; pane hiện điều daemon báo.
+   api.pty.onAgent(setAgentStatus);
+   void api.pty.agents().then((all) => all.forEach(setAgentStatus), () => {});
    void api.usage.get().then(
       (usage) => set({ usage }),
       () => {}
@@ -646,4 +649,17 @@ export async function loadPullRequest(worktreeId: string) {
    const view = await api.git.pullRequest(worktreeId);
    set((state) => ({ pullRequests: { ...state.pullRequests, [worktreeId]: view } }));
    return view;
+}
+
+// "Continue in chat", after Orca's resume-in-chat button: the terminal's agent stops, and a chat tab in
+// the same group resumes its session in place of the terminal tab.
+// VI: "Continue in chat", theo nút resume-in-chat của Orca: agent trong terminal dừng, và một tab chat trong cùng
+// VI: nhóm resume phiên đó thay cho tab terminal.
+export async function continueInChat(tab: Tab) {
+   const ptyId = get().ptyIdByTabId[tab.id];
+   if (!ptyId) return;
+   const chatId = crypto.randomUUID();
+   const { agent } = await api.pty.adopt(ptyId, chatId);
+   newChatTab(tab.worktreeId, { agent, chatId, groupId: tab.groupId, label: tab.customLabel || undefined });
+   closeTab(tab);
 }
