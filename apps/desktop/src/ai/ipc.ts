@@ -3,7 +3,7 @@
 // VI: Các kênh của AI Workspace, gắn vào webContents.ipc của riêng pane nên không trang nào khác gọi được,
 // VI: đặt tên theo kiểu `<namespace>:<verb>` của Orca. Mỗi yêu cầu trả về `{ value }` hoặc `{ error }`.
 import { dialog, shell, type BaseWindow, type WebContents } from 'electron';
-import { detectAgents, startupCommand } from './agents';
+import { detectAgents, inspectAgent, startupCommand } from './agents';
 import { defaultBaseRef, Problem } from './git';
 import {
    commit,
@@ -150,6 +150,12 @@ export function answerPane(
    );
 
    handle('agents:detect', detectAgents);
+   handle('agents:inspect', (agent: AgentId) => {
+      if (!['claude', 'codex', 'antigravity'].includes(agent)) {
+         throw new Problem('Agent không hợp lệ.', 'This agent is not valid.');
+      }
+      return inspectAgent(agent);
+   });
    handle('agents:startup-command', (agent: AgentId, prompt) =>
       AGENT_IDS.has(agent) ? startupCommand(agent, text(prompt, 20_000)) : undefined
    );

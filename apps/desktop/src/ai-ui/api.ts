@@ -4,6 +4,7 @@
 // VI: bại thì ném ra Failure, để nơi gọi hiện lỗi ngay tại chỗ.
 import { ipcRenderer } from 'electron';
 import type {
+   AgentAccount,
    AgentId,
    AgentInfo,
    ChatAnswer,
@@ -60,6 +61,7 @@ export const api = {
    },
    agents: {
       detect: () => call<AgentInfo[]>('agents:detect'),
+      inspect: (agent: AgentId) => call<AgentAccount>('agents:inspect', agent),
       startupCommand: (agent: AgentId, prompt?: string) =>
          call<string>('agents:startup-command', agent, prompt),
    },

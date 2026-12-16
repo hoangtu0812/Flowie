@@ -10,6 +10,17 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const argv = process.argv.slice(2);
+// The account and MCP checks the Settings page runs. VI: Các lệnh kiểm tra tài khoản và MCP mà trang Settings chạy.
+if (argv.join(' ') === 'auth status') {
+   console.log(
+      JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', subscriptionType: 'max' })
+   );
+   process.exit(0);
+}
+if (argv.join(' ') === 'mcp get flowie') {
+   console.log('flowie:\n  Status: ✔ Connected');
+   process.exit(0);
+}
 if (argv.includes('--version')) {
    process.stdout.write('9.9.9 (Claude Code, fake)\n');
    process.exit(0);

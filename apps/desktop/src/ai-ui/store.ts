@@ -15,6 +15,7 @@ import type {
    RepoListing,
    Tab,
    TabGroup,
+   Settings,
    WorkspaceSession,
 } from '../ai/types';
 import { api, RequestFailed, type Failure } from './api';
@@ -34,6 +35,7 @@ type State = WorkspaceSession & {
    loaded: boolean;
    listings: RepoListing[];
    agents: AgentInfo[];
+   settings?: Settings;
    agentStatus: Record<string, AgentStatus>;
    view: View;
    lang: 'vi' | 'en';
@@ -93,6 +95,7 @@ export async function load() {
    if (session) set({ ...session, ptyIdByTabId: session.ptyIdByTabId ?? {} });
    set({ loaded: true });
    void api.agents.detect().then((agents) => set({ agents }), showProblem);
+   void api.settings.get().then((settings) => set({ settings }), showProblem);
    // Sent whenever the tab part changes, as Orca's session patch; the main process writes it a little
    // later, and at once on quit.
    // VI: Gửi mỗi khi phần tab đổi, như session patch của Orca; tiến trình chính ghi xuống chậm một chút, và
@@ -110,6 +113,22 @@ export async function load() {
       if (keys.every((key) => state[key] === before[key])) return;
       api.session.set(Object.fromEntries(keys.map((key) => [key, state[key]])) as WorkspaceSession);
    });
+}
+
+// The agent Create worktree and the New menu offer first. VI: Agent mà Create worktree và menu Mới đưa ra trước.
+export async function setDefaultAgent(agent: AgentId) {
+   await api.settings.set({ defaultAgent: agent });
+   set((state) => ({ settings: state.settings && { ...state.settings, defaultAgent: agent } }));
+}
+
+// The default agent when it is installed, otherwise the first installed one.
+// VI: Agent mặc định nếu đã cài, không thì agent đầu tiên đã cài.
+export function preferredAgent(): AgentId | undefined {
+   const { agents, settings } = get();
+   const installed = agents.filter(({ installed }) => installed);
+   return (
+      installed.find(({ id }) => id === settings?.defaultAgent)?.id ?? installed[0]?.id ?? undefined
+   );
 }
 
 export function selectWorktree(worktreeId: string | null) {

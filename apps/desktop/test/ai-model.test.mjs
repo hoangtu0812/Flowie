@@ -138,3 +138,10 @@ test('a unified diff counts its added and removed lines', () => {
       removed: 1,
    });
 });
+
+test('an agent plan reads as people say it', () => {
+   const { planName } = require('../dist/ai/agents.js');
+   assert.equal(planName('Claude', 'max'), 'Claude Max');
+   assert.equal(planName('ChatGPT', 'team'), 'ChatGPT Team');
+   assert.equal(planName('Claude', undefined), undefined);
+});

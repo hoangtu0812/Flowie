@@ -11,7 +11,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { app } from 'electron';
 import { findAntigravity } from './agent-path';
-import { pathOfPerson } from './agents';
+import { noteAccount, pathOfPerson } from './agents';
 import type { ChatChange, Engine, Room } from './chat';
 import { Problem } from './git';
 import { Connection } from './jsonrpc';
@@ -259,6 +259,9 @@ export class AntigravityEngine implements Engine {
 
    // agy lists its models, thinking levels and modes as config options. VI: agy liệt kê model, mức suy nghĩ và mode dạng config option.
    private readSettings(reply: Json) {
+      // agy names the person's plan beside a new session, e.g. "Google AI Pro". VI: agy ghi gói của người dùng kèm phiên mới.
+      const tier = str(obj(obj(obj(reply._meta).antigravity).tier).name);
+      if (tier) noteAccount('antigravity', tier);
       const options = Array.isArray(reply.configOptions) ? (reply.configOptions as Json[]) : [];
       if (!options.length) return;
       this.configs = new Set(options.map((option) => str(option.id)));

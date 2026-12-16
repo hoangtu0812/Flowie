@@ -17,6 +17,15 @@ if (command === 'fork') {
    console.log(`forked ${rest[0]}`);
    process.exit(0);
 }
+// The account and MCP checks the Settings page runs. VI: Các lệnh kiểm tra tài khoản và MCP mà trang Settings chạy.
+if (command === 'login' && rest[0] === 'status') {
+   console.log('Logged in using ChatGPT');
+   process.exit(0);
+}
+if (command === 'mcp' && rest.join(' ') === 'get flowie') {
+   console.log('flowie\n  enabled: true');
+   process.exit(0);
+}
 if (command !== 'app-server') {
    console.log('codex-cli 0.0.0-fake');
    process.exit(0);
