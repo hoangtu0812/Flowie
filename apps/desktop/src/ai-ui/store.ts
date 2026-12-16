@@ -191,7 +191,7 @@ export function newChatTab(
       agent = 'claude',
       prompt,
       groupId,
-   }: { agent?: 'claude' | 'codex'; prompt?: string; groupId?: string } = {}
+   }: { agent?: AgentId; prompt?: string; groupId?: string } = {}
 ) {
    const group = groupId ?? get().activeGroupIdByWorktree[worktreeId] ?? ensureGroup(worktreeId);
    const tab: Tab = {

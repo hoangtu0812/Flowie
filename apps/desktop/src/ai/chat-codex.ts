@@ -11,14 +11,12 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { app } from 'electron';
 import { findCodex } from './agent-path';
 import { pathOfPerson } from './agents';
+import { Connection } from './jsonrpc';
 import type { ChatChange, Engine, Room } from './chat';
 import { Problem } from './git';
 import type { ChatAnswer, ChatModel, ChatPermissionMode, ChatRecord } from './types';
 
 const MOST_RESULT = 20_000;
-// A line longer than this is not a message Codex would send. VI: Dòng dài hơn mức này không phải tin Codex gửi.
-const MOST_LINE = 64 * 1024 * 1024;
-const REQUEST_TIMEOUT = 60_000;
 
 type Json = Record<string, unknown>;
 type Item = Json & { id: string; type: string };
@@ -56,102 +54,6 @@ export function codexPolicy(mode: ChatPermissionMode, cwd: string) {
             sandbox: 'read-only',
             sandboxPolicy: { type: 'readOnly', networkAccess: false },
          };
-   }
-}
-
-// JSON-RPC over the app-server's stdio. VI: JSON-RPC qua stdio của app-server.
-class Connection {
-   private nextId = 1;
-   private buffer = '';
-   private readonly waiting = new Map<
-      number,
-      { resolve: (value: Json) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }
-   >();
-   stderr = '';
-
-   constructor(
-      private readonly child: ChildProcessWithoutNullStreams,
-      private readonly onNotification: (method: string, params: Json) => void,
-      private readonly onRequest: (id: number | string, method: string, params: Json) => void
-   ) {
-      child.stdout.setEncoding('utf8');
-      child.stdout.on('data', (chunk: string) => this.read(chunk));
-      child.stderr.setEncoding('utf8');
-      child.stderr.on('data', (chunk: string) => {
-         this.stderr = (this.stderr + chunk).slice(-4000);
-      });
-      child.stdin.on('error', () => {});
-   }
-
-   private read(chunk: string) {
-      this.buffer += chunk;
-      if (this.buffer.length > MOST_LINE) {
-         this.buffer = '';
-         return;
-      }
-      let end: number;
-      while ((end = this.buffer.indexOf('\n')) >= 0) {
-         const line = this.buffer.slice(0, end).trim();
-         this.buffer = this.buffer.slice(end + 1);
-         if (!line) continue;
-         let message: Json;
-         try {
-            message = JSON.parse(line) as Json;
-         } catch {
-            continue;
-         }
-         const id = message.id as number | string | undefined;
-         if (typeof message.method === 'string') {
-            const params = (message.params ?? {}) as Json;
-            if (id !== undefined && id !== null) this.onRequest(id, message.method, params);
-            else this.onNotification(message.method, params);
-         } else if (typeof id === 'number' && this.waiting.has(id)) {
-            const wait = this.waiting.get(id)!;
-            this.waiting.delete(id);
-            clearTimeout(wait.timer);
-            const error = message.error as { message?: string } | undefined;
-            if (error) wait.reject(new Error(error.message || 'Codex refused the request.'));
-            else wait.resolve((message.result ?? {}) as Json);
-         }
-      }
-   }
-
-   private write(message: Json) {
-      if (!this.child.stdin.writable) return;
-      this.child.stdin.write(`${JSON.stringify(message)}\n`);
-   }
-
-   request(method: string, params: Json) {
-      const id = this.nextId++;
-      return new Promise<Json>((resolve, reject) => {
-         const timer = setTimeout(() => {
-            this.waiting.delete(id);
-            reject(new Error(`Codex did not answer ${method}.`));
-         }, REQUEST_TIMEOUT);
-         this.waiting.set(id, { resolve, reject, timer });
-         this.write({ id, method, params });
-      });
-   }
-
-   notify(method: string, params?: Json) {
-      this.write(params ? { method, params } : { method });
-   }
-
-   reply(id: number | string, result: Json) {
-      this.write({ id, result });
-   }
-
-   refuse(id: number | string, message: string) {
-      this.write({ id, error: { code: -32601, message } });
-   }
-
-   // Every request still waiting fails when the server is gone. VI: Mọi yêu cầu đang chờ đều lỗi khi server mất.
-   dropAll(error: Error) {
-      for (const [, wait] of this.waiting) {
-         clearTimeout(wait.timer);
-         wait.reject(error);
-      }
-      this.waiting.clear();
    }
 }
 

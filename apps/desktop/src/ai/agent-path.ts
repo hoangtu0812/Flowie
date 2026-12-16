@@ -80,3 +80,18 @@ export function findCodex(): Promise<string> {
       )
    );
 }
+
+// Antigravity's installer puts `agy` under %LOCALAPPDATA%/agy/bin on Windows and ~/.local/bin elsewhere.
+// VI: Bộ cài Antigravity đặt `agy` trong %LOCALAPPDATA%/agy/bin trên Windows và ~/.local/bin ở nơi khác.
+export function findAntigravity(): Promise<string> {
+   const local = process.env.LOCALAPPDATA;
+   return findProgram(
+      'agy',
+      process.env.FLOWIE_AGY_PATH,
+      [join(homedir(), '.local', 'bin'), ...(windows && local ? [join(local, 'agy', 'bin')] : [])],
+      new Problem(
+         'Chưa thấy Antigravity CLI (agy) trên máy này. Cài agy rồi mở lại tab chat.',
+         'The Antigravity CLI (agy) is not installed on this computer. Install it, then open the chat again.'
+      )
+   );
+}

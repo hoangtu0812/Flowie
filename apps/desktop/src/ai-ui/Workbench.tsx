@@ -113,8 +113,7 @@ function GroupPanel({ worktreeId, groupId }: { worktreeId: string; groupId: stri
       .filter(Boolean) as Tab[];
    const start = (agent?: AgentId, inTerminal = false) => {
       setMenu(null);
-      if ((agent === 'claude' || agent === 'codex') && !inTerminal)
-         newChatTab(worktreeId, { agent, groupId });
+      if (agent && !inTerminal) newChatTab(worktreeId, { agent, groupId });
       else void newTab(worktreeId, { agent, groupId }).catch(showProblem);
    };
    return (
@@ -273,16 +272,12 @@ function TabPill({
    );
 }
 
-// Claude Code and Codex open as native chats, as in Orca, or in a terminal when asked; Antigravity runs
-// in a terminal until its chat comes (DTD-1676).
-// VI: Claude Code và Codex mở thành chat native như Orca, hoặc trong terminal khi chọn; Antigravity chạy trong
-// VI: terminal cho tới khi có chat riêng (DTD-1676).
+// Every agent opens as a native chat, as in Orca, or in a terminal when asked.
+// VI: Mọi agent mở thành chat native như Orca, hoặc trong terminal khi chọn.
 function NewMenu({ onPick }: { onPick: (agent?: AgentId, inTerminal?: boolean) => void }) {
    const say = useSay();
    const agents = useApp((state) => state.agents);
-   const chatting = agents.filter(
-      ({ id, installed }) => installed && (id === 'claude' || id === 'codex')
-   );
+   const chatting = agents.filter(({ installed }) => installed);
    return (
       <>
          <MenuLabel>Agents</MenuLabel>
