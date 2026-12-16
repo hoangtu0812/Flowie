@@ -248,6 +248,8 @@ async function turn(prompt) {
    // VI: around và Tidy memory, mỗi việc qua CLI `flowie` thật.
    if (/you were just created/.test(prompt)) {
       log(`bot-prompt ${/You are \S+, a bot that runs in Flowie/.test(appended) ? 'appended' : 'missing'}`);
+      // What a template or an import adds to the first message. VI: Phần template hay import thêm vào tin nhắn đầu.
+      log(`bot-first ${JSON.stringify(prompt.split('\n\n').slice(1))}`);
       await say('Hi! What should I start on?');
    } else if (/^track the deploy/.test(prompt)) {
       flowie('bot', 'item', 'add', '--title', 'Deploy dev to 90.53', '--done-means', 'Dev runs on 90.53');

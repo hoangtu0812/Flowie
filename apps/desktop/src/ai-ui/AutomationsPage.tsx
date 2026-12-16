@@ -68,7 +68,12 @@ export function AutomationsPage() {
                      className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
                      onClick={() => showBot(automation.botId, automation.runs[0]?.chatId)}
                   >
-                     <BotTile name={automation.botName || '?'} size="size-4" />
+                     <BotTile
+                        name={automation.botName || '?'}
+                        picture={bots.find(({ id }) => id === automation.botId)?.picture}
+                        url={bots.find(({ id }) => id === automation.botId)?.pictureUrl}
+                        size="size-4"
+                     />
                      {automation.botName}
                   </button>
                   <IconButton

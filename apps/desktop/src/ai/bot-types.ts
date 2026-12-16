@@ -15,6 +15,12 @@ export type Bot = {
    folder: string;
    agent: ChatAgent;
    permissionMode?: ChatPermissionMode;
+   // The model and effort its chats run with; none is the chat default. VI: Model và effort các chat của nó dùng; không có là mặc định của chat.
+   model?: string;
+   effort?: string;
+   // Its picture: a mascot on a color, or its own image (avatar.png in its home).
+   // VI: Ảnh của nó: một mascot trên nền màu, hoặc ảnh riêng (avatar.png trong thư mục nhà).
+   picture?: BotPicture;
    project?: string;
    homeChatId: string;
    chats: BotChat[];
@@ -88,8 +94,13 @@ export type Automation = {
 
 // A bot as the app lists it: its record and what is derived for the sidebar and its Home column.
 // VI: Bot như app liệt kê: bản ghi cùng những gì suy ra cho sidebar và cột Home.
+export type BotPicture = { mascot: number; color: string; image?: boolean };
+export const MASCOTS = 8;
+
 export type BotView = Bot & {
    home: string;
+   // The bot's own image as a data URL, when it has one. VI: Ảnh riêng của bot dạng data URL, nếu có.
+   pictureUrl?: string;
    working: number;
    waiting: number;
    needsYou: number;

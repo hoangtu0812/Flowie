@@ -23,7 +23,8 @@ import { CreateWorktree } from './CreateWorktree';
 import { Checks, Explorer, SourceControl } from './RightPanels';
 import { MobileDialog } from './MobileDialog';
 import { AutomationsPage } from './AutomationsPage';
-import { BotPage, NewBotDialog } from './BotPage';
+import { BotPage } from './BotPage';
+import { NewBotFlow } from './NewBot';
 import { SettingsPage } from './SettingsPage';
 import { UsageBar } from './UsageBar';
 import { useBots } from './bot-store';
@@ -110,7 +111,7 @@ export function App() {
          <CreateWorktree />
          <RemoveWorktree />
          <MobileDialog />
-         <NewBotDialog />
+         <NewBotFlow />
          <Problem />
       </div>
    );

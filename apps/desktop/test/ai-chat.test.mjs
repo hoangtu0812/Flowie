@@ -225,6 +225,9 @@ test('after a restart the chat shows its history and resumes the same session', 
    const tabs = await pane.evaluate(() => document.querySelectorAll('[data-chat]').length);
    assert.equal(tabs, 1);
    await quit();
+   // With nothing running the daemon lingers a few seconds; a restart is only a restart once it is gone.
+   // VI: Khi không có gì chạy, daemon nán lại vài giây; chỉ là khởi động lại thật khi nó đã thoát.
+   await until('the daemon gone', () => !existsSync(join(profile, 'daemon.json')));
    await launch();
    await chat()
       .getByText(/Echo: Say hello/)
