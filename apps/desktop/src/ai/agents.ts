@@ -8,7 +8,7 @@
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { AgentAccount, AgentId, AgentInfo } from './types';
 
@@ -196,4 +196,20 @@ export function startupCommand(agent: AgentId, prompt?: string) {
    const { command, prompt: way } = AGENT_CATALOG[agent];
    if (!prompt?.trim()) return command;
    return `${command} ${way === 'argv-separator' ? '-- ' : ''}${quoteForShell(prompt)}`;
+}
+
+// An agent's environment with Flowie's own variables, and Flowie's bin folder (the `flowie` CLI)
+// first on PATH so the agent can run it.
+// VI: Môi trường của agent kèm biến riêng của Flowie, và thư mục bin của Flowie (CLI `flowie`) đứng đầu PATH
+// VI: để agent chạy được.
+export function withFlowie(
+   env: Record<string, string | undefined>,
+   extra: Record<string, string>
+): Record<string, string | undefined> {
+   const bin = extra.FLOWIE_BIN;
+   return {
+      ...env,
+      ...extra,
+      ...(bin ? { PATH: [bin, env.PATH].filter(Boolean).join(delimiter) } : {}),
+   };
 }

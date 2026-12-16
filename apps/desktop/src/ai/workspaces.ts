@@ -176,6 +176,43 @@ export class Workspaces {
          .map(({ worktreeId: child }) => child);
    }
 
+   // Sets or clears a worktree's parent, as Orca's "Set Parent Worktree…". A worktree cannot be its own
+   // ancestor, and both must be in the same project.
+   // VI: Đặt hoặc bỏ worktree cha, như "Set Parent Worktree…" của Orca. Worktree không thể là tổ tiên của chính
+   // VI: nó, và cả hai phải cùng dự án.
+   setParent(id: string, parentId: string | null) {
+      if (parentId) {
+         if (parentId.split('::')[0] !== id.split('::')[0]) {
+            throw new Problem(
+               'Worktree cha phải cùng dự án.',
+               'The parent must be in the same project.'
+            );
+         }
+         for (
+            let at: string | undefined = parentId;
+            at;
+            at = this.lineage()[at]?.parentWorktreeId
+         ) {
+            if (at === id) {
+               throw new Problem(
+                  'Không thể đặt worktree con làm cha.',
+                  'A worktree cannot be under its own child.'
+               );
+            }
+         }
+      }
+      this.store.update((state) => {
+         if (!parentId) delete state.worktreeLineageById[id];
+         else
+            state.worktreeLineageById[id] = {
+               worktreeId: id,
+               parentWorktreeId: parentId,
+               origin: 'manual',
+               createdAt: Date.now(),
+            };
+      });
+   }
+
    async suggestName(repoId: string) {
       const repo = this.repo(repoId);
       const used = [

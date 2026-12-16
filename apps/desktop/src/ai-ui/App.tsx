@@ -254,10 +254,17 @@ function RemoveWorktree() {
       if (removing) void api.worktrees.checkRemoval(removing).then(setCheck, showProblem);
    }, [removing]);
    const close = () => useApp.setState({ removing: undefined });
-   const remove = async () => {
+   const remove = async (withChildren = false) => {
       if (!removing || !check) return;
       setBusy(true);
       try {
+         // Children go first, each keeping its own unmerged branch. VI: Worktree con xoá trước, mỗi con giữ nhánh chưa merge.
+         if (withChildren) {
+            for (const child of check.children) {
+               await api.worktrees.remove(child, false);
+               forgetWorktree(child);
+            }
+         }
          const { branchKept } = await api.worktrees.remove(removing, check.dirtyFiles > 0);
          forgetWorktree(removing);
          await refresh();
@@ -295,8 +302,8 @@ function RemoveWorktree() {
               }),
            check.children.length > 0 &&
               say({
-                 vi: `Có ${check.children.length} worktree con; chúng không bị xoá.`,
-                 en: `It has ${check.children.length} child worktree(s); they are not deleted.`,
+                 vi: `Có ${check.children.length} worktree con.`,
+                 en: `It has ${check.children.length} child worktree(s).`,
               }),
            check.locked && say({ vi: 'Worktree đang bị khoá.', en: 'The worktree is locked.' }),
         ].filter(Boolean)
@@ -319,13 +326,26 @@ function RemoveWorktree() {
          ))}
          <div className="flex justify-end gap-2">
             <Button onClick={close}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
+            {!!check?.children.length && (
+               <Button
+                  disabled={busy || check.locked || check.isMainWorktree}
+                  onClick={() => void remove()}
+               >
+                  {say({ vi: 'Chỉ xoá worktree này', en: 'Only this worktree' })}
+               </Button>
+            )}
             <Button
                primary
                disabled={!check || busy || check.locked || check.isMainWorktree}
-               onClick={() => void remove()}
+               onClick={() => void remove(!!check?.children.length)}
                className="bg-destructive text-white hover:bg-destructive/90"
             >
-               {say({ vi: 'Xoá', en: 'Delete' })}
+               {check?.children.length
+                  ? say({
+                       vi: `Xoá worktree này và ${check.children.length} worktree con`,
+                       en: `Delete this and ${check.children.length} child worktree(s)`,
+                    })
+                  : say({ vi: 'Xoá', en: 'Delete' })}
             </Button>
          </div>
       </Dialog>

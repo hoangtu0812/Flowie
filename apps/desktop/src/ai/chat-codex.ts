@@ -10,9 +10,10 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { app } from 'electron';
 import { findCodex } from './agent-path';
-import { pathOfPerson } from './agents';
+import { pathOfPerson, withFlowie } from './agents';
 import { Connection } from './jsonrpc';
 import type { ChatChange, Engine, Room } from './chat';
+import { ORCHESTRATION_HINT } from './orchestration-guide';
 import { Problem } from './git';
 import type { ChatAnswer, ChatModel, ChatPermissionMode, ChatRecord } from './types';
 
@@ -82,9 +83,9 @@ type Pending =
 
 // Starts `codex app-server` in a folder: a script found through a shim runs with node.
 // VI: Mở `codex app-server` trong một thư mục: script tìm qua shim thì chạy bằng node.
-async function startServer(cwd: string) {
+async function startServer(cwd: string, extra: Record<string, string> = {}) {
    const [program, PATH] = await Promise.all([findCodex(), pathOfPerson()]);
-   const env: Record<string, string | undefined> = { ...process.env, PATH };
+   const env = withFlowie({ ...process.env, PATH }, extra);
    delete env.ELECTRON_RUN_AS_NODE;
    const script = /\.[cm]?js$/i.test(program);
    return spawn(script ? 'node' : program, [...(script ? [program] : []), 'app-server'], {
@@ -199,7 +200,7 @@ export class CodexEngine implements Engine {
       const { room } = this;
       const cwd = await room.cwd();
       this.cwd = cwd;
-      const child = await startServer(cwd);
+      const child = await startServer(cwd, room.env());
       this.child = child;
       const connection = new Connection(
          child,
@@ -234,6 +235,9 @@ export class CodexEngine implements Engine {
          const policy = codexPolicy(state.permissionMode, cwd);
          const settings = {
             cwd,
+            ...(room.env().FLOWIE_ORCHESTRATION === '1'
+               ? { developerInstructions: ORCHESTRATION_HINT }
+               : {}),
             approvalPolicy: policy.approvalPolicy,
             sandbox: policy.sandbox,
             ...(state.model !== 'default' ? { model: state.model } : {}),

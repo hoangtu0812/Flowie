@@ -1,0 +1,268 @@
+// Orchestration end to end, as Orca's: a Claude chat asked to orchestrate runs the real `flowie` CLI
+// to start two workers (Claude and Codex) in child worktrees; each worker gets its task, reports
+// done with `flowie worker done`, and the coordinator is woken with each update. The parent shows
+// "2 children", a request id run twice starts one worker, settled workers close by themselves, the
+// CLI lists worktrees, and deleting the parent can take its children along.
+// VI: Điều phối từ đầu tới cuối, như Orca: chat Claude được bảo điều phối chạy CLI `flowie` thật để mở hai
+// VI: worker (Claude và Codex) trong worktree con; mỗi worker nhận task, báo xong bằng `flowie worker done`, và
+// VI: agent điều phối được đánh thức với từng cập nhật. Worktree cha hiện "2 children", một request id chạy hai
+// VI: lần chỉ mở một worker, worker xong tự đóng, CLI liệt kê worktree, và xoá worktree cha có thể xoá kèm con.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync } from 'node:fs';
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { _electron } from '@playwright/test';
+import { stopDaemon } from './stop-daemon.mjs';
+
+const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
+const FAKE_CODEX = join(APP, 'test', 'fixtures', 'fake-codex.mjs');
+const FAKE_CLAUDE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
+const server = createServer((_request, response) => {
+   response.setHeader('Content-Type', 'text/html; charset=utf-8');
+   response.end('<title>Flowie</title><p>Flowie</p>');
+});
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
+let FLOWIE, home, profile, bin, folder, app, pane, running;
+
+async function until(what, read) {
+   for (let turn = 0; turn < 200; turn += 1) {
+      if (await read()) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+   }
+   throw new Error(`not seen: ${what}`);
+}
+
+async function launch() {
+   app = await _electron.launch({
+      args: [APP, `--user-data-dir=${profile}`],
+      env: {
+         ...process.env,
+         FLOWIE_DESKTOP_URL: FLOWIE,
+         FLOWIE_CODEX_PATH: FAKE_CODEX,
+         FLOWIE_CLAUDE_PATH: FAKE_CLAUDE,
+         FAKE_CODEX_LOG: join(home, 'codex.log'),
+         FAKE_CLAUDE_LOG: join(home, 'claude.log'),
+         FLOWIE_WORKER_CLOSE_MS: '10000',
+         // Agent detection and the forked terminal find the stand-ins first.
+         // VI: Việc dò agent và terminal fork gặp bản giả trước.
+         PATH: `${bin}${delimiter}${process.env.PATH}`,
+      },
+   });
+   running = app.process();
+   const page = await app.firstWindow();
+   await page.waitForFunction(() => document.title === 'Flowie');
+   await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('workspace').click());
+   await until('the pane', () => app.windows().some((window) => window.url().endsWith('ai.html')));
+   pane = app.windows().find((window) => window.url().endsWith('ai.html'));
+   await pane.waitForLoadState('domcontentloaded');
+   pane.on('pageerror', (error) => console.log('[pane error]', error.message));
+   await app.evaluate(({ webContents }) => {
+      const view = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
+      view.send('app:theme', { scheme: 'dark', lang: 'en' });
+   });
+}
+
+async function quit() {
+   // "Stop all and quit": these tests want every session to end with the app.
+   // VI: "Dừng hết và thoát": các test này muốn mọi phiên kết thúc cùng app.
+   await app.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 1));
+   const ended = once(running, 'exit');
+   await app.evaluate(({ app: electron }) => void setTimeout(() => electron.quit()));
+   await ended;
+}
+
+const chat = () => pane.locator('[data-chat]:visible').first();
+const input = () => pane.locator('[data-chat]:visible [data-chat-input]').first();
+async function send(text) {
+   await input().fill(text);
+   await input().press('Enter');
+}
+
+async function createWorktree(name, agent) {
+   await pane.keyboard.press('Control+n');
+   await pane.getByRole('dialog').waitFor();
+   await pane.locator('[role=dialog] select').nth(1).selectOption(agent);
+   await pane.locator('[role=dialog] input').first().fill(name);
+   await pane.keyboard.press('Control+Enter');
+   await pane.getByRole('dialog').waitFor({ state: 'detached' });
+}
+
+before(async () => {
+   server.listen(0, '127.0.0.1');
+   await once(server, 'listening');
+   FLOWIE = `http://127.0.0.1:${server.address().port}/flowie`;
+   home = await realpath(await mkdtemp(join(tmpdir(), 'flowie-orch-')));
+   bin = join(home, 'bin');
+   await mkdir(bin);
+   for (const [name, fake] of [
+      ['codex', FAKE_CODEX],
+      ['claude', FAKE_CLAUDE],
+   ]) {
+      if (process.platform === 'win32') {
+         await writeFile(join(bin, `${name}.cmd`), `@node "${fake}" %*\r\n`);
+      } else {
+         await writeFile(join(bin, name), `#!/bin/sh\nexec node "${fake}" "$@"\n`);
+         await chmod(join(bin, name), 0o755);
+      }
+   }
+   const origin = join(home, 'origin');
+   await mkdir(origin);
+   git(origin, 'init', '-q', '-b', 'main');
+   git(
+      origin,
+      '-c',
+      'user.name=T',
+      '-c',
+      'user.email=t@e.com',
+      'commit',
+      '-q',
+      '--allow-empty',
+      '-m',
+      'first'
+   );
+   const repository = join(home, 'acme-web');
+   git(home, 'clone', '-q', origin, repository);
+   git(repository, 'config', 'user.name', 'Tu Pham');
+   profile = join(home, 'profile');
+   await mkdir(profile);
+   await writeFile(
+      join(profile, 'ai-workspace.json'),
+      JSON.stringify({
+         schemaVersion: 1,
+         repos: [
+            {
+               id: 'acme',
+               path: repository.replaceAll('\\', '/'),
+               displayName: 'acme-web',
+               badgeColor: '#3b82f6',
+               addedAt: 1,
+               kind: 'git',
+            },
+         ],
+         settings: { workspaceDir: join(home, 'workspaces') },
+      })
+   );
+   folder = join(home, 'workspaces', 'acme-web', 'Say-hello');
+});
+
+after(async () => {
+   stopDaemon(profile);
+   // On Windows a killed Electron leaves its agents running and holding the folder; the tree goes too.
+   // VI: Trên Windows, Electron bị kill để lại agent đang chạy giữ thư mục; dừng cả cây tiến trình.
+   if (process.platform === 'win32' && running?.pid && running.exitCode === null) {
+      try {
+         execFileSync('taskkill', ['/PID', String(running.pid), '/T', '/F'], { stdio: 'ignore' });
+      } catch {}
+   }
+   running?.kill('SIGKILL');
+   server.closeAllConnections();
+   server.close();
+   await new Promise((resolve) => setTimeout(resolve, 500));
+   await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+
+const coordinator = () => pane.locator('[data-chat]:visible').first();
+// Read while the daemon may be writing it; a half-written read counts as nothing yet.
+// VI: Đọc trong lúc daemon có thể đang ghi; đọc phải bản ghi dở thì coi như chưa có gì.
+const saved = async () => {
+   try {
+      return JSON.parse(await readFile(join(profile, 'orchestration.json'), 'utf8'));
+   } catch {
+      return { workers: [], mail: [] };
+   }
+};
+const cli = (...args) =>
+   execFileSync('node', [join(APP, 'dist', 'cli.js'), ...args], {
+      encoding: 'utf8',
+      env: { ...process.env, FLOWIE_HOME: profile },
+   });
+
+test('a Claude coordinator starts a Claude and a Codex worker through the flowie CLI', async () => {
+   await launch();
+   await pane.getByText('acme-web', { exact: true }).first().waitFor();
+   await createWorktree('Lead the work', 'claude');
+   await pane.getByText('Lead the work', { exact: true }).first().waitFor();
+   await send('please orchestrate this');
+   await coordinator().getByText('Started 2 workers.').waitFor();
+   await until(
+      'two started cards',
+      async () => (await coordinator().locator('[data-orchestration=started]').count()) === 2
+   );
+   await coordinator().locator('[data-orchestration=started]', { hasText: 'api-part' }).waitFor();
+   await coordinator().locator('[data-orchestration=started]', { hasText: 'sql-part' }).waitFor();
+   // The same request id again started nothing. VI: Cùng request id gửi lại không mở thêm gì.
+   const { workers } = await saved();
+   assert.deepEqual(workers.map(({ name, agent }) => [name, agent]).sort(), [
+      ['api-part', 'claude'],
+      ['sql-part', 'codex'],
+   ]);
+   await pane.getByRole('button', { name: '2 children' }).waitFor();
+});
+
+test('each worker reports done and wakes the coordinator with its update', async () => {
+   await until(
+      'two updates',
+      async () => (await coordinator().locator('[data-orchestration=update]').count()) === 2
+   );
+   await coordinator().getByText('API part done on its branch.').first().waitFor();
+   await coordinator().getByText('SQL part done.').first().waitFor();
+   const { workers, mail } = await saved();
+   assert.ok(workers.every(({ status }) => status === 'settled' || status === 'ended'));
+   assert.equal(mail.filter(({ type }) => type === 'done').length, 2);
+   // Both workers rest, so they fold into one row. VI: Cả hai worker đang nghỉ nên gộp thành một dòng.
+   await pane.getByText('2 idle').waitFor();
+});
+
+test('a worker chat shows its task from the coordinator, and settled workers close by themselves', async () => {
+   await pane.getByText('2 idle').click();
+   await pane.locator('[data-kid="api-part"]').click();
+   await pane
+      .locator('[data-chat]:visible [data-orchestration=task]', { hasText: 'Build the API part' })
+      .waitFor();
+   await until('workers closed', async () =>
+      (await saved()).workers.every(({ status }) => status === 'ended')
+   );
+   await until(
+      'worker tabs closed',
+      async () => (await pane.locator('[data-chat]:visible').count()) === 0
+   );
+});
+
+test('the flowie CLI lists the worktrees with their parent and prints the guide', async () => {
+   const list = JSON.parse(cli('worktree', 'list', '--json'));
+   const lead = list.find(({ name }) => name === 'Lead-the-work');
+   assert.ok(lead);
+   assert.deepEqual(
+      list
+         .filter(({ parentWorktreeId }) => parentWorktreeId === lead.id)
+         .map(({ name }) => name)
+         .sort(),
+      ['api-part', 'sql-part']
+   );
+   assert.match(cli('skills', 'get', 'orchestration'), /# Flowie orchestration/);
+   assert.throws(() => cli('worker', 'done', '--summary', 'x'), /Only a dispatched worker/);
+});
+
+test('deleting the parent offers to delete its children too', async () => {
+   await pane.locator('[data-current]', { hasText: 'Lead-the-work' }).hover();
+   await pane
+      .locator('[data-current]', { hasText: 'Lead-the-work' })
+      .getByRole('button', { name: 'Worktree actions' })
+      .click();
+   await pane.getByRole('button', { name: 'Delete worktree…' }).click();
+   await pane.getByRole('button', { name: 'Delete this and 2 child worktree(s)' }).click();
+   await until(
+      'all three gone',
+      async () =>
+         !existsSync(join(home, 'workspaces', 'acme-web', 'Lead-the-work')) &&
+         !existsSync(join(home, 'workspaces', 'acme-web', 'api-part')) &&
+         !existsSync(join(home, 'workspaces', 'acme-web', 'sql-part'))
+   );
+   await quit();
+});

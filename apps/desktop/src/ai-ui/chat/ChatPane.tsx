@@ -6,9 +6,11 @@
 // VI: chỉ để câu trả lời; tin nhắn đang đợi; và thẻ xin quyền hoặc ô nhập ở dưới cùng.
 import {
    ArrowLeftRight,
+   ArrowUpRight,
    Brain,
    ChevronDown,
    ChevronRight,
+   ChevronUp,
    CircleAlert,
    Clock,
    ShieldCheck,
@@ -19,10 +21,12 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import type { AgentState, ChatRecord, ChatState, Tab } from '../../ai/types';
 import { api } from '../api';
 import {
+   activateTab,
    AGENT_NAMES,
    clearPendingStartup,
    nameChatTab,
    openChat,
+   selectWorktree,
    setAgentStatus,
    showProblem,
    useApp,
@@ -30,7 +34,7 @@ import {
    useSay,
    worktreeById,
 } from '../store';
-import { Button, cn, IconButton } from '../ui';
+import { AgentLogo, Button, cn, IconButton } from '../ui';
 import { ApprovalCard } from './Approval';
 import { Composer } from './Composer';
 import { Markdown } from './Markdown';
@@ -230,35 +234,37 @@ export function ChatPane({ tab, visible }: { tab: Tab; visible: boolean }) {
                ))}
             </div>
          </div>
-         {state && !!state.queued.length && (
+         {state && state.queued.some(({ quiet }) => !quiet) && (
             <div className="flex flex-col gap-1.5 pb-1.5">
-               {state.queued.map(({ id, text }) => (
-                  <div
-                     key={id}
-                     className="mx-auto flex w-[calc(100%-44px)] max-w-[720px] items-center gap-2 rounded-lg border border-dashed border-border px-2.5 py-1.5 text-[13px]"
-                  >
-                     <Clock className="size-[14px] shrink-0 text-muted-foreground" />
-                     <span className="min-w-0 flex-1 truncate">{text}</span>
-                     <span className="rounded-full bg-foreground/8 px-2 text-2xs text-muted-foreground">
-                        Queued
-                     </span>
-                     {!working && (
-                        <Button
-                           className="h-6"
-                           onClick={() => api.chat.unqueue(chatId, id, true).catch(showProblem)}
-                        >
-                           {say({ vi: 'Gửi ngay', en: 'Send now' })}
-                        </Button>
-                     )}
-                     <IconButton
-                        label={say({ vi: 'Bỏ', en: 'Remove' })}
-                        className="size-6"
-                        onClick={() => api.chat.unqueue(chatId, id).catch(showProblem)}
+               {state.queued
+                  .filter(({ quiet }) => !quiet)
+                  .map(({ id, text }) => (
+                     <div
+                        key={id}
+                        className="mx-auto flex w-[calc(100%-44px)] max-w-[720px] items-center gap-2 rounded-lg border border-dashed border-border px-2.5 py-1.5 text-[13px]"
                      >
-                        <X />
-                     </IconButton>
-                  </div>
-               ))}
+                        <Clock className="size-[14px] shrink-0 text-muted-foreground" />
+                        <span className="min-w-0 flex-1 truncate">{text}</span>
+                        <span className="rounded-full bg-foreground/8 px-2 text-2xs text-muted-foreground">
+                           Queued
+                        </span>
+                        {!working && (
+                           <Button
+                              className="h-6"
+                              onClick={() => api.chat.unqueue(chatId, id, true).catch(showProblem)}
+                           >
+                              {say({ vi: 'Gửi ngay', en: 'Send now' })}
+                           </Button>
+                        )}
+                        <IconButton
+                           label={say({ vi: 'Bỏ', en: 'Remove' })}
+                           className="size-6"
+                           onClick={() => api.chat.unqueue(chatId, id).catch(showProblem)}
+                        >
+                           <X />
+                        </IconButton>
+                     </div>
+                  ))}
             </div>
          )}
          {chat &&
@@ -297,7 +303,11 @@ function TurnView({
       (record.kind === 'text' && !record.parent) || record.kind === 'notice';
    let answerFrom = work.length;
    if (end) while (answerFrom > 0 && isAnswer(work[answerFrom - 1])) answerFrom -= 1;
-   const folded = end ? work.slice(0, answerFrom) : [];
+   // Orchestration cards never fold away: they say who started or answered whom.
+   // VI: Thẻ điều phối không bao giờ bị gấp: chúng cho biết ai đã mở hay trả lời ai.
+   const before = end ? work.slice(0, answerFrom) : [];
+   const cards = before.filter((record) => record.kind === 'orchestration');
+   const folded = before.filter((record) => record.kind !== 'orchestration');
    const shown = end ? work.slice(answerFrom) : work;
    return (
       <>
@@ -306,6 +316,7 @@ function TurnView({
                {user.text}
             </div>
          )}
+         {!!cards.length && <Work records={cards} root={root} />}
          {end && !!folded.length && (
             <button
                type="button"
@@ -397,6 +408,8 @@ function Item({ record, root }: { record: ChatRecord; root?: string }) {
             </div>
          );
       }
+      case 'orchestration':
+         return <OrchestrationCard record={record} />;
       case 'switch':
          return (
             <div className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
@@ -423,4 +436,59 @@ function Item({ record, root }: { record: ChatRecord; root?: string }) {
       default:
          return null;
    }
+}
+
+// Orca's orchestration cards: "Started worker" (opens the worker), "Update from worker" (its words
+// shown), "Task from coordinator" (the task, folded).
+// VI: Thẻ điều phối của Orca: "Started worker" (mở worker), "Update from worker" (hiện lời của worker),
+// VI: "Task from coordinator" (task, gấp lại).
+function OrchestrationCard({ record }: { record: Extract<ChatRecord, { kind: 'orchestration' }> }) {
+   const [open, setOpen] = useState(record.event === 'update');
+   const label =
+      record.event === 'started'
+         ? 'Started worker'
+         : record.event === 'update'
+           ? 'Update from worker'
+           : 'Task from coordinator';
+   const title = record.event === 'task' ? record.text.split('\n')[0].slice(0, 80) : record.worker;
+   const go = () => {
+      if (!record.chatId) return;
+      const tab = Object.values(useApp.getState().tabsByWorktree)
+         .flat()
+         .find(({ chatId }) => chatId === record.chatId);
+      if (!tab) return;
+      selectWorktree(tab.worktreeId);
+      activateTab(tab.worktreeId, tab.groupId, tab.id);
+   };
+   return (
+      <div
+         data-orchestration={record.event}
+         className="flex flex-col gap-1.5 rounded-[10px] border border-border px-3.5 py-2"
+      >
+         <div className="flex items-center gap-2 text-[13.5px]">
+            <AgentLogo agent={record.agent} />
+            <span className="text-muted-foreground">{label}</span>
+            <b className="min-w-0 truncate font-semibold">{title}</b>
+            {record.chatId && (
+               <IconButton label={`Open ${record.worker}`} className="size-5" onClick={go}>
+                  <ArrowUpRight />
+               </IconButton>
+            )}
+            <span className="ml-auto shrink-0 text-[12.5px] text-muted-foreground">
+               {new Date(record.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+            </span>
+            <button
+               type="button"
+               aria-label={open ? 'Fold' : 'Unfold'}
+               onClick={() => setOpen(!open)}
+               className="text-muted-foreground"
+            >
+               {open ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+            </button>
+         </div>
+         {open && (
+            <div className="text-[13.5px] whitespace-pre-wrap select-text">{record.text}</div>
+         )}
+      </div>
+   );
 }

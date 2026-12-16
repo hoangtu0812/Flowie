@@ -134,6 +134,15 @@ export async function setUsageSettings(change: Partial<Settings['usage']>) {
    await api.settings.set({ usage });
 }
 
+// Changes the orchestration settings; the daemon reads them for the next command.
+// VI: Đổi cài đặt điều phối; daemon đọc chúng cho lệnh kế tiếp.
+export async function setOrchestrationSettings(change: Partial<Settings['orchestration']>) {
+   const settings = get().settings ?? (await api.settings.get());
+   const orchestration = { ...settings.orchestration, ...get().settings?.orchestration, ...change };
+   set((state) => ({ settings: { ...(state.settings ?? settings), orchestration } }));
+   await api.settings.set({ orchestration });
+}
+
 export async function setDefaultAgent(agent: AgentId) {
    await api.settings.set({ defaultAgent: agent });
    set((state) => ({ settings: state.settings && { ...state.settings, defaultAgent: agent } }));
@@ -229,7 +238,9 @@ export function newChatTab(
       agent = 'claude',
       prompt,
       groupId,
-   }: { agent?: AgentId; prompt?: string; groupId?: string } = {}
+      chatId = crypto.randomUUID(),
+      label,
+   }: { agent?: AgentId; prompt?: string; groupId?: string; chatId?: string; label?: string } = {}
 ) {
    const group = groupId ?? get().activeGroupIdByWorktree[worktreeId] ?? ensureGroup(worktreeId);
    const tab: Tab = {
@@ -238,9 +249,9 @@ export function newChatTab(
       worktreeId,
       contentType: 'agent-session',
       label: AGENT_NAMES[agent],
-      customLabel: null,
+      customLabel: label ?? null,
       launchAgent: agent,
-      chatId: crypto.randomUUID(),
+      chatId,
       createdAt: Date.now(),
    };
    set((state) => {
@@ -535,4 +546,30 @@ export function listenToChats() {
          return { [chatId]: { ...chat, records } };
       })
    );
+}
+
+// A worker the daemon started gets its chat tab in its worktree, without taking the person there.
+// VI: Worker do daemon mở có tab chat trong worktree của nó, mà không đưa người dùng tới đó.
+export async function openWorkerTab(open: {
+   worktreeId: string;
+   chatId: string;
+   agent: AgentId;
+   worker?: string;
+}) {
+   await refresh();
+   const known = Object.values(get().tabsByWorktree)
+      .flat()
+      .some(({ chatId }) => chatId === open.chatId);
+   if (known) return;
+   const { activeWorktreeId } = get();
+   newChatTab(open.worktreeId, { agent: open.agent, chatId: open.chatId, label: open.worker });
+   if (activeWorktreeId !== open.worktreeId) set({ activeWorktreeId });
+}
+
+// A settled worker's chat tab closes with it. VI: Tab chat của worker đã xong đóng cùng nó.
+export function closeWorkerTab(chatId: string) {
+   const tab = Object.values(get().tabsByWorktree)
+      .flat()
+      .find((one) => one.chatId === chatId);
+   if (tab) closeTab(tab);
 }

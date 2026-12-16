@@ -30,7 +30,11 @@ files:
 # VI: nơi được kiểm tra toàn vẹn.
 asar:
    smartUnpack: false
-asarUnpack: node_modules/node-pty/prebuilds
+# The `flowie` CLI runs with plain Node, which cannot read inside app.asar.
+# VI: CLI `flowie` chạy bằng Node thường, vốn không đọc được bên trong app.asar.
+asarUnpack:
+   - node_modules/node-pty/prebuilds
+   - dist/cli.js
 # node-pty comes with programs that work in every version of Electron.
 # VI: node-pty có sẵn phần chạy dùng được với mọi phiên bản Electron.
 npmRebuild: false

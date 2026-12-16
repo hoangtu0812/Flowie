@@ -9,7 +9,14 @@ import { X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { AgentAccount, AgentId } from '../ai/types';
 import { api } from './api';
-import { setDefaultAgent, setUsageSettings, showProblem, useApp, useSay } from './store';
+import {
+   setDefaultAgent,
+   setOrchestrationSettings,
+   setUsageSettings,
+   showProblem,
+   useApp,
+   useSay,
+} from './store';
 import { AgentLogo, Button, cn, IconButton } from './ui';
 
 export function SettingsPage() {
@@ -132,12 +139,7 @@ export function SettingsPage() {
             <h3 className="mt-3 mb-0 text-2xs font-semibold tracking-[0.05em] text-muted-foreground uppercase">
                Orchestration
             </h3>
-            <p className="m-0 text-muted-foreground">
-               {say({
-                  vi: 'Điều phối nhiều agent (DTD-1678) sẽ có ở bước sau.',
-                  en: 'Orchestration (DTD-1678) comes in a later step.',
-               })}
-            </p>
+            <OrchestrationSettings />
          </div>
       </div>
    );
@@ -198,5 +200,107 @@ function UsageSettings() {
             <option value="left">{say({ vi: 'Còn lại', en: 'Left' })}</option>
          </select>
       </div>
+   );
+}
+
+// Orca's orchestration settings, after prototype v3. VI: Cài đặt điều phối của Orca, theo prototype v3.
+function OrchestrationSettings() {
+   const say = useSay();
+   const current = useApp((state) => state.settings?.orchestration) ?? {
+      enabled: true,
+      depth: 2,
+      autoClose: true,
+      coordinatorApproves: false,
+   };
+   const change = (value: Parameters<typeof setOrchestrationSettings>[0]) =>
+      void setOrchestrationSettings(value).catch(showProblem);
+   const rows: {
+      key: 'enabled' | 'autoClose' | 'coordinatorApproves';
+      title: { vi: string; en: string };
+      detail: { vi: string; en: string };
+   }[] = [
+      {
+         key: 'enabled',
+         title: { vi: 'Cho agent điều phối worker', en: 'Let agents coordinate workers' },
+         detail: {
+            vi: 'Agent dùng lệnh `flowie worktree create`, `flowie worker start` để tạo worktree con và giao việc cho agent khác.',
+            en: 'Agents use `flowie worktree create` and `flowie worker start` to make child worktrees and hand work to other agents.',
+         },
+      },
+      {
+         key: 'autoClose',
+         title: { vi: 'Tự đóng worker đã xong', en: 'Close settled workers' },
+         detail: {
+            vi: 'Đóng chat của worker 2 phút sau khi xong, trừ khi chọn Keep open.',
+            en: 'Closes a worker’s chat 2 minutes after it is done, unless it was started with Keep open.',
+         },
+      },
+      {
+         key: 'coordinatorApproves',
+         title: {
+            vi: 'Cho agent điều phối duyệt quyền của worker',
+            en: 'Let the coordinator answer its workers’ permission requests',
+         },
+         detail: {
+            vi: 'Bạn vẫn thấy Allow/Deny; ai trả lời trước thì tính. (Sắp có)',
+            en: 'You still see Allow/Deny; whoever answers first counts. (Coming soon)',
+         },
+      },
+   ];
+   return (
+      <>
+         {rows.map(({ key, title, detail }) => (
+            <div
+               key={key}
+               className="flex items-center gap-3 rounded-[10px] border border-border px-3.5 py-3"
+            >
+               <div className="min-w-0 flex-1">
+                  <b>{say(title)}</b>
+                  <div className="text-[12.5px] text-muted-foreground">{say(detail)}</div>
+               </div>
+               <button
+                  type="button"
+                  role="switch"
+                  aria-checked={current[key]}
+                  aria-label={say(title)}
+                  onClick={() => change({ [key]: !current[key] })}
+                  className={cn(
+                     'relative h-5 w-[34px] shrink-0 rounded-full transition-colors',
+                     current[key] ? 'bg-primary' : 'bg-foreground/15'
+                  )}
+               >
+                  <span
+                     className={cn(
+                        'absolute top-[3px] size-[14px] rounded-full bg-background transition-all',
+                        current[key] ? 'left-[17px]' : 'left-[3px]'
+                     )}
+                  />
+               </button>
+            </div>
+         ))}
+         <div className="flex items-center gap-3 rounded-[10px] border border-border px-3.5 py-3">
+            <div className="min-w-0 flex-1">
+               <b>{say({ vi: 'Số tầng worker lồng nhau', en: 'Worker nesting depth' })}</b>
+               <div className="text-[12.5px] text-muted-foreground">
+                  {say({
+                     vi: 'Worker có được giao tiếp việc cho worker khác không.',
+                     en: 'Whether workers may hand work to workers of their own.',
+                  })}
+               </div>
+            </div>
+            <select
+               aria-label={say({ vi: 'Số tầng', en: 'Depth' })}
+               value={current.depth}
+               onChange={(event) => change({ depth: Number(event.target.value) })}
+               className="h-7 rounded-md border border-border bg-background px-1.5 text-xs"
+            >
+               {[1, 2, 3].map((depth) => (
+                  <option key={depth} value={depth}>
+                     {depth}
+                  </option>
+               ))}
+            </select>
+         </div>
+      </>
    );
 }

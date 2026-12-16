@@ -164,6 +164,17 @@ export type Settings = {
    // Which agents' plan usage the status bar shows, and as used or left.
    // VI: Thanh dưới hiện usage gói của agent nào, và hiện phần đã dùng hay còn lại.
    usage: { claude: boolean; codex: boolean; show: 'used' | 'left' };
+   // Orca's orchestration settings: whether agents may start workers, how deep workers may nest, whether
+   // a settled worker closes after two minutes, and whether the coordinator may answer its workers'
+   // permission requests (kept for later).
+   // VI: Cài đặt điều phối của Orca: agent có được mở worker không, worker lồng nhau sâu bao nhiêu, worker xong
+   // VI: có tự đóng sau hai phút không, và agent điều phối có được trả lời xin quyền của worker không (lưu để sau).
+   orchestration: {
+      enabled: boolean;
+      depth: number;
+      autoClose: boolean;
+      coordinatorApproves: boolean;
+   };
 };
 
 export type UsageAgent = 'claude' | 'codex';
@@ -285,7 +296,22 @@ export type ChatRecord =
    | { kind: 'notice'; id: string; text: string; tone: 'info' | 'error' }
    // The chat moved to another agent here, after Orca's harness switch divider.
    // VI: Chat chuyển sang agent khác tại đây, theo vạch harness switch của Orca.
-   | { kind: 'switch'; id: string; from: AgentId; to: AgentId; at: number };
+   | { kind: 'switch'; id: string; from: AgentId; to: AgentId; at: number }
+   // Orca's orchestration cards: a worker this agent started, an update a worker sent, or the task a
+   // coordinator gave this agent.
+   // VI: Thẻ điều phối của Orca: worker mà agent này đã mở, cập nhật worker gửi về, hoặc task mà agent điều
+   // VI: phối giao cho agent này.
+   | {
+        kind: 'orchestration';
+        id: string;
+        event: 'started' | 'update' | 'task';
+        worker: string;
+        agent: AgentId;
+        text: string;
+        at: number;
+        worktreeId?: string;
+        chatId?: string;
+     };
 
 export type ChatState = {
    chatId: string;
@@ -306,7 +332,9 @@ export type ChatState = {
    // The agent's own session can be continued in a terminal. VI: Phiên của agent có thể tiếp tục trong terminal.
    canFork: boolean;
    commands: string[];
-   queued: { id: string; text: string }[];
+   // `quiet` items come from orchestration and show as cards, not in the queue.
+   // VI: Mục `quiet` đến từ điều phối và hiện thành thẻ, không nằm trong hàng đợi.
+   queued: { id: string; text: string; quiet?: boolean }[];
 };
 
 export type ChatSnapshot = ChatState & { records: ChatRecord[] };

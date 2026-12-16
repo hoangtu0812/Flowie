@@ -28,7 +28,17 @@ import { api } from './api';
 import { needsYou, useInbox } from './inbox';
 import { refresh, selectWorktree, showProblem, useApp, useSay } from './store';
 import { cleanTitle } from './TerminalPane';
-import { AgentLogo, cn, IconButton, MenuItem, Popover, shortTimeAgo, StatusGlyph } from './ui';
+import {
+   AgentLogo,
+   Button,
+   cn,
+   Dialog,
+   IconButton,
+   MenuItem,
+   Popover,
+   shortTimeAgo,
+   StatusGlyph,
+} from './ui';
 
 const URGENCY = ['blocked', 'waiting', 'working', 'failed', 'done', 'idle'] as const;
 
@@ -281,6 +291,7 @@ function Card({ worktree, kids }: { worktree: Worktree; kids: Worktree[] }) {
    const statuses = useApp((state) => state.agentStatus);
    const [open, setOpen] = useState(true);
    const [menu, setMenu] = useState(false);
+   const [choosing, setChoosing] = useState(false);
    // Orca's inline agent rows: one per agent tab, with the state it last reported.
    // VI: Dòng agent trong thẻ như Orca: mỗi tab agent một dòng, kèm trạng thái gần nhất nó báo.
    const rows = (tabs ?? [])
@@ -376,6 +387,39 @@ function Card({ worktree, kids }: { worktree: Worktree; kids: Worktree[] }) {
                         {say({ vi: 'Tạo worktree con…', en: 'New child worktree…' })}
                      </MenuItem>
                      <MenuItem
+                        onClick={() => {
+                           setMenu(false);
+                           setChoosing(true);
+                        }}
+                     >
+                        <GitFork />
+                        {say({ vi: 'Đặt worktree cha…', en: 'Set Parent Worktree…' })}
+                     </MenuItem>
+                     {worktree.parentWorktreeId && (
+                        <MenuItem
+                           onClick={() => {
+                              setMenu(false);
+                              void api.worktrees
+                                 .setParent(worktree.id, null)
+                                 .then(refresh, showProblem);
+                           }}
+                        >
+                           <GitFork />
+                           {say({ vi: 'Bỏ khỏi worktree cha', en: 'Remove from Parent' })}
+                        </MenuItem>
+                     )}
+                     {worktree.parentWorktreeId && (
+                        <MenuItem
+                           onClick={() => {
+                              setMenu(false);
+                              selectWorktree(worktree.parentWorktreeId!);
+                           }}
+                        >
+                           <FolderGit2 />
+                           {say({ vi: 'Mở worktree cha', en: 'Open Parent Worktree' })}
+                        </MenuItem>
+                     )}
+                     <MenuItem
                         disabled={worktree.isMainWorktree}
                         onClick={() => {
                            setMenu(false);
@@ -416,13 +460,108 @@ function Card({ worktree, kids }: { worktree: Worktree; kids: Worktree[] }) {
                </div>
             ))}
          </div>
-         {open && !!kids.length && (
-            <div className="ml-3 border-l border-border pl-1">
-               {kids.map((kid) => (
-                  <Card key={kid.id} worktree={kid} kids={[]} />
-               ))}
-            </div>
+         {open && !!kids.length && <Kids kids={kids} />}
+         {choosing && <ChooseParent worktree={worktree} onClose={() => setChoosing(false)} />}
+      </div>
+   );
+}
+
+// Child worktrees as indented agent rows under their parent, as in prototype v3; two or more idle
+// children fold into one "N idle" row.
+// VI: Worktree con thành các dòng agent thụt vào dưới worktree cha, như prototype v3; từ hai con đang nghỉ trở
+// VI: lên thì gộp thành một dòng "N idle".
+function Kids({ kids }: { kids: Worktree[] }) {
+   const tabsBy = useApp((state) => state.tabsByWorktree);
+   const statuses = useApp((state) => state.agentStatus);
+   const [showIdle, setShowIdle] = useState(false);
+   const rows = kids.map((kid) => {
+      const mine = Object.values(statuses).filter(({ worktreeId }) => worktreeId === kid.id);
+      const state = URGENCY.find((one) => mine.some((status) => status.state === one)) ?? 'idle';
+      const agent = (tabsBy[kid.id] ?? []).find(({ launchAgent }) => launchAgent)?.launchAgent;
+      const at = Math.max(0, ...mine.map(({ stateStartedAt }) => stateStartedAt));
+      return { kid, state, agent: agent ?? kid.createdWithAgent, at };
+   });
+   const idle = rows.filter(({ state }) => state === 'idle' || state === 'done');
+   const folded = idle.length >= 2 && !showIdle;
+   const shown = folded ? rows.filter((row) => !idle.includes(row)) : rows;
+   return (
+      <div className="ml-[22px] border-l border-border pl-2" data-kids>
+         {shown.map(({ kid, state, agent, at }) => (
+            <button
+               type="button"
+               key={kid.id}
+               data-kid={kid.displayName || kid.name}
+               onClick={(event) => {
+                  event.stopPropagation();
+                  selectWorktree(kid.id);
+               }}
+               className="flex w-full items-center gap-1.5 rounded py-0.5 text-left text-xs text-foreground/85 hover:bg-foreground/5"
+            >
+               <StatusGlyph state={state} />
+               <AgentLogo agent={agent} />
+               <span className="min-w-0 flex-1 truncate">{kid.displayName || kid.name}</span>
+               <span className="w-7 shrink-0 text-right text-2xs text-muted-foreground">
+                  {at ? shortTimeAgo(at) : ''}
+               </span>
+            </button>
+         ))}
+         {folded && (
+            <button
+               type="button"
+               onClick={(event) => {
+                  event.stopPropagation();
+                  setShowIdle(true);
+               }}
+               className="flex w-full items-center gap-1.5 py-0.5 text-left text-xs text-muted-foreground hover:text-foreground"
+            >
+               <StatusGlyph state="idle" />
+               {idle.length} idle
+            </button>
          )}
       </div>
+   );
+}
+
+// Picks another worktree of the same project as this one's parent. VI: Chọn worktree khác cùng dự án làm cha.
+function ChooseParent({ worktree, onClose }: { worktree: Worktree; onClose: () => void }) {
+   const say = useSay();
+   const listings = useApp((state) => state.listings);
+   const others = (
+      listings.find(({ repo }) => repo.id === worktree.repoId)?.worktrees ?? []
+   ).filter(({ id }) => id !== worktree.id);
+   const [parent, setParent] = useState(worktree.parentWorktreeId ?? others[0]?.id ?? '');
+   return (
+      <Dialog open onClose={onClose} width="w-[420px]">
+         <h2 className="m-0 text-lg font-semibold">
+            {say({ vi: 'Đặt worktree cha', en: 'Set Parent Worktree' })}
+         </h2>
+         <select
+            aria-label={say({ vi: 'Worktree cha', en: 'Parent worktree' })}
+            value={parent}
+            onChange={(event) => setParent(event.target.value)}
+            className="h-8 rounded-md border border-border bg-background px-2"
+         >
+            {others.map(({ id, displayName, name }) => (
+               <option key={id} value={id}>
+                  {displayName || name}
+               </option>
+            ))}
+         </select>
+         <div className="flex justify-end gap-2">
+            <Button onClick={onClose}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
+            <Button
+               primary
+               disabled={!parent}
+               onClick={() =>
+                  void api.worktrees
+                     .setParent(worktree.id, parent)
+                     .then(refresh)
+                     .then(onClose, showProblem)
+               }
+            >
+               {say({ vi: 'Đặt', en: 'Set' })}
+            </Button>
+         </div>
+      </Dialog>
    );
 }

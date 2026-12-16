@@ -11,6 +11,7 @@ import { answerPane } from './ai/ipc';
 import { Usage } from './ai/usage';
 import { Store } from './ai/store';
 import { Workspaces } from './ai/workspaces';
+import { Problem } from './ai/git';
 import { chatsOf, Daemon, terminalsOf } from './daemon-link';
 import { isRestarting } from './updates';
 
@@ -72,7 +73,8 @@ function model() {
       (channel, values) => {
          if (pane && !pane.webContents.isDestroyed()) pane.webContents.send(channel, ...values);
       },
-      () => void publish()
+      () => void publish(),
+      (method, args) => answerDaemon(method, args)
    );
    const settings = store;
    usage ??= new Usage(
@@ -88,6 +90,60 @@ function model() {
       chats: chatsOf(daemon),
       usage,
    };
+}
+
+// The daemon's questions about worktrees, from the `flowie` CLI: the app owns them, so it makes,
+// lists and removes them, and tells the pane to show the change.
+// VI: Câu hỏi của daemon về worktree, đến từ CLI `flowie`: app quản lý worktree nên app tạo, liệt kê và xoá,
+// VI: rồi báo pane hiện thay đổi.
+async function answerDaemon(method: string, args: unknown[]) {
+   const listed = workspaces!;
+   const all = async () => (await listed.list()).flatMap(({ worktrees }) => worktrees);
+   const place = (worktree: Awaited<ReturnType<typeof all>>[number]) => ({
+      id: worktree.id,
+      name: worktree.displayName || worktree.name,
+      path: worktree.path,
+      branch: worktree.branch,
+      parentWorktreeId: worktree.parentWorktreeId,
+   });
+   const changed = () => pane?.webContents.send('app:worktrees-changed');
+   if (method === 'worktree.list') return (await all()).map(place);
+   if (method === 'worktree.show') {
+      const found = (await all()).find(({ id }) => id === args[0]);
+      if (!found) throw new Problem('Không có worktree này.', 'There is no such worktree.');
+      return place(found);
+   }
+   if (method === 'worktree.create') {
+      const { from, name, parent } = (args[0] ?? {}) as {
+         from?: string;
+         name?: string;
+         parent?: string;
+      };
+      const known = await all();
+      const origin = known.find(({ id }) => id === (from ?? parent));
+      if (!origin) {
+         throw new Problem(
+            'Không biết tạo worktree trong dự án nào.',
+            'Which project the worktree belongs to is unknown.'
+         );
+      }
+      const created = await listed.create({
+         repoId: origin.repoId,
+         name: name || undefined,
+         parentWorktreeId: parent && known.some(({ id }) => id === parent) ? parent : undefined,
+      });
+      changed();
+      return place({ ...created, parentWorktreeId: parent });
+   }
+   if (method === 'worktree.remove') {
+      const id = String(args[0] ?? '');
+      await daemon!.call('pty.killWorktree', id);
+      const removed = await listed.remove(id, false);
+      await daemon!.call('orch.forgetWorktree', id).catch(() => {});
+      changed();
+      return removed;
+   }
+   throw new Problem('Câu hỏi không hợp lệ.', `Unknown question: ${method}`);
 }
 
 export const workspaceIsOpen = () => paneOpen;
