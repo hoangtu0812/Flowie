@@ -17,6 +17,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { stopDaemon } from './stop-daemon.mjs';
+import { appKeyOf } from './app-key.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
@@ -230,30 +231,53 @@ test('a terminal and a chat go on while the app is closed, and come back when it
    await until('ticks printed while closed', async () => (await ticks()) >= lastTick + 10);
 });
 
-test('only a client with the daemon token is let in', async () => {
+test('the app key opens everything, the CLI token only orch.run, whatever role it claims', async () => {
    const { pipe, token } = await daemon();
-   const hello = (given) =>
+   const key = await appKeyOf(app);
+   // daemon.json, which agents read, never holds the app's key. VI: daemon.json, file agent đọc được, không chứa khoá của app.
+   assert.notEqual(token, key);
+   assert.equal((await readFile(join(profile, 'daemon.json'), 'utf8')).includes(key), false);
+   // Says hello, then makes one call when given. VI: Chào, rồi gọi một lần nếu được đưa.
+   const hello = (given, call) =>
       new Promise((resolve) => {
          const socket = connect(pipe);
          let heard = '';
+         const lines = [];
          socket.setEncoding('utf8');
          socket.on('connect', () =>
-            socket.write(`${JSON.stringify({ type: 'hello', token: given })}\n`)
+            socket.write(`${JSON.stringify({ type: 'hello', token: given, role: 'app' })}\n`)
          );
          socket.on('data', (chunk) => {
             heard += chunk;
-            if (heard.includes('\n')) {
-               socket.end();
-               resolve(JSON.parse(heard.split('\n')[0]));
+            for (let end; (end = heard.indexOf('\n')) >= 0; ) {
+               lines.push(JSON.parse(heard.slice(0, end)));
+               heard = heard.slice(end + 1);
             }
+            const welcome = lines.find(({ type }) => type === 'welcome');
+            if (welcome && !call) return socket.end(), resolve(welcome);
+            if (welcome && lines.length === 1) {
+               socket.write(`${JSON.stringify({ type: 'call', id: 1, ...call })}\n`);
+            }
+            const answer = lines.find(({ id }) => id === 1);
+            if (answer) socket.end(), resolve(answer);
          });
-         socket.on('close', () => resolve(heard ? JSON.parse(heard.split('\n')[0]) : 'closed'));
+         socket.on('close', () => resolve(lines[0] ?? 'closed'));
          socket.on('error', () => resolve('closed'));
       });
    assert.equal(await hello('0'.repeat(64)), 'closed');
-   const welcome = await hello(token);
-   assert.equal(welcome.type, 'welcome');
-   assert.ok(welcome.state.ptys.some(({ alive }) => alive));
+   const asApp = await hello(key);
+   assert.equal(asApp.type, 'welcome');
+   assert.ok(asApp.state.ptys.some(({ alive }) => alive));
+   const asCli = await hello(token);
+   assert.equal(asCli.type, 'welcome');
+   assert.equal(asCli.state, undefined);
+   // An agent with the CLI token cannot widen a chat's access or type into a terminal.
+   // VI: Agent cầm token CLI không thể nới quyền của chat hay gõ vào terminal.
+   const configure = await hello(token, { method: 'chat.configure', args: ['00000000-0000-4000-8000-000000000000', { permissionMode: 'bypassPermissions' }] });
+   assert.equal(configure.type, 'error');
+   assert.equal(configure.error.message, 'Unknown method.');
+   const typing = await hello(token, { method: 'pty.write', args: ['x', 'echo hi\r'] });
+   assert.equal(typing.error.message, 'Unknown method.');
 });
 
 test('"Stop all and quit" ends the daemon with everything in it', async () => {

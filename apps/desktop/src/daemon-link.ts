@@ -5,10 +5,12 @@
 // VI: danh bằng token, rồi gọi các method của daemon và chuyển sự kiện của nó tới pane. Với phần còn lại của
 // VI: app, terminal và chat trông như khi chúng còn chạy ở đây.
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { connect, type Socket } from 'node:net';
 import { join } from 'node:path';
-import { app } from 'electron';
+import { app, safeStorage } from 'electron';
+import { writeWhole } from './ai/whole-file';
 import type { ChatChange } from './ai/chat';
 import { Problem } from './ai/git';
 import type { SpawnOptions } from './ai/pty';
@@ -28,13 +30,40 @@ function readFile(): DaemonFile | undefined {
    }
 }
 
+// The app's key to the daemon, kept sealed with safeStorage (DPAPI on Windows, the Keychain on macOS)
+// outside daemon.json, which agents can read; plain, as "plain:<key>", only where sealing is missing.
+// VI: Khoá của app với daemon, giữ dạng niêm bằng safeStorage (DPAPI trên Windows, Keychain trên macOS) ngoài
+// VI: daemon.json, file agent đọc được; chỉ để dạng rõ "plain:<khoá>" ở nơi không niêm được.
+const keyFile = () => join(home(), 'daemon-key');
+
+function readKey() {
+   try {
+      const raw = readFileSync(keyFile());
+      const text = raw.toString('utf8');
+      return text.startsWith('plain:') ? text.slice(6) : safeStorage.decryptString(raw);
+   } catch {
+      return undefined;
+   }
+}
+
+function newKey() {
+   const key = randomBytes(32).toString('hex');
+   writeWhole(
+      keyFile(),
+      safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(key) : `plain:${key}`
+   );
+   return key;
+}
+
 function startDaemon() {
    const flags = [`--flowie-daemon=${home()}`, `--user-data-dir=${join(home(), 'daemon')}`];
-   // Detached, so that it outlives the app. VI: Tách riêng, để sống lâu hơn app.
+   // Detached, so that it outlives the app; the key goes in the environment and the daemon drops it.
+   // VI: Tách riêng để sống lâu hơn app; khoá đi qua biến môi trường và daemon xoá nó ngay.
    spawn(process.execPath, app.isPackaged ? flags : [app.getAppPath(), ...flags], {
       detached: true,
       stdio: 'ignore',
       windowsHide: true,
+      env: { ...process.env, FLOWIE_DAEMON_KEY: newKey() },
    }).unref();
 }
 
@@ -64,10 +93,11 @@ export class Daemon {
             let rest = '';
             const timer = setTimeout(() => socket.destroy(), 3000);
             socket.setEncoding('utf8');
+            // A daemon from before the app had its own key knew one token for all.
+            // VI: Daemon từ trước khi app có khoá riêng chỉ biết một token cho tất cả.
+            const token = (file.protocol ?? 1) < 2 ? file.token : readKey();
             socket.on('connect', () =>
-               socket.write(
-                  `${JSON.stringify({ type: 'hello', token: file.token, role: 'app' })}\n`
-               )
+               socket.write(`${JSON.stringify({ type: 'hello', token: token ?? '', role: 'app' })}\n`)
             );
             socket.on('error', () => socket.destroy());
             socket.on('close', () => {

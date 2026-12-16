@@ -21,6 +21,7 @@ import { _electron } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { connect as pipeConnect } from 'node:net';
 import { stopDaemon } from './stop-daemon.mjs';
+import { appKeyOf } from './app-key.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const PORT = 20000 + Math.floor(Math.random() * 30000);
@@ -159,7 +160,8 @@ const WebSocket = require('ws');
 // Calls the daemon as the app does, to turn mobile on and make pairing codes.
 // VI: Gọi daemon như app, để bật mobile và tạo mã ghép đôi.
 async function daemonCall(method, ...args) {
-   const { pipe, token } = JSON.parse(await readFile(join(profile, 'daemon.json'), 'utf8'));
+   const { pipe } = JSON.parse(await readFile(join(profile, 'daemon.json'), 'utf8'));
+   const token = await appKeyOf(app);
    return new Promise((resolve, reject) => {
       const socket = pipeConnect(pipe);
       let rest = '';

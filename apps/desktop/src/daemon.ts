@@ -8,15 +8,22 @@
 // VI: tiến trình riêng (terminal.js).
 //
 // Clients speak NDJSON over a named pipe (Windows) or a Unix socket (macOS), never over the network.
-// The first line must be {"type":"hello","token":…} with the token in daemon.json, a file only the
-// person can read; anything else closes the connection. The pipe's name is random too, so another
-// account on the computer cannot open it first. After that a client calls methods from a fixed list
-// ({"type":"call","id","method","args"} → "result" or "error") and hears every event.
+// The first line must be {"type":"hello","token":…}; the token says who the client is, never the client:
+// - the app's key, which the app makes, hands over in FLOWIE_DAEMON_KEY when it starts the daemon and
+//   keeps sealed with safeStorage. The daemon drops it from its environment at once, so no terminal,
+//   chat or agent inherits it. The app calls every method and hears every event.
+// - the CLI token in daemon.json, which every agent can read through FLOWIE_HOME. It runs `orch.run`
+//   and nothing else, so an agent cannot answer its own permission requests or widen its own access.
+// Anything else closes the connection. The pipe's name is random too, so another account on the
+// computer cannot open it first.
 // VI: Client nói chuyện bằng NDJSON qua named pipe (Windows) hoặc Unix socket (macOS), không bao giờ qua mạng.
-// VI: Dòng đầu tiên phải là {"type":"hello","token":…} với token trong daemon.json, file chỉ người dùng đọc
-// VI: được; gửi gì khác là bị cắt kết nối. Tên pipe cũng ngẫu nhiên, nên tài khoản khác trên máy không thể
-// VI: mở trước. Sau đó client gọi các method trong một danh sách cố định ({"type":"call","id","method","args"}
-// VI: → "result" hoặc "error") và nghe mọi sự kiện.
+// VI: Dòng đầu tiên phải là {"type":"hello","token":…}; token cho biết client là ai, client không tự khai:
+// VI: - khoá của app: app tạo, trao qua FLOWIE_DAEMON_KEY khi mở daemon và giữ dạng niêm bằng safeStorage. Daemon
+// VI:   xoá nó khỏi môi trường ngay, nên không terminal, chat hay agent nào thừa hưởng. App gọi được mọi method và
+// VI:   nghe mọi sự kiện.
+// VI: - token CLI trong daemon.json, mọi agent đọc được qua FLOWIE_HOME. Nó chỉ chạy `orch.run`, nên agent không
+// VI:   thể tự duyệt yêu cầu cấp quyền của mình hay tự nới quyền.
+// VI: Gửi gì khác là bị cắt kết nối. Tên pipe cũng ngẫu nhiên, nên tài khoản khác trên máy không thể mở trước.
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Socket } from 'node:net';
@@ -44,7 +51,8 @@ import { MobileServer } from './mobile/server';
 import { Bots } from './ai/bots';
 import type { ChatRecord } from './ai/types';
 
-export const PROTOCOL = 1;
+// 2: the app and the CLI have tokens of their own. VI: 2: app và CLI có token riêng.
+export const PROTOCOL = 2;
 // Left with nothing running and nobody connected, the daemon waits this long before it ends.
 // VI: Khi không còn gì chạy và không ai kết nối, daemon chờ chừng này rồi mới thoát.
 const LINGER = 5_000;
@@ -89,6 +97,14 @@ function writeShims(home: string) {
 }
 
 export function runDaemon(home: string) {
+   // The app's key, taken out of the environment before anything starts a child.
+   // VI: Khoá của app, lấy ra khỏi môi trường trước khi bất cứ thứ gì mở tiến trình con.
+   const appKey = process.env.FLOWIE_DAEMON_KEY ?? '';
+   delete process.env.FLOWIE_DAEMON_KEY;
+   if (appKey.length < 32) {
+      app.exit(1);
+      return;
+   }
    const clients = new Set<Client>();
    const token = randomBytes(32).toString('hex');
    const windows = process.platform === 'win32';
@@ -660,22 +676,19 @@ export function runDaemon(home: string) {
    function heard(client: Client, message: Record<string, unknown>) {
       if (!client.ok) {
          const given = Buffer.from(typeof message.token === 'string' ? message.token : '');
-         const wanted = Buffer.from(token);
-         if (
-            message.type !== 'hello' ||
-            given.length !== wanted.length ||
-            !timingSafeEqual(given, wanted)
-         ) {
-            return client.socket.destroy();
-         }
+         const same = (wanted: string) =>
+            given.length === Buffer.byteLength(wanted) && timingSafeEqual(given, Buffer.from(wanted));
+         const role = message.type !== 'hello' ? undefined : same(appKey) ? 'app' : same(token) ? 'cli' : undefined;
+         if (!role) return client.socket.destroy();
          client.ok = true;
-         client.role = message.role === 'cli' ? 'cli' : 'app';
+         client.role = role;
          clearTimeout(leaving);
+         // The CLI is not told what runs. VI: CLI không được biết những gì đang chạy.
          return write(client, {
             type: 'welcome',
             version: app.getVersion(),
             protocol: PROTOCOL,
-            state: state(),
+            ...(role === 'app' ? { state: state() } : {}),
          });
       }
       if (message.type === 'call') void call(client, message);
