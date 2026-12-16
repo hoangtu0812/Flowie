@@ -20,6 +20,7 @@ import { carryOver } from './handoff';
 import type {
    AgentId,
    ChatAnswer,
+   ChatAttachment,
    ChatEffort,
    ChatModel,
    ChatPermissionMode,
@@ -108,7 +109,7 @@ export interface Room {
 // One running agent behind a chat. VI: Một agent đang chạy phía sau chat.
 export interface Engine {
    // Starts the agent when it is not running, then sends the message. VI: Mở agent nếu chưa chạy rồi gửi tin.
-   send(text: string, id: string): Promise<void>;
+   send(text: string, id: string, attachments?: ChatAttachment[]): Promise<void>;
    answer(approvalId: string, answer: ChatAnswer): void;
    stop(): Promise<void>;
    configure(change: ChatChange): Promise<void>;
@@ -281,13 +282,13 @@ export class Chats {
 
    // A message sent while the agent works waits in the queue, as in Orca, and goes after the turn.
    // VI: Tin nhắn gửi lúc agent đang làm nằm trong hàng đợi, như Orca, và được gửi sau lượt hiện tại.
-   async message(chatId: string, text: string) {
+   async message(chatId: string, text: string, attachments: ChatAttachment[] = []) {
       const chat = this.chat(chatId);
-      if (!text.trim()) return;
+      if (!text.trim() && !attachments.length) return;
       if (chat.state.status === 'idle' || chat.state.status === 'failed') {
-         await this.deliver(chat, text);
+         await this.deliver(chat, text, undefined, attachments);
       } else {
-         chat.state.queued.push({ id: randomUUID(), text });
+         chat.state.queued.push({ id: randomUUID(), text, ...(attachments.length ? { attachments } : {}) });
          this.publish(chat);
       }
    }
@@ -339,13 +340,16 @@ export class Chats {
       const item = chat.state.queued.find((one) => one.id === id);
       chat.state.queued = chat.state.queued.filter((one) => one.id !== id);
       this.publish(chat);
-      if (item && sendNow) await this.message(chatId, item.text);
+      if (item && sendNow) await this.message(chatId, item.text, item.attachments);
    }
 
-   private async deliver(chat: Chat, text: string, card?: ChatRecord) {
+   private async deliver(chat: Chat, text: string, card?: ChatRecord, attachments: ChatAttachment[] = []) {
       if (chat.state.switchTo) this.switchAgent(chat);
       const id = randomUUID();
-      this.add(chat, card ?? { kind: 'user', id, text, at: Date.now() });
+      this.add(
+         chat,
+         card ?? { kind: 'user', id, text, at: Date.now(), ...(attachments.length ? { attachments } : {}) }
+      );
       chat.state.status = chat.engine ? 'working' : 'starting';
       chat.state.turnStartedAt = Date.now();
       this.publish(chat);
@@ -359,7 +363,7 @@ export class Chats {
                : chat.state.agent === 'antigravity'
                  ? new AntigravityEngine(chat.room)
                  : new ClaudeEngine(chat.room);
-         await chat.engine.send(prompt, id);
+         await chat.engine.send(prompt, id, attachments);
          if (chat.carry) {
             chat.carry = false;
             this.save(chat);
@@ -415,7 +419,7 @@ export class Chats {
          this.publish(chat);
          const card = this.cards.get(next.id);
          this.cards.delete(next.id);
-         void this.deliver(chat, next.text, card);
+         void this.deliver(chat, next.text, card, next.attachments);
       }
    }
 

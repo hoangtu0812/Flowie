@@ -37,6 +37,7 @@ import {
 } from '../store';
 import { AgentLogo, Button, cn, IconButton } from '../ui';
 import { ApprovalCard } from './Approval';
+import { AttachmentChip } from './Attachment';
 import { Composer } from './Composer';
 import { Markdown } from './Markdown';
 import { describeTool, ToolRow } from './tools';
@@ -46,6 +47,22 @@ type Turn = {
    work: ChatRecord[];
    end?: Extract<ChatRecord, { kind: 'turn' }>;
 };
+
+// A chat's name from its first request, as Orca names conversations: the first line without Markdown
+// marks or mentions, cut at a word near 40 characters.
+// VI: Tên chat lấy từ yêu cầu đầu tiên, như Orca đặt tên hội thoại: dòng đầu bỏ dấu Markdown và @nhắc, cắt ở ranh
+// VI: giới từ gần 40 ký tự.
+export function chatTitle(text: string) {
+   const line =
+      text
+         .split('\n')
+         .map((one) => one.replace(/[#*_`>[\]]/g, '').replace(/@\S+/g, '').trim())
+         .find(Boolean) ?? '';
+   if (line.length <= 40) return line;
+   const cut = line.slice(0, 40);
+   const space = cut.lastIndexOf(' ');
+   return `${(space > 20 ? cut.slice(0, space) : cut).replace(/[\s,.;:-]+$/, '')}…`;
+}
 
 // "4s", "1m 12s", as Orca writes how long a turn took. VI: "4s", "1m 12s", như Orca ghi thời gian một lượt.
 export function took(ms: number) {
@@ -176,7 +193,7 @@ export function ChatPane({ tab, visible }: { tab: Tab; visible: boolean }) {
          worktreeId: tab.worktreeId,
          agent,
          ...statusOf(state, records ?? [], approval, turns.at(-1)?.end, root),
-         title: firstAsk?.kind === 'user' ? firstAsk.text.split('\n')[0].slice(0, 60) : '',
+         title: firstAsk?.kind === 'user' ? chatTitle(firstAsk.text) : '',
          stateStartedAt: state.turnStartedAt ?? now,
          updatedAt: now,
       });
@@ -313,8 +330,19 @@ function TurnView({
    return (
       <>
          {user && (
-            <div className="max-w-[80%] self-end rounded-[14px] bg-foreground/8 px-[13px] py-[7px] whitespace-pre-wrap select-text">
-               {user.text}
+            <div className="flex max-w-[80%] flex-col items-end gap-1.5 self-end">
+               {!!user.attachments?.length && (
+                  <div className="flex flex-wrap justify-end gap-1.5" data-sent-attachments>
+                     {user.attachments.map((file) => (
+                        <AttachmentChip key={file.path} file={file} />
+                     ))}
+                  </div>
+               )}
+               {!!user.text && (
+                  <div className="rounded-[14px] bg-foreground/8 px-[13px] py-[7px] whitespace-pre-wrap select-text">
+                     {user.text}
+                  </div>
+               )}
             </div>
          )}
          {!!cards.length && <Work records={cards} root={root} />}

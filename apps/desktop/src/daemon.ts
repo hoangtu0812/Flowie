@@ -300,7 +300,8 @@ export function runDaemon(home: string) {
          }
          return chats.open(chatId, worktreeId, agent);
       },
-      'chat.message': (chatId, text) => chats.message(chatId, text),
+      'chat.message': (chatId, text, attachments) =>
+         chats.message(chatId, text, Array.isArray(attachments) ? attachments : []),
       'chat.unqueue': (chatId, id, sendNow) => chats.unqueue(chatId, id, sendNow),
       'chat.answer': (chatId, approvalId, answer) => chats.answer(chatId, approvalId, answer),
       'chat.stop': (chatId) => chats.stop(chatId),

@@ -12,7 +12,7 @@ import { app } from 'electron';
 import type { ChatChange } from './ai/chat';
 import { Problem } from './ai/git';
 import type { SpawnOptions } from './ai/pty';
-import type { AgentId, ChatAnswer, ChatSnapshot, MobileStatus } from './ai/types';
+import type { AgentId, ChatAnswer, ChatAttachment, ChatSnapshot, MobileStatus } from './ai/types';
 import { daemonFile, PROTOCOL, type DaemonFile, type DaemonState } from './daemon';
 
 type Message = Record<string, unknown> & { type: string };
@@ -255,7 +255,8 @@ export function chatsOf(daemon: Daemon) {
    return {
       open: (chatId: string, worktreeId: string, agent: AgentId, folder?: string) =>
          daemon.call<ChatSnapshot>('chat.open', chatId, worktreeId, agent, folder),
-      message: (chatId: string, text: string) => daemon.call('chat.message', chatId, text),
+      message: (chatId: string, text: string, attachments: ChatAttachment[] = []) =>
+         daemon.call('chat.message', chatId, text, attachments),
       unqueue: (chatId: string, id: string, sendNow: boolean) =>
          daemon.call('chat.unqueue', chatId, id, sendNow),
       answer: (chatId: string, approvalId: string, answer: ChatAnswer) =>

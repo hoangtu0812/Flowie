@@ -249,6 +249,8 @@ createInterface({ input: process.stdin }).on('line', (line) => {
          const thread = threads.get(params.threadId);
          if (!thread) return write({ id, error: { code: -32600, message: 'no such thread' } });
          thread.interrupted = false;
+         // What the turn was given, images by path. VI: Những gì lượt nhận được, ảnh theo đường dẫn.
+         log({ input: (params.input ?? []).map((item) => (item.type === 'localImage' ? { type: item.type, path: item.path } : { type: item.type })) });
          const turnId = randomUUID();
          reply({ turn: { id: turnId, status: 'inProgress', items: [] } });
          void turn(thread, turnId, params);

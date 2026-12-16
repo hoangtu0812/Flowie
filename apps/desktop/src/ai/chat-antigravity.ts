@@ -8,6 +8,8 @@
 // VI: `session/prompt`, tiến độ tới qua notification `session/update`; tool cần quyền tới qua
 // VI: `session/request_permission`. Chat dùng phiên đăng nhập sẵn có của `agy`.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { base64Of, filesNote, isImage } from './attachments';
+import type { ChatAttachment } from './types';
 import { randomUUID } from 'node:crypto';
 import { app } from 'electron';
 import { findAntigravity } from './agent-path';
@@ -123,11 +125,13 @@ export class AntigravityEngine implements Engine {
    // The settings agy last reported or was given, by config id. VI: Thiết lập agy báo hay được đặt gần nhất, theo id.
    private readonly applied = new Map<string, string>();
    private configs = new Set<string>();
+   // Whether agy takes images in a prompt. VI: agy có nhận ảnh trong prompt không.
+   private takesImages = false;
    private readonly pending = new Map<string, { rpcId: number | string; options: Option[] }>();
 
    constructor(private readonly room: Room) {}
 
-   async send(text: string, _id: string) {
+   async send(text: string, _id: string, attachments: ChatAttachment[] = []) {
       // Full access is a launch flag: a change restarts agy, which resumes the same session.
       // VI: Full access là cờ khi chạy: đổi thì mở lại agy, agy resume đúng phiên đó.
       const wantFull = this.room.state.permissionMode === 'bypassPermissions';
@@ -146,7 +150,18 @@ export class AntigravityEngine implements Engine {
       void connection
          .request(
             'session/prompt',
-            { sessionId: this.sessionId, prompt: [{ type: 'text', text }] },
+            {
+               sessionId: this.sessionId,
+               prompt: [
+                  ...(this.takesImages
+                     ? attachments.filter(isImage).map((image) => ({ type: 'image', mimeType: image.mime, data: base64Of(image) }))
+                     : []),
+                  {
+                     type: 'text',
+                     text: text + filesNote(attachments.filter((one) => !this.takesImages || !isImage(one))),
+                  },
+               ],
+            },
             0
          )
          .then(
@@ -219,6 +234,7 @@ export class AntigravityEngine implements Engine {
             clientInfo: { name: 'flowie_desktop', title: 'Flowie', version: app.getVersion() },
          });
          const capabilities = obj(init.agentCapabilities);
+         this.takesImages = obj(capabilities.promptCapabilities).image === true;
          const sessions = obj(capabilities.sessionCapabilities);
          const { session } = room;
          let reply: Json;

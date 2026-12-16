@@ -27,8 +27,9 @@ const server = createServer((_request, response) => {
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
 let FLOWIE, home, profile, bin, folder, app, pane, running;
 
-async function until(what, read) {
-   for (let turn = 0; turn < 200; turn += 1) {
+// Slow steps (a shell starting while the whole suite runs) may wait longer. VI: Bước chậm (shell khởi động khi cả bộ test chạy) được chờ lâu hơn.
+async function until(what, read, turns = 200) {
+   for (let turn = 0; turn < turns; turn += 1) {
       if (await read()) return;
       await new Promise((resolve) => setTimeout(resolve, 100));
    }
@@ -186,8 +187,10 @@ test('a terminal and a chat go on while the app is closed, and come back when it
    await launch();
    await pane.getByText('acme-web', { exact: true }).first().waitFor();
    await createWorktree('Keep going', '');
-   await until('the shell', async () =>
-      /[>$#%] *$/m.test(await pane.locator('.xterm-rows').first().innerText())
+   await until(
+      'the shell',
+      async () => /[>$#%] *$/m.test(await pane.locator('.xterm-rows').first().innerText()),
+      600
    );
    await pane.locator('.xterm').first().click();
    await pane.keyboard.type(
@@ -196,7 +199,7 @@ test('a terminal and a chat go on while the app is closed, and come back when it
          : 'i=0; while true; do echo tick $i; i=$((i+1)); sleep 0.3; done'
    );
    await pane.keyboard.press('Enter');
-   await until('ticks', async () => (await ticks()) >= 3);
+   await until('ticks', async () => (await ticks()) >= 3, 600);
 
    await createWorktree('a slow one', 'claude');
    await chat().getByText(/word3/).waitFor();

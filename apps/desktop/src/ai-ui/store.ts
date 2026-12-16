@@ -111,6 +111,9 @@ export function showProblem(cause: unknown) {
    set({ problem: cause instanceof RequestFailed ? cause.failure : { detail: String(cause) } });
 }
 
+// A problem the pane itself words, in both languages. VI: Lỗi do chính pane diễn đạt, bằng cả hai ngôn ngữ.
+export const showFailure = (failure: { vi: string; en: string }) => set({ problem: failure });
+
 export const allWorktrees = () => get().listings.flatMap(({ worktrees }) => worktrees);
 export const worktreeById = (id: string | null | undefined) =>
    allWorktrees().find((one) => one.id === id);
@@ -569,6 +572,20 @@ export function nameChatTab(tab: Tab, agent: AgentId) {
          ...state.tabsByWorktree,
          [tab.worktreeId]: (state.tabsByWorktree[tab.worktreeId] ?? []).map((one) =>
             one.id === tab.id ? { ...one, launchAgent: agent, label: AGENT_NAMES[agent] } : one
+         ),
+      },
+   }));
+}
+
+// The person's own name for a tab; an empty one gives the automatic name back.
+// VI: Tên người dùng tự đặt cho tab; để trống thì trả lại tên tự động.
+export function renameTab(tab: Tab, label: string) {
+   const name = label.trim().slice(0, 80) || null;
+   set((state) => ({
+      tabsByWorktree: {
+         ...state.tabsByWorktree,
+         [tab.worktreeId]: (state.tabsByWorktree[tab.worktreeId] ?? []).map((one) =>
+            one.id === tab.id ? { ...one, customLabel: name } : one
          ),
       },
    }));
