@@ -22,6 +22,7 @@ import { api } from './api';
 import { CreateWorktree } from './CreateWorktree';
 import { Explorer, SourceControl } from './RightPanels';
 import { SettingsPage } from './SettingsPage';
+import { UsageBar } from './UsageBar';
 import { Sidebar } from './Sidebar';
 import {
    AGENT_NAMES,
@@ -225,6 +226,7 @@ function StatusBar() {
             })}
          </span>
          <span className="flex-1" />
+         <UsageBar />
          {!!needs && (
             <button
                type="button"

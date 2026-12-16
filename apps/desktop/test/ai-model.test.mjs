@@ -145,3 +145,33 @@ test('an agent plan reads as people say it', () => {
    assert.equal(planName('ChatGPT', 'team'), 'ChatGPT Team');
    assert.equal(planName('Claude', undefined), undefined);
 });
+
+test('usage replies become windows named by their length', () => {
+   const { claudeWindows, codexWindows, resetTime } = require('../dist/ai/usage.js');
+   assert.deepEqual(
+      claudeWindows({
+         five_hour: { utilization: 12, resets_at: '2030-01-01T00:00:00Z' },
+         seven_day: { utilization: 74 },
+         limits: [
+            { kind: 'weekly_scoped', percent: 3, scope: { model: { display_name: 'Fable' } } },
+         ],
+      }).map(({ label, usedPercent }) => [label, usedPercent]),
+      [
+         ['5 hours', 12],
+         ['Weekly', 74],
+         ['Weekly · Fable', 3],
+      ]
+   );
+   assert.deepEqual(
+      codexWindows({
+         primary: { usedPercent: 1, windowDurationMins: 300, resetsAt: 1 },
+         secondary: { usedPercent: 2, windowDurationMins: 10080, resetsAt: null },
+      }).map(({ key, label }) => [key, label]),
+      [
+         ['session', '5 hours'],
+         ['weekly', 'Weekly'],
+      ]
+   );
+   assert.equal(resetTime(1797429651), 1797429651000);
+   assert.equal(resetTime('2030-01-01T00:00:00Z'), Date.UTC(2030, 0, 1));
+});

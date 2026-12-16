@@ -1,0 +1,262 @@
+// Plan usage in the status bar end to end: Claude's from a stand-in of its OAuth usage endpoint with
+// Claude Code's own credentials, Codex's from the stand-in app-server. Each agent shows its 5-hour
+// and weekly use with when they reset; the details list every window and the plan; Settings switch
+// between used and left and turn an agent off; an expired sign-in says so without calling out.
+// VI: Usage gói ở thanh dưới từ đầu tới cuối: của Claude lấy từ bản giả của endpoint OAuth usage với
+// VI: credentials của chính Claude Code, của Codex lấy từ app-server giả. Mỗi agent hiện mức dùng 5 giờ và tuần
+// VI: kèm lúc làm mới; phần chi tiết liệt kê mọi cửa sổ và gói; Settings đổi giữa đã dùng và còn lại và tắt
+// VI: một agent; đăng nhập hết hạn thì báo vậy mà không gọi ra ngoài.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { _electron } from '@playwright/test';
+
+const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
+const FAKE_CODEX = join(APP, 'test', 'fixtures', 'fake-codex.mjs');
+const FAKE_CLAUDE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
+const FAKE_AGY = join(APP, 'test', 'fixtures', 'fake-agy.mjs');
+let usageCalls = 0;
+// Flowie's page, and a stand-in of Claude's usage endpoint that wants Claude Code's token.
+// VI: Trang Flowie, và bản giả của endpoint usage của Claude, đòi token của Claude Code.
+const server = createServer((request, response) => {
+   if (request.url === '/usage') {
+      usageCalls += 1;
+      if (
+         request.headers.authorization !== 'Bearer test-token' ||
+         request.headers['anthropic-beta'] !== 'oauth-2025-04-20'
+      ) {
+         response.statusCode = 401;
+         return response.end('{}');
+      }
+      const at = (minutes) => new Date(Date.now() + minutes * 60_000).toISOString();
+      response.setHeader('Content-Type', 'application/json');
+      return response.end(
+         JSON.stringify({
+            five_hour: { utilization: 42, resets_at: at(168.4) },
+            seven_day: { utilization: 59, resets_at: at(6120.4) },
+            limits: [
+               {
+                  kind: 'weekly_scoped',
+                  percent: 3,
+                  resets_at: at(6120.4),
+                  scope: { model: { display_name: 'Fable' } },
+               },
+            ],
+         })
+      );
+   }
+   response.setHeader('Content-Type', 'text/html; charset=utf-8');
+   response.end('<title>Flowie</title><p>Flowie</p>');
+});
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
+let FLOWIE, home, profile, bin, folder, app, pane, running;
+
+async function until(what, read) {
+   for (let turn = 0; turn < 200; turn += 1) {
+      if (await read()) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+   }
+   throw new Error(`not seen: ${what}`);
+}
+
+// Claude Code's credentials, valid until the given time. VI: Credentials của Claude Code, còn hạn tới giờ đã cho.
+const signIn = (expiresAt) =>
+   writeFile(
+      join(home, 'claude-home', '.credentials.json'),
+      JSON.stringify({
+         claudeAiOauth: { accessToken: 'test-token', expiresAt, subscriptionType: 'max' },
+      })
+   );
+
+async function launch() {
+   app = await _electron.launch({
+      args: [APP, `--user-data-dir=${profile}`],
+      env: {
+         ...process.env,
+         FLOWIE_DESKTOP_URL: FLOWIE,
+         FLOWIE_CODEX_PATH: FAKE_CODEX,
+         FLOWIE_CLAUDE_PATH: FAKE_CLAUDE,
+         FLOWIE_AGY_PATH: FAKE_AGY,
+         FAKE_AGY_LOG: join(home, 'agy.log'),
+         CODEX_HOME: join(home, 'codex-home'),
+         CLAUDE_CONFIG_DIR: join(home, 'claude-home'),
+         FLOWIE_CLAUDE_USAGE_URL: FLOWIE.replace('/flowie', '/usage'),
+         FAKE_CODEX_LOG: join(home, 'codex.log'),
+         FAKE_CLAUDE_LOG: join(home, 'claude.log'),
+         // Agent detection and the forked terminal find the stand-ins first.
+         // VI: Việc dò agent và terminal fork gặp bản giả trước.
+         PATH: `${bin}${delimiter}${process.env.PATH}`,
+      },
+   });
+   running = app.process();
+   const page = await app.firstWindow();
+   await page.waitForFunction(() => document.title === 'Flowie');
+   await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('workspace').click());
+   await until('the pane', () => app.windows().some((window) => window.url().endsWith('ai.html')));
+   pane = app.windows().find((window) => window.url().endsWith('ai.html'));
+   await pane.waitForLoadState('domcontentloaded');
+   pane.on('pageerror', (error) => console.log('[pane error]', error.message));
+   await app.evaluate(({ webContents }) => {
+      const view = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
+      view.send('app:theme', { scheme: 'dark', lang: 'en' });
+   });
+}
+
+async function quit() {
+   await app.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 0));
+   const ended = once(running, 'exit');
+   await app.evaluate(({ app: electron }) => void setTimeout(() => electron.quit()));
+   await ended;
+}
+
+const chat = () => pane.locator('[data-chat]:visible').first();
+const input = () => pane.locator('[data-chat]:visible [data-chat-input]').first();
+async function send(text) {
+   await input().fill(text);
+   await input().press('Enter');
+}
+
+async function createWorktree(name, agent) {
+   await pane.keyboard.press('Control+n');
+   await pane.getByRole('dialog').waitFor();
+   await pane.locator('[role=dialog] select').nth(1).selectOption(agent);
+   await pane.locator('[role=dialog] input').first().fill(name);
+   await pane.keyboard.press('Control+Enter');
+   await pane.getByRole('dialog').waitFor({ state: 'detached' });
+}
+
+before(async () => {
+   server.listen(0, '127.0.0.1');
+   await once(server, 'listening');
+   FLOWIE = `http://127.0.0.1:${server.address().port}/flowie`;
+   home = await realpath(await mkdtemp(join(tmpdir(), 'flowie-usage-')));
+   bin = join(home, 'bin');
+   await mkdir(bin);
+   for (const [name, fake] of [
+      ['codex', FAKE_CODEX],
+      ['claude', FAKE_CLAUDE],
+      ['agy', FAKE_AGY],
+   ]) {
+      if (process.platform === 'win32') {
+         await writeFile(join(bin, `${name}.cmd`), `@node "${fake}" %*\r\n`);
+      } else {
+         await writeFile(join(bin, name), `#!/bin/sh\nexec node "${fake}" "$@"\n`);
+         await chmod(join(bin, name), 0o755);
+      }
+   }
+   const origin = join(home, 'origin');
+   await mkdir(origin);
+   git(origin, 'init', '-q', '-b', 'main');
+   git(
+      origin,
+      '-c',
+      'user.name=T',
+      '-c',
+      'user.email=t@e.com',
+      'commit',
+      '-q',
+      '--allow-empty',
+      '-m',
+      'first'
+   );
+   const repository = join(home, 'acme-web');
+   git(home, 'clone', '-q', origin, repository);
+   git(repository, 'config', 'user.name', 'Tu Pham');
+   profile = join(home, 'profile');
+   await mkdir(profile);
+   await writeFile(
+      join(profile, 'ai-workspace.json'),
+      JSON.stringify({
+         schemaVersion: 1,
+         repos: [
+            {
+               id: 'acme',
+               path: repository.replaceAll('\\', '/'),
+               displayName: 'acme-web',
+               badgeColor: '#3b82f6',
+               addedAt: 1,
+               kind: 'git',
+            },
+         ],
+         settings: { workspaceDir: join(home, 'workspaces') },
+      })
+   );
+   folder = join(home, 'workspaces', 'acme-web', 'Say-hello');
+   await mkdir(join(home, 'claude-home'));
+   await signIn(Date.now() + 3_600_000);
+   // A Codex login whose ID token names the Pro plan. VI: Một lần đăng nhập Codex có ID token ghi gói Pro.
+   const claims = Buffer.from(
+      JSON.stringify({ 'https://api.openai.com/auth': { chatgpt_plan_type: 'pro' } })
+   ).toString('base64url');
+   await mkdir(join(home, 'codex-home'));
+   await writeFile(
+      join(home, 'codex-home', 'auth.json'),
+      JSON.stringify({ auth_mode: 'chatgpt', tokens: { id_token: `e30.${claims}.sig` } })
+   );
+});
+
+after(async () => {
+   // On Windows a killed Electron leaves its agents running and holding the folder; the tree goes too.
+   // VI: Trên Windows, Electron bị kill để lại agent đang chạy giữ thư mục; dừng cả cây tiến trình.
+   if (process.platform === 'win32' && running?.pid && running.exitCode === null) {
+      try {
+         execFileSync('taskkill', ['/PID', String(running.pid), '/T', '/F'], { stdio: 'ignore' });
+      } catch {}
+   }
+   running?.kill('SIGKILL');
+   server.closeAllConnections();
+   server.close();
+   await new Promise((resolve) => setTimeout(resolve, 500));
+   await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+
+const cluster = (agent) => pane.locator(`[data-usage-agent="${agent}"]`);
+
+test("the status bar shows each agent's 5-hour and weekly use with when they reset", async () => {
+   await launch();
+   await pane.getByText('acme-web', { exact: true }).first().waitFor();
+   await cluster('claude').getByText('42% 2h 48m · 59% 4d 6h').waitFor();
+   await cluster('codex').getByText('21% 2h 48m · 59% 4d 6h').waitFor();
+});
+
+test("an agent's details list every window, the plan and when they were read", async () => {
+   await cluster('claude').click();
+   const details = pane.locator('[data-usage-details="claude"]');
+   await details.getByText('Claude Max').waitFor();
+   for (const label of ['5 hours', 'Weekly', 'Weekly · Fable']) {
+      await details.getByText(label, { exact: true }).waitFor();
+   }
+   await details.getByText('42% used').waitFor();
+   await details.getByText('Resets in 2h 48m').waitFor();
+   await details.getByText(/^Updated /).waitFor();
+   await pane.keyboard.press('Escape');
+});
+
+test('Settings switch the bar to what is left and turn Codex off', async () => {
+   await pane.getByRole('button', { name: 'Settings' }).click();
+   await pane.getByLabel('How usage shows').selectOption('left');
+   await cluster('claude').getByText('58% 2h 48m · 41% 4d 6h').waitFor();
+   await pane.getByRole('switch', { name: 'Usage codex' }).click();
+   await cluster('codex').waitFor({ state: 'detached' });
+   await until('the saved setting', async () =>
+      (await readFile(join(profile, 'ai-workspace.json'), 'utf8')).includes(
+         '"usage":{"claude":true,"codex":false,"show":"left"}'
+      )
+   );
+});
+
+test('an expired Claude sign-in says so and is not sent out', async () => {
+   await quit();
+   await signIn(Date.now() - 60_000);
+   const before = usageCalls;
+   await launch();
+   await cluster('claude').getByText('Sign-in expired').waitFor();
+   assert.equal(usageCalls, before);
+   await quit();
+});

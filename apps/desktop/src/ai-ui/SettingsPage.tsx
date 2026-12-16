@@ -9,7 +9,7 @@ import { X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { AgentAccount, AgentId } from '../ai/types';
 import { api } from './api';
-import { setDefaultAgent, showProblem, useApp, useSay } from './store';
+import { setDefaultAgent, setUsageSettings, showProblem, useApp, useSay } from './store';
 import { AgentLogo, Button, cn, IconButton } from './ui';
 
 export function SettingsPage() {
@@ -126,15 +126,77 @@ export function SettingsPage() {
                );
             })}
             <h3 className="mt-3 mb-0 text-2xs font-semibold tracking-[0.05em] text-muted-foreground uppercase">
-               Orchestration · Usage
+               Usage
+            </h3>
+            <UsageSettings />
+            <h3 className="mt-3 mb-0 text-2xs font-semibold tracking-[0.05em] text-muted-foreground uppercase">
+               Orchestration
             </h3>
             <p className="m-0 text-muted-foreground">
                {say({
-                  vi: 'Điều phối nhiều agent (DTD-1678) và hạn mức sử dụng (DTD-1661) sẽ có ở các bước sau.',
-                  en: 'Orchestration (DTD-1678) and usage limits (DTD-1661) come in later steps.',
+                  vi: 'Điều phối nhiều agent (DTD-1678) sẽ có ở bước sau.',
+                  en: 'Orchestration (DTD-1678) comes in a later step.',
                })}
             </p>
          </div>
+      </div>
+   );
+}
+
+// Which agents' usage the status bar shows, and whether as used or left, after prototype v3.
+// VI: Thanh dưới hiện usage của agent nào, và hiện phần đã dùng hay còn lại, theo prototype v3.
+function UsageSettings() {
+   const say = useSay();
+   const usage = useApp((state) => state.settings?.usage) ?? {
+      claude: true,
+      codex: true,
+      show: 'used' as const,
+   };
+   const toggle = (agent: 'claude' | 'codex') =>
+      void setUsageSettings({ [agent]: !usage[agent] }).catch(showProblem);
+   return (
+      <div className="flex items-center gap-3 rounded-[10px] border border-border px-3.5 py-3">
+         <div className="min-w-0 flex-1">
+            <b>{say({ vi: 'Hiện usage trên thanh dưới', en: 'Show usage in the status bar' })}</b>
+            <div className="text-[12.5px] text-muted-foreground">
+               {say({
+                  vi: 'Claude và Codex · làm mới mỗi 15 phút · hiện “đã dùng” hoặc “còn lại”.',
+                  en: 'Claude and Codex · refreshed every 15 minutes · shows “used” or “left”.',
+               })}
+            </div>
+         </div>
+         {(['claude', 'codex'] as const).map((agent) => (
+            <button
+               key={agent}
+               type="button"
+               role="switch"
+               aria-checked={usage[agent]}
+               aria-label={`Usage ${agent}`}
+               onClick={() => toggle(agent)}
+               className={cn(
+                  'inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs',
+                  usage[agent]
+                     ? 'border-transparent bg-pill-active text-foreground'
+                     : 'border-border text-muted-foreground'
+               )}
+            >
+               <AgentLogo agent={agent} />
+               {agent === 'claude' ? 'Claude' : 'Codex'}
+            </button>
+         ))}
+         <select
+            aria-label={say({ vi: 'Cách hiện usage', en: 'How usage shows' })}
+            value={usage.show}
+            onChange={(event) =>
+               void setUsageSettings({ show: event.target.value as 'used' | 'left' }).catch(
+                  showProblem
+               )
+            }
+            className="h-7 rounded-md border border-border bg-background px-1.5 text-xs"
+         >
+            <option value="used">{say({ vi: 'Đã dùng', en: 'Used' })}</option>
+            <option value="left">{say({ vi: 'Còn lại', en: 'Left' })}</option>
+         </select>
       </div>
    );
 }

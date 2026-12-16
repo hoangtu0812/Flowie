@@ -17,6 +17,7 @@ import {
    unstage,
 } from './source';
 import { isChatAgent, type Chats } from './chat';
+import type { Usage } from './usage';
 import type { Ptys } from './pty';
 import type { Store } from './store';
 import type {
@@ -52,8 +53,16 @@ export function answerPane(
       store,
       ptys,
       chats,
+      usage,
       close,
-   }: { workspaces: Workspaces; store: Store; ptys: Ptys; chats: Chats; close: () => void }
+   }: {
+      workspaces: Workspaces;
+      store: Store;
+      ptys: Ptys;
+      chats: Chats;
+      usage: Usage;
+      close: () => void;
+   }
 ) {
    const { ipc } = contents;
    const handle = (channel: string, act: (...values: any[]) => unknown) =>
@@ -168,11 +177,13 @@ export function answerPane(
          store.update((state) => (state.session = session));
    });
    handle('settings:get', () => store.get().settings);
-   handle('settings:set', (change: Partial<Settings>) =>
+   handle('settings:set', (change: Partial<Settings>) => {
       store.update((state) => {
          state.settings = { ...state.settings, ...change };
-      })
-   );
+      });
+      // A provider turned on is read at once; one turned off leaves the bar. VI: Bật thì đọc ngay; tắt thì rời thanh.
+      if (change.usage) void usage.refresh();
+   });
 
    // A terminal starts in the folder of a worktree the app lists, never in a folder the pane names.
    // VI: Terminal mở trong thư mục của worktree app đang liệt kê, không bao giờ ở thư mục pane tự nêu.
@@ -234,6 +245,16 @@ export function answerPane(
       })
    );
    handle('chat:fork', (chatId) => chats.forkCommand(text(chatId, 64)));
+   // Plan usage starts being read when the pane first asks for it. VI: Usage bắt đầu được đọc khi pane hỏi lần đầu.
+   let usageStarted = false;
+   handle('usage:get', () => {
+      if (!usageStarted) {
+         usageStarted = true;
+         usage.start();
+      }
+      return usage.all();
+   });
+   handle('usage:refresh', () => usage.refresh(true));
    handle('chat:close', (chatId) => chats.close(text(chatId, 64)));
    ipc.on('app:close', close);
 }

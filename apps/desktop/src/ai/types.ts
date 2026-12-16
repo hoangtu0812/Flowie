@@ -161,6 +161,23 @@ export type Settings = {
    branchPrefix: 'git-username' | 'custom' | 'none';
    branchPrefixCustom: string;
    defaultAgent: AgentId | null;
+   // Which agents' plan usage the status bar shows, and as used or left.
+   // VI: Thanh dưới hiện usage gói của agent nào, và hiện phần đã dùng hay còn lại.
+   usage: { claude: boolean; codex: boolean; show: 'used' | 'left' };
+};
+
+export type UsageAgent = 'claude' | 'codex';
+export type UsageWindow = { key: string; label: string; usedPercent: number; resetsAt?: number };
+// One agent's plan usage. `checkedAt` is when the numbers were read (0: never); `problem` says why the
+// last read failed, while older numbers may still be shown.
+// VI: Usage gói của một agent. `checkedAt` là lúc đọc số liệu (0: chưa đọc); `problem` cho biết vì sao lần
+// VI: đọc gần nhất lỗi, trong khi số liệu cũ hơn vẫn có thể hiện.
+export type ProviderUsage = {
+   agent: UsageAgent;
+   windows: UsageWindow[];
+   plan?: string;
+   problem?: 'not-signed-in' | 'expired' | 'network' | 'rate-limited' | 'unavailable';
+   checkedAt: number;
 };
 
 export type PersistedState = {

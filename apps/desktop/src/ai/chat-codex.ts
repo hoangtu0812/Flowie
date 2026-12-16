@@ -107,7 +107,8 @@ async function handshake(connection: Connection) {
 // Codex has run in it. Listing models opens no thread and uses no quota.
 // VI: Các model Codex cung cấp, hỏi một app-server chạy ngắn để chat có thể chuyển sang Codex trước khi
 // VI: Codex chạy trong chat đó. Liệt kê model không mở thread và không tốn hạn mức.
-export async function listCodexModels(cwd: string): Promise<ChatModel[]> {
+// One request to a short-lived app-server that opens no thread. VI: Một request tới app-server chạy ngắn, không mở thread.
+async function askCodex(cwd: string, method: string, params: Json) {
    const child = await startServer(cwd);
    const connection = new Connection(
       child,
@@ -117,11 +118,25 @@ export async function listCodexModels(cwd: string): Promise<ChatModel[]> {
    child.on('error', () => {});
    try {
       await handshake(connection);
-      return modelsOf(await connection.request('model/list', {}));
+      return await connection.request(method, params);
    } finally {
       connection.dropAll(new Error('Closed.'));
       child.kill();
    }
+}
+
+// Codex's rate limits for the signed-in account, read without spending anything.
+// VI: Hạn mức của tài khoản Codex đang đăng nhập, đọc mà không tốn gì.
+export const readCodexRateLimits = (cwd: string) => askCodex(cwd, 'account/rateLimits/read', {});
+
+// Rate limits Codex reports while a chat runs, for the usage bar. VI: Hạn mức Codex báo khi chat chạy, cho thanh usage.
+let rateLimitsListener: ((snapshot: Json) => void) | undefined;
+export function onCodexRateLimits(listen: (snapshot: Json) => void) {
+   rateLimitsListener = listen;
+}
+
+export async function listCodexModels(cwd: string): Promise<ChatModel[]> {
+   return modelsOf(await askCodex(cwd, 'model/list', {}));
 }
 
 export class CodexEngine implements Engine {
@@ -337,6 +352,10 @@ export class CodexEngine implements Engine {
 
    private notification(method: string, params: Json) {
       const { room } = this;
+      if (method === 'account/rateLimits/updated') {
+         rateLimitsListener?.((params.rateLimits ?? {}) as Json);
+         return;
+      }
       if (params.threadId !== undefined && params.threadId !== this.threadId) return;
       switch (method) {
          case 'turn/started':

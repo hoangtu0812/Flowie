@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { app, dialog, session, WebContentsView, type BaseWindow, type WebContents } from 'electron';
 import { answerPane } from './ai/ipc';
 import { Chats } from './ai/chat';
+import { Usage } from './ai/usage';
 import { Ptys } from './ai/pty';
 import { Store } from './ai/store';
 import { Workspaces } from './ai/workspaces';
@@ -24,6 +25,7 @@ let store: Store | undefined;
 let workspaces: Workspaces | undefined;
 let ptys: Ptys | undefined;
 let chats: Chats | undefined;
+let usage: Usage | undefined;
 let terminalHasKeys = false;
 
 // The Flowie page names a worktree only by an id made here. VI: Trang Flowie chỉ gọi worktree bằng id tạo ở đây.
@@ -84,7 +86,14 @@ function model() {
          return worktree.path;
       }
    );
-   return { store, workspaces, ptys, chats };
+   const settings = store;
+   usage ??= new Usage(
+      (all) => {
+         if (pane && !pane.webContents.isDestroyed()) pane.webContents.send('ai:usage', all);
+      },
+      (agent) => settings.get().settings.usage?.[agent] !== false
+   );
+   return { store, workspaces, ptys, chats, usage };
 }
 
 export const workspaceIsOpen = () => paneOpen;

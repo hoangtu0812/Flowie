@@ -1,0 +1,284 @@
+// How much of each agent's plan is used, after Orca's rate limits (src/main/rate-limits/*): Claude's
+// from the OAuth usage endpoint Claude Code itself reads, Codex's from its app-server. Read every 15
+// minutes, at most every 5 minutes per agent (30 seconds when the person asks), shown stale after 30
+// minutes. Failures are sorted into kinds that each wait their own time before the next try, and
+// never surface as errors: the bar says "Not checked", "Sign-in expired" or "Usage unavailable".
+// VI: Đã dùng bao nhiêu trong gói của từng agent, theo rate limit của Orca: của Claude lấy từ endpoint OAuth
+// VI: usage mà chính Claude Code đọc, của Codex lấy từ app-server. Đọc mỗi 15 phút, mỗi agent tối đa 5 phút
+// VI: một lần (30 giây khi người dùng bấm), hiện là cũ sau 30 phút. Lỗi được chia loại, mỗi loại chờ thời gian
+// VI: riêng trước lần thử sau, và không bao giờ bung ra thành lỗi: thanh ghi "Not checked", "Sign-in expired"
+// VI: hoặc "Usage unavailable".
+import { execFile } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { onCodexRateLimits, readCodexRateLimits } from './chat-codex';
+import type { ProviderUsage, UsageAgent, UsageWindow } from './types';
+
+const EVERY = 15 * 60_000;
+const SPACING = 5 * 60_000;
+const SPACING_ASKED = 30_000;
+// How long each failure waits before the next try. VI: Mỗi loại lỗi chờ bao lâu trước lần thử sau.
+const WAIT: Record<NonNullable<ProviderUsage['problem']>, number> = {
+   'not-signed-in': 30 * 60_000,
+   'expired': 15 * 60_000,
+   'network': 5 * 60_000,
+   'rate-limited': 15 * 60_000,
+   'unavailable': 30 * 60_000,
+};
+const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
+const AGENTS: UsageAgent[] = ['claude', 'codex'];
+
+type Json = Record<string, unknown>;
+const title = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
+
+// Claude sends times as ISO text; Codex as epoch seconds. VI: Claude gửi giờ dạng ISO; Codex dạng giây epoch.
+export function resetTime(value: unknown): number | undefined {
+   if (typeof value === 'number' && Number.isFinite(value))
+      return value > 1e10 ? value : value * 1000;
+   if (typeof value === 'string' && value) {
+      const at = new Date(value).getTime();
+      return Number.isNaN(at) ? undefined : at;
+   }
+   return undefined;
+}
+
+// Claude's usage reply as windows: 5 hours, the week, and each model's own week.
+// VI: Phản hồi usage của Claude thành các cửa sổ: 5 giờ, tuần, và tuần riêng của từng model.
+export function claudeWindows(reply: Json): UsageWindow[] {
+   const windows: UsageWindow[] = [];
+   const add = (key: string, label: string, raw: unknown) => {
+      const window = raw as { utilization?: number; resets_at?: unknown } | null | undefined;
+      if (typeof window?.utilization !== 'number') return;
+      windows.push({
+         key,
+         label,
+         usedPercent: window.utilization,
+         resetsAt: resetTime(window.resets_at),
+      });
+   };
+   add('session', '5 hours', reply.five_hour);
+   add('weekly', 'Weekly', reply.seven_day);
+   const limits = Array.isArray(reply.limits) ? (reply.limits as Json[]) : [];
+   for (const limit of limits) {
+      const model = (limit.scope as { model?: { display_name?: string } } | null)?.model
+         ?.display_name;
+      if (limit.kind !== 'weekly_scoped' || !model || typeof limit.percent !== 'number') continue;
+      windows.push({
+         key: `weekly:${model.toLowerCase()}`,
+         label: `Weekly · ${model}`,
+         usedPercent: limit.percent,
+         resetsAt: resetTime(limit.resets_at),
+      });
+   }
+   return windows;
+}
+
+// Codex's snapshot as windows, named by their length. VI: Ảnh chụp của Codex thành các cửa sổ, đặt tên theo độ dài.
+export function codexWindows(snapshot: Json): UsageWindow[] {
+   const windows: UsageWindow[] = [];
+   for (const [key, raw] of [
+      ['primary', snapshot.primary],
+      ['secondary', snapshot.secondary],
+   ] as const) {
+      const window = raw as {
+         usedPercent?: number;
+         windowDurationMins?: number;
+         resetsAt?: unknown;
+      } | null;
+      if (typeof window?.usedPercent !== 'number') continue;
+      const minutes = window.windowDurationMins ?? 0;
+      windows.push({
+         key: minutes >= 7 * 24 * 60 ? 'weekly' : minutes ? 'session' : key,
+         label:
+            minutes >= 7 * 24 * 60
+               ? 'Weekly'
+               : minutes >= 60
+                 ? `${Math.round(minutes / 60)} hours`
+                 : key === 'primary'
+                   ? '5 hours'
+                   : 'Weekly',
+         usedPercent: window.usedPercent,
+         resetsAt: resetTime(window.resetsAt),
+      });
+   }
+   return windows;
+}
+
+// Claude Code's own sign-in: its credentials file, or the macOS Keychain item it writes.
+// VI: Đăng nhập của chính Claude Code: file credentials của nó, hoặc mục Keychain nó ghi trên macOS.
+async function claudeCredentials(): Promise<
+   { accessToken: string; expiresAt?: number; subscriptionType?: string } | undefined
+> {
+   const folder = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
+   let text: string | undefined;
+   try {
+      text = readFileSync(join(folder, '.credentials.json'), 'utf8');
+   } catch {
+      if (process.platform === 'darwin') {
+         text = await promisify(execFile)(
+            'security',
+            ['find-generic-password', '-s', 'Claude Code-credentials', '-w'],
+            { timeout: 10_000 }
+         ).then(
+            ({ stdout }) => stdout,
+            () => undefined
+         );
+      }
+   }
+   if (!text) return undefined;
+   try {
+      const oauth = (JSON.parse(text) as { claudeAiOauth?: Json }).claudeAiOauth;
+      return typeof oauth?.accessToken === 'string'
+         ? {
+              accessToken: oauth.accessToken,
+              expiresAt: typeof oauth.expiresAt === 'number' ? oauth.expiresAt : undefined,
+              subscriptionType:
+                 typeof oauth.subscriptionType === 'string' ? oauth.subscriptionType : undefined,
+           }
+         : undefined;
+   } catch {
+      return undefined;
+   }
+}
+
+async function readClaude(): Promise<Omit<ProviderUsage, 'agent' | 'checkedAt'>> {
+   const credentials = await claudeCredentials();
+   if (!credentials) return { problem: 'not-signed-in', windows: [] };
+   const plan = credentials.subscriptionType
+      ? `Claude ${title(credentials.subscriptionType)}`
+      : undefined;
+   // The token is Claude Code's to refresh; an expired one waits for Claude Code to run again.
+   // VI: Làm mới token là việc của Claude Code; token hết hạn thì chờ Claude Code chạy lại.
+   if (credentials.expiresAt && credentials.expiresAt < Date.now()) {
+      return { problem: 'expired', plan, windows: [] };
+   }
+   let response: Response;
+   try {
+      response = await fetch(process.env.FLOWIE_CLAUDE_USAGE_URL || USAGE_URL, {
+         headers: {
+            'Authorization': `Bearer ${credentials.accessToken}`,
+            'anthropic-beta': 'oauth-2025-04-20',
+            'User-Agent': 'flowie-desktop',
+         },
+         signal: AbortSignal.timeout(10_000),
+      });
+   } catch {
+      return { problem: 'network', plan, windows: [] };
+   }
+   if (response.status === 401 || response.status === 403)
+      return { problem: 'expired', plan, windows: [] };
+   if (response.status === 429) return { problem: 'rate-limited', plan, windows: [] };
+   if (!response.ok) return { problem: 'unavailable', plan, windows: [] };
+   try {
+      const windows = claudeWindows((await response.json()) as Json);
+      return windows.length ? { plan, windows } : { problem: 'unavailable', plan, windows: [] };
+   } catch {
+      return { problem: 'unavailable', plan, windows: [] };
+   }
+}
+
+const codexUsage = (snapshot: Json): Omit<ProviderUsage, 'agent' | 'checkedAt'> => {
+   const windows = codexWindows(snapshot);
+   const plan =
+      typeof snapshot.planType === 'string' ? `ChatGPT ${title(snapshot.planType)}` : undefined;
+   return windows.length ? { plan, windows } : { problem: 'unavailable', plan, windows: [] };
+};
+
+async function readCodex(): Promise<Omit<ProviderUsage, 'agent' | 'checkedAt'>> {
+   try {
+      const reply = await readCodexRateLimits(homedir());
+      return codexUsage((reply.rateLimits ?? {}) as Json);
+   } catch (cause) {
+      const message = String((cause as Error)?.message ?? cause);
+      if (/not installed/i.test(message)) return { problem: 'unavailable', windows: [] };
+      if (/auth|login|sign/i.test(message)) return { problem: 'not-signed-in', windows: [] };
+      return { problem: 'network', windows: [] };
+   }
+}
+
+export class Usage {
+   private readonly latest = new Map<UsageAgent, ProviderUsage>();
+   private readonly lastAsked = new Map<UsageAgent, number>();
+   private readonly reading = new Map<UsageAgent, Promise<void>>();
+   private timer?: NodeJS.Timeout;
+
+   constructor(
+      private readonly send: (usage: ProviderUsage[]) => void,
+      private readonly enabled: (agent: UsageAgent) => boolean
+   ) {
+      // A running Codex chat keeps its numbers fresh between reads. VI: Chat Codex đang chạy giữ số liệu mới giữa các lần đọc.
+      onCodexRateLimits((snapshot) => {
+         const before = this.latest.get('codex');
+         const read = codexUsage(snapshot);
+         if (read.problem) return;
+         this.latest.set('codex', {
+            agent: 'codex',
+            checkedAt: Date.now(),
+            ...read,
+            plan: read.plan ?? before?.plan,
+         });
+         this.publish();
+      });
+   }
+
+   start() {
+      void this.refresh();
+      this.timer = setInterval(() => void this.refresh(), EVERY);
+      this.timer.unref?.();
+   }
+
+   stop() {
+      clearInterval(this.timer);
+   }
+
+   all() {
+      return AGENTS.filter(this.enabled).map(
+         (agent) => this.latest.get(agent) ?? { agent, windows: [], checkedAt: 0 }
+      );
+   }
+
+   // Reads each enabled agent that is due: not read too recently, and past the wait of its last failure.
+   // VI: Đọc từng agent đang bật đã tới lượt: không vừa đọc xong, và đã qua thời gian chờ của lỗi lần trước.
+   async refresh(asked = false) {
+      const now = Date.now();
+      await Promise.all(
+         AGENTS.filter(this.enabled).map((agent) => {
+            const last = this.lastAsked.get(agent) ?? 0;
+            const before = this.latest.get(agent);
+            const wait =
+               before?.problem && !asked ? WAIT[before.problem] : asked ? SPACING_ASKED : SPACING;
+            if (now - last < wait) return this.reading.get(agent);
+            if (this.reading.has(agent)) return this.reading.get(agent);
+            this.lastAsked.set(agent, now);
+            const reading = (agent === 'claude' ? readClaude() : readCodex())
+               .then((read) => {
+                  // A failed read keeps the last good numbers, marked by the problem.
+                  // VI: Lần đọc lỗi vẫn giữ số liệu tốt gần nhất, kèm loại lỗi.
+                  const windows =
+                     read.problem && before?.windows.length ? before.windows : read.windows;
+                  this.latest.set(agent, {
+                     agent,
+                     ...read,
+                     windows,
+                     plan: read.plan ?? before?.plan,
+                     checkedAt: read.problem ? (before?.checkedAt ?? 0) : Date.now(),
+                  });
+               })
+               .finally(() => {
+                  this.reading.delete(agent);
+                  this.publish();
+               });
+            this.reading.set(agent, reading);
+            return reading;
+         })
+      );
+      this.publish();
+      return this.all();
+   }
+
+   publish() {
+      this.send(this.all());
+   }
+}

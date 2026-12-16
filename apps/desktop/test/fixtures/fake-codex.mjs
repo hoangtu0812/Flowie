@@ -200,6 +200,26 @@ createInterface({ input: process.stdin }).on('line', (line) => {
          return;
       case 'model/list':
          return reply({ data: MODELS, nextCursor: null });
+      case 'account/rateLimits/read': {
+         // 21% of the 5 hours, resetting in 2h 48m; 59% of the week, resetting in 4d 6h.
+         // VI: 21% của 5 giờ, làm mới sau 2h 48m; 59% của tuần, làm mới sau 4d 6h.
+         const now = Date.now() / 1000;
+         const rateLimits = {
+            limitId: 'codex',
+            primary: {
+               usedPercent: 21,
+               windowDurationMins: 300,
+               resetsAt: Math.round(now + 168.4 * 60),
+            },
+            secondary: {
+               usedPercent: 59,
+               windowDurationMins: 10080,
+               resetsAt: Math.round(now + 6120.4 * 60),
+            },
+            planType: 'pro',
+         };
+         return reply({ rateLimits, rateLimitsByLimitId: { codex: rateLimits } });
+      }
       case 'thread/start':
       case 'thread/resume': {
          cwd = params.cwd ?? cwd;
