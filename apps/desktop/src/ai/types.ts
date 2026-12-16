@@ -175,6 +175,17 @@ export type Settings = {
       autoClose: boolean;
       coordinatorApproves: boolean;
    };
+   // Which notifications the computer shows, and the quiet hours ("HH:MM", empty for none).
+   // VI: Máy tính hiện những thông báo nào, và giờ yên lặng ("HH:MM", rỗng nếu không có).
+   notifications?: NoticeSettings;
+};
+
+export type NoticeSettings = {
+   needs: boolean;
+   done: boolean;
+   failed: boolean;
+   quietFrom: string;
+   quietTo: string;
 };
 
 export type UsageAgent = 'claude' | 'codex';

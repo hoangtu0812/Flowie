@@ -7,7 +7,7 @@
 import { create } from 'zustand';
 import type { AutomationView, BotView } from '../ai/bot-types';
 import { api } from './api';
-import { useApp } from './store';
+import { activateTab, selectWorktree, useApp } from './store';
 
 export const useBots = create<{ bots: BotView[]; automations: AutomationView[]; loaded: boolean }>(() => ({
    bots: [],
@@ -52,4 +52,34 @@ export function tileOf(name: string) {
    let hash = 0;
    for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
    return TILES[hash % TILES.length];
+}
+
+// Where a notification leads: Activity, a bot (or a bot's chat), or a worktree on the tab of its chat.
+// VI: Nơi một thông báo dẫn tới: Activity, một bot (hay chat của bot), hoặc worktree ở đúng tab chat của nó.
+export function openPlace(place: unknown) {
+   const { worktreeId, chatId, botId, activity } = (place ?? {}) as {
+      worktreeId?: string;
+      chatId?: string;
+      botId?: string;
+      activity?: boolean;
+   };
+   if (activity) return useApp.setState({ view: 'activity' });
+   const bot = useBots
+      .getState()
+      .bots.find(({ id, folder }) => id === botId || (worktreeId && `bot::${folder}` === worktreeId));
+   if (bot) return showBot(bot.id, chatId);
+   // A bot made since the list was read: read it again. VI: Bot mới tạo sau lần đọc danh sách: đọc lại.
+   if (botId || worktreeId?.startsWith('bot::')) {
+      void api.bots.list().then((bots) => {
+         useBots.setState({ bots, loaded: true });
+         const found = bots.find(({ id, folder }) => id === botId || `bot::${folder}` === worktreeId);
+         if (found) showBot(found.id, chatId);
+      }, () => {});
+      return;
+   }
+   if (!worktreeId) return;
+   selectWorktree(worktreeId);
+   const tab = (useApp.getState().tabsByWorktree[worktreeId] ?? []).find((one) => one.chatId === chatId);
+   const group = tab && (useApp.getState().groupsByWorktree[worktreeId] ?? []).find(({ tabOrder }) => tabOrder.includes(tab.id));
+   if (tab && group) activateTab(worktreeId, group.id, tab.id);
 }
