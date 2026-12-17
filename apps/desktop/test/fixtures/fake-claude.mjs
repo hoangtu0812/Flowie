@@ -255,7 +255,39 @@ async function turn(prompt) {
    // A bot: its first greeting, an item that needs the owner, an automation, Look around and Tidy
    // memory, each through the real `flowie` CLI. VI: Bot: lời chào đầu, item cần chủ, automation, Look
    // VI: around và Tidy memory, mỗi việc qua CLI `flowie` thật.
-   if (/^run the checks/.test(prompt)) {
+   // Answers with code blocks, for the Run and Copy buttons of the chat (DTD-1734). `show the commands`
+   // says them at once; `write the commands slowly` streams one block, so a test can look at the
+   // chat while the answer is still being written.
+   // VI: Câu trả lời có khối code, cho nút Chạy và Sao chép của chat (DTD-1734). `show the commands` nói
+   // VI: một lượt; `write the commands slowly` gửi dần một khối, để test nhìn chat khi câu trả lời còn đang viết.
+   if (/^show the commands/.test(prompt)) {
+      const fence = '`'.repeat(3);
+      const block = (info, ...lines) => `${fence}${info}\n${lines.join('\n')}\n${fence}\n\n`;
+      await say(
+         [
+            'Here are the commands.\n\n',
+            block('bash', 'echo first >> order.txt', 'echo second >> order.txt', 'echo third >> order.txt'),
+            block('sh', 'echo one-liner'),
+            block('', 'echo bare-one-liner'),
+            block('', 'echo bare', 'echo two-lines'),
+            block('json', '{"name": "flowie"}'),
+            block('ts', 'const answer = 42;'),
+            // A right-to-left override hides what the line really says. VI: Ký tự đổi chiều chữ giấu điều dòng này thật sự nói.
+            block('powershell', 'Write-Output hidden\u202Etext'),
+            block('zsh', 'pwd >> where.txt'),
+            // A loop over three lines: the shell waits for `done` before it runs. VI: Vòng lặp ba dòng: shell chờ `done` mới chạy.
+            block('bash', 'for n in 1 2 3; do', '  echo $n >> loop.txt', 'done'),
+            'Done.',
+         ].join('')
+      );
+   } else if (/^write the commands slowly/.test(prompt)) {
+      const fence = '`'.repeat(3);
+      await say(`Run this once it is written:\n\n${fence}bash\necho slow-one\n${fence}\n\nand then nothing else follows for a good while, so the answer stays open for several more seconds.`, 700);
+   } else if (/^plan with a command/.test(prompt)) {
+      const fence = '`'.repeat(3);
+      const answer = await useTool('ExitPlanMode', { plan: `1. Move the file\n\n${fence}bash\nmv old.txt new.txt\n${fence}` });
+      await say(answer.behavior === 'allow' ? 'Plan approved.' : 'Keeping to the plan.');
+   } else if (/^run the checks/.test(prompt)) {
       await ranCommand('npm run lint', 300);
       await ranCommand('npm test', 300, true);
       await ranCommand('npm run build', 4000);
