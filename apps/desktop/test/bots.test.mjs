@@ -230,6 +230,19 @@ test('an item the bot sets to Needs you shows in its Home column and Activity, a
    assert.equal(await card.getByText('Deploy now?').count(), 0);
    await card.locator('button[aria-expanded]').click();
    await card.getByText('Deploy now?').waitFor();
+   // A half-written answer survives a look at the Chats tab, reached with the arrow keys.
+   // VI: Câu trả lời viết dở còn nguyên sau khi xem tab Chats, chuyển bằng phím mũi tên.
+   await card.getByPlaceholder('Answer…').fill('after lunch');
+   const homeTab = homeColumn().getByRole('tab', { name: /^Home/ });
+   const chatsTab = homeColumn().getByRole('tab', { name: 'Chats' });
+   await homeTab.focus();
+   await pane.keyboard.press('ArrowRight');
+   assert.equal(await chatsTab.getAttribute('aria-selected'), 'true');
+   assert.equal(await chatsTab.evaluate((tab) => tab === document.activeElement), true);
+   await homeColumn().getByRole('tabpanel', { name: 'Chats' }).locator('[data-home-chat="Home"]').waitFor();
+   await pane.keyboard.press('ArrowLeft');
+   assert.equal(await homeTab.getAttribute('aria-selected'), 'true');
+   assert.equal(await card.getByPlaceholder('Answer…').inputValue(), 'after lunch');
    await pane.locator('[data-bot-row="Nunu"]').getByText(/1 needs you/).waitFor();
    await pane.getByRole('button', { name: /^Activity/ }).click();
    await pane.getByText('Nunu · Waiting for your answer').waitFor();
@@ -322,23 +335,41 @@ test('Look around suggests while every command that writes is refused; Start sen
    assert.match(log, /look allow deny Looking around can only read\. Suggest this as a next step instead\. deny/);
    // The run ignored the person's allow rules. VI: Lượt chạy bỏ qua quy tắc allow của người dùng.
    assert.match(log, /"--setting-sources(=|",")"/);
-   await homeColumn()
-      .locator('[data-suggestion="Update DTD-1553"]')
-      .getByRole('button', { name: 'Dismiss' })
-      .click();
+   // From the keyboard each button names its suggestion and is described by its why, which shows under the row.
+   // VI: Từ bàn phím, mỗi nút nêu tên gợi ý của nó và được mô tả bằng lý do, lý do hiện dưới dòng.
+   const review = homeColumn().locator('[data-suggestion="Review PR #12"]');
+   const update = homeColumn().locator('[data-suggestion="Update DTD-1553"]');
+   // Listed in the order Look around suggested them. VI: Liệt kê theo thứ tự Look around gợi ý.
+   assert.equal(await homeColumn().locator('[data-suggestion]').first().getAttribute('data-suggestion'), 'Review PR #12');
+   await review.getByRole('button', { name: /^Dismiss/ }).focus();
+   await pane.keyboard.press('Tab');
+   const next = update.getByRole('button', { name: 'Start: Update DTD-1553' });
+   assert.equal(await next.evaluate((button) => button === document.activeElement), true);
+   assert.equal(await next.evaluate((button) => document.getElementById(button.getAttribute('aria-describedby')).textContent), 'Its status is old.');
+   await update.locator('[data-suggestion-why]').getByText('Its status is old.').waitFor();
+   assert.equal(await review.locator('[data-suggestion-why]').isVisible(), false);
+   await update.getByRole('button', { name: 'Dismiss: Update DTD-1553' }).click();
    await until('dismissed', async () => !(await homeColumn().locator('[data-suggestion="Update DTD-1553"]').count()));
    // Half-typed words stay in the box; Start sends the suggestion as the owner's message and it leaves the list.
    // VI: Chữ gõ dở còn nguyên trong ô; Start gửi gợi ý như tin của chủ và nó rời khỏi danh sách.
    // Start shows and works from the keyboard: focus lights the row's actions (DTD-1776).
    // VI: Start hiện và dùng được bằng bàn phím: focus làm hiện cụm thao tác của dòng (DTD-1776).
+   // A terminal opened from a command block covers the chat; Start brings the Home Chat back.
+   // VI: Terminal mở từ khối lệnh che mất chat; Start đưa Home Chat trở lại.
+   await send('show the commands');
+   await shownChat().getByText('Done.', { exact: true }).waitFor();
    await input().fill('half-typed words');
-   const start = homeColumn().locator('[data-suggestion="Review PR #12"]').getByRole('button', { name: 'Start' });
+   await shownChat().locator('[data-code-block]', { hasText: 'echo one-liner' }).locator('[data-run-command]').click();
+   await pane.locator('[data-bot="Nunu"] [data-tab-kind="terminal"]').waitFor();
+   await until('the chat hidden', async () => !(await pane.locator('[data-chat]:visible').count()));
+   const start =homeColumn().locator('[data-suggestion="Review PR #12"]').getByRole('button', { name: 'Start' });
    await start.focus();
    assert.equal(await start.evaluate((button) => getComputedStyle(button.parentElement).opacity), '1');
    await pane.keyboard.press('Enter');
    await shownChat().getByText('Review PR #12 with me').first().waitFor();
    await until('started', async () => !(await homeColumn().locator('[data-suggestion="Review PR #12"]').count()));
    assert.equal(await input().inputValue(), 'half-typed words');
+   await pane.locator('[data-bot="Nunu"]').getByRole('button', { name: 'Close terminal' }).click();
 });
 
 test('a bot with no project gets a clear error; with one, its worktree and worker land there and list under its chat', async () => {
@@ -406,6 +437,29 @@ test('Bots folds and opens from the keyboard, keeps its name, and a search shows
    await pane.keyboard.press('Space');
    await pane.locator('[data-bot-row="Nunu"]').waitFor();
    assert.equal(await fold.getAttribute('aria-expanded'), 'true');
+});
+
+test("a half-written answer stays with its bot, not on another bot's item with the same number", async () => {
+   // Nunu's #1 asks again, and its owner starts an answer. VI: Việc #1 của Nunu hỏi lại, và chủ bắt đầu trả lời.
+   await pane.locator('[data-bot-row="Nunu"]').click();
+   await send('track the deploy');
+   await shownChat().getByText('Tracked as #1.').nth(1).waitFor();
+   await homeColumn().locator('[data-needs-you="1"] button[aria-expanded]').click();
+   await homeColumn().locator('[data-needs-you="1"]').getByPlaceholder('Answer…').fill('only for Nunu');
+   // Mimi, a second bot, gets its own #1. VI: Mimi, bot thứ hai, có việc #1 riêng.
+   await pane.locator('[data-bots] button[aria-label="New bot or group"]').click();
+   await pane.getByRole('button', { name: 'New bot', exact: true }).press('Enter');
+   await pane.getByRole('button', { name: 'Start from scratch' }).press('Enter');
+   await pane.locator('[data-new-bot]').getByLabel('Name').fill('Mimi');
+   await pane.locator('[data-new-bot]').getByLabel('Name').press('Control+Enter');
+   await pane.locator('[data-bot="Mimi"]').waitFor();
+   await shownChat().getByText('Hi! What should I start on?').waitFor();
+   await send('track the deploy');
+   await shownChat().getByText('Tracked as #1.').waitFor();
+   await homeColumn().locator('[data-needs-you="1"] button[aria-expanded]').click();
+   assert.equal(await homeColumn().locator('[data-needs-you="1"]').getByPlaceholder('Answer…').inputValue(), '');
+   await pane.locator('[data-bot-row="Nunu"]').click();
+   await pane.locator('[data-bot="Nunu"]').waitFor();
 });
 
 test('Tidy memory writes a checked MEMORY.md and a topic file, and Undo puts it back', async () => {

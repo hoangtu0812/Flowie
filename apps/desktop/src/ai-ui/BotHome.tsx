@@ -17,7 +17,7 @@ import {
    Settings as Gear,
    X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { BotView } from '../ai/bot-types';
 import { BotTile } from './BotTile';
 import { Markdown } from './chat/Markdown';
@@ -63,18 +63,60 @@ export function BotHome({ bot, onSettings, onChat }: { bot: BotView; onSettings:
    const [allClosed, setAllClosed] = useState(false);
    // The Needs you item whose answer is open under its row. VI: Việc Cần bạn đang bung phần trả lời dưới dòng.
    const [answering, setAnswering] = useState<number>();
+   // Written answers by item number, kept here so switching to Chats and back keeps them. BotPage keys this
+   // column by bot, so a draft never shows on another bot's item with the same number.
+   // VI: Câu trả lời đang viết theo số việc, giữ ở đây để sang Chats rồi quay lại vẫn còn. BotPage đặt key cột
+   // VI: này theo bot, nên nháp không bao giờ hiện ở việc cùng số của bot khác.
+   const [drafts, setDrafts] = useState<Record<number, string>>({});
    // The item whose detail is open, by number; read from the bot each render so it follows the bot's updates.
    // VI: Việc đang mở chi tiết, theo số; đọc lại từ bot mỗi lần vẽ để theo cập nhật của bot.
    const [detail, setDetail] = useState<number>();
    const { needsYou, open, closed } = partitionBotItems(bot.items);
+   const waiting = needsYou.map(({ number }) => number).join();
+   // A draft goes when its item leaves Needs you (answered with an option, in chat, or closed), so it does not
+   // come back if the item asks again later.
+   // VI: Nháp bị bỏ khi việc rời Cần bạn (trả lời bằng lựa chọn, trong chat, hoặc bị đóng), để không hiện lại nếu
+   // VI: sau này việc hỏi lần nữa.
+   useEffect(() => {
+      const keep = new Set(waiting.split(','));
+      setDrafts((all) => {
+         const left = Object.fromEntries(Object.entries(all).filter(([number]) => keep.has(number)));
+         return Object.keys(left).length === Object.keys(all).length ? all : left;
+      });
+   }, [waiting]);
+   const ids = useId();
+   const tabs = ['home', 'chats'] as const;
+   // Left and Right move between the tabs, as the WAI-ARIA tabs pattern asks; only the chosen tab is in the Tab order.
+   // VI: Phím trái và phải chuyển giữa các tab theo mẫu tabs của WAI-ARIA; chỉ tab đang chọn nằm trong thứ tự Tab.
+   const arrows = (event: React.KeyboardEvent) => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      event.preventDefault();
+      const next = tabs[(tabs.indexOf(tab) + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+      setTab(next);
+      document.getElementById(`${ids}-${next}`)?.focus();
+   };
    const chats = bot.chats.filter(({ ended, kind }) => !ended && (kind === 'home' || kind === 'chat' || kind === 'automation'));
    const color = listings.find(({ repo }) => repo.displayName === bot.project)?.repo.badgeColor;
    const tabClass = (on: boolean) =>
       cn('flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px]', ring, on ? 'bg-foreground/9' : 'text-muted-foreground hover:bg-foreground/5');
    return (
       <aside className="flex w-[316px] shrink-0 flex-col border-l border-border" data-bot-home>
-         <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-2" role="tablist">
-            <button type="button" role="tab" aria-selected={tab === 'home'} className={tabClass(tab === 'home')} onClick={() => setTab('home')}>
+         <div
+            className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-2"
+            role="tablist"
+            aria-label={say({ vi: `Cột của ${bot.name}`, en: `${bot.name}'s column` })}
+            onKeyDown={arrows}
+         >
+            <button
+               type="button"
+               role="tab"
+               id={`${ids}-home`}
+               aria-controls={`${ids}-panel`}
+               aria-selected={tab === 'home'}
+               tabIndex={tab === 'home' ? 0 : -1}
+               className={tabClass(tab === 'home')}
+               onClick={() => setTab('home')}
+            >
                <House className="size-3.5" />
                Home
                {bot.needsYou > 0 && (
@@ -83,12 +125,21 @@ export function BotHome({ bot, onSettings, onChat }: { bot: BotView; onSettings:
                   </span>
                )}
             </button>
-            <button type="button" role="tab" aria-selected={tab === 'chats'} className={tabClass(tab === 'chats')} onClick={() => setTab('chats')}>
+            <button
+               type="button"
+               role="tab"
+               id={`${ids}-chats`}
+               aria-controls={`${ids}-panel`}
+               aria-selected={tab === 'chats'}
+               tabIndex={tab === 'chats' ? 0 : -1}
+               className={tabClass(tab === 'chats')}
+               onClick={() => setTab('chats')}
+            >
                <MessageSquare className="size-3.5" />
                Chats
             </button>
          </div>
-         <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3.5">
+         <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3.5" role="tabpanel" id={`${ids}-panel`} aria-labelledby={`${ids}-${tab}`}>
             {tab === 'chats' ? (
                chats.map((chat) => (
                   <button key={chat.chatId} type="button" className={row} data-home-chat={chat.title} onClick={() => onChat(chat.chatId)}>
@@ -159,6 +210,8 @@ export function BotHome({ bot, onSettings, onChat }: { bot: BotView; onSettings:
                                  bot={bot}
                                  item={item}
                                  open={answering === item.number}
+                                 text={drafts[item.number] ?? ''}
+                                 onText={(text) => setDrafts((all) => ({ ...all, [item.number]: text }))}
                                  onToggle={() => setAnswering(answering === item.number ? undefined : item.number)}
                                  onDetail={() => setDetail(item.number)}
                               />
@@ -294,7 +347,7 @@ export function BotHome({ bot, onSettings, onChat }: { bot: BotView; onSettings:
                      {bot.suggestions.length ? (
                         <div data-suggestions>
                            {bot.suggestions.map((suggestion) => (
-                              <SuggestionRow key={suggestion.id} suggestion={suggestion} />
+                              <SuggestionRow key={suggestion.id} suggestion={suggestion} onChat={onChat} />
                            ))}
                         </div>
                      ) : (
@@ -346,24 +399,29 @@ function OpenItem({ item, onDetail }: { item: Item; onDetail: () => void }) {
 }
 
 // An item that needs the owner, as one row; the row opens its question, its options as buttons and a written
-// answer just below it, so answering stays one click away.
+// answer just below it, so answering stays one click away. The written answer is the column's draft (`text`),
+// so it survives a look at the Chats tab; it is cleared once the bot has the answer, and kept when sending fails.
 // VI: Việc cần chủ, thành một dòng; bấm dòng thì bung ngay bên dưới câu hỏi, các lựa chọn thành nút và ô trả lời,
-// VI: để trả lời vẫn chỉ cách một cú bấm.
+// VI: để trả lời vẫn chỉ cách một cú bấm. Câu trả lời đang viết là nháp của cột (`text`), nên còn nguyên khi xem
+// VI: tab Chats; nháp bị xóa khi bot đã nhận câu trả lời, và được giữ khi gửi lỗi.
 function NeedsYou({
    bot,
    item,
    open,
+   text,
+   onText,
    onToggle,
    onDetail,
 }: {
    bot: BotView;
    item: Item;
    open: boolean;
+   text: string;
+   onText: (text: string) => void;
    onToggle: () => void;
    onDetail: () => void;
 }) {
    const say = useSay();
-   const [text, setText] = useState('');
    const answer = (words: string) => void api.bots.answer(bot.id, item.number, words).then(refreshBots, showProblem);
    return (
       <div data-needs-you={item.number}>
@@ -391,13 +449,16 @@ function NeedsYou({
                   className="flex gap-1"
                   onSubmit={(event) => {
                      event.preventDefault();
-                     if (text.trim()) answer(text);
-                     setText('');
+                     if (!text.trim()) return;
+                     void api.bots.answer(bot.id, item.number, text).then(() => {
+                        onText('');
+                        refreshBots();
+                     }, showProblem);
                   }}
                >
                   <input
                      value={text}
-                     onChange={(event) => setText(event.target.value)}
+                     onChange={(event) => onText(event.target.value)}
                      placeholder={say({ vi: 'Trả lời…', en: 'Answer…' })}
                      className="h-7 min-w-0 flex-1 rounded-md border border-border bg-transparent px-2 text-[13px]"
                   />
@@ -416,48 +477,62 @@ function NeedsYou({
 
 // One suggestion as one line with a dot on the right. Hover or keyboard focus lights the row and swaps the dot
 // for Start and Dismiss over a fade, so the cut text runs under them without a hard edge; the fade is the
-// lit row's own colour, mixed from the theme, so it holds in Light and Dark. The why is the title's tooltip.
+// lit row's own colour, mixed from the theme, so it holds in Light and Dark. The why is the title's tooltip for
+// the mouse; for the keyboard, focus on Start or Dismiss shows it as a line under the row, and screen readers
+// hear each button with the suggestion's title in its name and the why as its description, so a list of
+// suggestions does not read as "Start, Dismiss, Start, Dismiss".
 // VI: Một gợi ý thành một dòng với chấm bên phải. Rê chuột hoặc focus bàn phím làm sáng dòng và thay chấm bằng
 // VI: Start và Dismiss trên một dải mờ, để chữ bị cắt chạy xuống dưới mà không có mép cứng; dải mờ đúng màu dòng
-// VI: đang sáng, pha từ theme, nên đúng ở cả Light và Dark. Lý do (why) là tooltip của tiêu đề.
-function SuggestionRow({ suggestion }: { suggestion: BotView['suggestions'][number] }) {
+// VI: đang sáng, pha từ theme, nên đúng ở cả Light và Dark. Với chuột, lý do (why) là tooltip của tiêu đề; với
+// VI: bàn phím, focus vào Start hoặc Dismiss hiện lý do thành một dòng dưới gợi ý, và trình đọc màn hình đọc mỗi
+// VI: nút kèm tiêu đề gợi ý trong tên và lý do làm mô tả, để danh sách không chỉ nghe "Start, Dismiss" lặp lại.
+function SuggestionRow({ suggestion, onChat }: { suggestion: BotView['suggestions'][number]; onChat: (chatId: string) => void }) {
    const say = useSay();
+   const why = useId();
    const lit = 'color-mix(in srgb, var(--foreground) 5%, var(--background))';
+   const dismiss = say({ vi: 'Bỏ qua', en: 'Dismiss' });
    return (
-      <div
-         className="group relative flex min-h-8 items-center gap-2 rounded-md pr-2 pl-7.5 text-[13px] focus-within:bg-foreground/5 hover:bg-foreground/5"
-         data-suggestion={suggestion.title}
-      >
-         <span className="min-w-0 flex-1 truncate" title={suggestion.why ? `${suggestion.title} — ${suggestion.why}` : suggestion.title}>
-            {suggestion.title}
-         </span>
-         <span className="size-1.5 shrink-0 rounded-full bg-foreground group-focus-within:opacity-0 group-hover:opacity-0" />
-         <div
-            className="absolute inset-y-0 right-0 flex items-center gap-1 rounded-r-md pr-1.5 pl-10 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
-            style={{ background: `linear-gradient(to left, ${lit} 70%, transparent)` }}
-         >
-            <button
-               type="button"
-               className={cn('h-6 rounded-full border border-border bg-background px-2.5 text-xs font-medium shadow-xs hover:bg-foreground/5', ring)}
-               onClick={() =>
-                  void api.bots.startSuggestion(suggestion.id).then(({ chatId }) => {
-                     useApp.setState({ botChatId: chatId });
-                     refreshBots();
-                  }, showProblem)
-               }
+      <div className="group rounded-md text-[13px] focus-within:bg-foreground/5 hover:bg-foreground/5" data-suggestion={suggestion.title}>
+         <div className="relative flex min-h-8 items-center gap-2 pr-2 pl-7.5">
+            <span className="min-w-0 flex-1 truncate" title={suggestion.why ? `${suggestion.title} — ${suggestion.why}` : suggestion.title}>
+               {suggestion.title}
+            </span>
+            <span className="size-1.5 shrink-0 rounded-full bg-foreground group-focus-within:opacity-0 group-hover:opacity-0" />
+            <div
+               className="absolute inset-y-0 right-0 flex items-center gap-1 rounded-r-md pr-1.5 pl-10 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+               style={{ background: `linear-gradient(to left, ${lit} 70%, transparent)` }}
             >
-               Start
-            </button>
-            <button
-               type="button"
-               aria-label={say({ vi: 'Bỏ qua', en: 'Dismiss' })}
-               title={say({ vi: 'Bỏ qua', en: 'Dismiss' })}
-               className={cn('inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-foreground/8 hover:text-foreground', ring)}
-               onClick={() => void api.bots.dismissSuggestion(suggestion.id).then(refreshBots, showProblem)}
-            >
-               <X className="size-3.5" />
-            </button>
+               <button
+                  type="button"
+                  aria-label={`Start: ${suggestion.title}`}
+                  aria-describedby={suggestion.why ? why : undefined}
+                  className={cn('h-6 rounded-full border border-border bg-background px-2.5 text-xs font-medium shadow-xs hover:bg-foreground/5', ring)}
+                  onClick={() =>
+                     void api.bots.startSuggestion(suggestion.id).then(({ chatId }) => {
+                        onChat(chatId);
+                        refreshBots();
+                     }, showProblem)
+                  }
+               >
+                  Start
+               </button>
+               <button
+                  type="button"
+                  aria-label={`${dismiss}: ${suggestion.title}`}
+                  aria-describedby={suggestion.why ? why : undefined}
+                  title={dismiss}
+                  className={cn('inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-foreground/8 hover:text-foreground', ring)}
+                  onClick={() => void api.bots.dismissSuggestion(suggestion.id).then(refreshBots, showProblem)}
+               >
+                  <X className="size-3.5" />
+               </button>
+            </div>
          </div>
+         {suggestion.why && (
+            <p id={why} role="tooltip" className="hidden pr-2 pb-1.5 pl-7.5 text-xs text-muted-foreground group-has-[:focus-visible]:block" data-suggestion-why>
+               {suggestion.why}
+            </p>
+         )}
       </div>
    );
 }
