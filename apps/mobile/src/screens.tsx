@@ -6,7 +6,7 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, RefreshControl, ScrollView, Switch, Text, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { expo } from '../app.json';
 import { Chat } from './chat';
 import { needKey, type BotSummary, type NeedItem, type OverviewTab, type OverviewWorktree } from './protocol';
 import {
@@ -187,7 +187,6 @@ export function Pair() {
 
 function Tabs({ hostId, tab }: { hostId: string; tab: string }) {
    const { colors } = useColors();
-   const insets = useSafeAreaInsets();
    const items: [Extract<Route, { name: 'host' }>['tab'] | 'settings', string, string][] = [
       ['worktrees', '⎇', 'Worktrees'],
       ['activity', '🔔', 'Activity'],
@@ -195,7 +194,7 @@ function Tabs({ hostId, tab }: { hostId: string; tab: string }) {
       ['settings', '⚙', 'Settings'],
    ];
    return (
-      <View style={{ flexDirection: 'row', borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.card, paddingBottom: insets.bottom }}>
+      <View style={{ flexDirection: 'row', borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
          {items.map(([key, icon, label]) => (
             <Pressable
                key={key}
@@ -531,7 +530,7 @@ export function Bot({ hostId, botId, draft }: { hostId: string; botId: string; d
    return (
       <Screen onBack={back} title={bot.name} subtitle="Home Chat">
          {(!!mine.length || !!bot.suggestions.length) && (
-            <ScrollView style={{ flexGrow: 0, maxHeight: 280 }} contentContainerStyle={{ padding: 12, gap: 10 }}>
+            <ScrollView style={{ flexGrow: 0, maxHeight: '38%' }} contentContainerStyle={{ padding: 12, gap: 10 }}>
                {mine.map((need) => (
                   <NeedCard key={need.kind === 'bot' ? `${need.number}` : ''} hostId={hostId} need={need} />
                ))}
@@ -653,7 +652,7 @@ export function Settings() {
                   ))}
                </View>
             </View>
-            <Text style={{ color: colors.muted, fontSize: 12, textAlign: 'center' }}>Flowie AI 0.2.0 · giao thức 1 · {getState().hosts.length} máy</Text>
+            <Text style={{ color: colors.muted, fontSize: 12, textAlign: 'center' }}>Flowie AI {expo.version} · giao thức 1 · {getState().hosts.length} máy</Text>
          </ScrollView>
       </Screen>
    );
