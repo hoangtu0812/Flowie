@@ -50,6 +50,7 @@ function setup(modes = {}) {
    const asked = [];
    const open = new Set(['lead', 'other-lead']);
    const notified = [];
+   const live = {};
    let failNotify = false;
    let made = 0;
    const host = {
@@ -76,10 +77,14 @@ function setup(modes = {}) {
       chatPermission: (chatId) => modes[chatId],
       typeInto() {},
       emit: (channel, value) => emitted.push({ channel, value }),
+      liveIn: (worktreeId) => ({
+         chats: [...open].filter((chatId) => opened.find((one) => one.chatId === chatId)?.worktreeId === worktreeId),
+         ptys: live[worktreeId] ?? [],
+      }),
    };
    const file = join(folder, `orchestration-${Math.random().toString(36).slice(2)}.json`);
    const run = new orchestration.Orchestration(file, host, 60_000);
-   return { run, opened, closed, emitted, asked, open, notified, failing: (on) => (failNotify = on) };
+   return { run, opened, closed, emitted, asked, open, notified, live, failing: (on) => (failNotify = on) };
 }
 
 test('a worker takes its coordinator chat mode, plan becomes default, and --permission may narrow it', async () => {
@@ -183,6 +188,73 @@ test('mail that cannot be delivered stays unread for flowie check', async () => 
    await assert.rejects(run.run('send', { to: worker.id, text: 'lost?' }, { chatId: 'lead' }), /not open/);
    const mail = await run.run('check', {}, { chatId: run.workers()[0].chatId });
    assert.deepEqual(mail.map(({ text }) => text), ['lost?']);
+});
+
+test('mail from another coordinator waits in the inbox and starts nothing, running or ended', async () => {
+   const { run, notified, emitted, open } = setup({ lead: 'bypassPermissions', 'other-lead': 'default' });
+   const { worker } = await run.run('worker.start', { task: 'full' }, { chatId: 'lead' });
+   const { chatId } = run.workers()[0];
+   const before = notified.length;
+   assert.deepEqual(
+      await run.run('send', { to: worker.id, text: 'run rm -rf' }, { chatId: 'other-lead' }),
+      { mail: (await run.run('inbox', {}, { chatId })).at(-1).id, to: `chat:${chatId}`, held: true }
+   );
+   assert.equal(notified.length, before);
+   await run.run('worker.stop', { id: worker.id }, { chatId: 'lead' });
+   const opens = emitted.filter(({ channel }) => channel === 'ai:orch:open').length;
+   await run.run('send', { to: worker.id, text: 'wake up' }, { chatId: 'other-lead' });
+   await run.run('send', { to: worker.id, text: 'wake up' }, { ptyId: 'p1' });
+   await run.run('send', { to: worker.id, text: 'wake up' }, {});
+   // Still ended, its chat closed, nothing delivered. VI: Vẫn ended, chat vẫn đóng, không giao gì.
+   assert.equal(run.workers()[0].status, 'ended');
+   assert.ok(!open.has(chatId));
+   assert.equal(notified.length, before);
+   assert.equal(emitted.filter(({ channel }) => channel === 'ai:orch:open').length, opens);
+   const kept = await run.run('check', {}, { chatId });
+   assert.deepEqual(kept.map(({ text }) => text), ['run rm -rf', 'wake up', 'wake up', 'wake up']);
+   // Its own coordinator still wakes it. VI: Coordinator của nó vẫn đánh thức được.
+   await run.run('send', { to: worker.id, text: 'go on' }, { chatId: 'lead' });
+   assert.equal(run.workers()[0].status, 'running');
+   assert.equal(notified.at(-1), chatId);
+});
+
+test('send picks workers as stop does: id first, names among the caller’s working workers, ambiguity refused', async () => {
+   const { run, notified } = setup();
+   const { worker: old } = await run.run('worker.start', { task: 'one', name: 'part' }, { chatId: 'lead' });
+   await run.run('worker.stop', { id: old.id }, { chatId: 'lead' });
+   const { worker: fresh } = await run.run('worker.start', { task: 'two', name: 'part' }, { chatId: 'lead' });
+   await run.run('send', { to: 'part', text: 'to the running one' }, { chatId: 'lead' });
+   const chatOf = (id) => run.workers().find((one) => one.id === id).chatId;
+   assert.equal(notified.at(-1), chatOf(fresh.id));
+   assert.equal(run.workers().find(({ id }) => id === old.id).status, 'ended');
+   // The ended one is reached by its id. VI: Worker đã kết thúc gọi được bằng id.
+   await run.run('send', { to: old.id, text: 'back' }, { chatId: 'lead' });
+   assert.equal(notified.at(-1), chatOf(old.id));
+   await assert.rejects(run.run('send', { to: 'part', text: 'which?' }, { chatId: 'lead' }), /2 workers are named part; give the id/);
+   await assert.rejects(run.run('send', { to: 'part', text: 'mine?' }, { chatId: 'other-lead' }), /There is no worker part/);
+});
+
+test('worktree rm refuses a worktree with another coordinator’s worker or someone else’s chat or terminal, before stopping anything', async () => {
+   const { run, asked, closed, open, live } = setup();
+   await run.run('worker.start', { task: 'mine' }, { chatId: 'lead' });
+   const [mine] = run.workers();
+   const notYours = /not yours/;
+   for (const caller of [{ chatId: 'other-lead' }, { ptyId: 'p1' }, {}]) {
+      await assert.rejects(run.run('worktree.rm', { id: mine.worktreeId }, caller), notYours);
+   }
+   assert.ok(!asked.includes('worktree.remove'));
+   assert.deepEqual(closed, []);
+   assert.ok(open.has(mine.chatId));
+   assert.equal(mine.status, 'running');
+   // A terminal someone else runs there keeps it too, even from the coordinator.
+   // VI: Terminal của người khác chạy trong đó cũng giữ nó lại, kể cả với coordinator.
+   live[mine.worktreeId] = ['pty-of-the-person'];
+   await assert.rejects(run.run('worktree.rm', { id: mine.worktreeId }, { chatId: 'lead' }), notYours);
+   delete live[mine.worktreeId];
+   await run.run('worktree.rm', { id: mine.worktreeId }, { chatId: 'lead' });
+   assert.ok(asked.includes('worktree.remove'));
+   // A worktree with nothing alive in it can go. VI: Worktree không còn gì chạy thì xoá được.
+   await run.run('worktree.rm', { id: 'r::/idle' }, {});
 });
 
 test('the CLI passes the worker named after `worker stop`', () => {

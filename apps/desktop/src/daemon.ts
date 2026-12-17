@@ -382,6 +382,10 @@ export function runDaemon(home: string) {
       emit: event,
       settings: orchestrationSettings,
       projectOf: (worktreeId) => bots.projectOf(worktreeId),
+      liveIn: (worktreeId) => ({
+         chats: chats.openIds().filter((chatId) => chats.stateOf(chatId)?.worktreeId === worktreeId),
+         ptys: ptys.running(worktreeId).map(({ id }) => id),
+      }),
    });
 
    // The methods a client may call, and nothing else. VI: Các method client được gọi, ngoài ra không gì khác.

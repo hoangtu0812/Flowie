@@ -78,6 +78,8 @@ export interface OrchestrationHost {
    // VI: Hỏi app, nơi quản lý worktree; lỗi khi app đang đóng.
    ask(method: string, args: unknown[]): Promise<unknown>;
    emit(channel: string, ...values: unknown[]): void;
+   // The chats open and terminals running in a worktree. VI: Các chat đang mở và terminal đang chạy trong một worktree.
+   liveIn?(worktreeId: string): { chats: string[]; ptys: string[] };
    settings(): Settings['orchestration'];
    // The project attached to the bot a "bot::<folder>" worktree id stands for, when there is one.
    // VI: Dự án gắn với bot mà worktree id "bot::<thư mục>" đại diện, nếu có.
@@ -144,8 +146,55 @@ export class Orchestration {
       return caller.worktreeId ? this.host.projectOf?.(caller.worktreeId) : undefined;
    }
 
-   private find(selector: string) {
-      return this.saved.workers.find(({ id, name }) => id === selector || name === selector);
+   // The worker a command names: an exact id wins, whoever started it; a name is looked up only among the
+   // caller's own workers still at work, and a name two of them share asks for the id. An ended worker is
+   // reached by its id only, so an old worker with a reused name is never woken by mistake.
+   // VI: Worker mà lệnh nêu tên: id chính xác được ưu tiên, bất kể ai mở nó; tên chỉ được tìm trong các worker còn làm
+   // VI: của chính người gọi, và tên mà hai worker trùng nhau thì yêu cầu id. Worker đã kết thúc chỉ gọi được bằng id,
+   // VI: để worker cũ trùng tên không bao giờ bị đánh thức nhầm.
+   private pick(selector: string, caller: Caller) {
+      const byId = this.saved.workers.find(({ id }) => id === selector);
+      if (byId) return byId;
+      const named = this.saved.workers.filter(
+         ({ coordinator, name, status }) =>
+            coordinator === keyOf(caller) && name === selector && (status === 'running' || status === 'settled')
+      );
+      if (named.length > 1) {
+         throw new Problem(
+            `Có ${named.length} worker tên ${selector}; hãy dùng id (flowie worker list).`,
+            `${named.length} workers are named ${selector}; give the id (flowie worker list).`
+         );
+      }
+      if (!named[0]) {
+         throw new Problem('Không có worker này.', `There is no worker ${selector || '(give its id)'}.`);
+      }
+      return named[0];
+   }
+
+   // `flowie worktree rm` from an agent removes a worktree only when everything alive in it is the caller's:
+   // its own chat or terminal, or chats of workers it started. A worktree holding another coordinator's
+   // worker, or a chat or terminal of someone else, is refused before anything is stopped; the person can
+   // still remove it from Flowie Desktop.
+   // VI: `flowie worktree rm` từ agent chỉ xoá worktree khi mọi thứ còn sống trong đó thuộc người gọi: chat hay terminal của
+   // VI: chính nó, hoặc chat của worker nó đã mở. Worktree có worker của coordinator khác, hoặc chat hay terminal của người
+   // VI: khác, bị từ chối trước khi dừng bất cứ gì; người dùng vẫn xoá được từ Flowie Desktop.
+   private removable(worktreeId: string, caller: Caller) {
+      const mine = keyOf(caller);
+      const own = new Set(this.saved.workers.filter(({ coordinator }) => coordinator === mine).map(({ chatId }) => chatId));
+      if (caller.chatId) own.add(caller.chatId);
+      const live = this.host.liveIn?.(worktreeId) ?? { chats: [], ptys: [] };
+      const foreignWorker = this.saved.workers.some(
+         ({ worktreeId: where, coordinator, status }) =>
+            where === worktreeId && coordinator !== mine && (status === 'running' || status === 'settled')
+      );
+      const foreignChat = live.chats.some((chatId) => !own.has(chatId));
+      const foreignPty = live.ptys.some((ptyId) => ptyId !== caller.ptyId);
+      if (foreignWorker || foreignChat || foreignPty) {
+         throw new Problem(
+            'Worktree này có worker, chat hay terminal không thuộc bạn; hãy để người dùng xoá nó trong Flowie Desktop.',
+            'This worktree has workers, chats or terminals that are not yours; leave its removal to the person in Flowie Desktop.'
+         );
+      }
    }
 
    // The caller is what the daemon verified (daemon.ts `verified`), never what the CLI only claims.
@@ -181,6 +230,7 @@ export class Orchestration {
          case 'worktree.show':
             return this.host.ask('worktree.show', [text(options.id) || caller.worktreeId]);
          case 'worktree.rm':
+            this.removable(text(options.id), caller);
             return this.host.ask('worktree.remove', [text(options.id)]);
          case 'worktree.create':
             return this.createWorktree(options, caller);
@@ -397,29 +447,12 @@ export class Orchestration {
    }
 
    // `flowie worker stop <id|name>`: a coordinator cancels one of its own workers whatever it is doing,
-   // also one waiting for an approval nobody will give. An exact id wins; a name is looked up only among
-   // the caller's workers still at work, and a name two of them share asks for the id. A worker already
-   // ended or destroyed only reports its state.
+   // also one waiting for an approval nobody will give (chosen as `pick` does). A worker already ended or
+   // destroyed only reports its state.
    // VI: `flowie worker stop <id|tên>`: coordinator huỷ một worker của chính nó dù worker đang làm gì, kể cả worker
-   // VI: đang chờ một lần duyệt không ai trả lời. Id chính xác được ưu tiên; tên chỉ được tìm trong các worker còn làm
-   // VI: của người gọi, và tên mà hai worker trùng nhau thì yêu cầu id. Worker đã ended hay destroyed chỉ báo trạng thái.
+   // VI: đang chờ một lần duyệt không ai trả lời (chọn như `pick`). Worker đã ended hay destroyed chỉ báo trạng thái.
    private stopWorker(options: Record<string, unknown>, caller: Caller) {
-      const selector = text(options.id);
-      const byId = this.saved.workers.find(({ id }) => id === selector);
-      const named = this.saved.workers.filter(
-         ({ coordinator, name, status }) =>
-            coordinator === keyOf(caller) && name === selector && (status === 'running' || status === 'settled')
-      );
-      if (!byId && named.length > 1) {
-         throw new Problem(
-            `Có ${named.length} worker tên ${selector}; hãy dùng id (flowie worker list).`,
-            `${named.length} workers are named ${selector}; give the id (flowie worker list).`
-         );
-      }
-      const worker = byId ?? named[0];
-      if (!worker) {
-         throw new Problem('Không có worker này.', `There is no worker ${selector || '(give its id)'}.`);
-      }
+      const worker = this.pick(text(options.id), caller);
       if (worker.coordinator !== keyOf(caller)) {
          throw new Problem(
             'Chỉ coordinator của worker này mới dừng được nó.',
@@ -453,13 +486,19 @@ export class Orchestration {
          if (!self) throw new Problem('Bạn không phải worker.', 'You are not a worker.');
          return this.post(caller, self.coordinator, type, body);
       }
-      const worker = this.find(to);
-      if (!worker) throw new Problem('Không có worker này.', `There is no worker ${to}.`);
-      return this.post(caller, `chat:${worker.chatId}`, type, body);
+      // Only the worker's own coordinator wakes it or gives it work. Mail from anyone else waits in the
+      // worker's inbox for `flowie check`, so it never starts a turn with the worker's permissions (a
+      // Full access worker included) on someone else's word.
+      // VI: Chỉ coordinator của worker mới đánh thức hay giao việc cho nó. Thư của người khác nằm chờ trong hộp thư
+      // VI: của worker cho `flowie check`, nên không bao giờ khởi động một lượt với quyền của worker (kể cả worker Full
+      // VI: access) theo lời người khác.
+      const worker = this.pick(to, caller);
+      return this.post(caller, `chat:${worker.chatId}`, type, body, worker.coordinator === keyOf(caller));
    }
 
-   // Keeps the mail and wakes whoever it is for. VI: Giữ thư và đánh thức người nhận.
-   private async post(caller: Caller, to: string, type: string, body: string) {
+   // Keeps the mail and, unless it is only kept, wakes whoever it is for.
+   // VI: Giữ thư và, trừ khi chỉ giữ, đánh thức người nhận.
+   private async post(caller: Caller, to: string, type: string, body: string, wake = true) {
       const sender = this.workerOf(caller);
       const mail: Mail = {
          id: `m-${randomUUID().slice(0, 8)}`,
@@ -474,6 +513,7 @@ export class Orchestration {
       this.saved.mail.push(mail);
       this.saved.mail = this.saved.mail.slice(-2000);
       this.save();
+      if (!wake) return { mail: mail.id, to, held: true };
       await this.wake(mail, sender);
       return { mail: mail.id, to };
    }

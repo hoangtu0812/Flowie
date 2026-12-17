@@ -374,6 +374,17 @@ async function turn(prompt) {
       const name = prompt.match(/named (\S+)/)?.[1] ?? (child ? 'held-child' : 'held-part');
       flowie('worker', 'start', '--agent', 'claude', '--name', name, '--worktree', child ? 'new-child' : 'current', '--task', 'hold for approval', '--json');
       await say(`Held ${name} started.`);
+   } else if (/^remove the worktree of /.test(prompt)) {
+      // The coordinator removes the worktree of one of its workers. VI: Coordinator xoá worktree của một worker của nó.
+      const name = prompt.slice('remove the worktree of '.length).trim();
+      const worker = JSON.parse(flowie('worker', 'list', '--json')).find((one) => one.name === name);
+      let out;
+      try {
+         out = flowie('worktree', 'rm', worker.worktreeId, '--json');
+      } catch (error) {
+         out = String(error.stderr ?? error.message);
+      }
+      await say(`Removed ${name}: ${out.trim()}`);
    } else if (/^stop the worker /.test(prompt)) {
       const name = prompt.slice('stop the worker '.length).trim();
       let out;

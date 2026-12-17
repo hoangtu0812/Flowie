@@ -289,7 +289,13 @@ test('removing the worktree of a worker waiting for approval ends it, and no row
    const running = coordinator().locator('[data-running-workers]');
    await running.getByRole('button', { name: '1 running' }).waitFor();
    const held = () => saved().then(({ workers }) => workers.find(({ name }) => name === 'held-child'));
-   cli('worktree', 'rm', (await held()).worktreeId);
+   // Someone else cannot remove it: nothing is stopped and the worker stays open.
+   // VI: Người khác không xoá được: không gì bị dừng và worker vẫn mở.
+   const { worktreeId } = await held();
+   assert.throws(() => cli('worktree', 'rm', worktreeId), /not yours/);
+   assert.equal((await held()).status, 'running');
+   await running.getByRole('button', { name: '1 running' }).waitFor();
+   await send('remove the worktree of held-child');
    await until('held child destroyed', async () => (await held()).status === 'destroyed');
    await running.waitFor({ state: 'detached' });
 });
@@ -311,8 +317,10 @@ test('a coordinator on Full access starts a Full access worker, which ends even 
    assert.equal(await mode(), 'bypassPermissions');
    // git keeps a worktree with an untracked file, yet the worker in it has ended.
    // VI: git giữ lại worktree có file chưa track, nhưng worker trong đó đã kết thúc.
-   assert.throws(() => cli('worktree', 'rm', worktreeId));
+   await send('remove the worktree of full-child');
+   await coordinator().getByText(/Removed full-child: .*untracked/).waitFor();
    await until('full worker ended', async () => (await full()).status === 'ended');
+   assert.ok(existsSync(folderOf));
    await rm(join(folderOf, 'held.md'));
    cli('worktree', 'rm', worktreeId);
    await until('full worker destroyed', async () => (await full()).status === 'destroyed');

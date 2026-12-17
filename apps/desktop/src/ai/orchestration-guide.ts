@@ -42,6 +42,7 @@ in your own worktree stay with you.
     flowie inbox
     flowie worker stop <worker-id>
 
+Mail to a worker from anyone but its coordinator waits in its inbox and starts nothing.
 \`worker stop\` cancels one of your workers at once, also one waiting for an approval; a message sent to it later
 starts it again.
 
@@ -63,6 +64,8 @@ the answer wakes you. When done, run \`flowie worker done --summary "<what you d
     flowie worktree create --name <name> [--parent current|--no-parent] [--agent <agent> --prompt "<brief>"]
     flowie worktree show <id>
     flowie worktree rm <id>
+
+\`worktree rm\` refuses a worktree holding a worker, chat or terminal that is not yours.
 `;
 
 // The first message a worker gets. VI: Tin nhắn đầu tiên một worker nhận.
