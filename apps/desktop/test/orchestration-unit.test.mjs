@@ -51,13 +51,35 @@ function setup(modes = {}) {
    const open = new Set(['lead', 'other-lead']);
    const notified = [];
    const live = {};
+   // Worktree ids the app lists, looked up exactly as the app's `worktree.show` does; `removed` and
+   // `beforeRemove` stand for the app's `worktree.remove`, which asks the daemon to stop the worktree.
+   // VI: Id worktree app liệt kê, tra chính xác như `worktree.show` của app; `removed` và `beforeRemove` đại diện cho
+   // VI: `worktree.remove` của app, vốn nhờ daemon dừng worktree.
+   const known = new Set(['r::/idle']);
+   const removed = [];
+   const hooks = { beforeRemove: () => {} };
    let failNotify = false;
    let made = 0;
+   let run;
    const host = {
       settings: () => ({ enabled: true, depth: 2, autoClose: true, coordinatorApproves: false }),
-      ask: async (method) => {
+      ask: async (method, [given] = []) => {
          asked.push(method);
-         return { id: `r::/w${++made}`, name: `w${made}`, path: `/w${made}` };
+         if (method === 'worktree.show') {
+            if (!known.has(given)) throw new Error('There is no such worktree.');
+            return { id: given, name: given, path: given };
+         }
+         if (method === 'worktree.remove') {
+            if (!known.has(given)) throw new Error('There is no such worktree.');
+            await hooks.beforeRemove(given);
+            run.beforeKill(given);
+            run.endWorktree(given);
+            removed.push(given);
+            return {};
+         }
+         const id = `r::/w${++made}`;
+         known.add(id);
+         return { id, name: `w${made}`, path: `/w${made}` };
       },
       openChat: (chatId, worktreeId, agent, path, mode) => {
          open.add(chatId);
@@ -83,8 +105,8 @@ function setup(modes = {}) {
       }),
    };
    const file = join(folder, `orchestration-${Math.random().toString(36).slice(2)}.json`);
-   const run = new orchestration.Orchestration(file, host, 60_000);
-   return { run, opened, closed, emitted, asked, open, notified, live, failing: (on) => (failNotify = on) };
+   run = new orchestration.Orchestration(file, host, 60_000);
+   return { run, opened, closed, emitted, asked, open, notified, live, removed, hooks, failing: (on) => (failNotify = on) };
 }
 
 test('a worker takes its coordinator chat mode, plan becomes default, and --permission may narrow it', async () => {
@@ -255,6 +277,34 @@ test('worktree rm refuses a worktree with another coordinator’s worker or some
    assert.ok(asked.includes('worktree.remove'));
    // A worktree with nothing alive in it can go. VI: Worktree không còn gì chạy thì xoá được.
    await run.run('worktree.rm', { id: 'r::/idle' }, {});
+});
+
+test('worktree rm takes only the exact id: another spelling of the same folder is refused before anything stops', async () => {
+   const { run, asked, closed, open, removed } = setup();
+   await run.run('worker.start', { task: 'mine' }, { chatId: 'lead' });
+   const [mine] = run.workers();
+   const spellings = [`${mine.worktreeId}/`, mine.worktreeId.toUpperCase(), mine.worktreeId.replaceAll('/', '\\')];
+   for (const id of spellings) {
+      for (const caller of [{ chatId: 'other-lead' }, {}]) {
+         await assert.rejects(run.run('worktree.rm', { id }, caller), /no such worktree/);
+      }
+   }
+   assert.ok(!asked.includes('worktree.remove'));
+   assert.deepEqual([closed, removed], [[], []]);
+   assert.ok(open.has(mine.chatId));
+   assert.equal(mine.status, 'running');
+});
+
+test('worktree rm checks again right before the worktree is stopped', async () => {
+   const { run, hooks, removed, closed } = setup();
+   await run.run('worker.start', { task: 'mine' }, { chatId: 'lead' });
+   const [mine] = run.workers();
+   // While the app works on the removal, another coordinator's worker comes into the worktree.
+   // VI: Trong lúc app xử lý việc xoá, worker của coordinator khác vào worktree đó.
+   hooks.beforeRemove = (id) => run.workers().push({ ...mine, id: 'w-theirs', chatId: 'theirs', coordinator: 'chat:other-lead', worktreeId: id });
+   await assert.rejects(run.run('worktree.rm', { id: mine.worktreeId }, { chatId: 'lead' }), /not yours/);
+   assert.deepEqual([removed, closed], [[], []]);
+   assert.equal(mine.status, 'running');
 });
 
 test('the CLI passes the worker named after `worker stop`', () => {

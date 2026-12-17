@@ -187,6 +187,11 @@ async function answerDaemon(method: string, args: unknown[]) {
    }
    if (method === 'worktree.remove') {
       const id = String(args[0] ?? '');
+      // Only a worktree listed under exactly this id, the one orchestration checked, before anything stops.
+      // VI: Chỉ worktree được liệt kê đúng id này, id mà điều phối đã kiểm tra, trước khi dừng bất cứ gì.
+      if (!(await all()).some((one) => one.id === id)) {
+         throw new Problem('Không có worktree này.', 'There is no such worktree.');
+      }
       await daemon!.call('pty.killWorktree', id);
       const removed = await listed.remove(id, false);
       await daemon!.call('orch.forgetWorktree', id).catch(() => {});

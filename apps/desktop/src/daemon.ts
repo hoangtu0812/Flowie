@@ -437,6 +437,7 @@ export function runDaemon(home: string) {
          ),
       'pty.killWorktree': async (worktreeId) => {
          for (const { id } of ptys.running(worktreeId)) agents.forget(id);
+         orchestration.beforeKill(String(worktreeId));
          orchestration.endWorktree(String(worktreeId));
          chats.closeWorktree(worktreeId);
          await ptys.killWorktree(worktreeId);

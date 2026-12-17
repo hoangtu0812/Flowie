@@ -250,15 +250,21 @@ test('the flowie CLI lists the worktrees with their parent and prints the guide'
    assert.throws(() => cli('worker', 'done', '--summary', 'x'), /Only a dispatched worker/);
 });
 
+// The coordinator's tab in front, showing `words`. A worker sharing its worktree may bring its own tab up
+// whenever its chat opens, so the coordinator's tab is picked again until the words show.
+// VI: Tab của coordinator ở phía trước, hiện `words`. Worker dùng chung worktree có thể đưa tab của nó lên bất cứ lúc
+// VI: nào chat của nó mở, nên tab của coordinator được chọn lại tới khi các chữ đó hiện ra.
+async function showLead(words) {
+   await until(`the coordinator showing ${words}`, async () => {
+      await pane.locator('[data-tab-kind=agent-session]', { hasText: 'Lead the work' }).click();
+      return coordinator().getByText(words).isVisible();
+   });
+}
+
 test('a worker waiting for approval opens from "1 running", and worker stop ends it', async () => {
    await pane.locator('[data-current]', { hasText: 'Lead-the-work' }).first().click();
    await send('start a held worker');
-   // The worker shares this worktree, so its tab comes up; the coordinator's tab is picked again.
-   // VI: Worker dùng chung worktree này nên tab của nó hiện lên; chọn lại tab của coordinator.
-   await pane.locator('[data-chat]:visible [data-approval]').waitFor();
-   await pane.locator('[data-tab-kind=agent-session]', { hasText: 'Lead the work' }).click();
-   await coordinator().getByText('Held held-part started.').waitFor();
-   await pane.locator('[data-chat]:visible [data-approval]').waitFor({ state: 'detached' });
+   await showLead('Held held-part started.');
    const running = coordinator().locator('[data-running-workers]');
    await running.getByRole('button', { name: '1 running' }).click();
    await running.getByRole('button', { name: /held-part/ }).click();
@@ -275,7 +281,7 @@ test('a worker waiting for approval opens from "1 running", and worker stop ends
    assert.equal((await held()).status, 'running');
    // The worker's chat is still on screen; the coordinator's tab is picked to ask for the stop.
    // VI: Chat của worker vẫn trên màn hình; chọn tab của coordinator để yêu cầu dừng.
-   await pane.locator('[data-tab-kind=agent-session]', { hasText: 'Lead the work' }).click();
+   await showLead('Held held-part started.');
    await send('stop the worker held-part');
    await coordinator().getByText(/Stop held-part: .*"status":"ended"/).waitFor();
    await until('held worker ended', async () => (await held()).status === 'ended');
@@ -285,7 +291,7 @@ test('a worker waiting for approval opens from "1 running", and worker stop ends
 
 test('removing the worktree of a worker waiting for approval ends it, and no row stays waiting', async () => {
    await send('start a held worker in a child');
-   await coordinator().getByText('Held held-child started.').waitFor();
+   await showLead('Held held-child started.');
    const running = coordinator().locator('[data-running-workers]');
    await running.getByRole('button', { name: '1 running' }).waitFor();
    const held = () => saved().then(({ workers }) => workers.find(({ name }) => name === 'held-child'));
@@ -293,6 +299,11 @@ test('removing the worktree of a worker waiting for approval ends it, and no row
    // VI: Người khác không xoá được: không gì bị dừng và worker vẫn mở.
    const { worktreeId } = await held();
    assert.throws(() => cli('worktree', 'rm', worktreeId), /not yours/);
+   // Nor through another spelling of the same folder. VI: Cũng không qua cách viết khác của cùng thư mục.
+   for (const other of [`${worktreeId}/`, worktreeId.toUpperCase(), worktreeId.replaceAll('/', '\\')]) {
+      assert.throws(() => cli('worktree', 'rm', other), /no such worktree/);
+   }
+   assert.ok(existsSync(worktreeId.slice(worktreeId.indexOf('::') + 2)));
    assert.equal((await held()).status, 'running');
    await running.getByRole('button', { name: '1 running' }).waitFor();
    await send('remove the worktree of held-child');
@@ -304,7 +315,7 @@ test('a coordinator on Full access starts a Full access worker, which ends even 
    await pane.getByRole('button', { name: /Ask for approval/ }).first().click();
    await pane.getByRole('button', { name: /Full access/ }).click();
    await send('start a held worker in a child named full-child');
-   await coordinator().getByText('Held full-child started.').waitFor();
+   await showLead('Held full-child started.');
    const full = () => saved().then(({ workers }) => workers.find(({ name }) => name === 'full-child'));
    const { chatId, worktreeId } = await full();
    const folderOf = worktreeId.slice(worktreeId.indexOf('::') + 2);

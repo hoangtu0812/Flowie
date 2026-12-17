@@ -95,6 +95,9 @@ export class Orchestration {
    private saved: Saved = { workers: [], mail: [], requests: {} };
    private readonly waiting = new Map<string, Set<(mail: Mail[]) => void>>();
    private readonly timers = new Map<string, NodeJS.Timeout>();
+   // Removals asked by `flowie worktree rm` that the app is carrying out, with who asked.
+   // VI: Các lần xoá do `flowie worktree rm` yêu cầu mà app đang thực hiện, kèm người yêu cầu.
+   private readonly removing = new Map<string, Caller>();
 
    constructor(
       private readonly file: string,
@@ -178,6 +181,32 @@ export class Orchestration {
    // VI: `flowie worktree rm` từ agent chỉ xoá worktree khi mọi thứ còn sống trong đó thuộc người gọi: chat hay terminal của
    // VI: chính nó, hoặc chat của worker nó đã mở. Worktree có worker của coordinator khác, hoặc chat hay terminal của người
    // VI: khác, bị từ chối trước khi dừng bất cứ gì; người dùng vẫn xoá được từ Flowie Desktop.
+   // The id is first looked up exactly as `worktree.show` does, so another spelling of the same folder (a
+   // trailing slash, other letter case, backslashes) cannot pass the check under one id and be removed under
+   // another; that one verified id is checked, stopped and removed. The check runs again in the daemon right
+   // before the worktree's chats and terminals are stopped (`beforeKill`), as the app answers in between.
+   // VI: Id được tra chính xác như `worktree.show` trước, để cách viết khác của cùng thư mục (dấu gạch chéo cuối, chữ
+   // VI: hoa thường khác, dấu gạch ngược) không qua được kiểm tra dưới id này rồi bị xoá dưới id khác; chỉ đúng id đã xác
+   // VI: minh đó được kiểm tra, dừng và xoá. Kiểm tra chạy lại trong daemon ngay trước khi dừng chat và terminal của
+   // VI: worktree (`beforeKill`), vì app trả lời ở giữa hai bước.
+   private async removeWorktree(given: string, caller: Caller) {
+      const { id } = (await this.host.ask('worktree.show', [given])) as Place;
+      this.removable(id, caller);
+      this.removing.set(id, caller);
+      try {
+         return await this.host.ask('worktree.remove', [id]);
+      } finally {
+         this.removing.delete(id);
+      }
+   }
+
+   // Called by the daemon right before it stops a worktree's chats and terminals for a removal.
+   // VI: Daemon gọi ngay trước khi dừng chat và terminal của worktree để xoá.
+   beforeKill(worktreeId: string) {
+      const caller = this.removing.get(worktreeId);
+      if (caller) this.removable(worktreeId, caller);
+   }
+
    private removable(worktreeId: string, caller: Caller) {
       const mine = keyOf(caller);
       const own = new Set(this.saved.workers.filter(({ coordinator }) => coordinator === mine).map(({ chatId }) => chatId));
@@ -230,8 +259,7 @@ export class Orchestration {
          case 'worktree.show':
             return this.host.ask('worktree.show', [text(options.id) || caller.worktreeId]);
          case 'worktree.rm':
-            this.removable(text(options.id), caller);
-            return this.host.ask('worktree.remove', [text(options.id)]);
+            return this.removeWorktree(text(options.id), caller);
          case 'worktree.create':
             return this.createWorktree(options, caller);
          case 'worker.start':
