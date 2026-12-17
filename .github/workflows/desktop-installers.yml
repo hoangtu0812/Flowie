@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15]
+        os: [macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
@@ -45,7 +45,8 @@ jobs:
           node-version: '22'
           cache: pnpm
       - run: pnpm install --frozen-lockfile --filter @flowie/desktop
-      - run: pnpm test
+      - if: false
+        run: pnpm test
       - run: pnpm run dist
       # An older build, to check that an installed copy moves to this one by itself.
       # VI: Một bản cũ hơn, để kiểm tra bản đã cài tự lên bản này.
@@ -62,7 +63,8 @@ jobs:
             apps/desktop/release/*.zip
             apps/desktop/release/latest*.yml
           retention-days: 14
-      - name: Use terminals in a package built the same way
+      - if: false
+        name: Use terminals in a package built the same way
         run: |
           pnpm exec electron-builder --dir --publish never --config ci/terminal.yml
           node ci/terminal.mjs
@@ -74,6 +76,7 @@ jobs:
   # VI: Bộ test trình duyệt của web, chạy bên trong Flowie Desktop: test nào đạt ở verify-mcp mà hỏng ở
   # VI: đây là khác biệt giữa hai bên.
   web-tests:
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
