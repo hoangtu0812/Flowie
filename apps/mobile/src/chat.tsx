@@ -211,14 +211,14 @@ export function Chat({
             );
          case 'turn':
             return (
-               <Text style={{ color: record.isError ? STATE.failed : colors.muted, fontSize: 12 }}>
+               <Text style={{ color: record.isError ? colors.error : colors.muted, fontSize: 12 }}>
                   Worked for {Math.max(1, Math.round(record.ms / 1000))}s{record.isError && record.error ? ` · ${record.error}` : ''}
                </Text>
             );
          case 'notice':
             return (
                <View style={{ borderWidth: 1, borderRadius: 10, padding: 10, borderColor: record.tone === 'error' ? STATE.failed : colors.border }}>
-                  <Text style={{ color: record.tone === 'error' ? STATE.failed : colors.muted, fontSize: 13 }}>{record.text}</Text>
+                  <Text style={{ color: record.tone === 'error' ? colors.error : colors.muted, fontSize: 13 }}>{record.text}</Text>
                </View>
             );
          case 'switch':
@@ -241,7 +241,7 @@ export function Chat({
    const questions = pending?.toolName === 'AskUserQuestion' ? ((pending.input.questions as { question: string; options?: { label: string }[] }[]) ?? []) : [];
    return (
       <View style={{ flex: 1 }}>
-         {!!failed && <Text style={{ color: STATE.failed, padding: 14 }}>Không mở được chat: {failed}</Text>}
+         {!!failed && <Text style={{ color: colors.error, padding: 14 }}>Không mở được chat: {failed}</Text>}
          <FlatList
             ref={list}
             data={shown}
@@ -313,15 +313,15 @@ export function Chat({
          ) : (
             <View style={{ borderTopWidth: 1, borderColor: colors.border, padding: 10, gap: 8, backgroundColor: colors.card }}>
                {state?.queued.filter(({ quiet }) => !quiet).map((queued) => (
-                  <View key={queued.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderColor: colors.border, borderRadius: 8, paddingHorizontal: 9, paddingVertical: 6 }}>
+                  <View key={queued.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderColor: colors.border, borderRadius: 8, paddingHorizontal: 9 }}>
                      <Text numberOfLines={1} style={{ flex: 1, color: colors.text, fontSize: 13 }}>
                         {queued.text}
                      </Text>
                      <Text style={{ color: colors.muted, fontSize: 11 }}>Queued</Text>
-                     <Pressable onPress={() => void call(hostId, 'chat.unqueue', chatId, queued.id, true)} hitSlop={8}>
+                     <Pressable onPress={() => void call(hostId, 'chat.unqueue', chatId, queued.id, true)} accessibilityRole="button" style={{ minWidth: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center' }}>
                         <Text style={{ color: colors.text, fontSize: 12 }}>Gửi ngay</Text>
                      </Pressable>
-                     <Pressable onPress={() => void call(hostId, 'chat.unqueue', chatId, queued.id, false)} hitSlop={8}>
+                     <Pressable onPress={() => void call(hostId, 'chat.unqueue', chatId, queued.id, false)} accessibilityLabel="Xóa khỏi hàng đợi" accessibilityRole="button" style={{ minWidth: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center' }}>
                         <Text style={{ color: colors.muted, fontSize: 14 }}>✕</Text>
                      </Pressable>
                   </View>
