@@ -45,7 +45,7 @@ async function pass(list, concurrency) {
       timeout: 300_000,
       // Only the test processes get the evidence module: Electron, which the tests start, must not.
       // VI: Chỉ tiến trình test nhận module bằng chứng: Electron, do test mở, thì không.
-      execArgv: ['--import', pathToFileURL(join(tests, 'evidence.mjs')).href],
+      execArgv: ['--import', pathToFileURL(join(tests, 'evidence.mjs')).href, '--import', pathToFileURL(join(tests, 'hang-watch.mjs')).href],
    });
    stream.on('test:fail', (event) => {
       // A failure that names no file cannot be re-run on its own, so it counts against every file in the pass.
@@ -90,6 +90,11 @@ const leftovers = join(evidence, 'leftovers.log');
 if (existsSync(leftovers)) {
    lines.push('', '**Processes still running after their tests asked the app to quit (ended by the runner)**');
    for (const line of readFileSync(leftovers, 'utf8').split('\n').filter(Boolean)) lines.push(`- ${line}`);
+}
+const hangs = join(evidence, 'hangs.log');
+if (existsSync(hangs)) {
+   lines.push('', '**Test files whose process did not end by itself after their last test (failed, ended by the runner)**');
+   for (const line of readFileSync(hangs, 'utf8').split('\n').filter(Boolean)) lines.push(`- ${line}`);
 }
 const summary = lines.join('\n');
 console.log(`\n${summary}`);

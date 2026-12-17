@@ -28,6 +28,16 @@ test('flaky one', () => {
 });
 `
    );
+   // Tests that end, but leave a server open so the process never does. The wait keeps the file past the first turn
+   // of the event loop, as a file that starts an app is. VI: Test xong nhưng còn mở một server nên tiến trình không bao giờ
+   // VI: kết thúc. Chờ để file qua vòng lặp đầu, như file mở app.
+   const hang = (body) => `import { test } from 'node:test';
+import { createServer } from 'node:net';
+createServer().listen(0);
+test('leaves a server open', async () => { await new Promise((resolve) => setTimeout(resolve, 300)); ${body} });
+`;
+   await writeFile(join(dir, 'hang-pass.test.mjs'), hang(''));
+   await writeFile(join(dir, 'hang-fail.test.mjs'), hang("throw new Error('failed before hanging');"));
    await writeFile(join(dir, 'broken.test.mjs'), "import { test } from 'node:test';\ntest('broken one', () => { throw new Error('always'); });\n");
 });
 after(() => rm(dir, { recursive: true, force: true }));
@@ -66,4 +76,20 @@ test('with the rerun off a file that fails once fails the run', async () => {
    const result = runner({ FLOWIE_TEST_RERUN: '0' }, 'ok', 'flaky');
    assert.equal(result.status, 1, result.output);
    assert.match(await result.summary, /rerun off\. Flaky \(failed, then passed\): 0\. Failed for good: 1/);
+});
+
+test('a file that passes and then hangs fails the run quickly instead of waiting for the test timeout', async () => {
+   const started = Date.now();
+   const result = runner({ FLOWIE_TEST_RERUN: '0', FLOWIE_TEST_HANG_MS: '1000' }, 'hang-pass');
+   assert.equal(result.status, 1, result.output);
+   assert.ok(Date.now() - started < 60_000, 'ended long before the 300 s test timeout');
+   assert.match(await result.summary, /did not end by itself 1 s after its last test; it still held .*Server/);
+});
+
+test('a file with a failing test that then hangs still ends with a failure code', async () => {
+   const result = runner({ FLOWIE_TEST_RERUN: '0', FLOWIE_TEST_HANG_MS: '1000' }, 'hang-fail');
+   assert.equal(result.status, 1, result.output);
+   const summary = await result.summary;
+   assert.match(summary, /Failed for good: 1/);
+   assert.match(summary, /hang-fail\.test\.mjs: the process did not end by itself/);
 });
