@@ -3,9 +3,142 @@
 // VI: Các khối dựng giao diện của app điện thoại, theo prototype trên UI Map (DTD-1688): màn hình kèm thanh tiêu đề,
 // VI: nút theo các kiểu của kit, chip, chấm trạng thái, thẻ và tiêu đề mục.
 import type { ReactNode } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import {
+   ActivityIndicator,
+   Image,
+   KeyboardAvoidingView,
+   TextInput,
+   Platform,
+   Pressable,
+   StyleSheet,
+   Text,
+   View,
+   type StyleProp,
+   type ViewStyle,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { STATE, useColors } from './theme';
+
+const icons = {
+   ArrowUp: require('./art/ArrowUp.png'),
+   Bell: require('./art/Bell.png'),
+   Bot: require('./art/Bot.png'),
+   ChevronDown: require('./art/ChevronDown.png'),
+   ChevronLeft: require('./art/ChevronLeft.png'),
+   ChevronRight: require('./art/ChevronRight.png'),
+   Folder: require('./art/Folder.png'),
+   GitBranch: require('./art/GitBranch.png'),
+   Monitor: require('./art/Monitor.png'),
+   QrCode: require('./art/QrCode.png'),
+   Settings2: require('./art/Settings2.png'),
+   Square: require('./art/Square.png'),
+   Terminal: require('./art/Terminal.png'),
+   X: require('./art/X.png'),
+   antigravity: require('./art/antigravity.png'),
+   claude: require('./art/claude.png'),
+   codex: require('./art/codex.png'),
+};
+export type IconName = keyof typeof icons;
+
+export function Icon({ name, size = 20, color }: { name: IconName; size?: number; color?: string }) {
+   return <Image accessible={false} source={icons[name]} style={{ width: size, height: size, tintColor: color }} />;
+}
+
+export function AgentIcon({ agent }: { agent?: string }) {
+   const { colors } = useColors();
+   if (agent === 'claude' || agent === 'codex' || agent === 'antigravity') return <Icon name={agent} />;
+   return <Icon name="Terminal" color={colors.muted} />;
+}
+
+export function IconButton({
+   name,
+   label,
+   onPress,
+   primary,
+   disabled,
+}: {
+   name: IconName;
+   label: string;
+   onPress: () => void;
+   primary?: boolean;
+   disabled?: boolean;
+}) {
+   const { colors } = useColors();
+   return (
+      <Pressable
+         accessibilityLabel={label}
+         accessibilityRole="button"
+         disabled={disabled}
+         onPress={onPress}
+         style={({ pressed }) => ({
+            width: 44,
+            height: 44,
+            borderRadius: 12,
+            alignItems: 'center',
+            justifyContent: 'center',
+            opacity: disabled ? 0.5 : pressed ? 0.7 : 1,
+            backgroundColor: primary ? colors.primary : 'transparent',
+         })}
+      >
+         <Icon name={name} color={primary ? colors.onPrimary : name === 'Square' ? colors.error : colors.text} />
+      </Pressable>
+   );
+}
+
+export function Composer({
+   value,
+   onChange,
+   send,
+   stop,
+   placeholder,
+}: {
+   value: string;
+   onChange: (value: string) => void;
+   send: () => void;
+   stop?: () => void;
+   placeholder: string;
+}) {
+   const { colors } = useColors();
+   return (
+      <View
+         style={{
+            backgroundColor: colors.bg,
+            borderRadius: 16,
+            borderWidth: 1,
+            borderColor: colors.border,
+            padding: 4,
+            flexDirection: 'row',
+            alignItems: 'flex-end',
+         }}
+      >
+         <TextInput
+            accessibilityLabel="Message"
+            multiline
+            value={value}
+            onChangeText={onChange}
+            placeholder={placeholder}
+            placeholderTextColor={colors.muted}
+            style={{ flex: 1, minHeight: 44, maxHeight: 104, padding: 10, fontSize: 14, color: colors.text }}
+         />
+         {stop && <IconButton name="Square" label="Stop" onPress={stop} />}
+         <IconButton name="ArrowUp" label={stop ? 'Add to queue' : 'Send'} primary disabled={!value.trim()} onPress={send} />
+      </View>
+   );
+}
+
+export function Group({ children }: { children: ReactNode }) {
+   const { colors } = useColors();
+   return <View style={{ backgroundColor: colors.card, borderRadius: 14, overflow: 'hidden' }}>{children}</View>;
+}
+
+export function Segments({ children }: { children: ReactNode }) {
+   const { colors } = useColors();
+   return (
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, padding: 4, borderRadius: 12, backgroundColor: colors.subtle }}>
+         {children}
+      </View>
+   );
+}
 
 export function Screen({
    title,
@@ -28,17 +161,16 @@ export function Screen({
       <KeyboardAvoidingView
          enabled={Platform.OS === 'android'}
          behavior="padding"
-         style={[styles.fill, { backgroundColor: colors.bg, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}
+         style={[
+            styles.fill,
+            { backgroundColor: colors.bg, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right },
+         ]}
       >
-         <View style={[styles.header, { borderColor: colors.border }]}>
-            {onBack && (
-               <Pressable onPress={onBack} hitSlop={14} accessibilityLabel="Quay lại" style={styles.back}>
-                  <Text style={[styles.backText, { color: colors.text }]}>‹</Text>
-               </Pressable>
-            )}
+         <View style={[styles.header, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            {onBack && <IconButton name="ChevronLeft" label="Back" onPress={onBack} />}
             <View style={styles.fill}>
                {typeof title === 'string' ? (
-                  <Text numberOfLines={1} style={[styles.title, { color: colors.text }]}>
+                  <Text numberOfLines={2} ellipsizeMode="middle" style={[styles.title, { color: colors.text }]}>
                      {title}
                   </Text>
                ) : (
@@ -114,20 +246,40 @@ export function Dot({ color, size = 8 }: { color: string; size?: number }) {
    return <View style={{ width: size, height: size, borderRadius: size, backgroundColor: color }} />;
 }
 
-export function Chip({ children, dot, onPress, selected }: { children: ReactNode; dot?: string; onPress?: () => void; selected?: boolean }) {
+export function Chip({
+   children,
+   dot,
+   onPress,
+   selected,
+}: {
+   children: ReactNode;
+   dot?: string;
+   onPress?: () => void;
+   selected?: boolean;
+}) {
    const { colors } = useColors();
    return (
       <Pressable
          onPress={onPress}
          disabled={!onPress}
+         accessibilityRole={onPress ? 'button' : undefined}
+         accessibilityState={{ selected }}
          style={[
             styles.chip,
             onPress && styles.interactive,
-            { borderColor: colors.border, backgroundColor: selected ? colors.subtle : colors.card },
+            selected !== undefined && { flexGrow: 1, borderRadius: 9, borderWidth: 0 },
+            { borderColor: colors.border, backgroundColor: selected === false ? 'transparent' : colors.card },
          ]}
       >
          {dot && <Dot color={dot} size={7} />}
-         <Text style={[styles.chipText, { color: colors.text }]}>{children}</Text>
+         <Text
+            style={[
+               styles.chipText,
+               { flexShrink: 1, fontWeight: selected ? '700' : '500', color: selected === false ? colors.muted : colors.text },
+            ]}
+         >
+            {children}
+         </Text>
       </Pressable>
    );
 }
@@ -150,7 +302,7 @@ export function Card({
          disabled={!onPress}
          style={({ pressed }) => [
             styles.card,
-            { backgroundColor: colors.card, borderColor: accent ?? colors.border, opacity: pressed ? 0.8 : 1 },
+            { backgroundColor: accent ? colors.wash : colors.card, borderColor: accent ?? colors.border, opacity: pressed ? 0.8 : 1 },
             style,
          ]}
       >
@@ -206,19 +358,38 @@ export function ago(at?: number) {
 
 export const styles = StyleSheet.create({
    fill: { flex: 1 },
-   header: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 56, paddingHorizontal: 14, borderBottomWidth: StyleSheet.hairlineWidth },
+   header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      minHeight: 64,
+      paddingVertical: 8,
+      paddingHorizontal: 12,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+   },
    back: { width: 28, alignItems: 'center' },
    backText: { fontSize: 30, lineHeight: 32, marginTop: -3 },
-   title: { fontSize: 16, fontWeight: '600' },
+   title: { fontSize: 19, fontWeight: '700', letterSpacing: -0.5 },
    subtitle: { fontSize: 12 },
-   button: { flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', minHeight: 44, minWidth: 44, paddingHorizontal: 14, borderRadius: 8, borderWidth: 1 },
+   button: {
+      flexDirection: 'row',
+      gap: 6,
+      alignItems: 'center',
+      justifyContent: 'center',
+      minHeight: 44,
+      minWidth: 44,
+      maxWidth: '100%',
+      paddingHorizontal: 12,
+      borderRadius: 10,
+      borderWidth: 1,
+   },
    buttonSmall: { paddingHorizontal: 11 },
-   buttonText: { fontSize: 14, fontWeight: '500' },
+   buttonText: { flexShrink: 1, textAlign: 'center', fontSize: 14, fontWeight: '500' },
    buttonTextSmall: { fontSize: 13 },
    chip: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 24, paddingHorizontal: 9, borderRadius: 999, borderWidth: 1 },
    interactive: { minHeight: 44, minWidth: 44, justifyContent: 'center' },
    chipText: { fontSize: 12 },
-   card: { borderWidth: 1, borderRadius: 12, padding: 13, gap: 7 },
+   card: { borderRadius: 14, padding: 12, gap: 8 },
    section: { fontSize: 11, fontWeight: '600', letterSpacing: 0.6, textTransform: 'uppercase' },
    letter: { width: 20, height: 20, borderRadius: 10, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
    letterText: { fontSize: 10, fontWeight: '700' },
