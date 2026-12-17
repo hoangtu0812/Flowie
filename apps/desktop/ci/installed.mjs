@@ -6,7 +6,10 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import {
    cpSync,
+   closeSync,
    existsSync,
+   openSync,
+   mkdirSync,
    mkdtempSync,
    readdirSync,
    readFileSync,
@@ -111,6 +114,15 @@ function survivors() {
          )
       );
    }
+   // What is on the screen: a dialog that waits for a click stops the app and nobody here clicks.
+   // VI: Trên màn hình có gì: hộp thoại chờ bấm sẽ chặn app, mà ở đây không ai bấm.
+   try {
+      run('screencapture', '-x', join(OUT, 'failure.png'));
+   } catch (error) {
+      console.log(`screencapture: ${error.message.split('\n')[0]}`);
+   }
+   const output = existsSync(LOG) ? readFileSync(LOG, 'utf8') : '';
+   console.log(`The app's output, last lines:\n${output.split('\n').slice(-60).join('\n')}`);
    const lines = run('ps', '-axo', 'pid=,ppid=,stat=,etime=,command=')
       .split('\n')
       .filter((line) => /Flowie|ShipIt|Squirrel/.test(line));
@@ -119,6 +131,14 @@ function survivors() {
    // VI: Chỉ chương trình chính và daemon: các helper là của Chromium.
    for (const line of lines.filter((text) => text.includes(`${mac.app}`) && !/ Z/.test(text))) {
       const pid = line.trim().split(/\s+/)[0];
+      try {
+         const ask = `tell application "System Events" to tell (first process whose unix id is ${pid}) to return {name of every window, value of every static text of every window, name of every button of every window}`;
+         // Asking the system for the dialog must not hang the check if it is not allowed to.
+         // VI: Hỏi hệ thống về hộp thoại không được làm treo bước kiểm tra nếu nó không được phép.
+         console.log(execFileSync('osascript', ['-e', ask], { encoding: 'utf8', timeout: 20000 }));
+      } catch (error) {
+         console.log(`dialog text of ${pid}: ${error.message.split('\n')[0]}`);
+      }
       try {
          console.log(run('sample', pid, '2').split('\n').slice(0, 150).join('\n'));
       } catch (error) {
@@ -139,16 +159,28 @@ const stopped = () =>
       throw error;
    });
 
-const start = (...args) =>
+// What the app writes to its output, kept for the report of a failure: an error that the app shows in a
+// dialog is also written here. The folder is the one the workflow uploads.
+// VI: Những gì app ghi ra đầu ra, giữ lại cho báo cáo khi hỏng: lỗi mà app hiện trong hộp thoại cũng được ghi
+// VI: vào đây. Thư mục này là thư mục workflow tải lên.
+const OUT = join(process.env.RUNNER_TEMP ?? tmpdir(), 'flowie-ci');
+mkdirSync(OUT, { recursive: true });
+const LOG = join(OUT, 'app.log');
+
+const start = (...args) => {
+   const log = openSync(LOG, 'a');
    spawn(system.app, [`--remote-debugging-port=${PORT}`, ...args], {
       env: {
          ...process.env,
          ELECTRON_RUN_AS_NODE: '1',
+         ELECTRON_ENABLE_LOGGING: '1',
          FLOWIE_DESKTOP_URL: 'http://127.0.0.1:1/flowie',
       },
-      stdio: 'ignore',
+      stdio: ['ignore', log, log],
       detached: true,
    }).unref();
+   closeSync(log);
+};
 
 // What an uninstall must remove from the registry: the link, and start at login.
 // VI: Những gì gỡ cài đặt phải xoá khỏi registry: link và mục tự khởi động.

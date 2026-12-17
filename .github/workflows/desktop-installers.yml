@@ -72,6 +72,12 @@ jobs:
         env:
           QUIT_LOOPS: '9'
         run: node ci/installed.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flowie-ci-${{ matrix.os }}
+          path: ${{ runner.temp }}/flowie-ci
+          if-no-files-found: ignore
 
   # The web app's own browser tests, run inside Flowie Desktop: a test that passes in verify-mcp and
   # fails here is a difference between the two.
