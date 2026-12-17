@@ -519,7 +519,7 @@ export function Bot({ hostId, botId, draft }: { hostId: string; botId: string; d
    const { colors } = useColors();
    const bot = useStore((state) => state.homes[hostId]?.bots.find(({ id }) => id === botId));
    const needs = useStore((state) => state.homes[hostId]?.needs);
-   const [text, setText] = useState(draft);
+   const text = draft;
    if (!bot) {
       return (
          <Screen onBack={back} title="Bot">
@@ -546,10 +546,10 @@ export function Bot({ hostId, botId, draft }: { hostId: string; botId: string; d
                            variant="primary"
                            label="Start"
                            onPress={() =>
-                              void call<{ ask: string }>(hostId, 'bots.startSuggestion', suggestion.id).then(({ ask }) => {
-                                 setText(ask);
-                                 refresh(hostId, 0);
-                              })
+                              void call(hostId, 'bots.startSuggestion', suggestion.id).then(
+                                 () => refresh(hostId, 0),
+                                 (cause: Error) => Alert.alert('Không gửi được', cause.message)
+                              )
                            }
                         />
                         <Button small label="Dismiss" onPress={() => void call(hostId, 'bots.dismissSuggestion', suggestion.id).then(() => refresh(hostId, 0))} />
