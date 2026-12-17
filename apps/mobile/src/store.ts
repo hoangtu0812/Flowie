@@ -7,7 +7,7 @@
 import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
 import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing } from './link';
-import type { HomeView, NeedItem, ResultItem } from './protocol';
+import { isBotImage, type HomeView, type NeedItem, type ResultItem } from './protocol';
 
 export type Route =
    | { name: 'hosts' }
@@ -240,16 +240,24 @@ export function listen(hostId: string, handler: (channel: string, values: unknow
    return () => void all.delete(handler);
 }
 
-// The computer's home again, at most every 400 ms. VI: Lấy lại trang chính của máy, tối đa 400 ms một lần.
+// The computer's home again, at most every 400 ms. Bot images already here are named, not sent again, and
+// put back into the new answer; a new one is checked once here, so the screens can draw it as it is.
+// VI: Lấy lại trang chính của máy, tối đa 400 ms một lần. Ảnh bot đã có thì chỉ nêu id, không gửi lại, và được gắn
+// VI: vào câu trả lời mới; ảnh mới được kiểm tra một lần tại đây, để các màn hình vẽ luôn.
 export function refresh(hostId: string, wait = 400) {
    if (refreshTimers.has(hostId)) return;
    refreshTimers.set(
       hostId,
       setTimeout(() => {
          refreshTimers.delete(hostId);
-         void call<HomeView>(hostId, 'mobile.home').then(
+         const held = (state.homes[hostId]?.bots ?? []).flatMap((bot) => (bot.pictureUrl && bot.pictureId ? [bot.pictureId] : []));
+         void call<HomeView>(hostId, 'mobile.home', held).then(
             (view) => {
                const before = state.homes[hostId];
+               for (const bot of view.bots) {
+                  if (bot.pictureUrl) bot.pictureUrl = isBotImage(bot.pictureUrl) ? bot.pictureUrl : undefined;
+                  else if (bot.pictureId) bot.pictureUrl = before?.bots.find((one) => one.pictureId === bot.pictureId)?.pictureUrl;
+               }
                set((now) => ({ homes: { ...now.homes, [hostId]: view } }));
                onNews(hostId, before, view);
             },

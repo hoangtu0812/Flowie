@@ -40,13 +40,13 @@ import { claudeTranscript } from './ai/adopt';
 import { resumeCommand, TerminalAgents, withHooks, writeHookFiles } from './ai/terminal-agents';
 import type { AgentId, Settings, Tab } from './ai/types';
 import type {
-   BotSummary,
    HomeView,
    NeedItem,
    OverviewTab,
    OverviewWorktree,
    ResultItem,
 } from './mobile/protocol';
+import { mobileBots } from './mobile/bot-summary';
 import { MobileServer } from './mobile/server';
 import { Bots } from './ai/bots';
 import { isQuiet } from './ai/bot-types';
@@ -618,24 +618,11 @@ export function runDaemon(home: string) {
       }
       return found.sort((a, b) => b.at - a.at);
    };
-   const homeView = (): HomeView => ({
+   const homeView = (heldPictures?: unknown): HomeView => ({
       host: hostname(),
       worktrees: overview(),
       needs: needs(),
-      bots: bots.list().map(
-         (bot): BotSummary => ({
-            id: bot.id,
-            name: bot.name,
-            folder: bot.folder,
-            agent: bot.agent,
-            homeChatId: bot.homeChatId,
-            needsYou: bot.needsYou,
-            working: bot.working,
-            lastText: bot.lastText,
-            lastActivityAt: bot.lastActivityAt,
-            suggestions: bot.suggestions.map(({ id, title, why }) => ({ id, title, why })),
-         })
-      ),
+      bots: mobileBots(bots.list(), heldPictures),
       sessions: ptys.list().filter(({ alive }) => alive).length + chats.working(),
    });
 
@@ -817,7 +804,7 @@ export function runDaemon(home: string) {
    const startMobile = () => new MobileServer(home, {
       call: async (method, args) => {
          if (method === 'mobile.overview') return overview();
-         if (method === 'mobile.home') return homeView();
+         if (method === 'mobile.home') return homeView(args[0]);
          if (method === 'mobile.activity') return { todo: needs(), earlier: results };
          if (method === 'pty.history') return ptys.history(String(args[0]));
          if (method === 'chat.open') {

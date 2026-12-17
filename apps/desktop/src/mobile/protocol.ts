@@ -109,7 +109,29 @@ export type ResultItem = {
    text: string;
    at: number;
 };
+// Protocol v1 peers may omit pictures. Accept only inline PNGs (at most 384 KiB encoded,
+// 512 px per side) so the image loader never opens a path or fetches a remote resource.
+// VI: Thiết bị giao thức v1 có thể thiếu ảnh. Chỉ nhận PNG nhúng (tối đa 384 KiB sau mã hoá,
+// mỗi chiều 512 px) để bộ tải ảnh không mở đường dẫn hay truy cập tài nguyên từ xa.
+export function isBotImage(url: unknown): url is string {
+   if (typeof url !== 'string' || url.length > 384 * 1024 || !/^data:image\/png;base64,iVBORw0KGgoAAAANSUhEUg[A-Za-z0-9+/]+={0,2}$/.test(url)) return false;
+   const bytes = fromBase64(url.slice(22, 54));
+   if (bytes.length < 24) return false;
+   const header = new DataView(bytes.buffer);
+   const width = header.getUint32(16);
+   const height = header.getUint32(20);
+   return width > 0 && width <= 512 && height > 0 && height <= 512;
+}
+
+// `mobile.home` takes the ids of the pictures the phone already holds. A phone that sends no list (an
+// older app) gets no images at all; one that does gets each image once, then only its `pictureId`.
+// VI: `mobile.home` nhận id của các ảnh điện thoại đã có. Điện thoại không gửi danh sách (app cũ) thì không nhận
+// VI: ảnh nào; điện thoại có gửi thì nhận mỗi ảnh một lần, sau đó chỉ nhận `pictureId`.
 export type BotSummary = {
+   picture?: { mascot: number; color: string };
+   pictureId?: string;
+   pictureUrl?: string;
+   waiting?: number;
    id: string;
    name: string;
    folder: string;
