@@ -106,27 +106,11 @@ export function codexWindows(snapshot: Json): UsageWindow[] {
    return windows;
 }
 
-// Claude Code's own sign-in: its credentials file, or the macOS Keychain item it writes.
-// VI: Đăng nhập của chính Claude Code: file credentials của nó, hoặc mục Keychain nó ghi trên macOS.
-async function claudeCredentials(): Promise<
-   { accessToken: string; expiresAt?: number; subscriptionType?: string } | undefined
-> {
-   const folder = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
-   let text: string | undefined;
-   try {
-      text = readFileSync(join(folder, '.credentials.json'), 'utf8');
-   } catch {
-      if (process.platform === 'darwin') {
-         text = await promisify(execFile)(
-            'security',
-            ['find-generic-password', '-s', 'Claude Code-credentials', '-w'],
-            { timeout: 10_000 }
-         ).then(
-            ({ stdout }) => stdout,
-            () => undefined
-         );
-      }
-   }
+type Credentials = { accessToken: string; expiresAt?: number; subscriptionType?: string };
+
+// One credentials JSON as the sign-in it holds, or nothing when it has no Claude token. Never logged.
+// VI: Một JSON credentials thành đăng nhập nó chứa, hoặc không có gì khi không có token Claude. Không bao giờ ghi log.
+function credentialsIn(text: string | undefined): Credentials | undefined {
    if (!text) return undefined;
    try {
       const oauth = (JSON.parse(text) as { claudeAiOauth?: Json }).claudeAiOauth;
@@ -141,6 +125,40 @@ async function claudeCredentials(): Promise<
    } catch {
       return undefined;
    }
+}
+
+// Claude Code's own sign-in: its credentials file and, on macOS, the Keychain item it writes. A
+// computer can hold both, and the file can be a leftover that expired long ago while the Keychain is
+// current, so both are read and the one that expires last wins (a token with no expiry counts as
+// the latest). Read only: nothing is written or removed, so Claude Code's sign-in is untouched.
+// VI: Đăng nhập của chính Claude Code: file credentials của nó và, trên macOS, mục Keychain nó ghi. Một máy
+// VI: có thể có cả hai, và file có thể là bản sót lại đã hết hạn từ lâu trong khi Keychain còn mới, nên đọc cả
+// VI: hai và lấy cái hết hạn muộn nhất (token không có hạn coi là muộn nhất). Chỉ đọc: không ghi hay xoá gì,
+// VI: nên đăng nhập của Claude Code không bị đụng tới.
+export async function claudeCredentials(): Promise<Credentials | undefined> {
+   const folder = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
+   let file: string | undefined;
+   try {
+      file = readFileSync(join(folder, '.credentials.json'), 'utf8');
+   } catch {
+      // No file is normal on macOS. VI: Không có file là bình thường trên macOS.
+   }
+   const keychain =
+      process.platform === 'darwin'
+         ? await promisify(execFile)(
+              'security',
+              ['find-generic-password', '-s', 'Claude Code-credentials', '-w'],
+              { timeout: 10_000 }
+           ).then(
+              ({ stdout }) => stdout,
+              () => undefined
+           )
+         : undefined;
+   const found = [credentialsIn(file), credentialsIn(keychain)].filter(
+      (one): one is Credentials => !!one
+   );
+   const until = ({ expiresAt }: Credentials) => expiresAt ?? Infinity;
+   return found.sort((left, right) => until(right) - until(left))[0];
 }
 
 async function readClaude(): Promise<Omit<ProviderUsage, 'agent' | 'checkedAt'>> {
