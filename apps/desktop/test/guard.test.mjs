@@ -471,7 +471,12 @@ test('a flowie:// link that starts the app opens its page', async () => {
       env: { ...process.env, FLOWIE_DESKTOP_URL: FLOWIE },
    });
    await (await fresh.firstWindow()).waitForURL(`${FLOWIE}/inside`);
-   await fresh.close();
+   // A quit that waits on a slow machine is bounded, then the process is ended.
+   // VI: Việc thoát bị chờ trên máy chậm có giới hạn thời gian, sau đó tiến trình bị dừng.
+   const running = fresh.process();
+   await fresh.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 1));
+   await Promise.race([fresh.close(), new Promise((resolve) => setTimeout(resolve, 15_000))]);
+   if (running.exitCode === null) running.kill('SIGKILL');
 });
 
 test('a flowie:// link opens in the running app, even from the tray', async () => {
