@@ -145,6 +145,20 @@ export type BotSummary = {
    lastText: string;
    lastActivityAt: number;
    suggestions: { id: string; title: string; why: string }[];
+   sessions?: BotSession[];
+};
+// A chat of a bot, or a worker one of its chats started, as Desktop's sidebar lists them under the bot. `state` is a
+// `mood`; `at` is when the chat began, or when the worker began or said it was done. An older desktop sends none.
+// VI: Một chat của bot, hoặc worker do một chat của nó mở, như sidebar Desktop liệt kê dưới bot. `state` là một `mood`;
+// VI: `at` là lúc chat bắt đầu, hoặc lúc worker bắt đầu hay báo xong. Desktop cũ hơn không gửi trường này.
+export type BotSession = {
+   chatId: string;
+   worktreeId: string;
+   title: string;
+   agent: string;
+   state: string;
+   at: number;
+   worker?: boolean;
 };
 // A file of a chat message as the phone sees it: `ref` names it in calls about that chat. A desktop that
 // cannot take images sends none. `chat.attach(chatId, name, upload, part, last)` keeps an image: its base64
@@ -176,6 +190,10 @@ export const needKey = (need: NeedItem) =>
       : need.kind === 'terminal'
         ? `${need.ptyId}@${need.at}`
         : `${need.botId}#${need.number}`;
+
+// The computer's answer to `chat.answer` for a request already answered elsewhere or ended (apps/desktop/src/ai/chat*.ts).
+// VI: Câu trả lời của máy tính cho `chat.answer` khi yêu cầu đã được trả lời nơi khác hoặc đã kết thúc (apps/desktop/src/ai/chat*.ts).
+export const CLOSED = 'This request is no longer open.';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
