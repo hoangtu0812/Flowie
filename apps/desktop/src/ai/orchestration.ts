@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { Problem } from './git';
 import { ORCHESTRATION_GUIDE, workerPreamble } from './orchestration-guide';
-import type { AgentId, ChatRecord, Settings } from './types';
+import type { AgentId, ChatPermissionMode, ChatRecord, Settings } from './types';
 
 const AGENTS = new Set<AgentId>(['claude', 'codex', 'antigravity']);
 const NAMES: Record<AgentId, string> = {
@@ -23,6 +23,8 @@ const NAMES: Record<AgentId, string> = {
    codex: 'Codex',
    antigravity: 'Antigravity',
 };
+// Permission modes from the narrowest to the widest. VI: Các chế độ quyền từ hẹp nhất tới rộng nhất.
+const MODES: ChatPermissionMode[] = ['plan', 'default', 'acceptEdits', 'bypassPermissions'];
 // How long `flowie check --wait` waits for mail. VI: `flowie check --wait` chờ thư bao lâu.
 const WAIT = 10 * 60_000;
 
@@ -63,17 +65,21 @@ type Place = { id: string; name: string; path: string; branch?: string; parentWo
 
 // What orchestration needs from the daemon around it. VI: Những gì điều phối cần từ daemon chứa nó.
 export interface OrchestrationHost {
-   openChat(chatId: string, worktreeId: string, agent: AgentId, folder: string): void;
+   openChat(chatId: string, worktreeId: string, agent: AgentId, folder: string, permissionMode?: ChatPermissionMode): void;
    message(chatId: string, text: string): Promise<void>;
    notify(chatId: string, card: ChatRecord, text: string): Promise<void>;
    note(chatId: string, card: ChatRecord): void;
    closeChat(chatId: string): void;
    chatAgent(chatId: string): AgentId | undefined;
+   // The permission mode a chat runs with now (for a bot's chat, the bot's). VI: Chế độ quyền chat đang chạy (chat của bot thì là của bot).
+   chatPermission?(chatId: string): ChatPermissionMode | undefined;
    typeInto(ptyId: string, text: string): void;
    // Asks the app, which owns the worktrees; fails when the app is closed.
    // VI: Hỏi app, nơi quản lý worktree; lỗi khi app đang đóng.
    ask(method: string, args: unknown[]): Promise<unknown>;
    emit(channel: string, ...values: unknown[]): void;
+   // The chats open and terminals running in a worktree. VI: Các chat đang mở và terminal đang chạy trong một worktree.
+   liveIn?(worktreeId: string): { chats: string[]; ptys: string[] };
    settings(): Settings['orchestration'];
    // The project attached to the bot a "bot::<folder>" worktree id stands for, when there is one.
    // VI: Dự án gắn với bot mà worktree id "bot::<thư mục>" đại diện, nếu có.
@@ -89,6 +95,11 @@ export class Orchestration {
    private saved: Saved = { workers: [], mail: [], requests: {} };
    private readonly waiting = new Map<string, Set<(mail: Mail[]) => void>>();
    private readonly timers = new Map<string, NodeJS.Timeout>();
+   // Removals asked by `flowie worktree rm` that the app is carrying out, each under a ticket of its own
+   // with the worktree and who asked, so two removals of one worktree never share or clear each other's
+   // check. VI: Các lần xoá do `flowie worktree rm` yêu cầu mà app đang thực hiện, mỗi lần một vé riêng kèm worktree và
+   // VI: người yêu cầu, để hai lần xoá cùng worktree không bao giờ dùng chung hay xoá mất kiểm tra của nhau.
+   private readonly removing = new Map<string, { worktreeId: string; caller: Caller }>();
 
    constructor(
       private readonly file: string,
@@ -140,10 +151,95 @@ export class Orchestration {
       return caller.worktreeId ? this.host.projectOf?.(caller.worktreeId) : undefined;
    }
 
-   private find(selector: string) {
-      return this.saved.workers.find(({ id, name }) => id === selector || name === selector);
+   // The worker a command names: an exact id wins, whoever started it; a name is looked up only among the
+   // caller's own workers still at work, and a name two of them share asks for the id. An ended worker is
+   // reached by its id only, so an old worker with a reused name is never woken by mistake.
+   // VI: Worker mà lệnh nêu tên: id chính xác được ưu tiên, bất kể ai mở nó; tên chỉ được tìm trong các worker còn làm
+   // VI: của chính người gọi, và tên mà hai worker trùng nhau thì yêu cầu id. Worker đã kết thúc chỉ gọi được bằng id,
+   // VI: để worker cũ trùng tên không bao giờ bị đánh thức nhầm.
+   private pick(selector: string, caller: Caller) {
+      const byId = this.saved.workers.find(({ id }) => id === selector);
+      if (byId) return byId;
+      const named = this.saved.workers.filter(
+         ({ coordinator, name, status }) =>
+            coordinator === keyOf(caller) && name === selector && (status === 'running' || status === 'settled')
+      );
+      if (named.length > 1) {
+         throw new Problem(
+            `Có ${named.length} worker tên ${selector}; hãy dùng id (flowie worker list).`,
+            `${named.length} workers are named ${selector}; give the id (flowie worker list).`
+         );
+      }
+      if (!named[0]) {
+         throw new Problem('Không có worker này.', `There is no worker ${selector || '(give its id)'}.`);
+      }
+      return named[0];
    }
 
+   // `flowie worktree rm` from an agent removes a worktree only when everything alive in it is the caller's:
+   // its own chat or terminal, or chats of workers it started. A worktree holding another coordinator's
+   // worker, or a chat or terminal of someone else, is refused before anything is stopped; the person can
+   // still remove it from Flowie Desktop.
+   // VI: `flowie worktree rm` từ agent chỉ xoá worktree khi mọi thứ còn sống trong đó thuộc người gọi: chat hay terminal của
+   // VI: chính nó, hoặc chat của worker nó đã mở. Worktree có worker của coordinator khác, hoặc chat hay terminal của người
+   // VI: khác, bị từ chối trước khi dừng bất cứ gì; người dùng vẫn xoá được từ Flowie Desktop.
+   // The id is first looked up exactly as `worktree.show` does, so another spelling of the same folder (a
+   // trailing slash, other letter case, backslashes) cannot pass the check under one id and be removed under
+   // another; that one verified id is checked, stopped and removed. The check runs again in the daemon right
+   // before the worktree's chats and terminals are stopped (`beforeKill`, by this request's ticket), as the
+   // app answers in between.
+   // VI: Id được tra chính xác như `worktree.show` trước, để cách viết khác của cùng thư mục (dấu gạch chéo cuối, chữ
+   // VI: hoa thường khác, dấu gạch ngược) không qua được kiểm tra dưới id này rồi bị xoá dưới id khác; chỉ đúng id đã xác
+   // VI: minh đó được kiểm tra, dừng và xoá. Kiểm tra chạy lại trong daemon ngay trước khi dừng chat và terminal của
+   // VI: worktree (`beforeKill`, theo vé của chính yêu cầu này), vì app trả lời ở giữa hai bước.
+   private async removeWorktree(given: string, caller: Caller) {
+      const { id } = (await this.host.ask('worktree.show', [given])) as Place;
+      this.removable(id, caller);
+      const ticket = randomUUID();
+      this.removing.set(ticket, { worktreeId: id, caller });
+      try {
+         return await this.host.ask('worktree.remove', [id, ticket]);
+      } finally {
+         this.removing.delete(ticket);
+      }
+   }
+
+   // Called by the daemon right before it stops a worktree's chats and terminals. A removal from Flowie
+   // Desktop carries no ticket and is the person's own; one from `flowie worktree rm` is checked again for
+   // its own caller, and a ticket that is unknown, spent or for another worktree is refused.
+   // VI: Daemon gọi ngay trước khi dừng chat và terminal của worktree. Lần xoá từ Flowie Desktop không có vé và là của
+   // VI: chính người dùng; lần xoá từ `flowie worktree rm` được kiểm tra lại theo đúng người yêu cầu của nó, và vé lạ, đã
+   // VI: dùng hay của worktree khác bị từ chối.
+   beforeKill(worktreeId: string, ticket?: string) {
+      if (ticket === undefined) return;
+      const pending = this.removing.get(ticket);
+      if (!pending || pending.worktreeId !== worktreeId) {
+         throw new Problem('Yêu cầu xoá này đã hết hiệu lực.', 'This removal is no longer open.');
+      }
+      this.removable(worktreeId, pending.caller);
+   }
+
+   private removable(worktreeId: string, caller: Caller) {
+      const mine = keyOf(caller);
+      const own = new Set(this.saved.workers.filter(({ coordinator }) => coordinator === mine).map(({ chatId }) => chatId));
+      if (caller.chatId) own.add(caller.chatId);
+      const live = this.host.liveIn?.(worktreeId) ?? { chats: [], ptys: [] };
+      const foreignWorker = this.saved.workers.some(
+         ({ worktreeId: where, coordinator, status }) =>
+            where === worktreeId && coordinator !== mine && (status === 'running' || status === 'settled')
+      );
+      const foreignChat = live.chats.some((chatId) => !own.has(chatId));
+      const foreignPty = live.ptys.some((ptyId) => ptyId !== caller.ptyId);
+      if (foreignWorker || foreignChat || foreignPty) {
+         throw new Problem(
+            'Worktree này có worker, chat hay terminal không thuộc bạn; hãy để người dùng xoá nó trong Flowie Desktop.',
+            'This worktree has workers, chats or terminals that are not yours; leave its removal to the person in Flowie Desktop.'
+         );
+      }
+   }
+
+   // The caller is what the daemon verified (daemon.ts `verified`), never what the CLI only claims.
+   // VI: Người gọi là thứ daemon đã xác thực (`verified` trong daemon.ts), không phải điều CLI chỉ tự khai.
    // Runs one CLI command. A command that changes things and carries a request id runs once: the same
    // id again gets the first answer back.
    // VI: Chạy một lệnh CLI. Lệnh thay đổi dữ liệu có request id thì chỉ chạy một lần: gửi lại cùng id thì
@@ -175,7 +271,7 @@ export class Orchestration {
          case 'worktree.show':
             return this.host.ask('worktree.show', [text(options.id) || caller.worktreeId]);
          case 'worktree.rm':
-            return this.host.ask('worktree.remove', [text(options.id)]);
+            return this.removeWorktree(text(options.id), caller);
          case 'worktree.create':
             return this.createWorktree(options, caller);
          case 'worker.start':
@@ -186,6 +282,8 @@ export class Orchestration {
             );
          case 'worker.done':
             return this.workerDone(options, caller);
+         case 'worker.stop':
+            return this.stopWorker(options, caller);
          case 'send':
             return this.send(options, caller);
          case 'check':
@@ -246,6 +344,7 @@ export class Orchestration {
       if (!AGENTS.has(agent)) throw new Problem('Agent không hợp lệ.', `Unknown agent: ${agent}`);
       const task = text(options.task);
       if (!task) throw new Problem('Thiếu --task.', 'A worker needs --task.');
+      const permissionMode = this.permissionOf(options, caller);
       const where = text(options.worktree) || 'new-child';
       const name = text(options.name, 60) || task.split(/\s+/).slice(0, 4).join(' ');
       const place = (
@@ -281,7 +380,7 @@ export class Orchestration {
       };
       this.saved.workers.push(worker);
       this.save();
-      this.host.openChat(chatId, place.id, agent, place.path);
+      this.host.openChat(chatId, place.id, agent, place.path, permissionMode);
       this.host.emit('ai:orch:open', { worktreeId: place.id, chatId, agent, worker: worker.name });
       if (caller.chatId) {
          this.host.note(caller.chatId, {
@@ -339,13 +438,80 @@ export class Orchestration {
       return { worker: worker.id, status: worker.status };
    }
 
+   // A worker runs with its coordinator chat's mode, so a coordinator on Full access does not get workers
+   // that stop at every command; --permission may keep or narrow that mode, never widen it, so an agent
+   // cannot give itself Full access through a worker. Plan is not passed on (a worker in plan mode would
+   // wait for someone to approve its plan); it becomes default, which still asks before every action. A
+   // terminal, or a caller the daemon could not verify, counts as default.
+   // VI: Worker chạy với chế độ của chat điều phối, để coordinator đang Full access không sinh ra worker dừng ở mọi
+   // VI: lệnh; --permission chỉ được giữ hoặc hạ chế độ đó, không bao giờ nâng, nên agent không thể tự cấp Full access
+   // VI: qua worker. Plan không được truyền xuống (worker ở chế độ plan sẽ chờ người duyệt kế hoạch); nó thành default,
+   // VI: vẫn hỏi trước mọi thao tác. Terminal, hoặc người gọi daemon không xác thực được, tính là default.
+   private permissionOf(options: Record<string, unknown>, caller: Caller): ChatPermissionMode {
+      const own = (caller.chatId && this.host.chatPermission?.(caller.chatId)) || 'default';
+      const ceiling = own === 'plan' ? 'default' : own;
+      const given = text(options.permission);
+      if (!given) return ceiling;
+      if (!MODES.includes(given as ChatPermissionMode)) {
+         throw new Problem(
+            'Quyền không hợp lệ: dùng default, acceptEdits, bypassPermissions hoặc plan.',
+            `Unknown permission ${given}: use default, acceptEdits, bypassPermissions or plan.`
+         );
+      }
+      if (MODES.indexOf(given as ChatPermissionMode) > MODES.indexOf(ceiling)) {
+         throw new Problem(
+            `Worker không được có quyền cao hơn coordinator (${ceiling}).`,
+            `A worker cannot have more access than its coordinator (${ceiling}).`
+         );
+      }
+      return given as ChatPermissionMode;
+   }
+
    private closeWorker(worker: Worker) {
       this.timers.delete(worker.id);
-      if (worker.status !== 'settled') return;
-      worker.status = 'ended';
+      if (worker.status === 'settled') this.end(worker);
+   }
+
+   // Ends a worker now: its agent stops, its tab closes, and it is no longer listed as running. Mail
+   // opens it again on its saved session while its worktree is still there.
+   // VI: Kết thúc worker ngay: agent dừng, tab đóng, và không còn được liệt kê là đang chạy. Thư mở lại nó trên phiên
+   // VI: đã lưu khi worktree của nó vẫn còn.
+   private end(worker: Worker) {
+      clearTimeout(this.timers.get(worker.id));
+      this.timers.delete(worker.id);
+      if (worker.status !== 'destroyed') worker.status = 'ended';
+      worker.doneAt ??= Date.now();
       this.save();
       this.host.closeChat(worker.chatId);
       this.host.emit('ai:orch:close', { chatId: worker.chatId });
+   }
+
+   // `flowie worker stop <id|name>`: a coordinator cancels one of its own workers whatever it is doing,
+   // also one waiting for an approval nobody will give (chosen as `pick` does). A worker already ended or
+   // destroyed only reports its state.
+   // VI: `flowie worker stop <id|tên>`: coordinator huỷ một worker của chính nó dù worker đang làm gì, kể cả worker
+   // VI: đang chờ một lần duyệt không ai trả lời (chọn như `pick`). Worker đã ended hay destroyed chỉ báo trạng thái.
+   private stopWorker(options: Record<string, unknown>, caller: Caller) {
+      const worker = this.pick(text(options.id), caller);
+      if (worker.coordinator !== keyOf(caller)) {
+         throw new Problem(
+            'Chỉ coordinator của worker này mới dừng được nó.',
+            'Only the coordinator that started this worker can stop it.'
+         );
+      }
+      if (worker.status === 'running' || worker.status === 'settled') this.end(worker);
+      return { worker: worker.id, status: worker.status };
+   }
+
+   // The person closed a worker's tab: the worker has ended, so mail opens it again instead of failing.
+   // VI: Người dùng đóng tab của worker: worker đã kết thúc, nên thư mở lại nó thay vì lỗi.
+   chatClosed(chatId: string) {
+      const worker = this.saved.workers.find((one) => one.chatId === chatId);
+      if (!worker || (worker.status !== 'running' && worker.status !== 'settled')) return;
+      clearTimeout(this.timers.get(worker.id));
+      this.timers.delete(worker.id);
+      worker.status = 'ended';
+      this.save();
    }
 
    private async send(options: Record<string, unknown>, caller: Caller) {
@@ -360,13 +526,19 @@ export class Orchestration {
          if (!self) throw new Problem('Bạn không phải worker.', 'You are not a worker.');
          return this.post(caller, self.coordinator, type, body);
       }
-      const worker = this.find(to);
-      if (!worker) throw new Problem('Không có worker này.', `There is no worker ${to}.`);
-      return this.post(caller, `chat:${worker.chatId}`, type, body);
+      // Only the worker's own coordinator wakes it or gives it work. Mail from anyone else waits in the
+      // worker's inbox for `flowie check`, so it never starts a turn with the worker's permissions (a
+      // Full access worker included) on someone else's word.
+      // VI: Chỉ coordinator của worker mới đánh thức hay giao việc cho nó. Thư của người khác nằm chờ trong hộp thư
+      // VI: của worker cho `flowie check`, nên không bao giờ khởi động một lượt với quyền của worker (kể cả worker Full
+      // VI: access) theo lời người khác.
+      const worker = this.pick(to, caller);
+      return this.post(caller, `chat:${worker.chatId}`, type, body, worker.coordinator === keyOf(caller));
    }
 
-   // Keeps the mail and wakes whoever it is for. VI: Giữ thư và đánh thức người nhận.
-   private async post(caller: Caller, to: string, type: string, body: string) {
+   // Keeps the mail and, unless it is only kept, wakes whoever it is for.
+   // VI: Giữ thư và, trừ khi chỉ giữ, đánh thức người nhận.
+   private async post(caller: Caller, to: string, type: string, body: string, wake = true) {
       const sender = this.workerOf(caller);
       const mail: Mail = {
          id: `m-${randomUUID().slice(0, 8)}`,
@@ -381,6 +553,7 @@ export class Orchestration {
       this.saved.mail.push(mail);
       this.saved.mail = this.saved.mail.slice(-2000);
       this.save();
+      if (!wake) return { mail: mail.id, to, held: true };
       await this.wake(mail, sender);
       return { mail: mail.id, to };
    }
@@ -402,7 +575,9 @@ export class Orchestration {
       if (!mail.to.startsWith('chat:')) return;
       const chatId = mail.to.slice(5);
       const target = this.saved.workers.find((worker) => worker.chatId === chatId);
-      if (target && target.status === 'ended') {
+      // A worker whose chat is not open (ended, or the daemon started again since) is opened again.
+      // VI: Worker có chat chưa mở (đã ended, hoặc daemon vừa mở lại) được mở lại.
+      if (target && target.status !== 'destroyed' && (target.status === 'ended' || !this.host.chatAgent(chatId))) {
          // Mail opens an ended worker again, on its saved session. VI: Thư mở lại worker đã đóng, trên phiên đã lưu.
          const place = (await this.host.ask('worktree.show', [target.worktreeId])) as Place;
          target.status = 'running';
@@ -417,8 +592,6 @@ export class Orchestration {
          target.status = 'running';
          clearTimeout(this.timers.get(target.id));
       }
-      mail.read = true;
-      this.save();
       const reply = sender
          ? `Reply with \`flowie send --to ${sender.id} --type status "<answer>"\`.`
          : 'Reply with `flowie send --to coordinator --type question|status "<text>"`.';
@@ -439,6 +612,10 @@ export class Orchestration {
          },
          words
       );
+      // Read only once delivered; mail that could not be delivered stays for `flowie check`.
+      // VI: Chỉ đánh dấu đã đọc khi đã giao; thư không giao được vẫn chờ `flowie check`.
+      mail.read = true;
+      this.save();
    }
 
    // Unread mail for the caller, now or, with --wait, when it comes. VI: Thư chưa đọc, ngay hoặc khi tới.
@@ -463,6 +640,18 @@ export class Orchestration {
          };
          set.add(done);
       });
+   }
+
+   // A worktree about to be removed has its chats closed first, so its working workers end there,
+   // whether or not the removal then succeeds.
+   // VI: Worktree sắp bị xoá thì chat của nó đóng trước, nên worker đang làm trong đó kết thúc tại đây, dù việc xoá
+   // VI: sau đó thành công hay không.
+   endWorktree(worktreeId: string) {
+      for (const worker of this.saved.workers) {
+         if (worker.worktreeId === worktreeId && (worker.status === 'running' || worker.status === 'settled')) {
+            this.end(worker);
+         }
+      }
    }
 
    // A worktree removed takes its workers to destroyed. VI: Worktree bị xoá thì worker của nó thành destroyed.

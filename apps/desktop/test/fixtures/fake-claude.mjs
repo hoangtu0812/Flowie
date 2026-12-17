@@ -372,6 +372,36 @@ async function turn(prompt) {
       const found = JSON.parse(flowie('worktree', 'list', '--json')).find(({ name }) => name === 'found-wt');
       flowie('worker', 'start', '--agent', 'claude', '--name', 'found-part', '--task', 'Build in found', '--worktree', found.id, '--json');
       await say('Found worker started.');
+   } else if (/^start a held worker/.test(prompt)) {
+      // `start a held worker [in a child] [named <name>]`. VI: `start a held worker [in a child] [named <tên>]`.
+      const child = /in a child/.test(prompt);
+      const name = prompt.match(/named (\S+)/)?.[1] ?? (child ? 'held-child' : 'held-part');
+      flowie('worker', 'start', '--agent', 'claude', '--name', name, '--worktree', child ? 'new-child' : 'current', '--task', 'hold for approval', '--json');
+      await say(`Held ${name} started.`);
+   } else if (/^remove the worktree of /.test(prompt)) {
+      // The coordinator removes the worktree of one of its workers. VI: Coordinator xoá worktree của một worker của nó.
+      const name = prompt.slice('remove the worktree of '.length).trim();
+      const worker = JSON.parse(flowie('worker', 'list', '--json')).find((one) => one.name === name);
+      let out;
+      try {
+         out = flowie('worktree', 'rm', worker.worktreeId, '--json');
+      } catch (error) {
+         out = String(error.stderr ?? error.message);
+      }
+      await say(`Removed ${name}: ${out.trim()}`);
+   } else if (/^stop the worker /.test(prompt)) {
+      const name = prompt.slice('stop the worker '.length).trim();
+      let out;
+      try {
+         out = flowie('worker', 'stop', name, '--json');
+      } catch (error) {
+         out = String(error.stderr ?? error.message);
+      }
+      await say(`Stop ${name}: ${out.trim()}`);
+   } else if (/You are a dispatched worker[\s\S]*hold for approval/.test(prompt)) {
+      // A worker that stops at a permission request and waits. VI: Worker dừng ở một lần xin quyền và chờ.
+      const answer = await useTool('Write', { file_path: 'held.md', content: 'held' });
+      await say(answer.behavior === 'allow' ? 'Held write done.' : 'Held write refused.');
    } else if (/You are a dispatched worker/.test(prompt)) {
       const out = flowie('worker', 'done', '--summary', 'API part done on its branch.');
       await say(`Worker finished. ${out.trim()}`);

@@ -238,6 +238,9 @@ export class AntigravityEngine implements Engine {
    private starting?: Promise<void>;
    private sessionId?: string;
    private closing = false;
+   // Set only by close(), unlike `closing`, which a restart for Full access clears again.
+   // VI: Chỉ close() đặt, khác với `closing` mà việc mở lại cho Full access xoá đi.
+   private closed = false;
    private prompting = false;
    // Whether the running agy was started with Full access. VI: agy đang chạy có được mở với Full access không.
    private fullAccess = false;
@@ -311,6 +314,9 @@ export class AntigravityEngine implements Engine {
          ['acp', '--add-dir', cwd, ...(this.fullAccess ? ['--dangerously-skip-permissions'] : [])],
          room.env()
       );
+      // Closed while starting (a worker stopped, its worktree removed): nothing may start after that.
+      // VI: Bị đóng khi đang khởi động (worker bị dừng, worktree bị xoá): sau đó không được khởi động gì nữa.
+      if (this.closed) throw new Error('Closed.');
       const child = spawn(file, args, {
          cwd,
          env,
@@ -641,6 +647,7 @@ export class AntigravityEngine implements Engine {
    }
 
    close() {
+      this.closed = true;
       this.pending.clear();
       this.prompting = false;
       this.shutdown();

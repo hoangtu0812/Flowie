@@ -13,8 +13,9 @@ import { join } from 'node:path';
 
 const USAGE = `flowie — Flowie orchestration
 
-  flowie worker start --agent <claude|codex|antigravity> --task "<task>" [--worktree new-child|current|<id>] [--name <name>] [--keep-open] [--request-id <id>]
+  flowie worker start --agent <claude|codex|antigravity> --task "<task>" [--worktree new-child|current|<id>] [--name <name>] [--permission default|acceptEdits|bypassPermissions|plan] [--keep-open] [--request-id <id>]
   flowie worker done --summary "<what you did>"
+  flowie worker stop <worker-id|name>
   flowie worker list [--all]
   flowie send --to <worker-id|coordinator> [--type question|status|handoff] "<message>"
   flowie check [--wait]
@@ -75,7 +76,9 @@ export function commandOf(words: string[], options: Record<string, string | bool
          .filter(([key]) => key !== 'json')
          .map(([key, value]) => [camel(key), value])
    );
-   if (first === 'worker' && second) return { command: `worker.${second}`, options: given };
+   if (first === 'worker' && second) {
+      return { command: `worker.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
+   }
    if (first === 'worktree' && second) {
       return {
          command: `worktree.${second}`,
@@ -189,7 +192,7 @@ async function hook(agent: string, given?: string) {
       socket.on('connect', () => socket.write(`${JSON.stringify({ type: 'hello', token, role: 'cli' })}\n`));
       socket.on('data', (chunk: string) => {
          if (chunk.includes('"welcome"')) {
-            const call = { type: 'call', id: 1, method: 'orch.run', args: ['hook', { agent, payload }, { ptyId }] };
+            const call = { type: 'call', id: 1, method: 'orch.run', args: ['hook', { agent, payload }, { ptyId, token: process.env.FLOWIE_CALLER_TOKEN }] };
             socket.write(`${JSON.stringify(call)}\n`);
          } else if (/"(result|error)"/.test(chunk)) {
             socket.end();
@@ -243,6 +246,9 @@ export async function run(argv: string[]) {
       chatId: process.env.FLOWIE_CHAT_ID || undefined,
       ptyId: process.env.FLOWIE_PTY_ID || undefined,
       worktreeId: process.env.FLOWIE_WORKTREE_ID || undefined,
+      // Proves the chat or terminal above is really this one (daemon.ts `verified`).
+      // VI: Chứng minh chat hay terminal ở trên đúng là nơi này (`verified` trong daemon.ts).
+      token: process.env.FLOWIE_CALLER_TOKEN || undefined,
    };
    const socket = connect(pipe);
    socket.setEncoding('utf8');
