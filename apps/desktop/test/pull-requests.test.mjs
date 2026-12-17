@@ -140,6 +140,7 @@ before(async () => {
    const repository = join(home, 'acme-web');
    git(home, 'clone', '-q', origin, repository);
    git(repository, 'config', 'user.name', 'Tu Pham');
+   git(repository, 'config', 'user.email', 't@e.com');
    profile = join(home, 'profile');
    await mkdir(profile);
    await writeFile(

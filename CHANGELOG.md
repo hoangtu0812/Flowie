@@ -21,8 +21,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- The Flowie Desktop installer checks pass on a clean machine: the tests that use Codex bring their own stand-in instead of relying on a Codex installed on the computer, and the sign-in test no longer hangs when the app is slow to quit. (#466)
-  VI: Bước kiểm tra bộ cài Flowie Desktop đạt trên máy sạch: các test dùng Codex mang theo bản giả của riêng mình thay vì dựa vào Codex đã cài trên máy, và test đăng nhập không còn treo khi app thoát chậm.
+- The Flowie Desktop installer checks pass on a clean machine: the tests that use Codex bring their own stand-in instead of relying on a Codex installed on the computer, and the sign-in test no longer hangs when the app is slow to quit, the pull request tests set their own git identity, and the Continue in chat test no longer depends on the shell of the machine. (#466)
+  VI: Bước kiểm tra bộ cài Flowie Desktop đạt trên máy sạch: các test dùng Codex mang theo bản giả của riêng mình thay vì dựa vào Codex đã cài trên máy, test đăng nhập không còn treo khi app thoát chậm, test pull request tự đặt danh tính git, và test Continue in chat không còn phụ thuộc vào shell của máy.
 - Flowie Desktop 0.32.2 fits AI Workspace on small screens: on a screen under 1280 pixels wide the right sidebar starts folded (Ctrl+L or the title bar button opens it), so the terminal and chat keep a usable width, and the command running now moves under "Running N commands" instead of shrinking out of sight. (#465)
   VI: Flowie Desktop 0.32.2 làm AI Workspace vừa màn hình nhỏ: trên màn hình hẹp hơn 1280 pixel, sidebar phải gập sẵn (mở bằng Ctrl+L hoặc nút trên thanh tiêu đề), nên terminal và chat giữ được độ rộng dùng được, và lệnh đang chạy xuống dòng dưới "Running N commands" thay vì co lại tới mất hẳn.
 
