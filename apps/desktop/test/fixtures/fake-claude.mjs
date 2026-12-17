@@ -459,6 +459,7 @@ for await (const line of createInterface({ input: process.stdin })) {
             models: [
                { value: 'default', displayName: 'Default (fake)', description: 'The fake default' },
                { value: 'opus', displayName: 'Opus', description: 'Most capable' },
+               { value: 'sonnet', displayName: 'Sonnet 5.5', description: 'Everyday' },
                { value: 'haiku', displayName: 'Haiku', description: 'Fastest' },
             ],
             account: {},

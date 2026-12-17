@@ -181,10 +181,14 @@ test('a bot made from the sidebar greets its owner in its Home Chat, with its fo
    await dialog.getByRole('button', { name: 'Change picture' }).click();
    await pane.getByRole('button', { name: 'Next picture' }).click();
    await pane.getByRole('button', { name: 'Pink', exact: true }).click();
-   // Sonnet at low effort, from Orca's agent picker. VI: Sonnet với effort thấp, từ bộ chọn agent kiểu Orca.
+   // Sonnet at low effort with Full access, from Orca's agent picker, which lists the models Claude Code
+   // reports, with their versions, as the chat's model menu does.
+   // VI: Sonnet với effort thấp và Full access, từ bộ chọn agent kiểu Orca, liệt kê model Claude Code báo kèm
+   // VI: phiên bản, như menu model của chat.
    await dialog.locator('[data-agent-picker]').click();
-   await pane.locator('[data-model="claude:sonnet"]').click();
+   await pane.locator('[data-model="claude:sonnet"]').getByText('Sonnet 5.5').click();
    await pane.locator('[data-agent-menu]').getByRole('button', { name: 'Low', exact: true }).click();
+   await pane.locator('[data-agent-menu]').getByRole('button', { name: 'Full access' }).click();
    await dialog.getByLabel('Name').press('Control+Enter');
    await pane.locator('[data-bot="Nunu"]').waitFor();
    const [made] = await daemonCall('bots.list');
@@ -192,8 +196,11 @@ test('a bot made from the sidebar greets its owner in its Home Chat, with its fo
    assert.ok(Number.isInteger(made.picture.mascot));
    assert.equal(made.model, 'sonnet');
    assert.equal(made.effort, 'low');
+   assert.equal(made.permissionMode, 'bypassPermissions');
    await pane.locator('[data-bot-row="Nunu"] [data-bot-picture]').waitFor();
    await shownChat().getByText('Hi! What should I start on?').waitFor();
+   // The bot's chat shows the permissions it was made with. VI: Chat của bot hiện đúng quyền lúc tạo bot.
+   await shownChat().getByRole('button', { name: 'Full access' }).waitFor();
    assert.match(await readFile(join(botHome(), 'SOUL.md'), 'utf8'), /Keeps the dev server/);
    assert.match(await readFile(join(botHome(), 'MEMORY.md'), 'utf8'), /^# Memory/);
    assert.match(await readFile(join(botHome(), 'AGENTS.md'), 'utf8'), /You are Nunu, a bot that runs in Flowie/);

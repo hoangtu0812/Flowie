@@ -61,8 +61,8 @@ export type BotsHost = {
    // What the person and the agent said in a chat after a time. VI: Những gì người dùng và agent nói trong chat sau một thời điểm.
    transcript(chatId: string, since: number): { text: string; last: number };
    closeChat(chatId: string): void;
-   // Sets a chat's model or effort. VI: Đặt model hay effort cho một chat.
-   configure(chatId: string, change: { model?: string; effort?: string }): Promise<unknown>;
+   // Sets a chat's model, effort or permissions. VI: Đặt model, effort hay quyền cho một chat.
+   configure(chatId: string, change: { model?: string; effort?: string; permissionMode?: ChatPermissionMode }): Promise<unknown>;
    emit(channel: string, ...values: unknown[]): void;
    orchestration(): boolean;
 };
@@ -617,7 +617,15 @@ export class Bots {
       const bot = this.bot(botId);
       if (change.name !== undefined) bot.name = clip(change.name, 60) || bot.name;
       if (change.agent) bot.agent = change.agent;
-      if (change.permissionMode !== undefined) bot.permissionMode = change.permissionMode || undefined;
+      if (change.permissionMode !== undefined) {
+         bot.permissionMode = change.permissionMode || undefined;
+         // Chats open now take the new permissions at once; the others when they open (Chats.open).
+         // VI: Chat đang mở nhận quyền mới ngay; các chat khác nhận khi được mở (Chats.open).
+         const permissionMode = bot.permissionMode;
+         for (const { chatId, kind } of permissionMode ? bot.chats : []) {
+            if (kind !== 'look' && kind !== 'tidy') void this.host.configure(chatId, { permissionMode }).catch(() => {});
+         }
+      }
       if (change.project !== undefined) bot.project = clip(change.project, 400) || undefined;
       if (change.model !== undefined) bot.model = clip(change.model, 80) || undefined;
       if (change.effort !== undefined) bot.effort = clip(change.effort, 20) || undefined;

@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { base64Of, filesNote, isImage } from './attachments';
 import type { ChatAttachment } from './types';
 import type {
+   ModelInfo,
    PermissionResult,
    PermissionUpdate,
    Query,
@@ -68,6 +69,32 @@ class Inbox implements AsyncIterable<SDKUserMessage> {
             return new Promise((resolve) => (this.waiting = resolve));
          },
       };
+   }
+}
+
+const modelsOf = (models: ModelInfo[]): ChatModel[] =>
+   models.map(({ value, displayName, description }) => ({ value, label: displayName, description, efforts: EFFORTS }));
+
+// The models Claude Code offers, read from a session that is started, asked and closed without a prompt, so
+// a list with versions ("Opus 5.5") is there before any chat has run, as in the New bot dialog.
+// VI: Các model Claude Code đưa ra, đọc từ một phiên được mở, hỏi rồi đóng mà không gửi prompt nào, để có danh
+// VI: sách kèm phiên bản ("Opus 5.5") trước khi chat nào chạy, như trong hộp thoại New bot.
+export async function listClaudeModels(cwd: string): Promise<ChatModel[]> {
+   const { query } = await loadSdk();
+   const [program, PATH] = await Promise.all([findClaude(), pathOfPerson()]);
+   const env: NodeJS.ProcessEnv = { ...process.env, PATH };
+   delete env.CLAUDECODE;
+   delete env.ELECTRON_RUN_AS_NODE;
+   const inbox = new Inbox();
+   const probe = query({
+      prompt: inbox,
+      options: { cwd, env, pathToClaudeCodeExecutable: program, ...(/\.[cm]?js$/i.test(program) ? { executable: 'node' as const } : {}) },
+   });
+   try {
+      return modelsOf(await probe.supportedModels());
+   } finally {
+      inbox.end();
+      probe.close();
    }
 }
 
@@ -239,14 +266,7 @@ export class ClaudeEngine implements Engine {
                room.state.commands = message.slash_commands ?? [];
                void this.query?.supportedModels().then(
                   (models) =>
-                     room.models(
-                        models.map(({ value, displayName, description }) => ({
-                           value,
-                           label: displayName,
-                           description,
-                           efforts: EFFORTS,
-                        }))
-                     ),
+                     room.models(modelsOf(models)),
                   () => {}
                );
                room.save();

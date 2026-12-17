@@ -183,6 +183,7 @@ function NewBotDialog({ preset }: { preset?: BotPreset }) {
    const [image, setImage] = useState<string>();
    const [agent, setAgent] = useState<AgentId | undefined>(preset?.agent);
    const [model, setModel] = useState<string>();
+   const [modelLabel, setModelLabel] = useState<string>();
    const [effort, setEffort] = useState<string>();
    const [permission, setPermission] = useState<ChatPermissionMode>('default');
    const [project, setProject] = useState<string>();
@@ -232,7 +233,7 @@ function NewBotDialog({ preset }: { preset?: BotPreset }) {
    };
    const linked = repos.find((repo) => repo.path === project);
    const agentLabel = agent
-      ? `${AGENT_NAMES[agent]}${model && model !== 'default' ? ` · ${model}` : ''}`
+      ? `${AGENT_NAMES[agent]}${model && model !== 'default' ? ` · ${modelLabel ?? model}` : ''}`
       : say({ vi: 'Mặc định của chat', en: 'Chat default' });
 
    return (
@@ -319,9 +320,10 @@ function NewBotDialog({ preset }: { preset?: BotPreset }) {
                            model={model}
                            effort={effort}
                            permission={permission}
-                           onAgent={(next, nextModel) => {
+                           onAgent={(next, nextModel, nextLabel) => {
                               setAgent(next);
                               setModel(nextModel);
+                              setModelLabel(nextLabel);
                               setEffort(undefined);
                            }}
                            onEffort={setEffort}
@@ -503,7 +505,7 @@ function AgentPicker({
    model?: string;
    effort?: string;
    permission: ChatPermissionMode;
-   onAgent: (agent: AgentId | undefined, model?: string) => void;
+   onAgent: (agent: AgentId | undefined, model?: string, label?: string) => void;
    onEffort: (effort: string | undefined) => void;
    onPermission: (permission: ChatPermissionMode) => void;
 }) {
@@ -568,7 +570,7 @@ function AgentPicker({
                      key={`${id}:${one.value}`}
                      type="button"
                      data-model={`${id}:${one.value}`}
-                     onClick={() => onAgent(id, one.value)}
+                     onClick={() => onAgent(id, one.value, one.label)}
                      className={cn(
                         'flex h-8 w-full items-center gap-2 rounded-md px-2 text-left hover:bg-card',
                         agent === id && (model ?? 'default') === one.value && 'bg-card shadow-sm'
