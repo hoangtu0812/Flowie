@@ -176,7 +176,7 @@ export async function pair(code: string): Promise<{ hostId?: string; problem?: s
       problem:
          outcome === 'refused'
             ? 'Mã này đã dùng hoặc đã hết hạn. Trên máy tính bấm Tạo mã mới rồi quét lại.'
-            : `Không tới được ${made.pairing.name}. Kiểm tra điện thoại cùng Wi-Fi với máy tính (hoặc bật Tailscale), và cho phép Flowie qua tường lửa của máy tính.`,
+            : `Không tới được ${made.pairing.name} (đã thử ${made.pairing.endpoints.map((one) => one.replace(/^wss?:\/\//, '')).join(', ')}). Kiểm tra điện thoại cùng Wi-Fi với máy tính (hoặc bật Tailscale), và cho phép Flowie qua tường lửa của máy tính.`,
    };
 }
 

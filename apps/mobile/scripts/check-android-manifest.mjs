@@ -1,0 +1,38 @@
+// Runs `expo prebuild --platform android --no-install` on a copy of the app in a temp folder (no spaces in
+// its path) and checks the main AndroidManifest.xml of the result: <application> must carry
+// android:usesCleartextTraffic="true", or a release APK cannot open the ws:// pairing connection.
+// Needs the app's dependencies installed (node_modules). Nothing is built and the app folder is not touched.
+// VI: Chạy `expo prebuild --platform android --no-install` trên bản sao của app trong thư mục tạm (đường dẫn không
+// VI: có dấu cách) rồi kiểm AndroidManifest.xml chính của kết quả: <application> phải có
+// VI: android:usesCleartextTraffic="true", nếu không APK release không mở được kết nối ghép đôi ws://.
+// VI: Cần đã cài dependency của app (node_modules). Không build gì và không đụng tới thư mục app.
+import { execFileSync } from 'node:child_process';
+import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const app = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
+const work = mkdtempSync(join(tmpdir(), 'flowie-manifest-'));
+try {
+   if (/\s/.test(work)) throw new Error(`The temp folder must have no spaces: ${work}`);
+   const copy = join(work, 'app');
+   cpSync(app, copy, {
+      recursive: true,
+      filter: (from) => !/(^|\/)(node_modules|android|ios|dist)$/.test(from),
+   });
+   symlinkSync(join(app, 'node_modules'), join(copy, 'node_modules'), 'dir');
+   execFileSync(
+      join(app, 'node_modules', '.bin', 'expo'),
+      ['prebuild', '--platform', 'android', '--no-install'],
+      { cwd: copy, stdio: 'inherit', env: { ...process.env, CI: '1' } }
+   );
+   const manifest = readFileSync(join(copy, 'android', 'app', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
+   const application = /<application\b[^>]*>/.exec(manifest)?.[0] ?? '';
+   if (!/android:usesCleartextTraffic="true"/.test(application)) {
+      throw new Error(`The main AndroidManifest.xml has no android:usesCleartextTraffic="true" on <application>:\n${application}`);
+   }
+   console.log('ok: the main AndroidManifest.xml allows cleartext traffic');
+} finally {
+   rmSync(work, { recursive: true, force: true });
+}

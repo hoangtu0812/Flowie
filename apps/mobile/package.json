@@ -8,6 +8,7 @@
       "android": "expo run:android",
       "typecheck": "node scripts/build-terminal-engine.mjs && tsc --noEmit",
       "bundle": "expo export --platform android --output-dir dist",
+      "check:manifest": "node scripts/check-android-manifest.mjs",
       "postinstall": "node scripts/build-terminal-engine.mjs"
    },
    "dependencies": {
