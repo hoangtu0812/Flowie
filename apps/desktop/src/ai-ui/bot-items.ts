@@ -1,7 +1,7 @@
-// What the Home column says about an open item of a bot, without the app (DTD-1738): what a Waiting item waits
-// for, as one short line for the list.
-// VI: Cột Home nói gì về một việc đang mở của bot, không cần app (DTD-1738): việc Waiting đang chờ gì, thành một
-// VI: dòng ngắn cho danh sách.
+// What the Home column shows about a bot's items and schedule, without the app (DTD-1738, DTD-1776): what a
+// Waiting item waits for, the item groups, a project's two letters and a next run written short.
+// VI: Cột Home hiện gì về các việc và lịch của bot, không cần app (DTD-1738, DTD-1776): việc Waiting đang chờ gì,
+// VI: các nhóm việc, hai chữ của dự án và lần chạy tới viết ngắn.
 
 // The first line of the item's note, markdown marks dropped and cut to `max` characters; empty when the bot
 // wrote no note. The full note stays in the item's detail.
@@ -14,4 +14,44 @@ export function waitingOn(note?: string, max = 60) {
          .map((text) => text.replace(/^[\s>#*-]+/, '').replace(/[*_`]/g, '').trim())
          .find(Boolean) ?? '';
    return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
+}
+
+type Item = { status: string; updatedAt: number; closedAt?: number };
+
+// The Home column's groups (DTD-1776): Needs you, the other open items in the daemon's order, and the closed
+// ones newest first by when they closed (an item closed before `closedAt` was kept falls back to its update).
+// VI: Các nhóm của cột Home (DTD-1776): Cần bạn, các việc đang mở khác theo thứ tự daemon, và việc đã đóng mới
+// VI: nhất trước theo lúc đóng (việc đóng trước khi có `closedAt` thì lấy lúc cập nhật).
+export function partitionBotItems<T extends Item>(items: T[]) {
+   const closedAt = (item: T) => item.closedAt ?? item.updatedAt;
+   return {
+      needsYou: items.filter(({ status }) => status === 'needs_you'),
+      open: items.filter(({ status }) => ['planned', 'working', 'waiting'].includes(status)),
+      closed: items.filter(({ status }) => status === 'done' || status === 'canceled').sort((a, b) => closedAt(b) - closedAt(a)),
+   };
+}
+
+// Two letters for a project's tile: the first letter of its first two words ("AI-Platform" → "AP"), or the
+// first two of a single word ("Flowie" → "FL"); "?" when the name has no letter or digit.
+// VI: Hai chữ cho ô dự án: chữ đầu của hai từ đầu ("AI-Platform" → "AP"), hoặc hai chữ đầu nếu chỉ một từ
+// VI: ("Flowie" → "FL"); "?" khi tên không có chữ hay số.
+export function projectMonogram(name: string) {
+   const words = name.match(/[\p{L}\p{N}]+/gu) ?? [];
+   const [first = '', second] = words;
+   const letters = second ? first.slice(0, 1) + second.slice(0, 1) : first.slice(0, 2);
+   return letters.toUpperCase() || '?';
+}
+
+// A next run as Orca writes it: "12 PM" or "3:30 PM" today, "Fri 8 AM" within the coming week, "Dec 20"
+// further out (or for a day already past); empty when there is no run.
+// VI: Lần chạy tới theo cách Orca ghi: "12 PM" hoặc "3:30 PM" trong ngày, "Fri 8 AM" trong tuần tới, "Dec 20"
+// VI: khi xa hơn (hoặc ngày đã qua); rỗng khi không có lần chạy.
+export function shortSchedule(at?: number, now = Date.now()) {
+   if (!at) return '';
+   const when = new Date(at);
+   const day = (time: number) => new Date(time).setHours(0, 0, 0, 0);
+   const days = Math.round((day(at) - day(now)) / 86_400_000);
+   if (days < 0 || days > 6) return when.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+   const time = when.toLocaleTimeString('en-US', { hour: 'numeric', ...(when.getMinutes() ? { minute: '2-digit' } : {}) });
+   return days === 0 ? time : `${when.toLocaleDateString('en-US', { weekday: 'short' })} ${time}`;
 }

@@ -1,5 +1,7 @@
-// What a Waiting item shows in the Home column list without the app (DTD-1738): the first line of its note, short.
-// VI: Việc Waiting hiện gì trong danh sách ở cột Home, không cần app (DTD-1738): dòng đầu của note, cho ngắn.
+// What the Home column shows without the app (DTD-1738, DTD-1776): a Waiting item's note, the item groups, a
+// project's two letters and a next run written short.
+// VI: Cột Home hiện gì mà không cần app (DTD-1738, DTD-1776): note của việc Waiting, các nhóm việc, hai chữ của dự
+// VI: án và lần chạy tới viết ngắn.
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -30,4 +32,42 @@ test('no note, or a note of blanks, says nothing; a long line is cut with an ell
    const cut = items.waitingOn('a'.repeat(100), 20);
    assert.equal(cut.length, 20);
    assert.ok(cut.endsWith('…'));
+});
+
+// The Home column's groups, a project's two letters and a next run written short (DTD-1776).
+// VI: Các nhóm của cột Home, hai chữ của dự án và lần chạy tới viết ngắn (DTD-1776).
+test('items split into Needs you, open in order, and closed newest first by when they closed', () => {
+   const item = (number, status, updatedAt, closedAt) => ({ number, status, updatedAt, closedAt });
+   const { needsYou, open, closed } = items.partitionBotItems([
+      item(1, 'done', 50, 10),
+      item(2, 'needs_you', 1),
+      item(3, 'waiting', 2),
+      item(4, 'canceled', 30),
+      item(5, 'planned', 3),
+      item(6, 'done', 5, 40),
+      item(7, 'working', 4),
+   ]);
+   assert.deepEqual(needsYou.map(({ number }) => number), [2]);
+   assert.deepEqual(open.map(({ number }) => number), [3, 5, 7]);
+   assert.deepEqual(closed.map(({ number }) => number), [6, 4, 1]);
+});
+
+test('a project tile takes the first letters of two words, or two letters of one word', () => {
+   assert.equal(items.projectMonogram('AI-Platform'), 'AP');
+   assert.equal(items.projectMonogram('acme-web'), 'AW');
+   assert.equal(items.projectMonogram('Flowie'), 'FL');
+   assert.equal(items.projectMonogram('  đội  vận hành '), 'ĐV');
+   assert.equal(items.projectMonogram('x'), 'X');
+   assert.equal(items.projectMonogram(' - '), '?');
+});
+
+test('a next run reads as the time today, the weekday this week, and the date further out', () => {
+   const now = new Date(2026, 11, 17, 9).getTime(); // Thursday. VI: Thứ năm.
+   assert.equal(items.shortSchedule(undefined, now), '');
+   assert.equal(items.shortSchedule(new Date(2026, 11, 17, 12).getTime(), now), '12 PM');
+   assert.equal(items.shortSchedule(new Date(2026, 11, 17, 15, 30).getTime(), now), '3:30 PM');
+   assert.equal(items.shortSchedule(new Date(2026, 11, 18, 8).getTime(), now), 'Fri 8 AM');
+   assert.equal(items.shortSchedule(new Date(2026, 11, 23, 8).getTime(), now), 'Wed 8 AM');
+   assert.equal(items.shortSchedule(new Date(2026, 11, 24, 8).getTime(), now), 'Dec 24');
+   assert.equal(items.shortSchedule(new Date(2026, 11, 16, 8).getTime(), now), 'Dec 16');
 });
