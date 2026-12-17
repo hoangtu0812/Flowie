@@ -34,6 +34,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Projects in the Flowie Desktop sidebar, and in the AI Workspace list of the Flowie sidebar, show the GitHub owner's picture when the project's `origin` is on GitHub, as Orca does. Other projects, and any project while offline, keep their usual icon. (#459)
+  VI: Dự án trong sidebar của Flowie Desktop, và trong danh sách AI Workspace ở sidebar Flowie, hiện ảnh của owner trên GitHub khi `origin` của dự án nằm trên GitHub, giống Orca. Dự án khác, và mọi dự án khi offline, vẫn giữ icon thường.
 - Flowie Desktop 0.32.1 shows, under a chat's message box as Orca does, the computer the agent works on and its worktree's folder, which opens when clicked. (#464)
   VI: Flowie Desktop 0.32.1 hiện, dưới ô nhập của chat như Orca, máy agent đang làm việc và thư mục worktree của nó, bấm vào thì mở thư mục.
 - Flowie Desktop 0.32.0 opens Activity as Orca does: the bell on the rail shows it in the sidebar column while the open worktree stays in view, and Workspaces brings the sidebar back. Mobile is now a page of its own, listing the phones paired with this computer (each can be removed) with a button to pair another, beside a phone drawn with this computer's worktrees. Bots can be found by name with the search beside "+". (#461)

@@ -9,6 +9,7 @@ import {
    SidebarMenuSubButton,
    SidebarMenuSubItem,
 } from '@/components/ui/sidebar';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { cn } from '@/lib/utils';
 import { FolderGit2, FolderPlus } from 'lucide-react';
 import { usePathname } from 'next/navigation';
@@ -81,7 +82,21 @@ export function NavDesktopWorkspaces({ openWorkspace }: { openWorkspace: () => v
    return tree.repositories.map((repository, index) => (
       <SidebarMenuItem key={`${repository.name}-${index}`}>
          <SidebarMenuButton onClick={openWorkspace} title={repository.name}>
-            <FolderGit2 />
+            {repository.owner ? (
+               // The owner's GitHub picture, like Orca; the folder icon while it loads or offline.
+               // VI: Ảnh GitHub của owner, giống Orca; icon thư mục khi đang tải hoặc offline.
+               <Avatar className="size-4 rounded-sm">
+                  <AvatarImage
+                     src={`https://avatars.githubusercontent.com/${repository.owner}?s=64`}
+                     alt=""
+                  />
+                  <AvatarFallback className="bg-transparent">
+                     <FolderGit2 className="size-4" />
+                  </AvatarFallback>
+               </Avatar>
+            ) : (
+               <FolderGit2 />
+            )}
             <span>{repository.name}</span>
          </SidebarMenuButton>
          <SidebarMenuSub className="mr-0 pr-0">

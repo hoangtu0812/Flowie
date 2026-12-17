@@ -300,8 +300,9 @@ export async function workspaceTree() {
    };
    return {
       shown: paneOpen ? shownId : undefined,
-      repositories: listings.map(({ repo, worktrees }) => ({
+      repositories: listings.map(({ repo, worktrees, githubOwner }) => ({
          name: repo.displayName,
+         owner: githubOwner,
          workspaces: worktrees.map((worktree) => ({
             id: idOf(worktree.id),
             title: worktree.displayName || worktree.name,

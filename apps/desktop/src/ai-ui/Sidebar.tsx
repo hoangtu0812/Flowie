@@ -323,14 +323,17 @@ function Project({
    worktrees,
    hiddenCount,
    error,
+   githubOwner,
 }: {
    repo: Repo;
    worktrees: Worktree[];
    hiddenCount: number;
    error?: string;
+   githubOwner?: string;
 }) {
    const say = useSay();
    const [menu, setMenu] = useState(false);
+   const [avatarFailed, setAvatarFailed] = useState(false);
    const children = (parent: string) => worktrees.filter((one) => parentOf(one) === parent);
    const listing = useApp((state) => state.listing);
    const label = (one: Worktree) => (one.displayName || one.name).toLowerCase();
@@ -352,7 +355,16 @@ function Project({
    return (
       <div className="mt-1">
          <div className="group/project flex h-[30px] items-center gap-2 px-2.5 text-[13.5px] font-semibold">
-            {repo.kind === 'git' ? (
+            {githubOwner && !avatarFailed ? (
+               // The owner's GitHub picture, as Orca shows it; the globe again when offline.
+               // VI: Ảnh GitHub của owner, như Orca hiện; quay lại quả địa cầu khi offline.
+               <img
+                  src={`https://avatars.githubusercontent.com/${githubOwner}?s=64`}
+                  alt=""
+                  className="size-[15px] rounded-[3px]"
+                  onError={() => setAvatarFailed(true)}
+               />
+            ) : repo.kind === 'git' ? (
                <Globe className="size-[15px]" style={{ color: repo.badgeColor }} />
             ) : (
                <FolderOpen className="size-[15px]" style={{ color: repo.badgeColor }} />
