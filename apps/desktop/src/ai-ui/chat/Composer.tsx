@@ -43,8 +43,10 @@ export const MODES: Record<
    bypassPermissions: {
       icon: Shield,
       label: 'Full access',
-      vi: 'Không bao giờ hỏi',
-      en: 'Never asks',
+      // Spells out the risk, since a task's text can steer an agent that never asks.
+      // VI: Nói rõ rủi ro, vì nội dung task có thể điều khiển một agent không bao giờ hỏi.
+      vi: 'Không bao giờ hỏi: agent tự chạy mọi lệnh và sửa mọi file, kể cả khi nội dung task bảo làm vậy. Chỉ dùng với task bạn tin',
+      en: 'Never asks: the agent runs any command and changes any file, even when a task’s text tells it to. Use only for tasks you trust',
       tone: 'text-amber-500',
    },
    plan: {
