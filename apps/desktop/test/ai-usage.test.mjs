@@ -153,6 +153,13 @@ before(async () => {
          await chmod(join(bin, name), 0o755);
       }
    }
+   // On macOS Flowie also reads the Keychain; a stand-in `security` that finds nothing keeps these tests from
+   // reading the real sign-in of whoever runs them. VI: Trên macOS Flowie còn đọc Keychain; `security` giả không tìm thấy
+   // VI: gì để các test này không đọc đăng nhập thật của người chạy chúng.
+   if (process.platform !== 'win32') {
+      await writeFile(join(bin, 'security'), '#!/bin/sh\nexit 44\n');
+      await chmod(join(bin, 'security'), 0o755);
+   }
    const origin = join(home, 'origin');
    await mkdir(origin);
    git(origin, 'init', '-q', '-b', 'main');
