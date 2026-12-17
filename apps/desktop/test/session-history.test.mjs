@@ -17,10 +17,9 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { createRequire } from 'node:module';
-import { connect as pipeConnect } from 'node:net';
 import { stopDaemon } from './stop-daemon.mjs';
 import { freePort } from './free-port.mjs';
-import { appKeyOf } from './app-key.mjs';
+import { callDaemon, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 let PORT;
@@ -31,14 +30,6 @@ const server = createServer((_request, response) => {
 });
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
 let FLOWIE, home, profile, bin, folder, app, pane, running;
-
-async function until(what, read) {
-   for (let turn = 0; turn < 200; turn += 1) {
-      if (await read()) return;
-      await new Promise((resolve) => setTimeout(resolve, 100));
-   }
-   throw new Error(`not seen: ${what}`);
-}
 
 async function launch() {
    app = await _electron.launch({
@@ -169,26 +160,7 @@ after(async () => {
 
 // Calls the daemon as the app does, to turn mobile on and make pairing codes.
 // VI: Gọi daemon như app, để bật mobile và tạo mã ghép đôi.
-async function daemonCall(method, ...args) {
-   const { pipe } = JSON.parse(await readFile(join(profile, 'daemon.json'), 'utf8'));
-   const token = await appKeyOf(app);
-   return new Promise((resolve, reject) => {
-      const socket = pipeConnect(pipe);
-      let rest = '';
-      socket.setEncoding('utf8');
-      socket.on('connect', () => socket.write(`${JSON.stringify({ type: 'hello', token, role: 'app' })}\n`));
-      socket.on('data', (chunk) => {
-         rest += chunk;
-         for (let end; (end = rest.indexOf('\n')) >= 0; ) {
-            const message = JSON.parse(rest.slice(0, end));
-            rest = rest.slice(end + 1);
-            if (message.type === 'welcome') socket.write(`${JSON.stringify({ type: 'call', id: 1, method, args })}\n`);
-            else if (message.type === 'result') (socket.destroy(), resolve(message.value));
-            else if (message.type === 'error') (socket.destroy(), reject(new Error(message.error.message)));
-         }
-      });
-   });
-}
+const daemonCall = (method, ...args) => callDaemon(profile, app, method, ...args);
 
 
 const botHome = () => join(home, 'bots', 'nunu');

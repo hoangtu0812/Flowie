@@ -23,6 +23,7 @@ node_modules/
 /build
 dist/
 apps/desktop/release/
+apps/desktop/test-evidence/
 /desktop-releases/*
 !/desktop-releases/.gitkeep
 

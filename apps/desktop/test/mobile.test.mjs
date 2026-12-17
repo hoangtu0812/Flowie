@@ -19,10 +19,9 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { createRequire } from 'node:module';
-import { connect as pipeConnect } from 'node:net';
 import { stopDaemon } from './stop-daemon.mjs';
 import { freePort } from './free-port.mjs';
-import { appKeyOf } from './app-key.mjs';
+import { callDaemon, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 let PORT;
@@ -33,14 +32,6 @@ const server = createServer((_request, response) => {
 });
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
 let FLOWIE, home, profile, bin, folder, app, pane, running;
-
-async function until(what, read) {
-   for (let turn = 0; turn < 200; turn += 1) {
-      if (await read()) return;
-      await new Promise((resolve) => setTimeout(resolve, 100));
-   }
-   throw new Error(`not seen: ${what}`);
-}
 
 async function launch() {
    app = await _electron.launch({
@@ -161,26 +152,7 @@ const WebSocket = require('ws');
 
 // Calls the daemon as the app does, to turn mobile on and make pairing codes.
 // VI: Gọi daemon như app, để bật mobile và tạo mã ghép đôi.
-async function daemonCall(method, ...args) {
-   const { pipe } = JSON.parse(await readFile(join(profile, 'daemon.json'), 'utf8'));
-   const token = await appKeyOf(app);
-   return new Promise((resolve, reject) => {
-      const socket = pipeConnect(pipe);
-      let rest = '';
-      socket.setEncoding('utf8');
-      socket.on('connect', () => socket.write(`${JSON.stringify({ type: 'hello', token, role: 'app' })}\n`));
-      socket.on('data', (chunk) => {
-         rest += chunk;
-         for (let end; (end = rest.indexOf('\n')) >= 0; ) {
-            const message = JSON.parse(rest.slice(0, end));
-            rest = rest.slice(end + 1);
-            if (message.type === 'welcome') socket.write(`${JSON.stringify({ type: 'call', id: 1, method, args })}\n`);
-            else if (message.type === 'result') (socket.destroy(), resolve(message.value));
-            else if (message.type === 'error') (socket.destroy(), reject(new Error(message.error.message)));
-         }
-      });
-   });
-}
+const daemonCall = (method, ...args) => callDaemon(profile, app, method, ...args);
 
 // A phone: its own keys, the handshake, sealed calls and the events it hears.
 // VI: Một điện thoại: khoá riêng, bắt tay, lời gọi đã niêm và các sự kiện nó nghe.
@@ -359,7 +331,11 @@ test('revoking the phone cuts it off, and the audit log keeps calls but not what
    assert.equal(await live.closed, 4001);
    const after = await phone(offer, paired.keys, { ticket: '' });
    assert.equal(after.refused, 4000);
-   const log = await readFile(join(profile, 'mobile-audit.log'), 'utf8');
+   const audit = () => readFile(join(profile, 'mobile-audit.log'), 'utf8').catch(() => '');
+   // The audit line may land after the call returns, so wait for the last one before reading.
+   // VI: Dòng audit có thể được ghi sau khi lệnh gọi trả về, nên chờ dòng cuối rồi mới đọc.
+   await until('the audit log', async () => /"method":"pty.write".*"24 chars"/.test(await audit()));
+   const log = await audit();
    assert.match(log, /"event":"paired"/);
    assert.match(log, /"method":"pty.write".*"24 chars"/);
    assert.doesNotMatch(log, /typed-on-the-phone/);
@@ -386,7 +362,7 @@ test('an expired ticket is refused, and turning mobile off closes the port', asy
       )
    );
    assert.ok(codes.includes(4003), JSON.stringify(codes));
-   assert.match(await readFile(join(profile, 'mobile-audit.log'), 'utf8'), /"event":"throttled"/);
+   await until('the throttled line', async () => /"event":"throttled"/.test(await readFile(join(profile, 'mobile-audit.log'), 'utf8').catch(() => '')));
    await daemonCall('mobile.enable', false);
    const shut = await new Promise((resolve) => {
       const socket = new WebSocket(`ws://127.0.0.1:${PORT}`);
