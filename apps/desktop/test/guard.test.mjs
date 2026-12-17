@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -113,12 +113,23 @@ before(async () => {
 });
 
 after(async () => {
-   await app.close().catch(() => {});
+   // A busy machine can keep the last close waiting; then the process tree is ended.
+   // VI: Máy bận có thể làm lần đóng cuối phải chờ; khi đó cả cây tiến trình bị tắt.
+   const pid = app.process().pid;
+   const closed = await Promise.race([
+      app.close().then(() => true, () => true),
+      new Promise((resolve) => setTimeout(() => resolve(false), 15_000)),
+   ]);
+   if (!closed && process.platform === 'win32') {
+      try {
+         execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
+      } catch {}
+   } else if (!closed) app.process().kill('SIGKILL');
    for (const server of [outside, flowie]) {
       server.closeAllConnections();
       server.close();
    }
-   await rm(profile, { recursive: true, force: true });
+   await rm(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }).catch(() => {});
 });
 
 test('links that leave Flowie open in the system browser', async () => {

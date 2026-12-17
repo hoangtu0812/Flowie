@@ -143,6 +143,8 @@ export type AgentStatus = {
    // VI: Terminal và phiên agent nó đang chạy, do daemon cho biết (terminal-agents.ts).
    ptyId?: string;
    sessionId?: string;
+   // When the step running now started (ChatFeeds). VI: Lúc bước đang chạy bắt đầu (ChatFeeds).
+   since?: number;
    stateStartedAt: number;
    updatedAt: number;
 };
@@ -291,7 +293,9 @@ export type ChatStatus = 'idle' | 'starting' | 'working' | 'waiting' | 'failed';
 export type ChatRecord =
    | { kind: 'user'; id: string; text: string; at: number; attachments?: ChatAttachment[] }
    | { kind: 'text'; id: string; text: string; parent?: string; done?: boolean }
-   | { kind: 'thinking'; id: string; text: string; parent?: string; done?: boolean }
+   // A step's start and end, stamped by the chat (chat.ts), for "Thought for 2s" and a command's time.
+   // VI: Lúc bắt đầu và kết thúc của một bước, do chat ghi (chat.ts), cho "Thought for 2s" và thời gian chạy lệnh.
+   | { kind: 'thinking'; id: string; text: string; parent?: string; done?: boolean; startedAt?: number; endedAt?: number }
    | {
         kind: 'tool';
         id: string;
@@ -301,6 +305,8 @@ export type ChatRecord =
         result?: string;
         isError?: boolean;
         done?: boolean;
+        startedAt?: number;
+        endedAt?: number;
      }
    | {
         kind: 'approval';

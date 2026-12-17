@@ -23,6 +23,7 @@ import { useState } from 'react';
 import type { ChatRecord } from '../../ai/types';
 import { diffCounts } from '../../ai/diff';
 import { cn } from '../ui';
+import { took } from './activity';
 
 type Tool = Extract<ChatRecord, { kind: 'tool' }>;
 type Input = Record<string, unknown>;
@@ -76,7 +77,9 @@ export function describeTool(name: string, input: Input, root?: string): ToolSum
          return { icon: FilePlus, verb: 'Wrote', target: file, added: lines(input.content) };
       case 'NotebookEdit':
          return { icon: FilePen, verb: 'Edited', target: file };
+      // Claude Code runs commands with PowerShell on Windows. VI: Claude Code chạy lệnh bằng PowerShell trên Windows.
       case 'Bash':
+      case 'PowerShell':
          return { icon: SquareTerminal, verb: 'Ran', target: str(input.command), mono: true };
       case 'Grep':
          return { icon: Search, verb: 'Searched', target: str(input.pattern), mono: true };
@@ -249,7 +252,7 @@ export function ToolDetail({ name, input, root }: { name: string; input: Input; 
 // not "Wrote notes.md" before anything was written.
 // VI: Tool đang chạy, hoặc đang chờ người dùng trả lời, được ghi ở thì hiện tại: "Writing notes.md", chứ không
 // VI: phải "Wrote notes.md" khi chưa ghi gì.
-const DOING: Record<string, string> = {
+export const DOING: Record<string, string> = {
    Read: 'Reading',
    Edited: 'Editing',
    Wrote: 'Writing',
@@ -299,6 +302,12 @@ export function ToolRow({ tool, root }: { tool: Tool; root?: string }) {
             )}
             {!!added && <span className="shrink-0 text-added">+{added}</span>}
             {!!removed && <span className="shrink-0 text-removed">−{removed}</span>}
+            {/* How long it ran, or has run so far. VI: Đã chạy bao lâu, hoặc tới giờ đã chạy bao lâu. */}
+            {!!tool.startedAt && (
+               <span className="ml-auto shrink-0 pl-2 text-2xs text-muted-foreground tabular-nums" data-took>
+                  {took((tool.endedAt ?? Date.now()) - tool.startedAt)}
+               </span>
+            )}
             {open ? (
                <ChevronDown className="size-3.5 shrink-0" />
             ) : (

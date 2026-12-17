@@ -23,6 +23,9 @@ import {
    ShieldX,
    X,
    Sparkles,
+   Check,
+   Copy,
+   Send,
 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { AgentState, ChatRecord, ChatState, Tab } from '../../ai/types';
@@ -37,7 +40,6 @@ import {
    nameChatTab,
    openChat,
    selectWorktree,
-   setAgentStatus,
    setChatView,
    showProblem,
    useApp,
@@ -45,7 +47,8 @@ import {
    useSay,
    worktreeById,
 } from '../store';
-import { AgentLogo, Button, cn, IconButton, MenuItem, Popover } from '../ui';
+import { AgentLogo, Button, cn, IconButton, MenuItem, Popover, StatusGlyph, useTicking } from '../ui';
+import { useShallow } from 'zustand/react/shallow';
 import { ApprovalCard } from './Approval';
 import { AttachmentChip } from './Attachment';
 import { Composer } from './Composer';
@@ -74,11 +77,8 @@ export function chatTitle(text: string) {
    return `${(space > 20 ? cut.slice(0, space) : cut).replace(/[\s,.;:-]+$/, '')}…`;
 }
 
-// "4s", "1m 12s", as Orca writes how long a turn took. VI: "4s", "1m 12s", như Orca ghi thời gian một lượt.
-export function took(ms: number) {
-   const seconds = Math.max(0, Math.round(ms / 1000));
-   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-}
+export { took } from './activity';
+import { groupWork, stepsSummary, took, type WorkItem } from './activity';
 
 // Records grouped into turns: a message from the person, what the agent did, and how the turn ended.
 // VI: Bản ghi gom thành lượt: tin nhắn của người dùng, những gì agent làm, và lượt kết thúc ra sao.
@@ -110,7 +110,7 @@ type Ended = Extract<ChatRecord, { kind: 'turn' }>;
 // VI: Trạng thái chat dưới dạng trạng thái agent, kèm một dòng cho hộp Activity: đang hỏi gì, lượt cuối kết
 // VI: thúc ra sao, hoặc vì sao lỗi. Thẻ xin quyền đang chờ tính là blocked kể cả khi lượt đã xong, như thẻ
 // VI: kế hoạch của Codex. Lượt bị Stop là done, không phải failed.
-function statusOf(
+export function statusOf(
    state: ChatState,
    records: ChatRecord[],
    approval: Approval | undefined,
@@ -171,11 +171,13 @@ export function ChatPane({ tab, visible }: { tab: Tab; visible: boolean }) {
 
    // The first request from Create worktree or the launch card goes once the chat is open.
    // VI: Yêu cầu đầu tiên từ Create worktree hay launch card được gửi khi chat đã mở.
+   // Only once the chat is opened, so its first words are never written over by the opening.
+   // VI: Chỉ khi chat đã mở, để lời đầu tiên không bị lần mở ghi đè.
    useEffect(() => {
-      if (!chat || !pending?.command) return;
+      if (!chat || chat.partial || !pending?.command) return;
       clearPendingStartup(tab.id);
       api.chat.send(chatId, pending.command).catch(showProblem);
-   }, [!!chat, pending?.command]);
+   }, [!!chat && !chat.partial, pending?.command]);
 
    const records = chat?.records;
    const state = chat?.state;
@@ -185,7 +187,6 @@ export function ChatPane({ tab, visible }: { tab: Tab; visible: boolean }) {
       .reverse()
       .find((record) => record.kind === 'approval' && record.state === 'pending') as
       Extract<ChatRecord, { kind: 'approval' }> | undefined;
-   const firstAsk = records?.find((record) => record.kind === 'user');
    const agent = state?.agent ?? tab.launchAgent ?? 'claude';
    const name = AGENT_NAMES[agent];
 
@@ -193,21 +194,8 @@ export function ChatPane({ tab, visible }: { tab: Tab; visible: boolean }) {
       if (state) nameChatTab(tab, state.agent);
    }, [state?.agent]);
 
-   // The tab and the sidebar show this chat's state as any agent's. VI: Tab và sidebar hiện trạng thái chat.
-   useEffect(() => {
-      if (!state) return;
-      const now = Date.now();
-      setAgentStatus({
-         paneKey: `${tab.id}:main`,
-         tabId: tab.id,
-         worktreeId: tab.worktreeId,
-         agent,
-         ...statusOf(state, records ?? [], approval, turns.at(-1)?.end, root),
-         title: firstAsk?.kind === 'user' ? chatTitle(firstAsk.text) : '',
-         stateStartedAt: state.turnStartedAt ?? now,
-         updatedAt: now,
-      });
-   }, [state?.status, state?.agent, records?.length, approval?.id]);
+   // The chat's state reaches the tab and the sidebar through ChatFeeds, for every chat tab.
+   // VI: Trạng thái của chat tới tab và sidebar qua ChatFeeds, cho mọi tab chat.
 
    // Follows the newest words unless the person has scrolled up. VI: Theo chữ mới nhất trừ khi người dùng cuộn lên.
    useLayoutEffect(() => {
@@ -323,7 +311,10 @@ export function ChatPane({ tab, visible }: { tab: Tab; visible: boolean }) {
                   agentName={name}
                />
             ) : (
-               <Composer chatId={chatId} state={state} tab={tab} />
+               <>
+                  <RunningWorkers records={records ?? []} />
+                  <Composer chatId={chatId} state={state} tab={tab} />
+               </>
             ))}
       </div>
    );
@@ -372,6 +363,12 @@ function TurnView({
                )}
             </div>
          )}
+         {live && (
+            <div className="flex items-center gap-2 text-[13px] text-muted-foreground" data-working-for>
+               <span className="size-[10px] animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />
+               Working for {took(Date.now() - (startedAt ?? Date.now()))}
+            </div>
+         )}
          {!!cards.length && <Work records={cards} root={root} />}
          {end && !!folded.length && (
             <button
@@ -388,12 +385,7 @@ function TurnView({
          {end?.isError && end.error && (
             <div className="text-[13px] text-muted-foreground">{end.error}</div>
          )}
-         {live && (
-            <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
-               <span className="size-[10px] animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />
-               Working for {took(Date.now() - (startedAt ?? Date.now()))}
-            </div>
-         )}
+         {end && !end.isError && <TurnActions turn={turn} />}
       </>
    );
 }
@@ -401,12 +393,116 @@ function TurnView({
 function Work({ records, root }: { records: ChatRecord[]; root?: string }) {
    return (
       <>
-         {records.map((record) => (
-            <Nested key={record.id} nested={'parent' in record && !!record.parent}>
-               <Item record={record} root={root} />
-            </Nested>
+         {groupWork(records).map((item) => (
+            <WorkPiece key={item.kind === 'one' ? item.record.id : `${item.kind}:${item.records[0].id}`} item={item} root={root} />
          ))}
       </>
+   );
+}
+
+function OneRecord({ record, root }: { record: ChatRecord; root?: string }) {
+   return (
+      <Nested nested={'parent' in record && !!record.parent}>
+         <Item record={record} root={root} />
+      </Nested>
+   );
+}
+
+// Orca's folded runs: "Running 2 commands <the one now>" / "Ran 4 commands · 1 failed", and "3 updates".
+// A run with a step still going stays open, so what runs is always in view.
+// VI: Các chuỗi gấp của Orca: "Running 2 commands <lệnh hiện tại>" / "Ran 4 commands · 1 failed", và "3 updates". Chuỗi còn
+// VI: bước đang chạy thì để mở, để luôn thấy việc đang chạy.
+function WorkPiece({ item, root }: { item: WorkItem; root?: string }) {
+   const [open, setOpen] = useState<boolean | undefined>();
+   if (item.kind === 'one') return <OneRecord record={item.record} root={root} />;
+   if (item.kind === 'steps') {
+      const { label, failed, running } = stepsSummary(item.records);
+      const shown = open ?? false;
+      const now = running && running.input ? describeTool(running.name, running.input, root) : undefined;
+      return (
+         <div className={cn('flex flex-col gap-1.5', shown && 'rounded-lg border border-border px-2.5 py-2')} data-steps>
+            <button
+               type="button"
+               onClick={() => setOpen(!shown)}
+               className="flex min-w-0 items-center gap-2 text-left text-[13.5px] text-muted-foreground"
+            >
+               {running ? (
+                  <span className="inline-flex size-[15px] shrink-0 items-center justify-center">
+                     <span className="size-[10px] animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />
+                  </span>
+               ) : (
+                  <SquareTerminal className={cn('size-[15px] shrink-0', failed && 'text-destructive')} />
+               )}
+               <span className={cn('shrink-0', running && 'text-foreground')}>{label}</span>
+               {!!failed && <span className="shrink-0 text-destructive">· {failed} failed</span>}
+               {!running && !failed && <Check className="size-3.5 shrink-0 text-agent-done" />}
+               {now?.target && <b className="min-w-0 truncate font-mono text-[12.5px] font-normal text-foreground">{now.target}</b>}
+               {running?.startedAt && (
+                  <span className="ml-auto shrink-0 pl-2 text-2xs tabular-nums">{took(Date.now() - running.startedAt)}</span>
+               )}
+               {shown ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" />}
+            </button>
+            {shown && (
+               <div className="flex flex-col gap-1.5 border-l border-border pl-3">
+                  {item.records.map((record) => (
+                     <OneRecord key={record.id} record={record} root={root} />
+                  ))}
+               </div>
+            )}
+         </div>
+      );
+   }
+   const shown = open ?? false;
+   const last = item.records[item.records.length - 1];
+   const lastText = last.kind === 'orchestration' ? `${last.event === 'started' ? 'Started' : last.event === 'task' ? 'Task for' : 'Update from'} ${last.worker}` : last.kind === 'bot' ? last.text : '';
+   return (
+      <div className={cn('flex flex-col gap-1.5', shown && 'rounded-lg border border-border px-2.5 py-2')} data-updates>
+         <button
+            type="button"
+            onClick={() => setOpen(!shown)}
+            className="flex min-w-0 items-center gap-2 text-left text-[13.5px] text-muted-foreground"
+         >
+            <Send className="size-[15px] shrink-0" />
+            <b className="shrink-0 font-medium text-foreground">{item.records.length} updates</b>
+            <span className="min-w-0 truncate">{lastText}</span>
+            {shown ? <ChevronDown className="ml-auto size-3.5 shrink-0" /> : <ChevronRight className="ml-auto size-3.5 shrink-0" />}
+         </button>
+         {shown && (
+            <div className="flex flex-col gap-1.5 border-l border-border pl-3">
+               {item.records.map((record) => (
+                  <OneRecord key={record.id} record={record} root={root} />
+               ))}
+            </div>
+         )}
+      </div>
+   );
+}
+
+// Under a finished answer, as in Orca: Copy and when it was said. VI: Dưới câu trả lời đã xong, như Orca: Copy và giờ nói.
+function TurnActions({ turn }: { turn: Turn }) {
+   const [copied, setCopied] = useState(false);
+   const answer = turn.work
+      .filter((record) => record.kind === 'text' && !record.parent)
+      .map((record) => (record.kind === 'text' ? record.text : ''))
+      .join('\n\n');
+   if (!answer || !turn.end) return null;
+   return (
+      <div className="-mt-1.5 flex items-center gap-1 text-2xs text-muted-foreground" data-turn-actions>
+         <button
+            type="button"
+            title={copied ? 'Copied' : 'Copy'}
+            aria-label="Copy"
+            onClick={() => {
+               void navigator.clipboard.writeText(answer);
+               setCopied(true);
+               setTimeout(() => setCopied(false), 1500);
+            }}
+            className="inline-flex size-6 items-center justify-center rounded-md hover:bg-foreground/6"
+         >
+            {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+         </button>
+         <span>{new Date(turn.end.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
+      </div>
    );
 }
 
@@ -428,7 +524,7 @@ function Item({ record, root }: { record: ChatRecord; root?: string }) {
                   className="flex items-center gap-1.5"
                >
                   <Brain className="size-[15px]" />
-                  Thinking
+                  {record.done && record.startedAt ? `Thought for ${took((record.endedAt ?? record.startedAt) - record.startedAt)}` : 'Thinking'}
                   {open ? (
                      <ChevronDown className="size-3.5" />
                   ) : (
@@ -555,8 +651,98 @@ function OrchestrationCard({ record }: { record: Extract<ChatRecord, { kind: 'or
                {open ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
             </button>
          </div>
+         {record.event === 'started' && record.chatId && <WorkerNow chatId={record.chatId} />}
          {open && (
             <div className="text-[13.5px] whitespace-pre-wrap select-text">{record.text}</div>
+         )}
+      </div>
+   );
+}
+
+// A worker's chat tab and its latest state, by the worker's chat. VI: Tab chat của worker và trạng thái mới nhất, theo chat của worker.
+function useWorker(chatId: string) {
+   const tab = useApp((state) => Object.values(state.tabsByWorktree).flat().find((one) => one.chatId === chatId));
+   const status = useApp((state) => (tab ? state.agentStatus[`${tab.id}:main`] : undefined));
+   return { tab, status };
+}
+
+const openTab = (tab: Tab) => {
+   selectWorktree(tab.worktreeId);
+   activateTab(tab.worktreeId, tab.groupId, tab.id);
+};
+
+// What a started worker is doing now, live, under its card. VI: Worker đã mở đang làm gì, trực tiếp, dưới thẻ của nó.
+function WorkerNow({ chatId }: { chatId: string }) {
+   const { status } = useWorker(chatId);
+   const working = status?.state === 'working';
+   useTicking(working);
+   if (!status) return null;
+   const now = Date.now();
+   const word =
+      status.state === 'working'
+         ? 'Working'
+         : status.state === 'blocked'
+           ? 'Waiting for you'
+           : status.state === 'failed'
+             ? 'Failed'
+             : status.state === 'done'
+               ? 'Done'
+               : 'Idle';
+   return (
+      <div className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-muted-foreground" data-worker-now={status.state}>
+         <StatusGlyph state={status.state} />
+         <span className={cn('shrink-0', status.state === 'blocked' && 'text-agent-question', status.state === 'failed' && 'text-destructive')}>{word}</span>
+         {working && <span className="shrink-0 tabular-nums">{took(now - status.stateStartedAt)}</span>}
+         {status.detail && <span className="min-w-0 truncate font-mono text-[12px]">· {status.detail}</span>}
+         {working && !!status.since && <span className="shrink-0 tabular-nums">{took(now - status.since)}</span>}
+      </div>
+   );
+}
+
+// Orca's "N running" above the box: the workers this chat started that are still at it, each with what
+// it is doing now; one opens its chat. VI: "N running" của Orca phía trên ô nhập: các worker chat này đã mở và vẫn đang làm,
+// VI: mỗi worker kèm việc đang làm; bấm một worker để mở chat của nó.
+function RunningWorkers({ records }: { records: ChatRecord[] }) {
+   const ids = [...new Set(records.flatMap((record) => (record.kind === 'orchestration' && record.event === 'started' && record.chatId ? [record.chatId] : [])))];
+   const tabs = useApp(useShallow((state) => Object.values(state.tabsByWorktree).flat().filter((tab) => tab.chatId && ids.includes(tab.chatId))));
+   const statuses = useApp((state) => state.agentStatus);
+   const [open, setOpen] = useState(false);
+   const rows = tabs
+      .map((tab) => ({ tab, status: statuses[`${tab.id}:main`] }))
+      .filter(({ status }) => status && (status.state === 'working' || status.state === 'blocked'));
+   useTicking(open && rows.length > 0);
+   if (!rows.length) return null;
+   const now = Date.now();
+   return (
+      <div className="relative flex justify-center pb-1.5" data-running-workers>
+         <button
+            type="button"
+            onClick={() => setOpen(!open)}
+            className="inline-flex h-7 items-center gap-2 rounded-full border border-border bg-background px-3 text-[12.5px] shadow-sm hover:bg-foreground/4"
+         >
+            <span className="size-[9px] animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />
+            {rows.length} running
+            {open ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}
+         </button>
+         {open && (
+            <div className="absolute bottom-9 z-20 flex w-[420px] max-w-[90%] flex-col gap-0.5 rounded-xl border border-border bg-card p-1.5 shadow-floating">
+               {rows.map(({ tab, status }) => (
+                  <button
+                     key={tab.id}
+                     type="button"
+                     onClick={() => (setOpen(false), openTab(tab))}
+                     className="flex min-w-0 flex-col gap-0.5 rounded-lg px-2.5 py-1.5 text-left hover:bg-foreground/6"
+                  >
+                     <span className="flex min-w-0 items-center gap-2 text-[13px]">
+                        <StatusGlyph state={status!.state} />
+                        <AgentLogo agent={status!.agent ?? tab.launchAgent} />
+                        <b className="min-w-0 flex-1 truncate font-medium">{tab.customLabel || tab.label}</b>
+                        <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">{took(now - status!.stateStartedAt)}</span>
+                     </span>
+                     {status!.detail && <span className="truncate pl-[34px] font-mono text-[11.5px] text-muted-foreground">{status!.detail}</span>}
+                  </button>
+               ))}
+            </div>
          )}
       </div>
    );

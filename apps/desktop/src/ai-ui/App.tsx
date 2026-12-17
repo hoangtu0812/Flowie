@@ -43,6 +43,7 @@ import {
 import { AgentLogo, Button, cn, Dialog, IconButton, MenuItem, MenuLabel, StatusGlyph } from './ui';
 import { Workbench } from './Workbench';
 import { Rail, TitleBar } from './Chrome';
+import { ChatFeeds } from './chat/ChatFeeds';
 
 export function App() {
    const sidebarOpen = useApp((state) => state.sidebarOpen);
@@ -103,6 +104,7 @@ export function App() {
          <RemoveWorktree />
          <MobileDialog />
          <NewBotFlow />
+         <ChatFeeds />
          <Problem />
       </div>
    );

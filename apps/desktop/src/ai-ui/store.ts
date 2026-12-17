@@ -594,7 +594,9 @@ export function openContentTab(
 
 // Open chats as the main process reports them: their state and their records in order.
 // VI: Các chat đang mở theo báo cáo của tiến trình chính: trạng thái và bản ghi theo thứ tự.
-export type ChatView = { state: ChatState; records: ChatRecord[] };
+// `partial`: known only from the daemon's events since this window started, not opened yet.
+// VI: `partial`: chỉ biết qua sự kiện của daemon từ khi cửa sổ này mở, chưa được mở.
+export type ChatView = { state: ChatState; records: ChatRecord[]; partial?: boolean };
 export const useChats = create<Record<string, ChatView>>(() => ({}));
 
 export async function openChat(chatId: string, worktreeId: string, agent?: AgentId) {
@@ -633,8 +635,10 @@ export function renameTab(tab: Tab, label: string) {
 
 // A record replaces the one with its id, or comes last. VI: Bản ghi thay bản cùng id, hoặc thêm vào cuối.
 export function listenToChats() {
+   // A chat not opened here is still followed from what the daemon says, with the records from then on.
+   // VI: Chat chưa mở ở đây vẫn được theo dõi từ những gì daemon báo, với các bản ghi từ lúc đó trở đi.
    api.chat.onState((chatId, state) =>
-      useChats.setState((chats) => (chats[chatId] ? { [chatId]: { ...chats[chatId], state } } : {}))
+      useChats.setState((chats) => ({ [chatId]: chats[chatId] ? { ...chats[chatId], state } : { records: [], state, partial: true } }))
    );
    api.chat.onRecord((chatId, record) =>
       useChats.setState((chats) => {
