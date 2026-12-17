@@ -826,8 +826,9 @@ export function runDaemon(home: string) {
    void app.whenReady().then(() => {
       // safeStorage works once the app is ready. VI: safeStorage dùng được khi app đã sẵn sàng.
       mobile = startMobile();
-      // Windows names the notifications after the app's id. VI: Windows đặt tên thông báo theo id của app.
-      app.setAppUserModelId('io.flowie.desktop');
+      // Windows names the notifications after the app's id, the same as APP_ID in src/main.ts.
+      // VI: Windows đặt tên thông báo theo id của app, giống APP_ID trong src/main.ts.
+      app.setAppUserModelId(app.isPackaged ? 'io.flowie.desktop' : 'io.flowie.desktop.dev');
       notices.needs(needs());
       if (!windows) rmSync(pipe, { force: true });
       server.listen(pipe, () => {

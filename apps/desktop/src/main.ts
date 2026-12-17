@@ -27,7 +27,7 @@ import {
    opensOutside,
 } from './addresses';
 import { openFindBar } from './find';
-import { cancelRestart, versionItems, watchUpdates } from './updates';
+import { cancelRestart, checkNow, versionItems, watchUpdates } from './updates';
 import {
    attachWorkspace,
    isPane,
@@ -61,16 +61,20 @@ const PERMISSIONS = new Set([
 const ERR_ABORTED = -3;
 
 // Windows shows notifications only for a name it knows: the installer must give its shortcut the
-// same one.
-// VI: Windows chỉ hiện thông báo cho tên mà nó biết: bộ cài phải đặt đúng tên này cho shortcut.
-const APP_ID = 'io.flowie.desktop';
+// same one. Electron registers the running program under this name as the one a notification click starts
+// (a Start menu shortcut and a toast activator), so Flowie run from source or by the tests takes another
+// name: under the same one, a click on the installed app's "restart and update" notification opened
+// Electron from a worktree instead. src/daemon.ts uses the same names.
+// VI: Windows chỉ hiện thông báo cho tên mà nó biết: bộ cài phải đặt đúng tên này cho shortcut. Electron đăng ký
+// VI: chương trình đang chạy dưới tên này làm chương trình được mở khi bấm thông báo (shortcut Start menu và toast
+// VI: activator), nên Flowie chạy từ mã nguồn hay bởi test dùng tên khác: nếu trùng tên, bấm thông báo "khởi động
+// VI: lại để cập nhật" của bản cài sẽ mở Electron của một worktree. src/daemon.ts dùng cùng các tên này.
+const APP_ID = app.isPackaged ? 'io.flowie.desktop' : 'io.flowie.desktop.dev';
 
 // The windows' own icon on Windows. Without it the taskbar button falls back to the running program's,
-// which is Electron's atom for `pnpm dev`; and since every Flowie, installed or run from source, shares
-// APP_ID, Windows groups them under one button that can then show the atom instead of the Flowie logo.
+// which is Electron's atom for `pnpm dev`.
 // VI: Icon riêng của cửa sổ trên Windows. Thiếu nó, nút taskbar dùng icon của chương trình đang chạy, tức hình
-// VI: nguyên tử của Electron khi `pnpm dev`; và vì mọi Flowie, bản cài hay chạy từ mã nguồn, dùng chung APP_ID,
-// VI: Windows gộp chúng vào một nút, nút đó khi ấy có thể hiện hình nguyên tử thay cho logo Flowie.
+// VI: nguyên tử của Electron khi `pnpm dev`.
 const windowIcon = process.platform === 'win32' ? { icon: join(__dirname, '../icons/icon.ico') } : {};
 
 const webPreferences = {
@@ -428,6 +432,16 @@ function buildMenu() {
          ],
       },
       { role: 'windowMenu' },
+      {
+         role: 'help',
+         submenu: [
+            {
+               label: 'Tìm bản mới / Check for updates',
+               enabled: app.isPackaged,
+               click: () => void checkNow(),
+            },
+         ],
+      },
    ]);
 }
 

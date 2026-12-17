@@ -15,8 +15,9 @@ import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import { stopDaemon } from './stop-daemon.mjs';
-import { until } from './wait.mjs';
+import { callDaemon, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
@@ -138,8 +139,23 @@ after(async () => {
    await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
-test('Create worktree with Claude opens a chat that streams the answer to the first request', async () => {
+// The models Claude Code reports, with versions, are in a Claude chat that has never run, as after the app
+// restarted for an update; before, it offered only Default, Opus, Sonnet and Haiku until a chat had run.
+// VI: Model Claude Code báo, kèm phiên bản, có trong chat Claude chưa từng chạy, như sau khi app khởi động lại để
+// VI: cập nhật; trước đây chat chỉ đưa ra Default, Opus, Sonnet và Haiku cho tới khi có chat chạy.
+test('a Claude chat that has not run yet lists the versioned models', async () => {
    await launch();
+   const chatId = randomUUID();
+   const open = () => callDaemon(profile, app, 'chat.open', chatId, 'models', 'claude', home);
+   const { models } = await open();
+   assert.equal(models.find(({ value }) => value === 'sonnet')?.label, 'Sonnet');
+   await until('Sonnet 5.5 in the chat', async () =>
+      (await open()).models.some(({ label }) => label === 'Sonnet 5.5')
+   );
+   await callDaemon(profile, app, 'chat.close', chatId);
+});
+
+test('Create worktree with Claude opens a chat that streams the answer to the first request', async () => {
    await pane.getByText('acme-web', { exact: true }).first().waitFor();
    await pane.keyboard.press('Control+n');
    await pane.getByRole('dialog').waitFor();
