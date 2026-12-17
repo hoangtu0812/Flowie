@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { CLAUDE_MODELS, ClaudeEngine, listClaudeModels } from './chat-claude';
-import { AntigravityEngine } from './chat-antigravity';
+import { AntigravityEngine, listAntigravityModels } from './chat-antigravity';
 import { CodexEngine, listCodexModels } from './chat-codex';
 import { Problem } from './git';
 import { carryOver } from './handoff';
@@ -241,25 +241,29 @@ export class Chats {
       this.refresh(chat);
       void this.askModels('claude', async () => homedir());
       void this.askModels('codex', () => this.cwdOf(chat.state.worktreeId));
+      void this.askModels('antigravity', async () => homedir());
       return { ...chat.state, records: chat.records };
    }
 
-   // Claude Code and Codex are asked for their models while their list is still the placeholder without
-   // versions, so a chat that has not run yet already offers "Opus 5.5" and not only "Opus". One ask per agent
-   // is in flight at a time; its list goes to every chat of that agent still on the placeholder and to every
-   // chat's switch menu. A failed or empty answer keeps the placeholder and the next ask tries again. Claude
-   // Code is asked in the home folder, so no project's own hooks or settings run for it.
-   // VI: Claude Code và Codex được hỏi danh sách model khi danh sách vẫn là bản tạm không có phiên bản, để chat
-   // VI: chưa chạy cũng đã đưa ra "Opus 5.5" chứ không chỉ "Opus". Mỗi agent chỉ có một lời hỏi đang chạy; danh sách
-   // VI: trả về được gán cho mọi chat của agent đó còn dùng bản tạm, và cho menu chuyển agent của mọi chat. Trả lời
-   // VI: lỗi hoặc rỗng thì giữ bản tạm, lần hỏi sau thử lại. Claude Code được hỏi trong thư mục nhà, để không chạy
-   // VI: hook hay cài đặt riêng của dự án nào.
-   private askModels(agent: 'claude' | 'codex', cwd: () => Promise<string>): Promise<boolean> {
+   // Claude Code, Codex and Antigravity are asked for their models while their list is still the placeholder
+   // (Claude's fixed list without versions, or only "Default"), so a chat that has not run yet already offers
+   // "Opus 5.5" and not only "Opus", and Antigravity's Gemini and Claude models and not only "Default". One ask per
+   // agent is in flight at a time; its list goes to every chat of that agent still on the placeholder and to every
+   // chat's switch menu. A failed or empty answer keeps the placeholder and the next ask tries again. Claude Code
+   // and Antigravity are asked in the home folder, so no project's own hooks or settings run for them.
+   // VI: Claude Code, Codex và Antigravity được hỏi danh sách model khi danh sách vẫn là bản tạm (danh sách cố định
+   // VI: không phiên bản của Claude, hoặc chỉ có "Default"), để chat chưa chạy cũng đã đưa ra "Opus 5.5" chứ không chỉ
+   // VI: "Opus", và các model Gemini, Claude của Antigravity chứ không chỉ "Default". Mỗi agent chỉ có một lời hỏi
+   // VI: đang chạy; danh sách trả về được gán cho mọi chat của agent đó còn dùng bản tạm, và cho menu chuyển agent của
+   // VI: mọi chat. Trả lời lỗi hoặc rỗng thì giữ bản tạm, lần hỏi sau thử lại. Claude Code và Antigravity được hỏi
+   // VI: trong thư mục nhà, để không chạy hook hay cài đặt riêng của dự án nào.
+   private askModels(agent: ChatAgent, cwd: () => Promise<string>): Promise<boolean> {
       if (!isPlaceholder(agent, known.get(agent) ?? [])) return Promise.resolve(true);
       let asked = this.asking.get(agent);
       if (!asked) {
+         const list = { claude: listClaudeModels, codex: listCodexModels, antigravity: listAntigravityModels }[agent];
          asked = cwd()
-            .then(agent === 'claude' ? listClaudeModels : listCodexModels)
+            .then(list)
             .then((models) => {
                if (models.length < 2) return false;
                for (const one of this.all.values()) {
@@ -309,15 +313,24 @@ export class Chats {
       };
    }
 
-   // Every agent's models, for choosing one before any chat exists (the New bot dialog), the same list a
-   // chat's model menu shows, asked as askModels does in the home folder and waited for at most 8 seconds.
-   // VI: Model của mọi agent, để chọn trước khi có chat nào (hộp thoại New bot), cùng danh sách mà menu model của
-   // VI: chat hiện, được hỏi như askModels trong thư mục nhà và chờ tối đa 8 giây.
-   async models() {
-      const home = async () => homedir();
-      const limit = new Promise((resolve) => setTimeout(resolve, 8000));
-      await Promise.race([Promise.all([this.askModels('claude', home), this.askModels('codex', home)]), limit]);
-      return CHAT_AGENTS.map((agent) => ({ agent, models: known.get(agent) ?? [], effort: DEFAULT_EFFORT[agent] }));
+   // The models to choose from before any chat exists (the New bot dialog), the same lists a chat's model menu
+   // shows. With no agent, every agent's list as known now, at once, so a slow agent never holds the others back.
+   // With an agent (anything else from the pane is read as no agent), that agent is asked as askModels does in the
+   // home folder and its list comes back when the ask ends, at most a minute later: agy alone may take 40 seconds.
+   // VI: Các model để chọn trước khi có chat nào (hộp thoại New bot), cùng danh sách mà menu model của chat hiện.
+   // VI: Không có agent thì trả ngay danh sách đang biết của mọi agent, để agent chậm không giữ chân agent khác. Có
+   // VI: agent (giá trị khác từ pane coi như không có) thì hỏi agent đó như askModels trong thư mục nhà và trả danh
+   // VI: sách khi việc hỏi xong, chậm nhất sau một phút: riêng agy có thể mất 40 giây.
+   async models(agent?: unknown) {
+      const entry = (id: ChatAgent) => ({ agent: id, models: known.get(id) ?? [], effort: DEFAULT_EFFORT[id] });
+      if (!isChatAgent(agent)) return CHAT_AGENTS.map(entry);
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([
+         this.askModels(agent, async () => homedir()),
+         new Promise((resolve) => (timer = setTimeout(resolve, 60_000))),
+      ]);
+      clearTimeout(timer);
+      return [entry(agent)];
    }
 
    // "Continue in chat": a session that ran in a terminal becomes this chat's, started, so the first

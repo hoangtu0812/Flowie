@@ -173,6 +173,27 @@ test('usage replies become windows named by their length', () => {
          ['weekly', 'Weekly'],
       ]
    );
+   const { antigravityWindows } = require('../dist/ai/usage.js');
+   assert.deepEqual(
+      antigravityWindows({
+         groups: [
+            {
+               name: 'Gemini Models',
+               buckets: [
+                  { window: 'weekly', remaining_fraction: 0.25, reset_time: '2030-01-01T00:00:00Z' },
+                  { window: '5h', remaining_fraction: 1 },
+               ],
+            },
+            { name: 'Claude and GPT models', buckets: [{ window: 'weekly', remaining_fraction: 0.06 }, { window: '5h' }] },
+         ],
+      }).map(({ key, label, usedPercent, resetsAt }) => [key, label, Math.round(usedPercent), resetsAt]),
+      [
+         ['session', '5 hours · Gemini Models', 0, undefined],
+         ['weekly', 'Weekly · Gemini Models', 75, Date.UTC(2030, 0, 1)],
+         ['weekly:claude and gpt models', 'Weekly · Claude and GPT models', 94, undefined],
+      ]
+   );
+   assert.deepEqual(antigravityWindows({}), []);
    assert.equal(resetTime(1797429651), 1797429651000);
    assert.equal(resetTime('2030-01-01T00:00:00Z'), Date.UTC(2030, 0, 1));
 });

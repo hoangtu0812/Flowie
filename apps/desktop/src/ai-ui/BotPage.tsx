@@ -1,30 +1,16 @@
 // A bot's page, after prototype v3 (Nunu) and Orca's bot home: a tab strip with Home and the bot's other
-// chats, the chat itself, and on the right the bot's Home column — what needs its owner, its project,
-// its automations with Look around and Tidy memory, and its Suggestions with Start and Dismiss.
+// chats, the chat itself, the bot's Home column on the right (BotHome.tsx) and the bot's Settings.
 // VI: Trang của bot, theo prototype v3 (Nunu) và trang bot của Orca: dải tab có Home và các chat khác của bot,
-// VI: chính cuộc chat, và bên phải là cột Home của bot — những gì cần chủ, dự án, các automation cùng Look
-// VI: around và Tidy memory, và Suggestions với Start và Dismiss.
-import {
-   Brush,
-   CalendarClock,
-   Eye,
-   FolderGit2,
-   MoreHorizontal,
-   Plus,
-   Settings as Gear,
-   SquareTerminal,
-   Undo2,
-   X,
-} from 'lucide-react';
+// VI: chính cuộc chat, cột Home của bot bên phải (BotHome.tsx) và Settings của bot.
+import { CalendarClock, Plus, SquareTerminal, Undo2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { BotView, LookEvery } from '../ai/bot-types';
 import type { AgentId, ChatPermissionMode, Tab } from '../ai/types';
+import { BotHome } from './BotHome';
 import { BotTile } from './BotTile';
 import { api } from './api';
-import { waitingOn } from './bot-items';
 import { refreshBots, showBot, useBots } from './bot-store';
 import { ChatPane } from './chat/ChatPane';
-import { Markdown } from './chat/Markdown';
 import { activateTab, AGENT_NAMES, closeTab, showProblem, useApp, useSay } from './store';
 import { TerminalPane } from './TerminalPane';
 import { Button, cn, Dialog, IconButton, MenuItem, Popover, shortTimeAgo } from './ui';
@@ -65,6 +51,11 @@ export function BotPage() {
    const chats = bot.chats.filter(({ ended, kind }) => !ended && (kind === 'home' || kind === 'chat' || kind === 'automation'));
    const chatId = chats.some((chat) => chat.chatId === chosen) ? chosen! : bot.homeChatId;
    const shown = chats.find((chat) => chat.chatId === chatId);
+   // Shows one of the bot's chats in place of any terminal. VI: Hiện một chat của bot thay cho terminal đang mở.
+   const pick = (id: string) => {
+      useApp.setState({ botChatId: id });
+      if (group) activateTab(terminalOf, group.id, '');
+   };
    return (
       <div className="flex min-w-0 flex-1" data-bot={bot.name}>
          <div className="flex min-w-0 flex-1 flex-col">
@@ -81,10 +72,7 @@ export function BotPage() {
                         type="button"
                         data-bot-chat={chat.title}
                         className="flex items-center gap-1.5"
-                        onClick={() => {
-                           useApp.setState({ botChatId: chat.chatId });
-                           if (group) activateTab(terminalOf, group.id, '');
-                        }}
+                        onClick={() => pick(chat.chatId)}
                      >
                         {chat.kind === 'home' ? <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-4" /> : chat.kind === 'automation' ? <CalendarClock className="size-3.5" /> : null}
                         <span className="max-w-[160px] truncate">{chat.title}</span>
@@ -156,335 +144,8 @@ export function BotPage() {
                ))}
             </div>
          </div>
-         <BotHome bot={bot} onSettings={() => setSettings(true)} />
+         <BotHome key={bot.id} bot={bot} onSettings={() => setSettings(true)} onChat={pick} />
          <BotSettings bot={bot} open={settings} onClose={() => setSettings(false)} />
-      </div>
-   );
-}
-
-function Heading({ children }: { children: React.ReactNode }) {
-   return (
-      <div className="mt-4 mb-1 text-2xs font-semibold tracking-[0.05em] text-muted-foreground uppercase">
-         {children}
-      </div>
-   );
-}
-
-function BotHome({ bot, onSettings }: { bot: BotView; onSettings: () => void }) {
-   const say = useSay();
-   const [menu, setMenu] = useState(false);
-   const [projects, setProjects] = useState(false);
-   const listings = useApp((state) => state.listings);
-   // The item whose detail is open, by number; read from the bot each render so it follows the bot's updates.
-   // VI: Việc đang mở chi tiết, theo số; đọc lại từ bot mỗi lần vẽ để theo cập nhật của bot.
-   const [detail, setDetail] = useState<number>();
-   const open = bot.items.filter(({ status }) => ['needs_you', 'working', 'waiting', 'planned'].includes(status));
-   const needs = open.filter(({ status }) => status === 'needs_you');
-   const others = open.filter(({ status }) => status !== 'needs_you');
-   // "12 PM", "3:30 PM", as prototype v3 writes the next run. VI: "12 PM", "3:30 PM", như prototype v3 ghi lần chạy tới.
-   const time = (at?: number) => {
-      if (!at) return '';
-      const when = new Date(at);
-      return when.toLocaleTimeString('en-US', {
-         hour: 'numeric',
-         ...(when.getMinutes() ? { minute: '2-digit' } : {}),
-      });
-   };
-   return (
-      <aside className="flex w-[300px] shrink-0 flex-col overflow-y-auto border-l border-border px-3 py-2" data-bot-home>
-         <div className="flex items-center gap-2">
-            <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-6" />
-            <b className="min-w-0 flex-1 truncate">{bot.name}</b>
-            <IconButton label="Settings" onClick={onSettings}>
-               <Gear />
-            </IconButton>
-            <div className="relative">
-               <IconButton label={say({ vi: 'Thêm', en: 'More' })} onClick={() => setMenu(!menu)}>
-                  <MoreHorizontal />
-               </IconButton>
-               <Popover open={menu} onClose={() => setMenu(false)} className="top-8 right-0">
-                  <MenuItem
-                     onClick={() => {
-                        setMenu(false);
-                        if (!confirm(say({ vi: `Gỡ ${bot.name} khỏi Flowie? Thư mục vẫn được giữ.`, en: `Remove ${bot.name} from Flowie? Its folder is kept.` }))) return;
-                        void api.bots.remove(bot.id).then(() => {
-                           useApp.setState({ view: 'workspace', botId: undefined });
-                           refreshBots();
-                        }, showProblem);
-                     }}
-                  >
-                     {say({ vi: 'Gỡ bot', en: 'Remove bot' })}
-                  </MenuItem>
-               </Popover>
-            </div>
-         </div>
-
-         {needs.length || others.length ? (
-            <div className="mt-2 flex flex-col gap-1.5" data-bot-items>
-               {needs.map((item) => (
-                  <NeedsYou key={item.number} bot={bot} item={item} onDetail={() => setDetail(item.number)} />
-               ))}
-               {others.map((item) => {
-                  // Waiting is the bot waiting for something else, not for you: blue, and it says what for.
-                  // VI: Waiting là bot chờ việc khác, không chờ bạn: màu xanh, và nói chờ gì.
-                  const waitFor = item.status === 'waiting' ? waitingOn(item.note) : '';
-                  return (
-                     <button
-                        key={item.number}
-                        type="button"
-                        className="flex w-full items-start gap-2 rounded-md px-1 py-0.5 text-left text-[13px] hover:bg-foreground/5"
-                        data-item={item.number}
-                        onClick={() => setDetail(item.number)}
-                     >
-                        <span
-                           className={cn(
-                              'mt-1.5 size-2 shrink-0 rounded-full',
-                              item.status === 'working' ? 'bg-agent-working' : item.status === 'waiting' ? 'bg-unread' : 'bg-foreground/25'
-                           )}
-                        />
-                        <span className="min-w-0 flex-1">
-                           <span className="block truncate">
-                              #{item.number} {item.title}
-                           </span>
-                           {waitFor && (
-                              <span className="block truncate text-2xs text-muted-foreground" data-waiting-on>
-                                 {say({ vi: 'Chờ', en: 'Waiting for' })}: {waitFor}
-                              </span>
-                           )}
-                        </span>
-                        <span className="text-2xs text-muted-foreground">
-                           {item.stale ? say({ vi: 'nằm im', en: 'stale' }) : { planned: 'Planned', working: 'In progress', waiting: 'Waiting' }[item.status as 'planned']}
-                        </span>
-                     </button>
-                  );
-               })}
-            </div>
-         ) : (
-            <div className="mt-2 text-[13px] text-muted-foreground">
-               {say({ vi: 'Không có gì cần bạn', en: 'Nothing needs you' })}
-            </div>
-         )}
-
-         <ItemDetail item={bot.items.find(({ number }) => number === detail)} onClose={() => setDetail(undefined)} />
-
-         <Heading>Project</Heading>
-         <div className="relative">
-            <button
-               type="button"
-               className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left text-[13px] hover:bg-foreground/5"
-               onClick={() => setProjects(!projects)}
-            >
-               <FolderGit2 className="size-4 shrink-0" />
-               <span className="min-w-0 truncate">{bot.project || say({ vi: 'Chọn dự án', en: 'Choose a project' })}</span>
-            </button>
-            <Popover open={projects} onClose={() => setProjects(false)} className="top-8 left-0">
-               {listings.map(({ repo }) => (
-                  <MenuItem
-                     key={repo.id}
-                     onClick={() => {
-                        setProjects(false);
-                        void api.bots.update(bot.id, { project: repo.displayName }).then(refreshBots, showProblem);
-                     }}
-                  >
-                     {repo.displayName}
-                  </MenuItem>
-               ))}
-               {bot.project && (
-                  <MenuItem
-                     onClick={() => {
-                        setProjects(false);
-                        void api.bots.update(bot.id, { project: '' }).then(refreshBots, showProblem);
-                     }}
-                  >
-                     {say({ vi: 'Bỏ dự án', en: 'No project' })}
-                  </MenuItem>
-               )}
-            </Popover>
-         </div>
-
-         <Heading>Automations</Heading>
-         <div className="flex flex-col gap-0.5 text-[13px]">
-            <div className="flex items-center gap-2 px-1 py-1" data-automation="look">
-               <Eye className="size-4 shrink-0" />
-               <span className="flex-1">Look around</span>
-               {bot.look.running ? (
-                  <span className="text-2xs text-agent-working">{say({ vi: 'đang chạy', en: 'running' })}</span>
-               ) : (
-                  <button
-                     type="button"
-                     className="text-2xs text-muted-foreground hover:text-foreground"
-                     onClick={() => void api.bots.lookNow(bot.id).then(refreshBots, showProblem)}
-                  >
-                     {bot.look.on ? time(bot.lookNextAt) : say({ vi: 'tắt', en: 'off' })} · Look now
-                  </button>
-               )}
-            </div>
-            <div className="flex items-center gap-2 px-1 py-1" data-automation="tidy">
-               <Brush className="size-4 shrink-0" />
-               <span className="flex-1">Tidy memory</span>
-               <span className="text-2xs text-muted-foreground" title={bot.tidy.lastError}>
-                  {bot.tidy.running ? say({ vi: 'đang chạy', en: 'running' }) : bot.tidy.on ? bot.tidy.at : say({ vi: 'tắt', en: 'off' })}
-               </span>
-            </div>
-            {bot.automations.map((automation) => (
-               <div key={automation.id} className="flex items-center gap-2 px-1 py-1" data-automation={automation.name}>
-                  <CalendarClock className="size-4 shrink-0" />
-                  <span className="min-w-0 flex-1 truncate">{automation.name}</span>
-                  <span className="text-2xs text-muted-foreground">
-                     {automation.enabled ? time(automation.nextRunAt) : say({ vi: 'tắt', en: 'off' })}
-                  </span>
-               </div>
-            ))}
-            <div className="px-1 text-xs text-muted-foreground">
-               {say({
-                  vi: `Nhờ ${bot.name} chạy việc theo lịch: Automations ở sidebar, hoặc nói với ${bot.name}.`,
-                  en: `Ask ${bot.name} to run work on a schedule: Automations in the sidebar, or tell ${bot.name}.`,
-               })}
-            </div>
-         </div>
-
-         <Heading>Suggestions</Heading>
-         {bot.suggestions.length ? (
-            <div className="flex flex-col gap-2" data-suggestions>
-               {bot.suggestions.map((suggestion) => (
-                  <div key={suggestion.id} className="rounded-lg border border-border p-2 text-[13px]" data-suggestion={suggestion.title}>
-                     <div className="flex items-start gap-1.5">
-                        <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-agent-question" />
-                        <span className="font-medium">{suggestion.title}</span>
-                     </div>
-                     {suggestion.why && <div className="mt-0.5 text-xs text-muted-foreground">{suggestion.why}</div>}
-                     <div className="mt-1.5 flex gap-1.5">
-                        <Button
-                           className="h-7"
-                           primary
-                           onClick={() =>
-                              void api.bots.startSuggestion(suggestion.id).then(({ chatId }) => {
-                                 useApp.setState({ botChatId: chatId });
-                                 refreshBots();
-                              }, showProblem)
-                           }
-                        >
-                           Start
-                        </Button>
-                        <Button
-                           className="h-7"
-                           onClick={() => void api.bots.dismissSuggestion(suggestion.id).then(refreshBots, showProblem)}
-                        >
-                           Dismiss
-                        </Button>
-                     </div>
-                  </div>
-               ))}
-            </div>
-         ) : (
-            <div className="text-xs text-muted-foreground">
-               {say({ vi: 'Look around sẽ gợi ý việc tiếp theo ở đây.', en: 'Look around suggests next steps here.' })}
-            </div>
-         )}
-      </aside>
-   );
-}
-
-const ITEM_STATUS = {
-   planned: { vi: 'Đã lên kế hoạch', en: 'Planned' },
-   working: { vi: 'Đang làm', en: 'In progress' },
-   waiting: { vi: 'Đang chờ', en: 'Waiting' },
-   needs_you: { vi: 'Cần bạn', en: 'Needs you' },
-   done: { vi: 'Xong', en: 'Done' },
-   canceled: { vi: 'Đã hủy', en: 'Canceled' },
-};
-
-// One item in full: its whole title, description, what counts as done, what it waits for and the notes over
-// time. The texts are drawn as the chat draws them, so links and PR or URL references open.
-// VI: Một việc đầy đủ: tiêu đề cả câu, mô tả, khi nào coi là xong, đang chờ gì và các ghi chú theo thời gian.
-// VI: Nội dung vẽ như chat vẽ nên link và mã PR hoặc URL bấm được.
-function ItemDetail({ item, onClose }: { item?: BotView['items'][number]; onClose: () => void }) {
-   const say = useSay();
-   const part = (label: string, text?: string) =>
-      text?.trim() ? (
-         <section>
-            <div className="text-2xs font-semibold text-muted-foreground uppercase">{label}</div>
-            <Markdown text={text} />
-         </section>
-      ) : null;
-   return (
-      <Dialog open={!!item} onClose={onClose}>
-         {item && (
-            <div className="flex flex-col gap-3 text-[13px]" data-item-detail={item.number}>
-               <div>
-                  <div className="text-2xs text-muted-foreground">
-                     #{item.number} · {say(ITEM_STATUS[item.status])}
-                     {item.stale && ` · ${say({ vi: 'nằm im', en: 'stale' })}`}
-                  </div>
-                  <h2 className="text-base font-semibold break-words">{item.title}</h2>
-               </div>
-               {part(say({ vi: 'Mô tả', en: 'Description' }), item.description)}
-               {part(say({ vi: 'Khi nào coi là xong', en: 'Done when' }), item.doneMeans)}
-               {part(item.status === 'waiting' ? say({ vi: 'Đang chờ', en: 'Waiting for' }) : say({ vi: 'Ghi chú', en: 'Note' }), item.note)}
-               {!!item.comments.length && (
-                  <section>
-                     <div className="text-2xs font-semibold text-muted-foreground uppercase">{say({ vi: 'Ghi chú theo thời gian', en: 'Notes over time' })}</div>
-                     <div className="mt-1 flex flex-col gap-2">
-                        {item.comments.map((comment, at) => (
-                           <div key={`${at}-${comment.at}`} data-item-comment>
-                              <div className="text-2xs text-muted-foreground">
-                                 {comment.by === 'bot' ? say({ vi: 'Bot', en: 'Bot' }) : say({ vi: 'Bạn', en: 'You' })} · {new Date(comment.at).toLocaleString()}
-                              </div>
-                              <Markdown text={comment.text} />
-                           </div>
-                        ))}
-                     </div>
-                  </section>
-               )}
-               <div className="flex justify-end">
-                  <Button onClick={onClose}>{say({ vi: 'Đóng', en: 'Close' })}</Button>
-               </div>
-            </div>
-         )}
-      </Dialog>
-   );
-}
-
-// An item that needs the owner: its question, its options as buttons, or a written answer.
-// VI: Item cần chủ: câu hỏi, các lựa chọn thành nút, hoặc câu trả lời viết tay.
-function NeedsYou({ bot, item, onDetail }: { bot: BotView; item: BotView['items'][number]; onDetail: () => void }) {
-   const say = useSay();
-   const [text, setText] = useState('');
-   const answer = (words: string) => void api.bots.answer(bot.id, item.number, words).then(refreshBots, showProblem);
-   return (
-      <div className="rounded-lg border border-agent-question/50 bg-agent-question/8 p-2 text-[13px]" data-needs-you={item.number}>
-         <div className="text-2xs font-semibold text-agent-question uppercase">{say({ vi: 'Cần bạn', en: 'Needs you' })} · #{item.number}</div>
-         <button type="button" className="block w-full text-left font-medium hover:underline" data-item-open onClick={onDetail}>
-            {item.title}
-         </button>
-         {item.ask && <div className="mt-0.5">{item.ask}</div>}
-         {!!item.options?.length && (
-            <div className="mt-1.5 flex flex-wrap gap-1">
-               {item.options.map((option, index) => (
-                  <Button key={option} className="h-7" primary={item.recommended === index + 1} onClick={() => answer(option.split('|')[0].trim())}>
-                     {option.split('|')[0].trim()}
-                  </Button>
-               ))}
-            </div>
-         )}
-         <form
-            className="mt-1.5 flex gap-1"
-            onSubmit={(event) => {
-               event.preventDefault();
-               if (text.trim()) answer(text);
-               setText('');
-            }}
-         >
-            <input
-               value={text}
-               onChange={(event) => setText(event.target.value)}
-               placeholder={say({ vi: 'Trả lời…', en: 'Answer…' })}
-               className="h-7 min-w-0 flex-1 rounded-md border border-border bg-transparent px-2 text-[13px]"
-            />
-            <Button className="h-7" type="submit">
-               {say({ vi: 'Gửi', en: 'Send' })}
-            </Button>
-         </form>
       </div>
    );
 }

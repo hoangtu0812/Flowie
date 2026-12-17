@@ -324,6 +324,10 @@ async function turn(prompt) {
       flowie('bot', 'item', 'add', '--title', 'Ship the build to the review server and tell the team', '--done-means', 'The build runs on review', '--description', 'Build **v2** and push it.', '--status', 'in-progress');
       flowie('bot', 'item', 'set', '2', '--status', 'waiting', '--note', 'PR https://example.com/pull/7 to be merged\nthen deploy', '--comment', 'Opened https://example.com/pull/7');
       await say('Tracked the build.');
+   } else if (/^finish the build/.test(prompt)) {
+      // Closes item #2, for the Home column's Closed group (DTD-1776). VI: Đóng việc #2, cho nhóm Đã đóng ở cột Home (DTD-1776).
+      flowie('bot', 'item', 'done', '2', '--note', 'Shipped.');
+      await say('Build finished.');
    } else if (/your owner answered item #1/.test(prompt)) {
       const answer = /<<<\n([\s\S]*?)\n>>>/.exec(prompt)?.[1] ?? '';
       await say(`Thanks, got "${answer}".`);

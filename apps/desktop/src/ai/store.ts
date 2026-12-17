@@ -26,7 +26,7 @@ export const defaultSettings = (): Settings => ({
    branchPrefix: 'git-username',
    branchPrefixCustom: '',
    defaultAgent: 'claude',
-   usage: { claude: true, codex: true, show: 'used' },
+   usage: { claude: true, codex: true, antigravity: true, show: 'used' },
    orchestration: { enabled: true, depth: 2, autoClose: true, coordinatorApproves: false },
 });
 

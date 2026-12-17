@@ -27,6 +27,7 @@ import {
 import { isChatAgent } from './chat';
 import type { Usage } from './usage';
 import type { PaneBots, PaneChats, PaneMobile, Terminals } from '../daemon-link';
+import type { BotView } from './bot-types';
 import type { Store } from './store';
 import type {
    AgentId,
@@ -187,7 +188,17 @@ export function answerPane(
    handle('git:generate', async (id) =>
       commitMessage((await worktreeOf(id)).worktree.path, store.get().settings.defaultAgent ?? 'claude')
    );
-   handle('files:list', async (id) => listFiles((await worktreeOf(id)).worktree.path));
+   // A bot's chat ("bot::<folder>") works in the bot's home, which only the daemon's bot list knows.
+   // VI: Chat của bot ("bot::<thư mục>") làm việc trong nhà của bot, chỉ danh sách bot của daemon biết.
+   handle('files:list', async (id) => {
+      if (text(id).startsWith('bot::')) {
+         const list = (await bots.call('bots.list', [])) as BotView[];
+         const bot = list.find(({ folder }) => `bot::${folder}` === text(id));
+         if (!bot) throw new Problem('Không có bot này.', 'There is no such bot.');
+         return listFiles(bot.home);
+      }
+      return listFiles((await worktreeOf(id)).worktree.path);
+   });
    handle('files:read', async (id, file) =>
       readWorktreeFile((await worktreeOf(id)).worktree.path, text(file, 2000))
    );

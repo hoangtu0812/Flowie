@@ -1,10 +1,12 @@
 // How much of each agent's plan is used, after Orca's rate limits (src/main/rate-limits/*): Claude's
-// from the OAuth usage endpoint Claude Code itself reads, Codex's from its app-server. Read every 15
-// minutes, at most every 5 minutes per agent (30 seconds when the person asks), shown stale after 30
-// minutes. Failures are sorted into kinds that each wait their own time before the next try, and
-// never surface as errors: the bar says "Not checked", "Sign-in expired" or "Usage unavailable".
+// from the OAuth usage endpoint Claude Code itself reads, Codex's from its app-server, Antigravity's from
+// `agy usage --json`. Read every 15 minutes, at most every 5 minutes per agent (30 seconds when the person
+// asks), shown stale after 30 minutes. Failures are sorted into kinds that each wait their own time before
+// the next try, and never surface as errors: the bar says "Not checked", "Sign-in expired" or "Usage
+// unavailable".
 // VI: Đã dùng bao nhiêu trong gói của từng agent, theo rate limit của Orca: của Claude lấy từ endpoint OAuth
-// VI: usage mà chính Claude Code đọc, của Codex lấy từ app-server. Đọc mỗi 15 phút, mỗi agent tối đa 5 phút
+// VI: usage mà chính Claude Code đọc, của Codex lấy từ app-server, của Antigravity lấy từ `agy usage --json`.
+// VI: Đọc mỗi 15 phút, mỗi agent tối đa 5 phút
 // VI: một lần (30 giây khi người dùng bấm), hiện là cũ sau 30 phút. Lỗi được chia loại, mỗi loại chờ thời gian
 // VI: riêng trước lần thử sau, và không bao giờ bung ra thành lỗi: thanh ghi "Not checked", "Sign-in expired"
 // VI: hoặc "Usage unavailable".
@@ -13,6 +15,7 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { readAntigravityUsage } from './chat-antigravity';
 import { onCodexRateLimits, readCodexRateLimits } from './chat-codex';
 import type { ProviderUsage, UsageAgent, UsageWindow } from './types';
 
@@ -28,7 +31,7 @@ const WAIT: Record<NonNullable<ProviderUsage['problem']>, number> = {
    'unavailable': 30 * 60_000,
 };
 const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
-const AGENTS: UsageAgent[] = ['claude', 'codex'];
+const AGENTS: UsageAgent[] = ['claude', 'codex', 'antigravity'];
 
 type Json = Record<string, unknown>;
 const title = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
@@ -104,6 +107,36 @@ export function codexWindows(snapshot: Json): UsageWindow[] {
       });
    }
    return windows;
+}
+
+// Antigravity's quota groups as windows. agy puts models in groups ("Gemini Models", "Claude and GPT models"), each
+// with a 5-hour and a weekly bucket, and reports what is left as a fraction. The first group's buckets take the plain
+// session/weekly keys the status bar shows; every other bucket is named after its group and shows in the details.
+// agy lists the weekly bucket first; the 5-hour one is put first, as Claude's and Codex's are.
+// VI: Các nhóm hạn mức của Antigravity thành cửa sổ. agy chia model thành nhóm ("Gemini Models", "Claude and GPT
+// VI: models"), mỗi nhóm có bucket 5 giờ và tuần, và báo phần còn lại dạng tỉ lệ. Bucket của nhóm đầu nhận khoá
+// VI: session/weekly mà thanh dưới hiện; mọi bucket khác mang tên nhóm của nó và hiện ở phần chi tiết.
+// VI: agy liệt kê bucket tuần trước; bucket 5 giờ được đưa lên đầu, như của Claude và Codex.
+export function antigravityWindows(data: Json): UsageWindow[] {
+   const groups = Array.isArray(data.groups) ? (data.groups as Json[]) : [];
+   return groups.flatMap((group, index) => {
+      const name = typeof group.name === 'string' ? group.name : '';
+      const later = (bucket: Json) => (bucket.window === 'weekly' ? 1 : 0);
+      const buckets = Array.isArray(group.buckets) ? (group.buckets as Json[]).sort((a, b) => later(a) - later(b)) : [];
+      return buckets.flatMap((bucket) => {
+         if (typeof bucket.remaining_fraction !== 'number') return [];
+         const kind = bucket.window === 'weekly' ? 'weekly' : bucket.window === '5h' ? 'session' : '';
+         const label = kind === 'weekly' ? 'Weekly' : kind ? '5 hours' : String(bucket.name ?? bucket.id ?? '');
+         return [
+            {
+               key: index === 0 && kind ? kind : `${kind || String(bucket.id)}:${name.toLowerCase()}`,
+               label: name ? `${label} · ${name}` : label,
+               usedPercent: (1 - bucket.remaining_fraction) * 100,
+               resetsAt: resetTime(bucket.reset_time),
+            },
+         ];
+      });
+   });
 }
 
 type Credentials = { accessToken: string; expiresAt?: number; subscriptionType?: string };
@@ -216,6 +249,24 @@ async function readCodex(): Promise<Omit<ProviderUsage, 'agent' | 'checkedAt'>> 
    }
 }
 
+async function readAntigravity(): Promise<Omit<ProviderUsage, 'agent' | 'checkedAt'>> {
+   try {
+      const windows = antigravityWindows(await readAntigravityUsage());
+      return windows.length ? { windows } : { problem: 'unavailable', windows: [] };
+   } catch (cause) {
+      const message = String((cause as Error)?.message ?? cause);
+      if (/not installed/i.test(message)) return { problem: 'unavailable', windows: [] };
+      if (/auth|login|sign/i.test(message)) return { problem: 'not-signed-in', windows: [] };
+      return { problem: 'network', windows: [] };
+   }
+}
+
+const READ: Record<UsageAgent, () => Promise<Omit<ProviderUsage, 'agent' | 'checkedAt'>>> = {
+   claude: readClaude,
+   codex: readCodex,
+   antigravity: readAntigravity,
+};
+
 export class Usage {
    private readonly latest = new Map<UsageAgent, ProviderUsage>();
    private readonly lastAsked = new Map<UsageAgent, number>();
@@ -270,7 +321,7 @@ export class Usage {
             if (now - last < wait) return this.reading.get(agent);
             if (this.reading.has(agent)) return this.reading.get(agent);
             this.lastAsked.set(agent, now);
-            const reading = (agent === 'claude' ? readClaude() : readCodex())
+            const reading = READ[agent]()
                .then((read) => {
                   // A failed read keeps the last good numbers, marked by the problem.
                   // VI: Lần đọc lỗi vẫn giữ số liệu tốt gần nhất, kèm loại lỗi.

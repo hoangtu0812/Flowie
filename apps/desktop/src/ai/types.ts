@@ -172,7 +172,7 @@ export type Settings = {
    defaultAgent: AgentId | null;
    // Which agents' plan usage the status bar shows, and as used or left.
    // VI: Thanh dưới hiện usage gói của agent nào, và hiện phần đã dùng hay còn lại.
-   usage: { claude: boolean; codex: boolean; show: 'used' | 'left' };
+   usage: { claude: boolean; codex: boolean; antigravity: boolean; show: 'used' | 'left' };
    // Orca's orchestration settings: whether agents may start workers, how deep workers may nest, whether
    // a settled worker closes after two minutes, and whether the coordinator may answer its workers'
    // permission requests (kept for later).
@@ -197,7 +197,7 @@ export type NoticeSettings = {
    quietTo: string;
 };
 
-export type UsageAgent = 'claude' | 'codex';
+export type UsageAgent = 'claude' | 'codex' | 'antigravity';
 export type UsageWindow = { key: string; label: string; usedPercent: number; resetsAt?: number };
 // One agent's plan usage. `checkedAt` is when the numbers were read (0: never); `problem` says why the
 // last read failed, while older numbers may still be shown.

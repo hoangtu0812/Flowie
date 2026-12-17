@@ -7,9 +7,10 @@
 // VI: thì mờ kèm cách cài. Điều phối và usage có ở các bước riêng.
 import { X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { AgentAccount, AgentId } from '../ai/types';
+import type { AgentAccount, AgentId, UsageAgent } from '../ai/types';
 import { api } from './api';
 import {
+   AGENT_NAMES,
    setDefaultAgent,
    NOTICE_DEFAULTS,
    setNoticeSettings,
@@ -158,38 +159,41 @@ function UsageSettings() {
    const usage = useApp((state) => state.settings?.usage) ?? {
       claude: true,
       codex: true,
+      antigravity: true,
       show: 'used' as const,
    };
-   const toggle = (agent: 'claude' | 'codex') =>
-      void setUsageSettings({ [agent]: !usage[agent] }).catch(showProblem);
+   // Settings saved before an agent was added lack its key, and a missing key counts as on, as in workspace.ts.
+   // VI: Settings lưu trước khi có agent mới thì thiếu khoá của nó, và thiếu khoá tính là bật, như trong workspace.ts.
+   const on = (agent: UsageAgent) => usage[agent] !== false;
+   const toggle = (agent: UsageAgent) => void setUsageSettings({ [agent]: !on(agent) }).catch(showProblem);
    return (
       <div className="flex items-center gap-3 rounded-[10px] border border-border px-3.5 py-3">
          <div className="min-w-0 flex-1">
             <b>{say({ vi: 'Hiện usage trên thanh dưới', en: 'Show usage in the status bar' })}</b>
             <div className="text-[12.5px] text-muted-foreground">
                {say({
-                  vi: 'Claude và Codex · làm mới mỗi 15 phút · hiện “đã dùng” hoặc “còn lại”.',
-                  en: 'Claude and Codex · refreshed every 15 minutes · shows “used” or “left”.',
+                  vi: 'Claude, Codex và Antigravity · làm mới mỗi 15 phút · hiện “đã dùng” hoặc “còn lại”.',
+                  en: 'Claude, Codex and Antigravity · refreshed every 15 minutes · shows “used” or “left”.',
                })}
             </div>
          </div>
-         {(['claude', 'codex'] as const).map((agent) => (
+         {(['claude', 'codex', 'antigravity'] as const).map((agent) => (
             <button
                key={agent}
                type="button"
                role="switch"
-               aria-checked={usage[agent]}
+               aria-checked={on(agent)}
                aria-label={`Usage ${agent}`}
                onClick={() => toggle(agent)}
                className={cn(
                   'inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs',
-                  usage[agent]
+                  on(agent)
                      ? 'border-transparent bg-pill-active text-foreground'
                      : 'border-border text-muted-foreground'
                )}
             >
                <AgentLogo agent={agent} />
-               {agent === 'claude' ? 'Claude' : 'Codex'}
+               {agent === 'claude' ? 'Claude' : AGENT_NAMES[agent]}
             </button>
          ))}
          <select

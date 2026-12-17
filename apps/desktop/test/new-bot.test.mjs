@@ -22,6 +22,7 @@ import { callDaemon, until } from './wait.mjs';
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 let PORT;
 const FAKE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
+const FAKE_AGY = join(APP, 'test', 'fixtures', 'fake-agy.mjs');
 const server = createServer((_request, response) => {
    response.setHeader('Content-Type', 'text/html; charset=utf-8');
    response.end('<title>Flowie</title><p>Flowie</p>');
@@ -37,6 +38,10 @@ async function launch() {
          FLOWIE_DESKTOP_URL: FLOWIE,
          FLOWIE_CLAUDE_PATH: FAKE,
          FAKE_CLAUDE_LOG: join(home, 'fake.log'),
+         // An agy that takes 9 seconds to list its models, longer than the dialog used to wait.
+         // VI: Một agy mất 9 giây để liệt kê model, lâu hơn mức hộp thoại từng chờ.
+         FLOWIE_AGY_PATH: FAKE_AGY,
+         FAKE_AGY_NEW_DELAY: '9000',
          FLOWIE_MOBILE_PORT: String(PORT),
          FLOWIE_BOTS_DIR: join(home, 'bots'),
          FLOWIE_IMPORT_HOME: join(home, 'import-home'),
@@ -83,11 +88,16 @@ before(async () => {
    home = await realpath(await mkdtemp(join(tmpdir(), 'flowie-bots-')));
    bin = join(home, 'bin');
    await mkdir(bin);
-   if (process.platform === 'win32') {
-      await writeFile(join(bin, 'claude.cmd'), `@node "${FAKE}" %*\r\n`);
-   } else {
-      await writeFile(join(bin, 'claude'), `#!/bin/sh\nexec node "${FAKE}" "$@"\n`);
-      await chmod(join(bin, 'claude'), 0o755);
+   for (const [name, fake] of [
+      ['claude', FAKE],
+      ['agy', FAKE_AGY],
+   ]) {
+      if (process.platform === 'win32') {
+         await writeFile(join(bin, `${name}.cmd`), `@node "${fake}" %*\r\n`);
+      } else {
+         await writeFile(join(bin, name), `#!/bin/sh\nexec node "${fake}" "$@"\n`);
+         await chmod(join(bin, name), 0o755);
+      }
    }
    const origin = join(home, 'origin');
    await mkdir(origin);
@@ -199,6 +209,31 @@ const botNamed = async (name) => (await daemonCall('bots.list')).find((bot) => b
 // The log does not exist until the stand-in first runs, which is read as nothing yet.
 // VI: Log chưa có cho tới khi bản giả chạy lần đầu, khi đó coi như chưa có gì.
 const fakeLog = () => readFile(join(home, 'fake.log'), 'utf8').catch(() => '');
+
+// The New bot picker shows the lists it has at once and each slow agent's list when that agent answers: before,
+// it waited 8 seconds for all of them and an agy answering later stayed on "Default" (DTD-1767).
+// VI: Bộ chọn của New bot hiện ngay các danh sách đã có và danh sách của agent chậm khi agent đó trả lời: trước đây nó
+// VI: chờ 8 giây cho tất cả và agy trả lời sau đó bị kẹt ở "Default" (DTD-1767).
+test('the New bot picker offers ready agents at once and a slow agy when it answers', async () => {
+   await launch();
+   await pane.getByText('acme-web', { exact: true }).first().waitFor();
+   const opened = Date.now();
+   await openMenu('Start from scratch');
+   const dialog = pane.locator('[data-new-bot]');
+   await dialog.locator('[data-agent-picker]').click();
+   const menu = pane.locator('[data-agent-menu]');
+   await menu.locator('[data-model^="claude:"]').first().waitFor();
+   assert.ok(Date.now() - opened < 8000, 'Claude is offered before the slow agy answers');
+   // A Claude model can be picked while agy is still being asked. VI: Chọn được model Claude khi agy còn đang được hỏi.
+   await menu.locator('[data-model^="claude:"]').nth(1).click();
+   await dialog.locator('[data-agent-picker]').getByText(/^Claude Code · /).waitFor();
+   await menu.getByRole('button', { name: 'Antigravity', exact: true }).click();
+   await menu.locator('[data-model="antigravity:agy-pro"]').waitFor({ timeout: 30_000 });
+   assert.ok(Date.now() - opened > 8000, 'agy answered after the old 8-second wait');
+   await menu.locator('[data-model="antigravity:agy-pro"]').click();
+   await dialog.locator('[data-agent-picker]').getByText('Antigravity · Agy Pro').waitFor();
+   await quit();
+});
 
 test('a template fills the dialog, an uploaded picture is kept, and its schedules come turned off', async () => {
    await mkdir(join(home, 'import-home', '.openclaw', 'workspace'), { recursive: true });

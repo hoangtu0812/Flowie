@@ -485,7 +485,7 @@ export function runDaemon(home: string) {
       'bots.list': () => bots.list(),
       'bots.create': (options) => bots.create(options ?? {}),
       // What the New bot dialog offers. VI: Những gì hộp thoại New bot đưa ra.
-      'bots.models': () => chats.models(),
+      'bots.models': (agent) => chats.models(agent),
       'bots.templates': () => BOT_TEMPLATES,
       'bots.importable': () => bots.importable(),
       'bots.update': (botId, change) => bots.update(String(botId), change ?? {}),

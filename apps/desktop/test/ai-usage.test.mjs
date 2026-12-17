@@ -1,9 +1,11 @@
 // Plan usage in the status bar end to end: Claude's from a stand-in of its OAuth usage endpoint with
-// Claude Code's own credentials, Codex's from the stand-in app-server. Each agent shows its 5-hour
+// Claude Code's own credentials, Codex's from the stand-in app-server, Antigravity's from the stand-in
+// `agy usage --json`. Each agent shows its 5-hour
 // and weekly use with when they reset; the details list every window and the plan; Settings switch
 // between used and left and turn an agent off; an expired sign-in says so without calling out.
 // VI: Usage gói ở thanh dưới từ đầu tới cuối: của Claude lấy từ bản giả của endpoint OAuth usage với
-// VI: credentials của chính Claude Code, của Codex lấy từ app-server giả. Mỗi agent hiện mức dùng 5 giờ và tuần
+// VI: credentials của chính Claude Code, của Codex lấy từ app-server giả, của Antigravity lấy từ
+// VI: `agy usage --json` giả. Mỗi agent hiện mức dùng 5 giờ và tuần
 // VI: kèm lúc làm mới; phần chi tiết liệt kê mọi cửa sổ và gói; Settings đổi giữa đã dùng và còn lại và tắt
 // VI: một agent; đăng nhập hết hạn thì báo vậy mà không gọi ra ngoài.
 import assert from 'node:assert/strict';
@@ -227,6 +229,43 @@ test("the status bar shows each agent's 5-hour and weekly use with when they res
    await pane.getByText('acme-web', { exact: true }).first().waitFor();
    await cluster('claude').getByText('42% 2h 48m · 59% 4d 6h').waitFor();
    await cluster('codex').getByText('21% 2h 48m · 59% 4d 6h').waitFor();
+   await cluster('antigravity').getByText('21% 2h 48m · 59% 4d 6h').waitFor();
+});
+
+test("Antigravity's details list each quota group's 5-hour and weekly windows", async () => {
+   await cluster('antigravity').click();
+   const details = pane.locator('[data-usage-details="antigravity"]');
+   for (const label of ['5 hours · Gemini Models', 'Weekly · Gemini Models', '5 hours · Claude and GPT models', 'Weekly · Claude and GPT models']) {
+      await details.getByText(label, { exact: true }).waitFor();
+   }
+   await details.getByText('94% used').waitFor();
+   await pane.keyboard.press('Escape');
+});
+
+// With three agents the panel is taller than a 640-pixel window: it stays inside the window and scrolls from
+// Claude at the top to Antigravity's last window. waitFor alone would pass with the content off screen, so the
+// boxes are measured. VI: Với ba agent bảng cao hơn cửa sổ 640 pixel: nó nằm trong cửa sổ và cuộn được từ Claude ở
+// VI: trên cùng tới cửa sổ cuối của Antigravity. Chỉ waitFor thì vẫn đạt khi nội dung ngoài màn hình, nên đo khung.
+test('in a short window the usage panel stays on screen and scrolls to every agent', async () => {
+   await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().forEach((window) => window.setSize(1280, 640)));
+   await until('the short window', () => pane.evaluate(() => innerHeight <= 640));
+   await cluster('claude').click();
+   const panel = pane.locator('[data-usage-panel]').locator('..');
+   await panel.waitFor();
+   const seen = (selector) =>
+      pane.evaluate((selector) => {
+         const box = document.querySelector(selector).getBoundingClientRect();
+         return box.top >= 0 && box.bottom <= innerHeight;
+      }, selector);
+   const box = await panel.boundingBox();
+   assert.ok(box.y >= 0 && box.y + box.height <= (await pane.evaluate(() => innerHeight)), JSON.stringify(box));
+   assert.ok(await panel.evaluate((element) => element.scrollHeight > element.clientHeight), 'the panel scrolls');
+   await panel.evaluate((element) => element.scrollTo(0, 0));
+   assert.ok(await seen('[data-usage-details="claude"]'), 'Claude is reachable at the top');
+   await panel.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+   assert.ok(await seen('[data-usage-details="antigravity"] > :last-child'), 'Antigravity is reachable at the bottom');
+   await pane.keyboard.press('Escape');
+   await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().forEach((window) => window.setSize(1280, 900)));
 });
 
 test("an agent's details list every window, the plan and when they were read", async () => {
