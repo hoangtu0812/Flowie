@@ -1,9 +1,11 @@
 // Plan usage in the status bar end to end: Claude's from a stand-in of its OAuth usage endpoint with
-// Claude Code's own credentials, Codex's from the stand-in app-server. Each agent shows its 5-hour
+// Claude Code's own credentials, Codex's from the stand-in app-server, Antigravity's from the stand-in
+// `agy usage --json`. Each agent shows its 5-hour
 // and weekly use with when they reset; the details list every window and the plan; Settings switch
 // between used and left and turn an agent off; an expired sign-in says so without calling out.
 // VI: Usage gói ở thanh dưới từ đầu tới cuối: của Claude lấy từ bản giả của endpoint OAuth usage với
-// VI: credentials của chính Claude Code, của Codex lấy từ app-server giả. Mỗi agent hiện mức dùng 5 giờ và tuần
+// VI: credentials của chính Claude Code, của Codex lấy từ app-server giả, của Antigravity lấy từ
+// VI: `agy usage --json` giả. Mỗi agent hiện mức dùng 5 giờ và tuần
 // VI: kèm lúc làm mới; phần chi tiết liệt kê mọi cửa sổ và gói; Settings đổi giữa đã dùng và còn lại và tắt
 // VI: một agent; đăng nhập hết hạn thì báo vậy mà không gọi ra ngoài.
 import assert from 'node:assert/strict';
@@ -227,6 +229,17 @@ test("the status bar shows each agent's 5-hour and weekly use with when they res
    await pane.getByText('acme-web', { exact: true }).first().waitFor();
    await cluster('claude').getByText('42% 2h 48m · 59% 4d 6h').waitFor();
    await cluster('codex').getByText('21% 2h 48m · 59% 4d 6h').waitFor();
+   await cluster('antigravity').getByText('21% 2h 48m · 59% 4d 6h').waitFor();
+});
+
+test("Antigravity's details list each quota group's 5-hour and weekly windows", async () => {
+   await cluster('antigravity').click();
+   const details = pane.locator('[data-usage-details="antigravity"]');
+   for (const label of ['5 hours · Gemini Models', 'Weekly · Gemini Models', '5 hours · Claude and GPT models', 'Weekly · Claude and GPT models']) {
+      await details.getByText(label, { exact: true }).waitFor();
+   }
+   await details.getByText('94% used').waitFor();
+   await pane.keyboard.press('Escape');
 });
 
 test("an agent's details list every window, the plan and when they were read", async () => {
