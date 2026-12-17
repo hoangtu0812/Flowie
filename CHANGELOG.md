@@ -35,6 +35,10 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop no longer shows the error box "A JavaScript error occurred in the main process" when it is quit within a second or two of opening, which also left it running until the box was dismissed: the title bar and window no longer touch the page after it has been closed. (#482)
+  VI: Flowie Desktop không còn hiện hộp lỗi "A JavaScript error occurred in the main process" khi thoát trong một hai giây sau lúc mở, hộp lỗi này còn giữ app chạy mãi cho tới khi bấm đóng: thanh tiêu đề và cửa sổ không còn đụng vào trang sau khi trang đã đóng.
+- The installed-app check of Flowie Desktop (CI) now prints, when Flowie does not stop, what the debugging port answered, the processes still alive with their parent, state and age, and what the main one is doing, so a failure names the process that stayed. (#482)
+  VI: Bước kiểm tra bản đã cài của Flowie Desktop (CI), khi Flowie không dừng, giờ in ra cổng gỡ lỗi đã trả lời gì, các tiến trình còn sống kèm cha, trạng thái, tuổi và việc tiến trình chính đang làm, để lần hỏng sau gọi tên được tiến trình còn lại.
 - Flowie AI on Android shows Markdown tables with scrollable columns, clearer status and error text, larger touch targets and monochrome computer and activity icons. Code and session tabs scroll without overlay bars. Install a newly built APK. (#480)
   VI: Flowie AI trên Android hiển thị bảng Markdown cuộn ngang, chữ trạng thái và lỗi rõ hơn, vùng chạm lớn hơn cùng biểu tượng máy tính và hoạt động đơn sắc. Khối mã và tab phiên cuộn không có thanh xám đè lên. Cần cài APK mới.
 - Flowie AI on Android keeps chat replies, approval notes and terminal input above the keyboard and system navigation. Settings shows the app version from the build configuration. (#479)
