@@ -121,7 +121,7 @@ export const api = {
       answer: (botId: string, number: number, text: string) =>
          call<void>('bots:call', 'bots.answer', botId, number, text),
       startSuggestion: (id: string) =>
-         call<{ ask: string; chatId: string }>('bots:call', 'bots.startSuggestion', id),
+         call<{ chatId: string }>('bots:call', 'bots.startSuggestion', id),
       dismissSuggestion: (id: string) => call<void>('bots:call', 'bots.dismissSuggestion', id),
       lookNow: (botId: string) => call<string>('bots:call', 'bots.lookNow', botId),
       tidyNow: (botId: string) => call<string>('bots:call', 'bots.tidyNow', botId),

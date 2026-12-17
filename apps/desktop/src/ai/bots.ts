@@ -715,13 +715,39 @@ export class Bots {
       );
    }
 
-   // Start puts the suggestion's message in the Home Chat's box, unsent; Dismiss hides it for 30 days.
-   // VI: Start đặt tin nhắn của gợi ý vào ô nhập của Home Chat, chưa gửi; Dismiss ẩn nó 30 ngày.
-   startSuggestion(suggestionId: string) {
+   // Suggestions being sent right now, so a double click sends once. VI: Gợi ý đang được gửi, để bấm đúp chỉ gửi một lần.
+   private readonly starting = new Set<string>();
+
+   // Start sends the suggestion's message to the Home Chat as the owner's own message: the agent runs it
+   // now, or it waits in the chat's queue in click order while the agent is busy. The text in the owner's
+   // box is not touched. The suggestion is marked started only once the chat took the message; a failed
+   // send leaves it in the list. A suggestion already started or being sent is not sent again.
+   // VI: Start gửi tin của gợi ý vào Home Chat như tin của chính chủ bot: agent chạy ngay, hoặc tin nằm trong hàng
+   // VI: chờ của chat theo thứ tự bấm khi agent đang bận. Chữ trong ô nhập của chủ không bị đụng. Gợi ý chỉ được
+   // VI: đánh dấu started khi chat đã nhận tin; gửi lỗi thì gợi ý còn trong danh sách. Gợi ý đã started hoặc đang gửi
+   // VI: thì không gửi lại.
+   async startSuggestion(suggestionId: string) {
       const suggestion = this.suggestion(suggestionId);
-      suggestion.status = 'started';
+      const bot = this.bot(suggestion.botId);
+      const chatId = bot.homeChatId;
+      if (suggestion.status !== 'open' || this.starting.has(suggestion.id)) return { chatId };
+      this.starting.add(suggestion.id);
+      try {
+         await this.openChat(bot, chatId);
+         await this.host.message(chatId, suggestion.ask);
+      } catch (cause) {
+         throw new Problem(
+            'Không gửi được gợi ý này; nó vẫn còn trong danh sách.',
+            `Could not send this suggestion; it is still in the list: ${(cause as Error).message}`
+         );
+      } finally {
+         this.starting.delete(suggestion.id);
+      }
+      // Dismissed while the message was on its way: the message is sent, the dismissal stands.
+      // VI: Bị bỏ khi tin đang gửi: tin đã đi, việc bỏ gợi ý vẫn giữ nguyên.
+      if (suggestion.status === 'open') suggestion.status = 'started';
       this.save();
-      return { ask: suggestion.ask, chatId: this.bot(suggestion.botId).homeChatId };
+      return { chatId };
    }
 
    dismissSuggestion(suggestionId: string) {

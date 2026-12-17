@@ -292,8 +292,8 @@ function BotHome({ bot, onSettings }: { bot: BotView; onSettings: () => void }) 
                            className="h-7"
                            primary
                            onClick={() =>
-                              void api.bots.startSuggestion(suggestion.id).then(({ ask, chatId }) => {
-                                 useApp.setState((state) => ({ botChatId: chatId, drafts: { ...state.drafts, [chatId]: ask } }));
+                              void api.bots.startSuggestion(suggestion.id).then(({ chatId }) => {
+                                 useApp.setState({ botChatId: chatId });
                                  refreshBots();
                               }, showProblem)
                            }
