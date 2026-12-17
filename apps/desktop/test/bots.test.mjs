@@ -354,6 +354,28 @@ test('a worker in a worktree the person keeps hidden still opens its chat from t
    await pane.locator('[data-bot-row="Nunu"]').click();
 });
 
+test('Bots folds and opens from the keyboard, keeps its name, and a search shows bots only while it runs', async () => {
+   const fold = pane.locator('[data-fold="bots"]');
+   const rows = () => pane.locator('[data-bots] [data-bot-row], [data-bots] [data-bot-chat]').count();
+   await until('the bot rows', async () => (await rows()) > 0);
+   await fold.focus();
+   await pane.keyboard.press('Enter');
+   await until('folded', async () => (await rows()) === 0);
+   assert.equal(await fold.getAttribute('aria-expanded'), 'false');
+   // The bots' pictures stay in the title but not in the button's name. VI: Ảnh bot ở tiêu đề nhưng không vào tên nút.
+   await fold.locator('[data-bot-picture]').first().waitFor();
+   await pane.getByRole('button', { name: 'Bots', exact: true }).waitFor();
+   await pane.getByRole('button', { name: 'Search bots' }).click();
+   await pane.getByPlaceholder('Search bots…').fill('Nun');
+   await pane.locator('[data-bot-row="Nunu"]').waitFor();
+   await pane.keyboard.press('Escape');
+   await until('folded again', async () => (await rows()) === 0);
+   await fold.focus();
+   await pane.keyboard.press('Space');
+   await pane.locator('[data-bot-row="Nunu"]').waitFor();
+   assert.equal(await fold.getAttribute('aria-expanded'), 'true');
+});
+
 test('Tidy memory writes a checked MEMORY.md and a topic file, and Undo puts it back', async () => {
    await homeColumn().getByRole('button', { name: 'Settings' }).click();
    await pane.getByRole('button', { name: 'Tidy now' }).click();

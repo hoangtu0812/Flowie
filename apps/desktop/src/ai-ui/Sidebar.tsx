@@ -113,7 +113,7 @@ export function Sidebar() {
                </div>
             )}
             {!folded && listings.map((listing) => <Project key={listing.repo.id} {...listing} />)}
-            {!listings.length && (
+            {!folded && !listings.length && (
                <button
                   type="button"
                   onClick={() => void addProject()}
@@ -201,9 +201,10 @@ function Bots() {
             {query === undefined ? (
                <Fold id="bots" folded={folded}>
                   Bots
-                  {/* Folded, the bots' tiles stay in the title, as Orca's. VI: Khi thu gọn, ô chữ của bot vẫn ở tiêu đề, như Orca. */}
+                  {/* Folded, the bots' tiles stay in the title, as Orca's; hidden from screen readers so the button's name stays "Bots".
+                      VI: Khi thu gọn, ô chữ của bot vẫn ở tiêu đề, như Orca; ẩn khỏi trình đọc màn hình để tên nút vẫn là "Bots". */}
                   {folded && (
-                     <span className="ml-1 flex min-w-0 gap-1 overflow-hidden">
+                     <span aria-hidden="true" className="ml-1 flex min-w-0 gap-1 overflow-hidden">
                         {bots.map((bot) => (
                            <BotTile key={bot.id} name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-4" mood={botMood(bot)} />
                         ))}
