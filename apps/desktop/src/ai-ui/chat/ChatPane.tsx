@@ -424,7 +424,7 @@ function WorkPiece({ item, root }: { item: WorkItem; root?: string }) {
             <button
                type="button"
                onClick={() => setOpen(!shown)}
-               className="flex min-w-0 items-center gap-2 text-left text-[13.5px] text-muted-foreground"
+               className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-left text-[13.5px] text-muted-foreground"
             >
                {running ? (
                   <span className="inline-flex size-[15px] shrink-0 items-center justify-center">
@@ -436,7 +436,9 @@ function WorkPiece({ item, root }: { item: WorkItem; root?: string }) {
                <span className={cn('shrink-0', running && 'text-foreground')}>{label}</span>
                {!!failed && <span className="shrink-0 text-destructive">· {failed} failed</span>}
                {!running && !failed && <Check className="size-3.5 shrink-0 text-agent-done" />}
-               {now?.target && <b className="min-w-0 truncate font-mono text-[12.5px] font-normal text-foreground">{now.target}</b>}
+               {/* The command running now wraps below the label when the chat is narrow, instead of shrinking to nothing.
+                   VI: Lệnh đang chạy xuống dòng dưới nhãn khi chat hẹp, thay vì co lại tới mất hẳn. */}
+               {now?.target && <b className="max-w-full min-w-0 truncate font-mono text-[12.5px] font-normal text-foreground">{now.target}</b>}
                {running?.startedAt && (
                   <span className="ml-auto shrink-0 pl-2 text-2xs tabular-nums">{took(Date.now() - running.startedAt)}</span>
                )}

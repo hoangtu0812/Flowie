@@ -38,6 +38,10 @@ async function launch() {
    await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('workspace').click());
    await until('the pane', () => app.windows().some((window) => window.url().endsWith('ai.html')));
    pane = app.windows().find((window) => window.url().endsWith('ai.html'));
+   // On a screen under 1280px the right sidebar starts folded; these tests use it, so it is opened.
+   // VI: Trên màn hình hẹp hơn 1280px, sidebar phải gập sẵn; các test này dùng nó nên mở ra.
+   await pane.locator('aside').first().waitFor();
+   if (await pane.evaluate(() => screen.availWidth < 1280)) await pane.keyboard.press('Control+l');
    await pane.waitForLoadState('domcontentloaded');
    await app.evaluate(({ webContents }) => {
       const view = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));

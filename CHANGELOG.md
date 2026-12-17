@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Fixed
+
+- Flowie Desktop 0.32.2 fits AI Workspace on small screens: on a screen under 1280 pixels wide the right sidebar starts folded (Ctrl+L or the title bar button opens it), so the terminal and chat keep a usable width, and the command running now moves under "Running N commands" instead of shrinking out of sight. (#465)
+  VI: Flowie Desktop 0.32.2 làm AI Workspace vừa màn hình nhỏ: trên màn hình hẹp hơn 1280 pixel, sidebar phải gập sẵn (mở bằng Ctrl+L hoặc nút trên thanh tiêu đề), nên terminal và chat giữ được độ rộng dùng được, và lệnh đang chạy xuống dòng dưới "Running N commands" thay vì co lại tới mất hẳn.
+
 ## [0.26.0] — 2026-12-17 08:12 +07
 
 ### Security
