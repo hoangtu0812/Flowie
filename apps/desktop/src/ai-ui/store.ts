@@ -179,12 +179,24 @@ export async function load() {
    set({ loaded: true });
    void api.agents.detect().then((agents) => set({ agents }), showProblem);
    void api.settings.get().then((settings) => set({ settings }), showProblem);
-   api.usage.onChange((usage) => set({ usage }));
+   // The first usage read can end before the reply to `usage:get` arrives (an expired sign-in ends at once,
+   // with no network call), and Electron does not order an invoke reply against a separate send. Once a
+   // pushed update has been heard, the late reply, which holds the older placeholder, is dropped.
+   // VI: Lần đọc usage đầu có thể xong trước khi câu trả lời của `usage:get` tới (đăng nhập hết hạn xong ngay, không gọi
+   // VI: mạng), và Electron không bảo đảm thứ tự giữa câu trả lời invoke và một send riêng. Khi đã nghe một bản cập nhật
+   // VI: được đẩy tới, câu trả lời tới muộn, chứa bản giữ chỗ cũ hơn, bị bỏ.
+   let usageHeard = false;
+   api.usage.onChange((usage) => {
+      usageHeard = true;
+      set({ usage });
+   });
    // Terminal agents are followed by the daemon; the pane shows what it says. VI: Daemon theo dõi agent trong terminal; pane hiện điều daemon báo.
    api.pty.onAgent(setAgentStatus);
    void api.pty.agents().then((all) => all.forEach(setAgentStatus), () => {});
    void api.usage.get().then(
-      (usage) => set({ usage }),
+      (usage) => {
+         if (!usageHeard) set({ usage });
+      },
       () => {}
    );
    // Sent whenever the tab part changes, as Orca's session patch; the main process writes it a little
