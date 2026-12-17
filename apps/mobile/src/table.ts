@@ -18,7 +18,7 @@ export function tableHeader(line: string, separator?: string) {
    if (!line.includes('|') || !separator?.includes('|')) return;
    const header = cells(line);
    const rules = cells(separator);
-   if (header.length <= 32 && rules.length === header.length && rules.every((rule) => /^:?-{3,}:?$/.test(rule))) return header;
+   if (header.length <= 32 && rules.length === header.length && rules.every((rule) => /^:?-+:?$/.test(rule))) return header;
 }
 
 export function tableRow(line: string, header: string[]) {

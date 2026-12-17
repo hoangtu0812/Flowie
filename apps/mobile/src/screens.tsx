@@ -4,9 +4,10 @@
 // VI: Các màn của app điện thoại, đúng như prototype trên UI Map (DTD-1688): các máy đã ghép đôi, ghép đôi, trang
 // VI: chính của một máy (việc cần bạn, worktree, activity, bot), chat và terminal của một worktree, bot, và cài đặt.
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Alert, FlatList, Pressable, RefreshControl, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { expo } from '../app.json';
+import { BotPicture, botMood } from './bot-picture';
 import { Chat } from './chat';
 import { needKey, type BotSummary, type NeedItem, type ResultItem, type OverviewTab, type OverviewWorktree } from './protocol';
 import {
@@ -14,6 +15,7 @@ import {
    call,
    forget,
    getState,
+   home,
    hostName,
    loadActivity,
    navigate,
@@ -42,7 +44,7 @@ import {
    Chip,
    Dot,
    Empty,
-   Letter,
+   Disclosure,
    Screen,
    Section,
    stateColor,
@@ -100,6 +102,7 @@ export function Hosts() {
                            const view = homes[host.id];
                            return (
                               <Pressable
+                                 android_ripple={{ color: colors.border }}
                                  key={host.id}
                                  accessibilityRole="button"
                                  onPress={() => navigate({ name: 'host', hostId: host.id, tab: 'worktrees' })}
@@ -235,8 +238,44 @@ export function Pair() {
             <Text style={{ color: colors.muted, fontSize: 12 }}>
                Valid for 10 minutes. Never share this code. The computer can revoke access at any time.
             </Text>
+            <Disclosure label="Trouble connecting?">
+               <Text style={{ color: colors.text }}>
+                  Use the same Wi-Fi or enable Tailscale. Allow Flowie through the firewall. Generate a fresh code if the previous one
+                  was used or expired.
+               </Text>
+            </Disclosure>
          </ScrollView>
       </Screen>
+   );
+}
+
+// Says that the computer cannot be reached, above everything that needs it; a tap tries again at once.
+// VI: Báo không tới được máy tính, nằm trên mọi phần cần đến máy; bấm vào thì thử lại ngay.
+function Connection({ hostId }: { hostId: string }) {
+   const { colors } = useColors();
+   const status = useStore((state) => state.status[hostId]);
+   if (status === 'online') return null;
+   return (
+      <Pressable
+         android_ripple={{ color: colors.border }}
+         accessibilityRole="button"
+         onPress={() => reconnect(hostId)}
+         style={{
+            margin: 12,
+            padding: 12,
+            borderRadius: 10,
+            borderWidth: 1,
+            borderColor: colors.border,
+            backgroundColor: colors.card,
+            overflow: 'hidden',
+         }}
+      >
+         <Text style={{ color: colors.text, fontSize: 13 }}>
+            {status === 'refused'
+               ? 'This computer revoked access. Pair it again.'
+               : 'Computer offline. Reconnecting automatically. Tap to retry now.'}
+         </Text>
+      </Pressable>
    );
 }
 
@@ -265,10 +304,16 @@ function Tabs({ hostId, tab }: { hostId: string; tab: string }) {
             const active = key === tab;
             return (
                <Pressable
+                  android_ripple={{ color: colors.border }}
                   key={key}
                   accessibilityRole="tab"
                   accessibilityState={{ selected: active }}
-                  onPress={() => (key === 'settings' ? navigate({ name: 'settings' }) : replace({ name: 'host', hostId, tab: key }))}
+                  onPress={() => {
+                     if (active) return;
+                     if (tab === 'settings') back();
+                     if (key === 'settings') navigate({ name: 'settings' });
+                     else replace({ name: 'host', hostId, tab: key });
+                  }}
                   style={{
                      flex: 1,
                      alignItems: 'center',
@@ -290,8 +335,9 @@ function Tabs({ hostId, tab }: { hostId: string; tab: string }) {
 }
 
 // One thing that needs the person, answered where it is. VI: Một việc cần người dùng, trả lời ngay tại chỗ.
-function NeedCard({ hostId, need }: { hostId: string; need: NeedItem }) {
+function NeedCard({ hostId, need, inside = false }: { hostId: string; need: NeedItem; inside?: boolean }) {
    const { colors } = useColors();
+   const bot = useStore((state) => (need.kind === 'bot' ? state.homes[hostId]?.bots.find((b) => b.id === need.botId) : undefined));
    const [busy, setBusy] = useState(false);
    const act = (job: Promise<unknown>) => {
       setBusy(true);
@@ -324,9 +370,9 @@ function NeedCard({ hostId, need }: { hostId: string; need: NeedItem }) {
                      fontFamily: MONO,
                      fontSize: 12,
                      color: colors.text,
-                     backgroundColor: colors.subtle,
-                     borderRadius: 6,
-                     padding: 7,
+                     backgroundColor: colors.card,
+                     borderRadius: 8,
+                     padding: 8,
                   }}
                >
                   {need.detail}
@@ -371,9 +417,9 @@ function NeedCard({ hostId, need }: { hostId: string; need: NeedItem }) {
                      fontFamily: MONO,
                      fontSize: 12,
                      color: colors.text,
-                     backgroundColor: colors.subtle,
-                     borderRadius: 6,
-                     padding: 7,
+                     backgroundColor: colors.card,
+                     borderRadius: 8,
+                     padding: 8,
                   }}
                >
                   {need.detail}
@@ -394,10 +440,11 @@ function NeedCard({ hostId, need }: { hostId: string; need: NeedItem }) {
    return (
       <Card accent={STATE.needs}>
          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            {bot && !inside && <BotPicture bot={bot} size={36} />}
             <Text style={{ flex: 1, color: colors.attention, fontWeight: '600' }}>
-               {need.bot} · #{need.number} {need.title}
+               {inside ? '' : `${need.bot} · `}#{need.number} {need.title}
             </Text>
-            <Button small label="Open bot" onPress={() => navigate({ name: 'bot', hostId, botId: need.botId })} />
+            {!inside && <Button small label="Open bot" onPress={() => navigate({ name: 'bot', hostId, botId: need.botId })} />}
          </View>
          <Text style={{ color: colors.text, fontWeight: '600' }}>{need.ask}</Text>
          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -426,6 +473,7 @@ function WorktreeCard({ hostId, worktree }: { hostId: string; worktree: Overview
    return (
       <Group>
          <Pressable
+            android_ripple={{ color: colors.border }}
             accessibilityRole="button"
             onPress={() => (tabs.length === 1 ? open(tabs[0]) : navigate({ name: 'session', hostId, worktreeId: worktree.id }))}
             style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, minHeight: 48 }}
@@ -435,6 +483,7 @@ function WorktreeCard({ hostId, worktree }: { hostId: string; worktree: Overview
          </Pressable>
          {tabs.map((tab) => (
             <Pressable
+               android_ripple={{ color: colors.border }}
                key={tab.id}
                accessibilityRole="button"
                onPress={() => open(tab)}
@@ -491,7 +540,7 @@ export function Host({ hostId, tab }: { hostId: string; tab: Extract<Route, { na
       | { kind: 'request'; need: NeedItem }
       | { kind: 'tree'; tree: OverviewWorktree }
       | { kind: 'result'; result: ResultItem }
-      | { kind: 'bot'; bot: BotSummary }
+      | { kind: 'bots'; bots: BotSummary[] }
    );
    const rows: Row[] = [];
    const heading = (title: string) => rows.push({ kind: 'section', key: 'title:' + title, title });
@@ -515,7 +564,12 @@ export function Host({ hostId, tab }: { hostId: string; tab: Extract<Route, { na
          );
       }
    } else if (tab === 'bots' && view) {
-      for (const bot of view.bots) rows.push({ kind: 'bot', key: 'bot:' + bot.id, bot });
+      for (const group of ['waiting', 'working', 'idle'] as const) {
+         const bots = view.bots.filter((bot) => botMood(bot) === group);
+         if (!bots.length) continue;
+         heading({ waiting: 'Needs you', working: 'Working', idle: 'Idle' }[group] + ' · ' + bots.length);
+         rows.push({ kind: 'bots', key: 'bots:' + group, bots });
+      }
    }
    const renderRow = ({ item }: { item: Row }) => {
       switch (item.kind) {
@@ -525,8 +579,14 @@ export function Host({ hostId, tab }: { hostId: string; tab: Extract<Route, { na
             return <NeedCard hostId={hostId} need={item.need} />;
          case 'tree':
             return <WorktreeCard hostId={hostId} worktree={item.tree} />;
-         case 'bot':
-            return <BotCard hostId={hostId} bot={item.bot} />;
+         case 'bots':
+            return (
+               <Group>
+                  {item.bots.map((bot, index) => (
+                     <BotRow key={bot.id} hostId={hostId} bot={bot} first={!index} />
+                  ))}
+               </Group>
+            );
          case 'result': {
             const { result } = item;
             return (
@@ -566,18 +626,7 @@ export function Host({ hostId, tab }: { hostId: string; tab: Extract<Route, { na
          }
          footer={<Tabs hostId={hostId} tab={tab} />}
       >
-         {status !== 'online' && (
-            <Pressable
-               onPress={() => reconnect(hostId)}
-               style={{ margin: 12, padding: 11, borderRadius: 10, borderWidth: 1, borderColor: colors.border }}
-            >
-               <Text style={{ color: colors.text, fontSize: 13 }}>
-                  {status === 'refused'
-                     ? 'This computer revoked access. Pair it again.'
-                     : 'Computer offline. Reconnecting automatically. Tap to retry now.'}
-               </Text>
-            </Pressable>
-         )}
+         <Connection hostId={hostId} />
          <FlatList
             key={tab}
             data={rows}
@@ -618,21 +667,44 @@ export function Host({ hostId, tab }: { hostId: string; tab: Extract<Route, { na
    );
 }
 
-function BotCard({ hostId, bot }: { hostId: string; bot: BotSummary }) {
+function BotRow({ hostId, bot, first }: { hostId: string; bot: BotSummary; first: boolean }) {
    const { colors } = useColors();
+   const mood = botMood(bot);
+   // What waits for the person: questions on its list and permission cards in its chats.
+   // VI: Những gì chờ người dùng: câu hỏi trong danh sách của bot và thẻ xin quyền trong các chat của nó.
+   const requests = bot.needsYou + (bot.waiting ?? 0);
    return (
-      <Card onPress={() => navigate({ name: 'bot', hostId, botId: bot.id })} accent={bot.needsYou ? STATE.needs : undefined}>
-         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
-            <Letter letter={bot.name} />
-            <Text style={{ flex: 1, color: colors.text, fontWeight: '600', fontSize: 15 }}>{bot.name}</Text>
-            <Text style={{ color: colors.muted, fontSize: 12 }}>{ago(bot.lastActivityAt)}</Text>
+      <Pressable
+         android_ripple={{ color: colors.border }}
+         accessibilityRole="button"
+         onPress={() => navigate({ name: 'bot', hostId, botId: bot.id })}
+         style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+            padding: 12,
+            borderTopWidth: first ? 0 : 1,
+            borderColor: colors.border,
+         }}
+      >
+         <BotPicture bot={bot} />
+         <View style={{ flex: 1, gap: 4 }}>
+            <Text style={{ color: colors.text, fontWeight: '600', fontSize: 15 }}>{bot.name}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+               <Dot color={mood === 'waiting' ? STATE.needs : mood === 'working' ? STATE.working : STATE.idle} />
+               <Text style={{ flex: 1, color: mood === 'waiting' ? colors.attention : colors.muted, fontSize: 13 }}>
+                  {mood === 'waiting' ? 'Waiting' : mood === 'working' ? 'Working' : 'Idle'} · {requests}{' '}
+                  {requests === 1 ? 'request' : 'requests'} · {ago(bot.lastActivityAt)}
+               </Text>
+            </View>
+            {!!bot.lastText && (
+               <Text numberOfLines={2} style={{ color: colors.muted, fontSize: 12 }}>
+                  {bot.lastText}
+               </Text>
+            )}
          </View>
-         <Text numberOfLines={2} style={{ color: bot.needsYou ? colors.attention : colors.muted, fontSize: 13 }}>
-            {[bot.needsYou ? `${bot.needsYou} needs you` : '', bot.working ? `${bot.working} working` : '', bot.lastText]
-               .filter(Boolean)
-               .join(' · ') || 'No activity'}
-         </Text>
-      </Card>
+         <Icon name="ChevronRight" color={colors.muted} />
+      </Pressable>
    );
 }
 
@@ -644,29 +716,50 @@ export function Session({ hostId, worktreeId, tabId, draft }: { hostId: string; 
    const tabs = worktree?.tabs ?? [];
    const chats = tabs.filter(({ kind }) => kind === 'chat');
    const [chosen, setChosen] = useState(tabId);
-   const current = chats.find(({ chatId }) => chatId === chosen) ?? chats[0];
+   // A chat opened from Activity may have no tab any more: it still opens, not the first tab in its place.
+   // VI: Chat mở từ Activity có thể không còn tab: vẫn mở đúng chat đó, không thay bằng tab đầu tiên.
+   const current = chosen ? chats.find(({ chatId }) => chatId === chosen) : chats[0];
    const chatId = current?.chatId ?? chosen;
+   const strip = useRef<ComponentRef<typeof ScrollView>>(null);
+   const positions = useRef(new Map<string, number>());
+   const reveal = (id: string) => strip.current?.scrollTo({ x: Math.max(0, (positions.current.get(id) ?? 0) - 8), animated: false });
+   useEffect(() => {
+      if (current) reveal(current.id);
+   }, [current?.id]);
    return (
       <Screen onBack={back} title={worktree?.name ?? 'Chat'} subtitle={worktree?.repo}>
+         <Connection hostId={hostId} />
          <ScrollView
+            ref={strip}
+            onContentSizeChange={() => {
+               if (current) reveal(current.id);
+            }}
             horizontal
             showsHorizontalScrollIndicator={false}
-            style={{ flexGrow: 0, borderBottomWidth: 1, borderColor: colors.border }}
-            contentContainerStyle={{ gap: 6, padding: 8 }}
+            style={{ flexGrow: 0, margin: 12, borderRadius: 12, backgroundColor: colors.subtle }}
+            contentContainerStyle={{ gap: 4, padding: 4, flexGrow: 1 }}
          >
             {tabs.map((tab) => (
-               <Chip
+               <View
                   key={tab.id}
-                  dot={stateColor(tab.status)}
-                  selected={tab.chatId === chatId}
-                  onPress={() =>
-                     tab.kind === 'terminal' && tab.ptyId
-                        ? navigate({ name: 'terminal', hostId, ptyId: tab.ptyId, title: worktree?.name ?? 'Terminal' })
-                        : setChosen(tab.chatId)
-                  }
+                  style={{ flexGrow: 1, maxWidth: 160 }}
+                  onLayout={(e) => {
+                     positions.current.set(tab.id, e.nativeEvent.layout.x);
+                     if (current?.id === tab.id) reveal(tab.id);
+                  }}
                >
-                  {tab.kind === 'chat' ? (AGENT_NAMES[tab.agent ?? ''] ?? tab.label) : `Terminal · ${tab.label}`}
-               </Chip>
+                  <Chip
+                     dot={stateColor(tab.status)}
+                     selected={tab.kind === 'chat' && tab.chatId === chatId}
+                     onPress={() =>
+                        tab.kind === 'terminal' && tab.ptyId
+                           ? navigate({ name: 'terminal', hostId, ptyId: tab.ptyId, title: worktree?.name ?? 'Terminal' })
+                           : setChosen(tab.chatId)
+                     }
+                  >
+                     {tab.kind === 'chat' ? tab.label || AGENT_NAMES[tab.agent ?? ''] || 'Chat' : tab.label || 'Terminal'}
+                  </Chip>
+               </View>
             ))}
          </ScrollView>
          {chatId ? (
@@ -679,8 +772,10 @@ export function Session({ hostId, worktreeId, tabId, draft }: { hostId: string; 
 }
 
 export function TerminalScreen({ hostId, ptyId, title }: { hostId: string; ptyId: string; title: string }) {
+   const host = useStore((state) => state.hosts.find(({ id }) => id === hostId));
    return (
-      <Screen onBack={back} title={title} subtitle="Terminal">
+      <Screen onBack={back} title="Terminal" subtitle={`${title} · ${hostName(host)}`}>
+         <Connection hostId={hostId} />
          <Terminal hostId={hostId} ptyId={ptyId} />
       </Screen>
    );
@@ -692,7 +787,11 @@ export function Bot({ hostId, botId, draft }: { hostId: string; botId: string; d
    const { colors } = useColors();
    const bot = useStore((state) => state.homes[hostId]?.bots.find(({ id }) => id === botId));
    const needs = useStore((state) => state.homes[hostId]?.needs);
-   const text = draft;
+   const act = (method: string, id: string) =>
+      void call(hostId, method, id).then(
+         () => refresh(hostId, 0),
+         (cause: Error) => Alert.alert('Could not send', cause.message)
+      );
    if (!bot) {
       return (
          <Screen onBack={back} title="Bot">
@@ -702,46 +801,36 @@ export function Bot({ hostId, botId, draft }: { hostId: string; botId: string; d
    }
    const mine = (needs ?? []).filter((need) => need.kind === 'bot' && need.botId === botId);
    return (
-      <Screen onBack={back} title={bot.name} subtitle="Home Chat">
-         {(!!mine.length || !!bot.suggestions.length) && (
-            <ScrollView style={{ flexGrow: 0, maxHeight: '38%' }} contentContainerStyle={{ padding: 12, gap: 10 }}>
-               {mine.map((need) => (
-                  <NeedCard key={need.kind === 'bot' ? `${need.number}` : ''} hostId={hostId} need={need} />
-               ))}
-               {!!bot.suggestions.length && <Section>Suggestions</Section>}
-               {bot.suggestions.map((suggestion) => (
-                  <Card key={suggestion.id}>
-                     <Text style={{ color: colors.text, fontWeight: '600' }}>{suggestion.title}</Text>
-                     {!!suggestion.why && <Text style={{ color: colors.muted, fontSize: 12 }}>{suggestion.why}</Text>}
-                     <View style={{ flexDirection: 'row', gap: 8 }}>
-                        <Button
-                           small
-                           variant="primary"
-                           label="Start"
-                           onPress={() =>
-                              void call(hostId, 'bots.startSuggestion', suggestion.id).then(
-                                 () => refresh(hostId, 0),
-                                 (cause: Error) => Alert.alert('Could not send', cause.message)
-                              )
-                           }
-                        />
-                        <Button
-                           small
-                           label="Dismiss"
-                           onPress={() => void call(hostId, 'bots.dismissSuggestion', suggestion.id).then(() => refresh(hostId, 0))}
-                        />
-                     </View>
-                  </Card>
-               ))}
-            </ScrollView>
-         )}
+      <Screen onBack={back} title={bot.name} subtitle="Home Chat" leading={<BotPicture bot={bot} />}>
+         <Connection hostId={hostId} />
          <Chat
-            key={`${bot.homeChatId}:${text ?? ''}`}
+            key={bot.homeChatId + ':' + (draft ?? '')}
             hostId={hostId}
             chatId={bot.homeChatId}
-            worktreeId={`bot::${bot.folder}`}
+            worktreeId={'bot::' + bot.folder}
             agent={bot.agent}
-            draft={text}
+            draft={draft}
+            bot={bot}
+            startAtTop={!!mine.length}
+            header={
+               <View style={{ gap: 8 }}>
+                  {!!mine.length && <Section>Needs you · {mine.length}</Section>}
+                  {mine.map((need) => (
+                     <NeedCard inside key={need.kind === 'bot' ? `${need.number}` : ''} hostId={hostId} need={need} />
+                  ))}
+                  {!!bot.suggestions.length && <Section>Suggestions</Section>}
+                  {bot.suggestions.map((suggestion) => (
+                     <Disclosure key={suggestion.id} label={suggestion.title}>
+                        {!!suggestion.why && <Text style={{ color: colors.muted, fontSize: 12 }}>{suggestion.why}</Text>}
+                        <View style={{ flexDirection: 'row', gap: 8 }}>
+                           <Button small variant="primary" label="Start" onPress={() => act('bots.startSuggestion', suggestion.id)} />
+                           <Button small label="Dismiss" onPress={() => act('bots.dismissSuggestion', suggestion.id)} />
+                        </View>
+                     </Disclosure>
+                  ))}
+                  <Section>Home Chat</Section>
+               </View>
+            }
          />
       </Screen>
    );
@@ -753,11 +842,17 @@ export function Settings() {
    const { colors } = useColors();
    const hosts = useStore((state) => state.hosts);
    const settings = useStore((state) => state.settings);
+   const previous = useStore((state) => state.stack.at(-2));
    const [expanded, setExpanded] = useState<string>();
    const [naming, setNaming] = useState<{ id: string; label: string }>();
    const row = { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 10, padding: 12 };
    return (
-      <Screen onBack={back} title="Settings" subtitle="Flowie AI">
+      <Screen
+         onBack={back}
+         title="Settings"
+         subtitle="Flowie AI"
+         footer={previous?.name === 'host' ? <Tabs tab="settings" hostId={previous.hostId} /> : undefined}
+      >
          <ScrollView contentContainerStyle={{ padding: 16, gap: 18 }} keyboardShouldPersistTaps="handled">
             <View style={{ gap: 8 }}>
                <Section>Paired computers</Section>
@@ -765,6 +860,7 @@ export function Settings() {
                   {hosts.map((host) => (
                      <View key={host.id} style={{ paddingHorizontal: 12, borderBottomColor: colors.border, borderBottomWidth: 1 }}>
                         <Pressable
+                           android_ripple={{ color: colors.border }}
                            accessibilityRole="button"
                            accessibilityState={{ expanded: expanded === host.id }}
                            style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 52, paddingVertical: 8 }}
@@ -813,7 +909,14 @@ export function Settings() {
                                              'This removes the pairing key. Scan a new code to reconnect.',
                                              [
                                                 { text: 'Cancel', style: 'cancel' },
-                                                { text: 'Forget', style: 'destructive', onPress: () => void forget(host.id) },
+                                                {
+                                                   text: 'Forget',
+                                                   style: 'destructive',
+                                                   onPress: () => {
+                                                      if (previous?.name === 'host' && previous.hostId === host.id) home();
+                                                      void forget(host.id);
+                                                   },
+                                                },
                                              ]
                                           )
                                        }

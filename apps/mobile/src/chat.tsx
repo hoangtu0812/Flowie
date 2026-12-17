@@ -5,17 +5,19 @@
 // VI: Chat với agent trên điện thoại, theo khung chat của desktop và prototype: bong bóng của người dùng, Markdown
 // VI: của agent, mỗi tool một dòng (thì hiện tại khi đang chạy), "Worked for", thẻ xin quyền với Allow / Allow for
 // VI: this session / Deny hoặc lời khác, hàng đợi, và ô nhập kèm chế độ quyền, model và Stop.
-import { useEffect, useRef, useState } from 'react';
-import { ActionSheetIOS, Alert, FlatList, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { memo, useMemo, type ReactElement, useEffect, useRef, useState } from 'react';
+import { Alert, FlatList, ScrollView, Text, TextInput, View } from 'react-native';
+import { BotPicture } from './bot-picture';
+import type { BotSummary } from './protocol';
 import { Markdown } from './markdown';
-import { call, listen, watch, resynced } from './store';
+import { call, listen, watch, resynced, useStore } from './store';
 import { MONO, STATE, useColors } from './theme';
-import { AGENT_NAMES, Button, Chip, Dot } from './ui';
+import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, IconButton, Select } from './ui';
 
 type Record =
    | { kind: 'user'; id: string; text: string; at: number }
    | { kind: 'text'; id: string; text: string; parent?: string }
-   | { kind: 'thinking'; id: string; text: string; parent?: string }
+   | { kind: 'thinking'; id: string; text: string; parent?: string; done?: boolean }
    | { kind: 'tool'; id: string; name: string; input: Record2; parent?: string; done?: boolean; isError?: boolean }
    | {
         kind: 'approval';
@@ -84,20 +86,175 @@ const MODES = [
    { value: 'bypassPermissions', label: 'Full access' },
 ];
 
-// A choice from a short list, as the platform shows it. VI: Chọn một mục trong danh sách ngắn, theo kiểu của hệ điều hành.
-function choose(title: string, options: { value: string; label: string }[], pick: (value: string) => void) {
-   if (Platform.OS === 'ios') {
-      ActionSheetIOS.showActionSheetWithOptions(
-         { title, options: [...options.map(({ label }) => label), 'Huỷ'], cancelButtonIndex: options.length },
-         (index) => index < options.length && pick(options[index].value)
-      );
-      return;
-   }
-   Alert.alert(title, undefined, [
-      ...options.slice(0, 3).map(({ value, label }) => ({ text: label, onPress: () => pick(value) })),
-      ...(options.length > 3 ? [{ text: 'Thêm…', onPress: () => choose(title, options.slice(3), pick) }] : []),
-   ]);
+// A tool in one line; a long command is cut at two lines and opens whole with a tap.
+// VI: Một tool trên một dòng; lệnh dài bị cắt ở hai dòng và bấm vào thì mở đủ.
+type Tool = Extract<Record, { kind: 'tool' }>;
+function ToolLine({ record }: { record: Tool }) {
+   const { colors } = useColors();
+   const [open, setOpen] = useState(false);
+   const [doing, did, target] = toolLine(record.name, record.input);
+   return (
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+         <Dot color={!record.done ? STATE.working : record.isError ? STATE.failed : colors.muted} size={6} />
+         <Text
+            numberOfLines={open ? undefined : 2}
+            onPress={() => setOpen(!open)}
+            style={{ flex: 1, color: colors.muted, fontSize: 13, paddingVertical: 4 }}
+         >
+            {record.done ? did : doing}{' '}
+            <Text style={{ color: colors.text, fontFamily: record.name === 'Bash' ? MONO : undefined, fontSize: 12.5 }}>{target}</Text>
+         </Text>
+      </View>
+   );
 }
+
+// How long the turn has run, ticking on its own so the chat around it does not redraw.
+// VI: Lượt đã chạy bao lâu, tự đếm riêng để phần chat xung quanh không phải vẽ lại.
+function Elapsed({ since }: { since: number }) {
+   const [now, setNow] = useState(Date.now);
+   useEffect(() => {
+      const timer = setInterval(() => setNow(Date.now()), 1000);
+      return () => clearInterval(timer);
+   }, []);
+   const seconds = Math.max(0, Math.floor((now - since) / 1000));
+   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+}
+
+const MOODS = {
+   idle: ['Idle', STATE.idle],
+   thinking: ['Thinking', STATE.working],
+   working: ['Working', STATE.working],
+   waiting: ['Waiting for you', STATE.needs],
+   done: ['Done', STATE.done],
+   failed: ['Failed', STATE.failed],
+} as const;
+
+// Record updates replace just one object. Memoized rows retain the others, including parsed
+// Markdown, while a tool group compares its member references across streamed updates.
+// VI: Mỗi cập nhật chỉ thay một đối tượng. Các dòng đã ghi nhớ giữ nguyên phần còn lại, kể cả
+// Markdown đã đọc, còn nhóm công cụ so sánh tham chiếu từng phần tử khi nhận dữ liệu liên tục.
+const Message = memo(function Message({ record }: { record: Record }) {
+   const { colors } = useColors();
+   switch (record.kind) {
+      case 'user':
+         return (
+            <View
+               style={{
+                  alignSelf: 'flex-end',
+                  maxWidth: '85%',
+                  backgroundColor: colors.subtle,
+                  borderRadius: 14,
+                  paddingHorizontal: 12,
+                  paddingVertical: 8,
+               }}
+            >
+               <Text style={{ color: colors.text, fontSize: 14.5, lineHeight: 21 }} selectable>
+                  {record.text}
+               </Text>
+            </View>
+         );
+      case 'text':
+         return <Markdown text={record.text} />;
+      case 'tool':
+         return <ToolLine record={record} />;
+      case 'approval':
+         return (
+            <Text style={{ color: colors.muted, fontSize: 12.5 }}>
+               {record.state === 'allowed' ? '✓ Allowed' : record.state === 'denied' ? '✕ Denied' : '· Not answered'}{' '}
+               {toolLine(record.toolName, record.input)[2]}
+            </Text>
+         );
+      case 'turn':
+         return (
+            <Text style={{ color: record.isError ? colors.error : colors.muted, fontSize: 12 }}>
+               Worked for {Math.max(1, Math.round(record.ms / 1000))}s{record.isError && record.error ? ` · ${record.error}` : ''}
+            </Text>
+         );
+      case 'notice':
+         return (
+            <View
+               style={{
+                  borderWidth: 1,
+                  borderRadius: 10,
+                  padding: 10,
+                  borderColor: record.tone === 'error' ? STATE.failed : colors.border,
+               }}
+            >
+               <Text style={{ color: record.tone === 'error' ? colors.error : colors.muted, fontSize: 13 }}>{record.text}</Text>
+            </View>
+         );
+      case 'switch':
+         return (
+            <Text style={{ color: colors.muted, fontSize: 12, textAlign: 'center' }}>
+               — {AGENT_NAMES[record.from] ?? record.from} → {AGENT_NAMES[record.to] ?? record.to} —
+            </Text>
+         );
+      case 'orchestration':
+         return (
+            <Text style={{ color: colors.muted, fontSize: 13 }}>
+               {record.event === 'started'
+                  ? 'Started worker'
+                  : record.event === 'update'
+                    ? 'Update from worker'
+                    : 'Task from coordinator'}{' '}
+               <Text style={{ color: colors.text, fontWeight: '600' }}>{record.worker}</Text>
+               {record.text ? `: ${record.text}` : ''}
+            </Text>
+         );
+      case 'bot':
+         return (
+            <Text style={{ color: colors.muted, fontSize: 13 }}>
+               ✦ {record.event === 'automation' ? `Automation · ${record.text}` : record.text}
+            </Text>
+         );
+      default:
+         return null;
+   }
+});
+type Row = Record | { kind: 'tools'; id: string; items: Tool[] };
+const ToolGroup = memo(
+   function ToolGroup({ items }: { items: Tool[] }) {
+      const label = items.length + ' tools · ' + [...new Set(items.map((x) => x.name))].join(', ');
+      return (
+         <Disclosure label={label}>
+            {items.map((record) => (
+               <Message key={record.id} record={record} />
+            ))}
+         </Disclosure>
+      );
+   },
+   (a, b) => a.items.length === b.items.length && a.items.every((r, i) => r === b.items[i])
+);
+function renderRow({ item }: { item: Row }) {
+   return item.kind === 'tools' ? <ToolGroup items={item.items} /> : <Message record={item} />;
+}
+function visibleRows(records: Record[]) {
+   const rows: Row[] = [];
+   for (const record of records) {
+      if (
+         ('parent' in record && record.parent) ||
+         record.kind === 'thinking' ||
+         (record.kind === 'approval' && record.state === 'pending') ||
+         (record.kind === 'text' && record.text.trim() === '[quiet]')
+      )
+         continue;
+      const last = rows.at(-1);
+      if (record.kind === 'tool' && record.done && !record.isError) {
+         if (last?.kind === 'tools') last.items.push(record);
+         else if (last?.kind === 'tool' && last.done && !last.isError)
+            rows[rows.length - 1] = { kind: 'tools', id: last.id, items: [last, record] };
+         else rows.push(record);
+      } else rows.push(record);
+   }
+   return rows;
+}
+// A long chat opens with its newest rows; the older ones come when asked for. The rows shown are all
+// mounted, so the end of the list is always its real end: a list that measures as it goes would crawl there.
+// VI: Chat dài mở ra với các dòng mới nhất; dòng cũ hơn hiện khi người dùng yêu cầu. Mọi dòng đang hiện đều được dựng,
+// VI: nên cuối danh sách luôn là cuối thật: danh sách vừa cuộn vừa đo sẽ phải nhích dần tới đó.
+const FIRST_ROWS = 40;
+const MORE_ROWS = 60;
+const rowKey = (record: Row) => record.id;
 
 export function Chat({
    hostId,
@@ -105,12 +262,18 @@ export function Chat({
    worktreeId,
    agent,
    draft,
+   header,
+   startAtTop,
+   bot,
 }: {
    hostId: string;
    chatId: string;
    worktreeId: string;
    agent?: string;
    draft?: string;
+   header?: ReactElement;
+   startAtTop?: boolean;
+   bot?: BotSummary;
 }) {
    const { colors } = useColors();
    const [records, setRecords] = useState<Record[]>([]);
@@ -118,17 +281,33 @@ export function Chat({
    const [text, setText] = useState(draft ?? '');
    const [note, setNote] = useState('');
    const [failed, setFailed] = useState('');
-   const list = useRef<FlatList<Record>>(null);
+   const [attempt, setAttempt] = useState(0);
+   const [busy, setBusy] = useState(false);
+   // Enter can arrive twice before the next render; the second must not answer again.
+   // VI: Phím Enter có thể tới hai lần trước lần vẽ sau; lần thứ hai không được trả lời lại.
+   const answering = useRef(false);
+   const [picked, setPicked] = useState<{ [question: string]: string[] }>({});
+   const online = useStore((now) => now.status[hostId] === 'online');
+   const list = useRef<FlatList<Row>>(null);
+   const follow = useRef(!startAtTop);
+   const place = useRef({ y: 0, view: 0, content: 0 });
+   const [away, setAway] = useState(false);
+   // Rows hidden above, counted from the oldest so that new ones never shift what is on screen.
+   // VI: Số dòng đang ẩn phía trên, đếm từ dòng cũ nhất để dòng mới không làm xê dịch phần đang xem.
+   const [hidden, setHidden] = useState<number>();
 
    useEffect(() => {
-      setRecords([]);
-      setFailed('');
-      // The chat as the computer has it: at first, and after records were skipped for a slow connection.
-      // VI: Chat như máy tính đang có: lúc đầu, và sau khi bản ghi bị bỏ qua vì kết nối chậm.
+      if (!online) return;
+      // The chat as the computer has it: at first, after a reconnect, and after records were skipped for a
+      // slow connection. What is on screen stays until the answer comes.
+      // VI: Chat như máy tính đang có: lúc đầu, sau khi kết nối lại, và sau khi bản ghi bị bỏ qua vì kết nối chậm. Nội
+      // VI: dung đang hiện được giữ tới khi có câu trả lời.
       const load = () =>
          void call<ChatState & { records: Record[] }>(hostId, 'chat.open', chatId, worktreeId, agent ?? 'claude').then(
             ({ records: all, ...rest }) => {
+               setFailed('');
                setRecords(all);
+               setHidden((now) => now ?? Math.max(0, visibleRows(all).length - FIRST_ROWS));
                setState(rest);
             },
             (cause: Error) => setFailed(cause.message)
@@ -151,208 +330,357 @@ export function Chat({
          unwatch();
          unlisten();
       };
-   }, [hostId, chatId]);
+   }, [hostId, chatId, online, attempt]);
 
-   const pending = [...records].reverse().find((record) => record.kind === 'approval' && record.state === 'pending') as
-      | Extract<Record, { kind: 'approval' }>
-      | undefined;
-   const shown = records.filter(
-      (record) =>
-         !('parent' in record && record.parent) &&
-         record.kind !== 'thinking' &&
-         !(record.kind === 'approval' && record.state === 'pending') &&
-         !(record.kind === 'text' && record.text.trim() === '[quiet]')
-   );
+   const pending = records
+      .slice()
+      .reverse()
+      .find((record) => record.kind === 'approval' && record.state === 'pending') as Extract<Record, { kind: 'approval' }> | undefined;
+   const rows = useMemo(() => visibleRows(records), [records]);
+   const above = Math.min(hidden ?? 0, Math.max(0, rows.length - FIRST_ROWS));
+   const shown = useMemo(() => rows.slice(above), [rows, above]);
    const working = state?.status === 'working' || state?.status === 'starting' || state?.status === 'waiting';
    const name = AGENT_NAMES[state?.agent ?? agent ?? ''] ?? 'agent';
    const answer = (decision: 'allow' | 'allow-session' | 'deny', words?: string, answers?: { [question: string]: string }) => {
-      if (!pending) return;
-      void call(hostId, 'chat.answer', chatId, pending.id, { decision, ...(words ? { message: words } : {}), ...(answers ? { answers } : {}) }).catch(
-         (cause: Error) => Alert.alert('Không gửi được', cause.message)
-      );
-      setNote('');
+      if (!pending || answering.current) return;
+      answering.current = true;
+      setBusy(true);
+      void call(hostId, 'chat.answer', chatId, pending.id, {
+         decision,
+         ...(words ? { message: words } : {}),
+         ...(answers ? { answers } : {}),
+      })
+         .then(
+            () => {
+               setNote('');
+               setPicked({});
+            },
+            (cause: Error) => Alert.alert('Could not send', cause.message)
+         )
+         .finally(() => {
+            answering.current = false;
+            setBusy(false);
+         });
    };
+   const run = (method: string, ...args: unknown[]) =>
+      void call(hostId, method, chatId, ...args).catch((cause: Error) => Alert.alert('Could not update the chat', cause.message));
    const send = () => {
+      follow.current = true;
       const message = text.trim();
       if (!message) return;
       setText('');
-      void call(hostId, 'chat.message', chatId, message).catch((cause: Error) => Alert.alert('Không gửi được', cause.message));
+      void call(hostId, 'chat.message', chatId, message).catch((cause: Error) => {
+         // The words come back to the box unless new ones are there. VI: Nội dung trở lại ô nhập nếu ô chưa có chữ mới.
+         setText((now) => now || message);
+         Alert.alert('Message not sent', `${cause.message} Your draft is saved.`);
+      });
    };
 
-   const item = ({ item: record }: { item: Record }) => {
-      switch (record.kind) {
-         case 'user':
-            return (
-               <View style={{ alignSelf: 'flex-end', maxWidth: '85%', backgroundColor: colors.subtle, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8 }}>
-                  <Text style={{ color: colors.text, fontSize: 14.5, lineHeight: 21 }} selectable>
-                     {record.text}
-                  </Text>
-               </View>
-            );
-         case 'text':
-            return <Markdown text={record.text} />;
-         case 'tool': {
-            const [doing, did, target] = toolLine(record.name, record.input);
-            return (
-               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-                  <Dot color={!record.done ? STATE.working : record.isError ? STATE.failed : colors.muted} size={6} />
-                  <Text numberOfLines={1} style={{ flex: 1, color: colors.muted, fontSize: 13 }}>
-                     {record.done ? did : doing}{' '}
-                     <Text style={{ color: colors.text, fontFamily: record.name === 'Bash' ? MONO : undefined, fontSize: 12.5 }}>{target}</Text>
-                  </Text>
-               </View>
-            );
-         }
-         case 'approval':
-            return (
-               <Text style={{ color: colors.muted, fontSize: 12.5 }}>
-                  {record.state === 'allowed' ? '✓ Allowed' : record.state === 'denied' ? '✕ Denied' : '· Not answered'} {toolLine(record.toolName, record.input)[2]}
-               </Text>
-            );
-         case 'turn':
-            return (
-               <Text style={{ color: record.isError ? colors.error : colors.muted, fontSize: 12 }}>
-                  Worked for {Math.max(1, Math.round(record.ms / 1000))}s{record.isError && record.error ? ` · ${record.error}` : ''}
-               </Text>
-            );
-         case 'notice':
-            return (
-               <View style={{ borderWidth: 1, borderRadius: 10, padding: 10, borderColor: record.tone === 'error' ? STATE.failed : colors.border }}>
-                  <Text style={{ color: record.tone === 'error' ? colors.error : colors.muted, fontSize: 13 }}>{record.text}</Text>
-               </View>
-            );
-         case 'switch':
-            return <Text style={{ color: colors.muted, fontSize: 12, textAlign: 'center' }}>— {AGENT_NAMES[record.from] ?? record.from} → {AGENT_NAMES[record.to] ?? record.to} —</Text>;
-         case 'orchestration':
-            return (
-               <Text style={{ color: colors.muted, fontSize: 13 }}>
-                  {record.event === 'started' ? 'Started worker' : record.event === 'update' ? 'Update from worker' : 'Task from coordinator'}{' '}
-                  <Text style={{ color: colors.text, fontWeight: '600' }}>{record.worker}</Text>
-                  {record.text ? `: ${record.text}` : ''}
-               </Text>
-            );
-         case 'bot':
-            return <Text style={{ color: colors.muted, fontSize: 13 }}>✦ {record.event === 'automation' ? `Automation · ${record.text}` : record.text}</Text>;
-         default:
-            return null;
-      }
+   // New text, the keyboard and the permission card all move the end of the chat; it stays in view while the
+   // person is reading there. VI: Chữ mới, bàn phím và thẻ xin quyền đều đẩy cuối chat; phần cuối vẫn hiện khi người
+   // VI: dùng đang đọc ở đó.
+   // Hidden until it stands at the end, so opening a long chat does not flash its first rows; never for long.
+   // VI: Ẩn cho tới khi đã ở cuối, để mở chat dài không nháy các dòng đầu; không bao giờ ẩn lâu.
+   const [placed, setPlaced] = useState(!!startAtTop);
+   const filled = shown.length > 0;
+   useEffect(() => {
+      if (placed || !filled) return;
+      const timer = setTimeout(() => setPlaced(true), 500);
+      return () => clearTimeout(timer);
+   }, [placed, filled]);
+   const measured = useRef(false);
+   const frame = useRef(0);
+   useEffect(() => () => cancelAnimationFrame(frame.current), []);
+   const stick = (tries = 30) => {
+      cancelAnimationFrame(frame.current);
+      const { y, view, content } = place.current;
+      const left = content - y - view;
+      setAway(!follow.current && left > 48);
+      if (!follow.current) return;
+      // The native scroll view knows the real end; the list's own scrollToEnd leaves out the padding.
+      // It ignores the call when its rows are not laid out yet, so ask again until it reports the end.
+      // VI: Khung cuộn gốc biết đúng điểm cuối; scrollToEnd của danh sách bỏ sót phần đệm.
+      // VI: Nó bỏ qua lệnh khi các dòng chưa dàn xong, nên gọi lại tới khi nó báo đã ở cuối.
+      list.current?.getScrollResponder()?.scrollToEnd({ animated: false });
+      if (tries && left > 1) frame.current = requestAnimationFrame(() => stick(tries - 1));
+      else if (measured.current) setPlaced(true);
    };
-
-   const questions = pending?.toolName === 'AskUserQuestion' ? ((pending.input.questions as { question: string; options?: { label: string }[] }[]) ?? []) : [];
+   const last = records.at(-1);
+   const mood: keyof typeof MOODS =
+      pending || state?.status === 'waiting'
+         ? 'waiting'
+         : working
+           ? !last || last.kind === 'user' || (last.kind === 'thinking' && !last.done)
+              ? 'thinking'
+              : 'working'
+           : state?.status === 'failed' || (last?.kind === 'turn' && last.isError && last.error !== 'Interrupted by the user.')
+             ? 'failed'
+             : last?.kind === 'turn'
+               ? 'done'
+               : 'idle';
+   const asked = records
+      .slice()
+      .reverse()
+      .find((record) => record.kind === 'user') as Extract<Record, { kind: 'user' }> | undefined;
+   const queue = state?.queued.filter((q) => !q.quiet) ?? [];
+   const questions =
+      pending?.toolName === 'AskUserQuestion'
+         ? ((pending.input.questions as { question: string; multiSelect?: boolean; options?: { label: string }[] }[]) ?? [])
+         : [];
+   // One plain question is answered by the tap; several, or one with many answers, wait for Answer.
+   // VI: Một câu hỏi đơn thì bấm là trả lời; nhiều câu, hoặc câu chọn nhiều đáp án, thì chờ nút Answer.
+   const instant = questions.length === 1 && !questions[0].multiSelect;
    return (
       <View style={{ flex: 1 }}>
-         {!!failed && <Text style={{ color: colors.error, padding: 14 }}>Không mở được chat: {failed}</Text>}
-         <FlatList
-            ref={list}
-            data={shown}
-            keyExtractor={(record) => record.id}
-            renderItem={item}
-            contentContainerStyle={{ padding: 14, gap: 12 }}
-            onContentSizeChange={() => list.current?.scrollToEnd({ animated: false })}
-            ListFooterComponent={
-               working && !pending ? (
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-                     <Dot color={STATE.working} />
-                     <Text style={{ color: colors.muted, fontSize: 13 }}>{name} đang làm…</Text>
-                  </View>
-               ) : undefined
-            }
-         />
+         <View style={{ flex: 1, minHeight: 0 }}>
+            <FlatList
+               ref={list}
+               style={{ flex: 1, minHeight: 0, opacity: filled && !placed ? 0 : 1 }}
+               data={shown}
+               keyExtractor={rowKey}
+               renderItem={renderRow}
+               keyboardShouldPersistTaps="handled"
+               initialNumToRender={Math.max(FIRST_ROWS, shown.length)}
+               maintainVisibleContentPosition={away ? { minIndexForVisible: 0 } : undefined}
+               ListHeaderComponent={
+                  header || above ? (
+                     <View style={{ gap: 8 }}>
+                        {header}
+                        {!!above && (
+                           <Button
+                              small
+                              variant="ghost"
+                              label="Show earlier messages"
+                              onPress={() => setHidden(Math.max(0, above - MORE_ROWS))}
+                           />
+                        )}
+                     </View>
+                  ) : undefined
+               }
+               ListEmptyComponent={
+                  failed ? (
+                     <Empty title="Could not open this chat">
+                        <Text style={{ color: colors.muted, fontSize: 13, textAlign: 'center' }}>{failed}</Text>
+                        <Button label="Try again" onPress={() => setAttempt(attempt + 1)} />
+                     </Empty>
+                  ) : pending ? undefined : state ? (
+                     <Empty title="Start a conversation">Type a message below.</Empty>
+                  ) : (
+                     <Empty title="Loading…" />
+                  )
+               }
+               onScroll={({ nativeEvent: e }) => {
+                  // Only moving up leaves the end: text that grows under a scroll on its way down must not.
+                  // VI: Chỉ khi cuộn lên mới rời cuối: chữ dài thêm lúc đang cuộn xuống thì không.
+                  const y = e.contentOffset.y;
+                  const up = y < place.current.y;
+                  place.current = { y, view: e.layoutMeasurement.height, content: e.contentSize.height };
+                  if (y + e.layoutMeasurement.height >= e.contentSize.height - 48) follow.current = true;
+                  else if (up) follow.current = false;
+                  setAway(!follow.current);
+               }}
+               contentContainerStyle={{ padding: 14, gap: 12 }}
+               onContentSizeChange={(_, height) => {
+                  place.current.content = height;
+                  measured.current = filled;
+                  stick();
+               }}
+               onLayout={({ nativeEvent: e }) => {
+                  place.current.view = e.layout.height;
+                  stick();
+               }}
+               ListFooterComponent={
+                  (working || bot) && !pending ? (
+                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+                        {bot ? <BotPicture bot={bot} size={32} mood={mood} /> : <AgentIcon agent={state?.agent ?? agent} />}
+                        <Text style={{ color: colors.text, fontSize: 14, fontWeight: '600' }}>{bot?.name ?? name}</Text>
+                        <Dot color={MOODS[mood][1]} />
+                        <Text style={{ color: colors.muted, fontSize: 13 }}>
+                           {MOODS[mood][0]}
+                           {working && asked ? (
+                              <>
+                                 {' '}
+                                 · <Elapsed since={asked.at} />
+                              </>
+                           ) : null}
+                        </Text>
+                     </View>
+                  ) : undefined
+               }
+            />
+            {away && (
+               <View style={{ position: 'absolute', right: 12, bottom: 12 }}>
+                  <IconButton
+                     round
+                     name="ChevronDown"
+                     label="Scroll to latest"
+                     onPress={() => {
+                        follow.current = true;
+                        stick();
+                     }}
+                  />
+               </View>
+            )}
+         </View>
          {pending ? (
-            <View style={{ margin: 12, borderWidth: 1, borderColor: STATE.needs, borderRadius: 14, padding: 12, gap: 9, backgroundColor: colors.card }}>
+            <ScrollView
+               keyboardShouldPersistTaps="handled"
+               style={{ flexGrow: 0, flexShrink: 0, maxHeight: '86%', margin: 12, borderRadius: 14, backgroundColor: colors.wash }}
+               contentContainerStyle={{ padding: 12, gap: 8 }}
+            >
+               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <AgentIcon agent={state?.agent ?? agent} />
+                  <Text style={{ fontWeight: '600', color: colors.attention }}>
+                     {name} · {questions.length ? 'Question' : pending.toolName === 'ExitPlanMode' ? 'Plan' : 'Permission'}
+                  </Text>
+               </View>
                <Text style={{ color: colors.text, fontWeight: '600', fontSize: 15 }}>
                   {pending.toolName === 'Bash'
-                     ? 'Chạy lệnh?'
+                     ? 'Run this command?'
                      : pending.toolName === 'ExitPlanMode'
-                       ? 'Bắt đầu theo kế hoạch?'
+                       ? 'Start this plan?'
                        : pending.toolName === 'AskUserQuestion'
-                         ? `${name} hỏi bạn`
+                         ? `${name} has a question`
                          : ['Edit', 'Write', 'MultiEdit', 'Patch', 'NotebookEdit'].includes(pending.toolName)
-                           ? `Sửa ${toolLine(pending.toolName, pending.input)[2] || 'file'}?`
-                           : pending.title || `Dùng ${pending.toolName}?`}
+                           ? `Edit ${toolLine(pending.toolName, pending.input)[2] || 'file'}?`
+                           : pending.title || `Use ${pending.toolName}?`}
                </Text>
                {pending.toolName === 'ExitPlanMode' ? (
-                  <View style={{ maxHeight: 220 }}>
+                  <View>
                      <Markdown text={str(pending.input.plan)} />
                   </View>
                ) : pending.toolName === 'AskUserQuestion' ? (
-                  questions.map((question) => (
-                     <View key={question.question} style={{ gap: 6 }}>
-                        <Text style={{ color: colors.text }}>{question.question}</Text>
-                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                           {(question.options ?? []).map((option) => (
-                              <Button key={option.label} small label={option.label} onPress={() => answer('allow', undefined, { [question.question]: option.label })} />
-                           ))}
+                  <>
+                     {questions.map((question) => (
+                        <View key={question.question} style={{ gap: 6 }}>
+                           <Text style={{ color: colors.text }}>{question.question}</Text>
+                           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                              {(question.options ?? []).map((option) => (
+                                 <Button
+                                    key={option.label}
+                                    small
+                                    label={option.label}
+                                    disabled={busy}
+                                    selected={picked[question.question]?.includes(option.label)}
+                                    variant={picked[question.question]?.includes(option.label) ? 'primary' : 'outline'}
+                                    onPress={() => {
+                                       if (instant) return answer('allow', undefined, { [question.question]: option.label });
+                                       const now = picked[question.question] ?? [];
+                                       const next = !question.multiSelect
+                                          ? [option.label]
+                                          : now.includes(option.label)
+                                            ? now.filter((one) => one !== option.label)
+                                            : [...now, option.label];
+                                       setPicked({ ...picked, [question.question]: next });
+                                    }}
+                                 />
+                              ))}
+                           </View>
                         </View>
-                     </View>
-                  ))
+                     ))}
+                     {!instant && !!questions.length && (
+                        <Button
+                           variant="primary"
+                           label="Answer"
+                           disabled={busy || !questions.every(({ question }) => picked[question]?.length)}
+                           onPress={() =>
+                              answer(
+                                 'allow',
+                                 undefined,
+                                 Object.fromEntries(Object.entries(picked).map(([one, labels]) => [one, labels.join(', ')]))
+                              )
+                           }
+                        />
+                     )}
+                  </>
                ) : (
-                  <Text numberOfLines={6} style={{ fontFamily: MONO, fontSize: 12.5, color: colors.text, backgroundColor: colors.subtle, borderRadius: 6, padding: 8 }}>
-                     {str(pending.input.command) || str(pending.input.file_path) || str(pending.input.content).slice(0, 400) || pending.description || ''}
+                  <Text
+                     style={{
+                        fontFamily: MONO,
+                        fontSize: 12.5,
+                        color: colors.text,
+                        backgroundColor: colors.card,
+                        borderRadius: 8,
+                        padding: 8,
+                     }}
+                  >
+                     {str(pending.input.command) ||
+                        str(pending.input.file_path) ||
+                        str(pending.input.content).slice(0, 400) ||
+                        pending.description ||
+                        ''}
                   </Text>
                )}
                {pending.toolName !== 'AskUserQuestion' && (
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
-                     <Button small variant="primary" label="Allow" onPress={() => answer('allow')} />
-                     {pending.toolName !== 'ExitPlanMode' && <Button small label="Allow for this session" onPress={() => answer('allow-session')} />}
-                     <Button small label="Deny" onPress={() => answer('deny')} />
+                     <Button small variant="primary" label="Allow" disabled={busy} onPress={() => answer('allow')} />
+                     {pending.toolName !== 'ExitPlanMode' && (
+                        <Button small label="Allow for this session" disabled={busy} onPress={() => answer('allow-session')} />
+                     )}
+                     <Button small label="Deny" disabled={busy} onPress={() => answer('deny')} />
                   </View>
                )}
                <View style={{ flexDirection: 'row', gap: 7 }}>
                   <TextInput
+                     accessibilityLabel="Alternative instruction"
+                     multiline
+                     submitBehavior="submit"
                      value={note}
                      onChangeText={setNote}
-                     placeholder={`Hoặc bảo ${name} làm khác đi…`}
+                     placeholder={`Tell ${name} what to do instead…`}
                      placeholderTextColor={colors.muted}
-                     style={{ flex: 1, borderWidth: 1, borderColor: colors.border, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 7, color: colors.text }}
+                     style={{
+                        flex: 1,
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                        borderRadius: 8,
+                        paddingHorizontal: 10,
+                        paddingVertical: 7,
+                        minHeight: 44,
+                        backgroundColor: colors.card,
+                        color: colors.text,
+                     }}
                      onSubmitEditing={() => note.trim() && answer('deny', note.trim())}
                   />
-                  {!!note.trim() && <Button small label="Gửi" onPress={() => answer('deny', note.trim())} />}
+                  {!!note.trim() && <Button small label="Send" disabled={busy} onPress={() => answer('deny', note.trim())} />}
                </View>
-            </View>
+            </ScrollView>
          ) : (
-            <View style={{ borderTopWidth: 1, borderColor: colors.border, padding: 10, gap: 8, backgroundColor: colors.card }}>
-               {state?.queued.filter(({ quiet }) => !quiet).map((queued) => (
-                  <View key={queued.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderColor: colors.border, borderRadius: 8, paddingHorizontal: 9 }}>
-                     <Text numberOfLines={1} style={{ flex: 1, color: colors.text, fontSize: 13 }}>
-                        {queued.text}
-                     </Text>
-                     <Text style={{ color: colors.muted, fontSize: 11 }}>Queued</Text>
-                     <Pressable onPress={() => void call(hostId, 'chat.unqueue', chatId, queued.id, true)} accessibilityRole="button" style={{ minWidth: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center' }}>
-                        <Text style={{ color: colors.text, fontSize: 12 }}>Gửi ngay</Text>
-                     </Pressable>
-                     <Pressable onPress={() => void call(hostId, 'chat.unqueue', chatId, queued.id, false)} accessibilityLabel="Xóa khỏi hàng đợi" accessibilityRole="button" style={{ minWidth: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center' }}>
-                        <Text style={{ color: colors.muted, fontSize: 14 }}>✕</Text>
-                     </Pressable>
-                  </View>
-               ))}
-               <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
-                  <TextInput
-                     value={text}
-                     onChangeText={setText}
-                     multiline
-                     placeholder="Hỏi gì cũng được, @ nhắc file, / lệnh"
-                     placeholderTextColor={colors.muted}
-                     style={{ flex: 1, maxHeight: 140, minHeight: 40, borderWidth: 1, borderColor: colors.border, borderRadius: 10, paddingHorizontal: 11, paddingVertical: 9, color: colors.text, fontSize: 14.5 }}
+            <View style={{ borderTopWidth: 1, borderColor: colors.border, padding: 8, gap: 8, backgroundColor: colors.card }}>
+               {!!queue.length && (
+                  <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 160, flexGrow: 0 }}>
+                     <Disclosure label={`Queue · ${queue.length} ${queue.length === 1 ? 'message' : 'messages'}`}>
+                        {queue.map((q) => (
+                           <View key={q.id} style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                              <Text style={{ color: colors.text, flex: 1 }}>{q.text}</Text>
+                              <Button label="Send now" small onPress={() => run('chat.unqueue', q.id, true)} />
+                              <IconButton label="Remove from queue" name="X" onPress={() => run('chat.unqueue', q.id, false)} />
+                           </View>
+                        ))}
+                     </Disclosure>
+                  </ScrollView>
+               )}
+               <Composer
+                  value={text}
+                  onChange={setText}
+                  send={send}
+                  stop={working ? () => run('chat.stop') : undefined}
+                  placeholder={working ? 'Queue a follow-up…' : 'Message, @file or /command'}
+               />
+               <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                  <Select
+                     title="Permission mode"
+                     value={state?.permissionMode ?? 'default'}
+                     options={MODES}
+                     onPick={(permissionMode) => run('chat.configure', { permissionMode })}
                   />
-                  {working && !text.trim() ? (
-                     <Button variant="destructive" label="Stop" onPress={() => void call(hostId, 'chat.stop', chatId)} />
-                  ) : (
-                     <Button variant="primary" label="Gửi" disabled={!text.trim()} onPress={send} />
-                  )}
-               </View>
-               <View style={{ flexDirection: 'row', gap: 7 }}>
-                  <Chip
-                     onPress={() =>
-                        choose('Chế độ quyền', MODES, (mode) => void call(hostId, 'chat.configure', chatId, { permissionMode: mode }))
-                     }
-                  >
-                     {MODES.find(({ value }) => value === state?.permissionMode)?.label ?? 'Ask for approval'} ▾
-                  </Chip>
                   {!!state?.models.length && (
-                     <Chip onPress={() => choose('Model', state.models, (model) => void call(hostId, 'chat.configure', chatId, { model }))}>
-                        {state.models.find(({ value }) => value === state.model)?.label ?? state.model} ▾
-                     </Chip>
+                     <Select
+                        title="Model"
+                        value={state.model}
+                        options={state.models}
+                        onPick={(model) => run('chat.configure', { model })}
+                     />
                   )}
                </View>
             </View>

@@ -12,6 +12,10 @@ import { Bot, Host, Hosts, Pair, Session, Settings, TerminalScreen } from './scr
 import { back, load, useStore } from './store';
 import { useColors } from './theme';
 
+// A tapped notification can open another chat or terminal from the same kind of screen; the key makes it
+// a new screen, so nothing of the one before it (its chosen tab, its terminal) stays.
+// VI: Bấm thông báo có thể mở chat hay terminal khác ngay từ màn cùng loại; key biến nó thành màn mới, để không còn
+// VI: gì của màn trước (tab đã chọn, terminal) sót lại.
 function Current() {
    const route = useStore((state) => state.stack[state.stack.length - 1]);
    switch (route.name) {
@@ -20,11 +24,19 @@ function Current() {
       case 'host':
          return <Host hostId={route.hostId} tab={route.tab} />;
       case 'session':
-         return <Session hostId={route.hostId} worktreeId={route.worktreeId} tabId={route.tabId} draft={route.draft} />;
+         return (
+            <Session
+               key={`${route.hostId}:${route.worktreeId}:${route.tabId}`}
+               hostId={route.hostId}
+               worktreeId={route.worktreeId}
+               tabId={route.tabId}
+               draft={route.draft}
+            />
+         );
       case 'terminal':
-         return <TerminalScreen hostId={route.hostId} ptyId={route.ptyId} title={route.title} />;
+         return <TerminalScreen key={`${route.hostId}:${route.ptyId}`} hostId={route.hostId} ptyId={route.ptyId} title={route.title} />;
       case 'bot':
-         return <Bot hostId={route.hostId} botId={route.botId} draft={route.draft} />;
+         return <Bot key={`${route.hostId}:${route.botId}`} hostId={route.hostId} botId={route.botId} draft={route.draft} />;
       case 'settings':
          return <Settings />;
       default:
