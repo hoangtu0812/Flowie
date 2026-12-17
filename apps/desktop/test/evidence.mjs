@@ -116,7 +116,7 @@ if (_electron) {
    // VI: sống ở đây là một phát hiện, không chỉ là rác: test đã yêu cầu app thoát mà nó không thoát. Nên mỗi tiến trình
    // VI: được in và ghi vào `leftovers.log` trước, kèm nó là gì và tuổi bao nhiêu, không gì khác (không tham số, không
    // VI: biến môi trường), và bộ chạy đưa file đó vào phần tóm tắt của run.
-   const endLeftovers = () => {
+   const endLeftovers = async () => {
       const alive = (pid) => {
          try {
             return process.kill(pid, 0);
@@ -124,16 +124,22 @@ if (_electron) {
             return false;
          }
       };
+      // A process told to end a moment ago may not have gone yet, and is not a finding: give each up to 3 s.
+      // VI: Tiến trình vừa được bảo thoát có thể chưa đi hẳn, và không phải một phát hiện: cho mỗi cái tối đa 3 giây.
+      const gone = async (check) => {
+         for (let turn = 0; turn < 30 && !check(); turn += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+         return check();
+      };
       const found = [];
       for (const mine of launched) {
          const running = mine.proc;
-         if (running && running.exitCode === null) {
+         if (running && !(await gone(() => running.exitCode !== null || running.signalCode !== null))) {
             found.push({ kind: 'app main process', name: basename(running.spawnfile ?? 'electron'), pid: running.pid, since: mine.since });
          }
          try {
             const file = join(mine.profile, 'daemon.json');
             const { pid } = JSON.parse(readFileSync(file, 'utf8'));
-            if (alive(pid)) found.push({ kind: 'session daemon', name: 'electron', pid, since: statSync(file).birthtimeMs || mine.since });
+            if (!(await gone(() => !alive(pid)))) found.push({ kind: 'session daemon', name: 'electron', pid, since: statSync(file).birthtimeMs || mine.since });
          } catch {
             // No daemon was started by this app. VI: App này chưa mở daemon.
          }
@@ -146,18 +152,24 @@ if (_electron) {
       }
       for (const mine of launched) {
          const running = mine.proc;
-         if (running && running.exitCode === null) killTree(running.pid);
+         if (running && running.exitCode === null && running.signalCode === null) killTree(running.pid);
          if (mine.profile) stopDaemon(mine.profile);
       }
    };
-   after(() => {
-      try {
-         endLeftovers();
-      } catch (error) {
-         // The clean-up must never fail a test file. VI: Việc dọn dẹp không bao giờ được làm hỏng file test.
-         console.log(`[evidence] clean-up failed: ${error.message}`);
-      }
-   });
+   // Registered after the test file has run its own top level: hooks of one level run in the order they were
+   // registered, and this one must come after the file's own `after`, which is what quits the app and stops its daemon.
+   // VI: Đăng ký sau khi file test chạy xong phần đầu file của nó: hook cùng một cấp chạy theo thứ tự đăng ký, và hook này
+   // VI: phải chạy sau `after` của chính file, thứ thoát app và dừng daemon của nó.
+   setImmediate(() =>
+      after(async () => {
+         try {
+            await endLeftovers();
+         } catch (error) {
+            // The clean-up must never fail a test file. VI: Việc dọn dẹp không bao giờ được làm hỏng file test.
+            console.log(`[evidence] clean-up failed: ${error.message}`);
+         }
+      })
+   );
 
    // The temp folder only holds daemon logs, which the hook above has copied by now. VI: Thư mục tạm chỉ chứa log daemon, hook trên đã chép xong.
    process.on('exit', () => rmSync(tmp, { recursive: true, force: true }));
