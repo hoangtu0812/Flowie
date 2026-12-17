@@ -256,6 +256,10 @@ test('a template fills the dialog, an uploaded picture is kept, and its schedule
    );
    await pane.locator('[data-bot-row="Dependency updates"] [data-bot-picture="image"]').waitFor();
    await until('the first message', async () => /bot-first .*Dependency updates.*template.*turned off/.test(await fakeLog()));
+   // The bot's own image heads its turns in the chat, with the mood as a badge (DTD-1733).
+   // VI: Ảnh riêng của bot đứng đầu các lượt trong chat, với trạng thái là huy hiệu (DTD-1733).
+   await pane.locator('[data-bot-row="Dependency updates"]').click();
+   await pane.locator('[data-chat]:visible [data-turn-picture] [data-bot-picture="image"][data-mood="done"]').first().waitFor();
 });
 
 test('a template link fills the dialog with that template', async () => {

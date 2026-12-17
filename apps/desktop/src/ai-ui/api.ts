@@ -31,6 +31,7 @@ import type {
 
 import type { AutomationRun, AutomationView, Bot, BotChat, BotView } from '../ai/bot-types';
 import type { BotTemplate } from '../ai/bot-templates';
+import type { Worker } from '../ai/orchestration';
 import type { HistorySession } from '../ai/session-history';
 
 export type Failure = { vi?: string; en?: string; detail?: string };
@@ -71,6 +72,7 @@ export const api = {
       pick: () => call<Repo | undefined>('repos:pick'),
       remove: (repoId: string) => call<void>('repos:remove', repoId),
       hideFound: (repoId: string) => call<void>('repos:hide-found', repoId),
+      reveal: (worktreeId: string) => call<void>('repos:reveal', worktreeId),
    },
    worktrees: {
       suggestName: (repoId: string) => call<string>('worktrees:suggest-name', repoId),
@@ -126,6 +128,7 @@ export const api = {
       undoMemory: (botId: string, changeId: string) => call<void>('bots:call', 'bots.undoMemory', botId, changeId),
       onChanged: (listen: () => void) => ipcRenderer.on('ai:bots:changed', () => listen()),
    },
+   workers: () => call<Worker[]>('bots:call', 'orch.workers'),
    automations: {
       list: () => call<AutomationView[]>('bots:call', 'automations.list'),
       create: (botId: string, options: Record<string, unknown>) =>

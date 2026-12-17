@@ -6,12 +6,14 @@
 // VI: tối đa 300 ms một lần.
 import { create } from 'zustand';
 import type { AutomationView, BotView } from '../ai/bot-types';
+import type { Worker } from '../ai/orchestration';
 import { api } from './api';
 import { activateTab, selectWorktree, useApp, openActivity } from './store';
 
-export const useBots = create<{ bots: BotView[]; automations: AutomationView[]; loaded: boolean }>(() => ({
+export const useBots = create<{ bots: BotView[]; automations: AutomationView[]; workers: Worker[]; loaded: boolean }>(() => ({
    bots: [],
    automations: [],
+   workers: [],
    loaded: false,
 }));
 
@@ -20,8 +22,9 @@ export function refreshBots() {
    if (timer) return;
    timer = setTimeout(() => {
       timer = undefined;
-      void Promise.all([api.bots.list(), api.automations.list()]).then(
-         ([bots, automations]) => useBots.setState({ bots, automations, loaded: true }),
+      // The workers listed under a bot's chat are the daemon's orchestration records. VI: Worker liệt kê dưới chat của bot là bản ghi điều phối của daemon.
+      void Promise.all([api.bots.list(), api.automations.list(), api.workers()]).then(
+         ([bots, automations, workers]) => useBots.setState({ bots, automations, workers, loaded: true }),
          () => {}
       );
    }, 300);

@@ -83,7 +83,9 @@ async function quit() {
 }
 
 const chat = () => pane.locator('[data-chat]').first();
-const input = () => pane.locator('[data-chat-input]').first();
+// Worker chats stay mounted in their worktrees, so the box to type in is the visible one.
+// VI: Chat của worker vẫn được gắn trong worktree của chúng, nên ô nhập cần dùng là ô đang hiện.
+const input = () => pane.locator('[data-chat-input]:visible').first();
 async function send(text) {
    await input().fill(text);
    await input().press('Enter');
@@ -227,6 +229,13 @@ test('a bot made from the sidebar greets its owner in its Home Chat, with its fo
    assert.match(await readFile(join(home, 'fake.log'), 'utf8'), /"--effort=low","--model=sonnet"/);
    await pane.locator('[data-bot-row="Nunu"]').getByText(/Hi! What should I start on\?/).waitFor();
    await homeColumn().getByText('Nothing needs you').waitFor();
+   // The greeting turn opens with Nunu's own mascot, shown as done now that the turn has ended (DTD-1733).
+   // VI: Lượt chào mở đầu bằng đúng mascot của Nunu, hiện trạng thái xong vì lượt đã kết thúc (DTD-1733).
+   const head = shownChat().locator('[data-turn-picture] [data-bot-picture]').first();
+   await head.waitFor();
+   assert.equal(await head.getAttribute('data-bot-picture'), String(made.picture.mascot));
+   await shownChat().locator('[data-turn-picture] [data-bot-picture][data-mood="done"]').first().waitFor();
+   assert.match(await head.getAttribute('aria-label'), /^Nunu/);
 });
 
 test('an item the bot sets to Needs you shows in its Home column and Activity, and the answer reaches it', async () => {
@@ -295,6 +304,51 @@ test('Look around suggests while every command that writes is refused; Start sen
    await shownChat().getByText('Review PR #12 with me').first().waitFor();
    await until('started', async () => !(await homeColumn().locator('[data-suggestion="Review PR #12"]').count()));
    assert.equal(await input().inputValue(), 'half-typed words');
+});
+
+test('a bot with no project gets a clear error; with one, its worktree and worker land there and list under its chat', async () => {
+   const [bot] = await daemonCall('bots.list');
+   await send('make a worktree with no project');
+   await shownChat().getByText('Tried.').waitFor();
+   assert.match(await readFile(join(home, 'fake.log'), 'utf8'), /no-project .*--parent/);
+   // Attached to acme-web, the same bot makes the worktree and the worker, as the Bot page's Project does.
+   // VI: Gắn với acme-web, cùng bot đó tạo được worktree và worker, như mục Project của trang Bot.
+   await daemonCall('bots.update', bot.id, { project: 'acme-web' });
+   await send('start a bot worker');
+   await shownChat().getByText('Bot worker started.').waitFor();
+   // The worktree is named by --name; the worker's own worktree takes the worker's name. VI: Worktree đặt tên theo --name; worktree của worker lấy tên worker.
+   assert.match(await readFile(join(home, 'fake.log'), 'utf8'), /bot-worker bot-tree bot-part/);
+   assert.equal(git(join(home, 'workspaces', 'acme-web', 'bot-tree'), 'branch', '--show-current'), 'tu-pham/bot-tree');
+   // The worker is listed under the Home Chat that started it, with its project; the count folds it.
+   // VI: Worker hiện dưới Home Chat đã mở nó, kèm dự án; số đếm thu gọn nó lại.
+   const worker = pane.locator('[data-bots] [data-bot-worker]', { hasText: 'bot-part' });
+   await worker.waitFor();
+   assert.match(await worker.innerText(), /acme-web/);
+   const toggle = pane.locator(`[data-bot-workers-toggle="${bot.homeChatId}"]`);
+   await toggle.click();
+   await worker.waitFor({ state: 'detached' });
+   await toggle.click();
+   await worker.waitFor();
+   // Clicking it opens the worker's own chat, not the welcome screen. VI: Bấm vào mở chat của worker, không phải màn hình chào.
+   await worker.click();
+   await pane.locator('[data-chat]:visible [data-orchestration=task]', { hasText: 'Build the bot part' }).waitFor();
+});
+
+test('a worker in a worktree the person keeps hidden still opens its chat from the sidebar', async () => {
+   const found = join(home, 'found-wt');
+   git(join(home, 'acme-web'), 'worktree', 'add', '-q', '-b', 'found-branch', found);
+   await pane.locator('[data-bot-row="Nunu"]').click();
+   await send('start a found worker');
+   await shownChat().getByText('Found worker started.').waitFor();
+   const worker = pane.locator('[data-bots] [data-bot-worker]', { hasText: 'found-part' });
+   await worker.waitFor();
+   // "Keep hidden" drops the worktree the worker works in from the list. VI: "Keep hidden" bỏ worktree của worker khỏi danh sách.
+   await pane.getByRole('button', { name: 'Keep hidden' }).click();
+   await until('the line gone', async () => (await pane.getByText('Hiding 1').count()) === 0);
+   await worker.click();
+   await pane.locator('[data-chat]:visible [data-orchestration=task]', { hasText: 'Build in found' }).waitFor();
+   // Back to the bot for the next test. VI: Về lại bot cho test kế tiếp.
+   await pane.locator('[data-bot-row="Nunu"]').click();
 });
 
 test('Tidy memory writes a checked MEMORY.md and a topic file, and Undo puts it back', async () => {

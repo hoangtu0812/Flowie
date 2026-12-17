@@ -344,6 +344,8 @@ export const BOT_METHODS = new Set([
    'automations.update',
    'automations.remove',
    'automations.run',
+   // The workers the CLI started, for the sidebar under the chat that started them. VI: Các worker CLI đã mở, hiện ở sidebar dưới chat đã mở chúng.
+   'orch.workers',
 ]);
 export function botsOf(daemon: Daemon) {
    return {

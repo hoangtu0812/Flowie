@@ -28,10 +28,9 @@ import {
    Send,
 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import type { AgentState, ChatRecord, ChatState, Tab } from '../../ai/types';
+import type { AgentState, ChatRecord, ChatState, ChatStatus, Tab } from '../../ai/types';
 import { api } from '../api';
 import {
-   activateTab,
    AGENT_NAMES,
    CHAT_SIZE,
    CHAT_WIDTHS,
@@ -39,9 +38,9 @@ import {
    newTab,
    nameChatTab,
    openChat,
-   selectWorktree,
    setChatView,
    showProblem,
+   showWorkerChat,
    useApp,
    useChats,
    useSay,
@@ -51,6 +50,9 @@ import { AgentLogo, Button, cn, IconButton, MenuItem, Popover, StatusGlyph, useT
 import { useShallow } from 'zustand/react/shallow';
 import { ApprovalCard } from './Approval';
 import { AttachmentChip } from './Attachment';
+import { BotTile } from '../BotTile';
+import { motionOf, turnMood } from '../bot-mood';
+import type { BotPicture } from '../../ai/bot-types';
 import { Composer } from './Composer';
 import { Markdown } from './Markdown';
 import { describeTool, ToolRow } from './tools';
@@ -152,7 +154,12 @@ export function statusOf(
    return { state: 'done', detail: `Done in ${took(end.ms)}` };
 }
 
-export function ChatPane({ tab, visible }: { tab: Tab; visible: boolean }) {
+// The bot whose chat this is, for its picture at the head of each turn. Only a bot's own chats pass it; an
+// ordinary agent chat shows no picture.
+// VI: Bot sở hữu chat này, để hiện ảnh ở đầu mỗi lượt. Chỉ chat của bot mới truyền vào; chat agent thường không có ảnh.
+export type ChatBot = { name: string; picture?: BotPicture; url?: string };
+
+export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bot?: ChatBot }) {
    const say = useSay();
    const chatId = tab.chatId!;
    const chat = useChats((chats) => chats[chatId]);
@@ -263,6 +270,10 @@ export function ChatPane({ tab, visible }: { tab: Tab; visible: boolean }) {
                      live={index === turns.length - 1 && working}
                      startedAt={state?.turnStartedAt}
                      root={root}
+                     bot={bot}
+                     newest={index === turns.length - 1}
+                     status={state?.status}
+                     approvalPending={!!approval}
                   />
                ))}
             </div>
@@ -325,11 +336,19 @@ function TurnView({
    live,
    startedAt,
    root,
+   bot,
+   newest,
+   status,
+   approvalPending,
 }: {
    turn: Turn;
    live: boolean;
    startedAt?: number;
    root?: string;
+   bot?: ChatBot;
+   newest: boolean;
+   status?: ChatStatus;
+   approvalPending: boolean;
 }) {
    const [open, setOpen] = useState(false);
    const { user, work, end } = turn;
@@ -345,6 +364,24 @@ function TurnView({
    const cards = before.filter((record) => record.kind === 'orchestration' || record.kind === 'bot');
    const folded = before.filter((record) => record.kind !== 'orchestration' && record.kind !== 'bot');
    const shown = end ? work.slice(answerFrom) : work;
+   const mood = turnMood(turn, { live, newest, status, approvalPending });
+   const head =
+      bot && (live || work.length > 0 || end) ? (
+         <BotTile name={bot.name} picture={bot.picture} url={bot.url} size="size-6" mood={mood} motion={motionOf(mood, live, newest)} />
+      ) : undefined;
+   const workedFor = (
+      <button
+         type="button"
+         onClick={() => setOpen(!open)}
+         className={cn(
+            'flex items-center gap-1 text-left text-[13.5px] text-muted-foreground',
+            head ? 'min-w-0 flex-1 border-b border-border pb-1' : 'w-full border-b border-border pb-2'
+         )}
+      >
+         Worked for {end ? took(end.ms) : ''}
+         {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+      </button>
+   );
    return (
       <>
          {user && (
@@ -363,23 +400,32 @@ function TurnView({
                )}
             </div>
          )}
-         {live && (
+         {/* A bot's turn opens with the bot's picture, then "Working for", "Worked for" or just its name, so a turn
+             that is only an answer has its picture too. VI: Lượt của bot mở đầu bằng ảnh bot, rồi "Working for",
+             "Worked for" hoặc chỉ tên bot, nên lượt chỉ có câu trả lời cũng có ảnh. */}
+         {head && (
+            <div className="flex items-center gap-2" data-turn-head>
+               <span data-turn-picture>{head}</span>
+               {live ? (
+                  <div className="flex items-center gap-2 text-[13px] text-muted-foreground" data-working-for>
+                     <span className="size-[10px] animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />
+                     Working for {took(Date.now() - (startedAt ?? Date.now()))}
+                  </div>
+               ) : end && !!folded.length ? (
+                  workedFor
+               ) : (
+                  <span className="text-[13px] text-muted-foreground">{bot?.name}</span>
+               )}
+            </div>
+         )}
+         {!head && live && (
             <div className="flex items-center gap-2 text-[13px] text-muted-foreground" data-working-for>
                <span className="size-[10px] animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />
                Working for {took(Date.now() - (startedAt ?? Date.now()))}
             </div>
          )}
          {!!cards.length && <Work records={cards} root={root} />}
-         {end && !!folded.length && (
-            <button
-               type="button"
-               onClick={() => setOpen(!open)}
-               className="flex w-full items-center gap-1 border-b border-border pb-2 text-left text-[13.5px] text-muted-foreground"
-            >
-               Worked for {took(end.ms)}
-               {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-            </button>
-         )}
+         {!head && end && !!folded.length && workedFor}
          {open && <Work records={folded} root={root} />}
          <Work records={shown} root={root} />
          {end?.isError && end.error && (
@@ -623,9 +669,7 @@ function OrchestrationCard({ record }: { record: Extract<ChatRecord, { kind: 'or
       const tab = Object.values(useApp.getState().tabsByWorktree)
          .flat()
          .find(({ chatId }) => chatId === record.chatId);
-      if (!tab) return;
-      selectWorktree(tab.worktreeId);
-      activateTab(tab.worktreeId, tab.groupId, tab.id);
+      if (tab) void showWorkerChat({ ...tab, chatId: record.chatId, agent: tab.launchAgent ?? record.agent });
    };
    return (
       <div
@@ -669,8 +713,7 @@ function useWorker(chatId: string) {
 }
 
 const openTab = (tab: Tab) => {
-   selectWorktree(tab.worktreeId);
-   activateTab(tab.worktreeId, tab.groupId, tab.id);
+   if (tab.chatId) void showWorkerChat({ ...tab, chatId: tab.chatId, agent: tab.launchAgent ?? 'claude' });
 };
 
 // What a started worker is doing now, live, under its card. VI: Worker đã mở đang làm gì, trực tiếp, dưới thẻ của nó.
