@@ -27,7 +27,7 @@ import {
    Copy,
    Send,
 } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { AgentState, ChatRecord, ChatState, ChatStatus, Tab } from '../../ai/types';
 import { api } from '../api';
 import {
@@ -54,7 +54,8 @@ import { BotTile } from '../BotTile';
 import { motionOf, turnMood } from '../bot-mood';
 import { isQuiet, type BotPicture } from '../../ai/bot-types';
 import { Composer } from './Composer';
-import { Markdown } from './Markdown';
+import { typedOf } from '../../ai/command-block';
+import { Markdown, RunCommand } from './Markdown';
 import { describeTool, ToolRow } from './tools';
 
 type Turn = {
@@ -171,6 +172,18 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
    const [failed, setFailed] = useState('');
    const scroller = useRef<HTMLDivElement>(null);
    const stuck = useRef(true);
+   // Run on a command block of a finished answer: a terminal tab, in this chat's group, that types the
+   // command. A bot's chat has no group of its own, so its terminal goes to the bot's.
+   // VI: Chạy một khối lệnh của câu trả lời đã xong: một tab terminal, trong nhóm của chat này, gõ lệnh đó. Chat
+   // VI: của bot không có nhóm riêng, nên terminal của nó vào nhóm của bot.
+   const run = useCallback(
+      (command: string) =>
+         void newTab(tab.worktreeId, {
+            command: typedOf(command),
+            groupId: tab.worktreeId.startsWith('bot::') ? undefined : tab.groupId,
+         }).catch(showProblem),
+      [tab.worktreeId, tab.groupId]
+   );
 
    useEffect(() => {
       openChat(chatId, tab.worktreeId, tab.launchAgent).catch((cause) => {
@@ -252,7 +265,11 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
                const box = event.currentTarget;
                stuck.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
             }}
-            className="min-h-0 flex-1 overflow-auto px-[22px] pt-11 pb-2.5"
+            // The scrolling part starts under the floating toolbar (top-2 plus its 28px), so no content, such as a
+            // code block's Run and Copy, can scroll beneath its buttons at any window or chat width.
+            // VI: Phần cuộn bắt đầu dưới thanh công cụ nổi (top-2 cộng 28px), nên không nội dung nào, như nút Chạy và
+            // VI: Sao chép của khối code, cuộn xuống dưới nút của nó được, ở mọi độ rộng cửa sổ hay chat.
+            className="mt-10 min-h-0 flex-1 overflow-auto px-[22px] pt-1 pb-2.5"
          >
             <div className="mx-auto flex max-w-[var(--chat-width)] flex-col gap-3.5 leading-[1.6]" style={{ fontSize: view.size }}>
                {!chat && !failed && <p className="text-muted-foreground">…</p>}
@@ -267,17 +284,23 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
                   </div>
                )}
                {turns.map((turn, index) => (
-                  <TurnView
+                  // Only a turn that ended without error is run from: the rest may be cut short.
+                  // VI: Chỉ lượt đã xong không lỗi mới được chạy lệnh: phần còn lại có thể bị cụt.
+                  <RunCommand.Provider
                      key={turn.user?.id ?? turn.work[0]?.id ?? index}
-                     turn={turn}
-                     live={index === turns.length - 1 && working}
-                     startedAt={state?.turnStartedAt}
-                     root={root}
-                     bot={bot}
-                     newest={index === turns.length - 1}
-                     status={state?.status}
-                     approvalPending={!!approval}
-                  />
+                     value={turn.end && !turn.end.isError && !(index === turns.length - 1 && working) ? run : undefined}
+                  >
+                     <TurnView
+                        turn={turn}
+                        live={index === turns.length - 1 && working}
+                        startedAt={state?.turnStartedAt}
+                        root={root}
+                        bot={bot}
+                        newest={index === turns.length - 1}
+                        status={state?.status}
+                        approvalPending={!!approval}
+                     />
+                  </RunCommand.Provider>
                ))}
             </div>
          </div>

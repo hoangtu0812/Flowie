@@ -55,7 +55,11 @@ export function App() {
    const active = useApp((state) => state.activeWorktreeId);
    // A new array each time would redraw for ever; useShallow compares the keys.
    // VI: Mỗi lần một mảng mới sẽ vẽ lại mãi; useShallow so sánh từng khoá.
-   const opened = useApp(useShallow((state) => Object.keys(state.layoutByWorktree)));
+   // A bot's terminals are drawn by the bot's page, so no workbench is mounted for "bot::<folder>".
+   // VI: Terminal của bot do trang bot vẽ, nên không gắn workbench nào cho "bot::<thư mục>".
+   const opened = useApp(
+      useShallow((state) => Object.keys(state.layoutByWorktree).filter((id) => !id.startsWith('bot::')))
+   );
    const loaded = useApp((state) => state.loaded);
    const listings = useApp((state) => state.listings);
 
