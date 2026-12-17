@@ -181,7 +181,8 @@ test('Run is on the shell blocks that are what they look like, Copy on every blo
    // Every block can be copied, and what is copied is the text of the block.
    assert.equal(await shownChat().locator('[data-code-block]').count(), 9);
    assert.equal(await shownChat().locator('[data-copy-command]').count(), 9);
-   const clipboard = () => app.evaluate(({ clipboard }) => clipboard.readText());
+   // Windows gives the clipboard's line breaks back as CRLF. VI: Windows trả xuống dòng của clipboard dạng CRLF.
+   const clipboard = async () => (await app.evaluate(({ clipboard }) => clipboard.readText())).replaceAll('\r\n', '\n');
    await copy('echo first >> order.txt').click();
    await until('the block in the clipboard', async () => (await clipboard()).startsWith('echo first'));
    assert.equal(await clipboard(), 'echo first >> order.txt\necho second >> order.txt\necho third >> order.txt');
@@ -267,8 +268,10 @@ test("Run in a bot's chat opens a terminal in the bot's home, and the person see
    await bot.locator('[data-tab-kind="terminal"]').waitFor();
    await bot.locator('.xterm').first().waitFor({ state: 'visible' });
    const botHome = join(home, 'bots', 'nunu');
+   // The end of the path is compared: a runner's temp folder can be named in its short or its long form.
+   // VI: So phần cuối của đường dẫn: thư mục temp của runner có thể được gọi bằng tên ngắn hoặc tên dài.
    await until('the bot home in where.txt', async () =>
-      (await lines(join(botHome, 'where.txt'))).join('\n').toLowerCase().includes(botHome.toLowerCase())
+      (await lines(join(botHome, 'where.txt'))).join('\n').toLowerCase().includes(join('bots', 'nunu').toLowerCase())
    );
    // The chat is still there under its tab; the terminal tab closes. VI: Chat vẫn ở tab của nó; tab terminal đóng được.
    await bot.locator('[data-bot-chat="Home"]').click();
