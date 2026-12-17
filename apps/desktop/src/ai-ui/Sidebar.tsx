@@ -8,6 +8,7 @@ import {
    ArrowLeft,
    Bell,
    CalendarClock,
+   ChevronDown,
    ChevronRight,
    Smartphone,
    Crosshair,
@@ -31,9 +32,12 @@ import { useEffect, useState } from 'react';
 import type { AgentStatus, Repo, Tab, Worktree } from '../ai/types';
 import { api } from './api';
 import { needsYou, useInbox } from './inbox';
-import { refresh, selectWorktree, setListing, showProblem, useApp, useSay } from './store';
+import { refresh, selectWorktree, setListing, showProblem, showWorkerChat, useApp, useSay } from './store';
+import type { Worker } from '../ai/orchestration';
+import { workersUnder } from './bot-workers';
 import { cleanTitle } from './TerminalPane';
-import { BotTile } from './BotPage';
+import { BotTile } from './BotTile';
+import { botMood } from './bot-mood';
 import { took } from './chat/activity';
 import { NewBotMenu } from './NewBot';
 import { CheckGlyph, checksSummary } from './RightPanels';
@@ -124,11 +128,48 @@ export function Sidebar() {
 
 // Bots, after prototype v3: each bot's tile, name, a line of what it is doing and when it last spoke.
 // VI: Bots, theo prototype v3: ô chữ của mỗi bot, tên, một dòng việc nó đang làm và lần cuối nó nói.
+// A worker a bot's chat started, under that chat: live state, the agent's logo, its name and its project.
+// The state is the one the worker's chat tab already reports; a worker that said it is done shows done.
+// Click opens the worker's own chat.
+// VI: Worker mà chat của bot đã mở, nằm dưới chat đó: trạng thái trực tiếp, logo agent, tên và dự án của nó.
+// VI: Trạng thái là cái tab chat của worker đã báo; worker báo xong thì hiện xong. Bấm để mở chat của worker.
+function BotWorker({ worker }: { worker: Worker }) {
+   const tab = useApp((state) => (state.tabsByWorktree[worker.worktreeId] ?? []).find(({ chatId }) => chatId === worker.chatId));
+   const live = useApp((state) => (tab ? state.agentStatus[`${tab.id}:main`] : undefined));
+   // The project is the worktree id's repo, which the sidebar knows even for a hidden worktree.
+   // VI: Dự án là repo trong worktree id, sidebar biết cả khi worktree đang ẩn.
+   const project = useApp((state) => state.listings.find(({ repo }) => repo.id === worker.worktreeId.split('::')[0])?.repo.displayName);
+   const state = worker.status === 'settled' ? 'done' : (live?.state ?? 'working');
+   return (
+      <button
+         type="button"
+         data-bot-worker={worker.id}
+         data-state={state}
+         onClick={() => void showWorkerChat(worker)}
+         className="flex w-full items-center gap-2 rounded-md py-1 pr-2.5 pl-12 text-left text-[12.5px] hover:bg-foreground/6"
+      >
+         <StatusGlyph state={state} />
+         <AgentLogo agent={worker.agent} />
+         <span className="min-w-0 flex-1 truncate">{worker.name}</span>
+         {project && <span className="max-w-[40%] shrink-0 truncate rounded bg-foreground/6 px-1.5 text-2xs text-muted-foreground">{project}</span>}
+      </button>
+   );
+}
+
 function Bots() {
    const say = useSay();
    const bots = useBots((state) => state.bots);
    const view = useApp((state) => state.view);
    const shown = useApp((state) => state.botId);
+   const workers = useBots((state) => state.workers);
+   // Chats whose workers are folded away; open by default. VI: Chat có worker đang thu gọn; mặc định mở.
+   const [foldedChats, setFoldedChats] = useState<Set<string>>(new Set());
+   const toggleChat = (chatId: string) =>
+      setFoldedChats((now) => {
+         const next = new Set(now);
+         if (!next.delete(chatId)) next.add(chatId);
+         return next;
+      });
    const [menu, setMenu] = useState(false);
    // Bots found by name, as Orca's search beside "+". VI: Tìm bot theo tên, như ô tìm cạnh "+" của Orca.
    const [query, setQuery] = useState<string>();
@@ -182,7 +223,14 @@ function Bots() {
                      view === 'bot' && shown === bot.id ? 'bg-foreground/9' : 'hover:bg-foreground/6'
                   )}
                >
-                  <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-5" />
+                  <BotTile
+                     name={bot.name}
+                     picture={bot.picture}
+                     url={bot.pictureUrl}
+                     size="size-5"
+                     mood={botMood(bot)}
+                     motion={botMood(bot) === 'working' ? 'live' : undefined}
+                  />
                   <span className="flex min-w-0 flex-1 flex-col">
                      <span className="flex items-center gap-2">
                         <span className="min-w-0 flex-1 truncate font-medium">{bot.name}</span>
@@ -196,21 +244,42 @@ function Bots() {
                {bot.chats
                   .filter(({ ended, kind }) => !ended && (kind === 'home' || kind === 'chat'))
                   .slice(0, 4)
-                  .map((chat) => (
-                     <button
-                        key={chat.chatId}
-                        type="button"
-                        data-bot-chat={chat.chatId}
-                        onClick={() => showBot(bot.id, chat.chatId)}
-                        className="flex w-full items-center gap-2 rounded-md py-1 pr-2.5 pl-7 text-left text-[12.5px] hover:bg-foreground/6"
-                     >
-                        {chat.kind === 'home' ? <House className="size-3.5 shrink-0" /> : <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />}
-                        <span className={cn('min-w-0 flex-1 truncate', chat.kind === 'home' && 'font-medium')}>
-                           {chat.kind === 'home' ? 'Home Chat' : chat.title}
-                        </span>
-                        {chat.kind === 'home' && <span className="text-2xs text-muted-foreground">{shortTimeAgo(bot.lastActivityAt)}</span>}
-                     </button>
-                  ))}
+                  .map((chat) => {
+                     const kids = workersUnder(workers, chat.chatId);
+                     const folded = foldedChats.has(chat.chatId);
+                     return (
+                        <div key={chat.chatId}>
+                           <div className="flex items-center rounded-md hover:bg-foreground/6">
+                              <button
+                                 type="button"
+                                 data-bot-chat={chat.chatId}
+                                 onClick={() => showBot(bot.id, chat.chatId)}
+                                 className="flex min-w-0 flex-1 items-center gap-2 py-1 pr-2.5 pl-7 text-left text-[12.5px]"
+                              >
+                                 {chat.kind === 'home' ? <House className="size-3.5 shrink-0" /> : <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />}
+                                 <span className={cn('min-w-0 flex-1 truncate', chat.kind === 'home' && 'font-medium')}>
+                                    {chat.kind === 'home' ? 'Home Chat' : chat.title}
+                                 </span>
+                                 {chat.kind === 'home' && <span className="text-2xs text-muted-foreground">{shortTimeAgo(bot.lastActivityAt)}</span>}
+                              </button>
+                              {kids.length > 0 && (
+                                 <button
+                                    type="button"
+                                    data-bot-workers-toggle={chat.chatId}
+                                    aria-expanded={!folded}
+                                    aria-label={say({ vi: `${kids.length} worker`, en: `${kids.length} workers` })}
+                                    onClick={() => toggleChat(chat.chatId)}
+                                    className="mr-1 flex h-5 items-center gap-0.5 rounded px-1 text-2xs text-muted-foreground hover:text-foreground"
+                                 >
+                                    {kids.length}
+                                    {folded ? <ChevronRight className="size-3" /> : <ChevronDown className="size-3" />}
+                                 </button>
+                              )}
+                           </div>
+                           {!folded && kids.map((worker) => <BotWorker key={worker.id} worker={worker} />)}
+                        </div>
+                     );
+                  })}
                </div>
             );
          })}

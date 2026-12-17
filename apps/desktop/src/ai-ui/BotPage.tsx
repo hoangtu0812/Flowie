@@ -19,31 +19,13 @@ import {
 import { useEffect, useState } from 'react';
 import type { BotView, LookEvery } from '../ai/bot-types';
 import type { AgentId, ChatPermissionMode, Tab } from '../ai/types';
-import { BotPictureView } from './mascots';
-import type { BotPicture } from '../ai/bot-types';
+import { BotTile } from './BotTile';
 import { api } from './api';
-import { refreshBots, showBot, tileOf, useBots } from './bot-store';
+import { refreshBots, showBot, useBots } from './bot-store';
 import { ChatPane } from './chat/ChatPane';
 import { activateTab, AGENT_NAMES, closeTab, showProblem, useApp, useSay } from './store';
 import { TerminalPane } from './TerminalPane';
 import { Button, cn, Dialog, IconButton, MenuItem, Popover, shortTimeAgo } from './ui';
-
-// A bot's picture, or the first letter of its name on a color when it has none (older bots).
-// VI: Ảnh của bot, hoặc chữ cái đầu của tên trên nền màu khi bot chưa có ảnh (bot cũ).
-export function BotTile({ name, size = 'size-5', picture, url }: { name: string; size?: string; picture?: BotPicture; url?: string }) {
-   if (picture || url) return <BotPictureView picture={picture} url={url} label={name} className={size} />;
-   return (
-      <span
-         className={cn(
-            'inline-flex shrink-0 items-center justify-center rounded-md bg-gradient-to-br text-[11px] font-bold text-white',
-            size,
-            tileOf(name)
-         )}
-      >
-         {name.slice(0, 1).toUpperCase()}
-      </span>
-   );
-}
 
 // The tab a chat pane needs, for a bot's chat. VI: Tab mà pane chat cần, cho chat của bot.
 const tabOf = (bot: BotView, chatId: string, label: string): Tab => ({
@@ -163,6 +145,7 @@ export function BotPage() {
                   <ChatPane
                      key={chatId}
                      tab={tabOf(bot, chatId, shown.kind === 'home' ? 'Home' : shown.title)}
+                     bot={{ name: bot.name, picture: bot.picture, url: bot.pictureUrl }}
                      visible={!terminal}
                   />
                )}

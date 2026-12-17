@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
+import { stopDaemon } from './stop-daemon.mjs';
 
 // Without a trailing separator: on Windows Playwright quotes this, and `\"` would escape the quote.
 // VI: Không có dấu phân cách ở cuối: trên Windows Playwright bọc nháy chuỗi này, và `\"` sẽ làm hỏng dấu nháy.
@@ -125,6 +126,10 @@ after(async () => {
          execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
       } catch {}
    } else if (!closed) app.process().kill('SIGKILL');
+   // A daemon left running can hold the app's output open on Windows, so the test file never ends.
+   // VI: Daemon còn chạy có thể giữ output của app mở trên Windows, khiến file test không bao giờ kết thúc.
+   stopDaemon(profile);
+   stopDaemon(join(profile, 'link'));
    for (const server of [outside, flowie]) {
       server.closeAllConnections();
       server.close();

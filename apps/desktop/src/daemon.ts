@@ -333,6 +333,7 @@ export function runDaemon(home: string) {
       ask,
       emit: event,
       settings: orchestrationSettings,
+      projectOf: (worktreeId) => bots.projectOf(worktreeId),
    });
 
    // The methods a client may call, and nothing else. VI: Các method client được gọi, ngoài ra không gì khác.

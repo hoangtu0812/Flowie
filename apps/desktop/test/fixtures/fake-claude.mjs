@@ -325,6 +325,26 @@ async function turn(prompt) {
       const facts = current.split('\n').filter((line) => line.startsWith('- '));
       const next = [...head, `- ${day} Owner deploys dev to 90.53 before testing`, ...facts].join('\n');
       await say(`BEGIN MEMORY.md\n${next}\nEND MEMORY.md\nBEGIN memory/deploys.md\n- ${day} Dev server is 192.168.90.53\nEND memory/deploys.md`);
+   } else if (/^make a worktree with no project/.test(prompt)) {
+      // A bot with no project attached: the CLI says how to fix it. VI: Bot chưa gắn dự án: CLI nói cách sửa.
+      try {
+         flowie('worktree', 'create', '--name', 'nope');
+         log('no-project created');
+      } catch (error) {
+         log(`no-project ${String(error.stderr ?? error.message).replace(/\s+/g, ' ')}`);
+      }
+      await say('Tried.');
+   } else if (/^start a bot worker/.test(prompt)) {
+      const made = JSON.parse(flowie('worktree', 'create', '--name', 'bot-tree', '--json'));
+      const started = JSON.parse(
+         flowie('worker', 'start', '--agent', 'claude', '--name', 'bot-part', '--task', 'Build the bot part', '--json')
+      );
+      log(`bot-worker ${made.name} ${started.worker.worktree}`);
+      await say('Bot worker started.');
+   } else if (/^start a found worker/.test(prompt)) {
+      const found = JSON.parse(flowie('worktree', 'list', '--json')).find(({ name }) => name === 'found-wt');
+      flowie('worker', 'start', '--agent', 'claude', '--name', 'found-part', '--task', 'Build in found', '--worktree', found.id, '--json');
+      await say('Found worker started.');
    } else if (/You are a dispatched worker/.test(prompt)) {
       const out = flowie('worker', 'done', '--summary', 'API part done on its branch.');
       await say(`Worker finished. ${out.trim()}`);

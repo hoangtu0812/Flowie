@@ -7,7 +7,7 @@ import { useState } from 'react';
 import type { AutomationView } from '../ai/bot-types';
 import type { Schedule } from '../ai/schedule';
 import { api } from './api';
-import { BotTile } from './BotPage';
+import { BotTile } from './BotTile';
 import { refreshBots, showBot, useBots } from './bot-store';
 import { showProblem, useApp, useSay } from './store';
 import { Button, cn, Dialog, IconButton, shortTimeAgo } from './ui';

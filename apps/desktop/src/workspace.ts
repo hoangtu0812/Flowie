@@ -10,7 +10,7 @@ import { app, dialog, Menu, session, WebContentsView, type BaseWindow, type WebC
 import { answerPane } from './ai/ipc';
 import { Usage } from './ai/usage';
 import { Store } from './ai/store';
-import { Workspaces } from './ai/workspaces';
+import { originRepo, Workspaces } from './ai/workspaces';
 import { Problem } from './ai/git';
 import { botsOf, chatsOf, Daemon, mobileOf, terminalsOf } from './daemon-link';
 import { isRestarting } from './updates';
@@ -131,26 +131,34 @@ async function answerDaemon(method: string, args: unknown[]) {
       return place(found);
    }
    if (method === 'worktree.create') {
-      const { from, name, parent } = (args[0] ?? {}) as {
+      const { from, name, parent, project } = (args[0] ?? {}) as {
          from?: string;
          name?: string;
          parent?: string;
+         project?: string;
       };
       const known = await all();
-      const origin = known.find(({ id }) => id === (from ?? parent));
-      if (!origin) {
+      const repoId = originRepo(known, listed.repos(), { from, parent, project });
+      if (!repoId) {
          throw new Problem(
-            'Không biết tạo worktree trong dự án nào.',
-            'Which project the worktree belongs to is unknown.'
+            project
+               ? `Không tìm thấy dự án "${project}" của bot trong Flowie. Hãy gắn lại dự án ở trang Bot › Project, hoặc truyền --parent <id worktree>.`
+               : 'Không biết tạo worktree trong dự án nào. Hãy truyền --parent <id worktree> (xem `flowie worktree list`), hoặc gắn dự án cho bot ở trang Bot › Project.',
+            project
+               ? `The bot's project "${project}" is not in Flowie. Attach a project again on the Bot page › Project, or pass --parent <worktree id>.`
+               : 'Which project the worktree belongs to is unknown. Pass --parent <worktree id> (see `flowie worktree list`), or attach a project to the bot on the Bot page › Project.'
          );
       }
+      // Only a worktree Flowie lists can be a parent; a bot's home is not one.
+      // VI: Chỉ worktree Flowie liệt kê mới làm cha được; nhà của bot thì không.
+      const parentId = parent && known.some(({ id }) => id === parent) ? parent : undefined;
       const created = await listed.create({
-         repoId: origin.repoId,
+         repoId,
          name: name || undefined,
-         parentWorktreeId: parent && known.some(({ id }) => id === parent) ? parent : undefined,
+         parentWorktreeId: parentId,
       });
       changed();
-      return place({ ...created, parentWorktreeId: parent });
+      return place({ ...created, parentWorktreeId: parentId });
    }
    if (method === 'worktree.remove') {
       const id = String(args[0] ?? '');
