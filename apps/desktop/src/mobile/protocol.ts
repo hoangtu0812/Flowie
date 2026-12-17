@@ -191,6 +191,10 @@ export const needKey = (need: NeedItem) =>
         ? `${need.ptyId}@${need.at}`
         : `${need.botId}#${need.number}`;
 
+// The computer's answer to `chat.answer` for a request already answered elsewhere or ended (apps/desktop/src/ai/chat*.ts).
+// VI: Câu trả lời của máy tính cho `chat.answer` khi yêu cầu đã được trả lời nơi khác hoặc đã kết thúc (apps/desktop/src/ai/chat*.ts).
+export const CLOSED = 'This request is no longer open.';
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
