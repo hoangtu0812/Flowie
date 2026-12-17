@@ -222,11 +222,18 @@ export function answerPane(
 
    // A terminal starts in the folder of a worktree the app lists, never in a folder the pane names.
    // VI: Terminal mở trong thư mục của worktree app đang liệt kê, không bao giờ ở thư mục pane tự nêu.
+   // A bot's terminal ("bot::<folder>") starts in the bot's home: the daemon, which knows the bots, fills in the
+   // folder and refuses a bot that does not exist.
+   // VI: Terminal của bot ("bot::<thư mục>") mở trong thư mục nhà của bot: daemon, nơi biết các bot, điền thư mục
+   // VI: và từ chối bot không tồn tại.
    handle('pty:spawn', async (options) => {
-      const listed = (await workspaces.list()).flatMap(({ worktrees }) => worktrees);
-      const worktree = listed.find((one) => one.id === text(options?.worktreeId));
+      const bot = text(options?.worktreeId).startsWith('bot::');
+      const listed = bot ? [] : (await workspaces.list()).flatMap(({ worktrees }) => worktrees);
+      const worktree = bot
+         ? { id: text(options?.worktreeId), path: '' }
+         : listed.find((one) => one.id === text(options?.worktreeId));
       if (!worktree) throw new Problem('Worktree này không còn nữa.', 'This worktree is gone.');
-      workspaces.updateMeta(worktree.id, { lastActivityAt: Date.now() });
+      if (!bot) workspaces.updateMeta(worktree.id, { lastActivityAt: Date.now() });
       return ptys.spawn({
          ptyId: text(options?.ptyId) || undefined,
          worktreeId: worktree.id,

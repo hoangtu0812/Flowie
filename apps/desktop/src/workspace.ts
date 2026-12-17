@@ -394,9 +394,15 @@ function createPane() {
       },
    });
    const contents = view.webContents;
-   contents.session.setPermissionCheckHandler(() => false);
-   contents.session.setPermissionRequestHandler((_contents, _permission, respond) =>
-      respond(false)
+   // The pane asks for nothing but writing plain text to the clipboard, which its Copy buttons need
+   // (a chat answer, a code block, a session's prompt); reading the clipboard and everything else stay denied.
+   // VI: Pane chỉ được xin đúng một việc là ghi chữ thường vào clipboard, thứ các nút Sao chép cần (câu trả lời
+   // VI: chat, khối code, prompt của phiên); đọc clipboard và mọi quyền khác vẫn bị từ chối.
+   contents.session.setPermissionCheckHandler(
+      (_contents, permission) => permission === 'clipboard-sanitized-write'
+   );
+   contents.session.setPermissionRequestHandler((_contents, permission, respond) =>
+      respond(permission === 'clipboard-sanitized-write')
    );
    contents.on('focus', () => (active = view));
    answerPane(contents, () => window, { ...model(), close: showFlowie });

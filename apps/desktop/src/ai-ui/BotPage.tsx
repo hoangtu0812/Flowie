@@ -12,6 +12,7 @@ import {
    MoreHorizontal,
    Plus,
    Settings as Gear,
+   SquareTerminal,
    Undo2,
    X,
 } from 'lucide-react';
@@ -23,7 +24,8 @@ import type { BotPicture } from '../ai/bot-types';
 import { api } from './api';
 import { refreshBots, showBot, tileOf, useBots } from './bot-store';
 import { ChatPane } from './chat/ChatPane';
-import { AGENT_NAMES, showProblem, useApp, useSay } from './store';
+import { activateTab, AGENT_NAMES, closeTab, showProblem, useApp, useSay } from './store';
+import { TerminalPane } from './TerminalPane';
 import { Button, cn, Dialog, IconButton, MenuItem, Popover, shortTimeAgo } from './ui';
 
 // A bot's picture, or the first letter of its name on a color when it has none (older bots).
@@ -63,6 +65,12 @@ export function BotPage() {
    const bot = useBots((state) => state.bots.find(({ id }) => id === botId));
    const loaded = useBots((state) => state.loaded);
    const [settings, setSettings] = useState(false);
+   // The bot's terminals, which Run on a command block opens: tabs beside its chats, in the bot's own group.
+   // VI: Các terminal của bot, do nút Chạy trên khối lệnh mở: tab cạnh các chat, trong nhóm riêng của bot.
+   const terminalOf = bot ? `bot::${bot.folder}` : '';
+   const group = useApp((state) => state.groupsByWorktree[terminalOf]?.[0]);
+   const terminals = useApp((state) => state.tabsByWorktree[terminalOf])?.filter(({ contentType }) => contentType === 'terminal') ?? [];
+   const terminal = terminals.find(({ id }) => id === group?.activeTabId);
    if (!bot) {
       return (
          <div className="flex flex-1 items-center justify-center text-muted-foreground">
@@ -82,14 +90,17 @@ export function BotPage() {
                      key={chat.chatId}
                      className={cn(
                         'group flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px]',
-                        chat.chatId === chatId ? 'bg-foreground/9' : 'text-muted-foreground hover:bg-foreground/5'
+                        chat.chatId === chatId && !terminal ? 'bg-foreground/9' : 'text-muted-foreground hover:bg-foreground/5'
                      )}
                   >
                      <button
                         type="button"
                         data-bot-chat={chat.title}
                         className="flex items-center gap-1.5"
-                        onClick={() => useApp.setState({ botChatId: chat.chatId })}
+                        onClick={() => {
+                           useApp.setState({ botChatId: chat.chatId });
+                           if (group) activateTab(terminalOf, group.id, '');
+                        }}
                      >
                         {chat.kind === 'home' ? <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-4" /> : chat.kind === 'automation' ? <CalendarClock className="size-3.5" /> : null}
                         <span className="max-w-[160px] truncate">{chat.title}</span>
@@ -106,6 +117,33 @@ export function BotPage() {
                            <X className="size-3.5" />
                         </button>
                      )}
+                  </div>
+               ))}
+               {terminals.map((tab) => (
+                  <div
+                     key={tab.id}
+                     data-tab-kind="terminal"
+                     className={cn(
+                        'group flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px]',
+                        tab.id === terminal?.id ? 'bg-foreground/9' : 'text-muted-foreground hover:bg-foreground/5'
+                     )}
+                  >
+                     <button
+                        type="button"
+                        className="flex items-center gap-1.5"
+                        onClick={() => group && activateTab(terminalOf, group.id, tab.id)}
+                     >
+                        <SquareTerminal className="size-3.5" />
+                        <span className="max-w-[160px] truncate">{tab.customLabel || tab.label}</span>
+                     </button>
+                     <button
+                        type="button"
+                        aria-label={say({ vi: 'Đóng terminal', en: 'Close terminal' })}
+                        className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                        onClick={() => closeTab(tab)}
+                     >
+                        <X className="size-3.5" />
+                     </button>
                   </div>
                ))}
                <IconButton
@@ -125,9 +163,12 @@ export function BotPage() {
                   <ChatPane
                      key={chatId}
                      tab={tabOf(bot, chatId, shown.kind === 'home' ? 'Home' : shown.title)}
-                     visible
+                     visible={!terminal}
                   />
                )}
+               {terminals.map((tab) => (
+                  <TerminalPane key={tab.id} tab={tab} visible={tab.id === terminal?.id} />
+               ))}
             </div>
          </div>
          <BotHome bot={bot} onSettings={() => setSettings(true)} />

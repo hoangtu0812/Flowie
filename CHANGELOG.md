@@ -19,8 +19,15 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- Code blocks in an AI Workspace chat answer have a Copy button, and a block of shell commands (bash, sh, zsh, shell, PowerShell, or a single line with no language) has a Run button that types it into a new terminal tab of the same worktree, or of the bot's home folder for a bot's chat. It runs only when pressed, exactly as shown: a block with a hidden or control character, a cut-off block, JSON or TypeScript code, and the plan of an approval card have no Run, and neither does an answer that is still being written.
+  VI: Khối code trong câu trả lời của chat AI Workspace có nút Sao chép, và khối lệnh shell (bash, sh, zsh, shell, PowerShell, hoặc một dòng không ghi ngôn ngữ) có thêm nút Chạy, gõ lệnh vào tab terminal mới của cùng worktree, hoặc của thư mục nhà bot với chat của bot. Lệnh chỉ chạy khi bấm, đúng nguyên văn chữ đang hiện: khối có ký tự ẩn hay ký tự điều khiển, khối bị cụt, code JSON hay TypeScript, và kế hoạch trong thẻ xin quyền không có nút Chạy, câu trả lời còn đang viết cũng vậy.
+
 ### Fixed
 
+- Copy buttons in AI Workspace (a chat answer, a session's prompt, a bot link) copy to the clipboard: the pane was refusing every permission, including writing text to the clipboard.
+  VI: Các nút Sao chép trong AI Workspace (câu trả lời chat, prompt của phiên, link bot) sao chép được vào clipboard: pane trước đây từ chối mọi quyền, kể cả ghi chữ vào clipboard.
 - The Flowie Desktop installer checks no longer hang on macOS: the test that opens Flowie from a `flowie://` link stops waiting for a slow quit, and the CLI test waits until Flowie answers its first command. (#467)
   VI: Bước kiểm tra bộ cài Flowie Desktop không còn treo trên macOS: test mở Flowie từ link `flowie://` không còn chờ mãi khi app thoát chậm, và test CLI chờ tới khi Flowie trả lời lệnh đầu tiên.
 - The Flowie Desktop installer checks pass on a clean machine: the tests that use Codex bring their own stand-in instead of relying on a Codex installed on the computer, and the sign-in test no longer hangs when the app is slow to quit, the pull request tests set their own git identity, and the Continue in chat test no longer depends on the shell of the machine. In a chat, a task given to a worker always stays in view instead of folding into "N updates" when another arrives. The installed-app check sends a link to a running Flowie again when the first is lost, and each desktop test file may take up to five minutes on the slower macOS machines. (#466)
