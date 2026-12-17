@@ -10,6 +10,7 @@ import {
    History,
    ListChecks,
    PanelRight,
+   RefreshCw,
    Activity,
    X,
 } from 'lucide-react';
@@ -121,6 +122,7 @@ export function App() {
          <NewBotFlow />
          <ChatFeeds />
          <Problem />
+         <RestartToUpdate />
       </div>
    );
 }
@@ -242,10 +244,40 @@ function StatusBar() {
    const needs =
       Object.values(statuses).filter(({ state }) => state === 'blocked' || state === 'waiting').length +
       botNeeds;
+   const update = useApp((state) => state.update);
    return (
       <footer className="flex h-6 shrink-0 items-center gap-4 px-3.5 text-xs text-muted-foreground">
          <UsageBar />
          <span className="flex-1" />
+         {/* A new Flowie downloading, then the restart that installs it; the taskbar button shows the download too.
+         VI: Bản Flowie mới đang tải, rồi nút khởi động lại để cài; nút taskbar cũng hiện tiến trình tải. */}
+         {update.ready ? (
+            <button
+               type="button"
+               onClick={api.app.restartToUpdate}
+               title={`Flowie ${update.version}`}
+               className="flex h-[18px] items-center gap-1.5 rounded-full bg-primary px-2 text-primary-foreground hover:bg-primary/90"
+            >
+               <RefreshCw className="size-3" />
+               {say({ vi: 'Khởi động lại để cập nhật', en: 'Restart to update' })}
+            </button>
+         ) : (
+            update.percent !== undefined && (
+               <span className="flex items-center gap-1.5" data-update-percent={update.percent}>
+                  {say({
+                     vi: `Đang tải Flowie ${update.version ?? ''} · ${update.percent}%`,
+                     en: `Downloading Flowie ${update.version ?? ''} · ${update.percent}%`,
+                  })}
+                  <span
+                     role="progressbar"
+                     aria-valuenow={update.percent}
+                     className="h-1 w-16 overflow-hidden rounded-full bg-foreground/10"
+                  >
+                     <span className="block h-full bg-primary" style={{ width: `${update.percent}%` }} />
+                  </span>
+               </span>
+            )
+         )}
          <span className="flex items-center gap-1.5" data-sessions={sessions}>
             <Activity className="size-[13px]" />
             {say({
@@ -374,6 +406,36 @@ function RemoveWorktree() {
                   : say({ vi: 'Xoá', en: 'Delete' })}
             </Button>
          </div>
+      </Dialog>
+   );
+}
+
+// "Flowie x.y.z is ready. Restart to update?", asked here instead of a system dialog while AI Workspace is shown.
+// VI: "Flowie x.y.z đã sẵn sàng. Khởi động lại để cập nhật?", hỏi ở đây thay cho hộp thoại hệ thống khi AI Workspace đang hiện.
+function RestartToUpdate() {
+   const say = useSay();
+   const notice = useApp((state) => state.askRestart);
+   const close = () => useApp.setState({ askRestart: undefined });
+   return (
+      <Dialog open={!!notice} onClose={close} width="w-[420px]">
+         {notice && (
+            <>
+               <h2 className="m-0 text-lg font-semibold">{say(notice.title)}</h2>
+               {notice.detail && <p className="m-0 text-muted-foreground">{say(notice.detail)}</p>}
+               <div className="flex justify-end gap-2">
+                  <Button onClick={close}>{say({ vi: 'Để sau', en: 'Later' })}</Button>
+                  <Button
+                     primary
+                     onClick={() => {
+                        close();
+                        api.app.restartToUpdate();
+                     }}
+                  >
+                     {say({ vi: 'Khởi động lại', en: 'Restart' })}
+                  </Button>
+               </div>
+            </>
+         )}
       </Dialog>
    );
 }

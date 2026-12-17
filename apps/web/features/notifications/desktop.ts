@@ -28,6 +28,16 @@ export type DesktopWorkspaceTree = {
    }[];
 };
 
+/**
+ * An answer from Flowie Desktop about its update, in both languages; `restart` asks Restart or Later.
+ * VI: Câu trả lời của Flowie Desktop về bản cập nhật, bằng hai ngôn ngữ; `restart` hỏi Khởi động lại hay Để sau.
+ */
+export type DesktopUpdateNotice = {
+   title: { vi: string; en: string };
+   detail?: { vi: string; en: string };
+   restart?: boolean;
+};
+
 declare global {
    interface Window {
       /**
@@ -50,6 +60,16 @@ declare global {
             setBounds: (
                box: { x: number; y: number; width: number; height: number } | null
             ) => void;
+         };
+         /**
+          * Version 5: the app's answers about its own updates, shown by this page instead of a system
+          * dialog while a listener is registered, and the restart into a downloaded version.
+          * VI: Version 5: câu trả lời của app về bản cập nhật của chính nó, do trang này hiện thay cho hộp
+          * VI: thoại hệ thống khi còn listener, và việc khởi động lại lên bản đã tải.
+          */
+         updates?: {
+            onNotice: (listener: (notice: DesktopUpdateNotice) => void) => () => void;
+            restart: () => void;
          };
       };
    }

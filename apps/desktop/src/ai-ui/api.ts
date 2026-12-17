@@ -234,9 +234,13 @@ export const api = {
       menu: (x: number, y: number) => ipcRenderer.send('app:menu', x, y),
       terminalHasKeys: (value: boolean) => ipcRenderer.send('app:terminal-has-keys', value),
       openLink: (url: string) => ipcRenderer.send('app:open-link', url),
+      // Restarts into the downloaded Flowie version. VI: Khởi động lại lên bản Flowie đã tải.
+      restartToUpdate: () => ipcRenderer.send('app:update-restart'),
       on: (
          channel:
             | 'app:theme'
+            | 'app:update'
+            | 'app:update-notice'
             | 'app:create-worktree'
             | 'app:show-worktree'
             | 'app:open-place'

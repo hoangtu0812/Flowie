@@ -14,7 +14,8 @@ import { originRepo, Workspaces } from './ai/workspaces';
 import { Problem } from './ai/git';
 import { botsOf, chatsOf, Daemon, mobileOf, terminalsOf } from './daemon-link';
 import { liveContents } from './live';
-import { isRestarting } from './updates';
+import type { UpdateNotice } from './ai/types';
+import { isRestarting, restart, showUpdatesIn, updateStatus } from './updates';
 
 let window: BaseWindow;
 let page: WebContentsView;
@@ -73,6 +74,29 @@ export function attachWorkspace(
       window.on('blur', () => void daemon?.call('app.focus', false).catch(() => {}));
    }
    page.webContents.once('destroyed', () => pane?.webContents.close());
+   // A new document has not asked for update notices yet. VI: Trang vừa tải chưa xin nhận thông báo cập nhật.
+   page.webContents.on('did-navigate', () => (pageHearsUpdates = false));
+   showUpdatesIn({
+      status: (status) => liveContents(pane)?.send('app:update', status),
+      tell: tellInWindow,
+   });
+}
+
+// Whether the Flowie page shows update notices itself (bridge version 5); an older website does not.
+// VI: Trang Flowie có tự hiện thông báo cập nhật không (bridge version 5); website cũ hơn thì không.
+let pageHearsUpdates = false;
+export const setPageHearsUpdates = (value: boolean) => void (pageHearsUpdates = value);
+
+// An update notice goes to what the window shows: AI Workspace, or the Flowie page if it listens. A hidden or
+// minimised window, or a pane still loading, leaves it to the system dialog.
+// VI: Thông báo cập nhật tới thứ cửa sổ đang hiện: AI Workspace, hoặc trang Flowie nếu trang có nghe. Cửa sổ bị ẩn
+// VI: hay thu nhỏ, hoặc pane còn đang tải, thì để hộp thoại hệ thống nói.
+function tellInWindow(notice: UpdateNotice) {
+   if (window.isDestroyed() || !window.isVisible() || window.isMinimized()) return false;
+   const target = paneOpen ? liveContents(pane) : pageHearsUpdates ? liveContents(page) : undefined;
+   if (!target || target.isLoading()) return false;
+   target.send(paneOpen ? 'app:update-notice' : 'update-notice', notice);
+   return true;
 }
 
 function model() {
@@ -437,8 +461,11 @@ function createPane() {
          process.platform === 'win32' && terminalHasKeys && control && key.toLowerCase() !== 'j'
       )
    );
+   // The status bar's Restart to update. VI: Nút Khởi động lại để cập nhật ở thanh trạng thái.
+   contents.ipc.on('app:update-restart', restart);
    contents.on('did-finish-load', () => {
       if (theme) contents.send('app:theme', theme);
+      contents.send('app:update', updateStatus());
    });
    contents.on('render-process-gone', (_event, { reason }) => {
       if (reason !== 'clean-exit') contents.reload();

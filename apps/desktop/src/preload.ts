@@ -55,7 +55,7 @@ function shareTheme() {
 // VI: của riêng bridge: tăng khi thêm chức năng vào bridge, để web biết app cũ hỗ trợ những gì.
 if (location.origin === origin) {
    contextBridge.exposeInMainWorld('flowieDesktop', {
-      version: 4,
+      version: 5,
       setUnreadCount: (count: number) => ipcRenderer.send('unread', count, drawBadge(count)),
       show: () => ipcRenderer.send('show'),
       openWorkspace: (task?: string) => ipcRenderer.send('open-workspace', task),
@@ -73,6 +73,22 @@ if (location.origin === origin) {
          show: (id: string) => ipcRenderer.send('workspace-show', id),
          hide: () => ipcRenderer.send('workspace-hide'),
          setBounds: (box: unknown) => ipcRenderer.send('workspace-bounds', box),
+      },
+      // Version 5: update answers shown by the page instead of a system dialog, while it listens, and the
+      // restart into a downloaded version, which still asks about unsaved changes.
+      // VI: Version 5: câu trả lời về cập nhật do trang hiện thay cho hộp thoại hệ thống, khi trang còn nghe, và
+      // VI: việc khởi động lại lên bản đã tải, vẫn hỏi về thay đổi chưa lưu.
+      updates: {
+         onNotice(listener: (notice: unknown) => void) {
+            const receive = (_event: unknown, notice: unknown) => listener(notice);
+            ipcRenderer.on('update-notice', receive);
+            ipcRenderer.send('updates-listen', true);
+            return () => {
+               ipcRenderer.off('update-notice', receive);
+               ipcRenderer.send('updates-listen', false);
+            };
+         },
+         restart: () => ipcRenderer.send('update-restart'),
       },
    });
    addEventListener('DOMContentLoaded', shareTheme);

@@ -402,3 +402,16 @@ export type MobileStatus = {
    endpoints: { url: string; tailscale: boolean }[];
    devices: { id: string; name: string; pairedAt: number; lastSeen?: number; online: boolean }[];
 };
+
+// What the app window shows about a Flowie update: the download with its share, or the version ready to
+// install (src/updates.ts).
+// VI: Những gì cửa sổ app hiện về bản cập nhật Flowie: đang tải và đã được bao nhiêu, hoặc phiên bản đã sẵn sàng
+// VI: cài (src/updates.ts).
+export type UpdateStatus = { version?: string; percent?: number; ready?: boolean };
+// An answer about updates for the person, in both languages; `restart` asks Restart or Later.
+// VI: Câu trả lời về cập nhật cho người dùng, bằng hai ngôn ngữ; `restart` hỏi Khởi động lại hay Để sau.
+export type UpdateNotice = {
+   title: { vi: string; en: string };
+   detail?: { vi: string; en: string };
+   restart?: boolean;
+};

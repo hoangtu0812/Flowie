@@ -20,6 +20,8 @@ import type {
    Settings,
    WorkspaceSession,
    PullRequestView,
+   UpdateNotice,
+   UpdateStatus,
 } from '../ai/types';
 import { api, RequestFailed, type Failure } from './api';
 import { forgetResults, noteStatus } from './inbox';
@@ -53,6 +55,10 @@ type State = WorkspaceSession & {
    removing?: string;
    mobileOpen?: boolean;
    problem?: Failure;
+   // The Flowie update in the status bar, and the Restart or Later question.
+   // VI: Bản cập nhật Flowie ở thanh trạng thái, và câu hỏi Khởi động lại hay Để sau.
+   update: UpdateStatus;
+   askRestart?: UpdateNotice;
    // How the sidebar lists worktrees, kept on this computer. VI: Cách sidebar liệt kê worktree, lưu trên máy này.
    listing: { sort: 'default' | 'recent' | 'name'; hideMain: boolean };
    chatView: ChatLook;
@@ -134,6 +140,7 @@ export const useApp = create<State>(() => ({
    view: 'workspace',
    leftPanel: 'workspaces',
    pullRequests: {},
+   update: {},
    listing: readListing(),
    chatView: readChatView(),
    lang: 'vi',
