@@ -46,6 +46,7 @@ import {
    Empty,
    Disclosure,
    Screen,
+   Sheet,
    Section,
    stateColor,
 } from './ui';
@@ -790,6 +791,9 @@ export function Bot({ hostId, botId, draft }: { hostId: string; botId: string; d
    const { colors } = useColors();
    const bot = useStore((state) => state.homes[hostId]?.bots.find(({ id }) => id === botId));
    const needs = useStore((state) => state.homes[hostId]?.needs);
+   // Opens by itself when the bot is opened with a question for you, so the question is not hidden.
+   // VI: Tự mở khi vào bot đang có câu hỏi cho bạn, để câu hỏi không bị khuất.
+   const [home, setHome] = useState(() => !!needs?.some((need) => need.kind === 'bot' && need.botId === botId));
    const act = (method: string, id: string) =>
       void call(hostId, method, id).then(
          () => refresh(hostId, 0),
@@ -804,7 +808,20 @@ export function Bot({ hostId, botId, draft }: { hostId: string; botId: string; d
    }
    const mine = (needs ?? []).filter((need) => need.kind === 'bot' && need.botId === botId);
    return (
-      <Screen onBack={back} title={bot.name} subtitle="Home Chat" leading={<BotPicture bot={bot} />}>
+      <Screen
+         onBack={back}
+         title={bot.name}
+         subtitle="Home Chat"
+         leading={<BotPicture bot={bot} />}
+         right={
+            <IconButton
+               name="ListChecks"
+               label={mine.length ? `Needs you · ${mine.length}, suggestions` : 'Needs you and suggestions'}
+               primary={!!mine.length}
+               onPress={() => setHome(true)}
+            />
+         }
+      >
          <Connection hostId={hostId} />
          <Chat
             key={bot.homeChatId + ':' + (draft ?? '')}
@@ -814,27 +831,29 @@ export function Bot({ hostId, botId, draft }: { hostId: string; botId: string; d
             agent={bot.agent}
             draft={draft}
             bot={bot}
-            startAtTop={!!mine.length}
-            header={
-               <View style={{ gap: 8 }}>
-                  {!!mine.length && <Section>Needs you · {mine.length}</Section>}
-                  {mine.map((need) => (
-                     <NeedCard inside key={need.kind === 'bot' ? `${need.number}` : ''} hostId={hostId} need={need} />
-                  ))}
-                  {!!bot.suggestions.length && <Section>Suggestions</Section>}
-                  {bot.suggestions.map((suggestion) => (
-                     <Disclosure key={suggestion.id} label={suggestion.title}>
-                        {!!suggestion.why && <Text style={{ color: colors.muted, fontSize: 12 }}>{suggestion.why}</Text>}
-                        <View style={{ flexDirection: 'row', gap: 8 }}>
-                           <Button small variant="primary" label="Start" onPress={() => act('bots.startSuggestion', suggestion.id)} />
-                           <Button small label="Dismiss" onPress={() => act('bots.dismissSuggestion', suggestion.id)} />
-                        </View>
-                     </Disclosure>
-                  ))}
-                  <Section>Home Chat</Section>
-               </View>
-            }
          />
+         {/* Desktop's Home column beside a bot's chat (BotPage.tsx), as a sheet the header opens.
+             VI: Cột Home cạnh chat của bot trên Desktop (BotPage.tsx), thành bảng mở từ nút trên header. */}
+         <Sheet title="Home" open={home} close={() => setHome(false)}>
+            <View style={{ gap: 8, paddingHorizontal: 16 }}>
+               <Section>Needs you · {mine.length}</Section>
+               {mine.map((need) => (
+                  <NeedCard inside key={need.kind === 'bot' ? `${need.number}` : ''} hostId={hostId} need={need} />
+               ))}
+               {!mine.length && <Text style={{ color: colors.muted, fontSize: 13 }}>Nothing needs you</Text>}
+               <Section>Suggestions</Section>
+               {bot.suggestions.map((suggestion) => (
+                  <Disclosure key={suggestion.id} label={suggestion.title}>
+                     {!!suggestion.why && <Text style={{ color: colors.muted, fontSize: 12 }}>{suggestion.why}</Text>}
+                     <View style={{ flexDirection: 'row', gap: 8 }}>
+                        <Button small variant="primary" label="Start" onPress={() => act('bots.startSuggestion', suggestion.id)} />
+                        <Button small label="Dismiss" onPress={() => act('bots.dismissSuggestion', suggestion.id)} />
+                     </View>
+                  </Disclosure>
+               ))}
+               {!bot.suggestions.length && <Text style={{ color: colors.muted, fontSize: 13 }}>No suggestions</Text>}
+            </View>
+         </Sheet>
       </Screen>
    );
 }
