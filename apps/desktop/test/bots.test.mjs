@@ -227,6 +227,13 @@ test('a bot made from the sidebar greets its owner in its Home Chat, with its fo
    assert.match(await readFile(join(home, 'fake.log'), 'utf8'), /"--effort=low","--model=sonnet"/);
    await pane.locator('[data-bot-row="Nunu"]').getByText(/Hi! What should I start on\?/).waitFor();
    await homeColumn().getByText('Nothing needs you').waitFor();
+   // The greeting turn opens with Nunu's own mascot, shown as done now that the turn has ended (DTD-1733).
+   // VI: Lượt chào mở đầu bằng đúng mascot của Nunu, hiện trạng thái xong vì lượt đã kết thúc (DTD-1733).
+   const head = shownChat().locator('[data-turn-picture] [data-bot-picture]').first();
+   await head.waitFor();
+   assert.equal(await head.getAttribute('data-bot-picture'), String(made.picture.mascot));
+   await shownChat().locator('[data-turn-picture] [data-bot-picture][data-mood="done"]').first().waitFor();
+   assert.match(await head.getAttribute('aria-label'), /^Nunu/);
 });
 
 test('an item the bot sets to Needs you shows in its Home column and Activity, and the answer reaches it', async () => {
