@@ -79,14 +79,22 @@ async function quit() {
    // never sent looks the same as one that was ignored.
    // VI: Cổng gỡ lỗi đã nói gì, được stopped() in ra nếu Flowie không dừng: lệnh chưa từng được gửi
    // VI: trông giống hệt lệnh bị bỏ qua.
+   let sent = false;
    quitting = ['Browser.close: opening'];
    socket.onopen = () => {
-      quitting.push('Browser.close: sent');
       socket.send(JSON.stringify({ id: 1, method: 'Browser.close' }));
+      quitting.push('Browser.close: sent');
+      sent = true;
    };
    socket.onmessage = ({ data }) => quitting.push(`Browser.close: answer ${data}`);
    socket.onerror = () => quitting.push('Browser.close: socket error');
    socket.onclose = () => quitting.push('Browser.close: socket closed');
+   // Without this, a command that never left would show up as Flowie ignoring it.
+   // VI: Thiếu bước này, lệnh chưa từng được gửi sẽ hiện ra như Flowie phớt lờ nó.
+   await until('Browser.close reached the debugging port', () => sent, 10).catch((error) => {
+      console.log(quitting.join('\n'));
+      throw error;
+   });
    await stopped();
 }
 
@@ -263,30 +271,35 @@ async function update() {
       response.end(file);
    });
    await new Promise((resolve) => server.listen(UPDATES, '127.0.0.1', resolve));
+   // The server is closed on a failure too, so a later attempt in the same run can listen again.
+   // VI: Server cũng được đóng khi hỏng, để lần thử sau trong cùng run lắng nghe lại được.
+   try {
+      start();
+      await until('the damaged update was downloaded', () => sent === 1);
+      await pause(10);
+      await quit();
+      await pause(20);
+      assert.equal(system.version(), old);
+      console.log('ok: the damaged update was refused');
 
-   start();
-   await until('the damaged update was downloaded', () => sent === 1);
-   await pause(10);
-   await quit();
-   await pause(20);
-   assert.equal(system.version(), old);
-   console.log('ok: the damaged update was refused');
-
-   damaged = false;
-   start();
-   await until('the update is ready', () =>
-      existsSync(join(DOWNLOADS, 'pending', 'update-info.json'))
-   );
-   await pause(15);
-   await quit();
-   await until('quitting installed the update', () => system.version() === released);
-   await pause(5);
-   await system.check();
-   server.close();
-   assert.ok(existsSync(join(DATA, 'kept.txt')), 'the update deleted the data');
-   start();
-   await until('the updated Flowie opens', shows('poc-dtd.bsr.com.vn/flowie'));
-   await quit();
+      damaged = false;
+      start();
+      await until('the update is ready', () =>
+         existsSync(join(DOWNLOADS, 'pending', 'update-info.json'))
+      );
+      await pause(15);
+      await quit();
+      await until('quitting installed the update', () => system.version() === released);
+      await pause(5);
+      await system.check();
+      server.close();
+      assert.ok(existsSync(join(DATA, 'kept.txt')), 'the update deleted the data');
+      start();
+      await until('the updated Flowie opens', shows('poc-dtd.bsr.com.vn/flowie'));
+      await quit();
+   } finally {
+      server.close();
+   }
 }
 
 system.install();
