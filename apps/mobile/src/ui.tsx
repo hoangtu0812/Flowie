@@ -31,6 +31,7 @@ const icons = {
    Folder: require('./art/Folder.png'),
    GitBranch: require('./art/GitBranch.png'),
    Monitor: require('./art/Monitor.png'),
+   Paperclip: require('./art/Paperclip.png'),
    QrCode: require('./art/QrCode.png'),
    Settings2: require('./art/Settings2.png'),
    Square: require('./art/Square.png'),
@@ -96,12 +97,18 @@ export function Composer({
    onChange,
    send,
    stop,
+   attach,
+   images,
+   ready = !!value.trim(),
    placeholder,
 }: {
    value: string;
    onChange: (value: string) => void;
    send: () => void;
    stop?: () => void;
+   attach?: () => void;
+   images?: ReactNode;
+   ready?: boolean;
    placeholder: string;
 }) {
    const { colors } = useColors();
@@ -113,21 +120,23 @@ export function Composer({
             borderWidth: 1,
             borderColor: colors.border,
             padding: 4,
-            flexDirection: 'row',
-            alignItems: 'flex-end',
          }}
       >
-         <TextInput
-            accessibilityLabel="Message"
-            multiline
-            value={value}
-            onChangeText={onChange}
-            placeholder={placeholder}
-            placeholderTextColor={colors.muted}
-            style={{ flex: 1, minHeight: 44, maxHeight: 104, padding: 10, fontSize: 14, color: colors.text }}
-         />
-         {stop && <IconButton name="Square" label="Stop" onPress={stop} />}
-         <IconButton name="ArrowUp" label={stop ? 'Add to queue' : 'Send'} primary disabled={!value.trim()} onPress={send} />
+         {images}
+         <View style={{ flexDirection: 'row', alignItems: 'flex-end' }}>
+            {attach && <IconButton name="Paperclip" label="Attach images" onPress={attach} />}
+            <TextInput
+               accessibilityLabel="Message"
+               multiline
+               value={value}
+               onChangeText={onChange}
+               placeholder={placeholder}
+               placeholderTextColor={colors.muted}
+               style={{ flex: 1, minHeight: 44, maxHeight: 104, padding: 10, fontSize: 14, color: colors.text }}
+            />
+            {stop && <IconButton name="Square" label="Stop" onPress={stop} />}
+            <IconButton name="ArrowUp" label={stop ? 'Add to queue' : 'Send'} primary disabled={!ready} onPress={send} />
+         </View>
       </View>
    );
 }
@@ -324,6 +333,54 @@ export function Chip({
    );
 }
 
+// A list from the bottom edge; a tap outside or Back closes it. `checked` marks the current row of a choice.
+// VI: Danh sách mở từ cạnh dưới; bấm ra ngoài hoặc nút Back thì đóng. `checked` đánh dấu dòng đang chọn.
+export function Sheet({
+   title,
+   rows,
+   close,
+}: {
+   title: string;
+   rows?: { label: string; checked?: boolean; onPress: () => void }[];
+   close: () => void;
+}) {
+   const { colors } = useColors();
+   const insets = useSafeAreaInsets();
+   return (
+      <Modal transparent visible={!!rows} animationType="fade" onRequestClose={close}>
+         <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close"
+            onPress={close}
+            style={{ flex: 1, backgroundColor: '#0008' }}
+         />
+         <View style={{ maxHeight: '70%', paddingTop: 16, paddingBottom: insets.bottom + 8, backgroundColor: colors.card }}>
+            <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
+               <Section>{title}</Section>
+            </View>
+            <ScrollView>
+               {rows?.map(({ label, checked, onPress }) => (
+                  <Pressable
+                     key={label}
+                     android_ripple={{ color: colors.border }}
+                     accessibilityRole={checked === undefined ? 'button' : 'radio'}
+                     accessibilityState={checked === undefined ? undefined : { checked }}
+                     onPress={() => {
+                        close();
+                        onPress();
+                     }}
+                     style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 16 }}
+                  >
+                     <Text style={{ flex: 1, fontSize: 15, color: colors.text, fontWeight: checked ? '700' : '400' }}>{label}</Text>
+                     {checked && <Text style={{ fontSize: 15, color: colors.text }}>✓</Text>}
+                  </Pressable>
+               ))}
+            </ScrollView>
+         </View>
+      </Modal>
+   );
+}
+
 // A chip that opens its whole list from the bottom, the current row marked. Android's own alert holds
 // three buttons at most and shows no current choice.
 // VI: Chip mở cả danh sách từ cạnh dưới, có đánh dấu dòng đang chọn. Hộp thoại của Android chỉ chứa tối đa ba nút và
@@ -339,56 +396,26 @@ export function Select({
    options: { value: string; label: string }[];
    onPick: (value: string) => void;
 }) {
-   const { colors } = useColors();
-   const insets = useSafeAreaInsets();
    const [open, setOpen] = useState(false);
-   const close = () => setOpen(false);
    const label = options.find((one) => one.value === value)?.label ?? value ?? '';
    return (
       <>
          <Chip label={`${title}: ${label}`} onPress={() => setOpen(true)}>
             {label} ▾
          </Chip>
-         <Modal transparent visible={open} animationType="fade" onRequestClose={close}>
-            <Pressable
-               accessibilityRole="button"
-               accessibilityLabel="Close"
-               onPress={close}
-               style={{ flex: 1, backgroundColor: '#0008' }}
-            />
-            <View
-               style={{
-                  maxHeight: '70%',
-                  paddingTop: 16,
-                  paddingBottom: insets.bottom + 8,
-                  backgroundColor: colors.card,
-               }}
-            >
-               <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
-                  <Section>{title}</Section>
-               </View>
-               <ScrollView>
-                  {options.map((one) => (
-                     <Pressable
-                        key={one.value}
-                        android_ripple={{ color: colors.border }}
-                        accessibilityRole="radio"
-                        accessibilityState={{ checked: one.value === value }}
-                        onPress={() => {
-                           close();
-                           if (one.value !== value) onPick(one.value);
-                        }}
-                        style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 16 }}
-                     >
-                        <Text style={{ flex: 1, fontSize: 15, color: colors.text, fontWeight: one.value === value ? '700' : '400' }}>
-                           {one.label}
-                        </Text>
-                        {one.value === value && <Text style={{ fontSize: 15, color: colors.text }}>✓</Text>}
-                     </Pressable>
-                  ))}
-               </ScrollView>
-            </View>
-         </Modal>
+         <Sheet
+            title={title}
+            close={() => setOpen(false)}
+            rows={
+               open
+                  ? options.map((one) => ({
+                       label: one.label,
+                       checked: one.value === value,
+                       onPress: () => one.value !== value && onPick(one.value),
+                    }))
+                  : undefined
+            }
+         />
       </>
    );
 }

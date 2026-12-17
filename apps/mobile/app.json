@@ -2,7 +2,7 @@
    "expo": {
       "name": "Flowie AI",
       "slug": "flowie-mobile",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "scheme": "flowie",
       "orientation": "default",
       "userInterfaceStyle": "automatic",
@@ -10,7 +10,7 @@
       "ios": {
          "bundleIdentifier": "vn.com.bsr.flowie.mobile",
          "infoPlist": {
-            "NSCameraUsageDescription": "Flowie scans the pairing code shown on your computer.",
+            "NSCameraUsageDescription": "Flowie scans the pairing code shown on your computer and takes photos for your chats.",
             "NSLocalNetworkUsageDescription": "Flowie connects to Flowie on your computer over your network.",
             "NSAppTransportSecurity": {
                "NSAllowsLocalNetworking": true
@@ -18,7 +18,7 @@
          }
       },
       "android": {
-         "versionCode": 2,
+         "versionCode": 3,
          "package": "vn.com.bsr.flowie.mobile",
          "permissions": [
             "android.permission.CAMERA",
@@ -30,7 +30,15 @@
          [
             "expo-camera",
             {
-               "cameraPermission": "Flowie scans the pairing code shown on your computer."
+               "cameraPermission": "Flowie scans the pairing code shown on your computer and takes photos for your chats.",
+               "recordAudioAndroid": false
+            }
+         ],
+         [
+            "expo-image-picker",
+            {
+               "photosPermission": "Flowie sends the photos you choose to your chats.",
+               "microphonePermission": false
             }
          ],
          "expo-secure-store",

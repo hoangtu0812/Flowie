@@ -6,16 +6,18 @@
 // VI: của agent, mỗi tool một dòng (thì hiện tại khi đang chạy), "Worked for", thẻ xin quyền với Allow / Allow for
 // VI: this session / Deny hoặc lời khác, hàng đợi, và ô nhập kèm chế độ quyền, model và Stop.
 import { memo, useMemo, type ReactElement, useEffect, useRef, useState } from 'react';
-import { Alert, FlatList, ScrollView, Text, TextInput, View } from 'react-native';
+import { Alert, FlatList, ScrollView, Text, TextInput, View, type FlatListProps } from 'react-native';
 import { BotPicture } from './bot-picture';
-import type { BotSummary } from './protocol';
+import { DraftImages, ImagePlace, SentFiles } from './chat-images';
+import { addImages, MOST_IMAGES, retryLost } from './images';
+import type { BotSummary, PhoneAttachment } from './protocol';
 import { Markdown } from './markdown';
-import { call, listen, watch, resynced, useStore } from './store';
+import { call, changeDraft, EMPTY_DRAFT, getState, listen, watch, resynced, useStore } from './store';
 import { MONO, STATE, useColors } from './theme';
-import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, IconButton, Select } from './ui';
+import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, IconButton, Select, Sheet } from './ui';
 
 type Record =
-   | { kind: 'user'; id: string; text: string; at: number }
+   | { kind: 'user'; id: string; text: string; at: number; attachments?: PhoneAttachment[] }
    | { kind: 'text'; id: string; text: string; parent?: string }
    | { kind: 'thinking'; id: string; text: string; parent?: string; done?: boolean }
    | { kind: 'tool'; id: string; name: string; input: Record2; parent?: string; done?: boolean; isError?: boolean }
@@ -42,7 +44,7 @@ type ChatState = {
    permissionMode: string;
    effort: string;
    models: { value: string; label: string }[];
-   queued: { id: string; text: string; quiet?: boolean }[];
+   queued: { id: string; text: string; quiet?: boolean; attachments?: PhoneAttachment[] }[];
 };
 
 const str = (value: unknown) => (typeof value === 'string' ? value : '');
@@ -138,19 +140,15 @@ const Message = memo(function Message({ record }: { record: Record }) {
    switch (record.kind) {
       case 'user':
          return (
-            <View
-               style={{
-                  alignSelf: 'flex-end',
-                  maxWidth: '85%',
-                  backgroundColor: colors.subtle,
-                  borderRadius: 14,
-                  paddingHorizontal: 12,
-                  paddingVertical: 8,
-               }}
-            >
-               <Text style={{ color: colors.text, fontSize: 14.5, lineHeight: 21 }} selectable>
-                  {record.text}
-               </Text>
+            <View style={{ alignSelf: 'flex-end', alignItems: 'flex-end', maxWidth: '85%', gap: 6 }}>
+               {!!record.attachments?.length && <SentFiles files={record.attachments} row={record.id} />}
+               {!!record.text.trim() && (
+                  <View style={{ backgroundColor: colors.subtle, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8 }}>
+                     <Text style={{ color: colors.text, fontSize: 14.5, lineHeight: 21 }} selectable>
+                        {record.text}
+                     </Text>
+                  </View>
+               )}
             </View>
          );
       case 'text':
@@ -254,6 +252,11 @@ function visibleRows(records: Record[]) {
 // VI: nên cuối danh sách luôn là cuối thật: danh sách vừa cuộn vừa đo sẽ phải nhích dần tới đó.
 const FIRST_ROWS = 40;
 const MORE_ROWS = 60;
+// No minimum time: the list starts that count again at every piece of a reply, so a picture just sent would
+// stay grey until the agent stops. VI: Không đặt thời gian tối thiểu: danh sách đếm lại từ đầu ở mỗi mẩu trả lời, nên
+// VI: ảnh vừa gửi sẽ xám cho tới khi agent dừng.
+const VIEWABLE = { itemVisiblePercentThreshold: 1, minimumViewTime: 0 };
+const NONE = new Set<string>();
 const rowKey = (record: Row) => record.id;
 
 export function Chat({
@@ -278,7 +281,12 @@ export function Chat({
    const { colors } = useColors();
    const [records, setRecords] = useState<Record[]>([]);
    const [state, setState] = useState<ChatState>();
-   const [text, setText] = useState(draft ?? '');
+   const { text, images } = useStore((now) => now.drafts[`${hostId}:${chatId}`]) ?? EMPTY_DRAFT;
+   const setText = (words: string) => changeDraft(hostId, chatId, () => ({ text: words }));
+   useEffect(() => {
+      if (draft) changeDraft(hostId, chatId, (now) => ({ text: now.text || draft }));
+   }, []);
+   const [choosing, setChoosing] = useState(false);
    const [note, setNote] = useState('');
    const [failed, setFailed] = useState('');
    const [attempt, setAttempt] = useState(0);
@@ -313,6 +321,7 @@ export function Chat({
             (cause: Error) => setFailed(cause.message)
          );
       load();
+      retryLost(hostId, chatId);
       const unwatch = watch(hostId, 'chat', chatId);
       const unlisten = listen(hostId, (channel, values) => {
          if (resynced(channel, values, `chat:${chatId}`)) return load();
@@ -367,21 +376,47 @@ export function Chat({
    const send = () => {
       follow.current = true;
       const message = text.trim();
-      if (!message) return;
-      setText('');
-      void call(hostId, 'chat.message', chatId, message).catch((cause: Error) => {
-         // The words come back to the box unless new ones are there. VI: Nội dung trở lại ô nhập nếu ô chưa có chữ mới.
-         setText((now) => now || message);
+      const refs = images.flatMap(({ ref }) => (ref ? [ref] : []));
+      if (!message && !refs.length) return;
+      changeDraft(hostId, chatId, () => EMPTY_DRAFT);
+      void call(hostId, 'chat.message', chatId, message, ...(refs.length ? [refs] : [])).catch((cause: Error) => {
+         // Words and images come back to the box, before anything new there. VI: Chữ và ảnh trở lại ô nhập, đứng trước nội dung mới.
+         changeDraft(hostId, chatId, (now) => ({
+            text: [message, now.text].filter(Boolean).join('\n'),
+            images: [...images, ...now.images],
+         }));
          Alert.alert('Message not sent', `${cause.message} Your draft is saved.`);
       });
    };
+   // Only a computer that says so takes images; an older Flowie Desktop would refuse the upload.
+   // VI: Chỉ máy tính có báo hỗ trợ mới nhận ảnh; Flowie Desktop cũ hơn sẽ từ chối.
+   const attach = () => {
+      const home = getState().homes[hostId];
+      if (!home) return Alert.alert('Connect to this computer to send images.');
+      if (!home.images) return Alert.alert('Update Flowie Desktop to send images.');
+      if (images.length >= MOST_IMAGES) return Alert.alert(`A message takes at most ${MOST_IMAGES} images.`);
+      setChoosing(true);
+   };
+   const [seen, setSeen] = useState(new Set<string>());
+   // Hidden until it stands at the end, so opening a long chat does not flash its first rows; never for long.
+   // VI: Ẩn cho tới khi đã ở cuối, để mở chat dài không nháy các dòng đầu; không bao giờ ẩn lâu.
+   const [placed, setPlaced] = useState(!!startAtTop);
+   const isPlaced = useRef(placed);
+   isPlaced.current = placed;
+   const imagePlace = useMemo(() => ({ hostId, chatId, seen: placed ? seen : NONE }), [hostId, chatId, seen, placed]);
+   // The list takes one handler for its whole life. Rows passed while the chat is still hidden do not count.
+   // VI: Danh sách chỉ nhận một hàm xử lý trong suốt vòng đời. Các dòng lướt qua khi chat còn ẩn thì không tính.
+   const onSeen = useRef<NonNullable<FlatListProps<Row>['onViewableItemsChanged']>>(({ viewableItems }) =>
+      setSeen((before) => {
+         const now = isPlaced.current ? before : NONE;
+         const fresh = viewableItems.filter(({ item }) => item.kind === 'user' && item.attachments?.length && !now.has(item.id));
+         return fresh.length ? new Set([...now, ...fresh.map(({ item }) => item.id)]) : now;
+      })
+   ).current;
 
    // New text, the keyboard and the permission card all move the end of the chat; it stays in view while the
    // person is reading there. VI: Chữ mới, bàn phím và thẻ xin quyền đều đẩy cuối chat; phần cuối vẫn hiện khi người
    // VI: dùng đang đọc ở đó.
-   // Hidden until it stands at the end, so opening a long chat does not flash its first rows; never for long.
-   // VI: Ẩn cho tới khi đã ở cuối, để mở chat dài không nháy các dòng đầu; không bao giờ ẩn lâu.
-   const [placed, setPlaced] = useState(!!startAtTop);
    const filled = shown.length > 0;
    useEffect(() => {
       if (placed || !filled) return;
@@ -431,7 +466,7 @@ export function Chat({
    // VI: Một câu hỏi đơn thì bấm là trả lời; nhiều câu, hoặc câu chọn nhiều đáp án, thì chờ nút Answer.
    const instant = questions.length === 1 && !questions[0].multiSelect;
    return (
-      <View style={{ flex: 1 }}>
+      <ImagePlace.Provider value={imagePlace}>
          <View style={{ flex: 1, minHeight: 0 }}>
             <FlatList
                ref={list}
@@ -439,6 +474,8 @@ export function Chat({
                data={shown}
                keyExtractor={rowKey}
                renderItem={renderRow}
+               onViewableItemsChanged={onSeen}
+               viewabilityConfig={VIEWABLE}
                keyboardShouldPersistTaps="handled"
                initialNumToRender={Math.max(FIRST_ROWS, shown.length)}
                maintainVisibleContentPosition={away ? { minIndexForVisible: 0 } : undefined}
@@ -652,7 +689,10 @@ export function Chat({
                      <Disclosure label={`Queue · ${queue.length} ${queue.length === 1 ? 'message' : 'messages'}`}>
                         {queue.map((q) => (
                            <View key={q.id} style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-                              <Text style={{ color: colors.text, flex: 1 }}>{q.text}</Text>
+                              <View style={{ flex: 1, gap: 4 }}>
+                                 {!!q.attachments?.length && <SentFiles files={q.attachments} />}
+                                 {!!q.text.trim() && <Text style={{ color: colors.text }}>{q.text}</Text>}
+                              </View>
                               <Button label="Send now" small onPress={() => run('chat.unqueue', q.id, true)} />
                               <IconButton label="Remove from queue" name="X" onPress={() => run('chat.unqueue', q.id, false)} />
                            </View>
@@ -664,8 +704,27 @@ export function Chat({
                   value={text}
                   onChange={setText}
                   send={send}
+                  attach={attach}
+                  images={<DraftImages hostId={hostId} chatId={chatId} images={images} />}
+                  ready={
+                     (!!text.trim() || !!images.length) &&
+                     images.length <= MOST_IMAGES &&
+                     images.every(({ state }) => state === 'ready')
+                  }
                   stop={working ? () => run('chat.stop') : undefined}
                   placeholder={working ? 'Queue a follow-up…' : 'Message, @file or /command'}
+               />
+               <Sheet
+                  title="Attach images"
+                  close={() => setChoosing(false)}
+                  rows={
+                     choosing
+                        ? [
+                             { label: 'Photo library', onPress: () => void addImages(hostId, chatId, 'library') },
+                             { label: 'Camera', onPress: () => void addImages(hostId, chatId, 'camera') },
+                          ]
+                        : undefined
+                  }
                />
                <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
                   <Select
@@ -685,6 +744,6 @@ export function Chat({
                </View>
             </View>
          )}
-      </View>
+      </ImagePlace.Provider>
    );
 }

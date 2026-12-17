@@ -270,6 +270,27 @@ test('the phone chats with the agent and types into the terminal through the sea
    await assert.rejects(paired.call('pty.kill', paired.shell.ptyId), /Not allowed/);
 });
 
+test('an image sent from the phone reaches the agent, and the phone gets a small copy without a path', async () => {
+   const { chatId } = paired.chat;
+   assert.equal((await paired.call('mobile.home')).images, true);
+   const icon = (await readFile(join(APP, 'icons', 'tray@2x.png'))).toString('base64');
+   assert.equal(await paired.call('chat.attach', chatId, 'icon.png', 'one', icon.slice(0, 1000), false), null);
+   const { ref } = await paired.call('chat.attach', chatId, 'icon.png', 'one', icon.slice(1000), true);
+   await paired.call('chat.message', chatId, 'look at this', [ref]);
+   await until('the answer', () =>
+      paired.events.some(({ channel, values }) => channel === 'ai:chat:record' && /Echo: look at this/.test(values[1]?.text ?? ''))
+   );
+   assert.match(await readFile(join(home, 'fake.log'), 'utf8'), new RegExp(`images 1 image/png:${icon.length}`));
+   const small = await paired.call('chat.attachment', chatId, ref);
+   assert.match(small, /^data:image\/jpeg;base64,\/9j\//);
+   const { records } = await paired.call('chat.open', chatId, paired.worktree, 'claude');
+   assert.ok(records.some(({ attachments }) => attachments?.[0].ref === ref));
+   assert.ok(!JSON.stringify([records.filter(({ attachments }) => attachments), paired.events.filter(({ values }) => values[1]?.attachments)]).includes('ai-attachments'));
+   for (const path of [join(profile, 'mobile.json'), `../${ref}`]) {
+      await assert.rejects(paired.call('chat.message', chatId, 'read it', [path]), /does not have this image/);
+   }
+});
+
 test('a phone gets a terminal’s output only while it watches it, and the desktop key is sealed', async () => {
    // Nothing watched: the output stays on the computer. VI: Không xem gì: output ở lại trên máy tính.
    await paired.call('mobile.watch', { ptys: [], chats: [] });

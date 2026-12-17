@@ -75,6 +75,8 @@ const ALLOWED = new Set([
    'bots.dismissSuggestion',
    'chat.open',
    'chat.message',
+   'chat.attach',
+   'chat.attachment',
    'chat.unqueue',
    'chat.answer',
    'chat.stop',
@@ -431,10 +433,11 @@ export class MobileServer {
          session.watch = new Set([...ids(given.ptys).map((id) => `pty:${id}`), ...ids(given.chats).map((id) => `chat:${id}`)]);
          return reply({ type: 'result', value: null });
       }
-      // What was typed into a terminal is not kept, only its length. VI: Nội dung gõ vào terminal không lưu, chỉ độ dài.
+      // What was typed into a terminal and an image's data are not kept, only their length.
+      // VI: Nội dung gõ vào terminal và dữ liệu ảnh không lưu, chỉ độ dài.
       this.audit(device, 'call', {
          method,
-         args: method === 'pty.write' ? [args[0], `${String(args[1] ?? '').length} chars`] : args.map((arg) => (typeof arg === 'string' ? arg.slice(0, 200) : arg)),
+         args: method === 'pty.write' || method === 'chat.attach' ? [args[0], `${String(args[method === 'pty.write' ? 1 : 3] ?? '').length} chars`] : args.map((arg) => (typeof arg === 'string' ? arg.slice(0, 200) : arg)),
       });
       try {
          reply({ type: 'result', value: (await this.host.call(method, args)) ?? null });

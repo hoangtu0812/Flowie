@@ -143,8 +143,21 @@ export type BotSummary = {
    lastActivityAt: number;
    suggestions: { id: string; title: string; why: string }[];
 };
-// What `mobile.home` returns. VI: Kết quả của `mobile.home`.
+// A file of a chat message as the phone sees it: `ref` names it in calls about that chat. A desktop that
+// cannot take images sends none. `chat.attach(chatId, name, upload, part, last)` keeps an image: its base64
+// comes in parts under one `upload` id, so no frame holds up the phone, and the last part returns this;
+// `chat.attachment(chatId, ref)` returns a thumbnail as a data URL ('' when there is none), and
+// `chat.message(chatId, text, refs)` sends at most five.
+// VI: File của một tin nhắn chat theo cách điện thoại thấy: `ref` là tên gọi của nó trong các lời gọi về chat đó.
+// VI: Desktop không nhận ảnh thì không gửi trường này. `chat.attach(chatId, name, upload, part, last)` giữ một ảnh:
+// VI: base64 của nó đến theo từng phần dưới cùng một mã `upload`, để không khung nào làm điện thoại đứng, và phần cuối
+// VI: trả về kiểu này; `chat.attachment(chatId, ref)` trả về ảnh thu nhỏ dạng data URL ('' khi không có), và
+// VI: `chat.message(chatId, text, refs)` gửi tối đa năm ảnh.
+export type PhoneAttachment = { name: string; mime: string; size: number; ref?: string };
+// What `mobile.home` returns. `images` says the desktop takes images from a phone; an older one leaves it out.
+// VI: Kết quả của `mobile.home`. `images` cho biết desktop nhận ảnh từ điện thoại; bản cũ hơn không có trường này.
 export type HomeView = {
+   images?: boolean;
    host: string;
    worktrees: OverviewWorktree[];
    needs: NeedItem[];
@@ -164,37 +177,45 @@ export const needKey = (need: NeedItem) =>
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-// Base64 without Buffer, which React Native lacks. VI: Base64 không dùng Buffer, thứ React Native không có.
-const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+// Base64 without Buffer, which React Native lacks. The bytes go through tables and the text coders, because
+// building a string a letter at a time holds the phone's screen for an image. An unknown letter is 64.
+// VI: Base64 không dùng Buffer, thứ React Native không có. Byte đi qua bảng tra và bộ mã hoá chữ, vì ghép chuỗi từng
+// VI: ký tự làm màn hình điện thoại đứng khi gặp ảnh. Ký tự lạ có giá trị 64.
+const LETTERS = encoder.encode('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/');
+const VALUES = new Uint8Array(256).fill(64);
+LETTERS.forEach((letter, value) => (VALUES[letter] = value));
+VALUES[45] = 62; // -
+VALUES[95] = 63; // _
 export function toBase64(bytes: Uint8Array) {
-   let text = '';
-   for (let at = 0; at < bytes.length; at += 3) {
-      const [a, b = 0, c = 0] = [bytes[at], bytes[at + 1], bytes[at + 2]];
-      const word = (a << 16) | (b << 8) | c;
-      text += ALPHABET[(word >> 18) & 63] + ALPHABET[(word >> 12) & 63];
-      text += at + 1 < bytes.length ? ALPHABET[(word >> 6) & 63] : '=';
-      text += at + 2 < bytes.length ? ALPHABET[word & 63] : '=';
+   const text = new Uint8Array(Math.ceil(bytes.length / 3) * 4).fill(61); // =
+   let to = 0;
+   for (let at = 0; at < bytes.length; at += 3, to += 4) {
+      const word = (bytes[at] << 16) | (bytes[at + 1] << 8) | bytes[at + 2];
+      text[to] = LETTERS[word >> 18];
+      text[to + 1] = LETTERS[(word >> 12) & 63];
+      if (at + 1 < bytes.length) text[to + 2] = LETTERS[(word >> 6) & 63];
+      if (at + 2 < bytes.length) text[to + 3] = LETTERS[word & 63];
    }
-   return text;
+   return decoder.decode(text);
 }
 
 export function fromBase64(text: string) {
-   const clean = text.replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '');
-   if (!/^[A-Za-z0-9+/]*$/.test(clean) || clean.length % 4 === 1) {
-      throw new Error('Not base64.');
+   const letters = encoder.encode(text.replace(/=+$/, ''));
+   const bytes = new Uint8Array(Math.floor((letters.length * 3) / 4));
+   let seen = 0;
+   let to = 0;
+   for (let at = 0; at < letters.length; at += 4) {
+      const a = VALUES[letters[at]];
+      const b = VALUES[letters[at + 1]];
+      const c = VALUES[letters[at + 2]];
+      const d = VALUES[letters[at + 3]];
+      seen |= a | b | c | d;
+      const word = (a << 18) | (b << 12) | (c << 6) | d;
+      bytes[to++] = word >> 16;
+      bytes[to++] = word >> 8;
+      bytes[to++] = word;
    }
-   const bytes = new Uint8Array(Math.floor((clean.length * 3) / 4));
-   let bits = 0;
-   let value = 0;
-   let at = 0;
-   for (const char of clean) {
-      value = (value << 6) | ALPHABET.indexOf(char);
-      bits += 6;
-      if (bits >= 8) {
-         bits -= 8;
-         bytes[at++] = (value >> bits) & 255;
-      }
-   }
+   if (seen & 64 || letters.length % 4 === 1) throw new Error('Not base64.');
    return bytes;
 }
 
