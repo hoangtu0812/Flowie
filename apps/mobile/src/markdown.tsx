@@ -1,11 +1,13 @@
-// The Markdown agents write, drawn natively: headings, paragraphs, bullet and numbered lists, fenced
+// The Markdown agents write, drawn natively: headings, paragraphs, bullet and numbered lists, tables, fenced
 // code, quotes, and inline bold, italics, code and links. Anything else shows as plain text.
-// VI: Markdown mà agent viết, vẽ bằng thành phần gốc: tiêu đề, đoạn văn, danh sách gạch đầu dòng và đánh số, khối
+// VI: Markdown mà agent viết, vẽ bằng thành phần gốc: tiêu đề, đoạn văn, danh sách gạch đầu dòng và đánh số, bảng, khối
 // VI: mã, trích dẫn, cùng chữ đậm, nghiêng, mã và liên kết trong dòng. Phần còn lại hiện như chữ thường.
 import { Linking, ScrollView, Text, View } from 'react-native';
+import { tableHeader, tableRow } from './table';
 import { MONO, useColors } from './theme';
 
 type Block =
+   | { kind: 'table'; rows: string[][] }
    | { kind: 'heading'; level: number; text: string }
    | { kind: 'paragraph'; text: string }
    | { kind: 'list'; ordered: boolean; items: string[] }
@@ -52,8 +54,19 @@ export function blocksOf(source: string): Block[] {
          at += 1;
          continue;
       }
+      const header = tableHeader(line, lines[at + 1]);
+      if (header) {
+         const rows = [header];
+         at += 2;
+         while (lines[at]?.includes('|') && !lines[at].startsWith('```')) {
+            rows.push(tableRow(lines[at++], header));
+         }
+         blocks.push({ kind: 'table', rows });
+         continue;
+      }
       const body: string[] = [];
       while (at < lines.length && lines[at].trim() && !/^(```|#{1,6}\s|\s*([-*+]|\d+[.)])\s|>)/.test(lines[at])) {
+         if (body.length && tableHeader(lines[at], lines[at + 1])) break;
          body.push(lines[at++]);
       }
       blocks.push({ kind: 'paragraph', text: body.join('\n') });
@@ -129,9 +142,29 @@ export function Markdown({ text }: { text: string }) {
                         ))}
                      </View>
                   );
+               case 'table': {
+                  const widths = block.rows[0].map((_, column) =>
+                     block.rows.reduce((width, row) => Math.max(width, Math.min(210, 24 + row[column].length * 8)), 82)
+                  );
+                  return (
+                     <ScrollView key={index} horizontal showsHorizontalScrollIndicator={false}>
+                        <View style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 8, overflow: 'hidden' }}>
+                           {block.rows.map((row, r) => (
+                              <View key={r} style={{ flexDirection: 'row', backgroundColor: r ? colors.card : colors.subtle, borderTopWidth: r ? 1 : 0, borderColor: colors.border }}>
+                                 {row.map((cell, c) => (
+                                    <View key={c} style={{ width: widths[c], padding: 8, borderLeftWidth: c ? 1 : 0, borderColor: colors.border }}>
+                                       <Inline text={cell} color={colors.text} />
+                                    </View>
+                                 ))}
+                              </View>
+                           ))}
+                        </View>
+                     </ScrollView>
+                  );
+               }
                case 'code':
                   return (
-                     <ScrollView key={index} horizontal style={{ backgroundColor: colors.subtle, borderRadius: 8 }} contentContainerStyle={{ padding: 10 }}>
+                     <ScrollView key={index} horizontal showsHorizontalScrollIndicator={false} style={{ backgroundColor: colors.subtle, borderRadius: 8 }} contentContainerStyle={{ padding: 10 }}>
                         <Text style={{ fontFamily: MONO, fontSize: 12.5, color: colors.text }} selectable>
                            {block.text}
                         </Text>
