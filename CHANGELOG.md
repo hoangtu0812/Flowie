@@ -33,6 +33,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop no longer shows the error box "A JavaScript error occurred in the main process" when it is quit within a second or two of opening, which also left it running until the box was dismissed: the title bar and window no longer touch the page after it has been closed. (DTD-1747)
+  VI: Flowie Desktop không còn hiện hộp lỗi "A JavaScript error occurred in the main process" khi thoát trong một hai giây sau lúc mở, hộp lỗi này còn giữ app chạy mãi cho tới khi bấm đóng: thanh tiêu đề và cửa sổ không còn đụng vào trang sau khi trang đã đóng.
 - The installed-app check of Flowie Desktop (CI) now prints, when Flowie does not stop, what the debugging port answered, the processes still alive with their parent, state and age, and what the main one is doing, so a failure names the process that stayed. (DTD-1747)
   VI: Bước kiểm tra bản đã cài của Flowie Desktop (CI), khi Flowie không dừng, giờ in ra cổng gỡ lỗi đã trả lời gì, các tiến trình còn sống kèm cha, trạng thái, tuổi và việc tiến trình chính đang làm, để lần hỏng sau gọi tên được tiến trình còn lại.
 - The plan usage bar no longer misses its first reading: when a sign-in is already known to be expired, the reading finished before the window's first request was answered, and the late answer could wipe it, so the bar never said "Sign-in expired". Rebuild and reinstall Flowie Desktop to get it. (#476)
