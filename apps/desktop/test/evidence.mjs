@@ -156,6 +156,32 @@ if (_electron) {
          if (mine.profile) stopDaemon(mine.profile);
       }
    };
+   // A file whose tests are all done but whose process does not end (on Windows a handle left open does this, and the
+   // run then waits for the 300 s test timeout) is ended after HANG_MS, with what it still held written down: the
+   // kinds of handle, and for a child process its pid and program name, nothing else. The tests of the file have all
+   // reported by then, so this changes no result; it makes the hang visible and short. The timer does not keep the
+   // process alive by itself.
+   // VI: File mà test đã xong hết nhưng tiến trình không kết thúc (trên Windows một handle còn mở gây ra điều này, và
+   // VI: lượt chạy phải chờ hết 300 s của test) sẽ bị kết thúc sau HANG_MS, kèm ghi lại nó còn giữ gì: loại handle, và với
+   // VI: tiến trình con thì pid và tên chương trình, không gì khác. Lúc đó mọi test của file đã báo kết quả, nên việc này
+   // VI: không đổi kết quả nào; nó làm cho việc treo hiện ra và ngắn lại. Bộ đếm giờ tự nó không giữ tiến trình sống.
+   const HANG_MS = 20_000;
+   const watchEnd = () => {
+      setTimeout(() => {
+         const held = (process._getActiveHandles?.() ?? [])
+            .map((handle) => (handle.pid ? `${handle.constructor.name}(${basename(handle.spawnfile ?? '?')}, pid ${handle.pid})` : handle.constructor.name))
+            .filter((name) => name !== 'WriteStream' && name !== 'Timeout');
+         const line = `${basename(process.argv[1])}: the process did not end by itself ${HANG_MS / 1000} s after its last test; it still held ${held.join(', ') || 'nothing that Node can name'}; ended by the runner`;
+         console.log(`[left running] ${line}`);
+         try {
+            mkdirSync(OUT, { recursive: true });
+            appendFileSync(join(OUT, 'leftovers.log'), `${line}\n`);
+         } finally {
+            process.exit(process.exitCode ?? 0);
+         }
+      }, HANG_MS).unref();
+   };
+
    // Registered after the test file has run its own top level: hooks of one level run in the order they were
    // registered, and this one must come after the file's own `after`, which is what quits the app and stops its daemon.
    // VI: Đăng ký sau khi file test chạy xong phần đầu file của nó: hook cùng một cấp chạy theo thứ tự đăng ký, và hook này
@@ -168,6 +194,7 @@ if (_electron) {
             // The clean-up must never fail a test file. VI: Việc dọn dẹp không bao giờ được làm hỏng file test.
             console.log(`[evidence] clean-up failed: ${error.message}`);
          }
+         watchEnd();
       })
    );
 
