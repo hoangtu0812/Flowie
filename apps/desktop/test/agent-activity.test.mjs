@@ -155,6 +155,8 @@ test('a turn shows its commands as they run, and the card says what runs and for
    await pane.keyboard.press('Control+Enter');
    await pane.getByRole('dialog').waitFor({ state: 'detached' });
    await chat().getByText(/Echo: Checks/).waitFor();
+   // Under the box: this computer and the worktree's folder. VI: Dưới ô nhập: máy này và thư mục của worktree.
+   await pane.locator('[data-composer-where]').first().getByRole('button', { name: 'Checks' }).waitFor();
    await send('run the checks');
    const steps = chat().locator('[data-steps]').last();
    await steps.getByText('Running 3 commands').waitFor();

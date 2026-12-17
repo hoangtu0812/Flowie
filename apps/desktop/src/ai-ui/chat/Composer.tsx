@@ -9,7 +9,9 @@ import {
    Check,
    ChevronDown,
    FileCheck,
+   Folder,
    ListChecks,
+   Monitor,
    Shield,
    ShieldQuestion,
    Square,
@@ -21,7 +23,7 @@ import type { ChatAttachment } from '../../ai/types';
 import { AttachmentChip } from './Attachment';
 import type { AgentId, ChatModel, ChatPermissionMode, ChatState, Tab } from '../../ai/types';
 import { api } from '../api';
-import { AGENT_NAMES, showFailure, showProblem, useApp, useSay } from '../store';
+import { AGENT_NAMES, showFailure, showProblem, useApp, useSay, worktreeById } from '../store';
 import { AgentLogo, cn, MenuItem, MenuLabel, Popover } from '../ui';
 
 export const MODES: Record<
@@ -217,7 +219,8 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
 
 
    return (
-      <div className="relative mx-auto mb-3 w-[calc(100%-44px)] max-w-[var(--chat-width)] rounded-xl border border-border bg-foreground/3 px-3 pt-2.5 pb-2">
+      <div className="mx-auto mb-2 w-[calc(100%-44px)] max-w-[var(--chat-width)]">
+      <div className="relative rounded-xl border border-border bg-foreground/3 px-3 pt-2.5 pb-2">
          {state.switchTo && (
             <div className="mb-1.5 flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
                <AgentLogo agent={state.switchTo} className="size-[13px]" />
@@ -476,6 +479,35 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
                </button>
             )}
          </div>
+      </div>
+      <Where tab={tab} />
+      </div>
+   );
+}
+
+// Where the agent works, under the box as in Orca: this computer and the worktree's folder, which opens.
+// VI: Agent làm việc ở đâu, dưới ô nhập như Orca: máy này và thư mục của worktree, bấm để mở.
+function Where({ tab }: { tab: Tab }) {
+   const host = useApp((state) => state.host);
+   const worktree = worktreeById(tab.worktreeId);
+   const chip = 'inline-flex h-6 items-center gap-1.5 rounded-md px-1.5 text-[12px] text-muted-foreground';
+   return (
+      <div className="flex items-center gap-1 pt-1" data-composer-where>
+         <span className={chip}>
+            <Monitor className="size-3.5" />
+            {host || 'This computer'}
+         </span>
+         {worktree && (
+            <button
+               type="button"
+               title={worktree.path}
+               onClick={() => void api.worktrees.openFolder(worktree.id).catch(showProblem)}
+               className={cn(chip, 'hover:bg-foreground/6 hover:text-foreground')}
+            >
+               <Folder className="size-3.5" />
+               {worktree.path.split(/[\\/]/).filter(Boolean).pop()}
+            </button>
+         )}
       </div>
    );
 }
