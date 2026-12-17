@@ -14,7 +14,9 @@ const light = {
    subtle: '#f4f4f5',
    primary: '#18181b',
    onPrimary: '#fafafa',
-   destructive: '#e7000b',
+   destructive: '#b42318',
+   attention: '#a34400',
+   error: '#b42318',
    terminal: '#0b0b0c',
    terminalText: '#ececee',
 };
@@ -27,7 +29,9 @@ const dark: typeof light = {
    subtle: '#1c1c20',
    primary: '#ececee',
    onPrimary: '#0b0b0c',
-   destructive: '#f85149',
+   destructive: '#b42318',
+   attention: '#ffb468',
+   error: '#ff9287',
    terminal: '#0b0b0c',
    terminalText: '#ececee',
 };

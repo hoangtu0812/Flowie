@@ -35,6 +35,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie AI on Android shows Markdown tables with scrollable columns, clearer status and error text, larger touch targets and monochrome computer and activity icons. Code and session tabs scroll without overlay bars. Install a newly built APK. (#480)
+  VI: Flowie AI trên Android hiển thị bảng Markdown cuộn ngang, chữ trạng thái và lỗi rõ hơn, vùng chạm lớn hơn cùng biểu tượng máy tính và hoạt động đơn sắc. Khối mã và tab phiên cuộn không có thanh xám đè lên. Cần cài APK mới.
 - Flowie AI on Android keeps chat replies, approval notes and terminal input above the keyboard and system navigation. Settings shows the app version from the build configuration. (#479)
   VI: Flowie AI trên Android giữ ô trả lời chat, ghi chú xin quyền và dòng lệnh terminal phía trên bàn phím và thanh điều hướng hệ thống. Cài đặt hiển thị phiên bản ứng dụng từ cấu hình bản dựng.
 - The plan usage bar no longer misses its first reading: when a sign-in is already known to be expired, the reading finished before the window's first request was answered, and the late answer could wipe it, so the bar never said "Sign-in expired". Rebuild and reinstall Flowie Desktop to get it. (#476)
