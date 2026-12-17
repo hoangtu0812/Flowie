@@ -253,6 +253,28 @@ test('an item the bot sets to Needs you shows in its Home column and Activity, a
    await homeColumn().locator('[data-item="1"]').getByText('In progress').waitFor();
 });
 
+test('each item in the Home column opens its detail, and a waiting item says what it waits for in another colour than Needs you', async () => {
+   await send('track the build');
+   await shownChat().getByText('Tracked the build.').waitFor();
+   const row = homeColumn().locator('[data-item="2"]');
+   await row.locator('[data-waiting-on]').getByText(/PR https:\/\/example.com\/pull\/7 to be merged/).waitFor();
+   // Blue, not the orange of Needs you. VI: Xanh, không phải cam của Cần bạn.
+   await row.locator('span.bg-unread').waitFor();
+   await row.click();
+   const detail = pane.locator('[data-item-detail="2"]');
+   await detail.getByRole('heading', { name: 'Ship the build to the review server and tell the team' }).waitFor();
+   await detail.getByText('Build v2 and push it.').waitFor();
+   await detail.getByText('The build runs on review').waitFor();
+   await detail.getByRole('link', { name: 'https://example.com/pull/7' }).first().waitFor();
+   await detail.getByText('Opened', { exact: false }).waitFor();
+   await pane.keyboard.press('Escape');
+   await detail.waitFor({ state: 'detached' });
+   // Items of every other status open too, and a Needs you card opens by its title. VI: Việc ở trạng thái khác cũng mở được.
+   await homeColumn().locator('[data-item="1"]').click();
+   await pane.locator('[data-item-detail="1"]').getByRole('button', { name: 'Close' }).click();
+   await pane.locator('[data-item-detail="1"]').waitFor({ state: 'detached' });
+});
+
 test('an automation the bot made runs from the Automations page and on its schedule', async () => {
    await send('schedule the report');
    await shownChat().getByText(/Scheduled \w+\./).waitFor();
