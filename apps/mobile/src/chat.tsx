@@ -7,14 +7,15 @@
 // VI: this session / Deny hoặc lời khác, hàng đợi, và ô nhập kèm chế độ quyền, model và Stop.
 import { memo, useMemo, type ReactElement, useEffect, useRef, useState } from 'react';
 import { Alert, FlatList, ScrollView, Text, TextInput, View, type FlatListProps } from 'react-native';
-import { BotPicture } from './bot-picture';
+import { BotPicture, MOODS, type Mood } from './bot-picture';
 import { DraftImages, ImagePlace, SentFiles } from './chat-images';
+import { ChatMenus, type ChatOptions } from './chat-options';
 import { addImages, MOST_IMAGES, retryLost } from './images';
 import type { BotSummary, PhoneAttachment } from './protocol';
 import { Markdown } from './markdown';
 import { call, changeDraft, EMPTY_DRAFT, getState, listen, watch, resynced, useStore } from './store';
 import { MONO, STATE, useColors } from './theme';
-import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, IconButton, Select, Sheet } from './ui';
+import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, Icon, IconButton, Sheet, SheetRow } from './ui';
 
 type Record =
    | { kind: 'user'; id: string; text: string; at: number; attachments?: PhoneAttachment[] }
@@ -36,14 +37,9 @@ type Record =
    | { kind: 'orchestration'; id: string; event: string; worker: string; text: string }
    | { kind: 'bot'; id: string; event: string; text: string };
 type Record2 = { [key: string]: unknown };
-type ChatState = {
+type ChatState = ChatOptions & {
    chatId: string;
-   agent: string;
    status: string;
-   model: string;
-   permissionMode: string;
-   effort: string;
-   models: { value: string; label: string }[];
    queued: { id: string; text: string; quiet?: boolean; attachments?: PhoneAttachment[] }[];
 };
 
@@ -81,13 +77,6 @@ function toolLine(name: string, input: Record2): [string, string, string] {
    }
 }
 
-const MODES = [
-   { value: 'default', label: 'Ask for approval' },
-   { value: 'acceptEdits', label: 'Accept edits' },
-   { value: 'plan', label: 'Plan' },
-   { value: 'bypassPermissions', label: 'Full access' },
-];
-
 // A tool in one line; a long command is cut at two lines and opens whole with a tap.
 // VI: Một tool trên một dòng; lệnh dài bị cắt ở hai dòng và bấm vào thì mở đủ.
 type Tool = Extract<Record, { kind: 'tool' }>;
@@ -122,19 +111,11 @@ function Elapsed({ since }: { since: number }) {
    return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
-const MOODS = {
-   idle: ['Idle', STATE.idle],
-   thinking: ['Thinking', STATE.working],
-   working: ['Working', STATE.working],
-   waiting: ['Waiting for you', STATE.needs],
-   done: ['Done', STATE.done],
-   failed: ['Failed', STATE.failed],
-} as const;
-
 // Record updates replace just one object. Memoized rows retain the others, including parsed
 // Markdown, while a tool group compares its member references across streamed updates.
 // VI: Mỗi cập nhật chỉ thay một đối tượng. Các dòng đã ghi nhớ giữ nguyên phần còn lại, kể cả
 // Markdown đã đọc, còn nhóm công cụ so sánh tham chiếu từng phần tử khi nhận dữ liệu liên tục.
+const aside = { flexDirection: 'row', alignItems: 'center', gap: 8 } as const;
 const Message = memo(function Message({ record }: { record: Record }) {
    const { colors } = useColors();
    switch (record.kind) {
@@ -157,10 +138,17 @@ const Message = memo(function Message({ record }: { record: Record }) {
          return <ToolLine record={record} />;
       case 'approval':
          return (
-            <Text style={{ color: colors.muted, fontSize: 12.5 }}>
-               {record.state === 'allowed' ? '✓ Allowed' : record.state === 'denied' ? '✕ Denied' : '· Not answered'}{' '}
-               {toolLine(record.toolName, record.input)[2]}
-            </Text>
+            <View style={aside}>
+               <Icon
+                  name={record.state === 'allowed' ? 'ShieldCheck' : 'ShieldX'}
+                  size={15}
+                  color={record.state === 'allowed' ? STATE.done : colors.muted}
+               />
+               <Text style={{ flex: 1, color: colors.muted, fontSize: 12.5 }}>
+                  {record.state === 'allowed' ? 'Allowed' : record.state === 'denied' ? 'Denied' : 'Not answered'}{' '}
+                  {toolLine(record.toolName, record.input)[2]}
+               </Text>
+            </View>
          );
       case 'turn':
          return (
@@ -183,9 +171,14 @@ const Message = memo(function Message({ record }: { record: Record }) {
          );
       case 'switch':
          return (
-            <Text style={{ color: colors.muted, fontSize: 12, textAlign: 'center' }}>
-               — {AGENT_NAMES[record.from] ?? record.from} → {AGENT_NAMES[record.to] ?? record.to} —
-            </Text>
+            <View style={aside}>
+               <View style={{ flex: 1, height: 1, backgroundColor: colors.border }} />
+               <Icon name="ArrowLeftRight" size={14} color={colors.muted} />
+               <Text style={{ flexShrink: 1, color: colors.muted, fontSize: 12 }}>
+                  Switched from {AGENT_NAMES[record.from] ?? record.from} to {AGENT_NAMES[record.to] ?? record.to}
+               </Text>
+               <View style={{ flex: 1, height: 1, backgroundColor: colors.border }} />
+            </View>
          );
       case 'orchestration':
          return (
@@ -201,9 +194,16 @@ const Message = memo(function Message({ record }: { record: Record }) {
          );
       case 'bot':
          return (
-            <Text style={{ color: colors.muted, fontSize: 13 }}>
-               ✦ {record.event === 'automation' ? `Automation · ${record.text}` : record.text}
-            </Text>
+            <View style={aside}>
+               <Icon name="Sparkles" size={15} color={colors.muted} />
+               <Text style={{ flex: 1, color: colors.muted, fontSize: 13 }}>
+                  {record.event === 'automation'
+                     ? `Automation · ${record.text}`
+                     : record.event === 'answer'
+                       ? `You: ${record.text}`
+                       : record.text}
+               </Text>
+            </View>
          );
       default:
          return null;
@@ -441,17 +441,20 @@ export function Chat({
       else if (measured.current) setPlaced(true);
    };
    const last = records.at(-1);
-   const mood: keyof typeof MOODS =
+   // As Desktop's turnMood for the newest turn (bot-mood.ts). VI: Như turnMood của Desktop cho lượt mới nhất (bot-mood.ts).
+   const mood: Mood =
       pending || state?.status === 'waiting'
          ? 'waiting'
          : working
-           ? !last || last.kind === 'user' || (last.kind === 'thinking' && !last.done)
+           ? !last || last.kind === 'user' || last.kind === 'turn' || (last.kind === 'thinking' && !last.done)
               ? 'thinking'
               : 'working'
-           : state?.status === 'failed' || (last?.kind === 'turn' && last.isError && last.error !== 'Interrupted by the user.')
-             ? 'failed'
-             : last?.kind === 'turn'
-               ? 'done'
+           : last?.kind === 'turn'
+             ? last.isError && last.error && last.error !== 'Interrupted by the user.'
+                ? 'failed'
+                : 'done'
+             : state?.status === 'failed'
+               ? 'failed'
                : 'idle';
    const asked = records
       .slice()
@@ -529,7 +532,17 @@ export function Chat({
                ListFooterComponent={
                   (working || bot) && !pending ? (
                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-                        {bot ? <BotPicture bot={bot} size={32} mood={mood} /> : <AgentIcon agent={state?.agent ?? agent} />}
+                        {bot ? (
+                           <BotPicture
+                              bot={bot}
+                              size={32}
+                              mood={mood}
+                              motion={working ? 'live' : mood === 'done' || mood === 'failed' ? 'once' : undefined}
+                              under={colors.bg}
+                           />
+                        ) : (
+                           <AgentIcon agent={state?.agent ?? agent} />
+                        )}
                         <Text style={{ color: colors.text, fontSize: 14, fontWeight: '600' }}>{bot?.name ?? name}</Text>
                         <Dot color={MOODS[mood][1]} />
                         <Text style={{ color: colors.muted, fontSize: 13 }}>
@@ -714,34 +727,20 @@ export function Chat({
                   stop={working ? () => run('chat.stop') : undefined}
                   placeholder={working ? 'Queue a follow-up…' : 'Message, @file or /command'}
                />
-               <Sheet
-                  title="Attach images"
-                  close={() => setChoosing(false)}
-                  rows={
-                     choosing
-                        ? [
-                             { label: 'Photo library', onPress: () => void addImages(hostId, chatId, 'library') },
-                             { label: 'Camera', onPress: () => void addImages(hostId, chatId, 'camera') },
-                          ]
-                        : undefined
-                  }
-               />
-               <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-                  <Select
-                     title="Permission mode"
-                     value={state?.permissionMode ?? 'default'}
-                     options={MODES}
-                     onPick={(permissionMode) => run('chat.configure', { permissionMode })}
-                  />
-                  {!!state?.models.length && (
-                     <Select
-                        title="Model"
-                        value={state.model}
-                        options={state.models}
-                        onPick={(model) => run('chat.configure', { model })}
+               <Sheet title="Attach images" open={choosing} close={() => setChoosing(false)}>
+                  {(['library', 'camera'] as const).map((from) => (
+                     <SheetRow
+                        key={from}
+                        icon={<Icon name={from === 'library' ? 'Image' : 'Camera'} color={colors.text} />}
+                        label={from === 'library' ? 'Photo library' : 'Camera'}
+                        onPress={() => {
+                           setChoosing(false);
+                           void addImages(hostId, chatId, from);
+                        }}
                      />
-                  )}
-               </View>
+                  ))}
+               </Sheet>
+               {state && <ChatMenus state={state} configure={(change) => run('chat.configure', change)} />}
             </View>
          )}
       </ImagePlace.Provider>

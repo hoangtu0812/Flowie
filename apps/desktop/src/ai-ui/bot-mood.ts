@@ -2,6 +2,7 @@
 // (its status, a permission card waiting, how the last turn ended); nothing new is tracked for it.
 // VI: Ảnh bot cho thấy điều gì về chat của nó. Trạng thái đọc từ dữ liệu chat đã có (status, thẻ xin quyền đang
 // VI: chờ, lượt cuối kết thúc ra sao); không theo dõi thêm nguồn nào mới.
+import { isQuiet } from '../ai/bot-types';
 import type { ChatRecord, ChatStatus } from '../ai/types';
 
 export type BotMood = 'idle' | 'thinking' | 'working' | 'waiting' | 'done' | 'failed';
@@ -55,6 +56,32 @@ export function turnMood(
       return newest ? 'done' : 'idle';
    }
    return newest && status === 'failed' ? 'failed' : 'idle';
+}
+
+// The mood of a chat: that of its newest turn, as the chat pane groups the records into turns. What the pane
+// does not draw (a bot's silent [quiet], a card still waiting) is not a step.
+// VI: Trạng thái của một chat: của lượt mới nhất, theo cách khung chat gom bản ghi thành lượt. Thứ khung chat không vẽ
+// VI: ([quiet] im lặng của bot, thẻ còn đang chờ) không tính là một bước.
+export function chatMood(records: ChatRecord[], status?: ChatStatus): BotMood {
+   const last = records.at(-1);
+   const end = last?.kind === 'turn' ? last : undefined;
+   const said = end ? records.slice(0, -1) : records;
+   const work = said
+      .slice(said.findLastIndex(({ kind }) => kind === 'user' || kind === 'turn') + 1)
+      .filter(
+         (record) =>
+            !(record.kind === 'text' && !record.parent && isQuiet(record.text)) &&
+            !(record.kind === 'approval' && record.state === 'pending')
+      );
+   return turnMood(
+      { work, end },
+      {
+         live: !!status && status !== 'idle' && status !== 'failed',
+         newest: true,
+         status,
+         approvalPending: records.some((record) => record.kind === 'approval' && record.state === 'pending'),
+      }
+   );
 }
 
 // A bot in the sidebar, from the counts it already has: something needs the person, or something runs.

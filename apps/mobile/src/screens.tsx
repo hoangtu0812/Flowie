@@ -7,7 +7,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Alert, FlatList, Pressable, RefreshControl, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { expo } from '../app.json';
-import { BotPicture, botMood } from './bot-picture';
+import { BotPicture, botMood, MOODS } from './bot-picture';
 import { Chat } from './chat';
 import { needKey, type BotSummary, type NeedItem, type ResultItem, type OverviewTab, type OverviewWorktree } from './protocol';
 import {
@@ -440,7 +440,7 @@ function NeedCard({ hostId, need, inside = false }: { hostId: string; need: Need
    return (
       <Card accent={STATE.needs}>
          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            {bot && !inside && <BotPicture bot={bot} size={36} />}
+            {bot && !inside && <BotPicture bot={bot} size={36} under={colors.wash} />}
             <Text style={{ flex: 1, color: colors.attention, fontWeight: '600' }}>
                {inside ? '' : `${need.bot} · `}#{need.number} {need.title}
             </Text>
@@ -565,7 +565,10 @@ export function Host({ hostId, tab }: { hostId: string; tab: Extract<Route, { na
       }
    } else if (tab === 'bots' && view) {
       for (const group of ['waiting', 'working', 'idle'] as const) {
-         const bots = view.bots.filter((bot) => botMood(bot) === group);
+         const bots = view.bots.filter((bot) => {
+            const mood = botMood(bot);
+            return group === (mood === 'thinking' ? 'working' : mood === 'done' || mood === 'failed' ? 'idle' : mood);
+         });
          if (!bots.length) continue;
          heading({ waiting: 'Needs you', working: 'Working', idle: 'Idle' }[group] + ' · ' + bots.length);
          rows.push({ kind: 'bots', key: 'bots:' + group, bots });
@@ -691,10 +694,10 @@ function BotRow({ hostId, bot, first }: { hostId: string; bot: BotSummary; first
          <View style={{ flex: 1, gap: 4 }}>
             <Text style={{ color: colors.text, fontWeight: '600', fontSize: 15 }}>{bot.name}</Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-               <Dot color={mood === 'waiting' ? STATE.needs : mood === 'working' ? STATE.working : STATE.idle} />
+               <Dot color={MOODS[mood][1]} />
                <Text style={{ flex: 1, color: mood === 'waiting' ? colors.attention : colors.muted, fontSize: 13 }}>
-                  {mood === 'waiting' ? 'Waiting' : mood === 'working' ? 'Working' : 'Idle'} · {requests}{' '}
-                  {requests === 1 ? 'request' : 'requests'} · {ago(bot.lastActivityAt)}
+                  {mood === 'waiting' ? 'Waiting' : MOODS[mood][0]} · {requests} {requests === 1 ? 'request' : 'requests'} ·{' '}
+                  {ago(bot.lastActivityAt)}
                </Text>
             </View>
             {!!bot.lastText && (
