@@ -3,7 +3,7 @@
 // VI: Các khối dựng giao diện của app điện thoại, theo prototype trên UI Map (DTD-1688): màn hình kèm thanh tiêu đề,
 // VI: nút theo các kiểu của kit, chip, chấm trạng thái, thẻ và tiêu đề mục.
 import type { ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { STATE, useColors } from './theme';
 
@@ -25,7 +25,11 @@ export function Screen({
    const { colors } = useColors();
    const insets = useSafeAreaInsets();
    return (
-      <View style={[styles.fill, { backgroundColor: colors.bg, paddingTop: insets.top }]}>
+      <KeyboardAvoidingView
+         enabled={Platform.OS === 'android'}
+         behavior="padding"
+         style={[styles.fill, { backgroundColor: colors.bg, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}
+      >
          <View style={[styles.header, { borderColor: colors.border }]}>
             {onBack && (
                <Pressable onPress={onBack} hitSlop={14} accessibilityLabel="Quay lại" style={styles.back}>
@@ -50,9 +54,9 @@ export function Screen({
             </View>
             {right}
          </View>
-         <View style={styles.fill}>{children}</View>
+         <View style={[styles.fill, !footer && { paddingBottom: insets.bottom }]}>{children}</View>
          {footer && <View style={{ paddingBottom: insets.bottom, backgroundColor: colors.card }}>{footer}</View>}
-      </View>
+      </KeyboardAvoidingView>
    );
 }
 
