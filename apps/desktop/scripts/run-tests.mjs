@@ -14,10 +14,11 @@
 //
 // FLOWIE_TEST_CONCURRENCY: how many files run at once (default below).
 // FLOWIE_TEST_EVIDENCE: where a failed test's screenshots and logs go (default apps/desktop/test-evidence).
+// FLOWIE_TEST_RERUN=0: do not run failed files again, to measure how often a file fails on its own.
 // GITHUB_STEP_SUMMARY: when set, the summary is appended to that file too.
 // VI: FLOWIE_TEST_CONCURRENCY: số file chạy cùng lúc (mặc định ở dưới). FLOWIE_TEST_EVIDENCE: nơi đặt ảnh và log
 // VI: của test hỏng (mặc định apps/desktop/test-evidence). GITHUB_STEP_SUMMARY: nếu có, phần tóm tắt cũng được
-// VI: ghi thêm vào file đó.
+// VI: ghi thêm vào file đó. FLOWIE_TEST_RERUN=0: không chạy lại file hỏng, để đo file hỏng bao nhiêu lần tự nó.
 import { appendFileSync, readdirSync, rmSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { finished } from 'node:stream/promises';
@@ -65,15 +66,17 @@ const name = (file) => relative(root, file).replaceAll('\\', '/');
 const started = Date.now();
 rmSync(evidence, { recursive: true, force: true });
 const first = await pass(files, CONCURRENCY);
-const second = first.size ? await pass([...first.keys()], 1) : new Map();
-const flaky = [...first].filter(([file]) => !second.has(file));
-const broken = [...second];
+const second = first.size && process.env.FLOWIE_TEST_RERUN !== '0' ? await pass([...first.keys()], 1) : new Map();
+// Without a rerun every first failure is final. VI: Không chạy lại thì mọi lỗi lần đầu là lỗi cuối.
+const rerun = process.env.FLOWIE_TEST_RERUN !== '0';
+const flaky = rerun ? [...first].filter(([file]) => !second.has(file)) : [];
+const broken = rerun ? [...second] : [...first];
 
 const lines = [
    '## Desktop tests',
    '',
    `${files.length} files, ${CONCURRENCY} at a time, ${Math.round((Date.now() - started) / 1000)} s. ` +
-      `Files run again: ${first.size}. Flaky (failed, then passed): ${flaky.length}. Failed twice: ${broken.length}.`,
+      `Files run again: ${rerun ? first.size : 'rerun off'}. Flaky (failed, then passed): ${flaky.length}. Failed for good: ${broken.length}.`,
 ];
 const list = (title, entries) => {
    if (!entries.length) return;
@@ -81,7 +84,7 @@ const list = (title, entries) => {
    for (const [file, names] of entries) lines.push(`- \`${name(file)}\`: ${[...names].join('; ') || '(the file itself)'}`);
 };
 list('Flaky: failed the first time, passed when run again', flaky);
-list('Failed both times', broken);
+list('Failed for good (both times, or once with the rerun off)', broken);
 const summary = lines.join('\n');
 console.log(`\n${summary}`);
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);

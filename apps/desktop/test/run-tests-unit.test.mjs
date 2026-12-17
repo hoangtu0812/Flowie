@@ -32,9 +32,9 @@ test('flaky one', () => {
 });
 after(() => rm(dir, { recursive: true, force: true }));
 
-function runner(...names) {
+function runner(extra, ...names) {
    const summary = join(dir, 'summary.md');
-   const env = { ...process.env, FLOWIE_TEST_EVIDENCE: join(dir, 'evidence'), GITHUB_STEP_SUMMARY: summary };
+   const env = { ...process.env, FLOWIE_TEST_EVIDENCE: join(dir, 'evidence'), GITHUB_STEP_SUMMARY: summary, ...extra };
    // A runner started inside a test must not think it is one of that run's test files. VI: Bộ chạy mở trong test không được tưởng mình là file test của lượt đó.
    delete env.NODE_TEST_CONTEXT;
    const done = spawnSync(process.execPath, [RUNNER, ...names.map((name) => join(dir, `${name}.test.mjs`))], { env, encoding: 'utf8' });
@@ -43,10 +43,10 @@ function runner(...names) {
 
 test('a file that fails once and then passes keeps the run green and is named as flaky', async () => {
    await rm(join(dir, 'seen'), { force: true });
-   const result = runner('ok', 'flaky');
+   const result = runner({}, 'ok', 'flaky');
    assert.equal(result.status, 0, result.output);
    const summary = await result.summary;
-   assert.match(summary, /Flaky \(failed, then passed\): 1\. Failed twice: 0/);
+   assert.match(summary, /Flaky \(failed, then passed\): 1\. Failed for good: 0/);
    assert.match(summary, /flaky\.test\.mjs`: flaky one/);
    assert.match(result.output, /::warning title=Flaky desktop test::.*flaky\.test\.mjs/);
 });
@@ -54,9 +54,16 @@ test('a file that fails once and then passes keeps the run green and is named as
 test('a file that fails both times fails the run', async () => {
    await rm(join(dir, 'seen'), { force: true });
    await rm(join(dir, 'summary.md'), { force: true });
-   const result = runner('ok', 'flaky', 'broken');
+   const result = runner({}, 'ok', 'flaky', 'broken');
    assert.equal(result.status, 1, result.output);
    const summary = await result.summary;
-   assert.match(summary, /Flaky \(failed, then passed\): 1\. Failed twice: 1/);
+   assert.match(summary, /Flaky \(failed, then passed\): 1\. Failed for good: 1/);
    assert.match(summary, /broken\.test\.mjs`: broken one/);
+});
+
+test('with the rerun off a file that fails once fails the run', async () => {
+   await rm(join(dir, 'seen'), { force: true });
+   const result = runner({ FLOWIE_TEST_RERUN: '0' }, 'ok', 'flaky');
+   assert.equal(result.status, 1, result.output);
+   assert.match(await result.summary, /rerun off\. Flaky \(failed, then passed\): 0\. Failed for good: 1/);
 });
