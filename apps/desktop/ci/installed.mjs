@@ -302,8 +302,49 @@ async function update() {
    }
 }
 
+
+// TEMPORARY, diagnosis of DTD-1747 only: repeats the two exits that failed, in one job.
+async function repeat() {
+   const failed = [];
+   const attempt = async (name, work) => {
+      const began = Date.now();
+      try {
+         await work();
+         console.log(`ok: ${name} (${Math.round((Date.now() - began) / 1000)}s)`);
+      } catch (error) {
+         failed.push(name);
+         console.log(`FAILED: ${name}: ${error.message}`);
+         try {
+            run('pkill', '-9', '-f', `^${mac.app}`);
+         } catch {}
+         await pause(3);
+      }
+   };
+   const loading = (how) => async () => {
+      start('--', 'flowie://check/issue/CHECK-2');
+      await until('the real server', shows('poc-dtd.bsr.com.vn/flowie'), 30);
+      system.open('flowie://check/issue/CHECK-3');
+      await pause(Math.random() * 0.3);
+      if (how === 'close') await quit();
+      else {
+         system.stop();
+         await stopped();
+      }
+   };
+   for (let turn = 1; turn <= Number(process.env.QUIT_LOOPS); turn += 1) {
+      await attempt(`loading, SIGTERM ${turn}`, loading('term'));
+      await attempt(`loading, Browser.close ${turn}`, loading('close'));
+   }
+   for (let turn = 1; turn <= Number(process.env.QUIT_UPDATES); turn += 1) {
+      await attempt(`update ${turn}`, update);
+   }
+   console.log(`${failed.length} failed: ${failed.join(', ')}`);
+   process.exit(failed.length ? 1 : 0);
+}
+
 system.install();
 console.log('ok: installed');
+if (process.env.QUIT_LOOPS) await repeat();
 
 await until('a link starts Flowie before it was ever opened', () => {
    if (!system.asked) system.open('flowie://check/issue/CHECK-1');
