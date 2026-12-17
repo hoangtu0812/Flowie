@@ -55,7 +55,7 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- In Flowie Desktop, typing `@` in a bot's chat lists the files in the bot's home folder to mention, as it already did for the worktree's files in a worktree chat; before, nothing appeared.
+- In Flowie Desktop, typing `@` in a bot's chat lists the files in the bot's home folder to mention, as it already did for the worktree's files in a worktree chat; before, nothing appeared. (#500)
   VI: Trong Flowie Desktop, gõ `@` trong chat của bot sẽ liệt kê các file trong thư mục nhà của bot để nhắc tới, như chat worktree vốn đã liệt kê file của worktree; trước đây không có gì hiện ra.
 - In Flowie AI 0.5.2 for Android, a Claude Code permission card closes once Allow, Allow for this session or Deny is answered, instead of staying open until the chat is reopened. A request already answered on the computer or ended now closes quietly instead of showing "Could not send — This request is no longer open." Install a new APK. (#496)
   VI: Trong Flowie AI 0.5.2 trên Android, thẻ xin quyền của Claude Code đóng ngay khi đã trả lời Allow, Allow for this session hoặc Deny, thay vì mở mãi tới khi mở lại chat. Yêu cầu đã được trả lời trên máy tính hoặc đã kết thúc giờ đóng lặng lẽ, không còn báo "Could not send — This request is no longer open." Cần cài APK mới.
