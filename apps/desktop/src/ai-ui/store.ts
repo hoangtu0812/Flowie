@@ -680,6 +680,31 @@ export async function openWorkerTab(open: {
    if (activeWorktreeId !== open.worktreeId) set({ activeWorktreeId });
 }
 
+// Opens a chat tab on screen. A worktree the person chose to keep hidden is listed again for it (only that
+// one), so a worker's chat opens even from there instead of the welcome screen; a worktree that is gone
+// says so. A chat with no tab here yet (the worker started while the pane was closed) gets one.
+// VI: Mở một tab chat lên màn hình. Worktree mà người dùng chọn giữ ẩn được liệt kê lại cho việc này (chỉ
+// VI: riêng nó), để chat của worker mở được cả từ đó thay vì ra màn hình chào; worktree đã mất thì báo ra.
+// VI: Chat chưa có tab ở đây (worker mở lúc pane đóng) được tạo tab.
+export async function showWorkerChat(chat: { worktreeId: string; chatId: string; agent: AgentId; name?: string }) {
+   if (!worktreeById(chat.worktreeId)) {
+      await api.repos.reveal(chat.worktreeId).catch(() => {});
+      await refresh();
+   }
+   if (!worktreeById(chat.worktreeId)) {
+      return showFailure({
+         vi: 'Worktree của worker không còn nữa.',
+         en: "The worker's worktree is gone.",
+      });
+   }
+   const find = () =>
+      (get().tabsByWorktree[chat.worktreeId] ?? []).find(({ chatId }) => chatId === chat.chatId);
+   if (!find()) newChatTab(chat.worktreeId, { agent: chat.agent, chatId: chat.chatId, label: chat.name });
+   const tab = find();
+   selectWorktree(chat.worktreeId);
+   if (tab) activateTab(tab.worktreeId, tab.groupId, tab.id);
+}
+
 // A settled worker's chat tab closes with it. VI: Tab chat của worker đã xong đóng cùng nó.
 export function closeWorkerTab(chatId: string) {
    const tab = Object.values(get().tabsByWorktree)

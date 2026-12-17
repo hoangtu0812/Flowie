@@ -1,0 +1,155 @@
+// A bot's workers, without the app (DTD-1735): which project a bot's worktree is made in (the worktree
+// it ran in, then --parent, then the project attached to the bot, otherwise a clear error), a worktree
+// kept hidden coming back for one worker only, and which workers the sidebar lists under a chat.
+// VI: Worker của bot, không cần app (DTD-1735): bot tạo worktree trong dự án nào (worktree nơi lệnh chạy, rồi
+// VI: --parent, rồi dự án gắn với bot, không có thì báo lỗi rõ), worktree giữ ẩn quay lại chỉ cho một worker,
+// VI: và sidebar liệt kê worker nào dưới một chat.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { after, before, test } from 'node:test';
+import { build } from 'esbuild';
+
+let folder;
+let workspaces;
+let orchestration;
+let bots;
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
+
+async function bundle(entry, name) {
+   const file = join(folder, `${name}.mjs`);
+   await build({
+      entryPoints: [entry],
+      bundle: true,
+      format: 'esm',
+      platform: 'node',
+      outfile: file,
+      logLevel: 'silent',
+      banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
+   });
+   return import(pathToFileURL(file).href);
+}
+
+before(async () => {
+   folder = await realpath(await mkdtemp(join(tmpdir(), 'flowie-bot-workers-unit-')));
+   workspaces = await bundle('src/ai/workspaces.ts', 'workspaces');
+   orchestration = await bundle('src/ai/orchestration.ts', 'orchestration');
+   bots = await bundle('src/ai-ui/bot-workers.ts', 'bot-workers');
+});
+after(() => rm(folder, { recursive: true, force: true }));
+
+const repos = [
+   { id: 'r1', displayName: 'Flowie', path: '/code/flowie' },
+   { id: 'r2', displayName: 'Other', path: '/code/other' },
+];
+const known = [
+   { id: 'r1::/code/flowie', repoId: 'r1' },
+   { id: 'r2::/code/other', repoId: 'r2' },
+];
+
+test('a command from a worktree makes its worktree in that project, before --parent or the bot project', () => {
+   const repoId = workspaces.originRepo(known, repos, {
+      from: 'r2::/code/other',
+      parent: 'r1::/code/flowie',
+      project: 'Flowie',
+   });
+   assert.equal(repoId, 'r2');
+});
+
+test('a bot command uses --parent when it names a worktree, even though the bot home is in no project', () => {
+   const repoId = workspaces.originRepo(known, repos, {
+      from: 'bot::alice',
+      parent: 'r2::/code/other',
+      project: 'Flowie',
+   });
+   assert.equal(repoId, 'r2');
+});
+
+test('a bot command without --parent uses the project attached to the bot, by name or folder', () => {
+   const given = { from: 'bot::alice', parent: 'bot::alice' };
+   assert.equal(workspaces.originRepo(known, repos, { ...given, project: 'flowie' }), 'r1');
+   assert.equal(workspaces.originRepo(known, repos, { ...given, project: '/code/other' }), 'r2');
+});
+
+test('no project to be found is no repo, so the app can say how to fix it', () => {
+   assert.equal(workspaces.originRepo(known, repos, { from: 'bot::alice', parent: 'bot::alice' }), undefined);
+   assert.equal(workspaces.originRepo(known, repos, { from: 'bot::alice', project: 'Gone' }), undefined);
+});
+
+test('the orchestration tells the app where a bot command ran, what --parent named and the bot project', async () => {
+   const asked = [];
+   const host = {
+      settings: () => ({ enabled: true, depth: 2, autoClose: true, coordinatorApproves: false }),
+      ask: async (method, args) => {
+         asked.push({ method, args });
+         return { id: 'r1::/code/flowie/w', name: 'w', path: '/code/flowie/w' };
+      },
+      projectOf: (id) => (id === 'bot::alice' ? 'Flowie' : undefined),
+      openChat() {},
+      message: async () => {},
+      notify: async () => {},
+      note() {},
+      closeChat() {},
+      chatAgent: () => 'claude',
+      typeInto() {},
+      emit() {},
+   };
+   const run = new orchestration.Orchestration(join(folder, 'orchestration.json'), host, 60_000);
+   const caller = { chatId: 'c1', worktreeId: 'bot::alice' };
+   await run.run('worktree.create', { name: 'one' }, caller);
+   await run.run('worktree.create', { name: 'two', parent: 'r2::/code/other' }, caller);
+   await run.run('worker.start', { task: 'do it', worktree: 'new-child' }, caller);
+   await run.run('worker.start', { task: 'again', parent: 'r2::/code/other' }, caller);
+   assert.deepEqual(
+      asked.map(({ args: [one] }) => ({ from: one.from, parent: one.parent, project: one.project })),
+      [
+         { from: 'bot::alice', parent: 'bot::alice', project: 'Flowie' },
+         { from: 'bot::alice', parent: 'r2::/code/other', project: 'Flowie' },
+         { from: 'bot::alice', parent: 'bot::alice', project: 'Flowie' },
+         { from: 'bot::alice', parent: 'r2::/code/other', project: 'Flowie' },
+      ]
+   );
+});
+
+test('a worktree kept hidden comes back alone, and the others stay hidden', async () => {
+   const repoPath = join(folder, 'repo');
+   git(folder, 'init', '-q', '-b', 'main', repoPath);
+   git(repoPath, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'first');
+   const one = join(folder, 'one');
+   const two = join(folder, 'two');
+   git(repoPath, 'worktree', 'add', '-q', '-b', 'one', one);
+   git(repoPath, 'worktree', 'add', '-q', '-b', 'two', two);
+   const state = {
+      repos: [{ id: 'r', path: repoPath, displayName: 'repo', kind: 'git', hiddenWorktreePaths: [one, two] }],
+      worktreeMeta: {},
+      worktreeLineageById: {},
+   };
+   const store = { get: () => state, update: (change) => change(state) };
+   const listed = new workspaces.Workspaces(store);
+   const names = async () => (await listed.list())[0].worktrees.map(({ path }) => basename(path)).sort();
+   assert.deepEqual(await names(), ['repo']);
+   listed.reveal(`r::${one}`);
+   assert.deepEqual(await names(), ['one', 'repo']);
+   assert.deepEqual(state.repos[0].hiddenWorktreePaths, [two]);
+   // A worktree that was not hidden is left as it is. VI: Worktree không bị ẩn thì giữ nguyên.
+   listed.reveal(`r::${one}`);
+   assert.deepEqual(state.repos[0].hiddenWorktreePaths, [two]);
+});
+
+test('the sidebar lists the workers a chat started that are working or just done', () => {
+   const worker = (id, coordinator, status) => ({ id, coordinator, status });
+   const all = [
+      worker('a', 'chat:home', 'running'),
+      worker('b', 'chat:home', 'settled'),
+      worker('c', 'chat:home', 'ended'),
+      worker('d', 'chat:home', 'destroyed'),
+      worker('e', 'chat:other', 'running'),
+      worker('f', 'pty:p1', 'running'),
+   ];
+   assert.deepEqual(bots.workersUnder(all, 'home').map(({ id }) => id), ['a', 'b']);
+   assert.deepEqual(bots.workersUnder(all, 'other').map(({ id }) => id), ['e']);
+   assert.deepEqual(bots.workersUnder(all, 'none'), []);
+});

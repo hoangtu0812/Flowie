@@ -90,6 +90,7 @@ export function answerPane(
    });
    handle('repos:remove', (repoId) => workspaces.removeRepo(text(repoId)));
    handle('repos:hide-found', (repoId) => workspaces.hideFound(text(repoId)));
+   handle('repos:reveal', (worktreeId) => workspaces.reveal(text(worktreeId)));
 
    handle('worktrees:suggest-name', (repoId) => workspaces.suggestName(text(repoId)));
    handle('worktrees:base-ref', (repoId) => workspaces.baseRefs(text(repoId)));
