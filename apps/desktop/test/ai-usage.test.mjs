@@ -242,6 +242,32 @@ test("Antigravity's details list each quota group's 5-hour and weekly windows", 
    await pane.keyboard.press('Escape');
 });
 
+// With three agents the panel is taller than a 640-pixel window: it stays inside the window and scrolls from
+// Claude at the top to Antigravity's last window. waitFor alone would pass with the content off screen, so the
+// boxes are measured. VI: Với ba agent bảng cao hơn cửa sổ 640 pixel: nó nằm trong cửa sổ và cuộn được từ Claude ở
+// VI: trên cùng tới cửa sổ cuối của Antigravity. Chỉ waitFor thì vẫn đạt khi nội dung ngoài màn hình, nên đo khung.
+test('in a short window the usage panel stays on screen and scrolls to every agent', async () => {
+   await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().forEach((window) => window.setSize(1280, 640)));
+   await until('the short window', () => pane.evaluate(() => innerHeight <= 640));
+   await cluster('claude').click();
+   const panel = pane.locator('[data-usage-panel]').locator('..');
+   await panel.waitFor();
+   const seen = (selector) =>
+      pane.evaluate((selector) => {
+         const box = document.querySelector(selector).getBoundingClientRect();
+         return box.top >= 0 && box.bottom <= innerHeight;
+      }, selector);
+   const box = await panel.boundingBox();
+   assert.ok(box.y >= 0 && box.y + box.height <= (await pane.evaluate(() => innerHeight)), JSON.stringify(box));
+   assert.ok(await panel.evaluate((element) => element.scrollHeight > element.clientHeight), 'the panel scrolls');
+   await panel.evaluate((element) => element.scrollTo(0, 0));
+   assert.ok(await seen('[data-usage-details="claude"]'), 'Claude is reachable at the top');
+   await panel.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+   assert.ok(await seen('[data-usage-details="antigravity"] > :last-child'), 'Antigravity is reachable at the bottom');
+   await pane.keyboard.press('Escape');
+   await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().forEach((window) => window.setSize(1280, 900)));
+});
+
 test("an agent's details list every window, the plan and when they were read", async () => {
    await cluster('claude').click();
    const details = pane.locator('[data-usage-details="claude"]');

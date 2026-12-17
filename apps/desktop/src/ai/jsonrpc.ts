@@ -53,6 +53,11 @@ export class Connection {
          } catch {
             continue;
          }
+         // A line that parses to null, a number, a string or an array is no message; reading its fields would
+         // throw inside the stream callback, out of every caller's catch, and take the daemon down.
+         // VI: Dòng parse ra null, số, chuỗi hay mảng không phải tin nhắn; đọc trường của nó sẽ ném lỗi trong callback
+         // VI: của stream, ngoài mọi catch của bên gọi, và làm sập daemon.
+         if (!message || typeof message !== 'object' || Array.isArray(message)) continue;
          const id = message.id as number | string | undefined;
          if (typeof message.method === 'string') {
             const params = (message.params ?? {}) as Json;

@@ -244,7 +244,11 @@ createInterface({ input: process.stdin }).on('line', (line) => {
             mode: 'default',
          };
          sessions.set(session.id, session);
-         return reply({ sessionId: session.id, configOptions: configOptions(session) });
+         // FAKE_AGY_NEW_DELAY (ms) makes a new session answer late, as a slow agy does.
+         // VI: FAKE_AGY_NEW_DELAY (ms) làm phiên mới trả lời trễ, như một agy chậm.
+         const delay = method === 'session/new' ? Number(process.env.FAKE_AGY_NEW_DELAY ?? 0) : 0;
+         setTimeout(() => reply({ sessionId: session.id, configOptions: configOptions(session) }), delay);
+         return;
       }
       case 'session/set_config_option': {
          const session = sessions.get(params.sessionId);

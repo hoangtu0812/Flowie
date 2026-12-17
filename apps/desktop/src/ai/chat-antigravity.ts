@@ -7,12 +7,11 @@
 // VI: Agent Client Protocol (JSON-RPC 2.0, mỗi dòng một tin). Một chat là một phiên ACP; mỗi tin nhắn là một
 // VI: `session/prompt`, tiến độ tới qua notification `session/update`; tool cần quyền tới qua
 // VI: `session/request_permission`. Chat dùng phiên đăng nhập sẵn có của `agy`.
-import { execFile, spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { base64Of, filesNote, isImage } from './attachments';
 import type { ChatAttachment } from './types';
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
-import { promisify } from 'node:util';
 import { app } from 'electron';
 import { findAntigravity } from './agent-path';
 import { noteAccount, pathOfPerson, withFlowie } from './agents';
@@ -35,24 +34,41 @@ const obj = (value: unknown) =>
 const ASK_LIMIT = 20_000;
 
 // The program and arguments that run agy with these arguments: auto-update off, Flowie's extra variables, and
-// node in front when the program found through a shim is a script.
+// node in front when the program found through a shim is a script. Outside Windows agy runs as the leader of its
+// own process group (`detached`), so stopTree can stop the commands it started along with it.
 // VI: Chương trình và tham số để chạy agy với các tham số này: tắt tự cập nhật, thêm biến của Flowie, và thêm node
-// VI: phía trước khi chương trình tìm qua shim là một script.
+// VI: phía trước khi chương trình tìm qua shim là một script. Ngoài Windows agy chạy làm trưởng nhóm tiến trình riêng
+// VI: (`detached`), để stopTree dừng được cả các lệnh nó đã mở.
 async function agyCommand(args: string[], extra: Record<string, string> = {}) {
    const [program, PATH] = await Promise.all([findAntigravity(), pathOfPerson()]);
    const env = withFlowie({ ...process.env, PATH, AGY_CLI_DISABLE_AUTO_UPDATE: 'true' }, extra);
    delete env.ELECTRON_RUN_AS_NODE;
    const script = /\.[cm]?js$/i.test(program);
-   return { file: script ? 'node' : program, args: [...(script ? [program] : []), ...args], env };
+   return {
+      file: script ? 'node' : program,
+      args: [...(script ? [program] : []), ...args],
+      env,
+      detached: process.platform !== 'win32',
+   };
 }
 
-// Stops agy and the commands it started; on Windows the whole process tree goes with it.
-// VI: Dừng agy và các lệnh nó đã mở; trên Windows cả cây tiến trình được dừng cùng.
-function stopTree(child: ChildProcess) {
-   if (child.exitCode !== null) return;
-   if (process.platform === 'win32' && child.pid) {
-      spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }).on('error', () => child.kill());
-   } else {
+// Stops agy and every process it started, while agy itself still runs (once it has exited its tree can no longer
+// be found). Windows: `taskkill /T /F` on agy's id, and a plain kill when taskkill cannot start or fails. Elsewhere:
+// SIGTERM to agy's process group, which agyCommand made, and a plain kill when there is no such group.
+// VI: Dừng agy và mọi tiến trình nó đã mở, khi bản thân agy còn chạy (agy đã thoát thì không còn tìm được cây của nó).
+// VI: Windows: `taskkill /T /F` theo id của agy, và kill thường khi taskkill không chạy được hoặc báo lỗi. Nơi khác:
+// VI: SIGTERM cho nhóm tiến trình của agy mà agyCommand đã tạo, và kill thường khi không có nhóm đó.
+export function stopTree(child: ChildProcess) {
+   if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
+   if (process.platform === 'win32') {
+      spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true })
+         .on('error', () => child.kill())
+         .on('exit', (code) => code !== 0 && child.kill());
+      return;
+   }
+   try {
+      process.kill(-child.pid);
+   } catch {
       child.kill();
    }
 }
@@ -89,8 +105,8 @@ export function antigravityModels(options: Json[]): ChatModel[] {
 // VI: có danh sách trước khi chat Antigravity nào chạy. agy không lưu cuộc trò chuyện cho phiên chưa có prompt. Mỗi
 // VI: bước chờ tối đa ASK_LIMIT; xong thì dừng agy dù kết quả thế nào.
 export async function listAntigravityModels(cwd: string): Promise<ChatModel[]> {
-   const { file, args, env } = await agyCommand(['acp']);
-   const child = spawn(file, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+   const { file, args, env, detached } = await agyCommand(['acp']);
+   const child = spawn(file, args, { cwd, env, detached, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
    const connection = new Connection(
       child,
       () => {},
@@ -110,12 +126,33 @@ export async function listAntigravityModels(cwd: string): Promise<ChatModel[]> {
 }
 
 // The signed-in account's quota from `agy usage --json`, which spends no tokens: `command.data.groups`, each with
-// a 5-hour and a weekly bucket. A reply that is not SUCCESS is thrown with agy's own words.
+// a 5-hour and a weekly bucket. A failed run or a reply that is not SUCCESS is thrown with agy's own words. After
+// `limit` (ASK_LIMIT; tests pass less) agy and whatever it started are stopped, and its output is closed so a
+// leftover process still holding it cannot keep the read waiting.
 // VI: Hạn mức của tài khoản đang đăng nhập từ `agy usage --json`, lệnh này không tốn token: `command.data.groups`,
-// VI: mỗi nhóm có bucket 5 giờ và tuần. Phản hồi không phải SUCCESS thì ném lỗi kèm lời của chính agy.
-export async function readAntigravityUsage(): Promise<Json> {
-   const { file, args, env } = await agyCommand(['usage', '--json']);
-   const { stdout } = await promisify(execFile)(file, args, { cwd: homedir(), env, timeout: ASK_LIMIT, windowsHide: true });
+// VI: mỗi nhóm có bucket 5 giờ và tuần. Chạy lỗi hoặc phản hồi không phải SUCCESS thì ném lỗi kèm lời của chính agy.
+// VI: Sau `limit` (ASK_LIMIT; test truyền ít hơn) agy và mọi thứ nó mở bị dừng, và đầu ra của nó được đóng để tiến
+// VI: trình còn sót giữ đầu ra không làm việc đọc chờ mãi.
+export async function readAntigravityUsage(limit = ASK_LIMIT): Promise<Json> {
+   const { file, args, env, detached } = await agyCommand(['usage', '--json']);
+   const child = spawn(file, args, { cwd: homedir(), env, detached, windowsHide: true });
+   let stdout = '';
+   let stderr = '';
+   let late = false;
+   child.stdout.setEncoding('utf8').on('data', (chunk: string) => (stdout += chunk));
+   child.stderr.setEncoding('utf8').on('data', (chunk: string) => (stderr += chunk));
+   const timer = setTimeout(() => {
+      late = true;
+      stopTree(child);
+      child.stdout.destroy();
+      child.stderr.destroy();
+   }, limit);
+   const code = await new Promise<number | null>((resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', resolve);
+   }).finally(() => clearTimeout(timer));
+   if (late) throw new Error('Antigravity did not answer in time.');
+   if (code !== 0) throw new Error(stderr.trim() || stdout.trim() || `agy usage stopped (exit code ${code}).`);
    const reply = JSON.parse(stdout) as Json;
    if (reply.status !== 'SUCCESS') throw new Error(str(reply.response) || str(reply.status) || 'Antigravity usage failed.');
    return obj(obj(reply.command).data);
@@ -270,13 +307,14 @@ export class AntigravityEngine implements Engine {
       const cwd = await room.cwd();
       this.closing = false;
       this.fullAccess = room.state.permissionMode === 'bypassPermissions';
-      const { file, args, env } = await agyCommand(
+      const { file, args, env, detached } = await agyCommand(
          ['acp', '--add-dir', cwd, ...(this.fullAccess ? ['--dangerously-skip-permissions'] : [])],
          room.env()
       );
       const child = spawn(file, args, {
          cwd,
          env,
+         detached,
          stdio: ['pipe', 'pipe', 'pipe'],
          windowsHide: true,
       });

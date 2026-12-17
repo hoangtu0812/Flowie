@@ -313,15 +313,24 @@ export class Chats {
       };
    }
 
-   // Every agent's models, for choosing one before any chat exists (the New bot dialog), the same list a
-   // chat's model menu shows, asked as askModels does in the home folder and waited for at most 8 seconds.
-   // VI: Model của mọi agent, để chọn trước khi có chat nào (hộp thoại New bot), cùng danh sách mà menu model của
-   // VI: chat hiện, được hỏi như askModels trong thư mục nhà và chờ tối đa 8 giây.
-   async models() {
-      const home = async () => homedir();
-      const limit = new Promise((resolve) => setTimeout(resolve, 8000));
-      await Promise.race([Promise.all(CHAT_AGENTS.map((agent) => this.askModels(agent, home))), limit]);
-      return CHAT_AGENTS.map((agent) => ({ agent, models: known.get(agent) ?? [], effort: DEFAULT_EFFORT[agent] }));
+   // The models to choose from before any chat exists (the New bot dialog), the same lists a chat's model menu
+   // shows. With no agent, every agent's list as known now, at once, so a slow agent never holds the others back.
+   // With an agent (anything else from the pane is read as no agent), that agent is asked as askModels does in the
+   // home folder and its list comes back when the ask ends, at most a minute later: agy alone may take 40 seconds.
+   // VI: Các model để chọn trước khi có chat nào (hộp thoại New bot), cùng danh sách mà menu model của chat hiện.
+   // VI: Không có agent thì trả ngay danh sách đang biết của mọi agent, để agent chậm không giữ chân agent khác. Có
+   // VI: agent (giá trị khác từ pane coi như không có) thì hỏi agent đó như askModels trong thư mục nhà và trả danh
+   // VI: sách khi việc hỏi xong, chậm nhất sau một phút: riêng agy có thể mất 40 giây.
+   async models(agent?: unknown) {
+      const entry = (id: ChatAgent) => ({ agent: id, models: known.get(id) ?? [], effort: DEFAULT_EFFORT[id] });
+      if (!isChatAgent(agent)) return CHAT_AGENTS.map(entry);
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([
+         this.askModels(agent, async () => homedir()),
+         new Promise((resolve) => (timer = setTimeout(resolve, 60_000))),
+      ]);
+      clearTimeout(timer);
+      return [entry(agent)];
    }
 
    // "Continue in chat": a session that ran in a terminal becomes this chat's, started, so the first
