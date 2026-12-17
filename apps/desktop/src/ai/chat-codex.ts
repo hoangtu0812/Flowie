@@ -520,6 +520,9 @@ export class CodexEngine implements Engine {
                   question: str(question.question),
                   header: str(question.header) || undefined,
                   options: Array.isArray(question.options) ? question.options : [],
+                  // A secret answer is typed in a masked box; it goes to Codex and is kept nowhere in the chat.
+                  // VI: Đáp án bí mật được gõ trong ô che chữ; chỉ gửi cho Codex, chat không lưu ở đâu.
+                  secret: question.isSecret === true || undefined,
                })),
             },
             state: 'pending',
@@ -562,7 +565,9 @@ export class CodexEngine implements Engine {
          if (allowed) {
             for (const [question, label] of Object.entries(answer.answers ?? {})) {
                const questionId = pending.ids[question];
-               if (questionId) answers[questionId] = { answers: label.split(', ') };
+               // Codex questions take one answer, sent whole: a typed answer may itself hold ", ".
+               // VI: Câu hỏi của Codex chỉ có một đáp án, gửi nguyên: câu tự gõ có thể chứa ", ".
+               if (questionId) answers[questionId] = { answers: [label] };
             }
          }
          connection?.reply(pending.rpcId, { answers });

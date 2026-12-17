@@ -56,6 +56,13 @@ const known = new Map<ChatAgent, ChatModel[]>([
    ['antigravity', [{ value: 'default', label: 'Default' }]],
 ]);
 
+// Whether a list is the one shown before the agent has listed its own: Claude's fixed list without versions,
+// or only "Default".
+// VI: Danh sách có phải bản tạm trước khi agent tự liệt kê không: danh sách cố định không phiên bản của Claude,
+// VI: hoặc chỉ có "Default".
+const isPlaceholder = (agent: ChatAgent, models: ChatModel[]) =>
+   agent === 'claude' ? models === CLAUDE_MODELS : models.length < 2;
+
 export type ChatChange = {
    model?: string;
    permissionMode?: ChatPermissionMode;
@@ -145,7 +152,7 @@ export class Chats {
    private readonly saveTimers = new Map<string, NodeJS.Timeout>();
    private readonly sendTimers = new Map<string, NodeJS.Timeout>();
    private readonly cards = new Map<string, ChatRecord>();
-   private askedCodex = false;
+   private readonly asking = new Map<ChatAgent, Promise<boolean>>();
 
    constructor(
       private readonly folder: string,
@@ -232,29 +239,44 @@ export class Chats {
       const forced = this.rulesOf(chat.state).permissionMode;
       if (forced && MODES.has(forced)) chat.state.permissionMode = forced;
       this.refresh(chat);
-      this.askCodexModels(chat);
+      void this.askModels('claude', async () => homedir());
+      void this.askModels('codex', () => this.cwdOf(chat.state.worktreeId));
       return { ...chat.state, records: chat.records };
    }
 
-   // Once per run, Codex is asked for its models so every chat can offer to switch to them.
-   // VI: Mỗi lần chạy app hỏi Codex danh sách model một lần, để mọi chat đề nghị chuyển sang được.
-   private askCodexModels(chat: Chat) {
-      if (this.askedCodex) return;
-      this.askedCodex = true;
-      void this.cwdOf(chat.state.worktreeId)
-         .then(listCodexModels)
-         .then((models) => {
-            if (models.length < 2) return;
-            known.set('codex', models);
-            for (const one of this.all.values()) {
-               if (one.state.agent === 'codex' && one.state.models.length < 2)
-                  one.state.models = models;
-               this.publish(one);
-            }
-         })
-         .catch(() => {
-            this.askedCodex = false;
-         });
+   // Claude Code and Codex are asked for their models while their list is still the placeholder without
+   // versions, so a chat that has not run yet already offers "Opus 5.5" and not only "Opus". One ask per agent
+   // is in flight at a time; its list goes to every chat of that agent still on the placeholder and to every
+   // chat's switch menu. A failed or empty answer keeps the placeholder and the next ask tries again. Claude
+   // Code is asked in the home folder, so no project's own hooks or settings run for it.
+   // VI: Claude Code và Codex được hỏi danh sách model khi danh sách vẫn là bản tạm không có phiên bản, để chat
+   // VI: chưa chạy cũng đã đưa ra "Opus 5.5" chứ không chỉ "Opus". Mỗi agent chỉ có một lời hỏi đang chạy; danh sách
+   // VI: trả về được gán cho mọi chat của agent đó còn dùng bản tạm, và cho menu chuyển agent của mọi chat. Trả lời
+   // VI: lỗi hoặc rỗng thì giữ bản tạm, lần hỏi sau thử lại. Claude Code được hỏi trong thư mục nhà, để không chạy
+   // VI: hook hay cài đặt riêng của dự án nào.
+   private askModels(agent: 'claude' | 'codex', cwd: () => Promise<string>): Promise<boolean> {
+      if (!isPlaceholder(agent, known.get(agent) ?? [])) return Promise.resolve(true);
+      let asked = this.asking.get(agent);
+      if (!asked) {
+         asked = cwd()
+            .then(agent === 'claude' ? listClaudeModels : listCodexModels)
+            .then((models) => {
+               if (models.length < 2) return false;
+               for (const one of this.all.values()) {
+                  if (one.state.agent === agent && isPlaceholder(agent, one.state.models)) one.state.models = models;
+               }
+               known.set(agent, models);
+               for (const one of this.all.values()) this.publish(one);
+               return true;
+            })
+            .catch(() => false)
+            .then((found) => {
+               if (!found) this.asking.delete(agent);
+               return found;
+            });
+         this.asking.set(agent, asked);
+      }
+      return asked;
    }
 
    private roomOf(chat: Chat): Room {
@@ -288,26 +310,13 @@ export class Chats {
    }
 
    // Every agent's models, for choosing one before any chat exists (the New bot dialog), the same list a
-   // chat's model menu shows. Codex is asked once, and Claude Code until a chat or this has replaced the
-   // placeholder list without versions, both in the home folder and for at most 8 seconds.
+   // chat's model menu shows, asked as askModels does in the home folder and waited for at most 8 seconds.
    // VI: Model của mọi agent, để chọn trước khi có chat nào (hộp thoại New bot), cùng danh sách mà menu model của
-   // VI: chat hiện. Codex được hỏi một lần, còn Claude Code được hỏi tới khi một chat hay lời hỏi này thay danh sách
-   // VI: tạm không có phiên bản, cả hai trong thư mục nhà và tối đa 8 giây.
+   // VI: chat hiện, được hỏi như askModels trong thư mục nhà và chờ tối đa 8 giây.
    async models() {
-      const ask = async (agent: ChatAgent, list: (cwd: string) => Promise<ChatModel[]>) => {
-         const models = await Promise.race([
-            list(homedir()).catch(() => []),
-            new Promise<ChatModel[]>((resolve) => setTimeout(() => resolve([]), 8000)),
-         ]);
-         if (models.length > 1) known.set(agent, models);
-         return models.length > 1;
-      };
-      const codex = !this.askedCodex;
-      this.askedCodex = true;
-      await Promise.all([
-         codex && ask('codex', listCodexModels).then((found) => (this.askedCodex = found)),
-         known.get('claude') === CLAUDE_MODELS && ask('claude', listClaudeModels),
-      ]);
+      const home = async () => homedir();
+      const limit = new Promise((resolve) => setTimeout(resolve, 8000));
+      await Promise.race([Promise.all([this.askModels('claude', home), this.askModels('codex', home)]), limit]);
       return CHAT_AGENTS.map((agent) => ({ agent, models: known.get(agent) ?? [], effort: DEFAULT_EFFORT[agent] }));
    }
 

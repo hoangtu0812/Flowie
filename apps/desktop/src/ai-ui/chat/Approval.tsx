@@ -18,7 +18,9 @@ type Question = {
    question: string;
    header?: string;
    multiSelect?: boolean;
-   options: { label: string; description?: string }[];
+   options?: { label: string; description?: string }[];
+   // Codex marks a question whose answer is a secret. VI: Codex đánh dấu câu hỏi có đáp án là bí mật.
+   secret?: boolean;
 };
 
 export function ApprovalCard({
@@ -36,6 +38,10 @@ export function ApprovalCard({
    const [note, setNote] = useState('');
    const [busy, setBusy] = useState(false);
    const [picked, setPicked] = useState<Record<string, string[]>>({});
+   // The "Other" row: whether it is chosen and the words typed in it, kept when another answer is chosen.
+   // VI: Mục "Khác": đang được chọn hay không và chữ đã gõ trong đó, được giữ khi chọn đáp án khác.
+   const [other, setOther] = useState<Record<string, boolean>>({});
+   const [typed, setTyped] = useState<Record<string, string>>({});
    const answer = async (decision: ChatAnswer['decision'], extra: Partial<ChatAnswer> = {}) => {
       setBusy(true);
       try {
@@ -84,66 +90,136 @@ export function ApprovalCard({
 
    if (toolName === 'AskUserQuestion' && Array.isArray(input.questions)) {
       const questions = input.questions as Question[];
-      const complete = questions.every(({ question }) => picked[question]?.length);
+      // A question without options is only the typed box. A typed answer that is blank counts for nothing;
+      // a secret one is sent as typed, any other is trimmed.
+      // VI: Câu không có lựa chọn chỉ có ô nhập. Câu tự gõ chỉ có khoảng trắng thì chưa tính; câu bí mật được
+      // VI: gửi đúng như đã gõ, các câu khác được cắt khoảng trắng hai đầu.
+      const given = ({ question, options, secret }: Question) => {
+         const text = typed[question] ?? '';
+         return [
+            ...(picked[question] ?? []),
+            ...((other[question] || !options?.length) && text.trim()
+               ? [secret ? text : text.trim()]
+               : []),
+         ];
+      };
+      const complete = questions.every((one) => given(one).length);
+      const sendAnswers = () =>
+         void answer('allow', {
+            answers: Object.fromEntries(
+               questions.map((one) => [one.question, given(one).join(', ')])
+            ),
+         });
       return (
          <div className={frame} data-approval={approval.id}>
-            {questions.map(({ question, header, multiSelect, options }) => (
-               <div key={question} className="flex flex-col gap-1.5">
-                  <div className="flex items-center gap-2 font-semibold">
-                     <MessageCircleQuestion className="size-4 text-agent-question" />
-                     {header && <span className="text-muted-foreground">{header}</span>}
-                     <span>{question}</span>
-                  </div>
-                  <div className="flex flex-col gap-1">
-                     {options.map(({ label, description }) => {
-                        const chosen = picked[question]?.includes(label);
-                        return (
-                           <button
-                              key={label}
-                              type="button"
-                              onClick={() =>
-                                 setPicked((before) => {
-                                    const current = before[question] ?? [];
-                                    const next = multiSelect
-                                       ? chosen
-                                          ? current.filter((one) => one !== label)
-                                          : [...current, label]
-                                       : [label];
-                                    return { ...before, [question]: next };
-                                 })
+            {questions.map((one) => {
+               const { question, header, multiSelect, options = [], secret } = one;
+               const choose = (label: string) =>
+                  setPicked((before) => {
+                     const current = before[question] ?? [];
+                     const next = !multiSelect
+                        ? [label]
+                        : current.includes(label)
+                          ? current.filter((each) => each !== label)
+                          : [...current, label];
+                     return { ...before, [question]: next };
+                  });
+               const choice = (
+                  label: string,
+                  chosen: boolean | undefined,
+                  onPick: () => void,
+                  description?: string
+               ) => (
+                  <button
+                     key={label}
+                     type="button"
+                     aria-pressed={!!chosen}
+                     onClick={onPick}
+                     className={cn(
+                        'rounded-lg border px-3 py-1.5 text-left text-[13px]',
+                        chosen
+                           ? 'border-foreground/40 bg-pill-active'
+                           : 'border-border hover:bg-foreground/5'
+                     )}
+                  >
+                     <div className="font-medium">{label}</div>
+                     {description && (
+                        <div className="text-xs text-muted-foreground">{description}</div>
+                     )}
+                  </button>
+               );
+               return (
+                  <div key={question} className="flex flex-col gap-1.5">
+                     <div className="flex items-center gap-2 font-semibold">
+                        <MessageCircleQuestion className="size-4 text-agent-question" />
+                        {header && <span className="text-muted-foreground">{header}</span>}
+                        <span>{question}</span>
+                     </div>
+                     <div className="flex flex-col gap-1">
+                        {options.map(({ label, description }) =>
+                           choice(
+                              label,
+                              picked[question]?.includes(label),
+                              () => {
+                                 choose(label);
+                                 if (!multiSelect)
+                                    setOther((before) => ({ ...before, [question]: false }));
+                              },
+                              description
+                           )
+                        )}
+                        {options.length > 0 &&
+                           choice(say({ vi: 'Khác', en: 'Other' }), other[question], () => {
+                              // Replaces the chosen answer of a one-answer question, joins the others otherwise.
+                              // VI: Thay đáp án đang chọn của câu một đáp án, còn lại thì cộng thêm.
+                              setOther((before) => ({
+                                 ...before,
+                                 [question]: multiSelect ? !before[question] : true,
+                              }));
+                              if (!multiSelect)
+                                 setPicked((before) => ({ ...before, [question]: [] }));
+                           })}
+                        {(other[question] || !options.length) && (
+                           <input
+                              // Opens with the cursor in it when "Other" was just chosen. VI: Mở ra là con trỏ nằm sẵn trong ô khi vừa chọn "Khác".
+                              autoFocus={!!other[question]}
+                              type={secret ? 'password' : 'text'}
+                              autoComplete="off"
+                              aria-label={question}
+                              value={typed[question] ?? ''}
+                              disabled={busy}
+                              onChange={(event) =>
+                                 setTyped((before) => ({
+                                    ...before,
+                                    [question]: event.target.value,
+                                 }))
                               }
-                              className={cn(
-                                 'rounded-lg border px-3 py-1.5 text-left text-[13px]',
-                                 chosen
-                                    ? 'border-foreground/40 bg-pill-active'
-                                    : 'border-border hover:bg-foreground/5'
-                              )}
-                           >
-                              <div className="font-medium">{label}</div>
-                              {description && (
-                                 <div className="text-xs text-muted-foreground">{description}</div>
-                              )}
-                           </button>
-                        );
-                     })}
+                              onKeyDown={(event) => {
+                                 // Enter that ends an input-method composition (Vietnamese Telex) is not a send.
+                                 // VI: Enter chốt chữ của bộ gõ (Telex tiếng Việt) không phải là gửi.
+                                 if (
+                                    event.key === 'Enter' &&
+                                    !event.nativeEvent.isComposing &&
+                                    complete &&
+                                    !busy
+                                 ) {
+                                    event.preventDefault();
+                                    sendAnswers();
+                                 }
+                              }}
+                              placeholder={say({
+                                 vi: 'Nhập câu trả lời của bạn…',
+                                 en: 'Type your answer…',
+                              })}
+                              className="h-8 rounded-md border border-border bg-background px-2.5 text-[13px] outline-none focus:border-ring"
+                           />
+                        )}
+                     </div>
                   </div>
-               </div>
-            ))}
+               );
+            })}
             <div className="flex gap-2">
-               <Button
-                  primary
-                  disabled={busy || !complete}
-                  onClick={() =>
-                     void answer('allow', {
-                        answers: Object.fromEntries(
-                           Object.entries(picked).map(([question, labels]) => [
-                              question,
-                              labels.join(', '),
-                           ])
-                        ),
-                     })
-                  }
-               >
+               <Button primary disabled={busy || !complete} onClick={sendAnswers}>
                   {say({ vi: 'Trả lời', en: 'Answer' })}
                </Button>
                <Button disabled={busy} onClick={() => void answer('deny')}>
