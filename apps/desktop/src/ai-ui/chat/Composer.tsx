@@ -129,18 +129,6 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
    };
    const attachedCount = useRef(0);
    attachedCount.current = attached.length;
-   // A message put in the box from elsewhere, such as a bot's suggestion, unsent.
-   // VI: Tin nhắn được đặt vào ô từ nơi khác, như gợi ý của bot, chưa gửi.
-   const draft = useApp((app) => app.drafts[chatId]);
-   useEffect(() => {
-      if (!draft) return;
-      setText(draft);
-      useApp.setState((app) => {
-         const { [chatId]: _taken, ...rest } = app.drafts;
-         return { drafts: rest };
-      });
-      requestAnimationFrame(() => box.current?.focus());
-   }, [draft]);
    const [caret, setCaret] = useState(0);
    const [menu, setMenu] = useState<'mode' | 'model' | null>(null);
    const [pick, setPick] = useState(0);

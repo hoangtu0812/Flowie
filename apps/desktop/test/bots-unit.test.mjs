@@ -3,6 +3,9 @@
 // VI: Các phần của bot không cần app: khi nào automation chạy lần tới, Look around được chạy lệnh nào, câu trả
 // VI: lời dọn trí nhớ được đọc và kiểm ra sao, và CLI giữ cờ lặp lại thế nào.
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 
@@ -145,4 +148,61 @@ test('an option can come from a file, untouched by any shell', async () => {
    assert.deepEqual(withFiles(options), { comment: '50% "done"! & more', status: 'waiting' });
    assert.throws(() => withFiles({ 'prompt-file': join(folder, 'missing.md') }));
    await rm(folder, { recursive: true, force: true });
+});
+
+test('Start sends the suggestion as the owner\'s message, in click order, once, and keeps it when the send fails', async () => {
+   const { Bots } = require('../dist/ai/bots.js');
+   const dir = mkdtempSync(join(tmpdir(), 'bots-start-'));
+   let bots;
+   try {
+      const file = join(dir, 'bots.json');
+      const suggestion = (id, ask) => ({ id, botId: 'b1', title: id, why: '', ask, status: 'open', runChatId: 'look', createdAt: Date.now() });
+      writeFileSync(
+         file,
+         JSON.stringify({
+            bots: [{ id: 'b1', folder: 'nunu', name: 'Nunu', agent: 'claude', homeChatId: 'home', chats: [], look: {}, tidy: {} }],
+            items: [],
+            suggestions: [suggestion('s1', 'one'), suggestion('s2', 'two'), suggestion('s3', 'three'), suggestion('s4', 'four')],
+            dismissed: [],
+            automations: [],
+         })
+      );
+      // The chat's queue: a message waits while the agent works, as the daemon does. VI: Hàng chờ của chat.
+      const sent = [];
+      let failNext = false;
+      bots = new Bots(
+         file,
+         {
+            openChat: () => {},
+            message: async (chatId, text) => {
+               if (failNext) throw new Error('chat closed');
+               await new Promise((resolve) => setImmediate(resolve));
+               sent.push([chatId, text]);
+            },
+            emit: () => {},
+         },
+         dir
+      );
+      const status = (id) => bots.store.suggestions.find((one) => one.id === id).status;
+      // Three clicks at once, the second one twice: three messages, in click order, to the Home Chat.
+      // VI: Ba lần bấm cùng lúc, lần hai bấm đúp: ba tin, đúng thứ tự bấm, vào Home Chat.
+      await Promise.all([bots.startSuggestion('s1'), bots.startSuggestion('s2'), bots.startSuggestion('s2'), bots.startSuggestion('s3')]);
+      assert.deepEqual(sent, [['home', 'one'], ['home', 'two'], ['home', 'three']]);
+      assert.deepEqual(['s1', 's2', 's3'].map(status), ['started', 'started', 'started']);
+      // Clicking again after it was sent does nothing. VI: Bấm lại sau khi đã gửi thì không làm gì.
+      await bots.startSuggestion('s1');
+      assert.equal(sent.length, 3);
+      // A failed send says so and the suggestion stays open, and can be sent again.
+      // VI: Gửi lỗi thì báo lỗi, gợi ý vẫn mở và gửi lại được.
+      failNext = true;
+      await assert.rejects(bots.startSuggestion('s4'), /still in the list/);
+      assert.equal(status('s4'), 'open');
+      failNext = false;
+      await bots.startSuggestion('s4');
+      assert.equal(status('s4'), 'started');
+      assert.deepEqual(sent.at(-1), ['home', 'four']);
+   } finally {
+      bots?.flush();
+      rmSync(dir, { recursive: true, force: true });
+   }
 });

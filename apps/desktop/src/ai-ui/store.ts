@@ -57,12 +57,11 @@ type State = WorkspaceSession & {
    listing: { sort: 'default' | 'recent' | 'name'; hideMain: boolean };
    chatView: ChatLook;
    host?: string;
-   // The bot shown, its open chat, the New bot dialog, and messages waiting in a chat's box.
-   // VI: Bot đang hiện, chat đang mở của nó, hộp thoại Bot mới, và tin nhắn chờ sẵn trong ô nhập của chat.
+   // The bot shown, its open chat, and the New bot dialog.
+   // VI: Bot đang hiện, chat đang mở của nó, và hộp thoại Bot mới.
    botId?: string;
    botChatId?: string;
    newBot?: NewBotState;
-   drafts: Record<string, string>;
    // What the pane last read about each worktree's pull request. VI: Những gì pane đọc gần nhất về pull request của mỗi worktree.
    pullRequests: Record<string, PullRequestView>;
 };
@@ -134,7 +133,6 @@ export const useApp = create<State>(() => ({
    usage: [],
    view: 'workspace',
    leftPanel: 'workspaces',
-   drafts: {},
    pullRequests: {},
    listing: readListing(),
    chatView: readChatView(),

@@ -2,12 +2,12 @@
 // sidebar greets its owner in its Home Chat with its folder written; an item set to Needs you shows in
 // the bot's Home column and in Activity, and the owner's answer reaches the bot; an automation made by
 // the bot runs from the Automations page and on its schedule; Look around fills Suggestions while every
-// command that writes is refused, and Start puts the suggestion in the Home Chat's box; Tidy memory
+// command that writes is refused, and Start sends the suggestion to the Home Chat; Tidy memory
 // writes a checked MEMORY.md that Undo puts back.
 // VI: Bot từ đầu tới cuối với Claude Code giả, vốn chạy CLI `flowie` thật: bot tạo từ sidebar chào chủ trong
 // VI: Home Chat và thư mục của nó được ghi; item đặt Needs you hiện ở cột Home của bot và trong Activity, câu trả
 // VI: lời của chủ tới được bot; automation do bot tạo chạy từ trang Automations và theo lịch; Look around điền
-// VI: Suggestions trong khi mọi lệnh ghi bị từ chối, và Start đặt gợi ý vào ô nhập của Home Chat; Tidy memory
+// VI: Suggestions trong khi mọi lệnh ghi bị từ chối, và Start gửi gợi ý vào Home Chat; Tidy memory
 // VI: ghi MEMORY.md đã kiểm, và Undo trả lại như cũ.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -269,7 +269,7 @@ test('an automation the bot made runs from the Automations page and on its sched
    );
 });
 
-test('Look around suggests while every command that writes is refused; Start fills the Home Chat box', async () => {
+test('Look around suggests while every command that writes is refused; Start sends it to the Home Chat', async () => {
    // Back from the Activity panel to the bots. VI: Từ panel Activity quay lại danh sách bot.
    await pane.getByRole('button', { name: 'Workspaces', exact: true }).click();
    await pane.locator('[data-bot-row="Nunu"]').click();
@@ -285,11 +285,16 @@ test('Look around suggests while every command that writes is refused; Start fil
       .getByRole('button', { name: 'Dismiss' })
       .click();
    await until('dismissed', async () => !(await homeColumn().locator('[data-suggestion="Update DTD-1553"]').count()));
+   // Half-typed words stay in the box; Start sends the suggestion as the owner's message and it leaves the list.
+   // VI: Chữ gõ dở còn nguyên trong ô; Start gửi gợi ý như tin của chủ và nó rời khỏi danh sách.
+   await input().fill('half-typed words');
    await homeColumn()
       .locator('[data-suggestion="Review PR #12"]')
       .getByRole('button', { name: 'Start' })
       .click();
-   await until('the draft', async () => (await input().inputValue()) === 'Review PR #12 with me');
+   await shownChat().getByText('Review PR #12 with me').first().waitFor();
+   await until('started', async () => !(await homeColumn().locator('[data-suggestion="Review PR #12"]').count()));
+   assert.equal(await input().inputValue(), 'half-typed words');
 });
 
 test('Tidy memory writes a checked MEMORY.md and a topic file, and Undo puts it back', async () => {
