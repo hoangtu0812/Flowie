@@ -30,8 +30,9 @@ import { createServer, type Socket } from 'node:net';
 import { hostname } from 'node:os';
 import { basename, delimiter, join } from 'node:path';
 import { spawn } from 'node:child_process';
-import { app, Notification, safeStorage } from 'electron';
+import { app, nativeImage, Notification, safeStorage } from 'electron';
 import { Notices, NOTICES, type NoticeSettings, type Place } from './ai/notices';
+import { Attachments } from './ai/attachments';
 import { Chats } from './ai/chat';
 import { Problem } from './ai/git';
 import { Orchestration } from './ai/orchestration';
@@ -47,6 +48,7 @@ import type {
    ResultItem,
 } from './mobile/protocol';
 import { mobileBots } from './mobile/bot-summary';
+import { PhoneImages, withoutPaths } from './mobile/images';
 import { MobileServer } from './mobile/server';
 import { Bots } from './ai/bots';
 import { isQuiet } from './ai/bot-types';
@@ -178,7 +180,7 @@ export function runDaemon(home: string) {
    let mobile: MobileServer | undefined;
    const event = (channel: string, ...values: unknown[]) => {
       everyone({ type: 'event', channel, values });
-      mobile?.event(channel, values);
+      mobile?.event(channel, values.map((value) => withoutPaths(value)));
       if (channel === 'ai:bots:changed') checkNeeds();
    };
 
@@ -619,6 +621,7 @@ export function runDaemon(home: string) {
       return found.sort((a, b) => b.at - a.at);
    };
    const homeView = (heldPictures?: unknown): HomeView => ({
+      images: true,
       host: hostname(),
       worktrees: overview(),
       needs: needs(),
@@ -799,6 +802,16 @@ export function runDaemon(home: string) {
       });
    });
 
+   // A phone's thumbnails: the system's own maker reads every format and turns a photo upright; Electron's
+   // resize is the fallback. VI: Ảnh thu nhỏ cho điện thoại: bộ tạo của hệ thống đọc được mọi định dạng và xoay ảnh đúng
+   // VI: chiều; cách thu nhỏ của Electron là dự phòng.
+   const images = new PhoneImages(new Attachments(join(home, 'ai-attachments')), (chatId) => !!chats.stateOf(chatId), async (path, bytes) => {
+      const small = await nativeImage.createThumbnailFromPath(path, { width: 480, height: 480 }).catch(() => undefined);
+      if (small && !small.isEmpty()) return small.toJPEG(75);
+      const whole = nativeImage.createFromBuffer(bytes);
+      return whole.isEmpty() ? undefined : whole.resize({ width: Math.min(480, whole.getSize().width) }).toJPEG(75);
+   });
+
    // A phone calls the app's chat and terminal methods, plus its own two.
    // VI: Điện thoại gọi các method chat và terminal của app, cộng hai method riêng.
    const startMobile = () => new MobileServer(home, {
@@ -813,8 +826,11 @@ export function runDaemon(home: string) {
             if (!worktreeId.startsWith('bot::') || !bots.folderOf(worktreeId)) {
                folders.set(worktreeId, worktreePath(worktreeId));
             }
-            return chats.open(chatId, worktreeId, agent);
+            return withoutPaths(chats.open(chatId, worktreeId, agent));
          }
+         if (method === 'chat.message') return chats.message(String(args[0]), String(args[1] ?? ''), images.take(args[0], args[2]));
+         if (method === 'chat.attach') return images.save(args[0], args[1], args[2], args[3], args[4]);
+         if (method === 'chat.attachment') return images.thumbnail(args[0], args[1]);
          return methods[method](...args);
       },
    }, {

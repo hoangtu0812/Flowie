@@ -23,7 +23,22 @@ export type Settings = {
    notify: { needs: boolean; done: boolean; failed: boolean };
 };
 
+// A message being written. An image is `sending` until the computer keeps it; `lost` marks one that failed
+// because the connection dropped. VI: Tin nhắn đang soạn. Ảnh ở trạng thái `sending` tới khi máy tính giữ nó; `lost` đánh
+// VI: dấu ảnh hỏng do rớt kết nối.
+export type DraftImage = {
+   id: string;
+   uri: string;
+   name: string;
+   state: 'sending' | 'ready' | 'failed';
+   ref?: string;
+   problem?: string;
+   lost?: boolean;
+};
+export type Draft = { text: string; images: DraftImage[] };
+
 type State = {
+   drafts: Record<string, Draft | undefined>;
    loaded: boolean;
    hosts: Pairing[];
    status: Record<string, LinkStatus>;
@@ -38,6 +53,7 @@ const OLD_KEY = 'flowie.pairing';
 const SETTINGS_KEY = 'flowie.settings';
 
 let state: State = {
+   drafts: {},
    loaded: false,
    hosts: [],
    status: {},
@@ -61,6 +77,15 @@ export function useStore<T>(pick: (now: State) => T) {
       () => pick(state)
    );
 }
+
+// The draft of one chat, kept while the app runs. VI: Bản nháp của một chat, được giữ khi app còn chạy.
+export const EMPTY_DRAFT: Draft = { text: '', images: [] };
+export const changeDraft = (hostId: string, chatId: string, change: (now: Draft) => Partial<Draft>) =>
+   set(({ drafts }) => {
+      const key = `${hostId}:${chatId}`;
+      const now = drafts[key] ?? EMPTY_DRAFT;
+      return { drafts: { ...drafts, [key]: { ...now, ...change(now) } } };
+   });
 
 // ---- Screens. VI: Màn hình.
 

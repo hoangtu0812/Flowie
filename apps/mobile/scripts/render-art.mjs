@@ -24,6 +24,7 @@ try {
       'ChevronRight',
       'ChevronDown',
       'Monitor',
+      'Paperclip',
       'Settings2',
       'Folder',
       'Bell',

@@ -7,7 +7,7 @@
 // VI: agent dưới dạng ảnh, file khác gửi bằng đường dẫn. Chỉ file trong thư mục đó mới được đọc lại, và kích thước
 // VI: bị giới hạn (ảnh phải vừa giới hạn 5 MB của model).
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, relative, resolve } from 'node:path';
 import type { ChatAttachment } from './types';
 
@@ -17,6 +17,17 @@ export const MOST_FILE_BYTES = 10 * 1024 * 1024;
 const IMAGE = /^image\/(png|jpeg|gif|webp)$/;
 
 export const isImage = (attachment: Pick<ChatAttachment, 'mime'>) => IMAGE.test(attachment.mime);
+
+// The image type the bytes themselves show, whatever the name or the stated type says.
+// VI: Loại ảnh mà chính nội dung file cho thấy, bất kể tên hay loại được khai báo.
+export function imageTypeOf(bytes: Buffer) {
+   const head = bytes.toString('latin1', 0, 12);
+   if (head.startsWith('\x89PNG\r\n\x1a\n')) return 'image/png';
+   if (head.startsWith('\xff\xd8\xff')) return 'image/jpeg';
+   if (/^GIF8[79]a/.test(head)) return 'image/gif';
+   if (/^RIFF[^]{4}WEBP/.test(head)) return 'image/webp';
+   return undefined;
+}
 
 export class Attachments {
    constructor(private readonly root: string) {}
@@ -54,6 +65,26 @@ export class Attachments {
             return [];
          }
       });
+   }
+
+   // The image a phone names by its reference: the file's own name, as `save` made it, in the folder of
+   // exactly that chat. The real path must be that very file, so `..`, a link to elsewhere and another
+   // chat's image are refused.
+   // VI: Ảnh mà điện thoại gọi bằng mã tham chiếu: chính tên file do `save` đặt, trong thư mục của đúng chat đó. Đường
+   // VI: dẫn thật phải là đúng file ấy, nên `..`, liên kết trỏ đi nơi khác và ảnh của chat khác đều bị từ chối.
+   image(chatId: string, ref: unknown): { file: ChatAttachment; bytes: Buffer } | undefined {
+      if (typeof ref !== 'string' || !/^[\da-f]{8}-[\p{L}\p{N}._ -]+$/u.test(ref) || !/^[\w-]+$/.test(chatId)) return undefined;
+      try {
+         const path = join(this.root, chatId, ref);
+         if (realpathSync.native(path) !== join(realpathSync.native(this.root), chatId, ref)) return undefined;
+         const { size } = statSync(path);
+         if (size > MOST_IMAGE_BYTES) return undefined;
+         const bytes = readFileSync(path);
+         const mime = imageTypeOf(bytes);
+         return mime && { file: { name: ref.slice(9), mime, path, size }, bytes };
+      } catch {
+         return undefined;
+      }
    }
 
    // An image as a data URL for the pane's thumbnails. VI: Ảnh dạng data URL cho ảnh thu nhỏ của pane.
