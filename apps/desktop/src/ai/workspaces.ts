@@ -55,6 +55,28 @@ export function splitFound(all: Worktree[], hiddenPaths: string[] = []): Worktre
    );
 }
 
+// The project a CLI command makes a worktree in: the worktree it ran in, then the one --parent names,
+// then the project attached to the bot (by its name or folder). A bot's home belongs to no project, so
+// it is the last two that lead a bot's command.
+// VI: Dự án mà lệnh CLI tạo worktree trong đó: worktree nơi lệnh chạy, rồi worktree --parent chỉ, rồi dự án
+// VI: gắn với bot (theo tên hoặc thư mục). Nhà của bot không thuộc dự án nào, nên với lệnh của bot là hai
+// VI: cái sau dẫn đường.
+export function originRepo(
+   known: Worktree[],
+   repos: Repo[],
+   { from, parent, project }: { from?: string; parent?: string; project?: string }
+): string | undefined {
+   for (const id of [from, parent]) {
+      const found = id ? known.find((one) => one.id === id) : undefined;
+      if (found) return found.repoId;
+   }
+   const name = project?.trim().toLowerCase();
+   if (!name) return undefined;
+   return repos.find(
+      ({ displayName, path }) => displayName.toLowerCase() === name || samePath(path, name)
+   )?.id;
+}
+
 export class Workspaces {
    constructor(private readonly store: Store) {}
 
@@ -174,6 +196,20 @@ export class Workspaces {
          .map(({ path }) => path);
       this.store.update(() => {
          repo.hiddenWorktreePaths = paths;
+      });
+   }
+
+   // A worker still works in a worktree the person chose to keep hidden: that one path is listed again.
+   // The other hidden worktrees stay hidden.
+   // VI: Một worker vẫn đang làm trong worktree mà người dùng chọn giữ ẩn: chỉ đường dẫn đó được liệt kê
+   // VI: lại. Các worktree ẩn khác vẫn ẩn.
+   reveal(worktreeId: string) {
+      const [repoId] = worktreeId.split('::');
+      const path = worktreeId.slice(repoId.length + 2);
+      const repo = this.repo(repoId);
+      if (!repo.hiddenWorktreePaths?.some((hidden) => samePath(hidden, path))) return;
+      this.store.update(() => {
+         repo.hiddenWorktreePaths = repo.hiddenWorktreePaths!.filter((hidden) => !samePath(hidden, path));
       });
    }
 

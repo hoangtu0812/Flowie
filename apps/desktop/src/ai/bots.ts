@@ -271,6 +271,13 @@ export class Bots {
       return bot ? this.homeOf(bot) : undefined;
    }
 
+   // The project attached to a "bot::<folder>" worktree id's bot, by the name the pane saved.
+   // VI: Dự án gắn với bot của worktree id "bot::<thư mục>", theo tên mà pane đã lưu.
+   projectOf(worktreeId: string) {
+      if (!worktreeId.startsWith(BOT_PREFIX)) return undefined;
+      return this.store.bots.find(({ folder }) => folder === worktreeId.slice(BOT_PREFIX.length))?.project;
+   }
+
    // Whether anything is scheduled, so the daemon stays. VI: Có gì đang hẹn giờ không, để daemon ở lại.
    scheduled() {
       return (

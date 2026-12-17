@@ -75,6 +75,9 @@ export interface OrchestrationHost {
    ask(method: string, args: unknown[]): Promise<unknown>;
    emit(channel: string, ...values: unknown[]): void;
    settings(): Settings['orchestration'];
+   // The project attached to the bot a "bot::<folder>" worktree id stands for, when there is one.
+   // VI: Dự án gắn với bot mà worktree id "bot::<thư mục>" đại diện, nếu có.
+   projectOf?(worktreeId: string): string | undefined;
 }
 
 const text = (value: unknown, most = 20_000) =>
@@ -123,6 +126,18 @@ export class Orchestration {
       if (worker) return `worker ${worker.name}`;
       const agent = caller.chatId ? this.host.chatAgent(caller.chatId) : undefined;
       return agent ? NAMES[agent] : caller.ptyId ? 'a terminal agent' : 'the Flowie CLI';
+   }
+
+   // --parent <id>, "current" (the worktree the command ran in, the default) or "none".
+   // VI: --parent <id>, "current" (worktree nơi lệnh chạy, mặc định) hoặc "none".
+   private parentOf(options: Record<string, unknown>, caller: Caller) {
+      if (options.parent === 'none') return undefined;
+      const given = text(options.parent);
+      return given && given !== 'current' ? given : caller.worktreeId;
+   }
+
+   private projectOf(caller: Caller) {
+      return caller.worktreeId ? this.host.projectOf?.(caller.worktreeId) : undefined;
    }
 
    private find(selector: string) {
@@ -192,14 +207,18 @@ export class Orchestration {
    }
 
    private async createWorktree(options: Record<string, unknown>, caller: Caller) {
-      const parent =
-         options.parent === 'none'
-            ? undefined
-            : text(options.parent) && options.parent !== 'current'
-              ? text(options.parent)
-              : caller.worktreeId;
+      const parent = this.parentOf(options, caller);
+      // `from` is where the command ran (a bot's home belongs to no project), `parent` what --parent
+      // named, `project` the one attached to the bot; the app takes the first that leads to a project.
+      // VI: `from` là nơi lệnh chạy (nhà của bot không thuộc dự án nào), `parent` là điều --parent chỉ,
+      // VI: `project` là dự án gắn với bot; app lấy cái đầu tiên dẫn tới một dự án.
       const place = (await this.host.ask('worktree.create', [
-         { from: caller.worktreeId ?? parent, name: text(options.name, 120), parent },
+         {
+            from: caller.worktreeId,
+            name: text(options.name, 120),
+            parent,
+            project: this.projectOf(caller),
+         },
       ])) as Place;
       const agent = text(options.agent) as AgentId;
       const prompt = text(options.prompt);
@@ -232,7 +251,12 @@ export class Orchestration {
       const place = (
          where === 'new-child'
             ? await this.host.ask('worktree.create', [
-                 { from: caller.worktreeId, name, parent: caller.worktreeId },
+                 {
+                    from: caller.worktreeId,
+                    name,
+                    parent: this.parentOf(options, caller),
+                    project: this.projectOf(caller),
+                 },
               ])
             : await this.host.ask('worktree.show', [
                  where === 'current' ? caller.worktreeId : where,

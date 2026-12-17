@@ -31,7 +31,6 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import type { AgentState, ChatRecord, ChatState, ChatStatus, Tab } from '../../ai/types';
 import { api } from '../api';
 import {
-   activateTab,
    AGENT_NAMES,
    CHAT_SIZE,
    CHAT_WIDTHS,
@@ -39,9 +38,9 @@ import {
    newTab,
    nameChatTab,
    openChat,
-   selectWorktree,
    setChatView,
    showProblem,
+   showWorkerChat,
    useApp,
    useChats,
    useSay,
@@ -670,9 +669,7 @@ function OrchestrationCard({ record }: { record: Extract<ChatRecord, { kind: 'or
       const tab = Object.values(useApp.getState().tabsByWorktree)
          .flat()
          .find(({ chatId }) => chatId === record.chatId);
-      if (!tab) return;
-      selectWorktree(tab.worktreeId);
-      activateTab(tab.worktreeId, tab.groupId, tab.id);
+      if (tab) void showWorkerChat({ ...tab, chatId: record.chatId, agent: tab.launchAgent ?? record.agent });
    };
    return (
       <div
@@ -716,8 +713,7 @@ function useWorker(chatId: string) {
 }
 
 const openTab = (tab: Tab) => {
-   selectWorktree(tab.worktreeId);
-   activateTab(tab.worktreeId, tab.groupId, tab.id);
+   if (tab.chatId) void showWorkerChat({ ...tab, chatId: tab.chatId, agent: tab.launchAgent ?? 'claude' });
 };
 
 // What a started worker is doing now, live, under its card. VI: Worker đã mở đang làm gì, trực tiếp, dưới thẻ của nó.
