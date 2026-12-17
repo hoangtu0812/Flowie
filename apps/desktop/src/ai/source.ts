@@ -4,7 +4,7 @@
 // VI: Quản lý mã nguồn và file của một worktree, như cột phải của Orca dùng: thay đổi chia thành đã stage
 // VI: và chưa, diff của chúng, stage, huỷ thay đổi, commit, push, các commit trên nhánh, và file của
 // VI: worktree.
-import { readFile, rm, stat } from 'node:fs/promises';
+import { readdir, readFile, rm, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { git, Problem } from './git';
 import type { Change, SourceStatus } from './types';
@@ -177,7 +177,18 @@ export async function push(root: string) {
    else await git(root, 'push', '-u', 'origin', 'HEAD');
 }
 
+// The folder's files for `@` mentions, relative with `/`: git's tracked and untracked-but-not-ignored files,
+// or, in a folder outside git such as a bot's home, every file under it without the dot folders.
+// VI: Các file của thư mục cho `@` nhắc file, đường dẫn tương đối dùng `/`: file git theo dõi và file mới không bị
+// VI: ignore, hoặc, ở thư mục ngoài git như nhà của bot, mọi file bên trong trừ các thư mục bắt đầu bằng dấu chấm.
 export async function listFiles(root: string) {
-   const listed = await git(root, 'ls-files', '-co', '--exclude-standard', '-z');
+   const listed = await git(root, 'ls-files', '-co', '--exclude-standard', '-z').catch(async () => {
+      const entries = await readdir(root, { recursive: true, withFileTypes: true });
+      return entries
+         .filter((entry) => entry.isFile())
+         .map((entry) => relative(root, join(entry.parentPath, entry.name)).replaceAll('\\', '/'))
+         .filter((file) => !file.split('/').some((part) => part.startsWith('.')))
+         .join('\0');
+   });
    return listed.split('\0').filter(Boolean).slice(0, 50_000);
 }
