@@ -11,10 +11,11 @@
 // token), no daemon-key, no environment. Log text also has any long token-like run replaced.
 // VI: Không gì ở đây được lên artifact công khai ngoài dữ liệu giả của chính test: không daemon.json (chứa token
 // VI: của CLI), không daemon-key, không biến môi trường. Trong log, mọi chuỗi dài giống token cũng bị thay.
-import { afterEach } from 'node:test';
+import { after, afterEach } from 'node:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { killTree, stopDaemon } from './stop-daemon.mjs';
 
 const OUT = process.env.FLOWIE_TEST_EVIDENCE;
 // How long to give a window to produce its screenshot: a window that hangs must not hang the hook.
@@ -42,7 +43,8 @@ if (_electron) {
    const tmp = mkdtempSync(join(tmpdir(), 'flowie-evidence-'));
    const original = _electron.launch.bind(_electron);
    _electron.launch = async (options = {}) => {
-      const mine = { console: [], main: [], daemonLog: join(tmp, `daemon-${launched.length}.log`) };
+      const profile = options.args?.find((arg) => arg.startsWith('--user-data-dir='))?.slice('--user-data-dir='.length);
+      const mine = { profile, console: [], main: [], daemonLog: join(tmp, `daemon-${launched.length}.log`) };
       // The daemon's stdout and stderr go to this file instead of nowhere. VI: stdout và stderr của daemon vào file này thay vì bị bỏ.
       const app = await original({ ...options, env: { ...(options.env ?? process.env), FLOWIE_DAEMON_LOG: mine.daemonLog } });
       mine.app = app;
@@ -90,6 +92,18 @@ if (_electron) {
             // No daemon was started by this app. VI: App này chưa mở daemon.
          }
          writeFileSync(join(where, `app${index}-daemon.log`), daemon);
+      }
+   });
+
+   // Whatever a test file leaves running is ended when the file's tests are done, with the daemon of each profile: on
+   // Windows one such process keeps the file from ever ending, and the run then waits for the test timeout.
+   // VI: Thứ gì file test còn để chạy thì bị dừng khi test của file xong, cùng daemon của từng profile: trên Windows
+   // VI: một tiến trình như vậy làm file không bao giờ kết thúc, và lượt chạy phải chờ hết giờ của test.
+   after(() => {
+      for (const mine of launched) {
+         const running = mine.app?.process();
+         if (running && running.exitCode === null) killTree(running.pid);
+         if (mine.profile) stopDaemon(mine.profile);
       }
    });
 

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
-import { stopDaemon } from './stop-daemon.mjs';
+import { killTree, stopDaemon } from './stop-daemon.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 
@@ -44,12 +44,12 @@ test('a signed-in session survives quitting the app', async () => {
          const running = app.process();
          await app.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 1));
          await Promise.race([app.close(), new Promise((resolve) => setTimeout(resolve, 15_000))]);
-         if (running.exitCode === null) running.kill('SIGKILL');
+         if (running.exitCode === null) killTree(running.pid);
       }
       assert.deepEqual(cookies, [undefined, 'flowie_refresh=token']);
    } finally {
       stopDaemon(profile);
       server.close();
-      await rm(profile, { recursive: true, force: true });
+      await rm(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
    }
 });

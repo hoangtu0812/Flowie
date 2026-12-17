@@ -34,7 +34,7 @@ after(() => rm(dir, { recursive: true, force: true }));
 
 function runner(extra, ...names) {
    const summary = join(dir, 'summary.md');
-   const env = { ...process.env, FLOWIE_TEST_EVIDENCE: join(dir, 'evidence'), GITHUB_STEP_SUMMARY: summary, ...extra };
+   const env = { ...process.env, FLOWIE_TEST_EVIDENCE: join(dir, 'evidence'), GITHUB_STEP_SUMMARY: summary, FLOWIE_TEST_RERUN: '1', ...extra };
    // A runner started inside a test must not think it is one of that run's test files. VI: Bộ chạy mở trong test không được tưởng mình là file test của lượt đó.
    delete env.NODE_TEST_CONTEXT;
    const done = spawnSync(process.execPath, [RUNNER, ...names.map((name) => join(dir, `${name}.test.mjs`))], { env, encoding: 'utf8' });
