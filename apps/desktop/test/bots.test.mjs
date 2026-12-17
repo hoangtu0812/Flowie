@@ -222,16 +222,38 @@ test('a bot made from the sidebar greets its owner in its Home Chat, with its fo
 test('an item the bot sets to Needs you shows in its Home column and Activity, and the answer reaches it', async () => {
    await send('track the deploy');
    await shownChat().getByText('Tracked as #1.').waitFor();
+   // One line with a count on the Home tab; the row opens its question below it (DTD-1776).
+   // VI: Một dòng, kèm số trên tab Home; bấm dòng thì bung câu hỏi bên dưới (DTD-1776).
    const card = homeColumn().locator('[data-needs-you="1"]');
+   await homeColumn().locator('[data-home-badge]').getByText('1', { exact: true }).waitFor();
+   await homeColumn().getByText('1 needs you').waitFor();
+   assert.equal(await card.getByText('Deploy now?').count(), 0);
+   await card.locator('button[aria-expanded]').click();
    await card.getByText('Deploy now?').waitFor();
+   // A half-written answer survives a look at the Chats tab, reached with the arrow keys.
+   // VI: Câu trả lời viết dở còn nguyên sau khi xem tab Chats, chuyển bằng phím mũi tên.
+   await card.getByPlaceholder('Answer…').fill('after lunch');
+   const homeTab = homeColumn().getByRole('tab', { name: /^Home/ });
+   const chatsTab = homeColumn().getByRole('tab', { name: 'Chats' });
+   await homeTab.focus();
+   await pane.keyboard.press('ArrowRight');
+   assert.equal(await chatsTab.getAttribute('aria-selected'), 'true');
+   assert.equal(await chatsTab.evaluate((tab) => tab === document.activeElement), true);
+   await homeColumn().getByRole('tabpanel', { name: 'Chats' }).locator('[data-home-chat="Home"]').waitFor();
+   await pane.keyboard.press('ArrowLeft');
+   assert.equal(await homeTab.getAttribute('aria-selected'), 'true');
+   assert.equal(await card.getByPlaceholder('Answer…').inputValue(), 'after lunch');
    await pane.locator('[data-bot-row="Nunu"]').getByText(/1 needs you/).waitFor();
    await pane.getByRole('button', { name: /^Activity/ }).click();
    await pane.getByText('Nunu · Waiting for your answer').waitFor();
    await pane.getByText('Nunu · Waiting for your answer').click();
    await pane.locator('[data-bot="Nunu"]').waitFor();
+   // The opened answer stays open across the Activity panel. VI: Phần trả lời đã bung vẫn mở sau khi qua Activity.
+   await homeColumn().locator('[data-needs-you="1"] button[aria-expanded="true"]').waitFor();
    await homeColumn().locator('[data-needs-you="1"]').getByRole('button', { name: 'Yes' }).click();
    await shownChat().getByText('Thanks, got "Yes".').waitFor();
-   await homeColumn().locator('[data-item="1"]').getByText('In progress').waitFor();
+   await homeColumn().locator('[data-item="1"][data-status="working"]').waitFor();
+   await homeColumn().locator('[data-home-badge]').waitFor({ state: 'detached' });
 });
 
 test('each item in the Home column opens its detail, and a waiting item says what it waits for in another colour than Needs you', async () => {
@@ -250,10 +272,26 @@ test('each item in the Home column opens its detail, and a waiting item says wha
    await detail.getByText('Opened', { exact: false }).waitFor();
    await pane.keyboard.press('Escape');
    await detail.waitFor({ state: 'detached' });
-   // Items of every other status open too, and a Needs you card opens by its title. VI: Việc ở trạng thái khác cũng mở được.
+   // Items of every other status open too. VI: Việc ở trạng thái khác cũng mở được.
    await homeColumn().locator('[data-item="1"]').click();
    await pane.locator('[data-item-detail="1"]').getByRole('button', { name: 'Close' }).click();
    await pane.locator('[data-item-detail="1"]').waitFor({ state: 'detached' });
+   // A finished item moves to Closed with a green check and still opens; Filter hides Closed (DTD-1776).
+   // VI: Việc xong chuyển sang Đã đóng với dấu tick xanh và vẫn mở được; Lọc ẩn nhóm Đã đóng (DTD-1776).
+   await send('finish the build');
+   await shownChat().getByText('Build finished.').waitFor();
+   const closed = homeColumn().locator('[data-item="2"][data-item-closed]');
+   await closed.locator('svg.text-agent-done').waitFor();
+   await closed.click();
+   await pane.locator('[data-item-detail="2"]').getByText('Shipped.').first().waitFor();
+   await pane.keyboard.press('Escape');
+   await pane.locator('[data-item-detail="2"]').waitFor({ state: 'detached' });
+   await homeColumn().getByRole('button', { name: 'Filter' }).click();
+   await pane.getByLabel('Show closed').uncheck();
+   await closed.waitFor({ state: 'detached' });
+   await pane.getByLabel('Show closed').check();
+   await closed.waitFor();
+   await pane.keyboard.press('Escape');
 });
 
 test('an automation the bot made runs from the Automations page and on its schedule', async () => {
@@ -266,6 +304,11 @@ test('an automation the bot made runs from the Automations page and on its sched
    await row.getByRole('button', { name: 'Run now' }).click();
    await pane.locator('[data-bot-chat="Morning report"]').waitFor();
    await shownChat().getByText('Report written.').waitFor();
+   // The Home column's Chats tab goes back to the Home Chat. VI: Tab Chats của cột Home quay về Home Chat.
+   await homeColumn().getByRole('tab', { name: 'Chats' }).click();
+   await homeColumn().locator('[data-home-chat="Home"]').click();
+   await shownChat().getByText('Hi! What should I start on?').waitFor();
+   await homeColumn().getByRole('tab', { name: /^Home/ }).click();
    // A one-time automation runs by itself on the bots' clock. VI: Automation một lần tự chạy theo đồng hồ của bot.
    const bots = await daemonCall('bots.list');
    await daemonCall('automations.create', bots[0].id, {
@@ -292,21 +335,41 @@ test('Look around suggests while every command that writes is refused; Start sen
    assert.match(log, /look allow deny Looking around can only read\. Suggest this as a next step instead\. deny/);
    // The run ignored the person's allow rules. VI: Lượt chạy bỏ qua quy tắc allow của người dùng.
    assert.match(log, /"--setting-sources(=|",")"/);
-   await homeColumn()
-      .locator('[data-suggestion="Update DTD-1553"]')
-      .getByRole('button', { name: 'Dismiss' })
-      .click();
+   // From the keyboard each button names its suggestion and is described by its why, which shows under the row.
+   // VI: Từ bàn phím, mỗi nút nêu tên gợi ý của nó và được mô tả bằng lý do, lý do hiện dưới dòng.
+   const review = homeColumn().locator('[data-suggestion="Review PR #12"]');
+   const update = homeColumn().locator('[data-suggestion="Update DTD-1553"]');
+   // Listed in the order Look around suggested them. VI: Liệt kê theo thứ tự Look around gợi ý.
+   assert.equal(await homeColumn().locator('[data-suggestion]').first().getAttribute('data-suggestion'), 'Review PR #12');
+   await review.getByRole('button', { name: /^Dismiss/ }).focus();
+   await pane.keyboard.press('Tab');
+   const next = update.getByRole('button', { name: 'Start: Update DTD-1553' });
+   assert.equal(await next.evaluate((button) => button === document.activeElement), true);
+   assert.equal(await next.evaluate((button) => document.getElementById(button.getAttribute('aria-describedby')).textContent), 'Its status is old.');
+   await update.locator('[data-suggestion-why]').getByText('Its status is old.').waitFor();
+   assert.equal(await review.locator('[data-suggestion-why]').isVisible(), false);
+   await update.getByRole('button', { name: 'Dismiss: Update DTD-1553' }).click();
    await until('dismissed', async () => !(await homeColumn().locator('[data-suggestion="Update DTD-1553"]').count()));
    // Half-typed words stay in the box; Start sends the suggestion as the owner's message and it leaves the list.
    // VI: Chữ gõ dở còn nguyên trong ô; Start gửi gợi ý như tin của chủ và nó rời khỏi danh sách.
+   // Start shows and works from the keyboard: focus lights the row's actions (DTD-1776).
+   // VI: Start hiện và dùng được bằng bàn phím: focus làm hiện cụm thao tác của dòng (DTD-1776).
+   // A terminal opened from a command block covers the chat; Start brings the Home Chat back.
+   // VI: Terminal mở từ khối lệnh che mất chat; Start đưa Home Chat trở lại.
+   await send('show the commands');
+   await shownChat().getByText('Done.', { exact: true }).waitFor();
    await input().fill('half-typed words');
-   await homeColumn()
-      .locator('[data-suggestion="Review PR #12"]')
-      .getByRole('button', { name: 'Start' })
-      .click();
+   await shownChat().locator('[data-code-block]', { hasText: 'echo one-liner' }).locator('[data-run-command]').click();
+   await pane.locator('[data-bot="Nunu"] [data-tab-kind="terminal"]').waitFor();
+   await until('the chat hidden', async () => !(await pane.locator('[data-chat]:visible').count()));
+   const start =homeColumn().locator('[data-suggestion="Review PR #12"]').getByRole('button', { name: 'Start' });
+   await start.focus();
+   assert.equal(await start.evaluate((button) => getComputedStyle(button.parentElement).opacity), '1');
+   await pane.keyboard.press('Enter');
    await shownChat().getByText('Review PR #12 with me').first().waitFor();
    await until('started', async () => !(await homeColumn().locator('[data-suggestion="Review PR #12"]').count()));
    assert.equal(await input().inputValue(), 'half-typed words');
+   await pane.locator('[data-bot="Nunu"]').getByRole('button', { name: 'Close terminal' }).click();
 });
 
 test('a bot with no project gets a clear error; with one, its worktree and worker land there and list under its chat', async () => {
@@ -374,6 +437,29 @@ test('Bots folds and opens from the keyboard, keeps its name, and a search shows
    await pane.keyboard.press('Space');
    await pane.locator('[data-bot-row="Nunu"]').waitFor();
    assert.equal(await fold.getAttribute('aria-expanded'), 'true');
+});
+
+test("a half-written answer stays with its bot, not on another bot's item with the same number", async () => {
+   // Nunu's #1 asks again, and its owner starts an answer. VI: Việc #1 của Nunu hỏi lại, và chủ bắt đầu trả lời.
+   await pane.locator('[data-bot-row="Nunu"]').click();
+   await send('track the deploy');
+   await shownChat().getByText('Tracked as #1.').nth(1).waitFor();
+   await homeColumn().locator('[data-needs-you="1"] button[aria-expanded]').click();
+   await homeColumn().locator('[data-needs-you="1"]').getByPlaceholder('Answer…').fill('only for Nunu');
+   // Mimi, a second bot, gets its own #1. VI: Mimi, bot thứ hai, có việc #1 riêng.
+   await pane.locator('[data-bots] button[aria-label="New bot or group"]').click();
+   await pane.getByRole('button', { name: 'New bot', exact: true }).press('Enter');
+   await pane.getByRole('button', { name: 'Start from scratch' }).press('Enter');
+   await pane.locator('[data-new-bot]').getByLabel('Name').fill('Mimi');
+   await pane.locator('[data-new-bot]').getByLabel('Name').press('Control+Enter');
+   await pane.locator('[data-bot="Mimi"]').waitFor();
+   await shownChat().getByText('Hi! What should I start on?').waitFor();
+   await send('track the deploy');
+   await shownChat().getByText('Tracked as #1.').waitFor();
+   await homeColumn().locator('[data-needs-you="1"] button[aria-expanded]').click();
+   assert.equal(await homeColumn().locator('[data-needs-you="1"]').getByPlaceholder('Answer…').inputValue(), '');
+   await pane.locator('[data-bot-row="Nunu"]').click();
+   await pane.locator('[data-bot="Nunu"]').waitFor();
 });
 
 test('Tidy memory writes a checked MEMORY.md and a topic file, and Undo puts it back', async () => {
