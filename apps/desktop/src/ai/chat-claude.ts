@@ -218,6 +218,9 @@ export class ClaudeEngine implements Engine {
                   options.signal.addEventListener('abort', () => {
                      if (!this.pending.delete(id)) return;
                      room.settle(id, 'cancelled');
+                     // Claude Code withdrew the request and goes on without it, so the chat no longer waits.
+                     // VI: Claude Code rút lại yêu cầu và làm tiếp không cần nó, nên chat không còn chờ nữa.
+                     if (this.query && !this.pending.size && room.state.status === 'waiting') room.status('working');
                      resolve({ behavior: 'deny', message: 'Cancelled.' });
                   });
                }),

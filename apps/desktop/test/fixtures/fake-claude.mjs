@@ -368,6 +368,14 @@ async function turn(prompt) {
       const found = JSON.parse(flowie('worktree', 'list', '--json')).find(({ name }) => name === 'found-wt');
       flowie('worker', 'start', '--agent', 'claude', '--name', 'found-part', '--task', 'Build in found', '--worktree', found.id, '--json');
       await say('Found worker started.');
+   } else if (/^start a held worker/.test(prompt)) {
+      const child = /in a child/.test(prompt);
+      flowie('worker', 'start', '--agent', 'claude', '--name', child ? 'held-child' : 'held-part', '--worktree', child ? 'new-child' : 'current', '--task', 'hold for approval', '--json');
+      await say('Held worker started.');
+   } else if (/You are a dispatched worker[\s\S]*hold for approval/.test(prompt)) {
+      // A worker that stops at a permission request and waits. VI: Worker dừng ở một lần xin quyền và chờ.
+      const answer = await useTool('Write', { file_path: 'held.md', content: 'held' });
+      await say(answer.behavior === 'allow' ? 'Held write done.' : 'Held write refused.');
    } else if (/You are a dispatched worker/.test(prompt)) {
       const out = flowie('worker', 'done', '--summary', 'API part done on its branch.');
       await say(`Worker finished. ${out.trim()}`);

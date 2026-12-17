@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { Problem } from './git';
 import { ORCHESTRATION_GUIDE, workerPreamble } from './orchestration-guide';
-import type { AgentId, ChatRecord, Settings } from './types';
+import type { AgentId, ChatPermissionMode, ChatRecord, Settings } from './types';
 
 const AGENTS = new Set<AgentId>(['claude', 'codex', 'antigravity']);
 const NAMES: Record<AgentId, string> = {
@@ -23,6 +23,7 @@ const NAMES: Record<AgentId, string> = {
    codex: 'Codex',
    antigravity: 'Antigravity',
 };
+const MODES = new Set<ChatPermissionMode>(['default', 'acceptEdits', 'plan', 'bypassPermissions']);
 // How long `flowie check --wait` waits for mail. VI: `flowie check --wait` chờ thư bao lâu.
 const WAIT = 10 * 60_000;
 
@@ -63,12 +64,14 @@ type Place = { id: string; name: string; path: string; branch?: string; parentWo
 
 // What orchestration needs from the daemon around it. VI: Những gì điều phối cần từ daemon chứa nó.
 export interface OrchestrationHost {
-   openChat(chatId: string, worktreeId: string, agent: AgentId, folder: string): void;
+   openChat(chatId: string, worktreeId: string, agent: AgentId, folder: string, permissionMode?: ChatPermissionMode): void;
    message(chatId: string, text: string): Promise<void>;
    notify(chatId: string, card: ChatRecord, text: string): Promise<void>;
    note(chatId: string, card: ChatRecord): void;
    closeChat(chatId: string): void;
    chatAgent(chatId: string): AgentId | undefined;
+   // The permission mode a chat runs with now (for a bot's chat, the bot's). VI: Chế độ quyền chat đang chạy (chat của bot thì là của bot).
+   chatPermission?(chatId: string): ChatPermissionMode | undefined;
    typeInto(ptyId: string, text: string): void;
    // Asks the app, which owns the worktrees; fails when the app is closed.
    // VI: Hỏi app, nơi quản lý worktree; lỗi khi app đang đóng.
@@ -186,6 +189,8 @@ export class Orchestration {
             );
          case 'worker.done':
             return this.workerDone(options, caller);
+         case 'worker.stop':
+            return this.stopWorker(options);
          case 'send':
             return this.send(options, caller);
          case 'check':
@@ -264,6 +269,7 @@ export class Orchestration {
       ) as Place;
       const id = `w-${randomUUID().slice(0, 8)}`;
       const chatId = randomUUID();
+      const permissionMode = this.permissionOf(options, caller);
       const coordinatorName = this.nameOf(caller);
       const worker: Worker = {
          id,
@@ -281,7 +287,7 @@ export class Orchestration {
       };
       this.saved.workers.push(worker);
       this.save();
-      this.host.openChat(chatId, place.id, agent, place.path);
+      this.host.openChat(chatId, place.id, agent, place.path, permissionMode);
       this.host.emit('ai:orch:open', { worktreeId: place.id, chatId, agent, worker: worker.name });
       if (caller.chatId) {
          this.host.note(caller.chatId, {
@@ -339,13 +345,60 @@ export class Orchestration {
       return { worker: worker.id, status: worker.status };
    }
 
+   // A worker runs with --permission, else with its coordinator chat's mode, so a coordinator on Full
+   // access does not get workers that stop at every command. Plan is not passed on: a worker in plan mode
+   // would wait for someone to approve its plan before doing the task. A terminal coordinator has no mode
+   // Flowie knows, so its workers ask as a new chat does.
+   // VI: Worker chạy với --permission, nếu không thì với chế độ của chat điều phối, để coordinator đang Full access
+   // VI: không sinh ra worker dừng ở mọi lệnh. Plan không được truyền xuống: worker ở chế độ plan sẽ chờ người duyệt
+   // VI: kế hoạch trước khi làm việc. Coordinator trong terminal không có chế độ Flowie biết, nên worker của nó hỏi
+   // VI: quyền như một chat mới.
+   private permissionOf(options: Record<string, unknown>, caller: Caller) {
+      const given = text(options.permission);
+      if (given) {
+         if (!MODES.has(given as ChatPermissionMode)) {
+            throw new Problem(
+               'Quyền không hợp lệ: dùng default, acceptEdits, bypassPermissions hoặc plan.',
+               `Unknown permission ${given}: use default, acceptEdits, bypassPermissions or plan.`
+            );
+         }
+         return given as ChatPermissionMode;
+      }
+      const inherited = caller.chatId ? this.host.chatPermission?.(caller.chatId) : undefined;
+      return inherited && inherited !== 'plan' ? inherited : undefined;
+   }
+
    private closeWorker(worker: Worker) {
       this.timers.delete(worker.id);
-      if (worker.status !== 'settled') return;
-      worker.status = 'ended';
+      if (worker.status === 'settled') this.end(worker);
+   }
+
+   // Ends a worker now: its agent stops, its tab closes, and it is no longer listed as running. Mail
+   // opens it again on its saved session while its worktree is still there.
+   // VI: Kết thúc worker ngay: agent dừng, tab đóng, và không còn được liệt kê là đang chạy. Thư mở lại nó trên phiên
+   // VI: đã lưu khi worktree của nó vẫn còn.
+   private end(worker: Worker) {
+      clearTimeout(this.timers.get(worker.id));
+      this.timers.delete(worker.id);
+      if (worker.status !== 'destroyed') worker.status = 'ended';
+      worker.doneAt ??= Date.now();
       this.save();
       this.host.closeChat(worker.chatId);
       this.host.emit('ai:orch:close', { chatId: worker.chatId });
+   }
+
+   // `flowie worker stop <id|name>`: a coordinator cancels a worker whatever it is doing, also one
+   // waiting for an approval nobody will give.
+   // VI: `flowie worker stop <id|tên>`: coordinator huỷ một worker dù nó đang làm gì, kể cả worker đang chờ một lần
+   // VI: duyệt không ai trả lời.
+   private stopWorker(options: Record<string, unknown>) {
+      const selector = text(options.id);
+      const worker = selector ? this.find(selector) : undefined;
+      if (!worker) {
+         throw new Problem('Không có worker này.', `There is no worker ${selector || '(give its id)'}.`);
+      }
+      this.end(worker);
+      return { worker: worker.id, status: worker.status };
    }
 
    private async send(options: Record<string, unknown>, caller: Caller) {
@@ -463,6 +516,18 @@ export class Orchestration {
          };
          set.add(done);
       });
+   }
+
+   // A worktree about to be removed has its chats closed first, so its working workers end there,
+   // whether or not the removal then succeeds.
+   // VI: Worktree sắp bị xoá thì chat của nó đóng trước, nên worker đang làm trong đó kết thúc tại đây, dù việc xoá
+   // VI: sau đó thành công hay không.
+   endWorktree(worktreeId: string) {
+      for (const worker of this.saved.workers) {
+         if (worker.worktreeId === worktreeId && (worker.status === 'running' || worker.status === 'settled')) {
+            this.end(worker);
+         }
+      }
    }
 
    // A worktree removed takes its workers to destroyed. VI: Worktree bị xoá thì worker của nó thành destroyed.

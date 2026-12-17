@@ -33,11 +33,17 @@ in your own worktree stay with you.
 - Pick a fresh \`--request-id\` for each start. If a start fails, do not retry with a new id: rerun
   with the same id or tell the user.
 - Add \`--keep-open\` when the user wants to keep working in the worker's chat afterwards.
+- A worker runs with your chat's permission mode (Full access gives Full access). Pass
+  \`--permission default|acceptEdits|bypassPermissions|plan\` to choose another.
 
 ## Talk to workers
 
     flowie send --to <worker-id> --type question|status|handoff "<message>"
     flowie inbox
+    flowie worker stop <worker-id>
+
+\`worker stop\` cancels a worker at once, also one waiting for an approval; a message sent to it later
+starts it again.
 
 ## When Flowie wakes you
 

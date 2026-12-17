@@ -39,7 +39,7 @@ import { Orchestration } from './ai/orchestration';
 import { Ptys } from './ai/pty';
 import { claudeTranscript } from './ai/adopt';
 import { resumeCommand, TerminalAgents, withHooks, writeHookFiles } from './ai/terminal-agents';
-import type { AgentId, Settings, Tab } from './ai/types';
+import type { AgentId, ChatPermissionMode, Settings, Tab } from './ai/types';
 import type {
    HomeView,
    NeedItem,
@@ -266,9 +266,10 @@ export function runDaemon(home: string) {
          write(app, { type: 'ask', id, method, args });
       });
    };
-   const openChat = (chatId: string, worktreeId: string, agent: AgentId, folder: string) => {
+   const openChat = (chatId: string, worktreeId: string, agent: AgentId, folder: string, permissionMode?: ChatPermissionMode) => {
       folders.set(worktreeId, folder);
       chats.open(chatId, worktreeId, agent);
+      if (permissionMode) void chats.configure(chatId, { permissionMode });
    };
    // Who waits for a chat's turn to end, and whether the chat was busy since. VI: Ai chờ lượt của chat kết thúc, và chat đã bận chưa.
    const busySince = new Set<string>();
@@ -349,6 +350,7 @@ export function runDaemon(home: string) {
       note: (chatId, card) => chats.note(chatId, card),
       closeChat: (chatId) => chats.close(chatId),
       chatAgent: (chatId) => chats.agentOf(chatId),
+      chatPermission: (chatId) => chats.stateOf(chatId)?.permissionMode,
       typeInto: (ptyId, text) => ptys.write(ptyId, text),
       ask,
       emit: event,
@@ -405,6 +407,7 @@ export function runDaemon(home: string) {
          ),
       'pty.killWorktree': async (worktreeId) => {
          for (const { id } of ptys.running(worktreeId)) agents.forget(id);
+         orchestration.endWorktree(String(worktreeId));
          chats.closeWorktree(worktreeId);
          await ptys.killWorktree(worktreeId);
          // Agents need a moment to let go of the folder. VI: Agent cần một chút để buông thư mục.

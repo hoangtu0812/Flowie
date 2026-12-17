@@ -13,8 +13,9 @@ import { join } from 'node:path';
 
 const USAGE = `flowie — Flowie orchestration
 
-  flowie worker start --agent <claude|codex|antigravity> --task "<task>" [--worktree new-child|current|<id>] [--name <name>] [--keep-open] [--request-id <id>]
+  flowie worker start --agent <claude|codex|antigravity> --task "<task>" [--worktree new-child|current|<id>] [--name <name>] [--permission default|acceptEdits|bypassPermissions|plan] [--keep-open] [--request-id <id>]
   flowie worker done --summary "<what you did>"
+  flowie worker stop <worker-id|name>
   flowie worker list [--all]
   flowie send --to <worker-id|coordinator> [--type question|status|handoff] "<message>"
   flowie check [--wait]
@@ -75,7 +76,9 @@ export function commandOf(words: string[], options: Record<string, string | bool
          .filter(([key]) => key !== 'json')
          .map(([key, value]) => [camel(key), value])
    );
-   if (first === 'worker' && second) return { command: `worker.${second}`, options: given };
+   if (first === 'worker' && second) {
+      return { command: `worker.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
+   }
    if (first === 'worktree' && second) {
       return {
          command: `worktree.${second}`,

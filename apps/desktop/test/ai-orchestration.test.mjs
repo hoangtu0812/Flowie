@@ -244,6 +244,38 @@ test('the flowie CLI lists the worktrees with their parent and prints the guide'
    assert.throws(() => cli('worker', 'done', '--summary', 'x'), /Only a dispatched worker/);
 });
 
+test('a worker waiting for approval opens from "1 running", and worker stop ends it', async () => {
+   await pane.locator('[data-current]', { hasText: 'Lead-the-work' }).first().click();
+   await send('start a held worker');
+   // The worker shares this worktree, so its tab comes up; the coordinator's tab is picked again.
+   // VI: Worker dùng chung worktree này nên tab của nó hiện lên; chọn lại tab của coordinator.
+   await pane.locator('[data-chat]:visible [data-approval]').waitFor();
+   await pane.locator('[data-tab-kind=agent-session]', { hasText: 'Lead the work' }).click();
+   await coordinator().getByText('Held worker started.').waitFor();
+   await pane.locator('[data-chat]:visible [data-approval]').waitFor({ state: 'detached' });
+   const running = coordinator().locator('[data-running-workers]');
+   await running.getByRole('button', { name: '1 running' }).click();
+   await running.getByRole('button', { name: /held-part/ }).click();
+   // The worker's chat is on screen with the request it waits on. VI: Chat của worker hiện lên cùng yêu cầu nó đang chờ.
+   await pane.locator('[data-chat]:visible [data-approval]').waitFor();
+   const held = () => saved().then(({ workers }) => workers.find(({ name }) => name === 'held-part'));
+   assert.match(cli('worker', 'stop', (await held()).id), /"status": "ended"/);
+   await until('held worker ended', async () => (await held()).status === 'ended');
+   await pane.locator('[data-approval]').waitFor({ state: 'detached' });
+   await pane.locator('[data-running-workers]').waitFor({ state: 'detached' });
+});
+
+test('removing the worktree of a worker waiting for approval ends it, and no row stays waiting', async () => {
+   await send('start a held worker in a child');
+   await coordinator().getByText('Held worker started.').nth(1).waitFor();
+   const running = coordinator().locator('[data-running-workers]');
+   await running.getByRole('button', { name: '1 running' }).waitFor();
+   const held = () => saved().then(({ workers }) => workers.find(({ name }) => name === 'held-child'));
+   cli('worktree', 'rm', (await held()).worktreeId);
+   await until('held child destroyed', async () => (await held()).status === 'destroyed');
+   await running.waitFor({ state: 'detached' });
+});
+
 test('deleting the parent offers to delete its children too', async () => {
    await pane.locator('[data-current]', { hasText: 'Lead-the-work' }).hover();
    await pane
