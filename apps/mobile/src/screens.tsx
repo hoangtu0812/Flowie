@@ -811,6 +811,7 @@ export function Bot({ hostId, botId, draft }: { hostId: string; botId: string; d
             agent={bot.agent}
             draft={draft}
             bot={bot}
+            startAtTop={!!mine.length}
             header={
                <View style={{ gap: 8 }}>
                   {!!mine.length && <Section>Needs you · {mine.length}</Section>}

@@ -248,6 +248,12 @@ function visibleRows(records: Record[]) {
    }
    return rows;
 }
+// A long chat opens with its newest rows; the older ones come when asked for. The rows shown are all
+// mounted, so the end of the list is always its real end: a list that measures as it goes would crawl there.
+// VI: Chat dài mở ra với các dòng mới nhất; dòng cũ hơn hiện khi người dùng yêu cầu. Mọi dòng đang hiện đều được dựng,
+// VI: nên cuối danh sách luôn là cuối thật: danh sách vừa cuộn vừa đo sẽ phải nhích dần tới đó.
+const FIRST_ROWS = 40;
+const MORE_ROWS = 60;
 const rowKey = (record: Row) => record.id;
 
 export function Chat({
@@ -257,6 +263,7 @@ export function Chat({
    agent,
    draft,
    header,
+   startAtTop,
    bot,
 }: {
    hostId: string;
@@ -265,6 +272,7 @@ export function Chat({
    agent?: string;
    draft?: string;
    header?: ReactElement;
+   startAtTop?: boolean;
    bot?: BotSummary;
 }) {
    const { colors } = useColors();
@@ -281,7 +289,12 @@ export function Chat({
    const [picked, setPicked] = useState<{ [question: string]: string[] }>({});
    const online = useStore((now) => now.status[hostId] === 'online');
    const list = useRef<FlatList<Row>>(null);
-   const follow = useRef(!header);
+   const follow = useRef(!startAtTop);
+   const place = useRef({ y: 0, view: 0, content: 0 });
+   const [away, setAway] = useState(false);
+   // Rows hidden above, counted from the oldest so that new ones never shift what is on screen.
+   // VI: Số dòng đang ẩn phía trên, đếm từ dòng cũ nhất để dòng mới không làm xê dịch phần đang xem.
+   const [hidden, setHidden] = useState<number>();
 
    useEffect(() => {
       if (!online) return;
@@ -294,6 +307,7 @@ export function Chat({
             ({ records: all, ...rest }) => {
                setFailed('');
                setRecords(all);
+               setHidden((now) => now ?? Math.max(0, visibleRows(all).length - FIRST_ROWS));
                setState(rest);
             },
             (cause: Error) => setFailed(cause.message)
@@ -322,7 +336,9 @@ export function Chat({
       .slice()
       .reverse()
       .find((record) => record.kind === 'approval' && record.state === 'pending') as Extract<Record, { kind: 'approval' }> | undefined;
-   const shown = useMemo(() => visibleRows(records), [records]);
+   const rows = useMemo(() => visibleRows(records), [records]);
+   const above = Math.min(hidden ?? 0, Math.max(0, rows.length - FIRST_ROWS));
+   const shown = useMemo(() => rows.slice(above), [rows, above]);
    const working = state?.status === 'working' || state?.status === 'starting' || state?.status === 'waiting';
    const name = AGENT_NAMES[state?.agent ?? agent ?? ''] ?? 'agent';
    const answer = (decision: 'allow' | 'allow-session' | 'deny', words?: string, answers?: { [question: string]: string }) => {
@@ -363,10 +379,31 @@ export function Chat({
    // New text, the keyboard and the permission card all move the end of the chat; it stays in view while the
    // person is reading there. VI: Chữ mới, bàn phím và thẻ xin quyền đều đẩy cuối chat; phần cuối vẫn hiện khi người
    // VI: dùng đang đọc ở đó.
-   const stick = () => {
+   // Hidden until it stands at the end, so opening a long chat does not flash its first rows; never for long.
+   // VI: Ẩn cho tới khi đã ở cuối, để mở chat dài không nháy các dòng đầu; không bao giờ ẩn lâu.
+   const [placed, setPlaced] = useState(!!startAtTop);
+   const filled = shown.length > 0;
+   useEffect(() => {
+      if (placed || !filled) return;
+      const timer = setTimeout(() => setPlaced(true), 500);
+      return () => clearTimeout(timer);
+   }, [placed, filled]);
+   const measured = useRef(false);
+   const frame = useRef(0);
+   useEffect(() => () => cancelAnimationFrame(frame.current), []);
+   const stick = (tries = 30) => {
+      cancelAnimationFrame(frame.current);
+      const { y, view, content } = place.current;
+      const left = content - y - view;
+      setAway(!follow.current && left > 48);
+      if (!follow.current) return;
       // The native scroll view knows the real end; the list's own scrollToEnd leaves out the padding.
+      // It ignores the call when its rows are not laid out yet, so ask again until it reports the end.
       // VI: Khung cuộn gốc biết đúng điểm cuối; scrollToEnd của danh sách bỏ sót phần đệm.
-      if (follow.current) list.current?.getScrollResponder()?.scrollToEnd({ animated: false });
+      // VI: Nó bỏ qua lệnh khi các dòng chưa dàn xong, nên gọi lại tới khi nó báo đã ở cuối.
+      list.current?.getScrollResponder()?.scrollToEnd({ animated: false });
+      if (tries && left > 1) frame.current = requestAnimationFrame(() => stick(tries - 1));
+      else if (measured.current) setPlaced(true);
    };
    const last = records.at(-1);
    const mood: keyof typeof MOODS =
@@ -395,51 +432,96 @@ export function Chat({
    const instant = questions.length === 1 && !questions[0].multiSelect;
    return (
       <View style={{ flex: 1 }}>
-         <FlatList
-            ref={list}
-            style={{ flex: 1, minHeight: 0 }}
-            data={shown}
-            keyExtractor={rowKey}
-            renderItem={renderRow}
-            keyboardShouldPersistTaps="handled"
-            ListHeaderComponent={header}
-            ListEmptyComponent={
-               failed ? (
-                  <Empty title="Could not open this chat">
-                     <Text style={{ color: colors.muted, fontSize: 13, textAlign: 'center' }}>{failed}</Text>
-                     <Button label="Try again" onPress={() => setAttempt(attempt + 1)} />
-                  </Empty>
-               ) : pending ? undefined : state ? (
-                  <Empty title="Start a conversation">Type a message below.</Empty>
-               ) : (
-                  <Empty title="Loading…" />
-               )
-            }
-            onScroll={({ nativeEvent: e }) => {
-               follow.current = e.contentOffset.y + e.layoutMeasurement.height >= e.contentSize.height - 48;
-            }}
-            contentContainerStyle={{ padding: 14, gap: 12 }}
-            onContentSizeChange={stick}
-            onLayout={stick}
-            ListFooterComponent={
-               (working || bot) && !pending ? (
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-                     {bot ? <BotPicture bot={bot} size={32} mood={mood} /> : <AgentIcon agent={state?.agent ?? agent} />}
-                     <Text style={{ color: colors.text, fontSize: 14, fontWeight: '600' }}>{bot?.name ?? name}</Text>
-                     <Dot color={MOODS[mood][1]} />
-                     <Text style={{ color: colors.muted, fontSize: 13 }}>
-                        {MOODS[mood][0]}
-                        {working && asked ? (
-                           <>
-                              {' '}
-                              · <Elapsed since={asked.at} />
-                           </>
-                        ) : null}
-                     </Text>
-                  </View>
-               ) : undefined
-            }
-         />
+         <View style={{ flex: 1, minHeight: 0 }}>
+            <FlatList
+               ref={list}
+               style={{ flex: 1, minHeight: 0, opacity: filled && !placed ? 0 : 1 }}
+               data={shown}
+               keyExtractor={rowKey}
+               renderItem={renderRow}
+               keyboardShouldPersistTaps="handled"
+               initialNumToRender={Math.max(FIRST_ROWS, shown.length)}
+               maintainVisibleContentPosition={away ? { minIndexForVisible: 0 } : undefined}
+               ListHeaderComponent={
+                  header || above ? (
+                     <View style={{ gap: 8 }}>
+                        {header}
+                        {!!above && (
+                           <Button
+                              small
+                              variant="ghost"
+                              label="Show earlier messages"
+                              onPress={() => setHidden(Math.max(0, above - MORE_ROWS))}
+                           />
+                        )}
+                     </View>
+                  ) : undefined
+               }
+               ListEmptyComponent={
+                  failed ? (
+                     <Empty title="Could not open this chat">
+                        <Text style={{ color: colors.muted, fontSize: 13, textAlign: 'center' }}>{failed}</Text>
+                        <Button label="Try again" onPress={() => setAttempt(attempt + 1)} />
+                     </Empty>
+                  ) : pending ? undefined : state ? (
+                     <Empty title="Start a conversation">Type a message below.</Empty>
+                  ) : (
+                     <Empty title="Loading…" />
+                  )
+               }
+               onScroll={({ nativeEvent: e }) => {
+                  // Only moving up leaves the end: text that grows under a scroll on its way down must not.
+                  // VI: Chỉ khi cuộn lên mới rời cuối: chữ dài thêm lúc đang cuộn xuống thì không.
+                  const y = e.contentOffset.y;
+                  const up = y < place.current.y;
+                  place.current = { y, view: e.layoutMeasurement.height, content: e.contentSize.height };
+                  if (y + e.layoutMeasurement.height >= e.contentSize.height - 48) follow.current = true;
+                  else if (up) follow.current = false;
+                  setAway(!follow.current);
+               }}
+               contentContainerStyle={{ padding: 14, gap: 12 }}
+               onContentSizeChange={(_, height) => {
+                  place.current.content = height;
+                  measured.current = filled;
+                  stick();
+               }}
+               onLayout={({ nativeEvent: e }) => {
+                  place.current.view = e.layout.height;
+                  stick();
+               }}
+               ListFooterComponent={
+                  (working || bot) && !pending ? (
+                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+                        {bot ? <BotPicture bot={bot} size={32} mood={mood} /> : <AgentIcon agent={state?.agent ?? agent} />}
+                        <Text style={{ color: colors.text, fontSize: 14, fontWeight: '600' }}>{bot?.name ?? name}</Text>
+                        <Dot color={MOODS[mood][1]} />
+                        <Text style={{ color: colors.muted, fontSize: 13 }}>
+                           {MOODS[mood][0]}
+                           {working && asked ? (
+                              <>
+                                 {' '}
+                                 · <Elapsed since={asked.at} />
+                              </>
+                           ) : null}
+                        </Text>
+                     </View>
+                  ) : undefined
+               }
+            />
+            {away && (
+               <View style={{ position: 'absolute', right: 12, bottom: 12 }}>
+                  <IconButton
+                     round
+                     name="ChevronDown"
+                     label="Scroll to latest"
+                     onPress={() => {
+                        follow.current = true;
+                        stick();
+                     }}
+                  />
+               </View>
+            )}
+         </View>
          {pending ? (
             <ScrollView
                keyboardShouldPersistTaps="handled"

@@ -57,12 +57,14 @@ export function IconButton({
    label,
    onPress,
    primary,
+   round,
    disabled,
 }: {
    name: IconName;
    label: string;
    onPress: () => void;
    primary?: boolean;
+   round?: boolean;
    disabled?: boolean;
 }) {
    const { colors } = useColors();
@@ -73,13 +75,15 @@ export function IconButton({
          disabled={disabled}
          onPress={onPress}
          style={({ pressed }) => ({
-            width: 44,
-            height: 44,
-            borderRadius: 12,
+            width: round ? 48 : 44,
+            height: round ? 48 : 44,
+            borderRadius: round ? 24 : 12,
+            borderWidth: round ? 1 : 0,
+            borderColor: colors.border,
             alignItems: 'center',
             justifyContent: 'center',
             opacity: disabled ? 0.5 : pressed ? 0.7 : 1,
-            backgroundColor: primary ? colors.primary : 'transparent',
+            backgroundColor: primary ? colors.primary : round ? colors.card : 'transparent',
          })}
       >
          <Icon name={name} color={primary ? colors.onPrimary : name === 'Square' ? colors.error : colors.text} />
