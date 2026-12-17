@@ -2,7 +2,7 @@
    "expo": {
       "name": "Flowie AI",
       "slug": "flowie-mobile",
-      "version": "0.5.1",
+      "version": "0.5.2",
       "scheme": "flowie",
       "orientation": "default",
       "userInterfaceStyle": "automatic",
@@ -18,7 +18,7 @@
          }
       },
       "android": {
-         "versionCode": 4,
+         "versionCode": 5,
          "package": "vn.com.bsr.flowie.mobile",
          "permissions": [
             "android.permission.CAMERA",
