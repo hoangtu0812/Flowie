@@ -68,13 +68,55 @@ const shows = (path) => async () => {
    return pages.some(({ url }) => decodeURIComponent(url).includes(path));
 };
 
+let quitting = [];
+
 // Closes Flowie the way its own Quit does; stopping the process would skip the update.
 // VI: Đóng Flowie như chính lệnh Thoát của nó; tắt ngang tiến trình sẽ bỏ qua bước cập nhật.
 async function quit() {
    const version = await (await fetch(`http://127.0.0.1:${PORT}/json/version`)).json();
    const socket = new WebSocket(version.webSocketDebuggerUrl);
-   socket.onopen = () => socket.send(JSON.stringify({ id: 1, method: 'Browser.close' }));
+   // What the debugging port said, printed by stopped() if Flowie does not stop: a command that was
+   // never sent looks the same as one that was ignored.
+   // VI: Cổng gỡ lỗi đã nói gì, được stopped() in ra nếu Flowie không dừng: lệnh chưa từng được gửi
+   // VI: trông giống hệt lệnh bị bỏ qua.
+   quitting = ['Browser.close: opening'];
+   socket.onopen = () => {
+      quitting.push('Browser.close: sent');
+      socket.send(JSON.stringify({ id: 1, method: 'Browser.close' }));
+   };
+   socket.onmessage = ({ data }) => quitting.push(`Browser.close: answer ${data}`);
+   socket.onerror = () => quitting.push('Browser.close: socket error');
+   socket.onclose = () => quitting.push('Browser.close: socket closed');
    await stopped();
+}
+
+// Prints what is left of Flowie when it does not stop, so the next failure names the process: the
+// state, the parent, how long it has lived and what it is doing.
+// VI: In ra những gì còn lại của Flowie khi nó không dừng, để lần hỏng sau gọi tên được tiến trình:
+// VI: trạng thái, cha, đã sống bao lâu và đang làm gì.
+function survivors() {
+   console.log(quitting.join('\n') || 'No quit was asked through the debugging port.');
+   if (process.platform === 'win32') {
+      return console.log(
+         powershell(
+            'Get-CimInstance Win32_Process -Filter "Name=\'Flowie.exe\'" | Format-Table ProcessId,ParentProcessId,CreationDate,CommandLine -Wrap -AutoSize | Out-String -Width 400'
+         )
+      );
+   }
+   const lines = run('ps', '-axo', 'pid=,ppid=,stat=,etime=,command=')
+      .split('\n')
+      .filter((line) => /Flowie|ShipIt|Squirrel/.test(line));
+   console.log(`pid ppid stat elapsed command\n${lines.join('\n')}`);
+   // Only the main program and the daemon: the helpers are Chromium's.
+   // VI: Chỉ chương trình chính và daemon: các helper là của Chromium.
+   for (const line of lines.filter((text) => text.includes(`${mac.app}`) && !/ Z/.test(text))) {
+      const pid = line.trim().split(/\s+/)[0];
+      try {
+         console.log(run('sample', pid, '2').split('\n').slice(0, 150).join('\n'));
+      } catch (error) {
+         console.log(`sample ${pid}: ${error.message}`);
+      }
+   }
 }
 
 const stopped = () =>
@@ -84,7 +126,10 @@ const stopped = () =>
          !(await Promise.resolve()
             .then(system.running)
             .catch(() => false))
-   );
+   ).catch((error) => {
+      survivors();
+      throw error;
+   });
 
 const start = (...args) =>
    spawn(system.app, [`--remote-debugging-port=${PORT}`, ...args], {

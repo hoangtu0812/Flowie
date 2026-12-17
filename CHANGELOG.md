@@ -33,6 +33,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- The installed-app check of Flowie Desktop (CI) now prints, when Flowie does not stop, what the debugging port answered, the processes still alive with their parent, state and age, and what the main one is doing, so a failure names the process that stayed. (DTD-1747)
+  VI: Bước kiểm tra bản đã cài của Flowie Desktop (CI), khi Flowie không dừng, giờ in ra cổng gỡ lỗi đã trả lời gì, các tiến trình còn sống kèm cha, trạng thái, tuổi và việc tiến trình chính đang làm, để lần hỏng sau gọi tên được tiến trình còn lại.
 - The plan usage bar no longer misses its first reading: when a sign-in is already known to be expired, the reading finished before the window's first request was answered, and the late answer could wipe it, so the bar never said "Sign-in expired". Rebuild and reinstall Flowie Desktop to get it. (#476)
   VI: Thanh usage gói không còn bỏ lỡ lần đọc đầu tiên: khi đăng nhập đã hết hạn, lần đọc xong trước khi yêu cầu đầu tiên của cửa sổ được trả lời, và câu trả lời tới muộn có thể xoá nó, nên thanh không bao giờ báo "Sign-in expired". Cần build và cài lại Flowie Desktop để có bản sửa này.
 - The Flowie AI phone app (release APK) can pair with the computer again: the release build now allows the `ws://` connection that Android blocked, over both Wi-Fi and Tailscale (the debug build was never affected). When pairing cannot reach the computer, the message now lists the addresses it tried, not only the computer's `.local` name, so the cause is easier to find. A check on every phone-app pull request makes sure the release manifest keeps this setting. Install a newly built APK to get it. (#475)
