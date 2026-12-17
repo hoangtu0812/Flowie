@@ -177,5 +177,15 @@ test('a turn shows its commands as they run, and the card says what runs and for
    assert.match(await done.locator('[data-took]').last().innerText(), /^[3-6]s$/);
    await chat().locator('[data-turn-actions]').last().waitFor();
    await row.locator('[data-agent-doing]').waitFor({ state: 'detached' });
+   // A turn whose whole answer is [quiet] shows no such text and no Copy under it; an answer that only
+   // contains the word shows in full. VI: Lượt có cả câu trả lời là [quiet] không hiện chữ đó và không có Copy; câu trả
+   // VI: lời chỉ chứa chữ đó vẫn hiện đủ.
+   const actions = await chat().locator('[data-turn-actions]').count();
+   await send('say nothing');
+   await send('explain the marker');
+   await chat().getByText('The [quiet] marker keeps a bot silent.').waitFor();
+   await chat().locator('[data-turn-actions]').nth(actions).waitFor();
+   assert.equal(await chat().getByText('[quiet]', { exact: true }).count(), 0);
+   assert.equal(await chat().locator('[data-turn-actions]').count(), actions + 1);
    await quit();
 });

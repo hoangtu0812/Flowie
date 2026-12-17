@@ -97,6 +97,13 @@ export type Automation = {
 export type BotPicture = { mascot: number; color: string; image?: boolean };
 export const MASCOTS = 8;
 
+// What a bot says as its whole final message to stay silent. A message that is only this is never shown,
+// summarised or notified; one that merely contains it is an ordinary message.
+// VI: Câu bot nói làm toàn bộ tin cuối để im lặng. Tin chỉ có đúng câu này không bao giờ được hiện, tóm tắt hay
+// VI: thông báo; tin chỉ có chứa nó là tin bình thường.
+export const QUIET = '[quiet]';
+export const isQuiet = (text: string) => text.trim() === QUIET;
+
 export type BotView = Bot & {
    home: string;
    // The bot's own image as a data URL, when it has one. VI: Ảnh riêng của bot dạng data URL, nếu có.

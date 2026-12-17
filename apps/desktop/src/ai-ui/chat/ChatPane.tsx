@@ -52,7 +52,7 @@ import { ApprovalCard } from './Approval';
 import { AttachmentChip } from './Attachment';
 import { BotTile } from '../BotTile';
 import { motionOf, turnMood } from '../bot-mood';
-import type { BotPicture } from '../../ai/bot-types';
+import { isQuiet, type BotPicture } from '../../ai/bot-types';
 import { Composer } from './Composer';
 import { Markdown } from './Markdown';
 import { describeTool, ToolRow } from './tools';
@@ -97,7 +97,10 @@ function turnsOf(records: ChatRecord[]) {
          current = undefined;
       } else {
          if (!current) turns.push((current = { work: [] }));
-         if (record.kind !== 'approval' || record.state !== 'pending') current.work.push(record);
+         // A bot's whole answer of [quiet] is silence: not drawn, so no Copy and time under it either.
+         // VI: Cả câu trả lời của bot chỉ là [quiet] là im lặng: không vẽ, nên cũng không có Copy và giờ bên dưới.
+         const quiet = record.kind === 'text' && !record.parent && isQuiet(record.text);
+         if (!quiet && (record.kind !== 'approval' || record.state !== 'pending')) current.work.push(record);
       }
    }
    return turns;
