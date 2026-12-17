@@ -95,9 +95,11 @@ export class Orchestration {
    private saved: Saved = { workers: [], mail: [], requests: {} };
    private readonly waiting = new Map<string, Set<(mail: Mail[]) => void>>();
    private readonly timers = new Map<string, NodeJS.Timeout>();
-   // Removals asked by `flowie worktree rm` that the app is carrying out, with who asked.
-   // VI: Các lần xoá do `flowie worktree rm` yêu cầu mà app đang thực hiện, kèm người yêu cầu.
-   private readonly removing = new Map<string, Caller>();
+   // Removals asked by `flowie worktree rm` that the app is carrying out, each under a ticket of its own
+   // with the worktree and who asked, so two removals of one worktree never share or clear each other's
+   // check. VI: Các lần xoá do `flowie worktree rm` yêu cầu mà app đang thực hiện, mỗi lần một vé riêng kèm worktree và
+   // VI: người yêu cầu, để hai lần xoá cùng worktree không bao giờ dùng chung hay xoá mất kiểm tra của nhau.
+   private readonly removing = new Map<string, { worktreeId: string; caller: Caller }>();
 
    constructor(
       private readonly file: string,
@@ -184,27 +186,37 @@ export class Orchestration {
    // The id is first looked up exactly as `worktree.show` does, so another spelling of the same folder (a
    // trailing slash, other letter case, backslashes) cannot pass the check under one id and be removed under
    // another; that one verified id is checked, stopped and removed. The check runs again in the daemon right
-   // before the worktree's chats and terminals are stopped (`beforeKill`), as the app answers in between.
+   // before the worktree's chats and terminals are stopped (`beforeKill`, by this request's ticket), as the
+   // app answers in between.
    // VI: Id được tra chính xác như `worktree.show` trước, để cách viết khác của cùng thư mục (dấu gạch chéo cuối, chữ
    // VI: hoa thường khác, dấu gạch ngược) không qua được kiểm tra dưới id này rồi bị xoá dưới id khác; chỉ đúng id đã xác
    // VI: minh đó được kiểm tra, dừng và xoá. Kiểm tra chạy lại trong daemon ngay trước khi dừng chat và terminal của
-   // VI: worktree (`beforeKill`), vì app trả lời ở giữa hai bước.
+   // VI: worktree (`beforeKill`, theo vé của chính yêu cầu này), vì app trả lời ở giữa hai bước.
    private async removeWorktree(given: string, caller: Caller) {
       const { id } = (await this.host.ask('worktree.show', [given])) as Place;
       this.removable(id, caller);
-      this.removing.set(id, caller);
+      const ticket = randomUUID();
+      this.removing.set(ticket, { worktreeId: id, caller });
       try {
-         return await this.host.ask('worktree.remove', [id]);
+         return await this.host.ask('worktree.remove', [id, ticket]);
       } finally {
-         this.removing.delete(id);
+         this.removing.delete(ticket);
       }
    }
 
-   // Called by the daemon right before it stops a worktree's chats and terminals for a removal.
-   // VI: Daemon gọi ngay trước khi dừng chat và terminal của worktree để xoá.
-   beforeKill(worktreeId: string) {
-      const caller = this.removing.get(worktreeId);
-      if (caller) this.removable(worktreeId, caller);
+   // Called by the daemon right before it stops a worktree's chats and terminals. A removal from Flowie
+   // Desktop carries no ticket and is the person's own; one from `flowie worktree rm` is checked again for
+   // its own caller, and a ticket that is unknown, spent or for another worktree is refused.
+   // VI: Daemon gọi ngay trước khi dừng chat và terminal của worktree. Lần xoá từ Flowie Desktop không có vé và là của
+   // VI: chính người dùng; lần xoá từ `flowie worktree rm` được kiểm tra lại theo đúng người yêu cầu của nó, và vé lạ, đã
+   // VI: dùng hay của worktree khác bị từ chối.
+   beforeKill(worktreeId: string, ticket?: string) {
+      if (ticket === undefined) return;
+      const pending = this.removing.get(ticket);
+      if (!pending || pending.worktreeId !== worktreeId) {
+         throw new Problem('Yêu cầu xoá này đã hết hiệu lực.', 'This removal is no longer open.');
+      }
+      this.removable(worktreeId, pending.caller);
    }
 
    private removable(worktreeId: string, caller: Caller) {

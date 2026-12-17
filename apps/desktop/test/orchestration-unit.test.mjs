@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { after, before, test } from 'node:test';
 import { build } from 'esbuild';
+import { until } from './wait.mjs';
 
 let folder;
 let orchestration;
@@ -63,7 +64,7 @@ function setup(modes = {}) {
    let run;
    const host = {
       settings: () => ({ enabled: true, depth: 2, autoClose: true, coordinatorApproves: false }),
-      ask: async (method, [given] = []) => {
+      ask: async (method, [given, ticket] = []) => {
          asked.push(method);
          if (method === 'worktree.show') {
             if (!known.has(given)) throw new Error('There is no such worktree.');
@@ -72,7 +73,7 @@ function setup(modes = {}) {
          if (method === 'worktree.remove') {
             if (!known.has(given)) throw new Error('There is no such worktree.');
             await hooks.beforeRemove(given);
-            run.beforeKill(given);
+            run.beforeKill(given, ticket);
             run.endWorktree(given);
             removed.push(given);
             return {};
@@ -305,6 +306,28 @@ test('worktree rm checks again right before the worktree is stopped', async () =
    await assert.rejects(run.run('worktree.rm', { id: mine.worktreeId }, { chatId: 'lead' }), /not yours/);
    assert.deepEqual([removed, closed], [[], []]);
    assert.equal(mine.status, 'running');
+});
+
+test('two removals of one worktree at once are each checked again before stopping, by their own ticket', async () => {
+   const { run, hooks, removed, live } = setup();
+   // Both pass the first check on a worktree with nothing in it, then wait inside the app.
+   // VI: Cả hai qua kiểm tra đầu trên worktree trống, rồi chờ bên trong app.
+   const gates = [];
+   hooks.beforeRemove = () => new Promise((resolve) => gates.push(resolve));
+   const first = run.run('worktree.rm', { id: 'r::/idle' }, {});
+   const second = run.run('worktree.rm', { id: 'r::/idle' }, {});
+   await until('both inside the app', async () => gates.length === 2);
+   // Someone opens a terminal there meanwhile. VI: Trong lúc đó có người mở terminal ở đó.
+   live['r::/idle'] = ['pty-of-the-person'];
+   gates[0]();
+   await assert.rejects(first, /not yours/);
+   gates[1]();
+   await assert.rejects(second, /not yours/);
+   assert.deepEqual(removed, []);
+   // An unknown or spent ticket is refused; a removal without one is the person's own, from Flowie Desktop.
+   // VI: Vé lạ hay đã dùng bị từ chối; lần xoá không có vé là của chính người dùng, từ Flowie Desktop.
+   assert.throws(() => run.beforeKill('r::/idle', 'spent'), /no longer open/);
+   assert.doesNotThrow(() => run.beforeKill('r::/idle'));
 });
 
 test('the CLI passes the worker named after `worker stop`', () => {

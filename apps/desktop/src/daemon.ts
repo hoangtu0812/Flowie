@@ -435,9 +435,9 @@ export function runDaemon(home: string) {
             Array.isArray(records) ? records.slice(-200) : [],
             typeof note === 'string' ? note.slice(0, 200) : undefined
          ),
-      'pty.killWorktree': async (worktreeId) => {
+      'pty.killWorktree': async (worktreeId, ticket) => {
          for (const { id } of ptys.running(worktreeId)) agents.forget(id);
-         orchestration.beforeKill(String(worktreeId));
+         orchestration.beforeKill(String(worktreeId), typeof ticket === 'string' ? ticket : undefined);
          orchestration.endWorktree(String(worktreeId));
          chats.closeWorktree(worktreeId);
          await ptys.killWorktree(worktreeId);

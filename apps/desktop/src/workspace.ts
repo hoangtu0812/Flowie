@@ -192,7 +192,9 @@ async function answerDaemon(method: string, args: unknown[]) {
       if (!(await all()).some((one) => one.id === id)) {
          throw new Problem('Không có worktree này.', 'There is no such worktree.');
       }
-      await daemon!.call('pty.killWorktree', id);
+      // The ticket of the `flowie worktree rm` that asked, checked again by the daemon before it stops anything.
+      // VI: Vé của lệnh `flowie worktree rm` đã yêu cầu, được daemon kiểm tra lại trước khi dừng bất cứ gì.
+      await daemon!.call('pty.killWorktree', id, typeof args[1] === 'string' ? args[1] : undefined);
       const removed = await listed.remove(id, false);
       await daemon!.call('orch.forgetWorktree', id).catch(() => {});
       changed();
