@@ -5,7 +5,7 @@
 // VI: Chat với agent trên điện thoại, theo khung chat của desktop và prototype: bong bóng của người dùng, Markdown
 // VI: của agent, mỗi tool một dòng (thì hiện tại khi đang chạy), "Worked for", thẻ xin quyền với Allow / Allow for
 // VI: this session / Deny hoặc lời khác, hàng đợi, và ô nhập kèm chế độ quyền, model và Stop.
-import { memo, useContext, useMemo, type ReactElement, useEffect, useRef, useState } from 'react';
+import { memo, useContext, useMemo, useEffect, useRef, useState } from 'react';
 import { Alert, FlatList, Pressable, ScrollView, Text, TextInput, View, type FlatListProps } from 'react-native';
 import { BotPicture, MOODS, type Mood } from './bot-picture';
 import { DraftImages, ImagePlace, SentFiles } from './chat-images';
@@ -335,8 +335,6 @@ export function Chat({
    worktreeId,
    agent,
    draft,
-   header,
-   startAtTop,
    bot,
 }: {
    hostId: string;
@@ -344,8 +342,6 @@ export function Chat({
    worktreeId: string;
    agent?: string;
    draft?: string;
-   header?: ReactElement;
-   startAtTop?: boolean;
    bot?: BotSummary;
 }) {
    const { colors } = useColors();
@@ -367,7 +363,7 @@ export function Chat({
    const [picked, setPicked] = useState<{ [question: string]: string[] }>({});
    const online = useStore((now) => now.status[hostId] === 'online');
    const list = useRef<FlatList<Row>>(null);
-   const follow = useRef(!startAtTop);
+   const follow = useRef(true);
    const place = useRef({ y: 0, view: 0, content: 0 });
    const [away, setAway] = useState(false);
    // Rows hidden above, counted from the oldest so that new ones never shift what is on screen.
@@ -470,7 +466,7 @@ export function Chat({
    const [seen, setSeen] = useState(new Set<string>());
    // Hidden until it stands at the end, so opening a long chat does not flash its first rows; never for long.
    // VI: Ẩn cho tới khi đã ở cuối, để mở chat dài không nháy các dòng đầu; không bao giờ ẩn lâu.
-   const [placed, setPlaced] = useState(!!startAtTop);
+   const [placed, setPlaced] = useState(false);
    const isPlaced = useRef(placed);
    isPlaced.current = placed;
    const imagePlace = useMemo(() => ({ hostId, chatId, seen: placed ? seen : NONE }), [hostId, chatId, seen, placed]);
@@ -553,18 +549,13 @@ export function Chat({
                initialNumToRender={Math.max(FIRST_ROWS, shown.length)}
                maintainVisibleContentPosition={away ? { minIndexForVisible: 0 } : undefined}
                ListHeaderComponent={
-                  header || above ? (
-                     <View style={{ gap: 8 }}>
-                        {header}
-                        {!!above && (
-                           <Button
-                              small
-                              variant="ghost"
-                              label="Show earlier messages"
-                              onPress={() => setHidden(Math.max(0, above - MORE_ROWS))}
-                           />
-                        )}
-                     </View>
+                  above ? (
+                     <Button
+                        small
+                        variant="ghost"
+                        label="Show earlier messages"
+                        onPress={() => setHidden(Math.max(0, above - MORE_ROWS))}
+                     />
                   ) : undefined
                }
                ListEmptyComponent={
