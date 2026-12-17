@@ -17,6 +17,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { stopDaemon } from './stop-daemon.mjs';
+import { readJson, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE_CODEX = join(APP, 'test', 'fixtures', 'fake-codex.mjs');
@@ -28,14 +29,6 @@ const server = createServer((_request, response) => {
 });
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
 let FLOWIE, home, profile, bin, folder, app, pane, running;
-
-async function until(what, read) {
-   for (let turn = 0; turn < 200; turn += 1) {
-      if (await read()) return;
-      await new Promise((resolve) => setTimeout(resolve, 100));
-   }
-   throw new Error(`not seen: ${what}`);
-}
 
 async function launch() {
    app = await _electron.launch({
@@ -198,11 +191,7 @@ test('making Codex the default moves the tag, is saved, and is what Create workt
    await row('codex').getByRole('button', { name: 'Make default' }).click();
    await row('codex').getByText('Default', { exact: true }).waitFor();
    assert.equal(await row('claude').getByText('Default', { exact: true }).count(), 0);
-   await until('the saved setting', async () =>
-      (await readFile(join(profile, 'ai-workspace.json'), 'utf8')).includes(
-         '"defaultAgent":"codex"'
-      )
-   );
+   await until('the saved setting', async () => (await readJson(join(profile, 'ai-workspace.json')))?.settings?.defaultAgent === 'codex');
    await pane.keyboard.press('Control+n');
    await pane.getByRole('dialog').waitFor();
    assert.equal(await pane.locator('[role=dialog] select').nth(1).inputValue(), 'codex');

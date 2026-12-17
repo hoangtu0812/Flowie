@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
-import { stopDaemon } from './stop-daemon.mjs';
+import { killTree, stopDaemon } from './stop-daemon.mjs';
 
 // Without a trailing separator: on Windows Playwright quotes this, and `\"` would escape the quote.
 // VI: Không có dấu phân cách ở cuối: trên Windows Playwright bọc nháy chuỗi này, và `\"` sẽ làm hỏng dấu nháy.
@@ -114,18 +114,28 @@ before(async () => {
 });
 
 after(async () => {
-   // A busy machine can keep the last close waiting; then the process tree is ended.
-   // VI: Máy bận có thể làm lần đóng cuối phải chờ; khi đó cả cây tiến trình bị tắt.
-   const pid = app.process().pid;
-   const closed = await Promise.race([
-      app.close().then(() => true, () => true),
-      new Promise((resolve) => setTimeout(() => resolve(false), 15_000)),
-   ]);
-   if (!closed && process.platform === 'win32') {
-      try {
-         execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
-      } catch {}
-   } else if (!closed) app.process().kill('SIGKILL');
+   // A busy machine can keep the last close waiting; then the process tree is ended. Whatever happens to the app
+   // here, the servers below must still close: an open server keeps this file from ever ending.
+   // VI: Máy bận có thể làm lần đóng cuối phải chờ; khi đó cả cây tiến trình bị tắt. Dù app ra sao ở đây, các server bên
+   // VI: dưới vẫn phải đóng: server còn mở làm file này không bao giờ kết thúc.
+   try {
+      // Asking an app that is already closed for its process throws, so the process is taken first and with care.
+      // VI: Hỏi tiến trình của app đã đóng sẽ ném lỗi, nên lấy tiến trình trước và cẩn thận.
+      const running = (() => {
+         try {
+            return app.process();
+         } catch {
+            return undefined;
+         }
+      })();
+      const closed = await Promise.race([
+         app.close().then(() => true, () => true),
+         new Promise((resolve) => setTimeout(() => resolve(false), 15_000)),
+      ]);
+      if (running && !closed) killTree(running.pid);
+   } catch {
+      // The app has already gone. VI: App đã không còn.
+   }
    // A daemon left running can hold the app's output open on Windows, so the test file never ends.
    // VI: Daemon còn chạy có thể giữ output của app mở trên Windows, khiến file test không bao giờ kết thúc.
    stopDaemon(profile);

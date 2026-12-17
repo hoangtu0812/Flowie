@@ -1,7 +1,7 @@
 {
    "name": "@flowie/desktop",
    "productName": "Flowie",
-   "version": "0.32.2",
+   "version": "0.32.3",
    "description": "Flowie Desktop",
    "author": "BSR",
    "private": true,
@@ -9,7 +9,7 @@
    "scripts": {
       "build": "tsc -p tsconfig.json && tsc -p tsconfig.ui.json && node scripts/build-ui.mjs",
       "dev": "pnpm build && electron .",
-      "test": "pnpm build && install-electron && node --test --test-timeout=300000 --test-concurrency=6 \"test/*.test.mjs\"",
+      "test": "pnpm build && install-electron && node scripts/run-tests.mjs",
       "dist": "pnpm build && electron-builder --publish never"
    },
    "devDependencies": {

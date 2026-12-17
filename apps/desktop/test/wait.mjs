@@ -1,0 +1,80 @@
+// What every Electron test waits with: `until` for a condition and `callDaemon` for the session daemon.
+// They used to be copied into 21 and 9 test files, and the copies read state the moment the app opened
+// (daemon.json does not exist yet) or gave up after a fixed number of turns whatever the load.
+// VI: Thứ mọi test Electron dùng để chờ: `until` cho một điều kiện và `callDaemon` cho daemon phiên. Trước đây
+// VI: chúng được chép vào 21 và 9 file test, và bản chép đọc trạng thái ngay khi app vừa mở (daemon.json chưa có)
+// VI: hoặc bỏ cuộc sau một số vòng cố định dù máy đang tải thế nào.
+import { readFile } from 'node:fs/promises';
+import { connect as pipeConnect } from 'node:net';
+import { join } from 'node:path';
+import { appKeyOf } from './app-key.mjs';
+
+// Polls `read` every `interval` ms until it returns something truthy and returns that value. Gives up after
+// `timeout` ms of wall time, not after a count of turns: a read that is slow on a loaded runner (a Playwright
+// call, PowerShell on Windows) then uses up the time, not the turns. A `read` that throws ends the wait with
+// that error. The message says what was awaited and how long it waited.
+// VI: Hỏi `read` mỗi `interval` ms cho đến khi nó trả giá trị đúng, rồi trả giá trị đó. Bỏ cuộc sau `timeout` ms
+// VI: theo đồng hồ, không theo số vòng: lệnh đọc chậm trên máy CI đang tải (gọi Playwright, PowerShell trên
+// VI: Windows) thì tốn thời gian chứ không tốn số vòng. `read` ném lỗi thì dừng chờ với đúng lỗi đó. Thông báo
+// VI: nói đang chờ gì và đã chờ bao lâu.
+export async function until(what, read, timeout = 30_000, interval = 100) {
+   const started = Date.now();
+   for (;;) {
+      const value = await read();
+      if (value) return value;
+      if (Date.now() - started >= timeout) throw new Error(`not seen: ${what} (waited ${timeout} ms)`);
+      await new Promise((resolve) => setTimeout(resolve, interval));
+   }
+}
+
+// A JSON file the app writes while the test runs, or `undefined` while it is not there yet or only half
+// written. For the `read` of an `until`, which a plain `readFile` would end with ENOENT on the first turn.
+// VI: File JSON mà app ghi trong lúc test chạy, hoặc `undefined` khi chưa có hay mới ghi nửa chừng. Dùng cho
+// VI: `read` của `until`; `readFile` trần sẽ làm `until` kết thúc bằng ENOENT ngay vòng đầu.
+export async function readJson(path) {
+   try {
+      return JSON.parse(await readFile(path, 'utf8'));
+   } catch (error) {
+      if (error.code === 'ENOENT' || error instanceof SyntaxError) return undefined;
+      throw error;
+   }
+}
+
+// The daemon's pipe and pid from `daemon.json`, waiting for the app to write it: the app starts the daemon
+// after its window is up, so a test that reads the file right after `launch()` can find nothing. A file that
+// exists but is half written does not parse yet, which counts as not there yet.
+// VI: Pipe và pid của daemon từ `daemon.json`, chờ app ghi ra: app mở daemon sau khi cửa sổ lên, nên test đọc
+// VI: file ngay sau `launch()` có thể chưa thấy gì. File có rồi nhưng mới ghi nửa chừng thì chưa parse được, coi
+// VI: như chưa có.
+export function daemonInfo(profile, timeout) {
+   return until('daemon.json', () => readJson(join(profile, 'daemon.json')), timeout);
+}
+
+// Calls one method of the session daemon as the app, with the app's own key. Resolves with the method's value
+// and rejects with the daemon's error, or when the pipe cannot be opened or closes before answering, so a
+// dead daemon fails the test with a reason instead of hanging it until the test timeout.
+// VI: Gọi một method của daemon phiên với vai trò app, bằng khoá của chính app. Trả về giá trị của method và
+// VI: từ chối với lỗi của daemon, hoặc khi không mở được pipe hay pipe đóng trước khi trả lời, để daemon chết thì
+// VI: test hỏng có lý do thay vì treo tới hết giờ của test.
+export async function callDaemon(profile, app, method, ...args) {
+   const { pipe } = await daemonInfo(profile);
+   const token = await appKeyOf(app);
+   return new Promise((resolve, reject) => {
+      const socket = pipeConnect(pipe);
+      let rest = '';
+      socket.setEncoding('utf8');
+      socket.on('error', reject);
+      socket.on('close', () => reject(new Error(`the daemon closed before answering ${method}`)));
+      socket.on('connect', () => socket.write(`${JSON.stringify({ type: 'hello', token, role: 'app' })}\n`));
+      socket.on('data', (chunk) => {
+         rest += chunk;
+         for (let end; (end = rest.indexOf('\n')) >= 0; ) {
+            const message = JSON.parse(rest.slice(0, end));
+            rest = rest.slice(end + 1);
+            if (message.type === 'welcome') socket.write(`${JSON.stringify({ type: 'call', id: 1, method, args })}\n`);
+            else if (message.type === 'result') (socket.destroy(), resolve(message.value));
+            else if (message.type === 'error') (socket.destroy(), reject(new Error(message.error.message)));
+         }
+      });
+   });
+}
