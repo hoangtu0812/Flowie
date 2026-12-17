@@ -60,7 +60,10 @@ export function Icon({ name, size = 20, color }: { name: IconName; size?: number
 
 export function AgentIcon({ agent, size }: { agent?: string; size?: number }) {
    const { colors } = useColors();
-   if (agent === 'claude' || agent === 'codex' || agent === 'antigravity') return <Icon name={agent} size={size} />;
+   // The OpenAI mark is one-colour, so Codex takes the text colour to stay visible in both themes.
+   // VI: Logo OpenAI chỉ có một màu, nên Codex lấy màu chữ để rõ ở cả theme sáng và tối.
+   if (agent === 'codex') return <Icon name="codex" size={size} color={colors.text} />;
+   if (agent === 'claude' || agent === 'antigravity') return <Icon name={agent} size={size} />;
    return <Icon name="Terminal" size={size} color={colors.muted} />;
 }
 

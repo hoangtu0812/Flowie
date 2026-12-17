@@ -57,6 +57,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Codex shows the OpenAI logo instead of a blue circle in Flowie Desktop and the Flowie AI phone app — in the model picker, the usage bar and worker cards — drawn in the text colour so it stays clear in light and dark themes. (#504)
+  VI: Codex hiển thị logo OpenAI thay cho hình tròn xanh trong Flowie Desktop và app điện thoại Flowie AI — ở picker model, thanh usage và thẻ worker — vẽ bằng màu chữ nên rõ ở cả theme sáng và tối.
 - In Flowie Desktop, typing `@` in a bot's chat lists the files in the bot's home folder to mention, as it already did for the worktree's files in a worktree chat; before, nothing appeared. (#500)
   VI: Trong Flowie Desktop, gõ `@` trong chat của bot sẽ liệt kê các file trong thư mục nhà của bot để nhắc tới, như chat worktree vốn đã liệt kê file của worktree; trước đây không có gì hiện ra.
 - In Flowie AI 0.5.2 for Android, a Claude Code permission card closes once Allow, Allow for this session or Deny is answered, instead of staying open until the chat is reopened. A request already answered on the computer or ended now closes quietly instead of showing "Could not send — This request is no longer open." Install a new APK. (#496)
