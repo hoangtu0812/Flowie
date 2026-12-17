@@ -196,6 +196,63 @@ test('the model and plan mode change while chatting; approving the plan leaves p
       .waitFor();
 });
 
+// The agent's question board has an "Other" row to type an answer (DTD-1762). Not run on the machine it was
+// written on: it needs Electron, so CI runs it. VI: Bảng câu hỏi của agent có mục "Other" để tự gõ câu trả lời
+// VI: (DTD-1762). Chưa chạy trên máy viết ra nó vì cần Electron; CI sẽ chạy.
+test('a question board takes typed answers through Other, mixed with listed ones', async () => {
+   await send('ask me the questions');
+   await pane.getByText('Which database?').waitFor();
+   const answerButton = pane.getByRole('button', { name: 'Answer', exact: true });
+   const other = pane.getByRole('button', { name: 'Other', exact: true });
+   const typed = (question) => pane.getByLabel(question);
+   // Only the questions with options have an Other row; the one without options is the typed box itself.
+   // VI: Chỉ câu có lựa chọn mới có mục Other; câu không có lựa chọn thì chính là ô nhập.
+   assert.equal(await other.count(), 2);
+   await typed('When should it ship?').waitFor();
+   // One answer: Other replaces the listed one, and an empty or blank box is no answer yet.
+   // VI: Câu một đáp án: Other thay đáp án đã chọn; ô trống hay chỉ có khoảng trắng thì chưa là đáp án.
+   await pane.getByRole('button', { name: 'Postgres' }).click();
+   await other.first().click();
+   assert.equal(
+      await pane.evaluate(() => document.activeElement?.getAttribute('aria-label')),
+      'Which database?'
+   );
+   assert.equal(await pane.getByRole('button', { name: 'Postgres' }).getAttribute('aria-pressed'), 'false');
+   await typed('Which database?').fill('   ');
+   await pane.getByRole('button', { name: 'lint' }).click();
+   await typed('When should it ship?').fill('next week');
+   assert.equal(await answerButton.isDisabled(), true);
+   await typed('Which database?').fill('Postgres 16, with pgvector');
+   // The words typed stay when another answer is chosen and Other is chosen again.
+   // VI: Chữ đã gõ được giữ khi chọn đáp án khác rồi chọn lại Other.
+   await pane.getByRole('button', { name: 'SQLite' }).click();
+   assert.equal(await typed('Which database?').count(), 0);
+   await other.first().click();
+   assert.equal(await typed('Which database?').inputValue(), 'Postgres 16, with pgvector');
+   // Many answers: the typed words join the listed ones.
+   // VI: Câu nhiều đáp án: chữ tự gõ đi kèm các đáp án đã chọn.
+   await other.nth(1).click();
+   await typed('Which checks?').fill('e2e');
+   // Enter that ends an input-method composition does not send; a plain Enter does.
+   // VI: Enter chốt chữ của bộ gõ thì không gửi; Enter thường thì gửi.
+   await typed('When should it ship?').evaluate((box) =>
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true }))
+   );
+   assert.equal(await answerButton.isDisabled(), false);
+   await typed('When should it ship?').press('Enter');
+   await chat().getByText('Got 3 answers.').waitFor();
+   const sent = (await readFile(join(home, 'fake.log'), 'utf8'))
+      .split('\n')
+      .filter((line) => line.startsWith('answer '))
+      .map((line) => JSON.parse(line.slice('answer '.length)))
+      .find((one) => one.updatedInput?.answers);
+   assert.deepEqual(sent.updatedInput.answers, {
+      'Which database?': 'Postgres 16, with pgvector',
+      'Which checks?': 'lint, e2e',
+      'When should it ship?': 'next week',
+   });
+});
+
 test('Stop ends a turn at once and keeps what was queued', async () => {
    await send('a slow one');
    await chat().getByText(/word3/).waitFor();

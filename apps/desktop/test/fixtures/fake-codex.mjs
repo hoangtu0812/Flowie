@@ -175,6 +175,27 @@ async function turn(thread, turnId, params) {
       return end();
    }
 
+   // Questions for the person (DTD-1762): one with options, one without and one secret, the shape Codex sends.
+   // VI: Câu hỏi cho người dùng (DTD-1762): một câu có lựa chọn, một câu không có và một câu bí mật, đúng dạng Codex gửi.
+   if (/\bask\b/.test(last)) {
+      const question = (id, text, options, isSecret = false) => ({ id, header: id, question: text, isOther: true, isSecret, options });
+      const { answers } = await ask('item/tool/requestUserInput', {
+         ...base,
+         itemId: 'ask-1',
+         questions: [
+            question('db', 'Which database?', [
+               { label: 'Postgres', description: 'Default' },
+               { label: 'SQLite', description: 'Small' },
+            ]),
+            question('when', 'When should it ship?', null),
+            question('token', 'Which token?', null, true),
+         ],
+      });
+      log({ userInput: answers });
+      await say(`Got ${Object.keys(answers).length} answers.`);
+      return end();
+   }
+
    if (/\bplan\b/.test(last) && collab === 'plan') {
       emit('turn/plan/updated', {
          explanation: null,
