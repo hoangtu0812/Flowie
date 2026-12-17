@@ -334,60 +334,35 @@ async function update() {
    }
 }
 
+system.install();
+console.log('ok: installed');
 
-// TEMPORARY, diagnosis of DTD-1747 only: the whole check again and again on one clean-ish machine.
-async function whole() {
-   system.install();
-   console.log('ok: installed');
+await until('a link starts Flowie before it was ever opened', () => {
+   if (!system.asked) system.open('flowie://check/issue/CHECK-1');
+   system.asked = true;
+   return system.running();
+});
+await pause(5);
+assert.ok(system.running(), 'Flowie stopped by itself');
+system.stop();
+await stopped();
 
-   await until('a link starts Flowie before it was ever opened', () => {
-      if (!system.asked) system.open('flowie://check/issue/CHECK-1');
-      system.asked = true;
-      return system.running();
-   });
-   await pause(5);
-   assert.ok(system.running(), 'Flowie stopped by itself');
-   system.stop();
-   await stopped();
+// Neither switch may work on an installed copy: both would run code from outside the package.
+// VI: Hai cách này không được có tác dụng trên bản đã cài: cả hai đều chạy mã từ ngoài gói.
+start('--inspect=9334', '--', 'flowie://check/issue/CHECK-2');
+await until('the page of a link that starts Flowie', shows('/issue/CHECK-2'));
+await until('the real server', shows('poc-dtd.bsr.com.vn/flowie'));
+await assert.rejects(fetch('http://127.0.0.1:9334/json'), 'the Node debugger is open');
+// A link that arrives while the page is still loading can be lost, so it is sent again every 15 seconds.
+// VI: Link tới lúc trang còn đang tải có thể bị mất, nên được gửi lại mỗi 15 giây.
+let linkAge = 0;
+await until('the page of a link to a running Flowie', () => {
+   if (linkAge++ % 15 === 0) system.open('flowie://check/issue/CHECK-3');
+   return shows('/issue/CHECK-3')();
+});
 
-   // Neither switch may work on an installed copy: both would run code from outside the package.
-   // VI: Hai cách này không được có tác dụng trên bản đã cài: cả hai đều chạy mã từ ngoài gói.
-   start('--inspect=9334', '--', 'flowie://check/issue/CHECK-2');
-   await until('the page of a link that starts Flowie', shows('/issue/CHECK-2'));
-   await until('the real server', shows('poc-dtd.bsr.com.vn/flowie'));
-   await assert.rejects(fetch('http://127.0.0.1:9334/json'), 'the Node debugger is open');
-   // A link that arrives while the page is still loading can be lost, so it is sent again every 15 seconds.
-   // VI: Link tới lúc trang còn đang tải có thể bị mất, nên được gửi lại mỗi 15 giây.
-   let linkAge = 0;
-   await until('the page of a link to a running Flowie', () => {
-      if (linkAge++ % 15 === 0) system.open('flowie://check/issue/CHECK-3');
-      return shows('/issue/CHECK-3')();
-   });
-
-   system.stop();
-   await stopped();
-   await update();
-   await system.remove();
-   console.log('ok: removed');
-}
-
-const failed = [];
-for (let turn = 1; turn <= Number(process.env.QUIT_LOOPS ?? 1); turn += 1) {
-   const began = Date.now();
-   system.asked = false;
-   rmSync(DATA, { recursive: true, force: true });
-   rmSync(DOWNLOADS, { recursive: true, force: true });
-   try {
-      await whole();
-      console.log(`ok: pass ${turn} (${Math.round((Date.now() - began) / 1000)}s)`);
-   } catch (error) {
-      failed.push(turn);
-      console.log(`FAILED: pass ${turn}: ${error.message.split('\n')[0]}`);
-      try {
-         run('pkill', '-9', '-f', `^${mac.app}`);
-      } catch {}
-      await pause(5);
-   }
-}
-console.log(`${failed.length} of ${process.env.QUIT_LOOPS} passes failed: ${failed.join(', ')}`);
-process.exit(failed.length ? 1 : 0);
+system.stop();
+await stopped();
+await update();
+await system.remove();
+console.log('ok: removed');

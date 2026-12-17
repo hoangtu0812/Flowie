@@ -27,9 +27,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15]
+        os: [windows-2025, macos-15]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 100
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: apps/desktop
@@ -45,8 +45,7 @@ jobs:
           node-version: '22'
           cache: pnpm
       - run: pnpm install --frozen-lockfile --filter @flowie/desktop
-      - if: false
-        run: pnpm test
+      - run: pnpm test
       - run: pnpm run dist
       # An older build, to check that an installed copy moves to this one by itself.
       # VI: Một bản cũ hơn, để kiểm tra bản đã cài tự lên bản này.
@@ -63,28 +62,18 @@ jobs:
             apps/desktop/release/*.zip
             apps/desktop/release/latest*.yml
           retention-days: 14
-      - if: false
-        name: Use terminals in a package built the same way
+      - name: Use terminals in a package built the same way
         run: |
           pnpm exec electron-builder --dir --publish never --config ci/terminal.yml
           node ci/terminal.mjs
       - name: Install, use and remove it
-        env:
-          QUIT_LOOPS: '9'
         run: node ci/installed.mjs
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: flowie-ci-${{ matrix.os }}
-          path: ${{ runner.temp }}/flowie-ci
-          if-no-files-found: ignore
 
   # The web app's own browser tests, run inside Flowie Desktop: a test that passes in verify-mcp and
   # fails here is a difference between the two.
   # VI: Bộ test trình duyệt của web, chạy bên trong Flowie Desktop: test nào đạt ở verify-mcp mà hỏng ở
   # VI: đây là khác biệt giữa hai bên.
   web-tests:
-    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
