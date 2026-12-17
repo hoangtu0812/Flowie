@@ -49,6 +49,7 @@ import type {
 } from './mobile/protocol';
 import { MobileServer } from './mobile/server';
 import { Bots } from './ai/bots';
+import { isQuiet } from './ai/bot-types';
 import { BOT_TEMPLATES } from './ai/bot-templates';
 import type { ChatRecord } from './ai/types';
 
@@ -271,11 +272,13 @@ export function runDaemon(home: string) {
       while (start > 0 && !['user', 'bot', 'orchestration'].includes(records[start - 1].kind)) start -= 1;
       const after = records.slice(start);
       const turn = after.filter((record) => record.kind === 'turn').at(-1);
+      const said = after.flatMap((record) => (record.kind === 'text' && !record.parent ? [record.text] : []));
       return {
-         reply: after
-            .filter((record) => record.kind === 'text' && !record.parent)
-            .map((record) => (record.kind === 'text' ? record.text : ''))
-            .join('\n'),
+         // A final message of only [quiet] is silence, not a reply: no text, and `quiet` tells callers to
+         // raise no notice. VI: Tin cuối chỉ có [quiet] là im lặng, không phải câu trả lời: không có chữ, và `quiet`
+         // VI: báo người gọi đừng tạo thông báo.
+         reply: said.filter((text) => !isQuiet(text)).join('\n'),
+         quiet: isQuiet(said.at(-1) ?? ''),
          failed: turn?.kind === 'turn' ? turn.isError : false,
          error: turn?.kind === 'turn' ? turn.error : undefined,
       };
@@ -289,7 +292,7 @@ export function runDaemon(home: string) {
          if ('at' in record && typeof record.at === 'number') at = record.at;
          if (at <= since) continue;
          if (record.kind === 'user') lines.push(`You: ${record.text}`);
-         else if (record.kind === 'text' && !record.parent && record.text.trim() !== '[quiet]') {
+         else if (record.kind === 'text' && !record.parent && !isQuiet(record.text)) {
             lines.push(`Bot: ${record.text}`);
          } else continue;
          last = Math.max(last, at);
@@ -542,6 +545,9 @@ export function runDaemon(home: string) {
       const state = chats.stateOf(chatId);
       if (!state) return;
       const end = lastReply(chats.recordsOf(chatId));
+      // A bot that chose to stay silent leaves no result and no notice, unless the turn failed.
+      // VI: Bot chọn im lặng thì không có kết quả và không có thông báo, trừ khi lượt bị lỗi.
+      if (end.quiet && !end.failed && state.status !== 'failed') return;
       const item: ResultItem = {
          chatId,
          worktreeId: state.worktreeId,

@@ -292,6 +292,10 @@ async function turn(prompt) {
       await ranCommand('npm test', 300, true);
       await ranCommand('npm run build', 4000);
       await say('Checks done.');
+   } else if (/^say nothing/.test(prompt)) {
+      await say('[quiet]');
+   } else if (/^explain the marker/.test(prompt)) {
+      await say('The [quiet] marker keeps a bot silent.');
    } else if (/you were just created/.test(prompt)) {
       log(`bot-prompt ${/You are \S+, a bot that runs in Flowie/.test(appended) ? 'appended' : 'missing'}`);
       // What a template or an import adds to the first message. VI: Phần template hay import thêm vào tin nhắn đầu.

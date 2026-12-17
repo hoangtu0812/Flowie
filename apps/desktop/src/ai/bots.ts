@@ -28,11 +28,10 @@ import type {
    LookEvery,
    Suggestion,
 } from './bot-types';
-import { MASCOTS, OPEN_STATUSES } from './bot-types';
+import { MASCOTS, OPEN_STATUSES, QUIET } from './bot-types';
 import { writeWhole } from './whole-file';
 
 export const BOT_PREFIX = 'bot::';
-export const QUIET = '[quiet]';
 // As in Orca. VI: Như Orca.
 const FAILURES_TO_TURN_OFF = 10;
 const RUN_LIMIT_MS = 10 * 60_000;
