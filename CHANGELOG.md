@@ -63,7 +63,7 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- In a bot's Home column in Flowie Desktop, Dismiss and Start on a suggestion reached from the keyboard now work on the first click when the column is tall enough to scroll; before, the scrollbar came or went between press and release and the click missed the button. (DTD-1778)
+- In a bot's Home column in Flowie Desktop, Dismiss and Start on a suggestion reached from the keyboard now work on the first click when the column is tall enough to scroll; before, the scrollbar came or went between press and release and the click missed the button. (#507)
   VI: Trong cột Home của bot trên Flowie Desktop, Dismiss và Start của một gợi ý đã tới bằng bàn phím giờ ăn ngay cú click đầu khi cột đủ dài để cuộn; trước đây thanh cuộn hiện hoặc mất giữa lúc nhấn và nhả nên cú click trượt khỏi nút.
 - Codex shows the OpenAI logo instead of a blue circle in Flowie Desktop and the Flowie AI phone app — in the model picker, the usage bar and worker cards — drawn in the text colour so it stays clear in light and dark themes. (#504)
   VI: Codex hiển thị logo OpenAI thay cho hình tròn xanh trong Flowie Desktop và app điện thoại Flowie AI — ở picker model, thanh usage và thẻ worker — vẽ bằng màu chữ nên rõ ở cả theme sáng và tối.
