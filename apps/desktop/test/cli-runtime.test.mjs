@@ -176,7 +176,17 @@ test('without Node, the flowie shim runs Flowie itself and its commands answer',
    const text = await readFile(shim(), 'utf8');
    assert.match(text, /--flowie-cli --/);
    assert.doesNotMatch(text, /\bnode\b/);
-   const worktrees = JSON.parse(flowie(['worktree', 'list', '--json']));
+   // The shims are written before the app answers the CLI, so the first call is retried until it does.
+   // VI: Shim được ghi trước khi app trả lời CLI, nên lần gọi đầu được thử lại cho tới khi app trả lời.
+   let worktrees;
+   await until('the CLI answers', async () => {
+      try {
+         worktrees = JSON.parse(flowie(['worktree', 'list', '--json']));
+         return true;
+      } catch {
+         return false;
+      }
+   });
    assert.ok(Array.isArray(worktrees));
    assert.ok(worktrees.some((one) => /acme-web/.test(JSON.stringify(one))));
    // Usage prints and says how to pass awkward text. VI: Hướng dẫn in ra và nói cách đưa chữ khó.
