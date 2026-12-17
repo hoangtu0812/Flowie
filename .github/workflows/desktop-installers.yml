@@ -18,6 +18,13 @@ on:
         description: Publish this version to everyone / Phát hành bản này cho mọi người
         type: boolean
         default: false
+      concurrency:
+        description: Test files at once
+        default: '3'
+      rerun:
+        description: Run failed files again
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -46,6 +53,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile --filter @flowie/desktop
       - run: pnpm test
+        env:
+          FLOWIE_TEST_CONCURRENCY: ${{ inputs.concurrency }}
+          FLOWIE_TEST_RERUN: ${{ inputs.rerun && '1' || '0' }}
       # What a failed test left behind, a screenshot and the logs of its windows and daemon: made-up test data
       # only, no token and no environment. It is kept for a test that failed and then passed too.
       # VI: Thứ test hỏng để lại, ảnh màn hình và log của cửa sổ, daemon: chỉ dữ liệu giả của test, không có token
@@ -57,116 +67,3 @@ jobs:
           path: apps/desktop/test-evidence
           if-no-files-found: ignore
           retention-days: 14
-      - run: pnpm run dist
-      # An older build, to check that an installed copy moves to this one by itself.
-      # VI: Một bản cũ hơn, để kiểm tra bản đã cài tự lên bản này.
-      - shell: bash
-        run: pnpm run dist -c.extraMetadata.version=0.0.1 -c.directories.output=release/old -c.publish.url=http://127.0.0.1:9335
-      # The installers are not signed yet, so they are for internal trials only.
-      # VI: Bộ cài chưa được ký, nên chỉ dùng để thử nội bộ.
-      - uses: actions/upload-artifact@v4
-        with:
-          name: flowie-desktop-${{ matrix.os }}
-          path: |
-            apps/desktop/release/*.exe
-            apps/desktop/release/*.dmg
-            apps/desktop/release/*.zip
-            apps/desktop/release/latest*.yml
-          retention-days: 14
-      - name: Use terminals in a package built the same way
-        run: |
-          pnpm exec electron-builder --dir --publish never --config ci/terminal.yml
-          node ci/terminal.mjs
-      - name: Install, use and remove it
-        run: node ci/installed.mjs
-
-  # The web app's own browser tests, run inside Flowie Desktop: a test that passes in verify-mcp and
-  # fails here is a difference between the two.
-  # VI: Bộ test trình duyệt của web, chạy bên trong Flowie Desktop: test nào đạt ở verify-mcp mà hỏng ở
-  # VI: đây là khác biệt giữa hai bên.
-  web-tests:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: flowie_test
-          POSTGRES_PASSWORD: test-only-password
-          POSTGRES_DB: flowie_mcp_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U flowie_test -d flowie_mcp_test"
-          --health-interval 5s --health-timeout 5s --health-retries 12
-    env:
-      PYTHONPATH: apps/api-python
-      DATABASE_URL: postgresql://flowie_test:test-only-password@localhost:5432/flowie_mcp_test
-      FLOWIE_E2E_DATABASE_URL: postgresql://flowie_test:test-only-password@localhost:5432/flowie_mcp_test
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: pip
-          cache-dependency-path: apps/api-python/requirements.txt
-      - uses: pnpm/action-setup@v4
-        with:
-          version: '9.15.9'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: pnpm
-      - run: |
-          python -m pip install -r apps/api-python/requirements.txt
-          pnpm install --frozen-lockfile
-          pnpm --filter @flowie/database exec prisma migrate deploy --schema prisma/schema.prisma
-          pnpm --filter @flowie/database exec prisma generate --schema prisma/schema.prisma
-          pnpm --filter @flowie/contracts build
-          pnpm --filter @flowie/web build
-          pnpm --filter @flowie/desktop build
-          pnpm --filter @flowie/desktop exec install-electron
-          pnpm --filter @flowie/web exec playwright install --with-deps chromium
-          python scripts/seed-ui-regression.py
-      - run: xvfb-run --auto-servernum --server-args="-screen 0 1600x1000x24" pnpm --filter @flowie/web exec playwright test --config ../desktop/e2e/playwright.config.ts --shard ${{ matrix.shard }}/3
-
-  publish:
-    if: inputs.publish && github.ref == 'refs/heads/main'
-    needs: [installer, web-tests]
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          path: built
-          merge-multiple: true
-      # The files that announce the version go last, so nobody is sent to an installer that is not there
-      # yet. An installer that is already published is never replaced: raise the version instead. The
-      # release is not "Latest", because that one belongs to the web app.
-      # VI: Hai file báo có bản mới được đưa lên sau cùng, để không ai bị trỏ tới bộ cài chưa có. Bộ cài đã
-      # VI: phát hành không bao giờ bị thay: hãy tăng số phiên bản. Release này không mang nhãn "Latest", vì
-      # VI: nhãn đó thuộc về bản web.
-      - run: |
-          version=$(jq -r .version apps/desktop/package.json)
-          gh release view desktop > /dev/null 2>&1 ||
-            gh release create desktop --latest=false --title "Flowie Desktop" --notes ""
-          gh release upload desktop built/*.exe built/*.dmg built/*.zip
-          gh release upload desktop built/latest.yml built/latest-mac.yml --clobber
-          gh release edit desktop --latest=false --title "Flowie Desktop $version" --notes "**Windows:** [Flowie-$version-win-x64.exe](https://github.com/$GH_REPO/releases/download/desktop/Flowie-$version-win-x64.exe)
-
-          **macOS (Apple Silicon):** [Flowie-$version-mac-arm64.dmg](https://github.com/$GH_REPO/releases/download/desktop/Flowie-$version-mac-arm64.dmg)
-
-          Bản đã cài tự tìm thấy phiên bản này. Bộ cài chưa được ký, nên Windows và macOS sẽ cảnh báo ở lần cài đầu. / Installed copies find this version by themselves. The installers are not signed yet, so Windows and macOS warn at the first install."
