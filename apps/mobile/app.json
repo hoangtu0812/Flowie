@@ -19,13 +19,13 @@
       },
       "android": {
          "package": "vn.com.bsr.flowie.mobile",
-         "usesCleartextTraffic": true,
          "permissions": [
             "android.permission.CAMERA",
             "android.permission.POST_NOTIFICATIONS"
          ]
       },
       "plugins": [
+         "./plugins/with-cleartext-traffic",
          [
             "expo-camera",
             {
