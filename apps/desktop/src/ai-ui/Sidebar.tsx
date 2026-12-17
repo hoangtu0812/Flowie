@@ -33,7 +33,8 @@ import { api } from './api';
 import { needsYou, useInbox } from './inbox';
 import { refresh, selectWorktree, setListing, showProblem, useApp, useSay } from './store';
 import { cleanTitle } from './TerminalPane';
-import { BotTile } from './BotPage';
+import { BotTile } from './BotTile';
+import { botMood } from './bot-mood';
 import { took } from './chat/activity';
 import { NewBotMenu } from './NewBot';
 import { CheckGlyph, checksSummary } from './RightPanels';
@@ -182,7 +183,14 @@ function Bots() {
                      view === 'bot' && shown === bot.id ? 'bg-foreground/9' : 'hover:bg-foreground/6'
                   )}
                >
-                  <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-5" />
+                  <BotTile
+                     name={bot.name}
+                     picture={bot.picture}
+                     url={bot.pictureUrl}
+                     size="size-5"
+                     mood={botMood(bot)}
+                     motion={botMood(bot) === 'working' ? 'live' : undefined}
+                  />
                   <span className="flex min-w-0 flex-1 flex-col">
                      <span className="flex items-center gap-2">
                         <span className="min-w-0 flex-1 truncate font-medium">{bot.name}</span>

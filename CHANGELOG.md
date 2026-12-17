@@ -19,6 +19,16 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- In a bot's chat, every turn of the bot opens with the bot's picture (its mascot, or the image you uploaded), and the picture shows what the chat is doing: resting, thinking, working, waiting for you, done or hit an error. Only the turn that is running keeps moving; older turns stand still, and with reduced motion turned on nothing moves while the face and the corner badge still tell the states apart. The bots in the sidebar show it too. Ordinary agent chats are unchanged. (#469)
+  VI: Trong chat của bot, mỗi lượt của bot mở đầu bằng ảnh của bot (mascot hoặc ảnh bạn tải lên), và ảnh cho thấy chat đang làm gì: nghỉ, suy nghĩ, làm việc, chờ bạn, xong hoặc gặp lỗi. Chỉ lượt đang chạy mới chuyển động liên tục; lượt cũ đứng yên, và khi bật giảm chuyển động thì không gì chuyển động mà nét mặt và huy hiệu ở góc vẫn phân biệt được các trạng thái. Bot trong sidebar cũng hiện trạng thái này. Chat agent thường không đổi.
+
+### Changed
+
+- The eight bot mascots (Mochi, Miu, Gấu, Thỏ, Gà con, Ếch, Cánh cụt, Ma nhỏ) are redrawn: each has its own shape, light and shade and face, and reads clearly at 20 px in both the light and dark themes. Bots you already made keep the same mascot and name. (#469)
+  VI: Tám mascot của bot (Mochi, Miu, Gấu, Thỏ, Gà con, Ếch, Cánh cụt, Ma nhỏ) được vẽ lại: mỗi con có dáng, ánh sáng, bóng đổ và khuôn mặt riêng, nhìn rõ ở cỡ 20 px trên cả giao diện sáng và tối. Bot đã tạo vẫn giữ nguyên mascot và tên.
+
 ### Fixed
 
 - The Flowie Desktop installer checks no longer hang on macOS: the test that opens Flowie from a `flowie://` link stops waiting for a slow quit, and the CLI test waits until Flowie answers its first command. (#467)
