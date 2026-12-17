@@ -305,6 +305,12 @@ async function turn(prompt) {
       flowie('bot', 'item', 'add', '--title', 'Deploy dev to 90.53', '--done-means', 'Dev runs on 90.53');
       flowie('bot', 'item', 'set', '1', '--status', 'needs-you', '--ask', 'Deploy now?', '--option', 'Yes', '--option', 'Later', '--recommended', '1');
       await say('Tracked as #1.');
+   } else if (/^track the build/.test(prompt)) {
+      // An item waiting on something else, with a description, a note and a comment that carry a link (DTD-1738).
+      // VI: Một việc chờ thứ khác, có mô tả, note và comment mang link (DTD-1738).
+      flowie('bot', 'item', 'add', '--title', 'Ship the build to the review server and tell the team', '--done-means', 'The build runs on review', '--description', 'Build **v2** and push it.', '--status', 'in-progress');
+      flowie('bot', 'item', 'set', '2', '--status', 'waiting', '--note', 'PR https://example.com/pull/7 to be merged\nthen deploy', '--comment', 'Opened https://example.com/pull/7');
+      await say('Tracked the build.');
    } else if (/your owner answered item #1/.test(prompt)) {
       const answer = /<<<\n([\s\S]*?)\n>>>/.exec(prompt)?.[1] ?? '';
       await say(`Thanks, got "${answer}".`);

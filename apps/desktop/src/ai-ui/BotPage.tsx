@@ -21,8 +21,10 @@ import type { BotView, LookEvery } from '../ai/bot-types';
 import type { AgentId, ChatPermissionMode, Tab } from '../ai/types';
 import { BotTile } from './BotTile';
 import { api } from './api';
+import { waitingOn } from './bot-items';
 import { refreshBots, showBot, useBots } from './bot-store';
 import { ChatPane } from './chat/ChatPane';
+import { Markdown } from './chat/Markdown';
 import { activateTab, AGENT_NAMES, closeTab, showProblem, useApp, useSay } from './store';
 import { TerminalPane } from './TerminalPane';
 import { Button, cn, Dialog, IconButton, MenuItem, Popover, shortTimeAgo } from './ui';
@@ -173,6 +175,9 @@ function BotHome({ bot, onSettings }: { bot: BotView; onSettings: () => void }) 
    const [menu, setMenu] = useState(false);
    const [projects, setProjects] = useState(false);
    const listings = useApp((state) => state.listings);
+   // The item whose detail is open, by number; read from the bot each render so it follows the bot's updates.
+   // VI: Việc đang mở chi tiết, theo số; đọc lại từ bot mỗi lần vẽ để theo cập nhật của bot.
+   const [detail, setDetail] = useState<number>();
    const open = bot.items.filter(({ status }) => ['needs_you', 'working', 'waiting', 'planned'].includes(status));
    const needs = open.filter(({ status }) => status === 'needs_you');
    const others = open.filter(({ status }) => status !== 'needs_you');
@@ -217,30 +222,50 @@ function BotHome({ bot, onSettings }: { bot: BotView; onSettings: () => void }) 
          {needs.length || others.length ? (
             <div className="mt-2 flex flex-col gap-1.5" data-bot-items>
                {needs.map((item) => (
-                  <NeedsYou key={item.number} bot={bot} item={item} />
+                  <NeedsYou key={item.number} bot={bot} item={item} onDetail={() => setDetail(item.number)} />
                ))}
-               {others.map((item) => (
-                  <div key={item.number} className="flex items-center gap-2 text-[13px]" data-item={item.number}>
-                     <span
-                        className={cn(
-                           'size-2 shrink-0 rounded-full',
-                           item.status === 'working' ? 'bg-agent-working' : item.status === 'waiting' ? 'bg-agent-question' : 'bg-foreground/25'
-                        )}
-                     />
-                     <span className="min-w-0 flex-1 truncate">
-                        #{item.number} {item.title}
-                     </span>
-                     <span className="text-2xs text-muted-foreground">
-                        {item.stale ? say({ vi: 'nằm im', en: 'stale' }) : { planned: 'Planned', working: 'In progress', waiting: 'Waiting' }[item.status as 'planned']}
-                     </span>
-                  </div>
-               ))}
+               {others.map((item) => {
+                  // Waiting is the bot waiting for something else, not for you: blue, and it says what for.
+                  // VI: Waiting là bot chờ việc khác, không chờ bạn: màu xanh, và nói chờ gì.
+                  const waitFor = item.status === 'waiting' ? waitingOn(item.note) : '';
+                  return (
+                     <button
+                        key={item.number}
+                        type="button"
+                        className="flex w-full items-start gap-2 rounded-md px-1 py-0.5 text-left text-[13px] hover:bg-foreground/5"
+                        data-item={item.number}
+                        onClick={() => setDetail(item.number)}
+                     >
+                        <span
+                           className={cn(
+                              'mt-1.5 size-2 shrink-0 rounded-full',
+                              item.status === 'working' ? 'bg-agent-working' : item.status === 'waiting' ? 'bg-unread' : 'bg-foreground/25'
+                           )}
+                        />
+                        <span className="min-w-0 flex-1">
+                           <span className="block truncate">
+                              #{item.number} {item.title}
+                           </span>
+                           {waitFor && (
+                              <span className="block truncate text-2xs text-muted-foreground" data-waiting-on>
+                                 {say({ vi: 'Chờ', en: 'Waiting for' })}: {waitFor}
+                              </span>
+                           )}
+                        </span>
+                        <span className="text-2xs text-muted-foreground">
+                           {item.stale ? say({ vi: 'nằm im', en: 'stale' }) : { planned: 'Planned', working: 'In progress', waiting: 'Waiting' }[item.status as 'planned']}
+                        </span>
+                     </button>
+                  );
+               })}
             </div>
          ) : (
             <div className="mt-2 text-[13px] text-muted-foreground">
                {say({ vi: 'Không có gì cần bạn', en: 'Nothing needs you' })}
             </div>
          )}
+
+         <ItemDetail item={bot.items.find(({ number }) => number === detail)} onClose={() => setDetail(undefined)} />
 
          <Heading>Project</Heading>
          <div className="relative">
@@ -360,16 +385,78 @@ function BotHome({ bot, onSettings }: { bot: BotView; onSettings: () => void }) 
    );
 }
 
+const ITEM_STATUS = {
+   planned: { vi: 'Đã lên kế hoạch', en: 'Planned' },
+   working: { vi: 'Đang làm', en: 'In progress' },
+   waiting: { vi: 'Đang chờ', en: 'Waiting' },
+   needs_you: { vi: 'Cần bạn', en: 'Needs you' },
+   done: { vi: 'Xong', en: 'Done' },
+   canceled: { vi: 'Đã hủy', en: 'Canceled' },
+};
+
+// One item in full: its whole title, description, what counts as done, what it waits for and the notes over
+// time. The texts are drawn as the chat draws them, so links and PR or URL references open.
+// VI: Một việc đầy đủ: tiêu đề cả câu, mô tả, khi nào coi là xong, đang chờ gì và các ghi chú theo thời gian.
+// VI: Nội dung vẽ như chat vẽ nên link và mã PR hoặc URL bấm được.
+function ItemDetail({ item, onClose }: { item?: BotView['items'][number]; onClose: () => void }) {
+   const say = useSay();
+   const part = (label: string, text?: string) =>
+      text?.trim() ? (
+         <section>
+            <div className="text-2xs font-semibold text-muted-foreground uppercase">{label}</div>
+            <Markdown text={text} />
+         </section>
+      ) : null;
+   return (
+      <Dialog open={!!item} onClose={onClose}>
+         {item && (
+            <div className="flex flex-col gap-3 text-[13px]" data-item-detail={item.number}>
+               <div>
+                  <div className="text-2xs text-muted-foreground">
+                     #{item.number} · {say(ITEM_STATUS[item.status])}
+                     {item.stale && ` · ${say({ vi: 'nằm im', en: 'stale' })}`}
+                  </div>
+                  <h2 className="text-base font-semibold break-words">{item.title}</h2>
+               </div>
+               {part(say({ vi: 'Mô tả', en: 'Description' }), item.description)}
+               {part(say({ vi: 'Khi nào coi là xong', en: 'Done when' }), item.doneMeans)}
+               {part(item.status === 'waiting' ? say({ vi: 'Đang chờ', en: 'Waiting for' }) : say({ vi: 'Ghi chú', en: 'Note' }), item.note)}
+               {!!item.comments.length && (
+                  <section>
+                     <div className="text-2xs font-semibold text-muted-foreground uppercase">{say({ vi: 'Ghi chú theo thời gian', en: 'Notes over time' })}</div>
+                     <div className="mt-1 flex flex-col gap-2">
+                        {item.comments.map((comment, at) => (
+                           <div key={`${at}-${comment.at}`} data-item-comment>
+                              <div className="text-2xs text-muted-foreground">
+                                 {comment.by === 'bot' ? say({ vi: 'Bot', en: 'Bot' }) : say({ vi: 'Bạn', en: 'You' })} · {new Date(comment.at).toLocaleString()}
+                              </div>
+                              <Markdown text={comment.text} />
+                           </div>
+                        ))}
+                     </div>
+                  </section>
+               )}
+               <div className="flex justify-end">
+                  <Button onClick={onClose}>{say({ vi: 'Đóng', en: 'Close' })}</Button>
+               </div>
+            </div>
+         )}
+      </Dialog>
+   );
+}
+
 // An item that needs the owner: its question, its options as buttons, or a written answer.
 // VI: Item cần chủ: câu hỏi, các lựa chọn thành nút, hoặc câu trả lời viết tay.
-function NeedsYou({ bot, item }: { bot: BotView; item: BotView['items'][number] }) {
+function NeedsYou({ bot, item, onDetail }: { bot: BotView; item: BotView['items'][number]; onDetail: () => void }) {
    const say = useSay();
    const [text, setText] = useState('');
    const answer = (words: string) => void api.bots.answer(bot.id, item.number, words).then(refreshBots, showProblem);
    return (
       <div className="rounded-lg border border-agent-question/50 bg-agent-question/8 p-2 text-[13px]" data-needs-you={item.number}>
          <div className="text-2xs font-semibold text-agent-question uppercase">{say({ vi: 'Cần bạn', en: 'Needs you' })} · #{item.number}</div>
-         <div className="font-medium">{item.title}</div>
+         <button type="button" className="block w-full text-left font-medium hover:underline" data-item-open onClick={onDetail}>
+            {item.title}
+         </button>
          {item.ask && <div className="mt-0.5">{item.ask}</div>}
          {!!item.options?.length && (
             <div className="mt-1.5 flex flex-wrap gap-1">
