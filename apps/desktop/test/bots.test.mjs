@@ -475,7 +475,9 @@ test('Tidy memory writes a checked MEMORY.md and a topic file, and Undo puts it 
    await changes.getByText(`+ ${line}`).waitFor();
    await changes.getByRole('button', { name: 'Undo' }).first().click();
    await until('undone', async () => !(await readFile(join(botHome(), 'MEMORY.md'), 'utf8')).includes(line));
-   assert.match(await readFile(join(botHome(), 'memory', 'archive.md'), 'utf8'), /Owner deploys dev/);
+   // archive.md is written just after MEMORY.md, so a busy machine can be read between the two.
+   // VI: archive.md được ghi ngay sau MEMORY.md, nên máy bận có thể bị đọc vào giữa hai lần ghi.
+   await until('archived', async () => /Owner deploys dev/.test(await readFile(join(botHome(), 'memory', 'archive.md'), 'utf8')));
    await pane.keyboard.press('Escape');
    await quit();
 });

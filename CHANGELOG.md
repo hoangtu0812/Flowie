@@ -65,6 +65,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- In Flowie Desktop, a chat opened at the moment its agent asks for approval or changes state, such as a worker that starts and asks at once, shows the request and the right state; before, on a busy computer it could show "Working" with nothing to answer until it was opened again. (#507)
+  VI: Trong Flowie Desktop, chat được mở đúng lúc agent của nó xin quyền hoặc đổi trạng thái, chẳng hạn worker vừa khởi động đã xin quyền, giờ hiện yêu cầu và đúng trạng thái; trước đây trên máy bận nó có thể hiện "Working" mà không có gì để trả lời cho tới khi mở lại.
 - In a bot's Home column in Flowie Desktop, Dismiss and Start on a suggestion reached from the keyboard now work on the first click when the column is tall enough to scroll; before, the scrollbar came or went between press and release and the click missed the button. (#507)
   VI: Trong cột Home của bot trên Flowie Desktop, Dismiss và Start của một gợi ý đã tới bằng bàn phím giờ ăn ngay cú click đầu khi cột đủ dài để cuộn; trước đây thanh cuộn hiện hoặc mất giữa lúc nhấn và nhả nên cú click trượt khỏi nút.
 - In Flowie Desktop, a worker whose chat was closed while it waited for an approval (its worktree removed with `flowie worktree rm`, or its tab closed) no longer stays listed as running and waiting for you under "N running", in the sidebar and in Activity, and its request is shown as cancelled instead of an Allow that answers "This request is no longer open". Removing a worktree ends the workers working in it even when the folder itself cannot be deleted. (#502)

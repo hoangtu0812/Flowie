@@ -264,6 +264,9 @@ async function showLead(words) {
 test('a worker waiting for approval opens from "1 running", and worker stop ends it', async () => {
    await pane.locator('[data-current]', { hasText: 'Lead-the-work' }).first().click();
    await send('start a held worker');
+   // Its tab comes up in this worktree once its chat opens, which can be after the coordinator says it started.
+   // VI: Tab của nó hiện trong worktree này khi chat của nó mở, có thể sau lúc coordinator báo đã khởi động.
+   await pane.locator('[data-tab-kind=agent-session]', { hasText: 'held-part' }).waitFor();
    await showLead('Held held-part started.');
    const running = coordinator().locator('[data-running-workers]');
    await running.getByRole('button', { name: '1 running' }).click();
