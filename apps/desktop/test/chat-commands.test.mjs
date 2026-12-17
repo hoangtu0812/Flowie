@@ -168,6 +168,16 @@ test('Run is on the shell blocks that are what they look like, Copy on every blo
       assert.equal(await block(words).count(), 1, words);
       assert.equal(await run(words).count(), 0, words);
    }
+   // A block scrolled to the top of the chat stays clear of the toolbar's buttons. VI: Khối cuộn lên mép trên chat không nằm dưới nút của thanh công cụ.
+   await block('echo first >> order.txt').evaluate((element) => element.scrollIntoView({ block: 'start' }));
+   const bar = await shownChat().locator('[data-chat-toolbar]').boundingBox();
+   for (const button of await block('echo first >> order.txt').locator('button').all()) {
+      const box = await button.boundingBox();
+      assert.ok(
+         box.x + box.width <= bar.x || box.x >= bar.x + bar.width || box.y + box.height <= bar.y || box.y >= bar.y + bar.height,
+         'a block button sits under the toolbar'
+      );
+   }
    // Every block can be copied, and what is copied is the text of the block.
    assert.equal(await shownChat().locator('[data-code-block]').count(), 9);
    assert.equal(await shownChat().locator('[data-copy-command]').count(), 9);

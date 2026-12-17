@@ -255,7 +255,11 @@ export function ChatPane({ tab, visible }: { tab: Tab; visible: boolean }) {
                const box = event.currentTarget;
                stuck.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
             }}
-            className="min-h-0 flex-1 overflow-auto px-[22px] pt-11 pb-2.5"
+            // The scrolling part starts under the floating toolbar (top-2 plus its 28px), so no content, such as a
+            // code block's Run and Copy, can scroll beneath its buttons at any window or chat width.
+            // VI: Phần cuộn bắt đầu dưới thanh công cụ nổi (top-2 cộng 28px), nên không nội dung nào, như nút Chạy và
+            // VI: Sao chép của khối code, cuộn xuống dưới nút của nó được, ở mọi độ rộng cửa sổ hay chat.
+            className="mt-10 min-h-0 flex-1 overflow-auto px-[22px] pt-1 pb-2.5"
          >
             <div className="mx-auto flex max-w-[var(--chat-width)] flex-col gap-3.5 leading-[1.6]" style={{ fontSize: view.size }}>
                {!chat && !failed && <p className="text-muted-foreground">…</p>}
