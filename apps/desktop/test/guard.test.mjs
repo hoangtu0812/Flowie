@@ -98,6 +98,17 @@ const trayMenu = (label) =>
       if (enabled) item.click();
       return { enabled, checked };
    }, label);
+// Check for updates in the app's own Help menu, with every dialog answered "Later"; returns what they said.
+// VI: Tìm bản mới trong menu Help của app, mọi hộp thoại được trả lời "Để sau"; trả về nội dung chúng hiện.
+const checkFromMenu = () =>
+   app.evaluate(async ({ Menu, dialog }) => {
+      let told = '';
+      dialog.showMessageBox = async ({ message }) => ((told += `${message}\n`), { response: 1 });
+      const help = Menu.getApplicationMenu().items.find((item) => item.role === 'help');
+      help.submenu.items.find((item) => item.label.includes('Check for updates')).click();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      return told;
+   });
 const menu = (label) =>
    app.evaluate(({ Menu, BaseWindow }, name) => {
       const view = Menu.getApplicationMenu().items.find((item) => item.label === 'View');
@@ -547,8 +558,26 @@ test('asking for a new version always gets an answer', async () => {
    };
    assert.match(await ask({ isUpdateAvailable: false }), /Flowie is up to date\. \d+\.\d+\.\d+\n$/);
    const found = { isUpdateAvailable: true, updateInfo: { version: '9.9.9' } };
-   assert.match(await ask(found), /Downloading Flowie 9\.9\.9\./);
+   assert.match(await ask(found), /Downloading Flowie 9\.9\.9\..*taskbar/);
    assert.match(await ask('net::ERR_FAILED\nstack'), /did not work\. net::ERR_FAILED\n$/);
+
+   // While it downloads, the tray and the answer say how far it is, and every window's taskbar button shows it.
+   // VI: Trong lúc tải, khay và câu trả lời nói đã tải tới đâu, và nút taskbar của mọi cửa sổ hiện tiến trình.
+   const progress = (event, value) =>
+      app.evaluate(
+         ({ BaseWindow }, { event, value, updater }) => {
+            globalThis.bars = [];
+            BaseWindow.prototype.setProgressBar = (fraction) => void globalThis.bars.push(fraction);
+            process.mainModule.require(updater).autoUpdater.emit(event, value);
+            return globalThis.bars;
+         },
+         { event, value, updater: join(APP, 'node_modules', 'electron-updater') }
+      );
+   assert.ok((await progress('download-progress', { percent: 42.5 })).includes(0.425));
+   assert.equal((await trayMenu('Downloading 42%')).enabled, false);
+   assert.match(await checkFromMenu(), /Downloading the new version: 42%\./);
+   assert.ok((await progress('error', new Error('net::ERR_FAILED'))).includes(-1));
+   assert.match(await ask({ isUpdateAvailable: false }), /Flowie is up to date\./);
 });
 
 test('a new version waits for the person, and unsaved changes stop the restart', async () => {
@@ -576,6 +605,13 @@ test('a new version waits for the person, and unsaved changes stop the restart',
       { installed, updater: join(APP, 'node_modules', 'electron-updater') }
    );
    assert.equal(await app.evaluate(() => globalThis.notices), 1);
+
+   // Check for updates in the app's own menu asks to restart in a dialog, not only through the system
+   // notification; Later keeps the app open.
+   // VI: Tìm bản mới trong menu của app hỏi khởi động lại bằng hộp thoại, không chỉ qua thông báo hệ thống; Để sau
+   // VI: thì app vẫn mở.
+   assert.match(await checkFromMenu(), /Flowie 9\.9\.9 is ready\./);
+   assert.equal(existsSync(installed), false);
 
    await page.evaluate(() =>
       window.addEventListener('beforeunload', (event) => event.preventDefault())

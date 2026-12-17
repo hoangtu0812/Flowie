@@ -217,7 +217,9 @@ test('a terminal and a chat go on while the app is closed, and come back when it
    );
    assert.equal(await pane.getByRole('button', { name: 'Stop' }).count(), 0);
    const log = await readFile(join(home, 'fake.log'), 'utf8');
-   assert.equal(log.match(/^argv /gm)?.length, 1, 'one claude, never restarted');
+   // Only chat sessions carry a session id; the start that only lists Claude's models carries none.
+   // VI: Chỉ phiên chat mới mang id phiên; lần mở chỉ để liệt kê model của Claude thì không.
+   assert.equal(log.match(/^argv .*"--(session-id|resume)=/gm)?.length, 1, 'one claude, never restarted');
 
    await pane.locator('[data-current]', { hasText: 'Keep-going' }).click();
    await until('ticks printed while closed', async () => (await ticks()) >= lastTick + 10);
