@@ -3,7 +3,7 @@
 // VI: Các khối dựng giao diện của app điện thoại, theo prototype trên UI Map (DTD-1688): màn hình kèm thanh tiêu đề,
 // VI: nút theo các kiểu của kit, chip, chấm trạng thái, thẻ và tiêu đề mục.
 import type { ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { STATE, useColors } from './theme';
 
@@ -25,7 +25,11 @@ export function Screen({
    const { colors } = useColors();
    const insets = useSafeAreaInsets();
    return (
-      <View style={[styles.fill, { backgroundColor: colors.bg, paddingTop: insets.top }]}>
+      <KeyboardAvoidingView
+         enabled={Platform.OS === 'android'}
+         behavior="padding"
+         style={[styles.fill, { backgroundColor: colors.bg, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}
+      >
          <View style={[styles.header, { borderColor: colors.border }]}>
             {onBack && (
                <Pressable onPress={onBack} hitSlop={14} accessibilityLabel="Quay lại" style={styles.back}>
@@ -50,9 +54,9 @@ export function Screen({
             </View>
             {right}
          </View>
-         <View style={styles.fill}>{children}</View>
+         <View style={[styles.fill, !footer && { paddingBottom: insets.bottom }]}>{children}</View>
          {footer && <View style={{ paddingBottom: insets.bottom, backgroundColor: colors.card }}>{footer}</View>}
-      </View>
+      </KeyboardAvoidingView>
    );
 }
 
@@ -118,6 +122,7 @@ export function Chip({ children, dot, onPress, selected }: { children: ReactNode
          disabled={!onPress}
          style={[
             styles.chip,
+            onPress && styles.interactive,
             { borderColor: colors.border, backgroundColor: selected ? colors.subtle : colors.card },
          ]}
       >
@@ -206,11 +211,12 @@ export const styles = StyleSheet.create({
    backText: { fontSize: 30, lineHeight: 32, marginTop: -3 },
    title: { fontSize: 16, fontWeight: '600' },
    subtitle: { fontSize: 12 },
-   button: { flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', minHeight: 38, paddingHorizontal: 14, borderRadius: 8, borderWidth: 1 },
-   buttonSmall: { minHeight: 32, paddingHorizontal: 11 },
+   button: { flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', minHeight: 44, minWidth: 44, paddingHorizontal: 14, borderRadius: 8, borderWidth: 1 },
+   buttonSmall: { paddingHorizontal: 11 },
    buttonText: { fontSize: 14, fontWeight: '500' },
    buttonTextSmall: { fontSize: 13 },
-   chip: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 24, paddingHorizontal: 9, borderRadius: 999, borderWidth: 1 },
+   chip: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 24, paddingHorizontal: 9, borderRadius: 999, borderWidth: 1 },
+   interactive: { minHeight: 44, minWidth: 44, justifyContent: 'center' },
    chipText: { fontSize: 12 },
    card: { borderWidth: 1, borderRadius: 12, padding: 13, gap: 7 },
    section: { fontSize: 11, fontWeight: '600', letterSpacing: 0.6, textTransform: 'uppercase' },

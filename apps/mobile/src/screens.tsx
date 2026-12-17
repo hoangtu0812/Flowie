@@ -6,7 +6,7 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, RefreshControl, ScrollView, Switch, Text, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { expo } from '../app.json';
 import { Chat } from './chat';
 import { needKey, type BotSummary, type NeedItem, type OverviewTab, type OverviewWorktree } from './protocol';
 import {
@@ -63,7 +63,7 @@ export function Hosts() {
       <Screen
          title="Flowie AI"
          right={
-            <Pressable onPress={() => navigate({ name: 'settings' })} hitSlop={12}>
+            <Pressable accessibilityLabel="Cài đặt" onPress={() => navigate({ name: 'settings' })} hitSlop={12}>
                <Text style={{ color: colors.text, fontSize: 20 }}>⚙</Text>
             </Pressable>
          }
@@ -77,7 +77,11 @@ export function Hosts() {
                   return (
                      <Card key={host.id} onPress={() => navigate({ name: 'host', hostId: host.id, tab: 'worktrees' })}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                           <Text style={{ fontSize: 20 }}>🖥</Text>
+                           <View style={{ alignItems: 'center' }}>
+                              <View style={{ width: 21, height: 14, borderWidth: 2, borderColor: colors.muted, borderRadius: 3 }} />
+                              <View style={{ width: 2, height: 3, backgroundColor: colors.muted }} />
+                              <View style={{ width: 11, height: 2, backgroundColor: colors.muted }} />
+                           </View>
                            <View style={{ flex: 1 }}>
                               <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '600', fontSize: 15 }}>
                                  {hostName(host)}
@@ -173,7 +177,7 @@ export function Pair() {
                placeholderTextColor={colors.muted}
                style={{ borderWidth: 1, borderColor: problem ? STATE.failed : colors.border, borderRadius: 8, paddingHorizontal: 11, minHeight: 42, color: colors.text }}
             />
-            {!!problem && <Text style={{ color: STATE.failed, fontSize: 13 }}>{problem}</Text>}
+            {!!problem && <Text style={{ color: colors.error, fontSize: 13 }}>{problem}</Text>}
             <Button variant="primary" label={busy ? 'Đang ghép đôi…' : 'Ghép đôi'} busy={busy} disabled={!code.trim()} onPress={() => use(code)} />
             <Text style={{ color: colors.muted, fontSize: 12 }}>
                Mã chỉ dùng một lần. Khoá của điện thoại được giữ trong kho khoá của máy; máy tính có thể thu hồi bất cứ lúc nào.
@@ -187,22 +191,31 @@ export function Pair() {
 
 function Tabs({ hostId, tab }: { hostId: string; tab: string }) {
    const { colors } = useColors();
-   const insets = useSafeAreaInsets();
    const items: [Extract<Route, { name: 'host' }>['tab'] | 'settings', string, string][] = [
       ['worktrees', '⎇', 'Worktrees'],
-      ['activity', '🔔', 'Activity'],
+      ['activity', '', 'Activity'],
       ['bots', '✦', 'Bots'],
       ['settings', '⚙', 'Settings'],
    ];
    return (
-      <View style={{ flexDirection: 'row', borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.card, paddingBottom: insets.bottom }}>
+      <View style={{ flexDirection: 'row', borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
          {items.map(([key, icon, label]) => (
             <Pressable
                key={key}
                style={{ flex: 1, alignItems: 'center', paddingVertical: 8, gap: 2 }}
                onPress={() => (key === 'settings' ? navigate({ name: 'settings' }) : replace({ name: 'host', hostId, tab: key }))}
             >
-               <Text style={{ fontSize: 16, color: key === tab ? colors.text : colors.muted }}>{icon}</Text>
+               <View style={{ minHeight: 21, alignItems: 'center', justifyContent: 'center' }}>
+                  {key === 'activity' ? (
+                     <>
+                        <View style={{ width: 13, height: 13, borderWidth: 1.5, borderBottomWidth: 0, borderTopLeftRadius: 7, borderTopRightRadius: 7, borderColor: key === tab ? colors.text : colors.muted }} />
+                        <View style={{ width: 17, height: 1.5, backgroundColor: key === tab ? colors.text : colors.muted }} />
+                        <View style={{ width: 4, height: 2, marginTop: 1, borderRadius: 1, backgroundColor: key === tab ? colors.text : colors.muted }} />
+                     </>
+                  ) : (
+                     <Text style={{ fontSize: 16, color: key === tab ? colors.text : colors.muted }}>{icon}</Text>
+                  )}
+               </View>
                <Text style={{ fontSize: 11, color: key === tab ? colors.text : colors.muted }}>{label}</Text>
             </Pressable>
          ))}
@@ -315,7 +328,7 @@ function WorktreeCard({ hostId, worktree }: { hostId: string; worktree: Overview
                <Text numberOfLines={1} style={{ flex: 1, color: colors.text, fontSize: 13 }}>
                   {tab.kind === 'chat' ? AGENT_NAMES[tab.agent ?? ''] ?? 'Chat' : 'Terminal'} · {tab.label}
                </Text>
-               <Text style={{ color: tab.status === 'waiting' ? STATE.needs : colors.muted, fontSize: 12 }}>
+               <Text style={{ color: tab.status === 'waiting' ? colors.attention : colors.muted, fontSize: 12 }}>
                   {tab.status === 'waiting' ? 'chờ bạn' : tab.status === 'working' || tab.status === 'starting' ? 'đang làm' : tab.status === 'running' ? 'đang chạy' : tab.status === 'failed' ? 'lỗi' : tab.status === 'ended' ? 'đã dừng' : 'xong'}
                </Text>
             </View>
@@ -370,7 +383,7 @@ export function Host({ hostId, tab }: { hostId: string; tab: Extract<Route, { na
                <>
                   {!!view?.needs.length && (
                      <>
-                        <Section color={STATE.needs}>Cần bạn · {view.needs.length}</Section>
+                        <Section color={colors.attention}>Cần bạn · {view.needs.length}</Section>
                         {view.needs.map((need) => (
                            <NeedCard key={needKey(need)} hostId={hostId} need={need} />
                         ))}
@@ -391,7 +404,7 @@ export function Host({ hostId, tab }: { hostId: string; tab: Extract<Route, { na
             )}
             {tab === 'activity' && (
                <>
-                  <ScrollView horizontal contentContainerStyle={{ gap: 6 }}>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
                      {(
                         [
                            ['all', 'All'],
@@ -461,7 +474,7 @@ function BotCard({ hostId, bot }: { hostId: string; bot: BotSummary }) {
             <Text style={{ flex: 1, color: colors.text, fontWeight: '600', fontSize: 15 }}>{bot.name}</Text>
             <Text style={{ color: colors.muted, fontSize: 12 }}>{ago(bot.lastActivityAt)}</Text>
          </View>
-         <Text numberOfLines={2} style={{ color: bot.needsYou ? STATE.needs : colors.muted, fontSize: 13 }}>
+         <Text numberOfLines={2} style={{ color: bot.needsYou ? colors.attention : colors.muted, fontSize: 13 }}>
             {[bot.needsYou ? `${bot.needsYou} needs you` : '', bot.working ? `${bot.working} working` : '', bot.lastText].filter(Boolean).join(' · ') || 'Chưa có gì'}
          </Text>
       </Card>
@@ -480,7 +493,7 @@ export function Session({ hostId, worktreeId, tabId, draft }: { hostId: string; 
    const chatId = current?.chatId ?? chosen;
    return (
       <Screen onBack={back} title={worktree?.name ?? 'Chat'} subtitle={worktree?.repo}>
-         <ScrollView horizontal style={{ flexGrow: 0, borderBottomWidth: 1, borderColor: colors.border }} contentContainerStyle={{ gap: 6, padding: 8 }}>
+         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, borderBottomWidth: 1, borderColor: colors.border }} contentContainerStyle={{ gap: 6, padding: 8 }}>
             {tabs.map((tab) => (
                <Chip
                   key={tab.id}
@@ -531,7 +544,7 @@ export function Bot({ hostId, botId, draft }: { hostId: string; botId: string; d
    return (
       <Screen onBack={back} title={bot.name} subtitle="Home Chat">
          {(!!mine.length || !!bot.suggestions.length) && (
-            <ScrollView style={{ flexGrow: 0, maxHeight: 280 }} contentContainerStyle={{ padding: 12, gap: 10 }}>
+            <ScrollView style={{ flexGrow: 0, maxHeight: '38%' }} contentContainerStyle={{ padding: 12, gap: 10 }}>
                {mine.map((need) => (
                   <NeedCard key={need.kind === 'bot' ? `${need.number}` : ''} hostId={hostId} need={need} />
                ))}
@@ -653,7 +666,7 @@ export function Settings() {
                   ))}
                </View>
             </View>
-            <Text style={{ color: colors.muted, fontSize: 12, textAlign: 'center' }}>Flowie AI 0.2.0 · giao thức 1 · {getState().hosts.length} máy</Text>
+            <Text style={{ color: colors.muted, fontSize: 12, textAlign: 'center' }}>Flowie AI {expo.version} · giao thức 1 · {getState().hosts.length} máy</Text>
          </ScrollView>
       </Screen>
    );
