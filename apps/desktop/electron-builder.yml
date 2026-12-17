@@ -10,6 +10,7 @@ files:
    - icons
    - offline.html
    - find.html
+   - title-bar.html
    - ai.html
    # Of node-pty, only the program for this system is needed: the rest is source code, debug symbols
    # and a console that Windows already has.
@@ -35,6 +36,8 @@ asar:
 asarUnpack:
    - node_modules/node-pty/prebuilds
    - dist/cli.js
+   - dist/ai/session-history.js
+   - dist/ai/session-history-worker.js
 # node-pty comes with programs that work in every version of Electron.
 # VI: node-pty có sẵn phần chạy dùng được với mọi phiên bản Electron.
 npmRebuild: false

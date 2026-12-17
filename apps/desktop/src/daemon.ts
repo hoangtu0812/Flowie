@@ -364,6 +364,17 @@ export function runDaemon(home: string) {
          chats.adopt(String(chatId), pty.worktreeId, about.agent, about.sessionId, records);
          return { agent: about.agent, worktreeId: pty.worktreeId };
       },
+      // A session from the history becomes a chat: resumed, or handed to another agent without its session.
+      // VI: Một phiên trong lịch sử thành chat: được resume, hoặc trao cho agent khác không kèm phiên.
+      'chat.adopt': (chatId, worktreeId, agent, sessionId, records, note) =>
+         chats.adopt(
+            String(chatId),
+            String(worktreeId),
+            agent === 'codex' || agent === 'antigravity' ? agent : 'claude',
+            typeof sessionId === 'string' && /^[\w-]{6,128}$/.test(sessionId) ? sessionId : undefined,
+            Array.isArray(records) ? records.slice(-200) : [],
+            typeof note === 'string' ? note.slice(0, 200) : undefined
+         ),
       'pty.killWorktree': async (worktreeId) => {
          for (const { id } of ptys.running(worktreeId)) agents.forget(id);
          chats.closeWorktree(worktreeId);

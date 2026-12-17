@@ -12,6 +12,8 @@ import {
    commonDir,
    defaultBaseRef,
    deleteBranchIfMerged,
+   git,
+   githubOwner,
    isValidBranchName,
    listWorktrees,
    Problem,
@@ -133,7 +135,11 @@ export class Workspaces {
                return { repo, worktrees: existsSync(repo.path) ? [main] : [] };
             }
             try {
-               const found = (await listWorktrees(repo.path)).filter(({ isBare }) => !isBare);
+               const [listed, origin] = await Promise.all([
+                  listWorktrees(repo.path),
+                  git(repo.path, 'remote', 'get-url', 'origin').catch(() => ''),
+               ]);
+               const found = listed.filter(({ isBare }) => !isBare);
                const all = found.map((git): Worktree => {
                   const id = worktreeId(repo.id, git.path);
                   return {
@@ -150,6 +156,7 @@ export class Workspaces {
                   worktrees: splitFound(all, repo.hiddenWorktreePaths).filter(
                      ({ isArchived }) => !isArchived
                   ),
+                  githubOwner: githubOwner(origin),
                };
             } catch (error) {
                return { repo, worktrees: [], error: (error as Error).message };

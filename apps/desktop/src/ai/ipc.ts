@@ -3,6 +3,8 @@
 // VI: Các kênh của AI Workspace, gắn vào webContents.ipc của riêng pane nên không trang nào khác gọi được,
 // VI: đặt tên theo kiểu `<namespace>:<verb>` của Orca. Mỗi yêu cầu trả về `{ value }` hoặc `{ error }`.
 import { dialog, shell, type BaseWindow, type WebContents } from 'electron';
+import { Worker } from 'node:worker_threads';
+import type { HistorySession } from './session-history';
 import { commitMessage } from './commit-message';
 import { createPullRequest, pullRequestOf } from './hosting';
 import { Attachments } from './attachments';
@@ -301,6 +303,71 @@ export function answerPane(
    handle('chat:fork', (chatId) => chats.forkCommand(text(chatId, 64)));
    // Phones: the daemon pairs them; the pane only asks. VI: Điện thoại: daemon ghép đôi; pane chỉ hỏi.
    handle('bots:call', (method, ...args) => bots.call(text(method, 64), args));
+   // Agent session history (session-history.ts), read in a worker so the window never waits on it.
+   // VI: Lịch sử phiên agent (session-history.ts), đọc trong worker để cửa sổ không phải chờ.
+   let history: Worker | undefined;
+   let nextAsk = 1;
+   const waiting = new Map<number, { resolve: (value: unknown) => void; reject: (cause: Error) => void }>();
+   const known = new Map<string, HistorySession>();
+   const askHistory = <T>(kind: 'list' | 'transcript', key?: string) => {
+      if (!history) {
+         history = new Worker(nodeJoin(__dirname, 'session-history-worker.js').replace(/app\.asar([\\/])/, 'app.asar.unpacked$1'));
+         history.on('message', ({ id, value, error }: { id: number; value?: unknown; error?: string }) => {
+            const wait = waiting.get(id);
+            waiting.delete(id);
+            if (error) wait?.reject(new Error(error));
+            else wait?.resolve(value);
+         });
+         history.on('error', (cause) => {
+            for (const [, wait] of waiting) wait.reject(cause);
+            waiting.clear();
+            history = undefined;
+         });
+         history.unref();
+      }
+      const id = nextAsk++;
+      return new Promise<T>((resolve, reject) => {
+         waiting.set(id, { resolve: resolve as (value: unknown) => void, reject });
+         history!.postMessage({ id, kind, key });
+      });
+   };
+   handle('history:list', async () => {
+      const sessions = await askHistory<(HistorySession & { search: string })[]>('list');
+      known.clear();
+      for (const session of sessions) known.set(session.key, session);
+      return sessions;
+   });
+   const sessionOf = (key: unknown) => {
+      const session = known.get(text(key, 200));
+      if (!session) throw new Problem('Không còn thấy phiên này.', 'This session is no longer there.');
+      return session;
+   };
+   // Resume in New Chat, or Hand off to agent: a chat in the worktree, with what was said.
+   // VI: Resume in New Chat, hoặc Hand off to agent: một chat trong worktree, mang theo những gì đã nói.
+   handle('history:adopt', async (key, chatId, worktreeId, agent) => {
+      const session = sessionOf(key);
+      const listed = (await workspaces.list()).flatMap(({ worktrees }) => worktrees);
+      const worktree = listed.find((one) => one.id === text(worktreeId));
+      if (!worktree) throw new Problem('Hãy mở một worktree trước.', 'Open a worktree first.');
+      if (!/^[0-9a-f-]{36}$/i.test(text(chatId, 64))) throw new Problem('Mã chat không hợp lệ.', 'This chat id is not valid.');
+      const to: AgentId = AGENT_IDS.has(agent) ? agent : session.agent;
+      const records = await askHistory<unknown[]>('transcript', session.key);
+      const resume = to === session.agent;
+      return chats.adopt(
+         text(chatId, 64),
+         worktree.id,
+         to,
+         resume ? session.sessionId : undefined,
+         records,
+         resume ? 'Resumed from the session history.' : `Handed off from ${session.agent === 'codex' ? 'Codex' : 'Claude Code'}.`
+      );
+   });
+   // View Log: the session's own file. VI: View Log: chính file của phiên.
+   handle('history:open-log', async (key) => {
+      const session = sessionOf(key);
+      const failed = await shell.openPath(session.file);
+      if (failed) shell.showItemInFolder(session.file);
+   });
    // "Import from another app": the old bot's folder, chosen by the person. VI: "Import from another app": thư mục bot cũ do người dùng chọn.
    handle('bots:pick-folder', async () => {
       const { filePaths } = await dialog.showOpenDialog(window(), { properties: ['openDirectory'] });

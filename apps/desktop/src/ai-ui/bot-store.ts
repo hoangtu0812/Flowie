@@ -7,7 +7,7 @@
 import { create } from 'zustand';
 import type { AutomationView, BotView } from '../ai/bot-types';
 import { api } from './api';
-import { activateTab, selectWorktree, useApp } from './store';
+import { activateTab, selectWorktree, useApp, openActivity } from './store';
 
 export const useBots = create<{ bots: BotView[]; automations: AutomationView[]; loaded: boolean }>(() => ({
    bots: [],
@@ -64,7 +64,7 @@ export function openPlace(place: unknown) {
       botId?: string;
       activity?: boolean;
    };
-   if (activity) return useApp.setState({ view: 'activity' });
+   if (activity) return openActivity();
    const bot = useBots
       .getState()
       .bots.find(({ id, folder }) => id === botId || (worktreeId && `bot::${folder}` === worktreeId));

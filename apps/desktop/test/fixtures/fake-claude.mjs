@@ -222,6 +222,15 @@ async function useTool(name, input) {
    return answer;
 }
 
+// A command that runs without asking, takes its time and may fail, as PowerShell does on Windows.
+// VI: Một lệnh chạy không cần hỏi, mất thời gian và có thể lỗi, như PowerShell trên Windows.
+async function ranCommand(command, ms, failed = false) {
+   const id = `toolu_${randomUUID().replaceAll('-', '')}`;
+   out({ type: 'assistant', ...base(), message: { id: `msg_${randomUUID()}`, role: 'assistant', model, content: [{ type: 'tool_use', id, name: 'PowerShell', input: { command } }] } });
+   await wait(ms);
+   out({ type: 'user', ...base(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error: failed, content: failed ? 'exit 1' : 'ok' }] } });
+}
+
 async function turn(prompt) {
    interrupted = false;
    const started = Date.now();
@@ -246,7 +255,12 @@ async function turn(prompt) {
    // A bot: its first greeting, an item that needs the owner, an automation, Look around and Tidy
    // memory, each through the real `flowie` CLI. VI: Bot: lời chào đầu, item cần chủ, automation, Look
    // VI: around và Tidy memory, mỗi việc qua CLI `flowie` thật.
-   if (/you were just created/.test(prompt)) {
+   if (/^run the checks/.test(prompt)) {
+      await ranCommand('npm run lint', 300);
+      await ranCommand('npm test', 300, true);
+      await ranCommand('npm run build', 4000);
+      await say('Checks done.');
+   } else if (/you were just created/.test(prompt)) {
       log(`bot-prompt ${/You are \S+, a bot that runs in Flowie/.test(appended) ? 'appended' : 'missing'}`);
       // What a template or an import adds to the first message. VI: Phần template hay import thêm vào tin nhắn đầu.
       log(`bot-first ${JSON.stringify(prompt.split('\n\n').slice(1))}`);

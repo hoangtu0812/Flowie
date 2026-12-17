@@ -9,11 +9,12 @@ import {
    Check,
    ChevronDown,
    FileCheck,
+   Folder,
    ListChecks,
+   Monitor,
    Shield,
    ShieldQuestion,
    Square,
-   SquareTerminal,
    type LucideIcon,
    Paperclip,
 } from 'lucide-react';
@@ -22,7 +23,7 @@ import type { ChatAttachment } from '../../ai/types';
 import { AttachmentChip } from './Attachment';
 import type { AgentId, ChatModel, ChatPermissionMode, ChatState, Tab } from '../../ai/types';
 import { api } from '../api';
-import { AGENT_NAMES, newTab, showFailure, showProblem, useApp, useSay } from '../store';
+import { AGENT_NAMES, showFailure, showProblem, useApp, useSay, worktreeById } from '../store';
 import { AgentLogo, cn, MenuItem, MenuLabel, Popover } from '../ui';
 
 export const MODES: Record<
@@ -44,8 +45,10 @@ export const MODES: Record<
    bypassPermissions: {
       icon: Shield,
       label: 'Full access',
-      vi: 'Không bao giờ hỏi',
-      en: 'Never asks',
+      // Spells out the risk, since a task's text can steer an agent that never asks.
+      // VI: Nói rõ rủi ro, vì nội dung task có thể điều khiển một agent không bao giờ hỏi.
+      vi: 'Không bao giờ hỏi: agent tự chạy mọi lệnh và sửa mọi file, kể cả khi nội dung task bảo làm vậy. Chỉ dùng với task bạn tin',
+      en: 'Never asks: the agent runs any command and changes any file, even when a task’s text tells it to. Use only for tasks you trust',
       tone: 'text-amber-500',
    },
    plan: {
@@ -214,18 +217,10 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
    const efforts = picked?.efforts ?? models[0]?.efforts ?? CLAUDE_EFFORTS;
    const sections = [{ agent: state.agent, models: state.models }, ...state.others];
 
-   // The session goes on in a terminal tab as a fork, after Orca's "Continue in terminal".
-   // VI: Phiên tiếp tục trong một tab terminal dưới dạng fork, theo "Continue in terminal" của Orca.
-   const continueInTerminal = () =>
-      api.chat
-         .fork(chatId)
-         .then(({ agent, command }) =>
-            newTab(tab.worktreeId, { agent, command, groupId: tab.groupId })
-         )
-         .catch(showProblem);
 
    return (
-      <div className="relative mx-auto mb-3 w-[calc(100%-44px)] max-w-[720px] rounded-xl border border-border bg-foreground/3 px-3 pt-2.5 pb-2">
+      <div className="mx-auto mb-2 w-[calc(100%-44px)] max-w-[var(--chat-width)]">
+      <div className="relative rounded-xl border border-border bg-foreground/3 px-3 pt-2.5 pb-2">
          {state.switchTo && (
             <div className="mb-1.5 flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
                <AgentLogo agent={state.switchTo} className="size-[13px]" />
@@ -391,16 +386,6 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
                </Popover>
             </div>
             <span className="ml-auto" />
-            <button
-               type="button"
-               aria-label="Continue in terminal"
-               title={say({ vi: 'Tiếp tục trong terminal', en: 'Continue in terminal' })}
-               disabled={!state.canFork || state.agent !== next}
-               onClick={continueInTerminal}
-               className="inline-flex size-[26px] items-center justify-center rounded-md text-muted-foreground hover:bg-foreground/6 hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent"
-            >
-               <SquareTerminal className="size-[14px]" />
-            </button>
             <div className="relative">
                <button
                   type="button"
@@ -494,6 +479,35 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
                </button>
             )}
          </div>
+      </div>
+      <Where tab={tab} />
+      </div>
+   );
+}
+
+// Where the agent works, under the box as in Orca: this computer and the worktree's folder, which opens.
+// VI: Agent làm việc ở đâu, dưới ô nhập như Orca: máy này và thư mục của worktree, bấm để mở.
+function Where({ tab }: { tab: Tab }) {
+   const host = useApp((state) => state.host);
+   const worktree = worktreeById(tab.worktreeId);
+   const chip = 'inline-flex h-6 items-center gap-1.5 rounded-md px-1.5 text-[12px] text-muted-foreground';
+   return (
+      <div className="flex items-center gap-1 pt-1" data-composer-where>
+         <span className={chip}>
+            <Monitor className="size-3.5" />
+            {host || 'This computer'}
+         </span>
+         {worktree && (
+            <button
+               type="button"
+               title={worktree.path}
+               onClick={() => void api.worktrees.openFolder(worktree.id).catch(showProblem)}
+               className={cn(chip, 'hover:bg-foreground/6 hover:text-foreground')}
+            >
+               <Folder className="size-3.5" />
+               {worktree.path.split(/[\\/]/).filter(Boolean).pop()}
+            </button>
+         )}
       </div>
    );
 }

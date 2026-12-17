@@ -9,7 +9,6 @@ import {
    GitBranch,
    History,
    ListChecks,
-   PanelLeft,
    PanelRight,
    Activity,
    X,
@@ -21,6 +20,7 @@ import { ActivityPage } from './Activity';
 import { api } from './api';
 import { CreateWorktree } from './CreateWorktree';
 import { Checks, Explorer, SourceControl } from './RightPanels';
+import { SessionHistory } from './SessionHistory';
 import { MobileDialog } from './MobileDialog';
 import { AutomationsPage } from './AutomationsPage';
 import { BotPage } from './BotPage';
@@ -36,15 +36,20 @@ import {
    refresh,
    selectWorktree,
    showProblem,
+   openActivity,
    useApp,
    useSay,
    worktreeById,
 } from './store';
 import { AgentLogo, Button, cn, Dialog, IconButton, MenuItem, MenuLabel, StatusGlyph } from './ui';
 import { Workbench } from './Workbench';
+import { Rail, TitleBar } from './Chrome';
+import { MobilePage } from './MobilePage';
+import { ChatFeeds } from './chat/ChatFeeds';
 
 export function App() {
    const sidebarOpen = useApp((state) => state.sidebarOpen);
+   const leftPanel = useApp((state) => state.leftPanel);
    const rightOpen = useApp((state) => state.rightOpen);
    const view = useApp((state) => state.view);
    const active = useApp((state) => state.activeWorktreeId);
@@ -53,7 +58,6 @@ export function App() {
    const opened = useApp(useShallow((state) => Object.keys(state.layoutByWorktree)));
    const loaded = useApp((state) => state.loaded);
    const listings = useApp((state) => state.listings);
-   const say = useSay();
 
    useEffect(() => {
       const keys = (event: KeyboardEvent) => {
@@ -74,19 +78,17 @@ export function App() {
    const showWork = view === 'workspace' && worktree;
    return (
       <div className="flex h-full flex-col">
+         <TitleBar />
          <div className="flex min-h-0 flex-1">
-            {sidebarOpen ? (
-               <Sidebar />
-            ) : (
-               <div className="flex w-10 shrink-0 flex-col items-center pt-1.5">
-                  <IconButton
-                     label={say({ vi: 'Hiện sidebar (Ctrl+B)', en: 'Show sidebar (Ctrl+B)' })}
-                     onClick={() => useApp.setState({ sidebarOpen: true })}
-                  >
-                     <PanelLeft />
-                  </IconButton>
-               </div>
-            )}
+            <Rail />
+            {sidebarOpen &&
+               (leftPanel === 'activity' ? (
+                  <aside className="relative flex w-[300px] shrink-0 flex-col bg-shell-frame">
+                     <ActivityPage compact />
+                  </aside>
+               ) : (
+                  <Sidebar />
+               ))}
             <main
                className={cn(
                   'relative mt-1.5 flex min-w-0 flex-1 overflow-hidden rounded-t-lg border border-b-0 border-border bg-background',
@@ -101,6 +103,7 @@ export function App() {
                ))}
                {view === 'settings' && <SettingsPage />}
                {view === 'activity' && <ActivityPage />}
+               {view === 'mobile' && <MobilePage />}
                {view === 'bot' && <BotPage />}
                {view === 'automations' && <AutomationsPage />}
                {view === 'workspace' && !worktree && loaded && <Landing empty={!listings.length} />}
@@ -112,6 +115,7 @@ export function App() {
          <RemoveWorktree />
          <MobileDialog />
          <NewBotFlow />
+         <ChatFeeds />
          <Problem />
       </div>
    );
@@ -202,14 +206,7 @@ function RightSidebar({ worktreeId }: { worktreeId: string }) {
          )}
          {panel === 'files' && <Explorer worktreeId={worktreeId} />}
          {panel === 'checks' && <Checks worktreeId={worktreeId} />}
-         {panel === 'agents' && (
-            <p className="m-0 p-3.5 text-[12.5px] text-muted-foreground">
-               {say({
-                       vi: 'Lịch sử phiên agent có ở bước chat (DTD-1674).',
-                       en: 'Agent session history comes with chat (DTD-1674).',
-                    })}
-            </p>
-         )}
+         {panel === 'agents' && <SessionHistory worktreeId={worktreeId} />}
       </aside>
    );
 }
@@ -255,7 +252,7 @@ function StatusBar() {
          {!!needs && (
             <button
                type="button"
-               onClick={() => useApp.setState({ view: 'activity' })}
+               onClick={openActivity}
                className="flex h-[18px] items-center gap-1.5 rounded-full bg-foreground/8 px-2 text-foreground hover:bg-foreground/12"
             >
                <StatusGlyph state="blocked" />

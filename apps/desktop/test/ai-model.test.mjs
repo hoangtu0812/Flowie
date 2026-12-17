@@ -12,7 +12,7 @@ const {
    suggestName,
    branchFor,
 } = require('../dist/ai/naming.js');
-const { parseWorktrees } = require('../dist/ai/git.js');
+const { githubOwner, parseWorktrees } = require('../dist/ai/git.js');
 const { Store } = require('../dist/ai/store.js');
 const { programInShim } = require('../dist/ai/agent-path.js');
 const { carryOver, HANDOFF_START, HANDOFF_END } = require('../dist/ai/handoff.js');
@@ -239,4 +239,19 @@ test('the main checkout and worktrees the app made are shown; others are discove
          ['/tmp/scratchpad/wt-1', true],
       ]
    );
+});
+
+test('the GitHub owner comes from https and ssh remotes, and from nowhere else', () => {
+   for (const [url, owner] of [
+      ['https://github.com/hoangtu0812/Flowie.git', 'hoangtu0812'],
+      ['https://me:token@github.com/bsr/flowie', 'bsr'],
+      ['git@github.com:bsr/flowie.git', 'bsr'],
+      ['ssh://git@github.com/bsr/my.app.git', 'bsr'],
+      ['https://dev.azure.com/bsr/x/_git/y', undefined],
+      ['https://github.com.evil.example/bsr/flowie.git', undefined],
+      ['https://github.com/../x', undefined],
+      ['', undefined],
+   ]) {
+      assert.equal(githubOwner(url), owner, url);
+   }
 });

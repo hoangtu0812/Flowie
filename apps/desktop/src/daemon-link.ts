@@ -297,6 +297,8 @@ export function chatsOf(daemon: Daemon) {
       stop: (chatId: string) => daemon.call('chat.stop', chatId),
       configure: (chatId: string, change: ChatChange) =>
          daemon.call('chat.configure', chatId, change),
+      adopt: (chatId: string, worktreeId: string, agent: AgentId, sessionId: string | undefined, records: unknown[], note: string) =>
+         daemon.call<ChatSnapshot>('chat.adopt', chatId, worktreeId, agent, sessionId ?? null, records, note),
       forkCommand: (chatId: string) =>
          daemon.call<{ agent: AgentId; command: string }>('chat.forkCommand', chatId),
       close: (chatId: string) => daemon.call('chat.close', chatId),

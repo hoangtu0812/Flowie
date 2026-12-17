@@ -1,0 +1,152 @@
+// The window's own title bar and the icon rail, after Orca's: the window has no system title bar or menu
+// bar, so the top row carries the mark, the app menu (…), the sidebar toggle, the way back to Flowie, the
+// place to drag the window by, and room for the system's window buttons (right on Windows, left on
+// macOS). The rail down the left holds Workspaces, Activity, Automations and Mobile, and at its foot the
+// current worktree, Help and Settings.
+// VI: Thanh tiêu đề riêng của cửa sổ và thanh icon dọc, theo Orca: cửa sổ không có thanh tiêu đề hay thanh menu của hệ
+// VI: thống, nên hàng trên cùng mang logo, menu của app (…), nút ẩn/hiện sidebar, đường quay về Flowie, chỗ để kéo cửa
+// VI: sổ, và chỗ trống cho các nút cửa sổ của hệ thống (bên phải trên Windows, bên trái trên macOS). Thanh dọc bên trái
+// VI: có Workspaces, Activity, Automations và Mobile, dưới cùng là worktree đang mở, Help và Settings.
+import {
+   ArrowLeft,
+   Bell,
+   CalendarClock,
+   Crosshair,
+   Ellipsis,
+   Layers,
+   PanelLeft,
+   PanelRight,
+   Settings,
+   Smartphone,
+} from 'lucide-react';
+import { useRef, type ReactNode } from 'react';
+import { api } from './api';
+import { useBots } from './bot-store';
+import { needsYou, useInbox } from './inbox';
+import { Help } from './Sidebar';
+import { selectWorktree, useApp, useSay, worktreeById } from './store';
+import { cn, IconButton } from './ui';
+
+const mac = navigator.userAgent.includes('Macintosh');
+
+export function TitleBar() {
+   const say = useSay();
+   const view = useApp((state) => state.view);
+   const worktree = useApp((state) => worktreeById(state.activeWorktreeId));
+   const showWork = view === 'workspace' && worktree;
+   const menu = useRef<HTMLSpanElement>(null);
+   const title =
+      view === 'mobile'
+         ? 'Mobile'
+         : view === 'automations'
+           ? 'Automations'
+           : view === 'settings'
+             ? 'Settings'
+             : view === 'bot'
+               ? 'Bots'
+               : worktree
+                 ? worktree.displayName || worktree.name
+                 : 'AI Workspace';
+   return (
+      <div data-title-bar className="flex h-9 shrink-0 items-center gap-0.5 bg-shell-frame [-webkit-app-region:drag]">
+         <span className={cn('shrink-0', mac ? 'w-[76px]' : 'w-2')} />
+         <button
+            type="button"
+            onClick={() => selectWorktree(null)}
+            title={say({ vi: 'Màn chào', en: 'Home' })}
+            className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 font-bold hover:bg-foreground/6"
+         >
+            <FlowieMark />
+            Flowie
+         </button>
+         <span ref={menu} className="inline-flex">
+            <IconButton
+               label="Menu"
+               onClick={() => {
+                  const box = menu.current!.getBoundingClientRect();
+                  api.app.menu(box.left, box.bottom);
+               }}
+            >
+               <Ellipsis />
+            </IconButton>
+         </span>
+         <IconButton
+            label={say({ vi: 'Ẩn/hiện sidebar (Ctrl+B)', en: 'Toggle sidebar (Ctrl+B)' })}
+            onClick={() => useApp.setState((state) => ({ sidebarOpen: !state.sidebarOpen }))}
+         >
+            <PanelLeft />
+         </IconButton>
+         <IconButton
+            label={say({ vi: 'Về Flowie (phiên vẫn chạy)', en: 'Back to Flowie (sessions keep running)' })}
+            onClick={() => api.app.close()}
+         >
+            <ArrowLeft />
+         </IconButton>
+         <span className="min-w-0 flex-1 truncate text-center text-[12.5px] text-muted-foreground">{title}</span>
+         {showWork && (
+            <IconButton
+               label={say({ vi: 'Ẩn/hiện cột phải (Ctrl+L)', en: 'Toggle right sidebar (Ctrl+L)' })}
+               onClick={() => useApp.setState((state) => ({ rightOpen: !state.rightOpen }))}
+            >
+               <PanelRight />
+            </IconButton>
+         )}
+         <span className={cn('shrink-0', mac ? 'w-2' : 'w-[146px]')} />
+      </div>
+   );
+}
+
+// The Flowie mark, drawn small. VI: Logo Flowie, vẽ nhỏ.
+function FlowieMark() {
+   return (
+      <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+         <path d="M4 18c4-1 6-5 8-10 1 4 3 8 8 10" />
+      </svg>
+   );
+}
+
+export function Rail() {
+   const say = useSay();
+   const view = useApp((state) => state.view);
+   const panel = useApp((state) => state.leftPanel);
+   const statuses = useApp((state) => state.agentStatus);
+   const unread = useInbox((state) => state.results.filter(({ read }) => !read).length);
+   // The count Orca puts on Activity: what waits on you plus results not yet seen.
+   // VI: Số Orca đặt trên Activity: việc đang chờ bạn cộng kết quả chưa xem.
+   const botNeeds = useBots((state) => state.bots.reduce((sum, bot) => sum + bot.needsYou, 0));
+   const needs = Object.values(statuses).filter(needsYou).length + unread + botNeeds;
+   const item = (label: string, icon: ReactNode, on: boolean, act: () => void, badge?: number) => (
+      <span className="relative">
+         <IconButton label={label} active={on} onClick={act} className="size-8">
+            {icon}
+         </IconButton>
+         {!!badge && (
+            <span data-rail-count={label} className="pointer-events-none absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-agent-question px-1 text-center text-[10px] leading-4 text-white">
+               {badge}
+            </span>
+         )}
+      </span>
+   );
+   return (
+      <nav data-rail className="flex w-11 shrink-0 flex-col items-center gap-1 bg-shell-frame pt-1.5 pb-2">
+         {item('Workspaces', <Layers />, panel === 'workspaces' && (view === 'workspace' || view === 'bot'), () =>
+            useApp.setState((state) => ({ leftPanel: 'workspaces', sidebarOpen: true, view: state.view === 'mobile' ? 'workspace' : state.view }))
+         )}
+         {item('Activity', <Bell />, panel === 'activity', () =>
+            useApp.setState({ leftPanel: 'activity', sidebarOpen: true })
+         , needs)}
+         {item('Automations', <CalendarClock />, view === 'automations', () => useApp.setState({ view: 'automations' }))}
+         {item('Mobile', <Smartphone />, view === 'mobile', () => useApp.setState({ view: 'mobile' }))}
+         <span className="flex-1" />
+         <IconButton
+            label={say({ vi: 'Tới worktree đang mở', en: 'Reveal current' })}
+            className="size-8"
+            onClick={() => document.querySelector('[data-current=true]')?.scrollIntoView({ block: 'nearest' })}
+         >
+            <Crosshair />
+         </IconButton>
+         <Help />
+         {item('Settings', <Settings />, view === 'settings', () => useApp.setState({ view: 'settings' }))}
+      </nav>
+   );
+}
