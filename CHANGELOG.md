@@ -28,7 +28,7 @@ pull request and commit references, which are for us.
 
 ### Changed
 
-- Flowie AI groups computers by connection and worktrees by project, highlights pending requests, and lets you open individual sessions from the phone. Pairing, activity, settings and notifications use English labels. Install a new Android APK.
+- Flowie AI groups computers by connection and worktrees by project, highlights pending requests, and lets you open individual sessions from the phone. Pairing, activity, settings and notifications use English labels. Install a new Android APK. (#483)
   VI: Flowie AI nhóm máy theo kết nối và worktree theo dự án, làm nổi bật yêu cầu đang chờ và cho mở từng phiên từ điện thoại. Ghép đôi, hoạt động, cài đặt và thông báo dùng nhãn tiếng Anh. Cần cài APK Android mới.
 - The eight bot mascots (Mochi, Miu, Gấu, Thỏ, Gà con, Ếch, Cánh cụt, Ma nhỏ) are redrawn: each has its own shape, light and shade and face, and reads clearly at 20 px in both the light and dark themes. Bots you already made keep the same mascot and name. (#469)
   VI: Tám mascot của bot (Mochi, Miu, Gấu, Thỏ, Gà con, Ếch, Cánh cụt, Ma nhỏ) được vẽ lại: mỗi con có dáng, ánh sáng, bóng đổ và khuôn mặt riêng, nhìn rõ ở cỡ 20 px trên cả giao diện sáng và tối. Bot đã tạo vẫn giữ nguyên mascot và tên.
