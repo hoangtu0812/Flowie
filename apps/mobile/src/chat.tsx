@@ -11,7 +11,7 @@ import { BotPicture, MOODS, type Mood } from './bot-picture';
 import { DraftImages, ImagePlace, SentFiles } from './chat-images';
 import { ChatMenus, type ChatOptions } from './chat-options';
 import { addImages, MOST_IMAGES, retryLost } from './images';
-import type { BotSummary, PhoneAttachment } from './protocol';
+import { CLOSED, type BotSummary, type PhoneAttachment } from './protocol';
 import { Markdown } from './markdown';
 import { call, changeDraft, EMPTY_DRAFT, getState, listen, navigate, watch, resynced, useStore } from './store';
 import { MONO, STATE, useColors } from './theme';
@@ -396,7 +396,11 @@ export function Chat({
          if (channel === 'ai:chat:record') {
             const record = values[1] as Record;
             setRecords((before) => {
-               const at = before.findIndex(({ id }) => id === record.id);
+               // Claude's permission request reuses its tool call's id, so a record is known by id and kind;
+               // by id alone the settled request would overwrite the tool and leave its card open.
+               // VI: Yêu cầu cấp quyền của Claude dùng lại id của lệnh gọi tool, nên bản ghi được nhận theo id và loại;
+               // VI: chỉ theo id thì yêu cầu đã trả lời sẽ ghi đè lên tool và thẻ xin quyền vẫn mở.
+               const at = before.findIndex(({ id, kind }) => id === record.id && kind === record.kind);
                return at >= 0 ? before.map((one, index) => (index === at ? record : one)) : [...before, record];
             });
          }
@@ -430,7 +434,10 @@ export function Chat({
                setNote('');
                setPicked({});
             },
-            (cause: Error) => Alert.alert('Could not send', cause.message)
+            (cause: Error) =>
+               // Answered on the computer or ended: the chat is read again and the card goes without an alert.
+               // VI: Đã trả lời trên máy tính hoặc đã kết thúc: đọc lại chat và thẻ đóng mà không báo lỗi.
+               cause.message === CLOSED ? setAttempt((now) => now + 1) : Alert.alert('Could not send', cause.message)
          )
          .finally(() => {
             answering.current = false;

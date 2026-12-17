@@ -9,7 +9,7 @@ import { Alert, FlatList, Pressable, RefreshControl, ScrollView, Switch, Text, T
 import { expo } from '../app.json';
 import { BotPicture, botMood, MOODS } from './bot-picture';
 import { Chat } from './chat';
-import { needKey, type BotSummary, type NeedItem, type ResultItem, type OverviewTab, type OverviewWorktree } from './protocol';
+import { CLOSED, needKey, type BotSummary, type NeedItem, type ResultItem, type OverviewTab, type OverviewWorktree } from './protocol';
 import {
    back,
    call,
@@ -345,7 +345,9 @@ function NeedCard({ hostId, need, inside = false }: { hostId: string; need: Need
       void job
          .then(
             () => refresh(hostId, 0),
-            (cause: Error) => Alert.alert('Could not send', cause.message)
+            // A request answered elsewhere leaves the list on the next refresh, without an alert.
+            // VI: Yêu cầu đã trả lời nơi khác rời danh sách ở lần làm mới sau, không báo lỗi.
+            (cause: Error) => (cause.message === CLOSED ? refresh(hostId, 0) : Alert.alert('Could not send', cause.message))
          )
          .finally(() => setBusy(false));
    };
