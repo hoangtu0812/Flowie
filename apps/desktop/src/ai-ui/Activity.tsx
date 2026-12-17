@@ -49,7 +49,7 @@ function placeOf(worktreeId: string) {
       .join(' · ');
 }
 
-export function ActivityPage() {
+export function ActivityPage({ compact = false }: { compact?: boolean }) {
    const say = useSay();
    const [filter, setFilter] = useState<Filter>('all');
    const statuses = useApp((state) => state.agentStatus);
@@ -94,7 +94,7 @@ export function ActivityPage() {
                Clear
             </Button>
          </div>
-         <div className="min-h-0 flex-1 overflow-auto px-[26px] py-[18px]">
+         <div className={cn('min-h-0 flex-1 overflow-auto', compact ? 'px-2.5 py-3' : 'px-[26px] py-[18px]')}>
             <div className="mb-3 flex flex-wrap gap-1.5">
                {chips.map(({ key, label, glyph }) => (
                   <button

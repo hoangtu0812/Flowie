@@ -32,7 +32,7 @@ export const AGENT_NAMES: Record<AgentId, string> = {
    antigravity: 'Antigravity',
 };
 
-type View = 'workspace' | 'settings' | 'activity' | 'bot' | 'automations';
+type View = 'workspace' | 'settings' | 'activity' | 'bot' | 'automations' | 'mobile';
 
 type State = WorkspaceSession & {
    loaded: boolean;
@@ -42,6 +42,9 @@ type State = WorkspaceSession & {
    usage: ProviderUsage[];
    agentStatus: Record<string, AgentStatus>;
    view: View;
+   // What the sidebar column shows: the workspaces, or Activity as Orca opens it there.
+   // VI: Cột sidebar hiện gì: các workspace, hoặc Activity như Orca mở ở đó.
+   leftPanel: 'workspaces' | 'activity';
    lang: 'vi' | 'en';
    dark: boolean;
    sidebarOpen: boolean;
@@ -130,6 +133,7 @@ export const useApp = create<State>(() => ({
    agentStatus: {},
    usage: [],
    view: 'workspace',
+   leftPanel: 'workspaces',
    drafts: {},
    pullRequests: {},
    listing: readListing(),
@@ -699,4 +703,9 @@ export async function continueInChat(tab: Tab) {
    const { agent } = await api.pty.adopt(ptyId, chatId);
    newChatTab(tab.worktreeId, { agent, chatId, groupId: tab.groupId, label: tab.customLabel || undefined });
    closeTab(tab);
+}
+
+// Activity opens in the sidebar column, as in Orca. VI: Activity mở ở cột sidebar, như Orca.
+export function openActivity() {
+   set({ leftPanel: 'activity', sidebarOpen: true });
 }

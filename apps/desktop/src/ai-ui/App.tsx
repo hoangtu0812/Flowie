@@ -36,6 +36,7 @@ import {
    refresh,
    selectWorktree,
    showProblem,
+   openActivity,
    useApp,
    useSay,
    worktreeById,
@@ -43,10 +44,12 @@ import {
 import { AgentLogo, Button, cn, Dialog, IconButton, MenuItem, MenuLabel, StatusGlyph } from './ui';
 import { Workbench } from './Workbench';
 import { Rail, TitleBar } from './Chrome';
+import { MobilePage } from './MobilePage';
 import { ChatFeeds } from './chat/ChatFeeds';
 
 export function App() {
    const sidebarOpen = useApp((state) => state.sidebarOpen);
+   const leftPanel = useApp((state) => state.leftPanel);
    const rightOpen = useApp((state) => state.rightOpen);
    const view = useApp((state) => state.view);
    const active = useApp((state) => state.activeWorktreeId);
@@ -78,7 +81,14 @@ export function App() {
          <TitleBar />
          <div className="flex min-h-0 flex-1">
             <Rail />
-            {sidebarOpen && <Sidebar />}
+            {sidebarOpen &&
+               (leftPanel === 'activity' ? (
+                  <aside className="relative flex w-[300px] shrink-0 flex-col bg-shell-frame">
+                     <ActivityPage compact />
+                  </aside>
+               ) : (
+                  <Sidebar />
+               ))}
             <main
                className={cn(
                   'relative mt-1.5 flex min-w-0 flex-1 overflow-hidden rounded-t-lg border border-b-0 border-border bg-background',
@@ -93,6 +103,7 @@ export function App() {
                ))}
                {view === 'settings' && <SettingsPage />}
                {view === 'activity' && <ActivityPage />}
+               {view === 'mobile' && <MobilePage />}
                {view === 'bot' && <BotPage />}
                {view === 'automations' && <AutomationsPage />}
                {view === 'workspace' && !worktree && loaded && <Landing empty={!listings.length} />}
@@ -241,7 +252,7 @@ function StatusBar() {
          {!!needs && (
             <button
                type="button"
-               onClick={() => useApp.setState({ view: 'activity' })}
+               onClick={openActivity}
                className="flex h-[18px] items-center gap-1.5 rounded-full bg-foreground/8 px-2 text-foreground hover:bg-foreground/12"
             >
                <StatusGlyph state="blocked" />

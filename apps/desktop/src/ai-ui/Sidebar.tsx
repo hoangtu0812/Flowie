@@ -123,10 +123,31 @@ function Bots() {
    const view = useApp((state) => state.view);
    const shown = useApp((state) => state.botId);
    const [menu, setMenu] = useState(false);
+   // Bots found by name, as Orca's search beside "+". VI: Tìm bot theo tên, như ô tìm cạnh "+" của Orca.
+   const [query, setQuery] = useState<string>();
+   const listed = query ? bots.filter(({ name }) => name.toLowerCase().includes(query.toLowerCase())) : bots;
    return (
       <div className="px-2" data-bots>
          <div className="mt-2.5 flex h-7 items-center pl-2.5 text-xs text-muted-foreground">
-            <span className="flex-1">Bots</span>
+            {query === undefined ? (
+               <span className="flex-1">Bots</span>
+            ) : (
+               <input
+                  autoFocus
+                  value={query}
+                  aria-label={say({ vi: 'Tìm bot', en: 'Search bots' })}
+                  placeholder={say({ vi: 'Tìm bot…', en: 'Search bots…' })}
+                  onChange={(event) => setQuery(event.target.value)}
+                  onKeyDown={(event) => event.key === 'Escape' && setQuery(undefined)}
+                  className="mr-1 h-6 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none"
+               />
+            )}
+            <IconButton
+               label={say({ vi: 'Tìm bot', en: 'Search bots' })}
+               onClick={() => setQuery(query === undefined ? '' : undefined)}
+            >
+               <Search />
+            </IconButton>
             <span className="relative">
                <IconButton label={say({ vi: 'Bot hoặc nhóm mới', en: 'New bot or group' })} onClick={() => setMenu(true)}>
                   <Plus />
@@ -136,7 +157,7 @@ function Bots() {
                </Popover>
             </span>
          </div>
-         {bots.map((bot) => {
+         {listed.map((bot) => {
             const line = [
                bot.needsYou ? `${bot.needsYou} needs you` : '',
                bot.working ? `${bot.working} working` : '',

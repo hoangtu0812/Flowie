@@ -36,8 +36,8 @@ export function TitleBar() {
    const showWork = view === 'workspace' && worktree;
    const menu = useRef<HTMLSpanElement>(null);
    const title =
-      view === 'activity'
-         ? 'Activity'
+      view === 'mobile'
+         ? 'Mobile'
          : view === 'automations'
            ? 'Automations'
            : view === 'settings'
@@ -108,6 +108,7 @@ function FlowieMark() {
 export function Rail() {
    const say = useSay();
    const view = useApp((state) => state.view);
+   const panel = useApp((state) => state.leftPanel);
    const statuses = useApp((state) => state.agentStatus);
    const unread = useInbox((state) => state.results.filter(({ read }) => !read).length);
    // The count Orca puts on Activity: what waits on you plus results not yet seen.
@@ -128,10 +129,14 @@ export function Rail() {
    );
    return (
       <nav data-rail className="flex w-11 shrink-0 flex-col items-center gap-1 bg-shell-frame pt-1.5 pb-2">
-         {item('Workspaces', <Layers />, view === 'workspace' || view === 'bot', () => useApp.setState({ view: 'workspace' }))}
-         {item('Activity', <Bell />, view === 'activity', () => useApp.setState({ view: 'activity' }), needs)}
+         {item('Workspaces', <Layers />, panel === 'workspaces' && (view === 'workspace' || view === 'bot'), () =>
+            useApp.setState((state) => ({ leftPanel: 'workspaces', sidebarOpen: true, view: state.view === 'mobile' ? 'workspace' : state.view }))
+         )}
+         {item('Activity', <Bell />, panel === 'activity', () =>
+            useApp.setState({ leftPanel: 'activity', sidebarOpen: true })
+         , needs)}
          {item('Automations', <CalendarClock />, view === 'automations', () => useApp.setState({ view: 'automations' }))}
-         {item('Mobile', <Smartphone />, false, () => useApp.setState({ mobileOpen: true }))}
+         {item('Mobile', <Smartphone />, view === 'mobile', () => useApp.setState({ view: 'mobile' }))}
          <span className="flex-1" />
          <IconButton
             label={say({ vi: 'Tới worktree đang mở', en: 'Reveal current' })}

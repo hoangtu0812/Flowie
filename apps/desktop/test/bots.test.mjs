@@ -270,6 +270,8 @@ test('an automation the bot made runs from the Automations page and on its sched
 });
 
 test('Look around suggests while every command that writes is refused; Start fills the Home Chat box', async () => {
+   // Back from the Activity panel to the bots. VI: Từ panel Activity quay lại danh sách bot.
+   await pane.getByRole('button', { name: 'Workspaces', exact: true }).click();
    await pane.locator('[data-bot-row="Nunu"]').click();
    await homeColumn().locator('[data-automation="look"]').getByText(/Look now/).click();
    await homeColumn().locator('[data-suggestion="Review PR #12"]').waitFor();
