@@ -61,3 +61,10 @@ test('the step running now and the chat’s name', () => {
    assert.equal(activity.firstAsk(records), 'Build the API part');
    assert.equal(activity.took(65_000), '1m 5s');
 });
+
+// A worker's tasks never fold into "N updates"; its updates do. VI: Task của worker không bao giờ gộp vào "N updates"; cập nhật thì có.
+test('tasks stay in view while updates fold', () => {
+   const event = (id, kind) => ({ kind: 'orchestration', id, event: kind, worker: 'w', agent: 'claude', text: id, at: 1 });
+   assert.deepEqual(activity.groupWork([event('t1', 'task'), event('t2', 'task')]).map(({ kind }) => kind), ['one', 'one']);
+   assert.deepEqual(activity.groupWork([event('u1', 'update'), event('u2', 'update')]).map(({ kind }) => kind), ['updates']);
+});

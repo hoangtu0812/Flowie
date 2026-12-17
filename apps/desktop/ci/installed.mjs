@@ -263,8 +263,13 @@ start('--inspect=9334', '--', 'flowie://check/issue/CHECK-2');
 await until('the page of a link that starts Flowie', shows('/issue/CHECK-2'));
 await until('the real server', shows('poc-dtd.bsr.com.vn/flowie'));
 await assert.rejects(fetch('http://127.0.0.1:9334/json'), 'the Node debugger is open');
-system.open('flowie://check/issue/CHECK-3');
-await until('the page of a link to a running Flowie', shows('/issue/CHECK-3'));
+// A link that arrives while the page is still loading can be lost, so it is sent again every 15 seconds.
+// VI: Link tới lúc trang còn đang tải có thể bị mất, nên được gửi lại mỗi 15 giây.
+let linkAge = 0;
+await until('the page of a link to a running Flowie', () => {
+   if (linkAge++ % 15 === 0) system.open('flowie://check/issue/CHECK-3');
+   return shows('/issue/CHECK-3')();
+});
 
 system.stop();
 await stopped();

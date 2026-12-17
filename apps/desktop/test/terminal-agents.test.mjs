@@ -252,6 +252,7 @@ test('a terminal whose daemon was killed comes back with its screen and resumes 
 test('Continue in chat stops the terminal agent and resumes its session in a native chat', async () => {
    await type('hello there');
    await terminal().getByText('Echo: hello there').waitFor();
+   const terminals = await pane.locator('[data-tab-kind=terminal]').count();
    await pane.locator('[data-continue-in-chat]').click();
    const chat = pane.locator('[data-chat]:visible').first();
    await chat.getByText('Continued from the terminal.').waitFor();
@@ -262,7 +263,7 @@ test('Continue in chat stops the terminal agent and resumes its session in a nat
    await input.fill('go on');
    await input.press('Enter');
    await chat.getByText(new RegExp(`Echo: go on .*resumed ${sessionId}`)).waitFor();
-   // Only the blank terminal the worktree opened with is left. VI: Chỉ còn terminal trống mở cùng worktree.
-   assert.equal(await pane.locator('[data-tab-kind=terminal]').count(), 1);
+   // Only the agent's terminal closed; any other terminal stays. VI: Chỉ terminal của agent đóng; terminal khác vẫn còn.
+   assert.equal(await pane.locator('[data-tab-kind=terminal]').count(), terminals - 1);
    await quit();
 });

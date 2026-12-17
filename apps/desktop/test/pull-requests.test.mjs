@@ -109,11 +109,18 @@ before(async () => {
    home = await realpath(await mkdtemp(join(tmpdir(), 'flowie-pr-')));
    bin = join(home, 'bin');
    await mkdir(bin);
-   if (process.platform === 'win32') {
-      await writeFile(join(bin, 'claude.cmd'), `@node "${FAKE}" %*\r\n`);
-   } else {
-      await writeFile(join(bin, 'claude'), `#!/bin/sh\nexec node "${FAKE}" "$@"\n`);
-      await chmod(join(bin, 'claude'), 0o755);
+   // Both stand-ins go on PATH, so a computer without the real Codex still finds one.
+   // VI: Cả hai bản giả nằm trên PATH, để máy không có Codex thật vẫn tìm thấy.
+   for (const [name, fake] of [
+      ['claude', FAKE],
+      ['codex', join(APP, 'test', 'fixtures', 'fake-codex.mjs')],
+   ]) {
+      if (process.platform === 'win32') {
+         await writeFile(join(bin, `${name}.cmd`), `@node "${fake}" %*\r\n`);
+      } else {
+         await writeFile(join(bin, name), `#!/bin/sh\nexec node "${fake}" "$@"\n`);
+         await chmod(join(bin, name), 0o755);
+      }
    }
    const origin = join(home, 'origin');
    await mkdir(origin);
@@ -133,6 +140,7 @@ before(async () => {
    const repository = join(home, 'acme-web');
    git(home, 'clone', '-q', origin, repository);
    git(repository, 'config', 'user.name', 'Tu Pham');
+   git(repository, 'config', 'user.email', 't@e.com');
    profile = join(home, 'profile');
    await mkdir(profile);
    await writeFile(
