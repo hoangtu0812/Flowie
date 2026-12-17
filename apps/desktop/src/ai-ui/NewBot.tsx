@@ -514,8 +514,20 @@ function AgentPicker({
    const [lists, setLists] = useState<{ agent: AgentId; models: ChatModel[]; effort: string }[]>([]);
    const [shown, setShown] = useState<AgentId>(agent ?? 'claude');
    const [query, setQuery] = useState('');
+   // Every list known now comes at once; then each agent is asked on its own and its list replaces the shown one
+   // when it comes, so a slow agent (agy can take seconds) neither holds the others back nor stays on "Default".
+   // VI: Mọi danh sách đang biết tới ngay; sau đó từng agent được hỏi riêng và danh sách của nó thay bản đang hiện khi
+   // VI: tới, nên agent chậm (agy có thể mất vài giây) không giữ chân agent khác cũng không kẹt ở "Default".
    useEffect(() => {
-      void api.bots.models().then(setLists, () => {});
+      let open = true;
+      const merge = (got: typeof lists) =>
+         open && setLists((now) => now.map((one) => got.find(({ agent: id }) => id === one.agent) ?? one));
+      void api.bots.models().then((all) => {
+         if (!open) return;
+         setLists(all);
+         for (const { agent: id } of all) void api.bots.models(id).then(merge, () => {});
+      }, () => {});
+      return () => void (open = false);
    }, []);
    const usable = (id: AgentId) => installed.find((one) => one.id === id)?.installed !== false;
    const all = lists.filter(({ agent: id }) => usable(id));

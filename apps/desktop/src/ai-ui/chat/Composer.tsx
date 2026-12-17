@@ -388,8 +388,13 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
                <Popover
                   open={menu === 'model'}
                   onClose={() => setMenu(null)}
-                  className="right-0 bottom-8 w-72"
+                  className="right-0 bottom-8 max-h-[calc(100vh-6rem)] w-72 overflow-y-auto"
                >
+                  {/* The menu opens upwards from the composer, and three agents' full lists are taller than a short
+                      window, so it is capped below the window's height and scrolls; otherwise its top, Claude's
+                      models, went off screen. VI: Menu mở lên trên từ ô soạn, và danh sách đầy đủ của ba agent cao hơn
+                      một cửa sổ thấp, nên menu bị giới hạn thấp hơn chiều cao cửa sổ và cuộn được; nếu không thì phần
+                      trên cùng, các model của Claude, tràn ra ngoài màn hình. */}
                   {/* Picking another agent's model moves the chat to that agent, as in Orca's
                       harness switch. VI: Chọn model của agent khác thì chuyển chat sang agent đó, như
                       harness switch của Orca. */}

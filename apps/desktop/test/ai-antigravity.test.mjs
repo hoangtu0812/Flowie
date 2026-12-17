@@ -8,6 +8,7 @@
 // VI: chuyển sang Antigravity kèm cuộc trò chuyện trước đó.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -17,7 +18,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { stopDaemon } from './stop-daemon.mjs';
-import { until } from './wait.mjs';
+import { callDaemon, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE_CODEX = join(APP, 'test', 'fixtures', 'fake-codex.mjs');
@@ -163,8 +164,23 @@ after(async () => {
 
 const agyLog = () => readFile(join(home, 'agy.log'), 'utf8');
 
-test('Create worktree with Antigravity opens a chat on `agy acp` that streams the answer', async () => {
+// An Antigravity chat that has not run yet offers agy's models, read from a session opened without a prompt; before,
+// it offered only Default until a chat had run.
+// VI: Chat Antigravity chưa chạy đã đưa ra các model của agy, đọc từ một phiên mở mà không gửi prompt; trước đây chat
+// VI: chỉ có Default cho tới khi có chat chạy.
+test('an Antigravity chat that has not run yet lists agy models', async () => {
    await launch();
+   const chatId = randomUUID();
+   const open = () => callDaemon(profile, app, 'chat.open', chatId, 'models', 'antigravity', home);
+   await until('Agy Pro in the chat', async () =>
+      (await open()).models.some(({ value, label }) => value === 'agy-pro' && label === 'Agy Pro')
+   );
+   assert.deepEqual((await open()).models.find(({ value }) => value === 'agy-pro').efforts, ['low', 'medium', 'high']);
+   assert.doesNotMatch(await agyLog(), /"method":"session\/prompt"/);
+   await callDaemon(profile, app, 'chat.close', chatId);
+});
+
+test('Create worktree with Antigravity opens a chat on `agy acp` that streams the answer', async () => {
    await pane.getByText('acme-web', { exact: true }).first().waitFor();
    await createWorktree('Say hello', 'antigravity');
    await chat().getByText('Say hello', { exact: true }).waitFor();

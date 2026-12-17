@@ -104,9 +104,15 @@ export function UsageBar() {
          >
             <RefreshCw className={cn('size-3', busy && 'animate-spin')} />
          </button>
-         {/* Every agent in one panel, as prototype v3's Usage popover.
-             VI: Mọi agent trong một bảng, như popover Usage của prototype v3. */}
-         <Popover open={open} onClose={() => setOpen(false)} className="bottom-6 left-0 w-80">
+         {/* Every agent in one panel, as prototype v3's Usage popover. It opens upwards from the status bar; with
+             three agents it is taller than a short window, so it stops below the window's top and scrolls.
+             VI: Mọi agent trong một bảng, như popover Usage của prototype v3. Bảng mở lên trên từ thanh trạng thái;
+             với ba agent nó cao hơn một cửa sổ thấp, nên dừng dưới mép trên cửa sổ và cuộn được. */}
+         <Popover
+            open={open}
+            onClose={() => setOpen(false)}
+            className="bottom-6 left-0 max-h-[calc(100vh-3rem)] w-80 overflow-y-auto"
+         >
             <div className="flex flex-col gap-1 p-1" data-usage-panel>
                <div className="flex items-center gap-2 px-2 pt-1 text-[12.5px]">
                   <b className="flex-1">Usage</b>

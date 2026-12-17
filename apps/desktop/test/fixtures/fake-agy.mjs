@@ -27,6 +27,28 @@ if (args.join(' ') === 'mcp list') {
    console.log('No MCP servers configured.');
    process.exit(0);
 }
+if (args.join(' ') === 'usage --json') {
+   // agy 1.5.31's quota reply: Gemini 21% of 5 hours (resets in 2h 48m) and 59% of the week (4d 6h) used.
+   // VI: Phản hồi hạn mức của agy 1.5.31: Gemini đã dùng 21% của 5 giờ (làm mới sau 2h 48m) và 59% của tuần (4d 6h).
+   const at = (minutes) => new Date(Date.now() + minutes * 60_000).toISOString();
+   const group = (name, id, fiveHours, week) => ({
+      name,
+      buckets: [
+         { id: `${id}-weekly`, name: 'Weekly Limit Remaining', window: 'weekly', remaining_fraction: week, reset_time: at(6120.4) },
+         { id: `${id}-5h`, name: 'Five Hour Limit Remaining', window: '5h', remaining_fraction: fiveHours, reset_time: at(168.4) },
+      ],
+   });
+   console.log(
+      JSON.stringify({
+         status: 'SUCCESS',
+         command: {
+            name: 'usage',
+            data: { groups: [group('Gemini Models', 'gemini', 0.79, 0.41), group('Claude and GPT models', '3p', 1, 0.06)] },
+         },
+      })
+   );
+   process.exit(0);
+}
 if (args[0] !== 'acp') {
    console.log('1.5.31-fake');
    process.exit(0);
@@ -222,7 +244,11 @@ createInterface({ input: process.stdin }).on('line', (line) => {
             mode: 'default',
          };
          sessions.set(session.id, session);
-         return reply({ sessionId: session.id, configOptions: configOptions(session) });
+         // FAKE_AGY_NEW_DELAY (ms) makes a new session answer late, as a slow agy does.
+         // VI: FAKE_AGY_NEW_DELAY (ms) làm phiên mới trả lời trễ, như một agy chậm.
+         const delay = method === 'session/new' ? Number(process.env.FAKE_AGY_NEW_DELAY ?? 0) : 0;
+         setTimeout(() => reply({ sessionId: session.id, configOptions: configOptions(session) }), delay);
+         return;
       }
       case 'session/set_config_option': {
          const session = sessions.get(params.sessionId);

@@ -108,8 +108,8 @@ export const api = {
    bots: {
       list: () => call<BotView[]>('bots:call', 'bots.list'),
       create: (options: NewBotOptions) => call<Bot>('bots:call', 'bots.create', options),
-      models: () =>
-         call<{ agent: AgentId; models: ChatModel[]; effort: string }[]>('bots:call', 'bots.models'),
+      models: (agent?: AgentId) =>
+         call<{ agent: AgentId; models: ChatModel[]; effort: string }[]>('bots:call', 'bots.models', agent),
       templates: () => call<BotTemplate[]>('bots:call', 'bots.templates'),
       importable: () => call<{ app: string; name: string; path: string }[]>('bots:call', 'bots.importable'),
       pickFolder: () => call<string | undefined>('bots:pick-folder'),
