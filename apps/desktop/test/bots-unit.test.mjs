@@ -206,3 +206,20 @@ test('Start sends the suggestion as the owner\'s message, in click order, once, 
       rmSync(dir, { recursive: true, force: true });
    }
 });
+
+test("a bot's chat shows the bot's permissions, new or saved, and other chats keep their own", () => {
+   const { Chats } = require('../dist/ai/chat.js');
+   const folder = mkdtempSync(join(tmpdir(), 'flowie-chats-'));
+   try {
+      const botChat = '11111111-1111-4111-8111-111111111111';
+      const ownChat = '22222222-2222-4222-8222-222222222222';
+      const rules = (state) => (state.chatId === botChat ? { permissionMode: 'bypassPermissions' } : {});
+      // A journal saved before the fix with the old default. VI: Journal lưu trước bản sửa với giá trị mặc định cũ.
+      writeFileSync(join(folder, `${botChat}.json`), JSON.stringify({ chatId: botChat, worktreeId: 'w', agent: 'claude', permissionMode: 'default', records: [] }));
+      const chats = new Chats(folder, () => {}, async () => folder, () => ({}), rules);
+      assert.equal(chats.open(botChat, 'w', 'claude').permissionMode, 'bypassPermissions');
+      assert.equal(chats.open(ownChat, 'w', 'claude').permissionMode, 'default');
+   } finally {
+      rmSync(folder, { recursive: true, force: true });
+   }
+});

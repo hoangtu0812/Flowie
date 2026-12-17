@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { CLAUDE_MODELS, ClaudeEngine } from './chat-claude';
+import { CLAUDE_MODELS, ClaudeEngine, listClaudeModels } from './chat-claude';
 import { AntigravityEngine } from './chat-antigravity';
 import { CodexEngine, listCodexModels } from './chat-codex';
 import { Problem } from './git';
@@ -225,6 +225,12 @@ export class Chats {
          }
          this.all.set(chatId, chat);
       }
+      // A bot's chat runs with the bot's permissions whatever the chat saved (bots.ts rulesOf), so its
+      // permission menu shows them, also after the bot's permissions change.
+      // VI: Chat của bot chạy với quyền của bot bất kể chat đã lưu gì (rulesOf trong bots.ts), nên menu quyền của
+      // VI: nó hiện đúng quyền đó, kể cả sau khi quyền của bot đổi.
+      const forced = this.rulesOf(chat.state).permissionMode;
+      if (forced && MODES.has(forced)) chat.state.permissionMode = forced;
       this.refresh(chat);
       this.askCodexModels(chat);
       return { ...chat.state, records: chat.records };
@@ -281,20 +287,27 @@ export class Chats {
       };
    }
 
-   // Every agent's models, for choosing one before any chat exists (the New bot dialog). Codex is asked
-   // once, in the home folder, when nothing has asked it yet.
-   // VI: Model của mọi agent, để chọn trước khi có chat nào (hộp thoại New bot). Codex được hỏi một lần, trong thư mục
-   // VI: nhà, nếu chưa ai hỏi.
+   // Every agent's models, for choosing one before any chat exists (the New bot dialog), the same list a
+   // chat's model menu shows. Codex is asked once, and Claude Code until a chat or this has replaced the
+   // placeholder list without versions, both in the home folder and for at most 8 seconds.
+   // VI: Model của mọi agent, để chọn trước khi có chat nào (hộp thoại New bot), cùng danh sách mà menu model của
+   // VI: chat hiện. Codex được hỏi một lần, còn Claude Code được hỏi tới khi một chat hay lời hỏi này thay danh sách
+   // VI: tạm không có phiên bản, cả hai trong thư mục nhà và tối đa 8 giây.
    async models() {
-      if (!this.askedCodex) {
-         this.askedCodex = true;
+      const ask = async (agent: ChatAgent, list: (cwd: string) => Promise<ChatModel[]>) => {
          const models = await Promise.race([
-            listCodexModels(homedir()).catch(() => []),
+            list(homedir()).catch(() => []),
             new Promise<ChatModel[]>((resolve) => setTimeout(() => resolve([]), 8000)),
          ]);
-         if (models.length > 1) known.set('codex', models);
-         else this.askedCodex = false;
-      }
+         if (models.length > 1) known.set(agent, models);
+         return models.length > 1;
+      };
+      const codex = !this.askedCodex;
+      this.askedCodex = true;
+      await Promise.all([
+         codex && ask('codex', listCodexModels).then((found) => (this.askedCodex = found)),
+         known.get('claude') === CLAUDE_MODELS && ask('claude', listClaudeModels),
+      ]);
       return CHAT_AGENTS.map((agent) => ({ agent, models: known.get(agent) ?? [], effort: DEFAULT_EFFORT[agent] }));
    }
 
