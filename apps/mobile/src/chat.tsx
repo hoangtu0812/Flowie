@@ -5,17 +5,17 @@
 // VI: Chat với agent trên điện thoại, theo khung chat của desktop và prototype: bong bóng của người dùng, Markdown
 // VI: của agent, mỗi tool một dòng (thì hiện tại khi đang chạy), "Worked for", thẻ xin quyền với Allow / Allow for
 // VI: this session / Deny hoặc lời khác, hàng đợi, và ô nhập kèm chế độ quyền, model và Stop.
-import { memo, useMemo, type ReactElement, useEffect, useRef, useState } from 'react';
-import { Alert, FlatList, ScrollView, Text, TextInput, View, type FlatListProps } from 'react-native';
+import { memo, useContext, useMemo, type ReactElement, useEffect, useRef, useState } from 'react';
+import { Alert, FlatList, Pressable, ScrollView, Text, TextInput, View, type FlatListProps } from 'react-native';
 import { BotPicture, MOODS, type Mood } from './bot-picture';
 import { DraftImages, ImagePlace, SentFiles } from './chat-images';
 import { ChatMenus, type ChatOptions } from './chat-options';
 import { addImages, MOST_IMAGES, retryLost } from './images';
 import type { BotSummary, PhoneAttachment } from './protocol';
 import { Markdown } from './markdown';
-import { call, changeDraft, EMPTY_DRAFT, getState, listen, watch, resynced, useStore } from './store';
+import { call, changeDraft, EMPTY_DRAFT, getState, listen, navigate, watch, resynced, useStore } from './store';
 import { MONO, STATE, useColors } from './theme';
-import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, Icon, IconButton, Sheet, SheetRow } from './ui';
+import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, Icon, IconButton, Sheet, SheetRow, stateColor } from './ui';
 
 type Record =
    | { kind: 'user'; id: string; text: string; at: number; attachments?: PhoneAttachment[] }
@@ -34,7 +34,17 @@ type Record =
    | { kind: 'turn'; id: string; ms: number; isError: boolean; error?: string; at: number }
    | { kind: 'notice'; id: string; text: string; tone: 'info' | 'error' }
    | { kind: 'switch'; id: string; from: string; to: string }
-   | { kind: 'orchestration'; id: string; event: string; worker: string; text: string }
+   | {
+        kind: 'orchestration';
+        id: string;
+        event: string;
+        worker: string;
+        agent?: string;
+        text: string;
+        at?: number;
+        worktreeId?: string;
+        chatId?: string;
+     }
    | { kind: 'bot'; id: string; event: string; text: string };
 type Record2 = { [key: string]: unknown };
 type ChatState = ChatOptions & {
@@ -181,17 +191,7 @@ const Message = memo(function Message({ record }: { record: Record }) {
             </View>
          );
       case 'orchestration':
-         return (
-            <Text style={{ color: colors.muted, fontSize: 13 }}>
-               {record.event === 'started'
-                  ? 'Started worker'
-                  : record.event === 'update'
-                    ? 'Update from worker'
-                    : 'Task from coordinator'}{' '}
-               <Text style={{ color: colors.text, fontWeight: '600' }}>{record.worker}</Text>
-               {record.text ? `: ${record.text}` : ''}
-            </Text>
-         );
+         return <OrchestrationCard record={record} />;
       case 'bot':
          return (
             <View style={aside}>
@@ -209,6 +209,76 @@ const Message = memo(function Message({ record }: { record: Record }) {
          return null;
    }
 });
+// Desktop's orchestration card (ChatPane.tsx): "Started worker" (with the worker's state from the computer's
+// overview, and Open), "Update from worker" (its words shown), "Task from coordinator" (the task, folded).
+// Records from a Desktop without `agent` or `at` leave the logo generic and the time out.
+// VI: Thẻ điều phối của Desktop (ChatPane.tsx): "Started worker" (kèm trạng thái worker lấy từ overview của máy tính,
+// VI: và nút Open), "Update from worker" (hiện lời của worker), "Task from coordinator" (task, gấp lại). Bản ghi từ
+// VI: Desktop không có `agent` hay `at` thì hiện logo chung và không có giờ.
+function OrchestrationCard({ record }: { record: Extract<Record, { kind: 'orchestration' }> }) {
+   const { colors } = useColors();
+   const [open, setOpen] = useState(record.event === 'update');
+   // The chat's host comes from the context the chat already provides. VI: Máy của chat lấy từ context mà chat đã cung cấp.
+   const { hostId } = useContext(ImagePlace);
+   const worker = useStore((now) =>
+      record.event === 'started' && record.chatId
+         ? now.homes[hostId]?.worktrees.flatMap(({ tabs }) => tabs).find(({ chatId }) => chatId === record.chatId)
+         : undefined
+   );
+   const label = record.event === 'started' ? 'Started worker' : record.event === 'update' ? 'Update from worker' : 'Task from coordinator';
+   const title = record.event === 'task' ? record.text.split('\n')[0].slice(0, 80) : record.worker;
+   const { worktreeId, chatId } = record;
+   return (
+      <View style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 4 }}>
+         <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: open }}
+            accessibilityLabel={`${label} ${title}`}
+            onPress={() => setOpen(!open)}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40 }}
+         >
+            <AgentIcon agent={record.agent} size={16} />
+            <Text numberOfLines={1} style={{ flex: 1, color: colors.muted, fontSize: 13.5 }}>
+               {label} <Text style={{ color: colors.text, fontWeight: '600' }}>{title}</Text>
+            </Text>
+            {!!record.at && (
+               <Text style={{ color: colors.muted, fontSize: 12.5 }}>
+                  {new Date(record.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+               </Text>
+            )}
+            <Icon name={open ? 'ChevronDown' : 'ChevronRight'} size={16} color={colors.muted} />
+         </Pressable>
+         {(worker || (chatId && worktreeId)) && (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32 }}>
+               {worker && (
+                  <>
+                     <Dot color={stateColor(worker.status)} />
+                     <Text style={{ flex: 1, color: worker.status === 'waiting' ? colors.attention : colors.muted, fontSize: 12.5 }}>
+                        {worker.status === 'waiting' ? 'Waiting for you' : worker.status.charAt(0).toUpperCase() + worker.status.slice(1)}
+                     </Text>
+                  </>
+               )}
+               {chatId && worktreeId && (
+                  <Button
+                     small
+                     variant="ghost"
+                     label="Open"
+                     accessibilityLabel={`Open ${record.worker}`}
+                     style={{ marginLeft: 'auto' }}
+                     onPress={() => navigate({ name: 'session', hostId, worktreeId, tabId: chatId })}
+                  />
+               )}
+            </View>
+         )}
+         {open && (
+            <Text selectable style={{ color: colors.text, fontSize: 13.5, lineHeight: 20, paddingBottom: 8 }}>
+               {record.text}
+            </Text>
+         )}
+      </View>
+   );
+}
+
 type Row = Record | { kind: 'tools'; id: string; items: Tool[] };
 const ToolGroup = memo(
    function ToolGroup({ items }: { items: Tool[] }) {
