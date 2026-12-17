@@ -30,6 +30,8 @@ pull request and commit references, which are for us.
 
 - The eight bot mascots (Mochi, Miu, Gấu, Thỏ, Gà con, Ếch, Cánh cụt, Ma nhỏ) are redrawn: each has its own shape, light and shade and face, and reads clearly at 20 px in both the light and dark themes. Bots you already made keep the same mascot and name. (#469)
   VI: Tám mascot của bot (Mochi, Miu, Gấu, Thỏ, Gà con, Ếch, Cánh cụt, Ma nhỏ) được vẽ lại: mỗi con có dáng, ánh sáng, bóng đổ và khuôn mặt riêng, nhìn rõ ở cỡ 20 px trên cả giao diện sáng và tối. Bot đã tạo vẫn giữ nguyên mascot và tên.
+- The Windows checks of the desktop app tolerate PowerShell starting slowly on a busy machine: the "Continue in terminal" tests wait up to 60 seconds instead of 20, report what the terminal shows and whether the command ran when they miss, and a new check confirms that a command typed while PowerShell is still starting runs once and in order. The app itself is unchanged. (#PR)
+  VI: Phần kiểm tra Windows của app desktop chịu được việc PowerShell khởi động chậm trên máy bận: các test "Continue in terminal" chờ tối đa 60 giây thay vì 20, khi hụt thì báo terminal đang hiện gì và lệnh đã chạy chưa, và một test mới xác nhận lệnh gõ lúc PowerShell còn đang khởi động vẫn chạy một lần, đúng thứ tự. Bản thân app không đổi.
 
 ### Fixed
 

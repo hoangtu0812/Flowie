@@ -18,6 +18,8 @@ const log = (entry) => {
       appendFileSync(process.env.FAKE_AGY_LOG, `${JSON.stringify(entry)}\n`);
 };
 if (args[0] === '--conversation') {
+   // A marker that the command typed into the terminal ran, whatever the screen shows. VI: Dấu hiệu lệnh gõ vào terminal đã chạy, dù màn hình hiện gì.
+   if (process.env.FAKE_AGY_LOG) appendFileSync(`${process.env.FAKE_AGY_LOG}.terminal`, `${Date.now()}\n`);
    console.log(`continued ${args[1]}`);
    process.exit(0);
 }

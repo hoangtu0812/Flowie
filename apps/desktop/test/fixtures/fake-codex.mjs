@@ -20,6 +20,8 @@ const overrides = [];
 while (given[0] === '-c') overrides.push(given.splice(0, 2)[1]);
 const [command, ...rest] = given;
 if (command === 'fork') {
+   // A marker that the command typed into the terminal ran, whatever the screen shows. VI: Dấu hiệu lệnh gõ vào terminal đã chạy, dù màn hình hiện gì.
+   if (process.env.FAKE_CODEX_LOG) appendFileSync(`${process.env.FAKE_CODEX_LOG}.terminal`, `${Date.now()}\n`);
    console.log(`forked ${rest[0]}${overrides.some((one) => one.startsWith('notify=')) ? ' with notify' : ''}`);
    process.exit(0);
 }
