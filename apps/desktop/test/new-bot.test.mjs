@@ -222,7 +222,9 @@ const openMenu = async (item) => {
    await pane.getByRole('button', { name: item }).click();
 };
 const botNamed = async (name) => (await daemonCall('bots.list')).find((bot) => bot.name === name);
-const fakeLog = () => readFile(join(home, 'fake.log'), 'utf8');
+// The log does not exist until the stand-in first runs, which is read as nothing yet.
+// VI: Log chưa có cho tới khi bản giả chạy lần đầu, khi đó coi như chưa có gì.
+const fakeLog = () => readFile(join(home, 'fake.log'), 'utf8').catch(() => '');
 
 test('a template fills the dialog, an uploaded picture is kept, and its schedules come turned off', async () => {
    await mkdir(join(home, 'import-home', '.openclaw', 'workspace'), { recursive: true });
