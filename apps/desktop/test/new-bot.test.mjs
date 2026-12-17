@@ -218,8 +218,10 @@ function png(size = 160) {
 const require = createRequire(import.meta.url);
 const openMenu = async (item) => {
    await pane.locator('[data-bots] button[aria-label="New bot or group"]').click();
-   await pane.getByRole('button', { name: 'New bot', exact: true }).hover();
-   await pane.getByRole('button', { name: item }).click();
+   // The submenu is opened and chosen from with the keyboard: on a runner the real pointer sits outside the window, so a mouse
+   // event into the menu is followed by a mouse-leave that closes it. VI: Mở và chọn submenu bằng bàn phím: trên runner con trỏ thật nằm ngoài cửa sổ, nên chuột vào menu bị theo sau bởi mouse-leave làm menu đóng.
+   await pane.getByRole('button', { name: 'New bot', exact: true }).press('Enter');
+   await pane.getByRole('button', { name: item }).press('Enter');
 };
 const botNamed = async (name) => (await daemonCall('bots.list')).find((bot) => bot.name === name);
 // The log does not exist until the stand-in first runs, which is read as nothing yet.
