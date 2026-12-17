@@ -37,7 +37,7 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- A bot made or edited with Full access now shows Full access in its chats' permission menu instead of Ask for approval, which was never what it ran with, and the New bot dialog lists Claude's models with their versions (Default (recommended), Opus 5.5, Fable 5.2…), the same list as a chat's model menu; a bot saved with an older value such as `opus` still opens with it.
+- A bot made or edited with Full access now shows Full access in its chats' permission menu instead of Ask for approval, which was never what it ran with, and the New bot dialog lists Claude's models with their versions (Default (recommended), Opus 5.5, Fable 5.2…), the same list as a chat's model menu; a bot saved with an older value such as `opus` still opens with it. (#487)
   VI: Bot tạo hay sửa với Full access giờ hiện Full access trong menu quyền của các chat của nó thay vì Ask for approval, vốn không phải quyền nó chạy, và hộp thoại New bot liệt kê model của Claude kèm phiên bản (Default (recommended), Opus 5.5, Fable 5.2…), cùng danh sách với menu model của chat; bot đã lưu giá trị cũ như `opus` vẫn mở được với giá trị đó.
 
 - A desktop test file whose tests are all done but whose process does not end (seen on Windows, where it held the run for 300 seconds) now fails after 20 seconds, is run again like any failed file, and the run summary says what the process still held: the kinds of handle, and a child process by its program name and pid, never its arguments or environment. When the app is still running after its test file ended, the summary also gives its window title on Windows. (#486)
