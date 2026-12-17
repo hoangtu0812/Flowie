@@ -37,6 +37,9 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- On Windows, the desktop app's taskbar button and its windows show the Flowie logo instead of Electron's atom, which appeared when a Flowie run from source shared the taskbar button with the installed app. (#487)
+  VI: Trên Windows, nút taskbar và các cửa sổ của app desktop hiện logo Flowie thay vì hình nguyên tử của Electron, vốn xuất hiện khi một Flowie chạy từ mã nguồn dùng chung nút taskbar với app đã cài.
+
 - A bot made or edited with Full access now shows Full access in its chats' permission menu instead of Ask for approval, which was never what it ran with, and the New bot dialog lists Claude's models with their versions (Default (recommended), Opus 5.5, Fable 5.2…), the same list as a chat's model menu; a bot saved with an older value such as `opus` still opens with it. (#487)
   VI: Bot tạo hay sửa với Full access giờ hiện Full access trong menu quyền của các chat của nó thay vì Ask for approval, vốn không phải quyền nó chạy, và hộp thoại New bot liệt kê model của Claude kèm phiên bản (Default (recommended), Opus 5.5, Fable 5.2…), cùng danh sách với menu model của chat; bot đã lưu giá trị cũ như `opus` vẫn mở được với giá trị đó.
 

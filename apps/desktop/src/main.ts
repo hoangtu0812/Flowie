@@ -65,6 +65,14 @@ const ERR_ABORTED = -3;
 // VI: Windows chỉ hiện thông báo cho tên mà nó biết: bộ cài phải đặt đúng tên này cho shortcut.
 const APP_ID = 'io.flowie.desktop';
 
+// The windows' own icon on Windows. Without it the taskbar button falls back to the running program's,
+// which is Electron's atom for `pnpm dev`; and since every Flowie, installed or run from source, shares
+// APP_ID, Windows groups them under one button that can then show the atom instead of the Flowie logo.
+// VI: Icon riêng của cửa sổ trên Windows. Thiếu nó, nút taskbar dùng icon của chương trình đang chạy, tức hình
+// VI: nguyên tử của Electron khi `pnpm dev`; và vì mọi Flowie, bản cài hay chạy từ mã nguồn, dùng chung APP_ID,
+// VI: Windows gộp chúng vào một nút, nút đó khi ấy có thể hiện hình nguyên tử thay cho logo Flowie.
+const windowIcon = process.platform === 'win32' ? { icon: join(__dirname, '../icons/icon.ico') } : {};
+
 const webPreferences = {
    preload: join(__dirname, 'preload.js'),
    additionalArguments: [`--flowie-origin=${FLOWIE.origin}`],
@@ -188,7 +196,7 @@ function openFromTerminal(url: string) {
    if (!isFlowiePage(url, FLOWIE)) return openOutside(url);
    // A failed load is shown by the did-fail-load handler.
    // VI: Lỗi tải trang đã được hiển thị ở handler did-fail-load.
-   new BrowserWindow({ webPreferences }).loadURL(url).catch(() => {});
+   new BrowserWindow({ ...windowIcon, webPreferences }).loadURL(url).catch(() => {});
 }
 
 // Electron also finds the main window here, although it is not a BrowserWindow.
@@ -297,6 +305,7 @@ function openMainWindow() {
       width: Math.min(1280, width - 80),
       height: Math.min(800, height - 80),
       title: 'Flowie',
+      ...windowIcon,
       // No system title bar or menu bar, as in Orca: the app draws its own (workspace.ts, the pane), and
       // the system keeps only its window buttons.
       // VI: Không có thanh tiêu đề hay thanh menu của hệ thống, như Orca: app tự vẽ thanh của mình (workspace.ts, pane),
