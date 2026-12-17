@@ -24,7 +24,7 @@
 // VI: - token CLI trong daemon.json, mọi agent đọc được qua FLOWIE_HOME. Nó chỉ chạy `orch.run`, nên agent không
 // VI:   thể tự duyệt yêu cầu cấp quyền của mình hay tự nới quyền.
 // VI: Gửi gì khác là bị cắt kết nối. Tên pipe cũng ngẫu nhiên, nên tài khoản khác trên máy không thể mở trước.
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Socket } from 'node:net';
 import { hostname } from 'node:os';
@@ -156,6 +156,31 @@ export function runDaemon(home: string) {
          return ORCHESTRATION;
       }
    };
+   // Who a `flowie` command comes from is only believed with the token this daemon gave that chat or
+   // terminal in FLOWIE_CALLER_TOKEN: the CLI token in daemon.json is the same for every agent, and
+   // FLOWIE_CHAT_ID is only an environment variable, so without it an agent could name another chat
+   // (a Full access bot) to start Full access workers or stop that chat's workers. The secret lives only
+   // in this process; the chats and terminals it starts end with it.
+   // VI: Lệnh `flowie` đến từ ai chỉ được tin khi kèm token daemon này đã cấp cho chat hay terminal đó qua
+   // VI: FLOWIE_CALLER_TOKEN: token CLI trong daemon.json giống nhau cho mọi agent, còn FLOWIE_CHAT_ID chỉ là biến môi
+   // VI: trường, nên không có nó agent có thể khai tên chat khác (một bot Full access) để mở worker Full access hay
+   // VI: dừng worker của chat đó. Bí mật chỉ nằm trong tiến trình này; chat và terminal nó mở kết thúc cùng nó.
+   const callerSecret = randomBytes(32);
+   const callerToken = (key: string) => createHmac('sha256', callerSecret).update(key).digest('hex');
+   const sameToken = (given: unknown, key: string) => {
+      const expected = Buffer.from(callerToken(key));
+      const offered = Buffer.from(typeof given === 'string' ? given : '');
+      return offered.length === expected.length && timingSafeEqual(offered, expected);
+   };
+   // The caller with only what its token proves; an unproven chat or terminal is the plain CLI.
+   // VI: Người gọi chỉ giữ những gì token chứng minh được; chat hay terminal không chứng minh được là CLI thường.
+   const verified = (caller: unknown) => {
+      const given = (caller && typeof caller === 'object' ? caller : {}) as Record<string, unknown>;
+      const chatId = typeof given.chatId === 'string' && sameToken(given.token, `chat:${given.chatId}`) ? given.chatId : undefined;
+      const ptyId = typeof given.ptyId === 'string' && sameToken(given.token, `pty:${given.ptyId}`) ? given.ptyId : undefined;
+      const worktreeId = typeof given.worktreeId === 'string' ? given.worktreeId : undefined;
+      return { chatId, ptyId: chatId ? undefined : ptyId, worktreeId };
+   };
    // What every terminal and chat gets so its agent can run `flowie`. VI: Mọi terminal và chat đều nhận để agent chạy được `flowie`.
    const flowieEnv = (extra: Record<string, string>) => ({
       FLOWIE_BIN: shims.bin,
@@ -216,7 +241,8 @@ export function runDaemon(home: string) {
       event,
       changed,
       () => watchers().length > 0,
-      (ptyId, worktreeId) => flowieEnv({ FLOWIE_PTY_ID: ptyId, FLOWIE_WORKTREE_ID: worktreeId }),
+      (ptyId, worktreeId) =>
+         flowieEnv({ FLOWIE_PTY_ID: ptyId, FLOWIE_WORKTREE_ID: worktreeId, FLOWIE_CALLER_TOKEN: callerToken(`pty:${ptyId}`) }),
       {
          started: ({ id, worktreeId, paneKey, agent }) => agents.track(id, worktreeId, paneKey, agent),
          output: (id, text) => agents.output(id, text),
@@ -245,7 +271,7 @@ export function runDaemon(home: string) {
          return folder;
       },
       ({ chatId, worktreeId }) =>
-         flowieEnv({ FLOWIE_CHAT_ID: chatId, FLOWIE_WORKTREE_ID: worktreeId }),
+         flowieEnv({ FLOWIE_CHAT_ID: chatId, FLOWIE_WORKTREE_ID: worktreeId, FLOWIE_CALLER_TOKEN: callerToken(`chat:${chatId}`) }),
       (state) => bots?.rulesOf(state) ?? {}
    );
 
@@ -426,20 +452,26 @@ export function runDaemon(home: string) {
       'chat.stop': (chatId) => chats.stop(chatId),
       'chat.configure': (chatId, change) => chats.configure(chatId, change),
       'chat.forkCommand': (chatId) => chats.forkCommand(chatId),
-      'chat.close': (chatId) => chats.close(chatId),
-      'orch.run': (command, options, caller) => {
+      // A worker's tab closed by hand ends the worker too, so mail opens it again instead of failing.
+      // VI: Tab của worker bị đóng tay thì worker cũng kết thúc, để thư mở lại nó thay vì lỗi.
+      'chat.close': (chatId) => {
+         chats.close(chatId);
+         orchestration.chatClosed(String(chatId));
+      },
+      'orch.run': (command, options, given) => {
+         const caller = verified(given);
          // `flowie hook <agent>` from a terminal agent's hooks. VI: `flowie hook <agent>` từ hook của agent trong terminal.
          if (command === 'hook') {
-            return agents.hook(caller?.ptyId, String(options?.agent ?? ''), (options?.payload ?? {}) as Record<string, unknown>);
+            return agents.hook(caller.ptyId, String(options?.agent ?? ''), (options?.payload ?? {}) as Record<string, unknown>);
          }
          // `flowie bot …` and `flowie automations …` belong to the bots. VI: `flowie bot …` và `flowie automations …` thuộc về bot.
          if (/^(bot|automations)\./.test(String(command))) {
-            return bots.run(String(command), options ?? {}, caller?.chatId);
+            return bots.run(String(command), options ?? {}, caller.chatId);
          }
          // `flowie pair devices|revoke` manage the phones. VI: `flowie pair devices|revoke` quản lý điện thoại.
          if (command === 'pair.devices') return mobile!.status().devices;
          if (command === 'pair.revoke') return mobile!.revoke(String(options?.id ?? '')).devices;
-         return orchestration.run(String(command), options ?? {}, caller ?? {});
+         return orchestration.run(String(command), options ?? {}, caller);
       },
       // A Flowie window gained or lost focus. VI: Cửa sổ Flowie được hay mất focus.
       'app.focus': (on) => void (appFocused = on === true),

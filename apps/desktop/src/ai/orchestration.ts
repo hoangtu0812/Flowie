@@ -23,7 +23,8 @@ const NAMES: Record<AgentId, string> = {
    codex: 'Codex',
    antigravity: 'Antigravity',
 };
-const MODES = new Set<ChatPermissionMode>(['default', 'acceptEdits', 'plan', 'bypassPermissions']);
+// Permission modes from the narrowest to the widest. VI: Các chế độ quyền từ hẹp nhất tới rộng nhất.
+const MODES: ChatPermissionMode[] = ['plan', 'default', 'acceptEdits', 'bypassPermissions'];
 // How long `flowie check --wait` waits for mail. VI: `flowie check --wait` chờ thư bao lâu.
 const WAIT = 10 * 60_000;
 
@@ -147,6 +148,8 @@ export class Orchestration {
       return this.saved.workers.find(({ id, name }) => id === selector || name === selector);
    }
 
+   // The caller is what the daemon verified (daemon.ts `verified`), never what the CLI only claims.
+   // VI: Người gọi là thứ daemon đã xác thực (`verified` trong daemon.ts), không phải điều CLI chỉ tự khai.
    // Runs one CLI command. A command that changes things and carries a request id runs once: the same
    // id again gets the first answer back.
    // VI: Chạy một lệnh CLI. Lệnh thay đổi dữ liệu có request id thì chỉ chạy một lần: gửi lại cùng id thì
@@ -190,7 +193,7 @@ export class Orchestration {
          case 'worker.done':
             return this.workerDone(options, caller);
          case 'worker.stop':
-            return this.stopWorker(options);
+            return this.stopWorker(options, caller);
          case 'send':
             return this.send(options, caller);
          case 'check':
@@ -251,6 +254,7 @@ export class Orchestration {
       if (!AGENTS.has(agent)) throw new Problem('Agent không hợp lệ.', `Unknown agent: ${agent}`);
       const task = text(options.task);
       if (!task) throw new Problem('Thiếu --task.', 'A worker needs --task.');
+      const permissionMode = this.permissionOf(options, caller);
       const where = text(options.worktree) || 'new-child';
       const name = text(options.name, 60) || task.split(/\s+/).slice(0, 4).join(' ');
       const place = (
@@ -269,7 +273,6 @@ export class Orchestration {
       ) as Place;
       const id = `w-${randomUUID().slice(0, 8)}`;
       const chatId = randomUUID();
-      const permissionMode = this.permissionOf(options, caller);
       const coordinatorName = this.nameOf(caller);
       const worker: Worker = {
          id,
@@ -345,27 +348,33 @@ export class Orchestration {
       return { worker: worker.id, status: worker.status };
    }
 
-   // A worker runs with --permission, else with its coordinator chat's mode, so a coordinator on Full
-   // access does not get workers that stop at every command. Plan is not passed on: a worker in plan mode
-   // would wait for someone to approve its plan before doing the task. A terminal coordinator has no mode
-   // Flowie knows, so its workers ask as a new chat does.
-   // VI: Worker chạy với --permission, nếu không thì với chế độ của chat điều phối, để coordinator đang Full access
-   // VI: không sinh ra worker dừng ở mọi lệnh. Plan không được truyền xuống: worker ở chế độ plan sẽ chờ người duyệt
-   // VI: kế hoạch trước khi làm việc. Coordinator trong terminal không có chế độ Flowie biết, nên worker của nó hỏi
-   // VI: quyền như một chat mới.
-   private permissionOf(options: Record<string, unknown>, caller: Caller) {
+   // A worker runs with its coordinator chat's mode, so a coordinator on Full access does not get workers
+   // that stop at every command; --permission may keep or narrow that mode, never widen it, so an agent
+   // cannot give itself Full access through a worker. Plan is not passed on (a worker in plan mode would
+   // wait for someone to approve its plan); it becomes default, which still asks before every action. A
+   // terminal, or a caller the daemon could not verify, counts as default.
+   // VI: Worker chạy với chế độ của chat điều phối, để coordinator đang Full access không sinh ra worker dừng ở mọi
+   // VI: lệnh; --permission chỉ được giữ hoặc hạ chế độ đó, không bao giờ nâng, nên agent không thể tự cấp Full access
+   // VI: qua worker. Plan không được truyền xuống (worker ở chế độ plan sẽ chờ người duyệt kế hoạch); nó thành default,
+   // VI: vẫn hỏi trước mọi thao tác. Terminal, hoặc người gọi daemon không xác thực được, tính là default.
+   private permissionOf(options: Record<string, unknown>, caller: Caller): ChatPermissionMode {
+      const own = (caller.chatId && this.host.chatPermission?.(caller.chatId)) || 'default';
+      const ceiling = own === 'plan' ? 'default' : own;
       const given = text(options.permission);
-      if (given) {
-         if (!MODES.has(given as ChatPermissionMode)) {
-            throw new Problem(
-               'Quyền không hợp lệ: dùng default, acceptEdits, bypassPermissions hoặc plan.',
-               `Unknown permission ${given}: use default, acceptEdits, bypassPermissions or plan.`
-            );
-         }
-         return given as ChatPermissionMode;
+      if (!given) return ceiling;
+      if (!MODES.includes(given as ChatPermissionMode)) {
+         throw new Problem(
+            'Quyền không hợp lệ: dùng default, acceptEdits, bypassPermissions hoặc plan.',
+            `Unknown permission ${given}: use default, acceptEdits, bypassPermissions or plan.`
+         );
       }
-      const inherited = caller.chatId ? this.host.chatPermission?.(caller.chatId) : undefined;
-      return inherited && inherited !== 'plan' ? inherited : undefined;
+      if (MODES.indexOf(given as ChatPermissionMode) > MODES.indexOf(ceiling)) {
+         throw new Problem(
+            `Worker không được có quyền cao hơn coordinator (${ceiling}).`,
+            `A worker cannot have more access than its coordinator (${ceiling}).`
+         );
+      }
+      return given as ChatPermissionMode;
    }
 
    private closeWorker(worker: Worker) {
@@ -387,18 +396,49 @@ export class Orchestration {
       this.host.emit('ai:orch:close', { chatId: worker.chatId });
    }
 
-   // `flowie worker stop <id|name>`: a coordinator cancels a worker whatever it is doing, also one
-   // waiting for an approval nobody will give.
-   // VI: `flowie worker stop <id|tên>`: coordinator huỷ một worker dù nó đang làm gì, kể cả worker đang chờ một lần
-   // VI: duyệt không ai trả lời.
-   private stopWorker(options: Record<string, unknown>) {
+   // `flowie worker stop <id|name>`: a coordinator cancels one of its own workers whatever it is doing,
+   // also one waiting for an approval nobody will give. An exact id wins; a name is looked up only among
+   // the caller's workers still at work, and a name two of them share asks for the id. A worker already
+   // ended or destroyed only reports its state.
+   // VI: `flowie worker stop <id|tên>`: coordinator huỷ một worker của chính nó dù worker đang làm gì, kể cả worker
+   // VI: đang chờ một lần duyệt không ai trả lời. Id chính xác được ưu tiên; tên chỉ được tìm trong các worker còn làm
+   // VI: của người gọi, và tên mà hai worker trùng nhau thì yêu cầu id. Worker đã ended hay destroyed chỉ báo trạng thái.
+   private stopWorker(options: Record<string, unknown>, caller: Caller) {
       const selector = text(options.id);
-      const worker = selector ? this.find(selector) : undefined;
+      const byId = this.saved.workers.find(({ id }) => id === selector);
+      const named = this.saved.workers.filter(
+         ({ coordinator, name, status }) =>
+            coordinator === keyOf(caller) && name === selector && (status === 'running' || status === 'settled')
+      );
+      if (!byId && named.length > 1) {
+         throw new Problem(
+            `Có ${named.length} worker tên ${selector}; hãy dùng id (flowie worker list).`,
+            `${named.length} workers are named ${selector}; give the id (flowie worker list).`
+         );
+      }
+      const worker = byId ?? named[0];
       if (!worker) {
          throw new Problem('Không có worker này.', `There is no worker ${selector || '(give its id)'}.`);
       }
-      this.end(worker);
+      if (worker.coordinator !== keyOf(caller)) {
+         throw new Problem(
+            'Chỉ coordinator của worker này mới dừng được nó.',
+            'Only the coordinator that started this worker can stop it.'
+         );
+      }
+      if (worker.status === 'running' || worker.status === 'settled') this.end(worker);
       return { worker: worker.id, status: worker.status };
+   }
+
+   // The person closed a worker's tab: the worker has ended, so mail opens it again instead of failing.
+   // VI: Người dùng đóng tab của worker: worker đã kết thúc, nên thư mở lại nó thay vì lỗi.
+   chatClosed(chatId: string) {
+      const worker = this.saved.workers.find((one) => one.chatId === chatId);
+      if (!worker || (worker.status !== 'running' && worker.status !== 'settled')) return;
+      clearTimeout(this.timers.get(worker.id));
+      this.timers.delete(worker.id);
+      worker.status = 'ended';
+      this.save();
    }
 
    private async send(options: Record<string, unknown>, caller: Caller) {
@@ -455,7 +495,9 @@ export class Orchestration {
       if (!mail.to.startsWith('chat:')) return;
       const chatId = mail.to.slice(5);
       const target = this.saved.workers.find((worker) => worker.chatId === chatId);
-      if (target && target.status === 'ended') {
+      // A worker whose chat is not open (ended, or the daemon started again since) is opened again.
+      // VI: Worker có chat chưa mở (đã ended, hoặc daemon vừa mở lại) được mở lại.
+      if (target && target.status !== 'destroyed' && (target.status === 'ended' || !this.host.chatAgent(chatId))) {
          // Mail opens an ended worker again, on its saved session. VI: Thư mở lại worker đã đóng, trên phiên đã lưu.
          const place = (await this.host.ask('worktree.show', [target.worktreeId])) as Place;
          target.status = 'running';
@@ -470,8 +512,6 @@ export class Orchestration {
          target.status = 'running';
          clearTimeout(this.timers.get(target.id));
       }
-      mail.read = true;
-      this.save();
       const reply = sender
          ? `Reply with \`flowie send --to ${sender.id} --type status "<answer>"\`.`
          : 'Reply with `flowie send --to coordinator --type question|status "<text>"`.';
@@ -492,6 +532,10 @@ export class Orchestration {
          },
          words
       );
+      // Read only once delivered; mail that could not be delivered stays for `flowie check`.
+      // VI: Chỉ đánh dấu đã đọc khi đã giao; thư không giao được vẫn chờ `flowie check`.
+      mail.read = true;
+      this.save();
    }
 
    // Unread mail for the caller, now or, with --wait, when it comes. VI: Thư chưa đọc, ngay hoặc khi tới.

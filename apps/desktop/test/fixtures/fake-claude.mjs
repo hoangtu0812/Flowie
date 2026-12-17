@@ -369,9 +369,20 @@ async function turn(prompt) {
       flowie('worker', 'start', '--agent', 'claude', '--name', 'found-part', '--task', 'Build in found', '--worktree', found.id, '--json');
       await say('Found worker started.');
    } else if (/^start a held worker/.test(prompt)) {
+      // `start a held worker [in a child] [named <name>]`. VI: `start a held worker [in a child] [named <tên>]`.
       const child = /in a child/.test(prompt);
-      flowie('worker', 'start', '--agent', 'claude', '--name', child ? 'held-child' : 'held-part', '--worktree', child ? 'new-child' : 'current', '--task', 'hold for approval', '--json');
-      await say('Held worker started.');
+      const name = prompt.match(/named (\S+)/)?.[1] ?? (child ? 'held-child' : 'held-part');
+      flowie('worker', 'start', '--agent', 'claude', '--name', name, '--worktree', child ? 'new-child' : 'current', '--task', 'hold for approval', '--json');
+      await say(`Held ${name} started.`);
+   } else if (/^stop the worker /.test(prompt)) {
+      const name = prompt.slice('stop the worker '.length).trim();
+      let out;
+      try {
+         out = flowie('worker', 'stop', name, '--json');
+      } catch (error) {
+         out = String(error.stderr ?? error.message);
+      }
+      await say(`Stop ${name}: ${out.trim()}`);
    } else if (/You are a dispatched worker[\s\S]*hold for approval/.test(prompt)) {
       // A worker that stops at a permission request and waits. VI: Worker dừng ở một lần xin quyền và chờ.
       const answer = await useTool('Write', { file_path: 'held.md', content: 'held' });

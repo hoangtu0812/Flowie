@@ -34,7 +34,7 @@ in your own worktree stay with you.
   with the same id or tell the user.
 - Add \`--keep-open\` when the user wants to keep working in the worker's chat afterwards.
 - A worker runs with your chat's permission mode (Full access gives Full access). Pass
-  \`--permission default|acceptEdits|bypassPermissions|plan\` to choose another.
+  \`--permission default|acceptEdits|bypassPermissions|plan\` to narrow it; it is never wider than yours.
 
 ## Talk to workers
 
@@ -42,7 +42,7 @@ in your own worktree stay with you.
     flowie inbox
     flowie worker stop <worker-id>
 
-\`worker stop\` cancels a worker at once, also one waiting for an approval; a message sent to it later
+\`worker stop\` cancels one of your workers at once, also one waiting for an approval; a message sent to it later
 starts it again.
 
 ## When Flowie wakes you

@@ -124,6 +124,7 @@ export class ClaudeEngine implements Engine {
    // Streamed blocks of the current message, by their index. VI: Khối đang chạy của tin nhắn, theo chỉ số.
    private readonly streaming = new Map<number, string>();
    private stderr = '';
+   private closed = false;
 
    constructor(private readonly room: Room) {}
 
@@ -153,6 +154,9 @@ export class ClaudeEngine implements Engine {
       const { room } = this;
       const { query } = await loadSdk();
       const [cwd, program, PATH] = await Promise.all([room.cwd(), findClaude(), pathOfPerson()]);
+      // Closed while starting (a worker stopped, its worktree removed): nothing may start after that.
+      // VI: Bị đóng khi đang khởi động (worker bị dừng, worktree bị xoá): sau đó không được khởi động gì nữa.
+      if (this.closed) throw new Error('Closed.');
       const env = withFlowie(
          { ...process.env, PATH, CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1' },
          room.env()
@@ -448,6 +452,7 @@ export class ClaudeEngine implements Engine {
    }
 
    close() {
+      this.closed = true;
       const { query, inbox } = this;
       this.query = undefined;
       this.inbox = undefined;

@@ -192,7 +192,7 @@ async function hook(agent: string, given?: string) {
       socket.on('connect', () => socket.write(`${JSON.stringify({ type: 'hello', token, role: 'cli' })}\n`));
       socket.on('data', (chunk: string) => {
          if (chunk.includes('"welcome"')) {
-            const call = { type: 'call', id: 1, method: 'orch.run', args: ['hook', { agent, payload }, { ptyId }] };
+            const call = { type: 'call', id: 1, method: 'orch.run', args: ['hook', { agent, payload }, { ptyId, token: process.env.FLOWIE_CALLER_TOKEN }] };
             socket.write(`${JSON.stringify(call)}\n`);
          } else if (/"(result|error)"/.test(chunk)) {
             socket.end();
@@ -246,6 +246,9 @@ export async function run(argv: string[]) {
       chatId: process.env.FLOWIE_CHAT_ID || undefined,
       ptyId: process.env.FLOWIE_PTY_ID || undefined,
       worktreeId: process.env.FLOWIE_WORKTREE_ID || undefined,
+      // Proves the chat or terminal above is really this one (daemon.ts `verified`).
+      // VI: Chứng minh chat hay terminal ở trên đúng là nơi này (`verified` trong daemon.ts).
+      token: process.env.FLOWIE_CALLER_TOKEN || undefined,
    };
    const socket = connect(pipe);
    socket.setEncoding('utf8');

@@ -220,8 +220,15 @@ export class CodexEngine implements Engine {
       const { room } = this;
       const cwd = await room.cwd();
       this.cwd = cwd;
+      // Closed while starting (a worker stopped, its worktree removed): nothing may start after that.
+      // VI: Bị đóng khi đang khởi động (worker bị dừng, worktree bị xoá): sau đó không được khởi động gì nữa.
+      if (this.closing) throw new Error('Closed.');
       const child = await startServer(cwd, room.env());
       this.child = child;
+      if (this.closing) {
+         this.close();
+         throw new Error('Closed.');
+      }
       const connection = new Connection(
          child,
          (method, params) => this.notification(method, params),

@@ -436,7 +436,9 @@ export class Chats {
             this.save(chat);
          }
       } catch (cause) {
-         this.fail(chat, cause);
+         // A chat closed while its agent was starting has nothing to report the failure to.
+         // VI: Chat bị đóng khi agent đang khởi động thì không còn nơi để báo lỗi.
+         if (this.all.get(chat.state.chatId) === chat) this.fail(chat, cause);
       }
    }
 
