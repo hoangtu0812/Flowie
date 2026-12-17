@@ -11,7 +11,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -250,8 +250,10 @@ test('the plan in an approval card can be copied but not run', async () => {
 
 test("Run in a bot's chat opens a terminal in the bot's home, and the person sees it", async () => {
    await pane.locator('[data-bots] button[aria-label="New bot or group"]').click();
-   await pane.getByRole('button', { name: 'New bot', exact: true }).hover();
-   await pane.getByRole('button', { name: 'Start from scratch' }).click();
+   // The submenu is opened and chosen from with the keyboard: on a runner the real pointer sits outside the window, so a mouse
+   // event into the menu is followed by a mouse-leave that closes it. VI: Mở và chọn submenu bằng bàn phím: trên runner con trỏ thật nằm ngoài cửa sổ, nên chuột vào menu bị theo sau bởi mouse-leave làm menu đóng.
+   await pane.getByRole('button', { name: 'New bot', exact: true }).press('Enter');
+   await pane.getByRole('button', { name: 'Start from scratch' }).press('Enter');
    const dialog = pane.locator('[data-new-bot]');
    await dialog.getByLabel('Name').fill('Nunu');
    await dialog.getByLabel('Name').press('Control+Enter');
@@ -268,10 +270,16 @@ test("Run in a bot's chat opens a terminal in the bot's home, and the person see
    await bot.locator('[data-tab-kind="terminal"]').waitFor();
    await bot.locator('.xterm').first().waitFor({ state: 'visible' });
    const botHome = join(home, 'bots', 'nunu');
-   // The end of the path is compared: a runner's temp folder can be named in its short or its long form.
-   // VI: So phần cuối của đường dẫn: thư mục temp của runner có thể được gọi bằng tên ngắn hoặc tên dài.
-   await until('the bot home in where.txt', async () =>
-      (await lines(join(botHome, 'where.txt'))).join('\n').toLowerCase().includes(join('bots', 'nunu').toLowerCase())
+   // where.txt in the bot's home, with anything in it, shows the terminal opened there; its text is not compared, as Windows
+   // PowerShell writes `pwd` as a table cut to the terminal's width. On a miss the error carries what the terminal shows.
+   // VI: where.txt nằm trong nhà bot và có nội dung là đủ chứng minh terminal mở ở đó; không so chữ vì Windows PowerShell ghi `pwd`
+   // thành bảng cắt theo độ rộng terminal. Khi hụt, lỗi kèm nội dung terminal đang hiện.
+   await until('where.txt written in the bot home', async () => (await lines(join(botHome, 'where.txt'))).length > 0).catch(
+      async (error) => {
+         const shown = await bot.locator('.xterm').first().innerText().catch((cause) => `(unreadable: ${cause.message})`);
+         const files = await readdir(botHome).catch((cause) => `(unreadable: ${cause.message})`);
+         throw new Error(`${error.message}\nterminal shows:\n${shown}\nfiles in ${botHome}: ${JSON.stringify(files)}`);
+      }
    );
    // The chat is still there under its tab; the terminal tab closes. VI: Chat vẫn ở tab của nó; tab terminal đóng được.
    await bot.locator('[data-bot-chat="Home"]').click();

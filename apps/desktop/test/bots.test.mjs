@@ -198,8 +198,10 @@ test('a bot made from the sidebar greets its owner in its Home Chat, with its fo
    await pane.getByText('acme-web', { exact: true }).first().waitFor();
    // New bot ▸ Start from scratch, as in Orca. VI: New bot ▸ Start from scratch, như Orca.
    await pane.locator('[data-bots] button[aria-label="New bot or group"]').click();
-   await pane.getByRole('button', { name: 'New bot', exact: true }).hover();
-   await pane.getByRole('button', { name: 'Start from scratch' }).click();
+   // The submenu is opened and chosen from with the keyboard: on a runner the real pointer sits outside the window, so a mouse
+   // event into the menu is followed by a mouse-leave that closes it. VI: Mở và chọn submenu bằng bàn phím: trên runner con trỏ thật nằm ngoài cửa sổ, nên chuột vào menu bị theo sau bởi mouse-leave làm menu đóng.
+   await pane.getByRole('button', { name: 'New bot', exact: true }).press('Enter');
+   await pane.getByRole('button', { name: 'Start from scratch' }).press('Enter');
    const dialog = pane.locator('[data-new-bot]');
    await dialog.getByLabel('Name').fill('Nunu');
    await dialog.getByLabel('Identity').fill('Keeps the dev server and its tasks in order.');
