@@ -31,11 +31,16 @@ const server = createServer((_request, response) => {
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
 let FLOWIE, home, profile, bin, folder, app, pane, running;
 
+// The environment without any FLOWIE_* of a Flowie chat these tests may run in, so the app under test is
+// the only Flowie its agents and CLI talk to. VI: Môi trường bỏ mọi FLOWIE_* của chat Flowie mà test có thể đang chạy
+// VI: trong đó, để app đang được test là Flowie duy nhất mà agent và CLI của nó nói chuyện.
+const outside = () => Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('FLOWIE_')));
+
 async function launch() {
    app = await _electron.launch({
       args: [APP, `--user-data-dir=${profile}`],
       env: {
-         ...process.env,
+         ...outside(),
          FLOWIE_DESKTOP_URL: FLOWIE,
          FLOWIE_CODEX_PATH: FAKE_CODEX,
          FLOWIE_CLAUDE_PATH: FAKE_CLAUDE,
@@ -170,10 +175,11 @@ const saved = async () => {
       return { workers: [], mail: [] };
    }
 };
-const cli = (...args) =>
+const cli = (...args) => cliWith({}, ...args);
+const cliWith = (extra, ...args) =>
    execFileSync('node', [join(APP, 'dist', 'cli.js'), ...args], {
       encoding: 'utf8',
-      env: { ...process.env, FLOWIE_HOME: profile },
+      env: { ...outside(), FLOWIE_HOME: profile, ...extra },
    });
 
 test('a Claude coordinator starts a Claude and a Codex worker through the flowie CLI', async () => {
@@ -242,6 +248,93 @@ test('the flowie CLI lists the worktrees with their parent and prints the guide'
    );
    assert.match(cli('skills', 'get', 'orchestration'), /# Flowie orchestration/);
    assert.throws(() => cli('worker', 'done', '--summary', 'x'), /Only a dispatched worker/);
+});
+
+// The coordinator's tab in front, showing `words`. A worker sharing its worktree may bring its own tab up
+// whenever its chat opens, so the coordinator's tab is picked again until the words show.
+// VI: Tab của coordinator ở phía trước, hiện `words`. Worker dùng chung worktree có thể đưa tab của nó lên bất cứ lúc
+// VI: nào chat của nó mở, nên tab của coordinator được chọn lại tới khi các chữ đó hiện ra.
+async function showLead(words) {
+   await until(`the coordinator showing ${words}`, async () => {
+      await pane.locator('[data-tab-kind=agent-session]', { hasText: 'Lead the work' }).click();
+      return coordinator().getByText(words).isVisible();
+   });
+}
+
+test('a worker waiting for approval opens from "1 running", and worker stop ends it', async () => {
+   await pane.locator('[data-current]', { hasText: 'Lead-the-work' }).first().click();
+   await send('start a held worker');
+   await showLead('Held held-part started.');
+   const running = coordinator().locator('[data-running-workers]');
+   await running.getByRole('button', { name: '1 running' }).click();
+   await running.getByRole('button', { name: /held-part/ }).click();
+   // The worker's chat is on screen with the request it waits on. VI: Chat của worker hiện lên cùng yêu cầu nó đang chờ.
+   await pane.locator('[data-chat]:visible [data-approval]').waitFor();
+   const held = () => saved().then(({ workers }) => workers.find(({ name }) => name === 'held-part'));
+   // Only its coordinator stops it: not the plain CLI, nor one that only claims the coordinator's chat id.
+   // VI: Chỉ coordinator mới dừng được: không phải CLI thường, cũng không phải nơi chỉ tự khai chat id của coordinator.
+   const notYours = /Only the coordinator that started this worker can stop it/;
+   assert.throws(() => cli('worker', 'stop', 'held-part'), /There is no worker held-part/);
+   const { id, coordinator: lead } = await held();
+   assert.throws(() => cli('worker', 'stop', id), notYours);
+   assert.throws(() => cliWith({ FLOWIE_CHAT_ID: lead.slice(5), FLOWIE_CALLER_TOKEN: 'guess' }, 'worker', 'stop', id), notYours);
+   assert.equal((await held()).status, 'running');
+   // The worker's chat is still on screen; the coordinator's tab is picked to ask for the stop.
+   // VI: Chat của worker vẫn trên màn hình; chọn tab của coordinator để yêu cầu dừng.
+   await showLead('Held held-part started.');
+   await send('stop the worker held-part');
+   await coordinator().getByText(/Stop held-part: .*"status":"ended"/).waitFor();
+   await until('held worker ended', async () => (await held()).status === 'ended');
+   await pane.locator('[data-approval]').waitFor({ state: 'detached' });
+   await pane.locator('[data-running-workers]').waitFor({ state: 'detached' });
+});
+
+test('removing the worktree of a worker waiting for approval ends it, and no row stays waiting', async () => {
+   await send('start a held worker in a child');
+   await showLead('Held held-child started.');
+   const running = coordinator().locator('[data-running-workers]');
+   await running.getByRole('button', { name: '1 running' }).waitFor();
+   const held = () => saved().then(({ workers }) => workers.find(({ name }) => name === 'held-child'));
+   // Someone else cannot remove it: nothing is stopped and the worker stays open.
+   // VI: Người khác không xoá được: không gì bị dừng và worker vẫn mở.
+   const { worktreeId } = await held();
+   assert.throws(() => cli('worktree', 'rm', worktreeId), /not yours/);
+   // Nor through another spelling of the same folder. VI: Cũng không qua cách viết khác của cùng thư mục.
+   for (const other of [`${worktreeId}/`, worktreeId.toUpperCase(), worktreeId.replaceAll('/', '\\')]) {
+      assert.throws(() => cli('worktree', 'rm', other), /no such worktree/);
+   }
+   assert.ok(existsSync(worktreeId.slice(worktreeId.indexOf('::') + 2)));
+   assert.equal((await held()).status, 'running');
+   await running.getByRole('button', { name: '1 running' }).waitFor();
+   await send('remove the worktree of held-child');
+   await until('held child destroyed', async () => (await held()).status === 'destroyed');
+   await running.waitFor({ state: 'detached' });
+});
+
+test('a coordinator on Full access starts a Full access worker, which ends even when its worktree cannot be removed', async () => {
+   await pane.getByRole('button', { name: /Ask for approval/ }).first().click();
+   await pane.getByRole('button', { name: /Full access/ }).click();
+   await send('start a held worker in a child named full-child');
+   await showLead('Held full-child started.');
+   const full = () => saved().then(({ workers }) => workers.find(({ name }) => name === 'full-child'));
+   const { chatId, worktreeId } = await full();
+   const folderOf = worktreeId.slice(worktreeId.indexOf('::') + 2);
+   // Full access writes without asking. VI: Full access ghi file mà không hỏi.
+   await until('the file written without asking', async () => existsSync(join(folderOf, 'held.md')));
+   // The journal is written a moment after each change. VI: Journal được ghi một lúc sau mỗi thay đổi.
+   const mode = () =>
+      readFile(join(profile, 'ai-chats', `${chatId}.json`), 'utf8').then((text) => JSON.parse(text).permissionMode, () => undefined);
+   await until('the worker journal', async () => (await mode()) !== undefined);
+   assert.equal(await mode(), 'bypassPermissions');
+   // git keeps a worktree with an untracked file, yet the worker in it has ended.
+   // VI: git giữ lại worktree có file chưa track, nhưng worker trong đó đã kết thúc.
+   await send('remove the worktree of full-child');
+   await coordinator().getByText(/Removed full-child: .*untracked/).waitFor();
+   await until('full worker ended', async () => (await full()).status === 'ended');
+   assert.ok(existsSync(folderOf));
+   await rm(join(folderOf, 'held.md'));
+   cli('worktree', 'rm', worktreeId);
+   await until('full worker destroyed', async () => (await full()).status === 'destroyed');
 });
 
 test('deleting the parent offers to delete its children too', async () => {

@@ -449,7 +449,9 @@ export class Chats {
             this.save(chat);
          }
       } catch (cause) {
-         this.fail(chat, cause);
+         // A chat closed while its agent was starting has nothing to report the failure to.
+         // VI: Chat bị đóng khi agent đang khởi động thì không còn nơi để báo lỗi.
+         if (this.all.get(chat.state.chatId) === chat) this.fail(chat, cause);
       }
    }
 
@@ -622,13 +624,27 @@ export class Chats {
       };
    }
 
-   // A closed tab ends its agent; the journal stays so history can show it later.
-   // VI: Đóng tab thì dừng agent của nó; journal vẫn giữ để lịch sử hiện lại sau này.
+   // A closed tab ends its agent; the journal stays so history can show it later. A chat closed mid-turn
+   // (its worktree removed, its worker stopped) can no longer take an answer or go on, so its requests
+   // are cancelled and it rests; otherwise every screen that still follows it (a worker row, Activity, the
+   // phone) would show it waiting for an approval nobody can give.
+   // VI: Đóng tab thì dừng agent của nó; journal vẫn giữ để lịch sử hiện lại sau này. Chat bị đóng giữa lượt (worktree bị
+   // VI: xoá, worker bị dừng) không nhận câu trả lời hay làm tiếp được nữa, nên các yêu cầu của nó bị huỷ và nó nghỉ;
+   // VI: nếu không, mọi màn hình còn theo dõi nó (dòng worker, Activity, điện thoại) sẽ hiện nó chờ một lần duyệt không
+   // VI: ai trả lời được.
    close(chatId: string) {
       const chat = this.all.get(chatId);
       if (!chat) return;
       chat.engine?.close();
       chat.engine = undefined;
+      for (const record of chat.records) {
+         if (record.kind === 'approval' && record.state === 'pending') this.settle(chat, record.id, 'cancelled');
+      }
+      if (chat.state.status !== 'idle' && chat.state.status !== 'failed') {
+         chat.state.status = 'idle';
+         chat.state.turnStartedAt = undefined;
+         this.publish(chat);
+      }
       this.flush(chat);
       this.all.delete(chatId);
    }

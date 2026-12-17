@@ -33,11 +33,18 @@ in your own worktree stay with you.
 - Pick a fresh \`--request-id\` for each start. If a start fails, do not retry with a new id: rerun
   with the same id or tell the user.
 - Add \`--keep-open\` when the user wants to keep working in the worker's chat afterwards.
+- A worker runs with your chat's permission mode (Full access gives Full access). Pass
+  \`--permission default|acceptEdits|bypassPermissions|plan\` to narrow it; it is never wider than yours.
 
 ## Talk to workers
 
     flowie send --to <worker-id> --type question|status|handoff "<message>"
     flowie inbox
+    flowie worker stop <worker-id>
+
+Mail to a worker from anyone but its coordinator waits in its inbox and starts nothing.
+\`worker stop\` cancels one of your workers at once, also one waiting for an approval; a message sent to it later
+starts it again.
 
 ## When Flowie wakes you
 
@@ -57,6 +64,8 @@ the answer wakes you. When done, run \`flowie worker done --summary "<what you d
     flowie worktree create --name <name> [--parent current|--no-parent] [--agent <agent> --prompt "<brief>"]
     flowie worktree show <id>
     flowie worktree rm <id>
+
+\`worktree rm\` refuses a worktree holding a worker, chat or terminal that is not yours.
 `;
 
 // The first message a worker gets. VI: Tin nhắn đầu tiên một worker nhận.
