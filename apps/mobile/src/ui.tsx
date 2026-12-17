@@ -22,18 +22,29 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { STATE, useColors } from './theme';
 
 const icons = {
+   ArrowLeftRight: require('./art/ArrowLeftRight.png'),
    ArrowUp: require('./art/ArrowUp.png'),
    Bell: require('./art/Bell.png'),
    Bot: require('./art/Bot.png'),
+   Camera: require('./art/Camera.png'),
+   Check: require('./art/Check.png'),
    ChevronDown: require('./art/ChevronDown.png'),
    ChevronLeft: require('./art/ChevronLeft.png'),
    ChevronRight: require('./art/ChevronRight.png'),
+   FileCheck: require('./art/FileCheck.png'),
    Folder: require('./art/Folder.png'),
    GitBranch: require('./art/GitBranch.png'),
+   Image: require('./art/Image.png'),
+   ListChecks: require('./art/ListChecks.png'),
    Monitor: require('./art/Monitor.png'),
    Paperclip: require('./art/Paperclip.png'),
    QrCode: require('./art/QrCode.png'),
    Settings2: require('./art/Settings2.png'),
+   Shield: require('./art/Shield.png'),
+   ShieldCheck: require('./art/ShieldCheck.png'),
+   ShieldQuestion: require('./art/ShieldQuestion.png'),
+   ShieldX: require('./art/ShieldX.png'),
+   Sparkles: require('./art/Sparkles.png'),
    Square: require('./art/Square.png'),
    Terminal: require('./art/Terminal.png'),
    X: require('./art/X.png'),
@@ -47,10 +58,10 @@ export function Icon({ name, size = 20, color }: { name: IconName; size?: number
    return <Image accessible={false} source={icons[name]} style={{ width: size, height: size, tintColor: color }} />;
 }
 
-export function AgentIcon({ agent }: { agent?: string }) {
+export function AgentIcon({ agent, size }: { agent?: string; size?: number }) {
    const { colors } = useColors();
-   if (agent === 'claude' || agent === 'codex' || agent === 'antigravity') return <Icon name={agent} />;
-   return <Icon name="Terminal" color={colors.muted} />;
+   if (agent === 'claude' || agent === 'codex' || agent === 'antigravity') return <Icon name={agent} size={size} />;
+   return <Icon name="Terminal" size={size} color={colors.muted} />;
 }
 
 export function IconButton({
@@ -239,6 +250,7 @@ export function Button({
    disabled,
    busy,
    selected,
+   radio,
    style,
 }: {
    label: string;
@@ -249,6 +261,7 @@ export function Button({
    disabled?: boolean;
    busy?: boolean;
    selected?: boolean;
+   radio?: boolean;
    style?: StyleProp<ViewStyle>;
 }) {
    const { colors } = useColors();
@@ -265,9 +278,9 @@ export function Button({
    const ink = variant === 'primary' ? colors.onPrimary : variant === 'destructive' ? '#fff' : colors.text;
    return (
       <Pressable
-         accessibilityRole="button"
+         accessibilityRole={radio ? 'radio' : 'button'}
          accessibilityLabel={accessibilityLabel ?? label}
-         accessibilityState={{ selected, disabled: !!(disabled || busy) }}
+         accessibilityState={{ [radio ? 'checked' : 'selected']: selected, disabled: !!(disabled || busy) }}
          disabled={disabled || busy}
          onPress={onPress}
          style={({ pressed }) => [
@@ -333,90 +346,72 @@ export function Chip({
    );
 }
 
-// A list from the bottom edge; a tap outside or Back closes it. `checked` marks the current row of a choice.
-// VI: Danh sách mở từ cạnh dưới; bấm ra ngoài hoặc nút Back thì đóng. `checked` đánh dấu dòng đang chọn.
+// A list from the bottom edge; a tap outside or Back closes it. `footer` stays in view while the rows scroll.
+// VI: Danh sách mở từ cạnh dưới; bấm ra ngoài hoặc nút Back thì đóng. `footer` luôn thấy được khi các dòng cuộn.
 export function Sheet({
    title,
-   rows,
+   open,
    close,
+   footer,
+   children,
 }: {
    title: string;
-   rows?: { label: string; checked?: boolean; onPress: () => void }[];
+   open: boolean;
    close: () => void;
+   footer?: ReactNode;
+   children: ReactNode;
 }) {
    const { colors } = useColors();
    const insets = useSafeAreaInsets();
    return (
-      <Modal transparent visible={!!rows} animationType="fade" onRequestClose={close}>
+      <Modal transparent visible={open} animationType="fade" onRequestClose={close}>
          <Pressable
             accessibilityRole="button"
             accessibilityLabel="Close"
             onPress={close}
             style={{ flex: 1, backgroundColor: '#0008' }}
          />
-         <View style={{ maxHeight: '70%', paddingTop: 16, paddingBottom: insets.bottom + 8, backgroundColor: colors.card }}>
+         <View style={{ maxHeight: '75%', paddingTop: 16, paddingBottom: insets.bottom + 8, backgroundColor: colors.card }}>
             <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
                <Section>{title}</Section>
             </View>
-            <ScrollView>
-               {rows?.map(({ label, checked, onPress }) => (
-                  <Pressable
-                     key={label}
-                     android_ripple={{ color: colors.border }}
-                     accessibilityRole={checked === undefined ? 'button' : 'radio'}
-                     accessibilityState={checked === undefined ? undefined : { checked }}
-                     onPress={() => {
-                        close();
-                        onPress();
-                     }}
-                     style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 16 }}
-                  >
-                     <Text style={{ flex: 1, fontSize: 15, color: colors.text, fontWeight: checked ? '700' : '400' }}>{label}</Text>
-                     {checked && <Text style={{ fontSize: 15, color: colors.text }}>✓</Text>}
-                  </Pressable>
-               ))}
-            </ScrollView>
+            <ScrollView style={{ flexGrow: 0 }}>{children}</ScrollView>
+            {footer}
          </View>
       </Modal>
    );
 }
 
-// A chip that opens its whole list from the bottom, the current row marked. Android's own alert holds
-// three buttons at most and shows no current choice.
-// VI: Chip mở cả danh sách từ cạnh dưới, có đánh dấu dòng đang chọn. Hộp thoại của Android chỉ chứa tối đa ba nút và
-// VI: không cho biết lựa chọn hiện tại.
-export function Select({
-   title,
-   value,
-   options,
-   onPick,
+// A row of a sheet. `checked` marks the current one of a choice. VI: Một dòng của bảng. `checked` đánh dấu dòng đang chọn.
+export function SheetRow({
+   icon,
+   label,
+   about,
+   checked,
+   onPress,
 }: {
-   title: string;
-   value?: string;
-   options: { value: string; label: string }[];
-   onPick: (value: string) => void;
+   icon: ReactNode;
+   label: string;
+   about?: string;
+   checked?: boolean;
+   onPress: () => void;
 }) {
-   const [open, setOpen] = useState(false);
-   const label = options.find((one) => one.value === value)?.label ?? value ?? '';
+   const { colors } = useColors();
    return (
-      <>
-         <Chip label={`${title}: ${label}`} onPress={() => setOpen(true)}>
-            {label} ▾
-         </Chip>
-         <Sheet
-            title={title}
-            close={() => setOpen(false)}
-            rows={
-               open
-                  ? options.map((one) => ({
-                       label: one.label,
-                       checked: one.value === value,
-                       onPress: () => one.value !== value && onPick(one.value),
-                    }))
-                  : undefined
-            }
-         />
-      </>
+      <Pressable
+         android_ripple={{ color: colors.border }}
+         accessibilityRole={checked === undefined ? 'button' : 'radio'}
+         accessibilityState={checked === undefined ? undefined : { checked }}
+         onPress={onPress}
+         style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 16, paddingVertical: 8 }}
+      >
+         {icon}
+         <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 15, color: colors.text }}>{label}</Text>
+            {!!about && <Text style={{ fontSize: 12.5, color: colors.muted }}>{about}</Text>}
+         </View>
+         {checked && <Icon name="Check" color={colors.text} />}
+      </Pressable>
    );
 }
 

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { botMood, type BotMood } from '../ai-ui/bot-mood';
 import type { BotView } from '../ai/bot-types';
 import { isBotImage, type BotSummary } from './protocol';
 
@@ -10,11 +11,18 @@ import { isBotImage, type BotSummary } from './protocol';
 // VI: Điện thoại hỏi lại trang chủ mỗi khi một chat đổi trạng thái, nên ảnh chỉ được gửi khi điện thoại có hỏi ảnh và
 // VI: chưa có ảnh đó (`held`), tối đa 1 MiB mỗi lần trả lời; ảnh còn lại đi cùng các lần sau. Bot không có ảnh thì
 // VI: dùng mặc định của Desktop, để hai bên hiện cùng một mascot.
-export function mobileBots(bots: BotView[], held?: unknown): BotSummary[] {
+// `moodOf` reads the mood of a chat. A bot that waits or works in any chat shows that first; otherwise its
+// Home Chat tells whether it is done or failed.
+// VI: `moodOf` đọc trạng thái của một chat. Bot đang chờ hay đang làm ở bất kỳ chat nào thì hiện điều đó trước; nếu không,
+// VI: Home Chat cho biết nó đã xong hay gặp lỗi.
+export function mobileBots(bots: BotView[], held?: unknown, moodOf: (chatId: string) => BotMood = () => 'idle'): BotSummary[] {
    let remaining = 1024 * 1024;
    return bots.map((bot) => {
       const { id, name, folder, agent, homeChatId, needsYou, working, waiting, lastText, lastActivityAt, picture, pictureUrl } = bot;
+      const counted = botMood(bot);
+      const home = counted === 'waiting' ? counted : moodOf(homeChatId);
       const summary: BotSummary = {
+         mood: counted === 'working' && home !== 'thinking' ? 'working' : home,
          id,
          name,
          folder,

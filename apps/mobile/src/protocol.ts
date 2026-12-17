@@ -127,7 +127,10 @@ export function isBotImage(url: unknown): url is string {
 // older app) gets no images at all; one that does gets each image once, then only its `pictureId`.
 // VI: `mobile.home` nhận id của các ảnh điện thoại đã có. Điện thoại không gửi danh sách (app cũ) thì không nhận
 // VI: ảnh nào; điện thoại có gửi thì nhận mỗi ảnh một lần, sau đó chỉ nhận `pictureId`.
+// `mood` is what the bot's picture shows; an older desktop leaves it out and the counts tell.
+// VI: `mood` là trạng thái mà ảnh bot thể hiện; desktop cũ hơn không gửi thì suy ra từ các số đếm.
 export type BotSummary = {
+   mood?: 'idle' | 'thinking' | 'working' | 'waiting' | 'done' | 'failed';
    picture?: { mascot: number; color: string };
    pictureId?: string;
    pictureUrl?: string;

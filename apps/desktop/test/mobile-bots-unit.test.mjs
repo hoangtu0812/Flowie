@@ -46,3 +46,13 @@ test('reject paths, network sources, large PNG dimensions and excess image data'
    const list = mobileBots(Array.from({ length: 5 }, () => ({ ...bot, pictureUrl })), []);
    assert.equal(list.filter((x) => x.pictureUrl).length, 3);
 });
+
+test('a bot tells its mood: waiting first, then the running turn, then how its Home Chat ended', () => {
+   const moodOf = (mood) => (chatId) => (assert.equal(chatId, 'home'), mood);
+   const told = (counts, mood) => mobileBots([{ ...bot, homeChatId: 'home', needsYou: 0, waiting: 0, working: 0, ...counts }], [], moodOf(mood))[0].mood;
+   assert.equal(told({ needsYou: 1 }, 'done'), 'waiting');
+   assert.equal(told({ working: 1 }, 'thinking'), 'thinking');
+   // Another chat of the bot runs while its Home Chat has ended. VI: Chat khác của bot đang chạy khi Home Chat đã xong.
+   assert.equal(told({ working: 1 }, 'done'), 'working');
+   for (const mood of ['done', 'failed', 'idle']) assert.equal(told({}, mood), mood);
+});

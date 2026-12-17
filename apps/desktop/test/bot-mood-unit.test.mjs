@@ -68,3 +68,19 @@ test('only a running turn moves for as long as it runs; done and failed move onc
    assert.equal(mood.motionOf('idle', true, true), undefined);
    assert.deepEqual(Object.keys(mood.MOOD_WORDS).sort(), [...mood.BOT_MOODS].sort());
 });
+
+test('the mood of a whole chat is that of its newest turn', () => {
+   const user = { kind: 'user', id: 'u', text: 'hi', at: 0 };
+   const quiet = { kind: 'text', id: 'q', text: '[quiet]' };
+   const card = { kind: 'approval', id: 'a', toolName: 'Bash', input: {}, state: 'pending' };
+   assert.equal(mood.chatMood([]), 'idle');
+   assert.equal(mood.chatMood([user, tool, ended(), user], 'working'), 'thinking');
+   assert.equal(mood.chatMood([user, tool], 'working'), 'working');
+   assert.equal(mood.chatMood([user, quiet], 'working'), 'thinking');
+   assert.equal(mood.chatMood([user, tool, card], 'working'), 'waiting');
+   assert.equal(mood.chatMood([user, tool, ended()], 'idle'), 'done');
+   assert.equal(mood.chatMood([user, ended({ isError: true, error: 'boom' })], 'idle'), 'failed');
+   // A chat read from its journal has no status. VI: Chat đọc từ journal thì không có status.
+   assert.equal(mood.chatMood([user, tool, ended()]), 'done');
+   assert.equal(mood.chatMood([user, ended(), { kind: 'notice', id: 'n', text: 'x', tone: 'error' }], 'failed'), 'failed');
+});

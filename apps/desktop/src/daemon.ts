@@ -47,6 +47,7 @@ import type {
    OverviewWorktree,
    ResultItem,
 } from './mobile/protocol';
+import { chatMood, type BotMood } from './ai-ui/bot-mood';
 import { mobileBots } from './mobile/bot-summary';
 import { PhoneImages, withoutPaths } from './mobile/images';
 import { MobileServer } from './mobile/server';
@@ -184,6 +185,19 @@ export function runDaemon(home: string) {
       if (channel === 'ai:bots:changed') checkNeeds();
    };
 
+   const moodOf = (chatId: string) => chatMood(chats.recordsOf(chatId), chats.stateOf(chatId)?.status);
+   // A bot goes from thinking to working inside one turn, which no other event tells a phone's bot list.
+   // VI: Bot chuyển từ suy nghĩ sang làm việc ngay trong một lượt, mà không sự kiện nào khác báo cho danh sách bot trên
+   // VI: điện thoại.
+   const moods = new Map<string, BotMood>();
+   const tellMood = (chatId: string) => {
+      if (!mobile || !chats.stateOf(chatId)?.worktreeId.startsWith('bot::')) return;
+      const mood = moodOf(chatId);
+      if (moods.get(chatId) === mood) return;
+      moods.set(chatId, mood);
+      mobile.event('ai:bots:changed', []);
+   };
+
    const state = (): DaemonState => ({ ptys: ptys.list(), working: chats.working() });
    const changed = () => {
       everyone({ type: 'state', state: state() });
@@ -218,6 +232,7 @@ export function runDaemon(home: string) {
          event(channel, ...values);
          // A chat that starts or ends a turn changes what is running. VI: Chat bắt đầu hay xong lượt làm đổi việc đang chạy.
          if (channel === 'ai:chat:record' && (values[1] as { kind?: string })?.kind === 'approval') checkNeeds();
+         if (channel === 'ai:chat:record') tellMood(String(values[0]));
          if (channel === 'ai:chat:state') {
             changed();
             turnWatch(String(values[0]), (values[1] as { status?: string })?.status);
@@ -625,7 +640,7 @@ export function runDaemon(home: string) {
       host: hostname(),
       worktrees: overview(),
       needs: needs(),
-      bots: mobileBots(bots.list(), heldPictures),
+      bots: mobileBots(bots.list(), heldPictures, moodOf),
       sessions: ptys.list().filter(({ alive }) => alive).length + chats.working(),
    });
 
