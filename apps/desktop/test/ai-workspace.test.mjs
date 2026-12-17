@@ -157,6 +157,29 @@ test('a group splits into an empty pane with Orca’s launch card, and tabs come
    await until('both terminals again', async () => (await pane.locator('.xterm').count()) === 2);
 });
 
+test('Bots, Projects and each project fold from their titles, as Orca’s, and stay folded after a restart', async () => {
+   const cards = () => pane.locator('[data-current]').count();
+   await until('the cards', async () => (await cards()) > 0);
+   await pane.locator('[data-fold="acme"]').click();
+   await until('the project folded', async () => (await cards()) === 0);
+   assert.equal(await pane.locator('[data-fold="acme"]').getAttribute('aria-expanded'), 'false');
+   await pane.locator('[data-fold="projects"]').click();
+   await until('the projects folded', async () => (await pane.locator('[data-fold="acme"]').count()) === 0);
+   await pane.locator('[data-fold="bots"]').click();
+   await quit();
+
+   await launch();
+   await pane.locator('[data-fold="projects"][aria-expanded="false"]').waitFor();
+   assert.equal(await pane.locator('[data-fold="bots"]').getAttribute('aria-expanded'), 'false');
+   assert.equal(await pane.locator('[data-fold="acme"]').count(), 0);
+   await pane.locator('[data-fold="projects"]').click();
+   await pane.locator('[data-fold="acme"][aria-expanded="false"]').waitFor();
+   assert.equal(await cards(), 0);
+   await pane.locator('[data-fold="acme"]').click();
+   await until('the cards again', async () => (await cards()) > 0);
+   await pane.locator('[data-fold="bots"]').click();
+});
+
 test('Source Control lists a change, commits it and shows the commit on the branch', async () => {
    const folder = join(home, 'workspaces', 'acme-web', 'Speed-up-checkout-CI');
    await pane.locator('[data-current]', { hasText: 'Speed-up-checkout-CI' }).click();

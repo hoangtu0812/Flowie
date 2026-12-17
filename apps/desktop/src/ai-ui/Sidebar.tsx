@@ -32,7 +32,7 @@ import { useEffect, useState } from 'react';
 import type { AgentStatus, Repo, Tab, Worktree } from '../ai/types';
 import { api } from './api';
 import { needsYou, useInbox } from './inbox';
-import { refresh, selectWorktree, setListing, showProblem, showWorkerChat, useApp, useSay } from './store';
+import { refresh, selectWorktree, setListing, showProblem, showWorkerChat, toggleFolded, useApp, useSay } from './store';
 import type { Worker } from '../ai/orchestration';
 import { workersUnder } from './bot-workers';
 import { cleanTitle } from './TerminalPane';
@@ -62,6 +62,7 @@ export function Sidebar() {
    const say = useSay();
    const listings = useApp((state) => state.listings);
    const host = useApp((state) => state.host);
+   const folded = useApp((state) => state.listing.folded.includes('projects'));
    useEffect(() => {
       if (!host) void api.app.host().then((name) => useApp.setState({ host: name }), () => {});
    }, []);
@@ -82,7 +83,9 @@ export function Sidebar() {
          </nav>
          <Bots />
          <div className="mt-2.5 mr-2 ml-2 flex h-7 items-center pl-2.5 text-xs text-muted-foreground">
-            <span className="flex-1">Projects</span>
+            <Fold id="projects" folded={folded}>
+               Projects
+            </Fold>
             <ListingOptions />
             <IconButton
                label={say({ vi: 'Thêm dự án', en: 'Add project' })}
@@ -98,7 +101,7 @@ export function Sidebar() {
             </IconButton>
          </div>
          <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2 pl-2">
-            {!!listings.length && (
+            {!folded && !!listings.length && (
                <div className="my-1 flex h-[30px] items-center gap-2 rounded-lg border border-border bg-foreground/4 px-2.5 font-semibold">
                   <Monitor className="size-[15px]" />
                   <span className="min-w-0 flex-1 truncate" title={say({ vi: 'Máy này', en: 'This computer' })}>
@@ -109,10 +112,8 @@ export function Sidebar() {
                   </span>
                </div>
             )}
-            {listings.map((listing) => (
-               <Project key={listing.repo.id} {...listing} />
-            ))}
-            {!listings.length && (
+            {!folded && listings.map((listing) => <Project key={listing.repo.id} {...listing} />)}
+            {!folded && !listings.length && (
                <button
                   type="button"
                   onClick={() => void addProject()}
@@ -123,6 +124,25 @@ export function Sidebar() {
             )}
          </div>
       </aside>
+   );
+}
+
+// A section or project title that folds what is under it, as Orca's "Bots >" and "Projects >": the
+// chevron points right while folded and down while open, and the choice is kept with the listing.
+// VI: Tiêu đề nhóm hoặc dự án thu gọn phần bên dưới, như "Bots >" và "Projects >" của Orca: mũi tên chỉ
+// VI: sang phải khi thu gọn, xuống khi mở, và lựa chọn được lưu cùng listing.
+function Fold({ id, folded, children }: { id: string; folded: boolean; children: React.ReactNode }) {
+   return (
+      <button
+         type="button"
+         data-fold={id}
+         aria-expanded={!folded}
+         onClick={() => toggleFolded(id)}
+         className="flex min-w-0 flex-1 items-center gap-1 text-left hover:text-foreground"
+      >
+         {children}
+         <ChevronRight className={cn('size-3 shrink-0', !folded && 'rotate-90')} />
+      </button>
    );
 }
 
@@ -162,6 +182,7 @@ function Bots() {
    const view = useApp((state) => state.view);
    const shown = useApp((state) => state.botId);
    const workers = useBots((state) => state.workers);
+   const folded = useApp((state) => state.listing.folded.includes('bots'));
    // Chats whose workers are folded away; open by default. VI: Chat có worker đang thu gọn; mặc định mở.
    const [foldedChats, setFoldedChats] = useState<Set<string>>(new Set());
    const toggleChat = (chatId: string) =>
@@ -178,7 +199,18 @@ function Bots() {
       <div className="px-2" data-bots>
          <div className="mt-2.5 flex h-7 items-center pl-2.5 text-xs text-muted-foreground">
             {query === undefined ? (
-               <span className="flex-1">Bots</span>
+               <Fold id="bots" folded={folded}>
+                  Bots
+                  {/* Folded, the bots' tiles stay in the title, as Orca's; hidden from screen readers so the button's name stays "Bots".
+                      VI: Khi thu gọn, ô chữ của bot vẫn ở tiêu đề, như Orca; ẩn khỏi trình đọc màn hình để tên nút vẫn là "Bots". */}
+                  {folded && (
+                     <span aria-hidden="true" className="ml-1 flex min-w-0 gap-1 overflow-hidden">
+                        {bots.map((bot) => (
+                           <BotTile key={bot.id} name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-4" mood={botMood(bot)} />
+                        ))}
+                     </span>
+                  )}
+               </Fold>
             ) : (
                <input
                   autoFocus
@@ -205,7 +237,8 @@ function Bots() {
                </Popover>
             </span>
          </div>
-         {listed.map((bot) => {
+         {/* A search shows its matches even while the section is folded. VI: Khi đang tìm, kết quả vẫn hiện dù nhóm thu gọn. */}
+         {(query !== undefined || !folded) && listed.map((bot) => {
             const line = [
                bot.needsYou ? `${bot.needsYou} needs you` : '',
                bot.working ? `${bot.working} working` : '',
@@ -417,6 +450,7 @@ function Project({
    const [avatarFailed, setAvatarFailed] = useState(false);
    const children = (parent: string) => worktrees.filter((one) => parentOf(one) === parent);
    const listing = useApp((state) => state.listing);
+   const folded = listing.folded.includes(repo.id);
    const label = (one: Worktree) => (one.displayName || one.name).toLowerCase();
    // The main worktree first, then the order the person chose. VI: Worktree chính trước, rồi theo thứ tự người dùng chọn.
    const roots = worktrees
@@ -448,7 +482,9 @@ function Project({
             ) : (
                <FolderOpen className="size-[15px]" style={{ color: repo.badgeColor }} />
             )}
-            <span className="min-w-0 flex-1 truncate">{repo.displayName}</span>
+            <Fold id={repo.id} folded={folded}>
+               <span className="min-w-0 truncate">{repo.displayName}</span>
+            </Fold>
             <span className="relative flex opacity-0 group-hover/project:opacity-100">
                <IconButton
                   label={say({ vi: 'Tạo worktree', en: 'New worktree' })}
@@ -473,10 +509,10 @@ function Project({
             </span>
          </div>
          {error && <p className="px-2.5 text-xs text-destructive">{error}</p>}
-         {roots.map((worktree) => (
+         {!folded && roots.map((worktree) => (
             <Card key={worktree.id} worktree={worktree} kids={children(worktree.id)} />
          ))}
-         {!!found.length && (
+         {!folded && !!found.length && (
             <div className="flex items-center gap-1 px-2.5 py-1 text-xs text-muted-foreground">
                <button
                   type="button"
@@ -499,7 +535,7 @@ function Project({
                </IconButton>
             </div>
          )}
-         {unfolded &&
+         {!folded && unfolded &&
             found.map((worktree) => <Card key={worktree.id} worktree={worktree} kids={[]} />)}
       </div>
    );
