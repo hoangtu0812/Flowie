@@ -12,7 +12,7 @@
 // VI: Không gì ở đây được lên artifact công khai ngoài dữ liệu giả của chính test: không daemon.json (chứa token
 // VI: của CLI), không daemon-key, không biến môi trường. Trong log, mọi chuỗi dài giống token cũng bị thay.
 import { after, afterEach } from 'node:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { killTree, stopDaemon } from './stop-daemon.mjs';
@@ -44,17 +44,19 @@ if (_electron) {
    const original = _electron.launch.bind(_electron);
    _electron.launch = async (options = {}) => {
       const profile = options.args?.find((arg) => arg.startsWith('--user-data-dir='))?.slice('--user-data-dir='.length);
-      const mine = { profile, console: [], main: [], daemonLog: join(tmp, `daemon-${launched.length}.log`) };
+      const mine = { profile, since: Date.now(), console: [], main: [], daemonLog: join(tmp, `daemon-${launched.length}.log`) };
       // The daemon's stdout and stderr go to this file instead of nowhere. VI: stdout và stderr của daemon vào file này thay vì bị bỏ.
       const app = await original({ ...options, env: { ...(options.env ?? process.env), FLOWIE_DAEMON_LOG: mine.daemonLog } });
       mine.app = app;
+      // Kept now: asking a closed app for its process later throws. VI: Giữ ngay bây giờ: hỏi app đã đóng về tiến trình của nó sau này sẽ ném lỗi.
+      mine.proc = app.process();
       const listen = (window) => {
          window.on('console', (message) => mine.console.push(`[${message.type()}] ${message.text()}`));
          window.on('pageerror', (error) => mine.console.push(`[pageerror] ${error.message}`));
       };
       app.windows().forEach(listen);
       app.on('window', listen);
-      for (const stream of [app.process().stdout, app.process().stderr]) {
+      for (const stream of [mine.proc.stdout, mine.proc.stderr]) {
          stream?.on('data', (chunk) => mine.main.push(...String(chunk).split('\n')));
       }
       launched.push(mine);
@@ -63,6 +65,15 @@ if (_electron) {
 
    afterEach(async (context) => {
       if (context.passed) return;
+      try {
+         await saveEvidence(context);
+      } catch (error) {
+         // Saving evidence must never fail a test file. VI: Lưu bằng chứng không bao giờ được làm hỏng file test.
+         console.log(`[evidence] could not save: ${error.message}`);
+      }
+   });
+
+   const saveEvidence = async (context) => {
       const where = join(OUT, `${slug(basename(process.argv[1]))}--${slug(context.name)}`);
       mkdirSync(where, { recursive: true });
       for (const [index, mine] of launched.entries()) {
@@ -93,17 +104,58 @@ if (_electron) {
          }
          writeFileSync(join(where, `app${index}-daemon.log`), daemon);
       }
-   });
+   };
 
    // Whatever a test file leaves running is ended when the file's tests are done, with the daemon of each profile: on
-   // Windows one such process keeps the file from ever ending, and the run then waits for the test timeout.
+   // Windows one such process keeps the file from ever ending, and the run then waits for the test timeout. A
+   // process found alive here is a finding, not just litter: the test asked the app to quit and it did not. So each
+   // one is printed and added to `leftovers.log` first, with what it is and how old it is, and nothing else (no
+   // arguments, no environment), and the runner puts that file in the run summary.
    // VI: Thứ gì file test còn để chạy thì bị dừng khi test của file xong, cùng daemon của từng profile: trên Windows
-   // VI: một tiến trình như vậy làm file không bao giờ kết thúc, và lượt chạy phải chờ hết giờ của test.
-   after(() => {
+   // VI: một tiến trình như vậy làm file không bao giờ kết thúc, và lượt chạy phải chờ hết giờ của test. Tiến trình còn
+   // VI: sống ở đây là một phát hiện, không chỉ là rác: test đã yêu cầu app thoát mà nó không thoát. Nên mỗi tiến trình
+   // VI: được in và ghi vào `leftovers.log` trước, kèm nó là gì và tuổi bao nhiêu, không gì khác (không tham số, không
+   // VI: biến môi trường), và bộ chạy đưa file đó vào phần tóm tắt của run.
+   const endLeftovers = () => {
+      const alive = (pid) => {
+         try {
+            return process.kill(pid, 0);
+         } catch {
+            return false;
+         }
+      };
+      const found = [];
       for (const mine of launched) {
-         const running = mine.app?.process();
+         const running = mine.proc;
+         if (running && running.exitCode === null) {
+            found.push({ kind: 'app main process', name: basename(running.spawnfile ?? 'electron'), pid: running.pid, since: mine.since });
+         }
+         try {
+            const file = join(mine.profile, 'daemon.json');
+            const { pid } = JSON.parse(readFileSync(file, 'utf8'));
+            if (alive(pid)) found.push({ kind: 'session daemon', name: 'electron', pid, since: statSync(file).birthtimeMs || mine.since });
+         } catch {
+            // No daemon was started by this app. VI: App này chưa mở daemon.
+         }
+      }
+      for (const one of found) {
+         const line = `${basename(process.argv[1])}: ${one.kind} (${one.name}, pid ${one.pid}) still running after the tests, ${Math.round((Date.now() - one.since) / 1000)} s after it started`;
+         console.log(`[left running] ${line}`);
+         mkdirSync(OUT, { recursive: true });
+         appendFileSync(join(OUT, 'leftovers.log'), `${line}\n`);
+      }
+      for (const mine of launched) {
+         const running = mine.proc;
          if (running && running.exitCode === null) killTree(running.pid);
          if (mine.profile) stopDaemon(mine.profile);
+      }
+   };
+   after(() => {
+      try {
+         endLeftovers();
+      } catch (error) {
+         // The clean-up must never fail a test file. VI: Việc dọn dẹp không bao giờ được làm hỏng file test.
+         console.log(`[evidence] clean-up failed: ${error.message}`);
       }
    });
 

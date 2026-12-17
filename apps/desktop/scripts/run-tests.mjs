@@ -19,7 +19,7 @@
 // VI: FLOWIE_TEST_CONCURRENCY: số file chạy cùng lúc (mặc định ở dưới). FLOWIE_TEST_EVIDENCE: nơi đặt ảnh và log
 // VI: của test hỏng (mặc định apps/desktop/test-evidence). GITHUB_STEP_SUMMARY: nếu có, phần tóm tắt cũng được
 // VI: ghi thêm vào file đó. FLOWIE_TEST_RERUN=0: không chạy lại file hỏng, để đo file hỏng bao nhiêu lần tự nó.
-import { appendFileSync, readdirSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { finished } from 'node:stream/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -85,6 +85,12 @@ const list = (title, entries) => {
 };
 list('Flaky: failed the first time, passed when run again', flaky);
 list('Failed for good (both times, or once with the rerun off)', broken);
+// What the tests left running, which test/evidence.mjs wrote down before ending it. VI: Thứ test để lại đang chạy, do test/evidence.mjs ghi lại trước khi dừng.
+const leftovers = join(evidence, 'leftovers.log');
+if (existsSync(leftovers)) {
+   lines.push('', '**Processes still running after their tests asked the app to quit (ended by the runner)**');
+   for (const line of readFileSync(leftovers, 'utf8').split('\n').filter(Boolean)) lines.push(`- ${line}`);
+}
 const summary = lines.join('\n');
 console.log(`\n${summary}`);
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
