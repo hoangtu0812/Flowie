@@ -53,20 +53,20 @@ export async function startNotifications() {
          for (const need of after.needs) {
             if (known.has(keyOf(need))) continue;
             if (need.kind === 'approval') {
-               void show(`${AGENT_NAMES[need.agent] ?? need.agent} cần bạn · ${need.worktree}`, need.detail || `Dùng ${need.tool}?`, {
+               void show(`${AGENT_NAMES[need.agent] ?? need.agent} needs you · ${need.worktree}`, need.detail || `Use ${need.tool}?`, {
                   hostId,
                   worktreeId: need.worktreeId,
                   chatId: need.chatId,
                });
             } else if (need.kind === 'terminal') {
-               void show(`${AGENT_NAMES[need.agent] ?? need.agent} cần bạn · ${need.worktree}`, need.detail || 'Agent trong terminal đang chờ duyệt.', {
+               void show(`${AGENT_NAMES[need.agent] ?? need.agent} needs you · ${need.worktree}`, need.detail || 'Terminal agent needs approval.', {
                   hostId,
                   ptyId: need.ptyId,
                   title: need.worktree,
                });
             } else {
                const bot = after.bots.find(({ id }) => id === need.botId);
-               void show(`${need.bot} hỏi bạn`, need.ask, {
+               void show(`${need.bot} has a question`, need.ask, {
                   hostId,
                   worktreeId: bot ? `bot::${bot.folder}` : '',
                   chatId: need.chatId,
@@ -78,8 +78,8 @@ export async function startNotifications() {
          const { notify } = getState().settings;
          if (result.failed ? !notify.failed : !notify.done) return;
          void show(
-            `${AGENT_NAMES[result.agent] ?? result.agent} ${result.failed ? 'bị lỗi' : 'đã xong'} · ${result.worktree}`,
-            result.text || (result.failed ? 'Lượt vừa rồi bị lỗi.' : 'Đã xong.'),
+            `${AGENT_NAMES[result.agent] ?? result.agent} ${result.failed ? 'failed' : 'finished'} · ${result.worktree}`,
+            result.text || (result.failed ? 'Last turn failed.' : 'Done.'),
             { hostId, worktreeId: result.worktreeId, chatId: result.chatId }
          );
       }
