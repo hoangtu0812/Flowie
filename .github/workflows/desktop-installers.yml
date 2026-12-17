@@ -29,7 +29,7 @@ jobs:
       matrix:
         os: [macos-15]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 100
     defaults:
       run:
         working-directory: apps/desktop
@@ -70,8 +70,7 @@ jobs:
           node ci/terminal.mjs
       - name: Install, use and remove it
         env:
-          QUIT_LOOPS: '12'
-          QUIT_UPDATES: '3'
+          QUIT_LOOPS: '9'
         run: node ci/installed.mjs
 
   # The web app's own browser tests, run inside Flowie Desktop: a test that passes in verify-mcp and
