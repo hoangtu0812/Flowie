@@ -58,6 +58,9 @@ async function launch() {
    pane = app.windows().find((window) => window.url().endsWith('ai.html'));
    await pane.waitForLoadState('domcontentloaded');
    pane.on('pageerror', (error) => console.log('[pane error]', error.message));
+   // The size of the window on GitHub's Windows machines, so a full Home column scrolls here as it does there.
+   // VI: Cỡ cửa sổ trên máy Windows của GitHub, để cột Home đầy cũng cuộn ở đây như ở đó.
+   await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().forEach((window) => window.setContentSize(944, 640)));
    await app.evaluate(({ webContents }) => {
       const view = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
       view.send('app:theme', { scheme: 'dark', lang: 'en' });

@@ -139,7 +139,13 @@ export function BotHome({ bot, onSettings, onChat }: { bot: BotView; onSettings:
                Chats
             </button>
          </div>
-         <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3.5" role="tabpanel" id={`${ids}-panel`} aria-labelledby={`${ids}-${tab}`}>
+         {/* The scrollbar's room is always kept: a suggestion's why line shows on keyboard focus and hides when a
+             mouse press moves focus, and a scrollbar coming or going with it would slide Start and Dismiss sideways
+             between press and release, so the click would miss the button.
+             VI: Luôn chừa chỗ cho thanh cuộn: dòng lý do của gợi ý hiện khi focus bằng bàn phím và ẩn khi nhấn chuột
+             làm đổi focus, nếu thanh cuộn hiện hay mất theo thì Start và Dismiss trượt ngang giữa lúc nhấn và nhả,
+             cú click sẽ trượt khỏi nút. */}
+         <div className="min-h-0 flex-1 overflow-y-auto px-3 [scrollbar-gutter:stable] py-3.5" role="tabpanel" id={`${ids}-panel`} aria-labelledby={`${ids}-${tab}`}>
             {tab === 'chats' ? (
                chats.map((chat) => (
                   <button key={chat.chatId} type="button" className={row} data-home-chat={chat.title} onClick={() => onChat(chat.chatId)}>
