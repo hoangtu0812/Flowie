@@ -13,6 +13,7 @@
 // VI: của CLI), không daemon-key, không biến môi trường. Trong log, mọi chuỗi dài giống token cũng bị thay.
 import { after, afterEach } from 'node:test';
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { killTree, stopDaemon } from './stop-daemon.mjs';
@@ -130,11 +131,23 @@ if (_electron) {
          for (let turn = 0; turn < 30 && !check(); turn += 1) await new Promise((resolve) => setTimeout(resolve, 100));
          return check();
       };
+      // On Windows, the title of the window a process still shows says what it is waiting on (a dialog, say). Only
+      // asked for a process that is found alive. VI: Trên Windows, tiêu đề cửa sổ mà tiến trình còn hiện cho biết nó
+      // VI: đang chờ gì (một hộp thoại chẳng hạn). Chỉ hỏi với tiến trình đã thấy còn sống.
+      const windowTitle = (pid) => {
+         if (process.platform !== 'win32') return '';
+         try {
+            const title = execFileSync('powershell.exe', ['-NoProfile', '-Command', `(Get-Process -Id ${Number(pid)}).MainWindowTitle`], { encoding: 'utf8', timeout: 10_000 }).trim();
+            return title ? `, window title "${title}"` : ', no window title';
+         } catch {
+            return ', window title unknown';
+         }
+      };
       const found = [];
       for (const mine of launched) {
          const running = mine.proc;
          if (running && !(await gone(() => running.exitCode !== null || running.signalCode !== null))) {
-            found.push({ kind: 'app main process', name: basename(running.spawnfile ?? 'electron'), pid: running.pid, since: mine.since });
+            found.push({ kind: 'app main process', name: basename(running.spawnfile ?? 'electron'), pid: running.pid, since: mine.since, extra: windowTitle(running.pid) });
          }
          try {
             const file = join(mine.profile, 'daemon.json');
@@ -145,7 +158,7 @@ if (_electron) {
          }
       }
       for (const one of found) {
-         const line = `${basename(process.argv[1])}: ${one.kind} (${one.name}, pid ${one.pid}) still running after the tests, ${Math.round((Date.now() - one.since) / 1000)} s after it started`;
+         const line = `${basename(process.argv[1])}: ${one.kind} (${one.name}, pid ${one.pid}${one.extra ?? ''}) still running after the tests, ${Math.round((Date.now() - one.since) / 1000)} s after it started`;
          console.log(`[left running] ${line}`);
          mkdirSync(OUT, { recursive: true });
          appendFileSync(join(OUT, 'leftovers.log'), `${line}\n`);
