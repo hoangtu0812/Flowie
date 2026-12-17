@@ -13,6 +13,7 @@ import { Store } from './ai/store';
 import { originRepo, Workspaces } from './ai/workspaces';
 import { Problem } from './ai/git';
 import { botsOf, chatsOf, Daemon, mobileOf, terminalsOf } from './daemon-link';
+import { liveContents } from './live';
 import { isRestarting } from './updates';
 
 let window: BaseWindow;
@@ -64,7 +65,7 @@ export function attachWorkspace(
    window.on('resize', layOut);
    window.contentView.on('bounds-changed', layOut);
    page.webContents.on('focus', () => (active = page));
-   window.on('focus', () => active.webContents.focus());
+   window.on('focus', () => liveContents(active)?.focus());
    // The daemon stays quiet while a Flowie window has focus; tests say it themselves (FLOWIE_NOTIFY_FOCUS=test).
    // VI: Daemon im lặng khi cửa sổ Flowie đang được focus; test tự báo điều này (FLOWIE_NOTIFY_FOCUS=test).
    if (process.env.FLOWIE_NOTIFY_FOCUS !== 'test') {
@@ -190,7 +191,7 @@ function setOpen(open: boolean) {
    page.setVisible(!open);
    layOut();
    active = open ? pane : page;
-   active.webContents.focus();
+   liveContents(active)?.focus();
    void publish();
 }
 
@@ -217,7 +218,8 @@ function createTitleBar() {
    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
    contents.on('will-navigate', (event) => event.preventDefault());
    contents.ipc.on('title-bar', (_event, action: unknown, x: unknown, y: unknown) => {
-      const history = page.webContents.navigationHistory;
+      const history = liveContents(page)?.navigationHistory;
+      if (!history) return;
       if (action === 'back' && history.canGoBack()) history.goBack();
       else if (action === 'forward' && history.canGoForward()) history.goForward();
       else if (action === 'workspace') toggleWorkspace();
@@ -242,8 +244,10 @@ export function popUpMenu(x: number, y: number) {
 
 // The title bar and the window's buttons follow the page's theme. VI: Thanh tiêu đề và nút cửa sổ theo giao diện của trang.
 function showChrome() {
-   const history = page.webContents.navigationHistory;
-   bar?.webContents.send('state', { dark: dark(), back: history.canGoBack(), forward: history.canGoForward(), workspace: signedIn });
+   // Not once the page is gone: the app is quitting. VI: Không làm khi trang đã mất: app đang thoát.
+   const history = liveContents(page)?.navigationHistory;
+   if (!history) return;
+   liveContents(bar)?.send('state', { dark: dark(), back: history.canGoBack(), forward: history.canGoForward(), workspace: signedIn });
    if (process.platform !== 'darwin') {
       try {
          window.setTitleBarOverlay(
@@ -326,8 +330,10 @@ export async function workspaceTree() {
 }
 
 async function publish() {
-   if (!page.webContents.isDestroyed() && workspaces) {
-      page.webContents.send('workspaces', await workspaceTree());
+   if (liveContents(page) && workspaces) {
+      const tree = await workspaceTree();
+      // The page may have closed while the tree was read. VI: Trang có thể đã đóng trong lúc đọc cây.
+      liveContents(page)?.send('workspaces', tree);
    }
 }
 

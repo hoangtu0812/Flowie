@@ -30,6 +30,18 @@ FLOWIE_DESKTOP_URL=http://localhost:3000 pnpm --filter @flowie/desktop dev
 pnpm --filter @flowie/desktop test
 ```
 
+`scripts/run-tests.mjs` runs the files in `test/` a few at a time (`FLOWIE_TEST_CONCURRENCY`). A file with a
+failing test runs once more, alone: if it then passes, the run is green and the test is named as flaky in the
+run summary; if it fails again, the run fails. A failed test leaves a screenshot and the logs of its windows,
+main process and daemon in `test-evidence/`, which CI uploads as the `desktop-test-evidence-*` artifact. Tests
+wait with `until` and `callDaemon` from `test/wait.mjs`, never by reading state at once or sleeping a fixed time.
+
+VI: `scripts/run-tests.mjs` chạy các file trong `test/` vài file một lúc (`FLOWIE_TEST_CONCURRENCY`). File có
+test hỏng được chạy lại một lần, riêng một mình: đạt thì lượt chạy vẫn đạt và test được nêu là chập chờn trong
+phần tóm tắt của run; hỏng lần nữa thì lượt chạy hỏng. Test hỏng để lại ảnh màn hình và log của cửa sổ, main
+process và daemon trong `test-evidence/`, CI đưa lên artifact `desktop-test-evidence-*`. Test chờ bằng `until`
+và `callDaemon` trong `test/wait.mjs`, không đọc trạng thái ngay hay ngủ một khoảng cố định.
+
 The web app's own browser tests can also run inside the desktop app, to find anything that works only in
 a browser. Set up the database, the fixture and the web build as the `web-tests` job of
 `desktop-installers.yml` does, then:

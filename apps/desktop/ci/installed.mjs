@@ -6,7 +6,10 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import {
    cpSync,
+   closeSync,
    existsSync,
+   openSync,
+   mkdirSync,
    mkdtempSync,
    readdirSync,
    readFileSync,
@@ -68,13 +71,80 @@ const shows = (path) => async () => {
    return pages.some(({ url }) => decodeURIComponent(url).includes(path));
 };
 
+let quitting = [];
+
 // Closes Flowie the way its own Quit does; stopping the process would skip the update.
 // VI: Đóng Flowie như chính lệnh Thoát của nó; tắt ngang tiến trình sẽ bỏ qua bước cập nhật.
 async function quit() {
    const version = await (await fetch(`http://127.0.0.1:${PORT}/json/version`)).json();
    const socket = new WebSocket(version.webSocketDebuggerUrl);
-   socket.onopen = () => socket.send(JSON.stringify({ id: 1, method: 'Browser.close' }));
+   // What the debugging port said, printed by stopped() if Flowie does not stop: a command that was
+   // never sent looks the same as one that was ignored.
+   // VI: Cổng gỡ lỗi đã nói gì, được stopped() in ra nếu Flowie không dừng: lệnh chưa từng được gửi
+   // VI: trông giống hệt lệnh bị bỏ qua.
+   let sent = false;
+   quitting = ['Browser.close: opening'];
+   socket.onopen = () => {
+      socket.send(JSON.stringify({ id: 1, method: 'Browser.close' }));
+      quitting.push('Browser.close: sent');
+      sent = true;
+   };
+   socket.onmessage = ({ data }) => quitting.push(`Browser.close: answer ${data}`);
+   socket.onerror = () => quitting.push('Browser.close: socket error');
+   socket.onclose = () => quitting.push('Browser.close: socket closed');
+   // Without this, a command that never left would show up as Flowie ignoring it.
+   // VI: Thiếu bước này, lệnh chưa từng được gửi sẽ hiện ra như Flowie phớt lờ nó.
+   await until('Browser.close reached the debugging port', () => sent, 10).catch((error) => {
+      console.log(quitting.join('\n'));
+      throw error;
+   });
    await stopped();
+}
+
+// Prints what is left of Flowie when it does not stop, so the next failure names the process: the
+// state, the parent, how long it has lived and what it is doing.
+// VI: In ra những gì còn lại của Flowie khi nó không dừng, để lần hỏng sau gọi tên được tiến trình:
+// VI: trạng thái, cha, đã sống bao lâu và đang làm gì.
+function survivors() {
+   console.log(quitting.join('\n') || 'No quit was asked through the debugging port.');
+   if (process.platform === 'win32') {
+      return console.log(
+         powershell(
+            'Get-CimInstance Win32_Process -Filter "Name=\'Flowie.exe\'" | Format-Table ProcessId,ParentProcessId,CreationDate,CommandLine -Wrap -AutoSize | Out-String -Width 400'
+         )
+      );
+   }
+   // What is on the screen: a dialog that waits for a click stops the app and nobody here clicks.
+   // VI: Trên màn hình có gì: hộp thoại chờ bấm sẽ chặn app, mà ở đây không ai bấm.
+   try {
+      run('screencapture', '-x', join(OUT, 'failure.png'));
+   } catch (error) {
+      console.log(`screencapture: ${error.message.split('\n')[0]}`);
+   }
+   const output = existsSync(LOG) ? readFileSync(LOG, 'utf8') : '';
+   console.log(`The app's output, last lines:\n${output.split('\n').slice(-60).join('\n')}`);
+   const lines = run('ps', '-axo', 'pid=,ppid=,stat=,etime=,command=')
+      .split('\n')
+      .filter((line) => /Flowie|ShipIt|Squirrel/.test(line));
+   console.log(`pid ppid stat elapsed command\n${lines.join('\n')}`);
+   // Only the main program and the daemon: the helpers are Chromium's.
+   // VI: Chỉ chương trình chính và daemon: các helper là của Chromium.
+   for (const line of lines.filter((text) => text.includes(`${mac.app}`) && !/ Z/.test(text))) {
+      const pid = line.trim().split(/\s+/)[0];
+      try {
+         const ask = `tell application "System Events" to tell (first process whose unix id is ${pid}) to return {name of every window, value of every static text of every window, name of every button of every window}`;
+         // Asking the system for the dialog must not hang the check if it is not allowed to.
+         // VI: Hỏi hệ thống về hộp thoại không được làm treo bước kiểm tra nếu nó không được phép.
+         console.log(execFileSync('osascript', ['-e', ask], { encoding: 'utf8', timeout: 20000 }));
+      } catch (error) {
+         console.log(`dialog text of ${pid}: ${error.message.split('\n')[0]}`);
+      }
+      try {
+         console.log(run('sample', pid, '2').split('\n').slice(0, 150).join('\n'));
+      } catch (error) {
+         console.log(`sample ${pid}: ${error.message}`);
+      }
+   }
 }
 
 const stopped = () =>
@@ -84,18 +154,33 @@ const stopped = () =>
          !(await Promise.resolve()
             .then(system.running)
             .catch(() => false))
-   );
+   ).catch((error) => {
+      survivors();
+      throw error;
+   });
 
-const start = (...args) =>
+// What the app writes to its output, kept for the report of a failure: an error that the app shows in a
+// dialog is also written here. The folder is the one the workflow uploads.
+// VI: Những gì app ghi ra đầu ra, giữ lại cho báo cáo khi hỏng: lỗi mà app hiện trong hộp thoại cũng được ghi
+// VI: vào đây. Thư mục này là thư mục workflow tải lên.
+const OUT = join(process.env.RUNNER_TEMP ?? tmpdir(), 'flowie-ci');
+mkdirSync(OUT, { recursive: true });
+const LOG = join(OUT, 'app.log');
+
+const start = (...args) => {
+   const log = openSync(LOG, 'a');
    spawn(system.app, [`--remote-debugging-port=${PORT}`, ...args], {
       env: {
          ...process.env,
          ELECTRON_RUN_AS_NODE: '1',
+         ELECTRON_ENABLE_LOGGING: '1',
          FLOWIE_DESKTOP_URL: 'http://127.0.0.1:1/flowie',
       },
-      stdio: 'ignore',
+      stdio: ['ignore', log, log],
       detached: true,
    }).unref();
+   closeSync(log);
+};
 
 // What an uninstall must remove from the registry: the link, and start at login.
 // VI: Những gì gỡ cài đặt phải xoá khỏi registry: link và mục tự khởi động.
@@ -218,30 +303,35 @@ async function update() {
       response.end(file);
    });
    await new Promise((resolve) => server.listen(UPDATES, '127.0.0.1', resolve));
+   // The server is closed on a failure too, so a later attempt in the same run can listen again.
+   // VI: Server cũng được đóng khi hỏng, để lần thử sau trong cùng run lắng nghe lại được.
+   try {
+      start();
+      await until('the damaged update was downloaded', () => sent === 1);
+      await pause(10);
+      await quit();
+      await pause(20);
+      assert.equal(system.version(), old);
+      console.log('ok: the damaged update was refused');
 
-   start();
-   await until('the damaged update was downloaded', () => sent === 1);
-   await pause(10);
-   await quit();
-   await pause(20);
-   assert.equal(system.version(), old);
-   console.log('ok: the damaged update was refused');
-
-   damaged = false;
-   start();
-   await until('the update is ready', () =>
-      existsSync(join(DOWNLOADS, 'pending', 'update-info.json'))
-   );
-   await pause(15);
-   await quit();
-   await until('quitting installed the update', () => system.version() === released);
-   await pause(5);
-   await system.check();
-   server.close();
-   assert.ok(existsSync(join(DATA, 'kept.txt')), 'the update deleted the data');
-   start();
-   await until('the updated Flowie opens', shows('poc-dtd.bsr.com.vn/flowie'));
-   await quit();
+      damaged = false;
+      start();
+      await until('the update is ready', () =>
+         existsSync(join(DOWNLOADS, 'pending', 'update-info.json'))
+      );
+      await pause(15);
+      await quit();
+      await until('quitting installed the update', () => system.version() === released);
+      await pause(5);
+      await system.check();
+      server.close();
+      assert.ok(existsSync(join(DATA, 'kept.txt')), 'the update deleted the data');
+      start();
+      await until('the updated Flowie opens', shows('poc-dtd.bsr.com.vn/flowie'));
+      await quit();
+   } finally {
+      server.close();
+   }
 }
 
 system.install();

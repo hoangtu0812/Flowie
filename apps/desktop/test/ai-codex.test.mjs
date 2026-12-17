@@ -17,6 +17,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { stopDaemon } from './stop-daemon.mjs';
+import { until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE_CODEX = join(APP, 'test', 'fixtures', 'fake-codex.mjs');
@@ -27,14 +28,6 @@ const server = createServer((_request, response) => {
 });
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
 let FLOWIE, home, profile, bin, folder, app, pane, running;
-
-async function until(what, read, turns = 200) {
-   for (let turn = 0; turn < turns; turn += 1) {
-      if (await read()) return;
-      await new Promise((resolve) => setTimeout(resolve, 100));
-   }
-   throw new Error(`not seen: ${what}`);
-}
 
 async function launch() {
    app = await _electron.launch({
@@ -270,7 +263,7 @@ test('Continue in terminal forks the Codex thread in a terminal tab', async () =
    const shownNow = () => pane.locator('.xterm-rows').last().innerText().catch(() => '');
    // Up to 60 s: on a loaded Windows runner PowerShell and the stand-in agent took 6 to 19 s, and a wait of 20 s ran out.
    // VI: Tối đa 60 giây: trên runner Windows bận, PowerShell và agent giả mất 6 đến 19 giây, nên mức chờ 20 giây đã cạn.
-   await until('the fork', async () => (await shownNow()).includes(`forked ${threadId} with notify`), 600).catch(async (error) => {
+   await until('the fork', async () => (await shownNow()).includes(`forked ${threadId} with notify`), 60_000).catch(async (error) => {
       const ran = await readFile(join(home, 'codex.log.terminal'), 'utf8').catch(() => 'no');
       throw new Error(`${error.message} after ${Date.now() - clicked} ms; command ran: ${ran.trim() || 'no'}\nterminal shows:\n${await shownNow()}`);
    });

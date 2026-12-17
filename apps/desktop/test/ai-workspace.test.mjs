@@ -10,6 +10,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { stopDaemon } from './stop-daemon.mjs';
+import { until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const server = createServer((_request, response) => {
@@ -18,14 +19,6 @@ const server = createServer((_request, response) => {
 });
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
 let FLOWIE, home, profile, repository, app, pane, running;
-
-async function until(what, read) {
-   for (let turn = 0; turn < 200; turn += 1) {
-      if (await read()) return;
-      await new Promise((resolve) => setTimeout(resolve, 100));
-   }
-   throw new Error(`not seen: ${what}`);
-}
 
 async function launch() {
    app = await _electron.launch({

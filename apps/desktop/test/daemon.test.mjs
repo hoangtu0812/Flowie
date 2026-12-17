@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { stopDaemon } from './stop-daemon.mjs';
 import { appKeyOf } from './app-key.mjs';
+import { daemonInfo, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
@@ -27,15 +28,6 @@ const server = createServer((_request, response) => {
 });
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
 let FLOWIE, home, profile, bin, folder, app, pane, running;
-
-// Slow steps (a shell starting while the whole suite runs) may wait longer. VI: Bước chậm (shell khởi động khi cả bộ test chạy) được chờ lâu hơn.
-async function until(what, read, turns = 200) {
-   for (let turn = 0; turn < turns; turn += 1) {
-      if (await read()) return;
-      await new Promise((resolve) => setTimeout(resolve, 100));
-   }
-   throw new Error(`not seen: ${what}`);
-}
 
 async function launch() {
    app = await _electron.launch({
@@ -156,7 +148,7 @@ after(async () => {
    await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
-const daemon = async () => JSON.parse(await readFile(join(profile, 'daemon.json'), 'utf8'));
+const daemon = () => daemonInfo(profile);
 const alive = (pid) => {
    try {
       process.kill(pid, 0);
@@ -191,7 +183,7 @@ test('a terminal and a chat go on while the app is closed, and come back when it
    await until(
       'the shell',
       async () => /[>$#%] *$/m.test(await pane.locator('.xterm-rows').first().innerText()),
-      600
+      60_000
    );
    await pane.locator('.xterm').first().click();
    await pane.keyboard.type(
@@ -200,7 +192,7 @@ test('a terminal and a chat go on while the app is closed, and come back when it
          : 'i=0; while true; do echo tick $i; i=$((i+1)); sleep 0.3; done'
    );
    await pane.keyboard.press('Enter');
-   await until('ticks', async () => (await ticks()) >= 3, 600);
+   await until('ticks', async () => (await ticks()) >= 3, 60_000);
 
    await createWorktree('a slow one', 'claude');
    await chat().getByText(/word3/).waitFor();

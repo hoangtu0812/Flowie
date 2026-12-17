@@ -46,6 +46,17 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile --filter @flowie/desktop
       - run: pnpm test
+      # What a failed test left behind, a screenshot and the logs of its windows and daemon: made-up test data
+      # only, no token and no environment. It is kept for a test that failed and then passed too.
+      # VI: Thứ test hỏng để lại, ảnh màn hình và log của cửa sổ, daemon: chỉ dữ liệu giả của test, không có token
+      # VI: hay biến môi trường. Test hỏng rồi đạt khi chạy lại cũng được giữ.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: desktop-test-evidence-${{ matrix.os }}
+          path: apps/desktop/test-evidence
+          if-no-files-found: ignore
+          retention-days: 14
       - run: pnpm run dist
       # An older build, to check that an installed copy moves to this one by itself.
       # VI: Một bản cũ hơn, để kiểm tra bản đã cài tự lên bản này.

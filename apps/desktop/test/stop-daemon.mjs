@@ -8,13 +8,24 @@ import { join } from 'node:path';
 
 export function stopDaemon(profile) {
    try {
-      const { pid } = JSON.parse(readFileSync(join(profile, 'daemon.json'), 'utf8'));
+      killTree(JSON.parse(readFileSync(join(profile, 'daemon.json'), 'utf8')).pid);
+   } catch {
+      // No daemon was started. VI: Chưa mở daemon.
+   }
+}
+
+// Ends a process and, on Windows, everything it started: a child left behind there keeps the pipes of the test
+// process open and the test file never ends. Nothing to end, or already ended, is not an error.
+// VI: Dừng một tiến trình và, trên Windows, cả mọi thứ nó đã mở: tiến trình con còn sót giữ pipe của tiến trình test
+// VI: mở nên file test không bao giờ kết thúc. Không có gì để dừng, hay đã dừng rồi, không phải lỗi.
+export function killTree(pid) {
+   try {
       if (process.platform === 'win32') {
          execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
       } else {
          process.kill(pid, 'SIGKILL');
       }
    } catch {
-      // No daemon was started, or it has ended. VI: Chưa mở daemon, hoặc daemon đã thoát.
+      // Already ended. VI: Đã thoát.
    }
 }

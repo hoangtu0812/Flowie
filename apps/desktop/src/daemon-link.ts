@@ -6,7 +6,7 @@
 // VI: app, terminal và chat trông như khi chúng còn chạy ở đây.
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { closeSync, openSync, readFileSync } from 'node:fs';
 import { connect, type Socket } from 'node:net';
 import { join } from 'node:path';
 import { app, safeStorage } from 'electron';
@@ -57,14 +57,22 @@ function newKey() {
 
 function startDaemon() {
    const flags = [`--flowie-daemon=${home()}`, `--user-data-dir=${join(home(), 'daemon')}`];
+   // FLOWIE_DAEMON_LOG names a file for the daemon's stdout and stderr: the test runner sets it so a failed test
+   // has the daemon's own output to read. Unset, as in every installed copy, the daemon prints nowhere.
+   // VI: FLOWIE_DAEMON_LOG là file nhận stdout và stderr của daemon: bộ chạy test đặt nó để test hỏng có sẵn output
+   // VI: của daemon mà đọc. Không đặt, như mọi bản đã cài, thì daemon không in ra đâu cả.
+   const log = process.env.FLOWIE_DAEMON_LOG;
+   const output = log ? openSync(log, 'a') : 'ignore';
    // Detached, so that it outlives the app; the key goes in the environment and the daemon drops it.
    // VI: Tách riêng để sống lâu hơn app; khoá đi qua biến môi trường và daemon xoá nó ngay.
    spawn(process.execPath, app.isPackaged ? flags : [app.getAppPath(), ...flags], {
       detached: true,
-      stdio: 'ignore',
+      stdio: ['ignore', output, output],
       windowsHide: true,
       env: { ...process.env, FLOWIE_DAEMON_KEY: newKey() },
    }).unref();
+   // The daemon has its own copy of the file now. VI: Daemon đã có bản của riêng nó.
+   if (typeof output === 'number') closeSync(output);
 }
 
 export class Daemon {
