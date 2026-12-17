@@ -9,9 +9,10 @@ const light = {
    bg: '#f9f9fa',
    card: '#ffffff',
    text: '#09090b',
-   muted: '#71717b',
+   muted: '#60606b',
    border: '#e4e4e7',
-   subtle: '#f4f4f5',
+   subtle: '#f1f2f4',
+   wash: '#fff4e6',
    primary: '#18181b',
    onPrimary: '#fafafa',
    destructive: '#b42318',
@@ -24,9 +25,10 @@ const dark: typeof light = {
    bg: '#0b0b0c',
    card: '#141416',
    text: '#ececee',
-   muted: '#8d8d95',
+   muted: '#adadb8',
    border: '#26262b',
-   subtle: '#1c1c20',
+   subtle: '#242428',
+   wash: '#302217',
    primary: '#ececee',
    onPrimary: '#0b0b0c',
    destructive: '#b42318',
@@ -39,9 +41,9 @@ const dark: typeof light = {
 // Agent and work states, the same on both themes (the kit's status colours).
 // VI: Trạng thái agent và công việc, giống nhau ở hai theme (màu trạng thái của kit).
 export const STATE = {
-   needs: '#f2790f',
-   working: '#facc15',
-   done: '#22c55e',
+   needs: '#ea580c',
+   working: '#eab308',
+   done: '#10b981',
    failed: '#eb5757',
    idle: '#95a2b3',
 };

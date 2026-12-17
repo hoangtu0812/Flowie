@@ -159,8 +159,8 @@ export async function pair(code: string): Promise<{ hostId?: string; problem?: s
    } catch (cause) {
       return {
          problem: /expired/i.test(String((cause as Error).message))
-            ? 'Mã đã hết hạn (10 phút). Trên máy tính bấm Tạo mã mới rồi quét lại.'
-            : 'Đây không phải mã ghép đôi của Flowie. Hãy quét mã trong AI Workspace › Mobile.',
+            ? 'Code expired after 10 minutes. Generate a new code on your computer and scan it.'
+            : 'Invalid pairing code. Scan the code in AI Workspace → Mobile.',
       };
    }
    set((now) => ({ hosts: [...now.hosts, made.pairing] }));
@@ -175,8 +175,8 @@ export async function pair(code: string): Promise<{ hostId?: string; problem?: s
    return {
       problem:
          outcome === 'refused'
-            ? 'Mã này đã dùng hoặc đã hết hạn. Trên máy tính bấm Tạo mã mới rồi quét lại.'
-            : `Không tới được ${made.pairing.name} (đã thử ${made.pairing.endpoints.map((one) => one.replace(/^wss?:\/\//, '')).join(', ')}). Kiểm tra điện thoại cùng Wi-Fi với máy tính (hoặc bật Tailscale), và cho phép Flowie qua tường lửa của máy tính.`,
+            ? 'Code already used or expired. Generate a new code on your computer and scan it.'
+            : `Cannot reach ${made.pairing.name} (tried ${made.pairing.endpoints.map((one) => one.replace(/^wss?:\/\//, '')).join(', ')}). Check Wi-Fi or Tailscale and allow Flowie through the firewall.`,
    };
 }
 
