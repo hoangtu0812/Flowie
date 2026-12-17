@@ -59,8 +59,11 @@ type State = WorkspaceSession & {
    // VI: Bản cập nhật Flowie ở thanh trạng thái, và câu hỏi Khởi động lại hay Để sau.
    update: UpdateStatus;
    askRestart?: UpdateNotice;
-   // How the sidebar lists worktrees, kept on this computer. VI: Cách sidebar liệt kê worktree, lưu trên máy này.
-   listing: { sort: 'default' | 'recent' | 'name'; hideMain: boolean };
+   // How the sidebar lists worktrees, kept on this computer. `folded` holds the folded sections ('bots',
+   // 'projects') and project repo ids, as Orca keeps its folded groups across restarts.
+   // VI: Cách sidebar liệt kê worktree, lưu trên máy này. `folded` giữ các nhóm đang thu gọn ('bots', 'projects')
+   // VI: và repo id của dự án đang thu gọn, như Orca giữ nhóm thu gọn qua lần mở app.
+   listing: { sort: 'default' | 'recent' | 'name'; hideMain: boolean; folded: string[] };
    chatView: ChatLook;
    host?: string;
    // The bot shown, its open chat, and the New bot dialog.
@@ -109,9 +112,10 @@ function readListing(): State['listing'] {
       return {
          sort: saved.sort === 'recent' || saved.sort === 'name' ? saved.sort : 'default',
          hideMain: saved.hideMain === true,
+         folded: Array.isArray(saved.folded) ? saved.folded.filter((one) => typeof one === 'string') : [],
       };
    } catch {
-      return { sort: 'default', hideMain: false };
+      return { sort: 'default', hideMain: false, folded: [] };
    }
 }
 export function setListing(change: Partial<State['listing']>) {
@@ -122,6 +126,10 @@ export function setListing(change: Partial<State['listing']>) {
    } catch {
       // The choice lasts until the app closes. VI: Lựa chọn giữ tới khi đóng app.
    }
+}
+export function toggleFolded(id: string) {
+   const { folded } = useApp.getState().listing;
+   setListing({ folded: folded.includes(id) ? folded.filter((one) => one !== id) : [...folded, id] });
 }
 
 export const useApp = create<State>(() => ({
