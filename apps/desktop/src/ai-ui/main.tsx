@@ -13,9 +13,11 @@ import {
    load,
    openWorkerTab,
    refresh,
+   showFailure,
    showProblem,
    useApp,
 } from './store';
+import type { UpdateNotice } from '../ai/types';
 
 // Only light or dark and the language are taken from the Flowie page.
 // VI: Chỉ lấy sáng/tối và ngôn ngữ từ trang Flowie.
@@ -25,6 +27,15 @@ api.app.on('app:theme', (theme) => {
    document.documentElement.classList.toggle('dark', dark);
    document.documentElement.lang = lang;
    useApp.setState({ dark, lang });
+});
+api.app.on('app:update', (update) => useApp.setState({ update }));
+// Restart or Later is asked in a dialog; any other answer is shown as the pane's notices are.
+// VI: Khởi động lại hay Để sau được hỏi bằng hộp thoại; câu trả lời khác hiện như các thông báo khác của pane.
+api.app.on('app:update-notice', (notice: UpdateNotice) => {
+   if (notice.restart) return useApp.setState({ askRestart: notice });
+   const { title, detail } = notice;
+   const line = (lang: 'vi' | 'en') => (detail ? `${title[lang]}\n${detail[lang]}` : title[lang]);
+   showFailure({ vi: line('vi'), en: line('en') });
 });
 listenToChats();
 listenToBots();

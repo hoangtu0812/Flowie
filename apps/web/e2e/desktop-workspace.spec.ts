@@ -117,3 +117,40 @@ test('a browser and an older Flowie Desktop keep the sidebar as it was', async (
    await expect(page.getByRole('link', { name: 'Agent', exact: true })).toBeVisible();
    await expect(page.getByText('AI Workspace')).toHaveCount(0);
 });
+
+// From bridge version 5 the app's update answers are toasts in the page, and Restart goes back to the app.
+// VI: Từ bridge version 5, câu trả lời về cập nhật của app là toast trong trang, và Khởi động lại chuyển về app.
+test('Flowie Desktop update answers show as toasts and Restart goes to the app', async ({ page }) => {
+   await page.addInitScript(() => {
+      const calls: unknown[][] = [];
+      const updates = {
+         onNotice: (listener: (notice: unknown) => void) => {
+            calls.push(['listen']);
+            Object.assign(window, { notify: listener });
+            return () => calls.push(['stop']);
+         },
+         restart: () => calls.push(['restart']),
+      };
+      Object.assign(window, { calls, flowieDesktop: { version: 5, updates } });
+   });
+   const calls = () => page.evaluate(() => (window as unknown as { calls: unknown[][] }).calls);
+   const notify = (notice: unknown) =>
+      page.evaluate((value) => (window as unknown as { notify: (n: unknown) => void }).notify(value), notice);
+   await signIn(page);
+   await expect.poll(calls).toContainEqual(['listen']);
+
+   await notify({
+      title: { vi: 'Flowie đang ở bản mới nhất.', en: 'Flowie is up to date.' },
+      detail: { vi: '0.32.7', en: '0.32.7' },
+   });
+   await expect(page.getByText('Flowie is up to date.')).toBeVisible();
+
+   await notify({
+      title: { vi: 'Flowie 9.9.9 đã sẵn sàng.', en: 'Flowie 9.9.9 is ready.' },
+      detail: { vi: 'Khởi động lại để cập nhật?', en: 'Restart to update?' },
+      restart: true,
+   });
+   await expect(page.getByText('Flowie 9.9.9 is ready.')).toBeVisible();
+   await page.getByRole('button', { name: 'Restart', exact: true }).click();
+   expect(await calls()).toContainEqual(['restart']);
+});

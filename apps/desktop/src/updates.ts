@@ -1,16 +1,36 @@
 import { app, autoUpdater as system, BaseWindow, dialog, Notification } from 'electron';
 import type { MenuItemConstructorOptions } from 'electron';
 import { autoUpdater } from 'electron-updater';
+import type { UpdateNotice, UpdateStatus } from './ai/types';
 
 const EVERY = 4 * 60 * 60 * 1000;
 const mac = process.platform === 'darwin';
 
 let waiting: string | undefined;
+// The version being downloaded, known from update-available before the first progress event.
+// VI: Phiên bản đang tải, biết từ update-available trước sự kiện tiến trình đầu tiên.
+let incoming: string | undefined;
 // How much of the new version is downloaded, 0 to 100, while it downloads.
 // VI: Phần trăm bản mới đã tải, từ 0 tới 100, trong lúc đang tải.
 let downloading: number | undefined;
 let notice: Notification;
 let restarting = false;
+
+type Say = { vi: string; en: string };
+
+// The app window says these itself when it can (workspace.ts): `tell` answers false when no window is on
+// screen, or the page shown cannot show them (a Flowie website older than the bridge's version 5), and
+// then the system dialog says it.
+// VI: Cửa sổ app tự nói các điều này khi được (workspace.ts): `tell` trả false khi không có cửa sổ nào trên màn
+// VI: hình, hoặc trang đang hiện không hiện được (website Flowie cũ hơn bridge version 5), khi đó hộp thoại hệ thống nói.
+let shown = {
+   status: (_status: UpdateStatus) => {},
+   tell: (_notice: UpdateNotice) => false,
+};
+export const showUpdatesIn = (window: typeof shown) => void (shown = window);
+
+export const updateStatus = (): UpdateStatus =>
+   waiting ? { version: waiting, ready: true } : { version: incoming, percent: downloading };
 
 // The person chose to keep a page with unsaved changes, so a later quit is only a quit.
 // VI: Người dùng chọn giữ trang còn thay đổi chưa lưu, nên lần thoát sau chỉ là thoát.
@@ -20,7 +40,12 @@ export function cancelRestart() {
 
 export const isRestarting = () => restarting;
 
-function restart() {
+// Every restart, from the menu, the notification or the app window, goes through quitting, so a page with
+// unsaved changes is asked first and can stop it.
+// VI: Mọi lần khởi động lại, từ menu, thông báo hay cửa sổ app, đều đi qua việc thoát, nên trang còn thay đổi
+// VI: chưa lưu được hỏi trước và có thể dừng lại.
+export function restart() {
+   if (!waiting) return;
    restarting = true;
    app.quit();
 }
@@ -42,6 +67,7 @@ function offer(version: string) {
    // VI: Mỗi lần kiểm tra sau đó đều báo lại cùng phiên bản này.
    if (waiting === version) return;
    waiting = version;
+   shown.status(updateStatus());
    notice = new Notification({
       title: `Flowie ${version}`,
       body: 'Bấm để khởi động lại lên bản mới. / Click to restart and update.',
@@ -50,59 +76,85 @@ function offer(version: string) {
    notice.show();
 }
 
-// The download's share on every Flowie window's taskbar button (the Dock on macOS); -1 removes it.
-// VI: Phần đã tải hiện trên nút taskbar của mọi cửa sổ Flowie (Dock trên macOS); -1 thì bỏ đi.
+// The download's share on every Flowie window's taskbar button (the Dock on macOS) and in the app window's
+// status bar; -1 removes it.
+// VI: Phần đã tải hiện trên nút taskbar của mọi cửa sổ Flowie (Dock trên macOS) và ở thanh trạng thái của cửa sổ
+// VI: app; -1 thì bỏ đi.
 function showProgress(fraction: number) {
    for (const window of BaseWindow.getAllWindows()) window.setProgressBar(fraction);
+   shown.status(updateStatus());
 }
 
-// Asked in a dialog inside the app, because a click on the system notification can reach another program
-// that Windows registered under the same app id.
-// VI: Hỏi bằng hộp thoại trong app, vì cú bấm vào thông báo hệ thống có thể tới chương trình khác mà Windows
-// VI: đăng ký cùng app id.
-async function askRestart(version: string) {
-   const { response } = await dialog.showMessageBox({
+// Said in the app window when it is on screen; otherwise in the system dialog, so the tray alone still gets
+// an answer. A click on the system notification is not enough: it can reach another program that Windows
+// registered under the same app id.
+// VI: Nói trong cửa sổ app khi cửa sổ đang hiện; nếu không thì bằng hộp thoại hệ thống, để chỉ còn khay vẫn nhận
+// VI: được câu trả lời. Bấm vào thông báo hệ thống là không đủ: cú bấm có thể tới chương trình khác mà Windows đăng
+// VI: ký cùng app id.
+async function tell(notice: UpdateNotice) {
+   if (shown.tell(notice)) return;
+   const both = ({ vi, en }: Say) => (vi === en ? vi : `${vi} / ${en}`);
+   const answer = await dialog.showMessageBox({
       title: 'Flowie',
-      message: `Flowie ${version} đã sẵn sàng. / Flowie ${version} is ready.`,
-      detail: 'Khởi động lại để cập nhật? / Restart to update?',
-      buttons: ['Khởi động lại / Restart', 'Để sau / Later'],
-      defaultId: 0,
-      cancelId: 1,
+      message: both(notice.title),
+      detail: notice.detail && both(notice.detail),
+      ...(notice.restart && {
+         buttons: ['Khởi động lại / Restart', 'Để sau / Later'],
+         defaultId: 0,
+         cancelId: 1,
+      }),
    });
-   if (response === 0) restart();
+   if (notice.restart && answer.response === 0) restart();
 }
+
+const askRestart = (version: string) =>
+   tell({
+      title: { vi: `Flowie ${version} đã sẵn sàng.`, en: `Flowie ${version} is ready.` },
+      detail: { vi: 'Khởi động lại để cập nhật?', en: 'Restart to update?' },
+      restart: true,
+   });
 
 // The person asked, so they get an answer whatever it is: the restart for a downloaded version, how far a
 // download has come, that there is nothing new, or the error.
 // VI: Người dùng đã hỏi nên luôn nhận được câu trả lời: khởi động lại khi bản mới đã tải xong, tải tới đâu, không
 // VI: có gì mới, hoặc lỗi.
 export async function checkNow() {
-   const tell = (message: string, detail?: string) =>
-      void dialog.showMessageBox({ message, detail, title: 'Flowie' });
    if (waiting) return askRestart(waiting);
    if (downloading !== undefined) {
-      return tell(`Đang tải bản mới: ${downloading}%. / Downloading the new version: ${downloading}%.`);
+      return tell({
+         title: {
+            vi: `Đang tải bản mới: ${downloading}%.`,
+            en: `Downloading the new version: ${downloading}%.`,
+         },
+      });
    }
    try {
       const found = await autoUpdater.checkForUpdates();
       if (!found?.isUpdateAvailable) {
-         return tell('Flowie đang ở bản mới nhất. / Flowie is up to date.', app.getVersion());
+         const version = app.getVersion();
+         return tell({
+            title: { vi: 'Flowie đang ở bản mới nhất.', en: 'Flowie is up to date.' },
+            detail: { vi: version, en: version },
+         });
       }
       const { version } = found.updateInfo;
-      tell(
-         `Đang tải Flowie ${version}. / Downloading Flowie ${version}.`,
-         'Tiến trình hiện trên nút Flowie ở taskbar; tải xong app sẽ hỏi khởi động lại. / ' +
-            'Progress shows on the Flowie taskbar button; when it is done the app asks to restart.'
-      );
+      void tell({
+         title: { vi: `Đang tải Flowie ${version}.`, en: `Downloading Flowie ${version}.` },
+         detail: {
+            vi: 'Tiến trình hiện ở thanh dưới AI Workspace và trên nút Flowie ở taskbar; tải xong app sẽ hỏi khởi động lại.',
+            en: 'Progress shows in the AI Workspace status bar and on the Flowie taskbar button; when it is done the app asks to restart.',
+         },
+      });
       await found.downloadPromise;
       // macOS offers the version only after its own check, through the notification.
       // VI: macOS chỉ đưa ra bản mới sau lần kiểm tra của chính nó, qua thông báo.
       if (waiting) await askRestart(waiting);
    } catch (error) {
-      tell(
-         'Chưa cập nhật được. / The update did not work.',
-         (error as Error).message.split('\n')[0]
-      );
+      const reason = (error as Error).message.split('\n')[0];
+      void tell({
+         title: { vi: 'Chưa cập nhật được.', en: 'The update did not work.' },
+         detail: { vi: reason, en: reason },
+      });
    }
 }
 
@@ -111,6 +163,7 @@ export function watchUpdates() {
    // Only whole files are published. VI: Chỉ phát hành nguyên file.
    autoUpdater.disableDifferentialDownload = true;
 
+   autoUpdater.on('update-available', ({ version }) => (incoming = version));
    autoUpdater.on('download-progress', ({ percent }) => {
       downloading = Math.floor(percent);
       showProgress(percent / 100);

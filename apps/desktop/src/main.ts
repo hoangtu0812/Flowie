@@ -27,7 +27,7 @@ import {
    opensOutside,
 } from './addresses';
 import { openFindBar } from './find';
-import { cancelRestart, checkNow, versionItems, watchUpdates } from './updates';
+import { cancelRestart, checkNow, restart, versionItems, watchUpdates } from './updates';
 import {
    attachWorkspace,
    isPane,
@@ -43,6 +43,7 @@ import {
    readWorkspaces,
    workspaceIsOpen,
    openPlace,
+   setPageHearsUpdates,
 } from './workspace';
 
 // Installed copies always open the real server: an environment variable on someone's machine must
@@ -488,6 +489,14 @@ if (app.requestSingleInstanceLock()) {
    });
    ipcMain.on('workspace-bounds', (event, box: unknown) => {
       if (isMainFlowie(event)) setContent(box);
+   });
+   // Bridge version 5: the page shows update notices itself and can restart into a downloaded version.
+   // VI: Bridge version 5: trang tự hiện thông báo cập nhật và có thể khởi động lại lên bản đã tải.
+   ipcMain.on('updates-listen', (event, listening: unknown) => {
+      if (isMainFlowie(event)) setPageHearsUpdates(listening === true);
+   });
+   ipcMain.on('update-restart', (event) => {
+      if (isMainFlowie(event)) restart();
    });
    ipcMain.on('show', (event) => {
       if (!isFromFlowie(event)) return;
