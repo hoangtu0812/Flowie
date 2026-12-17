@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mobileBots } from '../dist/mobile/bot-summary.js';
+import { isBotImage, PROTOCOL_VERSION } from '../dist/mobile/protocol.js';
+
+const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+const bot = { id: 'demo', folder: 'inventory', name: 'Mochi', home: '/private/example', suggestions: [], waiting: 1 };
+
+test('mobile v1 projects only public picture data and works with absent pictures', () => {
+   assert.equal(PROTOCOL_VERSION, 1);
+   const [plain, current] = mobileBots([bot, { ...bot, pictureUrl: png, picture: { color: '#abcdef', mascot: 2, file: bot.home } }], []);
+   assert.equal(plain.pictureUrl, undefined);
+   assert.deepEqual(plain.picture, { mascot: 0, color: '#cfe3f7' });
+   assert.equal(current.waiting, 1);
+   assert.equal(current.pictureUrl, png);
+   assert.deepEqual(current.picture, { color: '#abcdef', mascot: 2 });
+   assert.ok(!JSON.stringify([plain, current]).includes(bot.home));
+});
+
+test('an image goes only to a phone that asks, and only once', () => {
+   const bots = [{ ...bot, pictureUrl: png }];
+   const [older] = mobileBots(bots);
+   assert.equal(older.pictureUrl, undefined);
+   assert.equal(older.pictureId, undefined);
+   const [first] = mobileBots(bots, []);
+   assert.equal(first.pictureUrl, png);
+   const [again] = mobileBots(bots, [first.pictureId]);
+   assert.equal(again.pictureUrl, undefined);
+   assert.equal(again.pictureId, first.pictureId);
+});
+
+test('reject paths, network sources, large PNG dimensions and excess image data', () => {
+   for (const value of [
+      'file:///private/avatar.png',
+      '/tmp/avatar.png',
+      'https://example.org/avatar.png',
+      png.slice(0, 46),
+      png + 'A'.repeat(400000),
+   ]) {
+      assert.equal(isBotImage(value), false);
+   }
+   const data = Buffer.from(png.split(',')[1], 'base64');
+   data.writeUInt32BE(513, 16);
+   assert.equal(isBotImage('data:image/png;base64,' + data.toString('base64')), false);
+   const pictureUrl = png.replace(/=+$/, '') + 'A'.repeat(300000);
+   const list = mobileBots(Array.from({ length: 5 }, () => ({ ...bot, pictureUrl })), []);
+   assert.equal(list.filter((x) => x.pictureUrl).length, 3);
+});

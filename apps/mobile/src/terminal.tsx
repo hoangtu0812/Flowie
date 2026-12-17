@@ -7,20 +7,20 @@
 // VI: Ctrl-C, mũi tên) và ô lệnh. Điện thoại không bao giờ đổi cỡ terminal của máy tính: desktop giữ nguyên, điện
 // VI: thoại tự vừa theo bề rộng của nó.
 import { useEffect, useRef, useState } from 'react';
-import { ScrollView, Text, TextInput, View } from 'react-native';
+import { PixelRatio, ScrollView, Text, TextInput, View } from 'react-native';
 import { WebView as NativeWebView, type WebViewMessageEvent, type WebViewProps } from 'react-native-webview';
-import { call, listen, resynced, watch } from './store';
+import { call, listen, resynced, useStore, watch } from './store';
 import { XTERM_SCRIPT, XTERM_STYLE } from './terminal-engine.generated';
 import { MONO, useColors } from './theme';
 import { Button } from './ui';
 
-const page = (background: string, foreground: string) => `<!doctype html><html><head>
+const page = (background: string, foreground: string, fontSize: number) => `<!doctype html><html><head>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <style>${XTERM_STYLE}
 html,body{margin:0;height:100%;background:${background};overflow:hidden}
 #t{position:absolute;inset:4px}
 </style><script>${XTERM_SCRIPT}</script></head><body><div id="t"></div><script>
-const term = new Terminal({ fontSize: 11, fontFamily: 'monospace', cursorBlink: true, scrollback: 5000,
+const term = new Terminal({ fontSize: ${fontSize}, fontFamily: 'monospace', cursorBlink: true, scrollback: 5000,
   theme: { background: '${background}', foreground: '${foreground}' }, convertEol: false });
 term.open(document.getElementById('t'));
 // Fits the view to the phone's width from one character's size. VI: Vừa khung theo bề rộng điện thoại từ cỡ một ký tự.
@@ -41,9 +41,11 @@ window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'ready' }));
 type WebViewHandle = { injectJavaScript: (script: string) => void };
 const WebView = NativeWebView as unknown as React.ComponentType<WebViewProps & { ref?: React.Ref<WebViewHandle> }>;
 
+const arrows: Record<string, string> = { '↑': 'Up arrow', '↓': 'Down arrow', '←': 'Left arrow', '→': 'Right arrow' };
 const KEYS: [string, string][] = [
    ['Esc', '\x1b'],
    ['Tab', '\t'],
+   ['Ctrl', ''],
    ['Ctrl-C', '\x03'],
    ['↑', '\x1b[A'],
    ['↓', '\x1b[B'],
@@ -56,7 +58,15 @@ export function Terminal({ hostId, ptyId }: { hostId: string; ptyId: string }) {
    const view = useRef<WebViewHandle>(null);
    const ready = useRef(false);
    const waiting = useRef<string[]>([]);
+   const loaded = useRef(false);
+   // The system's text size goes into xterm's own size: the webview's zoom would enlarge the letters but not
+   // the rows xterm measured, and cut them. Kept for the screen's life, as a new page would start empty.
+   // VI: Cỡ chữ hệ thống đi vào cỡ chữ của xterm: zoom của webview chỉ phóng chữ mà không phóng hàng xterm đã đo, nên
+   // VI: chữ bị cắt. Giữ nguyên suốt đời màn hình, vì trang mới sẽ trống.
+   const [fontSize] = useState(() => Math.round(11 * PixelRatio.getFontScale()));
+   const online = useStore((state) => state.status[hostId] === 'online');
    const [alive, setAlive] = useState(true);
+   const [problem, setProblem] = useState('');
    const [ctrl, setCtrl] = useState(false);
    const [text, setText] = useState('');
 
@@ -70,19 +80,24 @@ export function Terminal({ hostId, ptyId }: { hostId: string; ptyId: string }) {
    const type = (data: string) => void call(hostId, 'pty.write', ptyId, data).catch(() => {});
 
    useEffect(() => {
-      ready.current = false;
-      waiting.current = [];
-      // The whole screen again: at first, and after the computer skipped output for a slow connection.
-      // VI: Cả màn hình lần nữa: lúc đầu, và sau khi máy tính bỏ qua output vì kết nối chậm.
-      const load = (again: boolean) =>
-         void call<{ alive: boolean; replay: string }>(hostId, 'pty.history', ptyId).then(({ alive: on, replay }) => {
-            setAlive(on);
-            show(again ? `\x1bc${replay}` : replay);
-         }, () => {});
-      load(false);
+      if (!online) return;
+      // The whole screen again: at first, after a reconnect, and after the computer skipped output for a
+      // slow connection. VI: Cả màn hình lần nữa: lúc đầu, sau khi kết nối lại, và sau khi máy tính bỏ qua output vì
+      // VI: kết nối chậm.
+      const load = () =>
+         void call<{ alive: boolean; replay: string }>(hostId, 'pty.history', ptyId).then(
+            ({ alive: on, replay }) => {
+               setAlive(on);
+               setProblem('');
+               show(loaded.current ? `\x1bc${replay}` : replay);
+               loaded.current = true;
+            },
+            (cause: Error) => setProblem(`Could not load the terminal: ${cause.message}`)
+         );
+      load();
       const unwatch = watch(hostId, 'pty', ptyId);
       const unlisten = listen(hostId, (channel, values) => {
-         if (resynced(channel, values, `pty:${ptyId}`)) return load(true);
+         if (resynced(channel, values, `pty:${ptyId}`)) return load();
          if (values[0] !== ptyId) return;
          if (channel === 'ai:pty:data') show(String(values[1]));
          if (channel === 'ai:pty:exit') {
@@ -94,7 +109,7 @@ export function Terminal({ hostId, ptyId }: { hostId: string; ptyId: string }) {
          unwatch();
          unlisten();
       };
-   }, [hostId, ptyId]);
+   }, [hostId, ptyId, online]);
 
    // Ctrl with a letter sends that control character. VI: Ctrl kèm một chữ gửi ký tự điều khiển tương ứng.
    const submit = () => {
@@ -107,12 +122,14 @@ export function Terminal({ hostId, ptyId }: { hostId: string; ptyId: string }) {
       setText('');
    };
 
+   const open = alive && online;
    return (
       <View style={{ flex: 1 }}>
          <WebView
             ref={view}
             originWhitelist={['*']}
-            source={{ html: page(colors.terminal, colors.terminalText) }}
+            source={{ html: page(colors.terminal, colors.terminalText, fontSize) }}
+            textZoom={100}
             style={{ flex: 1, backgroundColor: colors.terminal }}
             onMessage={(event: WebViewMessageEvent) => {
                const message = JSON.parse(event.nativeEvent.data) as { type: string; data?: string };
@@ -123,27 +140,77 @@ export function Terminal({ hostId, ptyId }: { hostId: string; ptyId: string }) {
                if (message.type === 'input' && message.data) type(message.data);
             }}
          />
-         <ScrollView horizontal keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.card }} contentContainerStyle={{ gap: 6, padding: 8 }}>
-            <Button small variant={ctrl ? 'secondary' : 'outline'} label="Ctrl" onPress={() => setCtrl(!ctrl)} />
-            {KEYS.map(([label, data]) => (
-               <Button key={label} small label={label} onPress={() => type(data)} />
-            ))}
+         <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            style={{ flexGrow: 0, borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}
+            contentContainerStyle={{ gap: 6, padding: 8 }}
+         >
+            {KEYS.map(([label, data]) =>
+               label === 'Ctrl' ? (
+                  <Button
+                     key={label}
+                     small
+                     variant={ctrl ? 'primary' : 'outline'}
+                     label={label}
+                     selected={ctrl}
+                     disabled={!open}
+                     onPress={() => setCtrl(!ctrl)}
+                  />
+               ) : (
+                  <Button
+                     key={label}
+                     small
+                     label={label}
+                     accessibilityLabel={arrows[label] ?? label}
+                     disabled={!open}
+                     onPress={() => type(data)}
+                  />
+               )
+            )}
          </ScrollView>
-         <View style={{ flexDirection: 'row', gap: 8, padding: 10, backgroundColor: colors.card, borderTopWidth: 1, borderColor: colors.border }}>
+         <View
+            style={{
+               flexDirection: 'row',
+               gap: 8,
+               padding: 10,
+               backgroundColor: colors.card,
+               borderTopWidth: 1,
+               borderColor: colors.border,
+            }}
+         >
             <TextInput
+               accessibilityLabel="Command"
                value={text}
                onChangeText={setText}
-               editable={alive}
+               editable={open}
                autoCapitalize="none"
                autoCorrect={false}
-               placeholder={alive ? (ctrl ? 'Ctrl + một chữ, ví dụ c' : 'Gõ lệnh') : 'Terminal đã kết thúc'}
+               placeholder={alive ? (ctrl ? 'Ctrl + letter, e.g. c' : 'Type a command') : 'Session ended'}
                placeholderTextColor={colors.muted}
                onSubmitEditing={submit}
-               style={{ flex: 1, fontFamily: MONO, borderWidth: 1, borderColor: colors.border, borderRadius: 8, paddingHorizontal: 10, color: colors.text, minHeight: 40 }}
+               style={{
+                  flex: 1,
+                  fontFamily: MONO,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  borderRadius: 8,
+                  paddingHorizontal: 10,
+                  color: colors.text,
+                  minHeight: 44,
+                  backgroundColor: colors.subtle,
+               }}
             />
-            <Button variant="primary" label="Enter" disabled={!alive} onPress={submit} />
+            <Button variant="primary" label="Enter" disabled={!open} onPress={submit} />
          </View>
-         {!alive && <Text style={{ color: colors.muted, textAlign: 'center', paddingBottom: 6 }}>Terminal đã kết thúc.</Text>}
+         {(!!problem || !alive) && (
+            <Text
+               style={{ color: problem ? colors.error : colors.muted, textAlign: 'center', padding: 8, backgroundColor: colors.card }}
+            >
+               {problem || 'Session ended. Reopen it on your computer.'}
+            </Text>
+         )}
       </View>
    );
 }

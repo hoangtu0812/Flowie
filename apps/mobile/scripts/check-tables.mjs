@@ -3,7 +3,10 @@ import { tableHeader, tableRow } from '../src/table.ts';
 
 const header = tableHeader('| Kho | Số phiếu | Chênh lệch |', '|:---|---:|:---:|');
 assert.deepEqual(header, ['Kho', 'Số phiếu', 'Chênh lệch']);
-assert.equal(tableHeader('Kho | Tổng', '--- | --'), undefined);
+for (const line of ['|-|-|', '|--|--|', '--- | --']) {
+   assert.deepEqual(tableHeader('Kho | Tổng', line), ['Kho', 'Tổng']);
+}
+assert.equal(tableHeader('Kho | Tổng', '--- | '), undefined);
 assert.equal(tableHeader('| Kho | Tổng |', '|---|'), undefined);
 assert.equal(tableHeader('Kho | Tổng'), undefined);
 assert.deepEqual(tableRow('| **Bắc** | `a|b` |', header), ['**Bắc**', '`a|b`', '']);
