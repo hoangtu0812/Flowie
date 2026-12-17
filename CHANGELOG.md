@@ -149,6 +149,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- AI Workspace folds worktrees it did not create behind one "Hiding N discovered worktrees" row, as Orca does: click the row to show them in place and again to fold them, or × to keep them hidden. Worktrees made earlier with the old Show button go back behind the row. (#458)
+  VI: AI Workspace gập các worktree không do nó tạo vào một dòng "Đang ẩn N worktree tìm thấy", như Orca: bấm dòng để hiện chúng tại chỗ, bấm lần nữa để gập lại, hoặc bấm × để giữ ẩn. Các worktree trước đây được đưa vào bằng nút Hiện cũ quay lại sau dòng này.
 - In Flowie Desktop's chat, the Full access mode now says what it risks: the agent runs any command and changes any file without asking, even when a task's text tells it to, so use it only for tasks you trust. (#463)
   VI: Trong chat của Flowie Desktop, chế độ Full access giờ nói rõ rủi ro: agent tự chạy mọi lệnh và sửa mọi file mà không hỏi, kể cả khi nội dung task bảo làm vậy, nên chỉ dùng với task bạn tin.
 - Sub-issues of a new issue are sorted by Issue ID ascending by default instead of Manual. Picking Manual (or dragging) is still saved per issue and shown again on the next visit; issues that already exist keep their current sort. Run the migration and rebuild `web` and `api`. (DTD-1565)

@@ -5,6 +5,12 @@
 // VI: worktree. Thẻ hiện trạng thái, tên và "primary", nhánh, và mỗi agent một dòng (trạng thái, logo, việc
 // VI: đang làm, thời gian), worktree con nằm dưới worktree cha.
 import {
+   ArrowLeft,
+   Bell,
+   CalendarClock,
+   ChevronRight,
+   Smartphone,
+   Crosshair,
    Ellipsis,
    FolderGit2,
    FolderOpen,
@@ -19,6 +25,7 @@ import {
    House,
    MessageSquare,
    SlidersHorizontal,
+   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { AgentStatus, Repo, Tab, Worktree } from '../ai/types';
@@ -320,19 +327,24 @@ function NavRow({
 
 function Project({
    repo,
-   worktrees,
-   hiddenCount,
+   worktrees: listed,
    error,
    githubOwner,
 }: {
    repo: Repo;
    worktrees: Worktree[];
-   hiddenCount: number;
    error?: string;
    githubOwner?: string;
 }) {
    const say = useSay();
    const [menu, setMenu] = useState(false);
+   // Orca's row: discovered worktrees stay folded until the person opens the row; opening shows them in
+   // place without adding them to the list for good.
+   // VI: Dòng của Orca: worktree tìm thấy được gập lại tới khi người dùng mở dòng; mở chỉ hiện chúng tại
+   // VI: chỗ, không đưa hẳn vào danh sách.
+   const [unfolded, setUnfolded] = useState(false);
+   const found = listed.filter(({ discovered }) => discovered);
+   const worktrees = listed.filter(({ discovered }) => !discovered);
    const [avatarFailed, setAvatarFailed] = useState(false);
    const children = (parent: string) => worktrees.filter((one) => parentOf(one) === parent);
    const listing = useApp((state) => state.listing);
@@ -350,8 +362,6 @@ function Project({
                  ? label(one).localeCompare(label(other))
                  : 0)
       );
-   const settle = (show: boolean) =>
-      void api.repos.settleFound(repo.id, show).then(refresh, showProblem);
    return (
       <div className="mt-1">
          <div className="group/project flex h-[30px] items-center gap-2 px-2.5 text-[13.5px] font-semibold">
@@ -397,27 +407,31 @@ function Project({
          {roots.map((worktree) => (
             <Card key={worktree.id} worktree={worktree} kids={children(worktree.id)} />
          ))}
-         {hiddenCount > 0 && (
+         {!!found.length && (
             <div className="flex items-center gap-1 px-2.5 py-1 text-xs text-muted-foreground">
-               <span className="flex-1">
-                  {say({
-                     vi: `Đang ẩn ${hiddenCount} worktree tìm thấy`,
-                     en: `Hiding ${hiddenCount} discovered worktree${hiddenCount > 1 ? 's' : ''}`,
-                  })}
-               </span>
-               <button type="button" className="hover:text-foreground" onClick={() => settle(true)}>
-                  {say({ vi: 'Hiện', en: 'Show' })}
-               </button>
-               ·
                <button
                   type="button"
-                  className="hover:text-foreground"
-                  onClick={() => settle(false)}
+                  aria-expanded={unfolded}
+                  className="flex flex-1 items-center gap-1 text-left hover:text-foreground"
+                  onClick={() => setUnfolded(!unfolded)}
                >
-                  {say({ vi: 'Giữ ẩn', en: 'Keep hidden' })}
+                  {say({
+                     vi: `Đang ẩn ${found.length} worktree tìm thấy`,
+                     en: `Hiding ${found.length} discovered worktree${found.length > 1 ? 's' : ''}`,
+                  })}
+                  <ChevronRight className={cn('size-3', unfolded && 'rotate-90')} />
                </button>
+               <IconButton
+                  label={say({ vi: 'Giữ ẩn', en: 'Keep hidden' })}
+                  className="size-5"
+                  onClick={() => void api.repos.hideFound(repo.id).then(refresh, showProblem)}
+               >
+                  <X />
+               </IconButton>
             </div>
          )}
+         {unfolded &&
+            found.map((worktree) => <Card key={worktree.id} worktree={worktree} kids={[]} />)}
       </div>
    );
 }

@@ -70,8 +70,7 @@ export const api = {
       list: () => call<RepoListing[]>('repos:list'),
       pick: () => call<Repo | undefined>('repos:pick'),
       remove: (repoId: string) => call<void>('repos:remove', repoId),
-      settleFound: (repoId: string, show: boolean) =>
-         call<void>('repos:settle-found', repoId, show),
+      hideFound: (repoId: string) => call<void>('repos:hide-found', repoId),
    },
    worktrees: {
       suggestName: (repoId: string) => call<string>('worktrees:suggest-name', repoId),

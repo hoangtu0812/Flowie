@@ -17,6 +17,7 @@ const { Store } = require('../dist/ai/store.js');
 const { programInShim } = require('../dist/ai/agent-path.js');
 const { carryOver, HANDOFF_START, HANDOFF_END } = require('../dist/ai/handoff.js');
 const { diffCounts } = require('../dist/ai/diff.js');
+const { splitFound } = require('../dist/ai/workspaces.js');
 
 test('worktree names keep Vietnamese letters and lose what git or Windows refuse', () => {
    assert.equal(sanitizeWorktreeName('Sửa lỗi đăng nhập'), 'Sửa-lỗi-đăng-nhập');
@@ -208,6 +209,36 @@ test('flowie CLI words become the command the daemon runs', () => {
       options: { name: 'orchestration' },
    });
    assert.equal(run('nonsense'), undefined);
+});
+
+test('the main checkout and worktrees the app made are shown; others are discovered unless kept hidden', () => {
+   const one = (path, extra = {}) => ({
+      id: path,
+      repoId: 'r',
+      path,
+      head: '',
+      branch: '',
+      name: path,
+      isMainWorktree: false,
+      ...extra,
+   });
+   const listed = splitFound(
+      [
+         one('/repo', { isMainWorktree: true }),
+         one('/flowie/made', { flowieCreatedAt: 1 }),
+         one('/tmp/scratchpad/wt-1'),
+         one('/tmp/scratchpad/wt-2'),
+      ],
+      ['/TMP/scratchpad/wt-2']
+   );
+   assert.deepEqual(
+      listed.map(({ path, discovered }) => [path, !!discovered]),
+      [
+         ['/repo', false],
+         ['/flowie/made', false],
+         ['/tmp/scratchpad/wt-1', true],
+      ]
+   );
 });
 
 test('the GitHub owner comes from https and ssh remotes, and from nowhere else', () => {

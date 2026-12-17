@@ -39,6 +39,22 @@ export const worktreeId = (repoId: string, path: string) => `${repoId}::${path}`
 const samePath = (one: string, other: string) =>
    resolve(one).toLowerCase() === resolve(other).toLowerCase();
 
+// Flags every worktree that is neither the main checkout nor made by this app as discovered, and drops
+// the ones the person chose to keep hidden. Paths once imported by the old "Show" button are ignored, so
+// those worktrees go back behind the discovered row.
+// VI: Đánh dấu là tìm thấy mọi worktree không phải bản checkout chính và không do app này tạo, và bỏ các
+// VI: worktree người dùng chọn giữ ẩn. Đường dẫn từng được nút "Hiện" cũ đưa vào bị bỏ qua, nên các
+// VI: worktree đó quay lại sau dòng worktree tìm thấy.
+export function splitFound(all: Worktree[], hiddenPaths: string[] = []): Worktree[] {
+   return all.flatMap((worktree) =>
+      worktree.isMainWorktree || worktree.flowieCreatedAt
+         ? [worktree]
+         : hiddenPaths.some((path) => samePath(path, worktree.path))
+           ? []
+           : [{ ...worktree, discovered: true as const }]
+   );
+}
+
 export class Workspaces {
    constructor(private readonly store: Store) {}
 
@@ -97,10 +113,10 @@ export class Workspaces {
       });
    }
 
-   // The worktrees git lists, the shown ones first in Orca's rules: the main checkout, the ones this app
-   // made, and found ones the person chose to show. Found ones not yet seen make the hidden count.
-   // VI: Các worktree git liệt kê; được hiện theo quy tắc của Orca: bản checkout chính, worktree app này
-   // VI: tạo, và worktree tìm thấy mà người dùng chọn hiện. Worktree tìm thấy chưa xem được đếm là đang ẩn.
+   // The worktrees git lists. In Orca's rules the main checkout and the ones this app made are shown;
+   // the others are flagged discovered, and the ones the person chose to keep hidden are left out.
+   // VI: Các worktree git liệt kê. Theo quy tắc của Orca, bản checkout chính và worktree app này tạo được
+   // VI: hiện; các worktree khác được đánh dấu là tìm thấy, còn worktree người dùng chọn giữ ẩn thì bỏ ra.
    async list(): Promise<RepoListing[]> {
       return Promise.all(
          this.repos().map(async (repo) => {
@@ -116,7 +132,7 @@ export class Workspaces {
                   isMainWorktree: true,
                   name: repo.displayName,
                };
-               return { repo, worktrees: existsSync(repo.path) ? [main] : [], hiddenCount: 0 };
+               return { repo, worktrees: existsSync(repo.path) ? [main] : [] };
             }
             try {
                const [listed, origin] = await Promise.all([
@@ -135,41 +151,29 @@ export class Workspaces {
                      parentWorktreeId: this.lineage()[id]?.parentWorktreeId,
                   };
                });
-               const imported = repo.importedWorktreePaths ?? [];
-               const shown = all.filter(
-                  (worktree) =>
-                     worktree.isMainWorktree ||
-                     worktree.flowieCreatedAt ||
-                     imported.some((path) => samePath(path, worktree.path))
-               );
-               const hidden = all.filter(
-                  (worktree) =>
-                     !shown.includes(worktree) &&
-                     !(repo.hiddenWorktreePaths ?? []).some((path) => samePath(path, worktree.path))
-               );
                return {
                   repo,
-                  worktrees: shown.filter(({ isArchived }) => !isArchived),
-                  hiddenCount: hidden.length,
+                  worktrees: splitFound(all, repo.hiddenWorktreePaths).filter(
+                     ({ isArchived }) => !isArchived
+                  ),
                   githubOwner: githubOwner(origin),
                };
             } catch (error) {
-               return { repo, worktrees: [], hiddenCount: 0, error: (error as Error).message };
+               return { repo, worktrees: [], error: (error as Error).message };
             }
          })
       );
    }
 
-   // "Show" imports every found worktree; "Keep hidden" stops counting them.
-   // VI: "Hiện" đưa mọi worktree tìm thấy vào danh sách; "Giữ ẩn" thì thôi không đếm chúng nữa.
-   async settleFound(repoId: string, show: boolean) {
+   // "Keep hidden": the worktrees found now stop being listed or counted.
+   // VI: "Giữ ẩn": các worktree tìm thấy lúc này không còn được liệt kê hay đếm nữa.
+   async hideFound(repoId: string) {
       const repo = this.repo(repoId);
       const paths = (await listWorktrees(repo.path))
          .filter(({ isMainWorktree, isBare }) => !isMainWorktree && !isBare)
          .map(({ path }) => path);
       this.store.update(() => {
-         if (show) repo.importedWorktreePaths = paths;
-         else repo.hiddenWorktreePaths = paths;
+         repo.hiddenWorktreePaths = paths;
       });
    }
 

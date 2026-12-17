@@ -111,12 +111,19 @@ after(async () => {
    await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
-test('a project lists its main worktree, and found worktrees stay hidden until shown', async () => {
+test('a project lists its main worktree, and found worktrees stay folded until opened', async () => {
    await launch();
    await pane.getByText('acme-web', { exact: true }).first().waitFor();
    await pane.getByText('primary').waitFor();
    await pane.getByText('Hiding 1 discovered worktree').waitFor();
    assert.equal(await pane.getByText('outside', { exact: true }).count(), 0);
+   await pane.getByText('Hiding 1 discovered worktree').click();
+   await pane.getByText('outside', { exact: true }).first().waitFor();
+   await pane.getByText('Hiding 1 discovered worktree').click();
+   await until(
+      'folded again',
+      async () => (await pane.getByText('outside', { exact: true }).count()) === 0
+   );
    await pane.getByRole('button', { name: 'Keep hidden' }).click();
    await until('the line gone', async () => (await pane.getByText('Hiding 1').count()) === 0);
 });

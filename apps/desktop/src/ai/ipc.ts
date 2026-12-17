@@ -89,9 +89,7 @@ export function answerPane(
       return filePaths[0] ? workspaces.addRepo(filePaths[0]) : undefined;
    });
    handle('repos:remove', (repoId) => workspaces.removeRepo(text(repoId)));
-   handle('repos:settle-found', (repoId, show) =>
-      workspaces.settleFound(text(repoId), show === true)
-   );
+   handle('repos:hide-found', (repoId) => workspaces.hideFound(text(repoId)));
 
    handle('worktrees:suggest-name', (repoId) => workspaces.suggestName(text(repoId)));
    handle('worktrees:base-ref', (repoId) => workspaces.baseRefs(text(repoId)));

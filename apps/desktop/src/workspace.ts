@@ -303,7 +303,9 @@ export async function workspaceTree() {
       repositories: listings.map(({ repo, worktrees, githubOwner }) => ({
          name: repo.displayName,
          owner: githubOwner,
-         workspaces: worktrees.map((worktree) => ({
+         workspaces: worktrees
+            .filter(({ discovered }) => !discovered)
+            .map((worktree) => ({
             id: idOf(worktree.id),
             title: worktree.displayName || worktree.name,
             branch: worktree.branch,
