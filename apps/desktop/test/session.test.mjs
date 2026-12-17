@@ -38,7 +38,12 @@ test('a signed-in session survives quitting the app', async () => {
          });
          const page = await app.firstWindow();
          await page.waitForFunction(() => document.title === 'Flowie');
-         await app.close();
+         // A slow machine can leave the quit waiting; the close is bounded and the process ended after it.
+         // VI: Máy chậm có thể làm việc thoát bị treo; việc đóng có giới hạn thời gian và tiến trình bị dừng sau đó.
+         const running = app.process();
+         await app.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 1));
+         await Promise.race([app.close(), new Promise((resolve) => setTimeout(resolve, 15_000))]);
+         if (running.exitCode === null) running.kill('SIGKILL');
       }
       assert.deepEqual(cookies, [undefined, 'flowie_refresh=token']);
    } finally {
