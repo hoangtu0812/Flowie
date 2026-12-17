@@ -4,7 +4,7 @@ import { mobileBots } from '../dist/mobile/bot-summary.js';
 import { isBotImage, PROTOCOL_VERSION } from '../dist/mobile/protocol.js';
 
 const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
-const bot = { id: 'demo', folder: 'inventory', name: 'Mochi', home: '/private/example', suggestions: [], waiting: 1 };
+const bot = { id: 'demo', folder: 'inventory', name: 'Mochi', home: '/private/example', suggestions: [], chats: [], waiting: 1 };
 
 test('mobile v1 projects only public picture data and works with absent pictures', () => {
    assert.equal(PROTOCOL_VERSION, 1);
@@ -55,4 +55,21 @@ test('a bot tells its mood: waiting first, then the running turn, then how its H
    // Another chat of the bot runs while its Home Chat has ended. VI: Chat khác của bot đang chạy khi Home Chat đã xong.
    assert.equal(told({ working: 1 }, 'done'), 'working');
    for (const mood of ['done', 'failed', 'idle']) assert.equal(told({}, mood), mood);
+});
+
+test("a bot lists its open chats and their running workers, as Desktop's sidebar does", () => {
+   const chats = [
+      { chatId: 'home', title: 'Home', kind: 'home', createdAt: 1 },
+      { chatId: 'talk', title: 'Fix login', kind: 'chat', createdAt: 2 },
+      { chatId: 'old', title: 'Old', kind: 'chat', createdAt: 3, ended: true },
+      { chatId: 'look', title: 'Look', kind: 'look', createdAt: 4 },
+   ];
+   const worker = { id: 'w1', name: 'api', agent: 'codex', worktreeId: 'repo::/x', chatId: 'wchat', coordinator: 'chat:home', status: 'running', startedAt: 5 };
+   const workers = [worker, { ...worker, id: 'w2', status: 'ended' }, { ...worker, id: 'w3', chatId: 'w3chat', coordinator: 'chat:talk', status: 'settled', doneAt: 9 }];
+   const [summary] = mobileBots([{ ...bot, homeChatId: 'home', agent: 'claude', chats }], [], () => 'working', workers);
+   assert.deepEqual(summary.sessions, [
+      { chatId: 'wchat', worktreeId: 'repo::/x', title: 'api', agent: 'codex', state: 'working', at: 5, worker: true },
+      { chatId: 'talk', worktreeId: 'bot::inventory', title: 'Fix login', agent: 'claude', state: 'working', at: 2 },
+      { chatId: 'w3chat', worktreeId: 'repo::/x', title: 'api', agent: 'codex', state: 'done', at: 9, worker: true },
+   ]);
 });

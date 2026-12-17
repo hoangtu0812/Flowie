@@ -640,7 +640,7 @@ export function runDaemon(home: string) {
       host: hostname(),
       worktrees: overview(),
       needs: needs(),
-      bots: mobileBots(bots.list(), heldPictures, moodOf),
+      bots: mobileBots(bots.list(), heldPictures, moodOf, orchestration.workers()),
       sessions: ptys.list().filter(({ alive }) => alive).length + chats.working(),
    });
 

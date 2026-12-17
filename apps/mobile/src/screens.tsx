@@ -7,7 +7,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Alert, FlatList, Pressable, RefreshControl, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { expo } from '../app.json';
-import { BotPicture, botMood, MOODS } from './bot-picture';
+import { BotPicture, botMood, MOODS, type Mood } from './bot-picture';
 import { Chat } from './chat';
 import { CLOSED, needKey, type BotSummary, type NeedItem, type ResultItem, type OverviewTab, type OverviewWorktree } from './protocol';
 import {
@@ -680,37 +680,62 @@ function BotRow({ hostId, bot, first }: { hostId: string; bot: BotSummary; first
    // VI: Những gì chờ người dùng: câu hỏi trong danh sách của bot và thẻ xin quyền trong các chat của nó.
    const requests = bot.needsYou + (bot.waiting ?? 0);
    return (
-      <Pressable
-         android_ripple={{ color: colors.border }}
-         accessibilityRole="button"
-         onPress={() => navigate({ name: 'bot', hostId, botId: bot.id })}
-         style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 12,
-            padding: 12,
-            borderTopWidth: first ? 0 : 1,
-            borderColor: colors.border,
-         }}
-      >
-         <BotPicture bot={bot} />
-         <View style={{ flex: 1, gap: 4 }}>
-            <Text style={{ color: colors.text, fontWeight: '600', fontSize: 15 }}>{bot.name}</Text>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-               <Dot color={MOODS[mood][1]} />
-               <Text style={{ flex: 1, color: mood === 'waiting' ? colors.attention : colors.muted, fontSize: 13 }}>
-                  {mood === 'waiting' ? 'Waiting' : MOODS[mood][0]} · {requests} {requests === 1 ? 'request' : 'requests'} ·{' '}
-                  {ago(bot.lastActivityAt)}
-               </Text>
+      <>
+         <Pressable
+            android_ripple={{ color: colors.border }}
+            accessibilityRole="button"
+            onPress={() => navigate({ name: 'bot', hostId, botId: bot.id })}
+            style={{
+               flexDirection: 'row',
+               alignItems: 'center',
+               gap: 12,
+               padding: 12,
+               borderTopWidth: first ? 0 : 1,
+               borderColor: colors.border,
+            }}
+         >
+            <BotPicture bot={bot} />
+            <View style={{ flex: 1, gap: 4 }}>
+               <Text style={{ color: colors.text, fontWeight: '600', fontSize: 15 }}>{bot.name}</Text>
+               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Dot color={MOODS[mood][1]} />
+                  <Text style={{ flex: 1, color: mood === 'waiting' ? colors.attention : colors.muted, fontSize: 13 }}>
+                     {mood === 'waiting' ? 'Waiting' : MOODS[mood][0]} · {requests} {requests === 1 ? 'request' : 'requests'} ·{' '}
+                     {ago(bot.lastActivityAt)}
+                  </Text>
+               </View>
+               {!!bot.lastText && (
+                  <Text numberOfLines={2} style={{ color: colors.muted, fontSize: 12 }}>
+                     {bot.lastText}
+                  </Text>
+               )}
             </View>
-            {!!bot.lastText && (
-               <Text numberOfLines={2} style={{ color: colors.muted, fontSize: 12 }}>
-                  {bot.lastText}
-               </Text>
-            )}
-         </View>
-         <Icon name="ChevronRight" color={colors.muted} />
-      </Pressable>
+            <Icon name="ChevronRight" color={colors.muted} />
+         </Pressable>
+         {/* The bot's chats and the workers they started, as Desktop's sidebar lists them; each opens its chat.
+             VI: Các chat của bot và worker chúng mở, như sidebar Desktop liệt kê; bấm mở đúng chat đó. */}
+         {(bot.sessions ?? []).map((session) => {
+            const state = session.state in MOODS ? (session.state as Mood) : 'idle';
+            return (
+               <Pressable
+                  key={session.chatId}
+                  android_ripple={{ color: colors.border }}
+                  accessibilityRole="button"
+                  onPress={() => navigate({ name: 'session', hostId, worktreeId: session.worktreeId, tabId: session.chatId })}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingRight: 12, paddingLeft: session.worker ? 80 : 64 }}
+               >
+                  <Dot color={MOODS[state][1]} />
+                  <AgentIcon agent={session.agent} />
+                  <Text numberOfLines={1} style={{ flex: 1, color: colors.text, fontSize: 13 }}>
+                     {session.title || 'Chat'}
+                  </Text>
+                  <Text style={{ color: state === 'waiting' ? colors.attention : colors.muted, fontSize: 12 }}>
+                     {MOODS[state][0]} · {ago(session.at)}
+                  </Text>
+               </Pressable>
+            );
+         })}
+      </>
    );
 }
 

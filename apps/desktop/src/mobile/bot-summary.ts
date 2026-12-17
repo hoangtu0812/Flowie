@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { botMood, type BotMood } from '../ai-ui/bot-mood';
+import { workersUnder } from '../ai-ui/bot-workers';
 import type { BotView } from '../ai/bot-types';
+import type { Worker } from '../ai/orchestration';
 import { isBotImage, type BotSummary } from './protocol';
 
 // Project only public fields. The folder is the stable bot slug used in chat ids, never the home path.
@@ -15,7 +17,16 @@ import { isBotImage, type BotSummary } from './protocol';
 // Home Chat tells whether it is done or failed.
 // VI: `moodOf` đọc trạng thái của một chat. Bot đang chờ hay đang làm ở bất kỳ chat nào thì hiện điều đó trước; nếu không,
 // VI: Home Chat cho biết nó đã xong hay gặp lỗi.
-export function mobileBots(bots: BotView[], held?: unknown, moodOf: (chatId: string) => BotMood = () => 'idle'): BotSummary[] {
+// `sessions` are the rows Desktop's sidebar lists under the bot: its open chats (at most four, as there) and the
+// workers each one started (`workersUnder`). The Home Chat is the bot's own row, so only its workers are listed.
+// VI: `sessions` là các dòng sidebar Desktop liệt kê dưới bot: các chat đang mở của nó (tối đa bốn, như ở đó) và các
+// VI: worker mỗi chat đã mở (`workersUnder`). Home Chat là chính dòng của bot, nên chỉ liệt kê worker của nó.
+export function mobileBots(
+   bots: BotView[],
+   held?: unknown,
+   moodOf: (chatId: string) => BotMood = () => 'idle',
+   workers: Worker[] = []
+): BotSummary[] {
    let remaining = 1024 * 1024;
    return bots.map((bot) => {
       const { id, name, folder, agent, homeChatId, needsYou, working, waiting, lastText, lastActivityAt, picture, pictureUrl } = bot;
@@ -35,6 +46,23 @@ export function mobileBots(bots: BotView[], held?: unknown, moodOf: (chatId: str
          lastActivityAt,
          picture: { mascot: picture?.mascot ?? 0, color: picture?.color ?? '#cfe3f7' },
          suggestions: bot.suggestions.map(({ id, title, why }) => ({ id, title, why })),
+         sessions: bot.chats
+            .filter(({ ended, kind }) => !ended && (kind === 'home' || kind === 'chat'))
+            .slice(0, 4)
+            .flatMap((chat) => [
+               ...(chat.kind === 'home'
+                  ? []
+                  : [{ chatId: chat.chatId, worktreeId: `bot::${folder}`, title: chat.title, agent, state: moodOf(chat.chatId), at: chat.createdAt }]),
+               ...workersUnder(workers, chat.chatId).map((worker) => ({
+                  chatId: worker.chatId,
+                  worktreeId: worker.worktreeId,
+                  title: worker.name,
+                  agent: worker.agent,
+                  state: worker.status === 'settled' ? 'done' : moodOf(worker.chatId),
+                  at: worker.doneAt ?? worker.startedAt,
+                  worker: true,
+               })),
+            ]),
       };
       if (Array.isArray(held) && isBotImage(pictureUrl)) {
          summary.pictureId = createHash('sha256').update(pictureUrl).digest('base64url').slice(0, 16);
