@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
+import { stopDaemon } from './stop-daemon.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 
@@ -47,6 +48,7 @@ test('a signed-in session survives quitting the app', async () => {
       }
       assert.deepEqual(cookies, [undefined, 'flowie_refresh=token']);
    } finally {
+      stopDaemon(profile);
       server.close();
       await rm(profile, { recursive: true, force: true });
    }
