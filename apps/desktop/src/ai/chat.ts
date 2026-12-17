@@ -302,7 +302,7 @@ export class Chats {
    // message resumes it; what was said comes along when it is known. An existing chat is never written over.
    // VI: "Continue in chat": phiên đã chạy trong terminal trở thành phiên của chat này, coi như đã bắt đầu, nên tin
    // VI: nhắn đầu tiên resume nó; những gì đã nói được mang theo khi biết. Chat đã có thì không bao giờ bị ghi đè.
-   adopt(chatId: string, worktreeId: string, agent: ChatAgent, sessionId: string, records: ChatRecord[]) {
+   adopt(chatId: string, worktreeId: string, agent: ChatAgent, sessionId: string | undefined, records: ChatRecord[], note = 'Continued from the terminal.') {
       const file = this.file(chatId);
       if (this.all.has(chatId) || existsSync(file)) {
          throw new Problem('Cuộc chat này đã có.', 'This chat already exists.');
@@ -314,12 +314,12 @@ export class Chats {
          model: 'default',
          permissionMode: 'default',
          effort: DEFAULT_EFFORT[agent],
+         // Without a session the conversation so far goes to the agent with the first message (a hand-off).
+         // VI: Không có phiên thì cuộc trò chuyện tới giờ được gửi cho agent cùng tin nhắn đầu tiên (hand-off).
          sessionId,
-         started: true,
-         records: [
-            ...records,
-            { kind: 'notice', id: randomUUID(), text: 'Continued from the terminal.', tone: 'info' },
-         ],
+         started: !!sessionId,
+         carry: !sessionId,
+         records: [...records, { kind: 'notice', id: randomUUID(), text: note, tone: 'info' }],
       };
       writeWhole(file, JSON.stringify(saved));
       return this.open(chatId, worktreeId, agent);
@@ -646,7 +646,16 @@ export class Chats {
       this.save(chat);
    }
 
+   // A step's clock: when it starts and when it is done, whatever the engine.
+   // VI: Đồng hồ của một bước: khi bắt đầu và khi xong, bất kể engine nào.
+   private stamp(record: ChatRecord) {
+      if (record.kind !== 'tool' && record.kind !== 'thinking') return;
+      record.startedAt ??= Date.now();
+      if (record.done) record.endedAt ??= Date.now();
+   }
+
    private add(chat: Chat, record: ChatRecord) {
+      this.stamp(record);
       chat.records.push(record);
       if (chat.records.length > MOST_RECORDS) {
          chat.records.splice(0, chat.records.length - MOST_RECORDS);
@@ -676,6 +685,7 @@ export class Chats {
    // Streaming text changes many times a second; the pane is told at most every 50 ms per record.
    // VI: Chữ đang chạy đổi nhiều lần mỗi giây; pane chỉ được báo tối đa 50 ms một lần cho mỗi bản ghi.
    private changed(chat: Chat, record: ChatRecord) {
+      this.stamp(record);
       const key = `${chat.state.chatId}:${record.id}`;
       if (!this.sendTimers.has(key)) {
          this.sendTimers.set(

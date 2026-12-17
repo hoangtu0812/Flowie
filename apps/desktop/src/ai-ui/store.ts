@@ -32,7 +32,7 @@ export const AGENT_NAMES: Record<AgentId, string> = {
    antigravity: 'Antigravity',
 };
 
-type View = 'workspace' | 'settings' | 'activity' | 'bot' | 'automations';
+type View = 'workspace' | 'settings' | 'activity' | 'bot' | 'automations' | 'mobile';
 
 type State = WorkspaceSession & {
    loaded: boolean;
@@ -42,6 +42,9 @@ type State = WorkspaceSession & {
    usage: ProviderUsage[];
    agentStatus: Record<string, AgentStatus>;
    view: View;
+   // What the sidebar column shows: the workspaces, or Activity as Orca opens it there.
+   // VI: Cột sidebar hiện gì: các workspace, hoặc Activity như Orca mở ở đó.
+   leftPanel: 'workspaces' | 'activity';
    lang: 'vi' | 'en';
    dark: boolean;
    sidebarOpen: boolean;
@@ -52,6 +55,7 @@ type State = WorkspaceSession & {
    problem?: Failure;
    // How the sidebar lists worktrees, kept on this computer. VI: Cách sidebar liệt kê worktree, lưu trên máy này.
    listing: { sort: 'default' | 'recent' | 'name'; hideMain: boolean };
+   chatView: ChatLook;
    host?: string;
    // The bot shown, its open chat, the New bot dialog, and messages waiting in a chat's box.
    // VI: Bot đang hiện, chat đang mở của nó, hộp thoại Bot mới, và tin nhắn chờ sẵn trong ô nhập của chat.
@@ -62,6 +66,36 @@ type State = WorkspaceSession & {
    // What the pane last read about each worktree's pull request. VI: Những gì pane đọc gần nhất về pull request của mỗi worktree.
    pullRequests: Record<string, PullRequestView>;
 };
+
+// The chat's text size and width, after Orca's chat display settings; kept on this computer.
+// VI: Cỡ chữ và độ rộng của chat, theo cài đặt hiển thị chat của Orca; lưu trên máy này.
+export type ChatLook = { size: number; width: 'comfortable' | 'wide' | 'full' };
+export const CHAT_SIZE = { least: 11, most: 18, normal: 14 };
+export const CHAT_WIDTHS: Record<ChatLook['width'], string> = { comfortable: '720px', wide: '960px', full: '100%' };
+const CHAT_VIEW_KEY = 'flowie.chat.view';
+function readChatView(): ChatLook {
+   try {
+      const saved = JSON.parse(localStorage.getItem(CHAT_VIEW_KEY) ?? '{}') as Partial<ChatLook>;
+      const size = Number(saved.size);
+      return {
+         size: size >= CHAT_SIZE.least && size <= CHAT_SIZE.most ? size : CHAT_SIZE.normal,
+         width: saved.width === 'wide' || saved.width === 'full' ? saved.width : 'comfortable',
+      };
+   } catch {
+      return { size: CHAT_SIZE.normal, width: 'comfortable' };
+   }
+}
+export function setChatView(change: Partial<ChatLook>) {
+   const before = useApp.getState().chatView;
+   const size = Math.min(CHAT_SIZE.most, Math.max(CHAT_SIZE.least, change.size ?? before.size));
+   const chatView = { ...before, ...change, size };
+   useApp.setState({ chatView });
+   try {
+      localStorage.setItem(CHAT_VIEW_KEY, JSON.stringify(chatView));
+   } catch {
+      // A private window keeps it for this run only. VI: Cửa sổ riêng tư chỉ giữ trong lần chạy này.
+   }
+}
 
 const LISTING_KEY = 'flowie.sidebar.listing';
 function readListing(): State['listing'] {
@@ -99,9 +133,11 @@ export const useApp = create<State>(() => ({
    agentStatus: {},
    usage: [],
    view: 'workspace',
+   leftPanel: 'workspaces',
    drafts: {},
    pullRequests: {},
    listing: readListing(),
+   chatView: readChatView(),
    lang: 'vi',
    dark: matchMedia('(prefers-color-scheme: dark)').matches,
    sidebarOpen: true,
@@ -562,7 +598,9 @@ export function openContentTab(
 
 // Open chats as the main process reports them: their state and their records in order.
 // VI: Các chat đang mở theo báo cáo của tiến trình chính: trạng thái và bản ghi theo thứ tự.
-export type ChatView = { state: ChatState; records: ChatRecord[] };
+// `partial`: known only from the daemon's events since this window started, not opened yet.
+// VI: `partial`: chỉ biết qua sự kiện của daemon từ khi cửa sổ này mở, chưa được mở.
+export type ChatView = { state: ChatState; records: ChatRecord[]; partial?: boolean };
 export const useChats = create<Record<string, ChatView>>(() => ({}));
 
 export async function openChat(chatId: string, worktreeId: string, agent?: AgentId) {
@@ -601,8 +639,10 @@ export function renameTab(tab: Tab, label: string) {
 
 // A record replaces the one with its id, or comes last. VI: Bản ghi thay bản cùng id, hoặc thêm vào cuối.
 export function listenToChats() {
+   // A chat not opened here is still followed from what the daemon says, with the records from then on.
+   // VI: Chat chưa mở ở đây vẫn được theo dõi từ những gì daemon báo, với các bản ghi từ lúc đó trở đi.
    api.chat.onState((chatId, state) =>
-      useChats.setState((chats) => (chats[chatId] ? { [chatId]: { ...chats[chatId], state } } : {}))
+      useChats.setState((chats) => ({ [chatId]: chats[chatId] ? { ...chats[chatId], state } : { records: [], state, partial: true } }))
    );
    api.chat.onRecord((chatId, record) =>
       useChats.setState((chats) => {
@@ -663,4 +703,9 @@ export async function continueInChat(tab: Tab) {
    const { agent } = await api.pty.adopt(ptyId, chatId);
    newChatTab(tab.worktreeId, { agent, chatId, groupId: tab.groupId, label: tab.customLabel || undefined });
    closeTab(tab);
+}
+
+// Activity opens in the sidebar column, as in Orca. VI: Activity mở ở cột sidebar, như Orca.
+export function openActivity() {
+   set({ leftPanel: 'activity', sidebarOpen: true });
 }

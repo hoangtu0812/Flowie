@@ -196,6 +196,8 @@ test('a Claude coordinator starts a Claude and a Codex worker through the flowie
    );
    await coordinator().locator('[data-orchestration=started]', { hasText: 'api-part' }).waitFor();
    await coordinator().locator('[data-orchestration=started]', { hasText: 'sql-part' }).waitFor();
+   // Each worker card says how that worker is doing, live. VI: Mỗi thẻ worker cho biết worker đó đang làm tới đâu, trực tiếp.
+   await until('worker states', async () => (await coordinator().locator('[data-worker-now]').count()) === 2);
    // The same request id again started nothing. VI: Cùng request id gửi lại không mở thêm gì.
    const { workers } = await saved();
    assert.deepEqual(workers.map(({ name, agent }) => [name, agent]).sort(), [

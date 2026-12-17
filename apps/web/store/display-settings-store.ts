@@ -114,7 +114,11 @@ export const useDisplaySettingsStore = create<DisplaySettingsState>()(
                subGrouping: state.subGrouping === grouping ? 'none' : state.subGrouping,
             })),
          setSubGrouping: (subGrouping) => set({ subGrouping }),
-         setOrdering: (ordering) => set({ ordering }),
+         // Choosing an ordering clears the column-header sorts, which would otherwise take
+         // precedence and leave the chosen ordering with no effect.
+         // VI: Chọn ordering thì xoá sort theo tiêu đề cột, vì sort cột được ưu tiên và sẽ làm
+         // VI: ordering vừa chọn không có tác dụng.
+         setOrdering: (ordering) => set({ ordering, columnSorts: [] }),
          setOrderCompletedByRecency: (orderCompletedByRecency) => set({ orderCompletedByRecency }),
          setCompletedIssues: (completedIssues) => set({ completedIssues }),
          setShowSubIssues: (showSubIssues) => set({ showSubIssues }),

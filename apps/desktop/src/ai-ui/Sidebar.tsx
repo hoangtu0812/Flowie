@@ -5,11 +5,6 @@
 // VI: worktree. Thẻ hiện trạng thái, tên và "primary", nhánh, và mỗi agent một dòng (trạng thái, logo, việc
 // VI: đang làm, thời gian), worktree con nằm dưới worktree cha.
 import {
-   ArrowLeft,
-   Bell,
-   CalendarClock,
-   Smartphone,
-   Crosshair,
    Ellipsis,
    FolderGit2,
    FolderOpen,
@@ -17,21 +12,22 @@ import {
    GitFork,
    Globe,
    Monitor,
-   PanelLeft,
    Plus,
    Search,
-   Settings,
    Trash2,
    CircleHelp,
+   House,
+   MessageSquare,
    SlidersHorizontal,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { AgentStatus, Repo, Worktree } from '../ai/types';
+import type { AgentStatus, Repo, Tab, Worktree } from '../ai/types';
 import { api } from './api';
 import { needsYou, useInbox } from './inbox';
 import { refresh, selectWorktree, setListing, showProblem, useApp, useSay } from './store';
 import { cleanTitle } from './TerminalPane';
 import { BotTile } from './BotPage';
+import { took } from './chat/activity';
 import { NewBotMenu } from './NewBot';
 import { CheckGlyph, checksSummary } from './RightPanels';
 import { showBot, useBots } from './bot-store';
@@ -46,6 +42,7 @@ import {
    Popover,
    shortTimeAgo,
    StatusGlyph,
+   useTicking,
 } from './ui';
 
 const URGENCY = ['blocked', 'waiting', 'working', 'failed', 'done', 'idle'] as const;
@@ -53,13 +50,6 @@ const URGENCY = ['blocked', 'waiting', 'working', 'failed', 'done', 'idle'] as c
 export function Sidebar() {
    const say = useSay();
    const listings = useApp((state) => state.listings);
-   const statuses = useApp((state) => state.agentStatus);
-   const view = useApp((state) => state.view);
-   const unread = useInbox((state) => state.results.filter(({ read }) => !read).length);
-   // The count Orca puts on Activity: what waits on you plus results not yet seen.
-   // VI: Số Orca đặt trên Activity: việc đang chờ bạn cộng kết quả chưa xem.
-   const botNeeds = useBots((state) => state.bots.reduce((sum, bot) => sum + bot.needsYou, 0));
-   const needs = Object.values(statuses).filter(needsYou).length + unread + botNeeds;
    const host = useApp((state) => state.host);
    useEffect(() => {
       if (!host) void api.app.host().then((name) => useApp.setState({ host: name }), () => {});
@@ -72,57 +62,11 @@ export function Sidebar() {
       }
    };
    return (
-      <aside className="flex w-[280px] shrink-0 flex-col bg-shell-frame">
-         <div className="flex h-9 shrink-0 items-center gap-1 pr-2 pl-3">
-            <button
-               type="button"
-               className="font-bold"
-               onClick={() => selectWorktree(null)}
-               title={say({ vi: 'Màn chào', en: 'Home' })}
-            >
-               Flowie
-            </button>
-            <IconButton
-               label={say({ vi: 'Ẩn sidebar (Ctrl+B)', en: 'Toggle sidebar (Ctrl+B)' })}
-               onClick={() => useApp.setState({ sidebarOpen: false })}
-            >
-               <PanelLeft />
-            </IconButton>
-            <span className="flex-1" />
-            <IconButton
-               label={say({
-                  vi: 'Về Flowie (phiên vẫn chạy)',
-                  en: 'Back to Flowie (sessions keep running)',
-               })}
-               onClick={() => api.app.close()}
-            >
-               <ArrowLeft />
-            </IconButton>
-         </div>
+      <aside className="flex w-[268px] shrink-0 flex-col bg-shell-frame pt-1.5">
          <nav className="flex flex-col gap-0.5 px-2 pt-1">
             <NavRow icon={<Search />} muted>
                <span className="flex-1">{say({ vi: 'Tìm', en: 'Search' })}</span>
                <kbd className="font-mono text-2xs">Ctrl K</kbd>
-            </NavRow>
-            <NavRow
-               icon={<Bell />}
-               active={view === 'activity'}
-               onClick={() => useApp.setState({ view: 'activity' })}
-            >
-               <span className="flex-1">Activity</span>
-               {!!needs && (
-                  <span className="rounded-full bg-agent-question/25 px-1.5 text-2xs">{needs}</span>
-               )}
-            </NavRow>
-            <NavRow icon={<Smartphone />} onClick={() => useApp.setState({ mobileOpen: true })}>
-               <span className="flex-1">Mobile</span>
-            </NavRow>
-            <NavRow
-               icon={<CalendarClock />}
-               active={view === 'automations'}
-               onClick={() => useApp.setState({ view: 'automations' })}
-            >
-               <span className="flex-1">Automations</span>
             </NavRow>
          </nav>
          <Bots />
@@ -167,23 +111,6 @@ export function Sidebar() {
                </button>
             )}
          </div>
-         <div className="flex shrink-0 items-center border-t border-border px-2 py-1.5">
-            <IconButton label="Settings" onClick={() => useApp.setState({ view: 'settings' })}>
-               <Settings />
-            </IconButton>
-            <Help />
-            <span className="flex-1" />
-            <IconButton
-               label={say({ vi: 'Tới worktree đang mở', en: 'Reveal current' })}
-               onClick={() =>
-                  document
-                     .querySelector('[data-current=true]')
-                     ?.scrollIntoView({ block: 'nearest' })
-               }
-            >
-               <Crosshair />
-            </IconButton>
-         </div>
       </aside>
    );
 }
@@ -196,10 +123,31 @@ function Bots() {
    const view = useApp((state) => state.view);
    const shown = useApp((state) => state.botId);
    const [menu, setMenu] = useState(false);
+   // Bots found by name, as Orca's search beside "+". VI: Tìm bot theo tên, như ô tìm cạnh "+" của Orca.
+   const [query, setQuery] = useState<string>();
+   const listed = query ? bots.filter(({ name }) => name.toLowerCase().includes(query.toLowerCase())) : bots;
    return (
       <div className="px-2" data-bots>
          <div className="mt-2.5 flex h-7 items-center pl-2.5 text-xs text-muted-foreground">
-            <span className="flex-1">Bots</span>
+            {query === undefined ? (
+               <span className="flex-1">Bots</span>
+            ) : (
+               <input
+                  autoFocus
+                  value={query}
+                  aria-label={say({ vi: 'Tìm bot', en: 'Search bots' })}
+                  placeholder={say({ vi: 'Tìm bot…', en: 'Search bots…' })}
+                  onChange={(event) => setQuery(event.target.value)}
+                  onKeyDown={(event) => event.key === 'Escape' && setQuery(undefined)}
+                  className="mr-1 h-6 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none"
+               />
+            )}
+            <IconButton
+               label={say({ vi: 'Tìm bot', en: 'Search bots' })}
+               onClick={() => setQuery(query === undefined ? '' : undefined)}
+            >
+               <Search />
+            </IconButton>
             <span className="relative">
                <IconButton label={say({ vi: 'Bot hoặc nhóm mới', en: 'New bot or group' })} onClick={() => setMenu(true)}>
                   <Plus />
@@ -209,7 +157,7 @@ function Bots() {
                </Popover>
             </span>
          </div>
-         {bots.map((bot) => {
+         {listed.map((bot) => {
             const line = [
                bot.needsYou ? `${bot.needsYou} needs you` : '',
                bot.working ? `${bot.working} working` : '',
@@ -217,8 +165,8 @@ function Bots() {
                .filter(Boolean)
                .join(' · ');
             return (
+               <div key={bot.id}>
                <button
-                  key={bot.id}
                   type="button"
                   data-bot-row={bot.name}
                   onClick={() => showBot(bot.id)}
@@ -238,6 +186,25 @@ function Bots() {
                      </span>
                   </span>
                </button>
+               {bot.chats
+                  .filter(({ ended, kind }) => !ended && (kind === 'home' || kind === 'chat'))
+                  .slice(0, 4)
+                  .map((chat) => (
+                     <button
+                        key={chat.chatId}
+                        type="button"
+                        data-bot-chat={chat.chatId}
+                        onClick={() => showBot(bot.id, chat.chatId)}
+                        className="flex w-full items-center gap-2 rounded-md py-1 pr-2.5 pl-7 text-left text-[12.5px] hover:bg-foreground/6"
+                     >
+                        {chat.kind === 'home' ? <House className="size-3.5 shrink-0" /> : <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />}
+                        <span className={cn('min-w-0 flex-1 truncate', chat.kind === 'home' && 'font-medium')}>
+                           {chat.kind === 'home' ? 'Home Chat' : chat.title}
+                        </span>
+                        {chat.kind === 'home' && <span className="text-2xs text-muted-foreground">{shortTimeAgo(bot.lastActivityAt)}</span>}
+                     </button>
+                  ))}
+               </div>
             );
          })}
       </div>
@@ -278,7 +245,7 @@ function ListingOptions() {
 }
 
 // Help beside Settings, as in prototype v3: the keyboard shortcuts. VI: Help cạnh Settings, như prototype v3: các phím tắt.
-function Help() {
+export function Help() {
    const say = useSay();
    const [open, setOpen] = useState(false);
    const keys: [string, { vi: string; en: string }][] = [
@@ -293,10 +260,10 @@ function Help() {
    ];
    return (
       <span className="relative">
-         <IconButton label="Help" onClick={() => setOpen(!open)}>
+         <IconButton label="Help" className="size-8" onClick={() => setOpen(!open)}>
             <CircleHelp />
          </IconButton>
-         <Popover open={open} onClose={() => setOpen(false)} className="bottom-8 left-0 w-72">
+         <Popover open={open} onClose={() => setOpen(false)} className="bottom-0 left-9 w-72">
             <MenuLabel>{say({ vi: 'Phím tắt', en: 'Keyboard shortcuts' })}</MenuLabel>
             {keys.map(([key, label]) => (
                <div key={key} className="flex items-center gap-2 px-2 py-1 text-[13px]">
@@ -631,19 +598,7 @@ function Card({ worktree, kids }: { worktree: Worktree; kids: Worktree[] }) {
                </div>
             )}
             {rows.map(({ tab, status }) => (
-               <div
-                  key={tab.id}
-                  className="flex items-center gap-1.5 py-0.5 pl-5 text-xs text-foreground/85"
-               >
-                  <StatusGlyph state={status?.state ?? 'idle'} />
-                  <AgentLogo agent={tab.launchAgent} />
-                  <span className="min-w-0 flex-1 truncate">
-                     {(status && cleanTitle(status.title)) || tab.label}
-                  </span>
-                  <span className="w-7 shrink-0 text-right text-2xs text-muted-foreground">
-                     {shortTimeAgo(status?.stateStartedAt ?? tab.createdAt)}
-                  </span>
-               </div>
+               <AgentRow key={tab.id} tab={tab} status={status} />
             ))}
          </div>
          {open && !!kids.length && <Kids kids={kids} />}
@@ -749,5 +704,34 @@ function ChooseParent({ worktree, onClose }: { worktree: Worktree; onClose: () =
             </Button>
          </div>
       </Dialog>
+   );
+}
+
+
+// One agent on a worktree card, after Orca's: its chat's name, how long it has worked (or when it last
+// did), and while it works, the step running now and for how long.
+// VI: Một agent trên thẻ worktree, theo Orca: tên chat của nó, đã làm bao lâu (hoặc lần cuối làm lúc nào), và khi đang làm thì
+// VI: bước đang chạy cùng thời gian của bước đó.
+function AgentRow({ tab, status }: { tab: Tab; status?: AgentStatus }) {
+   const working = status?.state === 'working';
+   useTicking(working);
+   const now = Date.now();
+   return (
+      <div className="flex flex-col py-0.5 pl-5 text-xs" data-agent-row={tab.id}>
+         <div className="flex items-center gap-1.5 text-foreground/85">
+            <StatusGlyph state={status?.state ?? 'idle'} />
+            <AgentLogo agent={status?.agent ?? tab.launchAgent} />
+            <span className="min-w-0 flex-1 truncate">{tab.customLabel || (status && cleanTitle(status.title)) || tab.label}</span>
+            <span className={cn('shrink-0 text-right text-2xs tabular-nums', working ? 'text-agent-working' : 'text-muted-foreground')} data-agent-time>
+               {working && status ? took(now - status.stateStartedAt) : shortTimeAgo(status?.stateStartedAt ?? tab.createdAt)}
+            </span>
+         </div>
+         {working && status?.detail && (
+            <div className="flex min-w-0 items-center gap-1 pl-[18px] text-2xs text-muted-foreground" data-agent-doing>
+               <span className="min-w-0 truncate font-mono">{status.detail}</span>
+               {!!status.since && <span className="shrink-0 tabular-nums">· {took(now - status.since)}</span>}
+            </div>
+         )}
+      </div>
    );
 }

@@ -23,10 +23,11 @@ import { _electron } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { connect as pipeConnect } from 'node:net';
 import { stopDaemon } from './stop-daemon.mjs';
+import { freePort } from './free-port.mjs';
 import { appKeyOf } from './app-key.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
-const PORT = 20000 + Math.floor(Math.random() * 30000);
+let PORT;
 const FAKE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
 const server = createServer((_request, response) => {
    response.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -89,6 +90,7 @@ async function send(text) {
 }
 
 before(async () => {
+   PORT = await freePort();
    server.listen(0, '127.0.0.1');
    await once(server, 'listening');
    FLOWIE = `http://127.0.0.1:${server.address().port}/flowie`;
@@ -268,6 +270,8 @@ test('an automation the bot made runs from the Automations page and on its sched
 });
 
 test('Look around suggests while every command that writes is refused; Start fills the Home Chat box', async () => {
+   // Back from the Activity panel to the bots. VI: Từ panel Activity quay lại danh sách bot.
+   await pane.getByRole('button', { name: 'Workspaces', exact: true }).click();
    await pane.locator('[data-bot-row="Nunu"]').click();
    await homeColumn().locator('[data-automation="look"]').getByText(/Look now/).click();
    await homeColumn().locator('[data-suggestion="Review PR #12"]').waitFor();

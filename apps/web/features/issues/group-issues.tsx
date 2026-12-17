@@ -57,6 +57,16 @@ export function GroupIssues({ group, issues, subGroups, count }: GroupIssuesProp
    // VI: Nhóm ở chế độ List thu gọn từ dòng tiêu đề; state gắn với từng nhóm đang
    // hiển thị (key theo id nhóm ở component cha), mặc định mở và không được lưu lại.
    const [collapsed, setCollapsed] = useState(false);
+   // Sub-groups folded by the person, by sub-group id; each folds on its own, inside its group.
+   // VI: Các sub-group người dùng đã thu gọn, theo id; mỗi sub-group thu gọn riêng, bên trong group của nó.
+   const [foldedSubs, setFoldedSubs] = useState<ReadonlySet<string>>(new Set());
+   const toggleSub = (id: string) =>
+      setFoldedSubs((current) => {
+         const next = new Set(current);
+         if (next.has(id)) next.delete(id);
+         else next.add(id);
+         return next;
+      });
    const groupLabel = (
       <>
          {group.icon}
@@ -134,19 +144,32 @@ export function GroupIssues({ group, issues, subGroups, count }: GroupIssuesProp
                <div className="space-y-0">
                   {subGroups.map((sub) => (
                      <div key={sub.group.id}>
-                        <div className="flex items-center gap-2 pl-10 pr-6 h-8 bg-muted/30 text-xs">
+                        <button
+                           type="button"
+                           aria-expanded={!foldedSubs.has(sub.group.id)}
+                           aria-label={`${sub.group.name}, ${sub.issues.length} ${sub.issues.length === 1 ? 'issue' : 'issues'}`}
+                           onClick={() => toggleSub(sub.group.id)}
+                           className="flex w-full items-center gap-2 pl-6 pr-6 h-8 bg-muted/30 text-xs text-left hover:bg-muted/50"
+                        >
+                           <ChevronDown
+                              className={cn(
+                                 'size-3 text-muted-foreground transition-transform',
+                                 foldedSubs.has(sub.group.id) && '-rotate-90'
+                              )}
+                           />
                            {sub.group.icon}
                            <span className="font-medium">{sub.group.name}</span>
                            <span className="text-muted-foreground">{sub.issues.length}</span>
-                        </div>
-                        {sub.issues.map((issue) => (
-                           <IssueLine
-                              key={issue.id}
-                              issue={issue}
-                              layoutId={true}
-                              subProjectGroupId={subProjectGroupId}
-                           />
-                        ))}
+                        </button>
+                        {!foldedSubs.has(sub.group.id) &&
+                           sub.issues.map((issue) => (
+                              <IssueLine
+                                 key={issue.id}
+                                 issue={issue}
+                                 layoutId={true}
+                                 subProjectGroupId={subProjectGroupId}
+                              />
+                           ))}
                      </div>
                   ))}
                </div>

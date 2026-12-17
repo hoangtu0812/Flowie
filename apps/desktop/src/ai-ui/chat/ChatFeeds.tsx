@@ -1,0 +1,68 @@
+// Every chat tab's state, worked out in one place whether or not its pane is on screen, so a worker's
+// chat in another worktree still shows on its card, in "N running" and in Activity. Each report says
+// what the agent is doing now (the step running and since when), and names the chat by its request or,
+// for a worker, by the coordinator's task. A chat never opened here is followed from the daemon's events
+// (store.ts listenToChats) without being opened, so nothing starts in its folder.
+// VI: Trạng thái của mọi tab chat, tính ở một chỗ dù pane của nó có đang hiện hay không, để chat của worker ở worktree khác
+// VI: vẫn hiện trên thẻ của nó, trong "N running" và trong Activity. Mỗi báo cáo cho biết agent đang làm gì (bước đang
+// VI: chạy và từ lúc nào), và đặt tên chat theo yêu cầu, hoặc với worker thì theo task của coordinator. Chat chưa từng mở ở
+// VI: đây được theo dõi qua sự kiện của daemon (listenToChats trong store.ts) mà không mở nó, nên không gì chạy trong thư mục của nó.
+import { useEffect, useRef } from 'react';
+import { useShallow } from 'zustand/react/shallow';
+import type { ChatRecord, Tab } from '../../ai/types';
+import { setAgentStatus, useApp, useChats, worktreeById } from '../store';
+import { firstAsk, runningStep } from './activity';
+import { chatTitle, statusOf } from './ChatPane';
+import { describeTool, DOING } from './tools';
+
+export function ChatFeeds() {
+   const tabs = useApp(useShallow((state) => Object.values(state.tabsByWorktree).flat().filter((tab) => tab.chatId)));
+   return (
+      <>
+         {tabs.map((tab) => (
+            <Feed key={tab.id} tab={tab} />
+         ))}
+      </>
+   );
+}
+
+function Feed({ tab }: { tab: Tab }) {
+   const chatId = tab.chatId!;
+   const chat = useChats((chats) => chats[chatId]);
+   const last = useRef('');
+   useEffect(() => {
+      if (!chat) return;
+      const { state, records } = chat;
+      const root = worktreeById(tab.worktreeId)?.path;
+      const approval = [...records].reverse().find((record) => record.kind === 'approval' && record.state === 'pending') as
+         | Extract<ChatRecord, { kind: 'approval' }>
+         | undefined;
+      const end = [...records].reverse().find((record) => record.kind === 'turn') as Extract<ChatRecord, { kind: 'turn' }> | undefined;
+      const status = statusOf(state, records, approval, end, root);
+      const running = status.state === 'working' ? runningStep(records) : undefined;
+      const step = running && describeTool(running.name, running.input, root);
+      const detail = step ? `${DOING[step.verb] ?? step.verb} ${step.target}`.trim() : status.detail;
+      const since = running?.startedAt;
+      const asked = firstAsk(records);
+      const title = asked ? chatTitle(asked) : '';
+      // Working counts from the turn's start; otherwise from when the last turn ended.
+      // VI: Đang làm thì tính từ lúc lượt bắt đầu; không thì từ lúc lượt cuối kết thúc.
+      const startedAt = status.state === 'working' ? (state.turnStartedAt ?? Date.now()) : (end?.at ?? Date.now());
+      const key = JSON.stringify([status.state, detail, since, title, state.agent, startedAt]);
+      if (key === last.current) return;
+      last.current = key;
+      setAgentStatus({
+         paneKey: `${tab.id}:main`,
+         tabId: tab.id,
+         worktreeId: tab.worktreeId,
+         agent: state.agent,
+         state: status.state,
+         title,
+         detail,
+         since,
+         stateStartedAt: startedAt,
+         updatedAt: Date.now(),
+      });
+   }, [chat]);
+   return null;
+}

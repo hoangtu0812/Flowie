@@ -51,7 +51,7 @@ export function ApprovalCard({
    };
    const { toolName, input } = approval;
    const frame =
-      'mx-auto mb-3 flex w-[calc(100%-44px)] max-w-[720px] flex-col gap-2.5 rounded-xl border border-agent-question/50 bg-agent-question/6 px-3.5 py-3';
+      'mx-auto mb-3 flex w-[calc(100%-44px)] max-w-[var(--chat-width)] flex-col gap-2.5 rounded-xl border border-agent-question/50 bg-agent-question/6 px-3.5 py-3';
 
    if (toolName === 'ExitPlanMode') {
       return (
