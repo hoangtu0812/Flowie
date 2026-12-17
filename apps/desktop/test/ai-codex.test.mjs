@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -206,6 +206,41 @@ test('a file change shows its diff; Allow for this session writes it, Deny decli
    const log = await readFile(join(home, 'codex.log'), 'utf8');
    assert.match(log, /"approval":"file","decision":"acceptForSession"/);
    assert.match(log, /"approval":"file","decision":"decline"/);
+});
+
+// Codex's questions take a typed answer through Other (DTD-1762): sent whole even with a comma in it, and a
+// secret one is typed in a masked box and kept nowhere in the chat. Not run on the machine it was written on:
+// it needs Electron, so CI runs it.
+// VI: Câu hỏi của Codex nhận câu tự gõ qua Other (DTD-1762): gửi nguyên dù có dấu phẩy, câu bí mật gõ trong ô
+// VI: che chữ và chat không lưu ở đâu. Chưa chạy trên máy viết ra nó vì cần Electron; CI sẽ chạy.
+test('a Codex question takes a typed answer with a comma whole, and a secret one stays out of the chat', async () => {
+   await send('ask me the questions');
+   await pane.getByText('Which database?').waitFor();
+   const answerButton = pane.getByRole('button', { name: 'Answer', exact: true });
+   await pane.getByRole('button', { name: 'Other', exact: true }).click();
+   await pane.getByLabel('Which database?').fill('Postgres 16, with pgvector');
+   await pane.getByLabel('When should it ship?').fill('next week, maybe');
+   // The secret box hides what is typed, and nothing counts until it has an answer.
+   // VI: Ô bí mật che chữ đang gõ, và chưa có đáp án thì chưa tính.
+   assert.equal(await pane.getByLabel('Which token?').getAttribute('type'), 'password');
+   assert.equal(await answerButton.isDisabled(), true);
+   await pane.getByLabel('Which token?').fill('hunter2');
+   await answerButton.click();
+   await chat().getByText('Got 3 answers.').waitFor();
+   const { userInput } = JSON.parse(
+      (await readFile(join(home, 'codex.log'), 'utf8')).split('\n').find((line) => line.includes('"userInput"'))
+   );
+   assert.deepEqual(userInput, {
+      db: { answers: ['Postgres 16, with pgvector'] },
+      when: { answers: ['next week, maybe'] },
+      token: { answers: ['hunter2'] },
+   });
+   // The chat keeps the question but not the secret answer. VI: Chat giữ câu hỏi nhưng không giữ đáp án bí mật.
+   assert.equal(await chat().getByText('hunter2').count(), 0);
+   const kept = await readdir(join(profile, 'ai-chats'), { recursive: true, withFileTypes: true });
+   for (const file of kept.filter((one) => one.isFile())) {
+      assert.ok(!(await readFile(join(file.parentPath, file.name), 'utf8')).includes('hunter2'), file.name);
+   }
 });
 
 test('plan mode ends in a plan to approve; approving implements it outside plan mode', async () => {

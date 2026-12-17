@@ -287,6 +287,19 @@ async function turn(prompt) {
       const fence = '`'.repeat(3);
       const answer = await useTool('ExitPlanMode', { plan: `1. Move the file\n\n${fence}bash\nmv old.txt new.txt\n${fence}` });
       await say(answer.behavior === 'allow' ? 'Plan approved.' : 'Keeping to the plan.');
+   } else if (/^ask me the questions/.test(prompt)) {
+      // A board with a one-answer question, a many-answer one and one without options (DTD-1762): the
+      // answers the app sends come back in the log. VI: Bảng có câu một đáp án, câu nhiều đáp án và câu không có
+      // VI: lựa chọn (DTD-1762): đáp án app gửi được ghi lại trong log.
+      const options = (...labels) => labels.map((label) => ({ label, description: `${label} option` }));
+      const answer = await useTool('AskUserQuestion', {
+         questions: [
+            { question: 'Which database?', header: 'DB', multiSelect: false, options: options('Postgres', 'SQLite') },
+            { question: 'Which checks?', header: 'Checks', multiSelect: true, options: options('lint', 'tests') },
+            { question: 'When should it ship?', header: 'When', multiSelect: false, options: [] },
+         ],
+      });
+      await say(`Got ${Object.keys(answer.updatedInput?.answers ?? {}).length} answers.`);
    } else if (/^run the checks/.test(prompt)) {
       await ranCommand('npm run lint', 300);
       await ranCommand('npm test', 300, true);
