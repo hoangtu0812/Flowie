@@ -338,7 +338,14 @@ export function runDaemon(home: string) {
 
    // The methods a client may call, and nothing else. VI: Các method client được gọi, ngoài ra không gì khác.
    const methods: Record<string, (...args: any[]) => unknown> = {
-      'pty.spawn': (options) => ptys.spawn(options),
+      // A bot's terminal opens in the bot's home, whatever folder the caller names.
+      // VI: Terminal của bot mở trong thư mục nhà của bot, bất kể bên gọi nêu thư mục nào.
+      'pty.spawn': (options) => {
+         if (!String(options?.worktreeId).startsWith('bot::')) return ptys.spawn(options);
+         const botHome = bots.folderOf(options.worktreeId);
+         if (!botHome) throw new Problem('Bot này không còn nữa.', 'This bot is gone.');
+         return ptys.spawn({ ...options, cwd: botHome });
+      },
       'pty.write': (id, data) => ptys.write(id, data),
       'pty.resize': (id, cols, rows) => ptys.resize(id, cols, rows),
       'pty.read': (id, count) => ptys.read(id, count),
