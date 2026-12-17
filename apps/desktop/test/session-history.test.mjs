@@ -62,6 +62,10 @@ async function launch() {
    await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('workspace').click());
    await until('the pane', () => app.windows().some((window) => window.url().endsWith('ai.html')));
    pane = app.windows().find((window) => window.url().endsWith('ai.html'));
+   // On a screen under 1280px the right sidebar starts folded; these tests use it, so it is opened.
+   // VI: Trên màn hình hẹp hơn 1280px, sidebar phải gập sẵn; các test này dùng nó nên mở ra.
+   await pane.locator('aside').first().waitFor();
+   if (await pane.evaluate(() => screen.availWidth < 1280)) await pane.keyboard.press('Control+l');
    await pane.waitForLoadState('domcontentloaded');
    pane.on('pageerror', (error) => console.log('[pane error]', error.message));
    await app.evaluate(({ webContents }) => {
@@ -280,7 +284,10 @@ test('a session resumes in a terminal of its worktree, and another agent’s ses
    // The session is still open from before. VI: Phiên vẫn đang mở từ trước.
    await panel().locator('[data-history-detail]').getByRole('button', { name: 'Resume in Worktree' }).click();
    const terminal = pane.locator('.xterm:visible').first();
-   await until('the resumed terminal', async () => new RegExp(`resumed session ${CLAUDE_ID}`).test(await terminal.innerText().catch(() => '')));
+   // A narrow terminal wraps the line, so its rows are read joined. VI: Terminal hẹp ngắt dòng, nên các hàng được nối lại khi đọc.
+   await until('the resumed terminal', async () =>
+      new RegExp(`resumed session ${CLAUDE_ID}`).test((await terminal.innerText().catch(() => '')).replace(/\n/g, ''))
+   );
    // The Codex session is outside Flowie's worktrees: it goes to Claude Code here, with what was said.
    // VI: Phiên Codex nằm ngoài các worktree của Flowie: nó được trao cho Claude Code ở đây, mang theo những gì đã nói.
    await panel().getByRole('button', { name: 'All', exact: true }).click();

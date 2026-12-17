@@ -141,7 +141,11 @@ export const useApp = create<State>(() => ({
    lang: 'vi',
    dark: matchMedia('(prefers-color-scheme: dark)').matches,
    sidebarOpen: true,
-   rightOpen: true,
+   // On a screen under 1280px the window is too narrow for both sidebars and a usable middle, so the
+   // right one starts folded; Ctrl+L or the title bar button opens it.
+   // VI: Trên màn hình hẹp hơn 1280px, cửa sổ không đủ chỗ cho hai sidebar và vùng giữa dùng được, nên sidebar phải
+   // VI: gập sẵn; Ctrl+L hoặc nút trên thanh tiêu đề mở nó.
+   rightOpen: screen.availWidth >= 1280,
    create: { open: false },
 }));
 
