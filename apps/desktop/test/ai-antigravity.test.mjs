@@ -303,7 +303,7 @@ test('Continue in terminal hands the conversation to agy in a terminal tab', asy
    const shownNow = () => pane.locator('.xterm-rows').last().innerText().catch(() => '');
    // Up to 60 s: on a loaded Windows runner PowerShell and the stand-in agent took 6 to 19 s, and a wait of 20 s ran out.
    // VI: Tối đa 60 giây: trên runner Windows bận, PowerShell và agent giả mất 6 đến 19 giây, nên mức chờ 20 giây đã cạn.
-   await until('the terminal', async () => (await shownNow()).includes(`continued ${sessionId}`), 60_000).catch(async (error) => {
+   await until('the terminal', async () => (await shownNow()).replace(/\r?\n/g, '').includes(`continued ${sessionId}`), 60_000).catch(async (error) => {
       const ran = await readFile(join(home, 'agy.log.terminal'), 'utf8').catch(() => 'no');
       throw new Error(`${error.message} after ${Date.now() - clicked} ms; command ran: ${ran.trim() || 'no'}\nterminal shows:\n${await shownNow()}`);
    });

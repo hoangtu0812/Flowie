@@ -1,25 +1,48 @@
-// How agent process trees end, with no app and no window: stopTree ends an agent together with what it started,
-// the daemon's journal names the agents it runs and forgets those that exit, the next daemon stops what a dead
-// daemon left and nothing else (not a live daemon's agents, not a pid now held by another process), and the test
-// cleanup finds every descendant of a process.
-// VI: Cây tiến trình agent kết thúc thế nào, không cần app hay cửa sổ: stopTree dừng agent cùng những gì nó đã mở,
-// VI: journal của daemon ghi các agent nó chạy và bỏ những agent đã thoát, daemon kế tiếp dừng những gì daemon đã chết
-// VI: để lại và không gì khác (không agent của daemon còn sống, không pid nay thuộc tiến trình khác), và phần dọn của
-// VI: test tìm được mọi tiến trình con cháu của một tiến trình.
+// How agent process trees end, with no app and no window: stopTree ends an agent together with what it started, also
+// a command that ignores SIGTERM after the agent itself exited; the daemon's journal names the agents it runs and
+// forgets those that exit; the next daemon stops only what it proves a dead daemon of the same profile left, and
+// keeps the record of what it cannot prove or stop; pids 0, 1, negative ones and this process are never signalled;
+// and the test cleanup finds every descendant of a process. Dangerous cases run against stand-ins, never real signals.
+// VI: Cây tiến trình agent kết thúc thế nào, không cần app hay cửa sổ: stopTree dừng agent cùng những gì nó đã mở, cả
+// VI: lệnh bỏ qua SIGTERM sau khi chính agent đã thoát; journal của daemon ghi các agent nó chạy và bỏ những agent đã
+// VI: thoát; daemon kế tiếp chỉ dừng những gì nó chứng minh được là daemon đã chết của cùng profile để lại, và giữ bản
+// VI: ghi của những gì nó không chứng minh được hay không dừng được; pid 0, 1, số âm và chính tiến trình này không bao
+// VI: giờ nhận tín hiệu; và phần dọn của test tìm được mọi tiến trình con cháu. Ca nguy hiểm chạy trên bản giả, không
+// VI: gửi tín hiệu thật.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { tmpdir, uptime } from 'node:os';
+import { join, resolve } from 'node:path';
 import { after, test } from 'node:test';
-import { descendants } from './stop-daemon.mjs';
+import { descendants, killable, killTree, matchesProfile, stopDaemon } from './stop-daemon.mjs';
 import { until } from './wait.mjs';
 
 const require = createRequire(import.meta.url);
-const { journalChildren, ownChild, startTimes, stopTree, sweepOrphans } = require('../dist/ai/process-tree.js');
+const { endGroup, identities, journalChildren, ownChild, safePid, stopOrphan, stopTree, sweepOrphans } = require(
+   '../dist/ai/process-tree.js'
+);
 
+const WINDOWS = process.platform === 'win32';
+const LINUX = process.platform === 'linux';
 const root = mkdtempSync(join(tmpdir(), 'flowie-process-tree-'));
+if (WINDOWS) {
+   // Fixture journals inherit a private DACL even on runners with shared temp folders.
+   // VI: Journal giả kế thừa DACL riêng kể cả trên runner có thư mục tạm dùng chung.
+   const path = Buffer.from(root).toString('base64');
+   execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', [
+      "$ErrorActionPreference = 'Stop'",
+      `$path = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${path}'))`,
+      '$acl = Get-Acl -LiteralPath $path',
+      '$acl.SetAccessRuleProtection($true, $false)',
+      'foreach ($id in @([Security.Principal.WindowsIdentity]::GetCurrent().User.Value, "S-1-5-18", "S-1-5-32-544")) {',
+      '$sid = [Security.Principal.SecurityIdentifier]::new($id)',
+      "$acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', 3, 0, 'Allow'))",
+      '}',
+      'Set-Acl -LiteralPath $path -AclObject $acl',
+   ].join('\n')], { timeout: 10_000 });
+}
 const running = [];
 after(() => {
    for (const child of running) child.kill('SIGKILL');
@@ -39,7 +62,8 @@ const alive = (pid) => {
 // VI: Một tiến trình chạy tới khi bị kill, ngoài Windows trong nhóm riêng như các engine.
 function sleeper(script = 'setInterval(() => {}, 1000)') {
    const child = spawn(process.execPath, ['-e', script], {
-      detached: process.platform !== 'win32',
+      detached: !WINDOWS,
+      env: { ...process.env, FLOWIE_HOME: root },
       stdio: ['ignore', 'pipe', 'ignore'],
       windowsHide: true,
    });
@@ -47,11 +71,67 @@ function sleeper(script = 'setInterval(() => {}, 1000)') {
    return child;
 }
 
+const firstLine = (child) =>
+   new Promise((done) => child.stdout.once('data', (chunk) => done(Number(String(chunk).trim()))));
+
 // The pid of a process that has already ended. VI: Pid của một tiến trình đã kết thúc.
 async function endedPid() {
    const child = spawn(process.execPath, ['-e', ''], { stdio: 'ignore' });
-   await new Promise((resolve) => child.once('exit', resolve));
+   await new Promise((done) => child.once('exit', done));
    return child.pid;
+}
+
+const boot = () => LINUX
+   ? `${readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim()}/${readlinkSync('/proc/self/ns/pid')}`
+   : Math.round(Date.now() / 1000 - uptime());
+// A well-formed start time for stand-in identities. VI: Thời điểm khởi động đúng dạng cho danh tính giả.
+const STAMP = WINDOWS ? '134000000000000000' : LINUX ? '12345' : 'Fri Dec 18 03:04:05 2026';
+const LATER = WINDOWS ? '134000000000000999' : LINUX ? '12346' : 'Sat Dec 19 03:04:05 2026';
+const fake = (pid, more = {}) => ({
+   pid, startedAt: STAMP, name: 'agent', ppid: 4000, ...(WINDOWS ? {} : { pgid: pid }), ...(LINUX ? { sid: pid } : {}), ...more,
+});
+
+let folders = 0;
+// A children folder holding one journal of `home` written by `owner`. VI: Thư mục children chứa một journal của `home` do `owner` ghi.
+function journalOf(owner, children, recordedHome, extra = {}) {
+   const home = join(root, `case-${(folders += 1)}`);
+   const folder = join(home, 'children');
+   mkdirSync(folder, { recursive: true, mode: 0o700 });
+   const file = join(folder, `${owner.pid}-ab12.json`);
+   writeFileSync(file, JSON.stringify({
+      home: recordedHome ?? realpathSync(home), boot: boot(), owner,
+      children: children.map((one) => ({ ...one, ppid: owner.pid })), ...extra,
+   }), { mode: 0o600 });
+   return { folder, file, home };
+}
+
+// Stand-ins for the operating system: what each read reports, which pids run, and what stopping does.
+// VI: Bản giả cho hệ điều hành: mỗi lần đọc báo gì, pid nào đang chạy, và việc dừng làm gì.
+function system({ reads, runs = () => true, groups = () => false, stops = true }) {
+   const stopped = [];
+   let turn = 0;
+   let owner;
+   const me = fake(process.pid);
+   return {
+      stopped,
+      options: {
+         read: async (pids) => {
+            const now = reads[Math.min(turn, reads.length - 1)];
+            turn += 1;
+            if (pids[0] === process.pid) owner = pids[1];
+            return new Map([[process.pid, me], ...pids.filter((pid) => now[pid]).map((pid) => [
+               pid, pid !== owner ? { ...now[pid], ppid: owner } : now[pid],
+            ])]);
+         },
+         running: runs,
+         groupRunning: groups,
+         stop: async (one) => {
+            stopped.push(one.pid);
+            if (stops instanceof Error) throw stops;
+            return stops;
+         },
+      },
+   };
 }
 
 test('stopTree ends an agent together with the process it started', async () => {
@@ -59,64 +139,249 @@ test('stopTree ends an agent together with the process it started', async () => 
       "const c = require('child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });" +
          "process.stdout.write(String(c.pid) + '\\n'); setInterval(() => {}, 1000);"
    );
-   const started = Number(
-      await new Promise((resolve) => agent.stdout.once('data', (chunk) => resolve(String(chunk).trim())))
-   );
+   const started = await firstLine(agent);
    assert.ok(alive(started));
    stopTree(agent);
    await until('agent and its child gone', () => !alive(agent.pid) && !alive(started), 15_000);
 });
 
-test('start times are read for running pids only, the same each time', async () => {
-   const gone = await endedPid();
-   const first = await startTimes([process.pid, gone]);
-   const second = await startTimes([process.pid]);
-   assert.ok(first.get(process.pid));
-   assert.equal(first.get(process.pid), second.get(process.pid));
-   assert.equal(first.has(gone), false);
-   assert.equal((await startTimes([])).size, 0);
+test('a command that ignores SIGTERM goes too, after the agent itself exited on it', async () => {
+   // The agent exits on SIGTERM; its command ignores SIGTERM, so only the SIGKILL that follows ends it.
+   // VI: Agent thoát khi nhận SIGTERM; lệnh của nó bỏ qua SIGTERM, nên chỉ SIGKILL theo sau mới dừng được nó.
+   const agent = sleeper(
+      "const c = require('child_process').spawn(process.execPath, ['-e', \"process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)\"], { stdio: 'ignore' });" +
+         "process.stdout.write(String(c.pid) + '\\n'); setInterval(() => {}, 1000);"
+   );
+   const stubborn = await firstLine(agent);
+   await new Promise((done) => setTimeout(done, 300));
+   stopTree(agent);
+   await until('agent gone', () => !alive(agent.pid), 10_000);
+   await until('its stubborn command gone', () => !alive(stubborn), 15_000);
 });
 
-test('a dead daemon\'s agents are stopped; a live daemon\'s, and a reused pid, are not', async () => {
-   const folder = join(root, 'sweep', 'children');
-   mkdirSync(folder, { recursive: true });
+test('pids 0, 1, negative ones, this process and non-numbers are never signalled', async () => {
+   const sent = [];
+   const kill = process.kill;
+   process.kill = (pid, signal) => {
+      sent.push([pid, signal]);
+      return true;
+   };
+   try {
+      for (const pid of [0, 1, -1, -42, process.pid, 1.5, '7', NaN, 2 ** 32, 2 ** 53]) {
+         assert.equal(safePid(pid), false, String(pid));
+         assert.equal(killable(pid), false, String(pid));
+         assert.equal(await endGroup(pid, 10), false);
+         assert.equal(await stopOrphan(fake(pid), root), false);
+         killTree(pid);
+      }
+   } finally {
+      process.kill = kill;
+   }
+   assert.deepEqual(sent, []);
+   assert.ok(safePid(4242));
+});
+
+test('identities are read for running pids only, the same each time', async () => {
+   const gone = await endedPid();
+   const first = await identities([process.pid, gone]);
+   const second = await identities([process.pid]);
+   const me = first.get(process.pid);
+   assert.ok(me?.startedAt && me.name);
+   assert.deepEqual(me, second.get(process.pid));
+   assert.equal(first.has(gone), false);
+   assert.equal((await identities([])).size, 0);
+});
+
+test('the platform stop ends a verified fixture process', async () => {
    const orphan = sleeper();
-   const kept = sleeper();
-   const reused = sleeper();
-   const times = await startTimes([process.pid, orphan.pid, kept.pid, reused.pid]);
-   const deadOwner = await endedPid();
-   writeFileSync(
-      join(folder, `${deadOwner}.json`),
-      JSON.stringify({
-         owner: { pid: deadOwner, startedAt: 'long ago' },
-         children: [
-            { pid: orphan.pid, startedAt: times.get(orphan.pid) },
-            // Same pid, another start time: the pid now belongs to another process. VI: Cùng pid, khác thời điểm: pid nay thuộc tiến trình khác.
-            { pid: reused.pid, startedAt: 'another process' },
-         ],
-      })
-   );
-   // A live owner is named by its journal, not by its file name. VI: Chủ còn sống được nhận theo nội dung journal, không theo tên file.
-   writeFileSync(
-      join(folder, '1.json'),
-      JSON.stringify({ owner: { pid: process.pid, startedAt: times.get(process.pid) }, children: [{ pid: kept.pid, startedAt: times.get(kept.pid) }] })
-   );
-   // An unreadable journal is removed. VI: Journal không đọc được bị xoá.
-   writeFileSync(join(folder, '2.json'), '{broken');
-   const own = await sweepOrphans(folder);
-   assert.deepEqual(own, { owner: { pid: process.pid, startedAt: times.get(process.pid) }, children: [] });
+   const now = await identities([orphan.pid]);
+   if (LINUX) {
+      const other = mkdtempSync(join(root, 'other-profile-'));
+      assert.equal(await stopOrphan(now.get(orphan.pid), other), false);
+      assert.ok(alive(orphan.pid));
+   }
+   assert.ok(await stopOrphan(now.get(orphan.pid), realpathSync(root)));
    await until('orphan stopped', () => !alive(orphan.pid), 15_000);
-   assert.ok(alive(kept.pid), 'a live daemon keeps its agents');
-   assert.ok(alive(reused.pid), 'a pid held by another process is not touched');
-   assert.equal(existsSync(join(folder, `${deadOwner}.json`)), false);
-   assert.equal(existsSync(join(folder, '2.json')), false);
-   assert.ok(existsSync(join(folder, '1.json')));
+});
+
+test("a dead daemon's agent is stopped and a live daemon's is kept", async () => {
+   const left = journalOf(fake(4101), [fake(5101)]);
+   const live = journalOf(fake(4102), [fake(5102)]);
+   const { stopped, options } = system({
+      reads: [{ 5101: fake(5101), 4102: fake(4102), 5102: fake(5102) }],
+      runs: (pid) => pid !== 4101,
+   });
+   const own = await sweepOrphans(left.folder, { ...options, home: left.home });
+   assert.equal(own.owner.pid, process.pid);
+   assert.deepEqual(own.children, []);
+   assert.equal(existsSync(left.file), false);
+   await sweepOrphans(live.folder, { ...options, home: live.home });
+   assert.deepEqual(stopped, [5101]);
+   assert.ok(existsSync(live.file));
+});
+
+test('an agent whose pid now belongs to another process is dropped, not stopped', async () => {
+   const { folder, file, home } = journalOf(fake(4001), [fake(5001)]);
+   const { stopped, options } = system({
+      reads: [{ 5001: fake(5001, { startedAt: LATER }) }],
+      runs: (pid) => pid !== 4001,
+   });
+   await sweepOrphans(folder, { ...options, home });
+   assert.deepEqual(stopped, []);
+   assert.equal(existsSync(file), false);
+});
+
+test('a pid given to another process between the first read and the stop is not touched', async () => {
+   const { folder, file, home } = journalOf(fake(4002), [fake(5002)]);
+   const { stopped, options } = system({
+      reads: [{ 5002: fake(5002) }, { 5002: fake(5002, { startedAt: LATER }) }],
+      runs: (pid) => pid !== 4002,
+   });
+   await sweepOrphans(folder, { ...options, home });
+   assert.deepEqual(stopped, []);
+   assert.equal(existsSync(file), false);
+});
+
+test("another profile's journal, a misnamed one and a broken one are left as they are", async () => {
+   const other = journalOf(fake(4003), [fake(5003)], join(root, 'another-profile'));
+   const misnamed = journalOf(fake(4004), [fake(5004)]);
+   const renamed = join(misnamed.folder, '9999-ab12.json');
+   writeFileSync(renamed, readFileSync(misnamed.file));
+   rmSync(misnamed.file);
+   const broken = join(misnamed.folder, '4005-ab12.json');
+   writeFileSync(broken, '{broken');
+   for (const { folder, home } of [other, misnamed]) {
+      const { stopped, options } = system({ reads: [{ 5003: fake(5003), 5004: fake(5004) }], runs: (pid) => pid > 5000 });
+      await sweepOrphans(folder, { ...options, home });
+      assert.deepEqual(stopped, []);
+   }
+   assert.ok(existsSync(other.file) && existsSync(renamed) && existsSync(broken));
+});
+
+test('a daemon that runs but cannot be read is not taken for dead', async () => {
+   // The read returns this process and the agent, but not the daemon (a partial answer, a refused StartTime).
+   // VI: Lần đọc trả về tiến trình này và agent, nhưng không có daemon (câu trả lời thiếu, StartTime bị từ chối).
+   const { folder, file, home } = journalOf(fake(4006), [fake(5006)]);
+   const { stopped, options } = system({ reads: [{ 5006: fake(5006) }] });
+   await sweepOrphans(folder, { ...options, home });
+   assert.deepEqual(stopped, []);
+   assert.ok(existsSync(file));
+   // A daemon recorded with an empty start time is no journal at all. VI: Daemon ghi thời điểm rỗng thì không phải journal.
+   const empty = journalOf(fake(4007, { startedAt: '' }), [fake(5007)]);
+   const second = system({ reads: [{ 5007: fake(5007) }], runs: (pid) => pid !== 4007 });
+   await sweepOrphans(empty.folder, { ...second.options, home: empty.home });
+   assert.deepEqual(second.stopped, []);
+   assert.ok(existsSync(empty.file));
+});
+
+test('the sweep retains agents it cannot read or stop and skips journals from a different boot', async () => {
+   const { folder, file, home } = journalOf(fake(4008), [fake(5008), fake(5009), fake(5010)]);
+   const { stopped, options } = system({
+      reads: [{ 5008: fake(5008), 5010: fake(5010) }],
+      runs: (pid) => pid !== 4008,
+      stops: false,
+   });
+   await sweepOrphans(folder, { ...options, home });
+   assert.deepEqual(stopped.sort(), [5008, 5010]);
+   const kept = JSON.parse(readFileSync(file, 'utf8')).children.map(({ pid }) => pid).sort();
+   assert.deepEqual(kept, [5008, 5009, 5010]);
+   const old = journalOf(fake(4011), [fake(5011)], undefined, {
+      boot: LINUX ? '11111111-2222-3333-4444-555555555555/pid:[123]' : boot() - 86_400,
+   });
+   const later = system({ reads: [{ 5011: fake(5011) }], runs: (pid) => pid !== 4011 });
+   await sweepOrphans(old.folder, { ...later.options, home: old.home });
+   assert.deepEqual(later.stopped, []);
+   assert.ok(existsSync(old.file));
+});
+
+test('the sweep retains ambiguous identities, leaderless groups and failed stops', async () => {
+   const { folder, file, home } = journalOf(fake(4020), [fake(5020), fake(5021), fake(5022)]);
+   const { options, stopped } = system({
+      reads: [{ 5020: fake(5020), 5021: fake(5021, { name: 'different' }) }],
+      runs: (pid) => pid !== 4020 && pid !== 5022,
+      groups: (pid) => pid === 5022,
+      stops: new Error('access denied'),
+   });
+   const before = readFileSync(file, 'utf8');
+   await sweepOrphans(folder, { ...options, home });
+   assert.deepEqual(stopped, [5020]);
+   assert.equal(readFileSync(file, 'utf8'), before);
+});
+
+test('POSIX escalation skips a group with only replacement processes', { skip: WINDOWS }, async () => {
+   const leader = fake(5201, { ppid: process.pid });
+   const replacement = fake(5201, { startedAt: LATER, ppid: process.pid });
+   const sent = [];
+   const original = process.kill;
+   process.kill = (pid, signal) => {
+      sent.push([pid, signal]);
+      return true;
+   };
+   let reads = 0;
+   try {
+      assert.equal(await endGroup(leader.pid, 0, () => new Map([[leader.pid, reads++ ? replacement : leader]])), false);
+   } finally {
+      process.kill = original;
+   }
+   assert.deepEqual(sent, [[-leader.pid, 'SIGTERM'], [-leader.pid, 0]]);
+});
+
+test('a hard-linked or publicly readable journal is kept without acting on it', async () => {
+   const { folder, file, home } = journalOf(fake(4021), [fake(5023)]);
+   const link = join(home, 'journal-link');
+   linkSync(file, link);
+   const { stopped, options } = system({ reads: [{ 5023: fake(5023) }], runs: (pid) => pid !== 4021 });
+   await sweepOrphans(folder, { ...options, home });
+   assert.deepEqual(stopped, []);
+   assert.ok(existsSync(file));
+   rmSync(link);
+   if (!WINDOWS) {
+      chmodSync(file, 0o644);
+      await sweepOrphans(folder, { ...options, home });
+      assert.deepEqual(stopped, []);
+      assert.ok(existsSync(file));
+   }
+});
+
+test('a valid-looking daemon PID cannot make test cleanup cross profiles', () => {
+   const profile = resolve(root, 'profile one');
+   const other = resolve(root, 'profile one-other');
+   const args = (home) => ['electron', `--flowie-daemon=${home}`, `--user-data-dir=${join(home, 'daemon')}`];
+   assert.ok(matchesProfile(args(profile), profile));
+   assert.ok(matchesProfile(args(profile).join(' '), profile));
+   assert.equal(matchesProfile(args(other), profile), false);
+   assert.equal(matchesProfile(args(other).join(' '), profile), false);
+   assert.equal(matchesProfile(['electron', `--flowie-daemon=${profile}`], profile), false);
+});
+
+test('test cleanup signals only the fixture whose command line names the recorded profile', async () => {
+   const profile = mkdtempSync(join(root, 'daemon profile '));
+   const other = mkdtempSync(join(root, 'daemon profile other '));
+   const fixture = (home) => {
+      const child = spawn(process.execPath, [
+         '-e', 'setInterval(() => {}, 1000)', '--', `--flowie-daemon=${home}`, `--user-data-dir=${join(home, 'daemon')}`,
+      ], { stdio: 'ignore' });
+      running.push(child);
+      return child;
+   };
+   const own = fixture(profile);
+   const kept = fixture(other);
+   const file = join(profile, 'daemon.json');
+   writeFileSync(file, JSON.stringify({ pid: kept.pid }));
+   stopDaemon(profile);
+   assert.ok(alive(kept.pid));
+   writeFileSync(file, JSON.stringify({ pid: own.pid }));
+   stopDaemon(profile);
+   await until('verified test daemon stopped', () => !alive(own.pid), 10_000);
+   assert.ok(alive(kept.pid));
 });
 
 test('the journal names an agent while it runs and forgets it when it exits', async () => {
    const home = join(root, 'journal');
    const journal = await journalChildren(home);
    assert.ok(journal, 'the journal started');
+   assert.match(journal.file, /children[\\/]\d+-[0-9a-f]{16}\.json$/);
+   assert.equal(journal.journal.home, realpathSync(home));
    const read = () => JSON.parse(readFileSync(journal.file, 'utf8'));
    assert.deepEqual(read().children, []);
    const agent = sleeper();
@@ -124,6 +389,7 @@ test('the journal names an agent while it runs and forgets it when it exits', as
    await until('agent in the journal', () => read().children.some(({ pid }) => pid === agent.pid), 15_000);
    agent.kill('SIGKILL');
    await until('agent out of the journal', () => read().children.length === 0, 15_000);
+   assert.deepEqual(readdirSync(join(home, 'children')), [journal.file.split(/[\\/]/).pop()]);
 });
 
 test('the test cleanup finds every descendant, not only children', () => {

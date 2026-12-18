@@ -36,7 +36,7 @@ import { Attachments } from './ai/attachments';
 import { Chats } from './ai/chat';
 import { Problem } from './ai/git';
 import { Orchestration } from './ai/orchestration';
-import { journalChildren } from './ai/process-tree';
+import { journalChildren, waitForProcessTrees } from './ai/process-tree';
 import { Ptys } from './ai/pty';
 import { claudeTranscript } from './ai/adopt';
 import { resumeCommand, TerminalAgents, withHooks, writeHookFiles } from './ai/terminal-agents';
@@ -843,7 +843,9 @@ export function runDaemon(home: string) {
       } catch {
          // Another daemon may have taken its place. VI: Có thể daemon khác đã thế chỗ.
       }
-      setTimeout(() => app.exit(0), 200);
+      // Let verified trees finish their stop before killing the process that owns the escalation timer.
+      // VI: Chờ dừng các cây đã xác minh trước khi kết thúc tiến trình giữ bộ hẹn giờ nâng lên SIGKILL.
+      void waitForProcessTrees().then(() => setTimeout(() => app.exit(0), 200));
    }
 
    const server = createServer((socket) => {
