@@ -598,3 +598,67 @@ test('pending work keeps the daemon alive until the wake is done, and the daemon
    assert.equal(w.run.pending(), false);
    assert.ok(w.changes.count > before);
 });
+
+test('a background wait that shows nothing new is reported once and stops keeping the daemon alive', async () => {
+   const w = await watched({ stall: 100 });
+   const tests = [{ id: 't1', description: 'pnpm test' }];
+   w.state('working', tests);
+   w.state('idle', tests);
+   assert.equal(w.run.pending(), true);
+   // Publishes that change nothing (a model list arriving) do not start the clock again.
+   // VI: Các lần công bố không đổi gì (danh sách model tới) không làm đồng hồ chạy lại.
+   for (let beat = 0; beat < 5; beat += 1) {
+      await sleep(30);
+      w.state('idle', tests);
+   }
+   await until('the stall report', async () => (await w.inbox()).length);
+   assert.equal(w.run.pending(), false, 'no longer keeps the daemon');
+   await sleep(300);
+   const mail = await w.inbox();
+   assert.deepEqual(mail.map(({ type }) => type), ['stalled']);
+   assert.match(mail[0].text, /waited .* on background work .*pnpm test/);
+   // New background work starts a new wait. VI: Việc nền mới bắt đầu một lần chờ mới.
+   w.state('idle', [...tests, { id: 't2', description: 'pnpm build' }]);
+   assert.equal(w.run.pending(), true);
+   w.state('working');
+   w.state('idle');
+});
+
+for (const parentEnds of ['stopped', 'settled']) {
+   test(`reports held for a ${parentEnds} parent reach it once it is at work again, and nothing else held does`, async () => {
+      const env = setup({}, { quiet: 30, wake: 60, stall: 60_000 });
+      const { run, said } = env;
+      const parent = (await run.run('worker.start', { task: 'lead a part', name: 'parent' }, { chatId: 'lead' })).worker;
+      const parentChat = run.workers().find(({ id }) => id === parent.id).chatId;
+      const { worker: child } = await run.run('worker.start', { task: 'do a part', name: 'child' }, { chatId: parentChat });
+      const childChat = run.workers().find(({ id }) => id === child.id).chatId;
+      run.chatChanged(childChat, { status: 'working' });
+      if (parentEnds === 'stopped') await run.run('worker.stop', { id: parent.id }, { chatId: 'lead' });
+      else await run.run('worker.done', { summary: 'Parent done.' }, { chatId: parentChat });
+      env.turns[childChat] = { reply: 'Child stopped halfway.', failed: false };
+      run.chatChanged(childChat, { status: 'idle' });
+      const mail = () => run.run('inbox', {}, { chatId: parentChat });
+      await until('the held report', async () => (await mail()).some(({ type }) => type === 'turn_ended'));
+      // Mail from someone else is held for the parent too, and must stay for `flowie check`.
+      // VI: Thư của người khác cũng được giữ cho worker cha, và phải chờ `flowie check`.
+      await run.run('send', { to: parent.id, type: 'status', text: 'From another lead.' }, { chatId: 'other-lead' });
+      const handed = () => said.filter(({ chatId, text }) => chatId === parentChat && /While you were not running/.test(text));
+      assert.deepEqual(handed(), []);
+      // Stopped: its coordinator's message opens it again. Settled: the person writes in its chat. Either way a turn starts.
+      // VI: Bị dừng: thư của coordinator mở lại nó. Đã xong: người dùng viết vào chat của nó. Cách nào cũng mở một lượt.
+      if (parentEnds === 'stopped') await run.run('send', { to: parent.id, type: 'status', text: 'Carry on.' }, { chatId: 'lead' });
+      run.chatChanged(parentChat, { status: 'working' });
+      await until('the handed reports', async () => handed().length);
+      assert.match(handed()[0].text, /Worker child .*\[turn_ended\][\s\S]*Child stopped halfway/);
+      assert.doesNotMatch(handed()[0].text, /From another lead/);
+      const after = await mail();
+      assert.equal(after.find(({ type }) => type === 'turn_ended').read, true);
+      assert.equal(after.find(({ text }) => text === 'From another lead.').read, false);
+      // Handed once. VI: Chỉ chuyển một lần.
+      run.chatChanged(parentChat, { status: 'idle' });
+      run.chatChanged(parentChat, { status: 'working' });
+      await sleep(50);
+      assert.equal(handed().length, 1);
+      await run.run('worker.stop', { id: parent.id }, { chatId: 'lead' });
+   });
+}
