@@ -142,6 +142,8 @@ export function runDaemon(home: string) {
    // VI: Chat chạy trong thư mục app cho biết của mỗi worktree khi mở chat ở đó.
    const folders = new Map<string, string>();
    let leaving: NodeJS.Timeout | undefined;
+   let shuttingDown = false;
+   const SHUTTING_DOWN = new Problem('Daemon phiên đang tắt.', 'The session daemon is shutting down.');
    const asks = new Map<
       number,
       { resolve: (value: unknown) => void; reject: (error: Error) => void }
@@ -856,6 +858,14 @@ export function runDaemon(home: string) {
    }
 
    function heard(client: Client, message: Record<string, unknown>) {
+      // A daemon that is leaving takes no more work: a late hello is cut off and a late call refused.
+      // VI: Daemon đang rời đi không nhận thêm việc: lời chào trễ bị cắt và lời gọi trễ bị từ chối.
+      if (shuttingDown) {
+         if (client.ok && message.type === 'call') {
+            write(client, { type: 'error', id: message.id, error: { vi: SHUTTING_DOWN.vi, en: SHUTTING_DOWN.en, message: SHUTTING_DOWN.en } });
+         } else if (!client.ok) client.socket.destroy();
+         return;
+      }
       if (!client.ok) {
          const given = Buffer.from(typeof message.token === 'string' ? message.token : '');
          const same = (wanted: string) =>
@@ -890,6 +900,7 @@ export function runDaemon(home: string) {
 
    function stayOrLeave() {
       clearTimeout(leaving);
+      if (shuttingDown) return;
       // With mobile on, the daemon stays for the phone; with anything scheduled, for the bots.
       // VI: Bật mobile thì daemon ở lại cho điện thoại; có gì hẹn giờ thì ở lại cho bot.
       if (mobile?.status().enabled || bots.scheduled()) return;
@@ -898,6 +909,14 @@ export function runDaemon(home: string) {
    }
 
    function leave() {
+      // Once, and before daemon.json goes: the listener closes and late calls are refused, so an app that starts a
+      // new daemon meanwhile never has two daemons serving one profile.
+      // VI: Một lần, và trước khi daemon.json mất: listener đóng và lời gọi trễ bị từ chối, để app mở daemon mới trong
+      // VI: lúc đó không bao giờ có hai daemon cùng phục vụ một profile.
+      if (shuttingDown) return;
+      shuttingDown = true;
+      clearTimeout(leaving);
+      server.close();
       bots.flush();
       ptys.flush();
       mobile?.close();
