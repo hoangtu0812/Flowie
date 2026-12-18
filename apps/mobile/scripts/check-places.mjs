@@ -87,4 +87,12 @@ await new Promise((done) => setTimeout(done, 0));
 first('@n');
 await new Promise((done) => setTimeout(done, 0));
 assert.deepEqual(used, ['@notes']);
+// An answer still on its way when the words change is dropped before the next question is asked.
+// VI: Câu trả lời còn đang về khi chữ đổi bị bỏ trước khi câu hỏi kế tiếp được hỏi.
+let late;
+ask(new Promise((done) => (late = done)), (value) => used.push(value));
+ask.drop();
+late('@stale');
+await new Promise((done) => setTimeout(done, 0));
+assert.deepEqual(used, ['@notes']);
 console.log('ok: places');

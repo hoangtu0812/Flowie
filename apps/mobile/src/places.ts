@@ -174,13 +174,16 @@ export const chatState = (status: string, last?: { failed: boolean }) =>
 // typed further since) never replaces a newer one.
 // VI: Chỉ giữ câu trả lời mới nhất trong nhiều lần hỏi cùng loại, để câu trả lời chậm của lần hỏi cũ (tìm @ đã gõ thêm
 // VI: sau đó) không bao giờ thay câu trả lời mới hơn.
+// `drop()` ends every question asked so far at once, for when the words change before the next one is asked.
+// VI: `drop()` kết thúc ngay mọi câu hỏi đã hỏi, cho lúc chữ đổi trước khi câu hỏi kế tiếp được hỏi.
 export function newestOnly() {
    let latest = 0;
-   return <T>(job: Promise<T>, use: (value: T) => void, fail: (cause: unknown) => void = () => {}) => {
+   const ask = <T>(job: Promise<T>, use: (value: T) => void, fail: (cause: unknown) => void = () => {}) => {
       const mine = ++latest;
       job.then(
          (value) => mine === latest && use(value),
          (cause) => mine === latest && fail(cause)
       );
    };
+   return Object.assign(ask, { drop: () => void ++latest });
 }

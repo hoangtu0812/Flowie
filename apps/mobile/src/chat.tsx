@@ -517,7 +517,8 @@ export function Chat({
    const [ask] = useState(newestOnly);
    useEffect(() => {
       setFiles([]);
-      if (token?.sign !== '@') return ask(Promise.resolve(), () => {});
+      ask.drop();
+      if (token?.sign !== '@') return;
       const timer = setTimeout(
          () => ask(call<string[]>(hostId, 'mobile.files', worktreeId, token.word), setFiles, (cause) => setFiles(isOld(cause) ? 'old' : [])),
          150

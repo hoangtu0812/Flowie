@@ -307,6 +307,7 @@ function Files({ hostId, worktreeId }: { hostId: string; worktreeId: string }) {
    const [open, setOpen] = useState<{ path: string; text?: string; problem?: string }>();
    const [ask] = useState(newestOnly);
    useEffect(() => {
+      ask.drop();
       const timer = setTimeout(
          () => ask(call<string[]>(hostId, 'mobile.files', worktreeId, query.trim()), setFiles, (cause) => setFiles(isOld(cause) ? 'old' : [])),
          150
