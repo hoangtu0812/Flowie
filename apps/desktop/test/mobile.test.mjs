@@ -273,6 +273,10 @@ test('the phone chats with the agent and types into the terminal through the sea
    await writeFile(join(folder, 'phone-notes.md'), 'x');
    assert.deepEqual(await paired.call('mobile.files', paired.worktree, 'NOTES'), ['phone-notes.md']);
    await assert.rejects(paired.call('mobile.files', 'nope::C:/elsewhere', ''), /no such worktree/);
+   // A known repository id with a path the app never opened is refused too. VI: Id repository đã biết với đường dẫn app chưa từng mở cũng bị từ chối.
+   const elsewhere = `acme::${home.replaceAll('\\', '/')}`;
+   await assert.rejects(paired.call('mobile.files', elsewhere, ''), /no such worktree/);
+   await assert.rejects(paired.call('mobile.readFile', elsewhere, 'profile/ai-workspace.json'), /no such worktree/);
    // The Files tab reads a file of the worktree, never one outside it. VI: Tab Files đọc file của worktree, không bao giờ đọc file ngoài nó.
    assert.equal(await paired.call('mobile.readFile', paired.worktree, 'phone-notes.md'), 'x');
    await assert.rejects(paired.call('mobile.readFile', paired.worktree, '../outside.txt'), /outside the worktree/);

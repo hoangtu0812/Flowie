@@ -2,7 +2,7 @@
 // where a chat opens. VI: Kiểm tra src/places.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): chấm
 // worktree, số đang chạy và chat mở ở đâu.
 import assert from 'node:assert/strict';
-import { arrange, chatPlace, mergeChanges, tokenAt, toolChanges, isActive, treeState, WORKSPACE_OPTIONS } from '../src/places.ts';
+import { arrange, chatPlace, chatState, mergeChanges, newestOnly, tokenAt, toolChanges, isActive, treeState, WORKSPACE_OPTIONS } from '../src/places.ts';
 
 const tree = (...tabs) => ({ id: 'r::w', name: 'w', repo: 'r', tabs: tabs.map((tab, i) => ({ id: 't' + i, label: '', ...tab })) });
 const live = (agentState) => ({ kind: 'terminal', ptyId: 'p', status: 'running', agentState });
@@ -70,4 +70,21 @@ assert.deepEqual(mergeChanges([{ path: 'a', added: 1, removed: 0 }, { path: 'b',
    { path: 'a', added: 3, removed: 3 },
    { path: 'b', added: 1, removed: 1 },
 ]);
+
+// A chat at rest reads as its last turn's end; a live one keeps its state. VI: Chat đang nghỉ đọc theo kết thúc lượt cuối; chat đang chạy giữ trạng thái.
+assert.equal(chatState('idle', { failed: false }), 'done');
+assert.equal(chatState('idle', { failed: true }), 'failed');
+assert.equal(chatState('working', { failed: false }), 'working');
+assert.equal(chatState('idle'), 'idle');
+
+// Two answers back in reverse order: only the newest question's is used. VI: Hai câu trả lời về ngược thứ tự: chỉ dùng của câu hỏi mới nhất.
+const ask = newestOnly();
+const used = [];
+let first;
+ask(new Promise((done) => (first = done)), (value) => used.push(value));
+ask(Promise.resolve('@notes'), (value) => used.push(value));
+await new Promise((done) => setTimeout(done, 0));
+first('@n');
+await new Promise((done) => setTimeout(done, 0));
+assert.deepEqual(used, ['@notes']);
 console.log('ok: places');

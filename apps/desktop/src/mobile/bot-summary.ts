@@ -17,10 +17,12 @@ import { isBotImage, type BotItemSummary, type BotSummary } from './protocol';
 // Home Chat tells whether it is done or failed.
 // VI: `moodOf` đọc trạng thái của một chat. Bot đang chờ hay đang làm ở bất kỳ chat nào thì hiện điều đó trước; nếu không,
 // VI: Home Chat cho biết nó đã xong hay gặp lỗi.
-// `sessions` are the rows Desktop's sidebar lists under the bot: its open chats (at most four, as there) and the
-// workers each one started (`workersUnder`). The Home Chat is the bot's own row, so only its workers are listed.
-// VI: `sessions` là các dòng sidebar Desktop liệt kê dưới bot: các chat đang mở của nó (tối đa bốn, như ở đó) và các
-// VI: worker mỗi chat đã mở (`workersUnder`). Home Chat là chính dòng của bot, nên chỉ liệt kê worker của nó.
+// `sessions` are the bot's open chats and the workers each one started (`workersUnder`): the Home Chat's workers,
+// then its other open chats, the newest twenty, so a chat just made from the phone is always there. The Home Chat
+// is the bot's own row, so only its workers are listed.
+// VI: `sessions` là các chat đang mở của bot và các worker mỗi chat đã mở (`workersUnder`): worker của Home Chat, rồi
+// VI: các chat đang mở khác, hai mươi chat mới nhất, để chat vừa tạo từ điện thoại luôn có mặt. Home Chat là chính dòng
+// VI: của bot, nên chỉ liệt kê worker của nó.
 // Every open item, then the twenty that closed last, so the phone's Closed list stays short.
 // VI: Mọi item đang mở, rồi hai mươi item đóng gần nhất, để danh sách Closed trên điện thoại ngắn gọn.
 const OPEN = new Set(['planned', 'working', 'waiting', 'needs_you']);
@@ -73,9 +75,10 @@ export function mobileBots(
             lastRunAt,
          })),
          lookedAt: bot.look?.lastRunAt,
-         sessions: bot.chats
-            .filter(({ ended, kind }) => !ended && (kind === 'home' || kind === 'chat'))
-            .slice(0, 4)
+         sessions: [
+            ...bot.chats.filter(({ ended, kind }) => !ended && kind === 'home'),
+            ...bot.chats.filter(({ ended, kind }) => !ended && kind === 'chat').slice(-20),
+         ]
             .flatMap((chat) => [
                ...(chat.kind === 'home'
                   ? []

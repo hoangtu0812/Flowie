@@ -162,3 +162,25 @@ export function mergeChanges(changes: FileChange[]): FileChange[] {
    }
    return [...byPath.values()];
 }
+
+// A worktree chat's state for the Agents tab: a chat that rests after a turn reads as that turn's end (done or
+// failed), while a running, waiting or starting chat keeps its live state.
+// VI: Trạng thái chat của worktree cho tab Agents: chat đang nghỉ sau một lượt được đọc theo kết thúc của lượt đó (xong
+// VI: hay lỗi), còn chat đang chạy, đang chờ hay đang khởi động giữ trạng thái đang có.
+export const chatState = (status: string, last?: { failed: boolean }) =>
+   status === 'idle' && last ? (last.failed ? 'failed' : 'done') : status;
+
+// Keeps only the newest of several answers to the same question, so a slow answer to an older one (an @ search
+// typed further since) never replaces a newer one.
+// VI: Chỉ giữ câu trả lời mới nhất trong nhiều lần hỏi cùng loại, để câu trả lời chậm của lần hỏi cũ (tìm @ đã gõ thêm
+// VI: sau đó) không bao giờ thay câu trả lời mới hơn.
+export function newestOnly() {
+   let latest = 0;
+   return <T>(job: Promise<T>, use: (value: T) => void, fail: (cause: unknown) => void = () => {}) => {
+      const mine = ++latest;
+      job.then(
+         (value) => mine === latest && use(value),
+         (cause) => mine === latest && fail(cause)
+      );
+   };
+}

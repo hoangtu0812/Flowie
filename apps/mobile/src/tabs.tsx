@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react';
 import { Alert, FlatList, Pressable, RefreshControl, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { BotPicture, botMood, MOODS } from './bot-picture';
+import { chatState } from './places';
 import { needKey, type BotSummary, type HomeView, type NeedItem } from './protocol';
 import { NeedCard, openPlace } from './screens';
 import { call, hostName, isOld, navigate, refresh, useStore } from './store';
@@ -73,7 +74,7 @@ const groupOf = (state: string): Group =>
 // chat. The last words come from the turns Activity keeps, or the bot's own last message for a Home Chat.
 // VI: Mọi chat của một máy: chat của worktree, Home Chat của từng bot, các chat khác và worker của nó; mỗi chat một
 // VI: dòng. Câu cuối lấy từ các lượt Activity giữ, hoặc tin cuối của bot với Home Chat.
-export function agentChats(hostId: string, view: HomeView, said: Map<string, { text: string; at: number }>): AgentChat[] {
+export function agentChats(hostId: string, view: HomeView, said: Map<string, { text: string; at: number; failed: boolean }>): AgentChat[] {
    const found = new Map<string, AgentChat>();
    const add = (chat: Omit<AgentChat, 'key' | 'hostId'>) => {
       if (!found.has(chat.chatId)) found.set(chat.chatId, { ...chat, key: `${hostId}:${chat.chatId}`, hostId, text: chat.text ?? said.get(chat.chatId)?.text, at: said.get(chat.chatId)?.at ?? chat.at });
@@ -87,7 +88,8 @@ export function agentChats(hostId: string, view: HomeView, said: Map<string, { t
    for (const tree of view.worktrees) {
       for (const tab of tree.tabs) {
          if (tab.kind !== 'chat' || !tab.chatId) continue;
-         add({ worktreeId: tree.id, chatId: tab.chatId, title: tab.label || tree.name, state: tab.status, at: tree.at, agent: tab.agent, source: tree.branch || tree.name });
+         const last = said.get(tab.chatId);
+         add({ worktreeId: tree.id, chatId: tab.chatId, title: tab.label || tree.name, state: chatState(tab.status, last), at: tree.at, agent: tab.agent, source: tree.branch || tree.name });
       }
    }
    return [...found.values()];
@@ -103,8 +105,8 @@ export function Agents({ newChat }: { newChat: () => void }) {
    const many = online.length > 1;
    const words = query.trim().toLowerCase();
    const chats = online.flatMap(({ hostId, name, view }) => {
-      const said = new Map<string, { text: string; at: number }>();
-      for (const result of [...(activity[hostId]?.earlier ?? [])].reverse()) said.set(result.chatId, { text: result.text, at: result.at });
+      const said = new Map<string, { text: string; at: number; failed: boolean }>();
+      for (const result of [...(activity[hostId]?.earlier ?? [])].reverse()) said.set(result.chatId, { text: result.text, at: result.at, failed: result.failed });
       return agentChats(hostId, view, said).map((chat) => (many ? { ...chat, source: `${chat.source} · ${name}` } : chat));
    });
    const shown = chats
@@ -378,7 +380,9 @@ export function UsageTab() {
 export function AutomationsTab({ add }: { add: () => void }) {
    const { colors } = useColors();
    const online = useOnline();
-   const all = online.flatMap(({ hostId, view }) => view.bots.flatMap((bot) => (bot.automations ?? []).map((automation) => ({ hostId, bot, automation }))));
+   const all = online.flatMap(({ hostId, name, view }) =>
+      view.bots.flatMap((bot) => (bot.automations ?? []).map((automation) => ({ hostId, name, bot, automation })))
+   );
    const old = online.length > 0 && online.every(({ view }) => view.bots.length > 0 && view.bots.every((bot) => !bot.automations));
    return (
       <View style={{ flex: 1 }}>
@@ -394,8 +398,15 @@ export function AutomationsTab({ add }: { add: () => void }) {
                </View>
             ) : (
                <Group>
-                  {all.map(({ hostId, bot, automation }, index) => (
-                     <AutomationRow key={`${hostId}:${automation.id}`} hostId={hostId} bot={bot} automation={automation} first={!index} />
+                  {all.map(({ hostId, name, bot, automation }, index) => (
+                     <AutomationRow
+                        key={`${hostId}:${automation.id}`}
+                        hostId={hostId}
+                        bot={bot}
+                        automation={automation}
+                        first={!index}
+                        place={online.length > 1 ? name : undefined}
+                     />
                   ))}
                </Group>
             )}
@@ -412,17 +423,19 @@ export function AutomationRow({
    bot,
    automation,
    first,
+   place,
 }: {
    hostId: string;
    bot?: BotSummary;
    automation: NonNullable<BotSummary['automations']>[number];
    first: boolean;
+   place?: string;
 }) {
    const { colors } = useColors();
    const [busy, setBusy] = useState(false);
    const toggle = (on: boolean) => {
       setBusy(true);
-      void call(hostId, 'automations.update', automation.id, { enabled: on })
+      void call(hostId, 'mobile.setAutomation', automation.id, on)
          .then(
             () => refresh(hostId, 0),
             (cause: Error) => Alert.alert('Could not change the automation', isOld(cause) ? 'Update Flowie Desktop on this computer.' : cause.message)
@@ -440,10 +453,11 @@ export function AutomationRow({
                {automation.describe}
                {automation.enabled && automation.nextRunAt ? ` · next in ${until(automation.nextRunAt)}` : ''}
                {bot ? ` · ${bot.name}` : ''}
+               {place ? ` · ${place}` : ''}
             </Text>
          </View>
          <Switch
-            accessibilityLabel={`${automation.name}, on`}
+            accessibilityLabel={place ? `${automation.name}, ${place}` : automation.name}
             value={automation.enabled}
             disabled={busy}
             onValueChange={toggle}
@@ -488,7 +502,7 @@ export function NewChatSheet({ open, close, hostId }: { open: boolean; close: ()
 // Starts a new chat of a bot on its computer and opens it. VI: Mở một chat mới của bot trên máy của nó và vào chat đó.
 export async function startChat(hostId: string, bot: BotSummary) {
    try {
-      const chat = await call<{ chatId: string }>(hostId, 'bots.newChat', bot.id, 'Chat');
+      const chat = await call<{ chatId: string }>(hostId, 'mobile.newChat', bot.id);
       refresh(hostId, 0);
       navigate({ name: 'session', hostId, worktreeId: 'bot::' + bot.folder, tabId: chat.chatId });
    } catch (cause) {
@@ -507,7 +521,10 @@ const EVERY = [
 export function NewAutomationSheet({ open, close, hostId, botId }: { open: boolean; close: () => void; hostId?: string; botId?: string }) {
    const { colors } = useColors();
    const online = useOnline().filter((one) => !hostId || one.hostId === hostId);
-   const bots = online.flatMap(({ hostId: host, view }) => view.bots.map((bot) => ({ host, bot })));
+   // With two computers online a bot is named with its computer, so a schedule never lands on the wrong one.
+   // VI: Khi có hai máy online, bot được ghi kèm tên máy, để lịch không bao giờ đặt nhầm máy.
+   const bots = online.flatMap(({ hostId: host, name: place, view }) => view.bots.map((bot) => ({ host, bot, place })));
+   const many = online.length > 1;
    const [chosen, setChosen] = useState<string>();
    const [name, setName] = useState('');
    const [prompt, setPrompt] = useState('');
@@ -522,7 +539,7 @@ export function NewAutomationSheet({ open, close, hostId, botId }: { open: boole
    const save = () => {
       if (!target) return;
       setBusy(true);
-      void call(target.host, 'automations.create', target.bot.id, { name: name.trim(), prompt: prompt.trim(), every, time, minute: 0 })
+      void call(target.host, 'mobile.createAutomation', target.bot.id, { name: name.trim(), prompt: prompt.trim(), every, time })
          .then(
             () => {
                refresh(target.host, 0);
@@ -547,11 +564,11 @@ export function NewAutomationSheet({ open, close, hostId, botId }: { open: boole
          }
       >
          <View style={{ gap: 10, paddingHorizontal: 16 }}>
-            {bots.length > 1 && (
+            {(bots.length > 1 || many) && (
                <Segments>
-                  {bots.map(({ host, bot }) => (
+                  {bots.map(({ host, bot, place }) => (
                      <Chip key={`${host}:${bot.id}`} selected={chosen === `${host}:${bot.id}`} onPress={() => setChosen(`${host}:${bot.id}`)}>
-                        {bot.name}
+                        {many ? `${bot.name} · ${place}` : bot.name}
                      </Chip>
                   ))}
                </Segments>

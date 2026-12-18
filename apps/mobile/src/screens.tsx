@@ -1106,7 +1106,10 @@ export function Session({ hostId, worktreeId, tabId, draft }: { hostId: string; 
    const current = chosen ? chats.find(({ chatId }) => chatId === chosen) : chats[0];
    const chatId = current?.chatId ?? chosen;
    const session = (bots ?? []).flatMap((bot) => bot.sessions ?? []).find((one) => one.chatId === chatId);
-   const agent = current?.agent ?? session?.agent;
+   // A bot's chat not listed yet (one just started from the phone) runs with its bot's agent.
+   // VI: Chat của bot chưa có trong danh sách (vừa mở từ điện thoại) chạy bằng agent của bot.
+   const owner = (bots ?? []).find(({ folder }) => worktreeId === 'bot::' + folder);
+   const agent = current?.agent ?? session?.agent ?? owner?.agent;
    const title = current?.label || session?.title || AGENT_NAMES[agent ?? ''] || 'Chat';
    return (
       <Screen

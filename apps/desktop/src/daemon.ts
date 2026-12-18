@@ -53,7 +53,7 @@ import { PhoneImages, withoutPaths } from './mobile/images';
 import { machineName, WorktreePulls } from './mobile/machine';
 import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
-import { listFiles, readWorktreeFile } from './ai/source';
+import { phoneCreateAutomation, phoneFiles, phoneNewChat, phoneRead, phoneSetAutomation } from './mobile/phone';
 import { Bots } from './ai/bots';
 import { isQuiet } from './ai/bot-types';
 import { BOT_TEMPLATES } from './ai/bot-templates';
@@ -918,23 +918,21 @@ export function runDaemon(home: string) {
          if (method === 'mobile.home') return homeView(args[0]);
          if (method === 'mobile.activity') return { todo: needs(), earlier: results };
          if (method === 'mobile.usage') return phoneUsage(args[0]);
-         // The files a phone's @ offers, from the same list as Desktop's composer (a bot's chat lists its home),
-         // narrowed on the computer to the first 50 that contain the typed words, so a phone gets one small frame.
-         // VI: Các file mà @ trên điện thoại gợi ý, cùng danh sách với ô nhập của Desktop (chat của bot liệt kê nhà của bot),
-         // VI: lọc trên máy còn 50 file đầu chứa chữ đã gõ, để điện thoại chỉ nhận một khung nhỏ.
-         if (method === 'mobile.files') {
-            const [worktreeId, query] = [String(args[0] ?? ''), String(args[1] ?? '').toLowerCase().slice(0, 200)];
-            const files = await listFiles(bots.folderOf(worktreeId) ?? worktreePath(worktreeId));
-            return files.filter((file) => file.toLowerCase().includes(query)).slice(0, 50);
-         }
-         // A file's text for the phone's Files tab, read as Desktop's viewer reads it: inside the worktree or the bot's
-         // home only, at most 1 MB, never a binary file.
-         // VI: Nội dung file cho tab Files của điện thoại, đọc như trình xem của Desktop: chỉ trong worktree hoặc nhà của bot,
-         // VI: tối đa 1 MB, không đọc file nhị phân.
-         if (method === 'mobile.readFile') {
+         // A phone names a worktree by id; only a worktree the app has open (as the overview lists it) or a bot's home
+         // is a root it may list or read, whatever repository id the rest of the id starts with.
+         // VI: Điện thoại nêu worktree bằng id; chỉ worktree app đang mở (như phần tổng quan liệt kê) hoặc nhà của bot mới là
+         // VI: thư mục gốc được liệt kê hay đọc, bất kể phần còn lại của id bắt đầu bằng repository nào.
+         if (method === 'mobile.files' || method === 'mobile.readFile') {
             const worktreeId = String(args[0] ?? '');
-            return readWorktreeFile(bots.folderOf(worktreeId) ?? worktreePath(worktreeId), String(args[1] ?? '').slice(0, 2000));
+            const root = bots.folderOf(worktreeId) ?? (overview().some(({ id }) => id === worktreeId) ? worktreePath(worktreeId) : undefined);
+            if (!root) throw new Problem('Không có worktree này.', 'There is no such worktree.');
+            return method === 'mobile.files'
+               ? phoneFiles(root, String(args[1] ?? '').slice(0, 200))
+               : phoneRead(root, String(args[1] ?? '').slice(0, 2000));
          }
+         if (method === 'mobile.newChat') return phoneNewChat(bots, args[0]);
+         if (method === 'mobile.createAutomation') return phoneCreateAutomation(bots, args[0], args[1]);
+         if (method === 'mobile.setAutomation') return phoneSetAutomation(bots, args[0], args[1]);
          if (method === 'pty.history') return ptys.history(String(args[0]));
          if (method === 'chat.open') {
             const [chatId, worktreeId, agent] = args as [string, string, AgentId];

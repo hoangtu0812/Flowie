@@ -7,6 +7,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { BotPicture, MOODS, type Mood } from './bot-picture';
 import { CLOSED, needKey, type NeedItem } from './protocol';
+import { newestOnly } from './places';
 import { NeedCard } from './screens';
 import { Markdown } from './markdown';
 import { back, call, hostName, isOld, navigate, refresh, useStore } from './store';
@@ -304,9 +305,10 @@ function Files({ hostId, worktreeId }: { hostId: string; worktreeId: string }) {
    const [query, setQuery] = useState('');
    const [files, setFiles] = useState<string[] | 'old'>();
    const [open, setOpen] = useState<{ path: string; text?: string; problem?: string }>();
+   const [ask] = useState(newestOnly);
    useEffect(() => {
       const timer = setTimeout(
-         () => void call<string[]>(hostId, 'mobile.files', worktreeId, query.trim()).then(setFiles, (cause) => setFiles(isOld(cause) ? 'old' : [])),
+         () => ask(call<string[]>(hostId, 'mobile.files', worktreeId, query.trim()), setFiles, (cause) => setFiles(isOld(cause) ? 'old' : [])),
          150
       );
       return () => clearTimeout(timer);

@@ -1,0 +1,99 @@
+// What a paired phone may do beyond the app's own methods (src/mobile/phone.ts), without the app: files stay
+// inside their root even through a link, a bot's new chat runs with the bot's agent, and automations are made
+// or switched without their prompt leaving the computer or other fields changing.
+// VI: Những gì điện thoại đã ghép đôi được làm ngoài các method của app (src/mobile/phone.ts), không cần app: file nằm
+// VI: trong thư mục gốc kể cả qua liên kết, chat mới của bot chạy bằng agent của bot, và automation được tạo hay bật tắt
+// VI: mà prompt không rời máy và không trường nào khác bị đổi.
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+
+const require = createRequire(import.meta.url);
+const { phoneFiles, phoneRead, phoneNewChat, phoneCreateAutomation, phoneSetAutomation } = require('../dist/mobile/phone.js');
+const { audited } = require('../dist/mobile/server.js');
+const { Bots } = require('../dist/ai/bots.js');
+const { mobileBots } = require('../dist/mobile/bot-summary.js');
+
+const scratch = mkdtempSync(join(tmpdir(), 'flowie-phone-unit-'));
+// Bots save 200 ms after a change; the folder goes once they have. VI: Bot lưu sau thay đổi 200 ms; thư mục bị xoá sau khi đã lưu.
+after(async () => {
+   await new Promise((done) => setTimeout(done, 400));
+   rmSync(scratch, { recursive: true, force: true });
+});
+
+test('a phone reads only inside its root: no .., no absolute path, no link out of it', async () => {
+   const root = join(scratch, 'home');
+   const away = join(scratch, 'away');
+   mkdirSync(join(root, 'notes'), { recursive: true });
+   mkdirSync(away);
+   writeFileSync(join(root, 'notes', 'a.md'), 'inside');
+   writeFileSync(join(away, 'secret.txt'), 'secret');
+   // A junction needs no rights on Windows; elsewhere a directory symlink. VI: Junction không cần quyền trên Windows; nơi khác là symlink thư mục.
+   symlinkSync(away, join(root, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
+   assert.equal(await phoneRead(root, 'notes/a.md'), 'inside');
+   await assert.rejects(phoneRead(root, '../away/secret.txt'), /outside the worktree/);
+   await assert.rejects(phoneRead(root, join(away, 'secret.txt')), /outside the worktree/);
+   await assert.rejects(phoneRead(root, 'link/secret.txt'), /outside the worktree/);
+   // Outside git the walk lists the root's own files and does not follow the link.
+   // VI: Ngoài git, lượt duyệt liệt kê file của chính thư mục gốc và không theo liên kết.
+   assert.deepEqual(await phoneFiles(root, ''), ['notes/a.md']);
+   assert.deepEqual(await phoneFiles(root, 'NOTES'), ['notes/a.md']);
+});
+
+// A bots.json with one Codex bot, and a host that records what the bots ask of it.
+// VI: bots.json có một bot Codex, và host ghi lại những gì bot yêu cầu.
+function codexBots() {
+   const folder = mkdtempSync(join(scratch, 'bots-'));
+   const bot = {
+      id: 'b1', name: 'Nunu', folder: 'nunu', agent: 'codex', model: 'gpt-x', effort: 'high', homeChatId: 'home',
+      chats: [{ chatId: 'home', title: 'Home', kind: 'home', createdAt: 1 }, ...[2, 3, 4].map((n) => ({ chatId: `c${n}`, title: `Chat ${n}`, kind: 'chat', createdAt: n }))],
+      createdAt: 1, homeTurns: 0, itemsStaleDays: 7,
+      look: { on: false, every: 'mornings', weekdaysOnly: false, focus: '', failures: 0 },
+      tidy: { on: false, at: '03:00', failures: 0 },
+   };
+   writeFileSync(join(folder, 'bots.json'), JSON.stringify({ bots: [bot] }));
+   const calls = [];
+   const host = {
+      openChat: (chatId, worktreeId, agent) => calls.push(['open', chatId, worktreeId, agent]),
+      configure: async (chatId, change) => calls.push(['configure', chatId, change]),
+      emit: () => {},
+      stateOf: () => undefined,
+      transcript: () => ({ text: '', last: 0 }),
+   };
+   return { bots: new Bots(join(folder, 'bots.json'), host, join(folder, 'homes')), calls };
+}
+
+test("a bot's chat started from the phone runs with the bot's agent, model and effort, and stays listed", async () => {
+   const { bots, calls } = codexBots();
+   const { chatId } = await phoneNewChat(bots, 'b1');
+   assert.deepEqual(calls, [
+      ['open', chatId, 'bot::nunu', 'codex'],
+      ['configure', chatId, { model: 'gpt-x', effort: 'high' }],
+   ]);
+   // A fifth chat (after Home and three others) is still in the phone's list. VI: Chat thứ năm (sau Home và ba chat khác) vẫn có trong danh sách của điện thoại.
+   const [summary] = mobileBots(bots.list(), []);
+   assert.ok(summary.sessions.some((one) => one.chatId === chatId));
+});
+
+test('automations from the phone keep their prompt on the computer and change only what the form allows', () => {
+   const { bots } = codexBots();
+   const made = phoneCreateAutomation(bots, 'b1', { name: 'Morning', prompt: 'SECRET-PROMPT', every: 'daily', time: '08:00', runsIn: 'home', cron: '* * * * *' });
+   assert.deepEqual(Object.keys(made), ['id']);
+   const [automation] = bots.allAutomations();
+   assert.equal(automation.runsIn, 'new');
+   assert.equal(automation.schedule.kind, 'daily');
+   assert.throws(() => phoneCreateAutomation(bots, 'b1', { name: 'x', prompt: 'y', every: 'cron' }), /schedule is not valid/);
+   const switched = phoneSetAutomation(bots, made.id, false);
+   assert.equal(switched.enabled, false);
+   assert.ok(!JSON.stringify(switched).includes('SECRET-PROMPT'));
+   assert.throws(() => phoneSetAutomation(bots, made.id, 'false'), /true or false/);
+   assert.throws(() => phoneSetAutomation(bots, made.id, { prompt: 'other' }), /true or false/);
+   assert.equal(bots.allAutomations()[0].prompt, 'SECRET-PROMPT');
+   // The audit log keeps a prompt's length, not its words. VI: Nhật ký audit giữ độ dài của prompt, không giữ nội dung.
+   const logged = JSON.stringify(['b1', { name: 'Morning', prompt: 'SECRET-PROMPT', every: 'daily' }].map(audited));
+   assert.ok(!logged.includes('SECRET-PROMPT'));
+   assert.match(logged, /13 chars/);
+});

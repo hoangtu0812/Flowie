@@ -8,7 +8,7 @@ import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { git } from '../ai/git';
-import { pullRequestOf } from '../ai/hosting';
+import { pullNumberOf } from '../ai/hosting';
 import type { OverviewWorktree } from './protocol';
 
 const run = promisify(execFile);
@@ -40,23 +40,24 @@ type Known = { branch: string; pr?: OverviewWorktree['pr']; at: number };
 // How long a worktree's branch and pull request count as fresh. VI: Nhánh và pull request của worktree được coi là mới trong bao lâu.
 const FRESH = 10 * 60_000;
 
-// Each worktree's branch and pull request, read one worktree at a time in the background and kept ten
-// minutes; `changed` is told after a pass that learned something, so phones ask for their home again.
-// A worktree whose hosting cannot be asked (no `gh`/`az`, signed out) is kept with its branch only.
-// VI: Nhánh và pull request của từng worktree, đọc từng worktree một ở nền và giữ mười phút; `changed` được báo sau
-// VI: một lượt có thông tin mới, để điện thoại hỏi lại trang chính. Worktree không hỏi được hosting (không có
-// VI: `gh`/`az`, chưa đăng nhập) chỉ giữ nhánh.
+// Each worktree's branch and pull request, read in the background and kept ten minutes. A pass reads every due
+// worktree's branch first (git, fast) and tells `changed`, then asks the hosting for each pull request's number
+// and state alone, telling `changed` after each one learned, so one slow repository delays only its own chip. A
+// call to `update` while a pass runs is kept, and the worktrees it adds get their own pass right after. A
+// worktree whose hosting cannot be asked keeps its branch only.
+// VI: Nhánh và pull request của từng worktree, đọc ở nền và giữ mười phút. Một lượt đọc nhánh của mọi worktree tới hạn
+// VI: trước (git, nhanh) rồi báo `changed`, sau đó hỏi hosting chỉ số và trạng thái của từng pull request, báo `changed`
+// VI: sau mỗi cái vừa biết, để một repository chậm chỉ làm chậm chip của chính nó. Lời gọi `update` trong lúc đang chạy
+// VI: được giữ lại, và các worktree nó thêm có lượt riêng ngay sau. Worktree không hỏi được hosting chỉ giữ nhánh.
 export class WorktreePulls {
    private readonly known = new Map<string, Known>();
    private running = false;
+   private wanted: { id: string; path: string }[] = [];
 
    constructor(
       private readonly changed: () => void,
-      private readonly read = async (path: string) => {
-         const branch = (await git(path, 'branch', '--show-current')).trim();
-         const found = branch ? await pullRequestOf(path, branch) : undefined;
-         return { branch, pr: found?.pr && { number: found.pr.number, state: found.pr.state } };
-      }
+      private readonly readBranch = async (path: string) => (await git(path, 'branch', '--show-current')).trim(),
+      private readonly readPull: (path: string, branch: string) => Promise<OverviewWorktree['pr']> = pullNumberOf
    ) {}
 
    get(worktreeId: string) {
@@ -64,22 +65,34 @@ export class WorktreePulls {
       return known && { branch: known.branch || undefined, pr: known.pr };
    }
 
-   // Starts one pass over the worktrees that are not fresh, unless one already runs.
-   // VI: Bắt đầu một lượt qua các worktree chưa mới, trừ khi đang có lượt chạy.
    update(worktrees: { id: string; path: string }[]) {
-      const now = Date.now();
-      const due = worktrees.filter(({ id }) => now - (this.known.get(id)?.at ?? 0) > FRESH);
-      if (this.running || !due.length) return;
+      this.wanted = worktrees;
+      if (this.running) return;
       this.running = true;
-      void (async () => {
+      void this.pass().finally(() => (this.running = false));
+   }
+
+   private async pass() {
+      for (;;) {
+         const now = Date.now();
+         const due = this.wanted.filter(({ id }) => now - (this.known.get(id)?.at ?? 0) > FRESH);
+         if (!due.length) return;
          let learned = false;
          for (const { id, path } of due) {
             const before = this.known.get(id);
-            const read = await this.read(path).catch(() => ({ branch: before?.branch ?? '', pr: before?.pr }));
-            this.known.set(id, { ...read, at: Date.now() });
-            learned ||= read.branch !== before?.branch || read.pr?.number !== before?.pr?.number || read.pr?.state !== before?.pr?.state;
+            const branch = await this.readBranch(path).catch(() => before?.branch ?? '');
+            this.known.set(id, { branch, pr: branch === before?.branch ? before?.pr : undefined, at: Date.now() });
+            learned ||= branch !== before?.branch;
          }
          if (learned) this.changed();
-      })().finally(() => (this.running = false));
+         for (const { id, path } of due) {
+            const known = this.known.get(id)!;
+            if (!known.branch) continue;
+            const pr = await this.readPull(path, known.branch).catch(() => known.pr);
+            if (pr?.number === known.pr?.number && pr?.state === known.pr?.state) continue;
+            this.known.set(id, { ...known, pr });
+            this.changed();
+         }
+      }
    }
 }

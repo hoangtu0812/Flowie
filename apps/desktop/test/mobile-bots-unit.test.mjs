@@ -92,28 +92,43 @@ test('a bot sends its open items, its twenty latest closed ones, its automations
    assert.deepEqual([plain.items, plain.automations, plain.lookedAt], [[], [], undefined]);
 });
 
-test("worktrees learn their branch and pull request in the background, one pass at a time", async () => {
+test('worktrees learn their branch first, then each pull request on its own, and worktrees added mid-pass', async () => {
    const { WorktreePulls } = await import('../dist/mobile/machine.js');
    let told = 0;
    const reads = [];
+   let release;
+   const slow = new Promise((done) => (release = done));
    const pulls = new WorktreePulls(
       () => told++,
       async (path) => {
-         reads.push(path);
-         if (path === '/broken') throw new Error('no gh');
-         return { branch: 'claude/x', pr: { number: 468, state: 'open' } };
+         reads.push('branch ' + path);
+         if (path === '/broken') throw new Error('not git');
+         return 'claude/x';
+      },
+      async (path) => {
+         reads.push('pr ' + path);
+         if (path === '/slow') await slow;
+         return { number: path === '/slow' ? 2 : 468, state: 'open' };
       }
    );
    assert.equal(pulls.get('r::/a'), undefined);
-   pulls.update([{ id: 'r::/a', path: '/a' }, { id: 'r::/broken', path: '/broken' }]);
-   pulls.update([{ id: 'r::/a', path: '/a' }]);
+   pulls.update([{ id: 'r::/slow', path: '/slow' }, { id: 'r::/a', path: '/a' }, { id: 'r::/broken', path: '/broken' }]);
    await new Promise((done) => setTimeout(done, 20));
-   assert.deepEqual(reads, ['/a', '/broken']);
-   assert.deepEqual(pulls.get('r::/a'), { branch: 'claude/x', pr: { number: 468, state: 'open' } });
+   // Branches are known before any pull request answers. VI: Nhánh được biết trước khi pull request nào trả lời.
+   assert.deepEqual(pulls.get('r::/a'), { branch: 'claude/x', pr: undefined });
    assert.deepEqual(pulls.get('r::/broken'), { branch: undefined, pr: undefined });
    assert.equal(told, 1);
+   // A worktree added while the slow repository waits gets its own pass afterwards. VI: Worktree thêm vào khi repository chậm đang chờ có lượt riêng sau đó.
+   pulls.update([{ id: 'r::/slow', path: '/slow' }, { id: 'r::/a', path: '/a' }, { id: 'r::/new', path: '/new' }]);
+   release();
+   await new Promise((done) => setTimeout(done, 20));
+   assert.deepEqual(pulls.get('r::/slow'), { branch: 'claude/x', pr: { number: 2, state: 'open' } });
+   assert.deepEqual(pulls.get('r::/a'), { branch: 'claude/x', pr: { number: 468, state: 'open' } });
+   assert.deepEqual(pulls.get('r::/new'), { branch: 'claude/x', pr: { number: 468, state: 'open' } });
+   assert.ok(told >= 4);
    // Fresh worktrees are not asked again. VI: Worktree còn mới không bị hỏi lại.
+   const before = reads.length;
    pulls.update([{ id: 'r::/a', path: '/a' }]);
    await new Promise((done) => setTimeout(done, 20));
-   assert.equal(reads.length, 2);
+   assert.equal(reads.length, before);
 });

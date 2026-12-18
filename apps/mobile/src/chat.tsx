@@ -13,7 +13,7 @@ import { ChatMenus, type ChatOptions } from './chat-options';
 import { addImages, MOST_IMAGES, retryLost } from './images';
 import { CLOSED, type BotSummary, type PhoneAttachment } from './protocol';
 import { Markdown } from './markdown';
-import { mergeChanges, tokenAt, toolChanges, type FileChange } from './places';
+import { mergeChanges, newestOnly, tokenAt, toolChanges, type FileChange } from './places';
 import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, navigate, watch, resynced, useStore } from './store';
 import { MONO, STATE, useColors } from './theme';
 import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, Icon, IconButton, Sheet, SheetRow, stateColor } from './ui';
@@ -512,10 +512,14 @@ export function Chat({
    const [files, setFiles] = useState<string[] | 'old'>([]);
    const at = Math.min(caret ?? text.length, text.length);
    const token = tokenAt(text, at);
+   // Suggestions for the words now typed only: the list empties when they change, and a late answer to older words
+   // is dropped. VI: Gợi ý chỉ cho chữ đang gõ: danh sách trống khi chữ đổi, và câu trả lời muộn cho chữ cũ bị bỏ.
+   const [ask] = useState(newestOnly);
    useEffect(() => {
-      if (token?.sign !== '@') return;
+      setFiles([]);
+      if (token?.sign !== '@') return ask(Promise.resolve(), () => {});
       const timer = setTimeout(
-         () => void call<string[]>(hostId, 'mobile.files', worktreeId, token.word).then(setFiles, (cause) => setFiles(isOld(cause) ? 'old' : [])),
+         () => ask(call<string[]>(hostId, 'mobile.files', worktreeId, token.word), setFiles, (cause) => setFiles(isOld(cause) ? 'old' : [])),
          150
       );
       return () => clearTimeout(timer);
