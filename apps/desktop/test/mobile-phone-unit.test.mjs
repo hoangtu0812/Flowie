@@ -43,6 +43,20 @@ test('a phone reads only inside its root: no .., no absolute path, no link out o
    assert.deepEqual(await phoneFiles(root, 'NOTES'), ['notes/a.md']);
 });
 
+test('files that usually hold secrets are neither listed nor read, and their examples are', async () => {
+   const root = join(scratch, 'secrets');
+   mkdirSync(join(root, 'config'), { recursive: true });
+   for (const name of ['config/server.pem', 'config/id_ed25519', 'README.md', 'example.env.md']) writeFileSync(join(root, name), 'x');
+   // Hidden files are skipped by the walk, so these are checked by name. VI: Lượt duyệt bỏ file ẩn, nên các file này được kiểm theo tên.
+   for (const name of ['.env', '.env.local', '.env.example', '.npmrc']) writeFileSync(join(root, name), 'x');
+   assert.deepEqual((await phoneFiles(root, '')).sort(), ['README.md', 'example.env.md']);
+   for (const name of ['.env', '.env.local', '.npmrc', 'config/server.pem', 'config/id_ed25519', 'config\\server.pem']) {
+      await assert.rejects(phoneRead(root, name), /may hold secrets/, name);
+   }
+   assert.equal(await phoneRead(root, '.env.example'), 'x');
+   assert.equal(await phoneRead(root, 'README.md'), 'x');
+});
+
 // A bots.json with one Codex bot, and a host that records what the bots ask of it.
 // VI: bots.json có một bot Codex, và host ghi lại những gì bot yêu cầu.
 function codexBots() {

@@ -16,6 +16,13 @@ import { readWorktreeFile } from '../ai/source';
 const MOST_WALKED = 5000;
 const DEEPEST = 8;
 
+// Files that usually hold secrets are never listed or read on a phone: .env files (their .example, .sample and
+// .template stay), keys and certificate stores, SSH keys, and the npm and netrc login files.
+// VI: File thường chứa bí mật không bao giờ được liệt kê hay đọc trên điện thoại: file .env (giữ lại .example, .sample và
+// VI: .template), khoá và kho chứng thư, khoá SSH, và file đăng nhập npm, netrc.
+const SECRET = /(^|\/)(\.env(\.(?!example$|sample$|template$)[^/]*)?|[^/]*\.(pem|key|p12|pfx|jks|keystore)|id_(rsa|dsa|ecdsa|ed25519)[^/]*|\.npmrc|\.netrc|_netrc)$/i;
+export const isSecret = (file: string) => SECRET.test(file.replaceAll('\\', '/'));
+
 // The files of a root a phone may name: git's tracked and untracked ones (ignored left out), or in a folder that
 // is not a repository a bounded walk that skips hidden entries and never follows a link out of it. The first 50
 // whose path contains `query`, any case.
@@ -27,7 +34,7 @@ export async function phoneFiles(root: string, query: string) {
    const listed = await git(root, 'ls-files', '-co', '--exclude-standard', '-z')
       .then((out) => out.split('\0').filter(Boolean))
       .catch(() => walk(root));
-   return listed.filter((file) => file.toLowerCase().includes(words)).slice(0, 50);
+   return listed.filter((file) => !isSecret(file) && file.toLowerCase().includes(words)).slice(0, 50);
 }
 
 async function walk(root: string) {
@@ -61,9 +68,12 @@ export async function phoneRead(root: string, file: string) {
    const full = resolve(root, file);
    const away = relative(root, full);
    if (!file || away.startsWith('..') || isAbsolute(away)) throw outside();
+   if (isSecret(away)) throw new Problem('File này có thể chứa bí mật, không mở trên điện thoại.', 'This file may hold secrets and is not opened on a phone.');
    const [realRoot, realFile] = await Promise.all([realpath(root), realpath(full).catch(() => full)]);
    const really = relative(realRoot, realFile);
    if (really.startsWith('..') || isAbsolute(really)) throw outside();
+   // A link with a harmless name may lead to a secret inside the root. VI: Liên kết có tên vô hại có thể dẫn tới file bí mật trong thư mục gốc.
+   if (isSecret(really)) throw new Problem('File này có thể chứa bí mật, không mở trên điện thoại.', 'This file may hold secrets and is not opened on a phone.');
    return readWorktreeFile(root, file);
 }
 
