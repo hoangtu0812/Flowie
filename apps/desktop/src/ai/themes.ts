@@ -35,6 +35,13 @@ const LINKED = new Problem(
    'The theme file is a link or not a plain file; Flowie does not read or write through it.'
 );
 const missing = (cause: unknown) => (cause as NodeJS.ErrnoException).code === 'ENOENT';
+// On Windows a file another program has open (a reader, an editor, a virus scanner, the daemon's own watcher) cannot
+// be replaced for a moment: rename fails with one of these. The waits add up to about 1.6 s.
+// VI: Trên Windows, file đang được chương trình khác mở (một trình đọc, trình soạn thảo, phần mềm diệt virus, chính watcher
+// VI: của daemon) tạm thời không thay được: rename báo một trong các lỗi này. Các lần chờ cộng lại khoảng 1,6 giây.
+const BUSY = new Set(['EPERM', 'EBUSY', 'EACCES']);
+const RETRY_MS = [25, 50, 100, 200, 400, 800];
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Reads a plain file of the themes folder, at most `limit` bytes. A symbolic link, a junction, a hard link (more than
 // one name for the file, so a write would also change a file elsewhere) or anything not a regular file is refused,
@@ -125,11 +132,16 @@ export class ThemeStore {
 
    // Writes a file of the themes folder without ever writing through an existing name: the text goes to a new file
    // that must not exist yet ('wx'), which then replaces the target in one rename. A target that is a link or not a
-   // plain file is refused rather than replaced, so a link someone made is never silently swapped.
+   // plain file is refused rather than replaced, so a link someone made is never silently swapped. A target held open
+   // by another program is tried again a few times without blocking the daemon; if it stays busy, the temporary file
+   // goes and the target keeps its old bytes. A link put in place meanwhile is replaced as a name by the rename, never
+   // written through.
    // VI: Ghi một file của thư mục theme mà không bao giờ ghi xuyên qua một tên có sẵn: chữ được ghi vào file mới chưa được tồn
    // VI: tại ('wx'), rồi file này thay file đích bằng một lần đổi tên. Đích là link hay không phải file thường thì bị từ chối
-   // VI: thay vì bị thay, nên link ai đó tạo không bao giờ bị tráo mà không báo.
-   private writePlain(name: string, text: string) {
+   // VI: thay vì bị thay, nên link ai đó tạo không bao giờ bị tráo mà không báo. Đích đang bị chương trình khác mở thì được thử
+   // VI: lại vài lần mà không chặn daemon; nếu vẫn bận, file tạm bị xoá và đích giữ nguyên nội dung cũ. Link được đặt vào trong
+   // VI: lúc chờ thì bị rename thay như một tên, không bao giờ bị ghi xuyên qua.
+   private async writePlain(name: string, text: string) {
       this.folder();
       const target = join(this.root, name);
       try {
@@ -140,11 +152,23 @@ export class ThemeStore {
       }
       const temporary = join(this.root, `.${name}.${randomBytes(6).toString('hex')}.tmp`);
       writeFileSync(temporary, text, { flag: 'wx' });
-      try {
-         renameSync(temporary, target);
-      } catch (cause) {
-         rmSync(temporary, { force: true });
-         throw cause;
+      for (let attempt = 0; ; attempt += 1) {
+         try {
+            renameSync(temporary, target);
+            return;
+         } catch (cause) {
+            const busy = BUSY.has(String((cause as NodeJS.ErrnoException).code));
+            if (busy && attempt < RETRY_MS.length) {
+               await pause(RETRY_MS[attempt]);
+               continue;
+            }
+            rmSync(temporary, { force: true });
+            if (!busy) throw cause;
+            throw new Problem(
+               `File ${name} trong thư mục theme đang được chương trình khác mở nên vẫn giữ nguyên. Đóng nó rồi thử lại.`,
+               `The file ${name} in the themes folder is in use by another program, so it was left as it was. Close it and try again.`
+            );
+         }
       }
    }
 
@@ -193,7 +217,7 @@ export class ThemeStore {
 
    // Saves a custom theme from JSON text or an object, refusing it whole with every problem listed.
    // VI: Lưu một theme tự tạo từ chữ JSON hay object, từ chối cả theme kèm danh sách mọi lỗi.
-   save(id: string, given: unknown): Theme {
+   async save(id: string, given: unknown): Promise<Theme> {
       let value = given;
       if (typeof given === 'string') {
          if (Buffer.byteLength(given) > THEME_LIMITS.bytes) throw new Problem('Theme lớn hơn 64 KiB.', 'The theme is larger than 64 KiB.');
@@ -209,14 +233,14 @@ export class ThemeStore {
          const list = problems.map((problem) => `- ${problem}`).join('\n');
          throw new Problem(`Theme không hợp lệ:\n${list}`, `The theme is not valid:\n${list}`);
       }
-      this.writePlain(`${theme.id}.json`, `${JSON.stringify(theme, null, 3)}\n`);
+      await this.writePlain(`${theme.id}.json`, `${JSON.stringify(theme, null, 3)}\n`);
       if (this.activeId() === theme.id) this.changed();
       return theme;
    }
 
-   apply(id: string): Theme {
+   async apply(id: string): Promise<Theme> {
       const theme = this.get(id);
-      this.writePlain('active.json', `${JSON.stringify({ id: theme.id })}\n`);
+      await this.writePlain('active.json', `${JSON.stringify({ id: theme.id })}\n`);
       this.changed();
       return theme;
    }
@@ -302,7 +326,7 @@ export class ThemeStore {
    }
 
    // `flowie theme …`. VI: `flowie theme …`.
-   run(command: string, options: Record<string, unknown>) {
+   async run(command: string, options: Record<string, unknown>) {
       const id = typeof options.id === 'string' ? options.id : '';
       switch (command) {
          case 'theme.list':
@@ -324,8 +348,19 @@ export class ThemeStore {
             if (typeof options.content !== 'string') {
                throw new Problem('Cần --file <theme.json>.', 'Give the theme with --file <theme.json>.');
             }
-            const theme = this.save(id, options.content);
-            if (options.apply === true) this.apply(theme.id);
+            const theme = await this.save(id, options.content);
+            if (options.apply === true) {
+               // The save stands even when applying fails, and the answer says so. VI: Việc lưu vẫn giữ dù áp dụng hỏng, và câu trả lời nói rõ.
+               try {
+                  await this.apply(theme.id);
+               } catch (cause) {
+                  const why = cause instanceof Problem ? cause : { vi: shown(String(cause)), en: shown(String(cause)) };
+                  throw new Problem(
+                     `Đã lưu theme "${theme.id}" nhưng chưa áp dụng: ${why.vi}`,
+                     `Theme "${theme.id}" was saved but not applied: ${why.en}`
+                  );
+               }
+            }
             return theme;
          }
          case 'theme.apply':

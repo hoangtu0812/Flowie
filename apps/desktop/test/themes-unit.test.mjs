@@ -5,10 +5,12 @@
 // VI: hợp lệ, nên không CSS, script, URL hay đường dẫn nào đi theo theme được; mọi preset đều qua; biến CSS chỉ lấy từ
 // VI: tên đã biết; store lưu, áp dụng, về mặc định, xoá và đọc hình nền an toàn; CLI đọc --file.
 import assert from 'node:assert/strict';
-import { linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, linkSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 import { after, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
@@ -31,7 +33,7 @@ const calm = {
    wallpaper: { file: 'leaves.png', opacity: 0.3 },
 };
 
-test('a theme made only of known tokens with valid values is accepted as written', () => {
+test('a theme made only of known tokens with valid values is accepted as written', async () => {
    const { theme, problems } = checkTheme(calm);
    assert.deepEqual(problems, []);
    assert.deepEqual(theme, calm);
@@ -39,7 +41,7 @@ test('a theme made only of known tokens with valid values is accepted as written
    assert.deepEqual(checkTheme({}, 'bare').theme, { id: 'bare', label: 'bare', base: 'dark' });
 });
 
-test('CSS, script, URLs, paths, unknown fields and out-of-range values are refused, each with its reason', () => {
+test('CSS, script, URLs, paths, unknown fields and out-of-range values are refused, each with its reason', async () => {
    const refused = (change, words) => {
       const { theme, problems } = checkTheme({ ...calm, ...change });
       assert.equal(theme, undefined, JSON.stringify(change));
@@ -74,7 +76,7 @@ test('CSS, script, URLs, paths, unknown fields and out-of-range values are refus
    assert.deepEqual(checkTheme([]).problems, ['A theme is a JSON object.']);
 });
 
-test('every preset is a valid theme with every colour set', () => {
+test('every preset is a valid theme with every colour set', async () => {
    for (const preset of PRESETS) {
       const { problems } = checkTheme({ ...preset, id: `copy-${preset.id}` });
       assert.deepEqual(problems, [], preset.id);
@@ -83,7 +85,7 @@ test('every preset is a valid theme with every colour set', () => {
    }
 });
 
-test('the CSS variables come from the token lists, not from the theme', () => {
+test('the CSS variables come from the token lists, not from the theme', async () => {
    assert.deepEqual(themeVars(calm), {
       '--background': '#1b2120',
       '--foreground': '#dfe7e2',
@@ -102,39 +104,39 @@ test('the CSS variables come from the token lists, not from the theme', () => {
    assert.deepEqual(themeVars({ id: 'x', label: 'x', base: 'dark', colors: { 'x;y': '#000' } }), {});
 });
 
-test('the store saves, lists, applies, resets and removes themes and tells each change', () => {
+test('the store saves, lists, applies, resets and removes themes and tells each change', async () => {
    let changes = 0;
    const store = new ThemeStore(join(root, 'a'), () => (changes += 1));
    assert.equal(store.active(), null);
    assert.ok(store.list().some(({ id, source }) => id === 'nord' && source === 'built-in'));
-   const saved = store.save('calm-green', JSON.stringify({ ...calm, wallpaper: undefined }));
+   const saved = await store.save('calm-green', JSON.stringify({ ...calm, wallpaper: undefined }));
    assert.equal(saved.label, 'Calm Green');
    assert.equal(changes, 0, 'saving a theme not in use repaints nothing');
-   store.apply('calm-green');
+   await store.apply('calm-green');
    assert.equal(store.active().id, 'calm-green');
    assert.equal(store.list().find(({ id }) => id === 'calm-green').active, true);
-   store.save('calm-green', { ...calm, wallpaper: undefined, label: 'Calmer' });
+   await store.save('calm-green', { ...calm, wallpaper: undefined, label: 'Calmer' });
    assert.equal(store.active().label, 'Calmer');
-   store.apply('nord');
+   await store.apply('nord');
    assert.equal(store.active().id, 'nord');
    store.reset();
    assert.equal(store.active(), null);
-   store.apply('calm-green');
+   await store.apply('calm-green');
    store.remove('calm-green');
    assert.equal(store.active(), null, 'removing the theme in use goes back to the default');
    assert.equal(changes, 6);
    assert.throws(() => store.remove('nord'), /built-in/);
-   assert.throws(() => store.apply('missing'), /missing/);
-   assert.throws(() => store.save('bad', '{"colors":{"background":"red"}}'), /colors\.background/);
-   assert.throws(() => store.save('bad', '{oops'), /not valid JSON/);
-   assert.throws(() => store.save('bad', JSON.stringify({ label: 'x'.repeat(70 * 1024) })), /64 KiB/);
+   await assert.rejects(async () => store.apply('missing'), /missing/);
+   await assert.rejects(async () => store.save('bad', '{"colors":{"background":"red"}}'), /colors\.background/);
+   await assert.rejects(async () => store.save('bad', '{oops'), /not valid JSON/);
+   await assert.rejects(async () => store.save('bad', JSON.stringify({ label: 'x'.repeat(70 * 1024) })), /64 KiB/);
 });
 
-test('a broken file is listed with its problem, and a theme in use that breaks falls back to the default', () => {
+test('a broken file is listed with its problem, and a theme in use that breaks falls back to the default', async () => {
    const folder = join(root, 'b');
    const store = new ThemeStore(folder, () => {});
-   store.save('fine', { base: 'light' });
-   store.apply('fine');
+   await store.save('fine', { base: 'light' });
+   await store.apply('fine');
    writeFileSync(join(folder, 'fine.json'), '{"base":"sepia"}');
    writeFileSync(join(folder, 'junk.json'), 'not json');
    const listed = store.list();
@@ -143,13 +145,13 @@ test('a broken file is listed with its problem, and a theme in use that breaks f
    assert.equal(store.active(), null);
 });
 
-test('a wallpaper is read as a data URL only from a real picture file in the themes folder', () => {
+test('a wallpaper is read as a data URL only from a real picture file in the themes folder', async () => {
    const folder = join(root, 'c');
    mkdirSync(folder);
    const store = new ThemeStore(folder, () => {});
    writeFileSync(join(folder, 'leaves.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
-   store.save('calm-green', calm);
-   store.apply('calm-green');
+   await store.save('calm-green', calm);
+   await store.apply('calm-green');
    assert.equal(store.active().wallpaperUrl, 'data:image/png;base64,iVBORw==');
    // Too big: the theme still applies, without its wallpaper. VI: Quá lớn: theme vẫn áp dụng, không có hình nền.
    writeFileSync(join(folder, 'leaves.png'), Buffer.alloc(4 * 1024 * 1024 + 1));
@@ -167,7 +169,7 @@ test('a wallpaper is read as a data URL only from a real picture file in the the
    if (linked) assert.equal(store.active().wallpaperUrl, undefined);
 });
 
-test('the CLI turns `flowie theme …` into theme commands and reads --file', () => {
+test('the CLI turns `flowie theme …` into theme commands and reads --file', async () => {
    const file = join(root, 'theme.json');
    writeFileSync(file, '{"base":"light"}\n');
    const { words, options } = parse(['theme', 'set', 'calm', '--file', file, '--apply']);
@@ -177,11 +179,11 @@ test('the CLI turns `flowie theme …` into theme commands and reads --file', ()
    });
    assert.deepEqual(commandOf(['theme', 'reset'], {}), { command: 'theme.reset', options: {} });
    const store = new ThemeStore(join(root, 'd'), () => {});
-   assert.equal(store.run('theme.set', { id: 'calm', content: '{"base":"light"}', apply: true }).base, 'light');
-   assert.equal(store.run('theme.list', {}).find(({ id }) => id === 'calm').active, true);
-   assert.equal(store.run('theme.show', {}).id, 'calm');
-   assert.deepEqual(store.run('theme.reset', {}), { following: 'the Flowie page (no theme applied)' });
-   assert.throws(() => store.run('theme.set', { id: 'x' }), /--file/);
+   assert.equal((await store.run('theme.set', { id: 'calm', content: '{"base":"light"}', apply: true })).base, 'light');
+   assert.equal((await store.run('theme.list', {})).find(({ id }) => id === 'calm').active, true);
+   assert.equal((await store.run('theme.show', {})).id, 'calm');
+   assert.deepEqual(await store.run('theme.reset', {}), { following: 'the Flowie page (no theme applied)' });
+   await assert.rejects(async () => store.run('theme.set', { id: 'x' }), /--file/);
 });
 
 // Links made before Flowie writes (PR #511 review): a symbolic link, a hard link or a linked themes folder must never
@@ -197,37 +199,37 @@ const tryLink = (make) => {
    }
 };
 
-test('a hard-linked theme file or active.json is refused, and the file it shares is left as it was', () => {
+test('a hard-linked theme file or active.json is refused, and the file it shares is left as it was', async () => {
    const folder = join(root, 'hard');
    mkdirSync(folder);
    const store = new ThemeStore(folder, () => {});
    const outside = join(root, 'hard-outside.json');
    writeFileSync(outside, '{}');
    linkSync(outside, join(folder, 'demo.json'));
-   assert.throws(() => store.save('demo', '{"radius":3}'), /link or not a plain file/);
+   await assert.rejects(async () => store.save('demo', '{"radius":3}'), /link or not a plain file/);
    assert.equal(readFileSync(outside, 'utf8'), '{}');
    assert.match(store.list().find(({ id }) => id === 'demo').problems.join(' '), /link or not a plain file/);
    const shared = join(root, 'hard-active.json');
    writeFileSync(shared, 'keep');
    linkSync(shared, join(folder, 'active.json'));
-   assert.throws(() => store.apply('light'), /link or not a plain file/);
+   await assert.rejects(async () => store.apply('light'), /link or not a plain file/);
    assert.equal(readFileSync(shared, 'utf8'), 'keep');
    assert.equal(store.active(), null, 'a linked active.json is not read');
 });
 
-test('a symbolic link as a theme file is refused, written or read', (context) => {
+test('a symbolic link as a theme file is refused, written or read', async (context) => {
    const folder = join(root, 'soft');
    mkdirSync(folder);
    const store = new ThemeStore(folder, () => {});
    const outside = join(root, 'soft-outside.json');
    writeFileSync(outside, '{"base":"light"}');
    if (!tryLink(() => symlinkSync(outside, join(folder, 'demo.json'), 'file'))) return context.skip('no symbolic links here');
-   assert.throws(() => store.save('demo', '{"radius":3}'), /link or not a plain file/);
+   await assert.rejects(async () => store.save('demo', '{"radius":3}'), /link or not a plain file/);
    assert.equal(readFileSync(outside, 'utf8'), '{"base":"light"}');
    assert.throws(() => store.get('demo'), /link or not a plain file/);
 });
 
-test('a themes folder that is a link or junction to elsewhere is never written or read through', () => {
+test('a themes folder that is a link or junction to elsewhere is never written or read through', async () => {
    const elsewhere = join(root, 'redirected-target');
    mkdirSync(elsewhere);
    const folder = join(root, 'redirected');
@@ -235,22 +237,22 @@ test('a themes folder that is a link or junction to elsewhere is never written o
    // VI: Junction không cần quyền đặc biệt trên Windows; nơi khác nó là link thư mục thường.
    symlinkSync(elsewhere, folder, 'junction');
    const store = new ThemeStore(folder, () => {});
-   assert.throws(() => store.save('demo', '{"radius":3}'), /themes folder .* is a link/);
-   assert.throws(() => store.apply('nord'), /themes folder .* is a link/);
+   await assert.rejects(async () => store.save('demo', '{"radius":3}'), /themes folder .* is a link/);
+   await assert.rejects(async () => store.apply('nord'), /themes folder .* is a link/);
    assert.deepEqual(readdirSync(elsewhere), []);
    writeFileSync(join(elsewhere, 'planted.json'), '{"base":"light"}');
    assert.equal(store.list().some(({ id }) => id === 'planted'), false, 'nothing is read through the link');
 });
 
-test('the writes leave no temporary file behind', () => {
+test('the writes leave no temporary file behind', async () => {
    const folder = join(root, 'atomic');
    const store = new ThemeStore(folder, () => {});
-   store.save('calm', { base: 'light' });
-   store.apply('calm');
+   await store.save('calm', { base: 'light' });
+   await store.apply('calm');
    assert.deepEqual(readdirSync(folder).sort(), ['active.json', 'calm.json']);
 });
 
-test('Windows device names are refused as theme ids and wallpaper names, before any file is touched', () => {
+test('Windows device names are refused as theme ids and wallpaper names, before any file is touched', async () => {
    for (const id of ['con', 'nul', 'prn', 'aux', 'com1', 'lpt9', 'COM3']) {
       assert.match(checkTheme({}, id).problems.join(' '), /Windows device name|"id" must be/, id);
    }
@@ -264,17 +266,17 @@ test('Windows device names are refused as theme ids and wallpaper names, before 
    const store = new ThemeStore(folder, () => {});
    assert.throws(() => store.get('con'), /no theme "con"/);
    assert.throws(() => store.remove('nul'), /no theme "nul"/);
-   assert.throws(() => store.save('com1', '{}'), /Windows device name/);
-   assert.throws(() => store.apply('lpt1'), /no theme "lpt1"/);
+   await assert.rejects(async () => store.save('com1', '{}'), /Windows device name/);
+   await assert.rejects(async () => store.apply('lpt1'), /no theme "lpt1"/);
 });
 
-test('terminal escapes in a refused theme never reach the CLI output as control characters', () => {
+test('terminal escapes in a refused theme never reach the CLI output as control characters', async () => {
    const red = '\u001b[31m';
    const store = new ThemeStore(join(root, 'escapes'), () => {});
    // A refused `theme set`. VI: Một `theme set` bị từ chối.
    let message = '';
    try {
-      store.run('theme.set', { id: 'bad', content: JSON.stringify({ [`bad${red}`]: 1 }) });
+      await store.run('theme.set', { id: 'bad', content: JSON.stringify({ [`bad${red}`]: 1 }) });
    } catch (cause) {
       message = cause.en;
    }
@@ -282,12 +284,80 @@ test('terminal escapes in a refused theme never reach the CLI output as control 
    assert.doesNotMatch(message, /\u001b/);
    assert.throws(() => store.get(`x${red}`), (cause) => !/\u001b/.test(cause.en));
    // A broken file in `theme list`. VI: Một file hỏng trong `theme list`.
-   store.save('fine', {});
+   await store.save('fine', {});
    writeFileSync(join(root, 'escapes', 'broken.json'), JSON.stringify({ base: 'dark', [`x${red}`]: 1 }));
-   const listed = show('theme.list', store.run('theme.list', {}));
+   const listed = show('theme.list', await store.run('theme.list', {}));
    assert.match(listed, /broken .*\n   cannot be used: Unknown field "x\\u001b\[31m"/);
    assert.doesNotMatch(listed, /\u001b/);
    // And whatever else reaches the CLI is cleaned where it is printed; newlines and tabs stay.
    // VI: Và mọi thứ khác tới CLI đều được làm sạch ở chỗ in; xuống dòng và tab vẫn giữ.
    assert.equal(clean(`a${red}b\u009b2J\r\n\tc`), 'a\\u001b[31mb\\u009b2J\\u000d\n\tc');
+});
+
+// A theme file another program holds open (PR #511 re-review). On Windows the rename that replaces it fails while the
+// file is open, so the store tries again for a moment: a lock released meanwhile lets the write through, and a lock
+// that stays leaves the old bytes, no temporary file and an error naming the busy file. Elsewhere an open file never
+// blocks a rename, so the persistent case only means something on Windows.
+// VI: File theme đang bị chương trình khác mở (review lại PR #511). Trên Windows, rename thay file thất bại khi file đang mở,
+// VI: nên store thử lại một lúc: khoá được nhả trong lúc đó thì ghi được, khoá còn giữ thì nội dung cũ còn nguyên, không còn
+// VI: file tạm và lỗi nêu tên file đang bận. Nơi khác, file đang mở không chặn rename, nên trường hợp khoá giữ mãi chỉ có
+// VI: nghĩa trên Windows.
+test('a theme file held open a moment is still saved once it is released', async () => {
+   const folder = join(root, 'released');
+   const store = new ThemeStore(folder, () => {});
+   await store.save('demo', { radius: 2 });
+   const held = openSync(join(folder, 'demo.json'), 'r');
+   setTimeout(() => closeSync(held), 120);
+   await store.save('demo', { radius: 9 });
+   assert.equal(JSON.parse(readFileSync(join(folder, 'demo.json'), 'utf8')).radius, 9);
+   assert.deepEqual(readdirSync(folder), ['demo.json']);
+});
+
+test('a theme file or active.json that stays open is left as it was, with a clear error', async (context) => {
+   if (process.platform !== 'win32') return context.skip('an open file blocks a rename only on Windows');
+   const folder = join(root, 'held');
+   const store = new ThemeStore(folder, () => {});
+   await store.save('demo', { radius: 2 });
+   await store.apply('light');
+   const before = readFileSync(join(folder, 'demo.json'), 'utf8');
+   let held = openSync(join(folder, 'demo.json'), 'r');
+   try {
+      await assert.rejects(store.save('demo', { radius: 9 }), /demo\.json in the themes folder is in use by another program, so it was left as it was/);
+   } finally {
+      closeSync(held);
+   }
+   assert.equal(readFileSync(join(folder, 'demo.json'), 'utf8'), before);
+   assert.deepEqual(readdirSync(folder).sort(), ['active.json', 'demo.json']);
+   // `theme set --apply` with active.json held: the save stands and the error says it was not applied.
+   // VI: `theme set --apply` khi active.json bị giữ: việc lưu vẫn giữ và lỗi nói rõ chưa áp dụng.
+   held = openSync(join(folder, 'active.json'), 'r');
+   try {
+      await assert.rejects(
+         store.run('theme.set', { id: 'demo', content: '{"radius":5}', apply: true }),
+         /Theme "demo" was saved but not applied: The file active\.json in the themes folder is in use/
+      );
+   } finally {
+      closeSync(held);
+   }
+   assert.equal(JSON.parse(readFileSync(join(folder, 'demo.json'), 'utf8')).radius, 5);
+   assert.deepEqual(JSON.parse(readFileSync(join(folder, 'active.json'), 'utf8')), { id: 'light' });
+   assert.deepEqual(readdirSync(folder).sort(), ['active.json', 'demo.json']);
+});
+
+test("the CLI's own errors (a file it cannot read, a Flowie it cannot reach) print no raw escape", () => {
+   const red = '\u001b[31m';
+   const cli = join(fileURLToPath(new URL('..', import.meta.url)), 'dist', 'cli.js');
+   const home = join(root, 'cli-home');
+   mkdirSync(home);
+   const env = { ...process.env, FLOWIE_HOME: home };
+   const unread = spawnSync(process.execPath, [cli, 'theme', 'set', 'demo', '--file', join(root, `missing${red}.json`)], { encoding: 'utf8', env });
+   assert.equal(unread.status, 2);
+   assert.match(unread.stderr, /flowie: cannot read .*missing\\u001b\[31m\.json/);
+   assert.doesNotMatch(unread.stderr, /\u001b/);
+   const pipe = process.platform === 'win32' ? `\\\\.\\pipe\\flowie-none-${red}` : join(home, `none${red}.sock`);
+   writeFileSync(join(home, 'daemon.json'), JSON.stringify({ pipe, token: 'x' }));
+   const unreached = spawnSync(process.execPath, [cli, 'theme', 'list'], { encoding: 'utf8', env });
+   assert.equal(unreached.status, 1);
+   assert.match(unreached.stderr, /flowie: cannot reach Flowie \(.*none-?\\u001b\[31m/);
+   assert.doesNotMatch(unreached.stderr, /\u001b/);
 });

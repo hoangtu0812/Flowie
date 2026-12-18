@@ -251,7 +251,7 @@ export async function run(argv: string[]) {
    try {
       options = withFiles(parsed.options);
    } catch (cause) {
-      console.error(`flowie: cannot read ${(cause as Error).message}`);
+      console.error(clean(`flowie: cannot read ${(cause as Error).message}`));
       process.exit(2);
    }
    const wanted = commandOf(words, options);
@@ -282,7 +282,7 @@ export async function run(argv: string[]) {
    const send = (message: object) => socket.write(`${JSON.stringify(message)}\n`);
    socket.on('connect', () => send({ type: 'hello', token, role: 'cli' }));
    socket.on('error', (error) => {
-      console.error(`flowie: cannot reach Flowie (${error.message}).`);
+      console.error(clean(`flowie: cannot reach Flowie (${error.message}).`));
       process.exit(1);
    });
    socket.on('data', (chunk: string) => {
