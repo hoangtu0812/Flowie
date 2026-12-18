@@ -53,6 +53,7 @@ import { PhoneImages, withoutPaths } from './mobile/images';
 import { machineName, WorktreePulls } from './mobile/machine';
 import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
+import { listFiles } from './ai/source';
 import { Bots } from './ai/bots';
 import { isQuiet } from './ai/bot-types';
 import { BOT_TEMPLATES } from './ai/bot-templates';
@@ -917,6 +918,15 @@ export function runDaemon(home: string) {
          if (method === 'mobile.home') return homeView(args[0]);
          if (method === 'mobile.activity') return { todo: needs(), earlier: results };
          if (method === 'mobile.usage') return phoneUsage(args[0]);
+         // The files a phone's @ offers, from the same list as Desktop's composer (a bot's chat lists its home),
+         // narrowed on the computer to the first 50 that contain the typed words, so a phone gets one small frame.
+         // VI: Các file mà @ trên điện thoại gợi ý, cùng danh sách với ô nhập của Desktop (chat của bot liệt kê nhà của bot),
+         // VI: lọc trên máy còn 50 file đầu chứa chữ đã gõ, để điện thoại chỉ nhận một khung nhỏ.
+         if (method === 'mobile.files') {
+            const [worktreeId, query] = [String(args[0] ?? ''), String(args[1] ?? '').toLowerCase().slice(0, 200)];
+            const files = await listFiles(bots.folderOf(worktreeId) ?? worktreePath(worktreeId));
+            return files.filter((file) => file.toLowerCase().includes(query)).slice(0, 50);
+         }
          if (method === 'pty.history') return ptys.history(String(args[0]));
          if (method === 'chat.open') {
             const [chatId, worktreeId, agent] = args as [string, string, AgentId];

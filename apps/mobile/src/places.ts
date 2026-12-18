@@ -101,3 +101,16 @@ export function arrange(trees: OverviewWorktree[], options: WorkspaceOptions): [
    for (const tree of sorted) groups.get(tree.repo)!.push(tree);
    return [...groups].filter(([, list]) => list.length);
 }
+
+// The word being typed at the caret when it is a `/command` (alone at the start) or an `@file`, as Desktop's
+// composer reads it; `start` is where its sign is, so a pick replaces the sign and the word.
+// VI: Từ đang gõ tại con trỏ khi là `/command` (đứng một mình ở đầu) hoặc `@file`, như ô nhập của Desktop đọc;
+// VI: `start` là vị trí của dấu, để lựa chọn thay cả dấu và từ.
+export function tokenAt(text: string, caret: number) {
+   const before = text.slice(0, caret);
+   const match = /(^|\s)([/@])([^\s]*)$/.exec(before);
+   if (!match) return undefined;
+   const [, , sign, word] = match;
+   if (sign === '/' && before.trim() !== `/${word}`) return undefined;
+   return { sign: sign as '/' | '@', word, start: caret - word.length - 1 };
+}

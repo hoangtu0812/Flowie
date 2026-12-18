@@ -268,6 +268,11 @@ test('the phone chats with the agent and types into the terminal through the sea
       paired.events.some(({ channel, values }) => channel === 'ai:pty:data' && values[1]?.includes('typed-on-the-phone'))
    );
    await assert.rejects(paired.call('pty.kill', paired.shell.ptyId), /Not allowed/);
+   // The phone's @ lists the worktree's files, narrowed by the typed words; an unknown worktree is refused.
+   // VI: @ trên điện thoại liệt kê file của worktree, lọc theo chữ đã gõ; worktree lạ bị từ chối.
+   await writeFile(join(folder, 'phone-notes.md'), 'x');
+   assert.deepEqual(await paired.call('mobile.files', paired.worktree, 'NOTES'), ['phone-notes.md']);
+   await assert.rejects(paired.call('mobile.files', 'nope::C:/elsewhere', ''), /no such worktree/);
 });
 
 test('an image sent from the phone reaches the agent, and the phone gets a small copy without a path', async () => {

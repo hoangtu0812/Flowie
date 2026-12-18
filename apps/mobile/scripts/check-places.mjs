@@ -2,7 +2,7 @@
 // where a chat opens. VI: Kiểm tra src/places.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): chấm
 // worktree, số đang chạy và chat mở ở đâu.
 import assert from 'node:assert/strict';
-import { arrange, chatPlace, isActive, treeState, WORKSPACE_OPTIONS } from '../src/places.ts';
+import { arrange, chatPlace, tokenAt, isActive, treeState, WORKSPACE_OPTIONS } from '../src/places.ts';
 
 const tree = (...tabs) => ({ id: 'r::w', name: 'w', repo: 'r', tabs: tabs.map((tab, i) => ({ id: 't' + i, label: '', ...tab })) });
 const live = (agentState) => ({ kind: 'terminal', ptyId: 'p', status: 'running', agentState });
@@ -41,4 +41,12 @@ assert.deepEqual(ids(arrange(trees, WORKSPACE_OPTIONS)), [['Flowie', ['c', 'a']]
 assert.deepEqual(ids(arrange(trees, { ...WORKSPACE_OPTIONS, groupBy: 'none', sortBy: 'name' })), [['', ['c', 'b', 'a']]]);
 assert.deepEqual(ids(arrange(trees, { ...WORKSPACE_OPTIONS, sleeping: false })), [['AI', ['b']]]);
 assert.deepEqual(ids(arrange(trees, { ...WORKSPACE_OPTIONS, defaultBranch: false, project: 'Flowie' })), [['Flowie', ['c']]]);
+
+// @ and / as Desktop's composer reads them. VI: @ và / như ô nhập của Desktop đọc.
+assert.deepEqual(tokenAt('@', 1), { sign: '@', word: '', start: 0 });
+assert.deepEqual(tokenAt('see @src/ap', 11), { sign: '@', word: 'src/ap', start: 4 });
+assert.deepEqual(tokenAt('/rev', 4), { sign: '/', word: 'rev', start: 0 });
+assert.equal(tokenAt('fix /rev', 8), undefined);
+assert.equal(tokenAt('mail@x', 6), undefined);
+assert.equal(tokenAt('@a b', 4), undefined);
 console.log('ok: places');

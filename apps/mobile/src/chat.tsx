@@ -13,7 +13,8 @@ import { ChatMenus, type ChatOptions } from './chat-options';
 import { addImages, MOST_IMAGES, retryLost } from './images';
 import { CLOSED, type BotSummary, type PhoneAttachment } from './protocol';
 import { Markdown } from './markdown';
-import { call, changeDraft, EMPTY_DRAFT, getState, listen, navigate, watch, resynced, useStore } from './store';
+import { tokenAt } from './places';
+import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, navigate, watch, resynced, useStore } from './store';
 import { MONO, STATE, useColors } from './theme';
 import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, Icon, IconButton, Sheet, SheetRow, stateColor } from './ui';
 
@@ -51,6 +52,8 @@ type ChatState = ChatOptions & {
    chatId: string;
    status: string;
    queued: { id: string; text: string; quiet?: boolean; attachments?: PhoneAttachment[] }[];
+   // The agent's slash commands, as Desktop's composer offers them. VI: Lệnh gạch chéo của agent, như ô nhập Desktop gợi ý.
+   commands?: string[];
 };
 
 const str = (value: unknown) => (typeof value === 'string' ? value : '');
@@ -446,6 +449,63 @@ export function Chat({
    };
    const run = (method: string, ...args: unknown[]) =>
       void call(hostId, method, chatId, ...args).catch((cause: Error) => Alert.alert('Could not update the chat', cause.message));
+   // `/command` and `@file` as Desktop's composer offers them: commands come with the chat, files from the computer
+   // (`mobile.files`, narrowed there by the typed words, asked 150 ms after the last key). A pick replaces the
+   // word with Desktop's reference ("@path " or "/command ") and puts the caret after it.
+   // VI: `/command` và `@file` như ô nhập của Desktop gợi ý: lệnh đi cùng chat, file lấy từ máy tính (`mobile.files`, lọc
+   // VI: trên máy theo chữ đã gõ, hỏi sau phím cuối 150 ms). Chọn một gợi ý thì thay từ đang gõ bằng tham chiếu như Desktop
+   // VI: ("@path " hoặc "/command ") và đặt con trỏ sau nó.
+   const [caret, setCaret] = useState(0);
+   const [moveCaret, setMoveCaret] = useState<number>();
+   const [files, setFiles] = useState<string[] | 'old'>([]);
+   const token = tokenAt(text, Math.min(caret, text.length));
+   useEffect(() => {
+      if (token?.sign !== '@') return;
+      const timer = setTimeout(
+         () => void call<string[]>(hostId, 'mobile.files', worktreeId, token.word).then(setFiles, (cause) => setFiles(isOld(cause) ? 'old' : [])),
+         150
+      );
+      return () => clearTimeout(timer);
+   }, [token?.sign, token?.word]);
+   const suggestions = !token
+      ? []
+      : token.sign === '/'
+        ? (state?.commands ?? [])
+             .filter((command) => command.toLowerCase().includes(token.word.toLowerCase()))
+             .slice(0, 12)
+             .map((command) => ({ label: `/${command}`, insert: `/${command} ` }))
+        : files === 'old'
+          ? []
+          : files.slice(0, 12).map((file) => ({ label: file, insert: `@${file} ` }));
+   const complete = (insert: string) => {
+      if (!token) return;
+      const at = token.start + insert.length;
+      setText(text.slice(0, token.start) + insert + text.slice(caret));
+      setCaret(at);
+      setMoveCaret(at);
+   };
+   const offers =
+      token?.sign === '@' && files === 'old' ? (
+         <Text style={{ color: colors.muted, fontSize: 13, padding: 10 }}>Update Flowie Desktop on this computer to mention files.</Text>
+      ) : suggestions.length ? (
+         <ScrollView keyboardShouldPersistTaps="always" style={{ maxHeight: 220 }}>
+            {suggestions.map(({ label, insert }) => (
+               <Pressable
+                  key={label}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Insert ${label}`}
+                  android_ripple={{ color: colors.border }}
+                  onPress={() => complete(insert)}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 12 }}
+               >
+                  <Icon name={token?.sign === '/' ? 'Terminal' : 'FileCheck'} size={16} color={colors.muted} />
+                  <Text numberOfLines={1} ellipsizeMode="head" style={{ flex: 1, color: colors.text, fontFamily: MONO, fontSize: 13 }}>
+                     {label}
+                  </Text>
+               </Pressable>
+            ))}
+         </ScrollView>
+      ) : undefined;
    const send = () => {
       follow.current = true;
       const message = text.trim();
@@ -794,6 +854,12 @@ export function Chat({
                   }
                   stop={working ? () => run('chat.stop') : undefined}
                   placeholder={working ? 'Queue a follow-up…' : 'Message, @file or /command'}
+                  caret={(at) => {
+                     setCaret(at);
+                     setMoveCaret(undefined);
+                  }}
+                  moveCaret={moveCaret}
+                  above={offers}
                />
                <Sheet title="Attach images" open={choosing} close={() => setChoosing(false)}>
                   {(['library', 'camera'] as const).map((from) => (

@@ -158,6 +158,9 @@ export function Composer({
    images,
    ready = !!value.trim(),
    placeholder,
+   caret,
+   moveCaret,
+   above,
 }: {
    value: string;
    onChange: (value: string) => void;
@@ -167,6 +170,11 @@ export function Composer({
    images?: ReactNode;
    ready?: boolean;
    placeholder: string;
+   // Where the caret is, for @ and / suggestions, and where to put it after one is picked; `above` holds them.
+   // VI: Vị trí con trỏ, cho gợi ý @ và /, và nơi đặt con trỏ sau khi chọn một gợi ý; `above` chứa các gợi ý.
+   caret?: (at: number) => void;
+   moveCaret?: number;
+   above?: ReactNode;
 }) {
    const { colors } = useColors();
    // A pill as in Orca's chat: attach on the left, the text, then Stop and Send as round buttons.
@@ -181,6 +189,7 @@ export function Composer({
             padding: 4,
          }}
       >
+         {above}
          {images}
          <View style={{ flexDirection: 'row', alignItems: 'flex-end' }}>
             {attach && <IconButton name="Plus" label="Attach images" round onPress={attach} />}
@@ -189,6 +198,8 @@ export function Composer({
                multiline
                value={value}
                onChangeText={onChange}
+               onSelectionChange={caret && ((event) => caret(event.nativeEvent.selection.end))}
+               selection={moveCaret === undefined ? undefined : { start: moveCaret, end: moveCaret }}
                placeholder={placeholder}
                placeholderTextColor={colors.muted}
                style={{ flex: 1, minHeight: 44, maxHeight: 104, padding: 10, fontSize: 14, color: colors.text }}
