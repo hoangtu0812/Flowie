@@ -41,6 +41,9 @@ importers:
       expo-secure-store:
         specifier: 58.0.3
         version: 58.0.3(expo@58.1.0)
+      expo-splash-screen:
+        specifier: 58.0.15
+        version: 58.0.15(expo@58.1.0)(typescript@5.9.3)
       expo-status-bar:
         specifier: 58.0.5
         version: 58.0.5(expo@58.1.0)(react-native@0.88.1(@babel/core@7.29.20)(@types/react@19.1.17)(react@19.3.1))(react@19.3.1)
@@ -1310,6 +1313,11 @@ packages:
   expo-server@58.1.1:
     resolution: {integrity: sha512-8ide8YcjOorxVBgTDokQwtq0u3etk/a01pixnosN3SdNVNerDsx3EwoQM47WYUSEn7KEQFh8r85auyvYRkbyQQ==}
     engines: {node: ^22.13.0 || ^24.3.0 || ^26.0.0 || >=27.0.0}
+
+  expo-splash-screen@58.0.15:
+    resolution: {integrity: sha512-yPgRWGhmhdbvF7kVPOymQXtiB6l3yuDYaGM24wQY39QYPDXk004CZul2f0DWZxJwgKcmPKC65LbBrcosqnmmxQ==}
+    peerDependencies:
+      expo: '*'
 
   expo-status-bar@58.0.5:
     resolution: {integrity: sha512-Lq1h7QpNY2FY7+Dyrn15atrFZs1Yd4IfMfhwyyWb3TqWc+vwtYZH54W9VhhjqXtgitXe+RVAX7YZoCekjbLmug==}
@@ -3915,6 +3923,16 @@ snapshots:
       expo: 58.1.0(@babel/core@7.29.20)(@expo/dom-webview@58.0.2)(react-native-webview@14.0.1(react-native@0.88.1(@babel/core@7.29.20)(@types/react@19.1.17)(react@19.3.1))(react@19.3.1))(react-native@0.88.1(@babel/core@7.29.20)(@types/react@19.1.17)(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
 
   expo-server@58.1.1: {}
+
+  expo-splash-screen@58.0.15(expo@58.1.0)(typescript@5.9.3):
+    dependencies:
+      '@expo/config-plugins': 58.0.14(typescript@5.9.3)
+      '@expo/image-utils': 0.12.7(typescript@5.9.3)
+      expo: 58.1.0(@babel/core@7.29.20)(@expo/dom-webview@58.0.2)(react-native-webview@14.0.1(react-native@0.88.1(@babel/core@7.29.20)(@types/react@19.1.17)(react@19.3.1))(react@19.3.1))(react-native@0.88.1(@babel/core@7.29.20)(@types/react@19.1.17)(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
+      xml2js: 0.6.0
+    transitivePeerDependencies:
+      - supports-color
+      - typescript
 
   expo-status-bar@58.0.5(expo@58.1.0)(react-native@0.88.1(@babel/core@7.29.20)(@types/react@19.1.17)(react@19.3.1))(react@19.3.1):
     dependencies:

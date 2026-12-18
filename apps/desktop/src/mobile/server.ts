@@ -63,14 +63,24 @@ type Session = {
 // VI: Niêm khoá riêng bằng kho khoá của hệ thống (safeStorage của Electron trong daemon).
 export type KeySeal = { seal(text: string): string | undefined; open(sealed: string): string };
 
-// The methods a phone may call: the app's own for chats and terminals, plus the overview.
-// VI: Các method điện thoại được gọi: chính các method của app cho chat và terminal, cộng phần tổng quan.
+// The methods a phone may call: the app's own for chats and terminals, plus the phone's own (mobile.*: overview,
+// usage, files of an open worktree or bot home, a bot's new chat, and creating or switching an automation,
+// each narrowed in phone.ts). Every call is in the audit log.
+// VI: Các method điện thoại được gọi: chính các method của app cho chat và terminal, cộng các method riêng của điện
+// VI: thoại (mobile.*: tổng quan, usage, file của worktree đang mở hay nhà bot, chat mới của bot, và tạo hoặc bật tắt
+// VI: automation, mỗi cái được thu hẹp trong phone.ts). Mọi lời gọi đều có trong nhật ký audit.
 const ALLOWED = new Set([
    'mobile.overview',
    'mobile.home',
    'mobile.activity',
    'mobile.watch',
+   'mobile.usage',
+   'mobile.files',
+   'mobile.readFile',
    'bots.answer',
+   'mobile.newChat',
+   'mobile.createAutomation',
+   'mobile.setAutomation',
    'bots.startSuggestion',
    'bots.dismissSuggestion',
    'chat.open',
@@ -85,6 +95,18 @@ const ALLOWED = new Set([
    'pty.write',
    'pty.resize',
 ]);
+
+// How a call's argument is written to the audit log: text cut to 200 letters, and inside an object a prompt (an
+// automation's) only by its length, so the log never holds what a schedule will ask.
+// VI: Cách đối số của lời gọi được ghi vào nhật ký audit: chữ cắt còn 200 ký tự, và trong object thì prompt (của
+// VI: automation) chỉ ghi độ dài, để nhật ký không bao giờ chứa nội dung lịch sẽ yêu cầu.
+export function audited(arg: unknown): unknown {
+   if (typeof arg === 'string') return arg.slice(0, 200);
+   if (!arg || typeof arg !== 'object' || Array.isArray(arg)) return arg;
+   return Object.fromEntries(
+      Object.entries(arg).map(([key, value]) => [key, key === 'prompt' ? `${String(value ?? '').length} chars` : audited(value)])
+   );
+}
 
 export type MobileHost = {
    call(method: string, args: unknown[]): Promise<unknown>;
@@ -437,7 +459,7 @@ export class MobileServer {
       // VI: Nội dung gõ vào terminal và dữ liệu ảnh không lưu, chỉ độ dài.
       this.audit(device, 'call', {
          method,
-         args: method === 'pty.write' || method === 'chat.attach' ? [args[0], `${String(args[method === 'pty.write' ? 1 : 3] ?? '').length} chars`] : args.map((arg) => (typeof arg === 'string' ? arg.slice(0, 200) : arg)),
+         args: method === 'pty.write' || method === 'chat.attach' ? [args[0], `${String(args[method === 'pty.write' ? 1 : 3] ?? '').length} chars`] : args.map(audited),
       });
       try {
          reply({ type: 'result', value: (await this.host.call(method, args)) ?? null });

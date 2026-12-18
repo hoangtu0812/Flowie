@@ -110,6 +110,29 @@ const azureState = (value: string): CheckState => {
    return 'pending';
 };
 
+// Only the number and state of the branch's latest pull request, for the phone's chip: one light query, no
+// checks or policies. Undefined when there is none, no hosting, or the CLI fails.
+// VI: Chỉ số và trạng thái của pull request mới nhất của nhánh, cho chip trên điện thoại: một truy vấn nhẹ, không lấy
+// VI: checks hay policy. Không có khi không có PR, không có hosting, hoặc CLI lỗi.
+export async function pullNumberOf(root: string, branch: string): Promise<{ number: number; state: PullRequest['state'] } | undefined> {
+   const hosting = await hostingOf(root);
+   if (hosting === 'none' || !branch) return undefined;
+   try {
+      if (hosting === 'github') {
+         const [pr] = JSON.parse(
+            await call('gh', root, ['pr', 'list', '--head', branch, '--state', 'all', '--limit', '1', '--json', 'number,state,isDraft'])
+         ) as { number: number; state: string; isDraft: boolean }[];
+         return pr && { number: pr.number, state: pr.state === 'MERGED' ? 'merged' : pr.state === 'CLOSED' ? 'closed' : pr.isDraft ? 'draft' : 'open' };
+      }
+      const [pr] = JSON.parse(
+         await call('az', root, ['repos', 'pr', 'list', '--source-branch', branch, '--status', 'all', '--top', '1', '--output', 'json'])
+      ) as { pullRequestId: number; status: string; isDraft?: boolean }[];
+      return pr && { number: pr.pullRequestId, state: pr.status === 'completed' ? 'merged' : pr.status === 'abandoned' ? 'closed' : pr.isDraft ? 'draft' : 'open' };
+   } catch {
+      return undefined;
+   }
+}
+
 // The open pull request of the branch, with its checks. VI: Pull request đang mở của nhánh, kèm checks.
 export async function pullRequestOf(root: string, branch: string): Promise<PullRequestView> {
    const hosting = await hostingOf(root);
