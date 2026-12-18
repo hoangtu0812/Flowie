@@ -2,7 +2,7 @@
 // where a chat opens. VI: Kiểm tra src/places.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): chấm
 // worktree, số đang chạy và chat mở ở đâu.
 import assert from 'node:assert/strict';
-import { chatPlace, isActive, treeState } from '../src/places.ts';
+import { arrange, chatPlace, chatState, mergeChanges, newestOnly, tokenAt, toolChanges, isActive, treeState, WORKSPACE_OPTIONS } from '../src/places.ts';
 
 const tree = (...tabs) => ({ id: 'r::w', name: 'w', repo: 'r', tabs: tabs.map((tab, i) => ({ id: 't' + i, label: '', ...tab })) });
 const live = (agentState) => ({ kind: 'terminal', ptyId: 'p', status: 'running', agentState });
@@ -28,4 +28,71 @@ assert.deepEqual(chatPlace(bots, 'bot::nunu', 'home'), { botId: 'b1' });
 assert.deepEqual(chatPlace(bots, 'bot::nunu', 'sub'), { worktreeId: 'bot::nunu', tabId: 'sub' });
 assert.deepEqual(chatPlace(bots, 'bot::gone', 'x'), { worktreeId: 'bot::gone', tabId: 'x' });
 assert.deepEqual(chatPlace(bots, 'repo::C:/w', 'c'), { worktreeId: 'repo::C:/w', tabId: 'c' });
+
+// Workspace options: groups keep the computer's project order; sleeping and default-branch worktrees can hide.
+const named = (id, repo, extra) => ({ id, name: id, repo, tabs: [], ...extra });
+const trees = [
+   named('a', 'Flowie', { branch: 'main', at: 1 }),
+   named('b', 'AI', { branch: 'feat/x', at: 3, tabs: [chat('working')] }),
+   named('c', 'Flowie', { branch: 'claude/y', at: 2 }),
+];
+const ids = (groups) => groups.map(([repo, list]) => [repo, list.map(({ id }) => id)]);
+assert.deepEqual(ids(arrange(trees, WORKSPACE_OPTIONS)), [['Flowie', ['c', 'a']], ['AI', ['b']]]);
+assert.deepEqual(ids(arrange(trees, { ...WORKSPACE_OPTIONS, groupBy: 'none', sortBy: 'name' })), [['', ['c', 'b', 'a']]]);
+assert.deepEqual(ids(arrange(trees, { ...WORKSPACE_OPTIONS, sleeping: false })), [['AI', ['b']]]);
+assert.deepEqual(ids(arrange(trees, { ...WORKSPACE_OPTIONS, defaultBranch: false, project: 'Flowie' })), [['Flowie', ['c']]]);
+
+// @ and / as Desktop's composer reads them. VI: @ và / như ô nhập của Desktop đọc.
+assert.deepEqual(tokenAt('@', 1), { sign: '@', word: '', start: 0 });
+assert.deepEqual(tokenAt('see @src/ap', 11), { sign: '@', word: 'src/ap', start: 4 });
+assert.deepEqual(tokenAt('/rev', 4), { sign: '/', word: 'rev', start: 0 });
+assert.equal(tokenAt('fix /rev', 8), undefined);
+assert.equal(tokenAt('mail@x', 6), undefined);
+assert.equal(tokenAt('@a b', 4), undefined);
+
+// "Changed N files": Claude edits and writes, Codex patches, one entry per file.
+// VI: "Changed N files": Edit và Write của Claude, Patch của Codex, mỗi file một mục.
+const nl = (...parts) => parts.join('\n');
+assert.deepEqual(toolChanges('Write', { file_path: 'a.md', content: nl('x', 'y', '') }), [{ path: 'a.md', added: 2, removed: 0 }]);
+assert.deepEqual(toolChanges('Edit', { file_path: 'a.md', old_string: 'x', new_string: nl('x', 'z') }), [{ path: 'a.md', added: 2, removed: 1 }]);
+assert.deepEqual(toolChanges('MultiEdit', { file_path: 'b', edits: [{ old_string: 'a', new_string: 'b' }, { old_string: '', new_string: 'c' }] }), [{ path: 'b', added: 2, removed: 1 }]);
+assert.deepEqual(
+   toolChanges('Patch', {
+      changes: [
+         { path: 'c.ts', kind: { type: 'update' }, diff: nl('--- a/c.ts', '+++ b/c.ts', '@@ -1 +1,2 @@', '-old', '+new', '+more') },
+         { path: 'd.ts', kind: 'add', diff: nl('one', 'two') },
+      ],
+   }),
+   [{ path: 'c.ts', added: 2, removed: 1 }, { path: 'd.ts', added: 2, removed: 0 }]
+);
+assert.deepEqual(toolChanges('Bash', { command: 'ls' }), []);
+assert.deepEqual(mergeChanges([{ path: 'a', added: 1, removed: 0 }, { path: 'b', added: 1, removed: 1 }, { path: 'a', added: 2, removed: 3 }]), [
+   { path: 'a', added: 3, removed: 3 },
+   { path: 'b', added: 1, removed: 1 },
+]);
+
+// A chat at rest reads as its last turn's end; a live one keeps its state. VI: Chat đang nghỉ đọc theo kết thúc lượt cuối; chat đang chạy giữ trạng thái.
+assert.equal(chatState('idle', { failed: false }), 'done');
+assert.equal(chatState('idle', { failed: true }), 'failed');
+assert.equal(chatState('working', { failed: false }), 'working');
+assert.equal(chatState('idle'), 'idle');
+
+// Two answers back in reverse order: only the newest question's is used. VI: Hai câu trả lời về ngược thứ tự: chỉ dùng của câu hỏi mới nhất.
+const ask = newestOnly();
+const used = [];
+let first;
+ask(new Promise((done) => (first = done)), (value) => used.push(value));
+ask(Promise.resolve('@notes'), (value) => used.push(value));
+await new Promise((done) => setTimeout(done, 0));
+first('@n');
+await new Promise((done) => setTimeout(done, 0));
+assert.deepEqual(used, ['@notes']);
+// An answer still on its way when the words change is dropped before the next question is asked.
+// VI: Câu trả lời còn đang về khi chữ đổi bị bỏ trước khi câu hỏi kế tiếp được hỏi.
+let late;
+ask(new Promise((done) => (late = done)), (value) => used.push(value));
+ask.drop();
+late('@stale');
+await new Promise((done) => setTimeout(done, 0));
+assert.deepEqual(used, ['@notes']);
 console.log('ok: places');

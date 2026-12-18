@@ -668,6 +668,16 @@ export class Bots {
    }
 
    // A chat beside Home, or a new Home Chat when the owner asks. VI: Một chat bên cạnh Home, hoặc Home Chat mới khi chủ yêu cầu.
+   // A new chat already open on the computer with the bot's agent, model and effort, for a client that opens it
+   // by id and does not know the bot's agent (the phone).
+   // VI: Chat mới đã được mở trên máy với agent, model và effort của bot, cho client mở chat theo id mà không biết agent
+   // VI: của bot (điện thoại).
+   async startChat(botId: string, title = 'Chat') {
+      const chat = this.newChat(botId, 'chat', title);
+      await this.openChat(this.bot(botId), chat.chatId);
+      return chat;
+   }
+
    newChat(botId: string, kind: 'chat' | 'home' = 'chat', title = 'Chat') {
       const bot = this.bot(botId);
       const chat: BotChat = { chatId: randomUUID(), title: clip(title, 80) || 'Chat', kind, createdAt: Date.now() };

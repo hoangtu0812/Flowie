@@ -50,7 +50,10 @@ import type {
 import { chatMood, type BotMood } from './ai-ui/bot-mood';
 import { mobileBots } from './mobile/bot-summary';
 import { PhoneImages, withoutPaths } from './mobile/images';
+import { machineName, WorktreePulls } from './mobile/machine';
 import { MobileServer } from './mobile/server';
+import { Usage } from './ai/usage';
+import { phoneCreateAutomation, phoneFiles, phoneNewChat, phoneRead, phoneSetAutomation } from './mobile/phone';
 import { Bots } from './ai/bots';
 import { ThemeStore, themesRoot } from './ai/themes';
 import { isQuiet } from './ai/bot-types';
@@ -556,6 +559,8 @@ export function runDaemon(home: string) {
    type Saved = {
       repos?: { id: string; displayName: string }[];
       session?: { tabsByWorktree?: Record<string, Tab[]>; ptyIdByTabId?: Record<string, string> };
+      worktreeMeta?: Record<string, { lastActivityAt?: number }>;
+      settings?: { usage?: Partial<Record<string, boolean>> };
    };
    const savedWorkspace = (): Saved => {
       try {
@@ -584,6 +589,8 @@ export function runDaemon(home: string) {
                id: worktreeId,
                name: basename(worktreeId.slice(repo.id.length + 2)),
                repo: repo.displayName,
+               ...pulls.get(worktreeId),
+               at: saved.worktreeMeta?.[worktreeId]?.lastActivityAt,
                tabs: tabs.flatMap((tab): OverviewTab[] => {
                   const label = tab.customLabel || tab.label;
                   if (tab.chatId) {
@@ -707,14 +714,33 @@ export function runDaemon(home: string) {
       }
       return found.sort((a, b) => b.at - a.at);
    };
-   const homeView = (heldPictures?: unknown): HomeView => ({
-      images: true,
-      host: hostname(),
-      worktrees: overview(),
-      needs: needs(),
-      bots: mobileBots(bots.list(), heldPictures, moodOf, orchestration.workers()),
-      sessions: ptys.list().filter(({ alive }) => alive).length + chats.working(),
-   });
+   // The computer's model is read once; until then a phone sees only the system's name.
+   // VI: Model của máy được đọc một lần; tới lúc đó điện thoại chỉ thấy tên hệ điều hành.
+   let machine = '';
+   void machineName().then((name) => (machine = name));
+   // A phone asks for its home again when branches or pull requests were learned in the background.
+   // VI: Điện thoại hỏi lại trang chính khi nhánh hay pull request vừa được biết ở nền.
+   const pulls = new WorktreePulls(() => mobile?.event('mobile:changed', []));
+   // Plan usage for the phone's Usage tab, read only once a phone asks, with the settings Desktop's pane uses.
+   // VI: Usage gói cho tab Usage của điện thoại, chỉ đọc khi có điện thoại hỏi, theo cài đặt mà pane của Desktop dùng.
+   let usage: Usage | undefined;
+   const phoneUsage = async (asked: unknown) => {
+      usage ??= new Usage(() => {}, (agent) => savedWorkspace().settings?.usage?.[agent] !== false);
+      return usage.refresh(asked === true);
+   };
+   const homeView = (heldPictures?: unknown): HomeView => {
+      const worktrees = overview();
+      pulls.update(worktrees.map(({ id }) => ({ id, path: id.slice(id.indexOf('::') + 2) })));
+      return {
+         images: true,
+         machine: machine || undefined,
+         host: hostname(),
+         worktrees,
+         needs: needs(),
+         bots: mobileBots(bots.list(), heldPictures, moodOf, orchestration.workers()),
+         sessions: ptys.list().filter(({ alive }) => alive).length + chats.working(),
+      };
+   };
 
    // The computer's notifications (notices.ts). The app tells whether a Flowie window has focus; a click
    // goes to the app when it runs, and starts it on that place when it does not.
@@ -906,6 +932,22 @@ export function runDaemon(home: string) {
          if (method === 'mobile.overview') return overview();
          if (method === 'mobile.home') return homeView(args[0]);
          if (method === 'mobile.activity') return { todo: needs(), earlier: results };
+         if (method === 'mobile.usage') return phoneUsage(args[0]);
+         // A phone names a worktree by id; only a worktree the app has open (as the overview lists it) or a bot's home
+         // is a root it may list or read, whatever repository id the rest of the id starts with.
+         // VI: Điện thoại nêu worktree bằng id; chỉ worktree app đang mở (như phần tổng quan liệt kê) hoặc nhà của bot mới là
+         // VI: thư mục gốc được liệt kê hay đọc, bất kể phần còn lại của id bắt đầu bằng repository nào.
+         if (method === 'mobile.files' || method === 'mobile.readFile') {
+            const worktreeId = String(args[0] ?? '');
+            const root = bots.folderOf(worktreeId) ?? (overview().some(({ id }) => id === worktreeId) ? worktreePath(worktreeId) : undefined);
+            if (!root) throw new Problem('Không có worktree này.', 'There is no such worktree.');
+            return method === 'mobile.files'
+               ? phoneFiles(root, String(args[1] ?? '').slice(0, 200))
+               : phoneRead(root, String(args[1] ?? '').slice(0, 2000));
+         }
+         if (method === 'mobile.newChat') return phoneNewChat(bots, args[0]);
+         if (method === 'mobile.createAutomation') return phoneCreateAutomation(bots, args[0], args[1]);
+         if (method === 'mobile.setAutomation') return phoneSetAutomation(bots, args[0], args[1]);
          if (method === 'pty.history') return ptys.history(String(args[0]));
          if (method === 'chat.open') {
             const [chatId, worktreeId, agent] = args as [string, string, AgentId];

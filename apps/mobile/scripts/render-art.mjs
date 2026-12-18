@@ -25,7 +25,6 @@ try {
       'ChevronDown',
       'Monitor',
       'Paperclip',
-      'Settings2',
       'Folder',
       'Bell',
       'Bot',
@@ -51,6 +50,17 @@ try {
       'House',
       'Lightbulb',
       'LayoutList',
+      'Gauge',
+      'Settings',
+      'Zap',
+      'SquareTerminal',
+      'SlidersHorizontal',
+      'CalendarClock',
+      'RefreshCw',
+      'Ellipsis',
+      'CircleHelp',
+      'GitPullRequest',
+      'FolderGit2',
    ]) {
       await draw(renderToStaticMarkup(React.createElement(lucide[name], { strokeWidth: 1.8 })), name);
    }

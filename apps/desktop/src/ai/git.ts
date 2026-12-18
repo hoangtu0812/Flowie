@@ -29,8 +29,20 @@ export function githubOwner(url: string) {
 }
 
 export async function git(folder: string, ...args: string[]) {
+   return runGit(folder, args);
+}
+
+// NUL-separated paths keep ignore checks literal and avoid the Windows command-line size limit.
+// VI: Đường dẫn phân cách bằng NUL được kiểm tra ignore nguyên văn và tránh giới hạn độ dài dòng lệnh Windows.
+export async function ignoredGitPaths(folder: string, paths: string[]) {
+   if (!paths.length) return new Set<string>();
+   const out = await runGit(folder, ['check-ignore', '--stdin', '-z'], `${paths.join('\0')}\0`);
+   return new Set(out.split('\0').filter(Boolean));
+}
+
+async function runGit(folder: string, args: string[], ignoreInput?: string) {
    try {
-      const { stdout } = await run('git', ['-C', folder, ...args], {
+      const child = run('git', ['-C', folder, ...args], {
          // Windows looks for a program in the current folder first, and a repository must not be able
          // to bring its own git.exe.
          // VI: Windows tìm chương trình ở thư mục hiện tại trước, mà repository thì không được mang
@@ -49,9 +61,17 @@ export async function git(folder: string, ...args: string[]) {
             ...(mac && { PATH: `${process.env.PATH}:/opt/homebrew/bin:/usr/local/bin` }),
          },
       });
+      if (ignoreInput !== undefined) {
+         // Git can exit before consuming stdin. Its exit status is handled below.
+         // VI: Git có thể thoát trước khi đọc hết stdin. Mã thoát được xử lý bên dưới.
+         child.child.stdin?.on('error', () => {});
+         child.child.stdin?.end(ignoreInput);
+      }
+      const { stdout } = await child;
       return stdout.trimEnd();
    } catch (error) {
       const { code, stderr } = error as { code?: unknown; stderr?: string };
+      if (ignoreInput !== undefined && code === 1) return '';
       if (code === 'ENOENT') {
          throw new Problem('Máy này chưa cài Git.', 'Git is not installed on this computer.');
       }
