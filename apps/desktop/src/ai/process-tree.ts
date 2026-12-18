@@ -1,21 +1,20 @@
-// The agent processes the daemon starts, and everything they start in turn: how a whole tree is stopped, and how a
-// daemon that ended without stopping its agents (a crash, a kill) has them stopped by the next daemon. Every engine
-// process outside Windows runs as the leader of its own process group (`detached`), so its group is its tree.
-// Each daemon writes the agents it runs to <home>/children/<daemon pid>-<nonce>.json, a private folder, with the
-// profile folder, the boot time, its own identity and each agent's identity: pid, start time and program name as the
-// operating system reports them, and the process group outside Windows. A pid alone is not enough, since a pid that
-// ended can be given to another process. The rule throughout: a process is stopped only when it is proven to be one
-// of ours; anything unknown or unreadable is left alone, and its journal kept for a later try. A Windows Job Object,
-// which would end the tree with the daemon itself, needs native code and is not here.
-// VI: Các tiến trình agent daemon mở, và mọi thứ chúng mở tiếp: cách dừng cả cây, và cách daemon kết thúc mà không
-// VI: dừng agent của nó (sập, bị kill) được daemon kế tiếp dừng giúp. Ngoài Windows mỗi tiến trình engine chạy làm
-// VI: trưởng nhóm tiến trình riêng (`detached`), nên nhóm của nó là cây của nó. Mỗi daemon ghi các agent nó chạy vào
-// VI: <home>/children/<pid daemon>-<nonce>.json, một thư mục riêng tư, kèm thư mục profile, thời điểm khởi động máy,
-// VI: danh tính của chính nó và của từng agent: pid, thời điểm khởi động và tên chương trình theo hệ điều hành báo,
-// VI: và nhóm tiến trình ngoài Windows. Chỉ pid thì chưa đủ, vì pid đã kết thúc có thể được cấp cho tiến trình khác.
-// VI: Quy tắc xuyên suốt: chỉ dừng tiến trình khi chứng minh được nó là của mình; gì không biết hoặc không đọc được
-// VI: thì để nguyên, và giữ journal để thử lại sau. Windows Job Object, thứ sẽ dừng cả cây cùng daemon, cần mã native
-// VI: và không nằm ở đây.
+// The agent processes the daemon starts, and everything they start in turn: how a whole tree is stopped by the
+// daemon that holds it, and how a daemon that ended without stopping its agents (a crash, a kill) has them reported
+// by the next daemon. Every engine process outside Windows runs as the leader of its own process group (`detached`),
+// so its group is its tree. Each daemon writes the agents it runs to <home>/children/<daemon pid>-<nonce>.json, a
+// private folder, with the profile folder, the boot time, its own identity and each agent's identity: pid, start
+// time and program as the operating system reports them, and the process group outside Windows. The rule
+// throughout: only a process this daemon holds is stopped; a journal is only read to report, since any process of
+// the same account can write one. A Windows Job Object, which would end the tree with the daemon itself, needs
+// native code and is not here.
+// VI: Các tiến trình agent daemon mở, và mọi thứ chúng mở tiếp: cách daemon đang giữ một cây dừng cả cây, và cách daemon
+// VI: kết thúc mà không dừng agent của nó (sập, bị kill) được daemon kế tiếp báo lại. Ngoài Windows mỗi tiến trình engine
+// VI: chạy làm trưởng nhóm tiến trình riêng (`detached`), nên nhóm của nó là cây của nó. Mỗi daemon ghi các agent nó chạy
+// VI: vào <home>/children/<pid daemon>-<nonce>.json, một thư mục riêng tư, kèm thư mục profile, thời điểm khởi động
+// VI: máy, danh tính của chính nó và của từng agent: pid, thời điểm khởi động và chương trình theo hệ điều hành báo, và
+// VI: nhóm tiến trình ngoài Windows. Quy tắc xuyên suốt: chỉ dừng tiến trình daemon này đang giữ; journal chỉ được đọc
+// VI: để báo, vì mọi tiến trình cùng tài khoản đều ghi được nó. Windows Job Object, thứ sẽ dừng cả cây cùng daemon, cần
+// VI: mã native và không nằm ở đây.
 import { execFile, execFileSync, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -108,33 +107,53 @@ function killSurvivors(pgid: number, original: Map<number, Identity>, snapshot =
 // VI: Các nhóm tiến trình này đã gửi SIGTERM và còn đang chờ, kèm thành viên ban đầu.
 const ending = new Map<number, Map<number, Identity>>();
 
+// The taskkills this process started on Windows that have not finished yet.
+// VI: Các lần taskkill tiến trình này đã mở trên Windows mà chưa xong.
+const stoppingOnWindows = new Set<Promise<boolean>>();
+
 // Called by a daemon right before it exits: what is still waiting for its grace gets SIGKILL now, since no timer
-// survives the exit. The daemon does not wait for its trees, so an app opened at that moment never links to a
-// daemon that is about to go. Windows needs nothing: taskkill /F does not wait.
-// VI: Daemon gọi ngay trước khi thoát: những gì còn đang chờ hết thời gian nhận SIGKILL ngay, vì không bộ hẹn giờ nào
-// VI: sống qua lúc thoát. Daemon không chờ cây của nó, nên app mở đúng lúc đó không bao giờ nối vào daemon sắp đi.
-// VI: Windows không cần gì: taskkill /F không chờ.
-export function endTreesNow() {
+// survives the exit, and the returned promise settles once the taskkills started on Windows have finished, or after
+// `limit`. Those must finish first: once the daemon exits, a child's stdin closes and the child may exit before
+// taskkill has walked its tree, and then the processes it started can no longer be found. The wait is short
+// (taskkill starts at once in stopTree) and bounded, so an app opened meanwhile does not wait on a dying daemon.
+// The daemon calls it once, from leave(); starting a process while Electron is already exiting hangs the daemon.
+// VI: Daemon gọi ngay trước khi thoát: những gì còn đang chờ hết thời gian nhận SIGKILL ngay, vì không bộ hẹn giờ nào sống
+// VI: qua lúc thoát, và promise trả về xong khi các lần taskkill đã mở trên Windows hoàn tất, hoặc sau `limit`. Chúng phải
+// VI: xong trước: khi daemon thoát, stdin của tiến trình con đóng và nó có thể thoát trước khi taskkill duyệt xong cây,
+// VI: rồi không còn tìm được các tiến trình nó đã mở. Việc chờ ngắn (taskkill được mở ngay trong stopTree) và có giới
+// VI: hạn, nên app mở trong lúc đó không phải chờ daemon sắp đi. Daemon gọi nó một lần, từ leave(); mở tiến trình khi
+// VI: Electron đã đang thoát làm daemon treo.
+export function endTreesNow(limit = 1_500) {
    for (const [pgid, original] of ending) killSurvivors(pgid, original);
+   return Promise.race([Promise.allSettled(stoppingOnWindows), delay(limit)]);
 }
 
 const closingTrees = new WeakMap<ChildProcess, Promise<boolean>>();
 const trackStop = (child: ChildProcess, stopped: Promise<boolean>) => closingTrees.set(child, stopped);
 
 // Stops a child of this process and every process it started, while it still runs (once it has exited its tree can
-// no longer be found). Windows: `taskkill /T /F` on its id, and a plain kill when taskkill cannot start or fails.
-// Elsewhere: its process group, which `detached` made, through endGroup; a plain kill when there is no such group.
+// no longer be found). Windows: `taskkill /T /F` on its id at once, and a plain kill when taskkill cannot start or
+// fails. The id is safe to name: Node holds the child's process handle until it reports the exit, and Windows does
+// not give a pid to another process while a handle to it is open. Elsewhere: its process group, which `detached`
+// made, through endGroup; a plain kill when there is no such group.
 // VI: Dừng một tiến trình con của tiến trình này và mọi tiến trình nó đã mở, khi nó còn chạy (đã thoát thì không còn
-// VI: tìm được cây của nó). Windows: `taskkill /T /F` theo id của nó, và kill thường khi taskkill không chạy được hoặc
-// VI: báo lỗi. Nơi khác: nhóm tiến trình mà `detached` đã tạo, qua endGroup; kill thường khi không có nhóm đó.
+// VI: tìm được cây của nó). Windows: `taskkill /T /F` theo id của nó ngay, và kill thường khi taskkill không chạy được
+// VI: hoặc báo lỗi. Dùng id đó là an toàn: Node giữ handle tiến trình con tới khi báo thoát, và Windows không cấp pid cho
+// VI: tiến trình khác khi còn handle mở tới nó. Nơi khác: nhóm tiến trình mà `detached` đã tạo, qua endGroup; kill
+// VI: thường khi không có nhóm đó.
 export function stopTree(child: ChildProcess) {
    if (child.exitCode !== null || child.signalCode !== null || !safePid(child.pid)) return;
    if (closingTrees.has(child)) return;
    if (WINDOWS) {
-      trackStop(child, stopWindows(child.pid).then((gone) => {
-         if (!gone && child.exitCode === null && child.signalCode === null) child.kill();
-         return gone;
-      }));
+      const stopped = new Promise<boolean>((done) => {
+         execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, timeout: 10_000 }, (error) => {
+            if (error && child.exitCode === null && child.signalCode === null) child.kill();
+            stoppingOnWindows.delete(stopped);
+            done(!error);
+         });
+      });
+      stoppingOnWindows.add(stopped);
+      trackStop(child, stopped);
       return;
    }
    if (!signalGroup(child.pid, 0)) child.kill();
@@ -371,30 +390,6 @@ function readJournal(file: string, name: string): Journal | undefined {
    } catch {
       return undefined;
    }
-}
-
-// Stops a child of this daemon on Windows: its handle is held through the check and taskkill, so its pid cannot be
-// given to another process in between; it must still be this daemon's child and must have started after it.
-// VI: Dừng một tiến trình con của daemon này trên Windows: giữ handle của nó qua bước kiểm tra và taskkill, để pid của nó
-// VI: không thể được cấp cho tiến trình khác giữa chừng; nó phải vẫn là con của daemon này và khởi động sau daemon.
-function stopWindows(pid: number): Promise<boolean> {
-   if (!safePid(pid)) return Promise.resolve(false);
-   const script = [
-      "$ErrorActionPreference = 'Stop'",
-      '$p = $null',
-      'try {',
-      `$p = Get-Process -Id ${pid}`,
-      '$null = $p.Handle',
-      `$row = Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}'`,
-      `if ($p.HasExited -or $null -eq $row -or $row.ParentProcessId -ne ${process.pid}) { exit 2 }`,
-      `if ($p.StartTime.ToFileTimeUtc() -lt ${(BigInt(Math.floor(Date.now() - process.uptime() * 1_000 - 5_000)) + 11644473600000n) * 10000n}) { exit 2 }`,
-      `& (Join-Path $env:SystemRoot 'System32/taskkill.exe') /PID ${pid} /T /F`,
-      'if ($LASTEXITCODE -ne 0 -or -not $p.WaitForExit(5000)) { exit 3 }',
-      '} catch { exit 4 } finally { if ($null -ne $p) { $p.Dispose() } }',
-   ].join('\n');
-   return new Promise((done) => {
-      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], shellOptions, (error) => done(!error));
-   });
 }
 
 type Sweep = {

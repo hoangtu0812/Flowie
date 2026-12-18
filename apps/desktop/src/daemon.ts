@@ -297,10 +297,7 @@ export function runDaemon(home: string) {
    // VI: lại cho daemon kế tiếp (process-tree.ts). Kết thúc theo cách khác leave() vẫn dừng các agent daemon này đang
    // VI: giữ, trong chừng mực việc thoát cho phép.
    journalChildren(home);
-   process.on('exit', () => {
-      chats.closeAll();
-      endTreesNow();
-   });
+   process.on('exit', () => chats.closeAll());
 
    // Asks the app, which owns the worktrees. VI: Hỏi app, nơi quản lý worktree.
    const ask = (method: string, args: unknown[]) => {
@@ -848,12 +845,11 @@ export function runDaemon(home: string) {
       } catch {
          // Another daemon may have taken its place. VI: Có thể daemon khác đã thế chỗ.
       }
-      // The agents' trees got SIGTERM from closeAll and 200 ms to end; what still waits gets SIGKILL before the exit.
-      // VI: Cây của các agent đã nhận SIGTERM từ closeAll và có 200 ms để kết thúc; gì còn chờ thì nhận SIGKILL trước khi thoát.
-      setTimeout(() => {
-         endTreesNow();
-         app.exit(0);
-      }, 200);
+      // The agents' trees got SIGTERM (taskkill on Windows) from closeAll and 200 ms to end; what still waits gets
+      // SIGKILL, and a taskkill still walking a tree on Windows gets up to 1.5 s more, before the exit.
+      // VI: Cây của các agent đã nhận SIGTERM (taskkill trên Windows) từ closeAll và có 200 ms để kết thúc; gì còn chờ thì
+      // VI: nhận SIGKILL, và taskkill còn đang duyệt cây trên Windows có thêm tối đa 1,5 giây, trước khi thoát.
+      setTimeout(() => void endTreesNow().then(() => app.exit(0)), 200);
    }
 
    const server = createServer((socket) => {

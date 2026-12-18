@@ -249,6 +249,38 @@ test('a daemon about to exit ends what still waits for its grace at once', async
    await new Promise((done) => setTimeout(done, 300));
 });
 
+test('a daemon that exits right after closing its agents leaves none of their children behind', async () => {
+   // The review's case, with a real daemon process that exits and is watched from outside: it starts an agent that
+   // starts a child of its own and exits on stdin EOF, stops it, and exits 200 ms later as leave() does. The agent's
+   // stdin closes with the daemon, so a stop that is still on its way when the daemon goes finds no tree any more.
+   // VI: Ca của review, với tiến trình daemon thật sự thoát và được quan sát từ bên ngoài: nó mở một agent, agent mở một
+   // VI: tiến trình con của riêng nó và thoát khi stdin hết, daemon dừng agent rồi thoát sau 200 ms như leave(). stdin của
+   // VI: agent đóng cùng daemon, nên việc dừng còn đang trên đường khi daemon đi sẽ không còn tìm thấy cây nào.
+   const tree = require.resolve('../dist/ai/process-tree.js');
+   const daemon = spawn(process.execPath, ['-e', `
+      const t = require(${JSON.stringify(tree)});
+      const agent = require('node:child_process').spawn(process.execPath, ['-e', \`
+         const c = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'],
+            { detached: process.platform === 'win32', stdio: 'ignore' });
+         c.unref();
+         console.log(c.pid);
+         process.stdin.resume();
+         process.stdin.on('end', () => process.exit());
+      \`], { detached: process.platform !== 'win32' });
+      agent.stdout.once('data', (line) => {
+         console.log(agent.pid, String(line).trim());
+         t.ownChild(agent);
+         t.stopTree(agent);
+         setTimeout(() => t.endTreesNow().then(() => process.exit()), 200);
+      });
+   `], { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
+   const [agent, child] = await new Promise((done) =>
+      daemon.stdout.once('data', (line) => done(String(line).trim().split(/\s+/).map(Number))));
+   await new Promise((done) => daemon.once('exit', done));
+   await until('the agent gone', () => !alive(agent), 5_000);
+   await until("the agent's child gone", () => !alive(child), 5_000);
+});
+
 test("a dead daemon's agent is reported and kept; a live daemon's is left alone", async () => {
    const left = journalOf(fake(4101), [fake(5101)]);
    const live = journalOf(fake(4102), [fake(5102)]);
