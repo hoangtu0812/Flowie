@@ -71,6 +71,8 @@ pull request and commit references, which are for us.
 
 - Desktop theme previews use the selected theme's base colours, and JSON copied from a built-in theme can be imported as a custom theme. (#511)
   VI: Ô xem trước theme Desktop dùng màu gốc của theme đang xem, và có thể nhập JSON sao chép từ theme dựng sẵn thành theme tùy chỉnh.
+- Only Flowie Desktop's session daemon watches `~/.flowie/themes` for hand edits; the desktop theme tests no longer hang on Windows with Node 22. (#511)
+  VI: Chỉ daemon phiên của Flowie Desktop theo dõi `~/.flowie/themes` để nhận bản sửa tay; test theme của desktop không còn treo trên Windows với Node 22.
 
 - "Stop all and quit" in Flowie Desktop no longer leaves a new session daemon running when the window still asks for something while it closes. (#507)
   VI: "Dừng hết và thoát" trong Flowie Desktop không còn để lại một daemon phiên mới đang chạy khi cửa sổ vẫn còn gửi yêu cầu trong lúc đóng.

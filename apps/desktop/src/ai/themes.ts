@@ -19,6 +19,11 @@ const MIME: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg'
 export class ThemeStore {
    private watcher?: FSWatcher;
    private timer?: NodeJS.Timeout;
+   // Only the daemon watches (it calls watch()); a store made elsewhere, such as in a test, holds no handle on the
+   // folder, so the folder can be deleted and the process ends.
+   // VI: Chỉ daemon theo dõi (nó gọi watch()); store tạo ở nơi khác, như trong test, không giữ handle nào trên thư mục,
+   // VI: nên thư mục xoá được và tiến trình kết thúc được.
+   private watching = false;
 
    // `changed` runs after every change made here and after a hand edit in the folder, so the pane repaints.
    // VI: `changed` chạy sau mỗi thay đổi làm ở đây và sau khi folder bị sửa tay, để pane vẽ lại.
@@ -163,7 +168,7 @@ export class ThemeStore {
    // Makes the folder on the first save or apply and watches it from then on. VI: Tạo thư mục ở lần lưu hay áp dụng đầu tiên và theo dõi nó từ đó.
    private folder() {
       mkdirSync(this.root, { recursive: true });
-      this.watch();
+      if (this.watching) this.watch();
    }
 
    // A hand edit of a theme file reaches the pane without applying it again, as Antigravity reloads its theme
@@ -173,6 +178,7 @@ export class ThemeStore {
    // VI: trước: trình soạn thảo ghi file qua nhiều bước. Khi thư mục chưa có thì không theo dõi hay tạo gì, nên daemon khởi
    // VI: động không đụng tới ~/.flowie.
    watch() {
+      this.watching = true;
       if (this.watcher) return;
       try {
          this.watcher = watch(this.root, { persistent: false }, () => {
