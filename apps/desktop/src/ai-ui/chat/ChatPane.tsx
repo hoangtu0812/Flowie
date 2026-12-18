@@ -229,6 +229,9 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
    // Ctrl+= / Ctrl+- / Ctrl+0 change the text size of the chat in view, as in Orca.
    // VI: Ctrl+= / Ctrl+- / Ctrl+0 đổi cỡ chữ của chat đang xem, như Orca.
    const view = useApp((app) => app.chatView);
+   const theme = useApp((app) => app.theme);
+   const wallpaper = theme?.wallpaperUrl ? { url: theme.wallpaperUrl, opacity: theme.wallpaper?.opacity ?? 1 } : undefined;
+   const veil = `color-mix(in srgb, var(--background) ${Math.round((1 - (wallpaper?.opacity ?? 1)) * 100)}%, transparent)`;
    useEffect(() => {
       if (!visible) return;
       const keys = (event: KeyboardEvent) => {
@@ -255,7 +258,15 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
    return (
       <div
          className="absolute inset-0 flex flex-col bg-background"
-         style={{ visibility: visible ? 'visible' : 'hidden', ['--chat-width' as string]: CHAT_WIDTHS[view.width] }}
+         style={{
+            visibility: visible ? 'visible' : 'hidden',
+            ['--chat-width' as string]: CHAT_WIDTHS[view.width],
+            ...(wallpaper && {
+               // The theme's wallpaper (DTD-1783) under a veil of the background, so text stays readable at any opacity.
+               // VI: Hình nền của theme (DTD-1783) dưới một lớp màu nền, để chữ vẫn đọc được ở mọi độ mờ.
+               background: `linear-gradient(${veil}, ${veil}), url("${wallpaper.url}") center / cover no-repeat var(--background)`,
+            }),
+         }}
          data-chat={chatId}
       >
          {chat && state && <ChatToolbar chatId={chatId} state={state} tab={tab} />}

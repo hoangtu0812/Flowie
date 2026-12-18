@@ -7,6 +7,7 @@
 import { create } from 'zustand';
 import { chatFeed, upsert, type ChatView } from './chat-feed';
 import type { NewBotState } from './NewBot';
+import type { ActiveTheme } from '../ai/theme-format';
 import type {
    AgentId,
    AgentInfo,
@@ -50,6 +51,8 @@ type State = WorkspaceSession & {
    leftPanel: 'workspaces' | 'activity';
    lang: 'vi' | 'en';
    dark: boolean;
+   // The custom theme in use (DTD-1783); none means following the Flowie page. VI: Theme tự tạo đang dùng (DTD-1783); không có nghĩa là theo trang Flowie.
+   theme?: ActiveTheme;
    sidebarOpen: boolean;
    rightOpen: boolean;
    create: { open: boolean; repoId?: string; parentWorktreeId?: string };

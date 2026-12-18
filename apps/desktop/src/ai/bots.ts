@@ -346,6 +346,7 @@ export class Bots {
          '- See items: `flowie bot item list [--all]`, `flowie bot item show <n>`',
          '- Later or recurring work: `flowie automations create --name "<name>" --prompt "<what to do>" (--every hourly|daily|weekdays|weekly [--time HH:MM] [--day 0-6] | --cron "<min hour day month weekday>" | --once --at <ISO time>) [--runs-in new|home]`; `flowie automations list`, `flowie automations remove <id>`, `flowie automations run <id>`',
          "- Forget a line of memory: `flowie bot memory forget --fact '<its words>'`",
+         '- Change how Flowie Desktop looks (theme colours, fonts, terminal colours) when your owner asks: see `flowie skills get theme`.',
          ...(this.host.orchestration()
             ? ['- Code work: `flowie worker start --agent <claude|codex|antigravity> --task "<task>"`; see `flowie skills get orchestration`.']
             : []),

@@ -365,6 +365,13 @@ export const BOT_METHODS = new Set([
    'automations.update',
    'automations.remove',
    'automations.run',
+   // AI Workspace's themes, for Settings › Appearance. VI: Theme của AI Workspace, cho Settings › Giao diện.
+   'themes.list',
+   'themes.active',
+   'themes.save',
+   'themes.apply',
+   'themes.reset',
+   'themes.remove',
    // The workers the CLI started, for the sidebar under the chat that started them. VI: Các worker CLI đã mở, hiện ở sidebar dưới chat đã mở chúng.
    'orch.workers',
 ]);

@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Tab } from '../ai/types';
 import { api } from './api';
 import { continueInChat, setPtyId, showProblem, useApp, useSay } from './store';
+import { kebab, TERMINAL_TOKENS } from '../ai/theme-format';
 
 // Every screen, by pty, to route output. VI: Mọi màn hình, theo pty, để chuyển output tới đúng chỗ.
 const screens = new Map<string, Terminal>();
@@ -33,27 +34,46 @@ function route() {
    });
 }
 
+// The screen's colours and font from the pane's CSS, so a custom theme's `--terminal-*` colours and fonts
+// (DTD-1783) reach xterm; a colour the theme leaves out keeps xterm's own palette.
+// VI: Màu và font của màn hình lấy từ CSS của pane, để màu `--terminal-*` và font của theme tự tạo (DTD-1783) tới
+// VI: được xterm; màu theme bỏ trống giữ bảng màu riêng của xterm.
 function colours(holder: HTMLElement) {
    const style = getComputedStyle(holder);
+   const palette = Object.fromEntries(
+      TERMINAL_TOKENS.map((token) => [
+         token,
+         style.getPropertyValue(`--terminal-${kebab(token)}`).trim() || undefined,
+      ])
+   );
    return {
       background: style.backgroundColor,
       foreground: style.color,
       cursor: style.color,
       cursorAccent: style.backgroundColor,
       selectionBackground: 'rgba(127,127,127,0.35)',
+      ...Object.fromEntries(Object.entries(palette).filter(([, colour]) => colour)),
    };
 }
+function looks(screen: Terminal, holder: HTMLElement) {
+   const style = getComputedStyle(holder);
+   screen.options.theme = colours(holder);
+   screen.options.fontFamily = style.getPropertyValue('--mono-font').trim() || MONO;
+   screen.options.fontSize = Number(style.getPropertyValue('--terminal-size')) || 12.5;
+}
+const MONO = "'Geist Mono', 'Cascadia Mono', Consolas, monospace";
 
 export function TerminalPane({ tab, visible }: { tab: Tab; visible: boolean }) {
    const holder = useRef<HTMLDivElement>(null);
    const terminal = useRef<Terminal | null>(null);
    const fit = useRef<FitAddon | null>(null);
    const dark = useApp((state) => state.dark);
+   const theme = useApp((state) => state.theme);
 
    useEffect(() => {
       route();
       const screen = new Terminal({
-         fontFamily: "'Geist Mono', 'Cascadia Mono', Consolas, monospace",
+         fontFamily: MONO,
          fontSize: 12.5,
          lineHeight: 1.2,
          scrollback: 5000,
@@ -64,7 +84,7 @@ export function TerminalPane({ tab, visible }: { tab: Tab; visible: boolean }) {
       screen.loadAddon(fitting);
       screen.loadAddon(new WebLinksAddon((_event, url) => api.app.openLink(url)));
       screen.open(holder.current!);
-      screen.options.theme = colours(holder.current!);
+      looks(screen, holder.current!);
       terminal.current = screen;
       fit.current = fitting;
 
@@ -115,9 +135,10 @@ export function TerminalPane({ tab, visible }: { tab: Tab; visible: boolean }) {
    }, [visible]);
 
    useEffect(() => {
-      if (terminal.current && holder.current)
-         terminal.current.options.theme = colours(holder.current);
-   }, [dark]);
+      if (!terminal.current || !holder.current) return;
+      looks(terminal.current, holder.current);
+      fit.current?.fit();
+   }, [dark, theme]);
 
    return (
       <div
