@@ -39,7 +39,7 @@ import { Orchestration } from './ai/orchestration';
 import { Ptys } from './ai/pty';
 import { claudeTranscript } from './ai/adopt';
 import { resumeCommand, TerminalAgents, withHooks, writeHookFiles } from './ai/terminal-agents';
-import type { AgentId, ChatPermissionMode, Settings, Tab } from './ai/types';
+import type { AgentId, ChatPermissionMode, ChatState, Settings, Tab } from './ai/types';
 import type {
    HomeView,
    NeedItem,
@@ -273,10 +273,14 @@ export function runDaemon(home: string) {
          event(channel, ...values);
          // A chat that starts or ends a turn changes what is running. VI: Chat bắt đầu hay xong lượt làm đổi việc đang chạy.
          if (channel === 'ai:chat:record' && (values[1] as { kind?: string })?.kind === 'approval') checkNeeds();
-         if (channel === 'ai:chat:record') tellMood(String(values[0]));
+         if (channel === 'ai:chat:record') {
+            tellMood(String(values[0]));
+            orchestration.chatActive(String(values[0]));
+         }
          if (channel === 'ai:chat:state') {
             changed();
             turnWatch(String(values[0]), (values[1] as { status?: string })?.status);
+            orchestration.chatChanged(String(values[0]), values[1] as ChatState);
          }
       },
       async (worktreeId) => {
@@ -392,6 +396,15 @@ export function runDaemon(home: string) {
       closeChat: (chatId) => chats.close(chatId),
       chatAgent: (chatId) => chats.agentOf(chatId),
       chatPermission: (chatId) => chats.stateOf(chatId)?.permissionMode,
+      // A chat that failed outside a turn (its agent's process died) has its error in the last error notice.
+      // VI: Chat thất bại ngoài lượt (tiến trình agent chết) có lỗi nằm ở thông báo lỗi cuối cùng.
+      turnOf: (chatId) => {
+         const records = chats.recordsOf(chatId);
+         const turn = lastReply(records);
+         if (chats.stateOf(chatId)?.status !== 'failed') return turn;
+         const notice = records.findLast((record) => record.kind === 'notice' && record.tone === 'error');
+         return { ...turn, failed: true, error: notice?.kind === 'notice' ? notice.text : turn.error };
+      },
       typeInto: (ptyId, text) => ptys.write(ptyId, text),
       ask,
       emit: event,

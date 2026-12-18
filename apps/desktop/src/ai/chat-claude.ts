@@ -175,6 +175,9 @@ export class ClaudeEngine implements Engine {
       this.inbox = inbox;
       this.stderr = '';
       this.streaming.clear();
+      // Background work belongs to one Claude Code process; a new one starts with none.
+      // VI: Việc nền thuộc về một tiến trình Claude Code; tiến trình mới bắt đầu không có việc nào.
+      state.background = undefined;
       const running = query({
          prompt: inbox,
          options: {
@@ -253,6 +256,10 @@ export class ClaudeEngine implements Engine {
          if (this.query === query) {
             this.query = undefined;
             this.inbox = undefined;
+            if (room.state.background?.length) {
+               room.state.background = undefined;
+               room.publish();
+            }
             for (const [id, pending] of this.pending) {
                room.settle(id, 'cancelled');
                pending.resolve({ behavior: 'deny', message: 'Cancelled.' });
@@ -278,6 +285,17 @@ export class ClaudeEngine implements Engine {
                );
                room.save();
                room.publish();
+            } else if (message.subtype === 'background_tasks_changed') {
+               // The whole set of live background work, sent on every change: it replaces what was known. Work
+               // that is not activity (a live-update watcher) is left out, as the SDK asks.
+               // VI: Toàn bộ việc nền còn sống, gửi mỗi khi đổi: thay hẳn tập đã biết. Việc không tính là hoạt động
+               // VI: (một watcher cập nhật trực tiếp) bị bỏ, như SDK yêu cầu.
+               room.state.background = message.tasks
+                  .filter(({ ambient }) => !ambient)
+                  .map(({ task_id, description }) => ({ id: task_id, description }));
+               room.publish();
+            } else if (message.subtype === 'session_state_changed' && message.state === 'running') {
+               this.resumed();
             }
             return;
          case 'stream_event': {
@@ -340,6 +358,7 @@ export class ClaudeEngine implements Engine {
                }
             }
             if (room.state.status === 'starting') room.status('working');
+            else this.resumed();
             return;
          case 'user': {
             const content = message.message.content;
@@ -369,6 +388,14 @@ export class ClaudeEngine implements Engine {
          default:
             return;
       }
+   }
+
+   // Claude Code opens a turn by itself when background work it left running ends. Without this the chat stays
+   // idle through that turn, so nobody (the daemon's turn watch, orchestration) sees it start or end.
+   // VI: Claude Code tự mở một lượt khi việc nền nó để chạy kết thúc. Thiếu bước này chat vẫn idle suốt lượt đó, nên
+   // VI: không ai (bộ theo dõi lượt của daemon, điều phối) thấy lượt bắt đầu hay kết thúc.
+   private resumed() {
+      if (this.query && this.room.state.status === 'idle') this.room.status('working');
    }
 
    answer(approvalId: string, answer: ChatAnswer) {

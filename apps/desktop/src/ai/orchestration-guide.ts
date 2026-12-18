@@ -52,11 +52,21 @@ Each update arrives as a message from a worker ("Update from worker …"). Act o
 question with \`flowie send --to <worker-id> --type status "<answer>"\`, or report to the user when
 all workers are done.
 
+Flowie also writes for a worker that goes quiet, so you never wait on one that stopped:
+
+- \`[turn_ended]\`: the worker ended its turn without \`worker done\` and without writing to you. Read its
+  last words: tell it what to do next with \`flowie send\`, or \`flowie worker stop\` it.
+- \`[failed]\`: its agent failed (the process died, a usage limit). Send it a message to retry, or stop it.
+- \`[stalled]\`: its turn has shown nothing new for a long time. It may be running a long command; stop
+  it only if it is clearly stuck.
+
 ## If you are a dispatched worker
 
 Your first message says so and gives your worker id. Do the task in your worktree. Ask your
 coordinator with \`flowie send --to coordinator --type question "<question>"\`, then end your turn;
 the answer wakes you. When done, run \`flowie worker done --summary "<what you did, branch, PR>"\`.
+Ending your turn without either tells your coordinator you stopped. Work you leave running in the
+background (tests, builds) is waited for: when it ends, Flowie wakes you to carry on if you have not.
 
 ## Worktrees
 

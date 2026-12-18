@@ -231,9 +231,15 @@ async function ranCommand(command, ms, failed = false) {
    out({ type: 'user', ...base(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error: failed, content: failed ? 'exit 1' : 'ok' }] } });
 }
 
+// Claude Code's level signal for background work: every live task, after each change.
+// VI: Tín hiệu mức của Claude Code cho việc nền: mọi tác vụ còn sống, sau mỗi lần đổi.
+const background = (tasks) => out({ type: 'system', subtype: 'background_tasks_changed', tasks, ...base() });
+
 async function turn(prompt) {
    interrupted = false;
    const started = Date.now();
+   // What happens a while after the turn's result, as background work ending. VI: Việc xảy ra một lúc sau kết quả của lượt, như việc nền kết thúc.
+   let later;
    if (!initialized) {
       initialized = true;
       out({
@@ -398,6 +404,29 @@ async function turn(prompt) {
          out = String(error.stderr ?? error.message);
       }
       await say(`Stop ${name}: ${out.trim()}`);
+   } else if (/^start a background worker /.test(prompt)) {
+      const name = prompt.slice('start a background worker '.length).trim();
+      flowie('worker', 'start', '--agent', 'claude', '--name', name, '--worktree', 'current', '--task', `background job ${name}`, '--json');
+      await say(`Background ${name} started.`);
+   } else if (/You are a dispatched worker[\s\S]*background job (\S+)/.test(prompt)) {
+      // A worker that ends its turn with its tests still running in the background (DTD-1784). bg-resume goes on by
+      // itself when they end, as Claude Code may; any other name waits to be woken.
+      // VI: Worker kết thúc lượt khi test vẫn chạy nền (DTD-1784). bg-resume tự làm tiếp khi test xong, như Claude Code
+      // VI: có thể làm; tên khác chờ được đánh thức.
+      const name = /background job (\S+)/.exec(prompt)[1];
+      background([{ task_id: `task-${name}`, task_type: 'local_bash', description: `tests of ${name}` }]);
+      await say('Tests run in the background.');
+      later = async () => {
+         background([]);
+         if (name !== 'bg-resume') return;
+         out({ type: 'system', subtype: 'session_state_changed', state: 'running', ...base() });
+         await say('Resumed by myself.');
+         out({ type: 'result', subtype: 'success', ...base(), duration_ms: 1, duration_api_ms: 1, is_error: false, num_turns: 1, result: '', total_cost_usd: 0, usage: { input_tokens: 1, output_tokens: 1 }, modelUsage: {}, permission_denials: [] });
+      };
+   } else if (/^Your background work has finished/.test(prompt)) {
+      log(`woken ${/- (.+)/.exec(prompt)?.[1]}`);
+      flowie('worker', 'done', '--summary', 'Background tests passed.');
+      await say('Carried on.');
    } else if (/You are a dispatched worker[\s\S]*hold for approval/.test(prompt)) {
       // A worker that stops at a permission request and waits. VI: Worker dừng ở một lần xin quyền và chờ.
       const answer = await useTool('Write', { file_path: 'held.md', content: 'held' });
@@ -482,6 +511,7 @@ async function turn(prompt) {
       permission_denials: [],
       ...(interrupted ? { errors: ['Interrupted by the user.'] } : {}),
    });
+   if (later) setTimeout(later, 1500);
 }
 
 const reply = (requestId, response = {}) =>

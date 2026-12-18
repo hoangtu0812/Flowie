@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { Problem } from './git';
 import { ORCHESTRATION_GUIDE, workerPreamble } from './orchestration-guide';
-import type { AgentId, ChatPermissionMode, ChatRecord, Settings } from './types';
+import type { AgentId, ChatPermissionMode, ChatRecord, ChatState, Settings } from './types';
 
 const AGENTS = new Set<AgentId>(['claude', 'codex', 'antigravity']);
 const NAMES: Record<AgentId, string> = {
@@ -61,6 +61,31 @@ export type Mail = {
 };
 
 type Saved = { workers: Worker[]; mail: Mail[]; requests: Record<string, unknown> };
+
+// How a running worker's chat is followed, after Orca's turn stops (runtime/orchestration/workers/turn-stops):
+// `quiet` is how long a turn must stay ended before it counts (a queued message may start the next one at once),
+// `wake` how long an agent gets to go on by itself after its background work ends before Flowie wakes it, and
+// `stall` how long a busy worker may go without a new record before its coordinator hears.
+// VI: Cách theo dõi chat của worker đang chạy, theo turn stops của Orca: `quiet` là lượt phải dừng bao lâu mới tính
+// VI: (tin trong hàng đợi có thể mở lượt kế ngay), `wake` là agent được bao lâu để tự làm tiếp sau khi việc nền xong
+// VI: trước khi Flowie đánh thức nó, và `stall` là worker đang bận được im bao lâu trước khi coordinator được báo.
+export type Pace = { quiet: number; wake: number; stall: number };
+
+// What is known of one worker's chat between its state changes; kept in memory only, as the chat is.
+// VI: Những gì biết về chat của một worker giữa các lần đổi trạng thái; chỉ giữ trong bộ nhớ, như chat.
+type Watch = {
+   busy: boolean;
+   // When the current or last turn started, the last record came, and the worker last wrote to its coordinator.
+   // VI: Lượt hiện tại hay gần nhất bắt đầu lúc nào, bản ghi cuối tới lúc nào, worker viết cho coordinator lần cuối lúc nào.
+   since: number;
+   active: number;
+   spoke: number;
+   background: { id: string; description: string }[];
+   stalled: boolean;
+   quiet?: NodeJS.Timeout;
+   wake?: NodeJS.Timeout;
+   stall?: NodeJS.Timeout;
+};
 type Place = { id: string; name: string; path: string; branch?: string; parentWorktreeId?: string };
 
 // What orchestration needs from the daemon around it. VI: Những gì điều phối cần từ daemon chứa nó.
@@ -74,6 +99,9 @@ export interface OrchestrationHost {
    // The permission mode a chat runs with now (for a bot's chat, the bot's). VI: Chế độ quyền chat đang chạy (chat của bot thì là của bot).
    chatPermission?(chatId: string): ChatPermissionMode | undefined;
    typeInto(ptyId: string, text: string): void;
+   // How a chat's last turn ended: what the agent said, and the error when it failed (a dead provider, a usage
+   // limit). VI: Lượt cuối của chat kết thúc thế nào: agent đã nói gì, và lỗi khi thất bại (provider chết, chạm giới hạn usage).
+   turnOf?(chatId: string): { reply: string; failed: boolean; error?: string };
    // Asks the app, which owns the worktrees; fails when the app is closed.
    // VI: Hỏi app, nơi quản lý worktree; lỗi khi app đang đóng.
    ask(method: string, args: unknown[]): Promise<unknown>;
@@ -100,12 +128,22 @@ export class Orchestration {
    // check. VI: Các lần xoá do `flowie worktree rm` yêu cầu mà app đang thực hiện, mỗi lần một vé riêng kèm worktree và
    // VI: người yêu cầu, để hai lần xoá cùng worktree không bao giờ dùng chung hay xoá mất kiểm tra của nhau.
    private readonly removing = new Map<string, { worktreeId: string; caller: Caller }>();
+   // Running workers' chats, by chat id. VI: Chat của các worker đang chạy, theo id chat.
+   private readonly watches = new Map<string, Watch>();
+   private readonly pace: Pace;
 
    constructor(
       private readonly file: string,
       private readonly host: OrchestrationHost,
-      private readonly closeAfter = Number(process.env.FLOWIE_WORKER_CLOSE_MS) || 120_000
+      private readonly closeAfter = Number(process.env.FLOWIE_WORKER_CLOSE_MS) || 120_000,
+      pace: Partial<Pace> = {}
    ) {
+      this.pace = {
+         quiet: Number(process.env.FLOWIE_WORKER_QUIET_MS) || 1500,
+         wake: Number(process.env.FLOWIE_WORKER_WAKE_MS) || 30_000,
+         stall: Number(process.env.FLOWIE_WORKER_STALL_MS) || 15 * 60_000,
+         ...pace,
+      };
       try {
          const saved = JSON.parse(readFileSync(file, 'utf8')) as Partial<Saved>;
          this.saved = {
@@ -479,6 +517,7 @@ export class Orchestration {
    private end(worker: Worker) {
       clearTimeout(this.timers.get(worker.id));
       this.timers.delete(worker.id);
+      this.unwatch(worker.chatId);
       if (worker.status !== 'destroyed') worker.status = 'ended';
       worker.doneAt ??= Date.now();
       this.save();
@@ -510,6 +549,7 @@ export class Orchestration {
       if (!worker || (worker.status !== 'running' && worker.status !== 'settled')) return;
       clearTimeout(this.timers.get(worker.id));
       this.timers.delete(worker.id);
+      this.unwatch(chatId);
       worker.status = 'ended';
       this.save();
    }
@@ -553,6 +593,7 @@ export class Orchestration {
       this.saved.mail.push(mail);
       this.saved.mail = this.saved.mail.slice(-2000);
       this.save();
+      if (sender && to === sender.coordinator) this.watchOf(sender.chatId).spoke = Date.now();
       if (!wake) return { mail: mail.id, to, held: true };
       await this.wake(mail, sender);
       return { mail: mail.id, to };
@@ -640,6 +681,153 @@ export class Orchestration {
          };
          set.add(done);
       });
+   }
+
+   private watchOf(chatId: string) {
+      let watch = this.watches.get(chatId);
+      if (!watch) {
+         watch = { busy: false, since: 0, active: 0, spoke: 0, background: [], stalled: false };
+         this.watches.set(chatId, watch);
+      }
+      return watch;
+   }
+
+   private unwatch(chatId: string) {
+      const watch = this.watches.get(chatId);
+      if (!watch) return;
+      clearTimeout(watch.quiet);
+      clearTimeout(watch.wake);
+      clearTimeout(watch.stall);
+      this.watches.delete(chatId);
+   }
+
+   // Every state a chat publishes comes here (daemon.ts); only running workers' chats are followed. A turn
+   // that ends is reported to the coordinator once it has stayed ended for `quiet`; one that ends while the
+   // agent's background work still runs is a wait, not a stop, and the end of that work wakes the worker if
+   // its agent has not gone on by itself within `wake`.
+   // VI: Mọi trạng thái chat công bố đều tới đây (daemon.ts); chỉ chat của worker đang chạy được theo dõi. Lượt kết
+   // VI: thúc được báo cho coordinator khi đã dừng đủ `quiet`; lượt kết thúc khi việc nền của agent vẫn chạy là đang
+   // VI: chờ, không phải dừng, và khi việc đó xong thì worker được đánh thức nếu agent không tự làm tiếp trong `wake`.
+   chatChanged(chatId: string, state: Pick<ChatState, 'status' | 'background'>) {
+      const worker = this.saved.workers.find((one) => one.chatId === chatId);
+      if (worker?.status !== 'running') {
+         // A settled worker woken by mail later starts from a clean watch. VI: Worker đã xong được thư đánh thức sau đó bắt đầu lại từ đầu.
+         this.unwatch(chatId);
+         return;
+      }
+      const watch = this.watchOf(chatId);
+      const background = state.background ?? [];
+      const finished = watch.background.filter(({ id }) => !background.some((one) => one.id === id));
+      watch.background = background;
+      if (state.status !== 'idle' && state.status !== 'failed') {
+         clearTimeout(watch.quiet);
+         clearTimeout(watch.wake);
+         watch.quiet = watch.wake = undefined;
+         if (!watch.busy) {
+            watch.busy = true;
+            watch.since = watch.active = Date.now();
+            watch.stalled = false;
+            this.armStall(worker, watch);
+         }
+         return;
+      }
+      if (watch.busy) {
+         watch.busy = false;
+         clearTimeout(watch.stall);
+         clearTimeout(watch.quiet);
+         watch.quiet = setTimeout(() => void this.turnStopped(worker, watch), this.pace.quiet);
+         watch.quiet.unref();
+      }
+      // Work that ends inside the quiet time still counts: the turn ended waiting for it.
+      // VI: Việc kết thúc trong khoảng chờ yên vẫn tính: lượt đã kết thúc để chờ nó.
+      if (finished.length && !background.length && !watch.wake) {
+         watch.wake = setTimeout(() => void this.wakeWorker(worker, watch, finished), this.pace.wake);
+         watch.wake.unref();
+      }
+   }
+
+   // A record in a worker's chat shows it is not stuck. VI: Bản ghi mới trong chat của worker cho thấy nó không kẹt.
+   chatActive(chatId: string) {
+      const watch = this.watches.get(chatId);
+      if (watch) watch.active = Date.now();
+   }
+
+   // Watches a busy worker for silence, after Orca's model wait report: a worker with no new record for `stall`
+   // is reported once per silence. A long command that prints nothing looks the same, so the mail says so.
+   // VI: Theo dõi worker đang bận có im lặng không, theo báo cáo chờ model của Orca: worker không có bản ghi mới trong
+   // VI: `stall` được báo một lần cho mỗi lần im lặng. Lệnh chạy lâu không in gì trông giống hệt, nên thư nói rõ.
+   private armStall(worker: Worker, watch: Watch) {
+      clearTimeout(watch.stall);
+      const due = watch.stalled ? this.pace.stall : watch.active + this.pace.stall - Date.now();
+      watch.stall = setTimeout(() => {
+         if (!watch.busy || worker.status !== 'running') return;
+         const quietFor = Date.now() - watch.active;
+         if (quietFor < this.pace.stall) {
+            // Something came since: a new silence starts from it. VI: Đã có bản ghi mới: lần im lặng mới tính từ đó.
+            watch.stalled = false;
+         } else if (!watch.stalled) {
+            watch.stalled = true;
+            const minutes = Math.max(1, Math.round(quietFor / 60_000));
+            void this.report(
+               worker,
+               'stalled',
+               `The worker has shown nothing new for ${minutes} minute${minutes === 1 ? '' : 's'} while its turn is still running. It may be running a long command, or it may be stuck; \`flowie worker stop ${worker.id}\` ends it.`
+            );
+         }
+         this.armStall(worker, watch);
+      }, Math.max(10, due));
+      watch.stall.unref();
+   }
+
+   // A worker's turn has stayed ended for `quiet`. A worker that said done, or wrote to its coordinator during
+   // the turn (a question it waits on), has already spoken; one with background work still running waits. Any
+   // other end is reported with the agent's last words, so the coordinator never waits on a worker that stopped.
+   // A failed turn (the agent's process died, a usage limit) is always reported.
+   // VI: Lượt của worker đã dừng đủ `quiet`. Worker đã báo xong, hoặc đã viết cho coordinator trong lượt (một câu hỏi
+   // VI: nó đang chờ), là đã lên tiếng; worker còn việc nền đang chạy thì đang chờ. Mọi kiểu dừng khác được báo kèm lời
+   // VI: cuối của agent, để coordinator không bao giờ chờ một worker đã dừng. Lượt thất bại (tiến trình agent chết,
+   // VI: chạm giới hạn usage) luôn được báo.
+   private async turnStopped(worker: Worker, watch: Watch) {
+      watch.quiet = undefined;
+      if (worker.status !== 'running' || watch.busy) return;
+      const turn = this.host.turnOf?.(worker.chatId) ?? { reply: '', failed: false };
+      if (!turn.failed && (watch.background.length || watch.wake || watch.spoke >= watch.since)) return;
+      const said = turn.reply.trim().slice(-4000);
+      const text = turn.failed
+         ? `The worker's turn failed${turn.error ? `:\n\n${turn.error.slice(0, 4000)}` : '.'}`
+         : `The worker ended its turn without \`flowie worker done\`.${said ? ` Its last words:\n\n${said}` : ' It said nothing.'}`;
+      await this.report(worker, turn.failed ? 'failed' : 'turn_ended', text);
+   }
+
+   // The agent's background work ended and it did not go on by itself (Codex and Antigravity report none, Claude
+   // Code may not go on): the worker is told once, as a message from Flowie, to carry on.
+   // VI: Việc nền của agent đã xong mà nó không tự làm tiếp (Codex và Antigravity không báo việc nền, Claude Code có thể
+   // VI: không tự làm tiếp): worker được nhắc một lần, như tin nhắn từ Flowie, để làm tiếp.
+   private async wakeWorker(worker: Worker, watch: Watch, finished: Watch['background']) {
+      watch.wake = undefined;
+      if (worker.status !== 'running' || watch.busy || watch.background.length) return;
+      const what = finished.map(({ description }) => `- ${description}`).join('\n');
+      const text = `Your background work has finished:\n${what}\n\nRead its output and carry on with your task. When the task is done, run \`flowie worker done --summary "<what you did, branch, PR>"\`; if you are blocked, ask with \`flowie send --to coordinator --type question "<question>"\`.`;
+      try {
+         await this.host.notify(
+            worker.chatId,
+            { kind: 'orchestration', id: randomUUID(), event: 'task', worker: 'Flowie', agent: worker.agent, text, at: Date.now() },
+            text
+         );
+      } catch {
+         // The chat closed meanwhile, which ended the worker. VI: Chat đã đóng trong lúc đó, nên worker đã kết thúc.
+      }
+   }
+
+   // Mail from a worker to its coordinator that Flowie writes on the worker's behalf; mail that cannot be
+   // delivered stays unread for `flowie check`.
+   // VI: Thư từ worker tới coordinator mà Flowie viết thay worker; thư không giao được vẫn chưa đọc, chờ `flowie check`.
+   private async report(worker: Worker, type: string, text: string) {
+      try {
+         await this.post({ chatId: worker.chatId }, worker.coordinator, type, text);
+      } catch {
+         // Kept, unread. VI: Đã giữ, chưa đọc.
+      }
    }
 
    // A worktree about to be removed has its chats closed first, so its working workers end there,

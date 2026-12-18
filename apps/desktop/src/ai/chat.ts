@@ -296,6 +296,9 @@ export class Chats {
          find: (id) => chat.records.find((one) => one.id === id),
          status: (status) => {
             chat.state.status = status;
+            // A turn the agent opened by itself (after its background work ended) has no deliver() to time it.
+            // VI: Lượt agent tự mở (sau khi việc nền xong) không qua deliver() nên được bấm giờ ở đây.
+            if (status !== 'idle' && status !== 'failed') chat.state.turnStartedAt ??= Date.now();
             this.publish(chat);
          },
          models: (models) => {
