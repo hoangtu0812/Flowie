@@ -4,6 +4,8 @@
 // VI: Các quy tắc mà danh sách trên điện thoại dùng để đọc trang chính của máy, không phụ thuộc React Native
 // VI: để scripts/check-places.mjs kiểm thử được bằng Node: trạng thái agent của terminal, chấm của worktree,
 // VI: worktree nào tính là đang chạy, việc chờ trong bot, và chat mở ở đâu.
+// It also lists a computer's worktrees by the Workspace options (`arrange`).
+// VI: Nó cũng liệt kê worktree của một máy theo Workspace options (`arrange`).
 import type { BotSummary, OverviewTab, OverviewWorktree } from './protocol';
 
 // A live terminal whose agent the daemon follows shows that agent's state.
@@ -56,4 +58,46 @@ export function chatPlace(
    const bot = worktreeId.startsWith('bot::') ? bots.find(({ folder }) => `bot::${folder}` === worktreeId) : undefined;
    if (bot && (!chatId || chatId === bot.homeChatId)) return { botId: bot.id };
    return { worktreeId, tabId: chatId };
+}
+
+// How a computer's screen lists its worktrees, as Orca's Workspace options: one project or all, grouped by
+// project or not, newest or by name, and whether sleeping worktrees (nothing open runs) and those on the
+// default branch show.
+// VI: Cách màn của máy liệt kê worktree, như Workspace options của Orca: một project hay tất cả, nhóm theo project hay
+// VI: không, mới nhất hay theo tên, và có hiện worktree đang ngủ (không có gì đang chạy) và worktree ở nhánh mặc định không.
+export type WorkspaceOptions = {
+   project: string;
+   groupBy: 'project' | 'none';
+   sortBy: 'recent' | 'name';
+   sleeping: boolean;
+   defaultBranch: boolean;
+};
+export const WORKSPACE_OPTIONS: WorkspaceOptions = { project: '', groupBy: 'project', sortBy: 'recent', sleeping: true, defaultBranch: true };
+
+
+// shortcut: the desktop does not send each repository's default branch, so main and master stand for it; send
+// it from the desktop when a repository uses another one.
+// VI: shortcut: desktop không gửi nhánh mặc định của từng repository, nên main và master đại diện; gửi từ desktop khi
+// VI: có repository dùng nhánh khác.
+const DEFAULT_BRANCHES = new Set(['main', 'master']);
+
+// The worktrees the options keep, in groups: one per project in the order the computer lists them, or a single
+// group named '' when not grouped. Sleeping means nothing in it runs or waits (`isActive`).
+// VI: Các worktree được giữ theo tuỳ chọn, chia nhóm: mỗi project một nhóm theo thứ tự máy liệt kê, hoặc một nhóm tên ''
+// VI: khi không nhóm. Đang ngủ là không có gì trong đó đang chạy hay đang chờ (`isActive`).
+export function arrange(trees: OverviewWorktree[], options: WorkspaceOptions): [string, OverviewWorktree[]][] {
+   const kept = trees.filter(
+      (tree) =>
+         (!options.project || tree.repo === options.project) &&
+         (options.sleeping || isActive(tree)) &&
+         (options.defaultBranch || !DEFAULT_BRANCHES.has(tree.branch ?? ''))
+   );
+   const sorted =
+      options.sortBy === 'name'
+         ? [...kept].sort((a, b) => (a.branch || a.name).localeCompare(b.branch || b.name))
+         : [...kept].sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+   if (options.groupBy === 'none') return sorted.length ? [['', sorted]] : [];
+   const groups = new Map<string, OverviewWorktree[]>(trees.map(({ repo }) => [repo, []]));
+   for (const tree of sorted) groups.get(tree.repo)!.push(tree);
+   return [...groups].filter(([, list]) => list.length);
 }

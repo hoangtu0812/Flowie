@@ -2,7 +2,7 @@
 // where a chat opens. VI: Kiểm tra src/places.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): chấm
 // worktree, số đang chạy và chat mở ở đâu.
 import assert from 'node:assert/strict';
-import { chatPlace, isActive, treeState } from '../src/places.ts';
+import { arrange, chatPlace, isActive, treeState, WORKSPACE_OPTIONS } from '../src/places.ts';
 
 const tree = (...tabs) => ({ id: 'r::w', name: 'w', repo: 'r', tabs: tabs.map((tab, i) => ({ id: 't' + i, label: '', ...tab })) });
 const live = (agentState) => ({ kind: 'terminal', ptyId: 'p', status: 'running', agentState });
@@ -28,4 +28,17 @@ assert.deepEqual(chatPlace(bots, 'bot::nunu', 'home'), { botId: 'b1' });
 assert.deepEqual(chatPlace(bots, 'bot::nunu', 'sub'), { worktreeId: 'bot::nunu', tabId: 'sub' });
 assert.deepEqual(chatPlace(bots, 'bot::gone', 'x'), { worktreeId: 'bot::gone', tabId: 'x' });
 assert.deepEqual(chatPlace(bots, 'repo::C:/w', 'c'), { worktreeId: 'repo::C:/w', tabId: 'c' });
+
+// Workspace options: groups keep the computer's project order; sleeping and default-branch worktrees can hide.
+const named = (id, repo, extra) => ({ id, name: id, repo, tabs: [], ...extra });
+const trees = [
+   named('a', 'Flowie', { branch: 'main', at: 1 }),
+   named('b', 'AI', { branch: 'feat/x', at: 3, tabs: [chat('working')] }),
+   named('c', 'Flowie', { branch: 'claude/y', at: 2 }),
+];
+const ids = (groups) => groups.map(([repo, list]) => [repo, list.map(({ id }) => id)]);
+assert.deepEqual(ids(arrange(trees, WORKSPACE_OPTIONS)), [['Flowie', ['c', 'a']], ['AI', ['b']]]);
+assert.deepEqual(ids(arrange(trees, { ...WORKSPACE_OPTIONS, groupBy: 'none', sortBy: 'name' })), [['', ['c', 'b', 'a']]]);
+assert.deepEqual(ids(arrange(trees, { ...WORKSPACE_OPTIONS, sleeping: false })), [['AI', ['b']]]);
+assert.deepEqual(ids(arrange(trees, { ...WORKSPACE_OPTIONS, defaultBranch: false, project: 'Flowie' })), [['Flowie', ['c']]]);
 console.log('ok: places');

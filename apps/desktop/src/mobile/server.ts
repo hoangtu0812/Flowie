@@ -63,14 +63,22 @@ type Session = {
 // VI: Niêm khoá riêng bằng kho khoá của hệ thống (safeStorage của Electron trong daemon).
 export type KeySeal = { seal(text: string): string | undefined; open(sealed: string): string };
 
-// The methods a phone may call: the app's own for chats and terminals, plus the overview.
-// VI: Các method điện thoại được gọi: chính các method của app cho chat và terminal, cộng phần tổng quan.
+// The methods a phone may call: the app's own for chats, terminals, a bot's new chat and its automations, plus
+// the overview and plan usage. An automation runs a prompt on the computer, which a paired phone can already
+// do in any chat; every call is in the audit log.
+// VI: Các method điện thoại được gọi: chính các method của app cho chat, terminal, chat mới của bot và automation
+// VI: của bot, cộng phần tổng quan và usage gói. Automation chạy một prompt trên máy, việc điện thoại đã ghép đôi vốn
+// VI: làm được trong bất kỳ chat nào; mọi lời gọi đều có trong nhật ký audit.
 const ALLOWED = new Set([
    'mobile.overview',
    'mobile.home',
    'mobile.activity',
    'mobile.watch',
+   'mobile.usage',
    'bots.answer',
+   'bots.newChat',
+   'automations.create',
+   'automations.update',
    'bots.startSuggestion',
    'bots.dismissSuggestion',
    'chat.open',

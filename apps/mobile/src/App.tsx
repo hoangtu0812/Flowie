@@ -7,6 +7,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { ActivityIndicator, BackHandler, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { BotPage } from './bot-page';
 import { startNotifications } from './notify';
 import { Bot, Host, Hosts, Pair, Session, Settings, TerminalScreen } from './screens';
 import { back, load, useStore } from './store';
@@ -37,6 +38,8 @@ function Current() {
          return <TerminalScreen key={`${route.hostId}:${route.ptyId}`} hostId={route.hostId} ptyId={route.ptyId} title={route.title} />;
       case 'bot':
          return <Bot key={`${route.hostId}:${route.botId}`} hostId={route.hostId} botId={route.botId} draft={route.draft} />;
+      case 'botPage':
+         return <BotPage key={`${route.hostId}:${route.botId}`} hostId={route.hostId} botId={route.botId} />;
       case 'settings':
          return <Settings />;
       default:

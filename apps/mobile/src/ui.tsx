@@ -53,6 +53,16 @@ const icons = {
    Square: require('./art/Square.png'),
    Terminal: require('./art/Terminal.png'),
    X: require('./art/X.png'),
+   Gauge: require('./art/Gauge.png'),
+   Zap: require('./art/Zap.png'),
+   SquareTerminal: require('./art/SquareTerminal.png'),
+   SlidersHorizontal: require('./art/SlidersHorizontal.png'),
+   CalendarClock: require('./art/CalendarClock.png'),
+   RefreshCw: require('./art/RefreshCw.png'),
+   Ellipsis: require('./art/Ellipsis.png'),
+   CircleHelp: require('./art/CircleHelp.png'),
+   GitPullRequest: require('./art/GitPullRequest.png'),
+   FolderGit2: require('./art/FolderGit2.png'),
    antigravity: require('./art/antigravity.png'),
    claude: require('./art/claude.png'),
    codex: require('./art/codex.png'),
@@ -209,9 +219,95 @@ export function Disclosure({ label, children }: { label: string; children: React
    );
 }
 
+// Orca's round black button for what a screen makes new; `label` beside the plus makes it a pill ("New tab").
+// `float` pins it above the bottom right of the screen.
+// VI: Nút tròn đen của Orca cho việc tạo mới trên một màn; có `label` cạnh dấu cộng thì thành viên thuốc ("New tab").
+// VI: `float` ghim nó ở góc dưới bên phải màn hình.
+export function Fab({ label, accessibilityLabel, onPress, float }: { label?: string; accessibilityLabel: string; onPress: () => void; float?: boolean }) {
+   const { colors } = useColors();
+   return (
+      <Pressable
+         accessibilityRole="button"
+         accessibilityLabel={accessibilityLabel}
+         onPress={onPress}
+         style={({ pressed }) => [
+            {
+               flexDirection: 'row',
+               alignItems: 'center',
+               justifyContent: 'center',
+               gap: 8,
+               height: label ? 52 : 56,
+               minWidth: 56,
+               paddingHorizontal: label ? 20 : 0,
+               borderRadius: 28,
+               backgroundColor: colors.primary,
+               opacity: pressed ? 0.8 : 1,
+               elevation: 4,
+            },
+            float && { position: 'absolute', right: 20, bottom: 20 },
+         ]}
+      >
+         <Icon name="Plus" size={label ? 22 : 26} color={colors.onPrimary} />
+         {!!label && <Text style={{ color: colors.onPrimary, fontSize: 16, fontWeight: '700' }}>{label}</Text>}
+      </Pressable>
+   );
+}
+
+// A section title with its count beside it in a lighter tone, as Orca's "Bots  1"; `right` holds its buttons.
+// VI: Tiêu đề mục kèm số đếm màu nhạt hơn bên cạnh, như "Bots  1" của Orca; `right` chứa các nút của nó.
+export function Heading({ title, count, right }: { title: string; count?: number; right?: ReactNode }) {
+   const { colors } = useColors();
+   return (
+      <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 40, paddingHorizontal: 4 }}>
+         <Text style={{ flex: 1, fontSize: 15, fontWeight: '600', color: colors.muted }}>
+            {title}
+            {count !== undefined && <Text style={{ fontWeight: '400' }}>{'  ' + count}</Text>}
+         </Text>
+         {right}
+      </View>
+   );
+}
+
+// A row of an options list: label, value and chevron for a choice, or a switch for an on/off.
+// VI: Một dòng của danh sách tuỳ chọn: nhãn, giá trị và mũi tên cho một lựa chọn, hoặc công tắc cho bật/tắt.
+export function OptionRow({ label, value, onPress, first }: { label: string; value?: string; onPress: () => void; first?: boolean }) {
+   const { colors } = useColors();
+   return (
+      <Pressable
+         android_ripple={{ color: colors.border }}
+         accessibilityRole="button"
+         accessibilityLabel={value ? `${label}, ${value}` : label}
+         onPress={onPress}
+         style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 56, paddingHorizontal: 16, borderTopWidth: first ? 0 : 1, borderColor: colors.border }}
+      >
+         <Text style={{ flex: 1, fontSize: 16, color: colors.text }}>{label}</Text>
+         {!!value && <Text style={{ fontSize: 15, color: colors.muted }}>{value}</Text>}
+         <Icon name="ChevronRight" size={18} color={colors.muted} />
+      </Pressable>
+   );
+}
+
+// A bar of how much is used, green until it nears the end. VI: Thanh mức đã dùng, màu xanh tới khi gần hết.
+export function Meter({ percent }: { percent: number }) {
+   const { colors } = useColors();
+   const used = Math.max(0, Math.min(100, percent));
+   return (
+      <View style={{ flex: 1, height: 8, borderRadius: 4, backgroundColor: colors.subtle, overflow: 'hidden' }}>
+         <View
+            style={{
+               width: `${used}%`,
+               height: 8,
+               borderRadius: 4,
+               backgroundColor: used >= 95 ? STATE.failed : used >= 80 ? STATE.needs : '#15803d',
+            }}
+         />
+      </View>
+   );
+}
+
 export function Group({ children }: { children: ReactNode }) {
    const { colors } = useColors();
-   return <View style={{ backgroundColor: colors.card, borderRadius: 14, overflow: 'hidden' }}>{children}</View>;
+   return <View style={{ backgroundColor: colors.card, borderRadius: 20, overflow: 'hidden' }}>{children}</View>;
 }
 
 export function Segments({ children }: { children: ReactNode }) {
