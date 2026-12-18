@@ -47,6 +47,7 @@ async function launch() {
          FAKE_CODEX_LOG: join(home, 'codex.log'),
          FAKE_CLAUDE_LOG: join(home, 'claude.log'),
          FLOWIE_WORKER_CLOSE_MS: '10000',
+         FLOWIE_WORKER_WAKE_MS: '1500',
          // Agent detection and the forked terminal find the stand-ins first.
          // VI: Việc dò agent và terminal fork gặp bản giả trước.
          PATH: `${bin}${delimiter}${process.env.PATH}`,
@@ -64,6 +65,14 @@ async function launch() {
       const view = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
       view.send('app:theme', { scheme: 'dark', lang: 'en' });
    });
+}
+
+// "Quit, keep them running". VI: "Thoát, phiên vẫn chạy".
+async function quitKeeping() {
+   await app.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 0));
+   const ended = once(running, 'exit');
+   await app.evaluate(({ app: electron }) => void setTimeout(() => electron.quit()));
+   await ended;
 }
 
 async function quit() {
@@ -257,7 +266,7 @@ test('the flowie CLI lists the worktrees with their parent and prints the guide'
 async function showLead(words) {
    await until(`the coordinator showing ${words}`, async () => {
       await pane.locator('[data-tab-kind=agent-session]', { hasText: 'Lead the work' }).click();
-      return coordinator().getByText(words).isVisible();
+      return coordinator().getByText(words).first().isVisible();
    });
 }
 
@@ -338,6 +347,68 @@ test('a coordinator on Full access starts a Full access worker, which ends even 
    await rm(join(folderOf, 'held.md'));
    cli('worktree', 'rm', worktreeId);
    await until('full worker destroyed', async () => (await full()).status === 'destroyed');
+});
+
+test('a worker whose tests run in the background is woken when they end; one that stops without done is reported', async () => {
+   await send('start a background worker bg-wake');
+   await showLead('Background bg-wake started.');
+   // Its turn ended with tests running: no report, then Flowie wakes it when they end and it says done.
+   // VI: Lượt của nó kết thúc khi test đang chạy: không báo, rồi Flowie đánh thức nó khi test xong và nó báo xong.
+   await showLead('Background tests passed.');
+   const woken = (await saved()).mail.filter(({ fromName }) => fromName === 'bg-wake');
+   assert.deepEqual(woken.map(({ type }) => type), ['done']);
+   // This one goes on by itself when its tests end, then stops without `worker done`: it is not woken, and its
+   // coordinator hears it stopped, with its last words.
+   // VI: Worker này tự làm tiếp khi test xong, rồi dừng mà không `worker done`: không bị đánh thức, và coordinator được
+   // VI: báo nó đã dừng, kèm lời cuối.
+   await send('start a background worker bg-resume');
+   await showLead('Background bg-resume started.');
+   await showLead('Resumed by myself.');
+   const { mail } = await saved();
+   const resumed = mail.filter(({ fromName }) => fromName === 'bg-resume');
+   assert.deepEqual(resumed.map(({ type }) => type), ['turn_ended']);
+   assert.match(resumed[0].text, /without `flowie worker done`[\s\S]*Resumed by myself\./);
+   assert.doesNotMatch(resumed[0].text, /Tests run in the background/);
+   const log = await readFile(join(home, 'claude.log'), 'utf8');
+   assert.match(log, /woken tests of bg-wake/);
+   assert.doesNotMatch(log, /woken tests of bg-resume/);
+});
+
+test('the coordinator hears when the provider exits while a worker is waiting for background tests', async () => {
+   await send('start a background worker bg-exit');
+   await showLead('Background bg-exit started.');
+   await showLead("The worker's turn failed");
+   const mail = (await saved()).mail.filter(({ fromName }) => fromName === 'bg-exit');
+   assert.deepEqual(mail.map(({ type }) => type), ['failed']);
+   assert.doesNotMatch(await readFile(join(home, 'claude.log'), 'utf8'), /woken tests of bg-exit/);
+});
+
+test('a worker waiting on background tests is still woken after the app closes', async () => {
+   await send('start a background worker bg-late');
+   await showLead('Background bg-late started.');
+   const late = async () => (await saved()).workers.find(({ name }) => name === 'bg-late');
+   const turns = async () => {
+      try {
+         const journal = JSON.parse(await readFile(join(profile, 'ai-chats', `${(await late()).chatId}.json`), 'utf8'));
+         return journal.records.filter(({ kind }) => kind === 'turn').length;
+      } catch {
+         return 0;
+      }
+   };
+   // Its turn has ended with its tests still running when the app closes. Nothing else runs, so without the
+   // pending work the daemon would leave after its few seconds of waiting, taking the tests along.
+   // VI: Lượt của nó đã kết thúc với test vẫn chạy khi app đóng. Không còn gì khác chạy, nên nếu không tính việc đang
+   // VI: chờ, daemon sẽ thoát sau vài giây chờ và mang theo cả test.
+   await until('the turn ended', async () => (await turns()) >= 1);
+   await quitKeeping();
+   await until(
+      'done while the app is closed',
+      async () => (await saved()).mail.some(({ fromName, type }) => fromName === 'bg-late' && type === 'done'),
+      40_000
+   );
+   assert.match(await readFile(join(home, 'claude.log'), 'utf8'), /woken tests of bg-late/);
+   await launch();
+   await pane.getByText('acme-web', { exact: true }).first().waitFor();
 });
 
 test('deleting the parent offers to delete its children too', async () => {

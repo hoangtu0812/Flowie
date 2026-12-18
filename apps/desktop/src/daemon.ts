@@ -39,7 +39,7 @@ import { Orchestration } from './ai/orchestration';
 import { Ptys } from './ai/pty';
 import { claudeTranscript } from './ai/adopt';
 import { resumeCommand, TerminalAgents, withHooks, writeHookFiles } from './ai/terminal-agents';
-import type { AgentId, ChatPermissionMode, Settings, Tab } from './ai/types';
+import type { AgentId, ChatPermissionMode, ChatState, Settings, Tab } from './ai/types';
 import type {
    HomeView,
    NeedItem,
@@ -274,13 +274,20 @@ export function runDaemon(home: string) {
    const chats = new Chats(
       join(home, 'ai-chats'),
       (channel, ...values) => {
+         // Only orchestration's stall clock needs to hear an agent is alive; the screens do not.
+         // VI: Chỉ đồng hồ báo kẹt của điều phối cần biết agent còn sống; các màn hình thì không.
+         if (channel === 'ai:chat:alive') return orchestration.chatActive(String(values[0]));
          event(channel, ...values);
          // A chat that starts or ends a turn changes what is running. VI: Chat bắt đầu hay xong lượt làm đổi việc đang chạy.
          if (channel === 'ai:chat:record' && (values[1] as { kind?: string })?.kind === 'approval') checkNeeds();
-         if (channel === 'ai:chat:record') tellMood(String(values[0]));
+         if (channel === 'ai:chat:record') {
+            tellMood(String(values[0]));
+            orchestration.chatActive(String(values[0]));
+         }
          if (channel === 'ai:chat:state') {
             changed();
             turnWatch(String(values[0]), (values[1] as { status?: string })?.status);
+            orchestration.chatChanged(String(values[0]), values[1] as ChatState);
          }
       },
       async (worktreeId) => {
@@ -398,12 +405,27 @@ export function runDaemon(home: string) {
    const orchestration = new Orchestration(join(home, 'orchestration.json'), {
       openChat,
       message: (chatId, text) => chats.message(chatId, text),
-      notify: (chatId, card, text) => chats.notify(chatId, card, text),
+      notify: (chatId, card, text, done) => chats.notify(chatId, card, text, done),
       note: (chatId, card) => chats.note(chatId, card),
       closeChat: (chatId) => chats.close(chatId),
       chatAgent: (chatId) => chats.agentOf(chatId),
       chatPermission: (chatId) => chats.stateOf(chatId)?.permissionMode,
+      // A chat that failed outside a turn (its agent's process died) has its error in the last error notice.
+      // VI: Chat thất bại ngoài lượt (tiến trình agent chết) có lỗi nằm ở thông báo lỗi cuối cùng.
+      turnOf: (chatId) => {
+         const records = chats.recordsOf(chatId);
+         if (chats.stateOf(chatId)?.status === 'failed') {
+            const notice = records.findLast((record) => record.kind === 'notice' && record.tone === 'error');
+            return { reply: '', failed: true, error: notice?.kind === 'notice' ? notice.text : undefined };
+         }
+         // An agent can open its own turn with no new user message. The previous turn's result still marks a boundary.
+         // VI: Agent có thể tự mở lượt mà không có tin nhắn mới từ người dùng. Kết quả lượt trước vẫn đánh dấu ranh giới.
+         const latest = records.findLastIndex((record) => record.kind === 'turn');
+         const previous = records.findLastIndex((record, index) => index < latest && record.kind === 'turn');
+         return lastReply(records.slice(previous + 1));
+      },
       typeInto: (ptyId, text) => ptys.write(ptyId, text),
+      changed: () => stayOrLeave(),
       ask,
       emit: event,
       settings: orchestrationSettings,
@@ -862,7 +884,7 @@ export function runDaemon(home: string) {
       // With mobile on, the daemon stays for the phone; with anything scheduled, for the bots.
       // VI: Bật mobile thì daemon ở lại cho điện thoại; có gì hẹn giờ thì ở lại cho bot.
       if (mobile?.status().enabled || bots.scheduled()) return;
-      const busy = ptys.list().some(({ alive }) => alive) || chats.working() > 0;
+      const busy = ptys.list().some(({ alive }) => alive) || chats.working() > 0 || orchestration.pending();
       if (!busy && !watchers().length) leaving = setTimeout(leave, LINGER);
    }
 

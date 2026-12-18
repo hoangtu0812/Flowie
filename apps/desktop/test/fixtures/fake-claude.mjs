@@ -231,9 +231,16 @@ async function ranCommand(command, ms, failed = false) {
    out({ type: 'user', ...base(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error: failed, content: failed ? 'exit 1' : 'ok' }] } });
 }
 
+// Claude Code's level signal for background work: every live task, after each change.
+// VI: Tín hiệu mức của Claude Code cho việc nền: mọi tác vụ còn sống, sau mỗi lần đổi.
+const background = (tasks) => out({ type: 'system', subtype: 'background_tasks_changed', tasks, ...base() });
+
 async function turn(prompt) {
    interrupted = false;
    const started = Date.now();
+   // What happens a while after the turn's result, as background work ending. VI: Việc xảy ra một lúc sau kết quả của lượt, như việc nền kết thúc.
+   let later;
+   let laterMs = 1500;
    if (!initialized) {
       initialized = true;
       out({
@@ -398,6 +405,57 @@ async function turn(prompt) {
          out = String(error.stderr ?? error.message);
       }
       await say(`Stop ${name}: ${out.trim()}`);
+   } else if (/^frames of a subagent/.test(prompt)) {
+      // The turn ends while a subagent runs in the background; its own frames (with a parent tool) come after,
+      // before and after the background list empties, and the agent itself never opens a turn (DTD-1784).
+      // VI: Lượt kết thúc khi một subagent chạy nền; frame của chính nó (có tool cha) tới sau đó, trước và sau khi danh
+      // VI: sách việc nền rỗng, và agent không tự mở lượt nào (DTD-1784).
+      const child = () =>
+         out({ type: 'assistant', ...base(), parent_tool_use_id: 'toolu_parent', message: { id: `msg_${randomUUID()}`, role: 'assistant', model, content: [{ type: 'tool_use', id: `toolu_${randomUUID().replaceAll('-', '')}`, name: 'Read', input: {} }] } });
+      background([{ task_id: 'task-sub', task_type: 'local_agent', description: 'a subagent' }]);
+      await say('A subagent works in the background.');
+      laterMs = /later/.test(prompt) ? 500 : 300;
+      later = async () => {
+         child();
+         background([]);
+         child();
+         log('subagent frames sent');
+      };
+   } else if (/^report progress/.test(prompt)) {
+      // A long tool that prints nothing and only sends heartbeats. VI: Tool chạy lâu không in gì, chỉ gửi nhịp.
+      for (let beat = 1; beat <= 3; beat += 1) {
+         out({ type: 'tool_progress', ...base(), tool_use_id: 'toolu_long', tool_name: 'Bash', elapsed_time_seconds: beat });
+         await wait(50);
+      }
+      // Background work's own progress. VI: Tiến độ của chính việc nền.
+      out({ type: 'system', subtype: 'task_progress', ...base(), task_id: 'task-long', description: 'tests', usage: { total_tokens: 1, tool_uses: 1, duration_ms: 1 } });
+      await say('Progress done.');
+   } else if (/^start a background worker /.test(prompt)) {
+      const name = prompt.slice('start a background worker '.length).trim();
+      flowie('worker', 'start', '--agent', 'claude', '--name', name, '--worktree', 'current', '--task', `background job ${name}`, '--json');
+      await say(`Background ${name} started.`);
+   } else if (/You are a dispatched worker[\s\S]*background job (\S+)/.test(prompt)) {
+      // The worker ends its turn with tests running. bg-resume continues on its own, bg-exit loses the provider
+      // during the wait, and bg-wake waits for Flowie.
+      // VI: Worker kết thúc lượt khi test còn chạy. bg-resume tự làm tiếp, bg-exit mất provider trong lúc chờ,
+      // VI: còn bg-wake chờ Flowie đánh thức.
+      const name = /background job (\S+)/.exec(prompt)[1];
+      // bg-late's tests outlast the daemon's wait after the app closes. VI: Test của bg-late kéo dài hơn lúc daemon chờ sau khi app đóng.
+      if (name === 'bg-late') laterMs = 9000;
+      background([{ task_id: `task-${name}`, task_type: 'local_bash', description: `tests of ${name}` }]);
+      await say('Tests run in the background.');
+      later = async () => {
+         if (name === 'bg-exit') process.exit(0);
+         background([]);
+         if (name !== 'bg-resume') return;
+         out({ type: 'system', subtype: 'session_state_changed', state: 'running', ...base() });
+         await say('Resumed by myself.');
+         out({ type: 'result', subtype: 'success', ...base(), duration_ms: 1, duration_api_ms: 1, is_error: false, num_turns: 1, result: '', total_cost_usd: 0, usage: { input_tokens: 1, output_tokens: 1 }, modelUsage: {}, permission_denials: [] });
+      };
+   } else if (/^Your background work has finished/.test(prompt)) {
+      log(`woken ${/- (.+)/.exec(prompt)?.[1]}`);
+      flowie('worker', 'done', '--summary', 'Background tests passed.');
+      await say('Carried on.');
    } else if (/You are a dispatched worker[\s\S]*hold for approval/.test(prompt)) {
       // A worker that stops at a permission request and waits. VI: Worker dừng ở một lần xin quyền và chờ.
       const answer = await useTool('Write', { file_path: 'held.md', content: 'held' });
@@ -482,6 +540,7 @@ async function turn(prompt) {
       permission_denials: [],
       ...(interrupted ? { errors: ['Interrupted by the user.'] } : {}),
    });
+   if (later) setTimeout(later, laterMs);
 }
 
 const reply = (requestId, response = {}) =>
@@ -533,6 +592,16 @@ for await (const line of createInterface({ input: process.stdin })) {
          const images = content.filter((part) => part.type === 'image');
          if (images.length) log(`images ${images.length} ${images.map((part) => `${part.source?.media_type}:${part.source?.data?.length}`).join(' ')}`);
       }
+      // A provider that dies before it takes the prompt (DTD-1784). VI: Provider chết trước khi nhận prompt (DTD-1784).
+      if (/^exit at once/.test(text)) process.exit(9);
+      // Dies a moment later without taking it, while an earlier turn's subagent may still send frames.
+      // VI: Chết một lúc sau mà không nhận, trong khi subagent của lượt trước có thể vẫn gửi frame.
+      if (/^exit slowly/.test(text)) {
+         setTimeout(() => process.exit(9), 800);
+         continue;
+      }
+      // Says nothing and ignores Stop. VI: Không nói gì và bỏ qua Stop.
+      if (/^hang forever/.test(text)) continue;
       turns = turns.then(() => turn(text));
    }
 }
