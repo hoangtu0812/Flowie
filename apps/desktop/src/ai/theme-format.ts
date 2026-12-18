@@ -139,11 +139,11 @@ export function checkTheme(value: unknown, id?: string): { theme?: Theme; proble
    } else if (name === 'active' || PRESETS.some((preset) => preset.id === name)) {
       problems.push(`"${name}" is a built-in name; choose another id.`);
    }
-   const label = value.label ?? name;
+   const label = value.label === undefined ? name : value.label;
    if (typeof label !== 'string' || !label.trim() || label.length > 60 || /[\u0000-\u001f]/.test(label)) {
       problems.push('"label" must be 1-60 characters on one line.');
    }
-   const base = value.base ?? 'dark';
+   const base = value.base === undefined ? 'dark' : value.base;
    if (base !== 'light' && base !== 'dark') problems.push('"base" must be "light" or "dark".');
    const colourGroup = (field: 'colors' | 'terminal', tokens: readonly string[]) => {
       const group = value[field];
@@ -182,7 +182,7 @@ export function checkTheme(value: unknown, id?: string): { theme?: Theme; proble
    if (value.radius !== undefined && !inRange(value.radius, THEME_LIMITS.radius)) {
       problems.push(`"radius" must be a number of pixels from ${THEME_LIMITS.radius[0]} to ${THEME_LIMITS.radius[1]}.`);
    }
-   if (value.density !== undefined && !Object.hasOwn(DENSITY_SPACING, String(value.density))) {
+   if (value.density !== undefined && (typeof value.density !== 'string' || !Object.hasOwn(DENSITY_SPACING, value.density))) {
       problems.push('"density" must be "compact", "default" or "comfortable".');
    }
    let wallpaper: Theme['wallpaper'];

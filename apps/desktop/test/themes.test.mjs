@@ -71,6 +71,7 @@ const cli = (...args) =>
    spawnSync('node', [join(APP, 'dist', 'cli.js'), ...args], { encoding: 'utf8', env: { ...outside(), FLOWIE_HOME: profile } });
 const shot = async (name) => SHOTS && pane.screenshot({ path: join(SHOTS, `${name}.png`) });
 const row = (id) => pane.locator(`[data-settings] [data-theme-row="${id}"]`);
+const defaultRow = () => pane.locator('[data-settings] [data-theme-default]');
 
 const calm = {
    label: 'Calm Green',
@@ -89,7 +90,7 @@ const calm = {
       agentDone: '#5fb87f',
    },
    terminal: { green: '#5fb87f', red: '#ff7b72' },
-   fonts: { size: 14 },
+   fonts: { size: 14, terminalSize: 16 },
    radius: 12,
 };
 
@@ -153,7 +154,7 @@ test('Settings › Appearance applies a built-in theme at once and goes back to 
 
    await pane.getByRole('button', { name: 'Settings' }).click();
    await row('nord').waitFor();
-   await row('default').getByText('In use').waitFor();
+   await defaultRow().getByText('In use').waitFor();
    await shot('2-settings-default');
    await row('nord').getByRole('button', { name: 'Apply' }).click();
    await until('Nord painted', async () => (await painted()).background === '#2e3440');
@@ -166,7 +167,7 @@ test('Settings › Appearance applies a built-in theme at once and goes back to 
       return now.background === '#fdf6e3' && !now.dark;
    });
    await shot('4-settings-solarized-light');
-   await row('default').getByRole('button', { name: 'Use default' }).click();
+   await defaultRow().getByRole('button', { name: 'Use default' }).click();
    await until('the default again', async () => {
       const now = await painted();
       return now.background === '' && now.dark;
@@ -174,14 +175,45 @@ test('Settings › Appearance applies a built-in theme at once and goes back to 
    assert.equal(await readJson(join(themes, 'active.json')), undefined);
 });
 
-test('a JSON file imports as a custom theme from Settings, and a bad one is refused with its reasons', async () => {
+test('Settings exports and imports themes, previews their own colours and refuses invalid themes', async () => {
+   const input = pane.locator('[data-theme-import]');
+   const nord = row('nord');
+   await app.evaluate(({ BaseWindow, webContents }) => {
+      BaseWindow.getAllWindows()[0].focus();
+      webContents.getAllWebContents().find((view) => view.getURL().endsWith('ai.html')).focus();
+   });
+   await nord.getByRole('button', { name: 'Copy JSON' }).click();
+   const exported = await until('Nord JSON on the clipboard', () =>
+      app.evaluate(async ({ clipboard }) => {
+         const text = await clipboard.readText();
+         return text.includes('"copy-nord"') ? text : undefined;
+      })
+   );
+   const theme = JSON.parse(exported);
+   assert.equal(theme.colors.background, '#2e3440');
+   await input.setInputFiles({ name: 'nord.json', mimeType: 'application/json', buffer: Buffer.from(exported) });
+   await row('copy-nord').getByRole('button', { name: 'Apply' }).click();
+   await row('copy-nord').getByText('In use').waitFor();
+   await until('imported Nord painted', async () => (await painted()).background === theme.colors.background);
+
    const good = join(home, 'calm-green.json');
    await writeFile(good, JSON.stringify(calm));
-   await pane.locator('[data-theme-import]').setInputFiles(good);
+   await input.setInputFiles(good);
    await row('calm-green').getByText('Custom').waitFor();
+   await row('calm-green').getByRole('button', { name: 'Apply' }).click();
+   await row('calm-green').getByText('In use').waitFor();
+   assert.equal(
+      await row('dark').locator('.bg-agent-done').evaluate((swatch) => getComputedStyle(swatch).backgroundColor),
+      'rgb(16, 185, 129)'
+   );
+   assert.equal(
+      await row('calm-green').locator('.bg-agent-done').evaluate((swatch) => getComputedStyle(swatch).backgroundColor),
+      'rgb(95, 184, 127)'
+   );
+
    const bad = join(home, 'bad.json');
    await writeFile(bad, JSON.stringify({ id: 'bad', colors: { background: 'url(https://x)' } }));
-   await pane.locator('[data-theme-import]').setInputFiles(bad);
+   await input.setInputFiles(bad);
    await pane.getByText(/colors\.background must be a hex colour/).first().waitFor();
    assert.equal(await row('bad').count(), 0);
 });
@@ -199,7 +231,7 @@ test('the flowie CLI saves, applies, refuses a bad theme and resets, and the ter
    await until('the terminal in green', async () =>
       pane.evaluate(() => {
          const green = document.querySelector('.xterm-rows .xterm-fg-2');
-         return green && getComputedStyle(green).color === 'rgb(95, 184, 127)';
+         return green && getComputedStyle(green).color === 'rgb(95, 184, 127)' && getComputedStyle(green).fontSize === '16px';
       })
    );
    await shot('5-cli-forest-terminal');

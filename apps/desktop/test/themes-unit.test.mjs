@@ -56,6 +56,7 @@ test('CSS, script, URLs, paths, unknown fields and out-of-range values are refus
    refused({ fonts: { weight: 700 } }, 'Unknown fonts field');
    refused({ radius: -1 }, '"radius"');
    refused({ density: 'tiny' }, '"density"');
+   refused({ density: ['compact'] }, '"density"');
    refused({ css: 'body { color: red }' }, 'Unknown field "css"');
    refused({ wallpaper: { file: '../secret.png' } }, 'wallpaper.file');
    refused({ wallpaper: { file: 'C:/x.png' } }, 'wallpaper.file');
@@ -66,7 +67,9 @@ test('CSS, script, URLs, paths, unknown fields and out-of-range values are refus
    refused({ id: 'nord' }, 'built-in');
    refused({ id: 'active' }, 'built-in');
    refused({ label: 'two\nlines' }, '"label"');
+   refused({ label: null }, '"label"');
    refused({ base: 'sepia' }, '"base"');
+   refused({ base: null }, '"base"');
    assert.match(checkTheme({ id: 'a' }, 'b').problems.join(' '), /saved as "b"/);
    assert.deepEqual(checkTheme([]).problems, ['A theme is a JSON object.']);
 });

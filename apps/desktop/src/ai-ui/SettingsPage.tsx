@@ -188,7 +188,7 @@ function AppearanceSettings() {
    const inUse = <span className="rounded-md bg-foreground/9 px-2 py-0.5 text-xs">{say({ vi: 'Đang dùng', en: 'In use' })}</span>;
    return (
       <>
-         <div className={row} data-theme-row="default">
+         <div className={row} data-theme-default>
             <div className="min-w-[180px] flex-1">
                <b>{say({ vi: 'Mặc định — theo Flowie', en: 'Default — follow Flowie' })}</b>
                <div className="text-[12.5px] text-muted-foreground">
@@ -241,7 +241,13 @@ function AppearanceSettings() {
                   </div>
                </div>
                {entry.theme && (
-                  <Button className="h-7" onClick={() => void navigator.clipboard.writeText(JSON.stringify(entry.theme, null, 3))}>
+                  <Button
+                     className="h-7"
+                     onClick={() => {
+                        const exported = entry.source === 'built-in' ? { ...entry.theme, id: `copy-${entry.id}` } : entry.theme;
+                        void navigator.clipboard.writeText(JSON.stringify(exported, null, 3)).catch(showProblem);
+                     }}
+                  >
                      {say({ vi: 'Sao chép JSON', en: 'Copy JSON' })}
                   </Button>
                )}
@@ -250,7 +256,7 @@ function AppearanceSettings() {
                      {say({ vi: 'Xoá', en: 'Delete' })}
                   </Button>
                )}
-               {entry.active
+               {entry.id === active
                   ? inUse
                   : entry.theme && (
                        <Button primary className="h-7" onClick={() => act(api.themes.apply(entry.id))}>

@@ -69,6 +69,9 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Desktop theme previews use the selected theme's base colours, and JSON copied from a built-in theme can be imported as a custom theme.
+  VI: Ô xem trước theme Desktop dùng màu gốc của theme đang xem, và có thể nhập JSON sao chép từ theme dựng sẵn thành theme tùy chỉnh.
+
 - "Stop all and quit" in Flowie Desktop no longer leaves a new session daemon running when the window still asks for something while it closes. (#507)
   VI: "Dừng hết và thoát" trong Flowie Desktop không còn để lại một daemon phiên mới đang chạy khi cửa sổ vẫn còn gửi yêu cầu trong lúc đóng.
 - In Flowie Desktop, a chat opened at the moment its agent asks for approval or changes state, such as a worker that starts and asks at once, shows the request and the right state; before, on a busy computer it could show "Working" with nothing to answer until it was opened again. (#507)

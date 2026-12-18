@@ -175,7 +175,7 @@ export class ThemeStore {
    watch() {
       if (this.watcher) return;
       try {
-         this.watcher = watch(this.root, () => {
+         this.watcher = watch(this.root, { persistent: false }, () => {
             clearTimeout(this.timer);
             this.timer = setTimeout(this.changed, 200);
          });
