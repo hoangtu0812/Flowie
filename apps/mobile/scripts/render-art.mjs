@@ -46,6 +46,11 @@ try {
       'ShieldQuestion',
       'ShieldX',
       'Sparkles',
+      'Plus',
+      'Search',
+      'House',
+      'Lightbulb',
+      'LayoutList',
    ]) {
       await draw(renderToStaticMarkup(React.createElement(lucide[name], { strokeWidth: 1.8 })), name);
    }

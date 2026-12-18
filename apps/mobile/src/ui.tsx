@@ -34,11 +34,16 @@ const icons = {
    FileCheck: require('./art/FileCheck.png'),
    Folder: require('./art/Folder.png'),
    GitBranch: require('./art/GitBranch.png'),
+   House: require('./art/House.png'),
    Image: require('./art/Image.png'),
+   LayoutList: require('./art/LayoutList.png'),
+   Lightbulb: require('./art/Lightbulb.png'),
    ListChecks: require('./art/ListChecks.png'),
    Monitor: require('./art/Monitor.png'),
    Paperclip: require('./art/Paperclip.png'),
+   Plus: require('./art/Plus.png'),
    QrCode: require('./art/QrCode.png'),
+   Search: require('./art/Search.png'),
    Settings2: require('./art/Settings2.png'),
    Shield: require('./art/Shield.png'),
    ShieldCheck: require('./art/ShieldCheck.png'),
@@ -74,6 +79,7 @@ export function IconButton({
    primary,
    round,
    disabled,
+   count,
 }: {
    name: IconName;
    label: string;
@@ -81,6 +87,7 @@ export function IconButton({
    primary?: boolean;
    round?: boolean;
    disabled?: boolean;
+   count?: number;
 }) {
    const { colors } = useColors();
    return (
@@ -102,7 +109,33 @@ export function IconButton({
          })}
       >
          <Icon name={name} color={primary ? colors.onPrimary : name === 'Square' ? colors.error : colors.text} />
+         {!!count && (
+            <View style={{ position: 'absolute', top: -2, right: -2 }}>
+               <Badge count={count} />
+            </View>
+         )}
       </Pressable>
+   );
+}
+
+// The number of things that wait for the person, in the kit's "needs you" orange; nothing when zero.
+// VI: Số việc đang chờ người dùng, màu cam "needs you" của kit; không hiện gì khi bằng không.
+export function Badge({ count }: { count: number }) {
+   if (!count) return null;
+   return (
+      <View
+         style={{
+            minWidth: 20,
+            height: 20,
+            paddingHorizontal: 5,
+            borderRadius: 10,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: STATE.needs,
+         }}
+      >
+         <Text style={{ color: '#fff', fontSize: 11.5, fontWeight: '700' }}>{count > 99 ? '99+' : count}</Text>
+      </View>
    );
 }
 
@@ -126,11 +159,13 @@ export function Composer({
    placeholder: string;
 }) {
    const { colors } = useColors();
+   // A pill as in Orca's chat: attach on the left, the text, then Stop and Send as round buttons.
+   // VI: Ô nhập dạng viên thuốc như chat của Orca: đính kèm bên trái, chữ, rồi Stop và Send là nút tròn.
    return (
       <View
          style={{
-            backgroundColor: colors.bg,
-            borderRadius: 16,
+            backgroundColor: colors.card,
+            borderRadius: 26,
             borderWidth: 1,
             borderColor: colors.border,
             padding: 4,
@@ -138,7 +173,7 @@ export function Composer({
       >
          {images}
          <View style={{ flexDirection: 'row', alignItems: 'flex-end' }}>
-            {attach && <IconButton name="Paperclip" label="Attach images" onPress={attach} />}
+            {attach && <IconButton name="Plus" label="Attach images" round onPress={attach} />}
             <TextInput
                accessibilityLabel="Message"
                multiline
@@ -148,8 +183,8 @@ export function Composer({
                placeholderTextColor={colors.muted}
                style={{ flex: 1, minHeight: 44, maxHeight: 104, padding: 10, fontSize: 14, color: colors.text }}
             />
-            {stop && <IconButton name="Square" label="Stop" onPress={stop} />}
-            <IconButton name="ArrowUp" label={stop ? 'Add to queue' : 'Send'} primary disabled={!ready} onPress={send} />
+            {stop && <IconButton name="Square" label="Stop" round onPress={stop} />}
+            <IconButton name="ArrowUp" label={stop ? 'Add to queue' : 'Send'} primary round disabled={!ready} onPress={send} />
          </View>
       </View>
    );
@@ -188,6 +223,12 @@ export function Segments({ children }: { children: ReactNode }) {
    );
 }
 
+// A screen as Orca's phone app draws one: no bar behind the header, a round Back, and either a title beside
+// the buttons (`center` puts it in the middle, as a chat's) or, with `large`, a big title under them; a large
+// title with no Back sits on the buttons' line, as the Feed's.
+// VI: Một màn như app điện thoại của Orca vẽ: không có thanh nền sau header, nút Back tròn, và tiêu đề cạnh các
+// VI: nút (`center` đặt ở giữa, như của chat) hoặc, với `large`, tiêu đề lớn bên dưới; tiêu đề lớn không có Back
+// VI: thì nằm cùng hàng với các nút, như của Feed.
 export function Screen({
    title,
    leading,
@@ -196,6 +237,8 @@ export function Screen({
    right,
    children,
    footer,
+   large,
+   center,
 }: {
    title: ReactNode;
    leading?: ReactNode;
@@ -204,9 +247,34 @@ export function Screen({
    right?: ReactNode;
    children: ReactNode;
    footer?: ReactNode;
+   large?: boolean;
+   center?: boolean;
 }) {
    const { colors } = useColors();
    const insets = useSafeAreaInsets();
+   const heading = (
+      <>
+         {typeof title === 'string' ? (
+            <Text
+               numberOfLines={2}
+               ellipsizeMode="middle"
+               style={[large ? styles.large : styles.title, center && { textAlign: 'center' }, { color: colors.text }]}
+            >
+               {title}
+            </Text>
+         ) : (
+            title
+         )}
+         {typeof subtitle === 'string' ? (
+            <Text numberOfLines={3} style={[large ? styles.largeSubtitle : styles.subtitle, center && { textAlign: 'center' }, { color: colors.muted }]}>
+               {subtitle}
+            </Text>
+         ) : (
+            subtitle
+         )}
+      </>
+   );
+   const below = large && !!onBack;
    return (
       <KeyboardAvoidingView
          enabled={Platform.OS === 'android'}
@@ -216,27 +284,13 @@ export function Screen({
             { backgroundColor: colors.bg, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right },
          ]}
       >
-         <View style={[styles.header, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            {onBack && <IconButton name="ChevronLeft" label="Back" onPress={onBack} />}
+         <View style={styles.header}>
+            {onBack && <IconButton name="ChevronLeft" label="Back" round onPress={onBack} />}
             {leading}
-            <View style={styles.fill}>
-               {typeof title === 'string' ? (
-                  <Text numberOfLines={2} ellipsizeMode="middle" style={[styles.title, { color: colors.text }]}>
-                     {title}
-                  </Text>
-               ) : (
-                  title
-               )}
-               {typeof subtitle === 'string' ? (
-                  <Text numberOfLines={3} style={[styles.subtitle, { color: colors.muted }]}>
-                     {subtitle}
-                  </Text>
-               ) : (
-                  subtitle
-               )}
-            </View>
+            <View style={styles.fill}>{!below && heading}</View>
             {right}
          </View>
+         {below && <View style={{ paddingHorizontal: 16, paddingBottom: 8, gap: 4 }}>{heading}</View>}
          <View style={[styles.fill, !footer && { paddingBottom: insets.bottom }]}>{children}</View>
          {footer && <View style={{ paddingBottom: insets.bottom, backgroundColor: colors.card }}>{footer}</View>}
       </KeyboardAvoidingView>
@@ -492,10 +546,11 @@ export const styles = StyleSheet.create({
       minHeight: 64,
       paddingVertical: 8,
       paddingHorizontal: 12,
-      borderBottomWidth: StyleSheet.hairlineWidth,
    },
    title: { fontSize: 19, fontWeight: '700', letterSpacing: -0.5 },
    subtitle: { fontSize: 12 },
+   large: { fontSize: 30, fontWeight: '800', letterSpacing: -0.8 },
+   largeSubtitle: { fontSize: 14 },
    button: {
       flexDirection: 'row',
       gap: 6,

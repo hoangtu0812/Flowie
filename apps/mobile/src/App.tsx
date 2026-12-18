@@ -22,7 +22,7 @@ function Current() {
       case 'pair':
          return <Pair />;
       case 'host':
-         return <Host hostId={route.hostId} tab={route.tab} />;
+         return <Host hostId={route.hostId} />;
       case 'session':
          return (
             <Session
@@ -40,7 +40,7 @@ function Current() {
       case 'settings':
          return <Settings />;
       default:
-         return <Hosts />;
+         return <Hosts tab={route.tab} />;
    }
 }
 

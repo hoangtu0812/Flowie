@@ -764,7 +764,7 @@ export function Chat({
                </View>
             </ScrollView>
          ) : (
-            <View style={{ borderTopWidth: 1, borderColor: colors.border, padding: 8, gap: 8, backgroundColor: colors.card }}>
+            <View style={{ paddingHorizontal: 12, paddingVertical: 8, gap: 8, backgroundColor: colors.bg }}>
                {!!queue.length && (
                   <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 160, flexGrow: 0 }}>
                      <Disclosure label={`Queue · ${queue.length} ${queue.length === 1 ? 'message' : 'messages'}`}>

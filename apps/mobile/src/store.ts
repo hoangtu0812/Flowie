@@ -9,10 +9,14 @@ import { useSyncExternalStore } from 'react';
 import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing } from './link';
 import { isBotImage, type HomeView, type NeedItem, type ResultItem } from './protocol';
 
+// `hosts` is the app's first screen with its tabs below (Feed, Bots, Activity across every computer online);
+// `host` is one computer with its bots and projects.
+// VI: `hosts` là màn đầu của app với các tab bên dưới (Feed, Bots, Activity của mọi máy đang online); `host` là
+// VI: một máy với các bot và project của nó.
 export type Route =
-   | { name: 'hosts' }
+   | { name: 'hosts'; tab?: 'feed' | 'bots' | 'activity' }
    | { name: 'pair' }
-   | { name: 'host'; hostId: string; tab: 'worktrees' | 'activity' | 'bots' }
+   | { name: 'host'; hostId: string }
    | { name: 'session'; hostId: string; worktreeId: string; tabId?: string; draft?: string }
    | { name: 'terminal'; hostId: string; ptyId: string; title: string }
    | { name: 'bot'; hostId: string; botId: string; draft?: string }
@@ -124,7 +128,15 @@ function connect(pairing: Pairing, ticket?: string): Promise<Outcome> {
    const link = new Link(
       pairing,
       (channel, values) => {
-         if (channel === 'mobile:result') onResult(pairing.id, values[0] as ResultItem);
+         if (channel === 'mobile:result') {
+            const result = values[0] as ResultItem;
+            onResult(pairing.id, result);
+            // A finished turn joins Earlier at once when Activity is loaded. VI: Lượt vừa xong vào Earlier ngay khi Activity đã tải.
+            set((now) => {
+               const list = now.activity[pairing.id];
+               return list ? { activity: { ...now.activity, [pairing.id]: { ...list, earlier: [result, ...list.earlier] } } } : {};
+            });
+         }
          if (
             channel === 'ai:chat:state' ||
             channel === 'ai:bots:changed' ||
