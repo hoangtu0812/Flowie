@@ -36,6 +36,7 @@ import { Attachments } from './ai/attachments';
 import { Chats } from './ai/chat';
 import { Problem } from './ai/git';
 import { Orchestration } from './ai/orchestration';
+import { journalChildren } from './ai/process-tree';
 import { Ptys } from './ai/pty';
 import { claudeTranscript } from './ai/adopt';
 import { resumeCommand, TerminalAgents, withHooks, writeHookFiles } from './ai/terminal-agents';
@@ -289,6 +290,12 @@ export function runDaemon(home: string) {
          flowieEnv({ FLOWIE_CHAT_ID: chatId, FLOWIE_WORKTREE_ID: worktreeId, FLOWIE_CALLER_TOKEN: callerToken(`chat:${chatId}`) }),
       (state) => bots?.rulesOf(state) ?? {}
    );
+   // Agents a crashed or killed daemon left running are stopped, and this daemon's agents are written down for the
+   // next one (process-tree.ts). Ending any other way than leave() still stops the agents, as far as an exit lets.
+   // VI: Agent mà daemon bị sập hay bị kill để lại được dừng, và agent của daemon này được ghi lại cho daemon kế tiếp
+   // VI: (process-tree.ts). Kết thúc theo cách khác leave() vẫn dừng agent, trong chừng mực việc thoát cho phép.
+   journalChildren(home);
+   process.on('exit', () => chats.closeAll());
 
    // Asks the app, which owns the worktrees. VI: Hỏi app, nơi quản lý worktree.
    const ask = (method: string, args: unknown[]) => {

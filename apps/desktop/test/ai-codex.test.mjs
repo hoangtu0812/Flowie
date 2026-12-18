@@ -171,6 +171,13 @@ test('Create worktree with Codex opens a chat that streams the answer from a new
    assert.match(log, /"clientInfo":\{"name":"flowie_desktop"/);
    assert.match(log, /"experimentalApi":true/);
    assert.match(log, /"method":"thread\/start".*"sandbox":"read-only"/);
+   // The daemon's journal names the running app-server, so a daemon after a crash can stop it.
+   // VI: Journal của daemon ghi app-server đang chạy, để daemon sau một lần sập dừng được nó.
+   const { pid: daemon } = JSON.parse(await readFile(join(profile, 'daemon.json'), 'utf8'));
+   await until('the app-server in the journal', async () => {
+      const journal = JSON.parse(await readFile(join(profile, 'children', `${daemon}.json`), 'utf8').catch(() => '{}'));
+      return journal.owner?.pid === daemon && journal.children?.length > 0;
+   });
    // The model menu lists what Codex reported. VI: Menu model liệt kê những gì Codex báo.
    await pane
       .getByRole('button', { name: /Default/ })

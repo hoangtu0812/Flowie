@@ -67,6 +67,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop now ends the commands a Codex chat started when the chat closes or the app quits, on macOS and Linux too, and a session daemon that crashed or was killed no longer leaves Codex and Antigravity agents running: the next daemon stops the ones it left, and only those. Test cleanup on macOS and Linux ends every process a test's daemon started. Needs the next Flowie Desktop. (DTD-1787)
+  VI: Flowie Desktop nay dừng các lệnh mà chat Codex đã mở khi chat đóng hoặc app thoát, cả trên macOS và Linux, và daemon phiên bị sập hay bị kill không còn để agent Codex và Antigravity chạy sót: daemon kế tiếp dừng đúng những agent nó để lại, không đụng gì khác. Phần dọn của test trên macOS và Linux dừng mọi tiến trình mà daemon của test đã mở. Cần bản Flowie Desktop kế tiếp.
 - "Stop all and quit" in Flowie Desktop no longer leaves a new session daemon running when the window still asks for something while it closes. (#507)
   VI: "Dừng hết và thoát" trong Flowie Desktop không còn để lại một daemon phiên mới đang chạy khi cửa sổ vẫn còn gửi yêu cầu trong lúc đóng.
 - In Flowie Desktop, a chat opened at the moment its agent asks for approval or changes state, such as a worker that starts and asks at once, shows the request and the right state; before, on a busy computer it could show "Working" with nothing to answer until it was opened again. (#507)

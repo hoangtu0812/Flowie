@@ -14,6 +14,7 @@ import { app } from 'electron';
 import { findCodex } from './agent-path';
 import { pathOfPerson, withFlowie } from './agents';
 import { Connection } from './jsonrpc';
+import { ownChild, stopTree } from './process-tree';
 import type { ChatChange, ChatRules, Engine, Room } from './chat';
 import { ORCHESTRATION_HINT } from './orchestration-guide';
 import { Problem } from './git';
@@ -98,8 +99,10 @@ type Pending =
    | { kind: 'question'; rpcId: number | string; ids: Record<string, string> }
    | { kind: 'plan' };
 
-// Starts `codex app-server` in a folder: a script found through a shim runs with node.
-// VI: Mở `codex app-server` trong một thư mục: script tìm qua shim thì chạy bằng node.
+// Starts `codex app-server` in a folder: a script found through a shim runs with node. Outside Windows it runs as
+// the leader of its own process group (`detached`), so stopTree stops the commands Codex starts along with it.
+// VI: Mở `codex app-server` trong một thư mục: script tìm qua shim thì chạy bằng node. Ngoài Windows nó chạy làm
+// VI: trưởng nhóm tiến trình riêng (`detached`), để stopTree dừng được cả các lệnh Codex mở.
 async function startServer(cwd: string, extra: Record<string, string> = {}) {
    const [program, PATH] = await Promise.all([findCodex(), pathOfPerson()]);
    const env = withFlowie({ ...process.env, PATH }, extra);
@@ -108,6 +111,7 @@ async function startServer(cwd: string, extra: Record<string, string> = {}) {
    return spawn(script ? 'node' : program, [...(script ? [program] : []), 'app-server'], {
       cwd,
       env,
+      detached: process.platform !== 'win32',
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
    });
@@ -139,7 +143,7 @@ async function askCodex(cwd: string, method: string, params: Json) {
       return await connection.request(method, params);
    } finally {
       connection.dropAll(new Error('Closed.'));
-      child.kill();
+      stopTree(child);
    }
 }
 
@@ -224,6 +228,7 @@ export class CodexEngine implements Engine {
       // VI: Bị đóng khi đang khởi động (worker bị dừng, worktree bị xoá): sau đó không được khởi động gì nữa.
       if (this.closing) throw new Error('Closed.');
       const child = await startServer(cwd, room.env());
+      ownChild(child);
       this.child = child;
       if (this.closing) {
          this.close();
@@ -621,16 +626,6 @@ export class CodexEngine implements Engine {
       this.connection?.dropAll(new Error('Closed.'));
       this.connection = undefined;
       this.pending.clear();
-      if (!child || child.exitCode !== null) return;
-      // Codex starts commands of its own; on Windows the whole tree goes with it.
-      // VI: Codex mở các lệnh riêng; trên Windows cả cây tiến trình được dừng cùng.
-      if (process.platform === 'win32' && child.pid) {
-         spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }).on(
-            'error',
-            () => child.kill()
-         );
-      } else {
-         child.kill();
-      }
+      if (child) stopTree(child);
    }
 }

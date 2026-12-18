@@ -7,7 +7,7 @@
 // VI: Agent Client Protocol (JSON-RPC 2.0, mỗi dòng một tin). Một chat là một phiên ACP; mỗi tin nhắn là một
 // VI: `session/prompt`, tiến độ tới qua notification `session/update`; tool cần quyền tới qua
 // VI: `session/request_permission`. Chat dùng phiên đăng nhập sẵn có của `agy`.
-import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { base64Of, filesNote, isImage } from './attachments';
 import type { ChatAttachment } from './types';
 import { randomUUID } from 'node:crypto';
@@ -18,6 +18,7 @@ import { noteAccount, pathOfPerson, withFlowie } from './agents';
 import type { ChatChange, Engine, Room } from './chat';
 import { Problem } from './git';
 import { Connection } from './jsonrpc';
+import { ownChild, stopTree } from './process-tree';
 import type { ChatAnswer, ChatModel, ChatPermissionMode, ChatRecord } from './types';
 
 type Json = Record<string, unknown>;
@@ -50,27 +51,6 @@ async function agyCommand(args: string[], extra: Record<string, string> = {}) {
       env,
       detached: process.platform !== 'win32',
    };
-}
-
-// Stops agy and every process it started, while agy itself still runs (once it has exited its tree can no longer
-// be found). Windows: `taskkill /T /F` on agy's id, and a plain kill when taskkill cannot start or fails. Elsewhere:
-// SIGTERM to agy's process group, which agyCommand made, and a plain kill when there is no such group.
-// VI: Dừng agy và mọi tiến trình nó đã mở, khi bản thân agy còn chạy (agy đã thoát thì không còn tìm được cây của nó).
-// VI: Windows: `taskkill /T /F` theo id của agy, và kill thường khi taskkill không chạy được hoặc báo lỗi. Nơi khác:
-// VI: SIGTERM cho nhóm tiến trình của agy mà agyCommand đã tạo, và kill thường khi không có nhóm đó.
-export function stopTree(child: ChildProcess) {
-   if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
-   if (process.platform === 'win32') {
-      spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true })
-         .on('error', () => child.kill())
-         .on('exit', (code) => code !== 0 && child.kill());
-      return;
-   }
-   try {
-      process.kill(-child.pid);
-   } catch {
-      child.kill();
-   }
 }
 
 const hello = () => ({
@@ -324,6 +304,7 @@ export class AntigravityEngine implements Engine {
          stdio: ['pipe', 'pipe', 'pipe'],
          windowsHide: true,
       });
+      ownChild(child);
       this.child = child;
       const connection = new Connection(
          child,
