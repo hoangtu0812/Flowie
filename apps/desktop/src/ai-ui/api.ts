@@ -14,7 +14,7 @@ import type {
    ChatEffort,
    ChatPermissionMode,
    ChatRecord,
-   ChatSnapshot,
+   OpenedChat,
    ChatState,
    CreateWorktreeRequest,
    RemoveCheck,
@@ -200,7 +200,7 @@ export const api = {
    },
    chat: {
       open: (chatId: string, worktreeId: string, agent?: AgentId) =>
-         call<ChatSnapshot>('chat:open', chatId, worktreeId, agent),
+         call<OpenedChat>('chat:open', chatId, worktreeId, agent),
       send: (chatId: string, text: string, attachments?: ChatAttachment[]) =>
          call<void>('chat:send', chatId, text, attachments ?? []),
       attach: (chatId: string, name: string, mime: string, base64: string) =>
@@ -222,10 +222,10 @@ export const api = {
       ) => call<void>('chat:configure', chatId, change),
       fork: (chatId: string) => call<{ agent: AgentId; command: string }>('chat:fork', chatId),
       close: (chatId: string) => call<void>('chat:close', chatId),
-      onRecord: (listen: (chatId: string, record: ChatRecord) => void) =>
-         ipcRenderer.on('ai:chat:record', (_event, chatId, record) => listen(chatId, record)),
-      onState: (listen: (chatId: string, state: ChatState) => void) =>
-         ipcRenderer.on('ai:chat:state', (_event, chatId, state) => listen(chatId, state)),
+      onRecord: (listen: (chatId: string, record: ChatRecord, seq: number) => void) =>
+         ipcRenderer.on('ai:chat:record', (_event, chatId, record, seq) => listen(chatId, record, seq)),
+      onState: (listen: (chatId: string, state: ChatState, seq: number) => void) =>
+         ipcRenderer.on('ai:chat:state', (_event, chatId, state, seq) => listen(chatId, state, seq)),
    },
    app: {
       host: () => call<string>('app:host'),

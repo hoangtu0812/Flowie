@@ -5,6 +5,7 @@
 // VI: theo worktree cùng cây chia khung, trạng thái agent theo khung, và những gì màn hình đang hiện. Phần tab
 // VI: được lưu thành phiên và có lại sau khi mở lại app.
 import { create } from 'zustand';
+import { chatFeed, upsert, type ChatView } from './chat-feed';
 import type { NewBotState } from './NewBot';
 import type {
    AgentId,
@@ -422,6 +423,8 @@ export function closeTab(tab: Tab) {
    const ptyId = get().ptyIdByTabId[tab.id];
    if (ptyId) void api.pty.kill(ptyId);
    if (tab.chatId) {
+      // An open still on its way must not bring the closed chat back. VI: Lời mở còn đang đi không được đưa chat đã đóng trở lại.
+      feed.close(tab.chatId);
       void api.chat.close(tab.chatId);
       useChats.setState((chats) => {
          const { [tab.chatId!]: _closed, ...rest } = chats;
@@ -629,43 +632,22 @@ export function openContentTab(
 // VI: Các chat đang mở theo báo cáo của tiến trình chính: trạng thái và bản ghi theo thứ tự.
 // `partial`: known only from the daemon's events since this window started, not opened yet.
 // VI: `partial`: chỉ biết qua sự kiện của daemon từ khi cửa sổ này mở, chưa được mở.
-export type ChatView = { state: ChatState; records: ChatRecord[]; partial?: boolean };
+export type { ChatView };
 export const useChats = create<Record<string, ChatView>>(() => ({}));
 
-// The chat's state and records that reach this window while it is being opened. The main process hands on
-// the daemon's events at once but its answer to `open` a moment later, so under load an event sent after the
-// daemon took its snapshot can arrive before that snapshot; laid over the snapshot in arrival order, the last of
-// each is at least as new as the snapshot. Without this the snapshot overwrote them, and a worker opened just as
-// it asked for approval showed "Working" with no request to answer.
-// VI: Trạng thái và bản ghi của chat tới cửa sổ này trong lúc chat đang được mở. Tiến trình chính chuyển sự kiện
-// VI: của daemon đi ngay nhưng câu trả lời cho `open` thì chậm một nhịp, nên khi máy bận, sự kiện gửi sau lúc daemon
-// VI: chụp ảnh có thể tới trước ảnh đó; đặt lên ảnh theo thứ tự tới, cái cuối của mỗi loại ít nhất cũng mới bằng ảnh.
-// VI: Không có phần này, ảnh ghi đè chúng, và worker được mở đúng lúc xin quyền hiện "Working" mà không có yêu cầu nào.
-type Arriving = { state?: ChatState; records: ChatRecord[] };
-const arriving = new Map<string, Set<Arriving>>();
+const feed = chatFeed();
 
 export async function openChat(chatId: string, worktreeId: string, agent?: AgentId) {
-   const late: Arriving = { records: [] };
-   const opening = arriving.get(chatId) ?? new Set<Arriving>();
-   arriving.set(chatId, opening.add(late));
+   const opening = feed.begin(chatId);
+   let opened;
    try {
-      const { records, ...state } = await api.chat.open(chatId, worktreeId, agent);
-      useChats.setState({ [chatId]: { state: late.state ?? state, records: late.records.reduce(upsert, records) } });
-   } finally {
-      opening.delete(late);
-      if (!opening.size) arriving.delete(chatId);
+      opened = await api.chat.open(chatId, worktreeId, agent);
+   } catch (cause) {
+      feed.fail(chatId, opening);
+      throw cause;
    }
-}
-
-// A record replaces the one with its id, or comes last; a new list, the given one is left as it is.
-// VI: Bản ghi thay bản cùng id, hoặc thêm vào cuối; trả danh sách mới, danh sách đưa vào giữ nguyên.
-function upsert(list: ChatRecord[], record: ChatRecord) {
-   const records = list.slice();
-   let index = records.length - 1;
-   while (index >= 0 && records[index].id !== record.id) index -= 1;
-   if (index >= 0) records[index] = record;
-   else records.push(record);
-   return records;
+   const view = feed.end(chatId, opening, opened);
+   if (view) useChats.setState({ [chatId]: view });
 }
 
 // A chat tab is named after the agent it runs, which changes when the chat switches agent.
@@ -700,12 +682,12 @@ export function renameTab(tab: Tab, label: string) {
 export function listenToChats() {
    // A chat not opened here is still followed from what the daemon says, with the records from then on.
    // VI: Chat chưa mở ở đây vẫn được theo dõi từ những gì daemon báo, với các bản ghi từ lúc đó trở đi.
-   api.chat.onState((chatId, state) => {
-      for (const late of arriving.get(chatId) ?? []) late.state = state;
+   api.chat.onState((chatId, state, seq) => {
+      feed.state(chatId, state, seq);
       useChats.setState((chats) => ({ [chatId]: chats[chatId] ? { ...chats[chatId], state } : { records: [], state, partial: true } }));
    });
-   api.chat.onRecord((chatId, record) => {
-      for (const late of arriving.get(chatId) ?? []) late.records.push(record);
+   api.chat.onRecord((chatId, record, seq) => {
+      feed.record(chatId, record, seq);
       useChats.setState((chats) => {
          const chat = chats[chatId];
          return chat ? { [chatId]: { ...chat, records: upsert(chat.records, record) } } : {};

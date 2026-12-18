@@ -385,6 +385,9 @@ export type ChatState = {
 };
 
 export type ChatSnapshot = ChatState & { records: ChatRecord[] };
+// A snapshot as the pane gets it, with its place among the daemon's events (`heard` in daemon-link.ts).
+// VI: Snapshot như pane nhận, kèm vị trí của nó giữa các sự kiện của daemon (`heard` trong daemon-link.ts).
+export type OpenedChat = ChatSnapshot & { seq: number };
 
 // A file sent with a chat message, kept by Flowie (attachments.ts). VI: File gửi kèm tin nhắn chat, Flowie giữ (attachments.ts).
 export type ChatAttachment = { name: string; mime: string; path: string; size: number };

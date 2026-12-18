@@ -105,9 +105,12 @@ function model() {
    // Terminals and chats run in the session daemon; its events go on to the pane.
    // VI: Terminal và chat chạy trong daemon phiên; sự kiện của nó được chuyển tới pane.
    daemon ??= new Daemon(
-      (channel, values) => {
+      (channel, values, seq) => {
          if (channel === 'ai:notify:open') return openPlace(values[0]);
-         if (pane && !pane.webContents.isDestroyed()) pane.webContents.send(channel, ...values);
+         // A chat's events carry their place, so the pane can lay them over a snapshot that was taken earlier.
+         // VI: Sự kiện của chat mang vị trí của nó, để pane đặt chúng lên snapshot được chụp trước đó.
+         const ordered = channel === 'ai:chat:record' || channel === 'ai:chat:state' ? [...values, seq] : values;
+         if (pane && !pane.webContents.isDestroyed()) pane.webContents.send(channel, ...ordered);
       },
       () => void publish(),
       (method, args) => answerDaemon(method, args)

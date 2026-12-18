@@ -14,11 +14,11 @@ import { writeWhole } from './ai/whole-file';
 import type { ChatChange } from './ai/chat';
 import { Problem } from './ai/git';
 import type { SpawnOptions } from './ai/pty';
-import type { AgentId, ChatAnswer, ChatAttachment, ChatSnapshot, MobileStatus, AgentStatus } from './ai/types';
+import type { AgentId, ChatAnswer, ChatAttachment, ChatSnapshot, MobileStatus, AgentStatus, OpenedChat } from './ai/types';
 import { daemonFile, PROTOCOL, type DaemonFile, type DaemonState } from './daemon';
 
 type Message = Record<string, unknown> & { type: string };
-type Waiting = { resolve: (value: unknown) => void; reject: (error: Error) => void };
+type Waiting = { resolve: (value: unknown, seq: number) => void; reject: (error: Error) => void };
 
 const home = () => app.getPath('userData');
 
@@ -80,10 +80,16 @@ export class Daemon {
    private linking?: Promise<void>;
    private nextId = 1;
    private readonly waiting = new Map<number, Waiting>();
+   // The place of each event and answer among everything heard from the daemon, in socket order. Events reach
+   // the pane at once while an answer reaches it a moment later, through its promise; the pane compares the two
+   // numbers to tell which of them is newer.
+   // VI: Vị trí của mỗi sự kiện và câu trả lời trong mọi thứ nghe từ daemon, theo thứ tự socket. Sự kiện tới pane
+   // VI: ngay còn câu trả lời tới chậm một nhịp qua promise của nó; pane so hai số này để biết cái nào mới hơn.
+   private heard = 0;
    state: DaemonState = { ptys: [], working: 0 };
 
    constructor(
-      private readonly onEvent: (channel: string, values: unknown[]) => void,
+      private readonly onEvent: (channel: string, values: unknown[], seq: number) => void,
       private readonly onState: () => void,
       // Answers the daemon's questions about worktrees, which the app owns.
       // VI: Trả lời câu hỏi của daemon về worktree, thứ do app quản lý.
@@ -128,7 +134,7 @@ export class Daemon {
                while ((end = rest.indexOf('\n')) >= 0) {
                   const message = JSON.parse(rest.slice(0, end)) as Message;
                   rest = rest.slice(end + 1);
-                  if (welcomed) this.heard(message);
+                  if (welcomed) this.hear(message);
                   else if (message.type === 'welcome') {
                      welcomed = true;
                      clearTimeout(timer);
@@ -145,9 +151,9 @@ export class Daemon {
       );
    }
 
-   private heard(message: Message) {
+   private hear(message: Message) {
       if (message.type === 'event') {
-         this.onEvent(String(message.channel), (message.values as unknown[]) ?? []);
+         this.onEvent(String(message.channel), (message.values as unknown[]) ?? [], ++this.heard);
       } else if (message.type === 'state') {
          this.state = message.state as DaemonState;
          this.onState();
@@ -169,7 +175,7 @@ export class Daemon {
          const wait = this.waiting.get(Number(message.id));
          if (!wait) return;
          this.waiting.delete(Number(message.id));
-         if (message.type === 'result') return wait.resolve(message.value);
+         if (message.type === 'result') return wait.resolve(message.value, ++this.heard);
          const error = (message.error ?? {}) as { vi?: string; en?: string; message?: string };
          wait.reject(
             error.vi && error.en
@@ -228,13 +234,19 @@ export class Daemon {
    }
 
    async call<T = unknown>(method: string, ...args: unknown[]): Promise<T> {
+      return (await this.ordered<T>(method, ...args)).value;
+   }
+
+   // A call's answer with its place among the daemon's events (see `heard`).
+   // VI: Câu trả lời của một lời gọi kèm vị trí của nó giữa các sự kiện của daemon (xem `heard`).
+   async ordered<T = unknown>(method: string, ...args: unknown[]): Promise<{ value: T; seq: number }> {
       if (method !== 'quit') await this.ready();
       const socket = this.socket;
       if (!socket)
          throw new Problem('Daemon phiên không chạy.', 'The session daemon is not running.');
       const id = this.nextId++;
-      return new Promise<T>((resolve, reject) => {
-         this.waiting.set(id, { resolve: resolve as (value: unknown) => void, reject });
+      return new Promise((resolve, reject) => {
+         this.waiting.set(id, { resolve: (value, seq) => resolve({ value: value as T, seq }), reject });
          socket.write(`${JSON.stringify({ type: 'call', id, method, args })}\n`);
       });
    }
@@ -294,8 +306,8 @@ export function terminalsOf(daemon: Daemon) {
 
 export function chatsOf(daemon: Daemon) {
    return {
-      open: (chatId: string, worktreeId: string, agent: AgentId, folder?: string) =>
-         daemon.call<ChatSnapshot>('chat.open', chatId, worktreeId, agent, folder),
+      open: (chatId: string, worktreeId: string, agent: AgentId, folder?: string): Promise<OpenedChat> =>
+         daemon.ordered<ChatSnapshot>('chat.open', chatId, worktreeId, agent, folder).then(({ value, seq }) => ({ ...value, seq })),
       message: (chatId: string, text: string, attachments: ChatAttachment[] = []) =>
          daemon.call('chat.message', chatId, text, attachments),
       unqueue: (chatId: string, id: string, sendNow: boolean) =>

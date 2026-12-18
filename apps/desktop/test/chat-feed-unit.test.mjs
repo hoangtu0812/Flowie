@@ -1,0 +1,96 @@
+// How an opened chat combines the daemon's snapshot with the events that reach the pane while the open is on its
+// way (DTD-1778), without the app: each case plays the order a busy main process can deliver them in.
+// VI: Chat được mở ghép snapshot của daemon với các sự kiện tới pane trong lúc lời mở đang đi như thế nào (DTD-1778),
+// VI: không cần app: mỗi trường hợp diễn lại thứ tự mà tiến trình chính đang bận có thể giao chúng.
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { after, before, test } from 'node:test';
+import { build } from 'esbuild';
+
+let folder;
+let chatFeed;
+before(async () => {
+   folder = await mkdtemp(join(tmpdir(), 'flowie-chat-feed-unit-'));
+   const file = join(folder, 'chat-feed.mjs');
+   await build({ entryPoints: ['src/ai-ui/chat-feed.ts'], bundle: true, format: 'esm', outfile: file, logLevel: 'silent' });
+   ({ chatFeed } = await import(pathToFileURL(file).href));
+});
+after(() => rm(folder, { recursive: true, force: true }));
+
+const state = (status) => ({ chatId: 'c', status });
+const approval = (value) => ({ id: 'a1', kind: 'approval', state: value });
+const text = (id, words) => ({ id, kind: 'text', text: words });
+const snapshot = (seq, status, records) => ({ ...state(status), records, seq });
+
+test('events newer than the snapshot are laid over it: the request and the waiting state show', () => {
+   const feed = chatFeed();
+   const opening = feed.begin('c');
+   // The worker asks while the open is on its way; the snapshot was taken before. VI: Worker hỏi khi lời mở đang đi; snapshot chụp trước đó.
+   feed.state('c', state('waiting'), 11);
+   feed.record('c', approval('pending'), 12);
+   const view = feed.end('c', opening, snapshot(10, 'working', [text('t1', 'hi')]));
+   assert.equal(view.state.status, 'waiting');
+   assert.deepEqual(view.records.map(({ id }) => id), ['t1', 'a1']);
+   assert.equal(view.records[1].state, 'pending');
+});
+
+test('events older than the snapshot never bring back what it moved past', () => {
+   const feed = chatFeed();
+   const opening = feed.begin('c');
+   // Still on their way when the open was sent; the snapshot already has the answer and the rest.
+   // VI: Còn đang đi khi lời mở được gửi; snapshot đã có câu trả lời và trạng thái nghỉ.
+   feed.state('c', state('waiting'), 8);
+   feed.record('c', approval('pending'), 9);
+   const view = feed.end('c', opening, snapshot(10, 'idle', [approval('cancelled')]));
+   assert.equal(view.state.status, 'idle');
+   assert.deepEqual(view.records, [approval('cancelled')]);
+});
+
+test('new records keep the order they were added in, each with its newest version', () => {
+   const feed = chatFeed();
+   const opening = feed.begin('c');
+   feed.record('c', text('t1', 'one'), 11);
+   feed.record('c', text('t2', 'two'), 12);
+   feed.record('c', text('t1', 'one, longer'), 13);
+   const view = feed.end('c', opening, snapshot(10, 'working', []));
+   assert.deepEqual(view.records, [text('t1', 'one, longer'), text('t2', 'two')]);
+});
+
+test('a long wait holds one version per record, and a failed open lets go of it', () => {
+   const feed = chatFeed();
+   const opening = feed.begin('c');
+   for (let seq = 1; seq <= 1000; seq += 1) feed.record('c', text('t1', `word ${seq}`), seq);
+   feed.state('c', state('working'), 1001);
+   assert.equal(feed.held('c'), 2);
+   feed.fail('c', opening);
+   assert.equal(feed.held('c'), 0);
+   // Nothing is collected for a chat no open waits for. VI: Không giữ gì cho chat không có lời mở nào đang chờ.
+   feed.record('c', text('t1', 'later'), 1002);
+   assert.equal(feed.held('c'), 0);
+});
+
+test('a chat closed while it opens stays closed', () => {
+   const feed = chatFeed();
+   const opening = feed.begin('c');
+   feed.record('c', approval('pending'), 11);
+   feed.close('c');
+   assert.equal(feed.held('c'), 0);
+   assert.equal(feed.end('c', opening, snapshot(10, 'working', [])), undefined);
+   // Opened again afterwards, it shows. VI: Mở lại sau đó thì hiện.
+   const again = feed.begin('c');
+   assert.equal(feed.end('c', again, snapshot(20, 'idle', [])).state.status, 'idle');
+});
+
+test('of two opens that come back in the wrong order, the older snapshot changes nothing', () => {
+   const feed = chatFeed();
+   const first = feed.begin('c');
+   const second = feed.begin('c');
+   feed.record('c', approval('pending'), 15);
+   const newer = feed.end('c', second, snapshot(20, 'idle', [approval('allowed')]));
+   assert.equal(newer.records[0].state, 'allowed');
+   assert.equal(feed.end('c', first, snapshot(10, 'working', [])), undefined);
+   assert.equal(feed.held('c'), 0);
+});
