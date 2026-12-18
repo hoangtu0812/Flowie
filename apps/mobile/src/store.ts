@@ -128,7 +128,15 @@ function connect(pairing: Pairing, ticket?: string): Promise<Outcome> {
    const link = new Link(
       pairing,
       (channel, values) => {
-         if (channel === 'mobile:result') onResult(pairing.id, values[0] as ResultItem);
+         if (channel === 'mobile:result') {
+            const result = values[0] as ResultItem;
+            onResult(pairing.id, result);
+            // A finished turn joins Earlier at once when Activity is loaded. VI: Lượt vừa xong vào Earlier ngay khi Activity đã tải.
+            set((now) => {
+               const list = now.activity[pairing.id];
+               return list ? { activity: { ...now.activity, [pairing.id]: { ...list, earlier: [result, ...list.earlier] } } } : {};
+            });
+         }
          if (
             channel === 'ai:chat:state' ||
             channel === 'ai:bots:changed' ||

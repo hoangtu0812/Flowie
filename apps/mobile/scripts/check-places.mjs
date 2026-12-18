@@ -1,0 +1,31 @@
+// Checks src/places.ts with Node's TypeScript stripping (Node 22.18+): worktree dots, active counts and
+// where a chat opens. VI: Kiểm tra src/places.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): chấm
+// worktree, số đang chạy và chat mở ở đâu.
+import assert from 'node:assert/strict';
+import { chatPlace, isActive, treeState } from '../src/places.ts';
+
+const tree = (...tabs) => ({ id: 'r::w', name: 'w', repo: 'r', tabs: tabs.map((tab, i) => ({ id: 't' + i, label: '', ...tab })) });
+const live = (agentState) => ({ kind: 'terminal', ptyId: 'p', status: 'running', agentState });
+const chat = (status) => ({ kind: 'chat', chatId: 'c', status });
+
+// A live terminal whose agent finished or failed still counts as active.
+assert.equal(isActive(tree(live('done'))), true);
+assert.equal(isActive(tree(live('failed'))), true);
+assert.equal(isActive(tree({ kind: 'terminal', status: 'ended' })), false);
+assert.equal(isActive(tree(chat('failed'))), false);
+assert.equal(isActive(tree(chat('waiting'))), true);
+// A plain live terminal does not hide a failed chat; waiting beats everything.
+assert.equal(treeState(tree(live(), chat('failed'))), 'failed');
+assert.equal(treeState(tree(live(), chat('idle'))), 'running');
+assert.equal(treeState(tree(live('blocked'), chat('working'))), 'waiting');
+assert.equal(treeState(tree(live('done'))), 'running');
+assert.equal(treeState(tree(chat('idle'))), 'idle');
+assert.equal(treeState(tree()), 'ended');
+
+const bots = [{ id: 'b1', folder: 'nunu', homeChatId: 'home' }];
+assert.deepEqual(chatPlace(bots, 'bot::nunu'), { botId: 'b1' });
+assert.deepEqual(chatPlace(bots, 'bot::nunu', 'home'), { botId: 'b1' });
+assert.deepEqual(chatPlace(bots, 'bot::nunu', 'sub'), { worktreeId: 'bot::nunu', tabId: 'sub' });
+assert.deepEqual(chatPlace(bots, 'bot::gone', 'x'), { worktreeId: 'bot::gone', tabId: 'x' });
+assert.deepEqual(chatPlace(bots, 'repo::C:/w', 'c'), { worktreeId: 'repo::C:/w', tabId: 'c' });
+console.log('ok: places');
