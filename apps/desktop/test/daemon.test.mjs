@@ -317,7 +317,8 @@ test('an event made after a chat snapshot is numbered after it, even when it rea
    assert.equal(opened.type, 'result');
    assert.ok(after, 'the unqueue published the chat state');
    assert.ok(lines.indexOf(after) < lines.indexOf(opened), 'the later event reached the socket first');
-   assert.ok(after.seq > opened.value.seq, `event ${after.seq} after snapshot ${opened.value.seq}`);
+   assert.equal(after.order.epoch, opened.value.order.epoch);
+   assert.ok(after.order.seq > opened.value.order.seq, `event ${after.order.seq} after snapshot ${opened.value.order.seq}`);
 });
 
 test('"Stop all and quit" ends the daemon with everything in it', async () => {

@@ -2,28 +2,40 @@
 // open was on its way and are newer than that snapshot. The main process hands a chat's events on at once but its
 // answer to an open a moment later, so an event sent after the snapshot was taken can arrive before it; an event
 // sent before can also still be on its way. Every event and snapshot carries its place in the order the daemon made
-// them (`seq`, from daemon.ts), so only an event placed after the snapshot is laid over it, in the order the events
+// them (`order`, from daemon.ts), so only an event placed after the snapshot is laid over it, in the order the events
 // came; an older one never brings back what the snapshot already moved past (a request that was answered, a state
-// that changed). While an open waits, each record keeps only its newest version, so the wait holds no more than the
-// chat itself. Closing a chat drops its opens: a snapshot that comes back afterwards, or one older than what is
+// that changed). Places are compared only within one daemon (`epoch`): an event of another daemon than the snapshot's
+// is of one that has stopped, since a stopping daemon fails the opens it has not answered, and a snapshot of a new
+// daemon is always shown. An event or snapshot without a place, from a daemon older than this, is laid over as it
+// comes, as before. While an open waits, each record keeps only its newest version, so the wait holds no more than
+// the chat itself. Closing a chat drops its opens: a snapshot that comes back afterwards, or one older than what is
 // shown, changes nothing.
 // VI: Những gì chat hiện khi được mở: snapshot của daemon, cộng các sự kiện tới pane trong lúc lời mở đang đi và
 // VI: mới hơn snapshot đó. Tiến trình chính chuyển sự kiện của chat đi ngay nhưng câu trả lời cho lời mở thì chậm một
 // VI: nhịp, nên sự kiện gửi sau lúc chụp snapshot có thể tới trước nó; sự kiện gửi trước lúc chụp cũng có thể còn đang
-// VI: đi. Mỗi sự kiện và snapshot mang vị trí của nó theo thứ tự daemon tạo ra (`seq`, từ daemon.ts), nên chỉ
+// VI: đi. Mỗi sự kiện và snapshot mang vị trí của nó theo thứ tự daemon tạo ra (`order`, từ daemon.ts), nên chỉ
 // VI: sự kiện nằm sau snapshot mới được đặt lên nó, theo thứ tự tới; sự kiện cũ hơn không bao giờ đưa lại thứ snapshot
-// VI: đã vượt qua (một yêu cầu đã được trả lời, một trạng thái đã đổi). Trong lúc chờ mở, mỗi bản ghi chỉ giữ bản mới
+// VI: đã vượt qua (một yêu cầu đã được trả lời, một trạng thái đã đổi). Vị trí chỉ được so trong cùng một daemon
+// VI: (`epoch`): sự kiện của daemon khác daemon của snapshot là của daemon đã dừng, vì daemon dừng thì các lời mở nó chưa
+// VI: trả lời đều lỗi, và snapshot của daemon mới luôn được hiện. Sự kiện hay snapshot không có vị trí, từ daemon cũ hơn
+// VI: thay đổi này, được đặt lên theo thứ tự tới như trước. Trong lúc chờ mở, mỗi bản ghi chỉ giữ bản mới
 // VI: nhất, nên việc chờ không giữ nhiều hơn chính chat đó. Đóng chat thì bỏ các lời mở của nó: snapshot về sau đó, hoặc
 // VI: cũ hơn cái đang hiện, không thay đổi gì.
-import type { ChatRecord, ChatState, OpenedChat } from '../ai/types';
+import type { ChatOrder, ChatRecord, ChatState, OpenedChat } from '../ai/types';
 
 export type ChatView = { state: ChatState; records: ChatRecord[]; partial?: boolean };
-type Opening = { state?: { seq: number; state: ChatState }; records: Map<string, { seq: number; record: ChatRecord }> };
+type Opening = { state?: { order?: ChatOrder; state: ChatState }; records: Map<string, { order?: ChatOrder; record: ChatRecord }> };
+
+// Whether an event comes after a snapshot. VI: Sự kiện có tới sau snapshot hay không.
+function after(event: ChatOrder | undefined, snapshot: ChatOrder | undefined) {
+   if (!event || !snapshot) return true;
+   return event.epoch === snapshot.epoch && event.seq > snapshot.seq;
+}
 
 export function chatFeed() {
    const waiting = new Map<string, Set<Opening>>();
    // The place of the snapshot each chat shows. VI: Vị trí của snapshot mà mỗi chat đang hiện.
-   const shown = new Map<string, number>();
+   const shown = new Map<string, ChatOrder>();
    const done = (chatId: string, opening: Opening) => {
       const opens = waiting.get(chatId);
       if (!opens?.delete(opening)) return false;
@@ -36,23 +48,26 @@ export function chatFeed() {
          waiting.set(chatId, (waiting.get(chatId) ?? new Set()).add(opening));
          return opening;
       },
-      state(chatId: string, state: ChatState, seq: number) {
-         for (const opening of waiting.get(chatId) ?? []) opening.state = { seq, state };
+      state(chatId: string, state: ChatState, order?: ChatOrder) {
+         for (const opening of waiting.get(chatId) ?? []) opening.state = { order, state };
       },
       // A record keeps the place it first came in, so new records stay in the order they were added.
       // VI: Bản ghi giữ chỗ lúc nó tới lần đầu, nên các bản ghi mới giữ đúng thứ tự được thêm.
-      record(chatId: string, record: ChatRecord, seq: number) {
-         for (const opening of waiting.get(chatId) ?? []) opening.records.set(record.id, { seq, record });
+      record(chatId: string, record: ChatRecord, order?: ChatOrder) {
+         for (const opening of waiting.get(chatId) ?? []) opening.records.set(record.id, { order, record });
       },
       // The view to show for a finished open, or undefined when the chat was closed meanwhile or already shows a
       // newer snapshot. VI: View để hiện cho lời mở đã xong, hoặc undefined khi chat đã bị đóng trong lúc đó hay
       // VI: đang hiện snapshot mới hơn.
-      end(chatId: string, opening: Opening, { records, seq, ...state }: OpenedChat): ChatView | undefined {
-         if (!done(chatId, opening) || (shown.get(chatId) ?? 0) > seq) return undefined;
-         shown.set(chatId, seq);
+      end(chatId: string, opening: Opening, { records, order, ...state }: OpenedChat): ChatView | undefined {
+         if (!done(chatId, opening)) return undefined;
+         const before = shown.get(chatId);
+         if (order && before && before.epoch === order.epoch && before.seq > order.seq) return undefined;
+         if (order) shown.set(chatId, order);
+         else shown.delete(chatId);
          let list = records;
-         for (const late of opening.records.values()) if (late.seq > seq) list = upsert(list, late.record);
-         return { state: opening.state && opening.state.seq > seq ? opening.state.state : state, records: list };
+         for (const late of opening.records.values()) if (after(late.order, order)) list = upsert(list, late.record);
+         return { state: opening.state && after(opening.state.order, order) ? opening.state.state : state, records: list };
       },
       fail(chatId: string, opening: Opening) {
          done(chatId, opening);

@@ -15,6 +15,7 @@ import type {
    ChatPermissionMode,
    ChatRecord,
    OpenedChat,
+   ChatOrder,
    ChatState,
    CreateWorktreeRequest,
    RemoveCheck,
@@ -222,10 +223,10 @@ export const api = {
       ) => call<void>('chat:configure', chatId, change),
       fork: (chatId: string) => call<{ agent: AgentId; command: string }>('chat:fork', chatId),
       close: (chatId: string) => call<void>('chat:close', chatId),
-      onRecord: (listen: (chatId: string, record: ChatRecord, seq: number) => void) =>
-         ipcRenderer.on('ai:chat:record', (_event, chatId, record, seq) => listen(chatId, record, seq)),
-      onState: (listen: (chatId: string, state: ChatState, seq: number) => void) =>
-         ipcRenderer.on('ai:chat:state', (_event, chatId, state, seq) => listen(chatId, state, seq)),
+      onRecord: (listen: (chatId: string, record: ChatRecord, order?: ChatOrder) => void) =>
+         ipcRenderer.on('ai:chat:record', (_event, chatId, record, order) => listen(chatId, record, order)),
+      onState: (listen: (chatId: string, state: ChatState, order?: ChatOrder) => void) =>
+         ipcRenderer.on('ai:chat:state', (_event, chatId, state, order) => listen(chatId, state, order)),
    },
    app: {
       host: () => call<string>('app:host'),

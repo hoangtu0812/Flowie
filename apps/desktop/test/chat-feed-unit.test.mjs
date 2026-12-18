@@ -23,14 +23,16 @@ after(() => rm(folder, { recursive: true, force: true }));
 const state = (status) => ({ chatId: 'c', status });
 const approval = (value) => ({ id: 'a1', kind: 'approval', state: value });
 const text = (id, words) => ({ id, kind: 'text', text: words });
-const snapshot = (seq, status, records) => ({ ...state(status), records, seq });
+// A place in the order one daemon made things. VI: Vị trí theo thứ tự một daemon tạo ra.
+const at = (seq, epoch = 'd1') => ({ epoch, seq });
+const snapshot = (seq, status, records, epoch) => ({ ...state(status), records, order: at(seq, epoch) });
 
 test('events newer than the snapshot are laid over it: the request and the waiting state show', () => {
    const feed = chatFeed();
    const opening = feed.begin('c');
    // The worker asks while the open is on its way; the snapshot was taken before. VI: Worker hỏi khi lời mở đang đi; snapshot chụp trước đó.
-   feed.state('c', state('waiting'), 11);
-   feed.record('c', approval('pending'), 12);
+   feed.state('c', state('waiting'), at(11));
+   feed.record('c', approval('pending'), at(12));
    const view = feed.end('c', opening, snapshot(10, 'working', [text('t1', 'hi')]));
    assert.equal(view.state.status, 'waiting');
    assert.deepEqual(view.records.map(({ id }) => id), ['t1', 'a1']);
@@ -42,8 +44,8 @@ test('events older than the snapshot never bring back what it moved past', () =>
    const opening = feed.begin('c');
    // Still on their way when the open was sent; the snapshot already has the answer and the rest.
    // VI: Còn đang đi khi lời mở được gửi; snapshot đã có câu trả lời và trạng thái nghỉ.
-   feed.state('c', state('waiting'), 8);
-   feed.record('c', approval('pending'), 9);
+   feed.state('c', state('waiting'), at(8));
+   feed.record('c', approval('pending'), at(9));
    const view = feed.end('c', opening, snapshot(10, 'idle', [approval('cancelled')]));
    assert.equal(view.state.status, 'idle');
    assert.deepEqual(view.records, [approval('cancelled')]);
@@ -52,9 +54,9 @@ test('events older than the snapshot never bring back what it moved past', () =>
 test('new records keep the order they were added in, each with its newest version', () => {
    const feed = chatFeed();
    const opening = feed.begin('c');
-   feed.record('c', text('t1', 'one'), 11);
-   feed.record('c', text('t2', 'two'), 12);
-   feed.record('c', text('t1', 'one, longer'), 13);
+   feed.record('c', text('t1', 'one'), at(11));
+   feed.record('c', text('t2', 'two'), at(12));
+   feed.record('c', text('t1', 'one, longer'), at(13));
    const view = feed.end('c', opening, snapshot(10, 'working', []));
    assert.deepEqual(view.records, [text('t1', 'one, longer'), text('t2', 'two')]);
 });
@@ -62,20 +64,20 @@ test('new records keep the order they were added in, each with its newest versio
 test('a long wait holds one version per record, and a failed open lets go of it', () => {
    const feed = chatFeed();
    const opening = feed.begin('c');
-   for (let seq = 1; seq <= 1000; seq += 1) feed.record('c', text('t1', `word ${seq}`), seq);
-   feed.state('c', state('working'), 1001);
+   for (let seq = 1; seq <= 1000; seq += 1) feed.record('c', text('t1', `word ${seq}`), at(seq));
+   feed.state('c', state('working'), at(1001));
    assert.equal(feed.held('c'), 2);
    feed.fail('c', opening);
    assert.equal(feed.held('c'), 0);
    // Nothing is collected for a chat no open waits for. VI: Không giữ gì cho chat không có lời mở nào đang chờ.
-   feed.record('c', text('t1', 'later'), 1002);
+   feed.record('c', text('t1', 'later'), at(1002));
    assert.equal(feed.held('c'), 0);
 });
 
 test('a chat closed while it opens stays closed', () => {
    const feed = chatFeed();
    const opening = feed.begin('c');
-   feed.record('c', approval('pending'), 11);
+   feed.record('c', approval('pending'), at(11));
    feed.close('c');
    assert.equal(feed.held('c'), 0);
    assert.equal(feed.end('c', opening, snapshot(10, 'working', [])), undefined);
@@ -88,7 +90,7 @@ test('of two opens that come back in the wrong order, the older snapshot changes
    const feed = chatFeed();
    const first = feed.begin('c');
    const second = feed.begin('c');
-   feed.record('c', approval('pending'), 15);
+   feed.record('c', approval('pending'), at(15));
    const newer = feed.end('c', second, snapshot(20, 'idle', [approval('allowed')]));
    assert.equal(newer.records[0].state, 'allowed');
    assert.equal(feed.end('c', first, snapshot(10, 'working', [])), undefined);
@@ -100,7 +102,36 @@ test('an unqueue read in the same chunk as the open reports first, yet its empti
    const opening = feed.begin('c');
    // The daemon made the snapshot (10) with one queued message, then the unqueue's state (11), which arrived first.
    // VI: Daemon tạo snapshot (10) có một tin trong hàng đợi, rồi trạng thái của unqueue (11), cái này tới trước.
-   feed.state('c', { ...state('working'), queued: [] }, 11);
+   feed.state('c', { ...state('working'), queued: [] }, at(11));
    const view = feed.end('c', opening, { ...snapshot(10, 'working', []), queued: [{ id: 'q', text: 'later' }] });
    assert.deepEqual(view.state.queued, []);
+});
+
+test("a restarted daemon numbers from the start again: its snapshot shows, and the stopped one's events are dropped", () => {
+   const feed = chatFeed();
+   feed.end('c', feed.begin('c'), snapshot(50, 'working', [], 'd1'));
+   const opening = feed.begin('c');
+   // Still on its way from the daemon that stopped, then the new daemon's own event.
+   // VI: Còn đang đi từ daemon đã dừng, rồi sự kiện của chính daemon mới.
+   feed.record('c', approval('pending'), at(60, 'd1'));
+   feed.state('c', state('waiting'), at(60, 'd1'));
+   feed.record('c', text('t2', 'new'), at(4, 'd2'));
+   const view = feed.end('c', opening, snapshot(3, 'idle', [text('t1', 'old')], 'd2'));
+   assert.equal(view.state.status, 'idle');
+   assert.deepEqual(view.records.map(({ id }) => id), ['t1', 't2']);
+   // And numbers of the new daemon are compared again. VI: Và số của daemon mới lại được so với nhau.
+   assert.equal(feed.end('c', feed.begin('c'), snapshot(2, 'working', [], 'd2')), undefined);
+});
+
+test('a daemon from before numbering sends no places: everything that arrives is laid over, as before', () => {
+   const feed = chatFeed();
+   feed.end('c', feed.begin('c'), snapshot(50, 'working', []));
+   const opening = feed.begin('c');
+   feed.state('c', state('waiting'));
+   feed.record('c', approval('pending'));
+   const view = feed.end('c', opening, { ...state('working'), records: [text('t1', 'hi')] });
+   assert.equal(view.state.status, 'waiting');
+   assert.deepEqual(view.records.map(({ id }) => id), ['t1', 'a1']);
+   // A later numbered snapshot is not held against the unnumbered one. VI: Snapshot có số sau đó không bị so với snapshot không số.
+   assert.equal(feed.end('c', feed.begin('c'), snapshot(1, 'idle', [])).state.status, 'idle');
 });

@@ -682,12 +682,12 @@ export function renameTab(tab: Tab, label: string) {
 export function listenToChats() {
    // A chat not opened here is still followed from what the daemon says, with the records from then on.
    // VI: Chat chưa mở ở đây vẫn được theo dõi từ những gì daemon báo, với các bản ghi từ lúc đó trở đi.
-   api.chat.onState((chatId, state, seq) => {
-      feed.state(chatId, state, seq);
+   api.chat.onState((chatId, state, order) => {
+      feed.state(chatId, state, order);
       useChats.setState((chats) => ({ [chatId]: chats[chatId] ? { ...chats[chatId], state } : { records: [], state, partial: true } }));
    });
-   api.chat.onRecord((chatId, record, seq) => {
-      feed.record(chatId, record, seq);
+   api.chat.onRecord((chatId, record, order) => {
+      feed.record(chatId, record, order);
       useChats.setState((chats) => {
          const chat = chats[chatId];
          return chat ? { [chatId]: { ...chat, records: upsert(chat.records, record) } } : {};

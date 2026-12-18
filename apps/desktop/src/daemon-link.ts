@@ -14,10 +14,17 @@ import { writeWhole } from './ai/whole-file';
 import type { ChatChange } from './ai/chat';
 import { Problem } from './ai/git';
 import type { SpawnOptions } from './ai/pty';
-import type { AgentId, ChatAnswer, ChatAttachment, ChatSnapshot, MobileStatus, AgentStatus, OpenedChat } from './ai/types';
+import type { AgentId, ChatAnswer, ChatAttachment, ChatOrder, ChatSnapshot, MobileStatus, AgentStatus, OpenedChat } from './ai/types';
 import { daemonFile, PROTOCOL, type DaemonFile, type DaemonState } from './daemon';
 
 type Message = Record<string, unknown> & { type: string };
+
+// An event's order as the daemon wrote it, or undefined from a daemon that sends none.
+// VI: Thứ tự của sự kiện như daemon ghi, hoặc undefined với daemon không gửi.
+function orderOf(value: unknown): ChatOrder | undefined {
+   const order = value as Partial<ChatOrder> | undefined;
+   return typeof order?.epoch === 'string' && typeof order.seq === 'number' ? { epoch: order.epoch, seq: order.seq } : undefined;
+}
 type Waiting = { resolve: (value: unknown) => void; reject: (error: Error) => void };
 
 const home = () => app.getPath('userData');
@@ -83,7 +90,7 @@ export class Daemon {
    state: DaemonState = { ptys: [], working: 0 };
 
    constructor(
-      private readonly onEvent: (channel: string, values: unknown[], seq: number) => void,
+      private readonly onEvent: (channel: string, values: unknown[], order?: ChatOrder) => void,
       private readonly onState: () => void,
       // Answers the daemon's questions about worktrees, which the app owns.
       // VI: Trả lời câu hỏi của daemon về worktree, thứ do app quản lý.
@@ -147,7 +154,7 @@ export class Daemon {
 
    private heard(message: Message) {
       if (message.type === 'event') {
-         this.onEvent(String(message.channel), (message.values as unknown[]) ?? [], Number(message.seq));
+         this.onEvent(String(message.channel), (message.values as unknown[]) ?? [], orderOf(message.order));
       } else if (message.type === 'state') {
          this.state = message.state as DaemonState;
          this.onState();
