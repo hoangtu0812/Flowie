@@ -58,6 +58,9 @@ async function launch() {
    pane = app.windows().find((window) => window.url().endsWith('ai.html'));
    await pane.waitForLoadState('domcontentloaded');
    pane.on('pageerror', (error) => console.log('[pane error]', error.message));
+   // The size of the window on GitHub's Windows machines, so a full Home column scrolls here as it does there.
+   // VI: Cỡ cửa sổ trên máy Windows của GitHub, để cột Home đầy cũng cuộn ở đây như ở đó.
+   await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().forEach((window) => window.setContentSize(944, 640)));
    await app.evaluate(({ webContents }) => {
       const view = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
       view.send('app:theme', { scheme: 'dark', lang: 'en' });
@@ -339,6 +342,9 @@ test('Look around suggests while every command that writes is refused; Start sen
    // VI: Từ bàn phím, mỗi nút nêu tên gợi ý của nó và được mô tả bằng lý do, lý do hiện dưới dòng.
    const review = homeColumn().locator('[data-suggestion="Review PR #12"]');
    const update = homeColumn().locator('[data-suggestion="Update DTD-1553"]');
+   // The look has ended in the daemon, but the column shows each suggestion with its next refresh, a moment later.
+   // VI: Lượt look đã xong ở daemon, nhưng cột Home hiện từng gợi ý ở lần làm mới kế tiếp, chậm một chút.
+   await update.waitFor();
    // Listed in the order Look around suggested them. VI: Liệt kê theo thứ tự Look around gợi ý.
    assert.equal(await homeColumn().locator('[data-suggestion]').first().getAttribute('data-suggestion'), 'Review PR #12');
    await review.getByRole('button', { name: /^Dismiss/ }).focus();
@@ -472,7 +478,9 @@ test('Tidy memory writes a checked MEMORY.md and a topic file, and Undo puts it 
    await changes.getByText(`+ ${line}`).waitFor();
    await changes.getByRole('button', { name: 'Undo' }).first().click();
    await until('undone', async () => !(await readFile(join(botHome(), 'MEMORY.md'), 'utf8')).includes(line));
-   assert.match(await readFile(join(botHome(), 'memory', 'archive.md'), 'utf8'), /Owner deploys dev/);
+   // archive.md is written just after MEMORY.md, so a busy machine can be read between the two.
+   // VI: archive.md được ghi ngay sau MEMORY.md, nên máy bận có thể bị đọc vào giữa hai lần ghi.
+   await until('archived', async () => /Owner deploys dev/.test(await readFile(join(botHome(), 'memory', 'archive.md'), 'utf8')));
    await pane.keyboard.press('Escape');
    await quit();
 });

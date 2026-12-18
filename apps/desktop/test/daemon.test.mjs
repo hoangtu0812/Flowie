@@ -6,6 +6,7 @@
 // VI: daemon cùng mọi thứ trong đó.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
@@ -272,6 +273,52 @@ test('the app key opens everything, the CLI token only orch.run, whatever role i
    assert.equal(configure.error.message, 'Unknown method.');
    const typing = await hello(token, { method: 'pty.write', args: ['x', 'echo hi\r'] });
    assert.equal(typing.error.message, 'Unknown method.');
+});
+
+// A chat's snapshot answers after an await, so an event of the next call in the same read reaches the socket before it;
+// its number still says it came after the snapshot, which is what the pane goes by (DTD-1778).
+// VI: Snapshot của chat được trả lời sau một await, nên sự kiện của lời gọi kế tiếp trong cùng lần đọc tới socket trước nó;
+// VI: số của sự kiện vẫn cho biết nó tới sau snapshot, và pane dựa vào số đó (DTD-1778).
+test('an event made after a chat snapshot is numbered after it, even when it reaches the socket first', async () => {
+   const { pipe } = await daemon();
+   const key = await appKeyOf(app);
+   const chatId = randomUUID();
+   const lines = await new Promise((resolve, reject) => {
+      const socket = connect(pipe);
+      const heard = [];
+      let rest = '';
+      socket.setEncoding('utf8');
+      socket.on('connect', () => socket.write(`${JSON.stringify({ type: 'hello', token: key, role: 'app' })}\n`));
+      socket.on('data', (chunk) => {
+         rest += chunk;
+         for (let end; (end = rest.indexOf('\n')) >= 0; ) {
+            const message = JSON.parse(rest.slice(0, end));
+            rest = rest.slice(end + 1);
+            heard.push(message);
+            // Both calls in one write, so the daemon reads them together. VI: Cả hai lời gọi trong một lần ghi, để daemon đọc chung.
+            if (message.type === 'welcome') {
+               socket.write(
+                  [
+                     { type: 'call', id: 1, method: 'chat.open', args: [chatId, `acme::${folder}`, 'claude', folder] },
+                     { type: 'call', id: 2, method: 'chat.unqueue', args: [chatId, 'nothing', false] },
+                     { type: 'call', id: 3, method: 'chat.close', args: [chatId] },
+                  ]
+                     .map((call) => `${JSON.stringify(call)}\n`)
+                     .join('')
+               );
+            }
+         }
+         if ([1, 2, 3].every((id) => heard.some((one) => one.id === id))) socket.end(), resolve(heard);
+      });
+      socket.on('error', reject);
+   });
+   const opened = lines.find(({ id }) => id === 1);
+   const after = lines.find(({ type, channel, values }) => type === 'event' && channel === 'ai:chat:state' && values[0] === chatId);
+   assert.equal(opened.type, 'result');
+   assert.ok(after, 'the unqueue published the chat state');
+   assert.ok(lines.indexOf(after) < lines.indexOf(opened), 'the later event reached the socket first');
+   assert.equal(after.order.epoch, opened.value.order.epoch);
+   assert.ok(after.order.seq > opened.value.order.seq, `event ${after.order.seq} after snapshot ${opened.value.order.seq}`);
 });
 
 test('"Stop all and quit" ends the daemon with everything in it', async () => {

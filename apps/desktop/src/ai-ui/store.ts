@@ -5,6 +5,7 @@
 // VI: theo worktree cùng cây chia khung, trạng thái agent theo khung, và những gì màn hình đang hiện. Phần tab
 // VI: được lưu thành phiên và có lại sau khi mở lại app.
 import { create } from 'zustand';
+import { chatFeed, upsert, type ChatView } from './chat-feed';
 import type { NewBotState } from './NewBot';
 import type {
    AgentId,
@@ -422,6 +423,8 @@ export function closeTab(tab: Tab) {
    const ptyId = get().ptyIdByTabId[tab.id];
    if (ptyId) void api.pty.kill(ptyId);
    if (tab.chatId) {
+      // An open still on its way must not bring the closed chat back. VI: Lời mở còn đang đi không được đưa chat đã đóng trở lại.
+      feed.close(tab.chatId);
       void api.chat.close(tab.chatId);
       useChats.setState((chats) => {
          const { [tab.chatId!]: _closed, ...rest } = chats;
@@ -629,12 +632,22 @@ export function openContentTab(
 // VI: Các chat đang mở theo báo cáo của tiến trình chính: trạng thái và bản ghi theo thứ tự.
 // `partial`: known only from the daemon's events since this window started, not opened yet.
 // VI: `partial`: chỉ biết qua sự kiện của daemon từ khi cửa sổ này mở, chưa được mở.
-export type ChatView = { state: ChatState; records: ChatRecord[]; partial?: boolean };
+export type { ChatView };
 export const useChats = create<Record<string, ChatView>>(() => ({}));
 
+const feed = chatFeed();
+
 export async function openChat(chatId: string, worktreeId: string, agent?: AgentId) {
-   const { records, ...state } = await api.chat.open(chatId, worktreeId, agent);
-   useChats.setState({ [chatId]: { state, records } });
+   const opening = feed.begin(chatId);
+   let opened;
+   try {
+      opened = await api.chat.open(chatId, worktreeId, agent);
+   } catch (cause) {
+      feed.fail(chatId, opening);
+      throw cause;
+   }
+   const view = feed.end(chatId, opening, opened);
+   if (view) useChats.setState({ [chatId]: view });
 }
 
 // A chat tab is named after the agent it runs, which changes when the chat switches agent.
@@ -666,25 +679,20 @@ export function renameTab(tab: Tab, label: string) {
    }));
 }
 
-// A record replaces the one with its id, or comes last. VI: Bản ghi thay bản cùng id, hoặc thêm vào cuối.
 export function listenToChats() {
    // A chat not opened here is still followed from what the daemon says, with the records from then on.
    // VI: Chat chưa mở ở đây vẫn được theo dõi từ những gì daemon báo, với các bản ghi từ lúc đó trở đi.
-   api.chat.onState((chatId, state) =>
-      useChats.setState((chats) => ({ [chatId]: chats[chatId] ? { ...chats[chatId], state } : { records: [], state, partial: true } }))
-   );
-   api.chat.onRecord((chatId, record) =>
+   api.chat.onState((chatId, state, order) => {
+      feed.state(chatId, state, order);
+      useChats.setState((chats) => ({ [chatId]: chats[chatId] ? { ...chats[chatId], state } : { records: [], state, partial: true } }));
+   });
+   api.chat.onRecord((chatId, record, order) => {
+      feed.record(chatId, record, order);
       useChats.setState((chats) => {
          const chat = chats[chatId];
-         if (!chat) return {};
-         const records = chat.records.slice();
-         let index = records.length - 1;
-         while (index >= 0 && records[index].id !== record.id) index -= 1;
-         if (index >= 0) records[index] = record;
-         else records.push(record);
-         return { [chatId]: { ...chat, records } };
-      })
-   );
+         return chat ? { [chatId]: { ...chat, records: upsert(chat.records, record) } } : {};
+      });
+   });
 }
 
 // A worker the daemon started gets its chat tab in its worktree, without taking the person there.
