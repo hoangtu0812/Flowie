@@ -342,6 +342,9 @@ test('Look around suggests while every command that writes is refused; Start sen
    // VI: Từ bàn phím, mỗi nút nêu tên gợi ý của nó và được mô tả bằng lý do, lý do hiện dưới dòng.
    const review = homeColumn().locator('[data-suggestion="Review PR #12"]');
    const update = homeColumn().locator('[data-suggestion="Update DTD-1553"]');
+   // The look has ended in the daemon, but the column shows each suggestion with its next refresh, a moment later.
+   // VI: Lượt look đã xong ở daemon, nhưng cột Home hiện từng gợi ý ở lần làm mới kế tiếp, chậm một chút.
+   await update.waitFor();
    // Listed in the order Look around suggested them. VI: Liệt kê theo thứ tự Look around gợi ý.
    assert.equal(await homeColumn().locator('[data-suggestion]').first().getAttribute('data-suggestion'), 'Review PR #12');
    await review.getByRole('button', { name: /^Dismiss/ }).focus();

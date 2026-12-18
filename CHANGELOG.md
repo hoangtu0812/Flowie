@@ -65,6 +65,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- "Stop all and quit" in Flowie Desktop no longer leaves a new session daemon running when the window still asks for something while it closes. (#507)
+  VI: "Dừng hết và thoát" trong Flowie Desktop không còn để lại một daemon phiên mới đang chạy khi cửa sổ vẫn còn gửi yêu cầu trong lúc đóng.
 - In Flowie Desktop, a chat opened at the moment its agent asks for approval or changes state, such as a worker that starts and asks at once, shows the request and the right state; before, on a busy computer it could show "Working" with nothing to answer until it was opened again. (#507)
   VI: Trong Flowie Desktop, chat được mở đúng lúc agent của nó xin quyền hoặc đổi trạng thái, chẳng hạn worker vừa khởi động đã xin quyền, giờ hiện yêu cầu và đúng trạng thái; trước đây trên máy bận nó có thể hiện "Working" mà không có gì để trả lời cho tới khi mở lại.
 - In a bot's Home column in Flowie Desktop, Dismiss and Start on a suggestion reached from the keyboard now work on the first click when the column is tall enough to scroll; before, the scrollbar came or went between press and release and the click missed the button. (#507)

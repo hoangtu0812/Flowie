@@ -85,6 +85,7 @@ function startDaemon() {
 export class Daemon {
    private socket?: Socket;
    private linking?: Promise<void>;
+   private stopped = false;
    private nextId = 1;
    private readonly waiting = new Map<number, Waiting>();
    state: DaemonState = { ptys: [], working: 0 };
@@ -225,8 +226,12 @@ export class Daemon {
       throw new Problem('Không mở được daemon phiên.', 'The session daemon did not start.');
    }
 
-   // Links once, and again after the daemon went away. VI: Kết nối một lần, và lại kết nối khi daemon đã mất.
+   // Links once, and again after the daemon went away, but never after "Stop all and quit" (`quit`): a call the
+   // pane still makes while the app closes would otherwise start a new daemon, which outlives the app.
+   // VI: Kết nối một lần, và lại kết nối khi daemon đã mất, nhưng không bao giờ sau "Dừng hết và thoát" (`quit`): nếu
+   // VI: không, lời gọi pane còn gửi trong lúc app đóng sẽ mở một daemon mới, sống lâu hơn app.
    ready() {
+      if (this.stopped) return Promise.reject(new Problem('Daemon phiên đã dừng.', 'The session daemon was stopped.'));
       this.linking ??= this.link().catch((cause: unknown) => {
          this.linking = undefined;
          throw cause;
@@ -264,6 +269,7 @@ export class Daemon {
 
    // Stops every terminal and chat and the daemon itself. VI: Dừng mọi terminal, chat và chính daemon.
    async quit() {
+      this.stopped = true;
       if (!this.socket) return;
       const socket = this.socket;
       const closed = new Promise<void>((resolve) => socket.once('close', () => resolve()));
