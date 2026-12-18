@@ -53,6 +53,7 @@ function setup(modes = {}, pace = {}) {
    const notified = [];
    const said = [];
    const turns = {};
+   const changes = { count: 0 };
    const live = {};
    // Worktree ids the app lists, looked up exactly as the app's `worktree.show` does; `removed` and
    // `beforeRemove` stand for the app's `worktree.remove`, which asks the daemon to stop the worktree.
@@ -102,6 +103,7 @@ function setup(modes = {}, pace = {}) {
       chatAgent: (chatId) => (open.has(chatId) ? 'claude' : undefined),
       chatPermission: (chatId) => modes[chatId],
       turnOf: (chatId) => turns[chatId] ?? { reply: '', failed: false },
+      changed: () => (changes.count += 1),
       typeInto() {},
       emit: (channel, value) => emitted.push({ channel, value }),
       liveIn: (worktreeId) => ({
@@ -111,7 +113,7 @@ function setup(modes = {}, pace = {}) {
    };
    const file = join(folder, `orchestration-${Math.random().toString(36).slice(2)}.json`);
    run = new orchestration.Orchestration(file, host, 60_000, pace);
-   return { run, opened, closed, emitted, asked, open, notified, said, turns, live, removed, hooks, failing: (on) => (failNotify = on) };
+   return { run, opened, closed, emitted, asked, open, notified, said, turns, changes, live, removed, hooks, failing: (on) => (failNotify = on) };
 }
 
 test('a worker takes its coordinator chat mode, plan becomes default, and --permission may narrow it', async () => {
@@ -506,4 +508,93 @@ test('background work that ends right after the turn still wakes the worker inst
    await sleep(120);
    assert.equal(w.woken().length, 1);
    assert.deepEqual(await w.inbox(), []);
+});
+
+for (const parentEnds of ['stopped', 'closed', 'settled']) {
+   test(`automatic reports wait unread for a ${parentEnds} parent worker and never start it again`, async () => {
+      const env = setup({}, { quiet: 30, wake: 60, stall: 100 });
+      const { run, opened, notified } = env;
+      const parent = (await run.run('worker.start', { task: 'lead a part', name: 'parent' }, { chatId: 'lead' })).worker;
+      const parentChat = run.workers().find(({ id }) => id === parent.id).chatId;
+      const child = async (name) => {
+         const { worker } = await run.run('worker.start', { task: `do ${name}`, name }, { chatId: parentChat });
+         const chatId = run.workers().find(({ id }) => id === worker.id).chatId;
+         return { chatId, state: (status) => run.chatChanged(chatId, { status }) };
+      };
+      const ending = await child('ending');
+      const failing = await child('failing');
+      const stalling = await child('stalling');
+      ending.state('working');
+      failing.state('working');
+      stalling.state('working');
+      if (parentEnds === 'stopped') await run.run('worker.stop', { id: parent.id }, { chatId: 'lead' });
+      if (parentEnds === 'closed') {
+         env.open.delete(parentChat);
+         run.chatClosed(parentChat);
+      }
+      if (parentEnds === 'settled') await run.run('worker.done', { summary: 'Parent done.' }, { chatId: parentChat });
+      const status = run.workers().find(({ id }) => id === parent.id).status;
+      const openings = opened.length;
+      const told = notified.filter((chatId) => chatId === parentChat).length;
+      ending.state('idle');
+      env.turns[failing.chatId] = { reply: '', failed: true, error: 'Provider disconnected.' };
+      failing.state('failed');
+      const mail = () => run.run('inbox', {}, { chatId: parentChat });
+      await until('three reports', async () => (await mail()).length === 3);
+      assert.deepEqual((await mail()).map(({ type }) => type).sort(), ['failed', 'stalled', 'turn_ended']);
+      assert.ok((await mail()).every(({ read }) => !read), 'kept unread');
+      assert.equal(run.workers().find(({ id }) => id === parent.id).status, status);
+      assert.equal(opened.length, openings, 'not opened again');
+      assert.equal(notified.filter((chatId) => chatId === parentChat).length, told, 'not woken');
+      stalling.state('idle');
+      await run.run('worker.stop', { id: parent.id }, { chatId: 'lead' });
+   });
+}
+
+test('a failed turn is reported even when a queued message starts the next turn at once', async () => {
+   const w = await watched();
+   w.state('working');
+   w.turns[w.chatId] = { reply: '', failed: true, error: 'You have hit your usage limit.' };
+   w.state('idle');
+   w.turns[w.chatId] = { reply: 'Second turn went fine.', failed: false };
+   w.state('working');
+   w.state('idle');
+   await until('both reports', async () => (await w.inbox()).length === 2);
+   const mail = await w.inbox();
+   assert.deepEqual(mail.map(({ type }) => type), ['failed', 'turn_ended']);
+   assert.match(mail[0].text, /usage limit/);
+});
+
+test('waiting on an approval is not a stall, and the clock starts again when the work goes on', async () => {
+   const w = await watched({ stall: 150 });
+   w.state('working');
+   w.state('waiting');
+   await sleep(400);
+   assert.deepEqual(await w.inbox(), []);
+   w.state('working');
+   await sleep(80);
+   assert.deepEqual(await w.inbox(), [], 'a new silence starts when work resumes');
+   await until('the stall report', async () => (await w.inbox()).length);
+   assert.deepEqual((await w.inbox()).map(({ type }) => type), ['stalled']);
+   w.state('idle');
+});
+
+test('pending work keeps the daemon alive until the wake is done, and the daemon hears when it ends', async () => {
+   const w = await watched();
+   assert.equal(w.run.pending(), false);
+   const tests = [{ id: 't1', description: 'pnpm test' }];
+   w.state('working', tests);
+   w.state('idle', tests);
+   assert.equal(w.run.pending(), true, 'background work');
+   w.state('idle', []);
+   assert.equal(w.run.pending(), true, 'the wake is due');
+   await until('the wake', async () => w.woken().length);
+   const before = w.changes.count;
+   assert.equal(w.run.pending(), false);
+   w.state('working');
+   w.state('idle');
+   assert.equal(w.run.pending(), true, 'the turn-end report is due');
+   await until('the report', async () => (await w.inbox()).length);
+   assert.equal(w.run.pending(), false);
+   assert.ok(w.changes.count > before);
 });

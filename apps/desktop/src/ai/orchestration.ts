@@ -76,6 +76,9 @@ export type Pace = { quiet: number; wake: number; stall: number };
 type Watch = {
    busy: boolean;
    failed: boolean;
+   // Waiting on an approval: the stall clock stops, as the worker waits on a person, not on its agent.
+   // VI: Đang chờ duyệt: đồng hồ báo kẹt dừng, vì worker chờ người chứ không chờ agent của nó.
+   paused: boolean;
    // The turn start identifies a wake; activity drives the stall clock, and only the worker's own mail counts as speaking.
    // VI: Thời điểm bắt đầu lượt dùng để định danh lần đánh thức; hoạt động tính thời gian báo kẹt, và chỉ thư do worker gửi mới tính là đã lên tiếng.
    since: number;
@@ -103,6 +106,8 @@ export interface OrchestrationHost {
    // How a chat's last turn ended: what the agent said, and the error when it failed (a dead provider, a usage
    // limit). VI: Lượt cuối của chat kết thúc thế nào: agent đã nói gì, và lỗi khi thất bại (provider chết, chạm giới hạn usage).
    turnOf?(chatId: string): { reply: string; failed: boolean; error?: string };
+   // Called when what `pending()` answers may have changed. VI: Gọi khi câu trả lời của `pending()` có thể đã đổi.
+   changed?(): void;
    // Asks the app, which owns the worktrees; fails when the app is closed.
    // VI: Hỏi app, nơi quản lý worktree; lỗi khi app đang đóng.
    ask(method: string, args: unknown[]): Promise<unknown>;
@@ -691,7 +696,7 @@ export class Orchestration {
    private watchOf(chatId: string) {
       let watch = this.watches.get(chatId);
       if (!watch) {
-         watch = { busy: false, failed: false, since: 0, active: 0, spoke: false, background: [], stalled: false };
+         watch = { busy: false, failed: false, paused: false, since: 0, active: 0, spoke: false, background: [], stalled: false };
          this.watches.set(chatId, watch);
       }
       return watch;
@@ -704,6 +709,15 @@ export class Orchestration {
       clearTimeout(watch.wake);
       clearTimeout(watch.stall);
       this.watches.delete(chatId);
+      this.host.changed?.();
+   }
+
+   // Whether a worker still waits on background work, or its turn-end report or wake is still due. The daemon
+   // stays alive for these after the last client leaves, or the agent and the report would end with it.
+   // VI: Có worker nào còn chờ việc nền, hoặc báo cáo kết thúc lượt hay lần đánh thức của nó chưa tới hạn. Daemon ở lại
+   // VI: vì những việc này sau khi client cuối rời đi, nếu không agent và báo cáo sẽ mất theo nó.
+   pending() {
+      return [...this.watches.values()].some(({ background, quiet, wake }) => background.length || quiet || wake);
    }
 
    // Every state a chat publishes comes here (daemon.ts); only running workers' chats are followed. A turn
@@ -734,21 +748,41 @@ export class Orchestration {
       if (state.status !== 'idle' && !failed) {
          clearTimeout(watch.quiet);
          watch.quiet = undefined;
+         const resumed = !watch.busy || watch.paused;
          if (!watch.busy) {
             watch.busy = true;
-            watch.since = watch.active = Date.now();
+            watch.since = Date.now();
             watch.spoke = false;
-            watch.stalled = false;
+         }
+         if (state.status === 'waiting') {
+            clearTimeout(watch.stall);
+            watch.stall = undefined;
+            watch.paused = true;
+         } else if (resumed) {
+            watch.paused = watch.stalled = false;
+            watch.active = Date.now();
             this.armStall(worker, watch);
          }
+         this.host.changed?.();
          return;
       }
       if (watch.busy || newlyFailed) {
-         watch.busy = false;
+         watch.busy = watch.paused = false;
          clearTimeout(watch.stall);
          clearTimeout(watch.quiet);
-         watch.quiet = setTimeout(() => void this.turnStopped(worker, watch), this.pace.quiet);
-         watch.quiet.unref();
+         watch.quiet = undefined;
+         // A failed turn is reported as it ends: a queued message starts the next turn at once, and that turn's end
+         // would hide this one. VI: Lượt thất bại được báo ngay khi kết thúc: tin trong hàng đợi mở lượt kế ngay, và kết
+         // VI: thúc của lượt đó sẽ che mất lượt này.
+         const turn = this.host.turnOf?.(chatId) ?? { reply: '', failed };
+         if (turn.failed || failed) {
+            clearTimeout(watch.wake);
+            watch.wake = undefined;
+            void this.report(worker, 'failed', `The worker's turn failed${turn.error ? `:\n\n${turn.error.slice(0, 4000)}` : '.'}`);
+         } else {
+            watch.quiet = setTimeout(() => void this.turnStopped(worker, watch), this.pace.quiet);
+            watch.quiet.unref();
+         }
       }
       // Work that ends inside the quiet time still counts: the turn ended waiting for it.
       // VI: Việc kết thúc trong khoảng chờ yên vẫn tính: lượt đã kết thúc để chờ nó.
@@ -756,6 +790,7 @@ export class Orchestration {
          watch.wake = setTimeout(() => void this.wakeWorker(worker, watch, finished), this.pace.wake);
          watch.wake.unref();
       }
+      this.host.changed?.();
    }
 
    // A record in a worker's chat shows it is not stuck. VI: Bản ghi mới trong chat của worker cho thấy nó không kẹt.
@@ -763,7 +798,7 @@ export class Orchestration {
       const watch = this.watches.get(chatId);
       if (!watch?.busy) return;
       watch.active = Date.now();
-      if (!watch.stalled) return;
+      if (!watch.stalled || watch.paused) return;
       const worker = this.saved.workers.find((one) => one.chatId === chatId && one.status === 'running');
       if (!worker) return;
       watch.stalled = false;
@@ -779,7 +814,7 @@ export class Orchestration {
       const due = watch.active + this.pace.stall - Date.now();
       watch.stall = setTimeout(() => {
          watch.stall = undefined;
-         if (!watch.busy || worker.status !== 'running') return;
+         if (!watch.busy || watch.paused || worker.status !== 'running') return;
          const quietFor = Date.now() - watch.active;
          if (quietFor < this.pace.stall) {
             this.armStall(worker, watch);
@@ -799,25 +834,22 @@ export class Orchestration {
    // A worker's turn has stayed ended for `quiet`. A worker that said done, or wrote to its coordinator during
    // the turn (a question it waits on), has already spoken; one with background work still running waits. Any
    // other end is reported with the agent's last words, so the coordinator never waits on a worker that stopped.
-   // A failed turn (the agent's process died, a usage limit) is always reported.
+   // A failed turn was reported when it ended (chatChanged).
    // VI: Lượt của worker đã dừng đủ `quiet`. Worker đã báo xong, hoặc đã viết cho coordinator trong lượt (một câu hỏi
    // VI: nó đang chờ), là đã lên tiếng; worker còn việc nền đang chạy thì đang chờ. Mọi kiểu dừng khác được báo kèm lời
-   // VI: cuối của agent, để coordinator không bao giờ chờ một worker đã dừng. Lượt thất bại (tiến trình agent chết,
-   // VI: chạm giới hạn usage) luôn được báo.
+   // VI: cuối của agent, để coordinator không bao giờ chờ một worker đã dừng. Lượt thất bại đã được báo lúc kết thúc (chatChanged).
    private async turnStopped(worker: Worker, watch: Watch) {
       watch.quiet = undefined;
-      if (worker.status !== 'running' || watch.busy) return;
-      const turn = this.host.turnOf?.(worker.chatId) ?? { reply: '', failed: watch.failed };
-      if (!turn.failed && (watch.background.length || watch.wake || watch.spoke)) return;
-      if (turn.failed) {
-         clearTimeout(watch.wake);
-         watch.wake = undefined;
-      }
+      this.host.changed?.();
+      if (worker.status !== 'running' || watch.busy || watch.failed) return;
+      const turn = this.host.turnOf?.(worker.chatId) ?? { reply: '', failed: false };
+      if (turn.failed || watch.background.length || watch.wake || watch.spoke) return;
       const said = turn.reply.trim().slice(-4000);
-      const text = turn.failed
-         ? `The worker's turn failed${turn.error ? `:\n\n${turn.error.slice(0, 4000)}` : '.'}`
-         : `The worker ended its turn without \`flowie worker done\`.${said ? ` Its last words:\n\n${said}` : ' It said nothing.'}`;
-      await this.report(worker, turn.failed ? 'failed' : 'turn_ended', text);
+      await this.report(
+         worker,
+         'turn_ended',
+         `The worker ended its turn without \`flowie worker done\`.${said ? ` Its last words:\n\n${said}` : ' It said nothing.'}`
+      );
    }
 
    // The agent's background work ended and it did not go on by itself (Codex and Antigravity report none, Claude
@@ -826,6 +858,7 @@ export class Orchestration {
    // VI: không tự làm tiếp): worker được nhắc một lần, như tin nhắn từ Flowie, để làm tiếp.
    private async wakeWorker(worker: Worker, watch: Watch, finished: Watch['background']) {
       watch.wake = undefined;
+      this.host.changed?.();
       if (worker.status !== 'running' || watch.busy || watch.failed || watch.background.length) return;
       if (this.host.turnOf?.(worker.chatId).failed) return;
       const taskIds = finished.map(({ id }) => id).sort();
@@ -844,11 +877,17 @@ export class Orchestration {
    }
 
    // Mail from a worker to its coordinator that Flowie writes on the worker's behalf; mail that cannot be
-   // delivered stays unread for `flowie check`.
+   // delivered stays unread for `flowie check`. A coordinator that is itself a worker is woken only while it runs
+   // with its chat open: an automatic report never restarts a parent that was stopped, closed or is settled; only
+   // mail someone chose to send does that.
    // VI: Thư từ worker tới coordinator mà Flowie viết thay worker; thư không giao được vẫn chưa đọc, chờ `flowie check`.
+   // VI: Coordinator cũng là worker chỉ được đánh thức khi nó đang chạy với chat đang mở: báo cáo tự động không bao giờ mở
+   // VI: lại worker cha đã bị dừng, đóng hay đã xong; chỉ thư do ai đó chủ động gửi mới làm vậy.
    private async report(worker: Worker, type: string, text: string) {
+      const parent = this.saved.workers.find(({ chatId }) => `chat:${chatId}` === worker.coordinator);
+      const awake = !parent || (parent.status === 'running' && !!this.host.chatAgent(parent.chatId));
       try {
-         await this.post({ chatId: worker.chatId }, worker.coordinator, type, text);
+         await this.post({ chatId: worker.chatId }, worker.coordinator, type, text, awake);
       } catch {
          // Kept, unread. VI: Đã giữ, chưa đọc.
       }

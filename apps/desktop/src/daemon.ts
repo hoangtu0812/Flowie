@@ -270,6 +270,9 @@ export function runDaemon(home: string) {
    const chats = new Chats(
       join(home, 'ai-chats'),
       (channel, ...values) => {
+         // Only orchestration's stall clock needs to hear an agent is alive; the screens do not.
+         // VI: Chỉ đồng hồ báo kẹt của điều phối cần biết agent còn sống; các màn hình thì không.
+         if (channel === 'ai:chat:alive') return orchestration.chatActive(String(values[0]));
          event(channel, ...values);
          // A chat that starts or ends a turn changes what is running. VI: Chat bắt đầu hay xong lượt làm đổi việc đang chạy.
          if (channel === 'ai:chat:record' && (values[1] as { kind?: string })?.kind === 'approval') checkNeeds();
@@ -411,6 +414,7 @@ export function runDaemon(home: string) {
          return lastReply(records.slice(previous + 1));
       },
       typeInto: (ptyId, text) => ptys.write(ptyId, text),
+      changed: () => stayOrLeave(),
       ask,
       emit: event,
       settings: orchestrationSettings,
@@ -839,7 +843,7 @@ export function runDaemon(home: string) {
       // With mobile on, the daemon stays for the phone; with anything scheduled, for the bots.
       // VI: Bật mobile thì daemon ở lại cho điện thoại; có gì hẹn giờ thì ở lại cho bot.
       if (mobile?.status().enabled || bots.scheduled()) return;
-      const busy = ptys.list().some(({ alive }) => alive) || chats.working() > 0;
+      const busy = ptys.list().some(({ alive }) => alive) || chats.working() > 0 || orchestration.pending();
       if (!busy && !watchers().length) leaving = setTimeout(leave, LINGER);
    }
 

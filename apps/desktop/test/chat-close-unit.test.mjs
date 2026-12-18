@@ -100,3 +100,32 @@ for (const agent of ['claude', 'codex']) {
       open.close(chatId);
    });
 }
+
+// A Claude chat's frames as orchestration reads them (DTD-1784). VI: Frame của chat Claude theo cách điều phối đọc (DTD-1784).
+const states = (sent, chatId) => sent.filter(([channel, id]) => channel === 'ai:chat:state' && id === chatId).map(([, , state]) => state);
+
+test('a subagent frame after the turn ended does not count as the agent opening a turn', async () => {
+   const { chats: open, release, sent } = held();
+   const chatId = crypto.randomUUID();
+   open.open(chatId, 'wt', 'claude');
+   release();
+   await open.message(chatId, 'frames of a subagent');
+   await until('the background list emptied while idle', async () =>
+      states(sent, chatId).some(({ status, background }) => status === 'idle' && background?.length === 0)
+   );
+   await until('the subagent frames', async () => readFileSync(join(folder, 'claude.log'), 'utf8').includes('subagent frames sent'));
+   await new Promise((resolve) => setTimeout(resolve, 300));
+   assert.equal(open.stateOf(chatId).status, 'idle');
+   open.close(chatId);
+});
+
+test("a long tool's heartbeat tells that the agent is alive", async () => {
+   const { chats: open, release, sent } = held();
+   const chatId = crypto.randomUUID();
+   open.open(chatId, 'wt', 'claude');
+   release();
+   await open.message(chatId, 'report progress');
+   await until('the turn', async () => states(sent, chatId).some(({ status }) => status === 'idle') && open.stateOf(chatId).status === 'idle');
+   assert.equal(sent.filter(([channel, id]) => channel === 'ai:chat:alive' && id === chatId).length, 3);
+   open.close(chatId);
+});

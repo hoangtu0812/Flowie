@@ -109,6 +109,8 @@ export interface Room {
    ended(end: TurnEnd): void;
    failed(cause: unknown): void;
    settle(id: string, state: 'allowed' | 'denied' | 'cancelled', answer?: string): void;
+   // The agent shows it is still at work without a new record (a tool's progress). VI: Agent cho thấy vẫn đang làm mà không có bản ghi mới (tiến độ của tool).
+   alive(): void;
    // A message from the person that the engine sends on their behalf, as after approving a plan.
    // VI: Tin nhắn của người dùng mà engine gửi thay họ, như sau khi duyệt kế hoạch.
    say(text: string): void;
@@ -313,6 +315,7 @@ export class Chats {
          failed: (cause) => this.fail(chat, cause),
          settle: (id, state, answer) => this.settle(chat, id, state, answer),
          say: (text) => void this.message(chat.state.chatId, text),
+         alive: () => this.send('ai:chat:alive', chat.state.chatId),
       };
    }
 

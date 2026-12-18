@@ -354,7 +354,9 @@ export class ClaudeEngine implements Engine {
                }
             }
             if (room.state.status === 'starting') room.status('working');
-            else this.resumed();
+            // A subagent's frame (it has a parent tool) is background work going on, not the agent opening a turn.
+            // VI: Frame của subagent (có tool cha) là việc nền đang chạy, không phải agent mở lượt.
+            else if (!parent) this.resumed();
             return;
          case 'user': {
             const content = message.message.content;
@@ -370,6 +372,11 @@ export class ClaudeEngine implements Engine {
             }
             return;
          }
+         case 'tool_progress':
+            // A long tool's heartbeat: the agent is not stuck, though nothing new shows.
+            // VI: Nhịp của một tool chạy lâu: agent không kẹt, dù không có gì mới hiện ra.
+            room.alive();
+            return;
          case 'result': {
             this.streaming.clear();
             const failed = message.subtype !== 'success';

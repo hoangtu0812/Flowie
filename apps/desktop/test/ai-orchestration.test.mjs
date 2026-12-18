@@ -67,6 +67,14 @@ async function launch() {
    });
 }
 
+// "Quit, keep them running". VI: "Thoát, phiên vẫn chạy".
+async function quitKeeping() {
+   await app.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 0));
+   const ended = once(running, 'exit');
+   await app.evaluate(({ app: electron }) => void setTimeout(() => electron.quit()));
+   await ended;
+}
+
 async function quit() {
    // "Stop all and quit": these tests want every session to end with the app.
    // VI: "Dừng hết và thoát": các test này muốn mọi phiên kết thúc cùng app.
@@ -373,6 +381,34 @@ test('the coordinator hears when the provider exits while a worker is waiting fo
    const mail = (await saved()).mail.filter(({ fromName }) => fromName === 'bg-exit');
    assert.deepEqual(mail.map(({ type }) => type), ['failed']);
    assert.doesNotMatch(await readFile(join(home, 'claude.log'), 'utf8'), /woken tests of bg-exit/);
+});
+
+test('a worker waiting on background tests is still woken after the app closes', async () => {
+   await send('start a background worker bg-late');
+   await showLead('Background bg-late started.');
+   const late = async () => (await saved()).workers.find(({ name }) => name === 'bg-late');
+   const turns = async () => {
+      try {
+         const journal = JSON.parse(await readFile(join(profile, 'ai-chats', `${(await late()).chatId}.json`), 'utf8'));
+         return journal.records.filter(({ kind }) => kind === 'turn').length;
+      } catch {
+         return 0;
+      }
+   };
+   // Its turn has ended with its tests still running when the app closes. Nothing else runs, so without the
+   // pending work the daemon would leave after its few seconds of waiting, taking the tests along.
+   // VI: Lượt của nó đã kết thúc với test vẫn chạy khi app đóng. Không còn gì khác chạy, nên nếu không tính việc đang
+   // VI: chờ, daemon sẽ thoát sau vài giây chờ và mang theo cả test.
+   await until('the turn ended', async () => (await turns()) >= 1);
+   await quitKeeping();
+   await until(
+      'done while the app is closed',
+      async () => (await saved()).mail.some(({ fromName, type }) => fromName === 'bg-late' && type === 'done'),
+      40_000
+   );
+   assert.match(await readFile(join(home, 'claude.log'), 'utf8'), /woken tests of bg-late/);
+   await launch();
+   await pane.getByText('acme-web', { exact: true }).first().waitFor();
 });
 
 test('deleting the parent offers to delete its children too', async () => {

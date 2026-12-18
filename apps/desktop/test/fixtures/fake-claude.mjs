@@ -240,6 +240,7 @@ async function turn(prompt) {
    const started = Date.now();
    // What happens a while after the turn's result, as background work ending. VI: Việc xảy ra một lúc sau kết quả của lượt, như việc nền kết thúc.
    let later;
+   let laterMs = 1500;
    if (!initialized) {
       initialized = true;
       out({
@@ -404,6 +405,29 @@ async function turn(prompt) {
          out = String(error.stderr ?? error.message);
       }
       await say(`Stop ${name}: ${out.trim()}`);
+   } else if (/^frames of a subagent/.test(prompt)) {
+      // The turn ends while a subagent runs in the background; its own frames (with a parent tool) come after,
+      // before and after the background list empties, and the agent itself never opens a turn (DTD-1784).
+      // VI: Lượt kết thúc khi một subagent chạy nền; frame của chính nó (có tool cha) tới sau đó, trước và sau khi danh
+      // VI: sách việc nền rỗng, và agent không tự mở lượt nào (DTD-1784).
+      const child = () =>
+         out({ type: 'assistant', ...base(), parent_tool_use_id: 'toolu_parent', message: { id: `msg_${randomUUID()}`, role: 'assistant', model, content: [{ type: 'tool_use', id: `toolu_${randomUUID().replaceAll('-', '')}`, name: 'Read', input: {} }] } });
+      background([{ task_id: 'task-sub', task_type: 'local_agent', description: 'a subagent' }]);
+      await say('A subagent works in the background.');
+      laterMs = 300;
+      later = async () => {
+         child();
+         background([]);
+         child();
+         log('subagent frames sent');
+      };
+   } else if (/^report progress/.test(prompt)) {
+      // A long tool that prints nothing and only sends heartbeats. VI: Tool chạy lâu không in gì, chỉ gửi nhịp.
+      for (let beat = 1; beat <= 3; beat += 1) {
+         out({ type: 'tool_progress', ...base(), tool_use_id: 'toolu_long', tool_name: 'Bash', elapsed_time_seconds: beat });
+         await wait(50);
+      }
+      await say('Progress done.');
    } else if (/^start a background worker /.test(prompt)) {
       const name = prompt.slice('start a background worker '.length).trim();
       flowie('worker', 'start', '--agent', 'claude', '--name', name, '--worktree', 'current', '--task', `background job ${name}`, '--json');
@@ -414,6 +438,8 @@ async function turn(prompt) {
       // VI: Worker kết thúc lượt khi test còn chạy. bg-resume tự làm tiếp, bg-exit mất provider trong lúc chờ,
       // VI: còn bg-wake chờ Flowie đánh thức.
       const name = /background job (\S+)/.exec(prompt)[1];
+      // bg-late's tests outlast the daemon's wait after the app closes. VI: Test của bg-late kéo dài hơn lúc daemon chờ sau khi app đóng.
+      if (name === 'bg-late') laterMs = 9000;
       background([{ task_id: `task-${name}`, task_type: 'local_bash', description: `tests of ${name}` }]);
       await say('Tests run in the background.');
       later = async () => {
@@ -512,7 +538,7 @@ async function turn(prompt) {
       permission_denials: [],
       ...(interrupted ? { errors: ['Interrupted by the user.'] } : {}),
    });
-   if (later) setTimeout(later, 1500);
+   if (later) setTimeout(later, laterMs);
 }
 
 const reply = (requestId, response = {}) =>
