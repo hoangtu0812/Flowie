@@ -31,6 +31,7 @@ import {
 import { Terminal } from './terminal';
 import { MONO, STATE, useColors } from './theme';
 import {
+   Badge,
    Icon,
    IconButton,
    type IconName,
@@ -73,80 +74,326 @@ export function openPlace(hostId: string, worktreeId: string, chatId?: string) {
    navigate({ name: 'session', hostId, worktreeId, tabId: chatId });
 }
 
-// ---- Computers. VI: Máy tính.
+// What waits for the person in a bot: questions on its list and permission cards in its chats.
+// VI: Những gì chờ người dùng ở một bot: câu hỏi trong danh sách của bot và thẻ xin quyền trong các chat của nó.
+const botRequests = (bot: BotSummary) => bot.needsYou + (bot.waiting ?? 0);
 
-export function Hosts() {
+// A worktree's state is its most urgent tab's: waiting, then working, then failed; otherwise it is live.
+// VI: Trạng thái worktree là của tab cấp bách nhất: chờ, rồi đang chạy, rồi lỗi; còn lại là đang sống.
+const URGENT = ['waiting', 'working', 'starting', 'running', 'failed'];
+const treeState = (tree: OverviewWorktree) => {
+   const tabs = tree.tabs.map(withAgentState);
+   return URGENT.find((status) => tabs.some((tab) => tab.status === status)) ?? (tabs.length ? 'idle' : 'ended');
+};
+const isActive = (tree: OverviewWorktree) => URGENT.slice(0, 4).includes(treeState(tree));
+const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`;
+
+type RootTab = NonNullable<Extract<Route, { name: 'hosts' }>['tab']>;
+
+// The app's tabs as Orca's: Feed, Bots and Activity of every computer online, each with what waits for you.
+// VI: Các tab của app như của Orca: Feed, Bots và Activity của mọi máy đang online, kèm số việc đang chờ bạn.
+function RootTabs({ tab, bots, needs }: { tab: RootTab; bots: number; needs: number }) {
+   const { colors } = useColors();
+   const items: [RootTab, IconName, string, number][] = [
+      ['feed', 'LayoutList', 'Feed', 0],
+      ['bots', 'Bot', 'Bots', bots],
+      ['activity', 'Bell', 'Activity', needs],
+   ];
+   return (
+      <View style={{ flexDirection: 'row', borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
+         {items.map(([key, icon, label, count]) => {
+            const active = key === tab;
+            return (
+               <Pressable
+                  android_ripple={{ color: colors.border }}
+                  key={key}
+                  accessibilityRole="tab"
+                  accessibilityLabel={count ? `${label}, ${count} waiting` : label}
+                  accessibilityState={{ selected: active }}
+                  onPress={() => !active && replace({ name: 'hosts', tab: key })}
+                  style={{ flex: 1, alignItems: 'center', paddingVertical: 10, gap: 4 }}
+               >
+                  <View>
+                     <Icon name={icon} size={24} color={active ? colors.text : colors.muted} />
+                     <View style={{ position: 'absolute', top: -6, left: 14 }}>
+                        <Badge count={count} />
+                     </View>
+                  </View>
+                  <Text style={{ fontSize: 12, fontWeight: active ? '700' : '500', color: active ? colors.text : colors.muted }}>
+                     {label}
+                  </Text>
+               </Pressable>
+            );
+         })}
+      </View>
+   );
+}
+
+// A bot on the Feed, as Orca's card: picture, name, what waits in orange, and its count.
+// VI: Một bot trên Feed, như thẻ của Orca: ảnh, tên, việc đang chờ màu cam, và số đếm.
+function BotCard({ hostId, bot, place, first }: { hostId: string; bot: BotSummary; place?: string; first: boolean }) {
+   const { colors } = useColors();
+   const mood = botMood(bot);
+   const requests = botRequests(bot);
+   return (
+      <Pressable
+         android_ripple={{ color: colors.border }}
+         accessibilityRole="button"
+         onPress={() => navigate({ name: 'bot', hostId, botId: bot.id })}
+         style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderTopWidth: first ? 0 : 1, borderColor: colors.border }}
+      >
+         <BotPicture bot={bot} size={44} />
+         <View style={{ flex: 1, gap: 2 }}>
+            <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '600', fontSize: 16 }}>
+               {bot.name}
+            </Text>
+            <Text numberOfLines={1} style={{ color: requests ? colors.attention : colors.muted, fontSize: 13.5 }}>
+               {requests ? plural(requests, 'item') : `${MOODS[mood][0]} · ${ago(bot.lastActivityAt)}`}
+               {place ? ` · ${place}` : ''}
+            </Text>
+         </View>
+         <Badge count={requests} />
+      </Pressable>
+   );
+}
+
+export function Hosts({ tab = 'feed' }: { tab?: RootTab }) {
    const { colors } = useColors();
    const hosts = useStore((state) => state.hosts);
    const status = useStore((state) => state.status);
    const homes = useStore((state) => state.homes);
-   return (
-      <Screen
-         title="Computers"
-         subtitle="Flowie AI"
-         right={<IconButton name="Settings2" label="Settings" onPress={() => navigate({ name: 'settings' })} />}
-      >
-         <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }}>
-            {!hosts.length && (
-               <Empty title="No computers yet">Open Flowie → AI Workspace → Mobile on your computer to show the QR code.</Empty>
-            )}
-            {[true, false].map((online) => {
-               const group = hosts.filter((h) => (status[h.id] === 'online') === online);
-               if (!group.length) return null;
-               return (
-                  <View key={String(online)} style={{ gap: 8 }}>
-                     <Section>
-                        {online ? 'Online' : 'Offline'} · {group.length}
-                     </Section>
-                     <Group>
-                        {group.map((host, i) => {
-                           const view = homes[host.id];
-                           return (
-                              <Pressable
-                                 android_ripple={{ color: colors.border }}
-                                 key={host.id}
-                                 accessibilityRole="button"
-                                 onPress={() => navigate({ name: 'host', hostId: host.id, tab: 'worktrees' })}
-                                 style={{
-                                    flexDirection: 'row',
-                                    alignItems: 'center',
-                                    gap: 12,
-                                    padding: 16,
-                                    borderTopWidth: i ? 1 : 0,
-                                    borderColor: colors.border,
-                                 }}
-                              >
-                                 <Icon name="Monitor" color={colors.muted} />
-                                 <View style={{ flex: 1, gap: 4 }}>
-                                    <Text style={{ fontSize: 15, fontWeight: '600', color: colors.text }}>{hostName(host)}</Text>
-                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                                       <Dot color={statusColor(status[host.id])} />
-                                       <Text style={{ flex: 1, color: colors.muted, fontSize: 13 }}>
-                                          {online && view ? (
-                                             <>
-                                                {view.sessions} {view.sessions === 1 ? 'session' : 'sessions'} ·{' '}
-                                                <Text style={{ color: view.needs.length ? colors.attention : colors.muted }}>
-                                                   {view.needs.length ? view.needs.length + ' pending' : 'No requests'}
-                                                </Text>
-                                             </>
-                                          ) : (
-                                             statusLine(status[host.id])
-                                          )}
-                                          {!online && host.lastSeen ? ' · Last seen ' + ago(host.lastSeen) : ''}
-                                       </Text>
-                                    </View>
-                                 </View>
-                                 <Icon name="ChevronRight" color={colors.muted} />
-                              </Pressable>
-                           );
-                        })}
-                     </Group>
+   const activity = useStore((state) => state.activity);
+   const [filter, setFilter] = useState<'all' | 'needs' | 'done' | 'failed'>('all');
+   const online = hosts.filter((host) => status[host.id] === 'online');
+   const reload = () => {
+      for (const { id } of online) {
+         refresh(id, 0);
+         if (tab === 'activity') void loadActivity(id).catch(() => {});
+      }
+   };
+   useEffect(reload, [online.map(({ id }) => id).join(' '), tab]);
+   // Every computer online, with its home once it came; the computer's name shows only when there are two.
+   // VI: Mọi máy đang online, kèm trang chính khi đã về; tên máy chỉ hiện khi có từ hai máy.
+   const views = online.flatMap((host) => {
+      const view = homes[host.id];
+      return view ? [{ host, view }] : [];
+   });
+   const bots = views.flatMap(({ host, view }) => view.bots.map((bot) => ({ host, bot })));
+   const botCount = bots.reduce((sum, { bot }) => sum + botRequests(bot), 0);
+   const needCount = views.reduce((sum, { view }) => sum + view.needs.length, 0);
+
+   type Row = { key: string } & (
+      | { kind: 'section'; title: string }
+      | { kind: 'request'; hostId: string; need: NeedItem }
+      | { kind: 'result'; hostId: string; result: ResultItem }
+      | { kind: 'bots'; bots: typeof bots }
+   );
+   const rows: Row[] = [];
+   const heading = (title: string) => rows.push({ kind: 'section', key: 'title:' + title, title });
+   if (tab === 'bots') {
+      for (const group of ['waiting', 'working', 'idle'] as const) {
+         const these = bots.filter(({ bot }) => {
+            const mood = botMood(bot);
+            return group === (mood === 'thinking' ? 'working' : mood === 'done' || mood === 'failed' ? 'idle' : mood);
+         });
+         if (!these.length) continue;
+         heading({ waiting: 'Needs you', working: 'Working', idle: 'Idle' }[group] + ' · ' + these.length);
+         rows.push({ kind: 'bots', key: 'bots:' + group, bots: these });
+      }
+   } else if (tab === 'activity') {
+      const lists = online.flatMap((host) => {
+         const list = activity[host.id];
+         return list ? [{ hostId: host.id, list }] : [];
+      });
+      if (filter === 'all' || filter === 'needs') {
+         const todo = lists
+            .flatMap(({ hostId, list }) => list.todo.map((need) => ({ hostId, need })))
+            .sort((a, b) => b.need.at - a.need.at);
+         if (todo.length) heading('To do · ' + todo.length);
+         for (const { hostId, need } of todo) rows.push({ kind: 'request', key: `need:${hostId}:${needKey(need)}`, hostId, need });
+      }
+      if (filter !== 'needs') {
+         const earlier = lists
+            .flatMap(({ hostId, list }) => list.earlier.map((result) => ({ hostId, result })))
+            .filter(({ result }) => filter === 'all' || (filter === 'failed') === result.failed)
+            .sort((a, b) => b.result.at - a.result.at);
+         if (earlier.length) heading('Earlier');
+         earlier.forEach(({ hostId, result }, index) =>
+            rows.push({ kind: 'result', key: `result:${hostId}:${result.chatId}:${result.at}:${index}`, hostId, result })
+         );
+      }
+   }
+   const renderRow = ({ item }: { item: Row }) => {
+      switch (item.kind) {
+         case 'section':
+            return <Section>{item.title}</Section>;
+         case 'request':
+            return <NeedCard hostId={item.hostId} need={item.need} />;
+         case 'bots':
+            return (
+               <Group>
+                  {item.bots.map(({ host, bot }, index) => (
+                     <BotRow key={host.id + ':' + bot.id} hostId={host.id} bot={bot} first={!index} />
+                  ))}
+               </Group>
+            );
+         case 'result': {
+            const { hostId, result } = item;
+            return (
+               <Card onPress={() => openPlace(hostId, result.worktreeId, result.chatId)}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                     <AgentIcon agent={result.agent} />
+                     <View style={{ flex: 1, gap: 4 }}>
+                        <Text style={{ fontWeight: '600', color: colors.text }}>{result.worktree}</Text>
+                        {!!result.text && (
+                           <Text numberOfLines={3} style={{ color: colors.text }}>
+                              {result.text}
+                           </Text>
+                        )}
+                        <Text style={{ color: result.failed ? colors.error : colors.muted, fontSize: 12 }}>
+                           {AGENT_NAMES[result.agent] ?? result.agent} · {result.failed ? 'Failed' : 'Done'} · {ago(result.at)}
+                        </Text>
+                     </View>
+                     <Icon name="ChevronRight" color={colors.muted} />
                   </View>
+               </Card>
+            );
+         }
+      }
+   };
+
+   const feed = (
+      <ScrollView
+         contentContainerStyle={{ padding: 16, paddingTop: 4, gap: 10 }}
+         refreshControl={<RefreshControl refreshing={false} onRefresh={reload} />}
+      >
+         {!!bots.length && (
+            <>
+               <Section>Bots · {bots.length}</Section>
+               <Group>
+                  {bots.map(({ host, bot }, index) => (
+                     <BotCard
+                        key={host.id + ':' + bot.id}
+                        hostId={host.id}
+                        bot={bot}
+                        place={online.length > 1 ? hostName(host) : undefined}
+                        first={!index}
+                     />
+                  ))}
+               </Group>
+               <View style={{ height: 8 }} />
+            </>
+         )}
+         <Section>Computers</Section>
+         <Group>
+            {hosts.map((host, index) => {
+               const view = homes[host.id];
+               const on = status[host.id] === 'online';
+               return (
+                  <Pressable
+                     android_ripple={{ color: colors.border }}
+                     key={host.id}
+                     accessibilityRole="button"
+                     onPress={() => navigate({ name: 'host', hostId: host.id })}
+                     style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 14,
+                        padding: 16,
+                        borderTopWidth: index ? 1 : 0,
+                        borderColor: colors.border,
+                     }}
+                  >
+                     <Dot color={statusColor(status[host.id])} size={10} />
+                     <View style={{ flex: 1, gap: 2 }}>
+                        <Text numberOfLines={1} style={{ fontSize: 16, fontWeight: '600', color: colors.text }}>
+                           {hostName(host)}
+                        </Text>
+                        <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 13.5 }}>
+                           {on && view ? (
+                              <>
+                                 {plural(view.worktrees.length, 'workspace')} · {view.worktrees.filter(isActive).length} active
+                                 {!!view.needs.length && <Text style={{ color: colors.attention }}> · {view.needs.length} pending</Text>}
+                              </>
+                           ) : (
+                              statusLine(status[host.id]) + (!on && host.lastSeen ? ' · Last seen ' + ago(host.lastSeen) : '')
+                           )}
+                        </Text>
+                     </View>
+                     <Icon name="ChevronRight" color={colors.muted} />
+                  </Pressable>
                );
             })}
-            <Button variant="primary" label="＋ Pair computer" onPress={() => navigate({ name: 'pair' })} />
-            <Text style={{ color: colors.muted, fontSize: 12 }}>End-to-end encrypted. Only paired devices can connect.</Text>
-         </ScrollView>
+            <Pressable
+               android_ripple={{ color: colors.border }}
+               accessibilityRole="button"
+               onPress={() => navigate({ name: 'pair' })}
+               style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 14,
+                  padding: 16,
+                  borderTopWidth: hosts.length ? 1 : 0,
+                  borderColor: colors.border,
+               }}
+            >
+               <Icon name="Plus" color={colors.text} />
+               <Text style={{ fontSize: 16, fontWeight: '500', color: colors.text }}>Pair a computer</Text>
+            </Pressable>
+         </Group>
+         {!hosts.length && (
+            <Text style={{ color: colors.muted, fontSize: 13 }}>Open Flowie → AI Workspace → Mobile on your computer to show the QR code.</Text>
+         )}
+         <Text style={{ color: colors.muted, fontSize: 12 }}>End-to-end encrypted. Only paired devices can connect.</Text>
+      </ScrollView>
+   );
+   return (
+      <Screen
+         large
+         title={{ feed: 'Feed', bots: 'Bots', activity: 'Activity' }[tab]}
+         right={<IconButton name="Settings2" label="Settings" onPress={() => navigate({ name: 'settings' })} />}
+         footer={<RootTabs tab={tab} bots={botCount} needs={needCount} />}
+      >
+         {tab === 'feed' ? (
+            feed
+         ) : (
+            <FlatList
+               key={tab}
+               data={rows}
+               renderItem={renderRow}
+               contentContainerStyle={{ padding: 16, paddingTop: 4, gap: 12 }}
+               refreshControl={<RefreshControl refreshing={false} onRefresh={reload} />}
+               ListHeaderComponent={
+                  tab === 'activity' ? (
+                     <Segments>
+                        {(
+                           [
+                              ['all', 'All'],
+                              ['needs', 'Needs you'],
+                              ['done', 'Done'],
+                              ['failed', 'Failed'],
+                           ] as const
+                        ).map(([value, label]) => (
+                           <Chip key={value} selected={filter === value} onPress={() => setFilter(value)}>
+                              {label}
+                           </Chip>
+                        ))}
+                     </Segments>
+                  ) : undefined
+               }
+               ListEmptyComponent={
+                  !online.length ? (
+                     <Empty title="No computer online">Open Flowie on your computer, or pair one from the Feed.</Empty>
+                  ) : tab === 'bots' && views.length ? (
+                     <Empty title="No bots yet">Create a bot in AI Workspace on your computer.</Empty>
+                  ) : tab === 'bots' ? (
+                     <Empty title="Loading…" />
+                  ) : (
+                     <Empty title="No matching activity" />
+                  )
+               }
+            />
+         )}
       </Screen>
    );
 }
@@ -167,7 +414,7 @@ export function Pair() {
       setProblem('');
       void pair(value)
          .then(({ hostId, problem: why }) => {
-            if (hostId) replace({ name: 'host', hostId, tab: 'worktrees' });
+            if (hostId) replace({ name: 'host', hostId });
             else setProblem(why ?? '');
          })
          .finally(() => {
@@ -280,60 +527,8 @@ function Connection({ hostId }: { hostId: string }) {
    );
 }
 
-// ---- A computer's home. VI: Trang chính của một máy.
-
-function Tabs({ hostId, tab }: { hostId: string; tab: string }) {
-   const { colors } = useColors();
-   const items: [Extract<Route, { name: 'host' }>['tab'] | 'settings', IconName, string][] = [
-      ['worktrees', 'Folder', 'Worktrees'],
-      ['activity', 'Bell', 'Activity'],
-      ['bots', 'Bot', 'Bots'],
-      ['settings', 'Settings2', 'Settings'],
-   ];
-   return (
-      <View
-         style={{
-            flexDirection: 'row',
-            gap: 4,
-            padding: 8,
-            borderTopWidth: 1,
-            borderColor: colors.border,
-            backgroundColor: colors.card,
-         }}
-      >
-         {items.map(([key, icon, label]) => {
-            const active = key === tab;
-            return (
-               <Pressable
-                  android_ripple={{ color: colors.border }}
-                  key={key}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: active }}
-                  onPress={() => {
-                     if (active) return;
-                     if (tab === 'settings') back();
-                     if (key === 'settings') navigate({ name: 'settings' });
-                     else replace({ name: 'host', hostId, tab: key });
-                  }}
-                  style={{
-                     flex: 1,
-                     alignItems: 'center',
-                     paddingVertical: 8,
-                     gap: 4,
-                     backgroundColor: active ? colors.subtle : colors.card,
-                     borderRadius: 10,
-                  }}
-               >
-                  <Icon name={icon} color={active ? colors.text : colors.muted} />
-                  <Text style={{ fontSize: 11, fontWeight: active ? '700' : '500', color: active ? colors.text : colors.muted }}>
-                     {label}
-                  </Text>
-               </Pressable>
-            );
-         })}
-      </View>
-   );
-}
+// ---- A computer, as Orca's: what needs you, its bots and its projects with their worktrees, and a search.
+// VI: ---- Một máy, như của Orca: việc cần bạn, các bot và các project kèm worktree của nó, và ô tìm kiếm.
 
 // One thing that needs the person, answered where it is. VI: Một việc cần người dùng, trả lời ngay tại chỗ.
 function NeedCard({ hostId, need, inside = false }: { hostId: string; need: NeedItem; inside?: boolean }) {
@@ -466,219 +661,304 @@ function NeedCard({ hostId, need, inside = false }: { hostId: string; need: Need
    );
 }
 
-function WorktreeCard({ hostId, worktree }: { hostId: string; worktree: OverviewWorktree }) {
+// A bot on its computer: what waits for you, its suggestions and chats; the chevron shows the Home Chat and the
+// chats under it, a tap anywhere else opens the bot.
+// VI: Một bot trên máy của nó: việc chờ bạn, gợi ý và số chat; mũi tên hiện Home Chat và các chat bên dưới, bấm chỗ
+// VI: khác thì mở bot.
+function HostBot({ hostId, bot }: { hostId: string; bot: BotSummary }) {
    const { colors } = useColors();
-   const tabs = worktree.tabs.map(withAgentState);
-   const open = (tab: OverviewTab) =>
-      tab.kind === 'terminal' && tab.ptyId
-         ? navigate({ name: 'terminal', hostId, ptyId: tab.ptyId, title: worktree.name })
-         : navigate({ name: 'session', hostId, worktreeId: worktree.id, tabId: tab.chatId });
+   const [open, setOpen] = useState(false);
+   const mood = botMood(bot);
+   const requests = botRequests(bot);
+   const chats = 1 + (bot.sessions ?? []).length;
    return (
-      <Group>
+      <View>
          <Pressable
             android_ripple={{ color: colors.border }}
             accessibilityRole="button"
-            onPress={() => (tabs.length === 1 ? open(tabs[0]) : navigate({ name: 'session', hostId, worktreeId: worktree.id }))}
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, minHeight: 48 }}
+            onPress={() => navigate({ name: 'bot', hostId, botId: bot.id })}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 }}
          >
-            <Icon name="GitBranch" color={colors.muted} size={16} />
-            <Text style={{ flex: 1, fontFamily: MONO, fontSize: 13, color: colors.text }}>{worktree.name}</Text>
-         </Pressable>
-         {tabs.map((tab) => (
+            <BotPicture bot={bot} size={44} />
+            <View style={{ flex: 1, gap: 2 }}>
+               <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '600', fontSize: 16 }}>
+                  {bot.name}
+               </Text>
+               <Text numberOfLines={1} style={{ color: requests ? colors.attention : colors.muted, fontSize: 13.5 }}>
+                  {requests ? `${requests} needs you` : `${MOODS[mood][0]} · ${ago(bot.lastActivityAt)}`}
+               </Text>
+            </View>
+            {!!bot.suggestions.length && (
+               <View
+                  accessible
+                  accessibilityLabel={plural(bot.suggestions.length, 'suggestion')}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}
+               >
+                  <Icon name="Lightbulb" size={16} color={colors.muted} />
+                  <Text style={{ color: colors.muted, fontSize: 13.5 }}>{bot.suggestions.length}</Text>
+               </View>
+            )}
             <Pressable
-               android_ripple={{ color: colors.border }}
-               key={tab.id}
                accessibilityRole="button"
-               onPress={() => open(tab)}
-               style={{
+               accessibilityLabel={`${plural(chats, 'chat')}, ${open ? 'hide' : 'show'}`}
+               accessibilityState={{ expanded: open }}
+               onPress={() => setOpen(!open)}
+               style={({ pressed }) => ({
                   flexDirection: 'row',
                   alignItems: 'center',
-                  gap: 12,
-                  padding: 12,
-                  borderTopWidth: 1,
-                  borderColor: colors.border,
-               }}
+                  gap: 4,
+                  minHeight: 44,
+                  minWidth: 44,
+                  justifyContent: 'flex-end',
+                  opacity: pressed ? 0.6 : 1,
+               })}
             >
-               <AgentIcon agent={tab.kind === 'chat' ? tab.agent : undefined} />
-               <View style={{ flex: 1, gap: 4 }}>
-                  <Text style={{ color: colors.text, fontWeight: '600' }}>
-                     {tab.kind === 'chat' ? (AGENT_NAMES[tab.agent ?? ''] ?? 'Chat') : 'Terminal'} · {tab.label}
-                  </Text>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                     <Dot color={stateColor(tab.status)} />
-                     <Text style={{ color: tab.status === 'waiting' ? colors.attention : colors.muted, fontSize: 12 }}>
-                        {tab.status === 'waiting' ? 'Waiting for approval' : tab.status.charAt(0).toUpperCase() + tab.status.slice(1)}
-                     </Text>
-                  </View>
-               </View>
-               <Icon name="ChevronRight" color={colors.muted} />
+               <Text style={{ color: colors.muted, fontSize: 13.5 }}>{chats}</Text>
+               <Icon name={open ? 'ChevronDown' : 'ChevronRight'} color={colors.muted} />
             </Pressable>
-         ))}
-      </Group>
+         </Pressable>
+         {open && (
+            <>
+               <Pressable
+                  android_ripple={{ color: colors.border }}
+                  accessibilityRole="button"
+                  onPress={() => navigate({ name: 'bot', hostId, botId: bot.id })}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingLeft: 12 }}
+               >
+                  <Icon name="House" color={colors.muted} />
+                  <Text style={{ flex: 1, color: colors.text, fontSize: 15, fontWeight: '500' }}>Home Chat</Text>
+                  <Text style={{ color: colors.muted, fontSize: 12 }}>{ago(bot.lastActivityAt)}</Text>
+               </Pressable>
+               <BotSessions hostId={hostId} bot={bot} />
+            </>
+         )}
+      </View>
    );
 }
 
-export function Host({ hostId, tab }: { hostId: string; tab: Extract<Route, { name: 'host' }>['tab'] }) {
+// A project folder with how many worktrees it has; open, each worktree with the dot of its most urgent tab.
+// VI: Một thư mục project kèm số worktree; khi mở, mỗi worktree có chấm màu của tab cấp bách nhất.
+function Project({
+   hostId,
+   repo,
+   trees,
+   open,
+   toggle,
+}: {
+   hostId: string;
+   repo: string;
+   trees: OverviewWorktree[];
+   open: boolean;
+   toggle: () => void;
+}) {
+   const { colors } = useColors();
+   const show = (tree: OverviewWorktree) => {
+      const [only, ...more] = tree.tabs;
+      if (only && !more.length && only.kind === 'terminal' && only.ptyId) {
+         return navigate({ name: 'terminal', hostId, ptyId: only.ptyId, title: tree.name });
+      }
+      navigate({ name: 'session', hostId, worktreeId: tree.id, tabId: more.length ? undefined : only?.chatId });
+   };
+   return (
+      <View>
+         <Pressable
+            android_ripple={{ color: colors.border }}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: open }}
+            onPress={toggle}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52 }}
+         >
+            <Icon name="Folder" color={colors.muted} />
+            <Text numberOfLines={1} style={{ flexShrink: 1, color: colors.text, fontSize: 16, fontWeight: '600' }}>
+               {repo}
+            </Text>
+            <Text style={{ flex: 1, color: colors.muted, fontSize: 15 }}>{trees.length}</Text>
+            <Icon name={open ? 'ChevronDown' : 'ChevronRight'} color={colors.muted} />
+         </Pressable>
+         {open &&
+            trees.map((tree) => {
+               const state = treeState(tree);
+               const note = state === 'waiting' ? 'Needs you' : state === 'failed' ? 'Failed' : '';
+               return (
+                  <Pressable
+                     key={tree.id}
+                     android_ripple={{ color: colors.border }}
+                     accessibilityRole="button"
+                     accessibilityLabel={`${tree.name}, ${note || state}`}
+                     onPress={() => show(tree)}
+                     style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingLeft: 8 }}
+                  >
+                     <Dot color={stateColor(state)} size={10} />
+                     <Text numberOfLines={1} style={{ flexShrink: 1, color: colors.text, fontSize: 15, fontWeight: '600' }}>
+                        {tree.name}
+                     </Text>
+                     <Text style={{ flex: 1, color: state === 'waiting' ? colors.attention : colors.error, fontSize: 12.5 }}>{note}</Text>
+                  </Pressable>
+               );
+            })}
+      </View>
+   );
+}
+
+export function Host({ hostId }: { hostId: string }) {
    const { colors } = useColors();
    const host = useStore((state) => state.hosts.find(({ id }) => id === hostId));
    const status = useStore((state) => state.status[hostId]);
    const view = useStore((state) => state.homes[hostId]);
-   const activity = useStore((state) => state.activity[hostId]);
-   const [filter, setFilter] = useState<'all' | 'needs' | 'done' | 'failed'>('all');
+   const [query, setQuery] = useState('');
+   const [botsOpen, setBotsOpen] = useState(true);
+   const [opened, setOpened] = useState<string[]>([]);
    useEffect(() => {
-      if (status === 'online') {
-         refresh(hostId, 0);
-         if (tab === 'activity') void loadActivity(hostId).catch(() => {});
-      }
-   }, [status, tab]);
+      if (status === 'online') refresh(hostId, 0);
+   }, [status]);
    if (!host) return null;
+   // The search keeps bots, projects and worktrees whose name has the words; a matching project keeps all its
+   // worktrees, and while searching every project is open.
+   // VI: Ô tìm giữ bot, project và worktree có tên chứa chữ đã gõ; project khớp thì giữ mọi worktree của nó, và khi
+   // VI: đang tìm thì mọi project đều mở.
+   const words = query.trim().toLowerCase();
+   const has = (name: string) => name.toLowerCase().includes(words);
+   const bots = (view?.bots ?? []).filter((bot) => has(bot.name));
    const byRepo = new Map<string, OverviewWorktree[]>();
-   for (const worktree of view?.worktrees ?? []) byRepo.set(worktree.repo, [...(byRepo.get(worktree.repo) ?? []), worktree]);
-   const reload = () => {
-      refresh(hostId, 0);
-      if (tab === 'activity') void loadActivity(hostId).catch(() => {});
-   };
-   type Row = { key: string } & (
-      | { kind: 'section'; title: string }
-      | { kind: 'request'; need: NeedItem }
-      | { kind: 'tree'; tree: OverviewWorktree }
-      | { kind: 'result'; result: ResultItem }
-      | { kind: 'bots'; bots: BotSummary[] }
-   );
-   const rows: Row[] = [];
-   const heading = (title: string) => rows.push({ kind: 'section', key: 'title:' + title, title });
-   const requests = (list: NeedItem[], title: string) => {
-      if (list.length) heading(title + ' · ' + list.length);
-      for (const need of list) rows.push({ kind: 'request', key: 'need:' + needKey(need), need });
-   };
-   if (tab === 'worktrees' && view) {
-      requests(view.needs, 'Needs you');
-      for (const [repo, trees] of byRepo) {
-         heading(repo);
-         for (const tree of trees) rows.push({ kind: 'tree', key: 'tree:' + tree.id, tree });
-      }
-   } else if (tab === 'activity' && activity) {
-      if (filter === 'all' || filter === 'needs') requests(activity.todo, 'To do');
-      if (filter !== 'needs') {
-         const earlier = activity.earlier.filter((r) => filter === 'all' || (filter === 'failed') === r.failed);
-         if (earlier.length) heading('Earlier');
-         earlier.forEach((result, index) =>
-            rows.push({ kind: 'result', key: 'result:' + result.chatId + ':' + result.at + ':' + index, result })
-         );
-      }
-   } else if (tab === 'bots' && view) {
-      for (const group of ['waiting', 'working', 'idle'] as const) {
-         const bots = view.bots.filter((bot) => {
-            const mood = botMood(bot);
-            return group === (mood === 'thinking' ? 'working' : mood === 'done' || mood === 'failed' ? 'idle' : mood);
-         });
-         if (!bots.length) continue;
-         heading({ waiting: 'Needs you', working: 'Working', idle: 'Idle' }[group] + ' · ' + bots.length);
-         rows.push({ kind: 'bots', key: 'bots:' + group, bots });
-      }
+   for (const tree of view?.worktrees ?? []) {
+      if (has(tree.repo) || has(tree.name)) byRepo.set(tree.repo, [...(byRepo.get(tree.repo) ?? []), tree]);
    }
-   const renderRow = ({ item }: { item: Row }) => {
-      switch (item.kind) {
-         case 'section':
-            return <Section>{item.title}</Section>;
-         case 'request':
-            return <NeedCard hostId={hostId} need={item.need} />;
-         case 'tree':
-            return <WorktreeCard hostId={hostId} worktree={item.tree} />;
-         case 'bots':
-            return (
-               <Group>
-                  {item.bots.map((bot, index) => (
-                     <BotRow key={bot.id} hostId={hostId} bot={bot} first={!index} />
-                  ))}
-               </Group>
-            );
-         case 'result': {
-            const { result } = item;
-            return (
-               <Card onPress={() => openPlace(hostId, result.worktreeId, result.chatId)}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                     <AgentIcon agent={result.agent} />
-                     <View style={{ flex: 1, gap: 4 }}>
-                        <Text style={{ fontWeight: '600', color: colors.text }}>{result.worktree}</Text>
-                        {!!result.text && (
-                           <Text numberOfLines={3} style={{ color: colors.text }}>
-                              {result.text}
-                           </Text>
-                        )}
-                        <Text style={{ color: result.failed ? colors.error : colors.muted, fontSize: 12 }}>
-                           {AGENT_NAMES[result.agent] ?? result.agent} · {result.failed ? 'Failed' : 'Done'} · {ago(result.at)}
-                        </Text>
-                     </View>
-                     <Icon name="ChevronRight" color={colors.muted} />
-                  </View>
-               </Card>
-            );
-         }
-      }
-   };
+   // A bot's questions are on its row and its Home sheet; permission cards and terminal agents are answered here.
+   // VI: Câu hỏi của bot nằm ở dòng bot và bảng Home của nó; thẻ xin quyền và agent terminal được trả lời tại đây.
+   const needs = words ? [] : (view?.needs ?? []).filter((need) => need.kind !== 'bot');
    return (
       <Screen
-         onBack={() => replace({ name: 'hosts' })}
-         title={tab === 'worktrees' ? hostName(host) : tab === 'activity' ? 'Activity' : 'Bots'}
+         onBack={back}
+         large
+         title={hostName(host)}
          subtitle={
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-               <Dot color={statusColor(status)} size={7} />
-               <Text style={{ color: colors.muted, fontSize: 12 }}>
-                  {tab !== 'worktrees' ? hostName(host) + ' · ' : ''}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+               <Dot color={statusColor(status)} size={9} />
+               <Text style={{ color: colors.muted, fontSize: 14 }}>
                   {statusLine(status)}
+                  {view && status === 'online' ? ' · ' + plural(view.sessions, 'session') : ''}
                </Text>
             </View>
          }
-         footer={<Tabs hostId={hostId} tab={tab} />}
+         footer={
+            <View style={{ padding: 12 }}>
+               <View
+                  style={{
+                     flexDirection: 'row',
+                     alignItems: 'center',
+                     gap: 8,
+                     minHeight: 48,
+                     paddingLeft: 16,
+                     borderRadius: 24,
+                     borderWidth: 1,
+                     borderColor: colors.border,
+                     backgroundColor: colors.subtle,
+                  }}
+               >
+                  <Icon name="Search" size={18} color={colors.muted} />
+                  <TextInput
+                     accessibilityLabel="Search bots, projects and worktrees"
+                     value={query}
+                     onChangeText={setQuery}
+                     placeholder="Search"
+                     placeholderTextColor={colors.muted}
+                     autoCorrect={false}
+                     style={{ flex: 1, fontSize: 16, color: colors.text, paddingVertical: 8 }}
+                  />
+                  {!!query && <IconButton name="X" label="Clear search" onPress={() => setQuery('')} />}
+               </View>
+            </View>
+         }
       >
          <Connection hostId={hostId} />
-         <FlatList
-            key={tab}
-            data={rows}
-            renderItem={renderRow}
-            contentContainerStyle={{ padding: 16, gap: 12 }}
-            refreshControl={<RefreshControl refreshing={false} onRefresh={reload} />}
-            ListHeaderComponent={
-               tab === 'activity' ? (
-                  <Segments>
-                     {(
-                        [
-                           ['all', 'All'],
-                           ['needs', 'Needs you'],
-                           ['done', 'Done'],
-                           ['failed', 'Failed'],
-                        ] as const
-                     ).map(([value, label]) => (
-                        <Chip key={value} selected={filter === value} onPress={() => setFilter(value)}>
-                           {label}
-                        </Chip>
-                     ))}
-                  </Segments>
-               ) : undefined
-            }
-            ListEmptyComponent={
-               status !== 'online' ? undefined : !(tab === 'activity' ? activity : view) ? (
+         <ScrollView
+            contentContainerStyle={{ padding: 16, paddingTop: 8, gap: 12 }}
+            keyboardShouldPersistTaps="handled"
+            refreshControl={<RefreshControl refreshing={false} onRefresh={() => refresh(hostId, 0)} />}
+         >
+            {!!needs.length && <Section>Needs you · {needs.length}</Section>}
+            {needs.map((need) => (
+               <NeedCard key={needKey(need)} hostId={hostId} need={need} />
+            ))}
+            {!!bots.length && (
+               <View>
+                  <Pressable
+                     accessibilityRole="button"
+                     accessibilityState={{ expanded: botsOpen }}
+                     onPress={() => setBotsOpen(!botsOpen)}
+                     style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44 }}
+                  >
+                     <View style={{ flex: 1 }}>
+                        <Section>Bots · {bots.length}</Section>
+                     </View>
+                     <Icon name={botsOpen ? 'ChevronDown' : 'ChevronRight'} color={colors.muted} />
+                  </Pressable>
+                  {botsOpen && bots.map((bot) => <HostBot key={bot.id} hostId={hostId} bot={bot} />)}
+               </View>
+            )}
+            {!!byRepo.size && (
+               <View>
+                  <Section>Projects · {byRepo.size}</Section>
+                  {[...byRepo].map(([repo, trees]) => (
+                     <Project
+                        key={repo}
+                        hostId={hostId}
+                        repo={repo}
+                        trees={trees}
+                        open={!!words || opened.includes(repo)}
+                        toggle={() => setOpened(opened.includes(repo) ? opened.filter((one) => one !== repo) : [...opened, repo])}
+                     />
+                  ))}
+               </View>
+            )}
+            {status === 'online' &&
+               (!view ? (
                   <Empty title="Loading…" />
-               ) : tab === 'worktrees' ? (
-                  <Empty title="No sessions yet">Open a worktree in AI Workspace on your computer.</Empty>
-               ) : tab === 'bots' ? (
-                  <Empty title="No bots yet">Create a bot in AI Workspace on your computer.</Empty>
-               ) : (
-                  <Empty title="No matching activity" />
-               )
-            }
-         />
+               ) : words && !bots.length && !byRepo.size ? (
+                  <Empty title="Nothing matches" />
+               ) : !needs.length && !bots.length && !byRepo.size ? (
+                  <Empty title="No sessions yet">Open a worktree or create a bot in AI Workspace on your computer.</Empty>
+               ) : null)}
+         </ScrollView>
       </Screen>
+   );
+}
+
+// The chats a bot started and the workers they started, as Desktop's sidebar lists them; each opens its chat.
+// VI: Các chat của bot và worker chúng mở, như sidebar Desktop liệt kê; bấm mở đúng chat đó.
+function BotSessions({ hostId, bot }: { hostId: string; bot: BotSummary }) {
+   const { colors } = useColors();
+   return (
+      <>
+         {(bot.sessions ?? []).map((session) => {
+            const state = session.state in MOODS ? (session.state as Mood) : 'idle';
+            return (
+               <Pressable
+                  key={session.chatId}
+                  android_ripple={{ color: colors.border }}
+                  accessibilityRole="button"
+                  onPress={() => navigate({ name: 'session', hostId, worktreeId: session.worktreeId, tabId: session.chatId })}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingRight: 12, paddingLeft: session.worker ? 80 : 64 }}
+               >
+                  <Dot color={MOODS[state][1]} />
+                  <AgentIcon agent={session.agent} />
+                  <Text numberOfLines={1} style={{ flex: 1, color: colors.text, fontSize: 13 }}>
+                     {session.title || 'Chat'}
+                  </Text>
+                  <Text style={{ color: state === 'waiting' ? colors.attention : colors.muted, fontSize: 12 }}>
+                     {MOODS[state][0]} · {ago(session.at)}
+                  </Text>
+               </Pressable>
+            );
+         })}
+      </>
    );
 }
 
 function BotRow({ hostId, bot, first }: { hostId: string; bot: BotSummary; first: boolean }) {
    const { colors } = useColors();
    const mood = botMood(bot);
-   // What waits for the person: questions on its list and permission cards in its chats.
-   // VI: Những gì chờ người dùng: câu hỏi trong danh sách của bot và thẻ xin quyền trong các chat của nó.
-   const requests = bot.needsYou + (bot.waiting ?? 0);
+   const requests = botRequests(bot);
    return (
       <>
          <Pressable
@@ -712,29 +992,7 @@ function BotRow({ hostId, bot, first }: { hostId: string; bot: BotSummary; first
             </View>
             <Icon name="ChevronRight" color={colors.muted} />
          </Pressable>
-         {/* The bot's chats and the workers they started, as Desktop's sidebar lists them; each opens its chat.
-             VI: Các chat của bot và worker chúng mở, như sidebar Desktop liệt kê; bấm mở đúng chat đó. */}
-         {(bot.sessions ?? []).map((session) => {
-            const state = session.state in MOODS ? (session.state as Mood) : 'idle';
-            return (
-               <Pressable
-                  key={session.chatId}
-                  android_ripple={{ color: colors.border }}
-                  accessibilityRole="button"
-                  onPress={() => navigate({ name: 'session', hostId, worktreeId: session.worktreeId, tabId: session.chatId })}
-                  style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingRight: 12, paddingLeft: session.worker ? 80 : 64 }}
-               >
-                  <Dot color={MOODS[state][1]} />
-                  <AgentIcon agent={session.agent} />
-                  <Text numberOfLines={1} style={{ flex: 1, color: colors.text, fontSize: 13 }}>
-                     {session.title || 'Chat'}
-                  </Text>
-                  <Text style={{ color: state === 'waiting' ? colors.attention : colors.muted, fontSize: 12 }}>
-                     {MOODS[state][0]} · {ago(session.at)}
-                  </Text>
-               </Pressable>
-            );
-         })}
+         <BotSessions hostId={hostId} bot={bot} />
       </>
    );
 }
@@ -758,7 +1016,7 @@ export function Session({ hostId, worktreeId, tabId, draft }: { hostId: string; 
       if (current) reveal(current.id);
    }, [current?.id]);
    return (
-      <Screen onBack={back} title={worktree?.name ?? 'Chat'} subtitle={worktree?.repo}>
+      <Screen onBack={back} center title={worktree?.name ?? 'Chat'} subtitle={worktree?.repo}>
          <Connection hostId={hostId} />
          <ScrollView
             ref={strip}
@@ -805,7 +1063,7 @@ export function Session({ hostId, worktreeId, tabId, draft }: { hostId: string; 
 export function TerminalScreen({ hostId, ptyId, title }: { hostId: string; ptyId: string; title: string }) {
    const host = useStore((state) => state.hosts.find(({ id }) => id === hostId));
    return (
-      <Screen onBack={back} title="Terminal" subtitle={`${title} · ${hostName(host)}`}>
+      <Screen onBack={back} center title="Terminal" subtitle={`${title} · ${hostName(host)}`}>
          <Connection hostId={hostId} />
          <Terminal hostId={hostId} ptyId={ptyId} />
       </Screen>
@@ -834,17 +1092,22 @@ export function Bot({ hostId, botId, draft }: { hostId: string; botId: string; d
       );
    }
    const mine = (needs ?? []).filter((need) => need.kind === 'bot' && need.botId === botId);
+   // As Orca's chat header: "Home" in the middle with the bot and its state under it, the list of what needs
+   // you on the right with its count.
+   // VI: Như header chat của Orca: "Home" ở giữa, tên bot và trạng thái bên dưới, danh sách việc cần bạn bên phải
+   // VI: kèm số đếm.
    return (
       <Screen
          onBack={back}
-         title={bot.name}
-         subtitle="Home Chat"
-         leading={<BotPicture bot={bot} />}
+         center
+         title="Home"
+         subtitle={`${bot.name} · ${MOODS[botMood(bot)][0]}`}
          right={
             <IconButton
                name="ListChecks"
                label={mine.length ? `Needs you · ${mine.length}, suggestions` : 'Needs you and suggestions'}
-               primary={!!mine.length}
+               round
+               count={mine.length}
                onPress={() => setHome(true)}
             />
          }
@@ -900,7 +1163,6 @@ export function Settings() {
          onBack={back}
          title="Settings"
          subtitle="Flowie AI"
-         footer={previous?.name === 'host' ? <Tabs tab="settings" hostId={previous.hostId} /> : undefined}
       >
          <ScrollView contentContainerStyle={{ padding: 16, gap: 18 }} keyboardShouldPersistTaps="handled">
             <View style={{ gap: 8 }}>
