@@ -16,7 +16,7 @@ import { createRequire } from 'node:module';
 import { tmpdir, uptime } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, test } from 'node:test';
-import { descendants, killable, killTree, matchesProfile, stopDaemon } from './stop-daemon.mjs';
+import { descendants, killable, killTree, matchesProfile, stopDaemon, withoutModulePath } from './stop-daemon.mjs';
 import { until } from './wait.mjs';
 
 const require = createRequire(import.meta.url);
@@ -41,7 +41,7 @@ if (WINDOWS) {
       "$acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', 3, 0, 'Allow'))",
       '}',
       'Set-Acl -LiteralPath $path -AclObject $acl',
-   ].join('\n')], { timeout: 10_000 });
+   ].join('\n')], { timeout: 10_000, env: withoutModulePath });
 }
 const running = [];
 after(() => {

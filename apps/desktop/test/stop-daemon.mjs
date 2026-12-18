@@ -18,6 +18,10 @@ export function stopDaemon(profile) {
 
 const WINDOWS = process.platform === 'win32';
 const LINUX = process.platform === 'linux';
+// The environment for powershell.exe without PSModulePath: one inherited from PowerShell 7 (a CI runner) makes Windows
+// PowerShell 5.1 load the wrong modules. VI: Môi trường cho powershell.exe không có PSModulePath: biến kế thừa từ
+// VI: PowerShell 7 (runner CI) khiến Windows PowerShell 5.1 nạp sai module.
+export const withoutModulePath = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^psmodulepath$/i.test(key)));
 export const killable = (pid) => Number.isInteger(pid) && pid > 1 && pid <= 0x7fffffff && pid !== process.pid;
 
 // Only a direct child of the test or the daemon with both switches for this test's profile may root the tree.
@@ -56,7 +60,7 @@ export function killTree(pid, profile) {
             '} finally { $p.Dispose() }',
          ].join('\n');
          execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
-            stdio: 'ignore', windowsHide: true, timeout: 15_000,
+            stdio: 'ignore', windowsHide: true, timeout: 15_000, env: withoutModulePath,
          });
       } catch {
          // Already ended. VI: Đã thoát.

@@ -102,8 +102,12 @@ function trackStop(child: ChildProcess, stopped: Promise<boolean>) {
    void stopped.then(remove, remove);
 }
 
-export function waitForProcessTrees() {
-   return Promise.allSettled(pendingStops);
+// The tree stops still running, for a daemon about to exit, but never longer than `limit`: the daemon has already
+// removed daemon.json, so a stop that never settled would leave it running where nothing can find it.
+// VI: Các việc dừng cây còn đang chạy, cho daemon sắp thoát, nhưng không lâu hơn `limit`: daemon đã xoá daemon.json,
+// VI: nên một việc dừng không bao giờ xong sẽ để daemon chạy ở nơi không ai tìm thấy.
+export function waitForProcessTrees(limit = GRACE + 3_000) {
+   return Promise.race([Promise.allSettled(pendingStops), delay(limit)]);
 }
 
 // Stops a child of this process and every process it started, while it still runs (once it has exited its tree can
@@ -126,7 +130,12 @@ export function stopTree(child: ChildProcess) {
    else trackStop(child, endGroup(child.pid));
 }
 
-const shellOptions = { windowsHide: true, timeout: 10_000, env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' } };
+// PSModulePath is left out: one inherited from PowerShell 7 (a pwsh terminal, a CI runner) makes Windows PowerShell 5.1
+// load the wrong module and fail to find Get-Acl; without it, powershell.exe uses its own default.
+// VI: Bỏ PSModulePath: biến kế thừa từ PowerShell 7 (terminal pwsh, runner CI) khiến Windows PowerShell 5.1 nạp sai module
+// VI: và không tìm thấy Get-Acl; không có nó, powershell.exe dùng giá trị mặc định của chính nó.
+const withoutModulePath = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^psmodulepath$/i.test(key)));
+const shellOptions = { windowsHide: true, timeout: 10_000, env: { ...withoutModulePath, LC_ALL: 'C', TZ: 'UTC' } };
 const psColumns = 'pid=,ppid=,pgid=,lstart=,comm=';
 
 // /proc fields after the closing parenthesis start with state (field 3), so starttime (field 22) is index 19.

@@ -837,15 +837,21 @@ export function runDaemon(home: string) {
       ptys.flush();
       mobile?.close();
       chats.closeAll();
-      try {
-         const file = JSON.parse(readFileSync(daemonFile(home), 'utf8')) as DaemonFile;
-         if (file.pid === process.pid) rmSync(daemonFile(home), { force: true });
-      } catch {
-         // Another daemon may have taken its place. VI: Có thể daemon khác đã thế chỗ.
-      }
-      // Let verified trees finish their stop before killing the process that owns the escalation timer.
-      // VI: Chờ dừng các cây đã xác minh trước khi kết thúc tiến trình giữ bộ hẹn giờ nâng lên SIGKILL.
-      void waitForProcessTrees().then(() => setTimeout(() => app.exit(0), 200));
+      // Let verified trees finish their stop before killing the process that owns the escalation timer. daemon.json
+      // stays until then: an app that still calls in the meantime finds this daemon instead of starting a second one,
+      // which would restore the terminals and never leave.
+      // VI: Chờ dừng các cây đã xác minh trước khi kết thúc tiến trình giữ bộ hẹn giờ nâng lên SIGKILL. daemon.json được
+      // VI: giữ tới lúc đó: app còn gọi trong lúc chờ sẽ gặp daemon này thay vì mở daemon thứ hai, daemon sẽ khôi phục
+      // VI: terminal và không bao giờ rời đi.
+      void waitForProcessTrees().then(() => {
+         try {
+            const file = JSON.parse(readFileSync(daemonFile(home), 'utf8')) as DaemonFile;
+            if (file.pid === process.pid) rmSync(daemonFile(home), { force: true });
+         } catch {
+            // Another daemon may have taken its place. VI: Có thể daemon khác đã thế chỗ.
+         }
+         setTimeout(() => app.exit(0), 200);
+      });
    }
 
    const server = createServer((socket) => {
