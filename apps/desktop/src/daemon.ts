@@ -40,7 +40,7 @@ import { endTreesNow, journalChildren } from './ai/process-tree';
 import { Ptys } from './ai/pty';
 import { claudeTranscript } from './ai/adopt';
 import { resumeCommand, TerminalAgents, withHooks, writeHookFiles } from './ai/terminal-agents';
-import type { AgentId, ChatPermissionMode, Settings, Tab } from './ai/types';
+import type { AgentId, ChatPermissionMode, ChatState, Settings, Tab } from './ai/types';
 import type {
    HomeView,
    NeedItem,
@@ -51,8 +51,12 @@ import type {
 import { chatMood, type BotMood } from './ai-ui/bot-mood';
 import { mobileBots } from './mobile/bot-summary';
 import { PhoneImages, withoutPaths } from './mobile/images';
+import { machineName, WorktreePulls } from './mobile/machine';
 import { MobileServer } from './mobile/server';
+import { Usage } from './ai/usage';
+import { phoneCreateAutomation, phoneFiles, phoneNewChat, phoneRead, phoneSetAutomation } from './mobile/phone';
 import { Bots } from './ai/bots';
+import { ThemeStore, themesRoot } from './ai/themes';
 import { isQuiet } from './ai/bot-types';
 import { BOT_TEMPLATES } from './ai/bot-templates';
 import type { ChatRecord } from './ai/types';
@@ -271,13 +275,20 @@ export function runDaemon(home: string) {
    const chats = new Chats(
       join(home, 'ai-chats'),
       (channel, ...values) => {
+         // Only orchestration's stall clock needs to hear an agent is alive; the screens do not.
+         // VI: Chỉ đồng hồ báo kẹt của điều phối cần biết agent còn sống; các màn hình thì không.
+         if (channel === 'ai:chat:alive') return orchestration.chatActive(String(values[0]));
          event(channel, ...values);
          // A chat that starts or ends a turn changes what is running. VI: Chat bắt đầu hay xong lượt làm đổi việc đang chạy.
          if (channel === 'ai:chat:record' && (values[1] as { kind?: string })?.kind === 'approval') checkNeeds();
-         if (channel === 'ai:chat:record') tellMood(String(values[0]));
+         if (channel === 'ai:chat:record') {
+            tellMood(String(values[0]));
+            orchestration.chatActive(String(values[0]));
+         }
          if (channel === 'ai:chat:state') {
             changed();
             turnWatch(String(values[0]), (values[1] as { status?: string })?.status);
+            orchestration.chatChanged(String(values[0]), values[1] as ChatState);
          }
       },
       async (worktreeId) => {
@@ -393,15 +404,37 @@ export function runDaemon(home: string) {
    // The bots' clock. VI: Đồng hồ của bot.
    setInterval(() => void bots.tick(), Number(process.env.FLOWIE_BOT_TICK_MS) || 30_000).unref();
 
+   // AI Workspace's theme (DTD-1783): changed by `flowie theme …`, Settings or a hand edit; the pane reads the
+   // theme in use again on each event, so a wallpaper is never sent to phones with it.
+   // VI: Theme của AI Workspace (DTD-1783): đổi bằng `flowie theme …`, Settings hay sửa tay; pane đọc lại theme đang dùng
+   // VI: mỗi lần có sự kiện, nên hình nền không bao giờ bị gửi kèm tới điện thoại.
+   const themes = new ThemeStore(themesRoot(), () => event('ai:theme:changed'));
+   themes.watch();
+
    const orchestration = new Orchestration(join(home, 'orchestration.json'), {
       openChat,
       message: (chatId, text) => chats.message(chatId, text),
-      notify: (chatId, card, text) => chats.notify(chatId, card, text),
+      notify: (chatId, card, text, done) => chats.notify(chatId, card, text, done),
       note: (chatId, card) => chats.note(chatId, card),
       closeChat: (chatId) => chats.close(chatId),
       chatAgent: (chatId) => chats.agentOf(chatId),
       chatPermission: (chatId) => chats.stateOf(chatId)?.permissionMode,
+      // A chat that failed outside a turn (its agent's process died) has its error in the last error notice.
+      // VI: Chat thất bại ngoài lượt (tiến trình agent chết) có lỗi nằm ở thông báo lỗi cuối cùng.
+      turnOf: (chatId) => {
+         const records = chats.recordsOf(chatId);
+         if (chats.stateOf(chatId)?.status === 'failed') {
+            const notice = records.findLast((record) => record.kind === 'notice' && record.tone === 'error');
+            return { reply: '', failed: true, error: notice?.kind === 'notice' ? notice.text : undefined };
+         }
+         // An agent can open its own turn with no new user message. The previous turn's result still marks a boundary.
+         // VI: Agent có thể tự mở lượt mà không có tin nhắn mới từ người dùng. Kết quả lượt trước vẫn đánh dấu ranh giới.
+         const latest = records.findLastIndex((record) => record.kind === 'turn');
+         const previous = records.findLastIndex((record, index) => index < latest && record.kind === 'turn');
+         return lastReply(records.slice(previous + 1));
+      },
       typeInto: (ptyId, text) => ptys.write(ptyId, text),
+      changed: () => stayOrLeave(),
       ask,
       emit: event,
       settings: orchestrationSettings,
@@ -499,6 +532,7 @@ export function runDaemon(home: string) {
          if (/^(bot|automations)\./.test(String(command))) {
             return bots.run(String(command), options ?? {}, caller.chatId);
          }
+         if (/^theme\./.test(String(command))) return themes.run(String(command), options ?? {});
          // `flowie pair devices|revoke` manage the phones. VI: `flowie pair devices|revoke` quản lý điện thoại.
          if (command === 'pair.devices') return mobile!.status().devices;
          if (command === 'pair.revoke') return mobile!.revoke(String(options?.id ?? '')).devices;
@@ -529,6 +563,12 @@ export function runDaemon(home: string) {
       'automations.update': (id, change) => bots.updateAutomation(String(id), change ?? {}),
       'automations.remove': (id) => bots.removeAutomation(String(id)),
       'automations.run': (id) => bots.runAutomation(String(id)),
+      'themes.list': () => themes.list(),
+      'themes.active': () => themes.active(),
+      'themes.save': (id, value) => themes.save(String(id ?? ''), value),
+      'themes.apply': (id) => themes.apply(String(id)),
+      'themes.reset': () => themes.reset(),
+      'themes.remove': (id) => themes.remove(String(id)),
       'mobile.status': () => mobile!.status(),
       'mobile.enable': (on) => mobile!.enable(on === true),
       'mobile.offer': (tailscale, lifetime) =>
@@ -550,6 +590,8 @@ export function runDaemon(home: string) {
    type Saved = {
       repos?: { id: string; displayName: string }[];
       session?: { tabsByWorktree?: Record<string, Tab[]>; ptyIdByTabId?: Record<string, string> };
+      worktreeMeta?: Record<string, { lastActivityAt?: number }>;
+      settings?: { usage?: Partial<Record<string, boolean>> };
    };
    const savedWorkspace = (): Saved => {
       try {
@@ -578,6 +620,8 @@ export function runDaemon(home: string) {
                id: worktreeId,
                name: basename(worktreeId.slice(repo.id.length + 2)),
                repo: repo.displayName,
+               ...pulls.get(worktreeId),
+               at: saved.worktreeMeta?.[worktreeId]?.lastActivityAt,
                tabs: tabs.flatMap((tab): OverviewTab[] => {
                   const label = tab.customLabel || tab.label;
                   if (tab.chatId) {
@@ -701,14 +745,33 @@ export function runDaemon(home: string) {
       }
       return found.sort((a, b) => b.at - a.at);
    };
-   const homeView = (heldPictures?: unknown): HomeView => ({
-      images: true,
-      host: hostname(),
-      worktrees: overview(),
-      needs: needs(),
-      bots: mobileBots(bots.list(), heldPictures, moodOf, orchestration.workers()),
-      sessions: ptys.list().filter(({ alive }) => alive).length + chats.working(),
-   });
+   // The computer's model is read once; until then a phone sees only the system's name.
+   // VI: Model của máy được đọc một lần; tới lúc đó điện thoại chỉ thấy tên hệ điều hành.
+   let machine = '';
+   void machineName().then((name) => (machine = name));
+   // A phone asks for its home again when branches or pull requests were learned in the background.
+   // VI: Điện thoại hỏi lại trang chính khi nhánh hay pull request vừa được biết ở nền.
+   const pulls = new WorktreePulls(() => mobile?.event('mobile:changed', []));
+   // Plan usage for the phone's Usage tab, read only once a phone asks, with the settings Desktop's pane uses.
+   // VI: Usage gói cho tab Usage của điện thoại, chỉ đọc khi có điện thoại hỏi, theo cài đặt mà pane của Desktop dùng.
+   let usage: Usage | undefined;
+   const phoneUsage = async (asked: unknown) => {
+      usage ??= new Usage(() => {}, (agent) => savedWorkspace().settings?.usage?.[agent] !== false);
+      return usage.refresh(asked === true);
+   };
+   const homeView = (heldPictures?: unknown): HomeView => {
+      const worktrees = overview();
+      pulls.update(worktrees.map(({ id }) => ({ id, path: id.slice(id.indexOf('::') + 2) })));
+      return {
+         images: true,
+         machine: machine || undefined,
+         host: hostname(),
+         worktrees,
+         needs: needs(),
+         bots: mobileBots(bots.list(), heldPictures, moodOf, orchestration.workers()),
+         sessions: ptys.list().filter(({ alive }) => alive).length + chats.working(),
+      };
+   };
 
    // The computer's notifications (notices.ts). The app tells whether a Flowie window has focus; a click
    // goes to the app when it runs, and starts it on that place when it does not.
@@ -830,7 +893,7 @@ export function runDaemon(home: string) {
       // With mobile on, the daemon stays for the phone; with anything scheduled, for the bots.
       // VI: Bật mobile thì daemon ở lại cho điện thoại; có gì hẹn giờ thì ở lại cho bot.
       if (mobile?.status().enabled || bots.scheduled()) return;
-      const busy = ptys.list().some(({ alive }) => alive) || chats.working() > 0;
+      const busy = ptys.list().some(({ alive }) => alive) || chats.working() > 0 || orchestration.pending();
       if (!busy && !watchers().length) leaving = setTimeout(leave, LINGER);
    }
 
@@ -904,6 +967,22 @@ export function runDaemon(home: string) {
          if (method === 'mobile.overview') return overview();
          if (method === 'mobile.home') return homeView(args[0]);
          if (method === 'mobile.activity') return { todo: needs(), earlier: results };
+         if (method === 'mobile.usage') return phoneUsage(args[0]);
+         // A phone names a worktree by id; only a worktree the app has open (as the overview lists it) or a bot's home
+         // is a root it may list or read, whatever repository id the rest of the id starts with.
+         // VI: Điện thoại nêu worktree bằng id; chỉ worktree app đang mở (như phần tổng quan liệt kê) hoặc nhà của bot mới là
+         // VI: thư mục gốc được liệt kê hay đọc, bất kể phần còn lại của id bắt đầu bằng repository nào.
+         if (method === 'mobile.files' || method === 'mobile.readFile') {
+            const worktreeId = String(args[0] ?? '');
+            const root = bots.folderOf(worktreeId) ?? (overview().some(({ id }) => id === worktreeId) ? worktreePath(worktreeId) : undefined);
+            if (!root) throw new Problem('Không có worktree này.', 'There is no such worktree.');
+            return method === 'mobile.files'
+               ? phoneFiles(root, String(args[1] ?? '').slice(0, 200))
+               : phoneRead(root, String(args[1] ?? '').slice(0, 2000));
+         }
+         if (method === 'mobile.newChat') return phoneNewChat(bots, args[0]);
+         if (method === 'mobile.createAutomation') return phoneCreateAutomation(bots, args[0], args[1]);
+         if (method === 'mobile.setAutomation') return phoneSetAutomation(bots, args[0], args[1]);
          if (method === 'pty.history') return ptys.history(String(args[0]));
          if (method === 'chat.open') {
             const [chatId, worktreeId, agent] = args as [string, string, AgentId];

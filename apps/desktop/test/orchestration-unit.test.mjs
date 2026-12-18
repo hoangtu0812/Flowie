@@ -4,6 +4,7 @@
 // VI: Dừng và mở worker, không cần app: `flowie worker stop` kết thúc worker dù nó đang làm gì, xoá worktree thì
 // VI: kết thúc các worker trong đó, và worker nhận chế độ quyền của chat điều phối (hoặc --permission) thay vì luôn hỏi.
 import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -44,13 +45,16 @@ after(() => rm(folder, { recursive: true, force: true }));
 // they close; `failing(true)` makes delivering to any chat fail.
 // VI: Điều phối có host ghi lại những gì được yêu cầu. Chat mở từ lúc bắt đầu tới khi đóng; `failing(true)` làm việc
 // VI: giao tới mọi chat bị lỗi.
-function setup(modes = {}) {
+function setup(modes = {}, pace = {}, seed) {
    const opened = [];
    const closed = [];
    const emitted = [];
    const asked = [];
    const open = new Set(['lead', 'other-lead']);
    const notified = [];
+   const said = [];
+   const turns = {};
+   const changes = { count: 0 };
    const live = {};
    // Worktree ids the app lists, looked up exactly as the app's `worktree.show` does; `removed` and
    // `beforeRemove` stand for the app's `worktree.remove`, which asks the daemon to stop the worktree.
@@ -58,7 +62,7 @@ function setup(modes = {}) {
    // VI: `worktree.remove` của app, vốn nhờ daemon dừng worktree.
    const known = new Set(['r::/idle']);
    const removed = [];
-   const hooks = { beforeRemove: () => {} };
+   const hooks = { beforeRemove: () => {}, outcomes: [] };
    let failNotify = false;
    let made = 0;
    let run;
@@ -67,6 +71,7 @@ function setup(modes = {}) {
       ask: async (method, [given, ticket] = []) => {
          asked.push(method);
          if (method === 'worktree.show') {
+            await hooks.beforeShow?.();
             if (!known.has(given)) throw new Error('There is no such worktree.');
             return { id: given, name: given, path: given };
          }
@@ -87,9 +92,17 @@ function setup(modes = {}) {
          opened.push({ chatId, worktreeId, mode });
       },
       message: async () => {},
-      notify: async (chatId) => {
+      // The agent takes a message at once, unless `hooks.queue` keeps its outcome for the test to give later, as a
+      // busy chat's queue does. `hooks.onNotify` runs before notify resolves, as a chat publishing its new state does.
+      // VI: Agent nhận tin ngay, trừ khi `hooks.queue` giữ kết quả để test trả sau, như hàng đợi của chat đang bận.
+      // VI: `hooks.onNotify` chạy trước khi notify xong, như chat công bố trạng thái mới.
+      notify: async (chatId, card, text, done) => {
          if (failNotify || !open.has(chatId)) throw new Error('This chat is not open.');
          notified.push(chatId);
+         said.push({ chatId, text });
+         hooks.onNotify?.(chatId);
+         if (hooks.queue?.has(chatId)) hooks.outcomes.push(done);
+         else done?.(true);
       },
       note() {},
       closeChat: (chatId) => {
@@ -98,6 +111,8 @@ function setup(modes = {}) {
       },
       chatAgent: (chatId) => (open.has(chatId) ? 'claude' : undefined),
       chatPermission: (chatId) => modes[chatId],
+      turnOf: (chatId) => turns[chatId] ?? { reply: '', failed: false },
+      changed: () => (changes.count += 1),
       typeInto() {},
       emit: (channel, value) => emitted.push({ channel, value }),
       liveIn: (worktreeId) => ({
@@ -106,8 +121,9 @@ function setup(modes = {}) {
       }),
    };
    const file = join(folder, `orchestration-${Math.random().toString(36).slice(2)}.json`);
-   run = new orchestration.Orchestration(file, host, 60_000);
-   return { run, opened, closed, emitted, asked, open, notified, live, removed, hooks, failing: (on) => (failNotify = on) };
+   if (seed) writeFileSync(file, JSON.stringify(seed));
+   run = new orchestration.Orchestration(file, host, 60_000, pace);
+   return { file, run, opened, closed, emitted, asked, open, notified, said, turns, changes, live, removed, hooks, failing: (on) => (failNotify = on) };
 }
 
 test('a worker takes its coordinator chat mode, plan becomes default, and --permission may narrow it', async () => {
@@ -332,4 +348,547 @@ test('two removals of one worktree at once are each checked again before stoppin
 
 test('the CLI passes the worker named after `worker stop`', () => {
    assert.deepEqual(cli.commandOf(['worker', 'stop', 'w-1234'], {}), { command: 'worker.stop', options: { id: 'w-1234' } });
+});
+
+// A worker started by the chat `lead`, with short clocks, whose chat state the test drives as the daemon
+// does (`chatChanged` on every published state). VI: Worker do chat `lead` mở, đồng hồ ngắn, trạng thái chat do
+// VI: test điều khiển như daemon làm (`chatChanged` mỗi lần trạng thái được công bố).
+async function watched(pace = {}, name = 'part') {
+   const env = setup({}, { quiet: 30, wake: 60, stall: 60_000, ...pace });
+   const started = await env.run.run('worker.start', { task: 'build it', name }, { chatId: 'lead' });
+   const chatId = env.run.workers().find(({ id }) => id === started.worker.id).chatId;
+   return {
+      ...env,
+      chatId,
+      id: started.worker.id,
+      state: (status, background) => env.run.chatChanged(chatId, { status, background }),
+      inbox: () => env.run.run('inbox', {}, { chatId: 'lead' }),
+      woken: () => env.said.filter((one) => one.chatId === chatId && /background work has finished/.test(one.text)),
+   };
+}
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test('a worker that ends its turn without done is reported to its coordinator once, with its last words', async () => {
+   const w = await watched();
+   w.turns[w.chatId] = { reply: 'I changed a.ts but did not run the tests.', failed: false };
+   w.state('working');
+   w.state('idle');
+   // A queued message that starts the next turn at once is not an end. VI: Tin trong hàng đợi mở lượt kế ngay thì chưa phải dừng.
+   w.state('working');
+   await sleep(90);
+   assert.deepEqual(await w.inbox(), []);
+   w.state('idle');
+   await until('the report', async () => (await w.inbox()).length);
+   await sleep(90);
+   const mail = await w.inbox();
+   assert.equal(mail.length, 1);
+   assert.equal(mail[0].type, 'turn_ended');
+   assert.equal(mail[0].from, w.id);
+   assert.match(mail[0].text, /without `flowie worker done`[\s\S]*did not run the tests/);
+   // The coordinator's chat is woken with it. VI: Chat của coordinator được đánh thức với thư đó.
+   assert.ok(w.said.some(({ chatId, text }) => chatId === 'lead' && /\[turn_ended\]/.test(text)));
+});
+
+test('a worker that said done, or wrote to its coordinator in the turn, is not reported again', async () => {
+   const w = await watched();
+   w.state('working');
+   await w.run.run('worker.done', { summary: 'All done.' }, { chatId: w.chatId });
+   w.state('idle');
+   const asker = await watched({}, 'asker');
+   asker.state('working');
+   await asker.run.run('send', { to: 'coordinator', type: 'question', text: 'Which database?' }, { chatId: asker.chatId });
+   asker.state('idle');
+   await sleep(120);
+   assert.deepEqual((await w.inbox()).map(({ type }) => type), ['done']);
+   assert.deepEqual((await asker.inbox()).map(({ type }) => type), ['question']);
+   // The next turn, with nothing said, is reported. VI: Lượt sau không nói gì thì được báo.
+   asker.state('working');
+   asker.state('idle');
+   await until('the report', async () => (await asker.inbox()).length === 2);
+   assert.equal((await asker.inbox())[1].type, 'turn_ended');
+   // Ends the settled worker now instead of after its close timer. VI: Kết thúc worker đã xong ngay thay vì chờ hẹn giờ đóng.
+   await w.run.run('worker.stop', { id: w.id }, { chatId: 'lead' });
+});
+
+test('a turn that ends with background work running waits, and the end of that work wakes the worker once', async () => {
+   const w = await watched();
+   const tests = [{ id: 't1', description: 'pnpm test' }];
+   w.state('working', tests);
+   w.state('idle', tests);
+   await sleep(120);
+   assert.deepEqual(await w.inbox(), [], 'waiting is not stopping');
+   assert.deepEqual(w.woken(), []);
+   w.state('idle', []);
+   await until('the wake', async () => w.woken().length);
+   await sleep(120);
+   assert.equal(w.woken().length, 1);
+   assert.match(w.woken()[0].text, /- pnpm test[\s\S]*flowie worker done/);
+   assert.deepEqual(await w.inbox(), []);
+});
+
+test('an agent that goes on by itself after its background work is not woken, and its turn end is reported', async () => {
+   const w = await watched();
+   const build = [{ id: 'b1', description: 'pnpm build' }];
+   w.state('working', build);
+   w.state('idle', build);
+   w.state('idle', []);
+   // Claude Code opens a turn by itself before Flowie's wait is over. VI: Claude Code tự mở lượt trước khi Flowie hết chờ.
+   w.state('working');
+   await sleep(150);
+   assert.deepEqual(w.woken(), []);
+   w.state('idle');
+   await until('the report', async () => (await w.inbox()).length);
+   assert.equal((await w.inbox())[0].type, 'turn_ended');
+});
+
+test('a failed worker is reported with its error, even after it wrote to its coordinator', async () => {
+   const w = await watched();
+   w.state('working');
+   await w.run.run('send', { to: 'coordinator', type: 'status', text: 'Starting.' }, { chatId: w.chatId });
+   w.turns[w.chatId] = { reply: '', failed: true, error: 'You have hit your usage limit.' };
+   w.state('failed');
+   await until('the report', async () => (await w.inbox()).length === 2);
+   const [, failed] = await w.inbox();
+   assert.equal(failed.type, 'failed');
+   assert.match(failed.text, /usage limit/);
+});
+
+test('provider failure while idle cancels the background wake and reports the failure once', async () => {
+   const w = await watched({ wake: 250 });
+   const tests = [{ id: 't1', description: 'pnpm test' }];
+   w.state('working', tests);
+   w.state('idle', tests);
+   await sleep(120);
+   w.state('idle', []);
+   w.turns[w.chatId] = { reply: '', failed: true, error: 'Provider disconnected.' };
+   w.state('failed');
+   await until('the failure report', async () => (await w.inbox()).length);
+   w.state('failed');
+   await sleep(280);
+   assert.deepEqual((await w.inbox()).map(({ type }) => type), ['failed']);
+   assert.deepEqual(w.woken(), []);
+});
+
+test('a busy worker that shows nothing new is reported as stalled once; one that keeps going is not', async () => {
+   const w = await watched({ stall: 100 });
+   w.state('working');
+   await until('the stall report', async () => (await w.inbox()).length);
+   await sleep(300);
+   const mail = await w.inbox();
+   assert.deepEqual(mail.map(({ type }) => type), ['stalled']);
+   assert.match(mail[0].text, new RegExp(`flowie worker stop ${w.id}`));
+   const busy = await watched({ stall: 100 }, 'busy');
+   busy.state('working');
+   for (let at = 0; at < 15; at += 1) {
+      busy.run.chatActive(busy.chatId);
+      await sleep(20);
+   }
+   assert.deepEqual(await busy.inbox(), []);
+   busy.state('idle');
+});
+
+test('activity after a stall starts a new silence, and a later turn end is still reported', async () => {
+   const w = await watched({ stall: 100 });
+   w.state('working');
+   await until('the first stall report', async () => (await w.inbox()).length === 1);
+   w.run.chatActive(w.chatId);
+   await until('the second stall report', async () => (await w.inbox()).length === 2);
+   w.state('idle');
+   await until('the turn end report', async () => (await w.inbox()).length === 3);
+   assert.deepEqual((await w.inbox()).map(({ type }) => type), ['stalled', 'stalled', 'turn_ended']);
+});
+
+test('a stopped worker is no longer followed', async () => {
+   const w = await watched();
+   w.state('working');
+   await w.run.run('worker.stop', { id: w.id }, { chatId: 'lead' });
+   w.state('idle');
+   await sleep(120);
+   assert.deepEqual(await w.inbox(), []);
+});
+
+test('background work that ends right after the turn still wakes the worker instead of reporting it stopped', async () => {
+   const w = await watched();
+   const lint = [{ id: 'l1', description: 'pnpm lint' }];
+   w.state('working', lint);
+   w.state('idle', lint);
+   // Inside the quiet time. VI: Trong khoảng chờ yên.
+   w.state('idle', []);
+   await until('the wake', async () => w.woken().length);
+   await sleep(120);
+   assert.equal(w.woken().length, 1);
+   assert.deepEqual(await w.inbox(), []);
+});
+
+for (const parentEnds of ['stopped', 'closed', 'settled']) {
+   test(`automatic reports wait unread for a ${parentEnds} parent worker and never start it again`, async () => {
+      const env = setup({}, { quiet: 30, wake: 60, stall: 100 });
+      const { run, opened, notified } = env;
+      const parent = (await run.run('worker.start', { task: 'lead a part', name: 'parent' }, { chatId: 'lead' })).worker;
+      const parentChat = run.workers().find(({ id }) => id === parent.id).chatId;
+      const child = async (name) => {
+         const { worker } = await run.run('worker.start', { task: `do ${name}`, name }, { chatId: parentChat });
+         const chatId = run.workers().find(({ id }) => id === worker.id).chatId;
+         return { chatId, state: (status) => run.chatChanged(chatId, { status }) };
+      };
+      const ending = await child('ending');
+      const failing = await child('failing');
+      const stalling = await child('stalling');
+      ending.state('working');
+      failing.state('working');
+      stalling.state('working');
+      if (parentEnds === 'stopped') await run.run('worker.stop', { id: parent.id }, { chatId: 'lead' });
+      if (parentEnds === 'closed') {
+         env.open.delete(parentChat);
+         run.chatClosed(parentChat);
+      }
+      if (parentEnds === 'settled') await run.run('worker.done', { summary: 'Parent done.' }, { chatId: parentChat });
+      const status = run.workers().find(({ id }) => id === parent.id).status;
+      const openings = opened.length;
+      const told = notified.filter((chatId) => chatId === parentChat).length;
+      ending.state('idle');
+      env.turns[failing.chatId] = { reply: '', failed: true, error: 'Provider disconnected.' };
+      failing.state('failed');
+      const mail = () => run.run('inbox', {}, { chatId: parentChat });
+      await until('three reports', async () => (await mail()).length === 3);
+      assert.deepEqual((await mail()).map(({ type }) => type).sort(), ['failed', 'stalled', 'turn_ended']);
+      assert.ok((await mail()).every(({ read }) => !read), 'kept unread');
+      assert.equal(run.workers().find(({ id }) => id === parent.id).status, status);
+      assert.equal(opened.length, openings, 'not opened again');
+      assert.equal(notified.filter((chatId) => chatId === parentChat).length, told, 'not woken');
+      stalling.state('idle');
+      await run.run('worker.stop', { id: parent.id }, { chatId: 'lead' });
+   });
+}
+
+test('a failed turn is reported even when a queued message starts the next turn at once', async () => {
+   const w = await watched();
+   w.state('working');
+   w.turns[w.chatId] = { reply: '', failed: true, error: 'You have hit your usage limit.' };
+   w.state('idle');
+   w.turns[w.chatId] = { reply: 'Second turn went fine.', failed: false };
+   w.state('working');
+   w.state('idle');
+   await until('both reports', async () => (await w.inbox()).length === 2);
+   const mail = await w.inbox();
+   assert.deepEqual(mail.map(({ type }) => type), ['failed', 'turn_ended']);
+   assert.match(mail[0].text, /usage limit/);
+});
+
+test('waiting on an approval is not a stall, and the clock starts again when the work goes on', async () => {
+   const w = await watched({ stall: 150 });
+   w.state('working');
+   w.state('waiting');
+   await sleep(400);
+   assert.deepEqual(await w.inbox(), []);
+   w.state('working');
+   await sleep(80);
+   assert.deepEqual(await w.inbox(), [], 'a new silence starts when work resumes');
+   await until('the stall report', async () => (await w.inbox()).length);
+   assert.deepEqual((await w.inbox()).map(({ type }) => type), ['stalled']);
+   w.state('idle');
+});
+
+test('pending work keeps the daemon alive until the wake is done, and the daemon hears when it ends', async () => {
+   const w = await watched();
+   assert.equal(w.run.pending(), false);
+   const tests = [{ id: 't1', description: 'pnpm test' }];
+   w.state('working', tests);
+   w.state('idle', tests);
+   assert.equal(w.run.pending(), true, 'background work');
+   w.state('idle', []);
+   assert.equal(w.run.pending(), true, 'the wake is due');
+   await until('the wake', async () => w.woken().length);
+   const before = w.changes.count;
+   assert.equal(w.run.pending(), false);
+   w.state('working');
+   w.state('idle');
+   assert.equal(w.run.pending(), true, 'the turn-end report is due');
+   await until('the report', async () => (await w.inbox()).length);
+   assert.equal(w.run.pending(), false);
+   assert.ok(w.changes.count > before);
+});
+
+test('a background wait that shows nothing new is reported once and stops keeping the daemon alive', async () => {
+   const w = await watched({ stall: 100 });
+   const tests = [{ id: 't1', description: 'pnpm test' }];
+   w.state('working', tests);
+   w.state('idle', tests);
+   assert.equal(w.run.pending(), true);
+   // Publishes that change nothing (a model list arriving) do not start the clock again.
+   // VI: Các lần công bố không đổi gì (danh sách model tới) không làm đồng hồ chạy lại.
+   for (let beat = 0; beat < 5; beat += 1) {
+      await sleep(30);
+      w.state('idle', tests);
+   }
+   await until('the stall report', async () => (await w.inbox()).length);
+   assert.equal(w.run.pending(), false, 'no longer keeps the daemon');
+   await sleep(300);
+   const mail = await w.inbox();
+   assert.deepEqual(mail.map(({ type }) => type), ['stalled']);
+   assert.match(mail[0].text, /waited .* on background work .*pnpm test/);
+   // New background work starts a new wait. VI: Việc nền mới bắt đầu một lần chờ mới.
+   w.state('idle', [...tests, { id: 't2', description: 'pnpm build' }]);
+   assert.equal(w.run.pending(), true);
+   w.state('working');
+   w.state('idle');
+});
+
+for (const parentEnds of ['stopped', 'settled']) {
+   test(`reports held for a ${parentEnds} parent reach it once it is at work again, and nothing else held does`, async () => {
+      const env = setup({}, { quiet: 30, wake: 60, stall: 60_000 });
+      const { run, said } = env;
+      const parent = (await run.run('worker.start', { task: 'lead a part', name: 'parent' }, { chatId: 'lead' })).worker;
+      const parentChat = run.workers().find(({ id }) => id === parent.id).chatId;
+      const { worker: child } = await run.run('worker.start', { task: 'do a part', name: 'child' }, { chatId: parentChat });
+      const childChat = run.workers().find(({ id }) => id === child.id).chatId;
+      run.chatChanged(childChat, { status: 'working' });
+      if (parentEnds === 'stopped') await run.run('worker.stop', { id: parent.id }, { chatId: 'lead' });
+      else await run.run('worker.done', { summary: 'Parent done.' }, { chatId: parentChat });
+      env.turns[childChat] = { reply: 'Child stopped halfway.', failed: false };
+      run.chatChanged(childChat, { status: 'idle' });
+      const mail = () => run.run('inbox', {}, { chatId: parentChat });
+      await until('the held report', async () => (await mail()).some(({ type }) => type === 'turn_ended'));
+      // Mail from someone else is held for the parent too, and must stay for `flowie check`.
+      // VI: Thư của người khác cũng được giữ cho worker cha, và phải chờ `flowie check`.
+      await run.run('send', { to: parent.id, type: 'status', text: 'From another lead.' }, { chatId: 'other-lead' });
+      const handed = () => said.filter(({ chatId, text }) => chatId === parentChat && /While you were not running/.test(text));
+      assert.deepEqual(handed(), []);
+      // Stopped: its coordinator's message opens it again. Settled: the person writes in its chat. Either way a turn starts.
+      // VI: Bị dừng: thư của coordinator mở lại nó. Đã xong: người dùng viết vào chat của nó. Cách nào cũng mở một lượt.
+      if (parentEnds === 'stopped') await run.run('send', { to: parent.id, type: 'status', text: 'Carry on.' }, { chatId: 'lead' });
+      run.chatChanged(parentChat, { status: 'working' });
+      await until('the handed reports', async () => handed().length);
+      assert.match(handed()[0].text, /Worker child .*\[turn_ended\][\s\S]*Child stopped halfway/);
+      assert.doesNotMatch(handed()[0].text, /From another lead/);
+      const after = await mail();
+      assert.equal(after.find(({ type }) => type === 'turn_ended').read, true);
+      assert.equal(after.find(({ text }) => text === 'From another lead.').read, false);
+      // Handed once. VI: Chỉ chuyển một lần.
+      run.chatChanged(parentChat, { status: 'idle' });
+      run.chatChanged(parentChat, { status: 'working' });
+      await sleep(50);
+      assert.equal(handed().length, 1);
+      await run.run('worker.stop', { id: parent.id }, { chatId: 'lead' });
+   });
+}
+
+test('each report reaches the coordinator once, even when its chat publishes a new state before delivery ends', async () => {
+   const env = setup({}, { quiet: 30, wake: 60, stall: 100 });
+   const { run, said, hooks } = env;
+   // As Chats.deliver does: the coordinator's chat publishes `starting` before notify resolves.
+   // VI: Như Chats.deliver: chat của coordinator công bố `starting` trước khi notify xong.
+   hooks.onNotify = (chatId) => chatId === 'lead' && run.chatChanged('lead', { status: 'starting' });
+   const start = async (name) => {
+      const { worker } = await run.run('worker.start', { task: `do ${name}`, name }, { chatId: 'lead' });
+      const chatId = run.workers().find(({ id }) => id === worker.id).chatId;
+      run.chatChanged(chatId, { status: 'working' });
+      return chatId;
+   };
+   const ending = await start('ending');
+   const failing = await start('failing');
+   const stalling = await start('stalling');
+   run.chatChanged(ending, { status: 'idle' });
+   env.turns[failing] = { reply: '', failed: true, error: 'Provider disconnected.' };
+   run.chatChanged(failing, { status: 'failed' });
+   const inbox = () => run.run('inbox', {}, { chatId: 'lead' });
+   await until('three reports read', async () => {
+      const mail = await inbox();
+      return mail.length === 3 && mail.every(({ read }) => read);
+   });
+   await sleep(80);
+   for (const name of ['ending', 'failing', 'stalling']) {
+      const copies = said.filter(({ chatId, text }) => chatId === 'lead' && new RegExp(`[Ww]orker ${name} [(]`).test(text));
+      assert.equal(copies.length, 1, `${name} delivered once`);
+   }
+   run.chatChanged(stalling, { status: 'idle' });
+});
+
+test('held reports handed to a resumed parent stay unread until it takes them, and come back if its chat closes first', async () => {
+   const env = setup({}, { quiet: 30, wake: 60, stall: 60_000 });
+   const { run, said, hooks } = env;
+   const parent = (await run.run('worker.start', { task: 'lead a part', name: 'parent' }, { chatId: 'lead' })).worker;
+   const parentChat = run.workers().find(({ id }) => id === parent.id).chatId;
+   const { worker: child } = await run.run('worker.start', { task: 'do a part', name: 'child' }, { chatId: parentChat });
+   const childChat = run.workers().find(({ id }) => id === child.id).chatId;
+   run.chatChanged(childChat, { status: 'working' });
+   await run.run('worker.stop', { id: parent.id }, { chatId: 'lead' });
+   env.turns[childChat] = { reply: '', failed: true, error: 'Provider disconnected.' };
+   run.chatChanged(childChat, { status: 'failed' });
+   const report = async () => (await run.run('inbox', {}, { chatId: parentChat })).find(({ type }) => type === 'failed');
+   await until('the held report', report);
+   await run.run('send', { to: parent.id, type: 'status', text: 'Carry on.' }, { chatId: 'lead' });
+   // The parent is busy, so the handed reports wait in its queue. VI: Worker cha đang bận nên báo cáo được chuyển chờ trong hàng đợi.
+   hooks.queue = new Set([parentChat]);
+   run.chatChanged(parentChat, { status: 'starting' });
+   const handed = () => said.filter(({ chatId, text }) => chatId === parentChat && /While you were not running/.test(text));
+   assert.equal(handed().length, 1);
+   assert.equal((await report()).read, false, 'not read while only queued');
+   assert.deepEqual((await run.run('check', {}, { chatId: parentChat })).filter(({ type }) => type === 'failed'), [], 'on its way, so not in check');
+   // The chat closes before its queue reaches them. VI: Chat đóng trước khi hàng đợi tới chúng.
+   hooks.outcomes.shift()(false);
+   assert.equal((await report()).read, false);
+   // Its next turn hands them over again, and this time the agent takes them.
+   // VI: Lượt sau chuyển lại chúng, và lần này agent nhận.
+   hooks.queue.delete(parentChat);
+   run.chatChanged(parentChat, { status: 'idle' });
+   run.chatChanged(parentChat, { status: 'starting' });
+   assert.equal(handed().length, 2);
+   assert.equal((await report()).read, true);
+   run.chatChanged(parentChat, { status: 'idle' });
+   run.chatChanged(parentChat, { status: 'starting' });
+   assert.equal(handed().length, 2, 'taken, so never again');
+   await run.run('worker.stop', { id: parent.id }, { chatId: 'lead' });
+});
+
+test('background work that keeps reporting progress is not timed out, and its end wakes the worker once', async () => {
+   const w = await watched({ stall: 100, wake: 60 });
+   const tests = [{ id: 't1', description: 'pnpm test' }];
+   w.state('working', tests);
+   w.state('idle', tests);
+   for (let beat = 0; beat < 10; beat += 1) {
+      await sleep(40);
+      w.run.chatActive(w.chatId);
+   }
+   assert.deepEqual(await w.inbox(), [], 'progress is not silence');
+   assert.equal(w.run.pending(), true);
+   w.state('idle', []);
+   await until('the wake', async () => w.woken().length);
+   await sleep(150);
+   assert.equal(w.woken().length, 1);
+   assert.deepEqual(await w.inbox(), []);
+});
+
+test('one mail goes to one `flowie check --wait`, and the next waiter gets the next mail', async () => {
+   const { run } = setup();
+   const { worker } = await run.run('worker.start', { task: 'a part', name: 'part' }, { chatId: 'lead' });
+   const chatId = run.workers().find(({ id }) => id === worker.id).chatId;
+   const first = run.run('check', { wait: true }, { chatId: 'lead' });
+   const second = run.run('check', { wait: true }, { chatId: 'lead' });
+   let secondGot;
+   second.then((mail) => (secondGot = mail));
+   await run.run('send', { to: 'coordinator', type: 'status', text: 'One.' }, { chatId });
+   assert.deepEqual((await first).map(({ text }) => text), ['One.']);
+   await sleep(20);
+   assert.equal(secondGot, undefined, 'the same mail is not given twice');
+   await run.run('send', { to: 'coordinator', type: 'status', text: 'Two.' }, { chatId });
+   assert.deepEqual((await second).map(({ text }) => text), ['Two.']);
+});
+
+test('a full mailbox drops read mail first and never mail that still has to wake someone', async () => {
+   const at = Date.now();
+   const kept = { id: 'm-kept', from: 'w-old', fromName: 'old', to: 'cli', type: 'turn_ended', text: 'Nobody saw this yet.', at, read: false, wakes: true };
+   const read = Array.from({ length: 1999 }, (_, n) => ({ id: `m-${n}`, from: 'w-x', fromName: 'x', to: 'cli', type: 'status', text: `old ${n}`, at: at + n, read: true }));
+   const { run } = setup({}, {}, { workers: [], mail: [kept, ...read], requests: {} });
+   const { worker } = await run.run('worker.start', { task: 'a part', name: 'part' }, {});
+   const chatId = run.workers().find(({ id }) => id === worker.id).chatId;
+   // One more mail makes 2001. VI: Thêm một thư thành 2001.
+   await run.run('send', { to: 'coordinator', type: 'status', text: 'New.' }, { chatId });
+   const unread = await run.run('check', {}, {});
+   assert.deepEqual(unread.map(({ text }) => text), ['Nobody saw this yet.', 'New.']);
+   assert.equal((await run.run('inbox', {}, {})).length, 2000);
+});
+
+test("a coordinator's message given back by Stop reaches the worker with its next turn, once taken", async () => {
+   const env = setup();
+   const { run, said, hooks } = env;
+   const { worker } = await run.run('worker.start', { task: 'a part', name: 'part' }, { chatId: 'lead' });
+   const chatId = run.workers().find(({ id }) => id === worker.id).chatId;
+   run.chatChanged(chatId, { status: 'working' });
+   hooks.queue = new Set([chatId]);
+   await run.run('send', { to: worker.id, type: 'status', text: 'Use Postgres.' }, { chatId: 'lead' });
+   const mail = async () => (await run.run('inbox', {}, { chatId })).find(({ text }) => text === 'Use Postgres.');
+   assert.equal((await mail()).read, false, 'queued, not taken');
+   // Stop gives it back. VI: Stop trả nó về.
+   hooks.outcomes.shift()(false);
+   assert.equal((await mail()).read, false);
+   hooks.queue.delete(chatId);
+   run.chatChanged(chatId, { status: 'idle' });
+   run.chatChanged(chatId, { status: 'working' });
+   const handed = said.filter(({ chatId: to, text }) => to === chatId && /While you were not running[\s\S]*From .*\[status\][\s\S]*Use Postgres/.test(text));
+   assert.equal(handed.length, 1);
+   assert.equal((await mail()).read, true);
+   run.chatChanged(chatId, { status: 'idle' });
+});
+
+test('mail taken is on disk as read at once, so a restart never hands it again; mail only on its way comes back', async () => {
+   const env = setup();
+   const { run, hooks, file } = env;
+   const { worker } = await run.run('worker.start', { task: 'a part', name: 'part' }, { chatId: 'lead' });
+   const chatId = run.workers().find(({ id }) => id === worker.id).chatId;
+   hooks.queue = new Set([chatId]);
+   await run.run('send', { to: worker.id, type: 'status', text: 'Taken.' }, { chatId: 'lead' });
+   await run.run('send', { to: worker.id, type: 'status', text: 'On its way.' }, { chatId: 'lead' });
+   // The agent takes the first; the daemon then ends before the second is taken.
+   // VI: Agent nhận thư đầu; rồi daemon dừng trước khi thư thứ hai được nhận.
+   hooks.outcomes.shift()(true);
+   const onDisk = JSON.parse(readFileSync(file, 'utf8')).mail;
+   assert.equal(onDisk.find(({ text }) => text === 'Taken.').read, true);
+   assert.equal(onDisk.find(({ text }) => text === 'On its way.').read, false);
+   const again = setup({}, {}, JSON.parse(readFileSync(file, 'utf8')));
+   again.open.add(chatId);
+   again.run.chatChanged(chatId, { status: 'working' });
+   const handed = again.said.filter(({ chatId: to }) => to === chatId).map(({ text }) => text).join('\n');
+   assert.match(handed, /On its way\./);
+   assert.doesNotMatch(handed, /Taken\./);
+});
+
+test('mail that Stop gives back is not handed over again by the state Stop publishes, only by the next turn', async () => {
+   const env = setup();
+   const { run, said, hooks } = env;
+   const { worker } = await run.run('worker.start', { task: 'a part', name: 'part' }, { chatId: 'lead' });
+   const chatId = run.workers().find(({ id }) => id === worker.id).chatId;
+   run.chatChanged(chatId, { status: 'working' });
+   hooks.queue = new Set([chatId]);
+   await run.run('send', { to: worker.id, type: 'status', text: 'Use Postgres.' }, { chatId: 'lead' });
+   // As Chats.stop does: give the queued mail back, then publish while the agent is still busy.
+   // VI: Như Chats.stop: trả thư đang xếp hàng, rồi công bố khi agent vẫn bận.
+   hooks.outcomes.shift()(false);
+   run.chatChanged(chatId, { status: 'working' });
+   const handedOver = () => said.filter(({ chatId: to, text }) => to === chatId && /While you were not running/.test(text));
+   assert.deepEqual(handedOver(), []);
+   const peek = async () => (await run.run('inbox', {}, { chatId })).find(({ text }) => text === 'Use Postgres.');
+   assert.equal((await peek()).read, false);
+   hooks.queue.delete(chatId);
+   run.chatChanged(chatId, { status: 'idle' });
+   run.chatChanged(chatId, { status: 'working' });
+   assert.equal(handedOver().length, 1);
+   assert.equal((await peek()).read, true);
+   run.chatChanged(chatId, { status: 'idle' });
+});
+
+test('two mails that reopen an ended worker at once reach it once each', async () => {
+   const env = setup();
+   const { run, said, hooks } = env;
+   const { worker } = await run.run('worker.start', { task: 'a part', name: 'part' }, { chatId: 'lead' });
+   const chatId = run.workers().find(({ id }) => id === worker.id).chatId;
+   await run.run('worker.stop', { id: worker.id }, { chatId: 'lead' });
+   // The chat publishes its turn start inside delivery, as daemon.ts forwards Chats' state.
+   // VI: Chat công bố lượt bắt đầu ngay trong lúc giao, như daemon.ts chuyển trạng thái của Chats.
+   hooks.onNotify = (to) => to === chatId && run.chatChanged(chatId, { status: 'starting' });
+   const gates = [];
+   hooks.beforeShow = () => new Promise((resolve) => gates.push(resolve));
+   const alpha = run.run('send', { to: worker.id, type: 'status', text: 'alpha' }, { chatId: 'lead' });
+   const beta = run.run('send', { to: worker.id, type: 'status', text: 'beta' }, { chatId: 'lead' });
+   await until('both reopening', async () => gates.length === 2);
+   gates[0]();
+   await alpha;
+   gates[1]();
+   await beta;
+   const copies = (word) => said.filter(({ chatId: to, text }) => to === chatId && text.includes(word)).length;
+   assert.equal(copies('alpha'), 1);
+   assert.equal(copies('beta'), 1);
+   await run.run('worker.stop', { id: worker.id }, { chatId: 'lead' });
+});
+
+test('mail sent to a full mailbox of mail nobody has seen is kept, never dropped on arrival', async () => {
+   const at = Date.now();
+   const pending = Array.from({ length: 2000 }, (_, n) => ({ id: `m-${n}`, from: 'w-x', fromName: 'x', to: 'cli', type: 'turn_ended', text: `pending ${n}`, at: at + n, read: false, wakes: true }));
+   const { run } = setup({}, {}, { workers: [], mail: pending, requests: {} });
+   const { worker } = await run.run('worker.start', { task: 'a part', name: 'part' }, { chatId: 'lead' });
+   const chatId = run.workers().find(({ id }) => id === worker.id).chatId;
+   const sent = await run.run('send', { to: worker.id, type: 'status', text: 'From another lead.' }, { chatId: 'other-lead' });
+   assert.equal(sent.held, true);
+   assert.deepEqual((await run.run('check', {}, { chatId })).map(({ text }) => text), ['From another lead.']);
+   assert.equal((await run.run('check', {}, {})).length, 2000, 'none of the pending mail was dropped either');
 });

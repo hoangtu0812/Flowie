@@ -16,7 +16,7 @@ import { pathOfPerson, withFlowie } from './agents';
 import { Connection } from './jsonrpc';
 import { ownChild, stopTree } from './process-tree';
 import type { ChatChange, ChatRules, Engine, Room } from './chat';
-import { ORCHESTRATION_HINT } from './orchestration-guide';
+import { ORCHESTRATION_HINT, THEME_HINT } from './orchestration-guide';
 import { Problem } from './git';
 import type { ChatAnswer, ChatModel, ChatPermissionMode, ChatRecord } from './types';
 
@@ -268,6 +268,7 @@ export class CodexEngine implements Engine {
          const policy = guardedPolicy(rules, codexPolicy(rules.permissionMode ?? state.permissionMode, cwd));
          const developerInstructions = [
             room.env().FLOWIE_ORCHESTRATION === '1' ? ORCHESTRATION_HINT : '',
+            THEME_HINT,
             rules.append ?? '',
          ]
             .filter(Boolean)

@@ -7,14 +7,18 @@
 import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
 import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing } from './link';
-import { isBotImage, type HomeView, type NeedItem, type ResultItem } from './protocol';
+import { WORKSPACE_OPTIONS, type WorkspaceOptions } from './places';
+import { isBotImage, type HomeView, type NeedItem, type PhoneUsage, type ResultItem } from './protocol';
 
-// `hosts` is the app's first screen with its tabs below (Feed, Bots, Activity across every computer online);
-// `host` is one computer with its bots and projects.
-// VI: `hosts` là màn đầu của app với các tab bên dưới (Feed, Bots, Activity của mọi máy đang online); `host` là
-// VI: một máy với các bot và project của nó.
+// `hosts` is the app's first screen with Orca's tabs below (Feed, Bots, Agents, Usage, Automations across every
+// computer online); `host` is one computer with its bots and projects; `botPage` is a bot's Items and Chats, `bot`
+// its Home Chat.
+// VI: `hosts` là màn đầu của app với các tab như Orca bên dưới (Feed, Bots, Agents, Usage, Automations của mọi máy
+// VI: đang online); `host` là một máy với các bot và project của nó; `botPage` là Items và Chats của bot, `bot` là
+// VI: Home Chat của nó.
 export type Route =
-   | { name: 'hosts'; tab?: 'feed' | 'bots' | 'activity' }
+   | { name: 'hosts'; tab?: 'feed' | 'bots' | 'agents' | 'usage' | 'automations' }
+   | { name: 'botPage'; hostId: string; botId: string }
    | { name: 'pair' }
    | { name: 'host'; hostId: string }
    | { name: 'session'; hostId: string; worktreeId: string; tabId?: string; draft?: string }
@@ -25,6 +29,7 @@ export type Route =
 export type Settings = {
    theme: 'system' | 'light' | 'dark';
    notify: { needs: boolean; done: boolean; failed: boolean };
+   workspace: WorkspaceOptions;
 };
 
 // A message being written. An image is `sending` until the computer keeps it; `lost` marks one that failed
@@ -48,6 +53,9 @@ type State = {
    status: Record<string, LinkStatus>;
    homes: Record<string, HomeView | undefined>;
    activity: Record<string, { todo: NeedItem[]; earlier: ResultItem[] } | undefined>;
+   // A computer's plan usage, or `old` when its Flowie Desktop has no `mobile.usage` yet.
+   // VI: Usage gói của một máy, hoặc `old` khi Flowie Desktop của máy chưa có `mobile.usage`.
+   usage: Record<string, PhoneUsage[] | 'old' | undefined>;
    settings: Settings;
    stack: Route[];
 };
@@ -63,7 +71,8 @@ let state: State = {
    status: {},
    homes: {},
    activity: {},
-   settings: { theme: 'system', notify: { needs: true, done: true, failed: false } },
+   usage: {},
+   settings: { theme: 'system', notify: { needs: true, done: true, failed: false }, workspace: WORKSPACE_OPTIONS },
    stack: [{ name: 'hosts' }],
 };
 const watchers = new Set<() => void>();
@@ -143,6 +152,7 @@ function connect(pairing: Pairing, ticket?: string): Promise<Outcome> {
             channel === 'ai:pty:exit' ||
             channel === 'ai:agent:status' ||
             channel === 'mobile:result' ||
+            channel === 'mobile:changed' ||
             (channel === 'ai:chat:record' && (values[1] as { kind?: string })?.kind === 'approval')
          ) {
             refresh(pairing.id);
@@ -182,7 +192,7 @@ export async function load() {
    set({
       loaded: true,
       hosts,
-      settings: settings ? { ...state.settings, ...(JSON.parse(settings) as Settings) } : state.settings,
+      settings: settings ? { ...state.settings, ...(JSON.parse(settings) as Partial<Settings>) } : state.settings,
    });
    for (const host of hosts) void connect(host);
 }
@@ -307,6 +317,18 @@ export function refresh(hostId: string, wait = 400) {
 export async function loadActivity(hostId: string) {
    const activity = await call<{ todo: NeedItem[]; earlier: ResultItem[] }>(hostId, 'mobile.activity');
    set((now) => ({ activity: { ...now.activity, [hostId]: activity } }));
+}
+
+// An older desktop answers "Not allowed." for a method it does not know. VI: Desktop cũ trả lời "Not allowed." cho method nó chưa biết.
+export const isOld = (cause: unknown) => (cause as Error)?.message === 'Not allowed.';
+
+export async function loadUsage(hostId: string, asked = false) {
+   try {
+      const usage = await call<PhoneUsage[]>(hostId, 'mobile.usage', asked);
+      set((now) => ({ usage: { ...now.usage, [hostId]: usage } }));
+   } catch (cause) {
+      if (isOld(cause)) set((now) => ({ usage: { ...now.usage, [hostId]: 'old' } }));
+   }
 }
 
 export async function setSettings(change: Partial<Settings>) {

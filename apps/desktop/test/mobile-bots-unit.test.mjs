@@ -73,3 +73,62 @@ test("a bot lists its open chats and their running workers, as Desktop's sidebar
       { chatId: 'w3chat', worktreeId: 'repo::/x', title: 'api', agent: 'codex', state: 'done', at: 9, worker: true },
    ]);
 });
+
+test('a bot sends its open items, its twenty latest closed ones, its automations and when it last looked', () => {
+   const item = (number, status, at) => ({ number, title: `#${number}`, status, updatedAt: at, closedAt: status === 'done' ? at : undefined, comments: [] });
+   const items = [item(1, 'needs_you', 5), ...Array.from({ length: 25 }, (_, index) => item(index + 2, 'done', index))];
+   const automations = [{ id: 'a1', name: 'Morning', prompt: 'secret prompt', describe: { vi: 'Mỗi ngày', en: 'Every day at 08:00' }, enabled: true, nextRunAt: 7, runs: [] }];
+   const suggestions = [{ id: 's1', title: 'Fix', why: 'Because', link: 'https://dev.azure.com/x', ask: 'internal' }];
+   const [summary] = mobileBots([{ ...bot, items, automations, suggestions, look: { lastRunAt: 3 } }], []);
+   assert.equal(summary.items.length, 21);
+   assert.deepEqual(summary.items[0], { number: 1, title: '#1', status: 'needs_you', at: 5 });
+   assert.deepEqual(summary.items.slice(1, 3).map(({ number }) => number), [26, 25]);
+   assert.deepEqual(summary.automations, [{ id: 'a1', name: 'Morning', describe: 'Every day at 08:00', enabled: true, nextRunAt: 7, lastRunAt: undefined }]);
+   assert.ok(!JSON.stringify(summary).includes('secret prompt'));
+   assert.deepEqual(summary.suggestions, [{ id: 's1', title: 'Fix', why: 'Because', link: 'https://dev.azure.com/x' }]);
+   assert.equal(summary.lookedAt, 3);
+   // An older bot record without these fields still projects. VI: Bản ghi bot cũ không có các trường này vẫn chiếu được.
+   const [plain] = mobileBots([bot], []);
+   assert.deepEqual([plain.items, plain.automations, plain.lookedAt], [[], [], undefined]);
+});
+
+test('worktrees learn their branch first, then each pull request on its own, and worktrees added mid-pass', async () => {
+   const { WorktreePulls } = await import('../dist/mobile/machine.js');
+   let told = 0;
+   const reads = [];
+   let release;
+   const slow = new Promise((done) => (release = done));
+   const pulls = new WorktreePulls(
+      () => told++,
+      async (path) => {
+         reads.push('branch ' + path);
+         if (path === '/broken') throw new Error('not git');
+         return 'claude/x';
+      },
+      async (path) => {
+         reads.push('pr ' + path);
+         if (path === '/slow') await slow;
+         return { number: path === '/slow' ? 2 : 468, state: 'open' };
+      }
+   );
+   assert.equal(pulls.get('r::/a'), undefined);
+   pulls.update([{ id: 'r::/slow', path: '/slow' }, { id: 'r::/a', path: '/a' }, { id: 'r::/broken', path: '/broken' }]);
+   await new Promise((done) => setTimeout(done, 20));
+   // Branches are known before any pull request answers. VI: Nhánh được biết trước khi pull request nào trả lời.
+   assert.deepEqual(pulls.get('r::/a'), { branch: 'claude/x', pr: undefined });
+   assert.deepEqual(pulls.get('r::/broken'), { branch: undefined, pr: undefined });
+   assert.equal(told, 1);
+   // A worktree added while the slow repository waits gets its own pass afterwards. VI: Worktree thêm vào khi repository chậm đang chờ có lượt riêng sau đó.
+   pulls.update([{ id: 'r::/slow', path: '/slow' }, { id: 'r::/a', path: '/a' }, { id: 'r::/new', path: '/new' }]);
+   release();
+   await new Promise((done) => setTimeout(done, 20));
+   assert.deepEqual(pulls.get('r::/slow'), { branch: 'claude/x', pr: { number: 2, state: 'open' } });
+   assert.deepEqual(pulls.get('r::/a'), { branch: 'claude/x', pr: { number: 468, state: 'open' } });
+   assert.deepEqual(pulls.get('r::/new'), { branch: 'claude/x', pr: { number: 468, state: 'open' } });
+   assert.ok(told >= 4);
+   // Fresh worktrees are not asked again. VI: Worktree còn mới không bị hỏi lại.
+   const before = reads.length;
+   pulls.update([{ id: 'r::/a', path: '/a' }]);
+   await new Promise((done) => setTimeout(done, 20));
+   assert.equal(reads.length, before);
+});

@@ -34,6 +34,7 @@ import type { AutomationRun, AutomationView, Bot, BotChat, BotView } from '../ai
 import type { BotTemplate } from '../ai/bot-templates';
 import type { Worker } from '../ai/orchestration';
 import type { HistorySession } from '../ai/session-history';
+import type { ActiveTheme, Theme, ThemeEntry } from '../ai/theme-format';
 
 export type Failure = { vi?: string; en?: string; detail?: string };
 
@@ -130,6 +131,16 @@ export const api = {
       onChanged: (listen: () => void) => ipcRenderer.on('ai:bots:changed', () => listen()),
    },
    workers: () => call<Worker[]>('bots:call', 'orch.workers'),
+   // AI Workspace's themes, kept by the daemon (src/ai/themes.ts). VI: Theme của AI Workspace, do daemon giữ (src/ai/themes.ts).
+   themes: {
+      list: () => call<ThemeEntry[]>('bots:call', 'themes.list'),
+      active: () => call<ActiveTheme | null>('bots:call', 'themes.active'),
+      save: (id: string, value: unknown) => call<Theme>('bots:call', 'themes.save', id, value),
+      apply: (id: string) => call<Theme>('bots:call', 'themes.apply', id),
+      reset: () => call<void>('bots:call', 'themes.reset'),
+      remove: (id: string) => call<void>('bots:call', 'themes.remove', id),
+      onChanged: (listen: () => void) => ipcRenderer.on('ai:theme:changed', () => listen()),
+   },
    automations: {
       list: () => call<AutomationView[]>('bots:call', 'automations.list'),
       create: (botId: string, options: Record<string, unknown>) =>

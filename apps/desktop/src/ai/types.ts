@@ -382,6 +382,11 @@ export type ChatState = {
    // `quiet` items come from orchestration and show as cards, not in the queue.
    // VI: Mục `quiet` đến từ điều phối và hiện thành thẻ, không nằm trong hàng đợi.
    queued: { id: string; text: string; quiet?: boolean; attachments?: ChatAttachment[] }[];
+   // Background work the agent left running (a test run, a subagent), as Claude Code lists it; absent for
+   // agents that do not say. Orchestration (orchestration.ts) treats a worker idle with work here as waiting.
+   // VI: Việc nền agent để chạy (một lượt test, một subagent), theo danh sách Claude Code báo; không có với agent
+   // VI: không báo. Điều phối (orchestration.ts) coi worker rảnh mà còn việc ở đây là đang chờ.
+   background?: { id: string; description: string }[];
 };
 
 export type ChatSnapshot = ChatState & { records: ChatRecord[] };

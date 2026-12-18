@@ -6,7 +6,8 @@
 // VI: bản, đã đăng nhập chưa và gói gì, MCP server của Flowie đã cài chưa, và nhãn Default; agent chưa cài
 // VI: thì mờ kèm cách cài. Điều phối và usage có ở các bước riêng.
 import { X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { themeVars, type ThemeEntry } from '../ai/theme-format';
 import type { AgentAccount, AgentId, UsageAgent } from '../ai/types';
 import { api } from './api';
 import {
@@ -136,6 +137,10 @@ export function SettingsPage() {
                );
             })}
             <h3 className="mt-3 mb-0 text-2xs font-semibold tracking-[0.05em] text-muted-foreground uppercase">
+               {say({ vi: 'Giao diện', en: 'Appearance' })}
+            </h3>
+            <AppearanceSettings />
+            <h3 className="mt-3 mb-0 text-2xs font-semibold tracking-[0.05em] text-muted-foreground uppercase">
                Usage
             </h3>
             <UsageSettings />
@@ -149,6 +154,135 @@ export function SettingsPage() {
             <NoticeSettingsRows />
          </div>
       </div>
+   );
+}
+
+// Settings › Appearance (DTD-1783): Default follows the Flowie page; each built-in or custom theme shows a small
+// preview drawn with its own colours, applies at once, and copies out as JSON; a JSON file imports as a custom theme.
+// The daemon checks every theme (src/ai/themes.ts), so a refused import shows its reasons as any problem does.
+// VI: Settings › Giao diện (DTD-1783): Mặc định theo trang Flowie; mỗi theme dựng sẵn hay tự tạo có ô xem trước vẽ bằng
+// VI: chính màu của nó, áp dụng ngay, và sao chép ra được dạng JSON; một file JSON nhập vào thành theme tự tạo. Daemon
+// VI: kiểm tra mọi theme (src/ai/themes.ts), nên lần nhập bị từ chối hiện lý do như mọi lỗi khác.
+function AppearanceSettings() {
+   const say = useSay();
+   const active = useApp((state) => state.theme?.id);
+   const [entries, setEntries] = useState<ThemeEntry[]>([]);
+   const file = useRef<HTMLInputElement>(null);
+   const reload = () => void api.themes.list().then(setEntries, () => setEntries([]));
+   useEffect(reload, [active]);
+   const act = (work: Promise<unknown>) => void work.then(reload).catch(showProblem);
+   // The theme's own id when the file names one, else the file's name. VI: Id của chính theme nếu file có, không thì tên file.
+   const importFile = async (chosen: File) => {
+      const text = await chosen.text();
+      let id = chosen.name.replace(/\.json$/i, '').toLowerCase();
+      try {
+         const given = JSON.parse(text) as { id?: unknown };
+         if (typeof given.id === 'string') id = given.id;
+      } catch {
+         // The daemon words the JSON problem. VI: Daemon diễn đạt lỗi JSON.
+      }
+      await api.themes.save(id, text);
+   };
+   // Buttons wrap under the name in a narrow window instead of squeezing it. VI: Nút xuống dòng dưới tên khi cửa sổ hẹp thay vì ép tên.
+   const row = 'flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[10px] border border-border px-3.5 py-2.5';
+   const inUse = <span className="rounded-md bg-foreground/9 px-2 py-0.5 text-xs">{say({ vi: 'Đang dùng', en: 'In use' })}</span>;
+   return (
+      <>
+         <div className={row} data-theme-default>
+            <div className="min-w-[180px] flex-1">
+               <b>{say({ vi: 'Mặc định — theo Flowie', en: 'Default — follow Flowie' })}</b>
+               <div className="text-[12.5px] text-muted-foreground">
+                  {withCode(
+                     say({
+                        vi: 'Sáng hay tối theo trang Flowie. Agent đổi được theme bằng `flowie theme`.',
+                        en: 'Light or dark as the Flowie page is. Agents can change the theme with `flowie theme`.',
+                     })
+                  )}
+               </div>
+            </div>
+            {active ? (
+               <Button className="h-7" onClick={() => act(api.themes.reset())}>
+                  {say({ vi: 'Về mặc định', en: 'Use default' })}
+               </Button>
+            ) : (
+               inUse
+            )}
+         </div>
+         {entries.map((entry) => (
+            <div key={entry.id} className={row} data-theme-row={entry.id}>
+               {entry.theme ? (
+                  <div
+                     aria-hidden
+                     className={cn(
+                        entry.base,
+                        'flex h-9 w-[92px] shrink-0 items-center gap-1 rounded-md border border-border bg-background px-1.5 text-foreground'
+                     )}
+                     style={themeVars(entry.theme)}
+                  >
+                     <span className="text-xs font-semibold">Aa</span>
+                     <span className="size-2.5 rounded-full bg-primary" />
+                     <span className="size-2.5 rounded-full bg-agent-working" />
+                     <span className="size-2.5 rounded-full bg-agent-question" />
+                     <span className="size-2.5 rounded-full bg-agent-done" />
+                  </div>
+               ) : (
+                  <div className="h-9 w-[92px] shrink-0 rounded-md border border-dashed border-destructive/60" />
+               )}
+               <div className="min-w-[140px] flex-1">
+                  <b>{entry.label}</b> <span className="font-mono text-xs text-muted-foreground">{entry.id}</span>
+                  <div className="text-[12.5px] text-muted-foreground">
+                     {entry.problems ? (
+                        <span className="text-destructive">{entry.problems.join(' ')}</span>
+                     ) : (
+                        `${entry.base === 'dark' ? say({ vi: 'Tối', en: 'Dark' }) : say({ vi: 'Sáng', en: 'Light' })} · ${
+                           entry.source === 'built-in' ? say({ vi: 'Dựng sẵn', en: 'Built-in' }) : say({ vi: 'Tự tạo', en: 'Custom' })
+                        }`
+                     )}
+                  </div>
+               </div>
+               {entry.theme && (
+                  <Button
+                     className="h-7"
+                     onClick={() => {
+                        const exported = entry.source === 'built-in' ? { ...entry.theme, id: `copy-${entry.id}` } : entry.theme;
+                        void navigator.clipboard.writeText(JSON.stringify(exported, null, 3)).catch(showProblem);
+                     }}
+                  >
+                     {say({ vi: 'Sao chép JSON', en: 'Copy JSON' })}
+                  </Button>
+               )}
+               {entry.source === 'custom' && (
+                  <Button className="h-7" onClick={() => act(api.themes.remove(entry.id))}>
+                     {say({ vi: 'Xoá', en: 'Delete' })}
+                  </Button>
+               )}
+               {entry.id === active
+                  ? inUse
+                  : entry.theme && (
+                       <Button primary className="h-7" onClick={() => act(api.themes.apply(entry.id))}>
+                          {say({ vi: 'Áp dụng', en: 'Apply' })}
+                       </Button>
+                    )}
+            </div>
+         ))}
+         <div className="flex items-center gap-2">
+            <Button className="h-7" onClick={() => file.current?.click()}>
+               {say({ vi: 'Nhập theme (JSON)…', en: 'Import theme (JSON)…' })}
+            </Button>
+            <input
+               ref={file}
+               type="file"
+               accept=".json,application/json"
+               className="hidden"
+               data-theme-import
+               onChange={(event) => {
+                  const chosen = event.target.files?.[0];
+                  event.target.value = '';
+                  if (chosen) act(importFile(chosen));
+               }}
+            />
+         </div>
+      </>
    );
 }
 
