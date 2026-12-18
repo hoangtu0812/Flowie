@@ -131,25 +131,62 @@ test("a long tool's heartbeat tells that the agent is alive", async () => {
    open.close(chatId);
 });
 
-test('notify tells its sender whether the agent took the message: at once, after the queue, or never once the chat closes', async () => {
+const cardOf = (text) => ({ kind: 'orchestration', id: crypto.randomUUID(), event: 'update', worker: 'w', agent: 'claude', text, at: Date.now() });
+const opened = () => {
    const { chats: open, release } = held();
    release();
    const chatId = crypto.randomUUID();
    open.open(chatId, 'wt', 'claude');
    const outcomes = [];
-   const card = (text) => ({ kind: 'orchestration', id: crypto.randomUUID(), event: 'update', worker: 'w', agent: 'claude', text, at: Date.now() });
    const tell = (name) => (delivered) => outcomes.push([name, delivered]);
-   await open.notify(chatId, card('first'), 'first', tell('first'));
-   assert.deepEqual(outcomes, [['first', true]]);
-   // The agent works on the first, so the second waits in the queue until that turn ends.
-   // VI: Agent đang làm tin đầu, nên tin thứ hai chờ trong hàng đợi tới khi lượt đó xong.
-   await open.notify(chatId, card('second'), 'second', tell('second'));
-   assert.deepEqual(outcomes, [['first', true]]);
-   await until('the second taken', async () => outcomes.length === 2);
+   return { open, chatId, outcomes, tell };
+};
+
+test('notify tells its sender the agent took the message only once the agent shows work, at once or after the queue', async () => {
+   const { open, chatId, outcomes, tell } = opened();
+   await open.notify(chatId, cardOf('first'), 'first', tell('first'));
+   await until('the first taken', async () => outcomes.length === 1);
+   assert.deepEqual(outcomes[0], ['first', true]);
+   await open.notify(chatId, cardOf('second'), 'second', tell('second'));
+   await until('the second taken after the queue', async () => outcomes.length === 2);
    assert.deepEqual(outcomes[1], ['second', true]);
    await until('idle', async () => open.stateOf(chatId).status === 'idle');
    await open.message(chatId, 'slow');
-   await open.notify(chatId, card('third'), 'third', tell('third'));
+   await open.notify(chatId, cardOf('third'), 'third', tell('third'));
    open.close(chatId);
    assert.deepEqual(outcomes[2], ['third', false]);
+});
+
+test('a provider that dies before it takes the message has not taken it', async () => {
+   const { open, chatId, outcomes, tell } = opened();
+   await open.notify(chatId, cardOf('exit'), 'exit at once', tell('exit'));
+   await until('the outcome', async () => outcomes.length === 1);
+   assert.deepEqual(outcomes, [['exit', false]]);
+   assert.equal(open.stateOf(chatId).status, 'failed');
+   open.close(chatId);
+});
+
+test("a failed start gives orchestration's queued messages back and keeps the person's drafts", async () => {
+   const { open, chatId, outcomes, tell } = opened();
+   await open.message(chatId, 'exit at once');
+   await open.notify(chatId, cardOf('report'), 'report', tell('report'));
+   await open.message(chatId, 'my draft');
+   await until('the release', async () => outcomes.length === 1);
+   assert.deepEqual(outcomes, [['report', false]]);
+   assert.deepEqual(open.stateOf(chatId).queued.map(({ text }) => text), ['my draft']);
+   open.close(chatId);
+});
+
+test("Stop gives orchestration's queued messages back, and send-now on one while the agent works changes nothing", async () => {
+   const { open, chatId, outcomes, tell } = opened();
+   await open.message(chatId, 'slow');
+   await open.notify(chatId, cardOf('report'), 'report', tell('report'));
+   const [item] = open.stateOf(chatId).queued;
+   await open.unqueue(chatId, item.id, true);
+   assert.deepEqual(open.stateOf(chatId).queued.map(({ id }) => id), [item.id], 'still queued, same item');
+   assert.deepEqual(outcomes, []);
+   await open.stop(chatId);
+   assert.deepEqual(outcomes, [['report', false]]);
+   assert.deepEqual(open.stateOf(chatId).queued, []);
+   open.close(chatId);
 });

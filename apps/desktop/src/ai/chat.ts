@@ -137,6 +137,9 @@ type Chat = {
    holdQueue?: boolean;
    // The next message carries the conversation so far to a new agent. VI: Tin tiếp theo mang cuộc trò chuyện sang agent mới.
    carry?: boolean;
+   // Who waits to hear whether the agent took the message this turn opened with (see `notify`).
+   // VI: Ai chờ biết agent có nhận tin nhắn mà lượt này mở ra không (xem `notify`).
+   taking?: (delivered: boolean) => void;
 };
 
 type Saved = Pick<
@@ -296,7 +299,13 @@ export class Chats {
          cwd: () => this.cwdOf(chat.state.worktreeId),
          env: () => this.envOf(chat.state),
          rules: () => this.rulesOf(chat.state),
-         add: (record) => this.add(chat, record),
+         // The agent's own record shows it took the message its turn opened with; a notice (an error the provider
+         // reported, a setting it refused) does not. VI: Bản ghi của chính agent cho thấy nó đã nhận tin nhắn mà lượt mở ra;
+         // VI: một thông báo (lỗi provider báo, cài đặt bị từ chối) thì không.
+         add: (record) => {
+            if (record.kind !== 'notice') this.took(chat, true);
+            this.add(chat, record);
+         },
          changed: (record) => this.changed(chat, record),
          find: (id) => chat.records.find((one) => one.id === id),
          status: (status) => {
@@ -383,19 +392,22 @@ export class Chats {
    }
 
    // A message from orchestration: shown as its card instead of a bubble, and queued like any other
-   // while the agent works. `done` hears once whether the agent got it: true when the message became a turn the
-   // agent took (at once, or when the queue reaches it), false when it never will (dropped from the queue, the
-   // chat closed or the daemon ended first, or the agent failed to take it). The queue lives in memory only, so
+   // while the agent works. `done` hears once whether the agent took it. Taken means the turn it opened shows the
+   // agent's own work: the agent's first record of that turn, or the turn ending cleanly; a prompt handed to the
+   // agent's process is not enough, as the process may never start. Not taken means it never will be: the turn
+   // failed or ended in an error before the agent showed anything, or the message left the queue undelivered
+   // (Stop, the chat failing, closing or the daemon ending; see `release`). The queue lives in memory only, so
    // this is how the sender keeps mail it must not lose.
    // VI: Tin nhắn từ điều phối: hiện thành thẻ thay cho bong bóng, và xếp hàng như tin khác khi agent đang làm. `done`
-   // VI: được báo một lần agent có nhận được không: true khi tin thành một lượt agent đã nhận (ngay, hoặc khi hàng đợi tới
-   // VI: nó), false khi sẽ không bao giờ nhận (bị bỏ khỏi hàng đợi, chat đóng hay daemon dừng trước, hoặc agent không nhận
-   // VI: được). Hàng đợi chỉ nằm trong bộ nhớ, nên đây là cách người gửi giữ thư không được mất.
+   // VI: được báo một lần agent có nhận tin không. Đã nhận là lượt nó mở ra có việc của chính agent: bản ghi đầu tiên của
+   // VI: agent trong lượt đó, hoặc lượt kết thúc không lỗi; chỉ đưa prompt cho tiến trình agent thì chưa đủ, vì tiến trình
+   // VI: có thể không bao giờ chạy. Không nhận là sẽ không bao giờ nhận: lượt thất bại hay kết thúc lỗi trước khi agent
+   // VI: hiện gì, hoặc tin rời hàng đợi mà chưa giao (Stop, chat thất bại, đóng hay daemon dừng; xem `release`). Hàng đợi chỉ
+   // VI: nằm trong bộ nhớ, nên đây là cách người gửi giữ thư không được mất.
    async notify(chatId: string, card: ChatRecord, text: string, done?: (delivered: boolean) => void) {
       const chat = this.chat(chatId);
       if (chat.state.status === 'idle' || chat.state.status === 'failed') {
-         const delivered = await this.deliver(chat, text, card);
-         done?.(delivered);
+         await this.deliver(chat, text, card, [], done);
       } else {
          const id = randomUUID();
          this.cards.set(id, card);
@@ -413,12 +425,24 @@ export class Chats {
       done?.(delivered);
    }
 
-   // Every queued message of a chat that is going away will never reach its agent.
-   // VI: Mọi tin đang xếp hàng của chat sắp mất sẽ không bao giờ tới agent của nó.
-   private dropQueue(chat: Chat) {
-      const queued = chat.state.queued;
-      chat.state.queued = [];
-      for (const { id } of queued) this.outcome(id, false);
+   // Ends the wait of the message the current turn opened with. VI: Kết thúc việc chờ của tin nhắn mà lượt hiện tại mở ra.
+   private took(chat: Chat, delivered: boolean) {
+      const done = chat.taking;
+      chat.taking = undefined;
+      done?.(delivered);
+   }
+
+   // Gives orchestration's queued messages back to their sender when this queue will not deliver them (Stop, the
+   // chat failing), or every queued message when the chat goes away. The person's own drafts stay queued for
+   // them to send or drop, unless the chat goes away.
+   // VI: Trả các tin của điều phối đang xếp hàng về cho người gửi khi hàng đợi này sẽ không giao chúng (Stop, chat thất
+   // VI: bại), hoặc mọi tin khi chat mất đi. Bản nháp của người dùng vẫn xếp hàng để họ gửi hay bỏ, trừ khi chat mất đi.
+   private release(chat: Chat, all = false) {
+      const kept = chat.state.queued.filter(({ id }) => !all && !this.outcomes.has(id));
+      const released = chat.state.queued.filter((item) => !kept.includes(item));
+      if (!released.length) return;
+      chat.state.queued = kept;
+      for (const { id } of released) this.outcome(id, false);
    }
 
    // A card that only shows, such as "Started worker". VI: Thẻ chỉ để hiện, như "Started worker".
@@ -447,18 +471,36 @@ export class Chats {
       return this.all.get(chatId)?.state.agent;
    }
 
-   // Drops a queued message, or sends it now when the agent is free. VI: Bỏ tin nhắn đợi, hoặc gửi ngay khi rảnh.
+   // Drops a queued message, or sends it now when the agent is free. A message from orchestration that is sent
+   // now keeps its card and its sender's wait; while the agent works it already goes first when the turn ends, so
+   // asking to send it now changes nothing.
+   // VI: Bỏ tin nhắn đợi, hoặc gửi ngay khi agent rảnh. Tin từ điều phối được gửi ngay vẫn giữ thẻ và việc chờ của người
+   // VI: gửi; khi agent đang làm, nó vốn đã đi đầu lúc lượt kết thúc, nên yêu cầu gửi ngay không đổi gì.
    async unqueue(chatId: string, id: string, sendNow = false) {
       const chat = this.chat(chatId);
       const item = chat.state.queued.find((one) => one.id === id);
+      const free = chat.state.status === 'idle' || chat.state.status === 'failed';
+      if (!item || (sendNow && item.quiet && !free)) return this.publish(chat);
       chat.state.queued = chat.state.queued.filter((one) => one.id !== id);
       this.publish(chat);
-      if (item && sendNow) await this.message(chatId, item.text, item.attachments);
-      if (item) this.outcome(id, sendNow);
+      if (!sendNow) return this.outcome(id, false);
+      const card = this.cards.get(id);
+      const done = this.outcomes.get(id);
+      this.cards.delete(id);
+      this.outcomes.delete(id);
+      if (free) await this.deliver(chat, item.text, card, item.attachments, done);
+      else await this.message(chatId, item.text, item.attachments);
    }
 
-   // Whether the agent took the message. VI: Agent có nhận tin nhắn không.
-   private async deliver(chat: Chat, text: string, card?: ChatRecord, attachments: ChatAttachment[] = []): Promise<boolean> {
+   private async deliver(
+      chat: Chat,
+      text: string,
+      card?: ChatRecord,
+      attachments: ChatAttachment[] = [],
+      done?: (delivered: boolean) => void
+   ) {
+      // A turn that never showed whether it took its message has not. VI: Lượt chưa từng cho thấy đã nhận tin là chưa nhận.
+      this.took(chat, false);
       if (chat.state.switchTo) this.switchAgent(chat);
       const id = randomUUID();
       this.add(
@@ -467,6 +509,7 @@ export class Chats {
       );
       chat.state.status = chat.engine ? 'working' : 'starting';
       chat.state.turnStartedAt = Date.now();
+      chat.taking = done;
       this.publish(chat);
       // The first message to a new agent brings the conversation so far, as Orca's handoff does.
       // VI: Tin nhắn đầu tiên tới agent mới mang theo cuộc trò chuyện trước đó, như handoff của Orca.
@@ -483,12 +526,11 @@ export class Chats {
             chat.carry = false;
             this.save(chat);
          }
-         return true;
       } catch (cause) {
          // A chat closed while its agent was starting has nothing to report the failure to.
          // VI: Chat bị đóng khi agent đang khởi động thì không còn nơi để báo lỗi.
          if (this.all.get(chat.state.chatId) === chat) this.fail(chat, cause);
-         return false;
+         else this.took(chat, false);
       }
    }
 
@@ -528,6 +570,10 @@ export class Chats {
             this.changed(chat, record);
          }
       }
+      // A turn that ends cleanly took its message even if the agent said nothing; one that ends in an error before
+      // the agent showed anything (a usage limit, Stop) did not. VI: Lượt kết thúc không lỗi là đã nhận tin dù agent không
+      // VI: nói gì; lượt kết thúc lỗi trước khi agent hiện gì (chạm giới hạn usage, Stop) là chưa nhận.
+      this.took(chat, !end.isError);
       this.add(chat, { kind: 'turn', id: randomUUID(), ...end, at: Date.now() });
       chat.state.status = 'idle';
       chat.state.turnStartedAt = undefined;
@@ -538,8 +584,10 @@ export class Chats {
       if (next) {
          this.publish(chat);
          const card = this.cards.get(next.id);
+         const done = this.outcomes.get(next.id);
          this.cards.delete(next.id);
-         void this.deliver(chat, next.text, card, next.attachments).then((delivered) => this.outcome(next.id, delivered));
+         this.outcomes.delete(next.id);
+         void this.deliver(chat, next.text, card, next.attachments, done);
       }
    }
 
@@ -565,11 +613,15 @@ export class Chats {
       this.changed(chat, record);
    }
 
-   // Stop ends the turn at once; what is queued stays for the person to send or drop.
-   // VI: Stop dừng lượt ngay; tin nhắn trong hàng đợi vẫn giữ để người dùng gửi hoặc bỏ.
+   // Stop ends the turn at once; what the person queued stays for them to send or drop, and orchestration's
+   // messages go back to their sender, which hands them over with the chat's next turn.
+   // VI: Stop dừng lượt ngay; tin người dùng xếp hàng vẫn giữ để họ gửi hoặc bỏ, còn tin của điều phối trở về người gửi,
+   // VI: nơi sẽ chuyển lại chúng cùng lượt kế tiếp của chat.
    async stop(chatId: string) {
       const chat = this.chat(chatId);
       chat.holdQueue = true;
+      this.release(chat);
+      this.publish(chat);
       await chat.engine?.stop().catch(() => {});
       // The agent answers an interrupt by ending the turn; if it does not, the turn ends here.
       // VI: Agent trả lời lệnh dừng bằng cách kết thúc lượt; nếu không, lượt kết thúc tại đây.
@@ -683,7 +735,8 @@ export class Chats {
          chat.state.turnStartedAt = undefined;
          this.publish(chat);
       }
-      this.dropQueue(chat);
+      this.took(chat, false);
+      this.release(chat, true);
       this.flush(chat);
       this.all.delete(chatId);
    }
@@ -713,7 +766,8 @@ export class Chats {
       for (const chat of this.all.values()) {
          chat.engine?.close();
          chat.engine = undefined;
-         this.dropQueue(chat);
+         this.took(chat, false);
+         this.release(chat, true);
          this.flush(chat);
       }
    }
@@ -734,6 +788,8 @@ export class Chats {
       chat.state.turnStartedAt = undefined;
       chat.engine?.close();
       chat.engine = undefined;
+      this.took(chat, false);
+      this.release(chat);
       this.publish(chat);
       this.save(chat);
    }

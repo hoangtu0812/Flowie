@@ -4,6 +4,7 @@
 // VI: Dừng và mở worker, không cần app: `flowie worker stop` kết thúc worker dù nó đang làm gì, xoá worktree thì
 // VI: kết thúc các worker trong đó, và worker nhận chế độ quyền của chat điều phối (hoặc --permission) thay vì luôn hỏi.
 import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -44,7 +45,7 @@ after(() => rm(folder, { recursive: true, force: true }));
 // they close; `failing(true)` makes delivering to any chat fail.
 // VI: Điều phối có host ghi lại những gì được yêu cầu. Chat mở từ lúc bắt đầu tới khi đóng; `failing(true)` làm việc
 // VI: giao tới mọi chat bị lỗi.
-function setup(modes = {}, pace = {}) {
+function setup(modes = {}, pace = {}, seed) {
    const opened = [];
    const closed = [];
    const emitted = [];
@@ -119,8 +120,9 @@ function setup(modes = {}, pace = {}) {
       }),
    };
    const file = join(folder, `orchestration-${Math.random().toString(36).slice(2)}.json`);
+   if (seed) writeFileSync(file, JSON.stringify(seed));
    run = new orchestration.Orchestration(file, host, 60_000, pace);
-   return { run, opened, closed, emitted, asked, open, notified, said, turns, changes, live, removed, hooks, failing: (on) => (failNotify = on) };
+   return { file, run, opened, closed, emitted, asked, open, notified, said, turns, changes, live, removed, hooks, failing: (on) => (failNotify = on) };
 }
 
 test('a worker takes its coordinator chat mode, plan becomes default, and --permission may narrow it', async () => {
@@ -754,4 +756,78 @@ test('background work that keeps reporting progress is not timed out, and its en
    await sleep(150);
    assert.equal(w.woken().length, 1);
    assert.deepEqual(await w.inbox(), []);
+});
+
+test('one mail goes to one `flowie check --wait`, and the next waiter gets the next mail', async () => {
+   const { run } = setup();
+   const { worker } = await run.run('worker.start', { task: 'a part', name: 'part' }, { chatId: 'lead' });
+   const chatId = run.workers().find(({ id }) => id === worker.id).chatId;
+   const first = run.run('check', { wait: true }, { chatId: 'lead' });
+   const second = run.run('check', { wait: true }, { chatId: 'lead' });
+   let secondGot;
+   second.then((mail) => (secondGot = mail));
+   await run.run('send', { to: 'coordinator', type: 'status', text: 'One.' }, { chatId });
+   assert.deepEqual((await first).map(({ text }) => text), ['One.']);
+   await sleep(20);
+   assert.equal(secondGot, undefined, 'the same mail is not given twice');
+   await run.run('send', { to: 'coordinator', type: 'status', text: 'Two.' }, { chatId });
+   assert.deepEqual((await second).map(({ text }) => text), ['Two.']);
+});
+
+test('a full mailbox drops read mail first and never mail that still has to wake someone', async () => {
+   const at = Date.now();
+   const kept = { id: 'm-kept', from: 'w-old', fromName: 'old', to: 'cli', type: 'turn_ended', text: 'Nobody saw this yet.', at, read: false, wakes: true };
+   const read = Array.from({ length: 1999 }, (_, n) => ({ id: `m-${n}`, from: 'w-x', fromName: 'x', to: 'cli', type: 'status', text: `old ${n}`, at: at + n, read: true }));
+   const { run } = setup({}, {}, { workers: [], mail: [kept, ...read], requests: {} });
+   const { worker } = await run.run('worker.start', { task: 'a part', name: 'part' }, {});
+   const chatId = run.workers().find(({ id }) => id === worker.id).chatId;
+   // One more mail makes 2001. VI: Thêm một thư thành 2001.
+   await run.run('send', { to: 'coordinator', type: 'status', text: 'New.' }, { chatId });
+   const unread = await run.run('check', {}, {});
+   assert.deepEqual(unread.map(({ text }) => text), ['Nobody saw this yet.', 'New.']);
+   assert.equal((await run.run('inbox', {}, {})).length, 2000);
+});
+
+test("a coordinator's message given back by Stop reaches the worker with its next turn, once taken", async () => {
+   const env = setup();
+   const { run, said, hooks } = env;
+   const { worker } = await run.run('worker.start', { task: 'a part', name: 'part' }, { chatId: 'lead' });
+   const chatId = run.workers().find(({ id }) => id === worker.id).chatId;
+   run.chatChanged(chatId, { status: 'working' });
+   hooks.queue = new Set([chatId]);
+   await run.run('send', { to: worker.id, type: 'status', text: 'Use Postgres.' }, { chatId: 'lead' });
+   const mail = async () => (await run.run('inbox', {}, { chatId })).find(({ text }) => text === 'Use Postgres.');
+   assert.equal((await mail()).read, false, 'queued, not taken');
+   // Stop gives it back. VI: Stop trả nó về.
+   hooks.outcomes.shift()(false);
+   assert.equal((await mail()).read, false);
+   hooks.queue.delete(chatId);
+   run.chatChanged(chatId, { status: 'idle' });
+   run.chatChanged(chatId, { status: 'working' });
+   const handed = said.filter(({ chatId: to, text }) => to === chatId && /While you were not running[\s\S]*From .*\[status\][\s\S]*Use Postgres/.test(text));
+   assert.equal(handed.length, 1);
+   assert.equal((await mail()).read, true);
+   run.chatChanged(chatId, { status: 'idle' });
+});
+
+test('mail taken is on disk as read at once, so a restart never hands it again; mail only on its way comes back', async () => {
+   const env = setup();
+   const { run, hooks, file } = env;
+   const { worker } = await run.run('worker.start', { task: 'a part', name: 'part' }, { chatId: 'lead' });
+   const chatId = run.workers().find(({ id }) => id === worker.id).chatId;
+   hooks.queue = new Set([chatId]);
+   await run.run('send', { to: worker.id, type: 'status', text: 'Taken.' }, { chatId: 'lead' });
+   await run.run('send', { to: worker.id, type: 'status', text: 'On its way.' }, { chatId: 'lead' });
+   // The agent takes the first; the daemon then ends before the second is taken.
+   // VI: Agent nhận thư đầu; rồi daemon dừng trước khi thư thứ hai được nhận.
+   hooks.outcomes.shift()(true);
+   const onDisk = JSON.parse(readFileSync(file, 'utf8')).mail;
+   assert.equal(onDisk.find(({ text }) => text === 'Taken.').read, true);
+   assert.equal(onDisk.find(({ text }) => text === 'On its way.').read, false);
+   const again = setup({}, {}, JSON.parse(readFileSync(file, 'utf8')));
+   again.open.add(chatId);
+   again.run.chatChanged(chatId, { status: 'working' });
+   const handed = again.said.filter(({ chatId: to }) => to === chatId).map(({ text }) => text).join('\n');
+   assert.match(handed, /On its way\./);
+   assert.doesNotMatch(handed, /Taken\./);
 });

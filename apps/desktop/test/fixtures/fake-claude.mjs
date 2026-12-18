@@ -592,6 +592,8 @@ for await (const line of createInterface({ input: process.stdin })) {
          const images = content.filter((part) => part.type === 'image');
          if (images.length) log(`images ${images.length} ${images.map((part) => `${part.source?.media_type}:${part.source?.data?.length}`).join(' ')}`);
       }
+      // A provider that dies before it takes the prompt (DTD-1784). VI: Provider chết trước khi nhận prompt (DTD-1784).
+      if (/^exit at once/.test(text)) process.exit(9);
       turns = turns.then(() => turn(text));
    }
 }

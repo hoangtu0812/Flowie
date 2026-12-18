@@ -27,9 +27,8 @@ const NAMES: Record<AgentId, string> = {
 const MODES: ChatPermissionMode[] = ['plan', 'default', 'acceptEdits', 'bypassPermissions'];
 // How long `flowie check --wait` waits for mail. VI: `flowie check --wait` chờ thư bao lâu.
 const WAIT = 10 * 60_000;
-// The mail only Flowie writes, on a worker's behalf (`report`); `flowie send` cannot use these types.
-// VI: Thư chỉ Flowie viết, thay worker (`report`); `flowie send` không dùng được các loại này.
-const REPORTS = new Set(['turn_ended', 'failed', 'stalled']);
+// How much mail is kept. VI: Giữ bao nhiêu thư.
+const MOST_MAIL = 2000;
 
 // Who runs a command: the chat or terminal it came from, and its worktree.
 // VI: Ai chạy lệnh: chat hay terminal mà lệnh đến từ đó, và worktree của nó.
@@ -61,6 +60,10 @@ export type Mail = {
    text: string;
    at: number;
    read: boolean;
+   // Meant to wake whoever it is for, now or with their next turn; mail from someone other than a worker's own
+   // coordinator is only kept, for `flowie check`. VI: Dành để đánh thức người nhận, ngay hoặc ở lượt kế tiếp của họ; thư
+   // VI: từ người không phải coordinator của worker chỉ được giữ, cho `flowie check`.
+   wakes?: boolean;
 };
 
 type Saved = { workers: Worker[]; mail: Mail[]; requests: Record<string, unknown> };
@@ -161,12 +164,13 @@ export class Orchestration {
          const saved = JSON.parse(readFileSync(file, 'utf8')) as Partial<Saved>;
          this.saved = {
             workers: Array.isArray(saved.workers) ? saved.workers : [],
-            mail: Array.isArray(saved.mail) ? saved.mail.slice(-2000) : [],
+            mail: Array.isArray(saved.mail) ? saved.mail : [],
             requests: saved.requests && typeof saved.requests === 'object' ? saved.requests : {},
          };
       } catch {
          // No orchestration yet, or a damaged file that starts again empty. VI: Chưa có, hoặc file hỏng.
       }
+      this.trim();
    }
 
    private save() {
@@ -590,9 +594,11 @@ export class Orchestration {
       return this.post(caller, `chat:${worker.chatId}`, type, body, worker.coordinator === keyOf(caller));
    }
 
-   // Keeps the mail and, unless it is only kept, wakes whoever it is for.
-   // VI: Giữ thư và, trừ khi chỉ giữ, đánh thức người nhận.
-   private async post(caller: Caller, to: string, type: string, body: string, wake = true) {
+   // Keeps the mail and, unless it is only kept, wakes whoever it is for: now (`wake`), or with their next turn
+   // (`wakes` alone, for a coordinator that is not running).
+   // VI: Giữ thư và, trừ khi chỉ giữ, đánh thức người nhận: ngay (`wake`), hoặc ở lượt kế tiếp của họ (chỉ `wakes`, cho
+   // VI: coordinator không đang chạy).
+   private async post(caller: Caller, to: string, type: string, body: string, wake = true, wakes = wake) {
       const sender = this.workerOf(caller);
       const mail: Mail = {
          id: `m-${randomUUID().slice(0, 8)}`,
@@ -603,9 +609,10 @@ export class Orchestration {
          text: body,
          at: Date.now(),
          read: false,
+         ...(wakes ? { wakes: true } : {}),
       };
       this.saved.mail.push(mail);
-      this.saved.mail = this.saved.mail.slice(-2000);
+      this.trim();
       this.save();
       if (sender && to === sender.coordinator && ['question', 'status', 'handoff'].includes(type)) {
          const watch = this.watches.get(sender.chatId);
@@ -616,13 +623,34 @@ export class Orchestration {
       return { mail: mail.id, to };
    }
 
+   // Keeps the mailbox within MOST_MAIL by dropping the oldest read mail first, then the oldest mail only kept for
+   // `flowie check`. Mail that still has to wake someone, or is on its way, is never dropped: losing it would lose
+   // a report nobody has seen.
+   // VI: Giữ hộp thư trong MOST_MAIL bằng cách bỏ thư đã đọc cũ nhất trước, rồi thư cũ nhất chỉ được giữ cho `flowie
+   // VI: check`. Thư còn phải đánh thức ai đó, hay đang trên đường, không bao giờ bị bỏ: mất nó là mất một báo cáo chưa ai thấy.
+   private trim() {
+      let over = this.saved.mail.length - MOST_MAIL;
+      for (const droppable of [(mail: Mail) => mail.read, (mail: Mail) => !mail.wakes]) {
+         if (over <= 0) return;
+         this.saved.mail = this.saved.mail.filter((mail) => {
+            if (over <= 0 || !droppable(mail) || this.sending.has(mail.id)) return true;
+            over -= 1;
+            return false;
+         });
+      }
+   }
+
    private async wake(mail: Mail, sender: Worker | undefined) {
+      // One mail goes to one `flowie check --wait`: the one that waited longest. VI: Một thư chỉ tới một `flowie check
+      // VI: --wait`: lệnh đã chờ lâu nhất.
       const waiters = this.waiting.get(mail.to);
-      if (waiters?.size) {
-         this.waiting.delete(mail.to);
+      const first = waiters?.values().next().value;
+      if (waiters && first) {
+         waiters.delete(first);
+         if (!waiters.size) this.waiting.delete(mail.to);
          mail.read = true;
          this.save();
-         for (const resolve of waiters) resolve([mail]);
+         first([mail]);
          return;
       }
       if (mail.to.startsWith('pty:')) {
@@ -845,20 +873,25 @@ export class Orchestration {
       this.host.changed?.();
    }
 
-   // Reports held while a coordinator was stopped, closed or done (`report`) go to it once it is at work again,
-   // as one message queued after its current turn, so it never misses that a worker stopped. Only Flowie's own
-   // reports are handed over: other mail held for a worker came from someone else and stays for `flowie check`.
-   // VI: Báo cáo được giữ trong lúc coordinator bị dừng, đóng hay đã xong (`report`) được chuyển cho nó khi nó làm việc
-   // VI: lại, thành một tin xếp sau lượt hiện tại, để nó không bao giờ bỏ lỡ việc một worker đã dừng. Chỉ báo cáo của chính
-   // VI: Flowie được chuyển: thư khác được giữ cho worker là của người khác và vẫn chờ `flowie check`.
+   // Mail meant to wake a chat that has not reached its agent (the chat was not running, or not open, or a
+   // delivery was lost to Stop, a failure or a close) goes to it once it is at work again, as one message queued
+   // after its current turn, so it never misses that a worker stopped or what its coordinator said. Mail only kept
+   // (from someone other than a worker's own coordinator) stays for `flowie check`.
+   // VI: Thư dành để đánh thức một chat mà chưa tới agent của nó (chat không chạy, chưa mở, hoặc lần giao bị mất do Stop,
+   // VI: lỗi hay đóng) được chuyển cho nó khi nó làm việc lại, thành một tin xếp sau lượt hiện tại, để nó không bao giờ bỏ lỡ
+   // VI: việc một worker đã dừng hay lời coordinator đã nói. Thư chỉ được giữ (từ người không phải coordinator của worker)
+   // VI: vẫn chờ `flowie check`.
    private handHeld(chatId: string) {
       const held = this.saved.mail.filter(
-         ({ id, to, read, type }) => to === `chat:${chatId}` && !read && !this.sending.has(id) && REPORTS.has(type)
+         ({ id, to, read, wakes }) => to === `chat:${chatId}` && wakes && !read && !this.sending.has(id)
       );
       if (!held.length) return;
       const text = [
-         `While you were not running, ${held.length} update${held.length === 1 ? '' : 's'} from your workers arrived:`,
-         ...held.map((mail) => `\n### Worker ${mail.fromName} (${mail.from}) [${mail.type}]\n\n${mail.text}`),
+         `While you were not running, ${held.length} message${held.length === 1 ? '' : 's'} arrived:`,
+         ...held.map(
+            (mail) =>
+               `\n### ${mail.from.startsWith('w-') ? `Worker ${mail.fromName}` : `From ${mail.fromName}`} (${mail.from}) [${mail.type}]\n\n${mail.text}`
+         ),
       ].join('\n');
       const card: ChatRecord = { kind: 'orchestration', id: randomUUID(), event: 'update', worker: 'Flowie', agent: this.host.chatAgent(chatId) ?? 'claude', text, at: Date.now() };
       this.hand(chatId, held, card, text).catch(() => {
@@ -971,7 +1004,7 @@ export class Orchestration {
       const parent = this.saved.workers.find(({ chatId }) => `chat:${chatId}` === worker.coordinator);
       const awake = !parent || (parent.status === 'running' && !!this.host.chatAgent(parent.chatId));
       try {
-         await this.post({ chatId: worker.chatId }, worker.coordinator, type, text, awake);
+         await this.post({ chatId: worker.chatId }, worker.coordinator, type, text, awake, true);
       } catch {
          // Kept, unread. VI: Đã giữ, chưa đọc.
       }
