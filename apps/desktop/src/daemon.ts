@@ -53,7 +53,7 @@ import { PhoneImages, withoutPaths } from './mobile/images';
 import { machineName, WorktreePulls } from './mobile/machine';
 import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
-import { listFiles } from './ai/source';
+import { listFiles, readWorktreeFile } from './ai/source';
 import { Bots } from './ai/bots';
 import { isQuiet } from './ai/bot-types';
 import { BOT_TEMPLATES } from './ai/bot-templates';
@@ -926,6 +926,14 @@ export function runDaemon(home: string) {
             const [worktreeId, query] = [String(args[0] ?? ''), String(args[1] ?? '').toLowerCase().slice(0, 200)];
             const files = await listFiles(bots.folderOf(worktreeId) ?? worktreePath(worktreeId));
             return files.filter((file) => file.toLowerCase().includes(query)).slice(0, 50);
+         }
+         // A file's text for the phone's Files tab, read as Desktop's viewer reads it: inside the worktree or the bot's
+         // home only, at most 1 MB, never a binary file.
+         // VI: Nội dung file cho tab Files của điện thoại, đọc như trình xem của Desktop: chỉ trong worktree hoặc nhà của bot,
+         // VI: tối đa 1 MB, không đọc file nhị phân.
+         if (method === 'mobile.readFile') {
+            const worktreeId = String(args[0] ?? '');
+            return readWorktreeFile(bots.folderOf(worktreeId) ?? worktreePath(worktreeId), String(args[1] ?? '').slice(0, 2000));
          }
          if (method === 'pty.history') return ptys.history(String(args[0]));
          if (method === 'chat.open') {

@@ -76,6 +76,7 @@ const ALLOWED = new Set([
    'mobile.watch',
    'mobile.usage',
    'mobile.files',
+   'mobile.readFile',
    'bots.answer',
    'bots.newChat',
    'automations.create',

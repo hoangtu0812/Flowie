@@ -2,7 +2,7 @@
 // where a chat opens. VI: Kiểm tra src/places.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): chấm
 // worktree, số đang chạy và chat mở ở đâu.
 import assert from 'node:assert/strict';
-import { arrange, chatPlace, tokenAt, isActive, treeState, WORKSPACE_OPTIONS } from '../src/places.ts';
+import { arrange, chatPlace, mergeChanges, tokenAt, toolChanges, isActive, treeState, WORKSPACE_OPTIONS } from '../src/places.ts';
 
 const tree = (...tabs) => ({ id: 'r::w', name: 'w', repo: 'r', tabs: tabs.map((tab, i) => ({ id: 't' + i, label: '', ...tab })) });
 const live = (agentState) => ({ kind: 'terminal', ptyId: 'p', status: 'running', agentState });
@@ -49,4 +49,25 @@ assert.deepEqual(tokenAt('/rev', 4), { sign: '/', word: 'rev', start: 0 });
 assert.equal(tokenAt('fix /rev', 8), undefined);
 assert.equal(tokenAt('mail@x', 6), undefined);
 assert.equal(tokenAt('@a b', 4), undefined);
+
+// "Changed N files": Claude edits and writes, Codex patches, one entry per file.
+// VI: "Changed N files": Edit và Write của Claude, Patch của Codex, mỗi file một mục.
+const nl = (...parts) => parts.join('\n');
+assert.deepEqual(toolChanges('Write', { file_path: 'a.md', content: nl('x', 'y', '') }), [{ path: 'a.md', added: 2, removed: 0 }]);
+assert.deepEqual(toolChanges('Edit', { file_path: 'a.md', old_string: 'x', new_string: nl('x', 'z') }), [{ path: 'a.md', added: 2, removed: 1 }]);
+assert.deepEqual(toolChanges('MultiEdit', { file_path: 'b', edits: [{ old_string: 'a', new_string: 'b' }, { old_string: '', new_string: 'c' }] }), [{ path: 'b', added: 2, removed: 1 }]);
+assert.deepEqual(
+   toolChanges('Patch', {
+      changes: [
+         { path: 'c.ts', kind: { type: 'update' }, diff: nl('--- a/c.ts', '+++ b/c.ts', '@@ -1 +1,2 @@', '-old', '+new', '+more') },
+         { path: 'd.ts', kind: 'add', diff: nl('one', 'two') },
+      ],
+   }),
+   [{ path: 'c.ts', added: 2, removed: 1 }, { path: 'd.ts', added: 2, removed: 0 }]
+);
+assert.deepEqual(toolChanges('Bash', { command: 'ls' }), []);
+assert.deepEqual(mergeChanges([{ path: 'a', added: 1, removed: 0 }, { path: 'b', added: 1, removed: 1 }, { path: 'a', added: 2, removed: 3 }]), [
+   { path: 'a', added: 3, removed: 3 },
+   { path: 'b', added: 1, removed: 1 },
+]);
 console.log('ok: places');

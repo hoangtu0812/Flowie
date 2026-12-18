@@ -13,7 +13,7 @@ import { ChatMenus, type ChatOptions } from './chat-options';
 import { addImages, MOST_IMAGES, retryLost } from './images';
 import { CLOSED, type BotSummary, type PhoneAttachment } from './protocol';
 import { Markdown } from './markdown';
-import { tokenAt } from './places';
+import { mergeChanges, tokenAt, toolChanges, type FileChange } from './places';
 import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, navigate, watch, resynced, useStore } from './store';
 import { MONO, STATE, useColors } from './theme';
 import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, Icon, IconButton, Sheet, SheetRow, stateColor } from './ui';
@@ -282,7 +282,46 @@ function OrchestrationCard({ record }: { record: Extract<Record, { kind: 'orches
    );
 }
 
-type Row = Record | { kind: 'tools'; id: string; items: Tool[] };
+type Row = Record | { kind: 'tools'; id: string; items: Tool[] } | { kind: 'changes'; id: string; files: FileChange[] };
+
+// Orca's line under a turn that edited files: "Changed N files +x −y", opening to each file's counts.
+// VI: Dòng của Orca dưới một lượt có sửa file: "Changed N files +x −y", mở ra số dòng của từng file.
+function Changes({ files }: { files: FileChange[] }) {
+   const { colors } = useColors();
+   const [open, setOpen] = useState(false);
+   const added = files.reduce((sum, file) => sum + file.added, 0);
+   const removed = files.reduce((sum, file) => sum + file.removed, 0);
+   const counts = (plus: number, minus: number) => (
+      <>
+         <Text style={{ color: '#3f8f1f' }}> +{plus}</Text>
+         <Text style={{ color: STATE.failed }}> −{minus}</Text>
+      </>
+   );
+   return (
+      <View style={{ borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.border }}>
+         <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: open }}
+            accessibilityLabel={`Changed ${files.length} ${files.length === 1 ? 'file' : 'files'}, ${added} lines added, ${removed} removed`}
+            onPress={() => setOpen(!open)}
+            style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44 }}
+         >
+            <Text style={{ flex: 1, color: colors.muted, fontSize: 15 }}>
+               Changed {files.length} {files.length === 1 ? 'file' : 'files'}
+               {counts(added, removed)}
+            </Text>
+            <Icon name={open ? 'ChevronDown' : 'ChevronRight'} size={18} color={colors.muted} />
+         </Pressable>
+         {open &&
+            files.map((file) => (
+               <Text key={file.path} numberOfLines={1} ellipsizeMode="head" style={{ color: colors.text, fontFamily: MONO, fontSize: 12.5, paddingBottom: 8 }}>
+                  {file.path}
+                  {counts(file.added, file.removed)}
+               </Text>
+            ))}
+      </View>
+   );
+}
 const ToolGroup = memo(
    function ToolGroup({ items }: { items: Tool[] }) {
       const label = items.length + ' tools · ' + [...new Set(items.map((x) => x.name))].join(', ');
@@ -297,11 +336,22 @@ const ToolGroup = memo(
    (a, b) => a.items.length === b.items.length && a.items.every((r, i) => r === b.items[i])
 );
 function renderRow({ item }: { item: Row }) {
-   return item.kind === 'tools' ? <ToolGroup items={item.items} /> : <Message record={item} />;
+   return item.kind === 'tools' ? <ToolGroup items={item.items} /> : item.kind === 'changes' ? <Changes files={item.files} /> : <Message record={item} />;
 }
+// The files a turn changed, its subagents' edits included, follow its "Worked for" line.
+// VI: Các file một lượt đã đổi, kể cả sửa đổi của subagent, đứng sau dòng "Worked for" của lượt.
 function visibleRows(records: Record[]) {
    const rows: Row[] = [];
+   let changed: FileChange[] = [];
    for (const record of records) {
+      if (record.kind === 'user') changed = [];
+      if (record.kind === 'tool' && record.done && !record.isError) changed.push(...toolChanges(record.name, record.input));
+      if (record.kind === 'turn') {
+         rows.push(record);
+         if (changed.length) rows.push({ kind: 'changes', id: record.id + ':changes', files: mergeChanges(changed) });
+         changed = [];
+         continue;
+      }
       if (
          ('parent' in record && record.parent) ||
          record.kind === 'thinking' ||

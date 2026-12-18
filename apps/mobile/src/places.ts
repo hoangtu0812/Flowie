@@ -114,3 +114,51 @@ export function tokenAt(text: string, caret: number) {
    if (sign === '/' && before.trim() !== `/${word}`) return undefined;
    return { sign: sign as '/' | '@', word, start: caret - word.length - 1 };
 }
+
+// The files one finished tool call changed, with lines added and removed, read from what the chat already
+// holds, for Orca's "Changed N files +x −y" under a turn: Claude's and Antigravity's Edit, MultiEdit and Write,
+// and Codex's Patch (its changes carry a unified diff, or the whole text of an added or deleted file). A Write
+// counts every line as added, since the old text is not in the record.
+// VI: Các file mà một lệnh gọi tool đã xong thay đổi, kèm số dòng thêm và bớt, đọc từ dữ liệu chat đã có, cho dòng
+// VI: "Changed N files +x −y" dưới một lượt như Orca: Edit, MultiEdit và Write của Claude và Antigravity, và Patch của
+// VI: Codex (thay đổi kèm unified diff, hoặc toàn bộ nội dung file được thêm hay xoá). Write tính mọi dòng là thêm,
+// VI: vì bản ghi không có nội dung cũ.
+export type FileChange = { path: string; added: number; removed: number };
+const lines = (text: unknown) => (typeof text === 'string' && text ? text.replace(/\n$/, '').split('\n').length : 0);
+export function toolChanges(name: string, input: { [key: string]: unknown }): FileChange[] {
+   const path = typeof input.file_path === 'string' ? input.file_path : '';
+   if (name === 'Write' && path) return [{ path, added: lines(input.content), removed: 0 }];
+   if (name === 'Edit' && path) return [{ path, added: lines(input.new_string), removed: lines(input.old_string) }];
+   if (name === 'MultiEdit' && path && Array.isArray(input.edits)) {
+      const edits = input.edits as { old_string?: unknown; new_string?: unknown }[];
+      return [{ path, added: edits.reduce((sum, edit) => sum + lines(edit.new_string), 0), removed: edits.reduce((sum, edit) => sum + lines(edit.old_string), 0) }];
+   }
+   if (name === 'Patch' && Array.isArray(input.changes)) {
+      return (input.changes as { path?: unknown; kind?: unknown; diff?: unknown }[]).flatMap((change) => {
+         if (typeof change.path !== 'string') return [];
+         const kind = typeof change.kind === 'string' ? change.kind : (change.kind as { type?: string } | undefined)?.type;
+         const diff = typeof change.diff === 'string' ? change.diff : '';
+         if (kind === 'add') return [{ path: change.path, added: lines(diff), removed: 0 }];
+         if (kind === 'delete') return [{ path: change.path, added: 0, removed: lines(diff) }];
+         const all = diff.split('\n');
+         return [
+            {
+               path: change.path,
+               added: all.filter((line) => line.startsWith('+') && !line.startsWith('+++')).length,
+               removed: all.filter((line) => line.startsWith('-') && !line.startsWith('---')).length,
+            },
+         ];
+      });
+   }
+   return [];
+}
+
+// One entry per file across a turn's changes, in the order first touched. VI: Mỗi file một mục trên mọi thay đổi của lượt, theo thứ tự chạm đầu tiên.
+export function mergeChanges(changes: FileChange[]): FileChange[] {
+   const byPath = new Map<string, FileChange>();
+   for (const { path, added, removed } of changes) {
+      const now = byPath.get(path) ?? { path, added: 0, removed: 0 };
+      byPath.set(path, { path, added: now.added + added, removed: now.removed + removed });
+   }
+   return [...byPath.values()];
+}

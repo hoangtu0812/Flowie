@@ -3,15 +3,17 @@
 // Chat, other chats and workers, and a new chat).
 // VI: Trang của một bot như điện thoại Orca vẽ: tên và agent trên header, rồi Items (việc cần bạn, trả lời ngay trong
 // VI: thẻ, các item đang mở và đã đóng, automation và gợi ý) và Chats (Home Chat, các chat và worker khác, và chat mới).
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { BotPicture, MOODS, type Mood } from './bot-picture';
 import { CLOSED, needKey, type NeedItem } from './protocol';
 import { NeedCard } from './screens';
-import { back, call, hostName, navigate, refresh, useStore } from './store';
+import { Markdown } from './markdown';
+import { back, call, hostName, isOld, navigate, refresh, useStore } from './store';
+import { MONO } from './theme';
 import { AutomationRow, NewAutomationSheet, startChat } from './tabs';
 import { STATE, useColors } from './theme';
-import { AGENT_NAMES, AgentIcon, ago, Badge, Button, Dot, Empty, Group, Heading, Icon, IconButton, Screen } from './ui';
+import { AGENT_NAMES, AgentIcon, ago, Badge, Button, Dot, Empty, Group, Heading, Icon, IconButton, Screen, Sheet } from './ui';
 
 // Only a web address opens from a suggestion, so a bot's link can never start another app or a file.
 // VI: Chỉ địa chỉ web mới mở từ gợi ý, để link của bot không bao giờ mở app khác hay file.
@@ -126,7 +128,7 @@ export function BotPage({ hostId, botId }: { hostId: string; botId: string }) {
    const host = useStore((state) => state.hosts.find(({ id }) => id === hostId));
    const bot = useStore((state) => state.homes[hostId]?.bots.find(({ id }) => id === botId));
    const needs = useStore((state) => state.homes[hostId]?.needs);
-   const [tab, setTab] = useState<'items' | 'chats'>('items');
+   const [tab, setTab] = useState<'items' | 'chats' | 'files'>('items');
    const [open, setOpen] = useState({ needs: true, active: false, closed: false });
    const [suggestion, setSuggestion] = useState<string>();
    const [adding, setAdding] = useState(false);
@@ -178,6 +180,7 @@ export function BotPage({ hostId, botId }: { hostId: string; botId: string }) {
             tabs={[
                ['items', 'Items', waiting],
                ['chats', 'Chats', 0],
+               ['files', 'Files', 0],
             ]}
             chosen={tab}
             choose={setTab}
@@ -258,6 +261,8 @@ export function BotPage({ hostId, botId }: { hostId: string; botId: string }) {
                   {!bot.suggestions.length && <Text style={{ color: colors.muted, padding: 16 }}>No suggestions</Text>}
                </Group>
             </ScrollView>
+         ) : tab === 'files' ? (
+            <Files hostId={hostId} worktreeId={'bot::' + bot.folder} />
          ) : (
             <ScrollView contentContainerStyle={{ padding: 16, gap: 10 }}>
                <Group>
@@ -287,6 +292,85 @@ export function BotPage({ hostId, botId }: { hostId: string; botId: string }) {
          )}
          <NewAutomationSheet open={adding} close={() => setAdding(false)} hostId={hostId} botId={botId} />
       </Screen>
+   );
+}
+
+// A bot's files as Orca's Files tab: the files of its home, narrowed by a search on the computer
+// (`mobile.files`), each opening its text (`mobile.readFile`); Markdown shows formatted.
+// VI: Các file của bot như tab Files của Orca: file trong nhà của bot, lọc bằng ô tìm trên máy (`mobile.files`), bấm để
+// VI: xem nội dung (`mobile.readFile`); Markdown hiện có định dạng.
+function Files({ hostId, worktreeId }: { hostId: string; worktreeId: string }) {
+   const { colors } = useColors();
+   const [query, setQuery] = useState('');
+   const [files, setFiles] = useState<string[] | 'old'>();
+   const [open, setOpen] = useState<{ path: string; text?: string; problem?: string }>();
+   useEffect(() => {
+      const timer = setTimeout(
+         () => void call<string[]>(hostId, 'mobile.files', worktreeId, query.trim()).then(setFiles, (cause) => setFiles(isOld(cause) ? 'old' : [])),
+         150
+      );
+      return () => clearTimeout(timer);
+   }, [query]);
+   const read = (path: string) => {
+      setOpen({ path });
+      void call<string>(hostId, 'mobile.readFile', worktreeId, path).then(
+         (text) => setOpen({ path, text }),
+         (cause: Error) => setOpen({ path, problem: isOld(cause) ? 'Update Flowie Desktop on this computer to open files.' : cause.message })
+      );
+   };
+   if (files === 'old') return <Empty title="Update Flowie Desktop">This computer's Flowie Desktop is too old to list files on the phone.</Empty>;
+   return (
+      <View style={{ flex: 1 }}>
+         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, margin: 16, height: 48, paddingLeft: 16, borderRadius: 24, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
+            <Icon name="Search" size={18} color={colors.muted} />
+            <TextInput
+               accessibilityLabel="Search files"
+               value={query}
+               onChangeText={setQuery}
+               placeholder="Search files"
+               placeholderTextColor={colors.muted}
+               autoCapitalize="none"
+               autoCorrect={false}
+               style={{ flex: 1, fontSize: 16, color: colors.text }}
+            />
+         </View>
+         <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 16 }} keyboardShouldPersistTaps="handled">
+            <Group>
+               {(files ?? []).map((path, index) => (
+                  <Pressable
+                     key={path}
+                     android_ripple={{ color: colors.border }}
+                     accessibilityRole="button"
+                     onPress={() => read(path)}
+                     style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 16, borderTopWidth: index ? 1 : 0, borderColor: colors.border }}
+                  >
+                     <Icon name="FileCheck" size={20} color={colors.muted} />
+                     <Text numberOfLines={1} ellipsizeMode="head" style={{ flex: 1, fontSize: 15, color: colors.text }}>
+                        {path}
+                     </Text>
+                     <Icon name="ChevronRight" color={colors.muted} />
+                  </Pressable>
+               ))}
+               {!files && <Text style={{ color: colors.muted, padding: 16 }}>Loading…</Text>}
+               {files && !files.length && <Text style={{ color: colors.muted, padding: 16 }}>{query.trim() ? 'No matching files' : 'No files'}</Text>}
+            </Group>
+         </ScrollView>
+         <Sheet title={open?.path.split('/').at(-1) ?? ''} open={!!open} close={() => setOpen(undefined)}>
+            <View style={{ paddingHorizontal: 16, paddingBottom: 16 }}>
+               {open?.problem ? (
+                  <Text style={{ color: colors.error }}>{open.problem}</Text>
+               ) : open?.text === undefined ? (
+                  <Text style={{ color: colors.muted }}>Loading…</Text>
+               ) : /\.(md|markdown)$/i.test(open.path) ? (
+                  <Markdown text={open.text} />
+               ) : (
+                  <Text selectable style={{ color: colors.text, fontFamily: MONO, fontSize: 12.5 }}>
+                     {open.text.slice(0, 200_000)}
+                  </Text>
+               )}
+            </View>
+         </Sheet>
+      </View>
    );
 }
 

@@ -4,7 +4,7 @@
 // VI: Các màn của app điện thoại, đúng như prototype trên UI Map (DTD-1688): các máy đã ghép đôi, ghép đôi, trang
 // VI: chính của một máy (việc cần bạn, worktree, activity, bot), chat và terminal của một worktree, bot, và cài đặt.
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Alert, FlatList, Modal, Pressable, RefreshControl, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { expo } from '../app.json';
@@ -1049,63 +1049,102 @@ function BotRow({ hostId, bot, first, place }: { hostId: string; bot: BotSummary
 
 // ---- A worktree: its chats and terminals. VI: Một worktree: các chat và terminal của nó.
 
+// The round button with the number of a place's tabs, as Orca's chat headers have it.
+// VI: Nút tròn ghi số tab của một nơi, như header chat của Orca.
+function TabCount({ count, label, onPress }: { count: number; label: string; onPress: () => void }) {
+   const { colors } = useColors();
+   return (
+      <Pressable
+         accessibilityRole="button"
+         accessibilityLabel={label}
+         onPress={onPress}
+         style={({ pressed }) => ({
+            width: 48,
+            height: 48,
+            borderRadius: 24,
+            borderWidth: 1,
+            borderColor: colors.border,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: colors.card,
+            opacity: pressed ? 0.7 : 1,
+         })}
+      >
+         <View
+            style={{
+               minWidth: 22,
+               height: 22,
+               paddingHorizontal: 4,
+               borderRadius: 6,
+               borderWidth: 1.8,
+               borderColor: colors.text,
+               alignItems: 'center',
+               justifyContent: 'center',
+            }}
+         >
+            <Text style={{ color: colors.text, fontSize: 12, fontWeight: '700' }}>{count}</Text>
+         </View>
+      </Pressable>
+   );
+}
+
+// A worktree's chat as Orca's: the chat's name with its agent's mark in the middle and the branch under it; the
+// worktree's other chats and terminals are behind the tab count. A worker of a bot whose worktree has no open
+// tab still names itself from the bot's list.
+// VI: Chat của worktree như Orca: tên chat kèm dấu agent ở giữa và nhánh bên dưới; các chat và terminal khác của
+// VI: worktree nằm sau nút số tab. Worker của bot mà worktree không có tab mở vẫn lấy tên từ danh sách của bot.
 export function Session({ hostId, worktreeId, tabId, draft }: { hostId: string; worktreeId: string; tabId?: string; draft?: string }) {
    const { colors } = useColors();
    const worktree = useStore((state) => state.homes[hostId]?.worktrees.find(({ id }) => id === worktreeId));
+   const bots = useStore((state) => state.homes[hostId]?.bots);
    const tabs = worktree?.tabs ?? [];
    const chats = tabs.filter(({ kind }) => kind === 'chat');
    const [chosen, setChosen] = useState(tabId);
+   const [listing, setListing] = useState(false);
    // A chat opened from Activity may have no tab any more: it still opens, not the first tab in its place.
    // VI: Chat mở từ Activity có thể không còn tab: vẫn mở đúng chat đó, không thay bằng tab đầu tiên.
    const current = chosen ? chats.find(({ chatId }) => chatId === chosen) : chats[0];
    const chatId = current?.chatId ?? chosen;
-   const strip = useRef<ComponentRef<typeof ScrollView>>(null);
-   const positions = useRef(new Map<string, number>());
-   const reveal = (id: string) => strip.current?.scrollTo({ x: Math.max(0, (positions.current.get(id) ?? 0) - 8), animated: false });
-   useEffect(() => {
-      if (current) reveal(current.id);
-   }, [current?.id]);
+   const session = (bots ?? []).flatMap((bot) => bot.sessions ?? []).find((one) => one.chatId === chatId);
+   const agent = current?.agent ?? session?.agent;
+   const title = current?.label || session?.title || AGENT_NAMES[agent ?? ''] || 'Chat';
    return (
-      <Screen onBack={back} center title={worktree?.name ?? 'Chat'} subtitle={worktree?.repo}>
+      <Screen
+         onBack={back}
+         center
+         title={
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+               <AgentIcon agent={agent} size={18} />
+               <Text numberOfLines={1} style={[styles.title, { flexShrink: 1, color: colors.text }]}>
+                  {title}
+               </Text>
+            </View>
+         }
+         subtitle={worktree ? worktree.branch || worktree.name : undefined}
+         right={!!tabs.length && <TabCount count={tabs.length} label={`${tabs.length} tabs in ${worktree?.name ?? 'this worktree'}`} onPress={() => setListing(true)} />}
+      >
          <Connection hostId={hostId} />
-         <ScrollView
-            ref={strip}
-            onContentSizeChange={() => {
-               if (current) reveal(current.id);
-            }}
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={{ flexGrow: 0, margin: 12, borderRadius: 12, backgroundColor: colors.subtle }}
-            contentContainerStyle={{ gap: 4, padding: 4, flexGrow: 1 }}
-         >
-            {tabs.map((tab) => (
-               <View
-                  key={tab.id}
-                  style={{ flexGrow: 1, maxWidth: 160 }}
-                  onLayout={(e) => {
-                     positions.current.set(tab.id, e.nativeEvent.layout.x);
-                     if (current?.id === tab.id) reveal(tab.id);
-                  }}
-               >
-                  <Chip
-                     dot={stateColor(tab.status)}
-                     selected={tab.kind === 'chat' && tab.chatId === chatId}
-                     onPress={() =>
-                        tab.kind === 'terminal' && tab.ptyId
-                           ? navigate({ name: 'terminal', hostId, ptyId: tab.ptyId, title: worktree?.name ?? 'Terminal' })
-                           : setChosen(tab.chatId)
-                     }
-                  >
-                     {tab.kind === 'chat' ? tab.label || AGENT_NAMES[tab.agent ?? ''] || 'Chat' : tab.label || 'Terminal'}
-                  </Chip>
-               </View>
-            ))}
-         </ScrollView>
          {chatId ? (
-            <Chat key={chatId} hostId={hostId} chatId={chatId} worktreeId={worktreeId} agent={current?.agent} draft={draft} />
+            <Chat key={chatId} hostId={hostId} chatId={chatId} worktreeId={worktreeId} agent={agent} draft={draft} />
          ) : (
-            <Empty title="No chats in this worktree">Select a terminal tab above.</Empty>
+            <Empty title="No chats in this worktree">Open a terminal from the tab list above.</Empty>
          )}
+         <Sheet title={worktree?.branch || worktree?.name || 'Tabs'} open={listing} close={() => setListing(false)}>
+            {tabs.map((tab) => (
+               <SheetRow
+                  key={tab.id}
+                  icon={tab.kind === 'chat' ? <AgentIcon agent={tab.agent} /> : <Icon name="Terminal" color={colors.muted} />}
+                  label={tab.kind === 'chat' ? tab.label || AGENT_NAMES[tab.agent ?? ''] || 'Chat' : tab.label || 'Terminal'}
+                  about={tab.status}
+                  checked={tab.kind === 'chat' ? tab.chatId === chatId : undefined}
+                  onPress={() => {
+                     setListing(false);
+                     if (tab.kind === 'terminal' && tab.ptyId) navigate({ name: 'terminal', hostId, ptyId: tab.ptyId, title: worktree?.name ?? 'Terminal' });
+                     else setChosen(tab.chatId);
+                  }}
+               />
+            ))}
+         </Sheet>
       </Screen>
    );
 }
@@ -1152,37 +1191,7 @@ export function Bot({ hostId, botId, draft }: { hostId: string; botId: string; d
          right={
             <>
                <IconButton name="ListChecks" label={mine.length ? `Items, ${mine.length} need you` : 'Items'} round count={mine.length} onPress={items} />
-               <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`${plural(chats, 'tab')} of ${bot.name}`}
-                  onPress={() => setDrawer(true)}
-                  style={({ pressed }) => ({
-                     width: 48,
-                     height: 48,
-                     borderRadius: 24,
-                     borderWidth: 1,
-                     borderColor: colors.border,
-                     alignItems: 'center',
-                     justifyContent: 'center',
-                     backgroundColor: colors.card,
-                     opacity: pressed ? 0.7 : 1,
-                  })}
-               >
-                  <View
-                     style={{
-                        minWidth: 22,
-                        height: 22,
-                        paddingHorizontal: 4,
-                        borderRadius: 6,
-                        borderWidth: 1.8,
-                        borderColor: colors.text,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                     }}
-                  >
-                     <Text style={{ color: colors.text, fontSize: 12, fontWeight: '700' }}>{chats}</Text>
-                  </View>
-               </Pressable>
+               <TabCount count={chats} label={`${plural(chats, 'tab')} of ${bot.name}`} onPress={() => setDrawer(true)} />
             </>
          }
       >
