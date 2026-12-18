@@ -55,6 +55,7 @@ import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
 import { phoneCreateAutomation, phoneFiles, phoneNewChat, phoneRead, phoneSetAutomation } from './mobile/phone';
 import { Bots } from './ai/bots';
+import { ThemeStore, themesRoot } from './ai/themes';
 import { isQuiet } from './ai/bot-types';
 import { BOT_TEMPLATES } from './ai/bot-templates';
 import type { ChatRecord } from './ai/types';
@@ -387,6 +388,13 @@ export function runDaemon(home: string) {
    // The bots' clock. VI: Đồng hồ của bot.
    setInterval(() => void bots.tick(), Number(process.env.FLOWIE_BOT_TICK_MS) || 30_000).unref();
 
+   // AI Workspace's theme (DTD-1783): changed by `flowie theme …`, Settings or a hand edit; the pane reads the
+   // theme in use again on each event, so a wallpaper is never sent to phones with it.
+   // VI: Theme của AI Workspace (DTD-1783): đổi bằng `flowie theme …`, Settings hay sửa tay; pane đọc lại theme đang dùng
+   // VI: mỗi lần có sự kiện, nên hình nền không bao giờ bị gửi kèm tới điện thoại.
+   const themes = new ThemeStore(themesRoot(), () => event('ai:theme:changed'));
+   themes.watch();
+
    const orchestration = new Orchestration(join(home, 'orchestration.json'), {
       openChat,
       message: (chatId, text) => chats.message(chatId, text),
@@ -493,6 +501,7 @@ export function runDaemon(home: string) {
          if (/^(bot|automations)\./.test(String(command))) {
             return bots.run(String(command), options ?? {}, caller.chatId);
          }
+         if (/^theme\./.test(String(command))) return themes.run(String(command), options ?? {});
          // `flowie pair devices|revoke` manage the phones. VI: `flowie pair devices|revoke` quản lý điện thoại.
          if (command === 'pair.devices') return mobile!.status().devices;
          if (command === 'pair.revoke') return mobile!.revoke(String(options?.id ?? '')).devices;
@@ -523,6 +532,12 @@ export function runDaemon(home: string) {
       'automations.update': (id, change) => bots.updateAutomation(String(id), change ?? {}),
       'automations.remove': (id) => bots.removeAutomation(String(id)),
       'automations.run': (id) => bots.runAutomation(String(id)),
+      'themes.list': () => themes.list(),
+      'themes.active': () => themes.active(),
+      'themes.save': (id, value) => themes.save(String(id ?? ''), value),
+      'themes.apply': (id) => themes.apply(String(id)),
+      'themes.reset': () => themes.reset(),
+      'themes.remove': (id) => themes.remove(String(id)),
       'mobile.status': () => mobile!.status(),
       'mobile.enable': (on) => mobile!.enable(on === true),
       'mobile.offer': (tailscale, lifetime) =>

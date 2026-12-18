@@ -81,3 +81,82 @@ export function workerPreamble(workerId: string, coordinator: string, task: stri
       task,
    ].join('\n');
 }
+
+// What agents are told about AI Workspace themes (DTD-1783): one line in every chat's instructions and the guide
+// `flowie skills get theme` prints, so a bot asked for "a calm dark theme with a green accent" can write, check and
+// apply one. The token names match theme-format.ts; the CLI refuses anything else with the reasons.
+// VI: Những gì agent được cho biết về theme của AI Workspace (DTD-1783): một dòng trong chỉ dẫn của mọi chat và hướng
+// VI: dẫn `flowie skills get theme` in ra, để bot được nhờ "theme tối dịu nhấn xanh lá" viết, kiểm tra và áp dụng được.
+// VI: Tên token khớp theme-format.ts; CLI từ chối mọi thứ khác kèm lý do.
+export const THEME_HINT =
+   'When the user asks to change how Flowie Desktop looks (theme, colours, fonts, terminal colours), run `flowie skills get theme` and follow it.';
+
+export const THEME_GUIDE = `---
+name: theme
+description: Create, apply and reset AI Workspace themes in Flowie Desktop with the flowie CLI.
+---
+
+# Flowie Desktop themes
+
+Use this when the user asks to change how Flowie Desktop (AI Workspace) looks: a colour theme, fonts,
+text size, terminal colours, corner radius, density or a chat wallpaper.
+
+## Commands
+
+    flowie theme list                         # * marks the theme in use
+    flowie theme show [<id>]                  # a theme's JSON; no id = the theme in use
+    flowie theme set <id> --file theme.json [--apply]
+    flowie theme apply <id>
+    flowie theme reset                        # back to following the Flowie page (light/dark)
+    flowie theme remove <id>                  # custom themes only
+
+Built-in ids: light, dark, nord, dracula, tokyo-night, gruvbox-dark, solarized-light, one-light,
+high-contrast. A change shows at once; nothing restarts.
+
+## Making a theme
+
+1. Start from the closest built-in: \`flowie theme show nord\` (or \`one-light\` for a light theme).
+2. Write theme.json with only the fields below; leave out what you do not change (it comes from \`base\`).
+3. \`flowie theme set <id> --file theme.json\`. If it is refused, the reply lists every problem: fix them
+   all and run it again.
+4. Apply it when the user asked for it (\`--apply\` or \`flowie theme apply <id>\`), and tell them they can
+   go back with \`flowie theme reset\` or Settings › Appearance › Default.
+
+## Format (JSON, at most 64 KiB; unknown fields and bad values are refused, never ignored)
+
+    {
+      "id": "calm-green",                 // a-z, 0-9, "-" (1-40), not a built-in id
+      "label": "Calm Green",
+      "base": "dark",                     // "dark" or "light": where every missing value comes from
+      "colors": { "background": "#1b2120", "foreground": "#dfe7e2", "primary": "#5fb87f" },
+      "terminal": { "green": "#5fb87f", "brightGreen": "#7fd39b" },
+      "fonts": { "ui": "Inter, 'Segoe UI', sans-serif", "mono": "'JetBrains Mono', Consolas, monospace",
+                 "size": 13, "terminalSize": 13 },
+      "radius": 8,
+      "density": "default",
+      "wallpaper": { "file": "leaves.png", "opacity": 0.2 }
+    }
+
+(Comments above are for you; JSON files cannot hold comments.)
+
+- Colours are hex only: #rgb, #rrggbb or #rrggbbaa.
+- colors: background, foreground, card, popover, primary, primaryForeground, muted, mutedForeground,
+  accent, border, ring, destructive, shellFrame (the frame around the work), sidebarAccent (selected
+  row), tabActive, agentWorking, agentQuestion, agentDone, unread (also links), added, removed.
+- terminal: background, foreground, cursor, cursorAccent, selectionBackground, black, red, green,
+  yellow, blue, magenta, cyan, white, brightBlack, brightRed, brightGreen, brightYellow, brightBlue,
+  brightMagenta, brightCyan, brightWhite.
+- fonts: ui and mono are font lists (letters, digits, spaces, commas, quotes, "-"); size 11-18 px
+  (interface text), terminalSize 9-24 px.
+- radius 0-16 px; density compact, default or comfortable.
+- wallpaper: a .png, .jpg or .webp of at most 4 MiB, copied into the themes folder (~/.flowie/themes),
+  named without a path; opacity above 0 up to 1. It shows behind chats.
+
+## Good themes
+
+- Keep text readable: foreground on background and card at least 4.5:1, primaryForeground on primary
+  at least 4.5:1, accents and agent colours at least 3:1.
+- Keep agentWorking, agentQuestion and agentDone clearly different (working, needs you, done).
+- Only the AI Workspace changes; the Flowie web page and the window's title bar keep their own light
+  or dark look.
+`;
