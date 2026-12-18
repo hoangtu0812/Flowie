@@ -394,7 +394,7 @@ export function runDaemon(home: string) {
    const orchestration = new Orchestration(join(home, 'orchestration.json'), {
       openChat,
       message: (chatId, text) => chats.message(chatId, text),
-      notify: (chatId, card, text) => chats.notify(chatId, card, text),
+      notify: (chatId, card, text, done) => chats.notify(chatId, card, text, done),
       note: (chatId, card) => chats.note(chatId, card),
       closeChat: (chatId) => chats.close(chatId),
       chatAgent: (chatId) => chats.agentOf(chatId),

@@ -126,6 +126,30 @@ test("a long tool's heartbeat tells that the agent is alive", async () => {
    release();
    await open.message(chatId, 'report progress');
    await until('the turn', async () => states(sent, chatId).some(({ status }) => status === 'idle') && open.stateOf(chatId).status === 'idle');
-   assert.equal(sent.filter(([channel, id]) => channel === 'ai:chat:alive' && id === chatId).length, 3);
+   // Three tool heartbeats and one background progress frame. VI: Ba nhịp của tool và một frame tiến độ của việc nền.
+   assert.equal(sent.filter(([channel, id]) => channel === 'ai:chat:alive' && id === chatId).length, 4);
    open.close(chatId);
+});
+
+test('notify tells its sender whether the agent took the message: at once, after the queue, or never once the chat closes', async () => {
+   const { chats: open, release } = held();
+   release();
+   const chatId = crypto.randomUUID();
+   open.open(chatId, 'wt', 'claude');
+   const outcomes = [];
+   const card = (text) => ({ kind: 'orchestration', id: crypto.randomUUID(), event: 'update', worker: 'w', agent: 'claude', text, at: Date.now() });
+   const tell = (name) => (delivered) => outcomes.push([name, delivered]);
+   await open.notify(chatId, card('first'), 'first', tell('first'));
+   assert.deepEqual(outcomes, [['first', true]]);
+   // The agent works on the first, so the second waits in the queue until that turn ends.
+   // VI: Agent đang làm tin đầu, nên tin thứ hai chờ trong hàng đợi tới khi lượt đó xong.
+   await open.notify(chatId, card('second'), 'second', tell('second'));
+   assert.deepEqual(outcomes, [['first', true]]);
+   await until('the second taken', async () => outcomes.length === 2);
+   assert.deepEqual(outcomes[1], ['second', true]);
+   await until('idle', async () => open.stateOf(chatId).status === 'idle');
+   await open.message(chatId, 'slow');
+   await open.notify(chatId, card('third'), 'third', tell('third'));
+   open.close(chatId);
+   assert.deepEqual(outcomes[2], ['third', false]);
 });

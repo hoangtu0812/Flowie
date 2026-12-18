@@ -154,6 +154,9 @@ export class Chats {
    private readonly saveTimers = new Map<string, NodeJS.Timeout>();
    private readonly sendTimers = new Map<string, NodeJS.Timeout>();
    private readonly cards = new Map<string, ChatRecord>();
+   // Who waits to hear whether a queued message from orchestration reached the agent, by queue item id.
+   // VI: Ai chờ biết tin từ điều phối đang xếp hàng có tới được agent không, theo id mục trong hàng đợi.
+   private readonly outcomes = new Map<string, (delivered: boolean) => void>();
    private readonly asking = new Map<ChatAgent, Promise<boolean>>();
 
    constructor(
@@ -380,18 +383,42 @@ export class Chats {
    }
 
    // A message from orchestration: shown as its card instead of a bubble, and queued like any other
-   // while the agent works.
-   // VI: Tin nhắn từ điều phối: hiện thành thẻ thay cho bong bóng, và xếp hàng như tin khác khi agent đang làm.
-   async notify(chatId: string, card: ChatRecord, text: string) {
+   // while the agent works. `done` hears once whether the agent got it: true when the message became a turn the
+   // agent took (at once, or when the queue reaches it), false when it never will (dropped from the queue, the
+   // chat closed or the daemon ended first, or the agent failed to take it). The queue lives in memory only, so
+   // this is how the sender keeps mail it must not lose.
+   // VI: Tin nhắn từ điều phối: hiện thành thẻ thay cho bong bóng, và xếp hàng như tin khác khi agent đang làm. `done`
+   // VI: được báo một lần agent có nhận được không: true khi tin thành một lượt agent đã nhận (ngay, hoặc khi hàng đợi tới
+   // VI: nó), false khi sẽ không bao giờ nhận (bị bỏ khỏi hàng đợi, chat đóng hay daemon dừng trước, hoặc agent không nhận
+   // VI: được). Hàng đợi chỉ nằm trong bộ nhớ, nên đây là cách người gửi giữ thư không được mất.
+   async notify(chatId: string, card: ChatRecord, text: string, done?: (delivered: boolean) => void) {
       const chat = this.chat(chatId);
       if (chat.state.status === 'idle' || chat.state.status === 'failed') {
-         await this.deliver(chat, text, card);
+         const delivered = await this.deliver(chat, text, card);
+         done?.(delivered);
       } else {
          const id = randomUUID();
          this.cards.set(id, card);
+         if (done) this.outcomes.set(id, done);
          chat.state.queued.push({ id, text, quiet: true });
          this.publish(chat);
       }
+   }
+
+   // Ends the wait of a queued message's sender. VI: Kết thúc việc chờ của người gửi một tin đang xếp hàng.
+   private outcome(id: string, delivered: boolean) {
+      const done = this.outcomes.get(id);
+      this.outcomes.delete(id);
+      this.cards.delete(id);
+      done?.(delivered);
+   }
+
+   // Every queued message of a chat that is going away will never reach its agent.
+   // VI: Mọi tin đang xếp hàng của chat sắp mất sẽ không bao giờ tới agent của nó.
+   private dropQueue(chat: Chat) {
+      const queued = chat.state.queued;
+      chat.state.queued = [];
+      for (const { id } of queued) this.outcome(id, false);
    }
 
    // A card that only shows, such as "Started worker". VI: Thẻ chỉ để hiện, như "Started worker".
@@ -427,9 +454,11 @@ export class Chats {
       chat.state.queued = chat.state.queued.filter((one) => one.id !== id);
       this.publish(chat);
       if (item && sendNow) await this.message(chatId, item.text, item.attachments);
+      if (item) this.outcome(id, sendNow);
    }
 
-   private async deliver(chat: Chat, text: string, card?: ChatRecord, attachments: ChatAttachment[] = []) {
+   // Whether the agent took the message. VI: Agent có nhận tin nhắn không.
+   private async deliver(chat: Chat, text: string, card?: ChatRecord, attachments: ChatAttachment[] = []): Promise<boolean> {
       if (chat.state.switchTo) this.switchAgent(chat);
       const id = randomUUID();
       this.add(
@@ -454,10 +483,12 @@ export class Chats {
             chat.carry = false;
             this.save(chat);
          }
+         return true;
       } catch (cause) {
          // A chat closed while its agent was starting has nothing to report the failure to.
          // VI: Chat bị đóng khi agent đang khởi động thì không còn nơi để báo lỗi.
          if (this.all.get(chat.state.chatId) === chat) this.fail(chat, cause);
+         return false;
       }
    }
 
@@ -508,7 +539,7 @@ export class Chats {
          this.publish(chat);
          const card = this.cards.get(next.id);
          this.cards.delete(next.id);
-         void this.deliver(chat, next.text, card, next.attachments);
+         void this.deliver(chat, next.text, card, next.attachments).then((delivered) => this.outcome(next.id, delivered));
       }
    }
 
@@ -652,6 +683,7 @@ export class Chats {
          chat.state.turnStartedAt = undefined;
          this.publish(chat);
       }
+      this.dropQueue(chat);
       this.flush(chat);
       this.all.delete(chatId);
    }
@@ -681,6 +713,7 @@ export class Chats {
       for (const chat of this.all.values()) {
          chat.engine?.close();
          chat.engine = undefined;
+         this.dropQueue(chat);
          this.flush(chat);
       }
    }

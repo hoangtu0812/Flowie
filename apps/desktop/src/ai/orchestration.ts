@@ -99,7 +99,9 @@ type Place = { id: string; name: string; path: string; branch?: string; parentWo
 export interface OrchestrationHost {
    openChat(chatId: string, worktreeId: string, agent: AgentId, folder: string, permissionMode?: ChatPermissionMode): void;
    message(chatId: string, text: string): Promise<void>;
-   notify(chatId: string, card: ChatRecord, text: string): Promise<void>;
+   // `done` hears once whether the agent took the message as a turn (chat.ts `notify`).
+   // VI: `done` được báo một lần agent có nhận tin thành một lượt không (`notify` trong chat.ts).
+   notify(chatId: string, card: ChatRecord, text: string, done?: (delivered: boolean) => void): Promise<void>;
    note(chatId: string, card: ChatRecord): void;
    closeChat(chatId: string): void;
    chatAgent(chatId: string): AgentId | undefined;
@@ -131,6 +133,8 @@ const keyOf = ({ chatId, ptyId }: Caller) =>
 export class Orchestration {
    private saved: Saved = { workers: [], mail: [], requests: {} };
    private readonly waiting = new Map<string, Set<(mail: Mail[]) => void>>();
+   // Mail on its way to a chat, by id (see `hand`). VI: Thư đang trên đường tới một chat, theo id (xem `hand`).
+   private readonly sending = new Set<string>();
    private readonly timers = new Map<string, NodeJS.Timeout>();
    // Removals asked by `flowie worktree rm` that the app is carrying out, each under a ticket of its own
    // with the worktree and who asked, so two removals of one worktree never share or clear each other's
@@ -653,8 +657,9 @@ export class Orchestration {
          mail.type === 'done'
             ? `Update from worker ${mail.fromName} (${mail.from}): done.\n\n${mail.text}`
             : `${sender ? `Update from worker ${mail.fromName} (${mail.from})` : `Message from ${mail.fromName}`} [${mail.type}]:\n\n${mail.text}\n\n${reply}`;
-      await this.host.notify(
+      await this.hand(
          chatId,
+         [mail],
          {
             kind: 'orchestration',
             id: randomUUID(),
@@ -666,16 +671,43 @@ export class Orchestration {
          },
          words
       );
-      // Read only once delivered; mail that could not be delivered stays for `flowie check`.
-      // VI: Chỉ đánh dấu đã đọc khi đã giao; thư không giao được vẫn chờ `flowie check`.
-      mail.read = true;
-      this.save();
+   }
+
+   // The one way mail reaches a chat, and its rule: each mail is delivered exactly once, and is read only when the
+   // chat's agent has taken it as a turn. Until then it is unread, free for any way of delivering, or on its way
+   // (`sending`), reserved by this delivery and left out of every other (handing held reports over, `flowie
+   // check`). On its way it ends one of two ways: the agent takes it and it is read, or the delivery is lost (the
+   // chat refuses it, drops it from its queue, closes, or the daemon ends) and it is unread again. A refusal is
+   // thrown to the caller, as before.
+   // VI: Cách duy nhất thư tới một chat, và quy tắc của nó: mỗi thư được giao đúng một lần, và chỉ được đánh dấu đã đọc
+   // VI: khi agent của chat đã nhận nó thành một lượt. Trước đó thư chưa đọc, sẵn cho mọi cách giao, hoặc đang trên đường
+   // VI: (`sending`), được lần giao này giữ và bị mọi cách khác bỏ qua (chuyển báo cáo bị giữ, `flowie check`). Đang trên
+   // VI: đường thì kết thúc theo một trong hai cách: agent nhận và thư thành đã đọc, hoặc lần giao bị mất (chat từ chối, bỏ
+   // VI: khỏi hàng đợi, đóng, hoặc daemon dừng) và thư lại chưa đọc. Lời từ chối được ném cho người gọi, như trước.
+   private async hand(chatId: string, mails: Mail[], card: ChatRecord, text: string) {
+      for (const mail of mails) this.sending.add(mail.id);
+      let settled = false;
+      const settle = (delivered: boolean) => {
+         if (settled) return;
+         settled = true;
+         for (const mail of mails) {
+            this.sending.delete(mail.id);
+            if (delivered) mail.read = true;
+         }
+         if (delivered) this.save();
+      };
+      try {
+         await this.host.notify(chatId, card, text, settle);
+      } catch (error) {
+         settle(false);
+         throw error;
+      }
    }
 
    // Unread mail for the caller, now or, with --wait, when it comes. VI: Thư chưa đọc, ngay hoặc khi tới.
    private check(caller: Caller, wait: boolean) {
       const key = keyOf(caller);
-      const unread = this.saved.mail.filter(({ to, read }) => to === key && !read);
+      const unread = this.saved.mail.filter(({ id, to, read }) => to === key && !read && !this.sending.has(id));
       if (unread.length || !wait) {
          for (const mail of unread) mail.read = true;
          if (unread.length) this.save();
@@ -820,33 +852,36 @@ export class Orchestration {
    // VI: lại, thành một tin xếp sau lượt hiện tại, để nó không bao giờ bỏ lỡ việc một worker đã dừng. Chỉ báo cáo của chính
    // VI: Flowie được chuyển: thư khác được giữ cho worker là của người khác và vẫn chờ `flowie check`.
    private handHeld(chatId: string) {
-      const held = this.saved.mail.filter(({ to, read, type }) => to === `chat:${chatId}` && !read && REPORTS.has(type));
+      const held = this.saved.mail.filter(
+         ({ id, to, read, type }) => to === `chat:${chatId}` && !read && !this.sending.has(id) && REPORTS.has(type)
+      );
       if (!held.length) return;
-      for (const mail of held) mail.read = true;
-      this.save();
       const text = [
          `While you were not running, ${held.length} update${held.length === 1 ? '' : 's'} from your workers arrived:`,
          ...held.map((mail) => `\n### Worker ${mail.fromName} (${mail.from}) [${mail.type}]\n\n${mail.text}`),
       ].join('\n');
-      void this.host
-         .notify(chatId, { kind: 'orchestration', id: randomUUID(), event: 'update', worker: 'Flowie', agent: this.host.chatAgent(chatId) ?? 'claude', text, at: Date.now() }, text)
-         .catch(() => {
-            // Not delivered: they wait unread again. VI: Không giao được: chúng lại chờ ở trạng thái chưa đọc.
-            for (const mail of held) mail.read = false;
-            this.save();
-         });
+      const card: ChatRecord = { kind: 'orchestration', id: randomUUID(), event: 'update', worker: 'Flowie', agent: this.host.chatAgent(chatId) ?? 'claude', text, at: Date.now() };
+      this.hand(chatId, held, card, text).catch(() => {
+         // Refused: they wait unread for the next turn. VI: Bị từ chối: chúng chờ chưa đọc tới lượt sau.
+      });
    }
 
-   // A record in a worker's chat shows it is not stuck. VI: Bản ghi mới trong chat của worker cho thấy nó không kẹt.
+   // A record or a heartbeat in a worker's chat shows it is not stuck: in a turn, or while it waits on background
+   // work that reports progress. A wait that was reported stalled and shows progress again keeps the daemon again.
+   // VI: Bản ghi hay nhịp trong chat của worker cho thấy nó không kẹt: trong một lượt, hoặc khi chờ việc nền có báo tiến
+   // VI: độ. Việc chờ đã bị báo kẹt mà có tiến độ trở lại thì lại giữ daemon.
    chatActive(chatId: string) {
       const watch = this.watches.get(chatId);
-      if (!watch?.busy) return;
+      if (!watch) return;
+      const waiting = !watch.busy && !watch.failed && watch.background.length > 0;
+      if (!watch.busy && !waiting) return;
       watch.active = Date.now();
       if (!watch.stalled || watch.paused) return;
       const worker = this.saved.workers.find((one) => one.chatId === chatId && one.status === 'running');
       if (!worker) return;
       watch.stalled = false;
       this.armStall(worker, watch);
+      if (waiting) this.host.changed?.();
    }
 
    // Watches a busy worker for silence, after Orca's model wait report: a worker with no new record for `stall`

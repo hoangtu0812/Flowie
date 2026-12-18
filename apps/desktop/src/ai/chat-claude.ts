@@ -292,6 +292,10 @@ export class ClaudeEngine implements Engine {
                room.publish();
             } else if (message.subtype === 'session_state_changed' && message.state === 'running') {
                this.resumed();
+            } else if (message.subtype === 'task_progress' || message.subtype === 'task_updated') {
+               // Background work reporting progress is alive, though no record shows it.
+               // VI: Việc nền báo tiến độ là còn sống, dù không có bản ghi nào hiện ra.
+               room.alive();
             }
             return;
          case 'stream_event': {

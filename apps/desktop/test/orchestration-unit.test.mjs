@@ -61,7 +61,7 @@ function setup(modes = {}, pace = {}) {
    // VI: `worktree.remove` của app, vốn nhờ daemon dừng worktree.
    const known = new Set(['r::/idle']);
    const removed = [];
-   const hooks = { beforeRemove: () => {} };
+   const hooks = { beforeRemove: () => {}, outcomes: [] };
    let failNotify = false;
    let made = 0;
    let run;
@@ -90,10 +90,17 @@ function setup(modes = {}, pace = {}) {
          opened.push({ chatId, worktreeId, mode });
       },
       message: async () => {},
-      notify: async (chatId, card, text) => {
+      // The agent takes a message at once, unless `hooks.queue` keeps its outcome for the test to give later, as a
+      // busy chat's queue does. `hooks.onNotify` runs before notify resolves, as a chat publishing its new state does.
+      // VI: Agent nhận tin ngay, trừ khi `hooks.queue` giữ kết quả để test trả sau, như hàng đợi của chat đang bận.
+      // VI: `hooks.onNotify` chạy trước khi notify xong, như chat công bố trạng thái mới.
+      notify: async (chatId, card, text, done) => {
          if (failNotify || !open.has(chatId)) throw new Error('This chat is not open.');
          notified.push(chatId);
          said.push({ chatId, text });
+         hooks.onNotify?.(chatId);
+         if (hooks.queue?.has(chatId)) hooks.outcomes.push(done);
+         else done?.(true);
       },
       note() {},
       closeChat: (chatId) => {
@@ -662,3 +669,89 @@ for (const parentEnds of ['stopped', 'settled']) {
       await run.run('worker.stop', { id: parent.id }, { chatId: 'lead' });
    });
 }
+
+test('each report reaches the coordinator once, even when its chat publishes a new state before delivery ends', async () => {
+   const env = setup({}, { quiet: 30, wake: 60, stall: 100 });
+   const { run, said, hooks } = env;
+   // As Chats.deliver does: the coordinator's chat publishes `starting` before notify resolves.
+   // VI: Như Chats.deliver: chat của coordinator công bố `starting` trước khi notify xong.
+   hooks.onNotify = (chatId) => chatId === 'lead' && run.chatChanged('lead', { status: 'starting' });
+   const start = async (name) => {
+      const { worker } = await run.run('worker.start', { task: `do ${name}`, name }, { chatId: 'lead' });
+      const chatId = run.workers().find(({ id }) => id === worker.id).chatId;
+      run.chatChanged(chatId, { status: 'working' });
+      return chatId;
+   };
+   const ending = await start('ending');
+   const failing = await start('failing');
+   const stalling = await start('stalling');
+   run.chatChanged(ending, { status: 'idle' });
+   env.turns[failing] = { reply: '', failed: true, error: 'Provider disconnected.' };
+   run.chatChanged(failing, { status: 'failed' });
+   const inbox = () => run.run('inbox', {}, { chatId: 'lead' });
+   await until('three reports read', async () => {
+      const mail = await inbox();
+      return mail.length === 3 && mail.every(({ read }) => read);
+   });
+   await sleep(80);
+   for (const name of ['ending', 'failing', 'stalling']) {
+      const copies = said.filter(({ chatId, text }) => chatId === 'lead' && new RegExp(`[Ww]orker ${name} [(]`).test(text));
+      assert.equal(copies.length, 1, `${name} delivered once`);
+   }
+   run.chatChanged(stalling, { status: 'idle' });
+});
+
+test('held reports handed to a resumed parent stay unread until it takes them, and come back if its chat closes first', async () => {
+   const env = setup({}, { quiet: 30, wake: 60, stall: 60_000 });
+   const { run, said, hooks } = env;
+   const parent = (await run.run('worker.start', { task: 'lead a part', name: 'parent' }, { chatId: 'lead' })).worker;
+   const parentChat = run.workers().find(({ id }) => id === parent.id).chatId;
+   const { worker: child } = await run.run('worker.start', { task: 'do a part', name: 'child' }, { chatId: parentChat });
+   const childChat = run.workers().find(({ id }) => id === child.id).chatId;
+   run.chatChanged(childChat, { status: 'working' });
+   await run.run('worker.stop', { id: parent.id }, { chatId: 'lead' });
+   env.turns[childChat] = { reply: '', failed: true, error: 'Provider disconnected.' };
+   run.chatChanged(childChat, { status: 'failed' });
+   const report = async () => (await run.run('inbox', {}, { chatId: parentChat })).find(({ type }) => type === 'failed');
+   await until('the held report', report);
+   await run.run('send', { to: parent.id, type: 'status', text: 'Carry on.' }, { chatId: 'lead' });
+   // The parent is busy, so the handed reports wait in its queue. VI: Worker cha đang bận nên báo cáo được chuyển chờ trong hàng đợi.
+   hooks.queue = new Set([parentChat]);
+   run.chatChanged(parentChat, { status: 'starting' });
+   const handed = () => said.filter(({ chatId, text }) => chatId === parentChat && /While you were not running/.test(text));
+   assert.equal(handed().length, 1);
+   assert.equal((await report()).read, false, 'not read while only queued');
+   assert.deepEqual((await run.run('check', {}, { chatId: parentChat })).filter(({ type }) => type === 'failed'), [], 'on its way, so not in check');
+   // The chat closes before its queue reaches them. VI: Chat đóng trước khi hàng đợi tới chúng.
+   hooks.outcomes.shift()(false);
+   assert.equal((await report()).read, false);
+   // Its next turn hands them over again, and this time the agent takes them.
+   // VI: Lượt sau chuyển lại chúng, và lần này agent nhận.
+   hooks.queue.delete(parentChat);
+   run.chatChanged(parentChat, { status: 'idle' });
+   run.chatChanged(parentChat, { status: 'starting' });
+   assert.equal(handed().length, 2);
+   assert.equal((await report()).read, true);
+   run.chatChanged(parentChat, { status: 'idle' });
+   run.chatChanged(parentChat, { status: 'starting' });
+   assert.equal(handed().length, 2, 'taken, so never again');
+   await run.run('worker.stop', { id: parent.id }, { chatId: 'lead' });
+});
+
+test('background work that keeps reporting progress is not timed out, and its end wakes the worker once', async () => {
+   const w = await watched({ stall: 100, wake: 60 });
+   const tests = [{ id: 't1', description: 'pnpm test' }];
+   w.state('working', tests);
+   w.state('idle', tests);
+   for (let beat = 0; beat < 10; beat += 1) {
+      await sleep(40);
+      w.run.chatActive(w.chatId);
+   }
+   assert.deepEqual(await w.inbox(), [], 'progress is not silence');
+   assert.equal(w.run.pending(), true);
+   w.state('idle', []);
+   await until('the wake', async () => w.woken().length);
+   await sleep(150);
+   assert.equal(w.woken().length, 1);
+   assert.deepEqual(await w.inbox(), []);
+});

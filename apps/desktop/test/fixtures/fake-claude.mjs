@@ -427,6 +427,8 @@ async function turn(prompt) {
          out({ type: 'tool_progress', ...base(), tool_use_id: 'toolu_long', tool_name: 'Bash', elapsed_time_seconds: beat });
          await wait(50);
       }
+      // Background work's own progress. VI: Tiến độ của chính việc nền.
+      out({ type: 'system', subtype: 'task_progress', ...base(), task_id: 'task-long', description: 'tests', usage: { total_tokens: 1, tool_uses: 1, duration_ms: 1 } });
       await say('Progress done.');
    } else if (/^start a background worker /.test(prompt)) {
       const name = prompt.slice('start a background worker '.length).trim();
