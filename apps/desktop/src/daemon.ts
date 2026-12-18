@@ -36,6 +36,7 @@ import { Attachments } from './ai/attachments';
 import { Chats } from './ai/chat';
 import { Problem } from './ai/git';
 import { Orchestration } from './ai/orchestration';
+import { endTreesNow, journalChildren } from './ai/process-tree';
 import { Ptys } from './ai/pty';
 import { claudeTranscript } from './ai/adopt';
 import { resumeCommand, TerminalAgents, withHooks, writeHookFiles } from './ai/terminal-agents';
@@ -141,6 +142,8 @@ export function runDaemon(home: string) {
    // VI: Chat chạy trong thư mục app cho biết của mỗi worktree khi mở chat ở đó.
    const folders = new Map<string, string>();
    let leaving: NodeJS.Timeout | undefined;
+   let shuttingDown = false;
+   const SHUTTING_DOWN = new Problem('Daemon phiên đang tắt.', 'The session daemon is shutting down.');
    const asks = new Map<
       number,
       { resolve: (value: unknown) => void; reject: (error: Error) => void }
@@ -300,6 +303,14 @@ export function runDaemon(home: string) {
          flowieEnv({ FLOWIE_CHAT_ID: chatId, FLOWIE_WORKTREE_ID: worktreeId, FLOWIE_CALLER_TOKEN: callerToken(`chat:${chatId}`) }),
       (state) => bots?.rulesOf(state) ?? {}
    );
+   // Agents a crashed or killed daemon left running are reported in this daemon's log, and this daemon's agents are
+   // written down for the next one (process-tree.ts). Ending any other way than leave() still stops the agents this
+   // daemon holds, as far as an exit lets.
+   // VI: Agent mà daemon bị sập hay bị kill để lại được báo trong log của daemon này, và agent của daemon này được ghi
+   // VI: lại cho daemon kế tiếp (process-tree.ts). Kết thúc theo cách khác leave() vẫn dừng các agent daemon này đang
+   // VI: giữ, trong chừng mực việc thoát cho phép.
+   journalChildren(home);
+   process.on('exit', () => chats.closeAll());
 
    // Asks the app, which owns the worktrees. VI: Hỏi app, nơi quản lý worktree.
    const ask = (method: string, args: unknown[]) => {
@@ -847,6 +858,14 @@ export function runDaemon(home: string) {
    }
 
    function heard(client: Client, message: Record<string, unknown>) {
+      // A daemon that is leaving takes no more work: a late hello is cut off and a late call refused.
+      // VI: Daemon đang rời đi không nhận thêm việc: lời chào trễ bị cắt và lời gọi trễ bị từ chối.
+      if (shuttingDown) {
+         if (client.ok && message.type === 'call') {
+            write(client, { type: 'error', id: message.id, error: { vi: SHUTTING_DOWN.vi, en: SHUTTING_DOWN.en, message: SHUTTING_DOWN.en } });
+         } else if (!client.ok) client.socket.destroy();
+         return;
+      }
       if (!client.ok) {
          const given = Buffer.from(typeof message.token === 'string' ? message.token : '');
          const same = (wanted: string) =>
@@ -881,6 +900,7 @@ export function runDaemon(home: string) {
 
    function stayOrLeave() {
       clearTimeout(leaving);
+      if (shuttingDown) return;
       // With mobile on, the daemon stays for the phone; with anything scheduled, for the bots.
       // VI: Bật mobile thì daemon ở lại cho điện thoại; có gì hẹn giờ thì ở lại cho bot.
       if (mobile?.status().enabled || bots.scheduled()) return;
@@ -889,6 +909,14 @@ export function runDaemon(home: string) {
    }
 
    function leave() {
+      // Once, and before daemon.json goes: the listener closes and late calls are refused, so an app that starts a
+      // new daemon meanwhile never has two daemons serving one profile.
+      // VI: Một lần, và trước khi daemon.json mất: listener đóng và lời gọi trễ bị từ chối, để app mở daemon mới trong
+      // VI: lúc đó không bao giờ có hai daemon cùng phục vụ một profile.
+      if (shuttingDown) return;
+      shuttingDown = true;
+      clearTimeout(leaving);
+      server.close();
       bots.flush();
       ptys.flush();
       mobile?.close();
@@ -899,7 +927,11 @@ export function runDaemon(home: string) {
       } catch {
          // Another daemon may have taken its place. VI: Có thể daemon khác đã thế chỗ.
       }
-      setTimeout(() => app.exit(0), 200);
+      // The agents' trees got SIGTERM (taskkill on Windows) from closeAll and 200 ms to end; what still waits gets
+      // SIGKILL, and a taskkill still walking a tree on Windows gets up to 1.5 s more, before the exit.
+      // VI: Cây của các agent đã nhận SIGTERM (taskkill trên Windows) từ closeAll và có 200 ms để kết thúc; gì còn chờ thì
+      // VI: nhận SIGKILL, và taskkill còn đang duyệt cây trên Windows có thêm tối đa 1,5 giây, trước khi thoát.
+      setTimeout(() => void endTreesNow().then(() => app.exit(0)), 200);
    }
 
    const server = createServer((socket) => {

@@ -171,6 +171,17 @@ test('Create worktree with Codex opens a chat that streams the answer from a new
    assert.match(log, /"clientInfo":\{"name":"flowie_desktop"/);
    assert.match(log, /"experimentalApi":true/);
    assert.match(log, /"method":"thread\/start".*"sandbox":"read-only"/);
+   // The daemon's journal names the running app-server, so a daemon after a crash can stop it.
+   // VI: Journal của daemon ghi app-server đang chạy, để daemon sau một lần sập dừng được nó.
+   const { pid: daemon } = JSON.parse(await readFile(join(profile, 'daemon.json'), 'utf8'));
+   await until('the app-server in the journal', async () => {
+      const folder = join(profile, 'children');
+      const names = await readdir(folder).catch(() => []);
+      const name = names.find((entry) => entry.startsWith(`${daemon}-`) && entry.endsWith('.json'));
+      if (!name) return false;
+      const journal = JSON.parse(await readFile(join(folder, name), 'utf8').catch(() => '{}'));
+      return journal.owner?.pid === daemon && journal.children?.length > 0;
+   });
    // The model menu lists what Codex reported. VI: Menu model liệt kê những gì Codex báo.
    await pane
       .getByRole('button', { name: /Default/ })
@@ -298,7 +309,7 @@ test('Continue in terminal forks the Codex thread in a terminal tab', async () =
    const shownNow = () => pane.locator('.xterm-rows').last().innerText().catch(() => '');
    // Up to 60 s: on a loaded Windows runner PowerShell and the stand-in agent took 6 to 19 s, and a wait of 20 s ran out.
    // VI: Tối đa 60 giây: trên runner Windows bận, PowerShell và agent giả mất 6 đến 19 giây, nên mức chờ 20 giây đã cạn.
-   await until('the fork', async () => (await shownNow()).includes(`forked ${threadId} with notify`), 60_000).catch(async (error) => {
+   await until('the fork', async () => (await shownNow()).replace(/\r?\n/g, '').includes(`forked ${threadId} with notify`), 60_000).catch(async (error) => {
       const ran = await readFile(join(home, 'codex.log.terminal'), 'utf8').catch(() => 'no');
       throw new Error(`${error.message} after ${Date.now() - clicked} ms; command ran: ${ran.trim() || 'no'}\nterminal shows:\n${await shownNow()}`);
    });
