@@ -6,15 +6,64 @@
 // VI: một thứ. Theme tự tạo là `<root>/<id>.json`, theme đang dùng được ghi trong `<root>/active.json`, và không có
 // VI: active.json nghĩa là "theo trang Flowie" như trước. Root là ~/.flowie/themes, cạnh bot ở ~/.flowie/bots, hoặc
 // VI: FLOWIE_THEMES_DIR khi test.
-import { lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import {
+   closeSync,
+   constants,
+   fstatSync,
+   lstatSync,
+   mkdirSync,
+   openSync,
+   readdirSync,
+   readSync,
+   renameSync,
+   rmSync,
+   watch,
+   writeFileSync,
+   type FSWatcher,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { extname, join } from 'node:path';
 import { Problem } from './git';
-import { checkTheme, PRESETS, THEME_ID, THEME_LIMITS, type ActiveTheme, type Theme, type ThemeEntry } from './theme-format';
+import { checkTheme, isThemeId, PRESETS, shown, THEME_LIMITS, type ActiveTheme, type Theme, type ThemeEntry } from './theme-format';
 
 export const themesRoot = () => process.env.FLOWIE_THEMES_DIR || join(homedir(), '.flowie', 'themes');
 
 const MIME: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
+const LINKED = new Problem(
+   'File theme là link hoặc không phải file thường; Flowie không đọc hay ghi qua nó.',
+   'The theme file is a link or not a plain file; Flowie does not read or write through it.'
+);
+const missing = (cause: unknown) => (cause as NodeJS.ErrnoException).code === 'ENOENT';
+
+// Reads a plain file of the themes folder, at most `limit` bytes. A symbolic link, a junction, a hard link (more than
+// one name for the file, so a write would also change a file elsewhere) or anything not a regular file is refused,
+// and the file opened must be the one checked, so a swap in between is refused too. The size is checked on the
+// opened file and only that many bytes are read.
+// VI: Đọc một file thường của thư mục theme, tối đa `limit` byte. Symbolic link, junction, hard link (file có hơn một tên,
+// VI: nên ghi vào sẽ đổi cả một file nơi khác) hay thứ gì không phải file thường đều bị từ chối, và file được mở phải đúng
+// VI: là file đã kiểm tra, nên tráo file ở giữa cũng bị từ chối. Kích thước được kiểm trên file đã mở và chỉ đọc chừng ấy byte.
+function readPlain(file: string, limit: number, tooBig: Problem): Buffer {
+   const checked = lstatSync(file);
+   if (!checked.isFile() || checked.nlink > 1) throw LINKED;
+   const handle = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+   try {
+      const opened = fstatSync(handle);
+      if (opened.ino !== checked.ino || opened.dev !== checked.dev || !opened.isFile() || opened.nlink > 1) throw LINKED;
+      if (opened.size > limit) throw tooBig;
+      const bytes = Buffer.alloc(opened.size);
+      let done = 0;
+      while (done < bytes.length) {
+         const read = readSync(handle, bytes, done, bytes.length - done, done);
+         if (!read) break;
+         done += read;
+      }
+      return bytes.subarray(0, done);
+   } finally {
+      closeSync(handle);
+   }
+}
+const TOO_BIG = new Problem('File lớn hơn 64 KiB.', 'The file is larger than 64 KiB.');
 
 export class ThemeStore {
    private watcher?: FSWatcher;
@@ -35,22 +84,67 @@ export class ThemeStore {
    // Reads a custom theme's file: too big, not JSON or not a valid theme is a problem.
    // VI: Đọc file của một theme tự tạo: quá lớn, không phải JSON hay theme sai đều là lỗi.
    private readCustom(id: string): { theme?: Theme; problems: string[] } {
-      const file = join(this.root, `${id}.json`);
       try {
-         if (lstatSync(file).size > THEME_LIMITS.bytes) return { problems: ['The file is larger than 64 KiB.'] };
-         return checkTheme(JSON.parse(readFileSync(file, 'utf8')), id);
+         this.checkRoot();
+         const text = readPlain(join(this.root, `${id}.json`), THEME_LIMITS.bytes, TOO_BIG).toString('utf8');
+         return checkTheme(JSON.parse(text), id);
       } catch (cause) {
-         const code = (cause as NodeJS.ErrnoException).code;
-         return { problems: [code === 'ENOENT' ? 'There is no such theme.' : `Not valid JSON: ${(cause as Error).message}`] };
+         if (missing(cause)) return { problems: ['There is no such theme.'] };
+         if (cause instanceof Problem) return { problems: [cause.en] };
+         return { problems: [`Not valid JSON: ${shown((cause as Error).message)}`] };
       }
    }
 
    private activeId(): string | undefined {
       try {
-         const { id } = JSON.parse(readFileSync(join(this.root, 'active.json'), 'utf8')) as { id?: unknown };
+         this.checkRoot();
+         const text = readPlain(join(this.root, 'active.json'), 1024, TOO_BIG).toString('utf8');
+         const { id } = JSON.parse(text) as { id?: unknown };
          return typeof id === 'string' ? id : undefined;
       } catch {
          return undefined;
+      }
+   }
+
+   // The themes folder must be a real folder, not a link or junction to somewhere else, before anything in it is read,
+   // written or removed: a folder redirected elsewhere would let a theme land outside ~/.flowie/themes. `make` creates
+   // it first, for a write. No folder yet, for a read, is ENOENT as for any missing file.
+   // VI: Thư mục theme phải là thư mục thật, không phải link hay junction tới nơi khác, trước khi đọc, ghi hay xoá gì trong
+   // VI: đó: thư mục bị chuyển hướng sẽ để theme rơi ra ngoài ~/.flowie/themes. `make` tạo nó trước, khi ghi. Khi đọc mà
+   // VI: chưa có thư mục thì là ENOENT như mọi file thiếu.
+   private checkRoot(make = false) {
+      if (make) mkdirSync(this.root, { recursive: true });
+      const stat = lstatSync(this.root);
+      if (!stat.isDirectory() || stat.isSymbolicLink()) {
+         throw new Problem(
+            'Thư mục theme là link hoặc không phải thư mục; Flowie không đọc hay ghi qua nó.',
+            `The themes folder ${shown(this.root)} is a link or not a folder; Flowie does not read or write through it.`
+         );
+      }
+   }
+
+   // Writes a file of the themes folder without ever writing through an existing name: the text goes to a new file
+   // that must not exist yet ('wx'), which then replaces the target in one rename. A target that is a link or not a
+   // plain file is refused rather than replaced, so a link someone made is never silently swapped.
+   // VI: Ghi một file của thư mục theme mà không bao giờ ghi xuyên qua một tên có sẵn: chữ được ghi vào file mới chưa được tồn
+   // VI: tại ('wx'), rồi file này thay file đích bằng một lần đổi tên. Đích là link hay không phải file thường thì bị từ chối
+   // VI: thay vì bị thay, nên link ai đó tạo không bao giờ bị tráo mà không báo.
+   private writePlain(name: string, text: string) {
+      this.folder();
+      const target = join(this.root, name);
+      try {
+         const stat = lstatSync(target);
+         if (!stat.isFile() || stat.nlink > 1) throw LINKED;
+      } catch (cause) {
+         if (!missing(cause)) throw cause;
+      }
+      const temporary = join(this.root, `.${name}.${randomBytes(6).toString('hex')}.tmp`);
+      writeFileSync(temporary, text, { flag: 'wx' });
+      try {
+         renameSync(temporary, target);
+      } catch (cause) {
+         rmSync(temporary, { force: true });
+         throw cause;
       }
    }
 
@@ -66,13 +160,15 @@ export class ThemeStore {
       }));
       let names: string[] = [];
       try {
+         this.checkRoot();
          names = readdirSync(this.root).filter((name) => name.endsWith('.json') && name !== 'active.json');
       } catch {
-         // No folder yet: only the presets. VI: Chưa có thư mục: chỉ có preset.
+         // No folder yet, or one Flowie does not read through: only the presets.
+         // VI: Chưa có thư mục, hoặc thư mục Flowie không đọc xuyên qua: chỉ có preset.
       }
       for (const name of names.sort()) {
          const id = name.slice(0, -5);
-         if (!THEME_ID.test(id)) continue;
+         if (!isThemeId(id)) continue;
          const { theme, problems } = this.readCustom(id);
          entries.push({
             id,
@@ -89,7 +185,7 @@ export class ThemeStore {
    get(id: string): Theme {
       const preset = PRESETS.find((theme) => theme.id === id);
       if (preset) return preset;
-      if (!THEME_ID.test(id)) throw new Problem('Không có theme này.', `There is no theme "${id}".`);
+      if (!isThemeId(id)) throw new Problem('Không có theme này.', `There is no theme "${shown(id)}".`);
       const { theme, problems } = this.readCustom(id);
       if (!theme) throw new Problem(`Theme "${id}" không dùng được: ${problems.join(' ')}`, `Theme "${id}" cannot be used: ${problems.join(' ')}`);
       return theme;
@@ -104,7 +200,8 @@ export class ThemeStore {
          try {
             value = JSON.parse(given);
          } catch (cause) {
-            throw new Problem(`Theme không phải JSON hợp lệ: ${(cause as Error).message}`, `The theme is not valid JSON: ${(cause as Error).message}`);
+            const message = shown((cause as Error).message);
+            throw new Problem(`Theme không phải JSON hợp lệ: ${message}`, `The theme is not valid JSON: ${message}`);
          }
       }
       const { theme, problems } = checkTheme(value, id || undefined);
@@ -112,30 +209,42 @@ export class ThemeStore {
          const list = problems.map((problem) => `- ${problem}`).join('\n');
          throw new Problem(`Theme không hợp lệ:\n${list}`, `The theme is not valid:\n${list}`);
       }
-      this.folder();
-      writeFileSync(join(this.root, `${theme.id}.json`), `${JSON.stringify(theme, null, 3)}\n`);
+      this.writePlain(`${theme.id}.json`, `${JSON.stringify(theme, null, 3)}\n`);
       if (this.activeId() === theme.id) this.changed();
       return theme;
    }
 
    apply(id: string): Theme {
       const theme = this.get(id);
-      this.folder();
-      writeFileSync(join(this.root, 'active.json'), `${JSON.stringify({ id: theme.id })}\n`);
+      this.writePlain('active.json', `${JSON.stringify({ id: theme.id })}\n`);
       this.changed();
       return theme;
    }
 
    // Back to following the Flowie page. VI: Quay lại theo trang Flowie.
+   // A link is removed as a name, never followed, but only inside a real themes folder.
+   // VI: Link bị xoá như một tên, không bao giờ bị đi theo, nhưng chỉ trong một thư mục theme thật.
    reset() {
+      try {
+         this.checkRoot();
+      } catch (cause) {
+         if (missing(cause)) return this.changed();
+         throw cause;
+      }
       rmSync(join(this.root, 'active.json'), { force: true });
       this.changed();
    }
 
    remove(id: string) {
       if (PRESETS.some((theme) => theme.id === id)) throw new Problem('Không xoá được theme dựng sẵn.', 'A built-in theme cannot be removed.');
-      if (!THEME_ID.test(id)) throw new Problem('Không có theme này.', `There is no theme "${id}".`);
+      if (!isThemeId(id)) throw new Problem('Không có theme này.', `There is no theme "${shown(id)}".`);
       const wasActive = this.activeId() === id;
+      try {
+         this.checkRoot();
+      } catch (cause) {
+         if (missing(cause)) return;
+         throw cause;
+      }
       rmSync(join(this.root, `${id}.json`), { force: true });
       if (wasActive) this.reset();
    }
@@ -155,11 +264,11 @@ export class ThemeStore {
       }
       if (!theme.wallpaper) return theme;
       const file = join(this.root, theme.wallpaper.file);
+      const mime = MIME[extname(file).toLowerCase()];
+      if (!mime) return theme;
       try {
-         const stat = lstatSync(file);
-         const mime = MIME[extname(file).toLowerCase()];
-         if (!stat.isFile() || stat.size > THEME_LIMITS.wallpaperBytes || !mime) return theme;
-         return { ...theme, wallpaperUrl: `data:${mime};base64,${readFileSync(file).toString('base64')}` };
+         const picture = readPlain(file, THEME_LIMITS.wallpaperBytes, TOO_BIG);
+         return { ...theme, wallpaperUrl: `data:${mime};base64,${picture.toString('base64')}` };
       } catch {
          return theme;
       }
@@ -167,7 +276,7 @@ export class ThemeStore {
 
    // Makes the folder on the first save or apply and watches it from then on. VI: Tạo thư mục ở lần lưu hay áp dụng đầu tiên và theo dõi nó từ đó.
    private folder() {
-      mkdirSync(this.root, { recursive: true });
+      this.checkRoot(true);
       if (this.watching) this.watch();
    }
 

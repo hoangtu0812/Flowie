@@ -73,6 +73,8 @@ pull request and commit references, which are for us.
   VI: Ô xem trước theme Desktop dùng màu gốc của theme đang xem, và có thể nhập JSON sao chép từ theme dựng sẵn thành theme tùy chỉnh.
 - Only Flowie Desktop's session daemon watches `~/.flowie/themes` for hand edits; the desktop theme tests no longer hang on Windows with Node 22. (#511)
   VI: Chỉ daemon phiên của Flowie Desktop theo dõi `~/.flowie/themes` để nhận bản sửa tay; test theme của desktop không còn treo trên Windows với Node 22.
+- Desktop themes never write or read through a link: a theme file, `active.json` or the themes folder that is a symbolic link, junction or hard link is refused instead of changing a file outside `~/.flowie/themes`, and each write replaces its file in one step. Windows device names such as `con`, `nul` or `com1` are refused as theme and wallpaper names, and control characters from a theme are shown escaped in `flowie` output instead of reaching the terminal. (#511)
+  VI: Theme desktop không bao giờ ghi hay đọc xuyên qua link: file theme, `active.json` hay thư mục theme là symbolic link, junction hoặc hard link bị từ chối thay vì làm đổi một file ngoài `~/.flowie/themes`, và mỗi lần ghi thay file trong một bước. Tên thiết bị Windows như `con`, `nul` hay `com1` bị từ chối làm tên theme và tên hình nền, và ký tự điều khiển từ theme được hiện dạng escape trong đầu ra của `flowie` thay vì tới terminal.
 
 - "Stop all and quit" in Flowie Desktop no longer leaves a new session daemon running when the window still asks for something while it closes. (#507)
   VI: "Dừng hết và thoát" trong Flowie Desktop không còn để lại một daemon phiên mới đang chạy khi cửa sổ vẫn còn gửi yêu cầu trong lúc đóng.

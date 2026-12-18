@@ -5,7 +5,7 @@
 // VI: hợp lệ, nên không CSS, script, URL hay đường dẫn nào đi theo theme được; mọi preset đều qua; biến CSS chỉ lấy từ
 // VI: tên đã biết; store lưu, áp dụng, về mặc định, xoá và đọc hình nền an toàn; CLI đọc --file.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,7 +14,7 @@ import { after, test } from 'node:test';
 const require = createRequire(import.meta.url);
 const { checkTheme, themeVars, PRESETS, COLOR_TOKENS, TERMINAL_TOKENS } = require('../dist/ai/theme-format.js');
 const { ThemeStore } = require('../dist/ai/themes.js');
-const { commandOf, parse, withFiles } = require('../dist/cli.js');
+const { clean, commandOf, parse, show, withFiles } = require('../dist/cli.js');
 
 const root = mkdtempSync(join(tmpdir(), 'flowie-themes-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -182,4 +182,112 @@ test('the CLI turns `flowie theme …` into theme commands and reads --file', ()
    assert.equal(store.run('theme.show', {}).id, 'calm');
    assert.deepEqual(store.run('theme.reset', {}), { following: 'the Flowie page (no theme applied)' });
    assert.throws(() => store.run('theme.set', { id: 'x' }), /--file/);
+});
+
+// Links made before Flowie writes (PR #511 review): a symbolic link, a hard link or a linked themes folder must never
+// carry a theme write to a file outside ~/.flowie/themes, and a linked theme file is never read through.
+// VI: Link tạo sẵn trước khi Flowie ghi (review PR #511): symbolic link, hard link hay thư mục theme là link không bao giờ
+// VI: được đưa việc ghi theme tới file ngoài ~/.flowie/themes, và file theme là link không bao giờ bị đọc xuyên qua.
+const tryLink = (make) => {
+   try {
+      make();
+      return true;
+   } catch {
+      return false; // Windows without the right to make symbolic links. VI: Windows không có quyền tạo symbolic link.
+   }
+};
+
+test('a hard-linked theme file or active.json is refused, and the file it shares is left as it was', () => {
+   const folder = join(root, 'hard');
+   mkdirSync(folder);
+   const store = new ThemeStore(folder, () => {});
+   const outside = join(root, 'hard-outside.json');
+   writeFileSync(outside, '{}');
+   linkSync(outside, join(folder, 'demo.json'));
+   assert.throws(() => store.save('demo', '{"radius":3}'), /link or not a plain file/);
+   assert.equal(readFileSync(outside, 'utf8'), '{}');
+   assert.match(store.list().find(({ id }) => id === 'demo').problems.join(' '), /link or not a plain file/);
+   const shared = join(root, 'hard-active.json');
+   writeFileSync(shared, 'keep');
+   linkSync(shared, join(folder, 'active.json'));
+   assert.throws(() => store.apply('light'), /link or not a plain file/);
+   assert.equal(readFileSync(shared, 'utf8'), 'keep');
+   assert.equal(store.active(), null, 'a linked active.json is not read');
+});
+
+test('a symbolic link as a theme file is refused, written or read', (context) => {
+   const folder = join(root, 'soft');
+   mkdirSync(folder);
+   const store = new ThemeStore(folder, () => {});
+   const outside = join(root, 'soft-outside.json');
+   writeFileSync(outside, '{"base":"light"}');
+   if (!tryLink(() => symlinkSync(outside, join(folder, 'demo.json'), 'file'))) return context.skip('no symbolic links here');
+   assert.throws(() => store.save('demo', '{"radius":3}'), /link or not a plain file/);
+   assert.equal(readFileSync(outside, 'utf8'), '{"base":"light"}');
+   assert.throws(() => store.get('demo'), /link or not a plain file/);
+});
+
+test('a themes folder that is a link or junction to elsewhere is never written or read through', () => {
+   const elsewhere = join(root, 'redirected-target');
+   mkdirSync(elsewhere);
+   const folder = join(root, 'redirected');
+   // A junction needs no special right on Windows; elsewhere it is a plain directory link.
+   // VI: Junction không cần quyền đặc biệt trên Windows; nơi khác nó là link thư mục thường.
+   symlinkSync(elsewhere, folder, 'junction');
+   const store = new ThemeStore(folder, () => {});
+   assert.throws(() => store.save('demo', '{"radius":3}'), /themes folder .* is a link/);
+   assert.throws(() => store.apply('nord'), /themes folder .* is a link/);
+   assert.deepEqual(readdirSync(elsewhere), []);
+   writeFileSync(join(elsewhere, 'planted.json'), '{"base":"light"}');
+   assert.equal(store.list().some(({ id }) => id === 'planted'), false, 'nothing is read through the link');
+});
+
+test('the writes leave no temporary file behind', () => {
+   const folder = join(root, 'atomic');
+   const store = new ThemeStore(folder, () => {});
+   store.save('calm', { base: 'light' });
+   store.apply('calm');
+   assert.deepEqual(readdirSync(folder).sort(), ['active.json', 'calm.json']);
+});
+
+test('Windows device names are refused as theme ids and wallpaper names, before any file is touched', () => {
+   for (const id of ['con', 'nul', 'prn', 'aux', 'com1', 'lpt9', 'COM3']) {
+      assert.match(checkTheme({}, id).problems.join(' '), /Windows device name|"id" must be/, id);
+   }
+   assert.match(checkTheme({ id: 'con' }).problems.join(' '), /Windows device name/);
+   assert.match(checkTheme({ wallpaper: { file: 'AUX.png' } }, 'fine').problems.join(' '), /wallpaper\.file/);
+   assert.match(checkTheme({ wallpaper: { file: 'nul.webp' } }, 'fine').problems.join(' '), /wallpaper\.file/);
+   // Dots and spaces, which Windows trims from a name, were never allowed. VI: Dấu chấm và khoảng trắng, thứ Windows cắt khỏi tên, vốn không được phép.
+   for (const id of ['demo.', 'demo ', 'con.json']) assert.ok(checkTheme({}, id).problems.length, id);
+   assert.deepEqual(checkTheme({ wallpaper: { file: 'console.png' } }, 'comet').problems, []);
+   const folder = join(root, 'devices');
+   const store = new ThemeStore(folder, () => {});
+   assert.throws(() => store.get('con'), /no theme "con"/);
+   assert.throws(() => store.remove('nul'), /no theme "nul"/);
+   assert.throws(() => store.save('com1', '{}'), /Windows device name/);
+   assert.throws(() => store.apply('lpt1'), /no theme "lpt1"/);
+});
+
+test('terminal escapes in a refused theme never reach the CLI output as control characters', () => {
+   const red = '\u001b[31m';
+   const store = new ThemeStore(join(root, 'escapes'), () => {});
+   // A refused `theme set`. VI: Một `theme set` bị từ chối.
+   let message = '';
+   try {
+      store.run('theme.set', { id: 'bad', content: JSON.stringify({ [`bad${red}`]: 1 }) });
+   } catch (cause) {
+      message = cause.en;
+   }
+   assert.match(message, /Unknown field "bad\\u001b\[31m"/);
+   assert.doesNotMatch(message, /\u001b/);
+   assert.throws(() => store.get(`x${red}`), (cause) => !/\u001b/.test(cause.en));
+   // A broken file in `theme list`. VI: Một file hỏng trong `theme list`.
+   store.save('fine', {});
+   writeFileSync(join(root, 'escapes', 'broken.json'), JSON.stringify({ base: 'dark', [`x${red}`]: 1 }));
+   const listed = show('theme.list', store.run('theme.list', {}));
+   assert.match(listed, /broken .*\n   cannot be used: Unknown field "x\\u001b\[31m"/);
+   assert.doesNotMatch(listed, /\u001b/);
+   // And whatever else reaches the CLI is cleaned where it is printed; newlines and tabs stay.
+   // VI: Và mọi thứ khác tới CLI đều được làm sạch ở chỗ in; xuống dòng và tab vẫn giữ.
+   assert.equal(clean(`a${red}b\u009b2J\r\n\tc`), 'a\\u001b[31mb\\u009b2J\\u000d\n\tc');
 });

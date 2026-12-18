@@ -110,8 +110,22 @@ const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 // Font names and the commas and quotes of a font list; no `;`, braces, brackets, slashes or `url(`.
 // VI: Tên font cùng dấu phẩy và nháy của danh sách font; không có `;`, ngoặc, gạch chéo hay `url(`.
 const FONT = /^[A-Za-z0-9 ,'"-]{1,200}$/;
-export const THEME_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const THEME_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const WALLPAPER = /^[A-Za-z0-9][\w-]{0,80}\.(?:png|jpe?g|webp)$/i;
+// Windows device names: a file named `con.json` or `AUX.png` opens the device, not a file, whatever its extension.
+// The patterns above already rule out dots, spaces and the other characters Windows trims or refuses.
+// VI: Tên thiết bị của Windows: file tên `con.json` hay `AUX.png` mở thiết bị chứ không phải file, bất kể đuôi gì. Các
+// VI: mẫu ở trên đã loại dấu chấm, khoảng trắng và các ký tự khác Windows cắt bỏ hay từ chối.
+const DEVICE = /^(?:con|prn|aux|nul|conin\$|conout\$|clock\$|com[0-9]|lpt[0-9])$/i;
+// A theme name that is safe as a file name on every system. VI: Tên theme an toàn làm tên file trên mọi hệ thống.
+export const isThemeId = (name: string) => THEME_ID.test(name) && !DEVICE.test(name);
+const isWallpaperName = (name: string) => WALLPAPER.test(name) && !DEVICE.test(name.replace(/\.[^.]+$/, ''));
+// Untrusted text (a field name, a JSON parser's message) as it may appear in a problem: control characters, which a
+// terminal would run as escape sequences, are shown as `\u001b` and the like.
+// VI: Chữ không tin cậy (tên trường, thông báo của bộ đọc JSON) khi nằm trong một lỗi: ký tự điều khiển, thứ terminal sẽ
+// VI: chạy như chuỗi escape, được hiện thành `\u001b` và tương tự.
+export const shown = (text: string) =>
+   text.replace(/[\u0000-\u001f\u007f-\u009f]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
 const KEYS = ['id', 'label', 'base', 'colors', 'terminal', 'fonts', 'radius', 'density', 'wallpaper'];
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -129,18 +143,18 @@ export function checkTheme(value: unknown, id?: string): { theme?: Theme; proble
    const problems: string[] = [];
    if (!isObject(value)) return { problems: ['A theme is a JSON object.'] };
    for (const key of Object.keys(value)) {
-      if (!KEYS.includes(key)) problems.push(`Unknown field "${key}". Allowed: ${KEYS.join(', ')}.`);
+      if (!KEYS.includes(key)) problems.push(`Unknown field "${shown(key)}". Allowed: ${KEYS.join(', ')}.`);
    }
    const name = id ?? value.id;
-   if (typeof name !== 'string' || !THEME_ID.test(name)) {
-      problems.push('"id" must be 1-40 lowercase letters, digits or "-", starting with a letter or digit.');
+   if (typeof name !== 'string' || !isThemeId(name)) {
+      problems.push('"id" must be 1-40 lowercase letters, digits or "-", starting with a letter or digit, and not a Windows device name such as "con" or "com1".');
    } else if (id !== undefined && value.id !== undefined && value.id !== id) {
-      problems.push(`"id" in the file is "${String(value.id)}" but the theme is being saved as "${id}".`);
+      problems.push(`"id" in the file is "${shown(String(value.id))}" but the theme is being saved as "${id}".`);
    } else if (name === 'active' || PRESETS.some((preset) => preset.id === name)) {
       problems.push(`"${name}" is a built-in name; choose another id.`);
    }
    const label = value.label === undefined ? name : value.label;
-   if (typeof label !== 'string' || !label.trim() || label.length > 60 || /[\u0000-\u001f]/.test(label)) {
+   if (typeof label !== 'string' || !label.trim() || label.length > 60 || /[\u0000-\u001f\u007f-\u009f]/.test(label)) {
       problems.push('"label" must be 1-60 characters on one line.');
    }
    const base = value.base === undefined ? 'dark' : value.base;
@@ -153,7 +167,7 @@ export function checkTheme(value: unknown, id?: string): { theme?: Theme; proble
          return undefined;
       }
       for (const [key, colour] of Object.entries(group)) {
-         if (!tokens.includes(key)) problems.push(`Unknown ${field} token "${key}". Allowed: ${tokens.join(', ')}.`);
+         if (!tokens.includes(key)) problems.push(`Unknown ${field} token "${shown(key)}". Allowed: ${tokens.join(', ')}.`);
          else if (typeof colour !== 'string' || !HEX.test(colour)) {
             problems.push(`${field}.${key} must be a hex colour such as #1e2127 or #1e2127cc.`);
          }
@@ -175,7 +189,7 @@ export function checkTheme(value: unknown, id?: string): { theme?: Theme; proble
             } else if (key === 'size' || key === 'terminalSize') {
                const range = THEME_LIMITS[key];
                if (!inRange(font, range)) problems.push(`fonts.${key} must be a number of pixels from ${range[0]} to ${range[1]}.`);
-            } else problems.push(`Unknown fonts field "${key}". Allowed: ui, mono, size, terminalSize.`);
+            } else problems.push(`Unknown fonts field "${shown(key)}". Allowed: ui, mono, size, terminalSize.`);
          }
       }
    }
@@ -192,10 +206,10 @@ export function checkTheme(value: unknown, id?: string): { theme?: Theme; proble
       else {
          wallpaper = given as Theme['wallpaper'];
          for (const key of Object.keys(given)) {
-            if (key !== 'file' && key !== 'opacity') problems.push(`Unknown wallpaper field "${key}". Allowed: file, opacity.`);
+            if (key !== 'file' && key !== 'opacity') problems.push(`Unknown wallpaper field "${shown(key)}". Allowed: file, opacity.`);
          }
-         if (typeof given.file !== 'string' || !WALLPAPER.test(given.file)) {
-            problems.push('wallpaper.file must be the name of a .png, .jpg or .webp file in the themes folder, without a path.');
+         if (typeof given.file !== 'string' || !isWallpaperName(given.file)) {
+            problems.push('wallpaper.file must be the name of a .png, .jpg or .webp file in the themes folder, without a path, and not a Windows device name such as "aux.png".');
          }
          if (given.opacity !== undefined && !(inRange(given.opacity, [0, 1]) && Number(given.opacity) > 0)) {
             problems.push('wallpaper.opacity must be a number above 0 and at most 1.');

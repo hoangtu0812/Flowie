@@ -124,7 +124,16 @@ export function commandOf(words: string[], options: Record<string, string | bool
    return undefined;
 }
 
-function show(command: string, value: unknown) {
+// What the CLI prints comes from files, agents and other chats, so control characters other than a newline or a tab
+// are shown as `\u001b` and the like instead of reaching the terminal, where they would run as escape sequences
+// (colours, cursor moves, a changed window title). In JSON output this is the same escape JSON itself uses.
+// VI: Những gì CLI in ra đến từ file, agent và chat khác, nên ký tự điều khiển ngoài xuống dòng và tab được hiện thành
+// VI: `\u001b` và tương tự thay vì tới terminal, nơi chúng chạy như chuỗi escape (màu, di chuyển con trỏ, đổi tiêu đề cửa
+// VI: sổ). Trong đầu ra JSON, đây cũng chính là cách JSON tự escape.
+export const clean = (text: string) =>
+   text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
+
+export function show(command: string, value: unknown) {
    if (command === 'skills.get') return String((value as { guide: string }).guide);
    if (Array.isArray(value)) {
       if (!value.length) return command === 'check' ? 'No new mail.' : 'Nothing.';
@@ -291,13 +300,13 @@ export async function run(argv: string[]) {
             });
          } else if (message.type === 'result') {
             console.log(
-               options.json ? JSON.stringify(message.value) : show(wanted.command, message.value)
+               clean(options.json ? JSON.stringify(message.value) : show(wanted.command, message.value))
             );
             socket.end();
             process.exit(0);
          } else if (message.type === 'error') {
             const error = message.error as { en?: string; message?: string };
-            console.error(`flowie: ${error.en ?? error.message}`);
+            console.error(clean(`flowie: ${error.en ?? error.message}`));
             socket.end();
             process.exit(1);
          }
