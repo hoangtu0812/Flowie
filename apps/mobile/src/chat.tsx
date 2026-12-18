@@ -455,10 +455,13 @@ export function Chat({
    // VI: `/command` và `@file` như ô nhập của Desktop gợi ý: lệnh đi cùng chat, file lấy từ máy tính (`mobile.files`, lọc
    // VI: trên máy theo chữ đã gõ, hỏi sau phím cuối 150 ms). Chọn một gợi ý thì thay từ đang gõ bằng tham chiếu như Desktop
    // VI: ("@path " hoặc "/command ") và đặt con trỏ sau nó.
-   const [caret, setCaret] = useState(0);
+   // Until the box reports a selection the caret counts as at the end, where typing on a phone puts it.
+   // VI: Tới khi ô nhập báo vị trí chọn, con trỏ được coi là ở cuối, nơi gõ trên điện thoại đặt nó.
+   const [caret, setCaret] = useState<number>();
    const [moveCaret, setMoveCaret] = useState<number>();
    const [files, setFiles] = useState<string[] | 'old'>([]);
-   const token = tokenAt(text, Math.min(caret, text.length));
+   const at = Math.min(caret ?? text.length, text.length);
+   const token = tokenAt(text, at);
    useEffect(() => {
       if (token?.sign !== '@') return;
       const timer = setTimeout(
@@ -479,10 +482,10 @@ export function Chat({
           : files.slice(0, 12).map((file) => ({ label: file, insert: `@${file} ` }));
    const complete = (insert: string) => {
       if (!token) return;
-      const at = token.start + insert.length;
-      setText(text.slice(0, token.start) + insert + text.slice(caret));
-      setCaret(at);
-      setMoveCaret(at);
+      const after = token.start + insert.length;
+      setText(text.slice(0, token.start) + insert + text.slice(at));
+      setCaret(after);
+      setMoveCaret(after);
    };
    const offers =
       token?.sign === '@' && files === 'old' ? (
@@ -854,8 +857,8 @@ export function Chat({
                   }
                   stop={working ? () => run('chat.stop') : undefined}
                   placeholder={working ? 'Queue a follow-up…' : 'Message, @file or /command'}
-                  caret={(at) => {
-                     setCaret(at);
+                  caret={(where) => {
+                     setCaret(where);
                      setMoveCaret(undefined);
                   }}
                   moveCaret={moveCaret}
