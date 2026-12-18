@@ -87,28 +87,39 @@ export async function endGroup(pgid: number, grace = GRACE, snapshot = groupMemb
    if (WINDOWS || !safePid(pgid)) return false;
    const original = snapshot(pgid);
    if (original.get(pgid)?.ppid !== process.pid) return !signalGroup(pgid, 0);
-   if (!signalGroup(pgid, 'SIGTERM') || await waitForGroup(pgid, grace)) return true;
+   ending.set(pgid, original);
+   try {
+      if (!signalGroup(pgid, 'SIGTERM') || await waitForGroup(pgid, grace)) return true;
+      return killSurvivors(pgid, original, snapshot) && waitForGroup(pgid, 2_000);
+   } finally {
+      ending.delete(pgid);
+   }
+}
+
+// SIGKILL for a group still holding a member of the original snapshot; false when only other processes are left.
+// VI: SIGKILL cho nhóm còn thành viên của ảnh chụp ban đầu; false khi chỉ còn tiến trình khác.
+function killSurvivors(pgid: number, original: Map<number, Identity>, snapshot = groupMembers) {
    if (!Array.from(snapshot(pgid).values()).some((one) => same(one, original.get(one.pid)))) return false;
-   return !signalGroup(pgid, 'SIGKILL') || waitForGroup(pgid, 2_000);
+   signalGroup(pgid, 'SIGKILL');
+   return true;
+}
+
+// Groups this process sent SIGTERM and is still waiting on, with their original members.
+// VI: Các nhóm tiến trình này đã gửi SIGTERM và còn đang chờ, kèm thành viên ban đầu.
+const ending = new Map<number, Map<number, Identity>>();
+
+// Called by a daemon right before it exits: what is still waiting for its grace gets SIGKILL now, since no timer
+// survives the exit. The daemon does not wait for its trees, so an app opened at that moment never links to a
+// daemon that is about to go. Windows needs nothing: taskkill /F does not wait.
+// VI: Daemon gọi ngay trước khi thoát: những gì còn đang chờ hết thời gian nhận SIGKILL ngay, vì không bộ hẹn giờ nào
+// VI: sống qua lúc thoát. Daemon không chờ cây của nó, nên app mở đúng lúc đó không bao giờ nối vào daemon sắp đi.
+// VI: Windows không cần gì: taskkill /F không chờ.
+export function endTreesNow() {
+   for (const [pgid, original] of ending) killSurvivors(pgid, original);
 }
 
 const closingTrees = new WeakMap<ChildProcess, Promise<boolean>>();
-const pendingStops = new Set<Promise<boolean>>();
-
-function trackStop(child: ChildProcess, stopped: Promise<boolean>) {
-   closingTrees.set(child, stopped);
-   pendingStops.add(stopped);
-   const remove = () => pendingStops.delete(stopped);
-   void stopped.then(remove, remove);
-}
-
-// The tree stops still running, for a daemon about to exit, but never longer than `limit`: the daemon has already
-// removed daemon.json, so a stop that never settled would leave it running where nothing can find it.
-// VI: Các việc dừng cây còn đang chạy, cho daemon sắp thoát, nhưng không lâu hơn `limit`: daemon đã xoá daemon.json,
-// VI: nên một việc dừng không bao giờ xong sẽ để daemon chạy ở nơi không ai tìm thấy.
-export function waitForProcessTrees(limit = GRACE + 3_000) {
-   return Promise.race([Promise.allSettled(pendingStops), delay(limit)]);
-}
+const trackStop = (child: ChildProcess, stopped: Promise<boolean>) => closingTrees.set(child, stopped);
 
 // Stops a child of this process and every process it started, while it still runs (once it has exited its tree can
 // no longer be found). Windows: `taskkill /T /F` on its id, and a plain kill when taskkill cannot start or fails.
@@ -135,11 +146,18 @@ export function stopTree(child: ChildProcess) {
 // VI: Bỏ PSModulePath: biến kế thừa từ PowerShell 7 (terminal pwsh, runner CI) khiến Windows PowerShell 5.1 nạp sai module
 // VI: và không tìm thấy Get-Acl; không có nó, powershell.exe dùng giá trị mặc định của chính nó.
 const withoutModulePath = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^psmodulepath$/i.test(key)));
-const shellOptions = { windowsHide: true, timeout: 10_000, env: { ...withoutModulePath, LC_ALL: 'C', TZ: 'UTC' } };
+const shellOptions = { windowsHide: true, timeout: 10_000, env: withoutModulePath };
+// `ps` alone gets the C locale and UTC, so its start times read the same in every daemon.
+// VI: Chỉ `ps` nhận locale C và UTC, để thời điểm khởi động nó in ra giống nhau ở mọi daemon.
+const psOptions = { ...shellOptions, env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' } };
 const psColumns = 'pid=,ppid=,pgid=,lstart=,comm=';
 
-// /proc fields after the closing parenthesis start with state (field 3), so starttime (field 22) is index 19.
+// /proc fields after the closing parenthesis start with state (field 3), so starttime (field 22) is index 19. The
+// program is the executable's path, not the name in stat: a program may rename itself (Node calls its main thread
+// "MainThread" once it runs), and a process whose executable cannot be read has no identity.
 // VI: Các trường /proc sau dấu ngoặc đóng bắt đầu bằng trạng thái (trường 3), nên starttime (trường 22) có chỉ số 19.
+// VI: Chương trình là đường dẫn file thực thi, không phải tên trong stat: chương trình có thể tự đổi tên (Node gọi luồng
+// VI: chính là "MainThread" khi đã chạy), và tiến trình không đọc được file thực thi thì không có danh tính.
 function linuxIdentity(pid: number): Identity | undefined {
    try {
       const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
@@ -148,7 +166,7 @@ function linuxIdentity(pid: number): Identity | undefined {
       const fields = stat.slice(end + 2).trim().split(/\s+/);
       return {
          pid, ppid: Number(fields[1]), pgid: Number(fields[2]), sid: Number(fields[3]),
-         startedAt: fields[19], name: stat.slice(stat.indexOf('(') + 1, end),
+         startedAt: fields[19], name: readlinkSync(`/proc/${pid}/exe`),
       };
    } catch {
       return undefined;
@@ -169,7 +187,7 @@ function groupMembers(pgid: number): Map<number, Identity> {
    try {
       const rows = LINUX
          ? readdirSync('/proc').map(Number).filter(validPid).map(linuxIdentity)
-         : execFileSync('/bin/ps', ['-A', '-o', psColumns], { ...shellOptions, encoding: 'utf8' }).split(/\r?\n/).map(psIdentity);
+         : execFileSync('/bin/ps', ['-A', '-o', psColumns], { ...psOptions, encoding: 'utf8' }).split(/\r?\n/).map(psIdentity);
       for (const one of rows) {
          if (one && fine(one, false) && one.pgid === pgid && (!LINUX || one.sid === pgid)) found.set(one.pid, one);
       }
@@ -204,7 +222,7 @@ export function identities(pids: number[]): Promise<Map<number, Identity>> {
         ]
       : ['/bin/ps', ['-ww', '-o', psColumns, '-p', [...wanted].join(',')]];
    return new Promise((done) => {
-      execFile(file, args, shellOptions, (error, stdout, stderr) => {
+      execFile(file, args, WINDOWS ? shellOptions : psOptions, (error, stdout, stderr) => {
          const found = new Map<number, Identity>();
          // ps can exit 1 for an absent PID. A timeout, query error or diagnostic cannot establish identity.
          // VI: ps có thể thoát mã 1 vì thiếu PID. Timeout, lỗi truy vấn hay thông báo lỗi không xác minh được danh tính.
@@ -355,12 +373,12 @@ function readJournal(file: string, name: string): Journal | undefined {
    }
 }
 
-// Pin the verified Windows process object through taskkill so the OS cannot recycle its PID in between.
-// VI: Giữ handle của tiến trình Windows đã xác minh trong lúc gọi taskkill để hệ điều hành không tái cấp PID giữa chừng.
-function stopWindows(pid: number, recorded?: Identity): Promise<boolean> {
+// Stops a child of this daemon on Windows: its handle is held through the check and taskkill, so its pid cannot be
+// given to another process in between; it must still be this daemon's child and must have started after it.
+// VI: Dừng một tiến trình con của daemon này trên Windows: giữ handle của nó qua bước kiểm tra và taskkill, để pid của nó
+// VI: không thể được cấp cho tiến trình khác giữa chừng; nó phải vẫn là con của daemon này và khởi động sau daemon.
+function stopWindows(pid: number): Promise<boolean> {
    if (!safePid(pid)) return Promise.resolve(false);
-   const ppid = recorded?.ppid ?? process.pid;
-   const encodedName = Buffer.from(recorded?.name ?? '', 'utf8').toString('base64');
    const script = [
       "$ErrorActionPreference = 'Stop'",
       '$p = $null',
@@ -368,11 +386,8 @@ function stopWindows(pid: number, recorded?: Identity): Promise<boolean> {
       `$p = Get-Process -Id ${pid}`,
       '$null = $p.Handle',
       `$row = Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}'`,
-      `if ($p.HasExited -or $null -eq $row -or $row.ParentProcessId -ne ${ppid}) { exit 2 }`,
-      `$name = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${encodedName}'))`,
-      recorded
-         ? `if ($p.StartTime.ToFileTimeUtc() -ne ${recorded.startedAt} -or $p.ProcessName -cne $name) { exit 2 }`
-         : `if ($p.StartTime.ToFileTimeUtc() -lt ${(BigInt(Math.floor(Date.now() - process.uptime() * 1_000 - 5_000)) + 11644473600000n) * 10000n}) { exit 2 }`,
+      `if ($p.HasExited -or $null -eq $row -or $row.ParentProcessId -ne ${process.pid}) { exit 2 }`,
+      `if ($p.StartTime.ToFileTimeUtc() -lt ${(BigInt(Math.floor(Date.now() - process.uptime() * 1_000 - 5_000)) + 11644473600000n) * 10000n}) { exit 2 }`,
       `& (Join-Path $env:SystemRoot 'System32/taskkill.exe') /PID ${pid} /T /F`,
       'if ($LASTEXITCODE -ne 0 -or -not $p.WaitForExit(5000)) { exit 3 }',
       '} catch { exit 4 } finally { if ($null -ne $p) { $p.Dispose() } }',
@@ -382,50 +397,39 @@ function stopWindows(pid: number, recorded?: Identity): Promise<boolean> {
    });
 }
 
-export async function stopOrphan(one: Identity, home: string): Promise<boolean> {
-   if (!fine(one)) return false;
-   if (WINDOWS) return stopWindows(one.pid, one);
-   if (LINUX) {
-      try {
-         const homes = readFileSync(`/proc/${one.pid}/environ`, 'utf8').split('\0').filter((value) => value.startsWith('FLOWIE_HOME='));
-         if (homes.length !== 1 || !sameHome(home, realpathSync(homes[0].slice('FLOWIE_HOME='.length)))) return false;
-      } catch {
-         return false;
-      }
-   }
-   const found = (await identities([one.pid])).get(one.pid);
-   if (!same(one, found)) return false;
-   return !signalGroup(one.pid, 'SIGKILL') || waitForGroup(one.pid, 2_000);
-}
-
 type Sweep = {
    home: string;
    read?: typeof identities;
    running?: (pid: number) => boolean;
-   groupRunning?: (pgid: number) => boolean;
-   stop?: (one: Identity) => Promise<boolean>;
+   report?: (orphans: Identity[]) => void;
 };
 
-// Stops the agents left by daemons of this profile that no longer run, then returns this daemon's own journal.
+// Reports the agents left running by daemons of this profile that no longer run, then returns this daemon's own
+// journal. It never stops them: a journal is a file any process of the same account can write, so no field in it,
+// however exactly it matches a live process, proves that a Flowie daemon started that process. Only a daemon that
+// holds the child itself stops it (stopTree); a crash leaves its agents to a Windows Job Object (not here yet) or to
+// the person, who is told through `report` (the daemon's log).
 // - Another profile's journal, an unreadable one and one whose daemon cannot be read are left as they are.
 // - A journal whose daemon still runs (same identity) is left alone: that daemon still owns its agents.
 // - A different boot or PID namespace is skipped so another host sharing this profile can still read its journal.
-// - Otherwise each agent that is gone is dropped; one that is ours is read again just before it is stopped, and
-//   dropped once it is gone; one that cannot be read, or would not stop, stays in the journal for the next daemon.
+// - Otherwise each agent that is gone is dropped, and each that still runs, or cannot be read, stays in the journal.
 //   The journal is removed when no agent is left in it.
-// VI: Dừng các agent do daemon của profile này đã không còn chạy để lại, rồi trả về journal của chính daemon này.
+// VI: Báo các agent còn chạy do daemon của profile này đã không còn chạy để lại, rồi trả về journal của chính daemon
+// VI: này. Không bao giờ dừng chúng: journal là file mà mọi tiến trình cùng tài khoản đều ghi được, nên không trường nào
+// VI: trong đó, dù khớp chính xác tới đâu với một tiến trình đang chạy, chứng minh được daemon Flowie đã mở tiến trình
+// VI: đó. Chỉ daemon đang giữ chính tiến trình con mới dừng nó (stopTree); sau một lần sập, agent của nó chờ Windows Job
+// VI: Object (chưa có ở đây) hoặc người dùng, người được báo qua `report` (log của daemon).
 // VI: - Journal của profile khác, journal không đọc được và journal có daemon không đọc được thì để nguyên.
 // VI: - Journal có daemon còn chạy (cùng danh tính) được để nguyên: daemon đó vẫn sở hữu agent của nó.
 // VI: - Bỏ qua lần khởi động hoặc không gian PID khác để máy khác dùng chung profile vẫn đọc được journal của nó.
-// VI: - Còn lại, agent đã hết thì bỏ; agent của mình được đọc lại ngay trước khi dừng, và bỏ khi đã hết; agent không
-// VI:   đọc được, hoặc không dừng được, ở lại trong journal cho daemon sau. Journal bị xoá khi không còn agent nào.
+// VI: - Còn lại, agent đã hết thì bỏ, agent còn chạy hoặc không đọc được thì ở lại trong journal. Journal bị xoá khi
+// VI:   không còn agent nào.
 export async function sweepOrphans(folder: string, options: Sweep) {
    const home = realpathSync(options.home);
    const {
       read = identities,
       running = exists,
-      groupRunning = (pgid) => !WINDOWS && signalGroup(pgid, 0),
-      stop = (one) => stopOrphan(one, home),
+      report = (orphans) => console.warn(`Agent processes left by an earlier session daemon still run: ${orphans.map(({ pid, name }) => `${name} (${pid})`).join(', ')}`),
    } = options;
    const self = process.pid;
    const homeInfo = lstatSync(home);
@@ -459,6 +463,7 @@ export async function sweepOrphans(folder: string, options: Sweep) {
    // This process unreadable means nothing else can be proven either. VI: Không đọc được chính mình thì cũng không chứng minh được gì khác.
    const me = now.get(self);
    if (!me || !fine(me, false) || me.pid !== self) throw new Error('Process identities cannot be read.');
+   const orphans: Identity[] = [];
    for (const { file, journal } of journals) {
       if (typeof boot === 'string') {
          if (journal.boot !== boot) continue;
@@ -467,16 +472,8 @@ export async function sweepOrphans(folder: string, options: Sweep) {
       }
       if (journal.owner.pid === self && journal.owner.startedAt === me.startedAt) continue;
       if (stateOf(journal.owner, now, running) !== 'gone') continue;
-      const left: Identity[] = [];
-      for (const child of journal.children) {
-         try {
-            const state = stateOf(child, now, running);
-            const again = state === 'ours' ? stateOf(child, await read([child.pid]), running) : state;
-            if (again === 'ours' ? !(await stop(child)) : again === 'unknown' || groupRunning(child.pid)) left.push(child);
-         } catch {
-            left.push(child);
-         }
-      }
+      const left = journal.children.filter((child) => stateOf(child, now, running) !== 'gone');
+      orphans.push(...left.filter((child) => stateOf(child, now, running) === 'ours'));
       try {
          if (!left.length) rmSync(file, { force: true });
          else if (left.length !== journal.children.length) writeJournal(file, { ...journal, children: left });
@@ -485,6 +482,7 @@ export async function sweepOrphans(folder: string, options: Sweep) {
          // VI: Giữ bản ghi trước nếu lỗi hệ thống file tạm thời cản trở cập nhật.
       }
    }
+   if (orphans.length) report(orphans);
    return {
       home,
       boot,

@@ -36,7 +36,7 @@ import { Attachments } from './ai/attachments';
 import { Chats } from './ai/chat';
 import { Problem } from './ai/git';
 import { Orchestration } from './ai/orchestration';
-import { journalChildren, waitForProcessTrees } from './ai/process-tree';
+import { endTreesNow, journalChildren } from './ai/process-tree';
 import { Ptys } from './ai/pty';
 import { claudeTranscript } from './ai/adopt';
 import { resumeCommand, TerminalAgents, withHooks, writeHookFiles } from './ai/terminal-agents';
@@ -290,12 +290,17 @@ export function runDaemon(home: string) {
          flowieEnv({ FLOWIE_CHAT_ID: chatId, FLOWIE_WORKTREE_ID: worktreeId, FLOWIE_CALLER_TOKEN: callerToken(`chat:${chatId}`) }),
       (state) => bots?.rulesOf(state) ?? {}
    );
-   // Agents a crashed or killed daemon left running are stopped, and this daemon's agents are written down for the
-   // next one (process-tree.ts). Ending any other way than leave() still stops the agents, as far as an exit lets.
-   // VI: Agent mà daemon bị sập hay bị kill để lại được dừng, và agent của daemon này được ghi lại cho daemon kế tiếp
-   // VI: (process-tree.ts). Kết thúc theo cách khác leave() vẫn dừng agent, trong chừng mực việc thoát cho phép.
+   // Agents a crashed or killed daemon left running are reported in this daemon's log, and this daemon's agents are
+   // written down for the next one (process-tree.ts). Ending any other way than leave() still stops the agents this
+   // daemon holds, as far as an exit lets.
+   // VI: Agent mà daemon bị sập hay bị kill để lại được báo trong log của daemon này, và agent của daemon này được ghi
+   // VI: lại cho daemon kế tiếp (process-tree.ts). Kết thúc theo cách khác leave() vẫn dừng các agent daemon này đang
+   // VI: giữ, trong chừng mực việc thoát cho phép.
    journalChildren(home);
-   process.on('exit', () => chats.closeAll());
+   process.on('exit', () => {
+      chats.closeAll();
+      endTreesNow();
+   });
 
    // Asks the app, which owns the worktrees. VI: Hỏi app, nơi quản lý worktree.
    const ask = (method: string, args: unknown[]) => {
@@ -837,21 +842,18 @@ export function runDaemon(home: string) {
       ptys.flush();
       mobile?.close();
       chats.closeAll();
-      // Let verified trees finish their stop before killing the process that owns the escalation timer. daemon.json
-      // stays until then: an app that still calls in the meantime finds this daemon instead of starting a second one,
-      // which would restore the terminals and never leave.
-      // VI: Chờ dừng các cây đã xác minh trước khi kết thúc tiến trình giữ bộ hẹn giờ nâng lên SIGKILL. daemon.json được
-      // VI: giữ tới lúc đó: app còn gọi trong lúc chờ sẽ gặp daemon này thay vì mở daemon thứ hai, daemon sẽ khôi phục
-      // VI: terminal và không bao giờ rời đi.
-      void waitForProcessTrees().then(() => {
-         try {
-            const file = JSON.parse(readFileSync(daemonFile(home), 'utf8')) as DaemonFile;
-            if (file.pid === process.pid) rmSync(daemonFile(home), { force: true });
-         } catch {
-            // Another daemon may have taken its place. VI: Có thể daemon khác đã thế chỗ.
-         }
-         setTimeout(() => app.exit(0), 200);
-      });
+      try {
+         const file = JSON.parse(readFileSync(daemonFile(home), 'utf8')) as DaemonFile;
+         if (file.pid === process.pid) rmSync(daemonFile(home), { force: true });
+      } catch {
+         // Another daemon may have taken its place. VI: Có thể daemon khác đã thế chỗ.
+      }
+      // The agents' trees got SIGTERM from closeAll and 200 ms to end; what still waits gets SIGKILL before the exit.
+      // VI: Cây của các agent đã nhận SIGTERM từ closeAll và có 200 ms để kết thúc; gì còn chờ thì nhận SIGKILL trước khi thoát.
+      setTimeout(() => {
+         endTreesNow();
+         app.exit(0);
+      }, 200);
    }
 
    const server = createServer((socket) => {

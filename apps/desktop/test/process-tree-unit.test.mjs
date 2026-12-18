@@ -20,7 +20,7 @@ import { descendants, killable, killTree, matchesProfile, stopDaemon, withoutMod
 import { until } from './wait.mjs';
 
 const require = createRequire(import.meta.url);
-const { endGroup, identities, journalChildren, ownChild, safePid, stopOrphan, stopTree, sweepOrphans } = require(
+const { endGroup, endTreesNow, identities, journalChildren, ownChild, safePid, stopTree, sweepOrphans } = require(
    '../dist/ai/process-tree.js'
 );
 
@@ -105,15 +105,16 @@ function journalOf(owner, children, recordedHome, extra = {}) {
    return { folder, file, home };
 }
 
-// Stand-ins for the operating system: what each read reports, which pids run, and what stopping does.
-// VI: Bản giả cho hệ điều hành: mỗi lần đọc báo gì, pid nào đang chạy, và việc dừng làm gì.
-function system({ reads, runs = () => true, groups = () => false, stops = true }) {
-   const stopped = [];
+// Stand-ins for the operating system: what each read reports and which pids run; `reported` collects the orphans
+// the sweep reports. VI: Bản giả cho hệ điều hành: mỗi lần đọc báo gì và pid nào đang chạy; `reported` gom các tiến
+// VI: trình mồ côi mà việc dọn báo ra.
+function system({ reads, runs = () => true }) {
+   const reported = [];
    let turn = 0;
    let owner;
    const me = fake(process.pid);
    return {
-      stopped,
+      reported,
       options: {
          read: async (pids) => {
             const now = reads[Math.min(turn, reads.length - 1)];
@@ -124,14 +125,23 @@ function system({ reads, runs = () => true, groups = () => false, stops = true }
             ])]);
          },
          running: runs,
-         groupRunning: groups,
-         stop: async (one) => {
-            stopped.push(one.pid);
-            if (stops instanceof Error) throw stops;
-            return stops;
-         },
+         report: (orphans) => reported.push(...orphans.map(({ pid }) => pid)),
       },
    };
+}
+
+// Every signal other than the probe (0) this test makes, recorded instead of sent.
+// VI: Mọi tín hiệu khác lần dò (0) mà test này tạo ra, được ghi lại thay vì gửi đi.
+async function withoutSignals(run) {
+   const sent = [];
+   const kill = process.kill;
+   process.kill = (pid, signal) => (signal === 0 ? kill.call(process, pid, 0) : (sent.push([pid, signal]), true));
+   try {
+      await run();
+   } finally {
+      process.kill = kill;
+   }
+   return sent;
 }
 
 test('stopTree ends an agent together with the process it started', async () => {
@@ -171,7 +181,6 @@ test('pids 0, 1, negative ones, this process and non-numbers are never signalled
          assert.equal(safePid(pid), false, String(pid));
          assert.equal(killable(pid), false, String(pid));
          assert.equal(await endGroup(pid, 10), false);
-         assert.equal(await stopOrphan(fake(pid), root), false);
          killTree(pid);
       }
    } finally {
@@ -192,53 +201,78 @@ test('identities are read for running pids only, the same each time', async () =
    assert.equal((await identities([])).size, 0);
 });
 
-test('the platform stop ends a verified fixture process', async () => {
-   const orphan = sleeper();
-   const now = await identities([orphan.pid]);
-   if (LINUX) {
-      const other = mkdtempSync(join(root, 'other-profile-'));
-      assert.equal(await stopOrphan(now.get(orphan.pid), other), false);
-      assert.ok(alive(orphan.pid));
-   }
-   assert.ok(await stopOrphan(now.get(orphan.pid), realpathSync(root)));
-   await until('orphan stopped', () => !alive(orphan.pid), 15_000);
+test('a journal naming a real process this daemon did not start is reported, never stopped', async () => {
+   // The review's case: a separate Node starts a detached child and exits; a journal of this profile names both with
+   // their real identities, unchanged. Everything in it matches, and still nothing may stop the child.
+   // VI: Ca của review: một Node riêng mở tiến trình con detached rồi thoát; journal của profile này ghi cả hai với
+   // VI: danh tính thật, không sửa gì. Mọi thứ trong đó đều khớp, và vẫn không được dừng tiến trình con.
+   const parent = spawn(process.execPath, ['-e',
+      "const c = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { detached: true, stdio: 'ignore' });" +
+      "c.unref(); process.stdout.write(String(c.pid) + '\\n'); process.stdin.on('end', () => process.exit()); process.stdin.resume();",
+   ], { env: { ...process.env, FLOWIE_HOME: root }, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+   const child = await firstLine(parent);
+   const now = await identities([parent.pid, child]);
+   assert.ok(now.get(parent.pid) && now.get(child), 'both identities read');
+   const { folder, home } = journalOf(now.get(parent.pid), [now.get(child)]);
+   parent.stdin.end();
+   await until('the parent gone', () => !alive(parent.pid), 10_000);
+   const reported = [];
+   const sent = await withoutSignals(() => sweepOrphans(folder, { home, report: (list) => reported.push(...list) }));
+   assert.deepEqual(sent, []);
+   assert.ok(alive(child), 'the child still runs');
+   assert.deepEqual(reported.map(({ pid }) => pid), [child]);
+   process.kill(child, 'SIGKILL');
 });
 
-test("a dead daemon's agent is stopped and a live daemon's is kept", async () => {
+test('a daemon about to exit ends what still waits for its grace at once', async () => {
+   // The daemon no longer waits for its trees before exiting; endTreesNow sends SIGKILL to a group that got SIGTERM
+   // and still holds a command ignoring it, long before the 3 s grace. Windows' taskkill /F needs no second step.
+   // VI: Daemon không còn chờ cây của nó trước khi thoát; endTreesNow gửi SIGKILL cho nhóm đã nhận SIGTERM mà còn lệnh
+   // VI: bỏ qua nó, sớm hơn nhiều so với 3 giây chờ. taskkill /F của Windows không cần bước thứ hai.
+   const agent = sleeper(
+      "const c = require('child_process').spawn(process.execPath, ['-e', \"process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)\"], { stdio: 'ignore' });" +
+         "process.stdout.write(String(c.pid) + '\\n'); setInterval(() => {}, 1000);"
+   );
+   const stubborn = await firstLine(agent);
+   await new Promise((done) => setTimeout(done, 300));
+   const started = Date.now();
+   stopTree(agent);
+   await new Promise((done) => setTimeout(done, 200));
+   endTreesNow();
+   // Windows stops through PowerShell and taskkill /F, whose time depends on load, not on a grace.
+   // VI: Windows dừng qua PowerShell và taskkill /F, thời gian phụ thuộc tải máy, không phụ thuộc thời gian chờ.
+   await until('its stubborn command gone', () => !alive(stubborn), WINDOWS ? 15_000 : 2_500);
+   if (!WINDOWS) assert.ok(Date.now() - started < 2_800, 'before the grace ran out');
+   // The stop's own watch notices the empty group within one 100 ms turn; let it end before the next test mocks kill.
+   // VI: Việc theo dõi của lần dừng thấy nhóm trống trong một vòng 100 ms; để nó xong trước khi test sau giả lập kill.
+   await until('the agent gone', () => !alive(agent.pid), 2_500);
+   await new Promise((done) => setTimeout(done, 300));
+});
+
+test("a dead daemon's agent is reported and kept; a live daemon's is left alone", async () => {
    const left = journalOf(fake(4101), [fake(5101)]);
    const live = journalOf(fake(4102), [fake(5102)]);
-   const { stopped, options } = system({
+   const { reported, options } = system({
       reads: [{ 5101: fake(5101), 4102: fake(4102), 5102: fake(5102) }],
       runs: (pid) => pid !== 4101,
    });
    const own = await sweepOrphans(left.folder, { ...options, home: left.home });
    assert.equal(own.owner.pid, process.pid);
    assert.deepEqual(own.children, []);
-   assert.equal(existsSync(left.file), false);
+   assert.ok(existsSync(left.file), 'the record stays while the agent runs');
    await sweepOrphans(live.folder, { ...options, home: live.home });
-   assert.deepEqual(stopped, [5101]);
+   assert.deepEqual(reported, [5101]);
    assert.ok(existsSync(live.file));
 });
 
-test('an agent whose pid now belongs to another process is dropped, not stopped', async () => {
+test('an agent whose pid now belongs to another process is dropped, not reported', async () => {
    const { folder, file, home } = journalOf(fake(4001), [fake(5001)]);
-   const { stopped, options } = system({
+   const { reported, options } = system({
       reads: [{ 5001: fake(5001, { startedAt: LATER }) }],
       runs: (pid) => pid !== 4001,
    });
    await sweepOrphans(folder, { ...options, home });
-   assert.deepEqual(stopped, []);
-   assert.equal(existsSync(file), false);
-});
-
-test('a pid given to another process between the first read and the stop is not touched', async () => {
-   const { folder, file, home } = journalOf(fake(4002), [fake(5002)]);
-   const { stopped, options } = system({
-      reads: [{ 5002: fake(5002) }, { 5002: fake(5002, { startedAt: LATER }) }],
-      runs: (pid) => pid !== 4002,
-   });
-   await sweepOrphans(folder, { ...options, home });
-   assert.deepEqual(stopped, []);
+   assert.deepEqual(reported, []);
    assert.equal(existsSync(file), false);
 });
 
@@ -251,9 +285,9 @@ test("another profile's journal, a misnamed one and a broken one are left as the
    const broken = join(misnamed.folder, '4005-ab12.json');
    writeFileSync(broken, '{broken');
    for (const { folder, home } of [other, misnamed]) {
-      const { stopped, options } = system({ reads: [{ 5003: fake(5003), 5004: fake(5004) }], runs: (pid) => pid > 5000 });
+      const { reported, options } = system({ reads: [{ 5003: fake(5003), 5004: fake(5004) }], runs: (pid) => pid > 5000 });
       await sweepOrphans(folder, { ...options, home });
-      assert.deepEqual(stopped, []);
+      assert.deepEqual(reported, []);
    }
    assert.ok(existsSync(other.file) && existsSync(renamed) && existsSync(broken));
 });
@@ -262,27 +296,26 @@ test('a daemon that runs but cannot be read is not taken for dead', async () => 
    // The read returns this process and the agent, but not the daemon (a partial answer, a refused StartTime).
    // VI: Lần đọc trả về tiến trình này và agent, nhưng không có daemon (câu trả lời thiếu, StartTime bị từ chối).
    const { folder, file, home } = journalOf(fake(4006), [fake(5006)]);
-   const { stopped, options } = system({ reads: [{ 5006: fake(5006) }] });
+   const { reported, options } = system({ reads: [{ 5006: fake(5006) }] });
    await sweepOrphans(folder, { ...options, home });
-   assert.deepEqual(stopped, []);
+   assert.deepEqual(reported, []);
    assert.ok(existsSync(file));
    // A daemon recorded with an empty start time is no journal at all. VI: Daemon ghi thời điểm rỗng thì không phải journal.
    const empty = journalOf(fake(4007, { startedAt: '' }), [fake(5007)]);
    const second = system({ reads: [{ 5007: fake(5007) }], runs: (pid) => pid !== 4007 });
    await sweepOrphans(empty.folder, { ...second.options, home: empty.home });
-   assert.deepEqual(second.stopped, []);
+   assert.deepEqual(second.reported, []);
    assert.ok(existsSync(empty.file));
 });
 
-test('the sweep retains agents it cannot read or stop and skips journals from a different boot', async () => {
+test('the sweep keeps agents that run or cannot be read and skips journals from a different boot', async () => {
    const { folder, file, home } = journalOf(fake(4008), [fake(5008), fake(5009), fake(5010)]);
-   const { stopped, options } = system({
+   const { reported, options } = system({
       reads: [{ 5008: fake(5008), 5010: fake(5010) }],
       runs: (pid) => pid !== 4008,
-      stops: false,
    });
    await sweepOrphans(folder, { ...options, home });
-   assert.deepEqual(stopped.sort(), [5008, 5010]);
+   assert.deepEqual(reported.sort(), [5008, 5010]);
    const kept = JSON.parse(readFileSync(file, 'utf8')).children.map(({ pid }) => pid).sort();
    assert.deepEqual(kept, [5008, 5009, 5010]);
    const old = journalOf(fake(4011), [fake(5011)], undefined, {
@@ -290,22 +323,19 @@ test('the sweep retains agents it cannot read or stop and skips journals from a 
    });
    const later = system({ reads: [{ 5011: fake(5011) }], runs: (pid) => pid !== 4011 });
    await sweepOrphans(old.folder, { ...later.options, home: old.home });
-   assert.deepEqual(later.stopped, []);
+   assert.deepEqual(later.reported, []);
    assert.ok(existsSync(old.file));
 });
 
-test('the sweep retains ambiguous identities, leaderless groups and failed stops', async () => {
+test('the sweep drops gone agents and keeps ambiguous ones without reporting them', async () => {
    const { folder, file, home } = journalOf(fake(4020), [fake(5020), fake(5021), fake(5022)]);
-   const { options, stopped } = system({
+   const { options, reported } = system({
       reads: [{ 5020: fake(5020), 5021: fake(5021, { name: 'different' }) }],
       runs: (pid) => pid !== 4020 && pid !== 5022,
-      groups: (pid) => pid === 5022,
-      stops: new Error('access denied'),
    });
-   const before = readFileSync(file, 'utf8');
    await sweepOrphans(folder, { ...options, home });
-   assert.deepEqual(stopped, [5020]);
-   assert.equal(readFileSync(file, 'utf8'), before);
+   assert.deepEqual(reported, [5020]);
+   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).children.map(({ pid }) => pid), [5020, 5021]);
 });
 
 test('POSIX escalation skips a group with only replacement processes', { skip: WINDOWS }, async () => {
@@ -330,15 +360,15 @@ test('a hard-linked or publicly readable journal is kept without acting on it', 
    const { folder, file, home } = journalOf(fake(4021), [fake(5023)]);
    const link = join(home, 'journal-link');
    linkSync(file, link);
-   const { stopped, options } = system({ reads: [{ 5023: fake(5023) }], runs: (pid) => pid !== 4021 });
+   const { reported, options } = system({ reads: [{ 5023: fake(5023) }], runs: (pid) => pid !== 4021 });
    await sweepOrphans(folder, { ...options, home });
-   assert.deepEqual(stopped, []);
+   assert.deepEqual(reported, []);
    assert.ok(existsSync(file));
    rmSync(link);
    if (!WINDOWS) {
       chmodSync(file, 0o644);
       await sweepOrphans(folder, { ...options, home });
-      assert.deepEqual(stopped, []);
+      assert.deepEqual(reported, []);
       assert.ok(existsSync(file));
    }
 });
