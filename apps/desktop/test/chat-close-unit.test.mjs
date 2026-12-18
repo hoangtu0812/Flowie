@@ -213,3 +213,27 @@ test('Stop on an agent that ignores it ends the turn, and its message counts as 
    assert.equal(open.stateOf(chatId).status, 'idle');
    open.close(chatId);
 });
+
+test('a message from orchestration that arrives while Stop interrupts the turn goes back to its sender', async () => {
+   const { open, chatId, outcomes, tell } = opened();
+   await open.message(chatId, 'slow');
+   const stopping = open.stop(chatId);
+   await open.notify(chatId, cardOf('report'), 'report', tell('report'));
+   await stopping;
+   await until('the stopped turn settled', async () => open.stateOf(chatId).status === 'idle' && outcomes.length === 1, 10_000);
+   assert.deepEqual(outcomes, [['report', false]]);
+   assert.deepEqual(open.stateOf(chatId).queued, []);
+   open.close(chatId);
+});
+
+test("after Stop's fallback the next turn's queue goes on as usual", async () => {
+   const { open, chatId, outcomes, tell } = opened();
+   await open.message(chatId, 'hang forever');
+   await open.stop(chatId);
+   await until('the fallback', async () => open.stateOf(chatId).status === 'idle', 10_000);
+   await open.message(chatId, 'hello');
+   await open.notify(chatId, cardOf('report'), 'report', tell('report'));
+   await until('the report taken after the turn', async () => outcomes.length === 1, 20_000);
+   assert.deepEqual(outcomes, [['report', true]]);
+   open.close(chatId);
+});

@@ -583,7 +583,7 @@ export class Chats {
       this.publish(chat);
       this.save(chat);
       const next = chat.holdQueue ? undefined : chat.state.queued.shift();
-      chat.holdQueue = false;
+      if (chat.holdQueue) this.stopped(chat);
       if (next) {
          this.publish(chat);
          const card = this.cards.get(next.id);
@@ -637,10 +637,22 @@ export class Chats {
          chat.engine?.close();
          chat.engine = undefined;
          this.took(chat, false);
+         this.stopped(chat);
          chat.state.status = 'idle';
          chat.state.turnStartedAt = undefined;
          this.publish(chat);
       }, 3000);
+   }
+
+   // A stopped turn has settled, by the interrupt or the fallback: the queue goes on with the next turn again,
+   // and orchestration's messages that came while it was stopping go back to their sender like those Stop gave
+   // back, to be handed over when the next turn starts.
+   // VI: Lượt bị dừng đã kết thúc, do lệnh dừng hay do fallback: hàng đợi lại chạy từ lượt sau, và tin của điều phối tới
+   // VI: trong lúc đang dừng được trả về người gửi như những tin Stop đã trả, để chuyển lại khi lượt sau bắt đầu.
+   private stopped(chat: Chat) {
+      chat.holdQueue = false;
+      this.release(chat);
+      this.publish(chat);
    }
 
    // Changes the model, effort or permission mode, which the running agent takes at once; or picks
