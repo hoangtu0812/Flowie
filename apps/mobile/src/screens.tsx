@@ -328,7 +328,7 @@ export function Hosts({ tab = 'feed' }: { tab?: RootTab }) {
             tab === 'usage' ? (
                <IconButton name="RefreshCw" label="Refresh usage" onPress={() => reload(true)} />
             ) : (
-               <IconButton name="Settings2" label="Settings" onPress={() => navigate({ name: 'settings' })} />
+               <IconButton name="Settings" label="Settings" onPress={() => navigate({ name: 'settings' })} />
             )
          }
          footer={<RootTabs tab={tab} bots={botCount} needs={needCount} />}
@@ -780,7 +780,13 @@ function WorkspaceSheet({ open, close, repos }: { open: boolean; close: () => vo
    const toggle = (key: 'sleeping' | 'defaultBranch', title: string, first?: boolean) => (
       <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: 16, borderTopWidth: first ? 0 : 1, borderColor: colors.border }}>
          <Text style={{ flex: 1, fontSize: 16, color: colors.text }}>{title}</Text>
-         <Switch accessibilityLabel={title} value={options[key]} onValueChange={(on) => change({ [key]: on })} />
+         <Switch
+            accessibilityLabel={title}
+            value={options[key]}
+            onValueChange={(on) => change({ [key]: on })}
+            trackColor={{ false: colors.border, true: colors.primary }}
+            thumbColor={colors.card}
+         />
       </View>
    );
    return (
@@ -788,14 +794,8 @@ function WorkspaceSheet({ open, close, repos }: { open: boolean; close: () => vo
          title={choosing ? { project: 'Projects', groupBy: 'Group by', sortBy: 'Sort by' }[choosing] : 'Workspace options'}
          open={open}
          close={() => (choosing ? setChoosing(undefined) : close())}
-         footer={
-            !choosing && (
-               <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 8 }}>
-                  <Button variant="ghost" label="Reset" onPress={() => void setSettings({ workspace: WORKSPACE_OPTIONS })} />
-                  <Button variant="ghost" label="Done" onPress={close} />
-               </View>
-            )
-         }
+         left={!choosing && <Button variant="ghost" label="Reset" onPress={() => void setSettings({ workspace: WORKSPACE_OPTIONS })} />}
+         right={!choosing && <Button variant="ghost" label="Done" onPress={close} />}
       >
          {choosing ? (
             choices[choosing].map(([value, text]) => (
@@ -931,7 +931,7 @@ export function Host({ hostId }: { hostId: string }) {
          subtitle={
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                <Dot color={statusColor(status)} size={10} />
-               <Text numberOfLines={1} style={{ flex: 1, color: colors.muted, fontSize: 16 }}>
+               <Text numberOfLines={2} style={{ flex: 1, color: colors.muted, fontSize: 16 }}>
                   {status !== 'online'
                      ? statusLine(status)
                      : view?.machine ?? (view ? `${statusLine(status)} · ${plural(view.sessions, 'session')}` : statusLine(status))}
@@ -987,14 +987,14 @@ function BotSessions({ hostId, bot }: { hostId: string; bot: BotSummary }) {
                   android_ripple={{ color: colors.border }}
                   accessibilityRole="button"
                   onPress={() => navigate({ name: 'session', hostId, worktreeId: session.worktreeId, tabId: session.chatId })}
-                  style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingRight: 12, paddingLeft: session.worker ? 80 : 64 }}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingRight: 12, paddingLeft: session.worker ? 64 : 48 }}
                >
-                  <Dot color={MOODS[state][1]} />
-                  <AgentIcon agent={session.agent} />
-                  <Text numberOfLines={1} style={{ flex: 1, color: colors.text, fontSize: 13 }}>
+                  <Dot color={MOODS[state][1]} size={10} />
+                  <AgentIcon agent={session.agent} size={22} />
+                  <Text numberOfLines={1} style={{ flex: 1, color: colors.text, fontSize: 16, fontWeight: '500' }}>
                      {session.title || 'Chat'}
                   </Text>
-                  <Text style={{ color: state === 'waiting' ? colors.attention : colors.muted, fontSize: 12 }}>
+                  <Text style={{ color: state === 'waiting' ? colors.attention : colors.muted, fontSize: 13 }}>
                      {MOODS[state][0]} · {ago(session.at)}
                   </Text>
                </Pressable>

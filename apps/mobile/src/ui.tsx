@@ -44,7 +44,7 @@ const icons = {
    Plus: require('./art/Plus.png'),
    QrCode: require('./art/QrCode.png'),
    Search: require('./art/Search.png'),
-   Settings2: require('./art/Settings2.png'),
+   Settings: require('./art/Settings.png'),
    Shield: require('./art/Shield.png'),
    ShieldCheck: require('./art/ShieldCheck.png'),
    ShieldQuestion: require('./art/ShieldQuestion.png'),
@@ -499,19 +499,26 @@ export function Chip({
    );
 }
 
-// A list from the bottom edge; a tap outside or Back closes it. `footer` stays in view while the rows scroll.
-// VI: Danh sách mở từ cạnh dưới; bấm ra ngoài hoặc nút Back thì đóng. `footer` luôn thấy được khi các dòng cuộn.
+// A list from the bottom edge as Orca's: rounded top, a grab handle, the title in the middle with optional
+// `left` and `right` actions (Reset, Done); a tap outside or Back closes it. `footer` stays in view while the
+// rows scroll.
+// VI: Danh sách mở từ cạnh dưới như Orca: bo góc trên, thanh nắm, tiêu đề ở giữa kèm thao tác `left` và `right` tuỳ
+// VI: chọn (Reset, Done); bấm ra ngoài hoặc nút Back thì đóng. `footer` luôn thấy được khi các dòng cuộn.
 export function Sheet({
    title,
    open,
    close,
    footer,
+   left,
+   right,
    children,
 }: {
    title: string;
    open: boolean;
    close: () => void;
    footer?: ReactNode;
+   left?: ReactNode;
+   right?: ReactNode;
    children: ReactNode;
 }) {
    const { colors } = useColors();
@@ -524,9 +531,14 @@ export function Sheet({
             onPress={close}
             style={{ flex: 1, backgroundColor: '#0008' }}
          />
-         <View style={{ maxHeight: '75%', paddingTop: 16, paddingBottom: insets.bottom + 8, backgroundColor: colors.card }}>
-            <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
-               <Section>{title}</Section>
+         <View style={{ maxHeight: '85%', paddingTop: 10, paddingBottom: insets.bottom + 8, borderTopLeftRadius: 28, borderTopRightRadius: 28, backgroundColor: colors.bg }}>
+            <View style={{ alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: colors.border }} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: 8 }}>
+               <View style={{ flex: 1, alignItems: 'flex-start' }}>{left}</View>
+               <Text numberOfLines={1} style={{ fontSize: 18, fontWeight: '700', color: colors.text }}>
+                  {title}
+               </Text>
+               <View style={{ flex: 1, alignItems: 'flex-end' }}>{right}</View>
             </View>
             <ScrollView style={{ flexGrow: 0 }}>{children}</ScrollView>
             {footer}

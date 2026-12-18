@@ -442,7 +442,14 @@ export function AutomationRow({
                {bot ? ` · ${bot.name}` : ''}
             </Text>
          </View>
-         <Switch accessibilityLabel={`${automation.name}, on`} value={automation.enabled} disabled={busy} onValueChange={toggle} />
+         <Switch
+            accessibilityLabel={`${automation.name}, on`}
+            value={automation.enabled}
+            disabled={busy}
+            onValueChange={toggle}
+            trackColor={{ false: colors.border, true: colors.primary }}
+            thumbColor={colors.card}
+         />
       </View>
    );
 }
