@@ -48,6 +48,7 @@ import {
    Disclosure,
    Screen,
    Sheet,
+   SheetRow,
    Section,
    stateColor,
 } from './ui';
@@ -1079,6 +1080,7 @@ export function Bot({ hostId, botId, draft }: { hostId: string; botId: string; d
    // Opens by itself when the bot is opened with a question for you, so the question is not hidden.
    // VI: Tự mở khi vào bot đang có câu hỏi cho bạn, để câu hỏi không bị khuất.
    const [home, setHome] = useState(() => !!needs?.some((need) => need.kind === 'bot' && need.botId === botId));
+   const [drawer, setDrawer] = useState(false);
    const act = (method: string, id: string) =>
       void call(hostId, method, id).then(
          () => refresh(hostId, 0),
@@ -1092,6 +1094,7 @@ export function Bot({ hostId, botId, draft }: { hostId: string; botId: string; d
       );
    }
    const mine = (needs ?? []).filter((need) => need.kind === 'bot' && need.botId === botId);
+   const chats = 1 + (bot.sessions ?? []).length;
    // As Orca's chat header: "Home" in the middle with the bot and its state under it, the list of what needs
    // you on the right with its count.
    // VI: Như header chat của Orca: "Home" ở giữa, tên bot và trạng thái bên dưới, danh sách việc cần bạn bên phải
@@ -1103,13 +1106,46 @@ export function Bot({ hostId, botId, draft }: { hostId: string; botId: string; d
          title="Home"
          subtitle={`${bot.name} · ${MOODS[botMood(bot)][0]}`}
          right={
-            <IconButton
-               name="ListChecks"
-               label={mine.length ? `Needs you · ${mine.length}, suggestions` : 'Needs you and suggestions'}
-               round
-               count={mine.length}
-               onPress={() => setHome(true)}
-            />
+            <>
+               <IconButton
+                  name="ListChecks"
+                  label={mine.length ? `Needs you · ${mine.length}, suggestions` : 'Needs you and suggestions'}
+                  round
+                  count={mine.length}
+                  onPress={() => setHome(true)}
+               />
+               <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${plural(chats, 'chat')} of ${bot.name}`}
+                  onPress={() => setDrawer(true)}
+                  style={({ pressed }) => ({
+                     width: 48,
+                     height: 48,
+                     borderRadius: 24,
+                     borderWidth: 1,
+                     borderColor: colors.border,
+                     alignItems: 'center',
+                     justifyContent: 'center',
+                     backgroundColor: colors.card,
+                     opacity: pressed ? 0.7 : 1,
+                  })}
+               >
+                  <View
+                     style={{
+                        minWidth: 22,
+                        height: 22,
+                        paddingHorizontal: 4,
+                        borderRadius: 6,
+                        borderWidth: 1.8,
+                        borderColor: colors.text,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                     }}
+                  >
+                     <Text style={{ color: colors.text, fontSize: 12, fontWeight: '700' }}>{chats}</Text>
+                  </View>
+               </Pressable>
+            </>
          }
       >
          <Connection hostId={hostId} />
@@ -1143,6 +1179,37 @@ export function Bot({ hostId, botId, draft }: { hostId: string; botId: string; d
                ))}
                {!bot.suggestions.length && <Text style={{ color: colors.muted, fontSize: 13 }}>No suggestions</Text>}
             </View>
+         </Sheet>
+         {/* Orca's tab drawer of a bot: its Items, the Home Chat open here, and its other chats and workers.
+             VI: Ngăn kéo tab của bot như Orca: Items, Home Chat đang mở, và các chat, worker khác của bot. */}
+         <Sheet title={bot.name} open={drawer} close={() => setDrawer(false)}>
+            <SheetRow
+               icon={<Icon name="ListChecks" color={colors.text} />}
+               label="Items"
+               about={mine.length ? `${mine.length} needs you` : 'Nothing needs you'}
+               onPress={() => {
+                  setDrawer(false);
+                  setHome(true);
+               }}
+            />
+            <SheetRow icon={<Icon name="House" color={colors.text} />} label="Home" about={ago(bot.lastActivityAt)} checked onPress={() => setDrawer(false)} />
+            {!!bot.sessions?.length && (
+               <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 }}>
+                  <Section>Other chats</Section>
+               </View>
+            )}
+            {(bot.sessions ?? []).map((session) => (
+               <SheetRow
+                  key={session.chatId}
+                  icon={<AgentIcon agent={session.agent} />}
+                  label={session.title || 'Chat'}
+                  about={`${MOODS[session.state in MOODS ? (session.state as Mood) : 'idle'][0]} · ${ago(session.at)}`}
+                  onPress={() => {
+                     setDrawer(false);
+                     navigate({ name: 'session', hostId, worktreeId: session.worktreeId, tabId: session.chatId });
+                  }}
+               />
+            ))}
          </Sheet>
       </Screen>
    );
