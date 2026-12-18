@@ -13,7 +13,8 @@ import { ChatMenus, type ChatOptions } from './chat-options';
 import { addImages, MOST_IMAGES, retryLost } from './images';
 import { CLOSED, type BotSummary, type PhoneAttachment } from './protocol';
 import { Markdown } from './markdown';
-import { call, changeDraft, EMPTY_DRAFT, getState, listen, navigate, watch, resynced, useStore } from './store';
+import { mergeChanges, newestOnly, tokenAt, toolChanges, type FileChange } from './places';
+import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, navigate, watch, resynced, useStore } from './store';
 import { MONO, STATE, useColors } from './theme';
 import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, Icon, IconButton, Sheet, SheetRow, stateColor } from './ui';
 
@@ -51,6 +52,8 @@ type ChatState = ChatOptions & {
    chatId: string;
    status: string;
    queued: { id: string; text: string; quiet?: boolean; attachments?: PhoneAttachment[] }[];
+   // The agent's slash commands, as Desktop's composer offers them. VI: Lệnh gạch chéo của agent, như ô nhập Desktop gợi ý.
+   commands?: string[];
 };
 
 const str = (value: unknown) => (typeof value === 'string' ? value : '');
@@ -279,7 +282,46 @@ function OrchestrationCard({ record }: { record: Extract<Record, { kind: 'orches
    );
 }
 
-type Row = Record | { kind: 'tools'; id: string; items: Tool[] };
+type Row = Record | { kind: 'tools'; id: string; items: Tool[] } | { kind: 'changes'; id: string; files: FileChange[] };
+
+// Orca's line under a turn that edited files: "Changed N files +x −y", opening to each file's counts.
+// VI: Dòng của Orca dưới một lượt có sửa file: "Changed N files +x −y", mở ra số dòng của từng file.
+function Changes({ files }: { files: FileChange[] }) {
+   const { colors } = useColors();
+   const [open, setOpen] = useState(false);
+   const added = files.reduce((sum, file) => sum + file.added, 0);
+   const removed = files.reduce((sum, file) => sum + file.removed, 0);
+   const counts = (plus: number, minus: number) => (
+      <>
+         <Text style={{ color: '#3f8f1f' }}> +{plus}</Text>
+         <Text style={{ color: STATE.failed }}> −{minus}</Text>
+      </>
+   );
+   return (
+      <View style={{ borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.border }}>
+         <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: open }}
+            accessibilityLabel={`Changed ${files.length} ${files.length === 1 ? 'file' : 'files'}, ${added} lines added, ${removed} removed`}
+            onPress={() => setOpen(!open)}
+            style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44 }}
+         >
+            <Text style={{ flex: 1, color: colors.muted, fontSize: 15 }}>
+               Changed {files.length} {files.length === 1 ? 'file' : 'files'}
+               {counts(added, removed)}
+            </Text>
+            <Icon name={open ? 'ChevronDown' : 'ChevronRight'} size={18} color={colors.muted} />
+         </Pressable>
+         {open &&
+            files.map((file) => (
+               <Text key={file.path} numberOfLines={1} ellipsizeMode="head" style={{ color: colors.text, fontFamily: MONO, fontSize: 12.5, paddingBottom: 8 }}>
+                  {file.path}
+                  {counts(file.added, file.removed)}
+               </Text>
+            ))}
+      </View>
+   );
+}
 const ToolGroup = memo(
    function ToolGroup({ items }: { items: Tool[] }) {
       const label = items.length + ' tools · ' + [...new Set(items.map((x) => x.name))].join(', ');
@@ -294,11 +336,22 @@ const ToolGroup = memo(
    (a, b) => a.items.length === b.items.length && a.items.every((r, i) => r === b.items[i])
 );
 function renderRow({ item }: { item: Row }) {
-   return item.kind === 'tools' ? <ToolGroup items={item.items} /> : <Message record={item} />;
+   return item.kind === 'tools' ? <ToolGroup items={item.items} /> : item.kind === 'changes' ? <Changes files={item.files} /> : <Message record={item} />;
 }
+// The files a turn changed, its subagents' edits included, follow its "Worked for" line.
+// VI: Các file một lượt đã đổi, kể cả sửa đổi của subagent, đứng sau dòng "Worked for" của lượt.
 function visibleRows(records: Record[]) {
    const rows: Row[] = [];
+   let changed: FileChange[] = [];
    for (const record of records) {
+      if (record.kind === 'user') changed = [];
+      if (record.kind === 'tool' && record.done && !record.isError) changed.push(...toolChanges(record.name, record.input));
+      if (record.kind === 'turn') {
+         rows.push(record);
+         if (changed.length) rows.push({ kind: 'changes', id: record.id + ':changes', files: mergeChanges(changed) });
+         changed = [];
+         continue;
+      }
       if (
          ('parent' in record && record.parent) ||
          record.kind === 'thinking' ||
@@ -446,6 +499,71 @@ export function Chat({
    };
    const run = (method: string, ...args: unknown[]) =>
       void call(hostId, method, chatId, ...args).catch((cause: Error) => Alert.alert('Could not update the chat', cause.message));
+   // `/command` and `@file` as Desktop's composer offers them: commands come with the chat, files from the computer
+   // (`mobile.files`, narrowed there by the typed words, asked 150 ms after the last key). A pick replaces the
+   // word with Desktop's reference ("@path " or "/command ") and puts the caret after it.
+   // VI: `/command` và `@file` như ô nhập của Desktop gợi ý: lệnh đi cùng chat, file lấy từ máy tính (`mobile.files`, lọc
+   // VI: trên máy theo chữ đã gõ, hỏi sau phím cuối 150 ms). Chọn một gợi ý thì thay từ đang gõ bằng tham chiếu như Desktop
+   // VI: ("@path " hoặc "/command ") và đặt con trỏ sau nó.
+   // Until the box reports a selection the caret counts as at the end, where typing on a phone puts it.
+   // VI: Tới khi ô nhập báo vị trí chọn, con trỏ được coi là ở cuối, nơi gõ trên điện thoại đặt nó.
+   const [caret, setCaret] = useState<number>();
+   const [moveCaret, setMoveCaret] = useState<number>();
+   const [files, setFiles] = useState<string[] | 'old'>([]);
+   const at = Math.min(caret ?? text.length, text.length);
+   const token = tokenAt(text, at);
+   // Suggestions for the words now typed only: the list empties when they change, and a late answer to older words
+   // is dropped. VI: Gợi ý chỉ cho chữ đang gõ: danh sách trống khi chữ đổi, và câu trả lời muộn cho chữ cũ bị bỏ.
+   const [ask] = useState(newestOnly);
+   useEffect(() => {
+      setFiles([]);
+      ask.drop();
+      if (token?.sign !== '@') return;
+      const timer = setTimeout(
+         () => ask(call<string[]>(hostId, 'mobile.files', worktreeId, token.word), setFiles, (cause) => setFiles(isOld(cause) ? 'old' : [])),
+         150
+      );
+      return () => clearTimeout(timer);
+   }, [token?.sign, token?.word]);
+   const suggestions = !token
+      ? []
+      : token.sign === '/'
+        ? (state?.commands ?? [])
+             .filter((command) => command.toLowerCase().includes(token.word.toLowerCase()))
+             .slice(0, 12)
+             .map((command) => ({ label: `/${command}`, insert: `/${command} ` }))
+        : files === 'old'
+          ? []
+          : files.slice(0, 12).map((file) => ({ label: file, insert: `@${file} ` }));
+   const complete = (insert: string) => {
+      if (!token) return;
+      const after = token.start + insert.length;
+      setText(text.slice(0, token.start) + insert + text.slice(at));
+      setCaret(after);
+      setMoveCaret(after);
+   };
+   const offers =
+      token?.sign === '@' && files === 'old' ? (
+         <Text style={{ color: colors.muted, fontSize: 13, padding: 10 }}>Update Flowie Desktop on this computer to mention files.</Text>
+      ) : suggestions.length ? (
+         <ScrollView keyboardShouldPersistTaps="always" style={{ maxHeight: 220 }}>
+            {suggestions.map(({ label, insert }) => (
+               <Pressable
+                  key={label}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Insert ${label}`}
+                  android_ripple={{ color: colors.border }}
+                  onPress={() => complete(insert)}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 12 }}
+               >
+                  <Icon name={token?.sign === '/' ? 'Terminal' : 'FileCheck'} size={16} color={colors.muted} />
+                  <Text numberOfLines={1} ellipsizeMode="head" style={{ flex: 1, color: colors.text, fontFamily: MONO, fontSize: 13 }}>
+                     {label}
+                  </Text>
+               </Pressable>
+            ))}
+         </ScrollView>
+      ) : undefined;
    const send = () => {
       follow.current = true;
       const message = text.trim();
@@ -794,6 +912,12 @@ export function Chat({
                   }
                   stop={working ? () => run('chat.stop') : undefined}
                   placeholder={working ? 'Queue a follow-up…' : 'Message, @file or /command'}
+                  caret={(where) => {
+                     setCaret(where);
+                     setMoveCaret(undefined);
+                  }}
+                  moveCaret={moveCaret}
+                  above={offers}
                />
                <Sheet title="Attach images" open={choosing} close={() => setChoosing(false)}>
                   {(['library', 'camera'] as const).map((from) => (

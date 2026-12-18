@@ -18,16 +18,19 @@ import {
    useApp,
 } from './store';
 import type { UpdateNotice } from '../ai/types';
+import { listenToTheme, loadTheme, setPageDark } from './theme';
 
-// Only light or dark and the language are taken from the Flowie page.
-// VI: Chỉ lấy sáng/tối và ngôn ngữ từ trang Flowie.
+// Only light or dark and the language are taken from the Flowie page; a custom theme, when one is applied,
+// decides light or dark instead (theme.ts).
+// VI: Chỉ lấy sáng/tối và ngôn ngữ từ trang Flowie; khi có theme tự tạo được áp dụng thì theme quyết định sáng hay
+// VI: tối (theme.ts).
 api.app.on('app:theme', (theme) => {
-   const dark = theme?.scheme === 'dark';
    const lang = theme?.lang === 'en' ? 'en' : 'vi';
-   document.documentElement.classList.toggle('dark', dark);
    document.documentElement.lang = lang;
-   useApp.setState({ dark, lang });
+   useApp.setState({ lang });
+   setPageDark(theme?.scheme === 'dark');
 });
+listenToTheme();
 api.app.on('app:update', (update) => useApp.setState({ update }));
 // Restart or Later is asked in a dialog; any other answer is shown as the pane's notices are.
 // VI: Khởi động lại hay Để sau được hỏi bằng hộp thoại; câu trả lời khác hiện như các thông báo khác của pane.
@@ -60,4 +63,5 @@ addEventListener('DOMContentLoaded', () => {
    document.documentElement.classList.toggle('dark', useApp.getState().dark);
    createRoot(document.getElementById('root')!).render(<App />);
    void load();
+   void loadTheme();
 });

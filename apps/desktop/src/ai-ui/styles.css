@@ -29,18 +29,38 @@
    --color-unread: var(--unread);
    --color-added: var(--added);
    --color-removed: var(--removed);
-   --font-sans: Geist, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-   --font-mono: 'Geist Mono', 'Cascadia Mono', Consolas, ui-monospace, monospace;
+   --font-sans: var(--ui-font);
+   --font-mono: var(--mono-font);
    --text-2xs: 0.6875rem;
    --text-3xs: 0.625rem;
-   --radius-sm: 6px;
-   --radius-md: 8px;
-   --radius-lg: 10px;
-   --radius-xl: 14px;
+   --radius-sm: max(0px, calc(var(--radius) - 2px));
+   --radius-md: var(--radius);
+   --radius-lg: calc(var(--radius) + 2px);
+   --radius-xl: calc(var(--radius) + 6px);
    --shadow-floating: 0 10px 24px rgb(0 0 0 / 0.18);
 }
 
+/* A custom theme (DTD-1783, src/ai/theme-format.ts) sets these same variables on <html>; what it leaves out comes
+   from the light or dark block below. `.light` lets a theme preview in Settings show light colours inside a dark pane.
+   VI: Theme tự tạo (DTD-1783, src/ai/theme-format.ts) đặt chính các biến này trên <html>; thứ nó bỏ trống lấy từ khối
+   sáng hay tối bên dưới. `.light` cho ô xem trước theme trong Settings hiện màu sáng bên trong pane tối. */
 :root {
+   --ui-font: Geist, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+   --mono-font: 'Geist Mono', 'Cascadia Mono', Consolas, ui-monospace, monospace;
+   --radius: 8px;
+}
+
+:root,
+.light,
+.dark {
+   --agent-working: #eab308;
+   --agent-question: #ea580c;
+   --agent-done: #10b981;
+   --unread: #3b82f6;
+}
+
+:root,
+.light {
    --background: #ffffff;
    --foreground: #0a0a0a;
    --card: #ffffff;
@@ -56,10 +76,6 @@
    --shell-frame: #f5f5f5;
    --sidebar-accent: #eaeaea;
    --tab-active: color-mix(in srgb, #0a0a0a 14%, #f5f5f5);
-   --agent-working: #eab308;
-   --agent-question: #ea580c;
-   --agent-done: #10b981;
-   --unread: #3b82f6;
    --added: #16a34a;
    --removed: #dc2626;
    color-scheme: light;
@@ -96,7 +112,7 @@
    body {
       background: var(--shell-frame);
       color: var(--foreground);
-      font: 13px/1.5 var(--font-sans);
+      font: var(--ui-size, 13px) / 1.5 var(--ui-font);
       letter-spacing: 0.01em;
       -webkit-font-smoothing: antialiased;
       overflow: hidden;

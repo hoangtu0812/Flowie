@@ -59,7 +59,19 @@ export type OverviewTab = {
    // A terminal agent's state, worked out in the daemon. VI: Trạng thái agent trong terminal, tính ở daemon.
    agentState?: string;
 };
-export type OverviewWorktree = { id: string; name: string; repo: string; tabs: OverviewTab[] };
+// `branch`, `pr` and `at` (last activity) are what Orca's phone shows beside a worktree; an older desktop sends
+// none, and `pr` comes only once the desktop has asked the worktree's hosting in the background.
+// VI: `branch`, `pr` và `at` (lần hoạt động cuối) là những gì điện thoại Orca hiện cạnh worktree; desktop cũ không
+// VI: gửi, và `pr` chỉ có sau khi desktop đã hỏi dịch vụ hosting của worktree ở nền.
+export type OverviewWorktree = {
+   id: string;
+   name: string;
+   repo: string;
+   tabs: OverviewTab[];
+   branch?: string;
+   pr?: { number: number; state: 'open' | 'draft' | 'merged' | 'closed' };
+   at?: number;
+};
 
 // What needs the person: a permission request in any open chat, or a bot's question.
 // VI: Những gì cần người dùng: yêu cầu cấp quyền trong chat đang mở, hoặc câu hỏi của bot.
@@ -144,8 +156,45 @@ export type BotSummary = {
    working: number;
    lastText: string;
    lastActivityAt: number;
-   suggestions: { id: string; title: string; why: string }[];
+   suggestions: { id: string; title: string; why: string; link?: string }[];
    sessions?: BotSession[];
+   // The bot's open items and its latest closed ones, its automations, and when it last looked for suggestions.
+   // An older desktop sends none of them.
+   // VI: Các item đang mở và các item đóng gần nhất của bot, các automation, và lần cuối bot đi tìm gợi ý.
+   // VI: Desktop cũ hơn không gửi các trường này.
+   items?: BotItemSummary[];
+   automations?: AutomationSummary[];
+   lookedAt?: number;
+};
+// `at` is when an open item last changed, or when a closed one closed. VI: `at` là lúc item mở đổi lần cuối, hoặc lúc item đóng.
+export type BotItemSummary = {
+   number: number;
+   title: string;
+   status: 'planned' | 'working' | 'waiting' | 'needs_you' | 'done' | 'canceled';
+   at: number;
+};
+// A bot's scheduled prompt; `describe` is its schedule in words ("Every day at 08:00").
+// VI: Prompt chạy theo lịch của bot; `describe` là lịch viết bằng lời ("Every day at 08:00").
+export type AutomationSummary = {
+   id: string;
+   name: string;
+   describe: string;
+   enabled: boolean;
+   nextRunAt?: number;
+   lastRunAt?: number;
+};
+// What `mobile.usage(asked)` returns: each enabled agent's plan usage as Desktop's Usage pane reads it;
+// `asked` reads again sooner, as the pane's refresh does. `checkedAt` 0 means never read; `problem` says why the
+// last read failed. A desktop without the method answers "Not allowed.".
+// VI: Kết quả của `mobile.usage(asked)`: usage gói của từng agent đang bật, như pane Usage của Desktop đọc; `asked`
+// VI: đọc lại sớm hơn, như nút làm mới của pane. `checkedAt` 0 là chưa đọc; `problem` cho biết vì sao lần đọc gần
+// VI: nhất lỗi. Desktop chưa có method này trả lời "Not allowed.".
+export type PhoneUsage = {
+   agent: string;
+   windows: { key: string; label: string; usedPercent: number; resetsAt?: number }[];
+   plan?: string;
+   problem?: string;
+   checkedAt: number;
 };
 // A chat of a bot, or a worker one of its chats started, as Desktop's sidebar lists them under the bot. `state` is a
 // `mood`; `at` is when the chat began, or when the worker began or said it was done. An older desktop sends none.
@@ -171,10 +220,13 @@ export type BotSession = {
 // VI: trả về kiểu này; `chat.attachment(chatId, ref)` trả về ảnh thu nhỏ dạng data URL ('' khi không có), và
 // VI: `chat.message(chatId, text, refs)` gửi tối đa năm ảnh.
 export type PhoneAttachment = { name: string; mime: string; size: number; ref?: string };
-// What `mobile.home` returns. `images` says the desktop takes images from a phone; an older one leaves it out.
-// VI: Kết quả của `mobile.home`. `images` cho biết desktop nhận ảnh từ điện thoại; bản cũ hơn không có trường này.
+// What `mobile.home` returns. `images` says the desktop takes images from a phone; `machine` is the computer's
+// model and system ("HP ZBook … · Windows"). An older desktop leaves both out.
+// VI: Kết quả của `mobile.home`. `images` cho biết desktop nhận ảnh từ điện thoại; `machine` là model và hệ điều
+// VI: hành của máy ("HP ZBook … · Windows"). Desktop cũ hơn không có hai trường này.
 export type HomeView = {
    images?: boolean;
+   machine?: string;
    host: string;
    worktrees: OverviewWorktree[];
    needs: NeedItem[];

@@ -22,7 +22,7 @@ const USAGE = `flowie — Flowie orchestration
   flowie inbox
   flowie worktree list | show [<id>] | rm <id>
   flowie worktree create --name <name> [--parent current|<id>] [--no-parent] [--agent <agent> --prompt "<brief>"]
-  flowie skills get orchestration
+  flowie skills get orchestration | theme
   flowie pair devices | revoke <device-id>
 
 Bots (inside a bot's chat):
@@ -35,6 +35,9 @@ Bots (inside a bot's chat):
   flowie bot list | chats [--all] | new-chat
   flowie automations create --name "<name>" --prompt "<what to do>" (--every hourly|daily|weekdays|weekly [--time HH:MM] [--day 0-6] | --cron "<m h dom mon dow>" | --once --at <ISO time>) [--runs-in new|home]
   flowie automations list | show <id> | edit <id> [...] | remove <id> | run <id> | runs <id>
+
+AI Workspace theme (see: flowie skills get theme):
+  flowie theme list | show [<id>] | set <id> --file <theme.json> [--apply] | apply <id> | reset | remove <id>
 
 Add --json for machine-readable output. Text with quotes, % or ! goes safest from a file:
 --<option>-file <path>, for example --comment-file note.txt or --prompt-file task.md.`;
@@ -51,7 +54,7 @@ export function parse(argv: string[]) {
             ? value
             : [...(Array.isArray(before) ? before : [before]), value];
    };
-   const flags = new Set(['keep-open', 'no-parent', 'wait', 'json', 'all', 'help', 'once']);
+   const flags = new Set(['keep-open', 'no-parent', 'wait', 'json', 'all', 'help', 'once', 'apply']);
    for (let at = 0; at < argv.length; at += 1) {
       const word = argv[at];
       if (!word.startsWith('--')) {
@@ -107,6 +110,9 @@ export function commandOf(words: string[], options: Record<string, string | bool
          options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) },
       };
    }
+   if (first === 'theme' && second) {
+      return { command: `theme.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
+   }
    if (first === 'skills' && second === 'get')
       return { command: 'skills.get', options: { name: rest[0] } };
    if (first === 'send')
@@ -118,10 +124,27 @@ export function commandOf(words: string[], options: Record<string, string | bool
    return undefined;
 }
 
-function show(command: string, value: unknown) {
+// What the CLI prints comes from files, agents and other chats, so control characters other than a newline or a tab
+// are shown as `\u001b` and the like instead of reaching the terminal, where they would run as escape sequences
+// (colours, cursor moves, a changed window title). In JSON output this is the same escape JSON itself uses.
+// VI: Những gì CLI in ra đến từ file, agent và chat khác, nên ký tự điều khiển ngoài xuống dòng và tab được hiện thành
+// VI: `\u001b` và tương tự thay vì tới terminal, nơi chúng chạy như chuỗi escape (màu, di chuyển con trỏ, đổi tiêu đề cửa
+// VI: sổ). Trong đầu ra JSON, đây cũng chính là cách JSON tự escape.
+export const clean = (text: string) =>
+   text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
+
+export function show(command: string, value: unknown) {
    if (command === 'skills.get') return String((value as { guide: string }).guide);
    if (Array.isArray(value)) {
       if (!value.length) return command === 'check' ? 'No new mail.' : 'Nothing.';
+      // One line per theme, `*` marking the one in use. VI: Mỗi theme một dòng, `*` đánh dấu theme đang dùng.
+      if (command === 'theme.list') {
+         return value
+            .map((item: Record<string, unknown>) =>
+               `${item.active ? '*' : ' '} ${item.id} — ${item.label} (${item.base}, ${item.source})${Array.isArray(item.problems) ? `\n   cannot be used: ${item.problems.join(' ')}` : ''}`
+            )
+            .join('\n');
+      }
       return value
          .map((item: Record<string, unknown>) =>
             'number' in item && 'status' in item
@@ -205,14 +228,17 @@ async function hook(agent: string, given?: string) {
 }
 
 // `--<name>-file <path>` gives an option's text from a UTF-8 file, so quotes, `%` and `!` reach Flowie
-// untouched even through cmd.exe (flowie.cmd). VI: `--<tên>-file <đường dẫn>` lấy chữ của tuỳ chọn từ file UTF-8,
-// VI: nên dấu nháy, `%` và `!` tới Flowie nguyên vẹn kể cả khi qua cmd.exe (flowie.cmd).
+// untouched even through cmd.exe (flowie.cmd). A bare `--file <path>` gives the command's whole input as
+// `content`, such as a theme's JSON: the CLI reads it because the daemon runs in another folder.
+// VI: `--<tên>-file <đường dẫn>` lấy chữ của tuỳ chọn từ file UTF-8, nên dấu nháy, `%` và `!` tới Flowie nguyên vẹn
+// VI: kể cả khi qua cmd.exe (flowie.cmd). `--file <đường dẫn>` đứng riêng đưa toàn bộ đầu vào của lệnh thành
+// VI: `content`, như JSON của theme: CLI tự đọc vì daemon chạy ở thư mục khác.
 export function withFiles(options: Record<string, string | boolean | string[]>) {
    const given = { ...options };
    for (const [key, value] of Object.entries(options)) {
-      if (!key.endsWith('-file') || typeof value !== 'string') continue;
+      if ((key !== 'file' && !key.endsWith('-file')) || typeof value !== 'string') continue;
       delete given[key];
-      given[key.slice(0, -5)] = readFileSync(value, 'utf8').replace(/\r?\n$/, '');
+      given[key === 'file' ? 'content' : key.slice(0, -5)] = readFileSync(value, 'utf8').replace(/\r?\n$/, '');
    }
    return given;
 }
@@ -225,7 +251,7 @@ export async function run(argv: string[]) {
    try {
       options = withFiles(parsed.options);
    } catch (cause) {
-      console.error(`flowie: cannot read ${(cause as Error).message}`);
+      console.error(clean(`flowie: cannot read ${(cause as Error).message}`));
       process.exit(2);
    }
    const wanted = commandOf(words, options);
@@ -256,7 +282,7 @@ export async function run(argv: string[]) {
    const send = (message: object) => socket.write(`${JSON.stringify(message)}\n`);
    socket.on('connect', () => send({ type: 'hello', token, role: 'cli' }));
    socket.on('error', (error) => {
-      console.error(`flowie: cannot reach Flowie (${error.message}).`);
+      console.error(clean(`flowie: cannot reach Flowie (${error.message}).`));
       process.exit(1);
    });
    socket.on('data', (chunk: string) => {
@@ -274,13 +300,13 @@ export async function run(argv: string[]) {
             });
          } else if (message.type === 'result') {
             console.log(
-               options.json ? JSON.stringify(message.value) : show(wanted.command, message.value)
+               clean(options.json ? JSON.stringify(message.value) : show(wanted.command, message.value))
             );
             socket.end();
             process.exit(0);
          } else if (message.type === 'error') {
             const error = message.error as { en?: string; message?: string };
-            console.error(`flowie: ${error.en ?? error.message}`);
+            console.error(clean(`flowie: ${error.en ?? error.message}`));
             socket.end();
             process.exit(1);
          }

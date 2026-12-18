@@ -14,7 +14,7 @@ import { writeWhole } from './whole-file';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { Problem } from './git';
-import { ORCHESTRATION_GUIDE, workerPreamble } from './orchestration-guide';
+import { ORCHESTRATION_GUIDE, THEME_GUIDE, workerPreamble } from './orchestration-guide';
 import type { AgentId, ChatPermissionMode, ChatRecord, ChatState, Settings } from './types';
 
 const AGENTS = new Set<AgentId>(['claude', 'codex', 'antigravity']);
@@ -317,6 +317,7 @@ export class Orchestration {
    private async dispatch(command: string, options: Record<string, unknown>, caller: Caller) {
       switch (command) {
          case 'skills.get':
+            if (text(options.name) === 'theme') return { guide: THEME_GUIDE };
             if (text(options.name) !== 'orchestration') {
                throw new Problem('Không có skill này.', 'There is no such skill.');
             }
