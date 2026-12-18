@@ -119,13 +119,13 @@ test('the store saves, lists, applies, resets and removes themes and tells each 
    assert.equal(store.active().label, 'Calmer');
    await store.apply('nord');
    assert.equal(store.active().id, 'nord');
-   store.reset();
+   await store.reset();
    assert.equal(store.active(), null);
    await store.apply('calm-green');
-   store.remove('calm-green');
+   await store.remove('calm-green');
    assert.equal(store.active(), null, 'removing the theme in use goes back to the default');
    assert.equal(changes, 6);
-   assert.throws(() => store.remove('nord'), /built-in/);
+   await assert.rejects(store.remove('nord'), /built-in/);
    await assert.rejects(async () => store.apply('missing'), /missing/);
    await assert.rejects(async () => store.save('bad', '{"colors":{"background":"red"}}'), /colors\.background/);
    await assert.rejects(async () => store.save('bad', '{oops'), /not valid JSON/);
@@ -265,7 +265,7 @@ test('Windows device names are refused as theme ids and wallpaper names, before 
    const folder = join(root, 'devices');
    const store = new ThemeStore(folder, () => {});
    assert.throws(() => store.get('con'), /no theme "con"/);
-   assert.throws(() => store.remove('nul'), /no theme "nul"/);
+   await assert.rejects(store.remove('nul'), /no theme "nul"/);
    await assert.rejects(async () => store.save('com1', '{}'), /Windows device name/);
    await assert.rejects(async () => store.apply('lpt1'), /no theme "lpt1"/);
 });
@@ -360,4 +360,88 @@ test("the CLI's own errors (a file it cannot read, a Flowie it cannot reach) pri
    assert.equal(unreached.status, 1);
    assert.match(unreached.stderr, /flowie: cannot reach Flowie \(.*none-?\\u001b\[31m/);
    assert.doesNotMatch(unreached.stderr, /\u001b/);
+});
+
+// Changes that overlap while one waits for a busy file (PR #511, third review): they take effect in the order they
+// were asked for, so an older write waiting on Windows never lands over a newer change, and a theme removed meanwhile
+// is never left active. Blocking a rename takes an open file on Windows, so these run there.
+// VI: Các thay đổi chồng lên nhau khi một thay đổi đang chờ file bận (review lần ba PR #511): chúng có hiệu lực theo đúng
+// VI: thứ tự được yêu cầu, nên lần ghi cũ đang chờ trên Windows không bao giờ rơi đè lên thay đổi mới hơn, và theme bị xoá
+// VI: trong lúc đó không bao giờ còn được dùng. Muốn chặn rename cần một file đang mở trên Windows, nên các test này chạy ở đó.
+const activeOf = (folder) => {
+   try {
+      return JSON.parse(readFileSync(join(folder, 'active.json'), 'utf8')).id;
+   } catch {
+      return undefined;
+   }
+};
+// Holds `file` open for `ms`, so the first rename of it fails and the write retries. VI: Giữ `file` mở trong `ms`, để lần rename đầu thất bại và việc ghi thử lại.
+const holdFor = (file, ms) => {
+   const held = openSync(file, 'r');
+   setTimeout(() => closeSync(held), ms);
+};
+
+test('a newer apply, reset or save asked during a retry is the one that stays', async (context) => {
+   if (process.platform !== 'win32') return context.skip('an open file blocks a rename only on Windows');
+   const folder = join(root, 'order');
+   const store = new ThemeStore(folder, () => {});
+   await store.save('demo', { radius: 2 });
+   await store.apply('light');
+   holdFor(join(folder, 'active.json'), 80);
+   const older = store.apply('demo');
+   await store.apply('dark');
+   await older;
+   assert.equal(activeOf(folder), 'dark');
+
+   holdFor(join(folder, 'active.json'), 80);
+   const stale = store.apply('demo');
+   await store.reset();
+   await stale;
+   assert.equal(activeOf(folder), undefined, 'the reset asked last stays');
+
+   holdFor(join(folder, 'demo.json'), 80);
+   const first = store.save('demo', { radius: 4 });
+   await store.save('demo', { radius: 9 });
+   await first;
+   assert.equal(JSON.parse(readFileSync(join(folder, 'demo.json'), 'utf8')).radius, 9);
+   assert.deepEqual(readdirSync(folder), ['demo.json']);
+});
+
+test('a theme removed while it is being applied is not left active', async (context) => {
+   if (process.platform !== 'win32') return context.skip('an open file blocks a rename only on Windows');
+   const folder = join(root, 'removed');
+   const store = new ThemeStore(folder, () => {});
+   await store.save('demo', { radius: 2 });
+   await store.apply('light');
+   // Through the store: the remove waits for the apply, then removes the theme and goes back to the default.
+   // VI: Qua store: việc xoá chờ việc áp dụng, rồi xoá theme và quay về mặc định.
+   holdFor(join(folder, 'active.json'), 80);
+   const applying = store.apply('demo');
+   await store.remove('demo');
+   await applying;
+   assert.equal(activeOf(folder), undefined);
+   assert.equal(store.active(), null);
+   assert.deepEqual(readdirSync(folder), []);
+   // By hand, outside the store, while active.json waits: the theme is not activated and the old choice stays.
+   // VI: Xoá tay, ngoài store, trong lúc active.json đang chờ: theme không được kích hoạt và lựa chọn cũ vẫn giữ.
+   await store.save('demo', { radius: 2 });
+   await store.apply('light');
+   holdFor(join(folder, 'active.json'), 150);
+   const pending = store.apply('demo');
+   // Only once the write is waiting: its temporary file is there. VI: Chỉ khi việc ghi đang chờ: file tạm của nó đã có.
+   while (!readdirSync(folder).some((name) => name.endsWith('.tmp'))) await new Promise((resolve) => setTimeout(resolve, 5));
+   rmSync(join(folder, 'demo.json'));
+   await assert.rejects(pending, /Theme "demo" was removed while it was being applied; nothing was changed/);
+   assert.equal(activeOf(folder), 'light');
+   assert.deepEqual(readdirSync(folder), ['active.json']);
+});
+
+test('a change that fails does not stop the changes asked after it', async () => {
+   const folder = join(root, 'after-failure');
+   const store = new ThemeStore(folder, () => {});
+   const failed = store.apply('missing');
+   const next = store.apply('nord');
+   await assert.rejects(failed, /missing/);
+   assert.equal((await next).id, 'nord');
+   assert.equal(activeOf(folder), 'nord');
 });
