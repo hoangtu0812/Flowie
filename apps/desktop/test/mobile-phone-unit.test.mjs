@@ -5,7 +5,8 @@
 // VI: trong thư mục gốc kể cả qua liên kết, chat mới của bot chạy bằng agent của bot, và automation được tạo hay bật tắt
 // VI: mà prompt không rời máy và không trường nào khác bị đổi.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -55,6 +56,35 @@ test('files that usually hold secrets are neither listed nor read, and their exa
    }
    assert.equal(await phoneRead(root, '.env.example'), 'x');
    assert.equal(await phoneRead(root, 'README.md'), 'x');
+});
+
+test('a Git worktree lists regular files in its root and excludes linked directories', async () => {
+   const root = join(scratch, 'repo');
+   const outside = join(scratch, 'outside');
+   mkdirSync(join(root, 'tracked'), { recursive: true });
+   mkdirSync(join(root, 'src'));
+   mkdirSync(join(root, 'ignored'));
+   mkdirSync(outside);
+   writeFileSync(join(root, '.gitignore'), 'ignored/\n');
+   writeFileSync(join(root, 'readme.txt'), 'tracked');
+   writeFileSync(join(root, 'tracked', 'document.txt'), 'tracked');
+   writeFileSync(join(root, 'src', 'draft.txt'), 'untracked');
+   writeFileSync(join(root, 'ignored', 'local.txt'), 'ignored');
+   writeFileSync(join(outside, 'outside.txt'), 'outside');
+   writeFileSync(join(outside, 'document.txt'), 'outside');
+   execFileSync('git', ['init', '--quiet'], { cwd: root });
+   execFileSync('git', ['add', '--', 'readme.txt', 'tracked/document.txt'], { cwd: root });
+   rmSync(join(root, 'tracked', 'document.txt'));
+   rmdirSync(join(root, 'tracked'));
+   const directoryLink = process.platform === 'win32' ? 'junction' : 'dir';
+   symlinkSync(outside, join(root, 'tracked'), directoryLink);
+   symlinkSync(outside, join(root, 'linked'), directoryLink);
+
+   assert.deepEqual((await phoneFiles(root, '')).sort(), ['.gitignore', 'readme.txt', 'src/draft.txt']);
+   assert.deepEqual(await phoneFiles(root, 'outside'), []);
+   assert.deepEqual(await phoneFiles(root, 'document'), []);
+   assert.deepEqual(await phoneFiles(root, 'local'), []);
+   assert.deepEqual(await phoneFiles(root, 'DRAFT'), ['src/draft.txt']);
 });
 
 // A bots.json with one Codex bot, and a host that records what the bots ask of it.

@@ -4,17 +4,17 @@
 // VI: Những gì điện thoại đã ghép đôi được làm ngoài các method của app, mỗi việc thu hẹp đúng mức màn điện thoại cần:
 // VI: liệt kê và đọc file của worktree hay nhà của bot mà không ra ngoài, mở chat của bot bằng agent của bot, và tạo hoặc
 // VI: bật tắt automation mà không đọc hay viết lại prompt của nó.
-import type { Dirent } from 'node:fs';
-import { readdir, realpath } from 'node:fs/promises';
-import { isAbsolute, join, relative, resolve } from 'node:path';
-import { git, Problem } from '../ai/git';
+import { lstat, opendir, realpath } from 'node:fs/promises';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { git, ignoredGitPaths, Problem } from '../ai/git';
 import type { Bots } from '../ai/bots';
 import { readWorktreeFile } from '../ai/source';
 
-// A folder that is not a git repository is walked at most this far, so a huge home never stalls the daemon.
-// VI: Thư mục không phải git repository chỉ được duyệt tới mức này, để thư mục nhà quá lớn không làm daemon đứng.
+// Bound the disk walk for both repositories and ordinary folders so a large tree cannot stall the daemon.
+// VI: Giới hạn lượt duyệt đĩa cho cả repository và thư mục thường để cây thư mục lớn không làm daemon đứng.
 const MOST_WALKED = 5000;
 const DEEPEST = 8;
+const MOST_RESULTS = 50;
 
 // Files that usually hold secrets are never listed or read on a phone: .env files (their .example, .sample and
 // .template stay), keys and certificate stores, SSH keys, and the npm and netrc login files.
@@ -23,40 +23,82 @@ const DEEPEST = 8;
 const SECRET = /(^|\/)(\.env(\.(?!example$|sample$|template$)[^/]*)?|[^/]*\.(pem|key|p12|pfx|jks|keystore)|id_(rsa|dsa|ecdsa|ed25519)[^/]*|\.npmrc|\.netrc|_netrc)$/i;
 export const isSecret = (file: string) => SECRET.test(file.replaceAll('\\', '/'));
 
-// The files of a root a phone may name: git's tracked and untracked ones (ignored left out), or in a folder that
-// is not a repository a bounded walk that skips hidden entries and never follows a link out of it. The first 50
-// whose path contains `query`, any case.
-// VI: Các file của một thư mục gốc mà điện thoại được nêu: file git theo dõi và chưa theo dõi (bỏ file ignore), hoặc với
-// VI: thư mục không phải repository là một lượt duyệt có giới hạn, bỏ mục ẩn và không theo liên kết ra ngoài. 50 file đầu
-// VI: có đường dẫn chứa `query`, không phân biệt hoa thường.
+// Read Git's index without letting Git enumerate the working tree. Check real paths before returning index
+// matches, then look for untracked matches with a bounded walk that skips links and applies Git ignore rules.
+// VI: Đọc index Git mà không để Git duyệt cây làm việc. Kiểm tra đường dẫn thực trước khi trả kết quả từ index,
+// VI: rồi tìm file chưa theo dõi bằng lượt duyệt có giới hạn, bỏ liên kết và áp dụng quy tắc ignore của Git.
 export async function phoneFiles(root: string, query: string) {
+   const realRoot = await realpath(root).catch(() => undefined);
+   if (!realRoot) return [];
    const words = query.toLowerCase();
-   const listed = await git(root, 'ls-files', '-co', '--exclude-standard', '-z')
-      .then((out) => out.split('\0').filter(Boolean))
-      .catch(() => walk(root));
-   return listed.filter((file) => !isSecret(file) && file.toLowerCase().includes(words)).slice(0, 50);
+   const matches = (file: string) => !isSecret(file) && file.toLowerCase().includes(words);
+   const tracked = await git(realRoot, 'ls-files', '--cached', '-z')
+      .then((out) => new Set(out.split('\0').filter(Boolean)))
+      .catch(() => undefined);
+   const found: string[] = [];
+   let checked = 0;
+   for (const file of tracked ?? []) {
+      if (!matches(file)) continue;
+      if (++checked > MOST_WALKED) break;
+      if (await regularFile(realRoot, file)) found.push(file);
+      if (found.length === MOST_RESULTS) return found;
+   }
+   await walk(realRoot, tracked, matches, found);
+   return found;
 }
 
-async function walk(root: string) {
-   const found: string[] = [];
-   let seen = 0;
-   const visit = async (folder: string, depth: number) => {
-      let entries: Dirent[];
-      try {
-         entries = await readdir(join(root, folder), { withFileTypes: true });
-      } catch {
-         return;
+// Require an unchanged canonical path. Even an in-root link is skipped, so aliases cannot expose hidden files.
+// VI: Yêu cầu đường dẫn thực không đổi. Bỏ cả liên kết trong gốc để tên thay thế không thể làm lộ file ẩn.
+async function unlinkedPath(root: string, file: string) {
+   const full = resolve(root, file);
+   const away = relative(root, full);
+   if (away === '..' || away.startsWith(`..${sep}`) || isAbsolute(away)) return;
+   const real = await realpath(full).catch(() => undefined);
+   if (real && !relative(full, real)) return real;
+}
+
+async function regularFile(root: string, file: string) {
+   const full = await unlinkedPath(root, file);
+   return full !== undefined && (await lstat(full).catch(() => undefined))?.isFile();
+}
+
+async function walk(root: string, tracked: Set<string> | undefined, matches: (file: string) => boolean, found: string[]) {
+   let remaining = MOST_WALKED;
+   let folders = [''];
+   for (let depth = 0; depth <= DEEPEST && folders.length && remaining; depth++) {
+      const candidates: string[] = [];
+      for (const folder of folders) {
+         const full = await unlinkedPath(root, folder);
+         if (!full) continue;
+         try {
+            // Stream entries so that the budget also applies to a single large directory.
+            // VI: Đọc từng mục để giới hạn cũng áp dụng cho một thư mục lớn duy nhất.
+            for await (const entry of await opendir(full)) {
+               const file = folder ? `${folder}/${entry.name}` : entry.name;
+               if (!entry.isSymbolicLink() && entry.name.toLowerCase() !== '.git' &&
+                   (tracked || !entry.name.startsWith('.')) && !tracked?.has(file)) {
+                  if (entry.isDirectory() && depth < DEEPEST) candidates.push(`${file}/`);
+                  if (entry.isFile() && matches(file)) candidates.push(file);
+               }
+               if (!--remaining) break;
+            }
+         } catch {
+            // A directory can disappear or become unreadable during a search.
+            // VI: Thư mục có thể biến mất hoặc không còn đọc được trong lúc tìm.
+         }
+         if (!remaining) break;
       }
-      for (const entry of entries) {
-         if (++seen > MOST_WALKED) return;
-         if (entry.name.startsWith('.') || entry.isSymbolicLink()) continue;
-         const path = folder ? `${folder}/${entry.name}` : entry.name;
-         if (entry.isFile()) found.push(path);
-         else if (entry.isDirectory() && depth < DEEPEST) await visit(path, depth + 1);
+      // Prune ignored directories before opening them. If Git cannot check ignores, keep only known index matches.
+      // VI: Bỏ thư mục bị ignore trước khi mở. Nếu Git không kiểm tra được ignore, chỉ giữ kết quả từ index.
+      const ignored = tracked ? await ignoredGitPaths(root, candidates).catch(() => new Set(candidates)) : undefined;
+      folders = [];
+      for (const file of candidates) {
+         if (ignored?.has(file)) continue;
+         if (file.endsWith('/')) folders.push(file.slice(0, -1));
+         else if (await regularFile(root, file)) found.push(file);
+         if (found.length === MOST_RESULTS) return;
       }
-   };
-   await visit('', 0);
-   return found;
+   }
 }
 
 // A file's text, only when the file and whatever links lead to stay inside the root (a symlink or junction out

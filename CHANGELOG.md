@@ -71,6 +71,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie AI file search and `@` suggestions stay inside the selected worktree or bot folder, including Git worktrees, and skip symbolic links and Windows junctions. Requires the next Flowie Desktop build. (#509)
+  VI: Tìm file và gợi ý `@` trong Flowie AI chỉ duyệt trong worktree hoặc thư mục bot đã chọn, kể cả worktree Git, và bỏ qua symlink cùng junction trên Windows. Cần bản Flowie Desktop kế tiếp.
 - "Stop all and quit" in Flowie Desktop no longer leaves a new session daemon running when the window still asks for something while it closes. (#507)
   VI: "Dừng hết và thoát" trong Flowie Desktop không còn để lại một daemon phiên mới đang chạy khi cửa sổ vẫn còn gửi yêu cầu trong lúc đóng.
 - In Flowie Desktop, a chat opened at the moment its agent asks for approval or changes state, such as a worker that starts and asks at once, shows the request and the right state; before, on a busy computer it could show "Working" with nothing to answer until it was opened again. (#507)
