@@ -190,3 +190,26 @@ test("Stop gives orchestration's queued messages back, and send-now on one while
    assert.deepEqual(open.stateOf(chatId).queued, []);
    open.close(chatId);
 });
+
+test("an earlier turn's subagent frames do not count as the agent taking a new message", async () => {
+   const { open, chatId, outcomes, tell } = opened();
+   await open.message(chatId, 'frames of a subagent later');
+   await until('the turn ended', async () => open.stateOf(chatId).status === 'idle' && open.stateOf(chatId).background?.length === 1);
+   // The subagent's frames arrive while this message waits for a provider that dies without taking it.
+   // VI: Frame của subagent tới trong lúc tin này chờ một provider chết mà không nhận nó.
+   await open.notify(chatId, cardOf('report'), 'exit slowly', tell('report'));
+   await until('the outcome', async () => outcomes.length === 1);
+   assert.ok(readFileSync(join(folder, 'claude.log'), 'utf8').includes('subagent frames sent'));
+   assert.deepEqual(outcomes, [['report', false]]);
+   open.close(chatId);
+});
+
+test('Stop on an agent that ignores it ends the turn, and its message counts as not taken', async () => {
+   const { open, chatId, outcomes, tell } = opened();
+   await open.notify(chatId, cardOf('report'), 'hang forever', tell('report'));
+   await open.stop(chatId);
+   await until('the outcome', async () => outcomes.length === 1, 10_000);
+   assert.deepEqual(outcomes, [['report', false]]);
+   assert.equal(open.stateOf(chatId).status, 'idle');
+   open.close(chatId);
+});

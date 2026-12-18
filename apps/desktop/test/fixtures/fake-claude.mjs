@@ -414,7 +414,7 @@ async function turn(prompt) {
          out({ type: 'assistant', ...base(), parent_tool_use_id: 'toolu_parent', message: { id: `msg_${randomUUID()}`, role: 'assistant', model, content: [{ type: 'tool_use', id: `toolu_${randomUUID().replaceAll('-', '')}`, name: 'Read', input: {} }] } });
       background([{ task_id: 'task-sub', task_type: 'local_agent', description: 'a subagent' }]);
       await say('A subagent works in the background.');
-      laterMs = 300;
+      laterMs = /later/.test(prompt) ? 500 : 300;
       later = async () => {
          child();
          background([]);
@@ -594,6 +594,14 @@ for await (const line of createInterface({ input: process.stdin })) {
       }
       // A provider that dies before it takes the prompt (DTD-1784). VI: Provider chết trước khi nhận prompt (DTD-1784).
       if (/^exit at once/.test(text)) process.exit(9);
+      // Dies a moment later without taking it, while an earlier turn's subagent may still send frames.
+      // VI: Chết một lúc sau mà không nhận, trong khi subagent của lượt trước có thể vẫn gửi frame.
+      if (/^exit slowly/.test(text)) {
+         setTimeout(() => process.exit(9), 800);
+         continue;
+      }
+      // Says nothing and ignores Stop. VI: Không nói gì và bỏ qua Stop.
+      if (/^hang forever/.test(text)) continue;
       turns = turns.then(() => turn(text));
    }
 }

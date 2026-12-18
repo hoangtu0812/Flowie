@@ -71,6 +71,7 @@ function setup(modes = {}, pace = {}, seed) {
       ask: async (method, [given, ticket] = []) => {
          asked.push(method);
          if (method === 'worktree.show') {
+            await hooks.beforeShow?.();
             if (!known.has(given)) throw new Error('There is no such worktree.');
             return { id: given, name: given, path: given };
          }
@@ -830,4 +831,64 @@ test('mail taken is on disk as read at once, so a restart never hands it again; 
    const handed = again.said.filter(({ chatId: to }) => to === chatId).map(({ text }) => text).join('\n');
    assert.match(handed, /On its way\./);
    assert.doesNotMatch(handed, /Taken\./);
+});
+
+test('mail that Stop gives back is not handed over again by the state Stop publishes, only by the next turn', async () => {
+   const env = setup();
+   const { run, said, hooks } = env;
+   const { worker } = await run.run('worker.start', { task: 'a part', name: 'part' }, { chatId: 'lead' });
+   const chatId = run.workers().find(({ id }) => id === worker.id).chatId;
+   run.chatChanged(chatId, { status: 'working' });
+   hooks.queue = new Set([chatId]);
+   await run.run('send', { to: worker.id, type: 'status', text: 'Use Postgres.' }, { chatId: 'lead' });
+   // As Chats.stop does: give the queued mail back, then publish while the agent is still busy.
+   // VI: Như Chats.stop: trả thư đang xếp hàng, rồi công bố khi agent vẫn bận.
+   hooks.outcomes.shift()(false);
+   run.chatChanged(chatId, { status: 'working' });
+   const handedOver = () => said.filter(({ chatId: to, text }) => to === chatId && /While you were not running/.test(text));
+   assert.deepEqual(handedOver(), []);
+   const peek = async () => (await run.run('inbox', {}, { chatId })).find(({ text }) => text === 'Use Postgres.');
+   assert.equal((await peek()).read, false);
+   hooks.queue.delete(chatId);
+   run.chatChanged(chatId, { status: 'idle' });
+   run.chatChanged(chatId, { status: 'working' });
+   assert.equal(handedOver().length, 1);
+   assert.equal((await peek()).read, true);
+   run.chatChanged(chatId, { status: 'idle' });
+});
+
+test('two mails that reopen an ended worker at once reach it once each', async () => {
+   const env = setup();
+   const { run, said, hooks } = env;
+   const { worker } = await run.run('worker.start', { task: 'a part', name: 'part' }, { chatId: 'lead' });
+   const chatId = run.workers().find(({ id }) => id === worker.id).chatId;
+   await run.run('worker.stop', { id: worker.id }, { chatId: 'lead' });
+   // The chat publishes its turn start inside delivery, as daemon.ts forwards Chats' state.
+   // VI: Chat công bố lượt bắt đầu ngay trong lúc giao, như daemon.ts chuyển trạng thái của Chats.
+   hooks.onNotify = (to) => to === chatId && run.chatChanged(chatId, { status: 'starting' });
+   const gates = [];
+   hooks.beforeShow = () => new Promise((resolve) => gates.push(resolve));
+   const alpha = run.run('send', { to: worker.id, type: 'status', text: 'alpha' }, { chatId: 'lead' });
+   const beta = run.run('send', { to: worker.id, type: 'status', text: 'beta' }, { chatId: 'lead' });
+   await until('both reopening', async () => gates.length === 2);
+   gates[0]();
+   await alpha;
+   gates[1]();
+   await beta;
+   const copies = (word) => said.filter(({ chatId: to, text }) => to === chatId && text.includes(word)).length;
+   assert.equal(copies('alpha'), 1);
+   assert.equal(copies('beta'), 1);
+   await run.run('worker.stop', { id: worker.id }, { chatId: 'lead' });
+});
+
+test('mail sent to a full mailbox of mail nobody has seen is kept, never dropped on arrival', async () => {
+   const at = Date.now();
+   const pending = Array.from({ length: 2000 }, (_, n) => ({ id: `m-${n}`, from: 'w-x', fromName: 'x', to: 'cli', type: 'turn_ended', text: `pending ${n}`, at: at + n, read: false, wakes: true }));
+   const { run } = setup({}, {}, { workers: [], mail: pending, requests: {} });
+   const { worker } = await run.run('worker.start', { task: 'a part', name: 'part' }, { chatId: 'lead' });
+   const chatId = run.workers().find(({ id }) => id === worker.id).chatId;
+   const sent = await run.run('send', { to: worker.id, type: 'status', text: 'From another lead.' }, { chatId: 'other-lead' });
+   assert.equal(sent.held, true);
+   assert.deepEqual((await run.run('check', {}, { chatId })).map(({ text }) => text), ['From another lead.']);
+   assert.equal((await run.run('check', {}, {})).length, 2000, 'none of the pending mail was dropped either');
 });

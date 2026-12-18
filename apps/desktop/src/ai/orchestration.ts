@@ -138,6 +138,10 @@ export class Orchestration {
    private readonly waiting = new Map<string, Set<(mail: Mail[]) => void>>();
    // Mail on its way to a chat, by id (see `hand`). VI: Thư đang trên đường tới một chat, theo id (xem `hand`).
    private readonly sending = new Set<string>();
+   // Chats in a turn, so mail is handed over when a turn starts, not on every state a busy chat publishes (Stop
+   // publishes while it gives queued mail back). VI: Chat đang trong lượt, để thư được chuyển khi lượt bắt đầu, không phải
+   // VI: mỗi lần chat đang bận công bố trạng thái (Stop công bố trong lúc trả thư đang xếp hàng).
+   private readonly turning = new Set<string>();
    private readonly timers = new Map<string, NodeJS.Timeout>();
    // Removals asked by `flowie worktree rm` that the app is carrying out, each under a ticket of its own
    // with the worktree and who asked, so two removals of one worktree never share or clear each other's
@@ -613,7 +617,7 @@ export class Orchestration {
          ...(wakes ? { wakes: true } : {}),
       };
       this.saved.mail.push(mail);
-      this.trim();
+      this.trim(mail);
       this.save();
       if (sender && to === sender.coordinator && ['question', 'status', 'handoff'].includes(type)) {
          const watch = this.watches.get(sender.chatId);
@@ -629,12 +633,14 @@ export class Orchestration {
    // a report nobody has seen.
    // VI: Giữ hộp thư trong MOST_MAIL bằng cách bỏ thư đã đọc cũ nhất trước, rồi thư cũ nhất chỉ được giữ cho `flowie
    // VI: check`. Thư còn phải đánh thức ai đó, hay đang trên đường, không bao giờ bị bỏ: mất nó là mất một báo cáo chưa ai thấy.
-   private trim() {
+   // The mail just accepted is never the one dropped: its sender was told it is kept.
+   // VI: Thư vừa nhận không bao giờ là thư bị bỏ: người gửi đã được báo là thư được giữ.
+   private trim(accepted?: Mail) {
       let over = this.saved.mail.length - MOST_MAIL;
       for (const droppable of [(mail: Mail) => mail.read, (mail: Mail) => !mail.wakes]) {
          if (over <= 0) return;
          this.saved.mail = this.saved.mail.filter((mail) => {
-            if (over <= 0 || !droppable(mail) || this.sending.has(mail.id)) return true;
+            if (over <= 0 || mail === accepted || !droppable(mail) || this.sending.has(mail.id)) return true;
             over -= 1;
             return false;
          });
@@ -662,11 +668,18 @@ export class Orchestration {
       if (!mail.to.startsWith('chat:')) return;
       const chatId = mail.to.slice(5);
       const target = this.saved.workers.find((worker) => worker.chatId === chatId);
+      // On its way from here: reopening awaits the app, and the chat another mail reopens meanwhile may start a turn
+      // that would otherwise hand this mail over too. VI: Đang trên đường từ đây: mở lại phải chờ app, và chat mà thư
+      // VI: khác mở lại trong lúc đó có thể bắt đầu một lượt, vốn sẽ chuyển cả thư này.
+      this.sending.add(mail.id);
       // A worker whose chat is not open (ended, or the daemon started again since) is opened again.
       // VI: Worker có chat chưa mở (đã ended, hoặc daemon vừa mở lại) được mở lại.
       if (target && target.status !== 'destroyed' && (target.status === 'ended' || !this.host.chatAgent(chatId))) {
          // Mail opens an ended worker again, on its saved session. VI: Thư mở lại worker đã đóng, trên phiên đã lưu.
-         const place = (await this.host.ask('worktree.show', [target.worktreeId])) as Place;
+         const place = (await this.host.ask('worktree.show', [target.worktreeId]).catch((error: unknown) => {
+            this.sending.delete(mail.id);
+            throw error;
+         })) as Place;
          target.status = 'running';
          this.host.openChat(chatId, target.worktreeId, target.agent, place.path);
          this.host.emit('ai:orch:open', {
@@ -794,7 +807,11 @@ export class Orchestration {
    // VI: thúc được báo cho coordinator khi đã dừng đủ `quiet`; lượt kết thúc khi việc nền của agent vẫn chạy là đang
    // VI: chờ, không phải dừng, và khi việc đó xong thì worker được đánh thức nếu agent không tự làm tiếp trong `wake`.
    chatChanged(chatId: string, state: Pick<ChatState, 'status' | 'background'>) {
-      if (state.status !== 'idle' && state.status !== 'failed') this.handHeld(chatId);
+      if (state.status === 'idle' || state.status === 'failed') this.turning.delete(chatId);
+      else if (!this.turning.has(chatId)) {
+         this.turning.add(chatId);
+         this.handHeld(chatId);
+      }
       const worker = this.saved.workers.find((one) => one.chatId === chatId);
       if (worker?.status !== 'running') {
          // A settled worker woken by mail later starts from a clean watch. VI: Worker đã xong được thư đánh thức sau đó bắt đầu lại từ đầu.

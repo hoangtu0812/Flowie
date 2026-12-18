@@ -302,8 +302,11 @@ export class Chats {
          // The agent's own record shows it took the message its turn opened with; a notice (an error the provider
          // reported, a setting it refused) does not. VI: Bản ghi của chính agent cho thấy nó đã nhận tin nhắn mà lượt mở ra;
          // VI: một thông báo (lỗi provider báo, cài đặt bị từ chối) thì không.
+         // A subagent's record (it has a parent tool) may belong to background work of an earlier turn, so it shows
+         // nothing about this one. VI: Bản ghi của subagent (có tool cha) có thể thuộc việc nền của lượt trước, nên không
+         // VI: cho biết gì về lượt này.
          add: (record) => {
-            if (record.kind !== 'notice') this.took(chat, true);
+            if (record.kind !== 'notice' && !('parent' in record && record.parent)) this.took(chat, true);
             this.add(chat, record);
          },
          changed: (record) => this.changed(chat, record),
@@ -626,8 +629,14 @@ export class Chats {
       // The agent answers an interrupt by ending the turn; if it does not, the turn ends here.
       // VI: Agent trả lời lệnh dừng bằng cách kết thúc lượt; nếu không, lượt kết thúc tại đây.
       clearTimeout(chat.stopTimer);
+      // An agent that ignored the interrupt is let go, so nothing late from that turn reaches the chat, and the
+      // message the turn opened with counts as not taken. VI: Agent bỏ qua lệnh dừng thì bị cho dừng hẳn, để không gì
+      // VI: trễ của lượt đó tới chat, và tin nhắn mở lượt đó tính là chưa nhận.
       chat.stopTimer = setTimeout(() => {
          if (chat.state.status === 'idle') return;
+         chat.engine?.close();
+         chat.engine = undefined;
+         this.took(chat, false);
          chat.state.status = 'idle';
          chat.state.turnStartedAt = undefined;
          this.publish(chat);
