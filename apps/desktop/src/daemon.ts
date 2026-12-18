@@ -204,8 +204,16 @@ export function runDaemon(home: string) {
       for (const client of watchers()) write(client, message);
    };
    let mobile: MobileServer | undefined;
+   // Events are numbered in the order they are made, and a chat's snapshot carries the number of the last one
+   // made before it (chat.open), so the pane lays over a snapshot only what came after it. Numbering on arrival in
+   // the app would not do: a snapshot's answer is written after an await, so an event from the next call in the
+   // same read reaches the socket first.
+   // VI: Sự kiện được đánh số theo thứ tự tạo ra, và snapshot của chat mang số của sự kiện cuối cùng tạo ra trước nó
+   // VI: (chat.open), để pane chỉ đặt lên snapshot những gì tới sau nó. Đánh số lúc tới app thì không được: câu trả
+   // VI: lời chứa snapshot được ghi sau một await, nên sự kiện của lời gọi kế tiếp trong cùng lần đọc tới socket trước.
+   let made = 0;
    const event = (channel: string, ...values: unknown[]) => {
-      everyone({ type: 'event', channel, values });
+      everyone({ type: 'event', channel, values, seq: ++made });
       mobile?.event(channel, values.map((value) => withoutPaths(value)));
       if (channel === 'ai:bots:changed') checkNeeds();
    };
@@ -448,7 +456,9 @@ export function runDaemon(home: string) {
          if (typeof worktreeId === 'string' && typeof folder === 'string') {
             folders.set(worktreeId, folder);
          }
-         return chats.open(chatId, worktreeId, agent);
+         // Copied now, as it is at this number, not as it is when the answer is written.
+         // VI: Chép ngay lúc này, đúng như tại số này, không phải như lúc câu trả lời được ghi.
+         return { ...structuredClone(chats.open(chatId, worktreeId, agent)), seq: made };
       },
       'chat.message': (chatId, text, attachments) =>
          chats.message(chatId, text, Array.isArray(attachments) ? attachments : []),

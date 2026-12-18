@@ -18,7 +18,7 @@ import type { AgentId, ChatAnswer, ChatAttachment, ChatSnapshot, MobileStatus, A
 import { daemonFile, PROTOCOL, type DaemonFile, type DaemonState } from './daemon';
 
 type Message = Record<string, unknown> & { type: string };
-type Waiting = { resolve: (value: unknown, seq: number) => void; reject: (error: Error) => void };
+type Waiting = { resolve: (value: unknown) => void; reject: (error: Error) => void };
 
 const home = () => app.getPath('userData');
 
@@ -80,12 +80,6 @@ export class Daemon {
    private linking?: Promise<void>;
    private nextId = 1;
    private readonly waiting = new Map<number, Waiting>();
-   // The place of each event and answer among everything heard from the daemon, in socket order. Events reach
-   // the pane at once while an answer reaches it a moment later, through its promise; the pane compares the two
-   // numbers to tell which of them is newer.
-   // VI: Vị trí của mỗi sự kiện và câu trả lời trong mọi thứ nghe từ daemon, theo thứ tự socket. Sự kiện tới pane
-   // VI: ngay còn câu trả lời tới chậm một nhịp qua promise của nó; pane so hai số này để biết cái nào mới hơn.
-   private heard = 0;
    state: DaemonState = { ptys: [], working: 0 };
 
    constructor(
@@ -134,7 +128,7 @@ export class Daemon {
                while ((end = rest.indexOf('\n')) >= 0) {
                   const message = JSON.parse(rest.slice(0, end)) as Message;
                   rest = rest.slice(end + 1);
-                  if (welcomed) this.hear(message);
+                  if (welcomed) this.heard(message);
                   else if (message.type === 'welcome') {
                      welcomed = true;
                      clearTimeout(timer);
@@ -151,9 +145,9 @@ export class Daemon {
       );
    }
 
-   private hear(message: Message) {
+   private heard(message: Message) {
       if (message.type === 'event') {
-         this.onEvent(String(message.channel), (message.values as unknown[]) ?? [], ++this.heard);
+         this.onEvent(String(message.channel), (message.values as unknown[]) ?? [], Number(message.seq));
       } else if (message.type === 'state') {
          this.state = message.state as DaemonState;
          this.onState();
@@ -175,7 +169,7 @@ export class Daemon {
          const wait = this.waiting.get(Number(message.id));
          if (!wait) return;
          this.waiting.delete(Number(message.id));
-         if (message.type === 'result') return wait.resolve(message.value, ++this.heard);
+         if (message.type === 'result') return wait.resolve(message.value);
          const error = (message.error ?? {}) as { vi?: string; en?: string; message?: string };
          wait.reject(
             error.vi && error.en
@@ -234,19 +228,13 @@ export class Daemon {
    }
 
    async call<T = unknown>(method: string, ...args: unknown[]): Promise<T> {
-      return (await this.ordered<T>(method, ...args)).value;
-   }
-
-   // A call's answer with its place among the daemon's events (see `heard`).
-   // VI: Câu trả lời của một lời gọi kèm vị trí của nó giữa các sự kiện của daemon (xem `heard`).
-   async ordered<T = unknown>(method: string, ...args: unknown[]): Promise<{ value: T; seq: number }> {
       if (method !== 'quit') await this.ready();
       const socket = this.socket;
       if (!socket)
          throw new Problem('Daemon phiên không chạy.', 'The session daemon is not running.');
       const id = this.nextId++;
-      return new Promise((resolve, reject) => {
-         this.waiting.set(id, { resolve: (value, seq) => resolve({ value: value as T, seq }), reject });
+      return new Promise<T>((resolve, reject) => {
+         this.waiting.set(id, { resolve: resolve as (value: unknown) => void, reject });
          socket.write(`${JSON.stringify({ type: 'call', id, method, args })}\n`);
       });
    }
@@ -306,8 +294,8 @@ export function terminalsOf(daemon: Daemon) {
 
 export function chatsOf(daemon: Daemon) {
    return {
-      open: (chatId: string, worktreeId: string, agent: AgentId, folder?: string): Promise<OpenedChat> =>
-         daemon.ordered<ChatSnapshot>('chat.open', chatId, worktreeId, agent, folder).then(({ value, seq }) => ({ ...value, seq })),
+      open: (chatId: string, worktreeId: string, agent: AgentId, folder?: string) =>
+         daemon.call<OpenedChat>('chat.open', chatId, worktreeId, agent, folder),
       message: (chatId: string, text: string, attachments: ChatAttachment[] = []) =>
          daemon.call('chat.message', chatId, text, attachments),
       unqueue: (chatId: string, id: string, sendNow: boolean) =>

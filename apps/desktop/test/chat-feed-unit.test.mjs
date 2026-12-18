@@ -94,3 +94,13 @@ test('of two opens that come back in the wrong order, the older snapshot changes
    assert.equal(feed.end('c', first, snapshot(10, 'working', [])), undefined);
    assert.equal(feed.held('c'), 0);
 });
+
+test('an unqueue read in the same chunk as the open reports first, yet its emptied queue stays', () => {
+   const feed = chatFeed();
+   const opening = feed.begin('c');
+   // The daemon made the snapshot (10) with one queued message, then the unqueue's state (11), which arrived first.
+   // VI: Daemon tạo snapshot (10) có một tin trong hàng đợi, rồi trạng thái của unqueue (11), cái này tới trước.
+   feed.state('c', { ...state('working'), queued: [] }, 11);
+   const view = feed.end('c', opening, { ...snapshot(10, 'working', []), queued: [{ id: 'q', text: 'later' }] });
+   assert.deepEqual(view.state.queued, []);
+});

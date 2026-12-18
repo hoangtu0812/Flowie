@@ -1,8 +1,8 @@
 // What a chat shows once it is opened: the daemon's snapshot, plus the events that reached the pane while the
 // open was on its way and are newer than that snapshot. The main process hands a chat's events on at once but its
 // answer to an open a moment later, so an event sent after the snapshot was taken can arrive before it; an event
-// sent before can also still be on its way. Every event and snapshot carries its place among the daemon's messages
-// (`seq`, from daemon-link.ts), so only an event placed after the snapshot is laid over it, in the order the events
+// sent before can also still be on its way. Every event and snapshot carries its place in the order the daemon made
+// them (`seq`, from daemon.ts), so only an event placed after the snapshot is laid over it, in the order the events
 // came; an older one never brings back what the snapshot already moved past (a request that was answered, a state
 // that changed). While an open waits, each record keeps only its newest version, so the wait holds no more than the
 // chat itself. Closing a chat drops its opens: a snapshot that comes back afterwards, or one older than what is
@@ -10,7 +10,7 @@
 // VI: Những gì chat hiện khi được mở: snapshot của daemon, cộng các sự kiện tới pane trong lúc lời mở đang đi và
 // VI: mới hơn snapshot đó. Tiến trình chính chuyển sự kiện của chat đi ngay nhưng câu trả lời cho lời mở thì chậm một
 // VI: nhịp, nên sự kiện gửi sau lúc chụp snapshot có thể tới trước nó; sự kiện gửi trước lúc chụp cũng có thể còn đang
-// VI: đi. Mỗi sự kiện và snapshot mang vị trí của nó giữa các message của daemon (`seq`, từ daemon-link.ts), nên chỉ
+// VI: đi. Mỗi sự kiện và snapshot mang vị trí của nó theo thứ tự daemon tạo ra (`seq`, từ daemon.ts), nên chỉ
 // VI: sự kiện nằm sau snapshot mới được đặt lên nó, theo thứ tự tới; sự kiện cũ hơn không bao giờ đưa lại thứ snapshot
 // VI: đã vượt qua (một yêu cầu đã được trả lời, một trạng thái đã đổi). Trong lúc chờ mở, mỗi bản ghi chỉ giữ bản mới
 // VI: nhất, nên việc chờ không giữ nhiều hơn chính chat đó. Đóng chat thì bỏ các lời mở của nó: snapshot về sau đó, hoặc
