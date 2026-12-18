@@ -470,6 +470,7 @@ export class Chats {
       chat.engine?.close();
       chat.engine = undefined;
       state.agent = to;
+      state.background = undefined;
       state.models = known.get(to) ?? [];
       state.commands = [];
       chat.session.id = undefined;
@@ -693,6 +694,7 @@ export class Chats {
          tone: 'error',
       });
       chat.state.status = 'failed';
+      chat.state.background = undefined;
       chat.state.turnStartedAt = undefined;
       chat.engine?.close();
       chat.engine = undefined;

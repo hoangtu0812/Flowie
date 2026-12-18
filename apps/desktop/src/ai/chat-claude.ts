@@ -244,7 +244,7 @@ export class ClaudeEngine implements Engine {
       const { room } = this;
       try {
          for await (const message of query) this.take(message);
-         if (this.query === query && room.state.status !== 'idle') {
+         if (this.query === query && (room.state.status !== 'idle' || room.state.background?.length)) {
             room.failed(new Error(this.stderr.trim() || 'Claude Code stopped.'));
          }
       } catch (cause) {
@@ -256,10 +256,6 @@ export class ClaudeEngine implements Engine {
          if (this.query === query) {
             this.query = undefined;
             this.inbox = undefined;
-            if (room.state.background?.length) {
-               room.state.background = undefined;
-               room.publish();
-            }
             for (const [id, pending] of this.pending) {
                room.settle(id, 'cancelled');
                pending.resolve({ behavior: 'deny', message: 'Cancelled.' });

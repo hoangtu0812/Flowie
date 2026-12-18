@@ -360,9 +360,19 @@ test('a worker whose tests run in the background is woken when they end; one tha
    const resumed = mail.filter(({ fromName }) => fromName === 'bg-resume');
    assert.deepEqual(resumed.map(({ type }) => type), ['turn_ended']);
    assert.match(resumed[0].text, /without `flowie worker done`[\s\S]*Resumed by myself\./);
+   assert.doesNotMatch(resumed[0].text, /Tests run in the background/);
    const log = await readFile(join(home, 'claude.log'), 'utf8');
    assert.match(log, /woken tests of bg-wake/);
    assert.doesNotMatch(log, /woken tests of bg-resume/);
+});
+
+test('the coordinator hears when the provider exits while a worker is waiting for background tests', async () => {
+   await send('start a background worker bg-exit');
+   await showLead('Background bg-exit started.');
+   await showLead("The worker's turn failed");
+   const mail = (await saved()).mail.filter(({ fromName }) => fromName === 'bg-exit');
+   assert.deepEqual(mail.map(({ type }) => type), ['failed']);
+   assert.doesNotMatch(await readFile(join(home, 'claude.log'), 'utf8'), /woken tests of bg-exit/);
 });
 
 test('deleting the parent offers to delete its children too', async () => {

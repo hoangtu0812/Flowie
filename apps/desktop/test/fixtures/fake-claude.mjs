@@ -409,14 +409,15 @@ async function turn(prompt) {
       flowie('worker', 'start', '--agent', 'claude', '--name', name, '--worktree', 'current', '--task', `background job ${name}`, '--json');
       await say(`Background ${name} started.`);
    } else if (/You are a dispatched worker[\s\S]*background job (\S+)/.test(prompt)) {
-      // A worker that ends its turn with its tests still running in the background (DTD-1784). bg-resume goes on by
-      // itself when they end, as Claude Code may; any other name waits to be woken.
-      // VI: Worker kết thúc lượt khi test vẫn chạy nền (DTD-1784). bg-resume tự làm tiếp khi test xong, như Claude Code
-      // VI: có thể làm; tên khác chờ được đánh thức.
+      // The worker ends its turn with tests running. bg-resume continues on its own, bg-exit loses the provider
+      // during the wait, and bg-wake waits for Flowie.
+      // VI: Worker kết thúc lượt khi test còn chạy. bg-resume tự làm tiếp, bg-exit mất provider trong lúc chờ,
+      // VI: còn bg-wake chờ Flowie đánh thức.
       const name = /background job (\S+)/.exec(prompt)[1];
       background([{ task_id: `task-${name}`, task_type: 'local_bash', description: `tests of ${name}` }]);
       await say('Tests run in the background.');
       later = async () => {
+         if (name === 'bg-exit') process.exit(0);
          background([]);
          if (name !== 'bg-resume') return;
          out({ type: 'system', subtype: 'session_state_changed', state: 'running', ...base() });

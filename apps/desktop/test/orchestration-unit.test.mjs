@@ -441,6 +441,22 @@ test('a failed worker is reported with its error, even after it wrote to its coo
    assert.match(failed.text, /usage limit/);
 });
 
+test('provider failure while idle cancels the background wake and reports the failure once', async () => {
+   const w = await watched({ wake: 250 });
+   const tests = [{ id: 't1', description: 'pnpm test' }];
+   w.state('working', tests);
+   w.state('idle', tests);
+   await sleep(120);
+   w.state('idle', []);
+   w.turns[w.chatId] = { reply: '', failed: true, error: 'Provider disconnected.' };
+   w.state('failed');
+   await until('the failure report', async () => (await w.inbox()).length);
+   w.state('failed');
+   await sleep(280);
+   assert.deepEqual((await w.inbox()).map(({ type }) => type), ['failed']);
+   assert.deepEqual(w.woken(), []);
+});
+
 test('a busy worker that shows nothing new is reported as stalled once; one that keeps going is not', async () => {
    const w = await watched({ stall: 100 });
    w.state('working');
@@ -457,6 +473,17 @@ test('a busy worker that shows nothing new is reported as stalled once; one that
    }
    assert.deepEqual(await busy.inbox(), []);
    busy.state('idle');
+});
+
+test('activity after a stall starts a new silence, and a later turn end is still reported', async () => {
+   const w = await watched({ stall: 100 });
+   w.state('working');
+   await until('the first stall report', async () => (await w.inbox()).length === 1);
+   w.run.chatActive(w.chatId);
+   await until('the second stall report', async () => (await w.inbox()).length === 2);
+   w.state('idle');
+   await until('the turn end report', async () => (await w.inbox()).length === 3);
+   assert.deepEqual((await w.inbox()).map(({ type }) => type), ['stalled', 'stalled', 'turn_ended']);
 });
 
 test('a stopped worker is no longer followed', async () => {

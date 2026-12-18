@@ -400,10 +400,15 @@ export function runDaemon(home: string) {
       // VI: Chat thất bại ngoài lượt (tiến trình agent chết) có lỗi nằm ở thông báo lỗi cuối cùng.
       turnOf: (chatId) => {
          const records = chats.recordsOf(chatId);
-         const turn = lastReply(records);
-         if (chats.stateOf(chatId)?.status !== 'failed') return turn;
-         const notice = records.findLast((record) => record.kind === 'notice' && record.tone === 'error');
-         return { ...turn, failed: true, error: notice?.kind === 'notice' ? notice.text : turn.error };
+         if (chats.stateOf(chatId)?.status === 'failed') {
+            const notice = records.findLast((record) => record.kind === 'notice' && record.tone === 'error');
+            return { reply: '', failed: true, error: notice?.kind === 'notice' ? notice.text : undefined };
+         }
+         // An agent can open its own turn with no new user message. The previous turn's result still marks a boundary.
+         // VI: Agent có thể tự mở lượt mà không có tin nhắn mới từ người dùng. Kết quả lượt trước vẫn đánh dấu ranh giới.
+         const latest = records.findLastIndex((record) => record.kind === 'turn');
+         const previous = records.findLastIndex((record, index) => index < latest && record.kind === 'turn');
+         return lastReply(records.slice(previous + 1));
       },
       typeInto: (ptyId, text) => ptys.write(ptyId, text),
       ask,

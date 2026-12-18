@@ -11,7 +11,7 @@
 // VI: destroyed (worktree đã mất). Mọi thứ lưu trong orchestration.json, ghi trọn, để daemon mở lại vẫn biết
 // VI: các worker của nó.
 import { writeWhole } from './whole-file';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { Problem } from './git';
 import { ORCHESTRATION_GUIDE, workerPreamble } from './orchestration-guide';
@@ -75,11 +75,12 @@ export type Pace = { quiet: number; wake: number; stall: number };
 // VI: Những gì biết về chat của một worker giữa các lần đổi trạng thái; chỉ giữ trong bộ nhớ, như chat.
 type Watch = {
    busy: boolean;
-   // When the current or last turn started, the last record came, and the worker last wrote to its coordinator.
-   // VI: Lượt hiện tại hay gần nhất bắt đầu lúc nào, bản ghi cuối tới lúc nào, worker viết cho coordinator lần cuối lúc nào.
+   failed: boolean;
+   // The turn start identifies a wake; activity drives the stall clock, and only the worker's own mail counts as speaking.
+   // VI: Thời điểm bắt đầu lượt dùng để định danh lần đánh thức; hoạt động tính thời gian báo kẹt, và chỉ thư do worker gửi mới tính là đã lên tiếng.
    since: number;
    active: number;
-   spoke: number;
+   spoke: boolean;
    background: { id: string; description: string }[];
    stalled: boolean;
    quiet?: NodeJS.Timeout;
@@ -460,6 +461,7 @@ export class Orchestration {
          );
       }
       worker.status = 'settled';
+      this.unwatch(worker.chatId);
       worker.summary = text(options.summary, 8000) || 'Done.';
       worker.doneAt = Date.now();
       this.save();
@@ -593,7 +595,10 @@ export class Orchestration {
       this.saved.mail.push(mail);
       this.saved.mail = this.saved.mail.slice(-2000);
       this.save();
-      if (sender && to === sender.coordinator) this.watchOf(sender.chatId).spoke = Date.now();
+      if (sender && to === sender.coordinator && ['question', 'status', 'handoff'].includes(type)) {
+         const watch = this.watches.get(sender.chatId);
+         if (watch) watch.spoke = true;
+      }
       if (!wake) return { mail: mail.id, to, held: true };
       await this.wake(mail, sender);
       return { mail: mail.id, to };
@@ -686,7 +691,7 @@ export class Orchestration {
    private watchOf(chatId: string) {
       let watch = this.watches.get(chatId);
       if (!watch) {
-         watch = { busy: false, since: 0, active: 0, spoke: 0, background: [], stalled: false };
+         watch = { busy: false, failed: false, since: 0, active: 0, spoke: false, background: [], stalled: false };
          this.watches.set(chatId, watch);
       }
       return watch;
@@ -719,19 +724,26 @@ export class Orchestration {
       const background = state.background ?? [];
       const finished = watch.background.filter(({ id }) => !background.some((one) => one.id === id));
       watch.background = background;
-      if (state.status !== 'idle' && state.status !== 'failed') {
-         clearTimeout(watch.quiet);
+      const failed = state.status === 'failed';
+      const newlyFailed = failed && !watch.failed;
+      watch.failed = failed;
+      if (failed || background.length || state.status !== 'idle') {
          clearTimeout(watch.wake);
-         watch.quiet = watch.wake = undefined;
+         watch.wake = undefined;
+      }
+      if (state.status !== 'idle' && !failed) {
+         clearTimeout(watch.quiet);
+         watch.quiet = undefined;
          if (!watch.busy) {
             watch.busy = true;
             watch.since = watch.active = Date.now();
+            watch.spoke = false;
             watch.stalled = false;
             this.armStall(worker, watch);
          }
          return;
       }
-      if (watch.busy) {
+      if (watch.busy || newlyFailed) {
          watch.busy = false;
          clearTimeout(watch.stall);
          clearTimeout(watch.quiet);
@@ -740,7 +752,7 @@ export class Orchestration {
       }
       // Work that ends inside the quiet time still counts: the turn ended waiting for it.
       // VI: Việc kết thúc trong khoảng chờ yên vẫn tính: lượt đã kết thúc để chờ nó.
-      if (finished.length && !background.length && !watch.wake) {
+      if (!failed && finished.length && !background.length && !watch.wake) {
          watch.wake = setTimeout(() => void this.wakeWorker(worker, watch, finished), this.pace.wake);
          watch.wake.unref();
       }
@@ -749,7 +761,13 @@ export class Orchestration {
    // A record in a worker's chat shows it is not stuck. VI: Bản ghi mới trong chat của worker cho thấy nó không kẹt.
    chatActive(chatId: string) {
       const watch = this.watches.get(chatId);
-      if (watch) watch.active = Date.now();
+      if (!watch?.busy) return;
+      watch.active = Date.now();
+      if (!watch.stalled) return;
+      const worker = this.saved.workers.find((one) => one.chatId === chatId && one.status === 'running');
+      if (!worker) return;
+      watch.stalled = false;
+      this.armStall(worker, watch);
    }
 
    // Watches a busy worker for silence, after Orca's model wait report: a worker with no new record for `stall`
@@ -758,23 +776,22 @@ export class Orchestration {
    // VI: `stall` được báo một lần cho mỗi lần im lặng. Lệnh chạy lâu không in gì trông giống hệt, nên thư nói rõ.
    private armStall(worker: Worker, watch: Watch) {
       clearTimeout(watch.stall);
-      const due = watch.stalled ? this.pace.stall : watch.active + this.pace.stall - Date.now();
+      const due = watch.active + this.pace.stall - Date.now();
       watch.stall = setTimeout(() => {
+         watch.stall = undefined;
          if (!watch.busy || worker.status !== 'running') return;
          const quietFor = Date.now() - watch.active;
          if (quietFor < this.pace.stall) {
-            // Something came since: a new silence starts from it. VI: Đã có bản ghi mới: lần im lặng mới tính từ đó.
-            watch.stalled = false;
-         } else if (!watch.stalled) {
-            watch.stalled = true;
-            const minutes = Math.max(1, Math.round(quietFor / 60_000));
-            void this.report(
-               worker,
-               'stalled',
-               `The worker has shown nothing new for ${minutes} minute${minutes === 1 ? '' : 's'} while its turn is still running. It may be running a long command, or it may be stuck; \`flowie worker stop ${worker.id}\` ends it.`
-            );
+            this.armStall(worker, watch);
+            return;
          }
-         this.armStall(worker, watch);
+         watch.stalled = true;
+         const minutes = Math.max(1, Math.round(quietFor / 60_000));
+         void this.report(
+            worker,
+            'stalled',
+            `The worker has shown nothing new for ${minutes} minute${minutes === 1 ? '' : 's'} while its turn is still running. It may be running a long command, or it may be stuck; \`flowie worker stop ${worker.id}\` ends it.`
+         );
       }, Math.max(10, due));
       watch.stall.unref();
    }
@@ -790,8 +807,12 @@ export class Orchestration {
    private async turnStopped(worker: Worker, watch: Watch) {
       watch.quiet = undefined;
       if (worker.status !== 'running' || watch.busy) return;
-      const turn = this.host.turnOf?.(worker.chatId) ?? { reply: '', failed: false };
-      if (!turn.failed && (watch.background.length || watch.wake || watch.spoke >= watch.since)) return;
+      const turn = this.host.turnOf?.(worker.chatId) ?? { reply: '', failed: watch.failed };
+      if (!turn.failed && (watch.background.length || watch.wake || watch.spoke)) return;
+      if (turn.failed) {
+         clearTimeout(watch.wake);
+         watch.wake = undefined;
+      }
       const said = turn.reply.trim().slice(-4000);
       const text = turn.failed
          ? `The worker's turn failed${turn.error ? `:\n\n${turn.error.slice(0, 4000)}` : '.'}`
@@ -805,13 +826,16 @@ export class Orchestration {
    // VI: không tự làm tiếp): worker được nhắc một lần, như tin nhắn từ Flowie, để làm tiếp.
    private async wakeWorker(worker: Worker, watch: Watch, finished: Watch['background']) {
       watch.wake = undefined;
-      if (worker.status !== 'running' || watch.busy || watch.background.length) return;
+      if (worker.status !== 'running' || watch.busy || watch.failed || watch.background.length) return;
+      if (this.host.turnOf?.(worker.chatId).failed) return;
+      const taskIds = finished.map(({ id }) => id).sort();
+      const wakeId = createHash('sha256').update(JSON.stringify([worker.id, watch.since, taskIds])).digest('hex');
       const what = finished.map(({ description }) => `- ${description}`).join('\n');
       const text = `Your background work has finished:\n${what}\n\nRead its output and carry on with your task. When the task is done, run \`flowie worker done --summary "<what you did, branch, PR>"\`; if you are blocked, ask with \`flowie send --to coordinator --type question "<question>"\`.`;
       try {
          await this.host.notify(
             worker.chatId,
-            { kind: 'orchestration', id: randomUUID(), event: 'task', worker: 'Flowie', agent: worker.agent, text, at: Date.now() },
+            { kind: 'orchestration', id: `background-${wakeId}`, event: 'task', worker: 'Flowie', agent: worker.agent, text, at: Date.now() },
             text
          );
       } catch {

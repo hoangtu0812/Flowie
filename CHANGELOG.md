@@ -69,6 +69,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop reports a worker whose provider exits while it is waiting for background work. Stall notices restart after fresh activity and the coordinator still receives the eventual turn-end notice. A Claude Code worker that resumes by itself reports only the words from its latest turn. Needs the next Flowie Desktop.
+  VI: Flowie Desktop báo khi provider của worker thoát trong lúc worker đang chờ việc nền. Khi có hoạt động mới, đồng hồ báo kẹt bắt đầu lại và coordinator vẫn nhận thông báo khi lượt kết thúc. Worker Claude Code tự làm tiếp chỉ gửi kèm lời từ lượt gần nhất. Cần bản Flowie Desktop kế tiếp.
 - "Stop all and quit" in Flowie Desktop no longer leaves a new session daemon running when the window still asks for something while it closes. (#507)
   VI: "Dừng hết và thoát" trong Flowie Desktop không còn để lại một daemon phiên mới đang chạy khi cửa sổ vẫn còn gửi yêu cầu trong lúc đóng.
 - In Flowie Desktop, a chat opened at the moment its agent asks for approval or changes state, such as a worker that starts and asks at once, shows the request and the right state; before, on a busy computer it could show "Working" with nothing to answer until it was opened again. (#507)
