@@ -796,6 +796,46 @@ export class Bots {
    async update(botId: unknown, given: unknown) {
       const bot = this.bot(readId(botId));
       const change = readChange(given);
+      // Applied, then written (the home's files and bots.json, at once); a failed write puts the bot back exactly as
+      // it was, in memory and on disk, so a refused change never leaves it elevated or paused.
+      // VI: Áp dụng, rồi ghi (file trong nhà bot và bots.json, ngay); ghi lỗi thì trả bot về đúng như cũ, trong bộ nhớ và
+      // VI: trên đĩa, để thay đổi bị từ chối không bao giờ để bot còn đặc quyền hay bị tạm dừng.
+      const before = structuredClone(bot);
+      try {
+         this.applyChange(bot, change);
+         this.writeHome(bot);
+         this.flush();
+      } catch (cause) {
+         for (const key of Object.keys(bot)) delete (bot as Record<string, unknown>)[key];
+         Object.assign(bot, before);
+         try {
+            this.writeHome(bot);
+            this.flush();
+         } catch {
+            // The earlier files stay; nothing of the refused change reached them. VI: File cũ ở lại; thay đổi bị từ chối chưa chạm tới chúng.
+         }
+         throw cause;
+      }
+      this.host.emit('ai:bots:changed');
+      // Every open chat of the bot switches to the bot's mode now (Ask when none is set); one that cannot is reported.
+      // Chats not open take it when they open (rulesOf). VI: Mọi chat đang mở của bot chuyển sang chế độ của bot ngay
+      // VI: (Ask khi không đặt); chat nào không chuyển được thì được báo. Chat chưa mở nhận khi mở (rulesOf).
+      if (change.permissionMode !== undefined) {
+         const permissionMode = bot.permissionMode ?? 'default';
+         const open = bot.chats.filter(({ chatId, kind, ended }) => !ended && kind !== 'look' && kind !== 'tidy' && this.host.stateOf(chatId));
+         const done = await Promise.allSettled(open.map(({ chatId }) => this.host.configure(chatId, { permissionMode })));
+         const failed = done.filter(({ status }) => status === 'rejected').length;
+         if (failed) {
+            throw new Problem(
+               `Đã lưu quyền, nhưng ${failed} chat đang mở chưa chuyển được; đóng và mở lại các chat đó.`,
+               `Saved, but ${failed} open chat${failed === 1 ? '' : 's'} could not switch permissions; close and reopen ${failed === 1 ? 'it' : 'them'}.`
+            );
+         }
+      }
+      return bot;
+   }
+
+   private applyChange(bot: Bot, change: BotChange) {
       if (change.name !== undefined) bot.name = change.name;
       if (change.active !== undefined) bot.active = change.active;
       if (change.agent) bot.agent = change.agent;
@@ -821,24 +861,6 @@ export class Bots {
          }
          if (change.tidy.at) bot.tidy.at = change.tidy.at;
       }
-      this.writeHome(bot);
-      this.save();
-      // Every open chat of the bot switches to the bot's mode now (Ask when none is set); one that cannot is reported.
-      // Chats not open take it when they open (rulesOf). VI: Mọi chat đang mở của bot chuyển sang chế độ của bot ngay
-      // VI: (Ask khi không đặt); chat nào không chuyển được thì được báo. Chat chưa mở nhận khi mở (rulesOf).
-      if (change.permissionMode !== undefined) {
-         const permissionMode = bot.permissionMode ?? 'default';
-         const open = bot.chats.filter(({ chatId, kind, ended }) => !ended && kind !== 'look' && kind !== 'tidy' && this.host.stateOf(chatId));
-         const done = await Promise.allSettled(open.map(({ chatId }) => this.host.configure(chatId, { permissionMode })));
-         const failed = done.filter(({ status }) => status === 'rejected').length;
-         if (failed) {
-            throw new Problem(
-               `Đã lưu quyền, nhưng ${failed} chat đang mở chưa chuyển được; đóng và mở lại các chat đó.`,
-               `Saved, but ${failed} open chat${failed === 1 ? '' : 's'} could not switch permissions; close and reopen ${failed === 1 ? 'it' : 'them'}.`
-            );
-         }
-      }
-      return bot;
    }
 
    // The folder stays on disk; only Flowie forgets the bot. VI: Thư mục vẫn ở trên đĩa; chỉ Flowie quên bot.
@@ -1437,7 +1459,9 @@ export class Bots {
             // MEMORY.md changed during the run: start again next time. VI: MEMORY.md đổi trong lúc chạy: lần sau làm lại.
             if ((this.readHome(bot, 'MEMORY.md') || MEMORY_HEADER) !== before) throw new Error('changed');
             // A scheduled run that ends after the bot was paused writes nothing. VI: Lượt theo lịch kết thúc sau khi bot bị tạm dừng thì không ghi gì.
-            if (scheduled && paused(bot)) throw new Error('paused');
+            // Not a failure: no counter, the schedule stays on and runs again after the bot is switched back on.
+            // VI: Không phải lỗi: không đếm, lịch vẫn bật và chạy lại sau khi bot được bật lại.
+            if (scheduled && paused(bot)) return;
             this.memory.applyTidy(bot.id, this.homeOf(bot), answer);
          }
          bot.tidy.failures = 0;
