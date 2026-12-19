@@ -2,7 +2,7 @@
 // VI: Các khối nhỏ theo kiểu Orca: nút icon, dấu trạng thái, logo agent, menu và hộp thoại.
 import clsx from 'clsx';
 import { CircleCheck, CircleHelp } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { AgentId, AgentState } from '../ai/types';
 import { AGENT_MARKS } from './agent-marks';
 
@@ -15,6 +15,7 @@ export function IconButton({
    active,
    className,
    disabled,
+   expanded,
 }: {
    label: string;
    onClick?: () => void;
@@ -22,12 +23,16 @@ export function IconButton({
    active?: boolean;
    className?: string;
    disabled?: boolean;
+   // Set on a button that opens a menu: whether the menu is open. VI: Đặt cho nút mở menu: menu có đang mở không.
+   expanded?: boolean;
 }) {
    return (
       <button
          type="button"
          title={label}
          aria-label={label}
+         aria-haspopup={expanded === undefined ? undefined : 'menu'}
+         aria-expanded={expanded}
          disabled={disabled}
          onClick={onClick}
          className={cn(
@@ -96,23 +101,29 @@ export function StatusGlyph({ state }: { state?: AgentState | 'inactive' }) {
    );
 }
 
-// A popover that closes on a click elsewhere or Escape. VI: Popover đóng khi bấm chỗ khác hoặc Escape.
+// A popover that closes on a click elsewhere or Escape. `anchor` is what opens it: a press there is not a click
+// elsewhere, so the opener's own click can close it again, and Escape gives the focus back to the opener's button.
+// VI: Popover đóng khi bấm chỗ khác hoặc Escape. `anchor` là thứ mở nó: bấm vào đó không tính là bấm chỗ khác, để
+// VI: chính cú bấm của nút mở đóng lại được, và Escape trả focus về nút của nó.
 export function Popover({
    open,
    onClose,
    className,
    children,
+   anchor,
 }: {
    open: boolean;
    onClose: () => void;
    className?: string;
    children: ReactNode;
+   anchor?: RefObject<HTMLElement | null>;
 }) {
    const box = useRef<HTMLDivElement>(null);
    useEffect(() => {
       if (!open) return;
-      const away = (event: MouseEvent) => {
-         if (!box.current?.contains(event.target as Node)) onClose();
+      const away = (event: PointerEvent) => {
+         const target = event.target as Node;
+         if (!box.current?.contains(target) && !anchor?.current?.contains(target)) onClose();
       };
       // Escape closes the popover only, not the dialog it sits in: it is heard first and goes no further.
       // VI: Escape chỉ đóng popover, không đóng hộp thoại chứa nó: popover nghe trước và chặn lại.
@@ -120,15 +131,22 @@ export function Popover({
          if (event.key !== 'Escape') return;
          event.stopImmediatePropagation();
          onClose();
+         anchor?.current?.querySelector('button')?.focus();
       };
-      const timer = setTimeout(() => addEventListener('mousedown', away));
+      // Listened to from the moment the popover is open: the press that opened it is already over (popovers open on
+      // click or key), and waiting a turn let a quick press elsewhere slip by and leave the popover open. A pointer
+      // press, not a mouse one: Chromium sends no mousedown for a press on a disabled button (an agent that is not
+      // installed), only pointerdown.
+      // VI: Nghe ngay từ lúc popover mở: cú nhấn mở nó đã xong (popover mở bằng click hoặc phím), còn chờ một nhịp thì
+      // VI: cú nhấn nhanh ra chỗ khác bị lọt qua và popover vẫn mở. Nghe pointer chứ không nghe chuột: Chromium không
+      // VI: gửi mousedown khi nhấn vào nút bị vô hiệu (agent chưa cài), chỉ gửi pointerdown.
+      addEventListener('pointerdown', away);
       addEventListener('keydown', escape, true);
       return () => {
-         clearTimeout(timer);
-         removeEventListener('mousedown', away);
+         removeEventListener('pointerdown', away);
          removeEventListener('keydown', escape, true);
       };
-   }, [open, onClose]);
+   }, [open, onClose, anchor]);
    if (!open) return null;
    return (
       <div
@@ -148,15 +166,19 @@ export function MenuItem({
    onClick,
    disabled,
    hint,
+   role,
 }: {
    children: ReactNode;
    onClick?: () => void;
    disabled?: boolean;
    hint?: ReactNode;
+   // An item of a `role="menu"` list. VI: Mục của danh sách `role="menu"`.
+   role?: 'menuitem';
 }) {
    return (
       <button
          type="button"
+         role={role}
          disabled={disabled}
          onClick={onClick}
          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-foreground/8 disabled:opacity-45 disabled:hover:bg-transparent [&_svg]:size-[15px]"

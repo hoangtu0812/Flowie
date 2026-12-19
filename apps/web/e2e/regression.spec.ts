@@ -380,6 +380,17 @@ test('Help search and project client presets expose meaningful actions', async (
    await expect(help.getByText('Account, preferences & security', { exact: true })).toBeVisible();
    await expect(help.getByText(/Use Forgot password on the login screen/)).toBeVisible();
    await expect(help.getByText('Documents & revision history', { exact: true })).toHaveCount(0);
+   // Flowie Desktop's gear menu opens help and the new-task form by link; the parameter leaves the address.
+   // VI: Menu bánh răng của Flowie Desktop mở trợ giúp và form tạo task qua link; tham số được xoá khỏi địa chỉ.
+   await page.goto(`/${fixture.slug}/inbox?help=updates`);
+   await expect(
+      page.getByRole('dialog').getByRole('button', { name: "What's new", pressed: true })
+   ).toBeVisible();
+   await expect(page).toHaveURL(new RegExp(`/${fixture.slug}/inbox$`));
+   await page.goto(`/${fixture.slug}/inbox?create=issue`);
+   await expect(page.getByRole('dialog')).toBeVisible();
+   await expect(page).toHaveURL(new RegExp(`/${fixture.slug}/inbox$`));
+   await page.keyboard.press('Escape');
    await page.goto(`/${fixture.slug}/settings/integrations`);
    const mcpHeading = page.getByRole('heading', { name: 'AI connections (MCP)' });
    await expect(mcpHeading).toBeVisible();

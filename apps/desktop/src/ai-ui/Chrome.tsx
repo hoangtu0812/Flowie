@@ -2,30 +2,39 @@
 // bar, so the top row carries the mark, the app menu (…), the sidebar toggle, the way back to Flowie, the
 // place to drag the window by, and room for the system's window buttons (right on Windows, left on
 // macOS). The rail down the left holds Workspaces, Activity, Automations and Mobile, and at its foot the
-// current worktree, Help and Settings.
+// current worktree and the gear menu.
 // VI: Thanh tiêu đề riêng của cửa sổ và thanh icon dọc, theo Orca: cửa sổ không có thanh tiêu đề hay thanh menu của hệ
 // VI: thống, nên hàng trên cùng mang logo, menu của app (…), nút ẩn/hiện sidebar, đường quay về Flowie, chỗ để kéo cửa
 // VI: sổ, và chỗ trống cho các nút cửa sổ của hệ thống (bên phải trên Windows, bên trái trên macOS). Thanh dọc bên trái
-// VI: có Workspaces, Activity, Automations và Mobile, dưới cùng là worktree đang mở, Help và Settings.
+// VI: có Workspaces, Activity, Automations và Mobile, dưới cùng là worktree đang mở và menu bánh răng.
 import {
    ArrowLeft,
    Bell,
+   BookOpen,
    CalendarClock,
    Crosshair,
    Ellipsis,
+   ExternalLink,
+   Github,
+   Keyboard,
    Layers,
+   MessageSquareText,
    PanelLeft,
    PanelRight,
+   RefreshCw,
+   RotateCcw,
+   ScrollText,
    Settings,
    Smartphone,
+   UserRound,
+   X,
 } from 'lucide-react';
-import { useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { api } from './api';
 import { useBots } from './bot-store';
 import { needsYou, useInbox } from './inbox';
-import { Help } from './Sidebar';
 import { selectWorktree, toggleRight, useApp, useSay, worktreeById } from './store';
-import { cn, IconButton } from './ui';
+import { cn, Dialog, IconButton, MenuItem, Popover } from './ui';
 
 const mac = navigator.userAgent.includes('Macintosh');
 
@@ -145,8 +154,186 @@ export function Rail() {
          >
             <Crosshair />
          </IconButton>
-         <Help />
-         {item('Settings', <Settings />, view === 'settings', () => useApp.setState({ view: 'settings' }))}
+         <GearMenu />
       </nav>
+   );
+}
+
+// Orca's gear menu at the foot of the rail, kept to what Flowie has: the Flowie account and Settings; the
+// keyboard shortcuts, feedback, the feature guide, what's new and GitHub; the version, Check for Updates and
+// Restart Flowie. It opens beside the rail with its foot on the gear, so the status bar below stays visible.
+// Pages open by name (api.app.openPage): Flowie's in the Flowie window, GitHub in the browser.
+// VI: Menu bánh răng của Orca ở chân thanh dọc, chỉ giữ những gì Flowie có: tài khoản Flowie và Settings; phím tắt,
+// VI: góp ý, hướng dẫn chức năng, có gì mới và GitHub; phiên bản, Check for Updates và Restart Flowie. Menu mở cạnh
+// VI: thanh dọc, đáy ngang nút bánh răng, nên thanh trạng thái bên dưới vẫn thấy được. Các trang mở theo tên
+// VI: (api.app.openPage): trang Flowie trong cửa sổ Flowie, GitHub bằng trình duyệt.
+function GearMenu() {
+   const say = useSay();
+   const view = useApp((state) => state.view);
+   const update = useApp((state) => state.update);
+   const [open, setOpen] = useState(false);
+   const [keys, setKeys] = useState(false);
+   const [about, setAbout] = useState<{ version: string; packaged: boolean }>();
+   useEffect(() => void api.app.about().then(setAbout), []);
+   const pick = (act: () => void) => () => {
+      setOpen(false);
+      act();
+   };
+   const close = useCallback(() => setOpen(false), []);
+   const anchor = useRef<HTMLSpanElement>(null);
+   const list = useRef<HTMLDivElement>(null);
+   const items = () => [...(list.current?.querySelectorAll<HTMLElement>('[role=menuitem]:not(:disabled)') ?? [])];
+   // A menu button's keys: opening focuses the first item, the arrows (and Home, End) move among the items that
+   // can be used, from the gear too, and Escape (Popover) closes and gives the focus back to the gear.
+   // VI: Phím của nút menu: mở thì focus mục đầu, các phím mũi tên (và Home, End) chuyển giữa các mục dùng được, kể
+   // VI: cả khi đang ở nút bánh răng, còn Escape (Popover) đóng menu và trả focus về nút bánh răng.
+   useEffect(() => {
+      if (open) items()[0]?.focus();
+   }, [open]);
+   const move = (event: KeyboardEvent) => {
+      const all = open ? items() : [];
+      const at = all.indexOf(document.activeElement as HTMLElement);
+      const next = {
+         ArrowDown: (at + 1) % all.length,
+         ArrowUp: at <= 0 ? all.length - 1 : at - 1,
+         Home: 0,
+         End: all.length - 1,
+      }[event.key];
+      if (!all.length || next === undefined) return;
+      event.preventDefault();
+      all[next]!.focus();
+   };
+   const outside = <ExternalLink className="size-3!" />;
+   return (
+      <span ref={anchor} className="relative" onKeyDown={move}>
+         <IconButton
+            label="Settings menu"
+            active={open || view === 'settings'}
+            expanded={open}
+            className="size-8"
+            onClick={() => setOpen(!open)}
+         >
+            <Settings />
+         </IconButton>
+         <Popover
+            open={open}
+            onClose={close}
+            anchor={anchor}
+            className="bottom-0 left-10 max-h-[calc(100vh-4rem)] w-60 overflow-y-auto"
+         >
+            <div ref={list} role="menu" aria-label="Settings menu" data-gear-menu>
+               <MenuItem role="menuitem" onClick={pick(() => api.app.openPage('account'))} hint={outside}>
+                  <UserRound />
+                  {say({ vi: 'Tài khoản Flowie', en: 'Flowie account' })}
+               </MenuItem>
+               <MenuItem role="menuitem" onClick={pick(() => useApp.setState({ view: 'settings' }))}>
+                  <Settings />
+                  Settings
+               </MenuItem>
+               <hr className="my-1 border-border" />
+               <MenuItem role="menuitem" onClick={pick(() => setKeys(true))}>
+                  <Keyboard />
+                  {say({ vi: 'Phím tắt', en: 'Keyboard Shortcuts' })}
+               </MenuItem>
+               <MenuItem role="menuitem" onClick={pick(() => api.app.openPage('feedback'))} hint={outside}>
+                  <MessageSquareText />
+                  {say({ vi: 'Gửi góp ý', en: 'Send Feedback' })}
+               </MenuItem>
+               <MenuItem role="menuitem" onClick={pick(() => api.app.openPage('guide'))} hint={outside}>
+                  <BookOpen />
+                  {say({ vi: 'Hướng dẫn', en: 'Docs' })}
+               </MenuItem>
+               <MenuItem role="menuitem" onClick={pick(() => api.app.openPage('whats-new'))} hint={outside}>
+                  <ScrollText />
+                  {say({ vi: 'Có gì mới', en: 'Changelog' })}
+               </MenuItem>
+               <MenuItem role="menuitem" onClick={pick(() => api.app.openPage('github'))} hint={outside}>
+                  <Github />
+                  GitHub
+               </MenuItem>
+               <hr className="my-1 border-border" />
+               {/* The same state as the status bar: a downloaded version restarts into it, a download shows how far,
+                   and a copy run from source cannot check.
+                   VI: Cùng trạng thái với thanh trạng thái: bản đã tải thì khởi động lại vào nó, đang tải thì hiện tới
+                   VI: đâu, và bản chạy từ mã nguồn thì không kiểm tra được. */}
+               {update.ready ? (
+                  <MenuItem role="menuitem" onClick={pick(api.app.restartToUpdate)} hint={update.version}>
+                     <RefreshCw />
+                     {say({ vi: 'Khởi động lại để cập nhật', en: 'Restart to update' })}
+                  </MenuItem>
+               ) : (
+                  <MenuItem
+                     role="menuitem"
+                     disabled={!about?.packaged || update.percent !== undefined}
+                     onClick={pick(api.app.checkUpdates)}
+                     hint={update.percent !== undefined ? `${update.percent}%` : about && `v${about.version}`}
+                  >
+                     <RefreshCw />
+                     {say({ vi: 'Tìm bản mới', en: 'Check for Updates' })}
+                  </MenuItem>
+               )}
+               <MenuItem role="menuitem" onClick={pick(api.app.relaunch)}>
+                  <RotateCcw />
+                  {say({ vi: 'Khởi động lại Flowie', en: 'Restart Flowie' })}
+               </MenuItem>
+            </div>
+         </Popover>
+         <ShortcutsDialog open={keys} onClose={() => setKeys(false)} />
+      </span>
+   );
+}
+
+// The keyboard shortcuts of AI Workspace and its chats, from the gear menu.
+// VI: Phím tắt của AI Workspace và các chat của nó, mở từ menu bánh răng.
+function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+   const say = useSay();
+   const groups: [{ vi: string; en: string }, [string, { vi: string; en: string }][]][] = [
+      [
+         { vi: 'Cửa sổ', en: 'Window' },
+         [
+            ['Ctrl J', { vi: 'Mở/đóng AI Workspace', en: 'Open or close AI Workspace' }],
+            ['Ctrl B', { vi: 'Ẩn/hiện sidebar', en: 'Toggle the sidebar' }],
+            ['Ctrl L', { vi: 'Ẩn/hiện cột phải', en: 'Toggle the right sidebar' }],
+         ],
+      ],
+      [
+         { vi: 'Worktree', en: 'Worktrees' },
+         [
+            ['Ctrl N', { vi: 'Tạo worktree', en: 'New worktree' }],
+            ['Ctrl Enter', { vi: 'Tạo (trong hộp thoại)', en: 'Create (in the dialog)' }],
+         ],
+      ],
+      [
+         { vi: 'Chat', en: 'Chat' },
+         [
+            ['Enter', { vi: 'Gửi tin', en: 'Send' }],
+            ['Shift Enter', { vi: 'Xuống dòng', en: 'New line' }],
+            ['/', { vi: 'Lệnh của agent', en: 'The agent’s commands' }],
+            ['@', { vi: 'Nhắc tới một file', en: 'Mention a file' }],
+            ['Ctrl = / Ctrl -', { vi: 'Phóng to/thu nhỏ chữ', en: 'Larger or smaller text' }],
+            ['Ctrl 0', { vi: 'Cỡ chữ mặc định', en: 'Default text size' }],
+         ],
+      ],
+   ];
+   return (
+      <Dialog open={open} onClose={onClose} width="w-[440px]">
+         <div className="flex items-center">
+            <h2 className="flex-1 text-[15px] font-semibold">{say({ vi: 'Phím tắt', en: 'Keyboard Shortcuts' })}</h2>
+            <IconButton label={say({ vi: 'Đóng', en: 'Close' })} onClick={onClose}>
+               <X />
+            </IconButton>
+         </div>
+         {groups.map(([title, keys]) => (
+            <section key={title.en} className="flex flex-col gap-1">
+               <h3 className="text-2xs text-muted-foreground">{say(title)}</h3>
+               {keys.map(([key, label]) => (
+                  <div key={key} className="flex items-center gap-2 text-[13px]">
+                     <span className="flex-1">{say(label)}</span>
+                     <kbd className="font-mono text-2xs text-muted-foreground">{key}</kbd>
+                  </div>
+               ))}
+            </section>
+         ))}
+      </Dialog>
    );
 }

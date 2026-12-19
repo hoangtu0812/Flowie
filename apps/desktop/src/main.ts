@@ -12,6 +12,7 @@ import {
    session,
    shell,
    Tray,
+   webContents,
    WebContentsView,
    type IpcMainEvent,
    type IpcMainInvokeEvent,
@@ -25,6 +26,7 @@ import {
    isSignInPage,
    linkedPage,
    opensOutside,
+   workspaceSlug,
 } from './addresses';
 import { openFindBar } from './find';
 import { cancelRestart, checkNow, restart, versionItems, watchUpdates } from './updates';
@@ -32,7 +34,9 @@ import {
    attachWorkspace,
    isPane,
    lockPane,
+   leaveDaemon,
    mayQuit,
+   stopDaemon,
    openWorkspace,
    setContent,
    setSignedIn,
@@ -204,6 +208,120 @@ function openFromTerminal(url: string) {
    new BrowserWindow({ ...windowIcon, webPreferences }).loadURL(url).catch(() => {});
 }
 
+// The gear menu's pages, by name: the pane cannot choose an address. Flowie's open in the main window, in the
+// workspace of the page it shows (`?help` and `?create` open the web's Help & feedback dialogs), through the
+// same path as a flowie:// link; without a workspace, Flowie's home finds one. GitHub opens in the browser.
+// VI: Các trang của menu bánh răng, theo tên: pane không chọn được địa chỉ. Trang Flowie mở trong cửa sổ chính, ở
+// VI: workspace của trang đang hiện (`?help` và `?create` mở hộp thoại Trợ giúp & phản hồi của web), qua cùng đường
+// VI: với link flowie://; không có workspace thì trang chủ Flowie tự tìm. GitHub mở bằng trình duyệt.
+const FLOWIE_PAGES: Record<string, string> = {
+   account: 'settings/profile',
+   feedback: 'inbox?create=issue',
+   guide: 'inbox?help=guide',
+   'whats-new': 'inbox?help=updates',
+};
+
+function openMenuPage(name: unknown) {
+   if (name === 'github') return openOutside('https://github.com/hoangtu0812/Flowie');
+   if (typeof name !== 'string' || !Object.hasOwn(FLOWIE_PAGES, name)) return;
+   const slug = mainPage && workspaceSlug(mainPage.getURL(), FLOWIE);
+   if (slug) return openLink(`flowie://${slug}/${FLOWIE_PAGES[name]}`);
+   showMainWindow();
+   showFlowie();
+   mainPage?.loadURL(FLOWIE.href).catch(() => {});
+}
+
+const askLeave = () =>
+   dialog.showMessageBoxSync({
+      type: 'warning',
+      message: 'Rời trang này? / Leave this page?',
+      detail: 'Thay đổi chưa lưu có thể bị mất.\nChanges you made may not be saved.',
+      buttons: ['Rời trang / Leave', 'Ở lại / Stay'],
+      defaultId: 1,
+      cancelId: 1,
+   }) === 0;
+
+// Whether a page would ask before it is left: its beforeunload handlers are run on a BeforeUnloadEvent that does not
+// unload anything. It runs in the frame's current document at once, like the real beforeunload, and does not wait for
+// images or other resources still loading. A page that has failed or has no document does not ask.
+// VI: Trang có hỏi trước khi bị rời không: chạy các handler beforeunload của nó trên một BeforeUnloadEvent không rời
+// VI: trang. Chạy ngay trong tài liệu hiện tại của frame, như beforeunload thật, không chờ ảnh hay tài nguyên còn đang
+// VI: tải. Trang đã hỏng hoặc chưa có tài liệu thì không hỏi.
+const WOULD_ASK = `(() => {
+   const event = document.createEvent('BeforeUnloadEvent');
+   event.initEvent('beforeunload', false, true);
+   dispatchEvent(event);
+   return event.defaultPrevented || !!event.returnValue;
+})()`;
+
+// Before a quit closes or stops anything, every open page (the Flowie window and every window it opened) with
+// unsaved changes is asked whether to leave it, in front. One Stay calls the whole quit off with every page, window,
+// session and the daemon as they were; otherwise the pages are closed without being asked twice.
+// VI: Trước khi lần thoát đóng hay dừng bất cứ thứ gì, mọi trang đang mở (cửa sổ Flowie và mọi cửa sổ nó mở) còn
+// VI: thay đổi chưa lưu được hỏi có rời không, ở phía trước. Một lần Ở lại huỷ cả lần thoát, mọi trang, cửa sổ, phiên
+// VI: và daemon giữ nguyên; nếu không, các trang được đóng mà không bị hỏi lần hai.
+async function pagesMayLeave() {
+   for (const page of webContents.getAllWebContents()) {
+      if (page.isDestroyed() || isPane(page) || !page.getURL()) continue;
+      const answer = Promise.resolve()
+         .then(() => page.mainFrame.executeJavaScript(WOULD_ASK))
+         .then(Boolean, () => false);
+      const first = await Promise.race([answer, new Promise<undefined>((resolve) => setTimeout(resolve, 2000))]);
+      const asks = first ?? (await answerOrGiveUp(page, answer));
+      if (asks === 'stay') return false;
+      if (!asks || page.isDestroyed()) continue;
+      showPage(page);
+      if (!askLeave()) return false;
+   }
+   return true;
+}
+
+function showPage(page: WebContents) {
+   const window = childWindow(page);
+   if (window) window.show();
+   else showMainWindow();
+}
+
+// A page whose script has not answered for 2 seconds may be hung, or only busy. The person is told that its unsaved
+// work may be lost and chooses Quit anyway or Stay, while the page keeps its chance: if it answers first, the question
+// goes away and the page is asked like any other, so a page that is only slow never loses a draft without asking.
+// VI: Trang mà script chưa trả lời sau 2 giây có thể đã treo, hoặc chỉ đang bận. Người dùng được báo thay đổi chưa
+// VI: lưu trong cửa sổ đó có thể mất và chọn Vẫn thoát hay Ở lại, trong khi trang vẫn còn cơ hội: nếu trang trả lời
+// VI: trước, câu hỏi biến mất và trang được hỏi như mọi trang khác, nên trang chỉ chậm không bao giờ mất bản nháp mà
+// VI: không được hỏi.
+async function answerOrGiveUp(page: WebContents, answer: Promise<boolean>) {
+   showPage(page);
+   const withdraw = new AbortController();
+   const choice = dialog
+      .showMessageBox(childWindow(page) ?? mainWindow!, {
+         type: 'warning',
+         message: 'Một cửa sổ Flowie không phản hồi. / A Flowie window is not responding.',
+         detail:
+            'Thay đổi chưa lưu trong cửa sổ đó có thể bị mất nếu thoát.\nUnsaved work in that window may be lost if you quit.',
+         buttons: ['Vẫn thoát / Quit anyway', 'Ở lại / Stay'],
+         defaultId: 1,
+         cancelId: 1,
+         signal: withdraw.signal,
+      })
+      .then(({ response }) => (response === 0 ? ('quit' as const) : ('stay' as const)));
+   const first = await Promise.race([choice, answer]);
+   if (first === 'stay') return 'stay';
+   if (first === 'quit') return false;
+   withdraw.abort();
+   return first;
+}
+
+// Every page has agreed, so the quit is carried out without asking or waiting on any page: windows Flowie opened are
+// closed at once, and if the app is still running after 15 seconds it exits.
+// VI: Mọi trang đã đồng ý, nên lần thoát được làm mà không hỏi hay chờ trang nào: cửa sổ do Flowie mở được đóng ngay,
+// VI: và nếu sau 15 giây app vẫn còn chạy thì app tự thoát.
+function quitConfirmed() {
+   quitting = true;
+   for (const window of BrowserWindow.getAllWindows()) if (childWindow(window.webContents)) window.destroy();
+   setTimeout(() => app.exit(0), 15_000).unref();
+   app.quit();
+}
+
 // Electron also finds the main window here, although it is not a BrowserWindow.
 // VI: Electron trả về cả cửa sổ chính ở đây, dù nó không phải BrowserWindow.
 function childWindow(contents: WebContents) {
@@ -276,20 +394,10 @@ function guardPage(contents: WebContents) {
 
    // Electron silently keeps the page when it has unsaved changes; browsers ask, so the app asks.
    // VI: Electron âm thầm giữ trang lại khi còn thay đổi chưa lưu; trình duyệt thì hỏi, nên app hỏi.
+   // A quit has already asked every page (`pagesMayLeave`), so its closing pages are left without asking again.
+   // VI: Lần thoát đã hỏi mọi trang (`pagesMayLeave`), nên các trang đóng trong lần thoát đó được rời mà không hỏi lại.
    contents.on('will-prevent-unload', (event) => {
-      const choice = dialog.showMessageBoxSync({
-         type: 'warning',
-         message: 'Rời trang này? / Leave this page?',
-         detail: 'Thay đổi chưa lưu có thể bị mất.\nChanges you made may not be saved.',
-         buttons: ['Rời trang / Leave', 'Ở lại / Stay'],
-         defaultId: 1,
-         cancelId: 1,
-      });
-      if (choice === 0) event.preventDefault();
-      else {
-         quitting = false;
-         cancelRestart();
-      }
+      if (quitting || askLeave()) event.preventDefault();
    });
 
    contents.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
@@ -325,15 +433,19 @@ function openMainWindow() {
    mainWindow = window;
    mainPage = contents;
    window.contentView.addChildView(view);
-   attachWorkspace(window, view, { openLink: openFromTerminal, show: showMainWindow });
+   attachWorkspace(window, view, { openLink: openFromTerminal, openPage: openMenuPage, show: showMainWindow });
 
    // Closing only hides the window, so notifications keep arriving. To quit, the page is asked to
    // close first, so it can warn about unsaved changes, because BaseWindow does not own it.
    // VI: Đóng chỉ là ẩn cửa sổ, để thông báo vẫn đến. Khi thoát, trang được yêu cầu đóng trước để kịp
    // VI: cảnh báo thay đổi chưa lưu, vì BaseWindow không sở hữu trang.
+   // A confirmed quit has asked the page already (`pagesMayLeave`), so it closes without waiting on the page's
+   // beforeunload, which a hung page would never finish.
+   // VI: Lần thoát đã xác nhận thì đã hỏi trang rồi (`pagesMayLeave`), nên đóng mà không chờ beforeunload của trang,
+   // VI: thứ mà trang bị treo không bao giờ chạy xong.
    window.on('close', (event) => {
       event.preventDefault();
-      if (quitting) contents.close({ waitForBeforeUnload: true });
+      if (quitting) contents.close();
       else hideMainWindow(window);
    });
    contents.on('destroyed', () => {
@@ -453,17 +565,28 @@ if (app.requestSingleInstanceLock()) {
       event.preventDefault();
       openLink(link);
    });
+   // A quit asks first, then does: the sessions question (mayQuit), then every page with unsaved changes
+   // (pagesMayLeave). Only when all agree are the sessions stopped, while every page is still alive, and the app
+   // quits for real (`quitting`). A quit asked for while those questions are open waits for them.
+   // VI: Lần thoát hỏi trước rồi mới làm: câu hỏi về phiên (mayQuit), rồi mọi trang còn thay đổi chưa lưu
+   // VI: (pagesMayLeave). Chỉ khi tất cả đồng ý mới dừng phiên, lúc mọi trang vẫn còn sống, và app thoát thật
+   // VI: (`quitting`). Lần thoát được yêu cầu trong lúc đang hỏi thì chờ các câu hỏi đó.
+   let asking = false;
    app.on('before-quit', (event) => {
       if (quitting) return;
+      event.preventDefault();
+      if (asking) return;
       const answer = mayQuit();
-      if (answer === 'quit') quitting = true;
-      else {
-         event.preventDefault();
-         // Stopping the daemon first keeps a pending update restart; staying cancels it.
-         // VI: Đang dừng daemon thì vẫn giữ lần khởi động lại để cập nhật; ở lại thì huỷ.
-         if (answer === 'stay') cancelRestart();
-      }
+      if (answer === 'stay') return cancelRestart();
+      asking = true;
+      void pagesMayLeave().then(async (leave) => {
+         if (leave && answer === 'stop') await stopDaemon();
+         asking = false;
+         if (!leave) return cancelRestart();
+         quitConfirmed();
+      });
    });
+   app.on('will-quit', leaveDaemon);
    ipcMain.on('unread', (event, count: unknown, badge: unknown) => {
       if (!isFromFlowie(event) || childWindow(event.sender)) return;
       if (!Number.isSafeInteger(count) || typeof badge !== 'string') return;

@@ -90,3 +90,21 @@ test('only Flowie task pages open beside the workspace', () => {
       assert.equal(task(link), undefined, link);
    }
 });
+
+test('the gear menu finds the workspace of the Flowie page shown', () => {
+   const flowie = new URL('https://server.example/flowie');
+   const slug = (url) => addresses.workspaceSlug(url, flowie);
+   assert.equal(slug('https://server.example/flowie/phong-a/inbox'), 'phong-a');
+   assert.equal(slug('https://server.example/flowie/phong-a'), 'phong-a');
+   for (const url of [
+      'https://server.example/flowie',
+      'https://server.example/flowie/auth/login',
+      'https://server.example/flowie/admin/users',
+      'https://server.example/other/phong-a/inbox',
+      'https://example.com/flowie/phong-a/inbox',
+      'blob:https://server.example/1234',
+      '',
+   ]) {
+      assert.equal(slug(url), undefined, url);
+   }
+});

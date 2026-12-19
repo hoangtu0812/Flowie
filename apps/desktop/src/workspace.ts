@@ -15,7 +15,7 @@ import { Problem } from './ai/git';
 import { botsOf, chatsOf, Daemon, mobileOf, reserveWorktree, terminalsOf } from './daemon-link';
 import { liveContents } from './live';
 import type { UpdateNotice } from './ai/types';
-import { isRestarting, restart, showUpdatesIn, updateStatus } from './updates';
+import { checkNow, isRestarting, relaunch, restart, showUpdatesIn, updateStatus } from './updates';
 
 let window: BaseWindow;
 let page: WebContentsView;
@@ -50,15 +50,16 @@ export function lockPane(contents: WebContents) {
 }
 
 let openLink: (url: string) => void = () => {};
+let openPage: (page: unknown) => void = () => {};
 let showWindow: () => void = () => {};
 let pendingPlace: unknown;
 
 export function attachWorkspace(
    mainWindow: BaseWindow,
    mainPage: WebContentsView,
-   actions: { openLink: (url: string) => void; show: () => void }
+   actions: { openLink: (url: string) => void; openPage: (page: unknown) => void; show: () => void }
 ) {
-   ({ openLink, show: showWindow } = actions);
+   ({ openLink, openPage, show: showWindow } = actions);
    window = mainWindow;
    page = active = mainPage;
    bar = createTitleBar();
@@ -399,28 +400,43 @@ export function readWorkspaces() {
 
 // Terminals and chats live in the session daemon, so quitting the app can leave them running: the
 // person chooses, as in Orca. An update must stop them, since the installer replaces the program the
-// daemon runs. "later" means the daemon is being stopped and the app quits again once it has.
+// daemon runs, so it asks before it does. Nothing is done to the daemon here, because a page with unsaved
+// changes can still choose Stay: "keep" is noted and `leaveDaemon` lets go once the quit goes through, and
+// "stop" is done by the caller (main.ts) with `stopDaemon` after the page has agreed to be left.
 // VI: Terminal và chat sống trong daemon phiên, nên thoát app có thể để chúng chạy tiếp: người dùng chọn, như
-// VI: Orca. Khi cập nhật thì phải dừng, vì bộ cài thay chương trình mà daemon đang chạy. "later" nghĩa là daemon
-// VI: đang được dừng và app sẽ thoát lại khi xong.
-export function mayQuit(): 'quit' | 'stay' | 'later' {
+// VI: Orca. Khi cập nhật thì phải dừng, vì bộ cài thay chương trình mà daemon đang chạy, nên hỏi trước khi dừng.
+// VI: Ở đây không làm gì với daemon, vì trang còn thay đổi chưa lưu vẫn có thể chọn Ở lại: "keep" được ghi lại và
+// VI: `leaveDaemon` rời daemon khi lần thoát thật sự diễn ra, còn "stop" do nơi gọi (main.ts) làm bằng `stopDaemon`
+// VI: sau khi trang đã đồng ý cho rời đi.
+let keeping = false;
+
+export function mayQuit(): 'quit' | 'stop' | 'stay' {
    store?.flush();
+   keeping = false;
    if (!daemon) return 'quit';
    const count = daemon.running().length;
    const talking = daemon.state.working;
-   const stopThenQuit = () => {
-      void daemon!.quit().then(() => app.quit());
-      return 'later' as const;
-   };
-   if (isRestarting()) return count || talking ? stopThenQuit() : (daemon.disconnect(), 'quit');
    if (!count && !talking) {
-      daemon.disconnect();
+      keeping = true;
       return 'quit';
+   }
+   const detail = `AI Workspace: ${count} terminal, ${talking} chat đang chạy / running`;
+   if (isRestarting()) {
+      const choice = dialog.showMessageBoxSync({
+         type: 'question',
+         message: 'Khởi động lại để cập nhật? / Restart to update?',
+         detail: `${detail}
+Cập nhật sẽ dừng các phiên này. / Updating stops them.`,
+         buttons: ['Dừng hết và khởi động lại / Stop all and restart', 'Ở lại / Stay'],
+         defaultId: 0,
+         cancelId: 1,
+      });
+      return choice === 0 ? 'stop' : 'stay';
    }
    const choice = dialog.showMessageBoxSync({
       type: 'question',
       message: 'Thoát Flowie? / Quit Flowie?',
-      detail: `AI Workspace: ${count} terminal, ${talking} chat đang chạy / running`,
+      detail,
       buttons: [
          'Thoát, phiên vẫn chạy / Quit, keep them running',
          'Dừng hết và thoát / Stop all and quit',
@@ -429,11 +445,24 @@ export function mayQuit(): 'quit' | 'stay' | 'later' {
       defaultId: 0,
       cancelId: 2,
    });
-   if (choice === 0) {
-      daemon.disconnect();
-      return 'quit';
-   }
-   return choice === 1 ? stopThenQuit() : 'stay';
+   if (choice === 0) keeping = true;
+   return choice === 0 ? 'quit' : choice === 1 ? 'stop' : 'stay';
+}
+
+// The quit goes through (`will-quit`): the app lets go of the daemon it chose to keep running. Only this
+// synchronous step is left for so late: once the window's page is gone the app runs no more callbacks.
+// VI: Lần thoát diễn ra (`will-quit`): app rời daemon mà người dùng chọn để chạy tiếp. Chỉ bước đồng bộ này được để
+// VI: tới lúc muộn như vậy: khi trang của cửa sổ đã mất, app không chạy thêm callback nào nữa.
+export function leaveDaemon() {
+   if (keeping) daemon?.disconnect();
+   keeping = false;
+}
+
+// Stops every terminal and chat and the daemon, then closes the pipe so a slow daemon cannot hold the exit.
+// VI: Dừng mọi terminal, chat và daemon, rồi đóng pipe để daemon chậm không giữ app lại khi thoát.
+export async function stopDaemon() {
+   await daemon?.quit();
+   daemon?.disconnect();
 }
 
 // Only light or dark and the language are taken from the page. VI: Chỉ lấy sáng/tối và ngôn ngữ từ trang.
@@ -485,6 +514,16 @@ function createPane() {
    );
    // The status bar's Restart to update. VI: Nút Khởi động lại để cập nhật ở thanh trạng thái.
    contents.ipc.on('app:update-restart', restart);
+   // The gear menu (Chrome.tsx): the version it shows, the pages it opens by name (the pane never names an address
+   // there), Check for Updates, which needs an installed copy, and Restart Flowie.
+   // VI: Menu bánh răng (Chrome.tsx): phiên bản nó hiện, các trang nó mở theo tên (pane không bao giờ nêu địa chỉ ở
+   // VI: đây), Check for Updates, cần bản đã cài, và Restart Flowie.
+   contents.ipc.handle('app:about', () => ({ version: app.getVersion(), packaged: app.isPackaged }));
+   contents.ipc.on('app:open-page', (_event, name: unknown) => openPage(name));
+   contents.ipc.on('app:update-check', () => {
+      if (app.isPackaged) void checkNow();
+   });
+   contents.ipc.on('app:relaunch', relaunch);
    contents.on('did-finish-load', () => {
       if (theme) contents.send('app:theme', theme);
       contents.send('app:update', updateStatus());
