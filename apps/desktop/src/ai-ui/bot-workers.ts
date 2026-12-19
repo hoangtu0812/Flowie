@@ -32,3 +32,12 @@ export function chatGroups<Chat extends ChatRow>(chats: Chat[], workers: Worker[
       return found.length ? [{ chat, workers: found }] : [];
    });
 }
+
+// How long a worker ran, as the Chats tab shows it: a running worker counts to now, even with a doneAt left from an
+// earlier finish (mail wakes a settled or ended worker without clearing it); a stopped one counts to doneAt, and one
+// stopped without doneAt has no known end, so no time.
+// VI: Worker đã chạy bao lâu, như tab Chats hiện: worker đang chạy tính tới hiện tại, kể cả khi còn doneAt từ lần xong
+// VI: trước (thư đánh thức worker đã xong hay đã kết thúc mà không xoá nó); worker đã dừng tính tới doneAt, và worker
+// VI: dừng mà không có doneAt thì không biết lúc kết thúc, nên không có thời gian.
+export const ranFor = ({ status, startedAt, doneAt }: Pick<Worker, 'status' | 'startedAt' | 'doneAt'>, now: number) =>
+   status === 'running' ? now - startedAt : doneAt === undefined ? undefined : doneAt - startedAt;

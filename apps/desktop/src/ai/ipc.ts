@@ -13,7 +13,7 @@ import { join as nodeJoin } from 'node:path';
 import { hostname } from 'node:os';
 import { detectAgents, inspectAgent, startupCommand } from './agents';
 import { defaultBaseRef, Problem } from './git';
-import { homeFiles, phoneRead } from '../mobile/phone';
+import { homeFiles, phoneRead, viewedBotHome } from '../mobile/phone';
 import {
    commit,
    discard,
@@ -195,19 +195,29 @@ export function answerPane(
    // VI: Chat của bot ("bot::<thư mục>") làm việc trong nhà của bot, chỉ danh sách bot của daemon biết. Tab Files của
    // VI: bot liệt kê và đọc theo quy tắc của điện thoại (mobile/phone.ts): không gì ngoài nhà của bot, kể cả qua liên
    // VI: kết, và không file nào thường chứa bí mật.
-   const botHome = async (id: string) => {
-      const list = (await bots.call('bots.list', [])) as BotView[];
-      const bot = list.find(({ folder }) => `bot::${folder}` === id);
-      if (!bot) throw new Problem('Không có bot này.', 'There is no such bot.');
-      return bot.home;
-   };
-   handle('files:list', async (id) =>
-      text(id).startsWith('bot::') ? homeFiles(await botHome(text(id))) : listFiles((await worktreeOf(id)).worktree.path)
+   // Only the bot each window shows, by id, as its bot page says when it opens (bots:viewing).
+   // VI: Chỉ bot mà mỗi cửa sổ đang hiện, theo id, do trang bot báo khi mở (bots:viewing).
+   const viewing = new Map<number, string>();
+   ipc.handle('bots:viewing', (event, botId) =>
+      attempt(() => void (botId ? viewing.set(event.sender.id, text(botId)) : viewing.delete(event.sender.id)))
    );
-   handle('files:read', async (id, file) =>
-      text(id).startsWith('bot::')
-         ? phoneRead(await botHome(text(id)), text(file, 2000))
-         : readWorktreeFile((await worktreeOf(id)).worktree.path, text(file, 2000))
+   const botHome = async (sender: number, id: string) => {
+      const shown = viewing.get(sender);
+      return viewedBotHome((await bots.call('bots.list', [])) as BotView[], shown, id);
+   };
+   ipc.handle('files:list', (event, id) =>
+      attempt(async () =>
+         text(id).startsWith('bot::')
+            ? homeFiles(await botHome(event.sender.id, text(id)))
+            : listFiles((await worktreeOf(id)).worktree.path)
+      )
+   );
+   ipc.handle('files:read', (event, id, file) =>
+      attempt(async () =>
+         text(id).startsWith('bot::')
+            ? phoneRead(await botHome(event.sender.id, text(id)), text(file, 2000))
+            : readWorktreeFile((await worktreeOf(id)).worktree.path, text(file, 2000))
+      )
    );
 
    handle('agents:detect', detectAgents);

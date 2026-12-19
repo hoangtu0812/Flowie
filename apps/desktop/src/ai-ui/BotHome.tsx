@@ -42,11 +42,11 @@ import { api } from './api';
 import { partitionBotItems, projectMonogram, shortSchedule, waitingOn } from './bot-items';
 import { botMood } from './bot-mood';
 import { refreshBots, useBots } from './bot-store';
-import { chatGroups } from './bot-workers';
+import { chatGroups, ranFor } from './bot-workers';
 import { took } from './chat/activity';
 import { Explorer } from './RightPanels';
 import { showProblem, showWorkerChat, useApp, useSay } from './store';
-import { Button, cn, Dialog, IconButton, MenuItem, Popover, shortTimeAgo, StatusGlyph } from './ui';
+import { Button, cn, Dialog, IconButton, MenuItem, Popover, shortTimeAgo, StatusGlyph, useTicking } from './ui';
 
 type Item = BotView['items'][number];
 
@@ -686,6 +686,9 @@ function Chats({ bot, onChat }: { bot: BotView; onChat: (chatId: string) => void
             : { ...chat, preview: undefined, at: chat.createdAt }
       );
    const groups = chatGroups(chats, workers, query);
+   // A running worker's time is redrawn every second. VI: Thời gian của worker đang chạy được vẽ lại mỗi giây.
+   useTicking(groups.some(({ workers: under }) => under.some(({ status }) => status === 'running')));
+   const now = Date.now();
    return (
       <div className="flex flex-col gap-2" data-bot-chats>
          <label className="flex h-8 items-center gap-2 rounded-md border border-border px-2 focus-within:border-ring">
@@ -727,20 +730,23 @@ function Chats({ bot, onChat }: { bot: BotView; onChat: (chatId: string) => void
                      </button>
                   </div>
                   {open &&
-                     shown.map((worker) => (
-                        <button
-                           key={worker.id}
-                           type="button"
-                           className={cn(row, 'pl-7')}
-                           data-bot-worker={worker.id}
-                           title={worker.task}
-                           onClick={() => void showWorkerChat(worker)}
-                        >
-                           <StatusGlyph state={worker.status === 'running' ? 'working' : worker.status === 'destroyed' ? 'inactive' : 'done'} />
-                           <span className="min-w-0 flex-1 truncate">{worker.name}</span>
-                           <span className={aside}>{took((worker.doneAt ?? Date.now()) - worker.startedAt)}</span>
-                        </button>
-                     ))}
+                     shown.map((worker) => {
+                        const ran = ranFor(worker, now);
+                        return (
+                           <button
+                              key={worker.id}
+                              type="button"
+                              className={cn(row, 'pl-7')}
+                              data-bot-worker={worker.id}
+                              title={worker.task}
+                              onClick={() => void showWorkerChat(worker)}
+                           >
+                              <StatusGlyph state={worker.status === 'running' ? 'working' : worker.status === 'destroyed' ? 'inactive' : 'done'} />
+                              <span className="min-w-0 flex-1 truncate">{worker.name}</span>
+                              <span className={aside}>{ran === undefined ? '' : took(ran)}</span>
+                           </button>
+                        );
+                     })}
                   {open && under.length > shown.length && (
                      <button type="button" className={cn(row, 'pl-7 text-xs text-muted-foreground')} onClick={() => setAll((was) => ({ ...was, [chat.chatId]: true }))}>
                         {say({ vi: `Xem thêm ${under.length - shown.length}`, en: `Show ${under.length - shown.length} more` })}

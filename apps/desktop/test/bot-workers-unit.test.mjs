@@ -182,3 +182,15 @@ test("the Chats tab lists every worker a chat started, newest first, and search 
    assert.deepEqual(ids(bots.chatGroups(chats, all, 'w-d')), [['two', ['d']]]);
    assert.deepEqual(bots.chatGroups(chats, all, 'nothing'), []);
 });
+
+test('a worker runs to now while running, even with an old doneAt, and to doneAt once stopped', () => {
+   const now = 100_000;
+   // Mail woke a settled worker: it runs again with the doneAt of its first finish. VI: Thư đánh thức worker đã xong: nó chạy lại với doneAt của lần xong đầu.
+   assert.equal(bots.ranFor({ status: 'running', startedAt: 10_000, doneAt: 20_000 }, now), 90_000);
+   assert.equal(bots.ranFor({ status: 'running', startedAt: 10_000 }, now), 90_000);
+   for (const status of ['settled', 'ended', 'destroyed']) {
+      assert.equal(bots.ranFor({ status, startedAt: 10_000, doneAt: 25_000 }, now), 15_000, status);
+      // Stopped without doneAt: no known end, so no time. VI: Dừng mà không có doneAt: không biết lúc kết thúc, nên không có thời gian.
+      assert.equal(bots.ranFor({ status, startedAt: 10_000 }, now), undefined, status);
+   }
+});
