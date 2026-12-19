@@ -88,7 +88,10 @@ export function App() {
          <TitleBar />
          <div className="flex min-h-0 flex-1">
             <Rail />
+            {/* Settings has its own column of sections, so the worktree sidebar steps aside, as in Orca.
+                VI: Settings có cột mục riêng, nên sidebar worktree tạm ẩn, như Orca. */}
             {sidebarOpen &&
+               view !== 'settings' &&
                (leftPanel === 'activity' ? (
                   <aside className="relative flex w-[300px] shrink-0 flex-col bg-shell-frame">
                      <ActivityPage compact />

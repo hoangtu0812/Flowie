@@ -134,6 +134,7 @@ test('AI Workspace shows the download, asks in its own dialog, and restarts thro
    const settings = async () => {
       await pane.getByRole('button', { name: 'Settings menu' }).click();
       await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: 'Settings', exact: true }).click();
+      await pane.locator('[data-settings-section="appearance"]').click();
       await pane.getByText('nord', { exact: true }).waitFor({ timeout: 30_000 });
    };
    await settings();
