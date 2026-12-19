@@ -12,7 +12,7 @@ import { Usage } from './ai/usage';
 import { Store } from './ai/store';
 import { originRepo, Workspaces } from './ai/workspaces';
 import { Problem } from './ai/git';
-import { botsOf, chatsOf, Daemon, mobileOf, terminalsOf } from './daemon-link';
+import { botsOf, chatsOf, Daemon, mobileOf, reserveWorktree, terminalsOf } from './daemon-link';
 import { liveContents } from './live';
 import type { UpdateNotice } from './ai/types';
 import { isRestarting, restart, showUpdatesIn, updateStatus } from './updates';
@@ -153,6 +153,7 @@ async function answerDaemon(method: string, args: unknown[]) {
    });
    const changed = () => pane?.webContents.send('app:worktrees-changed');
    if (method === 'worktree.list') return (await all()).map(place);
+   if (method === 'worktree.merged') return (await listed.merged()).map(place);
    if (method === 'worktree.show') {
       const found = (await all()).find(({ id }) => id === args[0]);
       if (!found) throw new Problem('Không có worktree này.', 'There is no such worktree.');
@@ -190,18 +191,29 @@ async function answerDaemon(method: string, args: unknown[]) {
    }
    if (method === 'worktree.remove') {
       const id = String(args[0] ?? '');
+      const merged = args[2] === true;
       // Only a worktree listed under exactly this id, the one orchestration checked, before anything stops.
       // VI: Chỉ worktree được liệt kê đúng id này, id mà điều phối đã kiểm tra, trước khi dừng bất cứ gì.
       if (!(await all()).some((one) => one.id === id)) {
          throw new Problem('Không có worktree này.', 'There is no such worktree.');
       }
-      // The ticket of the `flowie worktree rm` that asked, checked again by the daemon before it stops anything.
-      // VI: Vé của lệnh `flowie worktree rm` đã yêu cầu, được daemon kiểm tra lại trước khi dừng bất cứ gì.
-      await daemon!.call('pty.killWorktree', id, typeof args[1] === 'string' ? args[1] : undefined);
-      const removed = await listed.remove(id, false);
-      await daemon!.call('orch.forgetWorktree', id).catch(() => {});
-      changed();
-      return removed;
+      // A prune of merged worktrees checks git before anything stops, and again under the reservation.
+      // VI: Lần dọn worktree đã merge kiểm tra git trước khi dừng bất cứ gì, và lại lần nữa khi đã giữ chỗ.
+      if (merged && !(await listed.isMerged(id))) {
+         throw new Problem('Worktree này không còn ở trạng thái đã merge.', 'This worktree is no longer merged and clean.');
+      }
+      // The ticket of the `flowie worktree rm|prune` that asked, checked again by the daemon as it reserves.
+      // VI: Vé của lệnh `flowie worktree rm|prune` đã yêu cầu, được daemon kiểm tra lại khi giữ chỗ.
+      const ticket = typeof args[1] === 'string' ? args[1] : undefined;
+      await reserveWorktree(daemon!, id, merged, ticket);
+      try {
+         const removed = await listed.remove(id, false, { merged });
+         await daemon!.call('orch.forgetWorktree', id).catch(() => {});
+         changed();
+         return removed;
+      } finally {
+         await daemon!.call('worktree.release', id).catch(() => {});
+      }
    }
    throw new Problem('Câu hỏi không hợp lệ.', `Unknown question: ${method}`);
 }

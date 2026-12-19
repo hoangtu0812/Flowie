@@ -85,6 +85,9 @@ export const api = {
          call<void>('worktrees:set-parent', id, parentId),
       remove: (id: string, force: boolean) =>
          call<{ branchKept?: string }>('worktrees:remove', id, force),
+      merged: () => call<string[]>('worktrees:merged'),
+      pruneMerged: (ids: string[]) =>
+         call<{ failed: { id: string; error: Failure }[] }>('worktrees:prune-merged', ids),
       updateMeta: (id: string, change: Record<string, unknown>) =>
          call<void>('worktrees:update-meta', id, change),
       openFolder: (id: string) => call<void>('worktrees:open-folder', id),

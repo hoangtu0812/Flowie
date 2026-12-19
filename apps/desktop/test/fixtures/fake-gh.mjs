@@ -27,7 +27,7 @@ if (args[0] === 'pr' && args[1] === 'list') {
                     number: pr.number,
                     url: `https://github.com/acme/web/pull/${pr.number}`,
                     title: pr.title,
-                    state: 'OPEN',
+                    state: pr.state ?? 'OPEN',
                     isDraft: pr.draft,
                     statusCheckRollup: checks,
                  },

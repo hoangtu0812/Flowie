@@ -31,6 +31,11 @@ export type WorktreeMeta = {
    // Set when this app made the worktree: it decides ownership and visibility.
    // VI: Có khi app này tạo worktree: quyết định quyền sở hữu và việc hiện hay ẩn.
    flowieCreatedAt?: number;
+   // A random mark this app also wrote into git's record of the worktree (`<admin>/flowie-mark`) when it made
+   // it: a checkout made again later at the same path does not have it, so it is not taken for this one.
+   // VI: Dấu ngẫu nhiên app này cũng ghi vào bản ghi của git về worktree (`<admin>/flowie-mark`) khi tạo nó: checkout tạo
+   // VI: lại sau đó ở cùng đường dẫn không có dấu này, nên không bị nhầm là worktree này.
+   flowieMark?: string;
 };
 
 export type Worktree = WorktreeMeta & {

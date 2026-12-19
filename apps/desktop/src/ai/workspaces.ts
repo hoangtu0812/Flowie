@@ -4,8 +4,8 @@
 // VI: ẩn, tạo và xoá worktree.
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
-import { basename, dirname, join, resolve } from 'node:path';
+import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
    addWorktree,
    branchExists,
@@ -14,14 +14,20 @@ import {
    deleteBranchIfMerged,
    git,
    githubOwner,
+   fetchedDefault,
    isValidBranchName,
+   keptContent,
    listWorktrees,
+   mergedHead,
    Problem,
+   reflogInside,
    removeWorktree,
    repoRoot,
+   strictGit,
    unsavedWork,
    userName,
 } from './git';
+import { whoHolds } from './holders';
 import { branchFor, sanitizeBranchName, sanitizeWorktreeName, suggestName } from './naming';
 import type { Store } from './store';
 import type {
@@ -32,6 +38,10 @@ import type {
    Worktree,
    WorktreeMeta,
 } from './types';
+
+// How often the merged check fetches the default branch of a project again.
+// VI: Bao lâu thì kiểm tra đã merge mới fetch lại nhánh mặc định của một dự án.
+const FETCH_EVERY = 5 * 60_000;
 
 const BADGES = ['#3b82f6', '#f59e0b', '#10b981', '#ec4899', '#8b5cf6', '#06b6d4', '#ef4444'];
 
@@ -78,6 +88,8 @@ export function originRepo(
 }
 
 export class Workspaces {
+   private readonly defaults = new Map<string, { at: number; base?: { ref: string; commit: string } }>();
+
    constructor(private readonly store: Store) {}
 
    repos() {
@@ -328,8 +340,11 @@ export class Workspaces {
       if (!created) throw new Error(`git did not list ${path}`);
       const id = worktreeId(repo.id, created.path);
       const now = Date.now();
+      const flowieMark = randomUUID();
+      await writeFile(join(await strictGit(created.path, 'rev-parse', '--absolute-git-dir'), 'flowie-mark'), flowieMark);
       this.store.update((state) => {
          state.worktreeMeta[id] = {
+            flowieMark,
             flowieCreatedAt: now,
             createdAt: now,
             lastActivityAt: now,
@@ -354,13 +369,14 @@ export class Workspaces {
       };
    }
 
+   // The worktree git registered at exactly the id's path. VI: Worktree git đăng ký tại đúng đường dẫn của id.
    private async find(id: string) {
       const [repoId] = id.split('::');
       const repo = this.repo(repoId);
       const path = id.slice(repoId.length + 2);
       const found =
          repo.kind === 'git'
-            ? (await listWorktrees(repo.path)).find((one) => samePath(one.path, path))
+            ? (await listWorktrees(repo.path)).find((one) => one.path === path)
             : undefined;
       return { repo, path, found };
    }
@@ -378,9 +394,113 @@ export class Workspaces {
       };
    }
 
-   // The main checkout never goes. Unmerged branches are kept and said so.
-   // VI: Bản checkout chính không bao giờ bị xoá. Nhánh chưa merge được giữ lại và báo ra.
-   async remove(id: string, force: boolean) {
+   // origin's default branch and its commit (git.ts `fetchedDefault`). The sidebar's mark may reuse a result
+   // up to FETCH_EVERY old; a removal always fetches again and gets nothing when that fetch fails.
+   // VI: Nhánh mặc định của origin và commit của nó (`fetchedDefault` trong git.ts). Dấu ở sidebar được dùng lại kết quả
+   // VI: cũ tối đa FETCH_EVERY; việc xoá luôn fetch lại và không có gì khi lần fetch đó thất bại.
+   private async originDefault(repo: Repo, fresh: boolean) {
+      if (repo.kind !== 'git') return undefined;
+      const cached = this.defaults.get(repo.id);
+      if (!fresh && cached && Date.now() - cached.at < FETCH_EVERY) return cached.base;
+      const base = await fetchedDefault(repo.path);
+      this.defaults.set(repo.id, { at: Date.now(), base });
+      return base;
+   }
+
+   // The merged cleanup's rule for one worktree, apart from workers and the caller (the daemon's to say). When
+   // in doubt, not merged:
+   // - registered in this repo's `git worktree list` at exactly this path, not main, locked, prunable or
+   //   found-only, and the very checkout Flowie made: git's record of it holds the mark stored at creation;
+   // - the path and every folder between it and the workspaces folder is a real directory, not a link or
+   //   junction, and the canonical path is that same path under the canonical workspaces folder;
+   // - HEAD and the branch tip are in origin's freshly fetched default branch (`mergedHead`), and so is every
+   //   commit the worktree's HEAD reflog and the branch reflog name (`reflogInside`), so no commit made there
+   //   and left behind (detached, amended, reset) is lost;
+   // - nothing `keptContent` would lose.
+   // git itself checks changed and untracked files and the lock again when it removes.
+   // VI: Quy tắc dọn worktree đã merge cho một worktree, trừ phần worker và người gọi (do daemon trả lời). Khi nghi ngờ thì
+   // VI: không tính là đã merge:
+   // VI: - được đăng ký trong `git worktree list` của repo này đúng tại đường dẫn này, không phải worktree chính, không bị
+   // VI:   khoá, prunable hay chỉ là tìm thấy, và đúng là checkout Flowie đã tạo: bản ghi của git về nó có dấu lưu lúc tạo;
+   // VI: - đường dẫn và mọi thư mục giữa nó và thư mục workspaces đều là thư mục thật, không phải liên kết hay junction, và
+   // VI:   đường dẫn chuẩn chính là đường dẫn đó dưới thư mục workspaces chuẩn;
+   // VI: - HEAD và đầu nhánh nằm trong nhánh mặc định vừa fetch của origin (`mergedHead`), và mọi commit mà reflog HEAD của
+   // VI:   worktree và reflog của nhánh nêu cũng vậy (`reflogInside`), để không commit nào làm ở đó rồi bỏ lại (detached,
+   // VI:   amend, reset) bị mất;
+   // VI: - không có gì `keptContent` sẽ làm mất.
+   // VI: Chính git kiểm tra lại file đã đổi, chưa theo dõi và khoá khi nó xoá.
+   private async isMergedWorktree(repo: Repo, worktree: Worktree, fresh: boolean) {
+      if (worktree.isMainWorktree || worktree.discovered || worktree.locked || worktree.prunable) return false;
+      if (!worktree.flowieCreatedAt || !worktree.flowieMark) return false;
+      try {
+         const listed = (await listWorktrees(repo.path)).some((one) => one.path === worktree.path);
+         if (!listed || !(await this.realDirectoryUnderRoot(worktree.path))) return false;
+         const admin = await strictGit(worktree.path, 'rev-parse', '--absolute-git-dir');
+         if ((await readFile(join(admin, 'flowie-mark'), 'utf8').catch(() => '')) !== worktree.flowieMark) return false;
+         const base = await this.originDefault(repo, fresh);
+         if (!base || !(await mergedHead(worktree.path, base.commit, worktree.branch))) return false;
+         if (!(await reflogInside(worktree.path, base.commit, worktree.branch))) return false;
+         return !(await keptContent(worktree.path)).length;
+      } catch {
+         return false;
+      }
+   }
+
+   // Whether `path` and every folder from the workspaces folder down to it is a real directory (lstat: not a
+   // link or junction) and its canonical path is the same path under the canonical workspaces folder.
+   // VI: `path` và mọi thư mục từ thư mục workspaces xuống tới nó có phải thư mục thật không (lstat: không phải liên kết hay
+   // VI: junction), và đường dẫn chuẩn của nó có đúng là đường dẫn đó dưới thư mục workspaces chuẩn không.
+   private async realDirectoryUnderRoot(path: string) {
+      const root = resolve(this.store.get().settings.workspaceDir);
+      const steps = relative(root, resolve(path)).split(/[\\/]/).filter(Boolean);
+      if (!steps.length || steps[0] === '..' || isAbsolute(steps.join(sep))) return false;
+      for (let at = 1; at <= steps.length; at += 1) {
+         const stat = await lstat(join(root, ...steps.slice(0, at)));
+         if (!stat.isDirectory() || stat.isSymbolicLink()) return false;
+      }
+      const key = (one: string) => (process.platform === 'linux' ? one : one.toLowerCase());
+      return key(await realpath(path)) === key(join(await realpath(root), ...steps));
+   }
+
+   async merged(): Promise<Worktree[]> {
+      const listings = await this.list();
+      const found = await Promise.all(
+         listings.map(async ({ repo, worktrees }) => {
+            const merged = await Promise.all(worktrees.map((one) => this.isMergedWorktree(repo, one, false)));
+            return worktrees.filter((_, at) => merged[at]);
+         })
+      );
+      return found.flat();
+   }
+
+   // Checked with a fresh fetch, before a cleanup stops anything and again right before git removes it.
+   // VI: Kiểm tra với lần fetch mới, trước khi dọn dừng bất cứ gì và lại ngay trước khi git xoá.
+   async isMerged(id: string, fresh = true) {
+      const listing = (await this.list()).find(({ worktrees }) => worktrees.some((one) => one.id === id));
+      const worktree = listing?.worktrees.find((one) => one.id === id);
+      return !!listing && !!worktree && this.isMergedWorktree(listing.repo, worktree, fresh);
+   }
+
+   // Removes a worktree with `git worktree remove` (git.ts `removeWorktree`): git checks changed and untracked
+   // files and the lock itself and deletes the folder and its own record; Flowie deletes no file and stops no
+   // process. The main checkout never goes. `merged` (the cleanup) never forces and checks the whole merged
+   // rule before anything else. On Windows, git deletes its record of the worktree even when deleting a file
+   // fails, so first `whoHolds` must find nothing: no program running from the folder or naming it, and no
+   // file or folder in it that could not be deleted right now; a check that cannot finish refuses too. Then
+   // the merged rule runs once more, as the files may have changed during that scan, and git runs straight
+   // after. Between that last check and git a change can still slip in; that short window is accepted (TDS).
+   // If git fails anyway, the error says which files remain and whether git still lists the worktree; nothing
+   // is registered again. Unmerged branches are kept and said so.
+   // VI: Xoá worktree bằng `git worktree remove` (`removeWorktree` trong git.ts): git tự kiểm tra file đã đổi, chưa theo dõi
+   // VI: và khoá, rồi xoá thư mục cùng bản ghi của chính nó; Flowie không xoá file nào và không dừng tiến trình nào. Bản
+   // VI: checkout chính không bao giờ bị xoá. `merged` (việc dọn) không bao giờ ép và kiểm tra toàn bộ quy tắc đã merge trước
+   // VI: hết. Trên Windows, git xoá bản ghi worktree kể cả khi xoá file thất bại, nên trước tiên `whoHolds` phải không thấy
+   // VI: gì: không chương trình nào chạy từ thư mục hay nêu nó, và không file hay thư mục nào trong đó lúc này không xoá
+   // VI: được; kiểm tra không làm xong cũng từ chối. Sau đó quy tắc đã merge chạy lại lần nữa, vì file có thể đổi trong lúc
+   // VI: quét, rồi git chạy ngay. Giữa lần kiểm tra cuối và git vẫn có thể lọt một thay đổi; khoảng ngắn đó được chấp nhận
+   // VI: (TDS). Nếu git vẫn lỗi, lỗi nói file nào còn lại và git còn liệt kê worktree không; không đăng ký lại gì. Nhánh
+   // VI: chưa merge được giữ lại và báo ra.
+   async remove(id: string, force: boolean, { merged = false }: { merged?: boolean } = {}) {
       const { repo, path, found } = await this.find(id);
       if (found?.isMainWorktree) {
          throw new Problem(
@@ -388,7 +508,41 @@ export class Workspaces {
             'The main worktree cannot be removed.'
          );
       }
-      if (found) await removeWorktree(repo.path, path, force);
+      const notMerged = () =>
+         new Problem(
+            'Worktree này không còn đã merge và sạch; không xoá.',
+            'This worktree is no longer merged and clean; it was not deleted.'
+         );
+      if (merged && !(await this.isMerged(id))) throw notMerged();
+      if (found) {
+         const held = existsSync(path)
+            ? await whoHolds(path).catch((error: Error) => {
+                 throw new Problem(
+                    `Không kiểm tra hết được ${path} (${error.message}); không xoá.`,
+                    `Could not check all of ${path} (${error.message}); it was not deleted.`
+                 );
+              })
+            : { programs: [], busy: [], holders: [] };
+         const users = [...held.programs, ...held.holders];
+         if (users.length || held.busy.length) {
+            const what = [...users, ...held.busy.slice(0, 3)].join(', ');
+            throw new Problem(
+               `Không xoá ${path}: ${what} đang dùng nó. Hãy đóng chương trình đó rồi xoá lại; worktree vẫn còn nguyên.`,
+               `Did not delete ${path}: ${what} is in use. Close the program using it and delete again; the worktree is intact.`
+            );
+         }
+         if (merged && !(await this.isMerged(id, false))) throw notMerged();
+         try {
+            await removeWorktree(repo.path, path, force && !merged);
+         } catch (error) {
+            const left = existsSync(path);
+            const listed = (await listWorktrees(repo.path).catch(() => [])).some((one) => one.path === path);
+            throw new Problem(
+               `Git không xoá được worktree: ${(error as Error).message}. ${left ? `File vẫn còn trong ${path}. ` : ''}${listed ? 'Git vẫn liệt kê worktree này.' : 'Git không còn liệt kê worktree này; hãy xoá phần còn lại bằng tay.'}`,
+               `Git could not remove the worktree: ${(error as Error).message}. ${left ? `Files remain in ${path}. ` : ''}${listed ? 'Git still lists the worktree.' : 'Git no longer lists the worktree; delete what remains by hand.'}`
+            );
+         }
+      }
       const branchKept = found?.branch
          ? !(await deleteBranchIfMerged(repo.path, found.branch))
          : false;

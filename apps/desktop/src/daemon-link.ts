@@ -287,6 +287,21 @@ export class Daemon {
    }
 }
 
+// Reserves a worktree while git removes it (daemon.ts `worktree.reserve`), with the ticket of the `flowie worktree
+// rm|prune` that asked, if any; `release` must follow. A daemon from before reservations only stops the
+// worktree's sessions, as before, and is never trusted with the merged cleanup (`idleOnly`).
+// VI: Giữ chỗ một worktree để xoá (`worktree.reserve` trong daemon.ts), kèm vé của lệnh `flowie worktree rm|prune` đã yêu cầu,
+// VI: nếu có; sau đó phải `release`. Daemon từ trước khi có giữ chỗ chỉ dừng các phiên của worktree, như trước, và không bao
+// VI: giờ được tin cho việc dọn worktree đã merge (`idleOnly`).
+export async function reserveWorktree(daemon: Daemon, worktreeId: string, idleOnly: boolean, ticket?: string) {
+   try {
+      await daemon.call('worktree.reserve', worktreeId, ticket ?? null, idleOnly);
+   } catch (error) {
+      if (idleOnly || !/Unknown method/.test((error as Error).message)) throw error;
+      await daemon.call('pty.killWorktree', worktreeId, ticket);
+   }
+}
+
 // The terminals and chats as the pane's IPC handlers use them. VI: Terminal và chat như các handler IPC của pane dùng.
 export function terminalsOf(daemon: Daemon) {
    return {
@@ -300,7 +315,10 @@ export function terminalsOf(daemon: Daemon) {
       agents: () => daemon.call<AgentStatus[]>('pty.agents'),
       adopt: (ptyId: string, chatId: string) =>
          daemon.call<{ agent: AgentId; worktreeId: string }>('pty.adopt', ptyId, chatId),
-      killWorktree: (worktreeId: string) => daemon.call('pty.killWorktree', worktreeId),
+      reserve: (worktreeId: string, idleOnly: boolean) => reserveWorktree(daemon, worktreeId, idleOnly),
+      release: (worktreeId: string) => daemon.call('worktree.release', worktreeId).catch(() => {}),
+      // The given worktrees a worker still runs in (daemon.ts `busyIn`). VI: Các worktree đã cho mà worker còn chạy trong đó.
+      busy: (worktreeIds: string[]) => daemon.call<string[]>('worktree.busy', worktreeIds),
       running: (worktreeId?: string) => daemon.running(worktreeId),
    };
 }

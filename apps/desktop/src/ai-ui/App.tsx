@@ -32,6 +32,7 @@ import { useBots } from './bot-store';
 import { Sidebar } from './Sidebar';
 import {
    AGENT_NAMES,
+   checkMerged,
    forgetWorktree,
    newTab,
    refresh,
@@ -118,6 +119,7 @@ export function App() {
          <StatusBar />
          <CreateWorktree />
          <RemoveWorktree />
+         <CleanUpMerged />
          <MobileDialog />
          <NewBotFlow />
          <ChatFeeds />
@@ -404,6 +406,78 @@ function RemoveWorktree() {
                        en: `Delete this and ${check.children.length} child worktree(s)`,
                     })
                   : say({ vi: 'Xoá', en: 'Delete' })}
+            </Button>
+         </div>
+      </Dialog>
+   );
+}
+
+// "Clean up merged worktrees": lists what will go before anything does. Each worktree is checked again as it
+// is removed, so one that changed meanwhile is kept and named; remote branches are never touched.
+// VI: "Dọn các worktree đã merge": liệt kê những gì sẽ bị xoá trước khi xoá. Mỗi worktree được kiểm tra lại khi xoá,
+// VI: nên cái nào vừa thay đổi thì được giữ và nêu tên; nhánh trên remote không bao giờ bị đụng tới.
+function CleanUpMerged() {
+   const say = useSay();
+   const repoId = useApp((state) => state.cleaning);
+   const merged = useApp((state) => state.merged);
+   const listing = useApp((state) => state.listings.find(({ repo }) => repo.id === repoId));
+   const [busy, setBusy] = useState(false);
+   const chosen = (listing?.worktrees ?? []).filter(({ id }) => merged.includes(id));
+   const close = () => useApp.setState({ cleaning: undefined });
+   const clean = async () => {
+      setBusy(true);
+      try {
+         const { failed } = await api.worktrees.pruneMerged(chosen.map(({ id }) => id));
+         const left = new Set(failed.map(({ id }) => id));
+         for (const { id } of chosen) if (!left.has(id)) forgetWorktree(id);
+         await refresh();
+         await checkMerged();
+         close();
+         if (failed.length) {
+            const name = (id: string) => worktreeById(id)?.name ?? id;
+            useApp.setState({
+               problem: {
+                  vi: failed.map(({ id, error }) => `${name(id)}: ${error.vi ?? error.detail}`).join('; '),
+                  en: failed.map(({ id, error }) => `${name(id)}: ${error.en ?? error.detail}`).join('; '),
+               },
+            });
+         }
+      } catch (cause) {
+         showProblem(cause);
+      } finally {
+         setBusy(false);
+      }
+   };
+   return (
+      <Dialog open={!!repoId} onClose={close} width="w-[460px]">
+         <h2 className="m-0 text-lg font-semibold">
+            {say({ vi: 'Dọn các worktree đã merge?', en: 'Clean up merged worktrees?' })}
+         </h2>
+         <p className="m-0 text-muted-foreground">
+            {say({
+               vi: 'Các worktree này đã merge vào nhánh chính, không có gì chưa commit hay chưa push, và chỉ có file build tạo lại được (như node_modules, dist). Thư mục và nhánh local của chúng sẽ bị xoá; nhánh trên remote được giữ.',
+               en: 'These worktrees are merged into the default branch with nothing uncommitted or unpushed, and only rebuildable output (such as node_modules, dist) besides. Their folders and local branches will be deleted; remote branches are kept.',
+            })}
+         </p>
+         <ul data-clean-list className="m-0 flex max-h-64 flex-col gap-1 overflow-auto p-0">
+            {chosen.map((one) => (
+               <li key={one.id} className="list-none">
+                  <span className="text-sm">{one.displayName || one.name}</span>
+                  <span className="ml-2 font-mono text-2xs text-muted-foreground">{one.branch}</span>
+               </li>
+            ))}
+         </ul>
+         <div className="flex justify-end gap-2">
+            <Button onClick={close}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
+            <Button
+               primary
+               disabled={busy || !chosen.length}
+               onClick={() => void clean()}
+               className="bg-destructive text-white hover:bg-destructive/90"
+            >
+               {busy
+                  ? say({ vi: 'Đang dọn…', en: 'Cleaning up…' })
+                  : say({ vi: `Xoá ${chosen.length} worktree`, en: `Delete ${chosen.length} worktree(s)` })}
             </Button>
          </div>
       </Dialog>
