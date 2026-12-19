@@ -48,6 +48,7 @@ import {
    workspaceIsOpen,
    openPlace,
    setPageHearsUpdates,
+   updatePolicy,
 } from './workspace';
 
 // Installed copies always open the real server: an environment variable on someone's machine must
@@ -646,7 +647,7 @@ if (app.requestSingleInstanceLock()) {
       Menu.setApplicationMenu(buildMenu());
       createTray();
       openMainWindow();
-      watchUpdates();
+      watchUpdates(updatePolicy);
       app.on('second-instance', (_event, args) => openLink(linkIn(args)));
       app.on('activate', showMainWindow);
    });

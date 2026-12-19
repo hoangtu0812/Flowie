@@ -73,6 +73,8 @@ async function project() {
    git(at, 'clone', '-q', origin, repo);
    git(repo, 'config', 'user.name', 'T');
    git(repo, 'config', 'user.email', 't@e.com');
+   // The workspaces folder exists, as one chosen in Settings would. VI: Thư mục workspaces có sẵn, như thư mục chọn trong Settings.
+   mkdirSync(join(at, 'worktrees'), { recursive: true });
    const store = new Store(join(at, 'state.json'));
    store.update((state) => {
       state.settings.workspaceDir = join(at, 'worktrees');

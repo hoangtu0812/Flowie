@@ -169,6 +169,8 @@ export type WorkspaceSession = {
    ptyIdByTabId: Record<string, string>;
 };
 
+import type { UpdatePolicy } from '../update-policy';
+
 export type Settings = {
    workspaceDir: string;
    nestWorkspaces: boolean;
@@ -192,6 +194,12 @@ export type Settings = {
    // Which notifications the computer shows, and the quiet hours ("HH:MM", empty for none).
    // VI: Máy tính hiện những thông báo nào, và giờ yên lặng ("HH:MM", rỗng nếu không có).
    notifications?: NoticeSettings;
+   // How Flowie updates itself in the background (src/update-policy.ts); missing in files from before it existed.
+   // VI: Cách Flowie tự cập nhật trong nền (src/update-policy.ts); không có trong file từ trước khi có cài đặt này.
+   updates?: UpdatePolicy;
+   // Each project's worktree folder once chosen with Folder per project, by repo id (workspaces.ts); not set from the UI.
+   // VI: Thư mục worktree của mỗi dự án khi đã chọn với Thư mục theo dự án, theo id repo (workspaces.ts); UI không đặt nó.
+   projectFolders?: Record<string, string>;
    // Whether the theme's effects (snow, rain, frosted composer) are drawn; missing counts as on (DTD-1795).
    // VI: Có vẽ hiệu ứng của theme (tuyết, mưa, khung nhập kính mờ) không; thiếu tính là bật (DTD-1795).
    effects?: boolean;
@@ -426,7 +434,8 @@ export type MobileStatus = {
 // install (src/updates.ts).
 // VI: Những gì cửa sổ app hiện về bản cập nhật Flowie: đang tải và đã được bao nhiêu, hoặc phiên bản đã sẵn sàng
 // VI: cài (src/updates.ts).
-export type UpdateStatus = { version?: string; percent?: number; ready?: boolean };
+// `available`: found in Check mode, not downloaded yet. VI: `available`: tìm thấy ở chế độ Check, chưa tải.
+export type UpdateStatus = { version?: string; percent?: number; ready?: boolean; available?: boolean };
 // An answer about updates for the person, in both languages; `restart` asks Restart or Later.
 // VI: Câu trả lời về cập nhật cho người dùng, bằng hai ngôn ngữ; `restart` hỏi Khởi động lại hay Để sau.
 export type UpdateNotice = {

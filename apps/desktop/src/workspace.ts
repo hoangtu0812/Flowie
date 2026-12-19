@@ -15,7 +15,8 @@ import { Problem } from './ai/git';
 import { botsOf, chatsOf, Daemon, mobileOf, reserveWorktree, terminalsOf } from './daemon-link';
 import { liveContents } from './live';
 import type { UpdateNotice } from './ai/types';
-import { checkNow, isRestarting, relaunch, restart, showUpdatesIn, updateStatus } from './updates';
+import { checkNow, downloadAvailable, isRestarting, relaunch, restart, showUpdatesIn, updateStatus } from './updates';
+import { UPDATE_DEFAULTS, type UpdatePolicy } from './update-policy';
 
 let window: BaseWindow;
 let page: WebContentsView;
@@ -114,8 +115,16 @@ function tellInWindow(notice: UpdateNotice) {
    return true;
 }
 
+const settingsStore = () => (store ??= new Store(join(app.getPath('userData'), 'ai-workspace.json')));
+
+// The update settings for the background check (updates.ts), read from ai-workspace.json without starting the rest of
+// AI Workspace; a change in Settings applies from the next check.
+// VI: Cài đặt cập nhật cho lần kiểm tra nền (updates.ts), đọc từ ai-workspace.json mà không khởi động phần còn lại của AI
+// VI: Workspace; thay đổi trong Settings áp dụng từ lần kiểm tra kế tiếp.
+export const updatePolicy = (): UpdatePolicy => settingsStore().get().settings.updates ?? UPDATE_DEFAULTS;
+
 function model() {
-   store ??= new Store(join(app.getPath('userData'), 'ai-workspace.json'));
+   store = settingsStore();
    workspaces ??= new Workspaces(store);
    // Terminals and chats run in the session daemon; its events go on to the pane.
    // VI: Terminal và chat chạy trong daemon phiên; sự kiện của nó được chuyển tới pane.
@@ -539,6 +548,9 @@ function createPane() {
       if (app.isPackaged) void checkNow();
    });
    contents.ipc.on('app:relaunch', relaunch);
+   // Settings › General and the status bar download a version that Check mode only offered.
+   // VI: Settings › General và thanh trạng thái tải bản mà chế độ Check chỉ báo có.
+   contents.ipc.on('app:update-download', downloadAvailable);
    contents.on('did-finish-load', () => {
       if (theme) contents.send('app:theme', theme);
       contents.send('app:update', updateStatus());

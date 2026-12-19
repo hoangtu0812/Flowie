@@ -2,6 +2,7 @@ import { app, autoUpdater as system, BaseWindow, dialog, Notification } from 'el
 import type { MenuItemConstructorOptions } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import type { UpdateNotice, UpdateStatus } from './ai/types';
+import { backgroundStep, UPDATE_DEFAULTS, type UpdatePolicy } from './update-policy';
 
 const EVERY = 4 * 60 * 60 * 1000;
 const mac = process.platform === 'darwin';
@@ -13,6 +14,17 @@ let incoming: string | undefined;
 // How much of the new version is downloaded, 0 to 100, while it downloads.
 // VI: Phần trăm bản mới đã tải, từ 0 tới 100, trong lúc đang tải.
 let downloading: number | undefined;
+// A version the background check found in Check mode, with its release date: shown with a Download action, not
+// downloaded yet. Every background check replaces or clears it, so an offer never outlives the check that made it.
+// VI: Bản mà lần kiểm tra nền tìm thấy ở chế độ Check, kèm ngày phát hành: hiện với nút Tải, chưa được tải. Mỗi lần
+// VI: kiểm tra nền thay hoặc xoá nó, nên một lời mời không bao giờ sống lâu hơn lần kiểm tra đã tạo ra nó.
+let offered: { version: string; releaseDate?: string } | undefined;
+// A check is talking to the update server; Download waits for it rather than racing it.
+// VI: Đang có một lần kiểm tra hỏi server cập nhật; nút Tải chờ nó xong thay vì chạy song song.
+let checking = false;
+// The update settings, read for every background check (workspace.ts reads them from ai-workspace.json).
+// VI: Cài đặt cập nhật, đọc cho mỗi lần kiểm tra nền (workspace.ts đọc chúng từ ai-workspace.json).
+let policyOf: () => UpdatePolicy = () => UPDATE_DEFAULTS;
 let notice: Notification;
 let restarting = false;
 let relaunching = false;
@@ -31,7 +43,89 @@ let shown = {
 export const showUpdatesIn = (window: typeof shown) => void (shown = window);
 
 export const updateStatus = (): UpdateStatus =>
-   waiting ? { version: waiting, ready: true } : { version: incoming, percent: downloading };
+   waiting
+      ? { version: waiting, ready: true }
+      : offered && downloading === undefined
+        ? { version: offered.version, available: true }
+        : { version: incoming, percent: downloading };
+
+const setOffer = (next: typeof offered) => {
+   offered = next;
+   shown.status(updateStatus());
+};
+
+// Asks the update server, one check at a time. VI: Hỏi server cập nhật, mỗi lần một lượt kiểm tra.
+async function look() {
+   checking = true;
+   try {
+      return await autoUpdater.checkForUpdates();
+   } finally {
+      checking = false;
+   }
+}
+
+// The background check, every 4 hours: nothing when updates are Off; a version newer than the delay allows waits for a
+// later check; Check offers it, Install downloads it. Whatever it finds replaces the offer, and finding nothing, or
+// only a version that must still wait, takes the offer away. A server that cannot be reached is tried again next time.
+// VI: Lần kiểm tra nền, mỗi 4 giờ: không làm gì khi tắt cập nhật; bản mới hơn mức chờ cho phép thì đợi lần kiểm tra sau;
+// VI: Check báo có bản mới, Install tải về. Thứ nó tìm thấy thay lời mời cũ, còn không tìm thấy gì hay chỉ thấy bản còn
+// VI: phải chờ thì gỡ lời mời. Server không tới được thì lần sau thử lại.
+export async function backgroundCheck() {
+   const policy = policyOf();
+   if (policy.behavior === 'off') return offered && setOffer(undefined);
+   if (waiting || downloading !== undefined || checking) return;
+   try {
+      const found = await look();
+      const info = found?.isUpdateAvailable ? found.updateInfo : undefined;
+      const step = info ? backgroundStep(policy, info.releaseDate, Date.now()) : 'wait';
+      if (!info || step === 'wait') return setOffer(undefined);
+      if (step === 'offer') return setOffer({ version: info.version, releaseDate: info.releaseDate });
+      setOffer(undefined);
+      await autoUpdater.downloadUpdate();
+   } catch {
+      // Tried again next time. VI: Lần sau thử lại.
+   }
+}
+
+// Download, as the person asked, of the version Check mode offered. The update server is asked again first, because
+// the updater downloads whatever its last check found: only when it still finds the very version on screen, and the
+// current settings still allow it (not Off, past the delay), does it download. A newer version replaces the offer for
+// the person to see before anything downloads; one that must still wait, or none, takes the offer away.
+// VI: Tải, theo yêu cầu người dùng, bản mà chế độ Check đã báo. Server cập nhật được hỏi lại trước, vì bộ cập nhật tải thứ
+// VI: mà lần kiểm tra cuối tìm thấy: chỉ khi vẫn thấy đúng bản đang hiện trên màn hình, và cài đặt hiện tại vẫn cho phép
+// VI: (không Tắt, đã qua thời gian chờ), mới tải. Bản mới hơn thay lời mời để người dùng thấy trước khi tải gì; bản còn phải
+// VI: chờ, hoặc không có bản nào, thì gỡ lời mời.
+export async function downloadAvailable() {
+   if (!offered || checking || downloading !== undefined || waiting) return;
+   const shownVersion = offered.version;
+   const policy = policyOf();
+   let found: Awaited<ReturnType<typeof look>>;
+   try {
+      found = await look();
+   } catch (error) {
+      return failed(error as Error);
+   }
+   const info = found?.isUpdateAvailable ? found.updateInfo : undefined;
+   const allowed = info && policy.behavior !== 'off' && backgroundStep(policy, info.releaseDate, Date.now()) !== 'wait';
+   if (!info || !allowed) return setOffer(undefined);
+   if (info.version !== shownVersion) return setOffer({ version: info.version, releaseDate: info.releaseDate });
+   offered = undefined;
+   downloading = 0;
+   shown.status(updateStatus());
+   autoUpdater.downloadUpdate().catch((error: Error) => {
+      downloading = undefined;
+      shown.status(updateStatus());
+      failed(error);
+   });
+}
+
+function failed(error: Error) {
+   const reason = error.message.split('\n')[0];
+   void tell({
+      title: { vi: 'Chưa cập nhật được.', en: 'The update did not work.' },
+      detail: { vi: reason, en: reason },
+   });
+}
 
 // The person chose to keep a page with unsaved changes, so a later quit is only a quit.
 // VI: Người dùng chọn giữ trang còn thay đổi chưa lưu, nên lần thoát sau chỉ là thoát.
@@ -159,7 +253,8 @@ export async function checkNow() {
             en: 'Progress shows in the AI Workspace status bar and on the Flowie taskbar button; when it is done the app asks to restart.',
          },
       });
-      await found.downloadPromise;
+      offered = undefined;
+      await autoUpdater.downloadUpdate();
       // macOS offers the version only after its own check, through the notification.
       // VI: macOS chỉ đưa ra bản mới sau lần kiểm tra của chính nó, qua thông báo.
       if (waiting) await askRestart(waiting);
@@ -172,7 +267,11 @@ export async function checkNow() {
    }
 }
 
-export function watchUpdates() {
+export function watchUpdates(policy: () => UpdatePolicy) {
+   policyOf = policy;
+   // Nothing downloads by itself: the background check and Check for Updates decide (update-policy.ts).
+   // VI: Không gì tự tải: lần kiểm tra nền và Check for Updates quyết định (update-policy.ts).
+   autoUpdater.autoDownload = false;
    // The relauncher waits for this process to end, so the new copy does not meet the single-instance lock.
    // VI: Tiến trình relaunch chờ tiến trình này kết thúc, nên bản mới không vướng khoá một-phiên-bản.
    app.on('quit', () => {
@@ -220,13 +319,6 @@ export function watchUpdates() {
       });
    }
 
-   // A server that cannot be reached is tried again next time.
-   // VI: Server không tới được thì lần sau thử lại.
-   const check = () =>
-      autoUpdater
-         .checkForUpdates()
-         .then((result) => result?.downloadPromise)
-         .catch(() => {});
-   void check();
-   setInterval(check, EVERY);
+   void backgroundCheck();
+   setInterval(backgroundCheck, EVERY);
 }

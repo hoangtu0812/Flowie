@@ -4,7 +4,7 @@
 // VI: ẩn, tạo và xoá worktree.
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { lstat, readFile, realpath, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
    addWorktree,
@@ -29,7 +29,8 @@ import {
 } from './git';
 import { whoHolds } from './holders';
 import { branchFor, sanitizeBranchName, sanitizeWorktreeName, suggestName } from './naming';
-import type { Store } from './store';
+import { defaultSettings, type Store } from './store';
+import { isTaken, worktreeParent } from './settings-check';
 import type {
    CreateWorktreeRequest,
    RemoveCheck,
@@ -215,6 +216,20 @@ export class Workspaces {
       });
    }
 
+   // How many worktrees from other tools the person chose to keep hidden, over every project (Settings › General).
+   // VI: Số worktree từ công cụ khác mà người dùng chọn giữ ẩn, trên mọi dự án (Settings › General).
+   hiddenCount() {
+      return this.store.get().repos.reduce((sum, repo) => sum + (repo.hiddenWorktreePaths?.length ?? 0), 0);
+   }
+
+   // Shows them all again: they go back behind each project's "discovered" row, as when first found.
+   // VI: Hiện lại tất cả: chúng quay về sau dòng "discovered" của từng dự án, như lúc mới tìm thấy.
+   showHidden() {
+      this.store.update((state) => {
+         for (const repo of state.repos) delete repo.hiddenWorktreePaths;
+      });
+   }
+
    // A worker still works in a worktree the person chose to keep hidden: that one path is listed again.
    // The other hidden worktrees stay hidden.
    // VI: Một worker vẫn đang làm trong worktree mà người dùng chọn giữ ẩn: chỉ đường dẫn đó được liệt kê
@@ -331,12 +346,34 @@ export class Workspaces {
             branch = `${branch.replace(/-\d+$/, '')}-${tier}`;
          }
       }
-      const root = settings.nestWorkspaces
-         ? join(settings.workspaceDir, sanitizeWorktreeName(repo.displayName) || 'repo')
-         : settings.workspaceDir;
+      // Checked before git runs: a link, a folder gone since it was chosen, or a place inside any checkout makes nothing
+      // anywhere. Every worktree git lists for the repository counts, locked and prunable ones too, and the main checkout.
+      // VI: Kiểm tra trước khi git chạy: link, thư mục đã mất sau khi được chọn, hay chỗ nằm trong một checkout bất kỳ đều
+      // VI: không tạo ra gì ở đâu cả. Mọi worktree git liệt kê cho repo đều tính, kể cả worktree bị khoá hay chờ dọn, và
+      // VI: checkout chính.
+      const taken = (await listWorktrees(repo.path)).map(({ path }) => path);
+      const root = await worktreeParent({
+         root: settings.workspaceDir,
+         project: settings.nestWorkspaces ? sanitizeWorktreeName(repo.displayName) || 'repo' : undefined,
+         defaultRoot: defaultSettings().workspaceDir,
+         remembered: settings.projectFolders?.[repo.id],
+         taken,
+      });
+      // The project's folder is remembered once chosen, so later worktrees go in the same one.
+      // VI: Thư mục của dự án được ghi nhớ khi đã chọn, để các worktree sau vào cùng thư mục đó.
+      if (settings.nestWorkspaces && settings.projectFolders?.[repo.id] !== root) {
+         this.store.update((state) => {
+            state.settings.projectFolders = { ...state.settings.projectFolders, [repo.id]: root };
+         });
+      }
       let path = join(root, name);
       for (let tier = 2; existsSync(path); tier += 1) path = join(root, `${name}-${tier}`);
-      await mkdir(dirname(path), { recursive: true });
+      if (isTaken(path, taken)) {
+         throw new Problem(
+            'Worktree mới sẽ nằm trong một checkout có sẵn; Flowie không tạo nó ở đó.',
+            'The new worktree would be inside an existing checkout; Flowie does not make it there.'
+         );
+      }
       const base = request.baseRef?.trim() || (await this.baseRefs(repo.id)).default;
       await addWorktree(repo.path, path, branch, { existing, base });
 

@@ -272,6 +272,16 @@ function StatusBar() {
                <RefreshCw className="size-3" />
                {say({ vi: 'Khởi động lại để cập nhật', en: 'Restart to update' })}
             </button>
+         ) : update.available ? (
+            // Check mode found a version and waits to be asked. VI: Chế độ Check tìm thấy bản mới và chờ được yêu cầu.
+            <button
+               type="button"
+               onClick={api.app.downloadUpdate}
+               className="flex h-[18px] items-center gap-1.5 rounded-full bg-primary px-2 text-primary-foreground hover:bg-primary/90"
+            >
+               <RefreshCw className="size-3" />
+               {say({ vi: `Tải Flowie ${update.version}`, en: `Download Flowie ${update.version}` })}
+            </button>
          ) : (
             update.percent !== undefined && (
                <span className="flex items-center gap-1.5" data-update-percent={update.percent}>
