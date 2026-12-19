@@ -115,8 +115,11 @@ export const api = {
       // The bot this window shows, or none; its Files tab may read only that bot's home.
       // VI: Bot cửa sổ này đang hiện, hoặc không; tab Files chỉ được đọc nhà của bot đó.
       viewing: (botId?: string) => call<void>('bots:viewing', botId),
-      answerQuestions: (botId: string, number: number, answers: ({ answer: string } | { skip: true })[]) =>
-         call<void>('bots:call', 'bots.answerQuestions', botId, number, answers),
+      // Answers carry the version (askedAt) of the questions shown, so a late or repeated send is refused.
+      // VI: Câu trả lời mang phiên bản (askedAt) của bộ câu đã hiện, để lần gửi trễ hay lặp bị từ chối.
+      answerQuestions: (botId: string, number: number, answers: ({ answer: string } | { skip: true })[], version: number) =>
+         call<void>('bots:call', 'bots.answerQuestions', botId, number, answers, version),
+      comment: (botId: string, number: number, text: string) => call<void>('bots:call', 'bots.comment', botId, number, text),
       setItemStatus: (botId: string, number: number, status: string) =>
          call<void>('bots:call', 'bots.setItemStatus', botId, number, status),
       create: (options: NewBotOptions) => call<Bot>('bots:call', 'bots.create', options),
@@ -130,8 +133,8 @@ export const api = {
       remove: (botId: string) => call<void>('bots:call', 'bots.remove', botId),
       newChat: (botId: string, title?: string) => call<BotChat>('bots:call', 'bots.newChat', botId, title),
       closeChat: (botId: string, chatId: string) => call<void>('bots:call', 'bots.closeChat', botId, chatId),
-      answer: (botId: string, number: number, text: string) =>
-         call<void>('bots:call', 'bots.answer', botId, number, text),
+      answer: (botId: string, number: number, text: string, question?: number, version?: number) =>
+         call<void>('bots:call', 'bots.answer', botId, number, text, question, version),
       startSuggestion: (id: string) =>
          call<{ chatId: string }>('bots:call', 'bots.startSuggestion', id),
       dismissSuggestion: (id: string) => call<void>('bots:call', 'bots.dismissSuggestion', id),

@@ -375,6 +375,7 @@ export const BOT_METHODS = new Set([
    'bots.answer',
    'bots.setItemStatus',
    'bots.answerQuestions',
+   'bots.comment',
    'bots.startSuggestion',
    'bots.dismissSuggestion',
    'bots.lookNow',

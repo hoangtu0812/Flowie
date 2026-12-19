@@ -505,14 +505,33 @@ function NeedsYou({
 // VI: nháp của cột. Dùng dưới dòng của item và trên thẻ trong chi tiết của nó.
 function Answer({ bot, item, text, onText }: { bot: BotView; item: Item; text: string; onText: (text: string) => void }) {
    const say = useSay();
-   const answer = (words: string) => void api.bots.answer(bot.id, item.number, words).then(refreshBots, showProblem);
+   // Bound to the question shown, once: nothing more is sent while an answer is on its way.
+   // VI: Buộc vào câu đang hiện, một lần: không gửi thêm gì khi một câu trả lời đang đi.
+   const [busy, setBusy] = useState(false);
+   const inFlight = useRef(false);
+   const shown = questionsOf(item).findIndex(({ answer, skipped }) => answer === undefined && !skipped);
+   const answer = (words: string, done?: () => void) => {
+      if (inFlight.current) return;
+      inFlight.current = true;
+      setBusy(true);
+      void api.bots
+         .answer(bot.id, item.number, words, Math.max(0, shown), item.askedAt ?? 0)
+         .then(() => {
+            done?.();
+            refreshBots();
+         }, showProblem)
+         .finally(() => {
+            inFlight.current = false;
+            setBusy(false);
+         });
+   };
    return (
       <>
          {item.ask && <div>{item.ask}</div>}
          {!!item.options?.length && (
             <div className="flex flex-wrap gap-1">
                {item.options.map((option, index) => (
-                  <Button key={option} className="h-7" primary={item.recommended === index + 1} onClick={() => answer(option.split('|')[0].trim())}>
+                  <Button key={option} className="h-7" primary={item.recommended === index + 1} disabled={busy} onClick={() => answer(option.split('|')[0].trim())}>
                      {option.split('|')[0].trim()}
                   </Button>
                ))}
@@ -522,11 +541,7 @@ function Answer({ bot, item, text, onText }: { bot: BotView; item: Item; text: s
             className="flex gap-1"
             onSubmit={(event) => {
                event.preventDefault();
-               if (!text.trim()) return;
-               void api.bots.answer(bot.id, item.number, text).then(() => {
-                  onText('');
-                  refreshBots();
-               }, showProblem);
+               if (text.trim()) answer(text, () => onText(''));
             }}
          >
             <input
@@ -535,7 +550,7 @@ function Answer({ bot, item, text, onText }: { bot: BotView; item: Item; text: s
                placeholder={say({ vi: 'Trả lời…', en: 'Answer…' })}
                className="h-7 min-w-0 flex-1 rounded-md border border-border bg-transparent px-2 text-[13px]"
             />
-            <Button className="h-7" type="submit">
+            <Button className="h-7" type="submit" disabled={busy}>
                {say({ vi: 'Gửi', en: 'Send' })}
             </Button>
          </form>
@@ -667,7 +682,13 @@ function ItemDetail({
    // VI: Các câu hỏi đang mở và chủ đã chọn gì cho từng câu, giữ ở đây để thẻ và ô trả lời dùng chung; bắt đầu lại khi
    // VI: bot hỏi điều mới.
    const questions = item.status === 'needs_you' ? questionsOf(item) : [];
-   const asked = questions.map(({ text }) => text).join('\n');
+   // Everything about the questions the owner could see change: a new question, new options, or an answer given on
+   // the phone; any of them starts the picks again from what is saved.
+   // VI: Mọi điều chủ có thể thấy đổi ở câu hỏi: câu mới, lựa chọn mới, hay câu trả lời từ điện thoại; điều nào cũng làm
+   // VI: phần đã chọn bắt đầu lại từ những gì đã lưu.
+   const asked = JSON.stringify([item.askedAt, questions]);
+   const version = item.askedAt ?? 0;
+   const [sending, setSending] = useState(false);
    const picked = (): Record<number, Pick> =>
       Object.fromEntries(questions.flatMap((one, index) => (one.answer !== undefined || one.skipped ? [[index, { answer: one.answer, skipped: one.skipped }]] : [])));
    // The next question with nothing picked, after the one just picked; -1 once every question has an answer or a skip,
@@ -692,37 +713,58 @@ function ItemDetail({
       setPicks(next);
       setCurrent(firstOpen(next, index));
    };
+   // One request at a time: a second click or Enter while one is on its way does nothing, and the daemon refuses a
+   // send for questions already answered.
+   // VI: Mỗi lần một yêu cầu: bấm hay Enter lần hai khi yêu cầu đang đi không làm gì, và daemon từ chối lần gửi cho bộ
+   // VI: câu đã được trả lời.
+   const inFlight = useRef(false);
+   const once = (request: () => Promise<void>, done?: () => void) => {
+      if (inFlight.current) return;
+      inFlight.current = true;
+      setSending(true);
+      void request()
+         .then(() => {
+            done?.();
+            refreshBots();
+         }, showProblem)
+         .finally(() => {
+            inFlight.current = false;
+            setSending(false);
+         });
+   };
+   // Send goes only when every question has its own outcome: an option, Other words or Skip.
+   // VI: Send chỉ gửi khi mọi câu đã có kết quả riêng: một lựa chọn, chữ Other hay Skip.
+   const decided = questions.every((_, index) => picks[index]);
    const send = () => {
-      const request =
-         questions.length === 1
-            ? api.bots.answer(bot.id, item.number, picks[0]?.answer ?? '')
-            : api.bots.answerQuestions(
-                 bot.id,
-                 item.number,
-                 questions.map((_, index) => (picks[index]?.answer ? { answer: picks[index].answer! } : { skip: true as const }))
-              );
-      void request.then(() => {
-         setPicks({});
-         refreshBots();
-      }, showProblem);
+      if (!decided) return;
+      once(
+         () =>
+            questions.length === 1
+               ? api.bots.answer(bot.id, item.number, picks[0].answer ?? '', 0, version)
+               : api.bots.answerQuestions(
+                    bot.id,
+                    item.number,
+                    questions.map((_, index) => (picks[index].skipped ? { skip: true as const } : { answer: picks[index].answer! })),
+                    version
+                 ),
+         () => setPicks({})
+      );
    };
    // A number picks that option of the question replied to, other words answer it; one question is sent at once.
-   // Without a question the words are a reply on the item.
+   // Without a question (× pressed, or none open) the words are a comment on the item and answer nothing.
    // VI: Một con số chọn lựa chọn đó của câu đang trả lời, chữ khác là câu trả lời; một câu hỏi thì gửi ngay. Không có
-   // VI: câu hỏi thì chữ là một câu trả lời trên item.
+   // VI: câu hỏi (đã bấm ×, hay không còn câu mở) thì chữ là ghi chú trên item và không trả lời câu nào.
    const reply = (words: string) => {
       const question = replying ? questions[current] : undefined;
-      const options = (question?.options ?? []).map(labelOf);
+      if (!question) return once(() => api.bots.comment(bot.id, item.number, words), () => onText(''));
+      const options = (question.options ?? []).map(labelOf);
       const number = Number(words);
-      const answer = question && Number.isInteger(number) && number >= 1 && number <= options.length ? options[number - 1] : words;
-      if (question && questions.length > 1) {
+      const answer = Number.isInteger(number) && number >= 1 && number <= options.length ? options[number - 1] : words;
+      if (questions.length > 1) {
          onText('');
          return pick(current, { answer });
       }
-      void api.bots.answer(bot.id, item.number, answer).then(() => {
-         onText('');
-         refreshBots();
-      }, showProblem);
+      once(() => api.bots.answer(bot.id, item.number, answer, 0, version), () => onText(''));
    };
    const back = useRef<HTMLButtonElement>(null);
    // Focus starts on "← Home", so the keyboard is in the detail and Escape reaches it.
@@ -833,6 +875,7 @@ function ItemDetail({
                   current={current}
                   onPick={pick}
                   onCurrent={setCurrent}
+                  canSend={decided && !sending}
                   onSend={send}
                />
             )}
@@ -844,6 +887,7 @@ function ItemDetail({
                onText={onText}
                onCurrent={setCurrent}
                onStop={() => setReplying(false)}
+               busy={sending}
                onSubmit={reply}
             />
          </div>
@@ -873,6 +917,7 @@ function QuestionCard({
    current,
    onPick,
    onCurrent,
+   canSend,
    onSend,
 }: {
    bot: BotView;
@@ -882,6 +927,7 @@ function QuestionCard({
    current: number;
    onPick: (index: number, pick: Pick) => void;
    onCurrent: (index: number) => void;
+   canSend: boolean;
    onSend: () => void;
 }) {
    const say = useSay();
@@ -988,7 +1034,7 @@ function QuestionCard({
             <span className="flex-1 text-xs text-muted-foreground tabular-nums" data-answered>
                {answered} of {questions.length} answered
             </span>
-            <Button primary className="h-7" disabled={!questions.some((_, index) => picks[index]?.answer)} onClick={onSend}>
+            <Button primary className="h-7" disabled={!canSend} onClick={onSend}>
                Send
             </Button>
          </div>
@@ -1010,6 +1056,7 @@ function ReplyBox({
    onText,
    onCurrent,
    onStop,
+   busy,
    onSubmit,
 }: {
    question?: ItemQuestion;
@@ -1019,6 +1066,7 @@ function ReplyBox({
    onText: (text: string) => void;
    onCurrent: (index: number) => void;
    onStop: () => void;
+   busy: boolean;
    onSubmit: (words: string) => void;
 }) {
    const say = useSay();
@@ -1028,7 +1076,7 @@ function ReplyBox({
          data-item-reply
          onSubmit={(event) => {
             event.preventDefault();
-            if (text.trim()) onSubmit(text.trim());
+            if (text.trim() && !busy) onSubmit(text.trim());
          }}
       >
          <div className="flex flex-col gap-1.5 rounded-xl border border-border p-2 shadow-xs">
@@ -1065,7 +1113,7 @@ function ReplyBox({
                <button
                   type="submit"
                   aria-label={say({ vi: 'Gửi trả lời', en: 'Send reply' })}
-                  disabled={!text.trim()}
+                  disabled={!text.trim() || busy}
                   className={cn('inline-flex size-7 items-center justify-center rounded-full bg-foreground/10 hover:bg-foreground/15 disabled:opacity-50', ring)}
                >
                   <ArrowUp className="size-4" />

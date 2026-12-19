@@ -340,7 +340,7 @@ test('each item in the Home column opens its detail, and a waiting item says wha
    await pane.keyboard.press('Escape');
 });
 
-test('an item with several questions takes an option, Other and Skip, and sends them in one message', async () => {
+test('an item with several questions takes one explicit outcome each (option, Other, Skip) and sends them in one message', async () => {
    await send('ask three questions');
    await shownChat().getByText('Asked #3.').waitFor();
    assert.match(await readFile(join(home, 'fake.log'), 'utf8'), /questions-bad .*question 1 must be a string or an object/);
@@ -360,21 +360,43 @@ test('an item with several questions takes an option, Other and Skip, and sends 
    await detail.getByRole('button', { name: 'Next question' }).click();
    await detail.locator('[data-replying-to]').getByText('Replying to: Which project first?').waitFor();
    await detail.getByRole('button', { name: 'Previous question' }).click();
-   // An option, then the owner's own words through Other, then Skip. VI: Một lựa chọn, rồi lời riêng qua Other, rồi Skip.
+   // An option, the owner's own words through Other, and "1" in the reply box; Send waits until all three are decided.
+   // VI: Một lựa chọn, lời riêng qua Other, và "1" trong ô trả lời; Send chờ tới khi cả ba câu đã quyết định.
+   const sendButton = card.getByRole('button', { name: 'Send' });
    await card.locator('[data-question-open="1"] [data-option="1"]').click();
    await card.locator('[data-question-line="1"]').getByText('Yes, close them').waitFor();
    await card.getByText('1 of 3 answered').waitFor();
+   assert.equal(await sendButton.isDisabled(), true);
    await card.locator('[data-question-open="2"] [data-option="other"]').click();
    await card.getByLabel('Other').fill('Both, AI Platform first');
    await card.getByLabel('Other').press('Enter');
-   await card.locator('[data-question-open="3"]').getByRole('button', { name: 'Skip' }).click();
+   assert.equal(await sendButton.isDisabled(), true);
+   await detail.locator('[data-replying-to]').getByText('Replying to: Tell the team?').waitFor();
+   await detail.getByPlaceholder('Reply or pick an option').fill('1');
+   await detail.getByRole('button', { name: 'Send reply' }).click();
+   await card.locator('[data-question-line="3"]').getByText('Yes').waitFor();
    await card.getByText('3 of 3 answered').waitFor();
-   await card.locator('[data-question-line="3"]').getByText('Skipped').waitFor();
-   await card.getByRole('button', { name: 'Send' }).click();
+   // Reopened and skipped, question 1 keeps only the skip. VI: Mở lại và bỏ qua, câu 1 chỉ giữ lượt bỏ qua.
+   await card.locator('[data-question-line="1"]').click();
+   await card.locator('[data-question-open="1"]').getByRole('button', { name: 'Skip' }).click();
+   await card.locator('[data-question-line="1"]').getByText('Skipped').waitFor();
+   // × turns the reply box into a comment on the item: it answers nothing and the picks stay.
+   // VI: × biến ô trả lời thành ghi chú trên item: không trả lời câu nào và các lựa chọn vẫn còn.
+   await card.locator('[data-question-line="2"]').click();
+   await detail.getByRole('button', { name: 'Stop replying to this question' }).click();
+   await detail.getByPlaceholder('Reply or pick an option').fill('Looking at it now');
+   await detail.getByPlaceholder('Reply or pick an option').press('Enter');
+   await detail.locator('[data-item-entry="owner"]').getByText('Looking at it now').waitFor();
+   await card.getByText('3 of 3 answered').waitFor();
+   assert.equal(await detail.locator('[data-item-status="needs_you"]').count(), 1);
+   // Sent once, even when clicked twice. VI: Gửi một lần, kể cả khi bấm hai lần.
+   await sendButton.dblclick();
    await detail.locator('[data-item-status="working"]').waitFor();
    await until('the bot heard every answer', async () => /answered #3 /.test(await readFile(join(home, 'fake.log'), 'utf8')));
-   const heard = JSON.parse(/answered #3 (.*)/.exec(await readFile(join(home, 'fake.log'), 'utf8'))[1]);
-   assert.equal(heard, '1. Close the stale tasks?\n   Yes, close them\n2. Which project first?\n   Both, AI Platform first\n3. Tell the team?\n   (skipped)');
+   const log = await readFile(join(home, 'fake.log'), 'utf8');
+   assert.equal(log.match(/answered #3 /g).length, 1);
+   const heard = JSON.parse(JSON.parse(/answered #3 (.*)/.exec(log)[1]));
+   assert.deepEqual(heard, { 1: { skipped: true }, 2: { answer: 'Both, AI Platform first' }, 3: { answer: 'Yes' } });
    await detail.locator('[data-item-back]').click();
 });
 

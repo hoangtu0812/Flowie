@@ -362,7 +362,7 @@ async function turn(prompt) {
       writeFileSync(file, JSON.stringify([
          { question: 'Close the stale tasks?', options: ['Yes, close them', 'No, keep them'], recommended: 1 },
          { question: 'Which project first?', options: ['AI Platform', 'Flowie'] },
-         'Tell the team?',
+         { question: 'Tell the team?', options: ['Yes', 'No'] },
       ]));
       try {
          flowie('bot', 'item', 'set', String(number), '--questions', '[1]');
@@ -377,8 +377,8 @@ async function turn(prompt) {
       const { number } = JSON.parse(flowie('bot', 'item', 'list', '--json')).find(({ title }) => title === 'Ship the release');
       flowie('bot', 'item', 'set', String(number), '--status', 'needs-you', '--ask', 'Ship it now?', '--option', 'Ship', '--option', 'Wait', '--recommended', '1');
       await say(`Asked #${number}.`);
-   } else if (/your owner answered item #(\d+)/.test(prompt)) {
-      const number = /your owner answered item #(\d+)/.exec(prompt)[1];
+   } else if (/your owner answered (?:the \d+ questions you asked on )?item #(\d+)/.test(prompt)) {
+      const number = /your owner answered (?:the \d+ questions you asked on )?item #(\d+)/.exec(prompt)[1];
       const answer = /<<<\n([\s\S]*?)\n>>>/.exec(prompt)?.[1] ?? '';
       log(`answered #${number} ${JSON.stringify(answer)}`);
       await say(`Thanks, got "${answer}".`);
