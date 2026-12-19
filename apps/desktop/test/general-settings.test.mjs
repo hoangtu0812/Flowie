@@ -244,6 +244,36 @@ test('a link put where the project folder goes stops the next worktree before gi
    await rm(join(home, 'elsewhere', 'acme-web'), { recursive: false, force: true });
 });
 
+test('a flat worktree named like the project is not used as its folder: the next worktree goes beside it, never inside', async () => {
+   const create = async (name) => {
+      await pane.keyboard.press('Control+n');
+      await pane.getByRole('dialog').waitFor();
+      await pane.locator('[role=dialog] select').nth(1).selectOption('');
+      await pane.locator('[role=dialog] input').first().fill(name);
+      await pane.keyboard.press('Control+Enter');
+      await pane.getByRole('dialog').waitFor({ state: 'detached' });
+   };
+   const folderPerProject = async (on) => {
+      await openGeneral();
+      const toggle = general().getByRole('switch', { name: 'Folder per project' });
+      if ((await toggle.getAttribute('aria-checked')) !== String(on)) await toggle.click();
+      await until('Folder per project saved', async () => (await saved()).nestWorkspaces === on);
+      await settings().getByRole('button', { name: 'Close' }).click();
+   };
+   // A worktree made while Folder per project was off, named like the project. VI: Worktree tạo lúc tắt Thư mục theo dự án, trùng tên dự án.
+   await folderPerProject(false);
+   await create('acme-web');
+   const flat = join(home, 'elsewhere', 'acme-web');
+   await until('the flat worktree', () => existsSync(join(flat, '.git')));
+   await folderPerProject(true);
+   await create('Inside');
+   const inside = join(home, 'elsewhere', 'acme-web-2', 'Inside');
+   await until('the new worktree beside it', () => existsSync(inside));
+   assert.equal(existsSync(join(flat, 'Inside')), false);
+   assert.equal(git(flat, 'status', '--porcelain'), '');
+   assert.equal(git(inside, 'branch', '--show-current'), 'team/Inside');
+});
+
 test('worktrees from other tools kept hidden are counted and shown again', async () => {
    await openGeneral();
    const count = general().locator('[data-hidden-count]');

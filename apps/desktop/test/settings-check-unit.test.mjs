@@ -172,3 +172,22 @@ test('where the next worktree goes: checked when it is made, before anything is 
    await refused(worktreeParent(join(repo, 'ws'), 'acme', join(home, 'default')), /git repository/);
    assert.deepEqual(await readdir(join(repo, 'ws')), []);
 });
+
+test('a project folder name taken by a checkout or a folder of its own steps aside to `-2`, the same one each time', async () => {
+   const root = join(home, 'root-taken');
+   await mkdir(root);
+   // A checkout (a flat worktree or a clone) named like the project. VI: Một checkout (worktree phẳng hay bản clone) trùng tên dự án.
+   await mkdir(join(root, 'repo'));
+   execFileSync('git', ['init', '-q'], { cwd: join(root, 'repo') });
+   assert.equal(await worktreeParent(root, 'repo', join(home, 'default')), join(root, 'repo-2'));
+   assert.equal(await worktreeParent(root, 'repo', join(home, 'default')), join(root, 'repo-2'));
+   assert.deepEqual(await readdir(join(root, 'repo')), ['.git']);
+   // A folder with things of its own. VI: Thư mục có nội dung riêng.
+   await mkdir(join(root, 'docs'));
+   await writeFile(join(root, 'docs', 'notes.txt'), '');
+   assert.equal(await worktreeParent(root, 'docs', join(home, 'default')), join(root, 'docs-2'));
+   // A project folder Flowie made, holding worktrees, is used again. VI: Thư mục dự án Flowie tạo, chứa worktree, được dùng lại.
+   await mkdir(join(root, 'acme', 'one'), { recursive: true });
+   await writeFile(join(root, 'acme', 'one', '.git'), 'gitdir: elsewhere\n');
+   assert.equal(await worktreeParent(root, 'acme', join(home, 'default')), join(root, 'acme'));
+});

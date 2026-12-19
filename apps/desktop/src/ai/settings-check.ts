@@ -8,7 +8,7 @@
 // VI: từ trước bước kiểm tra này (agent mặc định, usage, điều phối, thông báo) giữ dạng mà setter của chúng tạo ra.
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { lstat, mkdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { Problem } from './git';
@@ -200,20 +200,47 @@ export async function worktreeParent(root: string, project: string | undefined, 
    }
    await checkWorkspaceDir(root);
    if (!project) return root;
-   const parent = join(root, project);
-   const stat = await lstat(parent).catch(() => undefined);
-   if (!stat) await mkdir(parent);
-   else if (!stat.isDirectory() || stat.isSymbolicLink()) {
-      refuse(
-         `Thư mục dự án ${project} là liên kết hoặc không phải thư mục; Flowie không tạo worktree qua nó.`,
-         `The project folder ${project} is a link or not a folder; Flowie does not make worktrees through it.`
-      );
+   const realRoot = await realpath(root);
+   // The project's folder is `<project>`, or `<project>-2`, `-3`… when that name is taken by something that is not a
+   // project folder: a checkout or worktree (a flat worktree named like the project, made while Folder per project was
+   // off) or any other folder with things of its own. The same name is found again every time, so a project's worktrees
+   // stay together. A link or a file under the name is refused, never stepped around.
+   // VI: Thư mục dự án là `<project>`, hoặc `<project>-2`, `-3`… khi tên đó đã bị thứ không phải thư mục dự án chiếm: một
+   // VI: checkout hay worktree (worktree phẳng trùng tên dự án, tạo lúc tắt Thư mục theo dự án) hay thư mục khác có nội dung
+   // VI: riêng. Lần nào cũng ra cùng một tên, nên các worktree của một dự án ở cùng chỗ. Link hay file mang tên đó thì bị từ
+   // VI: chối, không bao giờ bị lách qua.
+   for (let tier = 1; tier < 100; tier += 1) {
+      const name = tier === 1 ? project : `${project}-${tier}`;
+      const parent = join(root, name);
+      const stat = await lstat(parent).catch(() => undefined);
+      if (stat && (!stat.isDirectory() || stat.isSymbolicLink())) {
+         refuse(
+            `Thư mục dự án ${name} là liên kết hoặc không phải thư mục; Flowie không tạo worktree qua nó.`,
+            `The project folder ${name} is a link or not a folder; Flowie does not make worktrees through it.`
+         );
+      }
+      if (stat && !(await isProjectFolder(parent))) continue;
+      if (!stat) await mkdir(parent);
+      if (!same(await realpath(parent), join(realRoot, name))) {
+         refuse(
+            `Thư mục dự án ${name} dẫn ra ngoài thư mục workspace.`,
+            `The project folder ${name} leads outside the workspace folder.`
+         );
+      }
+      return parent;
    }
-   if (!same(await realpath(parent), join(await realpath(root), project))) {
-      refuse(
-         `Thư mục dự án ${project} dẫn ra ngoài thư mục workspace.`,
-         `The project folder ${project} leads outside the workspace folder.`
-      );
-   }
-   return parent;
+   return refuse(
+      `Không còn tên trống cho thư mục dự án ${project} trong thư mục workspace.`,
+      `No free name is left for the project folder ${project} in the workspace folder.`
+   );
+}
+
+// A project folder as Flowie makes it: no checkout of its own (no `.git`), and nothing in it but worktree folders
+// (each with its `.git`), or nothing at all.
+// VI: Thư mục dự án đúng như Flowie tạo: tự nó không phải checkout (không có `.git`), và bên trong chỉ có thư mục worktree
+// VI: (mỗi thư mục có `.git`), hoặc không có gì.
+async function isProjectFolder(folder: string) {
+   if (existsSync(join(folder, '.git'))) return false;
+   const entries = await readdir(folder, { withFileTypes: true });
+   return entries.every((entry) => entry.isDirectory() && existsSync(join(folder, entry.name, '.git')));
 }
