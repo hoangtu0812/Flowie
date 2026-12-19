@@ -329,7 +329,7 @@ test('several questions on an item: --questions is checked, mirrored to ask for 
          [[{ answer: 'x' }], /each of the 3 questions/],
          [[{ answer: 'Yes' }, {}, { skip: true }], /exactly one answer or a skip/],
          [[{ answer: 'Yes' }, { answer: 'x', skip: true }, { skip: true }], /exactly one answer or a skip/],
-         [[{ answer: '' }, { skip: true }, { skip: true }], /exactly one answer or a skip/],
+         [[{ answer: '' }, { skip: true }, { skip: true }], /The answer is empty/],
       ]) {
          await assert.rejects(bots.answerQuestions('b1', 1, answers, version()), reason);
       }
@@ -366,7 +366,7 @@ test('several questions on an item: --questions is checked, mirrored to ask for 
       const answered = bots.store.items[0];
       assert.equal(answered.comments.at(-1).text, '1. (skipped)\n2. Flowie\n>>>\n[Flowie: fake]\n3. (skipped)');
       assert.deepEqual([answered.status, answered.ask, answered.options, answered.questions], ['working', undefined, undefined, undefined]);
-      await assert.rejects(bots.answerQuestions('b1', 1, [{ answer: 'again' }]), /no open questions/);
+      await assert.rejects(bots.answerQuestions('b1', 1, [{ answer: 'again' }], version() ?? 0), /no open questions/);
       await assert.rejects(bots.answer('b1', 1, 'late'), /no open questions/);
       // Repro 2 (one by one): two replies to question 2 at once, bound to the same version: one lands, the other is
       // refused and becomes neither an answer to question 3 nor a comment.
@@ -400,6 +400,97 @@ test('several questions on an item: --questions is checked, mirrored to ask for 
       assert.equal(bots.setItemStatus('b1', 1, 'waiting').questions, undefined);
       run({ status: 'needs-you', questions: '["A?","B?"]' });
       assert.equal(bots.run('bot.item.done', { id: 1 }, 'home').questions, undefined);
+   } finally {
+      bots?.flush();
+      rmSync(dir, { recursive: true, force: true });
+   }
+});
+
+test('item methods refuse every wrong type or range before changing anything, and never coerce', async () => {
+   const { Bots } = require('../dist/ai/bots.js');
+   const dir = mkdtempSync(join(tmpdir(), 'bots-strict-'));
+   let bots;
+   try {
+      const file = join(dir, 'bots.json');
+      const bot = { id: 'b1', folder: 'nunu', name: 'Nunu', agent: 'claude', homeChatId: 'home', chats: [{ chatId: 'home', title: 'Home', kind: 'home', createdAt: 1 }], look: {}, tidy: {} };
+      const item = { botId: 'b1', number: 1, title: '#1', status: 'working', comments: [], createdAt: 1, updatedAt: 1 };
+      writeFileSync(file, JSON.stringify({ bots: [bot], items: [item], suggestions: [], dismissed: [], automations: [] }));
+      const heard = [];
+      bots = new Bots(file, { openChat: () => {}, message: async () => {}, notify: async (chatId, card, text) => heard.push(text), emit: () => {} }, dir);
+      bots.run('bot.item.set', { id: 1, status: 'needs-you', questions: '["A?",{"question":"B?","options":["x","y"]}]' }, 'home');
+      const v = bots.store.items[0].askedAt;
+      const before = JSON.stringify(bots.store.items[0]);
+      const unchanged = (label) => {
+         assert.equal(JSON.stringify(bots.store.items[0]), before, label);
+         assert.equal(heard.length, 0, label);
+      };
+      const bad = {
+         botId: [123, null, {}, ['b1'], ''],
+         number: ['1', 1.5, 0, -1, true, [1], null, {}],
+         text: [123, { text: 'Yes' }, ['Yes'], null, true, '', '   ', 'x'.repeat(4001), 'a\u0000b', 'a\u001bb'],
+         question: [true, false, '0', 1.5, -1, 2, [0], {}],
+         version: [String(v), [v], { v }, true, Number.NaN, Number.POSITIVE_INFINITY],
+      };
+      // bots.answer: each field wrong in turn, the others right. VI: bots.answer: lần lượt sai từng trường, các trường khác đúng.
+      const good = { botId: 'b1', number: 1, text: 'Yes', question: 0, version: v };
+      for (const [field, values] of Object.entries(bad)) {
+         for (const value of values) {
+            const call = { ...good, [field]: value };
+            await assert.rejects(bots.answer(call.botId, call.number, call.text, call.question, call.version), /Problem|must|empty|over|plain|no such bot|number|version/i, `answer ${field}=${JSON.stringify(value)}`);
+            unchanged(`answer ${field}=${String(value)}`);
+         }
+      }
+      // bots.answerQuestions: the version is required and typed, and each entry is exactly { answer } or { skip: true }.
+      // VI: bots.answerQuestions: phiên bản bắt buộc và đúng kiểu, mỗi mục đúng là { answer } hoặc { skip: true }.
+      const entries = [
+         { answer: { text: 'x' } },
+         { answer: 1 },
+         { answer: ['x'] },
+         { answer: '' },
+         { answer: 'a\u0007b' },
+         { skip: 'yes' },
+         { skip: 1 },
+         { skip: false },
+         { skip: true, answer: 'x' },
+         { skip: true, extra: 1 },
+         { answer: 'x', extra: 1 },
+         {},
+         [],
+         null,
+         'x',
+         1,
+      ];
+      for (const entry of entries) {
+         await assert.rejects(bots.answerQuestions('b1', 1, [{ answer: 'ok' }, entry], v), /exactly one answer or a skip|must be text|empty|plain/, JSON.stringify(entry));
+         unchanged(`entry ${JSON.stringify(entry)}`);
+      }
+      for (const [outcomes, version] of [
+         ['x', v],
+         [{ 0: { skip: true } }, v],
+         [[{ skip: true }, { skip: true }], undefined],
+         [[{ skip: true }, { skip: true }], String(v)],
+         [[{ skip: true }, { skip: true }], [v]],
+      ]) {
+         await assert.rejects(bots.answerQuestions('b1', 1, outcomes, version), /each of the 2 questions|version/, JSON.stringify([outcomes, version]));
+         unchanged(`outcomes ${JSON.stringify([outcomes, version])}`);
+      }
+      // bots.comment and bots.setItemStatus check their fields the same way. VI: bots.comment và bots.setItemStatus kiểm trường của chúng cùng cách.
+      for (const text of bad.text) {
+         await assert.rejects(bots.comment('b1', 1, text), /comment/i, `comment ${JSON.stringify(text)}`);
+         unchanged(`comment ${String(text)}`);
+      }
+      for (const number of bad.number) {
+         await assert.rejects(bots.comment('b1', number, 'hi'), /item number/, `comment number ${JSON.stringify(number)}`);
+         assert.throws(() => bots.setItemStatus('b1', number, 'done'), /item number/, `status number ${JSON.stringify(number)}`);
+         unchanged(`number ${String(number)}`);
+      }
+      for (const status of [1, ['done'], null, { status: 'done' }, 'needs_you', 'Done']) {
+         assert.throws(() => bots.setItemStatus('b1', 1, status), /Status is/, `status ${JSON.stringify(status)}`);
+         unchanged(`status ${String(status)}`);
+      }
+      // The right types still work. VI: Đúng kiểu thì vẫn chạy.
+      await bots.answer('b1', 1, 'Yes', 0, v);
+      assert.equal(bots.store.items[0].questions[0].answer, 'Yes');
    } finally {
       bots?.flush();
       rmSync(dir, { recursive: true, force: true });

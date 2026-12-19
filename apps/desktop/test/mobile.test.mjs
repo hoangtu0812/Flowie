@@ -373,6 +373,60 @@ test('a bot item with several questions tells the phone which one and which vers
    await until('answered', async () => !(await shown()));
 });
 
+test('wrong types sent to the item methods by the app or the phone are refused and change nothing', async () => {
+   const bot = await daemonCall('bots.create', { name: 'Strict' });
+   const cli = (command, options) => daemonCall('orch.run', command, { bot: bot.id, ...options }, {});
+   await cli('bot.item.add', { title: 'Typed', doneMeans: 'Answered' });
+   await cli('bot.item.set', { id: 1, status: 'needs-you', questions: JSON.stringify(['A?', { question: 'B?', options: ['x', 'y'] }]) });
+   const stored = async () => JSON.stringify((await daemonCall('bots.list')).find(({ id }) => id === bot.id).items[0], (key, value) => (key === 'stale' ? undefined : value));
+   const before = await stored();
+   const v = JSON.parse(before).askedAt;
+   // What JSON can carry, each field wrong in turn. VI: Những gì JSON chở được, lần lượt sai từng trường.
+   const answers = [
+      [123, 1, 'Yes', 0, v],
+      [bot.id, '1', 'Yes', 0, v],
+      [bot.id, true, 'Yes', 0, v],
+      [bot.id, 1, { text: 'Yes' }, 0, v],
+      [bot.id, 1, ['Yes'], 0, v],
+      [bot.id, 1, 'x'.repeat(4001), 0, v],
+      [bot.id, 1, 'a\u0000b', 0, v],
+      [bot.id, 1, 'Yes', true, v],
+      [bot.id, 1, 'Yes', '0', v],
+      [bot.id, 1, 'Yes', 5, v],
+      [bot.id, 1, 'Yes', 0, [v]],
+      [bot.id, 1, 'Yes', 0, String(v)],
+      [bot.id, 1, 'Yes', 0, { v }],
+   ];
+   for (const [channel, call] of [['app', daemonCall], ['phone', (...args) => paired.call(...args)]]) {
+      for (const args of answers) {
+         await assert.rejects(call('bots.answer', ...args), /./, `${channel} ${JSON.stringify(args)}`);
+         assert.equal(await stored(), before, `${channel} ${JSON.stringify(args)}`);
+      }
+   }
+   // The methods only the app may call. VI: Các method chỉ app được gọi.
+   for (const args of [
+      ['bots.answerQuestions', bot.id, 1, [{ answer: 'ok' }, { answer: { x: 1 } }], v],
+      ['bots.answerQuestions', bot.id, 1, [{ answer: 'ok' }, { skip: 'yes' }], v],
+      ['bots.answerQuestions', bot.id, 1, [{ skip: true }, { skip: true, answer: 'x' }], v],
+      ['bots.answerQuestions', bot.id, 1, [{ skip: true }, { skip: true }], [v]],
+      ['bots.answerQuestions', bot.id, 1, 'x', v],
+      ['bots.comment', bot.id, 1, { text: 'hi' }],
+      ['bots.comment', bot.id, '1', 'hi'],
+      ['bots.setItemStatus', bot.id, 1, ['done']],
+      ['bots.setItemStatus', bot.id, true, 'done'],
+   ]) {
+      await assert.rejects(daemonCall(...args), /./, JSON.stringify(args));
+      assert.equal(await stored(), before, JSON.stringify(args));
+   }
+   // The phone cannot reach them at all. VI: Điện thoại không gọi được chúng.
+   for (const method of ['bots.answerQuestions', 'bots.comment', 'bots.setItemStatus']) {
+      await assert.rejects(paired.call(method, bot.id, 1, [{ skip: true }, { skip: true }], v), /./, method);
+   }
+   assert.equal(await stored(), before);
+   await paired.call('bots.answer', bot.id, 1, 'Yes', 0, v);
+   assert.notEqual(await stored(), before);
+});
+
 test('a spent ticket, a stranger and an altered or replayed frame are refused', async () => {
    const spent = await phone(offer);
    assert.equal(spent.refused, 4000);
