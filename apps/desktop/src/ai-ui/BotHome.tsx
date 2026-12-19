@@ -41,6 +41,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { BotView, ItemQuestion } from '../ai/bot-types';
+import { BotSettings } from './BotSettings';
 import { BotTile } from './BotTile';
 import { Markdown, OpenFile } from './chat/Markdown';
 import { api } from './api';
@@ -91,13 +92,11 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 export function BotHome({
    bot,
    floating,
-   onSettings,
    onChat,
 }: {
    bot: BotView;
    // Drawn over the chat, on a page too narrow for both. VI: Vẽ đè lên chat, khi trang quá hẹp cho cả hai.
    floating?: boolean;
-   onSettings: () => void;
    onChat: (chatId: string) => void;
 }) {
    const say = useSay();
@@ -118,6 +117,8 @@ export function BotHome({
    // The item whose detail is open, by number; read from the bot each render so it follows the bot's updates.
    // VI: Việc đang mở chi tiết, theo số; đọc lại từ bot mỗi lần vẽ để theo cập nhật của bot.
    const [detail, setDetail] = useState<number>();
+   // The bot's Settings, shown in the Home tab in place of the list. VI: Settings của bot, hiện trong tab Home thay cho danh sách.
+   const [settings, setSettings] = useState(false);
    const shownItem = bot.items.find(({ number }) => number === detail);
    const { needsYou, open, closed } = partitionBotItems(bot.items);
    const waiting = needsYou.map(({ number }) => number).join();
@@ -202,6 +203,15 @@ export function BotHome({
                <Connectors bot={bot} />
             ) : tab === 'chats' ? (
                <Chats bot={bot} onChat={onChat} />
+            ) : settings ? (
+               <BotSettings
+                  bot={bot}
+                  onClose={() => setSettings(false)}
+                  onConnectors={() => {
+                     setSettings(false);
+                     setTab('connectors');
+                  }}
+               />
             ) : shownItem ? (
                <ItemDetail
                   bot={bot}
@@ -233,7 +243,7 @@ export function BotHome({
                            </label>
                         </Popover>
                      </div>
-                     <IconButton label="Settings" onClick={onSettings}>
+                     <IconButton label="Settings" onClick={() => setSettings(true)}>
                         <Gear />
                      </IconButton>
                      <div className="relative">

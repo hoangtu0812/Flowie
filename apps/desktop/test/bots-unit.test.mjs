@@ -3,11 +3,12 @@
 // VI: Các phần của bot không cần app: khi nào automation chạy lần tới, Look around được chạy lệnh nào, câu trả
 // VI: lời dọn trí nhớ được đọc và kiểm ra sao, và CLI giữ cờ lặp lại thế nào.
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
+import { until } from './wait.mjs';
 
 const require = createRequire(import.meta.url);
 const { nextRun, checkSchedule, parseCron } = require('../dist/ai/schedule.js');
@@ -492,6 +493,240 @@ test('item methods refuse every wrong type or range before changing anything, an
       await bots.answer('b1', 1, 'Yes', 0, v);
       assert.equal(bots.store.items[0].questions[0].answer, 'Yes');
    } finally {
+      bots?.flush();
+      rmSync(dir, { recursive: true, force: true });
+   }
+});
+
+test("a bot's settings are checked whole before any change, and Active off pauses what the bot does by itself", async () => {
+   const { Bots } = require('../dist/ai/bots.js');
+   const dir = mkdtempSync(join(tmpdir(), 'bots-settings-'));
+   let bots;
+   try {
+      const file = join(dir, 'bots.json');
+      const day = 86_400_000;
+      const bot = {
+         id: 'b1', folder: 'nunu', name: 'Nunu', agent: 'claude', homeChatId: 'home', itemsStaleDays: 5, homeTurns: 0, createdAt: 1,
+         chats: [{ chatId: 'home', title: 'Home', kind: 'home', createdAt: 1 }],
+         look: { on: false, every: 'every-4h', weekdaysOnly: false, focus: '', failures: 0 },
+         tidy: { on: false, at: '03:00', failures: 0 },
+      };
+      const waiting = { botId: 'b1', number: 1, title: '#1', status: 'waiting', comments: [], createdAt: 1, updatedAt: 1 };
+      const automation = {
+         id: 'a1', botId: 'b1', name: 'Report', prompt: 'Write it', enabled: true, runsIn: 'new',
+         schedule: { kind: 'daily', time: '09:00' }, nextRunAt: 5 * day, runs: [], createdAt: 1,
+      };
+      writeFileSync(file, JSON.stringify({ bots: [bot], items: [waiting], suggestions: [], dismissed: [], automations: [automation] }));
+      const told = [];
+      const host = {
+         openChat: () => {},
+         message: async () => {},
+         notify: async (chatId, card, text) => told.push(text),
+         configure: async () => {},
+         transcript: () => ({ text: '', last: 0 }),
+         stateOf: () => undefined,
+         closeChat: () => {},
+         emit: () => {},
+         orchestration: () => false,
+      };
+      bots = new Bots(file, host, dir);
+      const before = () => JSON.stringify(bots.store.bots[0]);
+      const start = before();
+      // Every wrong type, range or unknown setting is refused, and the bot stays as it was.
+      // VI: Mọi kiểu sai, ngoài khoảng hay cài đặt lạ đều bị từ chối, và bot giữ nguyên.
+      for (const change of [
+         null, 'active', [], { colour: 'red' }, { name: 123 }, { name: '  ' }, { name: 'x'.repeat(61) }, { agent: 'gpt' }, { agent: 1 },
+         { permissionMode: 'root' }, { permissionMode: true }, { itemsStaleDays: '5' }, { itemsStaleDays: 4 }, { active: 'false' },
+         { active: 0 }, { project: 1 }, { model: ['x'] }, { effort: {} }, { picture: [] }, { image: 1 }, { look: 'on' },
+         { look: { on: 'true' } }, { look: { every: 'hourly' } }, { look: { focus: 1 } }, { look: { cron: '* * * * *' } },
+         { tidy: { at: '25:00' } }, { tidy: { at: '9:00' } }, { tidy: { on: 1 } }, { active: false, agent: 'gpt' },
+         // Review 6423475765: a bad picture or image leaves Active as it was; inherited keys are not schedules.
+         // VI: Review 6423475765: ảnh sai để Active như cũ; khoá kế thừa không phải lịch.
+         { active: false, image: 'bad' }, { active: false, image: 'data:image/png;base64,AAAA' }, { look: { every: 'constructor' } },
+         { look: { every: 'toString' } }, { picture: { mascot: 99, color: '#ffffff' } }, { picture: { mascot: 1, color: 'red' } },
+         { picture: { mascot: 1 } }, { picture: { mascot: 1, color: '#ffffff', image: true } }, { picture: { mascot: '1', color: '#ffffff' } },
+      ]) {
+         await assert.rejects(bots.update('b1', change), /must|Unknown setting|is one of|empty|agent is|permissions are|runs|mascot|colour|image/, JSON.stringify(change));
+         assert.equal(before(), start, JSON.stringify(change));
+      }
+      await assert.rejects(bots.update(1, { active: false }), /bot id/);
+      await bots.update('b1', { active: false, itemsStaleDays: 7, look: { every: 'mornings', weekdaysOnly: true }, tidy: { at: '22:30' } });
+      assert.deepEqual([bots.store.bots[0].active, bots.store.bots[0].itemsStaleDays, bots.store.bots[0].look.every, bots.store.bots[0].tidy.at], [false, 7, 'mornings', '22:30']);
+      // Off: the waiting item is not checked and the automation does not run. VI: Tắt: item đang chờ không bị kiểm và automation không chạy.
+      await bots.tick(10 * day);
+      assert.deepEqual([told.length, bots.store.items[0].updatedAt, bots.store.automations[0].runs.length], [0, 1, 0]);
+      // On again: both happen. VI: Bật lại: cả hai đều chạy.
+      await bots.update('b1', { active: true });
+      await bots.tick(10 * day);
+      assert.equal(bots.store.items[0].updatedAt, 10 * day);
+      assert.ok(told.some((text) => /has been waiting for 3 days/.test(text)));
+      assert.equal(bots.store.automations[0].runs.length, 1);
+   } finally {
+      bots?.flush();
+      rmSync(dir, { recursive: true, force: true });
+   }
+});
+
+test('reviews of PR #521: permissions follow the bot, a change is all or nothing (no picture here), and a pause stops the tick', async () => {
+   const { Bots } = require('../dist/ai/bots.js');
+   const dir = mkdtempSync(join(tmpdir(), 'bots-review-'));
+   let bots;
+   try {
+      const file = join(dir, 'bots.json');
+      const day = 86_400_000;
+      const bot = {
+         id: 'b1', folder: 'nunu', name: 'Nunu', agent: 'claude', homeChatId: 'home', itemsStaleDays: 5, homeTurns: 0, createdAt: 1,
+         chats: [{ chatId: 'home', title: 'Home', kind: 'home', createdAt: 1 }, { chatId: 'closed', title: 'Old', kind: 'chat', createdAt: 1, ended: true }],
+         look: { on: false, every: 'every-4h', weekdaysOnly: false, focus: '', failures: 0 },
+         tidy: { on: false, at: '03:00', failures: 0 },
+      };
+      const waiting = (number) => ({ botId: 'b1', number, title: `#${number}`, status: 'waiting', comments: [], createdAt: 1, updatedAt: 1 });
+      writeFileSync(file, JSON.stringify({ bots: [bot], items: [waiting(1), waiting(2)], suggestions: [], dismissed: [], automations: [] }));
+      const configured = [];
+      let failConfigure = false;
+      const told = [];
+      let onNotify = () => {};
+      const host = {
+         openChat: () => {},
+         message: async () => {},
+         notify: async (chatId, card, text) => {
+            told.push(text);
+            onNotify();
+         },
+         configure: async (chatId, change) => {
+            if (failConfigure) throw new Error('chat gone');
+            configured.push([chatId, change.permissionMode]);
+         },
+         transcript: () => ({ text: '', last: 0 }),
+         // Only the Home Chat is open. VI: Chỉ Home Chat đang mở.
+         stateOf: (chatId) => (chatId === 'home' ? { chatId } : undefined),
+         closeChat: () => {},
+         emit: () => {},
+         orchestration: () => false,
+      };
+      bots = new Bots(file, host, dir);
+
+      // Setting and clearing Full access reconfigures the open chat; with none set the bot's chats run in Ask.
+      // VI: Đặt và bỏ Full access cấu hình lại chat đang mở; không đặt thì chat của bot chạy ở Ask.
+      await bots.update('b1', { permissionMode: 'bypassPermissions' });
+      await bots.update('b1', { permissionMode: '' });
+      assert.deepEqual(configured, [['home', 'bypassPermissions'], ['home', 'default']]);
+      assert.equal(bots.rulesOf({ chatId: 'home' }).permissionMode, 'default');
+      assert.equal(bots.rulesOf({ chatId: 'closed' }).permissionMode, 'default');
+      failConfigure = true;
+      await assert.rejects(bots.update('b1', { permissionMode: 'plan' }), /could not switch permissions/);
+      failConfigure = false;
+      await bots.update('b1', { permissionMode: '' });
+      configured.length = 0;
+
+      // All or nothing: a change with any invalid field (a picture or image is not a setting here) changes nothing at
+      // all, not Active, not the permissions, not any chat, and no file in the bot's home.
+      // VI: Tất cả hoặc không gì: thay đổi có bất kỳ trường sai nào (ảnh không phải cài đặt ở đây) không đổi gì cả, không
+      // VI: Active, không quyền, không chat nào, và không file nào trong nhà của bot.
+      const home = join(dir, 'nunu');
+      mkdirSync(home, { recursive: true });
+      writeFileSync(join(home, 'avatar.png'), 'previous');
+      const start = JSON.stringify(bots.store.bots[0]);
+      for (const change of [
+         { active: false, permissionMode: 'bypassPermissions', image: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAMAAAAoyzS7AAAACklEQVR4nGNgBAAAAwACS/Xd6gAAAABJRU5ErkJggg==' },
+         { active: false, permissionMode: 'bypassPermissions', picture: { mascot: 1, color: '#ffffff' } },
+         { active: false, permissionMode: 'bypassPermissions', itemsStaleDays: 4 },
+         { active: false, permissionMode: 'bypassPermissions', look: { every: 'constructor' } },
+         { active: false, permissionMode: 'bypassPermissions', tidy: { at: '25:00' } },
+         { active: false, permissionMode: 'root' },
+         { active: 'false', permissionMode: 'bypassPermissions' },
+      ]) {
+         await assert.rejects(bots.update('b1', change), /Unknown setting|is one of|runs|permissions are|must be/, JSON.stringify(change));
+         assert.deepEqual([JSON.stringify(bots.store.bots[0]), readFileSync(join(home, 'avatar.png'), 'utf8'), configured.length], [start, 'previous', 0], JSON.stringify(change));
+      }
+
+      // Switched off during the first waiting check: the second is not checked and stays due.
+      // VI: Bị tắt trong lần kiểm item chờ đầu tiên: item thứ hai không bị kiểm và vẫn đến hạn.
+      told.length = 0;
+      onNotify = () => {
+         bots.store.bots[0].active = false;
+      };
+      await bots.tick(10 * day);
+      assert.equal(told.length, 1);
+      assert.deepEqual(bots.store.items.map(({ updatedAt }) => updatedAt), [10 * day, 1]);
+   } finally {
+      bots?.flush();
+      rmSync(dir, { recursive: true, force: true });
+   }
+});
+
+test('review 6423749873: a change whose write fails is undone in memory and on disk, and a pause never counts as a tidy failure', async () => {
+   const { Bots } = require('../dist/ai/bots.js');
+   const fs = require('node:fs');
+   const dir = mkdtempSync(join(tmpdir(), 'bots-review5-'));
+   let bots;
+   const realWrite = fs.writeFileSync;
+   try {
+      const file = join(dir, 'bots.json');
+      const bot = {
+         id: 'b1', folder: 'nunu', name: 'Nunu', agent: 'claude', homeChatId: 'home', itemsStaleDays: 5, homeTurns: 0, createdAt: 1,
+         chats: [{ chatId: 'home', title: 'Home', kind: 'home', createdAt: 1 }],
+         look: { on: false, every: 'every-4h', weekdaysOnly: false, focus: '', failures: 0 },
+         tidy: { on: true, at: '03:00', failures: 0 },
+      };
+      writeFileSync(file, JSON.stringify({ bots: [bot], items: [], suggestions: [], dismissed: [], automations: [] }));
+      const now = new Date();
+      const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      const configured = [];
+      let onTurn = () => {};
+      const host = {
+         openChat: () => {},
+         message: async () => {},
+         notify: async () => {},
+         waitTurn: async () => {
+            onTurn();
+            return { reply: `BEGIN MEMORY.md\n# Memory\n\nOne line per fact, newest first. Longer notes go in memory/<topic>.md.\n- ${today} A new fact\nEND MEMORY.md`, failed: false };
+         },
+         configure: async (chatId, change) => configured.push(change),
+         transcript: () => ({ text: '', last: 0 }),
+         stateOf: (chatId) => (chatId === 'home' ? { chatId } : undefined),
+         closeChat: () => {},
+         emit: () => {},
+         orchestration: () => false,
+      };
+      bots = new Bots(file, host, dir);
+      const start = JSON.stringify(bots.store.bots[0]);
+      const reloaded = () => {
+         bots.flush();
+         return JSON.stringify(new Bots(file, host, dir).store.bots[0]);
+      };
+      // The home's files cannot be written (EEXIST), or bots.json cannot (ENOSPC): the bot stays as it was, in memory,
+      // on disk after a reload, and no chat is switched. VI: Không ghi được file trong nhà bot (EEXIST), hay bots.json
+      // VI: (ENOSPC): bot giữ nguyên, trong bộ nhớ, trên đĩa sau khi nạp lại, và không chat nào bị chuyển.
+      const realHome = bots.writeHome.bind(bots);
+      for (const [label, fail, restore] of [
+         ['EEXIST', () => (bots.writeHome = () => { throw Object.assign(new Error('exists'), { code: 'EEXIST' }); }), () => (bots.writeHome = realHome)],
+         ['ENOSPC', () => (fs.writeFileSync = (to, ...rest) => { if (String(to).endsWith('bots.json.tmp')) throw Object.assign(new Error('full'), { code: 'ENOSPC' }); return realWrite(to, ...rest); }), () => (fs.writeFileSync = realWrite)],
+      ]) {
+         fail();
+         await assert.rejects(bots.update('b1', { active: false, permissionMode: 'bypassPermissions' }), /exists|full/, label);
+         restore();
+         assert.equal(JSON.stringify(bots.store.bots[0]), start, label);
+         assert.equal(reloaded(), start, label);
+         assert.deepEqual(configured, [], label);
+      }
+
+      // A scheduled tidy-up that finds the bot paused when its turn ends writes nothing and is not a failure, ten times
+      // over; the schedule stays on. VI: Lượt dọn theo lịch thấy bot bị tạm dừng khi lượt kết thúc thì không ghi gì và
+      // VI: không phải lỗi, mười lần liền; lịch vẫn bật.
+      onTurn = () => {
+         bots.store.bots[0].active = false;
+      };
+      for (let run = 0; run < 10; run += 1) {
+         bots.store.bots[0].active = true;
+         await bots.tidyNow('b1', true);
+         await until('the tidy-up ended', () => !bots.store.bots[0].tidy.running);
+      }
+      const { tidy } = bots.store.bots[0];
+      assert.deepEqual([tidy.on, tidy.failures, tidy.lastError], [true, 0, undefined]);
+      assert.equal(existsSync(join(dir, 'nunu', 'MEMORY.md')) && readFileSync(join(dir, 'nunu', 'MEMORY.md'), 'utf8').includes('A new fact'), false);
+   } finally {
+      fs.writeFileSync = realWrite;
       bots?.flush();
       rmSync(dir, { recursive: true, force: true });
    }
