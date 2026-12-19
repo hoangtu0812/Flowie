@@ -3,7 +3,7 @@
 // VI: Các phần của bot không cần app: khi nào automation chạy lần tới, Look around được chạy lệnh nào, câu trả
 // VI: lời dọn trí nhớ được đọc và kiểm ra sao, và CLI giữ cờ lặp lại thế nào.
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -491,6 +491,139 @@ test('item methods refuse every wrong type or range before changing anything, an
       // The right types still work. VI: Đúng kiểu thì vẫn chạy.
       await bots.answer('b1', 1, 'Yes', 0, v);
       assert.equal(bots.store.items[0].questions[0].answer, 'Yes');
+   } finally {
+      bots?.flush();
+      rmSync(dir, { recursive: true, force: true });
+   }
+});
+
+test("a bot's settings are checked whole before any change, and Active off pauses what the bot does by itself", async () => {
+   const { Bots } = require('../dist/ai/bots.js');
+   const dir = mkdtempSync(join(tmpdir(), 'bots-settings-'));
+   let bots;
+   try {
+      const file = join(dir, 'bots.json');
+      const day = 86_400_000;
+      const bot = {
+         id: 'b1', folder: 'nunu', name: 'Nunu', agent: 'claude', homeChatId: 'home', itemsStaleDays: 5, homeTurns: 0, createdAt: 1,
+         chats: [{ chatId: 'home', title: 'Home', kind: 'home', createdAt: 1 }],
+         look: { on: false, every: 'every-4h', weekdaysOnly: false, focus: '', failures: 0 },
+         tidy: { on: false, at: '03:00', failures: 0 },
+      };
+      const waiting = { botId: 'b1', number: 1, title: '#1', status: 'waiting', comments: [], createdAt: 1, updatedAt: 1 };
+      const automation = {
+         id: 'a1', botId: 'b1', name: 'Report', prompt: 'Write it', enabled: true, runsIn: 'new',
+         schedule: { kind: 'daily', time: '09:00' }, nextRunAt: 5 * day, runs: [], createdAt: 1,
+      };
+      writeFileSync(file, JSON.stringify({ bots: [bot], items: [waiting], suggestions: [], dismissed: [], automations: [automation] }));
+      const told = [];
+      const host = {
+         openChat: () => {},
+         message: async () => {},
+         notify: async (chatId, card, text) => told.push(text),
+         configure: async () => {},
+         transcript: () => ({ text: '', last: 0 }),
+         stateOf: () => undefined,
+         closeChat: () => {},
+         emit: () => {},
+         orchestration: () => false,
+      };
+      bots = new Bots(file, host, dir);
+      const before = () => JSON.stringify(bots.store.bots[0]);
+      const start = before();
+      // Every wrong type, range or unknown setting is refused, and the bot stays as it was.
+      // VI: Mọi kiểu sai, ngoài khoảng hay cài đặt lạ đều bị từ chối, và bot giữ nguyên.
+      for (const change of [
+         null, 'active', [], { colour: 'red' }, { name: 123 }, { name: '  ' }, { name: 'x'.repeat(61) }, { agent: 'gpt' }, { agent: 1 },
+         { permissionMode: 'root' }, { permissionMode: true }, { itemsStaleDays: '5' }, { itemsStaleDays: 4 }, { active: 'false' },
+         { active: 0 }, { project: 1 }, { model: ['x'] }, { effort: {} }, { picture: [] }, { image: 1 }, { look: 'on' },
+         { look: { on: 'true' } }, { look: { every: 'hourly' } }, { look: { focus: 1 } }, { look: { cron: '* * * * *' } },
+         { tidy: { at: '25:00' } }, { tidy: { at: '9:00' } }, { tidy: { on: 1 } }, { active: false, agent: 'gpt' },
+      ]) {
+         assert.throws(() => bots.update('b1', change), /must|Unknown setting|is one of|empty|agent is|permissions are|runs/, JSON.stringify(change));
+         assert.equal(before(), start, JSON.stringify(change));
+      }
+      assert.throws(() => bots.update(1, { active: false }), /bot id/);
+      bots.update('b1', { active: false, itemsStaleDays: 7, look: { every: 'mornings', weekdaysOnly: true }, tidy: { at: '22:30' } });
+      assert.deepEqual([bots.store.bots[0].active, bots.store.bots[0].itemsStaleDays, bots.store.bots[0].look.every, bots.store.bots[0].tidy.at], [false, 7, 'mornings', '22:30']);
+      // Off: the waiting item is not checked and the automation does not run. VI: Tắt: item đang chờ không bị kiểm và automation không chạy.
+      await bots.tick(10 * day);
+      assert.deepEqual([told.length, bots.store.items[0].updatedAt, bots.store.automations[0].runs.length], [0, 1, 0]);
+      // On again: both happen. VI: Bật lại: cả hai đều chạy.
+      bots.update('b1', { active: true });
+      await bots.tick(10 * day);
+      assert.equal(bots.store.items[0].updatedAt, 10 * day);
+      assert.ok(told.some((text) => /has been waiting for 3 days/.test(text)));
+      assert.equal(bots.store.automations[0].runs.length, 1);
+   } finally {
+      bots?.flush();
+      rmSync(dir, { recursive: true, force: true });
+   }
+});
+
+test("the owner edits SOUL.md, MEMORY.md and memory/<topic>.md inside the bot's home only, and each edit undoes exactly", () => {
+   const { Bots } = require('../dist/ai/bots.js');
+   const dir = mkdtempSync(join(tmpdir(), 'bots-docs-'));
+   let bots;
+   try {
+      const file = join(dir, 'bots.json');
+      const bot = { id: 'b1', folder: 'nunu', name: 'Nunu', agent: 'claude', homeChatId: 'home', chats: [], look: {}, tidy: {} };
+      writeFileSync(file, JSON.stringify({ bots: [bot], items: [], suggestions: [], dismissed: [], automations: [] }));
+      bots = new Bots(file, { openChat: () => {}, message: async () => {}, emit: () => {}, transcript: () => ({ text: '', last: 0 }), stateOf: () => undefined }, dir);
+      const home = join(dir, 'nunu');
+      mkdirSync(join(home, 'memory'), { recursive: true });
+      writeFileSync(join(home, 'SOUL.md'), '# Nunu\n\nKeeps the dev server.\n');
+      writeFileSync(join(home, 'MEMORY.md'), '# Memory\n\n- 2026-12-01 Deploys go to 90.53\n');
+      writeFileSync(join(home, 'memory', 'deploys.md'), '- dev is 192.168.90.53\n');
+      writeFileSync(join(home, 'memory', 'Not-a-topic.md'), 'x');
+      const outside = join(dir, 'outside.md');
+      writeFileSync(outside, 'outside');
+      // Only the three kinds of file, named plainly. VI: Chỉ ba loại file, đặt tên đơn giản.
+      for (const name of ['../outside.md', 'memory/../SOUL.md', outside, 'notes.md', 'memory/Not-a-topic.md', 'memory/sub/x.md', 'soul.md', 'memory/', 1, null, ['SOUL.md']]) {
+         assert.throws(() => bots.readDoc('b1', name), /SOUL\.md, MEMORY\.md or memory\/<topic>\.md/, String(name));
+      }
+      assert.deepEqual(bots.list()[0].docs, ['SOUL.md', 'MEMORY.md', 'memory/deploys.md']);
+      const soul = bots.readDoc('b1', 'SOUL.md');
+      assert.equal(soul.text, '# Nunu\n\nKeeps the dev server.\n');
+      // Text and version are checked before writing. VI: Nội dung và phiên bản được kiểm trước khi ghi.
+      for (const [text, version, reason] of [
+         [123, soul.version, /must be text/],
+         [{ text: 'x' }, soul.version, /must be text/],
+         ['x'.repeat(50_001), soul.version, /over 50000/],
+         ['a\u0000b', soul.version, /plain text/],
+         ['new', 'abc', /version must be/],
+         ['new', 1, /version must be/],
+         ['new', 'f'.repeat(64), /changed since you opened it/],
+      ]) {
+         assert.throws(() => bots.writeDoc('b1', 'SOUL.md', text, version), reason, String(text).slice(0, 20));
+         assert.equal(readFileSync(join(home, 'SOUL.md'), 'utf8'), soul.text);
+      }
+      const saved = bots.writeDoc('b1', 'SOUL.md', '# Nunu\n\nKeeps the dev and review servers.', soul.version);
+      assert.equal(readFileSync(join(home, 'SOUL.md'), 'utf8'), '# Nunu\n\nKeeps the dev and review servers.\n');
+      const [edit] = bots.list()[0].memoryChanges;
+      assert.deepEqual([edit.by, edit.file, edit.added, edit.removed, edit.before, edit.after], ['owner', 'SOUL.md', ['Keeps the dev and review servers.'], ['Keeps the dev server.'], undefined, undefined]);
+      // A later change blocks the undo; once it is gone the edit goes back exactly. VI: Thay đổi sau chặn hoàn tác; khi nó hết thì quay lại đúng như cũ.
+      writeFileSync(join(home, 'SOUL.md'), 'changed by the bot\n');
+      assert.throws(() => bots.undoMemory('b1', edit.id), /changed after this edit/);
+      writeFileSync(join(home, 'SOUL.md'), saved.text);
+      bots.undoMemory('b1', edit.id);
+      assert.equal(readFileSync(join(home, 'SOUL.md'), 'utf8'), soul.text);
+      assert.throws(() => bots.undoMemory('b1', edit.id), /already undone/);
+      assert.throws(() => bots.undoMemory('b1', 7), /change id/);
+      // A memory topic file, and MEMORY.md whose removed lines go to archive.md. VI: File chủ đề, và MEMORY.md có dòng bị bỏ vào archive.md.
+      const topic = bots.readDoc('b1', 'memory/deploys.md');
+      bots.writeDoc('b1', 'memory/deploys.md', '- dev is 192.168.90.54\n', topic.version);
+      const memory = bots.readDoc('b1', 'MEMORY.md');
+      bots.writeDoc('b1', 'MEMORY.md', '# Memory\n', memory.version);
+      assert.match(readFileSync(join(home, 'memory', 'archive.md'), 'utf8'), /Deploys go to 90\.53 {2}\(archived .*, owner\)/);
+      const fresh = bots.writeDoc('b1', 'memory/new-topic.md', '- a new topic\n', bots.readDoc('b1', 'memory/new-topic.md').version);
+      assert.equal(fresh.text, '- a new topic\n');
+      // A memory folder that is a link is never read or written through. VI: Thư mục memory là liên kết thì không bao giờ được đọc hay ghi qua.
+      rmSync(join(home, 'memory'), { recursive: true, force: true });
+      mkdirSync(join(dir, 'away'));
+      symlinkSync(join(dir, 'away'), join(home, 'memory'), process.platform === 'win32' ? 'junction' : 'dir');
+      assert.throws(() => bots.readDoc('b1', 'memory/deploys.md'), /is a link/);
+      assert.throws(() => bots.writeDoc('b1', 'memory/deploys.md', 'x', 'f'.repeat(64)), /is a link/);
    } finally {
       bots?.flush();
       rmSync(dir, { recursive: true, force: true });

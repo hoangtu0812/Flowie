@@ -644,6 +644,18 @@ test('in a small window the New bot agent menu stays on screen and the bot colum
       await pane.keyboard.press('Escape');
       await pane.keyboard.press('Escape');
       await dialog.waitFor({ state: 'detached' });
+      // Settings fit the floating column: every group is reachable and Back returns.
+      // VI: Settings vừa cột nổi: mọi nhóm đều tới được và Back quay lại.
+      await homeColumn().getByRole('tab', { name: /^Home/ }).click();
+      await homeColumn().getByRole('button', { name: 'Settings' }).click();
+      await homeColumn().locator('[data-setting="Sharing"]').scrollIntoViewIfNeeded();
+      const sharing = await homeColumn().locator('[data-setting="Sharing"]').boundingBox();
+      assert.ok(sharing.x >= 0 && sharing.x + sharing.width <= 760, JSON.stringify(sharing));
+      await homeColumn().locator('[data-setting="Agent"]').click();
+      await homeColumn().locator('[data-agent-settings]').getByRole('button', { name: 'Full access' }).scrollIntoViewIfNeeded();
+      await homeColumn().locator('[data-settings-back]').click();
+      await homeColumn().locator('[data-settings-back]').click();
+      await homeColumn().locator('[data-bot-items]').waitFor();
       // A single question from --ask is answered from the reply box in the narrow window: "1" picks its first option.
       // VI: Một câu hỏi từ --ask được trả lời từ ô trả lời ở cửa sổ hẹp: "1" chọn lựa chọn đầu tiên.
       await send('ask one question');
@@ -670,8 +682,61 @@ test('in a small window the New bot agent menu stays on screen and the bot colum
    }
 });
 
+test("Settings open inside the bot's column: agent, permissions, Active, soul with undo, connectors and sharing", async () => {
+   await pane.locator('[data-bot-row="Nunu"]').click();
+   await homeColumn().getByRole('tab', { name: /^Home/ }).click();
+   await homeColumn().getByRole('button', { name: 'Settings' }).click();
+   const settings = homeColumn().locator('[data-bot-settings="main"]');
+   await settings.getByText('Nunu', { exact: true }).first().waitFor();
+   assert.equal(await pane.getByRole('dialog').count(), 0);
+   const nunu = async () => (await daemonCall('bots.list')).find(({ name }) => name === 'Nunu');
+   // Active off is saved and pauses the bot's own work. VI: Tắt Active được lưu và dừng việc tự làm của bot.
+   await settings.getByRole('switch', { name: 'Active' }).click();
+   await until('inactive', async () => (await nunu()).active === false);
+   await settings.locator('[role="switch"][aria-label="Active"][aria-checked="false"]').waitFor();
+   await settings.getByRole('switch', { name: 'Active' }).click();
+   await until('active', async () => (await nunu()).active === true);
+   // Nunu was made with Full access; the agent page changes it, and "As in Settings" shows the Default badge.
+   // VI: Nunu được tạo với Full access; trang agent đổi nó, và "As in Settings" hiện huy hiệu Default.
+   await settings.locator('[data-setting="Permissions"]').getByText('Full access').waitFor();
+   await settings.locator('[data-setting="Permissions"]').click();
+   const agent = homeColumn().locator('[data-agent-settings]');
+   await agent.getByRole('button', { name: 'Accept edits' }).click();
+   await until('accept edits', async () => (await nunu()).permissionMode === 'acceptEdits');
+   await agent.getByRole('button', { name: /As in Settings/ }).click();
+   await until('as in settings', async () => !(await nunu()).permissionMode);
+   await homeColumn().locator('[data-settings-back]').click();
+   await settings.locator('[data-setting="Permissions"]').getByText('Default', { exact: true }).waitFor();
+   await settings.locator('[data-setting="Permissions"]').click();
+   await agent.getByRole('button', { name: 'Full access' }).click();
+   await until('full access again', async () => (await nunu()).permissionMode === 'bypassPermissions');
+   await homeColumn().locator('[data-settings-back]').click();
+   // Soul: edit, save, and undo back to the words it had. VI: Soul: sửa, lưu, và hoàn tác về đúng chữ cũ.
+   const soulBefore = await readFile(join(botHome(), 'SOUL.md'), 'utf8');
+   await settings.locator('[data-setting="Soul"]').click();
+   const soul = homeColumn().locator('[data-doc="SOUL.md"]');
+   await soul.getByRole('textbox').fill(`${soulBefore.trimEnd()}\n\nAlso watches the review server.`);
+   await soul.getByRole('button', { name: 'Save' }).click();
+   await until('saved', async () => (await readFile(join(botHome(), 'SOUL.md'), 'utf8')).includes('Also watches the review server.'));
+   await soul.locator('[data-memory-changes]').getByText('+ Also watches the review server.').waitFor();
+   await soul.locator('[data-memory-changes]').getByRole('button', { name: 'Undo' }).click();
+   await until('undone', async () => (await readFile(join(botHome(), 'SOUL.md'), 'utf8')) === soulBefore);
+   await homeColumn().locator('[data-settings-back]').click();
+   // Memory counts its files; Connectors jumps to its tab; Sharing copies a template link.
+   // VI: Memory đếm số file; Connectors chuyển sang tab của nó; Sharing chép link template.
+   await settings.locator('[data-setting="Memory"]').getByText(/\d+ files?/).waitFor();
+   await settings.locator('[data-setting="Sharing"]').click();
+   await settings.getByText('Link copied').first().waitFor();
+   assert.match(await app.evaluate(({ clipboard }) => clipboard.readText()), /^flowie:\/\/bot-template\?d=/);
+   await settings.locator('[data-setting="Connectors"]').click();
+   assert.equal(await homeColumn().getByRole('tab', { name: 'Connectors' }).getAttribute('aria-selected'), 'true');
+   await homeColumn().getByRole('tab', { name: /^Home/ }).click();
+   await homeColumn().locator('[data-bot-items]').waitFor();
+});
+
 test('Tidy memory writes a checked MEMORY.md and a topic file, and Undo puts it back', async () => {
    await homeColumn().getByRole('button', { name: 'Settings' }).click();
+   await homeColumn().locator('[data-setting="Memory upkeep"]').click();
    await pane.getByRole('button', { name: 'Tidy now' }).click();
    const line = `- ${today()} Owner deploys dev to 90.53 before testing`;
    await until('the tidy-up', async () => (await readFile(join(botHome(), 'MEMORY.md'), 'utf8')).includes(line));

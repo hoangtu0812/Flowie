@@ -7,12 +7,12 @@
 // VI: (MEMORY.md, memory/), một Home Chat không bao giờ mất cùng các chat khác, các item nó theo dõi cho chủ,
 // VI: automation đánh thức nó theo lịch, Look around chỉ đọc để điền Suggestions cho chủ, và Tidy memory hằng
 // VI: đêm. Mọi thứ chạy trong daemon phiên, nên vẫn chạy khi app đóng.
-import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { BotMemory, checkTidy, looksSecret, MEMORY_HEADER, readTidyAnswer } from './bot-memory';
-import type { ChatAgent, ChatRules } from './chat';
+import { isChatAgent, type ChatAgent, type ChatRules } from './chat';
 import { Problem } from './git';
 import { checkSchedule, describeSchedule, nextRun, ScheduleProblem, type Schedule } from './schedule';
 import type { ChatPermissionMode, ChatRecord, ChatState } from './types';
@@ -125,6 +125,87 @@ const readVersion = (value: unknown) => {
    if (typeof value !== 'number' || !Number.isFinite(value)) throw refused('The version must be a number.');
    return value;
 };
+
+// The files of a bot's soul and memory the owner reads and edits from Settings: SOUL.md, MEMORY.md and
+// memory/<topic>.md, named relative to the bot's home; nothing else, no folders, no "..".
+// VI: Các file linh hồn và trí nhớ của bot mà chủ đọc và sửa từ Settings: SOUL.md, MEMORY.md và memory/<chủ đề>.md, tên
+// VI: tương đối với nhà của bot; không gì khác, không thư mục, không "..".
+const DOC = /^(SOUL\.md|MEMORY\.md|memory\/[a-z0-9]+(-[a-z0-9]+)*\.md)$/;
+const DOC_TEXT = 50_000;
+const readDoc = (value: unknown) => {
+   if (typeof value !== 'string' || !DOC.test(value)) throw refused('The file must be SOUL.md, MEMORY.md or memory/<topic>.md.');
+   return value;
+};
+const readDocText = (value: unknown) => {
+   if (typeof value !== 'string') throw refused('The file text must be text.');
+   if (value.length > DOC_TEXT) throw refused(`The file text is over ${DOC_TEXT} characters.`);
+   if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)) throw refused('The file text must be plain text.');
+   return value;
+};
+const versionOf = (text: string) => createHash('sha256').update(text).digest('hex');
+const STALE_DAYS = [3, 5, 7, 14, 3650];
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+// A settings change from the app, checked whole before anything is applied: only known settings, each of its own
+// type and range (no coercion), nested Look around and memory upkeep settings the same way.
+// VI: Thay đổi cài đặt từ app, kiểm toàn bộ trước khi áp dụng gì: chỉ cài đặt đã biết, mỗi cái đúng kiểu và khoảng của nó
+// VI: (không ép kiểu), cài đặt lồng của Look around và dọn trí nhớ cũng vậy.
+type BotChange = Partial<Pick<Bot, 'name' | 'agent' | 'permissionMode' | 'project' | 'itemsStaleDays' | 'model' | 'effort' | 'active'>> & {
+   picture?: unknown;
+   image?: string;
+   look?: Partial<Pick<Bot['look'], 'on' | 'every' | 'weekdaysOnly' | 'focus'>>;
+   tidy?: Partial<Pick<Bot['tidy'], 'on' | 'at'>>;
+};
+const objectOf = (value: unknown, what: string, keys: string[]) => {
+   if (!value || typeof value !== 'object' || Array.isArray(value)) throw refused(`${what} must be an object.`);
+   const unknown = Object.keys(value).find((key) => !keys.includes(key));
+   if (unknown) throw refused(`Unknown setting: ${unknown}.`);
+   return value as Record<string, unknown>;
+};
+const textSetting = (value: unknown, what: string, most: number) => {
+   if (value === undefined) return undefined;
+   if (typeof value !== 'string' || value.length > most) throw refused(`${what} must be text of at most ${most} characters.`);
+   return value;
+};
+const flag = (value: unknown, what: string) => {
+   if (value === undefined) return undefined;
+   if (typeof value !== 'boolean') throw refused(`${what} must be true or false.`);
+   return value;
+};
+function readChange(given: unknown): BotChange {
+   const change = objectOf(given, 'The change', ['name', 'agent', 'permissionMode', 'project', 'itemsStaleDays', 'model', 'effort', 'picture', 'image', 'look', 'tidy', 'active']);
+   const name = textSetting(change.name, 'The name', 60);
+   if (name !== undefined && !name.trim()) throw refused('The name is empty.');
+   if (change.agent !== undefined && !isChatAgent(change.agent)) throw refused('The agent is claude, codex or antigravity.');
+   const mode = change.permissionMode;
+   if (mode !== undefined && mode !== '' && !MODES_OF_BOT.has(mode as ChatPermissionMode)) throw refused('The permissions are default, acceptEdits, bypassPermissions, plan, or empty.');
+   const stale = change.itemsStaleDays;
+   if (stale !== undefined && !STALE_DAYS.includes(stale as number)) throw refused(`Stale after is one of ${STALE_DAYS.join(', ')} days.`);
+   if (change.picture !== undefined && (!change.picture || typeof change.picture !== 'object' || Array.isArray(change.picture))) throw refused('The picture must be an object.');
+   const look = change.look === undefined ? undefined : objectOf(change.look, 'Look around', ['on', 'every', 'weekdaysOnly', 'focus']);
+   if (look?.every !== undefined && !(typeof look.every === 'string' && look.every in LOOK_CRON)) throw refused(`Look around runs ${Object.keys(LOOK_CRON).join(', ')}.`);
+   const tidy = change.tidy === undefined ? undefined : objectOf(change.tidy, 'Memory upkeep', ['on', 'at']);
+   if (tidy?.at !== undefined && !(typeof tidy.at === 'string' && TIME.test(tidy.at))) throw refused('Memory upkeep runs at HH:MM.');
+   return {
+      name: name?.trim(),
+      agent: change.agent as ChatAgent | undefined,
+      permissionMode: mode as ChatPermissionMode | undefined,
+      project: textSetting(change.project, 'The project', 400),
+      itemsStaleDays: stale as number | undefined,
+      model: textSetting(change.model, 'The model', 80),
+      effort: textSetting(change.effort, 'The effort', 20),
+      picture: change.picture,
+      image: textSetting(change.image, 'The image', 8_000_000),
+      active: flag(change.active, 'Active'),
+      look: look && {
+         on: flag(look.on, 'Look around'),
+         every: look.every as LookEvery | undefined,
+         weekdaysOnly: flag(look.weekdaysOnly, 'Weekdays only'),
+         focus: textSetting(look.focus, 'What to look for', 500),
+      },
+      tidy: tidy && { on: flag(tidy.on, 'Memory upkeep'), at: tidy.at as string | undefined },
+   };
+}
 // An item's questions: its list, or the one question an older daemon wrote only as ask and options.
 // VI: Các câu hỏi của item: danh sách của nó, hoặc một câu hỏi daemon cũ chỉ ghi bằng ask và options.
 const questionsOf = (item: BotItem): ItemQuestion[] =>
@@ -548,7 +629,9 @@ export class Bots {
                .filter(({ botId }) => botId === bot.id)
                .map((automation) => ({ ...automation, describe: { vi: describeSchedule(automation.schedule, 'vi'), en: describeSchedule(automation.schedule, 'en') } })),
             lookNextAt: bot.look.on ? nextRun(lookSchedule(bot.look), now) : undefined,
-            memoryChanges: this.memory.changes(bot.id).slice(0, 20),
+            // The text kept for undo stays in the daemon. VI: Nội dung giữ để hoàn tác ở lại daemon.
+            memoryChanges: this.memory.changes(bot.id).slice(0, 20).map(({ before, after, ...change }) => change),
+            docs: this.docsOf(bot),
          };
       });
    }
@@ -723,14 +806,11 @@ export class Bots {
       return bot;
    }
 
-   update(botId: string, change: Partial<Pick<Bot, 'name' | 'agent' | 'permissionMode' | 'project' | 'itemsStaleDays' | 'model' | 'effort'>> & {
-      picture?: unknown;
-      image?: string;
-      look?: Partial<Pick<Bot['look'], 'on' | 'every' | 'weekdaysOnly' | 'focus'>>;
-      tidy?: Partial<Pick<Bot['tidy'], 'on' | 'at'>>;
-   }) {
-      const bot = this.bot(botId);
-      if (change.name !== undefined) bot.name = clip(change.name, 60) || bot.name;
+   update(botId: unknown, given: unknown) {
+      const bot = this.bot(readId(botId));
+      const change = readChange(given);
+      if (change.name !== undefined) bot.name = change.name;
+      if (change.active !== undefined) bot.active = change.active;
       if (change.agent) bot.agent = change.agent;
       if (change.permissionMode !== undefined) {
          bot.permissionMode = change.permissionMode || undefined;
@@ -745,16 +825,14 @@ export class Bots {
       if (change.model !== undefined) bot.model = clip(change.model, 80) || undefined;
       if (change.effort !== undefined) bot.effort = clip(change.effort, 20) || undefined;
       if (change.picture !== undefined || change.image) bot.picture = this.pictureFrom(bot, change.picture ?? bot.picture ?? {}, change.image);
-      if (change.itemsStaleDays !== undefined && [3, 5, 7, 14, 3650].includes(change.itemsStaleDays)) {
-         bot.itemsStaleDays = change.itemsStaleDays;
-      }
+      if (change.itemsStaleDays !== undefined) bot.itemsStaleDays = change.itemsStaleDays;
       if (change.look) {
          const { on, every, weekdaysOnly, focus } = change.look;
          if (on !== undefined) {
             bot.look.on = on;
             if (on) bot.look.failures = 0;
          }
-         if (every && every in LOOK_CRON) bot.look.every = every;
+         if (every) bot.look.every = every;
          if (weekdaysOnly !== undefined) bot.look.weekdaysOnly = weekdaysOnly;
          if (focus !== undefined) bot.look.focus = clip(focus, 500);
       }
@@ -763,7 +841,7 @@ export class Bots {
             bot.tidy.on = change.tidy.on;
             if (change.tidy.on) bot.tidy.failures = 0;
          }
-         if (change.tidy.at && /^([01]\d|2[0-3]):[0-5]\d$/.test(change.tidy.at)) bot.tidy.at = change.tidy.at;
+         if (change.tidy.at) bot.tidy.at = change.tidy.at;
       }
       this.writeHome(bot);
       this.save();
@@ -1083,8 +1161,9 @@ export class Bots {
       return this.memory.changes(this.bot(botId).id);
    }
 
-   undoMemory(botId: string, changeId: string) {
-      const bot = this.bot(botId);
+   undoMemory(botId: unknown, changeId: unknown) {
+      const bot = this.bot(readId(botId));
+      if (typeof changeId !== 'string' || !changeId) throw refused('The change id must be text.');
       try {
          const change = this.memory.undo(bot.id, this.homeOf(bot), changeId);
          this.save();
@@ -1092,6 +1171,59 @@ export class Bots {
       } catch (cause) {
          throw new Problem('Không hoàn tác được thay đổi này.', (cause as Error).message);
       }
+   }
+
+   // SOUL.md, MEMORY.md and the memory/*.md files in a bot's home, for Settings' Soul and Memory.
+   // VI: SOUL.md, MEMORY.md và các file memory/*.md trong nhà của bot, cho mục Soul và Memory của Settings.
+   private docsOf(bot: Bot) {
+      const home = this.homeOf(bot);
+      let topics: string[] = [];
+      try {
+         topics = readdirSync(join(home, 'memory')).map((name) => `memory/${name}`).filter((file) => DOC.test(file)).sort();
+      } catch {
+         // No memory folder yet. VI: Chưa có thư mục memory.
+      }
+      return [...['SOUL.md', 'MEMORY.md'].filter((file) => existsSync(join(home, file))), ...topics];
+   }
+
+   // The path of a soul or memory file inside the bot's home, refusing a file or memory folder that is a link, so an
+   // edit never reaches outside the home. VI: Đường dẫn của file linh hồn hay trí nhớ trong nhà bot, từ chối file hay thư
+   // VI: mục memory là liên kết, để việc sửa không bao giờ chạm ra ngoài nhà.
+   private docPath(bot: Bot, file: string) {
+      const home = this.homeOf(bot);
+      const full = join(home, file);
+      for (const part of [join(home, 'memory'), full]) {
+         if (lstatSync(part, { throwIfNoEntry: false })?.isSymbolicLink()) throw refused(`${file} is a link; it is not opened here.`);
+      }
+      return full;
+   }
+
+   // A soul or memory file with its version (a hash of its text), for the editor in Settings.
+   // VI: Một file linh hồn hay trí nhớ kèm phiên bản (hash của nội dung), cho trình sửa trong Settings.
+   readDoc(botId: unknown, file: unknown) {
+      const bot = this.bot(readId(botId));
+      const name = readDoc(file);
+      const full = this.docPath(bot, name);
+      const text = existsSync(full) ? readFileSync(full, 'utf8') : '';
+      if (text.length > DOC_TEXT) throw refused(`${name} is over ${DOC_TEXT} characters; edit it in its folder.`);
+      return { file: name, text, version: versionOf(text) };
+   }
+
+   // The owner's edit of a soul or memory file, through BotMemory so it can be undone; refused when the file changed
+   // since the editor read it (version), and checked whole before anything is written.
+   // VI: Chủ sửa file linh hồn hay trí nhớ, qua BotMemory để hoàn tác được; bị từ chối khi file đã đổi từ lúc trình sửa
+   // VI: đọc (phiên bản), và kiểm toàn bộ trước khi ghi gì.
+   writeDoc(botId: unknown, file: unknown, text: unknown, version: unknown) {
+      const bot = this.bot(readId(botId));
+      const name = readDoc(file);
+      const next = readDocText(text);
+      if (typeof version !== 'string' || !/^[0-9a-f]{64}$/.test(version)) throw refused('The version must be the one the file was read with.');
+      const full = this.docPath(bot, name);
+      const now = existsSync(full) ? readFileSync(full, 'utf8') : '';
+      if (versionOf(now) !== version) throw new Problem('File đã đổi từ lúc bạn mở, hãy mở lại.', `${name} changed since you opened it; open it again.`);
+      this.memory.edit(bot.id, this.homeOf(bot), name, next);
+      this.save();
+      return this.readDoc(bot.id, name);
    }
 
    // ---- Items. VI: Item.
@@ -1401,6 +1533,9 @@ export class Bots {
       try {
          for (const automation of [...this.store.automations]) {
             if (!automation.enabled) continue;
+            // A bot switched off runs none of its automations; one missed meanwhile is handled as after a sleep.
+            // VI: Bot bị tắt không chạy automation nào; lượt lỡ trong lúc đó được xử lý như sau khi máy ngủ.
+            if (this.store.bots.find(({ id }) => id === automation.botId)?.active === false) continue;
             automation.nextRunAt ??= nextRun(automation.schedule, now - 1);
             if (automation.nextRunAt === undefined || automation.nextRunAt > now) continue;
             // A run missed while the computer slept runs once if it is recent, else is skipped.
@@ -1418,6 +1553,7 @@ export class Bots {
             await this.runAutomation(automation.id, 'scheduled');
          }
          for (const bot of this.store.bots) {
+            if (bot.active === false) continue;
             // Look around starts after the first conversation, at most once an hour.
             // VI: Look around bắt đầu sau cuộc trò chuyện đầu tiên, tối đa một lần mỗi giờ.
             if (bot.look.on && !bot.look.running && bot.homeTurns >= 2 && bot.agent !== 'antigravity') {

@@ -37,6 +37,12 @@ export type MemoryChange = {
    at: number;
    by: 'tidy-up' | 'undo' | 'forget' | 'owner';
    of?: string;
+   // An edit by the owner names its file and keeps the text before and after, so undo puts the file back exactly,
+   // and only while nothing else changed it since. VI: Thay đổi của chủ ghi tên file và giữ nội dung trước và sau, để
+   // VI: hoàn tác trả file về đúng như cũ, và chỉ khi chưa có gì khác đổi nó.
+   file?: string;
+   before?: string;
+   after?: string;
    added: string[];
    removed: string[];
    undoable: boolean;
@@ -179,11 +185,67 @@ export class BotMemory {
       return this.write(botId, home, lines.filter((line) => line !== match[0]).join('\n'), 'forget');
    }
 
+   // The owner's own edit of SOUL.md, MEMORY.md or a memory/<topic>.md, which the caller has checked: the whole new
+   // text, kept with the old one for undo unless either looks like a secret; lines leaving MEMORY.md go to archive.md.
+   // VI: Chủ tự sửa SOUL.md, MEMORY.md hay memory/<chủ đề>.md, nơi gọi đã kiểm: toàn bộ nội dung mới, giữ cùng nội dung cũ
+   // VI: để hoàn tác trừ khi một trong hai giống bí mật; dòng rời MEMORY.md vào archive.md.
+   edit(botId: string, home: string, file: string, text: string) {
+      const full = join(home, file);
+      const before = existsSync(full) ? readFileSync(full, 'utf8') : '';
+      const after = `${linesOf(text).join('\n').trimEnd()}\n`;
+      if (after === before) return undefined;
+      const old = linesOf(before);
+      const lines = linesOf(after);
+      const removed = old.filter((line) => line.trim() && !lines.includes(line));
+      const added = lines.filter((line) => line.trim() && !old.includes(line));
+      mkdirSync(join(home, 'memory'), { recursive: true });
+      writeWhole(full, after);
+      if (file === 'MEMORY.md' && removed.length) {
+         const stamp = new Date().toISOString().slice(0, 10);
+         appendFileSync(join(home, 'memory', 'archive.md'), removed.map((line) => `${line}  (archived ${stamp}, owner)`).join('\n') + '\n');
+      }
+      const undoable = ![...linesOf(before), ...lines].some(looksSecret);
+      const change: MemoryChange = {
+         id: randomUUID(),
+         botId,
+         at: Date.now(),
+         by: 'owner',
+         file,
+         ...(undoable ? { before, after } : {}),
+         added,
+         removed,
+         undoable,
+      };
+      this.keep(change);
+      return change;
+   }
+
    // Puts back what a change removed and takes out what it added. VI: Trả lại những gì thay đổi đã bỏ và bỏ những gì nó thêm.
    undo(botId: string, home: string, changeId: string) {
       const change = this.history.find((one) => one.id === changeId && one.botId === botId);
       if (!change?.undoable) throw new Error('This change cannot be undone.');
       if (this.history.some((one) => one.of === changeId)) throw new Error('This change was already undone.');
+      if (change.file && change.before !== undefined) {
+         // An owner's edit goes back whole, only if the file is still as that edit left it.
+         // VI: Thay đổi của chủ quay lại nguyên vẹn, chỉ khi file vẫn như thay đổi đó để lại.
+         const full = join(home, change.file);
+         const now = existsSync(full) ? readFileSync(full, 'utf8') : '';
+         if (now !== change.after) throw new Error(`${change.file} changed after this edit; undo the later change first.`);
+         writeWhole(full, change.before);
+         const back: MemoryChange = {
+            id: randomUUID(),
+            botId,
+            at: Date.now(),
+            by: 'undo',
+            of: changeId,
+            file: change.file,
+            added: change.removed,
+            removed: change.added,
+            undoable: false,
+         };
+         this.keep(back);
+         return back;
+      }
       const file = join(home, 'MEMORY.md');
       const lines = linesOf(existsSync(file) ? readFileSync(file, 'utf8') : MEMORY_HEADER).filter(
          (line) => !change.added.includes(line)
