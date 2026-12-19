@@ -18,9 +18,15 @@ import { stopDaemon } from './stop-daemon.mjs';
 import { until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
-const server = createServer((_request, response) => {
+// `/hold` never answers: an image on the slow page that is still loading. VI: `/hold` không bao giờ trả lời: ảnh của trang chậm vẫn đang tải.
+const server = createServer((request, response) => {
+   if (request.url === '/hold') return;
    response.setHeader('Content-Type', 'text/html; charset=utf-8');
-   response.end('<title>Flowie</title><p>Flowie</p>');
+   response.end(
+      request.url.endsWith('/slow')
+         ? '<title>Flowie</title><textarea></textarea><img src="/hold">'
+         : '<title>Flowie</title><p>Flowie</p>'
+   );
 });
 let FLOWIE, profile, app, page, pane, running;
 
@@ -191,26 +197,58 @@ test('Restart Flowie goes through the usual quit: Stay keeps the app, a quit sta
    await pick('Settings');
    await pane.getByText('nord', { exact: true }).waitFor({ timeout: 10_000 });
 
-   // The Flowie page hangs in its beforeunload. The app asks once itself, after 2 seconds: Stay keeps everything;
-   // Quit anyway quits and starts again within a bounded time, without waiting on that page.
-   // VI: Trang Flowie bị treo trong beforeunload. App tự hỏi một lần, sau 2 giây: Ở lại thì giữ nguyên mọi thứ; Vẫn
-   // VI: thoát thì thoát và mở lại trong thời gian có giới hạn, không chờ trang đó.
-   await page.evaluate(() => {
-      removeEventListener('beforeunload', window.keep);
-      onbeforeunload = () => {
-         for (;;);
-      };
-   });
+   // A live page with a draft that is still loading an image: it is asked like any page (Leave this page?), never
+   // taken for a hung one, and Stay keeps the draft.
+   // VI: Trang đang sống có bản nháp và còn đang tải ảnh: được hỏi như mọi trang (Rời trang này?), không bao giờ bị coi
+   // VI: là trang treo, và Ở lại giữ bản nháp.
+   const leave = 'Rời trang này? / Leave this page?';
    const stuck = 'Một cửa sổ Flowie không phản hồi. / A Flowie window is not responding.';
    const answer = (quit) =>
       app.evaluate(({ dialog }, { stuck, quit }) => {
          globalThis.asked = [];
-         dialog.showMessageBoxSync = ({ message }) => (globalThis.asked.push(message), message === stuck && quit ? 0 : 1);
+         dialog.showMessageBoxSync = ({ message }) => (globalThis.asked.push(message), 1);
+         dialog.showMessageBox = async (...args) => {
+            const { message } = args.at(-1);
+            globalThis.asked.push(message);
+            return { response: message === stuck && quit ? 0 : 1 };
+         };
       }, { stuck, quit });
+   await page.evaluate(() => removeEventListener('beforeunload', window.keep));
+   await page.goto(`${FLOWIE}/acme/slow`, { waitUntil: 'commit' });
+   await page.locator('textarea').fill('draft');
+   await page.evaluate(() => {
+      window.veto = (event) => event.preventDefault();
+      addEventListener('beforeunload', window.veto);
+   });
+   await answer(false);
+   await pick('Restart Flowie');
+   await until('the slow page asks', async () => (await app.evaluate(() => globalThis.asked)).includes(leave));
+   await new Promise((resolve) => setTimeout(resolve, 2500));
+   assert.deepEqual(await app.evaluate(() => globalThis.asked), [leave]);
+   assert.equal(running.exitCode, null);
+   assert.equal(await page.locator('textarea').inputValue(), 'draft');
+
+   // The Flowie page hangs in its beforeunload, while a second window is only slow (its image never loads) and has
+   // nothing unsaved. The app asks about the hung page alone, saying unsaved work there may be lost: Stay keeps
+   // everything; Quit anyway quits and starts again within a bounded time, without waiting on that page.
+   // VI: Trang Flowie bị treo trong beforeunload, còn cửa sổ thứ hai chỉ chậm (ảnh không bao giờ tải xong) và không có
+   // VI: gì chưa lưu. App chỉ hỏi về trang bị treo, báo thay đổi chưa lưu ở đó có thể mất: Ở lại thì giữ nguyên mọi thứ;
+   // VI: Vẫn thoát thì thoát và mở lại trong thời gian có giới hạn, không chờ trang đó.
+   const opened = app.waitForEvent('window');
+   await page.evaluate(() => void window.open(`${location.origin}/flowie/acme/slow`, '_blank'));
+   const child = await opened;
+   await child.locator('textarea').waitFor();
+   await page.evaluate(() => {
+      removeEventListener('beforeunload', window.veto);
+      onbeforeunload = () => {
+         for (;;);
+      };
+   });
    await answer(false);
    await pick('Restart Flowie');
    await until('the app asks about the page that does not answer', async () => (await app.evaluate(() => globalThis.asked)).includes(stuck));
    await new Promise((resolve) => setTimeout(resolve, 1000));
+   assert.deepEqual(await app.evaluate(() => globalThis.asked), [stuck]);
    assert.equal(running.exitCode, null);
    await assert.rejects(readFile(relaunched, 'utf8'));
 

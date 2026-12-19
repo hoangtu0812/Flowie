@@ -242,11 +242,11 @@ const askLeave = () =>
    }) === 0;
 
 // Whether a page would ask before it is left: its beforeunload handlers are run on a BeforeUnloadEvent that does not
-// unload anything. A page that has failed, has no document yet or is still loading does not ask; a loaded page that
-// does not answer within 2 seconds is not responding.
+// unload anything. It runs in the frame's current document at once, like the real beforeunload, and does not wait for
+// images or other resources still loading. A page that has failed or has no document does not ask.
 // VI: Trang có hỏi trước khi bị rời không: chạy các handler beforeunload của nó trên một BeforeUnloadEvent không rời
-// VI: trang. Trang đã hỏng, chưa có tài liệu hoặc còn đang tải thì không hỏi; trang đã tải mà không trả lời trong 2
-// VI: giây là trang không phản hồi.
+// VI: trang. Chạy ngay trong tài liệu hiện tại của frame, như beforeunload thật, không chờ ảnh hay tài nguyên còn đang
+// VI: tải. Trang đã hỏng hoặc chưa có tài liệu thì không hỏi.
 const WOULD_ASK = `(() => {
    const event = document.createEvent('BeforeUnloadEvent');
    event.initEvent('beforeunload', false, true);
@@ -260,35 +260,56 @@ const WOULD_ASK = `(() => {
 // VI: Trước khi lần thoát đóng hay dừng bất cứ thứ gì, mọi trang đang mở (cửa sổ Flowie và mọi cửa sổ nó mở) còn
 // VI: thay đổi chưa lưu được hỏi có rời không, ở phía trước. Một lần Ở lại huỷ cả lần thoát, mọi trang, cửa sổ, phiên
 // VI: và daemon giữ nguyên; nếu không, các trang được đóng mà không bị hỏi lần hai.
-// Pages that do not answer are asked about once, together, by the app itself: Quit anyway or Stay.
-// VI: Các trang không trả lời được hỏi một lần, chung, bởi chính app: Vẫn thoát hay Ở lại.
 async function pagesMayLeave() {
-   let stuck = false;
    for (const page of webContents.getAllWebContents()) {
       if (page.isDestroyed() || isPane(page) || !page.getURL()) continue;
-      const asks = await Promise.race([
-         page.executeJavaScript(WOULD_ASK).then(Boolean, () => false),
-         new Promise<undefined>((resolve) => setTimeout(resolve, 2000)),
-      ]);
-      if (asks === undefined && !page.isDestroyed() && !page.isLoading()) stuck = true;
+      const answer = Promise.resolve()
+         .then(() => page.mainFrame.executeJavaScript(WOULD_ASK))
+         .then(Boolean, () => false);
+      const first = await Promise.race([answer, new Promise<undefined>((resolve) => setTimeout(resolve, 2000))]);
+      const asks = first ?? (await answerOrGiveUp(page, answer));
+      if (asks === 'stay') return false;
       if (!asks || page.isDestroyed()) continue;
-      const window = childWindow(page);
-      if (window) window.show();
-      else showMainWindow();
+      showPage(page);
       if (!askLeave()) return false;
    }
-   return !stuck || askQuitAnyway();
+   return true;
 }
 
-const askQuitAnyway = () =>
-   dialog.showMessageBoxSync({
-      type: 'warning',
-      message: 'Một cửa sổ Flowie không phản hồi. / A Flowie window is not responding.',
-      detail: 'Thoát luôn có thể mất thay đổi chưa lưu trong cửa sổ đó.\nQuitting anyway may lose its unsaved changes.',
-      buttons: ['Vẫn thoát / Quit anyway', 'Ở lại / Stay'],
-      defaultId: 1,
-      cancelId: 1,
-   }) === 0;
+function showPage(page: WebContents) {
+   const window = childWindow(page);
+   if (window) window.show();
+   else showMainWindow();
+}
+
+// A page whose script has not answered for 2 seconds may be hung, or only busy. The person is told that its unsaved
+// work may be lost and chooses Quit anyway or Stay, while the page keeps its chance: if it answers first, the question
+// goes away and the page is asked like any other, so a page that is only slow never loses a draft without asking.
+// VI: Trang mà script chưa trả lời sau 2 giây có thể đã treo, hoặc chỉ đang bận. Người dùng được báo thay đổi chưa
+// VI: lưu trong cửa sổ đó có thể mất và chọn Vẫn thoát hay Ở lại, trong khi trang vẫn còn cơ hội: nếu trang trả lời
+// VI: trước, câu hỏi biến mất và trang được hỏi như mọi trang khác, nên trang chỉ chậm không bao giờ mất bản nháp mà
+// VI: không được hỏi.
+async function answerOrGiveUp(page: WebContents, answer: Promise<boolean>) {
+   showPage(page);
+   const withdraw = new AbortController();
+   const choice = dialog
+      .showMessageBox(childWindow(page) ?? mainWindow!, {
+         type: 'warning',
+         message: 'Một cửa sổ Flowie không phản hồi. / A Flowie window is not responding.',
+         detail:
+            'Thay đổi chưa lưu trong cửa sổ đó có thể bị mất nếu thoát.\nUnsaved work in that window may be lost if you quit.',
+         buttons: ['Vẫn thoát / Quit anyway', 'Ở lại / Stay'],
+         defaultId: 1,
+         cancelId: 1,
+         signal: withdraw.signal,
+      })
+      .then(({ response }) => (response === 0 ? ('quit' as const) : ('stay' as const)));
+   const first = await Promise.race([choice, answer]);
+   if (first === 'stay') return 'stay';
+   if (first === 'quit') return false;
+   withdraw.abort();
+   return first;
+}
 
 // Every page has agreed, so the quit is carried out without asking or waiting on any page: windows Flowie opened are
 // closed at once, and if the app is still running after 15 seconds it exits.
