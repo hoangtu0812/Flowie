@@ -536,6 +536,24 @@ test("a half-written answer stays with its bot, not on another bot's item with t
    await pane.locator('[data-bot="Nunu"]').waitFor();
 });
 
+test("links with broken percent-encoding in a bot's chat draw as plain text and leave the bot page standing", async () => {
+   await pane.locator('[data-bot-row="Nunu"]').click();
+   await send('say bad links');
+   await shownChat().getByText('Still here.').waitFor();
+   for (const name of ['bad one', 'bad two']) {
+      await shownChat().locator('[data-inert-link]', { hasText: name }).click();
+   }
+   assert.equal(await shownChat().getByRole('link', { name: /^bad (one|two)$/ }).count(), 0);
+   // A lone % (which Markdown writes back as %25), a drive path or a file: URL with a broken escape stays a link that
+   // opens nothing.
+   // VI: Dấu % đơn (Markdown viết lại thành %25), đường dẫn ổ đĩa hay URL file: có mã thoát hỏng vẫn là link nhưng
+   // VI: không mở gì.
+   for (const name of ['bad three', 'bad drive', 'bad url']) await shownChat().getByRole('link', { name, exact: true }).click();
+   assert.equal(await pane.locator('[data-bot="Nunu"] [data-tab-kind="file"]').count(), 0);
+   await homeColumn().getByText('Nunu', { exact: true }).first().waitFor();
+   await input().waitFor();
+});
+
 test('in a small window the New bot agent menu stays on screen and the bot column floats over the chat', async () => {
    const size = (width, height) =>
       app.evaluate(({ BaseWindow }, [w, h]) => BaseWindow.getAllWindows().forEach((window) => window.setContentSize(w, h)), [width, height]);

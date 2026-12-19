@@ -315,6 +315,10 @@ async function turn(prompt) {
       await say('Checks done.');
    } else if (/^say nothing/.test(prompt)) {
       await say('[quiet]');
+   } else if (/^say bad links/.test(prompt)) {
+      // Links whose percent-encoding is broken draw as plain text and leave the page standing (DTD-1793).
+      // VI: Link có mã phần trăm hỏng vẽ thành chữ thường và trang vẫn đứng (DTD-1793).
+      await say('[bad one](#flowie-file=%FF) [bad two](#flowie-file=%E0%A4%A) [bad three](#flowie-file=%) [bad drive](C:/x%FF.md) [bad url](file:///%FF)\n\nStill here.');
    } else if (/^explain the marker/.test(prompt)) {
       await say('The [quiet] marker keeps a bot silent.');
    } else if (/you were just created/.test(prompt)) {
