@@ -24,11 +24,17 @@ const server = createServer((_request, response) => {
 });
 let FLOWIE, profile, home, app, pane, running;
 
+// The sizes of a CI machine's window and of a narrow one. VI: Kích thước cửa sổ trên máy CI và cửa sổ hẹp.
+const SIZES = [
+   [944, 648],
+   [760, 600],
+];
 const settings = () => pane.locator('[data-settings]');
 const section = (id) => settings().locator(`[data-settings-section="${id}"]`);
 const crumb = () => settings().locator('[data-breadcrumb]');
-const search = () => settings().getByLabel('Search settings');
-const sidebar = () => pane.locator('aside');
+// By place, not by name: the name follows the app's language. VI: Theo vị trí, không theo tên: tên đổi theo ngôn ngữ app.
+const search = () => settings().locator('nav[aria-label="Settings"] input');
+const sidebar = () => pane.locator('aside:visible');
 const openSettings = async () => {
    await pane.getByRole('button', { name: 'Settings menu' }).click();
    await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: 'Settings', exact: true }).click();
@@ -199,6 +205,107 @@ test('Back to app and the close button go back to the workspace; Mobile and Auto
    await settings().waitFor({ state: 'detached' });
    await pane.locator('[data-title-bar]').getByText('Automations', { exact: true }).waitFor();
 });
+
+const railAndToggle = async () => {
+   // Activity and Workspaces on the rail. VI: Activity và Workspaces trên thanh dọc.
+   await openSettings();
+   await pane.locator('[data-rail]').getByRole('button', { name: 'Activity' }).click();
+   await settings().waitFor({ state: 'detached' });
+   await pane.locator('[data-activity]').waitFor();
+   await openSettings();
+   await pane.locator('[data-rail]').getByRole('button', { name: 'Workspaces' }).click();
+   await settings().waitFor({ state: 'detached' });
+   await pane.getByRole('button', { name: 'Search bots' }).waitFor();
+
+   // Ctrl+B and the title bar's toggle show the sidebar from Settings instead of hiding it out of sight.
+   // VI: Ctrl+B và nút trên thanh tiêu đề hiện sidebar từ Settings thay vì ẩn nó mà không thấy.
+   for (const toggle of [
+      () => pane.keyboard.press('Control+b'),
+      () => pane.getByRole('button', { name: 'Toggle sidebar (Ctrl+B)' }).click(),
+   ]) {
+      await openSettings();
+      await toggle();
+      await settings().waitFor({ state: 'detached' });
+      assert.equal(await sidebar().count(), 1);
+   }
+
+   // A bot search typed in the sidebar is still there after Settings, and closing gives the focus back to the gear.
+   // VI: Ô tìm bot đã gõ trong sidebar vẫn còn sau Settings, và đóng Settings trả focus về nút bánh răng.
+   await pane.getByRole('button', { name: 'Search bots' }).click();
+   await pane.getByRole('textbox', { name: 'Search bots' }).fill('nunu');
+   await openSettings();
+   await settings().getByRole('button', { name: 'Close' }).click();
+   assert.equal(await pane.getByRole('textbox', { name: 'Search bots' }).inputValue(), 'nunu');
+   assert.equal(await pane.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Settings menu');
+   await pane.getByRole('textbox', { name: 'Search bots' }).press('Escape');
+};
+for (const [width, height] of SIZES) {
+   test(`the rail and the sidebar toggle leave Settings for what they show; the sidebar keeps what was typed in it (${width}×${height})`, async () => {
+      await resize(width, height);
+      await railAndToggle();
+   });
+}
+
+const labelsFind = async () => {
+   const plain = (text) => text.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D');
+   // The labels a person reads on the section shown: names, headings and the names of switches, lists and fields.
+   // Theme names and the version are data, not labels. VI: Các nhãn người dùng đọc trong mục đang hiện: tên, tiêu đề và
+   // VI: tên của công tắc, danh sách, ô nhập. Tên theme và số phiên bản là dữ liệu, không phải nhãn.
+   const labels = () =>
+      pane.evaluate(() => {
+         const page = document.querySelector('[data-settings-page]');
+         const named = [...page.querySelectorAll('[role="switch"][aria-label], select[aria-label], input[aria-label]')];
+         const shown = [...page.querySelectorAll('b, h2')].filter((one) => !one.closest('[data-theme-row], [data-updates]'));
+         return [...new Set([...shown.map((one) => one.innerText.trim()), ...named.map((one) => one.getAttribute('aria-label'))])].filter(Boolean);
+      });
+   const language = (lang) =>
+      app.evaluate(({ webContents }, lang) => {
+         const view = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
+         view.send('app:theme', { scheme: 'dark', lang });
+      }, lang);
+   try {
+      for (const lang of ['en', 'vi']) {
+         await language(lang);
+         await openSettings();
+         for (const id of ['general', 'agents', 'orchestration', 'appearance', 'notifications', 'usage']) {
+            await section(id).click();
+            await settings().locator(`[data-settings-page="${id}"]`).waitFor();
+            if (id === 'appearance') await settings().locator('[data-theme-default]').waitFor();
+            const found = await labels();
+            assert.ok(found.length, `${lang} ${id} shows labels`);
+            for (const label of found) {
+               for (const query of new Set([label, plain(label)])) {
+                  await search().fill(query);
+                  assert.ok(await section(id).count(), `${lang}: "${query}" finds ${id}`);
+               }
+            }
+            await search().fill('');
+         }
+         await settings().getByRole('button', { name: lang === 'en' ? 'Close' : 'Đóng' }).click();
+      }
+   } finally {
+      await language('en');
+   }
+   // The labels the review tried by name. VI: Các nhãn bản review đã thử theo tên.
+   await openSettings();
+   for (const [query, id] of [
+      ['Lượt bị lỗi', 'notifications'],
+      ['A turn failed', 'notifications'],
+      ['Tự đóng worker đã xong', 'orchestration'],
+      ['Let agents coordinate workers', 'orchestration'],
+      ['Show usage in the status bar', 'usage'],
+      ['luot bi loi', 'notifications'],
+   ]) {
+      await search().fill(query);
+      assert.ok(await section(id).count(), `"${query}" finds ${id}`);
+   }
+};
+for (const [width, height] of SIZES) {
+   test(`every label a section shows finds that section, in English and in Vietnamese, with or without accents (${width}×${height})`, async () => {
+      await resize(width, height);
+      await labelsFind();
+   });
+}
 
 test('in a 760×600 window both columns stay on screen and every section can be reached', async () => {
    await resize(760, 600);

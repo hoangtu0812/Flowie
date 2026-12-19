@@ -33,7 +33,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type Reac
 import { api } from './api';
 import { useBots } from './bot-store';
 import { needsYou, useInbox } from './inbox';
-import { selectWorktree, toggleRight, useApp, useSay, worktreeById } from './store';
+import { openActivity, selectWorktree, toggleRight, toggleSidebar, useApp, useSay, worktreeById } from './store';
 import { cn, Dialog, IconButton, MenuItem, Popover } from './ui';
 
 const mac = navigator.userAgent.includes('Macintosh');
@@ -81,7 +81,7 @@ export function TitleBar() {
          </span>
          <IconButton
             label={say({ vi: 'Ẩn/hiện sidebar (Ctrl+B)', en: 'Toggle sidebar (Ctrl+B)' })}
-            onClick={() => useApp.setState((state) => ({ sidebarOpen: !state.sidebarOpen }))}
+            onClick={toggleSidebar}
          >
             <PanelLeft />
          </IconButton>
@@ -139,10 +139,14 @@ export function Rail() {
    return (
       <nav data-rail className="flex w-11 shrink-0 flex-col items-center gap-1 bg-shell-frame pt-1.5 pb-2">
          {item('Workspaces', <Layers />, panel === 'workspaces' && (view === 'workspace' || view === 'bot'), () =>
-            useApp.setState((state) => ({ leftPanel: 'workspaces', sidebarOpen: true, view: state.view === 'mobile' ? 'workspace' : state.view }))
+            useApp.setState((state) => ({
+               leftPanel: 'workspaces',
+               sidebarOpen: true,
+               view: state.view === 'mobile' || state.view === 'settings' ? 'workspace' : state.view,
+            }))
          )}
          {item('Activity', <Bell />, panel === 'activity', () =>
-            useApp.setState({ leftPanel: 'activity', sidebarOpen: true })
+            openActivity()
          , needs)}
          {item('Automations', <CalendarClock />, view === 'automations', () => useApp.setState({ view: 'automations' }))}
          {item('Mobile', <Smartphone />, view === 'mobile', () => useApp.setState({ view: 'mobile' }))}

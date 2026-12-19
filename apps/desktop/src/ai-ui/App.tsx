@@ -40,6 +40,7 @@ import {
    showProblem,
    openActivity,
    toggleRight,
+   toggleSidebar,
    useApp,
    useSay,
    worktreeById,
@@ -71,7 +72,7 @@ export function App() {
          const mod = event.ctrlKey || event.metaKey;
          if (!mod) return;
          const key = event.key.toLowerCase();
-         if (key === 'b') useApp.setState((state) => ({ sidebarOpen: !state.sidebarOpen }));
+         if (key === 'b') toggleSidebar();
          else if (key === 'l') toggleRight();
          else if (key === 'n') useApp.setState({ create: { open: true } });
          else return;
@@ -88,17 +89,21 @@ export function App() {
          <TitleBar />
          <div className="flex min-h-0 flex-1">
             <Rail />
-            {/* Settings has its own column of sections, so the worktree sidebar steps aside, as in Orca.
-                VI: Settings có cột mục riêng, nên sidebar worktree tạm ẩn, như Orca. */}
-            {sidebarOpen &&
-               view !== 'settings' &&
-               (leftPanel === 'activity' ? (
-                  <aside className="relative flex w-[300px] shrink-0 flex-col bg-shell-frame">
-                     <ActivityPage compact />
-                  </aside>
-               ) : (
-                  <Sidebar />
-               ))}
+            {/* Settings has its own column of sections, so the worktree sidebar steps aside, as in Orca. It stays mounted,
+                only hidden, so what was typed in it (a search) is still there after Settings.
+                VI: Settings có cột mục riêng, nên sidebar worktree tạm ẩn, như Orca. Sidebar vẫn được gắn, chỉ bị ẩn, nên
+                VI: những gì đã gõ trong đó (ô tìm) vẫn còn sau khi rời Settings. */}
+            {sidebarOpen && (
+               <div className={view === 'settings' ? 'hidden' : 'contents'}>
+                  {leftPanel === 'activity' ? (
+                     <aside className="relative flex w-[300px] shrink-0 flex-col bg-shell-frame">
+                        <ActivityPage compact />
+                     </aside>
+                  ) : (
+                     <Sidebar />
+                  )}
+               </div>
+            )}
             <main
                className={cn(
                   'relative mt-1.5 flex min-w-0 flex-1 overflow-hidden rounded-t-lg border border-b-0 border-border bg-background',
