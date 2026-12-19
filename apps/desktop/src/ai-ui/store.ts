@@ -53,6 +53,11 @@ type State = WorkspaceSession & {
    dark: boolean;
    // The custom theme in use (DTD-1783); none means following the Flowie page. VI: Theme tự tạo đang dùng (DTD-1783); không có nghĩa là theo trang Flowie.
    theme?: ActiveTheme;
+   // Whether a person can see the pane: false while it is behind the Flowie page or its window is hidden or
+   // minimised (workspace.ts sends it on every load and change); unknown counts as not seen.
+   // VI: Có ai thấy pane không: sai khi pane nằm sau trang Flowie hoặc cửa sổ bị ẩn hay thu nhỏ (workspace.ts gửi mỗi
+   // VI: lần tải và mỗi lần đổi); chưa biết thì coi như không ai thấy.
+   shown?: boolean;
    sidebarOpen: boolean;
    rightOpen: boolean;
    // A bot's column on its page (DTD-1793), open at any screen width since it holds what needs the owner.
@@ -304,6 +309,13 @@ export async function setNoticeSettings(change: Partial<NonNullable<Settings['no
 export async function saveSettings(change: Partial<Settings>) {
    await api.settings.set(change);
    set({ settings: await api.settings.get() });
+}
+
+// Turns every theme effect on or off, whatever the theme in use says (DTD-1795).
+// VI: Bật hay tắt mọi hiệu ứng theme, bất kể theme đang dùng nói gì (DTD-1795).
+export async function setEffects(on: boolean) {
+   await api.settings.set({ effects: on });
+   set((state) => ({ settings: state.settings && { ...state.settings, effects: on } }));
 }
 
 export async function setDefaultAgent(agent: AgentId) {

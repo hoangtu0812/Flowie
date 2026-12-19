@@ -25,6 +25,7 @@ const KNOWN = new Set<string>([
    'usage',
    'orchestration',
    'notifications',
+   'effects',
 ]);
 const PREFIXES = new Set(['git-username', 'custom', 'none']);
 // A branch prefix becomes the first part of `<prefix>/<name>`: letters, digits, dot, dash and underscore, starting with a
@@ -174,6 +175,9 @@ export async function checkSettingsChange(change: unknown, current: Settings): P
    }
    if ('branchPrefixCustom' in given && given.branchPrefixCustom !== '') checkBranchPrefix(given.branchPrefixCustom);
    if ('updates' in given) out.updates = checkUpdates(given.updates);
+   if ('effects' in given && typeof given.effects !== 'boolean') {
+      refuse('Hiệu ứng theme phải là bật hoặc tắt.', 'Theme effects must be on or off.');
+   }
    const prefix = out.branchPrefix ?? current.branchPrefix;
    const custom = out.branchPrefixCustom ?? current.branchPrefixCustom;
    if (prefix === 'custom' && !custom) {

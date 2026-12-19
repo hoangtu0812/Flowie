@@ -49,6 +49,9 @@ test('only known settings, given whole, with their exact types', async () => {
    assert.deepEqual(await checkSettingsChange({ branchPrefix: 'none' }, current), { branchPrefix: 'none' });
    // Settings that had their own setters before keep passing as they are. VI: Cài đặt đã có setter riêng vẫn đi qua như cũ.
    assert.deepEqual(await checkSettingsChange({ defaultAgent: 'codex' }, current), { defaultAgent: 'codex' });
+   // Theme effects (DTD-1795): on or off, nothing else. VI: Hiệu ứng theme (DTD-1795): bật hoặc tắt, không gì khác.
+   assert.deepEqual(await checkSettingsChange({ effects: false }, current), { effects: false });
+   await refused(checkSettingsChange({ effects: 'off' }, current), /Theme effects/);
 });
 
 test('update settings: Off, Check or Install, and a delay of 0, 1, 3 or 7 days, with nothing else', async () => {

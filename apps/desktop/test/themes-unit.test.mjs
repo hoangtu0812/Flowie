@@ -14,7 +14,7 @@ import { spawnSync } from 'node:child_process';
 import { after, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { checkTheme, themeVars, PRESETS, COLOR_TOKENS, TERMINAL_TOKENS } = require('../dist/ai/theme-format.js');
+const { checkTheme, frostReadable, themeVars, PRESETS, COLOR_TOKENS, TERMINAL_TOKENS } = require('../dist/ai/theme-format.js');
 const { ThemeStore } = require('../dist/ai/themes.js');
 const { clean, commandOf, parse, show, withFiles } = require('../dist/cli.js');
 
@@ -74,6 +74,127 @@ test('CSS, script, URLs, paths, unknown fields and out-of-range values are refus
    refused({ base: null }, '"base"');
    assert.match(checkTheme({ id: 'a' }, 'b').problems.join(' '), /saved as "b"/);
    assert.deepEqual(checkTheme([]).problems, ['A theme is a JSON object.']);
+});
+
+// Theme effects (DTD-1795): only the listed words and an intensity in range; anything else refuses the whole theme.
+// VI: Hiệu ứng theme (DTD-1795): chỉ các từ trong danh sách và cường độ trong khoảng; thứ khác làm cả theme bị từ chối.
+test('effects take only the listed words and an intensity from 0.1 to 1, with no coercion', async () => {
+   for (const effects of [
+      { background: 'snow', composer: 'frost', intensity: 0.6 },
+      { background: 'rain' },
+      { background: 'none', composer: 'none' },
+      { intensity: 0.1 },
+      { intensity: 1 },
+      {},
+   ]) {
+      const { theme, problems } = checkTheme({ ...calm, effects });
+      assert.deepEqual(problems, [], JSON.stringify(effects));
+      assert.deepEqual(theme.effects, effects);
+   }
+   const refused = (effects, words) => {
+      const { theme, problems } = checkTheme({ ...calm, effects });
+      assert.equal(theme, undefined, JSON.stringify(effects));
+      assert.ok(problems.some((problem) => problem.includes(words)), `${JSON.stringify(effects)}: ${problems.join(' | ')}`);
+   };
+   refused('snow', '"effects" must be an object');
+   refused(['snow'], '"effects" must be an object');
+   refused(null, '"effects" must be an object');
+   refused({ background: 'fireworks' }, 'effects.background');
+   refused({ background: 'Snow' }, 'effects.background');
+   refused({ background: ['snow'] }, 'effects.background');
+   refused({ composer: 'glass' }, 'effects.composer');
+   refused({ composer: true }, 'effects.composer');
+   refused({ intensity: 0 }, 'effects.intensity');
+   refused({ intensity: 1.5 }, 'effects.intensity');
+   refused({ intensity: '0.5' }, 'effects.intensity');
+   refused({ intensity: Number.NaN }, 'effects.intensity');
+   refused({ script: 'alert(1)' }, 'Unknown effects field "script"');
+   refused({ css: 'body{}' }, 'Unknown effects field "css"');
+   // A theme without effects is read exactly as before. VI: Theme không có effects được đọc y như trước.
+   assert.equal('effects' in checkTheme(calm).theme, false);
+   assert.deepEqual(Object.keys(themeVars({ ...calm, effects: { background: 'snow' } })), Object.keys(themeVars(calm)));
+});
+
+test('the built-in Winter theme is light with snow and a frosted composer', async () => {
+   const winter = PRESETS.find(({ id }) => id === 'flowie-winter');
+   assert.equal(winter.label, 'Winter');
+   assert.equal(winter.base, 'light');
+   assert.deepEqual(winter.effects, { background: 'snow', composer: 'frost', intensity: 0.6 });
+   assert.match(checkTheme({ id: 'flowie-winter' }).problems.join(' '), /built-in/);
+   // "winter" was a valid custom id before Winter existed and still is. VI: "winter" là id tự tạo hợp lệ trước khi có Winter và vẫn hợp lệ.
+   assert.deepEqual(checkTheme({ id: 'winter' }).problems, []);
+});
+
+test('a custom theme named winter from before the built-in keeps working and stays in use', async () => {
+   const folder = join(root, 'upgrade');
+   mkdirSync(folder);
+   writeFileSync(join(folder, 'winter.json'), JSON.stringify({ id: 'winter', label: 'My Winter', base: 'dark' }));
+   writeFileSync(join(folder, 'active.json'), JSON.stringify({ id: 'winter' }));
+   const store = new ThemeStore(folder, () => {});
+   assert.deepEqual(store.active(), { id: 'winter', label: 'My Winter', base: 'dark' });
+   const listed = store.list();
+   const mine = listed.find(({ id }) => id === 'winter');
+   assert.equal(mine.source, 'custom');
+   assert.equal(mine.active, true);
+   assert.equal(mine.problems, undefined);
+   assert.equal(listed.find(({ id }) => id === 'flowie-winter').active, false);
+   assert.equal(listed.filter(({ active }) => active).length, 1);
+});
+
+// A person's file always wins over a built-in of the same id, for every built-in: the built-in is not offered while
+// the file is there, nothing on disk is rewritten, and exactly one row is in use.
+// VI: File của người dùng luôn thắng theme dựng sẵn trùng id, với mọi theme dựng sẵn: theme dựng sẵn không được đưa ra khi
+// VI: file còn đó, không gì trên đĩa bị ghi lại, và đúng một dòng đang dùng.
+test('a custom file with a built-in id wins over that built-in and keeps its selection', async () => {
+   const folder = join(root, 'shadow');
+   mkdirSync(folder);
+   const mine = { id: 'flowie-winter', label: 'My Winter', base: 'dark', colors: { background: '#101820' } };
+   const myNord = { id: 'nord', label: 'My Nord', base: 'light' };
+   writeFileSync(join(folder, 'flowie-winter.json'), JSON.stringify(mine));
+   writeFileSync(join(folder, 'nord.json'), JSON.stringify(myNord));
+   writeFileSync(join(folder, 'active.json'), JSON.stringify({ id: 'flowie-winter' }));
+   const before = readdirSync(folder).map((name) => [name, readFileSync(join(folder, name), 'utf8')]);
+   const store = new ThemeStore(folder, () => {});
+
+   assert.deepEqual(store.active(), mine);
+   const listed = store.list();
+   for (const [id, theme] of [['flowie-winter', mine], ['nord', myNord]]) {
+      const rows = listed.filter((entry) => entry.id === id);
+      assert.equal(rows.length, 1, `one ${id} row`);
+      assert.equal(rows[0].source, 'custom');
+      assert.equal(rows[0].problems, undefined);
+      assert.deepEqual(rows[0].theme, theme);
+   }
+   assert.deepEqual(listed.filter(({ active }) => active).map(({ id }) => id), ['flowie-winter']);
+   assert.deepEqual(readdirSync(folder).map((name) => [name, readFileSync(join(folder, name), 'utf8')]), before, 'nothing on disk changed');
+
+   // Applying either id applies the person's theme; their file can be edited under its own id.
+   // VI: Áp dụng id nào cũng áp dụng theme của người dùng; file của họ sửa được dưới chính id đó.
+   assert.deepEqual(await store.apply('nord'), myNord);
+   assert.deepEqual(store.active(), myNord);
+   await store.save('nord', { ...myNord, label: 'My Nord 2' });
+   assert.equal(store.active().label, 'My Nord 2');
+   // Removing the file brings the built-in back. VI: Xoá file thì theme dựng sẵn trở lại.
+   await store.remove('flowie-winter');
+   assert.equal(store.list().find(({ id }) => id === 'flowie-winter').source, 'built-in');
+   assert.equal(store.get('flowie-winter').label, 'Winter');
+   // A new file still cannot take a built-in id. VI: File mới vẫn không được lấy id dựng sẵn.
+   await assert.rejects(store.save('dracula', { label: 'Mine' }), /built-in/);
+});
+
+// The frost keeps WCAG AA for text and labels or is not used. VI: Kính mờ giữ WCAG AA cho chữ và nhãn, không thì không dùng.
+test('frost is allowed only when text and labels keep 4.5:1 on the glass and under the corner frost', async () => {
+   const winter = PRESETS.find(({ id }) => id === 'flowie-winter').colors;
+   assert.equal(frostReadable(winter, false), true);
+   // The base looks: Flowie Light and Flowie Dark. VI: Giao diện gốc: Flowie Light và Flowie Dark.
+   assert.equal(frostReadable({ background: '#ffffff', foreground: '#0a0a0a', mutedForeground: '#696969' }, false), true);
+   assert.equal(frostReadable({ background: '#0a0a0a', foreground: '#f0f0f0', mutedForeground: '#a3a3a3' }, true), true);
+   assert.equal(frostReadable({ background: '#0f1724', foreground: '#e6eef8', mutedForeground: '#9fb2c8' }, true), true);
+   // Labels at 4.54:1 on white pass on the ordinary composer but not under the frost. VI: Nhãn 4.54:1 trên nền trắng đạt ở khung thường nhưng không đạt dưới sương.
+   assert.equal(frostReadable({ background: '#ffffff', foreground: '#0a0a0a', mutedForeground: '#767676' }, false), false);
+   assert.equal(frostReadable({ background: '#1e1e1e', foreground: '#6a6a6a', mutedForeground: '#a3a3a3' }, true), false);
+   assert.equal(frostReadable({ background: 'oklch(1 0 0)', foreground: '#000', mutedForeground: '#000' }, false), false);
+   assert.equal(frostReadable({ background: '#fff', foreground: '#000', mutedForeground: '#000' }, false), true);
 });
 
 test('every preset is a valid theme with every colour set', async () => {

@@ -200,6 +200,9 @@ export type Settings = {
    // Each project's worktree folder once chosen with Folder per project, by repo id (workspaces.ts); not set from the UI.
    // VI: Thư mục worktree của mỗi dự án khi đã chọn với Thư mục theo dự án, theo id repo (workspaces.ts); UI không đặt nó.
    projectFolders?: Record<string, string>;
+   // Whether the theme's effects (snow, rain, frosted composer) are drawn; missing counts as on (DTD-1795).
+   // VI: Có vẽ hiệu ứng của theme (tuyết, mưa, khung nhập kính mờ) không; thiếu tính là bật (DTD-1795).
+   effects?: boolean;
 };
 
 export type NoticeSettings = {

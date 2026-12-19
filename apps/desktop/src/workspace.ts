@@ -75,6 +75,12 @@ export function attachWorkspace(
       window.on('focus', () => void daemon?.call('app.focus', true).catch(() => {}));
       window.on('blur', () => void daemon?.call('app.focus', false).catch(() => {}));
    }
+   // The pane runs without background throttling, so it never learns by itself that it cannot be seen.
+   // VI: Pane chạy không bị giảm tốc khi nền, nên tự nó không biết khi nào không ai thấy nó.
+   window.on('minimize', tellShown);
+   window.on('restore', tellShown);
+   window.on('hide', tellShown);
+   window.on('show', tellShown);
    page.webContents.once('destroyed', () => pane?.webContents.close());
    // A new document has not asked for update notices yet. VI: Trang vừa tải chưa xin nhận thông báo cập nhật.
    page.webContents.on('did-navigate', () => (pageHearsUpdates = false));
@@ -88,6 +94,14 @@ export function attachWorkspace(
 // VI: Trang Flowie có tự hiện thông báo cập nhật không (bridge version 5); website cũ hơn thì không.
 let pageHearsUpdates = false;
 export const setPageHearsUpdates = (value: boolean) => void (pageHearsUpdates = value);
+
+// Tells the pane whether a person can see it: open, in a window that is shown and not minimised. Theme effects
+// (DTD-1795) stop drawing while it cannot.
+// VI: Báo pane có ai thấy nó không: đang mở, trong cửa sổ đang hiện và không thu nhỏ. Hiệu ứng theme (DTD-1795) ngừng
+// VI: vẽ khi không ai thấy.
+function tellShown() {
+   liveContents(pane)?.send('app:shown', paneOpen && window.isVisible() && !window.isMinimized());
+}
 
 // An update notice goes to what the window shows: AI Workspace, or the Flowie page if it listens. A hidden or
 // minimised window, or a pane still loading, leaves it to the system dialog.
@@ -248,6 +262,7 @@ function setOpen(open: boolean) {
    layOut();
    active = open ? pane : page;
    liveContents(active)?.focus();
+   tellShown();
    void publish();
 }
 
@@ -539,6 +554,8 @@ function createPane() {
    contents.on('did-finish-load', () => {
       if (theme) contents.send('app:theme', theme);
       contents.send('app:update', updateStatus());
+      // A reloaded pane, also after a renderer crash, starts as hidden until told. VI: Pane vừa tải lại, kể cả sau khi renderer sập, coi như ẩn cho tới khi được báo.
+      tellShown();
    });
    contents.on('render-process-gone', (_event, { reason }) => {
       if (reason !== 'clean-exit') contents.reload();
