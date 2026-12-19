@@ -42,6 +42,10 @@ import type {
 // How often the merged check fetches the default branch of a project again.
 // VI: Bao lâu thì kiểm tra đã merge mới fetch lại nhánh mặc định của một dự án.
 const FETCH_EVERY = 5 * 60_000;
+// How often, and how far apart, a folder found in use is checked again before a removal is refused.
+// VI: Thư mục đang bị dùng được kiểm tra lại bao nhiêu lần, cách nhau bao lâu, trước khi việc xoá bị từ chối.
+const HOLDER_RETRIES = 3;
+const HOLDER_RETRY_MS = Number(process.env.FLOWIE_HOLDER_RETRY_MS) || 1000;
 
 const BADGES = ['#3b82f6', '#f59e0b', '#10b981', '#ec4899', '#8b5cf6', '#06b6d4', '#ef4444'];
 
@@ -515,14 +519,24 @@ export class Workspaces {
          );
       if (merged && !(await this.isMerged(id))) throw notMerged();
       if (found) {
-         const held = existsSync(path)
-            ? await whoHolds(path).catch((error: Error) => {
-                 throw new Problem(
-                    `Không kiểm tra hết được ${path} (${error.message}); không xoá.`,
-                    `Could not check all of ${path} (${error.message}); it was not deleted.`
-                 );
-              })
-            : { programs: [], busy: [], holders: [] };
+         // A terminal stopped just before may take a moment to let go of the folder, so a busy answer is asked
+         // again a few times, a second apart, before it refuses; the refusal itself is never relaxed.
+         // VI: Terminal vừa bị dừng có thể cần một lúc mới buông thư mục, nên câu trả lời "đang bận" được hỏi lại vài
+         // VI: lần, cách nhau một giây, trước khi từ chối; bản thân việc từ chối không bao giờ được nới lỏng.
+         const check = () =>
+            existsSync(path)
+               ? whoHolds(path).catch((error: Error) => {
+                    throw new Problem(
+                       `Không kiểm tra hết được ${path} (${error.message}); không xoá.`,
+                       `Could not check all of ${path} (${error.message}); it was not deleted.`
+                    );
+                 })
+               : Promise.resolve({ programs: [] as string[], busy: [] as string[], holders: [] as string[] });
+         let held = await check();
+         for (let retry = 0; retry < HOLDER_RETRIES && held.programs.length + held.busy.length > 0; retry += 1) {
+            await new Promise((resolve) => setTimeout(resolve, HOLDER_RETRY_MS));
+            held = await check();
+         }
          const users = [...held.programs, ...held.holders];
          if (users.length || held.busy.length) {
             const what = [...users, ...held.busy.slice(0, 3)].join(', ');

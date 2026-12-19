@@ -13,6 +13,10 @@ import { pathOfPerson, withFlowie } from './agents';
 import { writeWhole } from './whole-file';
 import type { AgentId } from './types';
 
+// The longest a worktree's shell is given to exit by itself before its terminal is stopped.
+// VI: Thời gian lâu nhất shell của worktree được tự thoát trước khi terminal của nó bị dừng.
+const GENTLE_MS = 3000;
+
 // What a reattaching screen is given back to draw. VI: Những gì màn hình gắn lại được trả về để vẽ.
 const REPLAY = 400_000;
 // The end of a terminal kept on disk, after Orca's daemon history, and how often it is written.
@@ -276,7 +280,11 @@ export class Ptys {
 
    // A tab that closes forgets its terminal on disk too; "Stop all and quit" keeps it to come back.
    // VI: Tab đóng thì quên cả terminal trên đĩa; "Dừng hết và thoát" giữ lại để mở lại được.
-   async kill(id: string, forget = true) {
+   // `gently` (a worktree about to be removed) asks the terminal to end its shell first and waits, at most
+   // GENTLE_MS, for the shell to exit and let go of its folder; only then is the terminal process stopped.
+   // VI: `gently` (worktree sắp bị xoá) nhờ terminal kết thúc shell trước và chờ, tối đa GENTLE_MS, cho shell thoát và
+   // VI: buông thư mục của nó; chỉ khi đó tiến trình terminal mới bị dừng.
+   async kill(id: string, forget = true, gently = false) {
       const pty = this.all.get(id);
       this.all.delete(id);
       clearTimeout(this.saveTimers.get(id));
@@ -286,6 +294,11 @@ export class Ptys {
       if (forget && file) rmSync(file, { force: true });
       if (!pty?.alive) return;
       const ended = once(pty.process, 'exit');
+      if (gently) {
+         pty.process.postMessage({ end: true });
+         const timer = new Promise<false>((resolve) => setTimeout(() => resolve(false), GENTLE_MS));
+         if (await Promise.race([ended.then(() => true), timer])) return;
+      }
       pty.process.kill();
       await ended;
    }
@@ -297,6 +310,6 @@ export class Ptys {
    }
 
    async killWorktree(worktreeId: string) {
-      await Promise.all(this.running(worktreeId).map(({ id }) => this.kill(id)));
+      await Promise.all(this.running(worktreeId).map(({ id }) => this.kill(id, true, true)));
    }
 }
