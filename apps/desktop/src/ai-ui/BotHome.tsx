@@ -9,6 +9,7 @@
 // VI: Explorer trên thư mục nhà của bot. Mỗi dòng chỉ một dòng, cắt "…", không viền thẻ; dữ liệu và lệnh gọi vẫn là
 // VI: của bot (BotView, api.bots).
 import {
+   ArrowLeft,
    CalendarClock,
    ChevronDown,
    ChevronRight,
@@ -34,19 +35,19 @@ import {
    Slack,
    X,
 } from 'lucide-react';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { BotView } from '../ai/bot-types';
 import { BotTile } from './BotTile';
-import { Markdown } from './chat/Markdown';
+import { Markdown, OpenFile } from './chat/Markdown';
 import { api } from './api';
-import { partitionBotItems, projectMonogram, shortSchedule, waitingOn } from './bot-items';
+import { botFileOf, partitionBotItems, projectMonogram, shortSchedule, waitingOn } from './bot-items';
 import { botMood } from './bot-mood';
 import { refreshBots, useBots } from './bot-store';
-import { chatGroups, ranFor } from './bot-workers';
+import { chatGroups, itemTimeline, itemWorkers, ranFor, type ItemEntry } from './bot-workers';
 import { took } from './chat/activity';
 import { Explorer } from './RightPanels';
-import { showProblem, showWorkerChat, useApp, useSay } from './store';
-import { Button, cn, Dialog, IconButton, MenuItem, Popover, shortTimeAgo, StatusGlyph, useTicking } from './ui';
+import { openContentTab, showProblem, showWorkerChat, useApp, useSay } from './store';
+import { Button, cn, IconButton, MenuItem, Popover, shortTimeAgo, StatusGlyph, useTicking } from './ui';
 
 type Item = BotView['items'][number];
 
@@ -102,6 +103,7 @@ export function BotHome({ bot, onSettings, onChat }: { bot: BotView; onSettings:
    // The item whose detail is open, by number; read from the bot each render so it follows the bot's updates.
    // VI: Việc đang mở chi tiết, theo số; đọc lại từ bot mỗi lần vẽ để theo cập nhật của bot.
    const [detail, setDetail] = useState<number>();
+   const shownItem = bot.items.find(({ number }) => number === detail);
    const { needsYou, open, closed } = partitionBotItems(bot.items);
    const waiting = needsYou.map(({ number }) => number).join();
    // A draft goes when its item leaves Needs you (answered with an option, in chat, or closed), so it does not
@@ -178,6 +180,14 @@ export function BotHome({ bot, onSettings, onChat }: { bot: BotView; onSettings:
                <Connectors bot={bot} />
             ) : tab === 'chats' ? (
                <Chats bot={bot} onChat={onChat} />
+            ) : shownItem ? (
+               <ItemDetail
+                  bot={bot}
+                  item={shownItem}
+                  text={drafts[shownItem.number] ?? ''}
+                  onText={(text) => setDrafts((all) => ({ ...all, [shownItem.number]: text }))}
+                  onClose={() => setDetail(undefined)}
+               />
             ) : (
                <>
                   <div className="flex items-center gap-2.5 px-1.5">
@@ -274,7 +284,6 @@ export function BotHome({ bot, onSettings, onChat }: { bot: BotView; onSettings:
                      )}
                   </div>
 
-                  <ItemDetail item={bot.items.find(({ number }) => number === detail)} onClose={() => setDetail(undefined)} />
 
                   <Section title="Project">
                      <div className="relative">
@@ -446,7 +455,6 @@ function NeedsYou({
    onDetail: () => void;
 }) {
    const say = useSay();
-   const answer = (words: string) => void api.bots.answer(bot.id, item.number, words).then(refreshBots, showProblem);
    return (
       <div data-needs-you={item.number}>
          <button type="button" className={row} aria-expanded={open} onClick={onToggle}>
@@ -459,43 +467,57 @@ function NeedsYou({
          </button>
          {open && (
             <div className="flex flex-col gap-1.5 pt-1 pr-1.5 pb-2 pl-6 text-[13px]">
-               {item.ask && <div>{item.ask}</div>}
-               {!!item.options?.length && (
-                  <div className="flex flex-wrap gap-1">
-                     {item.options.map((option, index) => (
-                        <Button key={option} className="h-7" primary={item.recommended === index + 1} onClick={() => answer(option.split('|')[0].trim())}>
-                           {option.split('|')[0].trim()}
-                        </Button>
-                     ))}
-                  </div>
-               )}
-               <form
-                  className="flex gap-1"
-                  onSubmit={(event) => {
-                     event.preventDefault();
-                     if (!text.trim()) return;
-                     void api.bots.answer(bot.id, item.number, text).then(() => {
-                        onText('');
-                        refreshBots();
-                     }, showProblem);
-                  }}
-               >
-                  <input
-                     value={text}
-                     onChange={(event) => onText(event.target.value)}
-                     placeholder={say({ vi: 'Trả lời…', en: 'Answer…' })}
-                     className="h-7 min-w-0 flex-1 rounded-md border border-border bg-transparent px-2 text-[13px]"
-                  />
-                  <Button className="h-7" type="submit">
-                     {say({ vi: 'Gửi', en: 'Send' })}
-                  </Button>
-               </form>
+               <Answer bot={bot} item={item} text={text} onText={onText} />
                <button type="button" className={cn('self-start text-xs text-muted-foreground hover:text-foreground hover:underline', ring)} data-item-open onClick={onDetail}>
                   {say({ vi: 'Chi tiết', en: 'Details' })}
                </button>
             </div>
          )}
       </div>
+   );
+}
+
+// What a Needs you item asks, its options (the recommended one stands out) and a box for any other answer, which
+// keeps a half-written answer in the column's drafts. Used under the item's row and on its detail's card.
+// VI: Câu item Cần bạn hỏi, các lựa chọn (lựa chọn gợi ý nổi bật) và ô cho câu trả lời khác, giữ câu viết dở trong
+// VI: nháp của cột. Dùng dưới dòng của item và trên thẻ trong chi tiết của nó.
+function Answer({ bot, item, text, onText }: { bot: BotView; item: Item; text: string; onText: (text: string) => void }) {
+   const say = useSay();
+   const answer = (words: string) => void api.bots.answer(bot.id, item.number, words).then(refreshBots, showProblem);
+   return (
+      <>
+         {item.ask && <div>{item.ask}</div>}
+         {!!item.options?.length && (
+            <div className="flex flex-wrap gap-1">
+               {item.options.map((option, index) => (
+                  <Button key={option} className="h-7" primary={item.recommended === index + 1} onClick={() => answer(option.split('|')[0].trim())}>
+                     {option.split('|')[0].trim()}
+                  </Button>
+               ))}
+            </div>
+         )}
+         <form
+            className="flex gap-1"
+            onSubmit={(event) => {
+               event.preventDefault();
+               if (!text.trim()) return;
+               void api.bots.answer(bot.id, item.number, text).then(() => {
+                  onText('');
+                  refreshBots();
+               }, showProblem);
+            }}
+         >
+            <input
+               value={text}
+               onChange={(event) => onText(event.target.value)}
+               placeholder={say({ vi: 'Trả lời…', en: 'Answer…' })}
+               className="h-7 min-w-0 flex-1 rounded-md border border-border bg-transparent px-2 text-[13px]"
+            />
+            <Button className="h-7" type="submit">
+               {say({ vi: 'Gửi', en: 'Send' })}
+            </Button>
+         </form>
+      </>
    );
 }
 
@@ -570,54 +592,211 @@ const ITEM_STATUS = {
    canceled: { vi: 'Đã hủy', en: 'Canceled' },
 };
 
-// One item in full: its whole title, description, what counts as done, what it waits for and the notes over
-// time. The texts are drawn as the chat draws them, so links and PR or URL references open.
-// VI: Một việc đầy đủ: tiêu đề cả câu, mô tả, khi nào coi là xong, đang chờ gì và các ghi chú theo thời gian.
-// VI: Nội dung vẽ như chat vẽ nên link và mã PR hoặc URL bấm được.
-function ItemDetail({ item, onClose }: { item?: BotView['items'][number]; onClose: () => void }) {
+// Status dots as the Home column draws them. VI: Chấm trạng thái như cột Home vẽ.
+const STATUS_DOT = {
+   planned: 'bg-foreground/25',
+   working: 'bg-agent-working',
+   waiting: 'bg-unread',
+   needs_you: 'bg-agent-question',
+   done: 'bg-agent-done',
+   canceled: 'bg-muted-foreground/50',
+};
+// What the owner may move an item to; Needs you is the bot's to set, with its question.
+// VI: Trạng thái chủ được chuyển item sang; Cần bạn là của bot đặt, kèm câu hỏi.
+const MOVES = ['planned', 'working', 'waiting', 'done', 'canceled'] as const;
+// "Dec 17, 11:47 AM", as Orca writes an item's times. VI: "Dec 17, 11:47 AM", như Orca ghi thời gian của item.
+const when = (at: number) => new Date(at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+// One item in full, in the Home tab in place of the list, after Orca: "← Home", "#n" and the title, a status menu
+// that moves the item at once, when it was made, a chip for each worker started on it, the description, what counts
+// as done, what it waits for, then the timeline as cards (the bot's and the owner's notes, and "Worker finished"
+// when a worker on it stops), and the question when it needs the owner. Links to files of the bot's home open in a
+// tab beside the bot's chats; Escape goes back to Home.
+// VI: Một việc đầy đủ, trong tab Home thay cho danh sách, theo Orca: "← Home", "#n" và tiêu đề, menu trạng thái đổi
+// VI: item ngay, lúc tạo, một chip cho mỗi worker làm việc này, mô tả, khi nào coi là xong, đang chờ gì, rồi dòng thời
+// VI: gian dạng thẻ (ghi chú của bot và của chủ, và "Worker finished" khi worker của nó dừng), và câu hỏi khi cần chủ.
+// VI: Link tới file trong nhà bot mở thành tab cạnh các chat của bot; Escape quay về Home.
+function ItemDetail({
+   bot,
+   item,
+   text,
+   onText,
+   onClose,
+}: {
+   bot: BotView;
+   item: Item;
+   text: string;
+   onText: (text: string) => void;
+   onClose: () => void;
+}) {
    const say = useSay();
-   const part = (label: string, text?: string) =>
-      text?.trim() ? (
+   const workers = useBots((state) => state.workers);
+   const [menu, setMenu] = useState(false);
+   const [expanded, setExpanded] = useState<Record<number, boolean>>({});
+   const back = useRef<HTMLButtonElement>(null);
+   // Focus starts on "← Home", so the keyboard is in the detail and Escape reaches it.
+   // VI: Focus bắt đầu ở "← Home", để bàn phím ở trong chi tiết và Escape tới được.
+   useEffect(() => back.current?.focus(), [item.number]);
+   const linked = itemWorkers(workers, bot.chats.map(({ chatId }) => chatId), item.number);
+   const timeline = itemTimeline(item.comments, linked);
+   const openFile = (href: string) => {
+      const path = botFileOf(bot.home, href);
+      if (path) openContentTab(`bot::${bot.folder}`, { contentType: 'file', path });
+   };
+   const move = (status: (typeof MOVES)[number]) => {
+      setMenu(false);
+      void api.bots.setItemStatus(bot.id, item.number, status).then(refreshBots, showProblem);
+   };
+   const part = (label: string, words?: string) =>
+      words?.trim() ? (
          <section>
             <div className="text-2xs font-semibold text-muted-foreground uppercase">{label}</div>
-            <Markdown text={text} />
+            <Markdown text={words} />
          </section>
       ) : null;
    return (
-      <Dialog open={!!item} onClose={onClose}>
-         {item && (
-            <div className="flex flex-col gap-3 text-[13px]" data-item-detail={item.number}>
-               <div>
-                  <div className="text-2xs text-muted-foreground">
-                     #{item.number} · {say(ITEM_STATUS[item.status])}
-                     {item.stale && ` · ${say({ vi: 'nằm im', en: 'stale' })}`}
+      <OpenFile.Provider value={openFile}>
+         <div
+            className="flex flex-col gap-3 px-1.5 text-[13px]"
+            data-item-detail={item.number}
+            onKeyDown={(event) => {
+               if (event.key !== 'Escape' || event.defaultPrevented) return;
+               event.preventDefault();
+               onClose();
+            }}
+         >
+            <button
+               ref={back}
+               type="button"
+               data-item-back
+               className={cn('-ml-1 flex items-center gap-1 self-start rounded-md px-1 text-xs text-muted-foreground hover:text-foreground', ring)}
+               onClick={onClose}
+            >
+               <ArrowLeft className="size-3.5" />
+               Home
+            </button>
+            <h2 className="m-0 text-base font-semibold break-words">
+               <span className="text-muted-foreground">#{item.number}</span> {item.title}
+            </h2>
+            <div className="-mt-1 flex items-center gap-3">
+               <div className="relative">
+                  <button
+                     type="button"
+                     aria-haspopup="menu"
+                     aria-expanded={menu}
+                     data-item-status={item.status}
+                     className={cn('-ml-1 flex h-6 items-center gap-1.5 rounded-md px-1 hover:bg-foreground/5', ring)}
+                     onClick={() => setMenu(!menu)}
+                  >
+                     <span className={cn('size-2 rounded-full', STATUS_DOT[item.status])} />
+                     {say(ITEM_STATUS[item.status])}
+                     <ChevronDown className="size-3.5 text-muted-foreground" />
+                  </button>
+                  <Popover open={menu} onClose={() => setMenu(false)} className="top-7 left-0">
+                     {MOVES.map((status) => (
+                        <MenuItem key={status} onClick={() => move(status)}>
+                           <span className={cn('size-2 rounded-full', STATUS_DOT[status])} />
+                           {say(ITEM_STATUS[status])}
+                        </MenuItem>
+                     ))}
+                  </Popover>
+               </div>
+               <span className={aside}>{when(item.createdAt)}</span>
+               {item.stale && <span className={aside}>{say({ vi: 'nằm im', en: 'stale' })}</span>}
+            </div>
+            {!!linked.length && (
+               <div className="flex flex-wrap gap-1.5">
+                  {linked.map((worker) => (
+                     <button
+                        key={worker.id}
+                        type="button"
+                        data-item-worker={worker.name}
+                        title={worker.task}
+                        className={cn('flex h-6 max-w-full items-center gap-1.5 rounded-md border border-border px-2 text-xs hover:bg-foreground/5', ring)}
+                        onClick={() => void showWorkerChat(worker)}
+                     >
+                        <StatusGlyph state={worker.status === 'running' ? 'working' : worker.status === 'destroyed' ? 'inactive' : 'done'} />
+                        <span className="truncate">{worker.name}</span>
+                     </button>
+                  ))}
+               </div>
+            )}
+            {part(say({ vi: 'Mô tả', en: 'Description' }), item.description)}
+            {part(say({ vi: 'Khi nào coi là xong', en: 'Done when' }), item.doneMeans)}
+            {part(item.status === 'waiting' ? say({ vi: 'Đang chờ', en: 'Waiting for' }) : say({ vi: 'Ghi chú', en: 'Note' }), item.note)}
+            {timeline.map((entry, index) => (
+               <Entry
+                  key={`${entry.at}-${index}`}
+                  bot={bot}
+                  entry={entry}
+                  open={!!expanded[index]}
+                  onOpen={() => setExpanded((was) => ({ ...was, [index]: !was[index] }))}
+               />
+            ))}
+            {item.status === 'needs_you' && (
+               <div className="flex flex-col gap-1.5 rounded-lg border border-border p-3" data-item-question>
+                  <div className="flex items-center gap-2">
+                     <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-5" />
+                     <span className="font-medium">{bot.name}</span>
+                     <span className="rounded-full bg-agent-question/15 px-1.5 text-2xs font-medium text-agent-question">
+                        {say(ITEM_STATUS.needs_you)}
+                     </span>
+                     <span className={cn(aside, 'ml-auto')}>{when(item.updatedAt)}</span>
                   </div>
-                  <h2 className="text-base font-semibold break-words">{item.title}</h2>
+                  <Answer bot={bot} item={item} text={text} onText={onText} />
                </div>
-               {part(say({ vi: 'Mô tả', en: 'Description' }), item.description)}
-               {part(say({ vi: 'Khi nào coi là xong', en: 'Done when' }), item.doneMeans)}
-               {part(item.status === 'waiting' ? say({ vi: 'Đang chờ', en: 'Waiting for' }) : say({ vi: 'Ghi chú', en: 'Note' }), item.note)}
-               {!!item.comments.length && (
-                  <section>
-                     <div className="text-2xs font-semibold text-muted-foreground uppercase">{say({ vi: 'Ghi chú theo thời gian', en: 'Notes over time' })}</div>
-                     <div className="mt-1 flex flex-col gap-2">
-                        {item.comments.map((comment, at) => (
-                           <div key={`${at}-${comment.at}`} data-item-comment>
-                              <div className="text-2xs text-muted-foreground">
-                                 {comment.by === 'bot' ? say({ vi: 'Bot', en: 'Bot' }) : say({ vi: 'Bạn', en: 'You' })} · {new Date(comment.at).toLocaleString()}
-                              </div>
-                              <Markdown text={comment.text} />
-                           </div>
-                        ))}
-                     </div>
-                  </section>
-               )}
-               <div className="flex justify-end">
-                  <Button onClick={onClose}>{say({ vi: 'Đóng', en: 'Close' })}</Button>
-               </div>
+            )}
+         </div>
+      </OpenFile.Provider>
+   );
+}
+
+// Past this many characters or lines a card folds under "Show more".
+// VI: Quá số ký tự hoặc số dòng này thì thẻ gập dưới "Show more".
+// shortcut: counts characters and lines, not the drawn height; measure the box if short wide lines fold wrongly.
+const LONG_TEXT = 280;
+const LONG_LINES = 5;
+
+// One card of an item's timeline: who wrote it with their picture and when, then the words, folded when long.
+// VI: Một thẻ trong dòng thời gian của item: ai viết kèm ảnh và lúc nào, rồi nội dung, gập lại khi dài.
+function Entry({ bot, entry, open, onOpen }: { bot: BotView; entry: ItemEntry; open: boolean; onOpen: () => void }) {
+   const say = useSay();
+   const long = entry.text.length > LONG_TEXT || entry.text.split('\n').length > LONG_LINES;
+   return (
+      <div className="rounded-lg border border-border p-3" data-item-comment data-item-entry={entry.worker ? 'worker' : entry.by}>
+         <div className="mb-1 flex items-center gap-2">
+            {entry.by === 'bot' ? (
+               <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-5" />
+            ) : (
+               <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-foreground/10 text-[10px] font-semibold">
+                  {say({ vi: 'B', en: 'Y' })}
+               </span>
+            )}
+            <span className="min-w-0 flex-1 truncate font-medium">{entry.by === 'bot' ? bot.name : say({ vi: 'Bạn', en: 'You' })}</span>
+            <span className={aside}>{when(entry.at)}</span>
+         </div>
+         {entry.worker && (
+            <div className="text-muted-foreground">
+               Worker finished: <span className="text-foreground">{entry.worker.name}</span>
             </div>
          )}
-      </Dialog>
+         {entry.text && (
+            <div className={cn(entry.worker && 'text-muted-foreground', long && !open && 'max-h-[6.5rem] overflow-hidden')}>
+               <Markdown text={entry.text} />
+            </div>
+         )}
+         {long && (
+            <button
+               type="button"
+               aria-expanded={open}
+               className={cn('mt-1 flex items-center gap-0.5 rounded-md text-xs font-medium underline-offset-2 hover:underline', ring)}
+               onClick={onOpen}
+            >
+               {open ? say({ vi: 'Thu gọn', en: 'Show less' }) : say({ vi: 'Xem thêm', en: 'Show more' })}
+               <ChevronRight className={cn('size-3.5', open && '-rotate-90')} />
+            </button>
+         )}
+      </div>
    );
 }
 

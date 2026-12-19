@@ -288,10 +288,35 @@ test('each item in the Home column opens its detail, and a waiting item says wha
    await detail.getByText('Opened', { exact: false }).waitFor();
    await pane.keyboard.press('Escape');
    await detail.waitFor({ state: 'detached' });
-   // Items of every other status open too. VI: Việc ở trạng thái khác cũng mở được.
+   // Items of every other status open too, inline in the Home tab with "← Home" (DTD-1793).
+   // VI: Việc ở trạng thái khác cũng mở được, ngay trong tab Home với "← Home" (DTD-1793).
+   await send('report on the deploy');
+   await shownChat().getByText('Reported.').waitFor();
    await homeColumn().locator('[data-item="1"]').click();
-   await pane.locator('[data-item-detail="1"]').getByRole('button', { name: 'Close' }).click();
-   await pane.locator('[data-item-detail="1"]').waitFor({ state: 'detached' });
+   const first = homeColumn().locator('[data-item-detail="1"]');
+   await first.getByRole('heading', { name: '#1 Deploy dev to 90.53' }).waitFor();
+   // The status menu moves the item at once, and the move is kept as the owner's note.
+   // VI: Menu trạng thái đổi item ngay, và việc đổi được giữ thành ghi chú của chủ.
+   await first.locator('[data-item-status="working"]').click();
+   await pane.getByRole('button', { name: 'Waiting' }).click();
+   await first.locator('[data-item-status="waiting"]').waitFor();
+   await first.locator('[data-item-entry="owner"]').getByText('Moved to Waiting.').waitFor();
+   await first.locator('[data-item-status="waiting"]').click();
+   await pane.getByRole('button', { name: 'In progress' }).click();
+   await first.locator('[data-item-status="working"]').waitFor();
+   // A long card folds under Show more; its link to a file of the bot's home opens it beside the chats, and a
+   // link out of the home opens nothing.
+   // VI: Thẻ dài gập dưới Show more; link tới file trong nhà bot mở file cạnh các chat, link ra ngoài nhà không mở gì.
+   const report = first.locator('[data-item-entry="bot"]', { hasText: 'Line 1 of the deploy report.' });
+   await report.getByRole('button', { name: 'Show more' }).click();
+   await report.getByRole('link', { name: 'the other bot' }).click();
+   await report.getByRole('link', { name: 'SOUL.md' }).click();
+   const files = pane.locator('[data-bot="Nunu"] [data-tab-kind="file"]');
+   await files.getByText('SOUL.md').waitFor();
+   assert.equal(await files.count(), 1);
+   await files.getByRole('button', { name: 'Close file' }).click();
+   await first.locator('[data-item-back]').click();
+   await first.waitFor({ state: 'detached' });
    // A finished item moves to Closed with a green check and still opens; Filter hides Closed (DTD-1776).
    // VI: Việc xong chuyển sang Đã đóng với dấu tick xanh và vẫn mở được; Lọc ẩn nhóm Đã đóng (DTD-1776).
    await send('finish the build');
@@ -432,6 +457,13 @@ test('a bot with no project gets a clear error; with one, its worktree and worke
    assert.match(await listed.innerText(), /\d+(s|m \d+s)$/);
    await homeColumn().getByPlaceholder('Search chats and workers').fill('');
    await homeColumn().getByRole('tab', { name: /^Home/ }).click();
+   // Started with --item 1, it is a chip on item #1, which opens its chat; an item the bot lacks was refused.
+   // VI: Mở bằng --item 1, nó là chip trên item #1, bấm mở chat của nó; item bot không có thì bị từ chối.
+   assert.match(await readFile(join(home, 'fake.log'), 'utf8'), /bot-item-99 .*--item takes the number of an item/);
+   await homeColumn().locator('[data-item="1"]').click();
+   const chip = homeColumn().locator('[data-item-detail="1"] [data-item-worker="bot-part"]');
+   await chip.click();
+   await pane.locator('[data-chat]:visible [data-orchestration=task]', { hasText: 'Build the bot part' }).waitFor();
    // Clicking it opens the worker's own chat, not the welcome screen. VI: Bấm vào mở chat của worker, không phải màn hình chào.
    await worker.click();
    await pane.locator('[data-chat]:visible [data-orchestration=task]', { hasText: 'Build the bot part' }).waitFor();

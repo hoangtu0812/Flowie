@@ -1,7 +1,9 @@
 // The agent's words as Markdown, drawn as React elements: raw HTML in them is never run or inserted,
-// and links open in the person's browser only when they are http(s).
+// and links open in the person's browser only when they are http(s); any other link is offered to OpenFile
+// when the place drawing it gives one (a bot item opens files of the bot's home).
 // VI: Lời của agent dạng Markdown, vẽ thành phần tử React: HTML thô bên trong không bao giờ được chạy hay
-// VI: chèn vào, và liên kết chỉ mở bằng trình duyệt khi là http(s).
+// VI: chèn vào, và liên kết chỉ mở bằng trình duyệt khi là http(s); link khác được đưa cho OpenFile khi nơi vẽ
+// VI: có đưa (item của bot mở file trong nhà bot).
 import { Check, Copy, Play } from 'lucide-react';
 import { createContext, memo, useContext, useState } from 'react';
 import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown';
@@ -16,6 +18,8 @@ import { cn } from '../ui';
 // VI: Thứ chạy lệnh trong terminal, chat chỉ đưa cho câu trả lời đã xong. Không có nó (kế hoạch trong thẻ xin
 // VI: quyền, câu trả lời còn đang viết) thì khối chỉ có Sao chép, không có Chạy.
 export const RunCommand = createContext<((command: string) => void) | undefined>(undefined);
+// What opens a link that is not http(s), given by a place whose links may name files. VI: Thứ mở link không phải http(s), do nơi có link chỉ tới file đưa.
+export const OpenFile = createContext<((href: string) => void) | undefined>(undefined);
 // The Markdown being drawn, so a block can look at its own source. VI: Markdown đang vẽ, để khối nhìn được nguồn của chính nó.
 const Source = createContext('');
 
@@ -85,19 +89,25 @@ function CodeBlock({ node, children }: ExtraProps & { children?: React.ReactNode
    );
 }
 
-const components: Components = {
-   a: ({ href, children }) => (
+function Link({ href, children }: { href?: string; children?: React.ReactNode }) {
+   const open = useContext(OpenFile);
+   return (
       <a
          href={href}
          onClick={(event) => {
             event.preventDefault();
             if (href && /^https?:\/\//i.test(href)) api.app.openLink(href);
+            else if (href) open?.(href);
          }}
          className="text-unread underline-offset-2 hover:underline"
       >
          {children}
       </a>
-   ),
+   );
+}
+
+const components: Components = {
+   a: Link,
    p: ({ children }) => <p className="my-2 first:mt-0 last:mb-0">{children}</p>,
    ul: ({ children }) => <ul className="my-2 list-disc pl-5">{children}</ul>,
    ol: ({ children }) => <ol className="my-2 list-decimal pl-5">{children}</ol>,

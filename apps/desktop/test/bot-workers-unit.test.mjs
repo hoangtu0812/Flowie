@@ -194,3 +194,56 @@ test('a worker runs to now while running, even with an old doneAt, and to doneAt
       assert.equal(bots.ranFor({ status, startedAt: 10_000 }, now), undefined, status);
    }
 });
+
+test("an item's chips are the workers its bot's chats started with --item, and its timeline adds when they finished", () => {
+   const worker = (id, coordinator, item, status, startedAt, doneAt, summary) => ({ id, name: id, coordinator, item, status, startedAt, doneAt, summary });
+   const all = [
+      worker('late', 'chat:home', 4, 'running', 30),
+      worker('early', 'chat:old', 4, 'settled', 10, 25, 'Backlog review written'),
+      worker('other-item', 'chat:home', 5, 'settled', 5, 6),
+      worker('other-bot', 'chat:elsewhere', 4, 'settled', 5, 6),
+      worker('no-item', 'chat:home', undefined, 'running', 1),
+      // Mail woke it again: running with the doneAt of its first finish, so no finished card yet.
+      // VI: Thư đánh thức lại: đang chạy với doneAt của lần xong đầu, nên chưa có thẻ xong.
+      worker('woken', 'chat:home', 4, 'running', 12, 20),
+      worker('gone', 'chat:home', 4, 'destroyed', 13),
+   ];
+   const linked = bots.itemWorkers(all, ['home', 'old'], 4);
+   assert.deepEqual(linked.map(({ id }) => id), ['early', 'woken', 'gone', 'late']);
+   const comments = [
+      { at: 20, by: 'bot', text: 'Started.' },
+      { at: 25, by: 'owner', text: 'Thanks.' },
+   ];
+   assert.deepEqual(
+      bots.itemTimeline(comments, linked).map(({ at, by, text, worker: one }) => [at, by, text, one?.id]),
+      [
+         [20, 'bot', 'Started.', undefined],
+         [25, 'owner', 'Thanks.', undefined],
+         [25, 'bot', 'Backlog review written', 'early'],
+      ]
+   );
+});
+
+test('worker start --item links the worker to an item of the calling bot and refuses any other number', async () => {
+   const host = {
+      settings: () => ({ enabled: true, depth: 2, autoClose: true, coordinatorApproves: false }),
+      ask: async () => ({ id: 'r1::/code/flowie/w', name: 'w', path: '/code/flowie/w' }),
+      hasItem: (worktreeId, number) => worktreeId === 'bot::alice' && number === 4,
+      openChat() {},
+      message: async () => {},
+      notify: async () => {},
+      note() {},
+      closeChat() {},
+      chatAgent: () => 'claude',
+      typeInto() {},
+      emit() {},
+   };
+   const run = new orchestration.Orchestration(join(folder, 'orchestration-item.json'), host, 60_000);
+   const alice = { chatId: 'c1', worktreeId: 'bot::alice' };
+   await run.run('worker.start', { task: 'review', item: '4' }, alice);
+   await run.run('worker.start', { task: 'plain' }, alice);
+   for (const [item, caller] of [['5', alice], ['0', alice], ['four', alice], [true, alice], ['4', { chatId: 'c2', worktreeId: 'bot::bob' }], ['4', { chatId: 'c3' }]]) {
+      await assert.rejects(run.run('worker.start', { task: 'x', item }, caller), /--item takes the number/, String(item));
+   }
+   assert.deepEqual(run.workers().map(({ task, item }) => [task, item]), [['review', 4], ['plain', undefined]]);
+});

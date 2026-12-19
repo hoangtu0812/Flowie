@@ -470,6 +470,7 @@ export function runDaemon(home: string) {
       emit: event,
       settings: orchestrationSettings,
       projectOf: (worktreeId) => bots.projectOf(worktreeId),
+      hasItem: (worktreeId, number) => bots.hasItem(worktreeId, number),
       liveIn: (worktreeId) => ({
          chats: chats.openIds().filter((chatId) => chats.stateOf(chatId)?.worktreeId === worktreeId),
          ptys: ptys.running(worktreeId).map(({ id }) => id),
@@ -637,6 +638,7 @@ export function runDaemon(home: string) {
       'bots.newChat': (botId, title) => bots.newChat(String(botId), 'chat', String(title ?? 'Chat')),
       'bots.closeChat': (botId, chatId) => bots.closeChat(String(botId), String(chatId)),
       'bots.answer': (botId, number, text) => bots.answer(String(botId), Number(number), String(text ?? '')),
+      'bots.setItemStatus': (botId, number, status) => bots.setItemStatus(String(botId), Number(number), String(status ?? '')),
       'bots.startSuggestion': (id) => bots.startSuggestion(String(id)),
       'bots.dismissSuggestion': (id) => bots.dismissSuggestion(String(id)),
       'bots.lookNow': (botId) => bots.lookNow(String(botId)),

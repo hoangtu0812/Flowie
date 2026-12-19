@@ -48,6 +48,10 @@ export type Worker = {
    status: 'running' | 'settled' | 'ended' | 'destroyed';
    keepOpen: boolean;
    summary?: string;
+   // The bot item it works on (`--item <n>`), only for a worker a bot's chat started; the item's detail shows it
+   // as a chip. VI: Item của bot mà worker làm (`--item <n>`), chỉ với worker do chat của bot mở; chi tiết item
+   // VI: hiện nó thành một chip.
+   item?: number;
    startedAt: number;
    doneAt?: number;
 };
@@ -131,6 +135,8 @@ export interface OrchestrationHost {
    // The project attached to the bot a "bot::<folder>" worktree id stands for, when there is one.
    // VI: Dự án gắn với bot mà worktree id "bot::<thư mục>" đại diện, nếu có.
    projectOf?(worktreeId: string): string | undefined;
+   // Whether the bot a "bot::<folder>" worktree id stands for has item n. VI: Bot của worktree id "bot::<thư mục>" có item n không.
+   hasItem?(worktreeId: string, number: number): boolean;
 }
 
 const text = (value: unknown, most = 20_000) =>
@@ -213,6 +219,22 @@ export class Orchestration {
 
    private projectOf(caller: Caller) {
       return caller.worktreeId ? this.host.projectOf?.(caller.worktreeId) : undefined;
+   }
+
+   // `--item <n>`: the item of the calling bot this worker works on. Refused unless the caller is a bot's chat
+   // and that bot has item n, so a chip never points at another bot's item or at nothing.
+   // VI: `--item <n>`: item của bot đang gọi mà worker này làm. Bị từ chối trừ khi người gọi là chat của bot và
+   // VI: bot đó có item n, để chip không bao giờ trỏ tới item của bot khác hay tới item không có.
+   private itemOf(options: Record<string, unknown>, caller: Caller) {
+      if (options.item === undefined) return undefined;
+      const number = typeof options.item === 'string' || typeof options.item === 'number' ? Number(options.item) : NaN;
+      if (!Number.isInteger(number) || number < 1 || !caller.worktreeId || this.host.hasItem?.(caller.worktreeId, number) !== true) {
+         throw new Problem(
+            '--item cần số của một item thuộc bot đang chạy lệnh (flowie bot item list).',
+            '--item takes the number of an item of the bot running the command (see flowie bot item list).'
+         );
+      }
+      return number;
    }
 
    // The worker a command names: an exact id wins, whoever started it; a name is looked up only among the
@@ -485,6 +507,7 @@ export class Orchestration {
       const task = text(options.task);
       if (!task) throw new Problem('Thiếu --task.', 'A worker needs --task.');
       const permissionMode = this.permissionOf(options, caller);
+      const item = this.itemOf(options, caller);
       const where = text(options.worktree) || 'new-child';
       const name = text(options.name, 60) || task.split(/\s+/).slice(0, 4).join(' ');
       const place = (
@@ -516,6 +539,7 @@ export class Orchestration {
          task,
          status: 'running',
          keepOpen: options.keepOpen === true,
+         ...(item ? { item } : {}),
          startedAt: Date.now(),
       };
       this.saved.workers.push(worker);
