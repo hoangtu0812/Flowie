@@ -641,7 +641,7 @@ export function runDaemon(home: string) {
       'bots.models': (agent) => chats.models(agent),
       'bots.templates': () => BOT_TEMPLATES,
       'bots.importable': () => bots.importable(),
-      'bots.update': (botId, change) => bots.update(String(botId), change ?? {}),
+      'bots.update': (botId, change) => bots.update(botId, change),
       'bots.remove': (botId) => bots.remove(String(botId)),
       'bots.newChat': (botId, title) => bots.newChat(String(botId), 'chat', String(title ?? 'Chat')),
       'bots.closeChat': (botId, chatId) => bots.closeChat(String(botId), String(chatId)),

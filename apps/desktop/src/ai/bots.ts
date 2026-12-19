@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { BotMemory, checkTidy, looksSecret, MEMORY_HEADER, readTidyAnswer } from './bot-memory';
-import type { ChatAgent, ChatRules } from './chat';
+import { isChatAgent, type ChatAgent, type ChatRules } from './chat';
 import { Problem } from './git';
 import { checkSchedule, describeSchedule, nextRun, ScheduleProblem, type Schedule } from './schedule';
 import type { ChatPermissionMode, ChatRecord, ChatState } from './types';
@@ -125,6 +125,69 @@ const readVersion = (value: unknown) => {
    if (typeof value !== 'number' || !Number.isFinite(value)) throw refused('The version must be a number.');
    return value;
 };
+
+// Read again after every wait: the owner may switch a bot off while the clock's work awaits.
+// VI: Đọc lại sau mỗi lần chờ: chủ có thể tắt bot trong lúc việc của đồng hồ đang chờ.
+const paused = (bot: Bot) => bot.active === false;
+const STALE_DAYS = [3, 5, 7, 14, 3650];
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+// A settings change from the app, checked whole before anything is applied: only known settings, each of its own
+// type and range (no coercion), nested Look around and memory upkeep settings the same way.
+// VI: Thay đổi cài đặt từ app, kiểm toàn bộ trước khi áp dụng gì: chỉ cài đặt đã biết, mỗi cái đúng kiểu và khoảng của nó
+// VI: (không ép kiểu), cài đặt lồng của Look around và dọn trí nhớ cũng vậy.
+type BotChange = Partial<Pick<Bot, 'name' | 'agent' | 'permissionMode' | 'project' | 'itemsStaleDays' | 'model' | 'effort' | 'active'>> & {
+   look?: Partial<Pick<Bot['look'], 'on' | 'every' | 'weekdaysOnly' | 'focus'>>;
+   tidy?: Partial<Pick<Bot['tidy'], 'on' | 'at'>>;
+};
+const objectOf = (value: unknown, what: string, keys: string[]) => {
+   if (!value || typeof value !== 'object' || Array.isArray(value)) throw refused(`${what} must be an object.`);
+   const unknown = Object.keys(value).find((key) => !keys.includes(key));
+   if (unknown) throw refused(`Unknown setting: ${unknown}.`);
+   return value as Record<string, unknown>;
+};
+const textSetting = (value: unknown, what: string, most: number) => {
+   if (value === undefined) return undefined;
+   if (typeof value !== 'string' || value.length > most) throw refused(`${what} must be text of at most ${most} characters.`);
+   return value;
+};
+const flag = (value: unknown, what: string) => {
+   if (value === undefined) return undefined;
+   if (typeof value !== 'boolean') throw refused(`${what} must be true or false.`);
+   return value;
+};
+function readChange(given: unknown): BotChange {
+   // The picture is not changed here; New bot sets it. VI: Ảnh không đổi ở đây; New bot đặt nó.
+   const change = objectOf(given, 'The change', ['name', 'agent', 'permissionMode', 'project', 'itemsStaleDays', 'model', 'effort', 'look', 'tidy', 'active']);
+   const name = textSetting(change.name, 'The name', 60);
+   if (name !== undefined && !name.trim()) throw refused('The name is empty.');
+   if (change.agent !== undefined && !isChatAgent(change.agent)) throw refused('The agent is claude, codex or antigravity.');
+   const mode = change.permissionMode;
+   if (mode !== undefined && mode !== '' && !MODES_OF_BOT.has(mode as ChatPermissionMode)) throw refused('The permissions are default, acceptEdits, bypassPermissions, plan, or empty.');
+   const stale = change.itemsStaleDays;
+   if (stale !== undefined && !STALE_DAYS.includes(stale as number)) throw refused(`Stale after is one of ${STALE_DAYS.join(', ')} days.`);
+   const look = change.look === undefined ? undefined : objectOf(change.look, 'Look around', ['on', 'every', 'weekdaysOnly', 'focus']);
+   if (look?.every !== undefined && !(typeof look.every === 'string' && Object.hasOwn(LOOK_CRON, look.every))) throw refused(`Look around runs ${Object.keys(LOOK_CRON).join(', ')}.`);
+   const tidy = change.tidy === undefined ? undefined : objectOf(change.tidy, 'Memory upkeep', ['on', 'at']);
+   if (tidy?.at !== undefined && !(typeof tidy.at === 'string' && TIME.test(tidy.at))) throw refused('Memory upkeep runs at HH:MM.');
+   return {
+      name: name?.trim(),
+      agent: change.agent as ChatAgent | undefined,
+      permissionMode: mode as ChatPermissionMode | undefined,
+      project: textSetting(change.project, 'The project', 400),
+      itemsStaleDays: stale as number | undefined,
+      model: textSetting(change.model, 'The model', 80),
+      effort: textSetting(change.effort, 'The effort', 20),
+      active: flag(change.active, 'Active'),
+      look: look && {
+         on: flag(look.on, 'Look around'),
+         every: look.every as LookEvery | undefined,
+         weekdaysOnly: flag(look.weekdaysOnly, 'Weekdays only'),
+         focus: textSetting(look.focus, 'What to look for', 500),
+      },
+      tidy: tidy && { on: flag(tidy.on, 'Memory upkeep'), at: tidy.at as string | undefined },
+   };
+}
 // An item's questions: its list, or the one question an older daemon wrote only as ask and options.
 // VI: Các câu hỏi của item: danh sách của nó, hoặc một câu hỏi daemon cũ chỉ ghi bằng ask và options.
 const questionsOf = (item: BotItem): ItemQuestion[] =>
@@ -511,7 +574,10 @@ export class Bots {
       if (chat.kind === 'tidy') {
          return { guard: () => 'This run has no tools.', noTools: true, ownSettingsOnly: true, permissionMode: 'default' };
       }
-      return { append, ...(bot.permissionMode ? { permissionMode: bot.permissionMode } : {}) };
+      // A bot's chats always run with the bot's mode; with none set that is Ask, the mode a new chat starts in, so
+      // clearing Full access never leaves a chat privileged. VI: Chat của bot luôn chạy với chế độ của bot; không đặt thì
+      // VI: là Ask, chế độ chat mới bắt đầu, nên bỏ Full access không bao giờ để chat còn đặc quyền.
+      return { append, permissionMode: bot.permissionMode ?? 'default' };
    }
 
    // ---- What the app shows. VI: Những gì app hiện.
@@ -723,38 +789,68 @@ export class Bots {
       return bot;
    }
 
-   update(botId: string, change: Partial<Pick<Bot, 'name' | 'agent' | 'permissionMode' | 'project' | 'itemsStaleDays' | 'model' | 'effort'>> & {
-      picture?: unknown;
-      image?: string;
-      look?: Partial<Pick<Bot['look'], 'on' | 'every' | 'weekdaysOnly' | 'focus'>>;
-      tidy?: Partial<Pick<Bot['tidy'], 'on' | 'at'>>;
-   }) {
-      const bot = this.bot(botId);
-      if (change.name !== undefined) bot.name = clip(change.name, 60) || bot.name;
-      if (change.agent) bot.agent = change.agent;
+   // Everything in the change is checked first (readChange); only then is anything applied, all of it, so a refused
+   // change leaves the bot and its chats as they were.
+   // VI: Mọi thứ trong thay đổi được kiểm trước (readChange); chỉ sau đó mới áp dụng, toàn bộ, nên thay đổi bị từ chối để
+   // VI: bot và các chat y nguyên.
+   async update(botId: unknown, given: unknown) {
+      const bot = this.bot(readId(botId));
+      const change = readChange(given);
+      // Applied, then written (the home's files and bots.json, at once); a failed write puts the bot back exactly as
+      // it was, in memory and on disk, so a refused change never leaves it elevated or paused.
+      // VI: Áp dụng, rồi ghi (file trong nhà bot và bots.json, ngay); ghi lỗi thì trả bot về đúng như cũ, trong bộ nhớ và
+      // VI: trên đĩa, để thay đổi bị từ chối không bao giờ để bot còn đặc quyền hay bị tạm dừng.
+      const before = structuredClone(bot);
+      try {
+         this.applyChange(bot, change);
+         this.writeHome(bot);
+         this.flush();
+      } catch (cause) {
+         for (const key of Object.keys(bot)) delete (bot as Record<string, unknown>)[key];
+         Object.assign(bot, before);
+         try {
+            this.writeHome(bot);
+            this.flush();
+         } catch {
+            // The earlier files stay; nothing of the refused change reached them. VI: File cũ ở lại; thay đổi bị từ chối chưa chạm tới chúng.
+         }
+         throw cause;
+      }
+      this.host.emit('ai:bots:changed');
+      // Every open chat of the bot switches to the bot's mode now (Ask when none is set); one that cannot is reported.
+      // Chats not open take it when they open (rulesOf). VI: Mọi chat đang mở của bot chuyển sang chế độ của bot ngay
+      // VI: (Ask khi không đặt); chat nào không chuyển được thì được báo. Chat chưa mở nhận khi mở (rulesOf).
       if (change.permissionMode !== undefined) {
-         bot.permissionMode = change.permissionMode || undefined;
-         // Chats open now take the new permissions at once; the others when they open (Chats.open).
-         // VI: Chat đang mở nhận quyền mới ngay; các chat khác nhận khi được mở (Chats.open).
-         const permissionMode = bot.permissionMode;
-         for (const { chatId, kind } of permissionMode ? bot.chats : []) {
-            if (kind !== 'look' && kind !== 'tidy') void this.host.configure(chatId, { permissionMode }).catch(() => {});
+         const permissionMode = bot.permissionMode ?? 'default';
+         const open = bot.chats.filter(({ chatId, kind, ended }) => !ended && kind !== 'look' && kind !== 'tidy' && this.host.stateOf(chatId));
+         const done = await Promise.allSettled(open.map(({ chatId }) => this.host.configure(chatId, { permissionMode })));
+         const failed = done.filter(({ status }) => status === 'rejected').length;
+         if (failed) {
+            throw new Problem(
+               `Đã lưu quyền, nhưng ${failed} chat đang mở chưa chuyển được; đóng và mở lại các chat đó.`,
+               `Saved, but ${failed} open chat${failed === 1 ? '' : 's'} could not switch permissions; close and reopen ${failed === 1 ? 'it' : 'them'}.`
+            );
          }
       }
+      return bot;
+   }
+
+   private applyChange(bot: Bot, change: BotChange) {
+      if (change.name !== undefined) bot.name = change.name;
+      if (change.active !== undefined) bot.active = change.active;
+      if (change.agent) bot.agent = change.agent;
+      if (change.permissionMode !== undefined) bot.permissionMode = change.permissionMode || undefined;
       if (change.project !== undefined) bot.project = clip(change.project, 400) || undefined;
       if (change.model !== undefined) bot.model = clip(change.model, 80) || undefined;
       if (change.effort !== undefined) bot.effort = clip(change.effort, 20) || undefined;
-      if (change.picture !== undefined || change.image) bot.picture = this.pictureFrom(bot, change.picture ?? bot.picture ?? {}, change.image);
-      if (change.itemsStaleDays !== undefined && [3, 5, 7, 14, 3650].includes(change.itemsStaleDays)) {
-         bot.itemsStaleDays = change.itemsStaleDays;
-      }
+      if (change.itemsStaleDays !== undefined) bot.itemsStaleDays = change.itemsStaleDays;
       if (change.look) {
          const { on, every, weekdaysOnly, focus } = change.look;
          if (on !== undefined) {
             bot.look.on = on;
             if (on) bot.look.failures = 0;
          }
-         if (every && every in LOOK_CRON) bot.look.every = every;
+         if (every) bot.look.every = every;
          if (weekdaysOnly !== undefined) bot.look.weekdaysOnly = weekdaysOnly;
          if (focus !== undefined) bot.look.focus = clip(focus, 500);
       }
@@ -763,11 +859,8 @@ export class Bots {
             bot.tidy.on = change.tidy.on;
             if (change.tidy.on) bot.tidy.failures = 0;
          }
-         if (change.tidy.at && /^([01]\d|2[0-3]):[0-5]\d$/.test(change.tidy.at)) bot.tidy.at = change.tidy.at;
+         if (change.tidy.at) bot.tidy.at = change.tidy.at;
       }
-      this.writeHome(bot);
-      this.save();
-      return bot;
    }
 
    // The folder stays on disk; only Flowie forgets the bot. VI: Thư mục vẫn ở trên đĩa; chỉ Flowie quên bot.
@@ -1299,14 +1392,14 @@ export class Bots {
       }
    }
 
-   async tidyNow(botId: string) {
+   async tidyNow(botId: string, scheduled = false) {
       const bot = this.bot(botId);
       if (bot.tidy.running) return bot.tidy.running;
       const chat = this.newChat(bot.id, 'chat', 'Tidy memory');
       chat.kind = 'tidy';
       bot.tidy.running = chat.chatId;
       this.save();
-      void this.tidy(bot, chat);
+      void this.tidy(bot, chat, scheduled);
       return chat.chatId;
    }
 
@@ -1346,7 +1439,7 @@ export class Bots {
       ].join('\n');
    }
 
-   private async tidy(bot: Bot, chat: BotChat) {
+   private async tidy(bot: Bot, chat: BotChat, scheduled = false) {
       const since = bot.tidy.checkedAt ?? 0;
       const checkedAt = Date.now();
       try {
@@ -1365,6 +1458,10 @@ export class Bots {
             if (broken) throw new Error(broken);
             // MEMORY.md changed during the run: start again next time. VI: MEMORY.md đổi trong lúc chạy: lần sau làm lại.
             if ((this.readHome(bot, 'MEMORY.md') || MEMORY_HEADER) !== before) throw new Error('changed');
+            // A scheduled run that ends after the bot was paused writes nothing. VI: Lượt theo lịch kết thúc sau khi bot bị tạm dừng thì không ghi gì.
+            // Not a failure: no counter, the schedule stays on and runs again after the bot is switched back on.
+            // VI: Không phải lỗi: không đếm, lịch vẫn bật và chạy lại sau khi bot được bật lại.
+            if (scheduled && paused(bot)) return;
             this.memory.applyTidy(bot.id, this.homeOf(bot), answer);
          }
          bot.tidy.failures = 0;
@@ -1401,6 +1498,9 @@ export class Bots {
       try {
          for (const automation of [...this.store.automations]) {
             if (!automation.enabled) continue;
+            // A bot switched off runs none of its automations; one missed meanwhile is handled as after a sleep.
+            // VI: Bot bị tắt không chạy automation nào; lượt lỡ trong lúc đó được xử lý như sau khi máy ngủ.
+            if (this.store.bots.find(({ id }) => id === automation.botId)?.active === false) continue;
             automation.nextRunAt ??= nextRun(automation.schedule, now - 1);
             if (automation.nextRunAt === undefined || automation.nextRunAt > now) continue;
             // A run missed while the computer slept runs once if it is recent, else is skipped.
@@ -1418,6 +1518,7 @@ export class Bots {
             await this.runAutomation(automation.id, 'scheduled');
          }
          for (const bot of this.store.bots) {
+            if (bot.active === false) continue;
             // Look around starts after the first conversation, at most once an hour.
             // VI: Look around bắt đầu sau cuộc trò chuyện đầu tiên, tối đa một lần mỗi giờ.
             if (bot.look.on && !bot.look.running && bot.homeTurns >= 2 && bot.agent !== 'antigravity') {
@@ -1426,9 +1527,13 @@ export class Bots {
                   await this.lookNow(bot.id).catch(() => {});
                }
             }
+            // Active is checked again after every wait: a pause stops the rest of this tick.
+            // VI: Active được kiểm lại sau mỗi lần chờ: tạm dừng thì phần còn lại của tick dừng.
+            if (paused(bot)) continue;
             if (bot.tidy.on && !bot.tidy.running && this.tidyDue(bot, now)) {
-               await this.tidyNow(bot.id).catch(() => {});
+               await this.tidyNow(bot.id, true).catch(() => {});
             }
+            if (paused(bot)) continue;
             await this.checkWaiting(bot, now);
          }
       } finally {
@@ -1455,6 +1560,9 @@ export class Bots {
    // VI: Item đang chờ mà không có gì hẹn đánh thức bot thì được nhắc sau ba ngày.
    private async checkWaiting(bot: Bot, now: number) {
       for (const item of this.store.items) {
+         // A pause during an earlier check leaves the rest due for when the bot is on again.
+         // VI: Tạm dừng trong lần kiểm trước để phần còn lại đến hạn cho khi bot bật lại.
+         if (paused(bot)) return;
          if (item.botId !== bot.id || item.status !== 'waiting' || now - item.updatedAt < WAITING_CHECK_MS) continue;
          item.updatedAt = now;
          this.save();

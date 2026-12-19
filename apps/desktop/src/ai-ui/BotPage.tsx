@@ -1,22 +1,22 @@
 // A bot's page, after prototype v3 (Nunu) and Orca's bot home: a tab strip with Home and the bot's other
-// chats, its terminals and the files opened from its Files tab, the chat itself, the bot's Home column on the
-// right (BotHome.tsx, shown and hidden with the right sidebar, Ctrl+L) and the bot's Settings.
+// chats, its terminals and the files opened from its Files tab, the chat itself, and the bot's Home column on the
+// right (BotHome.tsx, shown and hidden with Ctrl+L), which also holds the bot's Settings (BotSettings.tsx).
 // VI: Trang của bot, theo prototype v3 (Nunu) và trang bot của Orca: dải tab có Home và các chat khác của bot,
-// VI: terminal và các file mở từ tab Files, chính cuộc chat, cột Home của bot bên phải (BotHome.tsx, ẩn hiện cùng
-// VI: cột phải, Ctrl+L) và Settings của bot.
-import { CalendarClock, FileText, Plus, SquareTerminal, Undo2, X } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
-import type { BotView, LookEvery } from '../ai/bot-types';
-import type { AgentId, ChatPermissionMode, Tab } from '../ai/types';
+// VI: terminal và các file mở từ tab Files, chính cuộc chat, và cột Home của bot bên phải (BotHome.tsx, ẩn hiện bằng
+// VI: Ctrl+L), nơi chứa cả Settings của bot (BotSettings.tsx).
+import { CalendarClock, FileText, Plus, SquareTerminal, X } from 'lucide-react';
+import { useCallback, useState } from 'react';
+import type { BotView } from '../ai/bot-types';
+import type { Tab } from '../ai/types';
 import { BotHome } from './BotHome';
 import { BotTile } from './BotTile';
 import { CodeView } from './CodeView';
 import { api } from './api';
-import { refreshBots, showBot, useBots } from './bot-store';
+import { refreshBots, useBots } from './bot-store';
 import { ChatPane } from './chat/ChatPane';
-import { activateTab, AGENT_NAMES, closeTab, showProblem, useApp, useSay } from './store';
+import { activateTab, closeTab, showProblem, useApp, useSay } from './store';
 import { TerminalPane } from './TerminalPane';
-import { Button, cn, Dialog, IconButton, MenuItem, Popover, shortTimeAgo } from './ui';
+import { cn, IconButton } from './ui';
 
 // The page width in pixels under which the bot's column floats: room for its 360 px and a 200 px chat.
 // VI: Độ rộng trang (px) dưới mức này thì cột của bot nổi: đủ cho 360 px của cột và chat rộng 200 px.
@@ -41,7 +41,6 @@ export function BotPage() {
    const chosen = useApp((state) => state.botChatId);
    const bot = useBots((state) => state.bots.find(({ id }) => id === botId));
    const loaded = useBots((state) => state.loaded);
-   const [settings, setSettings] = useState(false);
    const homeOpen = useApp((state) => state.botHomeOpen);
    // Below FLOAT_BELOW the page has no room for both, so the bot's column floats over the chat, under its tab strip,
    // instead of squeezing it to a sliver; Ctrl+L still hides it.
@@ -173,144 +172,7 @@ export function BotPage() {
                )}
             </div>
          </div>
-         {homeOpen && <BotHome key={bot.id} bot={bot} floating={floating} onSettings={() => setSettings(true)} onChat={pick} />}
-         <BotSettings bot={bot} open={settings} onClose={() => setSettings(false)} />
+         {homeOpen && <BotHome key={bot.id} bot={bot} floating={floating} onChat={pick} />}
       </div>
-   );
-}
-
-const LOOK_EVERY: { value: LookEvery; vi: string; en: string }[] = [
-   { value: 'every-4h', vi: '4 giờ một lần (8, 12, 16, 20 giờ)', en: 'Every 4 hours (8, 12, 4, 8)' },
-   { value: 'every-2h', vi: '2 giờ một lần', en: 'Every 2 hours' },
-   { value: 'twice-daily', vi: 'Hai lần mỗi ngày (9, 15 giờ)', en: 'Twice a day (9, 3)' },
-   { value: 'mornings', vi: 'Mỗi sáng (9 giờ)', en: 'Mornings (9)' },
-];
-
-const field = 'h-8 rounded-md border border-border bg-transparent px-2 text-[13px]';
-
-function BotSettings({ bot, open, onClose }: { bot: BotView; open: boolean; onClose: () => void }) {
-   const say = useSay();
-   const update = (change: Record<string, unknown>) => void api.bots.update(bot.id, change).then(refreshBots, showProblem);
-   return (
-      <Dialog open={open} onClose={onClose} width="w-[560px]">
-         <div className="flex items-center gap-2">
-            <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-6" />
-            <h2 className="m-0 flex-1 text-lg font-semibold">{bot.name}</h2>
-            <IconButton label={say({ vi: 'Đóng', en: 'Close' })} onClick={onClose}>
-               <X />
-            </IconButton>
-         </div>
-         <div className="text-xs text-muted-foreground select-text">{bot.home}</div>
-         <label className="flex items-center gap-3 text-[13px]">
-            <span className="w-40">Agent</span>
-            <select className={field} value={bot.agent} onChange={(event) => update({ agent: event.target.value as AgentId })}>
-               {(['claude', 'codex', 'antigravity'] as const).map((agent) => (
-                  <option key={agent} value={agent}>
-                     {AGENT_NAMES[agent]}
-                  </option>
-               ))}
-            </select>
-         </label>
-         <label className="flex items-center gap-3 text-[13px]">
-            <span className="w-40">{say({ vi: 'Quyền', en: 'Permissions' })}</span>
-            <select
-               className={field}
-               value={bot.permissionMode ?? ''}
-               onChange={(event) => update({ permissionMode: (event.target.value || '') as ChatPermissionMode })}
-            >
-               <option value="">{say({ vi: 'Như cài đặt chung', en: 'As in Settings' })}</option>
-               <option value="default">Ask</option>
-               <option value="acceptEdits">Accept edits</option>
-               <option value="bypassPermissions">Full access</option>
-            </select>
-         </label>
-         <label className="flex items-center gap-3 text-[13px]">
-            <span className="w-40">{say({ vi: 'Item nằm im sau', en: 'Items go stale after' })}</span>
-            <select className={field} value={bot.itemsStaleDays} onChange={(event) => update({ itemsStaleDays: Number(event.target.value) })}>
-               {[3, 5, 7, 14].map((days) => (
-                  <option key={days} value={days}>
-                     {days} {say({ vi: 'ngày', en: 'days' })}
-                  </option>
-               ))}
-               <option value={3650}>{say({ vi: 'Không bao giờ', en: 'Never' })}</option>
-            </select>
-         </label>
-         <div className="flex flex-col gap-2 rounded-lg border border-border p-3 text-[13px]">
-            <label className="flex items-center gap-2 font-medium">
-               <input type="checkbox" checked={bot.look.on} onChange={(event) => update({ look: { on: event.target.checked } })} />
-               Look around
-               {bot.look.failures > 0 && (
-                  <span className="text-2xs font-normal text-destructive">
-                     {say({ vi: `${bot.look.failures} lần lỗi liền`, en: `${bot.look.failures} failures in a row` })}
-                  </span>
-               )}
-            </label>
-            <select className={field} value={bot.look.every} onChange={(event) => update({ look: { every: event.target.value } })}>
-               {LOOK_EVERY.map((every) => (
-                  <option key={every.value} value={every.value}>
-                     {say(every)}
-                  </option>
-               ))}
-            </select>
-            <label className="flex items-center gap-2">
-               <input type="checkbox" checked={bot.look.weekdaysOnly} onChange={(event) => update({ look: { weekdaysOnly: event.target.checked } })} />
-               {say({ vi: 'Chỉ ngày thường', en: 'Weekdays only' })}
-            </label>
-            <textarea
-               defaultValue={bot.look.focus}
-               onBlur={(event) => update({ look: { focus: event.target.value } })}
-               placeholder={say({ vi: 'Tìm gì (để trống: mọi thứ đang chờ bạn)', en: 'Look for (empty: anything waiting on you)' })}
-               className="min-h-14 rounded-md border border-border bg-transparent p-2"
-            />
-         </div>
-         <div className="flex flex-col gap-2 rounded-lg border border-border p-3 text-[13px]">
-            <label className="flex items-center gap-2 font-medium">
-               <input type="checkbox" checked={bot.tidy.on} onChange={(event) => update({ tidy: { on: event.target.checked } })} />
-               Tidy memory
-               <input
-                  type="time"
-                  className={cn(field, 'ml-auto')}
-                  value={bot.tidy.at}
-                  onChange={(event) => update({ tidy: { at: event.target.value } })}
-               />
-               <Button className="h-8" onClick={() => void api.bots.tidyNow(bot.id).then(refreshBots, showProblem)}>
-                  {say({ vi: 'Dọn ngay', en: 'Tidy now' })}
-               </Button>
-            </label>
-            {bot.tidy.lastError && (
-               <div className="text-xs text-destructive">
-                  {say({ vi: 'Lần dọn trước bị bỏ: ', en: 'The last tidy-up was refused: ' })}
-                  {bot.tidy.lastError}
-               </div>
-            )}
-            {!!bot.memoryChanges.length && (
-               <div className="flex max-h-48 flex-col gap-1 overflow-y-auto" data-memory-changes>
-                  {bot.memoryChanges.map((change) => (
-                     <div key={change.id} className="flex items-start gap-2 text-xs">
-                        <span className="w-24 shrink-0 text-muted-foreground">
-                           {change.by} · {shortTimeAgo(change.at)}
-                        </span>
-                        <span className="min-w-0 flex-1">
-                           {change.added.map((line) => (
-                              <div key={`+${line}`} className="truncate text-agent-done">+ {line}</div>
-                           ))}
-                           {change.removed.map((line) => (
-                              <div key={`-${line}`} className="truncate text-muted-foreground line-through">− {line}</div>
-                           ))}
-                        </span>
-                        {change.undoable && change.by !== 'undo' && (
-                           <IconButton
-                              label="Undo"
-                              onClick={() => void api.bots.undoMemory(bot.id, change.id).then(refreshBots, showProblem)}
-                           >
-                              <Undo2 />
-                           </IconButton>
-                        )}
-                     </div>
-                  ))}
-               </div>
-            )}
-         </div>
-      </Dialog>
    );
 }

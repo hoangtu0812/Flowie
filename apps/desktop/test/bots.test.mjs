@@ -644,6 +644,18 @@ test('in a small window the New bot agent menu stays on screen and the bot colum
       await pane.keyboard.press('Escape');
       await pane.keyboard.press('Escape');
       await dialog.waitFor({ state: 'detached' });
+      // Settings fit the floating column: every group is reachable and Back returns.
+      // VI: Settings vừa cột nổi: mọi nhóm đều tới được và Back quay lại.
+      await homeColumn().getByRole('tab', { name: /^Home/ }).click();
+      await homeColumn().getByRole('button', { name: 'Settings' }).click();
+      await homeColumn().locator('[data-setting="Sharing"]').scrollIntoViewIfNeeded();
+      const sharing = await homeColumn().locator('[data-setting="Sharing"]').boundingBox();
+      assert.ok(sharing.x >= 0 && sharing.x + sharing.width <= 760, JSON.stringify(sharing));
+      await homeColumn().locator('[data-setting="Agent"]').click();
+      await homeColumn().locator('[data-agent-settings]').getByRole('button', { name: 'Full access' }).scrollIntoViewIfNeeded();
+      await homeColumn().locator('[data-settings-back]').click();
+      await homeColumn().locator('[data-settings-back]').click();
+      await homeColumn().locator('[data-bot-items]').waitFor();
       // A single question from --ask is answered from the reply box in the narrow window: "1" picks its first option.
       // VI: Một câu hỏi từ --ask được trả lời từ ô trả lời ở cửa sổ hẹp: "1" chọn lựa chọn đầu tiên.
       await send('ask one question');
@@ -670,8 +682,72 @@ test('in a small window the New bot agent menu stays on screen and the bot colum
    }
 });
 
+test("Settings open inside the bot's column: agent, permissions, Active, soul with undo, connectors and sharing", async () => {
+   await pane.locator('[data-bot-row="Nunu"]').click();
+   await homeColumn().getByRole('tab', { name: /^Home/ }).click();
+   await homeColumn().getByRole('button', { name: 'Settings' }).click();
+   const settings = homeColumn().locator('[data-bot-settings="main"]');
+   await settings.getByText('Nunu', { exact: true }).first().waitFor();
+   assert.equal(await pane.getByRole('dialog').count(), 0);
+   const nunu = async () => (await daemonCall('bots.list')).find(({ name }) => name === 'Nunu');
+   // Active off is saved and pauses the bot's own work. VI: Tắt Active được lưu và dừng việc tự làm của bot.
+   await settings.getByRole('switch', { name: 'Active' }).click();
+   await until('inactive', async () => (await nunu()).active === false);
+   await settings.locator('[role="switch"][aria-label="Active"][aria-checked="false"]').waitFor();
+   await settings.getByRole('switch', { name: 'Active' }).click();
+   await until('active', async () => (await nunu()).active === true);
+   // Nunu was made with Full access; the agent page changes it, and "Default (Ask)" shows the Default badge.
+   // VI: Nunu được tạo với Full access; trang agent đổi nó, và "Default (Ask)" hiện huy hiệu Default.
+   await settings.locator('[data-setting="Permissions"]').getByText('Full access').waitFor();
+   await settings.locator('[data-setting="Permissions"]').click();
+   const agent = homeColumn().locator('[data-agent-settings]');
+   await agent.getByRole('button', { name: 'Accept edits' }).click();
+   await until('accept edits', async () => (await nunu()).permissionMode === 'acceptEdits');
+   await agent.getByRole('button', { name: /^Default \(Ask\)/ }).click();
+   await until('as in settings', async () => !(await nunu()).permissionMode);
+   await homeColumn().locator('[data-settings-back]').click();
+   await settings.locator('[data-setting="Permissions"]').getByText('Default', { exact: true }).waitFor();
+   await settings.locator('[data-setting="Permissions"]').click();
+   await agent.getByRole('button', { name: 'Full access' }).click();
+   await until('full access again', async () => (await nunu()).permissionMode === 'bypassPermissions');
+   await homeColumn().locator('[data-settings-back]').click();
+   // Soul is read-only here: it shows SOUL.md and opens it in a tab beside the bot's chats.
+   // VI: Soul ở đây chỉ đọc: hiện SOUL.md và mở nó thành tab cạnh các chat của bot.
+   const soulText = await readFile(join(botHome(), 'SOUL.md'), 'utf8');
+   await settings.locator('[data-setting="Soul"]').click();
+   const soul = homeColumn().locator('[data-doc="SOUL.md"]');
+   await soul.getByText(soulText.split('\n')[0]).waitFor();
+   assert.equal(await soul.getByRole('textbox').count(), 0);
+   await soul.getByRole('button', { name: 'Open in Files' }).click();
+   const opened = pane.locator('[data-bot="Nunu"] [data-tab-kind="file"]');
+   await opened.getByText('SOUL.md').waitFor();
+   await opened.getByRole('button', { name: 'Close file' }).click();
+   await homeColumn().locator('[data-settings-back]').click();
+   // Memory counts its files; Connectors jumps to its tab; Sharing copies a template link.
+   // VI: Memory đếm số file; Connectors chuyển sang tab của nó; Sharing chép link template.
+   await settings.locator('[data-setting="Memory"]').getByText(/\d+ files?/).waitFor();
+   await settings.locator('[data-setting="Sharing"]').click();
+   await settings.getByText('Link copied').first().waitFor();
+   const link = await app.evaluate(({ clipboard }) => clipboard.readText());
+   assert.match(link, /^flowie:\/\/bot-template\?d=/);
+   // Only the name, picture and agent travel; the soul stays on the computer. VI: Chỉ tên, ảnh và agent đi theo; linh hồn ở lại máy.
+   const shared = JSON.parse(Buffer.from(link.slice('flowie://bot-template?d='.length).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
+   assert.deepEqual(Object.keys(shared).sort(), ['agent', 'name', 'picture']);
+   // A picture is not a setting here: the daemon refuses it and changes nothing else in the same request.
+   // VI: Ảnh không phải cài đặt ở đây: daemon từ chối và không đổi gì khác trong cùng yêu cầu.
+   const before = await nunu();
+   await assert.rejects(daemonCall('bots.update', before.id, { active: false, permissionMode: 'plan', image: 'data:image/png;base64,iVBORw0KGgo=' }), /Unknown setting: image/);
+   const after = await nunu();
+   assert.deepEqual([after.active, after.permissionMode, after.picture], [before.active, before.permissionMode, before.picture]);
+   await settings.locator('[data-setting="Connectors"]').click();
+   assert.equal(await homeColumn().getByRole('tab', { name: 'Connectors' }).getAttribute('aria-selected'), 'true');
+   await homeColumn().getByRole('tab', { name: /^Home/ }).click();
+   await homeColumn().locator('[data-bot-items]').waitFor();
+});
+
 test('Tidy memory writes a checked MEMORY.md and a topic file, and Undo puts it back', async () => {
    await homeColumn().getByRole('button', { name: 'Settings' }).click();
+   await homeColumn().locator('[data-setting="Memory upkeep"]').click();
    await pane.getByRole('button', { name: 'Tidy now' }).click();
    const line = `- ${today()} Owner deploys dev to 90.53 before testing`;
    await until('the tidy-up', async () => (await readFile(join(botHome(), 'MEMORY.md'), 'utf8')).includes(line));

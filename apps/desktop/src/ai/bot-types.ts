@@ -27,6 +27,11 @@ export type Bot = {
    createdAt: number;
    homeTurns: number;
    itemsStaleDays: number;
+   // Off pauses everything the bot does by itself (Look around, memory upkeep, automations, the check on waiting
+   // items); the owner can still chat with it and start any of them by hand. None is on, for bots saved before.
+   // VI: Tắt thì dừng mọi việc bot tự làm (Look around, dọn trí nhớ, automation, kiểm item đang chờ); chủ vẫn chat và
+   // VI: tự bấm chạy từng việc được. Không có là bật, cho bot lưu từ trước.
+   active?: boolean;
    look: {
       on: boolean;
       every: LookEvery;
