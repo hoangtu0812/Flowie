@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -222,6 +222,26 @@ test('the next worktree is made with what was saved: the chosen folder, no proje
    const folder = join(home, 'elsewhere', 'Alpha');
    await until('the folder', () => existsSync(folder));
    assert.equal(git(folder, 'branch', '--show-current'), 'team/Alpha');
+});
+
+test('a link put where the project folder goes stops the next worktree before git makes anything', async () => {
+   await openGeneral();
+   await general().getByRole('switch', { name: 'Folder per project' }).click();
+   await until('Folder per project on', async () => (await saved()).nestWorkspaces === true);
+   await settings().getByRole('button', { name: 'Close' }).click();
+   const target = join(home, 'target');
+   await mkdir(target);
+   await symlink(target, join(home, 'elsewhere', 'acme-web'), process.platform === 'win32' ? 'junction' : 'dir');
+   await pane.keyboard.press('Control+n');
+   await pane.getByRole('dialog').waitFor();
+   await pane.locator('[role=dialog] select').nth(1).selectOption('');
+   await pane.locator('[role=dialog] input').first().fill('Beta');
+   await pane.keyboard.press('Control+Enter');
+   await pane.getByText('The project folder acme-web is a link or not a folder', { exact: false }).first().waitFor();
+   assert.deepEqual(await readdir(target), []);
+   assert.equal(git(repository, 'branch', '--list', 'team/Beta'), '');
+   await pane.keyboard.press('Escape');
+   await rm(join(home, 'elsewhere', 'acme-web'), { recursive: false, force: true });
 });
 
 test('worktrees from other tools kept hidden are counted and shown again', async () => {

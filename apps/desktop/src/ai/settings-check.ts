@@ -8,8 +8,9 @@
 // VI: từ trước bước kiểm tra này (agent mặc định, usage, điều phối, thông báo) giữ dạng mà setter của chúng tạo ra.
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { lstat, realpath, rm, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { lstat, mkdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { Problem } from './git';
 import type { Settings } from './types';
 import { UPDATE_BEHAVIORS, UPDATE_DELAYS } from '../update-policy';
@@ -52,26 +53,38 @@ export function checkBranchPrefix(prefix: unknown) {
    return prefix as string;
 }
 
-// Folders a workspace must not go in: the system's own and a drive's root.
-// VI: Thư mục không được đặt workspace vào: thư mục của hệ thống và gốc ổ đĩa.
-function systemFolders() {
-   if (process.platform === 'win32') {
-      const { SystemRoot, ProgramFiles, ProgramData } = process.env;
-      return [SystemRoot, ProgramFiles, process.env['ProgramFiles(x86)'], ProgramData].filter(
-         (one): one is string => !!one
-      );
-   }
-   return ['/bin', '/sbin', '/usr', '/etc', '/boot', '/dev', '/proc', '/sys', '/System', '/Library', '/Applications'];
+const key = (path: string) => (process.platform === 'linux' ? path : path.toLowerCase());
+const same = (a: string, b: string) => key(a) === key(b);
+
+// Whether `path` is `folder` or inside it, by whole path components on case-normalised paths: `..example` is a child
+// name, only `..` itself leaves the folder.
+// VI: `path` có phải là `folder` hoặc nằm trong nó không, so từng thành phần đường dẫn trên đường dẫn đã chuẩn hoá chữ hoa
+// VI: thường: `..example` là tên con, chỉ đúng `..` mới ra khỏi thư mục.
+export function isWithin(path: string, folder: string) {
+   const steps = relative(key(folder), key(path));
+   if (!steps) return true;
+   return !isAbsolute(steps) && steps.split(/[\\/]/)[0] !== '..';
 }
 
-const same = (a: string, b: string) =>
-   process.platform === 'linux' ? a === b : a.toLowerCase() === b.toLowerCase();
-const inside = (path: string, folder: string) => {
-   const steps = relative(folder, path);
-   return steps === '' || (!steps.startsWith('..') && !isAbsolute(steps) && !steps.split(sep).includes('..'));
-};
-const within = (path: string, folder: string) =>
-   process.platform === 'linux' ? inside(path, folder) : inside(path.toLowerCase(), folder.toLowerCase());
+// Folders a workspace must not go in, with everything inside them: the system's own. And folders it must not be, though
+// it may go inside them: the home folder and the folder of all homes. Each as its real path when it exists.
+// VI: Thư mục không được đặt workspace vào, kể cả mọi thứ bên trong: thư mục của hệ thống. Và thư mục không được là chính
+// VI: nó, dù được nằm bên trong: thư mục home và thư mục chứa mọi home. Mỗi thư mục lấy đường dẫn thật nếu có.
+async function forbidden() {
+   const real = (path: string) => realpath(path).catch(() => path);
+   const inside =
+      process.platform === 'win32'
+         ? [
+              process.env.SystemRoot,
+              process.env.ProgramFiles,
+              process.env['ProgramFiles(x86)'],
+              process.env.ProgramW6432,
+              process.env.ProgramData,
+           ].filter((one): one is string => !!one)
+         : ['/bin', '/sbin', '/usr', '/etc', '/boot', '/dev', '/proc', '/sys', '/opt', '/System', '/Library', '/Applications'];
+   const exactly = [homedir(), dirname(homedir())];
+   return { inside: await Promise.all(inside.map(real)), exactly: await Promise.all(exactly.map(real)) };
+}
 
 // The workspaces folder: an absolute path to a folder that already exists, is itself a real folder (not a link or
 // junction, and its canonical path is the path given), can be written to, is not a drive's root or inside a system
@@ -84,6 +97,11 @@ export async function checkWorkspaceDir(path: unknown) {
       refuse('Thư mục workspace phải là đường dẫn tuyệt đối.', 'The workspace folder must be an absolute path.');
    }
    const folder = path as string;
+   // A share or device path is not a folder of this computer, and is refused before anything is read from it.
+   // VI: Đường dẫn share hay thiết bị không phải thư mục của máy này, và bị từ chối trước khi đọc gì từ nó.
+   if (process.platform === 'win32' && /^[\\/]{2}/.test(folder)) {
+      refuse('Thư mục workspace phải nằm trên máy này.', 'The workspace folder must be on this computer.');
+   }
    const stat = await lstat(folder).catch(() => undefined);
    if (!stat?.isDirectory() || stat.isSymbolicLink() || !same(await realpath(folder), folder)) {
       refuse(
@@ -91,10 +109,15 @@ export async function checkWorkspaceDir(path: unknown) {
          'The workspace folder must be an existing real folder, not a link.'
       );
    }
-   if (dirname(folder) === folder || systemFolders().some((system) => within(folder, system))) {
+   const system = await forbidden();
+   if (
+      dirname(folder) === folder ||
+      system.inside.some((one) => isWithin(folder, one)) ||
+      system.exactly.some((one) => same(folder, one))
+   ) {
       refuse(
-         'Không đặt workspace ở gốc ổ đĩa hay trong thư mục hệ thống.',
-         'The workspace folder cannot be a drive’s root or inside a system folder.'
+         'Không đặt workspace ở gốc ổ đĩa, trong thư mục hệ thống, hay ngay tại thư mục home.',
+         'The workspace folder cannot be a drive’s root, inside a system folder, or the home folder itself.'
       );
    }
    for (let at = folder; ; at = dirname(at)) {
@@ -157,4 +180,40 @@ export async function checkSettingsChange(change: unknown, current: Settings): P
       refuse('Nhập tiền tố nhánh trước khi chọn Tuỳ chỉnh.', 'Type a branch prefix before choosing Custom.');
    }
    return out;
+}
+
+// Where the next worktree's folder goes, checked when it is made: the workspaces folder as saved (the default one is
+// made on first use; any other must still exist) passes the same checks as when it was chosen, and the project's
+// folder inside it, when there is one, is a real folder whose real path is right under the real workspaces folder. So
+// a link put in place after the folder was chosen cannot send git elsewhere: nothing is created before this passes.
+// VI: Thư mục của worktree kế tiếp đặt ở đâu, kiểm tra lúc tạo: thư mục workspaces đã lưu (thư mục mặc định được tạo ở lần
+// VI: dùng đầu; thư mục khác phải vẫn còn) qua cùng các bước kiểm tra như lúc được chọn, và thư mục dự án bên trong, nếu
+// VI: có, là thư mục thật có đường dẫn thật nằm ngay dưới thư mục workspaces thật. Nhờ vậy link đặt vào sau khi chọn thư mục
+// VI: không đưa được git đi nơi khác: không tạo gì trước khi qua bước này.
+export async function worktreeParent(root: string, project: string | undefined, defaultRoot: string) {
+   if (same(root, defaultRoot) && !existsSync(root)) await mkdir(root, { recursive: true });
+   if (!existsSync(root)) {
+      refuse(
+         'Thư mục workspace không còn nữa; chọn lại trong Settings › General.',
+         'The workspace folder is gone; choose it again in Settings › General.'
+      );
+   }
+   await checkWorkspaceDir(root);
+   if (!project) return root;
+   const parent = join(root, project);
+   const stat = await lstat(parent).catch(() => undefined);
+   if (!stat) await mkdir(parent);
+   else if (!stat.isDirectory() || stat.isSymbolicLink()) {
+      refuse(
+         `Thư mục dự án ${project} là liên kết hoặc không phải thư mục; Flowie không tạo worktree qua nó.`,
+         `The project folder ${project} is a link or not a folder; Flowie does not make worktrees through it.`
+      );
+   }
+   if (!same(await realpath(parent), join(await realpath(root), project))) {
+      refuse(
+         `Thư mục dự án ${project} dẫn ra ngoài thư mục workspace.`,
+         `The project folder ${project} leads outside the workspace folder.`
+      );
+   }
+   return parent;
 }

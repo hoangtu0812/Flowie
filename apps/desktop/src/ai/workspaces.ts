@@ -4,7 +4,7 @@
 // VI: ẩn, tạo và xoá worktree.
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { lstat, readFile, realpath, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
    addWorktree,
@@ -29,7 +29,8 @@ import {
 } from './git';
 import { whoHolds } from './holders';
 import { branchFor, sanitizeBranchName, sanitizeWorktreeName, suggestName } from './naming';
-import type { Store } from './store';
+import { defaultSettings, type Store } from './store';
+import { worktreeParent } from './settings-check';
 import type {
    CreateWorktreeRequest,
    RemoveCheck,
@@ -345,12 +346,15 @@ export class Workspaces {
             branch = `${branch.replace(/-\d+$/, '')}-${tier}`;
          }
       }
-      const root = settings.nestWorkspaces
-         ? join(settings.workspaceDir, sanitizeWorktreeName(repo.displayName) || 'repo')
-         : settings.workspaceDir;
+      // Checked before git runs, so a link or a folder gone since it was chosen makes nothing anywhere.
+      // VI: Kiểm tra trước khi git chạy, nên link hay thư mục đã mất sau khi được chọn không tạo ra gì ở đâu cả.
+      const root = await worktreeParent(
+         settings.workspaceDir,
+         settings.nestWorkspaces ? sanitizeWorktreeName(repo.displayName) || 'repo' : undefined,
+         defaultSettings().workspaceDir
+      );
       let path = join(root, name);
       for (let tier = 2; existsSync(path); tier += 1) path = join(root, `${name}-${tier}`);
-      await mkdir(dirname(path), { recursive: true });
       const base = request.baseRef?.trim() || (await this.baseRefs(repo.id)).default;
       await addWorktree(repo.path, path, branch, { existing, base });
 

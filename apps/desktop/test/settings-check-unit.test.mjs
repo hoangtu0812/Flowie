@@ -4,13 +4,13 @@
 // VI: giá trị, không ép kiểu, và thư mục workspace là thư mục thật, ghi được, ngoài thư mục hệ thống và repo.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join, parse, sep } from 'node:path';
+import { mkdir, mkdtemp, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join, parse, sep } from 'node:path';
 import { after, before, test } from 'node:test';
 import check from '../dist/ai/settings-check.js';
 
-const { checkSettingsChange, checkBranchPrefix, checkWorkspaceDir } = check;
+const { checkSettingsChange, checkBranchPrefix, checkWorkspaceDir, isWithin, worktreeParent } = check;
 const current = {
    workspaceDir: '/x',
    nestWorkspaces: true,
@@ -107,7 +107,7 @@ test('a workspace folder is refused when relative, missing, a file, a link, a ro
    const link = join(home, 'link');
    await symlink(target, link, process.platform === 'win32' ? 'junction' : 'dir');
    await refused(checkWorkspaceDir(link), /existing real folder/);
-   await refused(checkWorkspaceDir(parse(home).root), /drive’s root or inside a system folder/);
+   await refused(checkWorkspaceDir(parse(home).root), /drive’s root, inside a system folder/);
    const system = process.platform === 'win32' ? process.env.SystemRoot : '/usr';
    await refused(checkWorkspaceDir(system), /system folder/);
    const repo = join(home, 'repo');
@@ -115,4 +115,60 @@ test('a workspace folder is refused when relative, missing, a file, a link, a ro
    execFileSync('git', ['init', '-q'], { cwd: repo });
    await refused(checkWorkspaceDir(repo), /git repository/);
    await refused(checkWorkspaceDir(join(repo, 'sub')), /git repository/);
+});
+
+test('a folder is inside another by whole path components: `..example` is a child, `..` is not', () => {
+   const base = process.platform === 'win32' ? 'C:\\ProgramData' : '/Library';
+   const mark = process.platform === 'win32' ? '\\' : '/';
+   assert.equal(isWithin(base, base), true);
+   assert.equal(isWithin(`${base}${mark}..example`, base), true);
+   assert.equal(isWithin(`${base}${mark}x${mark}..y`, base), true);
+   assert.equal(isWithin(`${base}..example`, base), false);
+   assert.equal(isWithin(dirname(base), base), false);
+   if (process.platform !== 'linux') assert.equal(isWithin(base.toUpperCase() + `${mark}x`, base), true);
+});
+
+test('the home folder itself, the folder of all homes and, on Windows, a share are refused', async () => {
+   await refused(checkWorkspaceDir(await realpath(homedir())), /home folder itself/);
+   await refused(checkWorkspaceDir(await realpath(dirname(homedir()))), /home folder itself|system folder/);
+   if (process.platform === 'win32') {
+      await refused(checkWorkspaceDir('\\\\server\\share\\workspaces'), /on this computer/);
+      await refused(checkWorkspaceDir('\\\\?\\C:\\workspaces'), /on this computer/);
+   }
+});
+
+test('where the next worktree goes: checked when it is made, before anything is created', async () => {
+   const root = join(home, 'root');
+   await mkdir(root);
+   const elsewhere = join(home, 'elsewhere');
+   await mkdir(elsewhere);
+   // The project folder is made inside the root, and found again the next time.
+   // VI: Thư mục dự án được tạo trong root, và lần sau vẫn dùng lại.
+   assert.equal(await worktreeParent(root, 'acme', join(home, 'default')), join(root, 'acme'));
+   assert.equal(await worktreeParent(root, 'acme', join(home, 'default')), join(root, 'acme'));
+   assert.equal(await worktreeParent(root, undefined, join(home, 'default')), root);
+   // A link put in place of the project folder is refused, and nothing is made where it points.
+   // VI: Link đặt vào chỗ thư mục dự án bị từ chối, và không tạo gì ở nơi nó trỏ tới.
+   await symlink(elsewhere, join(root, 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
+   await refused(worktreeParent(root, 'linked', join(home, 'default')), /project folder linked is a link/);
+   assert.deepEqual(await readdir(elsewhere), []);
+   // A file in its place too. VI: File nằm ở chỗ đó cũng vậy.
+   await writeFile(join(root, 'plain'), '');
+   await refused(worktreeParent(root, 'plain', join(home, 'default')), /project folder plain/);
+   // A chosen folder that is gone is not made again; only the default one is made on first use.
+   // VI: Thư mục đã chọn mà mất thì không được tạo lại; chỉ thư mục mặc định được tạo ở lần dùng đầu.
+   await refused(worktreeParent(join(home, 'gone'), 'acme', join(home, 'default')), /workspace folder is gone/);
+   assert.equal(await stat(join(home, 'gone')).catch(() => 'missing'), 'missing');
+   const fresh = join(home, 'default');
+   assert.equal(await worktreeParent(fresh, 'acme', fresh), join(fresh, 'acme'));
+   // A root that became a link or went inside a repository is refused as when it was chosen.
+   // VI: Root đã thành link hay nằm trong repo bị từ chối như lúc chọn.
+   const linkRoot = join(home, 'link-root');
+   await symlink(elsewhere, linkRoot, process.platform === 'win32' ? 'junction' : 'dir');
+   await refused(worktreeParent(linkRoot, 'acme', join(home, 'default')), /existing real folder/);
+   const repo = join(home, 'repo-root');
+   await mkdir(join(repo, 'ws'), { recursive: true });
+   execFileSync('git', ['init', '-q'], { cwd: repo });
+   await refused(worktreeParent(join(repo, 'ws'), 'acme', join(home, 'default')), /git repository/);
+   assert.deepEqual(await readdir(join(repo, 'ws')), []);
 });

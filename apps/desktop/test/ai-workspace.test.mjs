@@ -80,6 +80,8 @@ before(async () => {
    git(repository, 'worktree', 'add', '-q', '-b', 'outside', join(home, 'outside'));
    profile = join(home, 'profile');
    await mkdir(profile);
+   // The workspaces folder exists, as one chosen in Settings would. VI: Thư mục workspaces có sẵn, như thư mục chọn trong Settings.
+   await mkdir(join(home, 'workspaces'), { recursive: true });
    await writeFile(
       join(profile, 'ai-workspace.json'),
       JSON.stringify({
