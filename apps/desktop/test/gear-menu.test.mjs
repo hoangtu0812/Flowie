@@ -1,0 +1,160 @@
+// The gear menu at the foot of AI Workspace's rail, after Orca's: it opens beside the rail and closes on Escape or
+// a click elsewhere, opens Settings and the keyboard shortcuts, opens Flowie's pages in the Flowie window and
+// GitHub in the browser, cannot check for updates from source, and restarts through the usual quit, where Stay
+// keeps the app running.
+// VI: Menu bánh răng ở chân thanh dọc của AI Workspace, theo Orca: mở cạnh thanh dọc và đóng khi bấm Escape hoặc bấm
+// VI: chỗ khác, mở Settings và phím tắt, mở trang Flowie trong cửa sổ Flowie và GitHub bằng trình duyệt, không tìm
+// VI: bản mới khi chạy từ mã nguồn, và khởi động lại qua lần thoát thông thường, nơi chọn Ở lại thì app vẫn chạy.
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { _electron } from '@playwright/test';
+import { stopDaemon } from './stop-daemon.mjs';
+import { until } from './wait.mjs';
+
+const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
+const server = createServer((_request, response) => {
+   response.setHeader('Content-Type', 'text/html; charset=utf-8');
+   response.end('<title>Flowie</title><p>Flowie</p>');
+});
+let FLOWIE, profile, app, page, pane, running;
+
+const gear = () => pane.getByRole('button', { name: 'Settings menu' });
+const menu = () => pane.locator('[data-gear-menu]');
+const pick = async (name) => {
+   await gear().click();
+   await menu().getByRole('button', { name, exact: true }).click();
+};
+const showPane = async () => {
+   await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('workspace').click());
+   await until('the pane', () => app.windows().some((window) => window.url().endsWith('ai.html')));
+   pane = app.windows().find((window) => window.url().endsWith('ai.html'));
+   await gear().waitFor();
+};
+
+before(async () => {
+   server.listen(0, '127.0.0.1');
+   await once(server, 'listening');
+   FLOWIE = `http://127.0.0.1:${server.address().port}/flowie`;
+   profile = await mkdtemp(join(tmpdir(), 'flowie-gear-'));
+   app = await _electron.launch({
+      args: [APP, `--user-data-dir=${profile}`],
+      env: { ...process.env, FLOWIE_DESKTOP_URL: FLOWIE },
+   });
+   running = app.process();
+   page = await app.firstWindow();
+   await page.waitForFunction(() => document.title === 'Flowie');
+   await page.goto(`${FLOWIE}/acme/inbox`);
+   await showPane();
+   await app.evaluate(({ webContents }) => {
+      const view = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
+      view.send('app:theme', { scheme: 'dark', lang: 'en' });
+   });
+});
+
+after(async () => {
+   stopDaemon(profile);
+   running?.kill('SIGKILL');
+   server.closeAllConnections();
+   server.close();
+   await new Promise((resolve) => setTimeout(resolve, 500));
+   await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+
+test('the menu holds Orca’s items Flowie has, beside the rail, and closes on Escape or a click elsewhere', async () => {
+   await gear().click();
+   const items = await menu().getByRole('button').allInnerTexts();
+   assert.deepEqual(
+      items.map((text) => text.split('\n')[0].trim()),
+      [
+         'Flowie account',
+         'Settings',
+         'Keyboard Shortcuts',
+         'Send Feedback',
+         'Docs',
+         'Changelog',
+         'GitHub',
+         'Check for Updates',
+         'Restart Flowie',
+      ]
+   );
+   // Run from source, so there is nothing to update; the version is still shown.
+   // VI: Chạy từ mã nguồn nên không có gì để cập nhật; phiên bản vẫn được hiện.
+   const check = menu().getByRole('button', { name: /Check for Updates/ });
+   assert.equal(await check.isDisabled(), true);
+   const { version } = JSON.parse(await readFile(join(APP, 'package.json'), 'utf8'));
+   assert.match(await check.innerText(), new RegExp(`v${version.replaceAll('.', '\\.')}`));
+   // Beside the rail and above the status bar. VI: Cạnh thanh dọc và phía trên thanh trạng thái.
+   const box = await menu().boundingBox();
+   const rail = await pane.locator('[data-rail]').boundingBox();
+   const footer = await pane.locator('footer').last().boundingBox();
+   assert.ok(box.x >= rail.x + rail.width, 'right of the rail');
+   assert.ok(box.y + box.height <= footer.y, 'above the status bar');
+
+   await pane.keyboard.press('Escape');
+   await menu().waitFor({ state: 'detached' });
+   await gear().click();
+   await menu().waitFor();
+   await pane.mouse.click(box.x + box.width + 200, box.y + 20);
+   await menu().waitFor({ state: 'detached' });
+});
+
+test('Settings opens the Settings page and Keyboard Shortcuts a dialog', async () => {
+   await pick('Settings');
+   await pane.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
+   await pick('Keyboard Shortcuts');
+   const dialog = pane.getByRole('dialog');
+   await dialog.getByText('Open or close AI Workspace').waitFor();
+   await pane.keyboard.press('Escape');
+   await dialog.waitFor({ state: 'detached' });
+});
+
+test('GitHub opens in the browser and Flowie pages in the Flowie window, in its workspace', async () => {
+   await app.evaluate(({ shell }) => {
+      globalThis.opened = [];
+      shell.openExternal = async (url) => void globalThis.opened.push(url);
+   });
+   await pick('GitHub');
+   assert.deepEqual(await until('GitHub opened', () => app.evaluate(() => globalThis.opened.length && globalThis.opened)), [
+      'https://github.com/hoangtu0812/Flowie',
+   ]);
+
+   await pick('Send Feedback');
+   await until('the feedback form', () => page.url() === `${FLOWIE}/acme/inbox?create=issue`);
+   await showPane();
+   await pick('Changelog');
+   await until('what’s new', () => page.url() === `${FLOWIE}/acme/inbox?help=updates`);
+   await showPane();
+});
+
+test('Restart Flowie goes through the usual quit: Stay keeps the app, a quit starts it again', async () => {
+   const relaunched = join(profile, 'relaunched');
+   await app.evaluate(
+      ({ app, dialog }, relaunched) => {
+         app.relaunch = () => process.mainModule.require('node:fs').writeFileSync(relaunched, 'yes');
+         dialog.showMessageBoxSync = () => 1;
+      },
+      relaunched
+   );
+   // The Flowie page has unsaved changes and the person chooses Stay. VI: Trang Flowie còn thay đổi chưa lưu và người dùng chọn Ở lại.
+   await page.evaluate(() => {
+      window.keep = (event) => event.preventDefault();
+      addEventListener('beforeunload', window.keep);
+   });
+   await page.mouse.click(5, 5);
+   await pick('Restart Flowie');
+   await new Promise((resolve) => setTimeout(resolve, 1000));
+   assert.equal(running.exitCode, null);
+   await assert.rejects(readFile(relaunched, 'utf8'));
+
+   await page.evaluate(() => removeEventListener('beforeunload', window.keep));
+   const exited = once(running, 'exit');
+   await pick('Restart Flowie').catch(() => {});
+   await exited;
+   assert.equal(await readFile(relaunched, 'utf8'), 'yes');
+});

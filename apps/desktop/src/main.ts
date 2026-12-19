@@ -25,6 +25,7 @@ import {
    isSignInPage,
    linkedPage,
    opensOutside,
+   workspaceSlug,
 } from './addresses';
 import { openFindBar } from './find';
 import { cancelRestart, checkNow, restart, versionItems, watchUpdates } from './updates';
@@ -204,6 +205,29 @@ function openFromTerminal(url: string) {
    new BrowserWindow({ ...windowIcon, webPreferences }).loadURL(url).catch(() => {});
 }
 
+// The gear menu's pages, by name: the pane cannot choose an address. Flowie's open in the main window, in the
+// workspace of the page it shows (`?help` and `?create` open the web's Help & feedback dialogs), through the
+// same path as a flowie:// link; without a workspace, Flowie's home finds one. GitHub opens in the browser.
+// VI: Các trang của menu bánh răng, theo tên: pane không chọn được địa chỉ. Trang Flowie mở trong cửa sổ chính, ở
+// VI: workspace của trang đang hiện (`?help` và `?create` mở hộp thoại Trợ giúp & phản hồi của web), qua cùng đường
+// VI: với link flowie://; không có workspace thì trang chủ Flowie tự tìm. GitHub mở bằng trình duyệt.
+const FLOWIE_PAGES: Record<string, string> = {
+   account: 'settings/profile',
+   feedback: 'inbox?create=issue',
+   guide: 'inbox?help=guide',
+   'whats-new': 'inbox?help=updates',
+};
+
+function openMenuPage(name: unknown) {
+   if (name === 'github') return openOutside('https://github.com/hoangtu0812/Flowie');
+   if (typeof name !== 'string' || !Object.hasOwn(FLOWIE_PAGES, name)) return;
+   const slug = mainPage && workspaceSlug(mainPage.getURL(), FLOWIE);
+   if (slug) return openLink(`flowie://${slug}/${FLOWIE_PAGES[name]}`);
+   showMainWindow();
+   showFlowie();
+   mainPage?.loadURL(FLOWIE.href).catch(() => {});
+}
+
 // Electron also finds the main window here, although it is not a BrowserWindow.
 // VI: Electron trả về cả cửa sổ chính ở đây, dù nó không phải BrowserWindow.
 function childWindow(contents: WebContents) {
@@ -325,7 +349,7 @@ function openMainWindow() {
    mainWindow = window;
    mainPage = contents;
    window.contentView.addChildView(view);
-   attachWorkspace(window, view, { openLink: openFromTerminal, show: showMainWindow });
+   attachWorkspace(window, view, { openLink: openFromTerminal, openPage: openMenuPage, show: showMainWindow });
 
    // Closing only hides the window, so notifications keep arriving. To quit, the page is asked to
    // close first, so it can warn about unsaved changes, because BaseWindow does not own it.

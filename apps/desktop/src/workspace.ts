@@ -15,7 +15,7 @@ import { Problem } from './ai/git';
 import { botsOf, chatsOf, Daemon, mobileOf, terminalsOf } from './daemon-link';
 import { liveContents } from './live';
 import type { UpdateNotice } from './ai/types';
-import { isRestarting, restart, showUpdatesIn, updateStatus } from './updates';
+import { checkNow, isRestarting, relaunch, restart, showUpdatesIn, updateStatus } from './updates';
 
 let window: BaseWindow;
 let page: WebContentsView;
@@ -50,15 +50,16 @@ export function lockPane(contents: WebContents) {
 }
 
 let openLink: (url: string) => void = () => {};
+let openPage: (page: unknown) => void = () => {};
 let showWindow: () => void = () => {};
 let pendingPlace: unknown;
 
 export function attachWorkspace(
    mainWindow: BaseWindow,
    mainPage: WebContentsView,
-   actions: { openLink: (url: string) => void; show: () => void }
+   actions: { openLink: (url: string) => void; openPage: (page: unknown) => void; show: () => void }
 ) {
-   ({ openLink, show: showWindow } = actions);
+   ({ openLink, openPage, show: showWindow } = actions);
    window = mainWindow;
    page = active = mainPage;
    bar = createTitleBar();
@@ -473,6 +474,16 @@ function createPane() {
    );
    // The status bar's Restart to update. VI: Nút Khởi động lại để cập nhật ở thanh trạng thái.
    contents.ipc.on('app:update-restart', restart);
+   // The gear menu (Chrome.tsx): the version it shows, the pages it opens by name (the pane never names an address
+   // there), Check for Updates, which needs an installed copy, and Restart Flowie.
+   // VI: Menu bánh răng (Chrome.tsx): phiên bản nó hiện, các trang nó mở theo tên (pane không bao giờ nêu địa chỉ ở
+   // VI: đây), Check for Updates, cần bản đã cài, và Restart Flowie.
+   contents.ipc.handle('app:about', () => ({ version: app.getVersion(), packaged: app.isPackaged }));
+   contents.ipc.on('app:open-page', (_event, name: unknown) => openPage(name));
+   contents.ipc.on('app:update-check', () => {
+      if (app.isPackaged) void checkNow();
+   });
+   contents.ipc.on('app:relaunch', relaunch);
    contents.on('did-finish-load', () => {
       if (theme) contents.send('app:theme', theme);
       contents.send('app:update', updateStatus());

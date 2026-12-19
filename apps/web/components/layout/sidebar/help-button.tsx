@@ -25,6 +25,7 @@ import {
    DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useUiPreferencesStore } from '@/store/ui-preferences-store';
+import { useCreateIssueStore } from '@/store/create-issue-store';
 import { helpTopics, helpShortcuts } from '@/features/identity/help-content';
 import { APP_HIGHLIGHTS, noteText, releaseLabel } from '@/lib/release';
 import { ReleaseNotes } from '@/features/identity/release-notes';
@@ -156,6 +157,21 @@ export function HelpCenter() {
    useEffect(() => {
       if (!view) setSearch('');
    }, [view]);
+   // Flowie Desktop's gear menu opens these through a link: `?help=guide|shortcuts|updates` opens that help view
+   // and `?create=issue` the new-task form. The parameter is removed so a reload does not open it again.
+   // VI: Menu bánh răng của Flowie Desktop mở các mục này qua link: `?help=guide|shortcuts|updates` mở mục trợ giúp
+   // VI: đó và `?create=issue` mở form tạo task. Tham số được xoá để tải lại trang không mở lại lần nữa.
+   useEffect(() => {
+      const url = new URL(window.location.href);
+      const help = url.searchParams.get('help');
+      const create = url.searchParams.get('create') === 'issue';
+      if (help === 'guide' || help === 'shortcuts' || help === 'updates') setView(help);
+      if (create) useCreateIssueStore.getState().openModal();
+      if (!url.searchParams.has('help') && !create) return;
+      url.searchParams.delete('help');
+      if (create) url.searchParams.delete('create');
+      window.history.replaceState(window.history.state, '', url);
+   }, [setView]);
    const normalize = (value: string) =>
       value
          .toLowerCase()

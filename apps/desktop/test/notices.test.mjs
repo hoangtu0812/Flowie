@@ -224,7 +224,8 @@ test('a permission request and a finished turn notify while Flowie is not in fro
 });
 
 test('quiet hours and switches in Settings stop notices', async () => {
-   await pane.getByRole('button', { name: 'Settings', exact: true }).last().click();
+   await pane.getByRole('button', { name: 'Settings menu' }).click();
+   await pane.locator('[data-gear-menu]').getByRole('button', { name: 'Settings', exact: true }).click();
    await pane.getByRole('switch', { name: 'An agent finished' }).click();
    const now = new Date();
    const at = (minutes) => {

@@ -78,3 +78,19 @@ export function taskPage(link: string, flowie: URL) {
    const code = /^[A-Z][A-Z0-9]{0,11}-\d{1,9}$/i.test(task[1]) ? task[1].toUpperCase() : undefined;
    return { url: url.href, code };
 }
+
+// Top-level Flowie pages that are not a workspace (apps/web/app). VI: Trang cấp đầu của Flowie không phải workspace (apps/web/app).
+const NOT_WORKSPACES = new Set(['admin', 'auth', 'invitations', 'pair-machine', 'preview', 'servicedesk']);
+
+/**
+ * The workspace a Flowie page belongs to, `phong-a` in `/flowie/phong-a/inbox`, so the gear menu can open
+ * that workspace's pages; nothing for a page outside Flowie or outside any workspace (sign-in, admin).
+ * VI: Workspace mà trang Flowie thuộc về, `phong-a` trong `/flowie/phong-a/inbox`, để menu bánh răng mở được các
+ * VI: trang của workspace đó; không có gì với trang ngoài Flowie hoặc không thuộc workspace nào (đăng nhập, admin).
+ */
+export function workspaceSlug(url: string, flowie: URL) {
+   if (!isFlowiePage(url, flowie)) return;
+   const root = flowie.pathname.replace(/\/$/, '');
+   const slug = /^\/([\w-]{1,100})(?:[/?#]|$)/.exec(new URL(url).pathname.slice(root.length))?.[1];
+   return slug && !NOT_WORKSPACES.has(slug) ? slug : undefined;
+}
