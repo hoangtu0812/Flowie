@@ -177,6 +177,50 @@ test('AI Workspace shows the download, asks in its own dialog, and restarts thro
    await page.evaluate(() => removeEventListener('beforeunload', window.keep));
    await pane.locator('[data-rail]').getByRole('button', { name: 'Workspaces' }).click();
    await settings();
+
+   // A second Flowie window holds a draft. Stop all, on the update restart and on a plain quit, then Stay in that
+   // window: nothing is stopped or closed, the draft, the terminal, the Flowie page and the daemon link remain.
+   // VI: Một cửa sổ Flowie thứ hai đang có bản nháp. Dừng hết, khi khởi động lại để cập nhật và khi thoát thường, rồi Ở
+   // VI: lại ở cửa sổ đó: không gì bị dừng hay đóng, bản nháp, terminal, trang Flowie và kết nối daemon vẫn còn.
+   const opened = app.waitForEvent('window');
+   await page.evaluate(() => void window.open(`${location.href}?child`, '_blank'));
+   const child = await opened;
+   await child.waitForFunction(() => document.title === 'Flowie');
+   await child.evaluate(() => {
+      document.body.append(document.createElement('textarea'));
+      onbeforeunload = (event) => event.preventDefault();
+   });
+   await child.locator('textarea').fill('draft');
+   const restartFromMenu = async () => {
+      await pane.getByRole('button', { name: 'Settings menu' }).click();
+      await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: 'Restart Flowie', exact: true }).click();
+   };
+   const quitFromTray = () => app.evaluate(({ app }) => void setTimeout(() => app.quit()));
+   for (const [start, sessions, stopAll] of [
+      [restartFromMenu, question, 0],
+      [quitFromTray, 'Thoát Flowie? / Quit Flowie?', 1],
+   ]) {
+      await app.evaluate(
+         ({ dialog }, { sessions, stopAll }) => {
+            globalThis.asked = [];
+            dialog.showMessageBoxSync = ({ message }) => (globalThis.asked.push(message), message === sessions ? stopAll : 1);
+         },
+         { sessions, stopAll }
+      );
+      await start();
+      await until('the second window asks', async () => (await app.evaluate(() => globalThis.asked)).includes(leave));
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      assert.deepEqual(await app.evaluate(() => globalThis.asked), [sessions, leave]);
+      assert.equal(running.exitCode, null);
+      assert.equal(child.isClosed(), false);
+      assert.equal(await child.locator('textarea').inputValue(), 'draft');
+      assert.equal(page.url(), FLOWIE);
+      assert.equal(await alive(), true);
+      await pane.locator('[data-rail]').getByRole('button', { name: 'Workspaces' }).click();
+      await settings();
+   }
+   await child.evaluate(() => (onbeforeunload = null));
+   await child.close();
    await callDaemon(profile, app, 'pty.kill', id);
 
    const installed = join(profile, 'installed');

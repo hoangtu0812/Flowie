@@ -12,6 +12,7 @@ import {
    session,
    shell,
    Tray,
+   webContents,
    WebContentsView,
    type IpcMainEvent,
    type IpcMainInvokeEvent,
@@ -230,6 +231,49 @@ function openMenuPage(name: unknown) {
    mainPage?.loadURL(FLOWIE.href).catch(() => {});
 }
 
+const askLeave = () =>
+   dialog.showMessageBoxSync({
+      type: 'warning',
+      message: 'Rời trang này? / Leave this page?',
+      detail: 'Thay đổi chưa lưu có thể bị mất.\nChanges you made may not be saved.',
+      buttons: ['Rời trang / Leave', 'Ở lại / Stay'],
+      defaultId: 1,
+      cancelId: 1,
+   }) === 0;
+
+// Whether a page would ask before it is left: its beforeunload handlers are run on a BeforeUnloadEvent that does not
+// unload anything. A page that does not answer within 2 seconds, or has failed, is not waited for.
+// VI: Trang có hỏi trước khi bị rời không: chạy các handler beforeunload của nó trên một BeforeUnloadEvent không rời
+// VI: trang. Trang không trả lời trong 2 giây, hoặc đã hỏng, thì không chờ.
+const WOULD_ASK = `(() => {
+   const event = document.createEvent('BeforeUnloadEvent');
+   event.initEvent('beforeunload', false, true);
+   dispatchEvent(event);
+   return event.defaultPrevented || !!event.returnValue;
+})()`;
+
+// Before a quit closes or stops anything, every open page (the Flowie window and every window it opened) with
+// unsaved changes is asked whether to leave it, in front. One Stay calls the whole quit off with every page, window,
+// session and the daemon as they were; otherwise the pages are closed without being asked twice.
+// VI: Trước khi lần thoát đóng hay dừng bất cứ thứ gì, mọi trang đang mở (cửa sổ Flowie và mọi cửa sổ nó mở) còn
+// VI: thay đổi chưa lưu được hỏi có rời không, ở phía trước. Một lần Ở lại huỷ cả lần thoát, mọi trang, cửa sổ, phiên
+// VI: và daemon giữ nguyên; nếu không, các trang được đóng mà không bị hỏi lần hai.
+async function pagesMayLeave() {
+   for (const page of webContents.getAllWebContents()) {
+      if (page.isDestroyed() || isPane(page)) continue;
+      const asks = await Promise.race([
+         page.executeJavaScript(WOULD_ASK).then(Boolean, () => false),
+         new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 2000)),
+      ]);
+      if (!asks || page.isDestroyed()) continue;
+      const window = childWindow(page);
+      if (window) window.show();
+      else showMainWindow();
+      if (!askLeave()) return false;
+   }
+   return true;
+}
+
 // Electron also finds the main window here, although it is not a BrowserWindow.
 // VI: Electron trả về cả cửa sổ chính ở đây, dù nó không phải BrowserWindow.
 function childWindow(contents: WebContents) {
@@ -302,20 +346,10 @@ function guardPage(contents: WebContents) {
 
    // Electron silently keeps the page when it has unsaved changes; browsers ask, so the app asks.
    // VI: Electron âm thầm giữ trang lại khi còn thay đổi chưa lưu; trình duyệt thì hỏi, nên app hỏi.
+   // A quit has already asked every page (`pagesMayLeave`), so its closing pages are left without asking again.
+   // VI: Lần thoát đã hỏi mọi trang (`pagesMayLeave`), nên các trang đóng trong lần thoát đó được rời mà không hỏi lại.
    contents.on('will-prevent-unload', (event) => {
-      const choice = dialog.showMessageBoxSync({
-         type: 'warning',
-         message: 'Rời trang này? / Leave this page?',
-         detail: 'Thay đổi chưa lưu có thể bị mất.\nChanges you made may not be saved.',
-         buttons: ['Rời trang / Leave', 'Ở lại / Stay'],
-         defaultId: 1,
-         cancelId: 1,
-      });
-      if (choice === 0) event.preventDefault();
-      else {
-         quitting = false;
-         cancelRestart();
-      }
+      if (quitting || askLeave()) event.preventDefault();
    });
 
    contents.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
@@ -479,26 +513,27 @@ if (app.requestSingleInstanceLock()) {
       event.preventDefault();
       openLink(link);
    });
+   // A quit asks first, then does: the sessions question (mayQuit), then every page with unsaved changes
+   // (pagesMayLeave). Only when all agree are the sessions stopped, while every page is still alive, and the app
+   // quits for real (`quitting`). A quit asked for while those questions are open waits for them.
+   // VI: Lần thoát hỏi trước rồi mới làm: câu hỏi về phiên (mayQuit), rồi mọi trang còn thay đổi chưa lưu
+   // VI: (pagesMayLeave). Chỉ khi tất cả đồng ý mới dừng phiên, lúc mọi trang vẫn còn sống, và app thoát thật
+   // VI: (`quitting`). Lần thoát được yêu cầu trong lúc đang hỏi thì chờ các câu hỏi đó.
+   let asking = false;
    app.on('before-quit', (event) => {
       if (quitting) return;
-      const answer = mayQuit();
-      if (answer === 'quit') return void (quitting = true);
       event.preventDefault();
+      if (asking) return;
+      const answer = mayQuit();
       if (answer === 'stay') return cancelRestart();
-      // Stopping sessions cannot be undone, so the Flowie page is left first: leaving it asks about unsaved changes
-      // as closing would, and Stay calls the navigation off (will-prevent-unload) with every session untouched. The
-      // page stays alive while the daemon stops; the app quits after that.
-      // VI: Dừng phiên thì không hoàn tác được, nên rời trang Flowie trước: rời trang hỏi về thay đổi chưa lưu như khi
-      // VI: đóng, và Ở lại huỷ việc chuyển trang (will-prevent-unload), mọi phiên còn nguyên. Trang vẫn sống trong lúc
-      // VI: daemon dừng; sau đó app mới thoát.
-      void (mainPage?.loadURL('about:blank') ?? Promise.resolve()).then(
-         () =>
-            stopDaemon().then(() => {
-               quitting = true;
-               app.quit();
-            }),
-         () => cancelRestart()
-      );
+      asking = true;
+      void pagesMayLeave().then(async (leave) => {
+         if (leave && answer === 'stop') await stopDaemon();
+         asking = false;
+         if (!leave) return cancelRestart();
+         quitting = true;
+         app.quit();
+      });
    });
    app.on('will-quit', leaveDaemon);
    ipcMain.on('unread', (event, count: unknown, badge: unknown) => {
