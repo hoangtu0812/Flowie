@@ -287,7 +287,7 @@ export class Daemon {
    }
 }
 
-// Reserves a worktree for its removal (daemon.ts `worktree.reserve`), with the ticket of the `flowie worktree
+// Reserves a worktree while git removes it (daemon.ts `worktree.reserve`), with the ticket of the `flowie worktree
 // rm|prune` that asked, if any; `release` must follow. A daemon from before reservations only stops the
 // worktree's sessions, as before, and is never trusted with the merged cleanup (`idleOnly`).
 // VI: Giữ chỗ một worktree để xoá (`worktree.reserve` trong daemon.ts), kèm vé của lệnh `flowie worktree rm|prune` đã yêu cầu,
@@ -295,11 +295,10 @@ export class Daemon {
 // VI: giờ được tin cho việc dọn worktree đã merge (`idleOnly`).
 export async function reserveWorktree(daemon: Daemon, worktreeId: string, idleOnly: boolean, ticket?: string) {
    try {
-      return await daemon.call<{ daemonPid: number }>('worktree.reserve', worktreeId, ticket ?? null, idleOnly);
+      await daemon.call('worktree.reserve', worktreeId, ticket ?? null, idleOnly);
    } catch (error) {
       if (idleOnly || !/Unknown method/.test((error as Error).message)) throw error;
       await daemon.call('pty.killWorktree', worktreeId, ticket);
-      return { daemonPid: 0 };
    }
 }
 

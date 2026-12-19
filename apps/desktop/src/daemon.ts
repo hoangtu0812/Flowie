@@ -482,12 +482,20 @@ export function runDaemon(home: string) {
    const methods: Record<string, (...args: any[]) => unknown> = {
       // A bot's terminal opens in the bot's home, whatever folder the caller names.
       // VI: Terminal của bot mở trong thư mục nhà của bot, bất kể bên gọi nêu thư mục nào.
-      'pty.spawn': (options) => {
+      // A terminal that was still starting when its worktree got reserved is stopped again at once.
+      // VI: Terminal còn đang mở khi worktree của nó bị giữ chỗ thì bị dừng lại ngay.
+      'pty.spawn': async (options) => {
          notRemoving(options?.worktreeId);
-         if (!String(options?.worktreeId).startsWith('bot::')) return ptys.spawn(options);
-         const botHome = bots.folderOf(options.worktreeId);
-         if (!botHome) throw new Problem('Bot này không còn nữa.', 'This bot is gone.');
-         return ptys.spawn({ ...options, cwd: botHome });
+         const botHome = String(options?.worktreeId).startsWith('bot::') ? bots.folderOf(options.worktreeId) : undefined;
+         if (String(options?.worktreeId).startsWith('bot::') && !botHome) {
+            throw new Problem('Bot này không còn nữa.', 'This bot is gone.');
+         }
+         const opened = await ptys.spawn(botHome ? { ...options, cwd: botHome } : options);
+         if (removing.has(String(options?.worktreeId))) {
+            await ptys.kill(opened.id);
+            notRemoving(options?.worktreeId);
+         }
+         return opened;
       },
       'pty.write': (id, data) => ptys.write(id, data),
       'pty.resize': (id, cols, rows) => ptys.resize(id, cols, rows),
@@ -509,8 +517,10 @@ export function runDaemon(home: string) {
                'This terminal has no Claude Code or Codex session to continue in chat.'
             );
          }
+         notRemoving(pty.worktreeId);
          agents.forget(pty.id);
          await ptys.kill(pty.id);
+         notRemoving(pty.worktreeId);
          const records = about.agent === 'claude' && about.transcript ? claudeTranscript(about.transcript) : [];
          chats.adopt(String(chatId), pty.worktreeId, about.agent, about.sessionId, records);
          return { agent: about.agent, worktreeId: pty.worktreeId };
@@ -527,14 +537,14 @@ export function runDaemon(home: string) {
             Array.isArray(records) ? records.slice(-200) : [],
             typeof note === 'string' ? note.slice(0, 200) : undefined
          ),
-      // Reserves a worktree for its removal, in one step with no wait: refused when another removal holds it,
-      // when orchestration's check for the `flowie worktree rm|prune` ticket fails, or (`idleOnly`, the merged
-      // cleanup) when a worker runs in it. Then its workers end, chats close and terminals stop. Answers this
-      // daemon's id, which the removal must not stop. `worktree.release` ends the reservation.
-      // VI: Giữ chỗ một worktree để xoá, trong một bước không chờ: bị từ chối khi lần xoá khác đang giữ, khi kiểm tra của điều
-      // VI: phối cho vé `flowie worktree rm|prune` thất bại, hoặc (`idleOnly`, dọn worktree đã merge) khi có worker chạy trong
-      // VI: đó. Sau đó worker kết thúc, chat đóng và terminal dừng. Trả về id của daemon này, thứ việc xoá không được dừng.
-      // VI: `worktree.release` kết thúc việc giữ chỗ.
+      // Reserves a worktree while git removes it, in one step with no wait: refused when another removal holds
+      // it, when orchestration's check for the `flowie worktree rm|prune` ticket fails, or (`idleOnly`, the
+      // merged cleanup) when a worker runs in it. Then its workers end, chats close and terminals stop, and no
+      // new one starts until `worktree.release`.
+      // VI: Giữ chỗ một worktree trong lúc git xoá nó, trong một bước không chờ: bị từ chối khi lần xoá khác đang giữ, khi
+      // VI: kiểm tra của điều phối cho vé `flowie worktree rm|prune` thất bại, hoặc (`idleOnly`, dọn worktree đã merge) khi có
+      // VI: worker chạy trong đó. Sau đó worker kết thúc, chat đóng và terminal dừng, và không cái mới nào bắt đầu tới khi
+      // VI: `worktree.release`.
       'worktree.reserve': async (worktreeId, ticket, idleOnly) => {
          const id = String(worktreeId);
          notRemoving(id);
@@ -554,7 +564,6 @@ export function runDaemon(home: string) {
             removing.delete(id);
             throw error;
          }
-         return { daemonPid: process.pid };
       },
       'worktree.release': (worktreeId) => void removing.delete(String(worktreeId)),
       'pty.killWorktree': async (worktreeId, ticket) => {

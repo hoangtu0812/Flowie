@@ -111,9 +111,9 @@ export function answerPane(
       workspaces.checkRemoval(text(id), ptys.running(text(id)).length)
    );
    handle('worktrees:remove', async (id, force) => {
-      const { daemonPid } = await ptys.reserve(text(id), false);
+      await ptys.reserve(text(id), false);
       try {
-         return await workspaces.remove(text(id), force === true, { spare: [daemonPid] });
+         return await workspaces.remove(text(id), force === true);
       } finally {
          await ptys.release(text(id));
       }
@@ -141,9 +141,9 @@ export function answerPane(
                   'This worktree is no longer merged and clean.'
                );
             }
-            const { daemonPid } = await ptys.reserve(id, true);
+            await ptys.reserve(id, true);
             try {
-               await workspaces.remove(id, false, { merged: true, spare: [daemonPid] });
+               await workspaces.remove(id, false, { merged: true });
             } finally {
                await ptys.release(id);
             }

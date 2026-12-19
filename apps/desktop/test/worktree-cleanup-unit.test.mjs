@@ -14,6 +14,7 @@ import {
    existsSync,
    mkdirSync,
    openSync,
+   readFileSync,
    renameSync,
    symlinkSync,
    writeFileSync,
@@ -29,7 +30,6 @@ import { build } from 'esbuild';
 const require = createRequire(import.meta.url);
 const { Store } = require('../dist/ai/store.js');
 const { Workspaces } = require('../dist/ai/workspaces.js');
-const { removeWorktreeFolder, programsIn, stopPrograms } = require('../dist/ai/remove-folder.js');
 const { commandOf, parse } = require('../dist/cli.js');
 const WINDOWS = process.platform === 'win32';
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
@@ -93,7 +93,7 @@ async function project() {
 
 const names = async (workspaces) => (await workspaces.merged()).map(({ name }) => name).sort();
 
-test('only a worktree merged into origin/main with nothing to lose is offered, and removing it deletes a long-path folder before git forgets it', async () => {
+test('only a worktree merged into origin/main with nothing to lose is offered, and git removes it, long paths included', async () => {
    const { origin, repo, workspaces, worktree, listed } = await project();
    const merged = await worktree('merged');
    const dirty = await worktree('dirty');
@@ -128,7 +128,7 @@ test('only a worktree merged into origin/main with nothing to lose is offered, a
 
    // A worktree with uncommitted files is refused whole: folder and registration stay.
    // VI: Worktree có file chưa commit bị từ chối trọn vẹn: thư mục và đăng ký vẫn còn.
-   await assert.rejects(workspaces.remove(dirty.id, false), /uncommitted/);
+   await assert.rejects(workspaces.remove(dirty.id, false), /modified or untracked/);
    assert.ok(existsSync(join(dirty.path, 'a.txt')));
    assert.match(listed(), /[\\/]dirty\s/);
 });
@@ -174,7 +174,6 @@ test('review 2: a junction at the old path, a worktree outside the workspaces fo
    writeFileSync(join(away, 'keep.txt'), 'keep\n');
    assert.equal(await workspaces.isMerged(linked.id), false);
    await assert.rejects(workspaces.remove(linked.id, false, { merged: true }));
-   await assert.rejects(workspaces.remove(linked.id, true), /not the worktree git registered/);
    assert.ok(existsSync(join(away, 'keep.txt')));
    assert.ok(existsSync(join(away, 'linked.txt')));
 
@@ -184,8 +183,8 @@ test('review 2: a junction at the old path, a worktree outside the workspaces fo
    renameSync(replaced.path, join(at, 'away-replaced'));
    mkdirSync(replaced.path);
    writeFileSync(join(replaced.path, 'sentinel.txt'), 'mine\n');
-   await assert.rejects(workspaces.remove(replaced.id, false), /no longer the registered worktree/);
-   await assert.rejects(workspaces.remove(replaced.id, true), /no longer the registered worktree/);
+   await assert.rejects(workspaces.remove(replaced.id, false, { merged: true }), /no longer merged/);
+   await assert.rejects(workspaces.remove(replaced.id, false), /Git could not remove/);
    assert.ok(existsSync(join(replaced.path, 'sentinel.txt')));
 
    // A merged worktree git registered outside the workspaces folder is not Flowie's to clean up.
@@ -205,16 +204,25 @@ test('review 2: a junction at the old path, a worktree outside the workspaces fo
    assert.match(listed(), /[\\/]outside\s/);
 });
 
-test('review 3: ignored local files, nested repositories and initialized submodules keep a merged worktree', async () => {
+test('review 3: ignored local files, nested repositories at any depth, hidden index edits and initialized submodules keep a merged worktree', async () => {
    const { at, workspaces, worktree } = await project();
    const env = await worktree('env');
    writeFileSync(join(env.path, '.env'), 'SECRET=1\n');
    const vendor = await worktree('vendor');
    mkdirSync(join(vendor.path, 'vendor'));
    git(join(vendor.path, 'vendor'), 'init', '-q');
+   // A repository deep inside an allowed build folder. VI: Repository nằm sâu trong thư mục build được phép.
    const inBuild = await worktree('in-build');
-   mkdirSync(join(inBuild.path, 'build'));
-   git(join(inBuild.path, 'build'), 'init', '-q');
+   mkdirSync(join(inBuild.path, 'build', 'nested'), { recursive: true });
+   git(join(inBuild.path, 'build', 'nested'), 'init', '-q');
+   writeFileSync(join(inBuild.path, 'build', 'nested', 'private.txt'), 'mine\n');
+   // Edits status does not show: assume-unchanged and skip-worktree. VI: Thay đổi mà status không hiện.
+   const assumed = await worktree('assumed');
+   git(assumed.path, 'update-index', '--assume-unchanged', 'a.txt');
+   writeFileSync(join(assumed.path, 'a.txt'), 'hidden edit\n');
+   const skipped = await worktree('skipped');
+   git(skipped.path, 'update-index', '--skip-worktree', 'a.txt');
+   writeFileSync(join(skipped.path, 'a.txt'), 'hidden edit\n');
    const sub = await worktree('sub', false);
    const library = join(at, 'library');
    git(at, 'init', '-q', '-b', 'main', library);
@@ -228,7 +236,11 @@ test('review 3: ignored local files, nested repositories and initialized submodu
    assert.deepEqual(await names(workspaces), ['clean']);
    await assert.rejects(workspaces.remove(env.id, false, { merged: true }), /no longer merged/);
    assert.ok(existsSync(join(env.path, '.env')));
+   await assert.rejects(workspaces.remove(inBuild.id, false, { merged: true }), /no longer merged/);
+   await assert.rejects(workspaces.remove(assumed.id, false, { merged: true }), /no longer merged/);
    assert.ok(existsSync(join(vendor.path, 'vendor', '.git')));
+   assert.ok(existsSync(join(inBuild.path, 'build', 'nested', 'private.txt')));
+   assert.match(readFileSync(join(assumed.path, 'a.txt'), 'utf8'), /hidden edit/);
    assert.ok(existsSync(join(clean.path)));
 });
 
@@ -252,21 +264,16 @@ test('review 4: without a real origin, a failed fetch, or a local branch named o
    assert.ok(existsSync(local.path));
 });
 
-test('review 5: the folder is moved aside and checked again; a change found there puts it back untouched', async () => {
-   const folder = join(home, 'recheck');
-   mkdirSync(folder);
-   writeFileSync(join(folder, 'late.txt'), 'written after the first check\n');
-   await assert.rejects(
-      removeWorktreeFolder(folder, {
-         recheck: async (moved) => {
-            assert.notEqual(moved, folder);
-            assert.equal(existsSync(folder), false);
-            throw new Error('changed');
-         },
-      }),
-      /changed/
-   );
-   assert.ok(existsSync(join(folder, 'late.txt')));
+test('review 4: a graft or replace ref cannot make an unpushed branch look merged, and the branch is kept', async () => {
+   const { repo, workspaces, worktree } = await project();
+   await worktree('published');
+   const local = await worktree('local', false);
+   git(repo, 'fetch', '-q', 'origin');
+   git(repo, 'replace', '--graft', 'origin/main', 'origin/main^', 'local');
+   assert.equal(await workspaces.isMerged(local.id), false);
+   await assert.rejects(workspaces.remove(local.id, false, { merged: true }), /no longer merged/);
+   assert.ok(existsSync(local.path));
+   assert.match(git(repo, 'branch', '--list', 'local'), /local/);
 });
 
 test('review 5: a new commit on a merged worktree after it was listed stops the cleanup before anything is deleted', async () => {
@@ -326,7 +333,10 @@ test('review 6: prune skips the caller’s own worktree however it is known, any
    run = new Orchestration(join(home, 'review6.json'), host);
    // The claimed id, the verified chat's worktree and the folder the command runs in all count as the caller's.
    // VI: Id tự khai, worktree của chat đã xác thực và thư mục nơi lệnh chạy đều tính là của người gọi.
-   const caller = { chatId: 'lead', worktreeId: 'r::/own', cwd: join(home, 'trees', 'here', 'src') };
+   mkdirSync(join(home, 'trees', 'here', 'src'), { recursive: true });
+   symlinkSync(join(home, 'trees', 'here'), join(home, 'alias-here'), WINDOWS ? 'junction' : 'dir');
+   // The folder the command runs in, reached through a junction. VI: Thư mục nơi lệnh chạy, tới qua một junction.
+   const caller = { chatId: 'lead', worktreeId: 'r::/own', cwd: join(home, 'alias-here', 'src') };
    const ids = (list) => list.map(({ id }) => id);
 
    const plan = await run.run('worktree.prune', { merged: true, dryRun: true }, caller);
@@ -347,71 +357,36 @@ test('review 6: prune skips the caller’s own worktree however it is known, any
    assert.deepEqual(removed, ['r::/a']);
 });
 
-test('Windows: removal stops only programs inside the folder, however their path is spelled, deletes long paths, and leaves a junction’s target alone', { skip: !WINDOWS }, async () => {
-   const folder = join(home, 'program');
-   const outside = join(home, 'outside');
-   mkdirSync(outside, { recursive: true });
-   writeFileSync(join(outside, 'keep.txt'), 'keep\n');
-   const bin = join(folder, 'node_modules', 'electron', 'dist');
+test('review 7 (Windows): a program running from inside a merged worktree is never stopped; the cleanup is refused, naming it', { skip: !WINDOWS }, async () => {
+   const { workspaces, worktree, listed } = await project();
+   const merged = await worktree('running');
+   const bin = join(merged.path, 'node_modules', 'electron', 'dist');
    mkdirSync(bin, { recursive: true });
-   copyFileSync(join(process.env.SystemRoot, 'System32', 'PING.EXE'), join(bin, 'ping.exe'));
-   symlinkSync(outside, join(folder, 'node_modules', 'linked'), 'junction');
-   deep(join(folder, 'node_modules'));
-   writeFileSync(join(folder, '.git'), 'gitdir: elsewhere\n');
-   // review 7: started through its 8.3 short name and in other letter case where the volume has short names.
-   // VI: review 7: mở qua tên ngắn 8.3 và chữ hoa thường khác ở ổ đĩa có tên ngắn.
-   const short = execFileSync(
-      'powershell.exe',
-      ['-NoProfile', '-Command', '(New-Object -ComObject Scripting.FileSystemObject).GetFile($env:EXE).ShortPath'],
-      { env: { ...process.env, EXE: join(bin, 'ping.exe') } }
-   ).toString().trim();
-   const inside = spawn(short.toUpperCase(), ['-n', '60', '127.0.0.1'], { stdio: 'ignore', windowsHide: true });
-   const ended = new Promise((resolve) => inside.once('exit', resolve));
-   // A program outside the folder with the same name keeps running. VI: Chương trình cùng tên ngoài thư mục vẫn chạy.
-   const bystander = spawn('ping', ['-n', '60', '127.0.0.1'], { stdio: 'ignore', windowsHide: true });
+   copyFileSync(join(process.env.SystemRoot, 'System32', 'PING.EXE'), join(bin, 'electron.exe'));
+   const inside = spawn(join(bin, 'electron.exe'), ['-n', '60', '127.0.0.1'], { stdio: 'ignore', windowsHide: true });
    try {
-      await removeWorktreeFolder(folder, { recheck: async () => {} });
-      await ended;
-      assert.equal(existsSync(folder), false);
-      assert.ok(existsSync(join(outside, 'keep.txt')));
-      assert.equal(bystander.exitCode, null);
-   } finally {
-      inside.kill();
-      bystander.kill();
-   }
-});
-
-test('review 7 (Windows): a spared process inside (the daemon) is not stopped and stops the removal, named; a stale start time stops nothing', { skip: !WINDOWS }, async () => {
-   const folder = join(home, 'daemon-inside');
-   const bin = join(folder, 'node_modules', '.bin');
-   mkdirSync(bin, { recursive: true });
-   copyFileSync(join(process.env.SystemRoot, 'System32', 'PING.EXE'), join(bin, 'daemon.exe'));
-   writeFileSync(join(folder, '.git'), 'gitdir: elsewhere\n');
-   const daemon = spawn(join(bin, 'daemon.exe'), ['-n', '60', '127.0.0.1'], { stdio: 'ignore', windowsHide: true });
-   try {
-      for (let tries = 0; !(await programsIn(folder)).length; tries += 1) assert.ok(tries < 50, 'never listed');
-      const [listed] = await programsIn(folder);
-      assert.equal(listed.pid, daemon.pid);
-      assert.deepEqual(await stopPrograms([{ ...listed, started: String(Number(listed.started) - 10_000_000) }]), []);
-      assert.equal(daemon.exitCode, null);
-      await assert.rejects(removeWorktreeFolder(folder, { spare: [daemon.pid], recheck: async () => {} }), (error) => {
-         assert.match(error.en, new RegExp(`daemon\\.exe \\(${daemon.pid}\\) runs from inside`, 'i'));
-         assert.match(error.en, /intact and still registered/);
+      assert.equal(await workspaces.isMerged(merged.id), true);
+      await assert.rejects(workspaces.remove(merged.id, false, { merged: true }), (error) => {
+         assert.match(error.en, new RegExp(`electron\\.exe \\(${inside.pid}\\).* is using it`, 'i'));
+         assert.match(error.en, /the worktree is intact/);
          return true;
       });
-      assert.equal(daemon.exitCode, null);
-      assert.ok(existsSync(join(folder, '.git')));
+      assert.equal(inside.exitCode, null);
+      assert.ok(existsSync(join(merged.path, 'running.txt')));
+      assert.match(listed(), /[\\/]running\s/);
    } finally {
-      daemon.kill();
+      inside.kill();
    }
 });
 
-test('Windows: a file another program holds stops the removal with that program named, and the folder stays whole', { skip: !WINDOWS }, async () => {
-   const folder = join(home, 'held');
-   mkdirSync(folder, { recursive: true });
-   const file = join(folder, 'locked.txt');
-   writeFileSync(file, 'x\n');
-   writeFileSync(join(folder, '.git'), 'gitdir: elsewhere\n');
+test('Windows: a file another program holds refuses the cleanup with that program named, and nothing is deleted', { skip: !WINDOWS }, async () => {
+   const { workspaces, worktree, listed } = await project();
+   const merged = await worktree('held');
+   const file = join(merged.path, 'a.txt');
+   // The index is written well after a.txt, so status trusts its timestamps and never has to open it.
+   // VI: Index được ghi sau a.txt đủ lâu, để status tin dấu thời gian và không cần mở file.
+   await new Promise((resolve) => setTimeout(resolve, 1500));
+   git(merged.path, 'update-index', '--really-refresh');
    const holder = spawn(
       'powershell.exe',
       ['-NoProfile', '-Command', "$f = [IO.File]::Open($env:HELD, 'Open', 'Read', 'None'); Start-Sleep 60"],
@@ -428,13 +403,12 @@ test('Windows: a file another program holds stops the removal with that program 
          assert.ok(tries < 100, 'the holder never opened the file');
          await new Promise((resolve) => setTimeout(resolve, 100));
       }
-      await assert.rejects(removeWorktreeFolder(folder, { recheck: async () => {} }), (error) => {
-         assert.match(error.en, /held by .*PowerShell.*\(\d+\)/i);
-         assert.match(error.en, /still registered with git/);
+      await assert.rejects(workspaces.remove(merged.id, false, { merged: true }), (error) => {
+         assert.match(error.en, /PowerShell.*\(\d+\).* is using it/i);
          return true;
       });
-      assert.ok(existsSync(file));
-      assert.ok(existsSync(join(folder, '.git')));
+      assert.ok(existsSync(join(merged.path, 'held.txt')));
+      assert.match(listed(), /[\\/]held\s/);
    } finally {
       holder.kill();
    }

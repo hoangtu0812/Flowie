@@ -12,7 +12,7 @@
 // VI: các worker của nó.
 import { writeWhole } from './whole-file';
 import { createHash, randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { Problem } from './git';
 import { ORCHESTRATION_GUIDE, THEME_GUIDE, workerPreamble } from './orchestration-guide';
@@ -305,7 +305,15 @@ export class Orchestration {
          );
       }
       const own = new Set([caller.worktreeId, this.host.placeOf?.(caller)].filter(Boolean));
-      const key = (path: string) => resolve(path).toLowerCase();
+      // Canonical, so a junction or 8.3 alias of the worktree still counts as being in it.
+      // VI: Đường dẫn chuẩn, để junction hay tên ngắn 8.3 của worktree vẫn tính là ở trong nó.
+      const key = (path: string) => {
+         try {
+            return realpathSync.native(path).toLowerCase();
+         } catch {
+            return resolve(path).toLowerCase();
+         }
+      };
       const holdsCaller = ({ path }: Place) =>
          !!caller.cwd && (key(caller.cwd) === key(path) || key(caller.cwd).startsWith(`${key(path)}${sep}`));
       const idle = (place: Place) => {

@@ -205,9 +205,9 @@ async function answerDaemon(method: string, args: unknown[]) {
       // The ticket of the `flowie worktree rm|prune` that asked, checked again by the daemon as it reserves.
       // VI: Vé của lệnh `flowie worktree rm|prune` đã yêu cầu, được daemon kiểm tra lại khi giữ chỗ.
       const ticket = typeof args[1] === 'string' ? args[1] : undefined;
-      const { daemonPid } = await reserveWorktree(daemon!, id, merged, ticket);
+      await reserveWorktree(daemon!, id, merged, ticket);
       try {
-         const removed = await listed.remove(id, false, { merged, spare: [daemonPid] });
+         const removed = await listed.remove(id, false, { merged });
          await daemon!.call('orch.forgetWorktree', id).catch(() => {});
          changed();
          return removed;
