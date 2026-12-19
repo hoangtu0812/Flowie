@@ -12,7 +12,8 @@
 // VI: các worker của nó.
 import { writeWhole } from './whole-file';
 import { createHash, randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
+import { resolve, sep } from 'node:path';
 import { Problem } from './git';
 import { ORCHESTRATION_GUIDE, THEME_GUIDE, workerPreamble } from './orchestration-guide';
 import type { AgentId, ChatPermissionMode, ChatRecord, ChatState, Settings } from './types';
@@ -32,7 +33,7 @@ const MOST_MAIL = 2000;
 
 // Who runs a command: the chat or terminal it came from, and its worktree.
 // VI: Ai chạy lệnh: chat hay terminal mà lệnh đến từ đó, và worktree của nó.
-export type Caller = { chatId?: string; ptyId?: string; worktreeId?: string };
+export type Caller = { chatId?: string; ptyId?: string; worktreeId?: string; cwd?: string };
 
 export type Worker = {
    id: string;
@@ -122,6 +123,10 @@ export interface OrchestrationHost {
    emit(channel: string, ...values: unknown[]): void;
    // The chats open and terminals running in a worktree. VI: Các chat đang mở và terminal đang chạy trong một worktree.
    liveIn?(worktreeId: string): { chats: string[]; ptys: string[] };
+   // Whether a chat in a turn or a live terminal is in a worktree. VI: Worktree có chat đang trong lượt hay terminal còn sống không.
+   busyIn?(worktreeId: string): boolean;
+   // The worktree a verified chat or terminal works in. VI: Worktree mà chat hay terminal đã xác thực đang làm trong đó.
+   placeOf?(caller: Caller): string | undefined;
    settings(): Settings['orchestration'];
    // The project attached to the bot a "bot::<folder>" worktree id stands for, when there is one.
    // VI: Dự án gắn với bot mà worktree id "bot::<thư mục>" đại diện, nếu có.
@@ -147,7 +152,7 @@ export class Orchestration {
    // with the worktree and who asked, so two removals of one worktree never share or clear each other's
    // check. VI: Các lần xoá do `flowie worktree rm` yêu cầu mà app đang thực hiện, mỗi lần một vé riêng kèm worktree và
    // VI: người yêu cầu, để hai lần xoá cùng worktree không bao giờ dùng chung hay xoá mất kiểm tra của nhau.
-   private readonly removing = new Map<string, { worktreeId: string; caller: Caller }>();
+   private readonly removing = new Map<string, { worktreeId: string; check: () => void }>();
    // Running workers' chats, by chat id. VI: Chat của các worker đang chạy, theo id chat.
    private readonly watches = new Map<string, Watch>();
    private readonly pace: Pace;
@@ -255,7 +260,7 @@ export class Orchestration {
       const { id } = (await this.host.ask('worktree.show', [given])) as Place;
       this.removable(id, caller);
       const ticket = randomUUID();
-      this.removing.set(ticket, { worktreeId: id, caller });
+      this.removing.set(ticket, { worktreeId: id, check: () => this.removable(id, caller) });
       try {
          return await this.host.ask('worktree.remove', [id, ticket]);
       } finally {
@@ -275,7 +280,80 @@ export class Orchestration {
       if (!pending || pending.worktreeId !== worktreeId) {
          throw new Problem('Yêu cầu xoá này đã hết hiệu lực.', 'This removal is no longer open.');
       }
-      this.removable(worktreeId, pending.caller);
+      pending.check();
+   }
+
+   // `flowie worktree prune --merged [--dry-run]`: removes the worktrees the app finds merged (workspaces.ts
+   // `mergedState`) that the caller could also remove with `worktree rm` (`removable`: nothing alive there
+   // belongs to someone else) and that no worker runs in (`busyIn`), never the caller's own worktree, known
+   // from its claimed id, its verified chat or terminal, or the folder the command runs in. Anything other
+   // than exactly `--merged` and an optional boolean `--dry-run` is refused before anything is listed. Each
+   // worktree is checked again as the daemon reserves it (by ticket) and by the app under that reservation.
+   // Branches on the remote are left alone. --dry-run only says what would go.
+   // VI: `flowie worktree prune --merged [--dry-run]`: xoá các worktree app thấy đã merge (`mergedState` trong
+   // VI: workspaces.ts) mà người gọi cũng xoá được bằng `worktree rm` (`removable`: không gì còn sống trong đó thuộc người
+   // VI: khác) và không có worker chạy (`busyIn`), không bao giờ là worktree của chính người gọi, biết qua id nó khai, chat
+   // VI: hay terminal đã xác thực của nó, hoặc thư mục nơi lệnh chạy. Mọi thứ ngoài đúng `--merged` và `--dry-run` boolean
+   // VI: tuỳ chọn bị từ chối trước khi liệt kê gì. Mỗi worktree được kiểm tra lại khi daemon giữ chỗ (theo vé) và bởi app
+   // VI: khi đã giữ chỗ. Nhánh trên remote không bị đụng tới. --dry-run chỉ nói những gì sẽ bị xoá.
+   private async pruneMerged(options: Record<string, unknown>, caller: Caller) {
+      const unknown = Object.keys(options).filter((key) => !['merged', 'dryRun', 'requestId'].includes(key));
+      if (options.merged !== true || unknown.length || !['undefined', 'boolean'].includes(typeof options.dryRun)) {
+         throw new Problem(
+            'Dùng đúng: flowie worktree prune --merged [--dry-run]; không xoá gì.',
+            'Usage: flowie worktree prune --merged [--dry-run]; nothing was removed.'
+         );
+      }
+      const own = new Set([caller.worktreeId, this.host.placeOf?.(caller)].filter(Boolean));
+      // Canonical, so a junction or 8.3 alias of the worktree still counts as being in it.
+      // VI: Đường dẫn chuẩn, để junction hay tên ngắn 8.3 của worktree vẫn tính là ở trong nó.
+      const key = (path: string) => {
+         try {
+            return realpathSync.native(path).toLowerCase();
+         } catch {
+            return resolve(path).toLowerCase();
+         }
+      };
+      const holdsCaller = ({ path }: Place) =>
+         !!caller.cwd && (key(caller.cwd) === key(path) || key(caller.cwd).startsWith(`${key(path)}${sep}`));
+      const idle = (place: Place) => {
+         if (own.has(place.id) || holdsCaller(place) || this.host.busyIn?.(place.id)) return false;
+         try {
+            this.removable(place.id, caller);
+            return true;
+         } catch {
+            return false;
+         }
+      };
+      const merged = (await this.host.ask('worktree.merged', [])) as Place[];
+      const chosen = merged.filter(idle);
+      const skipped = merged.filter((place) => !idle(place));
+      if (options.dryRun === true) return { wouldRemove: chosen, skipped };
+      const removed: Place[] = [];
+      const failed: (Place & { error: string })[] = [];
+      for (const place of chosen) {
+         const ticket = randomUUID();
+         this.removing.set(ticket, {
+            worktreeId: place.id,
+            check: () => {
+               if (!idle(place)) {
+                  throw new Problem(
+                     'Worktree này vừa có worker chạy hoặc có thứ không thuộc bạn.',
+                     'A worker started in this worktree, or something there is not yours.'
+                  );
+               }
+            },
+         });
+         try {
+            await this.host.ask('worktree.remove', [place.id, ticket, true]);
+            removed.push(place);
+         } catch (error) {
+            failed.push({ ...place, error: (error as Error).message });
+         } finally {
+            this.removing.delete(ticket);
+         }
+      }
+      return { removed, failed, skipped };
    }
 
    private removable(worktreeId: string, caller: Caller) {
@@ -332,6 +410,8 @@ export class Orchestration {
             return this.host.ask('worktree.show', [text(options.id) || caller.worktreeId]);
          case 'worktree.rm':
             return this.removeWorktree(text(options.id), caller);
+         case 'worktree.prune':
+            return this.pruneMerged(options, caller);
          case 'worktree.create':
             return this.createWorktree(options, caller);
          case 'worker.start':
