@@ -24,6 +24,7 @@ import type {
    BotChat,
    BotItem,
    BotPicture,
+   ItemQuestion,
    ItemStatus,
    LookEvery,
    Suggestion,
@@ -74,6 +75,57 @@ const MODES_OF_BOT = new Set<ChatPermissionMode>(['default', 'acceptEdits', 'byp
 export const botsRoot = () => process.env.FLOWIE_BOTS_DIR || join(homedir(), '.flowie', 'bots');
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const clip = (value: unknown, most: number) => (typeof value === 'string' ? value.trim().slice(0, most) : '');
+
+// Limits of `--questions`: the JSON's size, how many questions, how many options each and how long a text may be.
+// VI: Giới hạn của `--questions`: kích thước JSON, bao nhiêu câu hỏi, bao nhiêu lựa chọn mỗi câu và chữ dài tối đa.
+const QUESTIONS_JSON = 20_000;
+const MOST_QUESTIONS = 5;
+const MOST_OPTIONS = 6;
+const QUESTION_TEXT = 200;
+const OPTION_TEXT = 200;
+const ANSWER_TEXT = 4000;
+
+// One line of plain text: control characters and line breaks become spaces, runs of spaces one.
+// VI: Một dòng chữ thường: ký tự điều khiển và xuống dòng thành dấu cách, nhiều dấu cách thành một.
+const oneLine = (value: unknown) => (typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim() : '');
+
+// The questions a bot gives with `--questions` (JSON text, usually from `--questions-file`): 1 to 5 of
+// `{ "question": "…?", "options": ["…"], "recommended": 1 }`, or a bare "…?" string. Each question is plain text ending
+// in "?"; anything else, too long or too many is refused with the reason, never cut short.
+// VI: Các câu hỏi bot đưa bằng `--questions` (chữ JSON, thường từ `--questions-file`): 1 tới 5 mục
+// VI: `{ "question": "…?", "options": ["…"], "recommended": 1 }`, hoặc chuỗi "…?". Mỗi câu là chữ thường kết thúc bằng
+// VI: "?"; thứ khác, quá dài hay quá nhiều bị từ chối kèm lý do, không bao giờ bị cắt bớt.
+export function readQuestions(raw: unknown): ItemQuestion[] {
+   const refuse = (en: string) => new Problem(`Câu hỏi không hợp lệ: ${en}`, `--questions: ${en}`);
+   if (typeof raw !== 'string') throw refuse('give a JSON array, for example with --questions-file questions.json.');
+   if (raw.length > QUESTIONS_JSON) throw refuse(`the JSON is over ${QUESTIONS_JSON} characters.`);
+   let given: unknown;
+   try {
+      given = JSON.parse(raw);
+   } catch {
+      throw refuse('it is not valid JSON.');
+   }
+   if (!Array.isArray(given) || !given.length) throw refuse('give an array of 1 to 5 questions.');
+   if (given.length > MOST_QUESTIONS) throw refuse(`at most ${MOST_QUESTIONS} questions.`);
+   return given.map((one, index) => {
+      const at = `question ${index + 1}`;
+      const entry = (typeof one === 'string' ? { question: one } : one) as Record<string, unknown>;
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw refuse(`${at} must be a string or an object.`);
+      const text = oneLine(entry.question ?? entry.text);
+      if (!text.endsWith('?')) throw refuse(`${at} must be plain text ending in "?".`);
+      if (text.length > QUESTION_TEXT) throw refuse(`${at} is over ${QUESTION_TEXT} characters.`);
+      const listed = entry.options ?? [];
+      if (!Array.isArray(listed) || listed.some((option) => typeof option !== 'string')) throw refuse(`${at}: options must be strings.`);
+      const options = listed.map(oneLine).filter(Boolean);
+      if (options.length > MOST_OPTIONS) throw refuse(`${at} has over ${MOST_OPTIONS} options.`);
+      if (options.some((option) => option.length > OPTION_TEXT)) throw refuse(`${at} has an option over ${OPTION_TEXT} characters.`);
+      const recommended = entry.recommended;
+      if (recommended !== undefined && (!Number.isInteger(recommended) || (recommended as number) < 1 || (recommended as number) > options.length)) {
+         throw refuse(`${at}: recommended counts its options from 1.`);
+      }
+      return { text, ...(options.length ? { options } : {}), ...(recommended ? { recommended: recommended as number } : {}) };
+   });
+}
 const today = () => {
    const now = new Date();
    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -355,6 +407,7 @@ export class Bots {
          '- Text with quotes, `%` or `!` goes safest from a file: write it, then pass `--<option>-file <path>`, e.g. `--comment-file note.txt`.',
          '- Track a deliverable or decision your owner cares about: `flowie bot item add --title "<title>" --done-means "<when it is done>" [--description "<details>"] [--status planned|in-progress]`',
          '- Update it: `flowie bot item set <n> [--status planned|in-progress|waiting|needs-you] [--comment "<text>"] [--note "<what will wake you>"] [--ask "<question?>" --option "<label>" ... --recommended <n>]`',
+         '- Several questions at once: write a JSON file like `[{"question": "<question?>", "options": ["<label>", "<label>"], "recommended": 1}, {"question": "<question?>"}]` (1 to 5 questions, up to 6 options each, plain text) and run `flowie bot item set <n> --status needs-you --questions-file <file>`. Your owner answers, picks, writes their own or skips each, and you get all the answers in one message.',
          '- Close it: `flowie bot item done <n> [--note "<result>"]`, or `flowie bot item cancel <n> --reason "<why>"`',
          '- See items: `flowie bot item list [--all]`, `flowie bot item show <n>`',
          '- Later or recurring work: `flowie automations create --name "<name>" --prompt "<what to do>" (--every hourly|daily|weekdays|weekly [--time HH:MM] [--day 0-6] | --cron "<min hour day month weekday>" | --once --at <ISO time>) [--runs-in new|home]`; `flowie automations list`, `flowie automations remove <id>`, `flowie automations run <id>`',
@@ -724,16 +777,81 @@ export class Bots {
 
    // The owner answers an item that needs them; the bot hears it in the item's chat.
    // VI: Chủ trả lời item cần họ; bot nghe trong chat của item.
+   // On an item with several questions, one answer (from the phone, or typed without picking a question) answers the
+   // first open question; the bot hears all the answers together once none is open.
+   // VI: Với item có nhiều câu hỏi, một câu trả lời (từ điện thoại, hay gõ mà không chọn câu) trả lời câu đang mở đầu
+   // VI: tiên; bot nghe mọi câu trả lời cùng lúc khi không còn câu nào mở.
    async answer(botId: string, number: number, text: string) {
       const bot = this.bot(botId);
       const item = this.item(bot, number);
-      const words = clip(text, 4000);
+      const words = clip(text, ANSWER_TEXT);
       if (!words) throw new Problem('Hãy viết câu trả lời.', 'Write an answer.');
+      const open = item.status === 'needs_you' ? item.questions?.find(({ answer, skipped }) => answer === undefined && !skipped) : undefined;
+      if (open && item.questions!.length > 1) {
+         open.answer = words;
+         if (this.mirrorAsk(item)) {
+            item.updatedAt = Date.now();
+            this.save();
+            return;
+         }
+         return this.deliver(bot, item, this.answersOf(item.questions!));
+      }
+      return this.deliver(bot, item, words);
+   }
+
+   // The owner answers every question of an item at once, from its Needs you card: an answer or a skip for each, in
+   // order. The bot hears them together in one message.
+   // VI: Chủ trả lời mọi câu hỏi của item một lần, từ thẻ Cần bạn: một câu trả lời hay một lượt bỏ qua cho mỗi câu, theo
+   // VI: thứ tự. Bot nghe tất cả trong một tin.
+   async answerQuestions(botId: string, number: number, given: unknown) {
+      const bot = this.bot(botId);
+      const item = this.item(bot, number);
+      const questions = item.status === 'needs_you' ? item.questions : undefined;
+      if (!questions?.length) throw new Problem('Item này không có câu hỏi nào đang chờ.', 'This item has no open questions.');
+      const answers = Array.isArray(given) ? given : [];
+      if (answers.length !== questions.length) throw new Problem('Cần trả lời đủ mọi câu hỏi.', `Give an answer or a skip for each of the ${questions.length} questions.`);
+      const read = answers.map((one) => {
+         const { answer, skip } = (one ?? {}) as { answer?: unknown; skip?: unknown };
+         const words = clip(answer, ANSWER_TEXT);
+         if (skip === true && !words) return { skipped: true };
+         if (!words) throw new Problem('Câu trả lời trống.', 'Each answer needs words, or a skip.');
+         return { answer: words };
+      });
+      if (read.every(({ skipped }) => skipped)) throw new Problem('Hãy trả lời ít nhất một câu.', 'Answer at least one question.');
+      read.forEach((one, index) => Object.assign(questions[index], one));
+      return this.deliver(bot, item, this.answersOf(questions));
+   }
+
+   // The questions and what the owner said to each, as the bot reads them. VI: Các câu hỏi và chủ trả lời gì cho từng câu, như bot đọc.
+   private answersOf(questions: ItemQuestion[]) {
+      return questions.map(({ text, answer }, index) => `${index + 1}. ${text}\n   ${answer ?? '(skipped)'}`).join('\n');
+   }
+
+   // Points ask, options and recommended at the first open question, for readers that know only one; false when none
+   // is open. VI: Trỏ ask, options và recommended vào câu đang mở đầu tiên, cho nơi đọc chỉ biết một câu; false khi không còn câu nào mở.
+   private mirrorAsk(item: BotItem) {
+      const open = item.questions?.find(({ answer, skipped }) => answer === undefined && !skipped);
+      item.ask = open?.text;
+      item.options = open?.options;
+      item.recommended = open?.recommended;
+      return !!open;
+   }
+
+   // An item leaves Needs you: no question stays open. VI: Item rời Cần bạn: không câu hỏi nào còn mở.
+   private clearAsk(item: BotItem) {
+      item.ask = undefined;
+      item.options = undefined;
+      item.recommended = undefined;
+      item.questions = undefined;
+   }
+
+   // The owner's words reach the bot in the item's chat (or the Home Chat), kept as the owner's comment on the item.
+   // VI: Lời của chủ tới bot trong chat của item (hoặc Home Chat), được giữ thành ghi chú của chủ trên item.
+   private async deliver(bot: Bot, item: BotItem, words: string) {
       item.comments.push({ at: Date.now(), by: 'owner', text: words });
       if (item.status === 'needs_you') {
          item.status = 'working';
-         item.ask = undefined;
-         item.options = undefined;
+         this.clearAsk(item);
       }
       item.updatedAt = Date.now();
       this.save();
@@ -761,9 +879,7 @@ export class Bots {
       if (!next) throw new Problem('Trạng thái không hợp lệ.', 'Status is planned, working, waiting, done or canceled.');
       if (next === item.status) return item;
       item.status = next;
-      item.ask = undefined;
-      item.options = undefined;
-      item.recommended = undefined;
+      this.clearAsk(item);
       const closed = next === 'done' || next === 'canceled';
       item.updatedAt = Date.now();
       item.closedAt = closed ? item.updatedAt : undefined;
@@ -1296,7 +1412,14 @@ export class Bots {
             if (options.status && !status) {
                throw new Problem('Trạng thái không hợp lệ.', 'Status is planned, in-progress, waiting or needs-you.');
             }
-            if (status === 'needs_you' || options.ask) {
+            if (options.questions !== undefined) {
+               if (options.ask) throw new Problem('Dùng --ask hoặc --questions, không dùng cả hai.', 'Give --ask or --questions, not both.');
+               if (status && status !== 'needs_you') throw new Problem('Câu hỏi chỉ dùng với needs-you.', '--questions goes with --status needs-you.');
+               const questions = readQuestions(options.questions);
+               item.status = 'needs_you';
+               item.questions = questions;
+               this.mirrorAsk(item);
+            } else if (status === 'needs_you' || options.ask) {
                const ask = clip(options.ask, 140);
                if (!ask.endsWith('?')) {
                   throw new Problem('Câu hỏi phải ngắn và kết thúc bằng "?".', 'Needs you takes --ask "<one question under 140 characters ending in ?>".');
@@ -1307,14 +1430,14 @@ export class Bots {
                item.options = (Array.isArray(given) ? given : given ? [given] : []).map((one) => clip(one, 200)).filter(Boolean).slice(0, 6);
                const recommended = Number(options.recommended);
                item.recommended = Number.isInteger(recommended) ? recommended : undefined;
+               item.questions = [{ text: ask, ...(item.options.length ? { options: item.options } : {}), ...(item.recommended ? { recommended: item.recommended } : {}) }];
             } else if (status) {
                item.status = status;
-               item.ask = undefined;
-               item.options = undefined;
+               this.clearAsk(item);
             }
             // Every status set here is open, so an item reopened after it was closed loses its closing time.
             // VI: Mọi trạng thái đặt ở đây đều là mở, nên item mở lại sau khi đã đóng bỏ thời điểm đóng.
-            if (status || options.ask) item.closedAt = undefined;
+            if (status || options.ask || options.questions !== undefined) item.closedAt = undefined;
             item.updatedAt = Date.now();
             this.save();
             return item;
@@ -1335,8 +1458,7 @@ export class Bots {
             item.status = command === 'bot.item.done' ? 'done' : 'canceled';
             const note = clip(options.note ?? options.reason, 2000);
             if (note) item.comments.push({ at: Date.now(), by: 'bot', text: note });
-            item.ask = undefined;
-            item.options = undefined;
+            this.clearAsk(item);
             item.closedAt = item.updatedAt = Date.now();
             this.save();
             return item;

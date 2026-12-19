@@ -10,9 +10,12 @@
 // VI: của bot (BotView, api.bots).
 import {
    ArrowLeft,
+   ArrowUp,
    CalendarClock,
+   Check,
    ChevronDown,
    ChevronRight,
+   ChevronUp,
    Chrome,
    CircleCheck,
    CircleX,
@@ -33,14 +36,15 @@ import {
    Send,
    Settings as Gear,
    Slack,
+   Star,
    X,
 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
-import type { BotView } from '../ai/bot-types';
+import type { BotView, ItemQuestion } from '../ai/bot-types';
 import { BotTile } from './BotTile';
 import { Markdown, OpenFile } from './chat/Markdown';
 import { api } from './api';
-import { botFileOf, partitionBotItems, projectMonogram, shortSchedule, waitingOn } from './bot-items';
+import { botFileOf, partitionBotItems, projectMonogram, questionsOf, shortSchedule, waitingOn } from './bot-items';
 import { botMood } from './bot-mood';
 import { refreshBots, useBots } from './bot-store';
 import { chatGroups, itemTimeline, itemWorkers, ranFor, type ItemEntry } from './bot-workers';
@@ -658,6 +662,68 @@ function ItemDetail({
    const workers = useBots((state) => state.workers);
    const [menu, setMenu] = useState(false);
    const [expanded, setExpanded] = useState<Record<number, boolean>>({});
+   // The open questions and what the owner has picked for each, kept here so the card and the reply box share them;
+   // they start again when the bot asks something new.
+   // VI: Các câu hỏi đang mở và chủ đã chọn gì cho từng câu, giữ ở đây để thẻ và ô trả lời dùng chung; bắt đầu lại khi
+   // VI: bot hỏi điều mới.
+   const questions = item.status === 'needs_you' ? questionsOf(item) : [];
+   const asked = questions.map(({ text }) => text).join('\n');
+   const picked = (): Record<number, Pick> =>
+      Object.fromEntries(questions.flatMap((one, index) => (one.answer !== undefined || one.skipped ? [[index, { answer: one.answer, skipped: one.skipped }]] : [])));
+   // The next question with nothing picked, after the one just picked; -1 once every question has an answer or a skip,
+   // so all of them fold into their lines until one is opened again.
+   // VI: Câu kế tiếp chưa chọn gì, sau câu vừa chọn; -1 khi mọi câu đã có câu trả lời hay bỏ qua, để tất cả gập thành
+   // VI: dòng cho tới khi một câu được mở lại.
+   const firstOpen = (all: Record<number, Pick>, after = -1) => {
+      const open = questions.map((_, index) => index).filter((index) => !all[index]);
+      return open.find((index) => index > after) ?? open[0] ?? -1;
+   };
+   const [picks, setPicks] = useState(picked);
+   const [current, setCurrent] = useState(() => firstOpen(picked()));
+   const [replying, setReplying] = useState(true);
+   useEffect(() => {
+      const start = picked();
+      setPicks(start);
+      setCurrent(firstOpen(start));
+      setReplying(true);
+   }, [asked]);
+   const pick = (index: number, one: Pick) => {
+      const next = { ...picks, [index]: one };
+      setPicks(next);
+      setCurrent(firstOpen(next, index));
+   };
+   const send = () => {
+      const request =
+         questions.length === 1
+            ? api.bots.answer(bot.id, item.number, picks[0]?.answer ?? '')
+            : api.bots.answerQuestions(
+                 bot.id,
+                 item.number,
+                 questions.map((_, index) => (picks[index]?.answer ? { answer: picks[index].answer! } : { skip: true as const }))
+              );
+      void request.then(() => {
+         setPicks({});
+         refreshBots();
+      }, showProblem);
+   };
+   // A number picks that option of the question replied to, other words answer it; one question is sent at once.
+   // Without a question the words are a reply on the item.
+   // VI: Một con số chọn lựa chọn đó của câu đang trả lời, chữ khác là câu trả lời; một câu hỏi thì gửi ngay. Không có
+   // VI: câu hỏi thì chữ là một câu trả lời trên item.
+   const reply = (words: string) => {
+      const question = replying ? questions[current] : undefined;
+      const options = (question?.options ?? []).map(labelOf);
+      const number = Number(words);
+      const answer = question && Number.isInteger(number) && number >= 1 && number <= options.length ? options[number - 1] : words;
+      if (question && questions.length > 1) {
+         onText('');
+         return pick(current, { answer });
+      }
+      void api.bots.answer(bot.id, item.number, answer).then(() => {
+         onText('');
+         refreshBots();
+      }, showProblem);
+   };
    const back = useRef<HTMLButtonElement>(null);
    // Focus starts on "← Home", so the keyboard is in the detail and Escape reaches it.
    // VI: Focus bắt đầu ở "← Home", để bàn phím ở trong chi tiết và Escape tới được.
@@ -682,7 +748,7 @@ function ItemDetail({
    return (
       <OpenFile.Provider value={openFile}>
          <div
-            className="flex flex-col gap-3 px-1.5 text-[13px]"
+            className="flex min-h-full flex-col gap-3 px-1.5 text-[13px]"
             data-item-detail={item.number}
             onKeyDown={(event) => {
                if (event.key !== 'Escape' || event.defaultPrevented) return;
@@ -758,21 +824,255 @@ function ItemDetail({
                   onOpen={() => setExpanded((was) => ({ ...was, [index]: !was[index] }))}
                />
             ))}
-            {item.status === 'needs_you' && (
-               <div className="flex flex-col gap-1.5 rounded-lg border border-border p-3" data-item-question>
-                  <div className="flex items-center gap-2">
-                     <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-5" />
-                     <span className="font-medium">{bot.name}</span>
-                     <span className="rounded-full bg-agent-question/15 px-1.5 text-2xs font-medium text-agent-question">
-                        {say(ITEM_STATUS.needs_you)}
-                     </span>
-                     <span className={cn(aside, 'ml-auto')}>{when(item.updatedAt)}</span>
-                  </div>
-                  <Answer bot={bot} item={item} text={text} onText={onText} />
-               </div>
+            {!!questions.length && (
+               <QuestionCard
+                  bot={bot}
+                  item={item}
+                  questions={questions}
+                  picks={picks}
+                  current={current}
+                  onPick={pick}
+                  onCurrent={setCurrent}
+                  onSend={send}
+               />
             )}
+            <ReplyBox
+               question={replying ? questions[current] : undefined}
+               current={current}
+               count={questions.length}
+               text={text}
+               onText={onText}
+               onCurrent={setCurrent}
+               onStop={() => setReplying(false)}
+               onSubmit={reply}
+            />
          </div>
       </OpenFile.Provider>
+   );
+}
+
+// What the owner has picked for one question before sending: an answer (an option's label or their own words) or a
+// skip. VI: Chủ đã chọn gì cho một câu hỏi trước khi gửi: một câu trả lời (nhãn lựa chọn hoặc lời của chủ) hay bỏ qua.
+type Pick = { answer?: string; skipped?: boolean };
+// An option's label: older bots wrote "label|description". VI: Nhãn của lựa chọn: bot cũ viết "nhãn|mô tả".
+const labelOf = (option: string) => option.split('|')[0].trim();
+
+// The Needs you card, after Orca: questions already picked fold into a "✓ question: answer" line that reopens on a
+// click, the open question lists its options numbered with ★ on the recommended one, "Other…" for the owner's own
+// words and Skip (with several questions), then "X of N answered" and Send, which sends every answer in one message.
+// One question sends through bots.answer, as older daemons know it; several through bots.answerQuestions.
+// VI: Thẻ Cần bạn, theo Orca: câu đã chọn gập thành dòng "✓ câu hỏi: câu trả lời", bấm để mở lại; câu đang mở liệt kê
+// VI: lựa chọn đánh số với ★ ở lựa chọn gợi ý, "Other…" cho lời riêng của chủ và Skip (khi có nhiều câu), rồi
+// VI: "X of N answered" và Send, gửi mọi câu trả lời trong một tin. Một câu thì gửi qua bots.answer như daemon cũ biết;
+// VI: nhiều câu thì qua bots.answerQuestions.
+function QuestionCard({
+   bot,
+   item,
+   questions,
+   picks,
+   current,
+   onPick,
+   onCurrent,
+   onSend,
+}: {
+   bot: BotView;
+   item: Item;
+   questions: ItemQuestion[];
+   picks: Record<number, Pick>;
+   current: number;
+   onPick: (index: number, pick: Pick) => void;
+   onCurrent: (index: number) => void;
+   onSend: () => void;
+}) {
+   const say = useSay();
+   const [other, setOther] = useState('');
+   const [writing, setWriting] = useState(false);
+   const answered = questions.filter((_, index) => picks[index]).length;
+   const many = questions.length > 1;
+   return (
+      <div className="flex flex-col gap-2 rounded-lg border border-border p-3" data-item-question>
+         <div className="flex items-center gap-2">
+            <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-5" />
+            <span className="font-medium">{bot.name}</span>
+            <span className="rounded-full bg-agent-question/15 px-1.5 text-2xs font-medium text-agent-question">{say(ITEM_STATUS.needs_you)}</span>
+            <span className={cn(aside, 'ml-auto')}>{when(item.updatedAt)}</span>
+         </div>
+         {questions.map((question, index) => {
+            const pick = picks[index];
+            if (index !== current) {
+               return (
+                  <button
+                     key={index}
+                     type="button"
+                     data-question-line={index + 1}
+                     className={cn('flex items-start gap-2 rounded-md px-1 text-left text-muted-foreground hover:bg-foreground/5', ring)}
+                     onClick={() => onCurrent(index)}
+                  >
+                     {pick ? <Check className="mt-0.5 size-3.5 shrink-0 text-unread" /> : <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-muted-foreground/50" />}
+                     <span className="min-w-0 flex-1">
+                        <span className="line-clamp-1">{question.text}</span>
+                        {pick && <span className="text-foreground">{pick.skipped ? say({ vi: 'Bỏ qua', en: 'Skipped' }) : pick.answer}</span>}
+                     </span>
+                  </button>
+               );
+            }
+            const options = (question.options ?? []).map(labelOf);
+            const choose = (answer: string) => {
+               setWriting(false);
+               setOther('');
+               onPick(index, { answer });
+            };
+            return (
+               <div key={index} className="flex flex-col gap-1.5" data-question-open={index + 1}>
+                  <div className="flex items-start gap-2">
+                     <span className="min-w-0 flex-1 font-semibold break-words">{question.text}</span>
+                     {many && (
+                        <button type="button" className={cn('shrink-0 rounded-md px-1 text-xs text-muted-foreground hover:text-foreground', ring)} onClick={() => onPick(index, { skipped: true })}>
+                           Skip
+                        </button>
+                     )}
+                  </div>
+                  <div className="flex flex-col rounded-lg bg-foreground/4 p-1" role="group" aria-label={question.text}>
+                     {options.map((option, at) => (
+                        <button
+                           key={option}
+                           type="button"
+                           data-option={at + 1}
+                           aria-pressed={pick?.answer === option}
+                           className={cn(
+                              'flex min-h-8 items-center gap-2 rounded-md px-2 text-left hover:bg-card',
+                              pick?.answer === option && 'bg-card shadow-sm',
+                              ring
+                           )}
+                           onClick={() => choose(option)}
+                        >
+                           <span className="inline-flex size-5 shrink-0 items-center justify-center rounded border border-border text-2xs text-muted-foreground tabular-nums">{at + 1}</span>
+                           <span className="min-w-0 flex-1 break-words">{option}</span>
+                           {question.recommended === at + 1 && (
+                              <Star className="size-3.5 shrink-0 fill-unread text-unread" aria-label={say({ vi: 'Gợi ý', en: 'Recommended' })} />
+                           )}
+                        </button>
+                     ))}
+                     {writing ? (
+                        <input
+                           autoFocus
+                           value={other}
+                           onChange={(event) => setOther(event.target.value)}
+                           onKeyDown={(event) => {
+                              if (event.key === 'Enter' && other.trim()) choose(other.trim());
+                              if (event.key === 'Escape') {
+                                 event.preventDefault();
+                                 setWriting(false);
+                              }
+                           }}
+                           placeholder={say({ vi: 'Câu trả lời của bạn, rồi Enter', en: 'Your answer, then Enter' })}
+                           aria-label="Other"
+                           className="h-8 rounded-md border border-border bg-transparent px-2"
+                        />
+                     ) : (
+                        <button
+                           type="button"
+                           data-option="other"
+                           className={cn('flex min-h-8 items-center gap-2 rounded-md px-2 text-left text-muted-foreground hover:bg-card', ring)}
+                           onClick={() => setWriting(true)}
+                        >
+                           <span className="inline-flex size-5 shrink-0 items-center justify-center rounded border border-border text-2xs tabular-nums">{options.length + 1}</span>
+                           Other…
+                        </button>
+                     )}
+                  </div>
+               </div>
+            );
+         })}
+         <div className="flex items-center gap-2">
+            <span className="flex-1 text-xs text-muted-foreground tabular-nums" data-answered>
+               {answered} of {questions.length} answered
+            </span>
+            <Button primary className="h-7" disabled={!questions.some((_, index) => picks[index]?.answer)} onClick={onSend}>
+               Send
+            </Button>
+         </div>
+      </div>
+   );
+}
+
+// The reply box pinned under an item's detail, after Orca: "Replying to: <question>" (× replies to the item instead),
+// a box where a number picks that option and other words answer the question, a "1 / N ▲▼" pager over the questions,
+// and send. Without a question the words go to the bot as a reply on the item. No microphone or attachments.
+// VI: Ô trả lời ghim dưới chi tiết item, theo Orca: "Replying to: <câu hỏi>" (× thì trả lời cho item), ô nhập nơi một
+// VI: con số chọn lựa chọn đó và chữ khác trả lời câu hỏi, bộ chuyển "1 / N ▲▼" qua các câu, và nút gửi. Không có câu
+// VI: hỏi thì chữ tới bot như một câu trả lời trên item. Không có micro hay đính kèm.
+function ReplyBox({
+   question,
+   current,
+   count,
+   text,
+   onText,
+   onCurrent,
+   onStop,
+   onSubmit,
+}: {
+   question?: ItemQuestion;
+   current: number;
+   count: number;
+   text: string;
+   onText: (text: string) => void;
+   onCurrent: (index: number) => void;
+   onStop: () => void;
+   onSubmit: (words: string) => void;
+}) {
+   const say = useSay();
+   return (
+      <form
+         className="sticky bottom-0 -mx-1.5 mt-auto bg-background pt-2"
+         data-item-reply
+         onSubmit={(event) => {
+            event.preventDefault();
+            if (text.trim()) onSubmit(text.trim());
+         }}
+      >
+         <div className="flex flex-col gap-1.5 rounded-xl border border-border p-2 shadow-xs">
+            {question && (
+               <div className="flex max-w-full items-center gap-1.5 self-start rounded-md bg-foreground/6 px-2 py-0.5 text-xs" data-replying-to>
+                  <span className="size-1.5 shrink-0 rounded-full bg-agent-question" />
+                  <span className="min-w-0 truncate">Replying to: {question.text}</span>
+                  <button type="button" aria-label={say({ vi: 'Thôi trả lời câu này', en: 'Stop replying to this question' })} className={cn('shrink-0 rounded text-muted-foreground hover:text-foreground', ring)} onClick={onStop}>
+                     <X className="size-3" />
+                  </button>
+               </div>
+            )}
+            <input
+               value={text}
+               onChange={(event) => onText(event.target.value)}
+               placeholder="Reply or pick an option"
+               aria-label={say({ vi: 'Trả lời', en: 'Reply' })}
+               className="h-7 min-w-0 bg-transparent px-1 text-[13px] outline-none"
+            />
+            <div className="flex items-center justify-end gap-1">
+               {question && count > 1 && (
+                  <>
+                     <span className="mr-1 text-xs text-muted-foreground tabular-nums" data-question-pager>
+                        {current + 1} / {count}
+                     </span>
+                     <IconButton label={say({ vi: 'Câu trước', en: 'Previous question' })} className="size-6" onClick={() => onCurrent((current + count - 1) % count)}>
+                        <ChevronUp />
+                     </IconButton>
+                     <IconButton label={say({ vi: 'Câu sau', en: 'Next question' })} className="size-6" onClick={() => onCurrent((current + 1) % count)}>
+                        <ChevronDown />
+                     </IconButton>
+                  </>
+               )}
+               <button
+                  type="submit"
+                  aria-label={say({ vi: 'Gửi trả lời', en: 'Send reply' })}
+                  disabled={!text.trim()}
+                  className={cn('inline-flex size-7 items-center justify-center rounded-full bg-foreground/10 hover:bg-foreground/15 disabled:opacity-50', ring)}
+               >
+                  <ArrowUp className="size-4" />
+               </button>
+            </div>
+         </div>
+      </form>
    );
 }
 

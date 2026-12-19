@@ -340,6 +340,44 @@ test('each item in the Home column opens its detail, and a waiting item says wha
    await pane.keyboard.press('Escape');
 });
 
+test('an item with several questions takes an option, Other and Skip, and sends them in one message', async () => {
+   await send('ask three questions');
+   await shownChat().getByText('Asked #3.').waitFor();
+   assert.match(await readFile(join(home, 'fake.log'), 'utf8'), /questions-bad .*question 1 must be a string or an object/);
+   const row = homeColumn().locator('[data-needs-you="3"]');
+   await row.locator('button[aria-expanded]').click();
+   // The list row shows the first open question, as the phone does. VI: Dòng trong danh sách hiện câu đang mở đầu tiên, như điện thoại.
+   await row.getByText('Close the stale tasks?').waitFor();
+   await row.locator('[data-item-open]').click();
+   const detail = homeColumn().locator('[data-item-detail="3"]');
+   const card = detail.locator('[data-item-question]');
+   await card.locator('[data-answered]').getByText('0 of 3 answered').waitFor();
+   await card.locator('[data-question-open="1"] [data-option="1"]').getByLabel('Recommended').waitFor();
+   // The reply box follows the open question; its pager walks the questions.
+   // VI: Ô trả lời theo câu đang mở; bộ chuyển đi qua các câu.
+   await detail.locator('[data-replying-to]').getByText('Replying to: Close the stale tasks?').waitFor();
+   await detail.locator('[data-question-pager]').getByText('1 / 3').waitFor();
+   await detail.getByRole('button', { name: 'Next question' }).click();
+   await detail.locator('[data-replying-to]').getByText('Replying to: Which project first?').waitFor();
+   await detail.getByRole('button', { name: 'Previous question' }).click();
+   // An option, then the owner's own words through Other, then Skip. VI: Một lựa chọn, rồi lời riêng qua Other, rồi Skip.
+   await card.locator('[data-question-open="1"] [data-option="1"]').click();
+   await card.locator('[data-question-line="1"]').getByText('Yes, close them').waitFor();
+   await card.getByText('1 of 3 answered').waitFor();
+   await card.locator('[data-question-open="2"] [data-option="other"]').click();
+   await card.getByLabel('Other').fill('Both, AI Platform first');
+   await card.getByLabel('Other').press('Enter');
+   await card.locator('[data-question-open="3"]').getByRole('button', { name: 'Skip' }).click();
+   await card.getByText('3 of 3 answered').waitFor();
+   await card.locator('[data-question-line="3"]').getByText('Skipped').waitFor();
+   await card.getByRole('button', { name: 'Send' }).click();
+   await detail.locator('[data-item-status="working"]').waitFor();
+   await until('the bot heard every answer', async () => /answered #3 /.test(await readFile(join(home, 'fake.log'), 'utf8')));
+   const heard = JSON.parse(/answered #3 (.*)/.exec(await readFile(join(home, 'fake.log'), 'utf8'))[1]);
+   assert.equal(heard, '1. Close the stale tasks?\n   Yes, close them\n2. Which project first?\n   Both, AI Platform first\n3. Tell the team?\n   (skipped)');
+   await detail.locator('[data-item-back]').click();
+});
+
 test('an automation the bot made runs from the Automations page and on its schedule', async () => {
    await send('schedule the report');
    await shownChat().getByText(/Scheduled \w+\./).waitFor();
@@ -584,6 +622,27 @@ test('in a small window the New bot agent menu stays on screen and the bot colum
       await pane.keyboard.press('Escape');
       await pane.keyboard.press('Escape');
       await dialog.waitFor({ state: 'detached' });
+      // A single question from --ask is answered from the reply box in the narrow window: "1" picks its first option.
+      // VI: Một câu hỏi từ --ask được trả lời từ ô trả lời ở cửa sổ hẹp: "1" chọn lựa chọn đầu tiên.
+      await send('ask one question');
+      // Its number is whatever the bot gave it. VI: Số của nó là số bot đã cấp.
+      let number;
+      await until('the bot asked', async () => {
+         const nunu = (await daemonCall('bots.list')).find(({ name }) => name === 'Nunu');
+         number = nunu.items.find(({ title, status }) => title === 'Ship the release' && status === 'needs_you')?.number;
+         return number !== undefined;
+      });
+      const row = homeColumn().locator(`[data-needs-you="${number}"]`);
+      await row.locator('button[aria-expanded]').click();
+      await row.locator('[data-item-open]').click();
+      const detail = homeColumn().locator(`[data-item-detail="${number}"]`);
+      await detail.locator('[data-item-question]').getByText('0 of 1 answered').waitFor();
+      assert.equal(await detail.locator('[data-item-question]').getByRole('button', { name: 'Skip' }).count(), 0);
+      await detail.getByPlaceholder('Reply or pick an option').fill('1');
+      await detail.getByRole('button', { name: 'Send reply' }).click();
+      await detail.locator('[data-item-status="working"]').waitFor();
+      await until('the bot heard Ship', async () => new RegExp(`answered #${number} "Ship"`).test(await readFile(join(home, 'fake.log'), 'utf8')));
+      await detail.locator('[data-item-back]').click();
    } finally {
       await size(944, 640);
    }

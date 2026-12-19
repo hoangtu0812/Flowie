@@ -27,7 +27,7 @@ const USAGE = `flowie — Flowie orchestration
 
 Bots (inside a bot's chat):
   flowie bot item add --title "<title>" --done-means "<when done>" [--description "<details>"] [--status planned|in-progress]
-  flowie bot item set <n> [--status planned|in-progress|waiting|needs-you] [--comment "<text>"] [--note "<what wakes you>"] [--ask "<question?>" --option "<label>"... --recommended <n>]
+  flowie bot item set <n> [--status planned|in-progress|waiting|needs-you] [--comment "<text>"] [--note "<what wakes you>"] [--ask "<question?>" --option "<label>"... --recommended <n> | --questions-file <questions.json>]
   flowie bot item comment <n> --text "<text>" | done <n> [--note "<result>"] | cancel <n> --reason "<why>"
   flowie bot item list [--all] | show <n>
   flowie bot suggest --title "<title>" --why "<why>" --ask "<message>" [--link <url>]   (Look around only)

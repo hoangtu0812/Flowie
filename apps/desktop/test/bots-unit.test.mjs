@@ -268,3 +268,86 @@ test("a bot's chat reaches only its own bot's items: --item, --bot and a claimed
       rmSync(dir, { recursive: true, force: true });
    }
 });
+
+test('several questions on an item: --questions is checked, mirrored to ask for older readers, and answered in one message', async () => {
+   const { Bots, readQuestions } = require('../dist/ai/bots.js');
+   // What --questions-file gives the daemon: the file's text as --questions. VI: Thứ --questions-file đưa daemon: chữ của file thành --questions.
+   const dir = mkdtempSync(join(tmpdir(), 'bots-questions-'));
+   let bots;
+   try {
+      const json = join(dir, 'q.json');
+      writeFileSync(json, '[{"question":"Close them?","options":["Yes","No"],"recommended":1},"Tell the team?"]\n');
+      assert.equal(withFiles(parse(['bot', 'item', 'set', '1', '--questions-file', json]).options).questions, '[{"question":"Close them?","options":["Yes","No"],"recommended":1},"Tell the team?"]');
+      // Plain text only, within the limits, refused with the reason and never cut short.
+      // VI: Chỉ chữ thường, trong giới hạn, bị từ chối kèm lý do và không bao giờ bị cắt bớt.
+      assert.deepEqual(readQuestions('[{"question":"A\\n  line?","options":["x\\ty"]}]'), [{ text: 'A line?', options: ['x y'] }]);
+      const refused = [
+         [undefined, /JSON array/],
+         ['not json', /not valid JSON/],
+         ['{}', /array of 1 to 5/],
+         ['[]', /array of 1 to 5/],
+         [JSON.stringify(['A?', 'B?', 'C?', 'D?', 'E?', 'F?']), /at most 5/],
+         ['[1]', /question 1 must be a string or an object/],
+         ['[["A?"]]', /question 1 must be a string or an object/],
+         ['["No question mark"]', /question 1 must be plain text ending in "\?"/],
+         [JSON.stringify([`${'x'.repeat(200)}?`]), /over 200 characters/],
+         ['[{"question":"A?","options":"Yes"}]', /options must be strings/],
+         ['[{"question":"A?","options":[1]}]', /options must be strings/],
+         [JSON.stringify([{ question: 'A?', options: ['1', '2', '3', '4', '5', '6', '7'] }]), /over 6 options/],
+         [JSON.stringify([{ question: 'A?', options: ['x'.repeat(201)] }]), /option over 200/],
+         ['[{"question":"A?","options":["x"],"recommended":2}]', /recommended counts its options from 1/],
+         ['[{"question":"A?","recommended":1}]', /recommended counts/],
+         [`[${'"A?",'.repeat(5000)}"A?"]`, /over 20000 characters/],
+      ];
+      for (const [raw, reason] of refused) assert.throws(() => readQuestions(raw), reason, String(raw).slice(0, 40));
+
+      const file = join(dir, 'bots.json');
+      const bot = { id: 'b1', folder: 'nunu', name: 'Nunu', agent: 'claude', homeChatId: 'home', chats: [{ chatId: 'home', title: 'Home', kind: 'home', createdAt: 1 }], look: {}, tidy: {} };
+      const item = (number) => ({ botId: 'b1', number, title: `#${number}`, status: 'working', comments: [], createdAt: 1, updatedAt: 1 });
+      writeFileSync(file, JSON.stringify({ bots: [bot], items: [item(1), item(2)], suggestions: [], dismissed: [], automations: [] }));
+      const heard = [];
+      bots = new Bots(file, { openChat: () => {}, message: async () => {}, notify: async (chatId, card, text) => heard.push(text), emit: () => {} }, dir);
+      const run = (options) => bots.run('bot.item.set', { id: 1, ...options }, 'home');
+      // A refused file changes nothing. VI: File bị từ chối không đổi gì.
+      assert.throws(() => run({ status: 'needs-you', questions: '[1]' }), /must be a string or an object/);
+      assert.equal(bots.store.items[0].status, 'working');
+      assert.throws(() => run({ ask: 'A?', questions: '["B?"]' }), /not both/);
+      assert.throws(() => run({ status: 'waiting', questions: '["B?"]' }), /goes with --status needs-you/);
+      // The first open question is what the phone and older readers see. VI: Câu đang mở đầu tiên là thứ điện thoại và nơi đọc cũ thấy.
+      const asked = run({ status: 'needs-you', questions: '[{"question":"Close them?","options":["Yes","No"],"recommended":1},"Which first?","Tell the team?"]' });
+      assert.equal(asked.status, 'needs_you');
+      assert.deepEqual([asked.ask, asked.options, asked.recommended], ['Close them?', ['Yes', 'No'], 1]);
+      assert.equal(asked.questions.length, 3);
+      // An answer with no question picked (the phone) answers the first open one; the bot hears nothing yet.
+      // VI: Câu trả lời không chọn câu hỏi (điện thoại) trả lời câu đang mở đầu tiên; bot chưa nghe gì.
+      await bots.answer('b1', 1, 'Yes');
+      assert.deepEqual([bots.store.items[0].status, bots.store.items[0].ask, bots.store.items[0].options], ['needs_you', 'Which first?', undefined]);
+      assert.equal(heard.length, 0);
+      // The card answers every question at once: wrong counts and all-skipped are refused.
+      // VI: Thẻ trả lời mọi câu một lần: sai số câu hay bỏ qua hết đều bị từ chối.
+      await assert.rejects(bots.answerQuestions('b1', 1, [{ answer: 'x' }]), /each of the 3 questions/);
+      await assert.rejects(bots.answerQuestions('b1', 1, [{ skip: true }, { skip: true }, { skip: true }]), /at least one/);
+      await assert.rejects(bots.answerQuestions('b1', 1, [{ answer: '' }, { skip: true }, { skip: true }]), /needs words, or a skip/);
+      await bots.answerQuestions('b1', 1, [{ answer: 'Yes' }, { answer: 'Flowie' }, { skip: true }]);
+      assert.equal(heard.length, 1);
+      assert.match(heard[0], /answered item #1 "#1"/);
+      assert.match(heard[0], /<<<\n1\. Close them\?\n   Yes\n2\. Which first\?\n   Flowie\n3\. Tell the team\?\n   \(skipped\)\n>>>/);
+      const answered = bots.store.items[0];
+      assert.deepEqual([answered.status, answered.ask, answered.options, answered.questions], ['working', undefined, undefined, undefined]);
+      await assert.rejects(bots.answerQuestions('b1', 1, [{ answer: 'again' }]), /no open questions/);
+      // --ask is one question too, answered as before; status moves clear the questions.
+      // VI: --ask cũng là một câu hỏi, trả lời như trước; đổi trạng thái thì xoá câu hỏi.
+      const single = bots.run('bot.item.set', { id: 2, status: 'needs-you', ask: 'Ship now?', option: ['Ship', 'Wait'], recommended: '1' }, 'home');
+      assert.deepEqual(single.questions, [{ text: 'Ship now?', options: ['Ship', 'Wait'], recommended: 1 }]);
+      await bots.answer('b1', 2, 'Ship');
+      assert.match(heard[1], /<<<\nShip\n>>>/);
+      assert.equal(bots.store.items[1].questions, undefined);
+      run({ status: 'needs-you', questions: '["A?","B?"]' });
+      assert.equal(bots.setItemStatus('b1', 1, 'waiting').questions, undefined);
+      run({ status: 'needs-you', questions: '["A?","B?"]' });
+      assert.equal(bots.run('bot.item.done', { id: 1 }, 'home').questions, undefined);
+   } finally {
+      bots?.flush();
+      rmSync(dir, { recursive: true, force: true });
+   }
+});

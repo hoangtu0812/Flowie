@@ -100,3 +100,13 @@ test("a link in an item opens a file of the bot's home only, made relative, neve
    }
    assert.equal(items.botFileOf('/home/tu/bots/nunu', '/home/tu/bots/nunu-two/a.md'), undefined);
 });
+
+test('a Needs you item lists its questions, and an older one written as ask and options is one question', () => {
+   const questions = [{ text: 'A?', options: ['x'] }, { text: 'B?' }];
+   assert.deepEqual(items.questionsOf({ ask: 'A?', options: ['x'], questions }), questions);
+   assert.deepEqual(items.questionsOf({ ask: 'Deploy now?', options: ['Yes', 'Later'], recommended: 1 }), [
+      { text: 'Deploy now?', options: ['Yes', 'Later'], recommended: 1 },
+   ]);
+   assert.deepEqual(items.questionsOf({ ask: 'Deploy now?', questions: [] }), [{ text: 'Deploy now?', options: undefined, recommended: undefined }]);
+   assert.deepEqual(items.questionsOf({}), []);
+});

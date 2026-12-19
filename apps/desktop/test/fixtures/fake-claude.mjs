@@ -353,8 +353,34 @@ async function turn(prompt) {
       // Closes item #2, for the Home column's Closed group (DTD-1776). VI: Đóng việc #2, cho nhóm Đã đóng ở cột Home (DTD-1776).
       flowie('bot', 'item', 'done', '2', '--note', 'Shipped.');
       await say('Build finished.');
-   } else if (/your owner answered item #1/.test(prompt)) {
+   } else if (/^ask three questions/.test(prompt)) {
+      // An item with three questions from a file, and a file the CLI refuses (DTD-1793).
+      // VI: Item có ba câu hỏi từ file, và một file CLI từ chối (DTD-1793).
+      flowie('bot', 'item', 'add', '--title', 'Clean up the backlog', '--done-means', 'Old tasks are closed');
+      const { number } = JSON.parse(flowie('bot', 'item', 'list', '--json')).find(({ title }) => title === 'Clean up the backlog');
+      const file = join(tmpdir(), `questions-${randomUUID()}.json`);
+      writeFileSync(file, JSON.stringify([
+         { question: 'Close the stale tasks?', options: ['Yes, close them', 'No, keep them'], recommended: 1 },
+         { question: 'Which project first?', options: ['AI Platform', 'Flowie'] },
+         'Tell the team?',
+      ]));
+      try {
+         flowie('bot', 'item', 'set', String(number), '--questions', '[1]');
+         log('questions-bad accepted');
+      } catch (error) {
+         log(`questions-bad ${String(error.stderr ?? error.message).replace(/\s+/g, ' ')}`);
+      }
+      flowie('bot', 'item', 'set', String(number), '--status', 'needs-you', '--questions-file', file);
+      await say(`Asked #${number}.`);
+   } else if (/^ask one question/.test(prompt)) {
+      flowie('bot', 'item', 'add', '--title', 'Ship the release', '--done-means', 'The release is out');
+      const { number } = JSON.parse(flowie('bot', 'item', 'list', '--json')).find(({ title }) => title === 'Ship the release');
+      flowie('bot', 'item', 'set', String(number), '--status', 'needs-you', '--ask', 'Ship it now?', '--option', 'Ship', '--option', 'Wait', '--recommended', '1');
+      await say(`Asked #${number}.`);
+   } else if (/your owner answered item #(\d+)/.test(prompt)) {
+      const number = /your owner answered item #(\d+)/.exec(prompt)[1];
       const answer = /<<<\n([\s\S]*?)\n>>>/.exec(prompt)?.[1] ?? '';
+      log(`answered #${number} ${JSON.stringify(answer)}`);
       await say(`Thanks, got "${answer}".`);
    } else if (/^schedule the report/.test(prompt)) {
       const made = JSON.parse(flowie('automations', 'create', '--name', 'Morning report', '--prompt', 'Write the morning report', '--every', 'daily', '--time', '09:00', '--json'));
