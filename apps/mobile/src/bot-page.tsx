@@ -62,7 +62,7 @@ function Question({ hostId, need }: { hostId: string; need: Extract<NeedItem, { 
    const [busy, setBusy] = useState(false);
    const answer = (words: string) => {
       setBusy(true);
-      void call(hostId, 'bots.answer', need.botId, need.number, words)
+      void call(hostId, 'bots.answer', need.botId, need.number, words, need.question, need.version)
          .then(
             () => {
                setText('');
@@ -85,6 +85,7 @@ function Question({ hostId, need }: { hostId: string; need: Extract<NeedItem, { 
                </Text>
                <View style={{ flexDirection: 'row', gap: 10 }}>
                   <Text numberOfLines={3} style={{ flex: 1, fontSize: 15, color: colors.muted }}>
+                     {(need.questions ?? 1) > 1 ? `${(need.question ?? 0) + 1}/${need.questions} · ` : ''}
                      {need.ask}
                   </Text>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'center' }}>

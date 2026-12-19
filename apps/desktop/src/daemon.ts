@@ -837,6 +837,11 @@ export function runDaemon(home: string) {
                ask: item.ask ?? item.title,
                options: (item.options ?? []).map((option) => option.split('|')[0].trim()),
                recommended: item.recommended,
+               // Which question the phone shows, of how many, and the version it saw, sent back with the answer.
+               // VI: Điện thoại đang hiện câu nào, trong bao nhiêu câu, và phiên bản nó đã thấy, gửi lại kèm câu trả lời.
+               question: Math.max(0, (item.questions ?? []).findIndex(({ answer, skipped }) => answer === undefined && !skipped)),
+               questions: Math.max(1, item.questions?.length ?? 0),
+               version: item.askedAt ?? 0,
                at: item.updatedAt,
             });
          }

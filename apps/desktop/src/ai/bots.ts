@@ -798,6 +798,17 @@ export class Bots {
       const words = clip(text, ANSWER_TEXT);
       if (!words) throw new Problem('Hãy viết câu trả lời.', 'Write an answer.');
       const questions = this.openQuestions(item, version);
+      // Several questions need to know which one and which version was answered; an app that sends neither (an older
+      // phone app) is told to answer on Desktop or update, never guessed for.
+      // VI: Nhiều câu hỏi thì cần biết câu nào và phiên bản nào được trả lời; app không gửi cả hai (app điện thoại cũ) được
+      // VI: bảo trả lời trên Desktop hoặc cập nhật, không bao giờ bị đoán thay.
+      const unbound = question === undefined || question === null || version === undefined || version === null;
+      if (questions.length > 1 && unbound) {
+         throw new Problem(
+            'Item này có nhiều câu hỏi: hãy trả lời trong Flowie Desktop, hoặc cập nhật Flowie AI.',
+            'This item asks several questions: answer it in Flowie Desktop, or update Flowie AI.'
+         );
+      }
       const index = question === undefined || question === null ? questions.findIndex((one) => !this.decided(one)) : Number(question);
       if (!Number.isInteger(index) || !questions[index] || (question === undefined && index < 0)) {
          throw new Problem('Câu hỏi này không còn mở.', 'That question is not open any more.');

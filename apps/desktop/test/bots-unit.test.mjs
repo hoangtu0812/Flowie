@@ -336,9 +336,15 @@ test('several questions on an item: --questions is checked, mirrored to ask for 
       await assert.rejects(bots.answerQuestions('b1', 1, [{ skip: true }, { skip: true }, { skip: true }], version() - 1), /changed since you saw them/);
       assert.equal(heard.length, 0);
       assert.ok(bots.store.items[0].questions.every(({ answer, skipped }) => answer === undefined && skipped === undefined));
-      // An answer from the phone (no question number) fills the first open one; the bot hears nothing yet.
-      // VI: Câu trả lời từ điện thoại (không có số câu) điền câu mở đầu tiên; bot chưa nghe gì.
-      await bots.answer('b1', 1, 'Yes');
+      // An unbound answer (an older phone app: no question number or version) is refused on several questions, and
+      // so is a number without a version; the phone's answer bound to question 1 fills it and the bot hears nothing yet.
+      // VI: Câu trả lời không buộc (app điện thoại cũ: không số câu, không phiên bản) bị từ chối khi có nhiều câu, số câu
+      // VI: mà thiếu phiên bản cũng vậy; câu trả lời của điện thoại buộc vào câu 1 điền câu đó và bot chưa nghe gì.
+      await assert.rejects(bots.answer('b1', 1, 'Yes'), /several questions: answer it in Flowie Desktop, or update Flowie AI/);
+      await assert.rejects(bots.answer('b1', 1, 'Yes', 0), /several questions/);
+      await assert.rejects(bots.answer('b1', 1, 'Yes', undefined, version()), /several questions/);
+      assert.ok(bots.store.items[0].questions.every(({ answer }) => answer === undefined));
+      await bots.answer('b1', 1, 'Yes', 0, version());
       assert.deepEqual([bots.store.items[0].status, bots.store.items[0].ask, bots.store.items[0].options], ['needs_you', 'Which first?', undefined]);
       assert.equal(heard.length, 0);
       // Repro 1: reopening question 1 and skipping it replaces the phone's "Yes" whole; the bot hears the skip only.

@@ -109,6 +109,12 @@ export type NeedItem =
         ask: string;
         options: string[];
         recommended?: number;
+        // The question shown (from 0), how many the item asks and their version, sent back with an answer; an older
+        // Desktop sends none of them. VI: Câu đang hiện (từ 0), item hỏi bao nhiêu câu và phiên bản của chúng, gửi lại
+        // VI: kèm câu trả lời; Desktop cũ không gửi các trường này.
+        question?: number;
+        questions?: number;
+        version?: number;
         at: number;
      };
 // A turn that ended, for Activity's Earlier. VI: Lượt đã kết thúc, cho mục Earlier của Activity.
