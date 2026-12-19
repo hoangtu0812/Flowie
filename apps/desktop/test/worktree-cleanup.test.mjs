@@ -118,6 +118,10 @@ test('the sidebar marks merged worktrees and "Clean up merged worktrees" deletes
    await merged.waitFor();
    assert.match(await merged.textContent(), /test\(DTD-1790\): guard and session tests.*PR #468 · acme\/web/);
    if (shots) await pane.screenshot({ path: join(shots, 'dtd-1792-reviews-popover.png') });
+   await pane.getByRole('button', { name: 'Pull request actions' }).click();
+   await pane.getByRole('button', { name: 'Copy link' }).waitFor();
+   if (shots) await pane.screenshot({ path: join(shots, 'dtd-1792-reviews-menu.png') });
+   await pane.keyboard.press('Escape');
    await pane.keyboard.press('Escape');
    await card('dtd-1791-done').locator('[data-card-merged]').click();
    await pane.getByText('no pull request was found').waitFor();
@@ -132,7 +136,10 @@ test('the sidebar marks merged worktrees and "Clean up merged worktrees" deletes
    if (shots) await pane.screenshot({ path: join(shots, 'dtd-1792-confirm.png') });
 
    await pane.getByRole('button', { name: 'Delete 2 worktree(s)' }).click();
-   await until('the merged worktrees gone', async () => (await card('-done').count()) === 0);
+   // Each worktree is checked twice in full and scanned for holders before git removes it, which takes
+   // longer on a loaded machine. VI: Mỗi worktree được kiểm tra đầy đủ hai lần và quét thứ đang giữ trước khi git xoá,
+   // VI: việc này lâu hơn trên máy đang tải.
+   await until('the merged worktrees gone', async () => (await card('-done').count()) === 0, 120_000);
    assert.equal(existsSync(join(workspaces, 'dtd-1790-done')), false);
    assert.equal(existsSync(join(workspaces, 'dtd-1791-done')), false);
    assert.ok(existsSync(join(workspaces, 'dtd-1792-wip')));

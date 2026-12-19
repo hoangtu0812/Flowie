@@ -555,7 +555,12 @@ export function runDaemon(home: string) {
       // VI: worker chạy trong đó. Sau đó worker kết thúc, chat đóng và terminal dừng, và không cái mới nào bắt đầu tới khi
       // VI: `worktree.release`.
       'worktree.reserve': async (worktreeId, ticket, idleOnly) => {
-         const id = String(worktreeId);
+         // A missing or empty id is refused before anything is reserved or stopped.
+         // VI: Id thiếu hoặc rỗng bị từ chối trước khi giữ chỗ hay dừng bất cứ gì.
+         if (typeof worktreeId !== 'string' || !worktreeId) {
+            throw new Problem('Không có worktree này.', 'There is no such worktree.');
+         }
+         const id = worktreeId;
          notRemoving(id);
          orchestration.beforeKill(id, typeof ticket === 'string' ? ticket : undefined);
          if (idleOnly === true && busyIn(id)) {
@@ -576,6 +581,9 @@ export function runDaemon(home: string) {
       },
       'worktree.release': (worktreeId) => void removing.delete(String(worktreeId)),
       'pty.killWorktree': async (worktreeId, ticket) => {
+         if (typeof worktreeId !== 'string' || !worktreeId) {
+            throw new Problem('Không có worktree này.', 'There is no such worktree.');
+         }
          for (const { id } of ptys.running(worktreeId)) agents.forget(id);
          orchestration.beforeKill(String(worktreeId), typeof ticket === 'string' ? ticket : undefined);
          orchestration.endWorktree(String(worktreeId));

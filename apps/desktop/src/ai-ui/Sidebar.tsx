@@ -757,17 +757,25 @@ function MergedMark({ worktreeId, safe }: { worktreeId: string; safe: boolean })
    const say = useSay();
    const view = useApp((state) => state.pullRequests[worktreeId]);
    const [open, setOpen] = useState(false);
+   const [menu, setMenu] = useState(false);
    const pr = view?.pr?.state === 'merged' ? view.pr : undefined;
    const repo = pr && /github\.com\/([^/]+\/[^/]+)\/pull\//i.exec(pr.url)?.[1];
    const label = say({ vi: 'Đã merge', en: 'Merged' });
+   // Hovering opens it as Orca does; leaving the icon and its popover closes it unless its menu is open.
+   // VI: Rê chuột vào thì mở như Orca; rời icon và popover thì đóng, trừ khi menu của nó đang mở.
    return (
-      <span className="relative shrink-0" onClick={(event) => event.stopPropagation()}>
+      <span
+         className="relative shrink-0"
+         onClick={(event) => event.stopPropagation()}
+         onMouseEnter={() => setOpen(true)}
+         onMouseLeave={() => !menu && setOpen(false)}
+      >
          <button
             type="button"
             data-card-merged={safe ? '' : undefined}
             aria-label={label}
             title={label}
-            onClick={() => setOpen(!open)}
+            onClick={() => setOpen(true)}
             className="flex size-5 items-center justify-center rounded-md bg-foreground/6 text-[#a371f7] hover:bg-foreground/12"
          >
             <GitMerge className="size-3.5" />
@@ -795,6 +803,31 @@ function MergedMark({ worktreeId, safe }: { worktreeId: string; safe: boolean })
                         {repo ? ` · ${repo}` : ''}
                      </div>
                   </div>
+                  <span className="relative self-center">
+                     <IconButton label={say({ vi: 'Thao tác pull request', en: 'Pull request actions' })} className="size-5" onClick={() => setMenu(true)}>
+                        <Ellipsis />
+                     </IconButton>
+                     <Popover open={menu} onClose={() => setMenu(false)} className="top-6 right-0 w-48">
+                        <MenuItem
+                           onClick={() => {
+                              setMenu(false);
+                              api.app.openLink(pr.url);
+                           }}
+                        >
+                           <Github />
+                           {say({ vi: 'Mở trên GitHub', en: 'Open on GitHub' })}
+                        </MenuItem>
+                        <MenuItem
+                           onClick={() => {
+                              setMenu(false);
+                              void navigator.clipboard.writeText(pr.url);
+                           }}
+                        >
+                           <GitPullRequest />
+                           {say({ vi: 'Sao chép link', en: 'Copy link' })}
+                        </MenuItem>
+                     </Popover>
+                  </span>
                </div>
             ) : (
                <p className="m-0 px-1 text-xs text-muted-foreground">

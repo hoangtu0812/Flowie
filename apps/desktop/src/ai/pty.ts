@@ -10,8 +10,13 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path';
 import { utilityProcess, type UtilityProcess } from 'electron';
 import { pathOfPerson, withFlowie } from './agents';
+import { Problem } from './git';
 import { writeWhole } from './whole-file';
 import type { AgentId } from './types';
+
+// The longest a shell is given to exit by itself, and then a stopped terminal process to be gone.
+// VI: Thời gian lâu nhất shell được tự thoát, rồi tiến trình terminal bị dừng được biến mất.
+const STOP_MS = Number(process.env.FLOWIE_TERMINAL_STOP_MS) || 3000;
 
 // What a reattaching screen is given back to draw. VI: Những gì màn hình gắn lại được trả về để vẽ.
 const REPLAY = 400_000;
@@ -276,18 +281,37 @@ export class Ptys {
 
    // A tab that closes forgets its terminal on disk too; "Stop all and quit" keeps it to come back.
    // VI: Tab đóng thì quên cả terminal trên đĩa; "Dừng hết và thoát" giữ lại để mở lại được.
-   async kill(id: string, forget = true) {
+   // `gently` (a worktree about to be removed) asks the terminal to end its shell first and waits, at most
+   // STOP_MS, for the shell to exit and let go of its folder; only then is the terminal process stopped. Every
+   // wait is bounded: a terminal process that has not exited STOP_MS after it was stopped stays listed and
+   // running, and this throws, so nothing waits forever and nothing is removed after a stop that did not happen.
+   // VI: `gently` (worktree sắp bị xoá) nhờ terminal kết thúc shell trước và chờ, tối đa STOP_MS, cho shell thoát và buông
+   // VI: thư mục của nó; chỉ khi đó tiến trình terminal mới bị dừng. Mọi lần chờ đều có giới hạn: tiến trình terminal chưa
+   // VI: thoát sau STOP_MS kể từ khi bị dừng thì vẫn được liệt kê là đang chạy, và hàm này ném lỗi, để không gì chờ mãi và
+   // VI: không gì bị xoá sau một lần dừng không thành.
+   async kill(id: string, forget = true, gently = false) {
       const pty = this.all.get(id);
+      if (pty && !forget) this.save(pty);
+      if (pty?.alive) {
+         const ended = once(pty.process, 'exit').then(() => true);
+         const within = () =>
+            Promise.race([ended, new Promise<false>((resolve) => setTimeout(() => resolve(false), STOP_MS))]);
+         if (gently) pty.process.postMessage({ end: true });
+         if (!(gently && (await within()))) {
+            pty.process.kill();
+            if (!(await within())) {
+               throw new Problem(
+                  'Một terminal không dừng được; nó vẫn chạy và không có gì bị xoá.',
+                  'A terminal did not stop; it is still running and nothing was removed.'
+               );
+            }
+         }
+      }
       this.all.delete(id);
       clearTimeout(this.saveTimers.get(id));
       this.saveTimers.delete(id);
-      if (pty && !forget) this.save(pty);
       const file = this.keptFile(id);
       if (forget && file) rmSync(file, { force: true });
-      if (!pty?.alive) return;
-      const ended = once(pty.process, 'exit');
-      pty.process.kill();
-      await ended;
    }
 
    running(worktreeId?: string) {
@@ -296,7 +320,13 @@ export class Ptys {
       );
    }
 
+   // Only the terminals of exactly this worktree; an empty id is refused before any terminal is touched.
+   // VI: Chỉ terminal của đúng worktree này; id rỗng bị từ chối trước khi đụng tới terminal nào.
    async killWorktree(worktreeId: string) {
-      await Promise.all(this.running(worktreeId).map(({ id }) => this.kill(id)));
+      if (typeof worktreeId !== 'string' || !worktreeId) {
+         throw new Problem('Không có worktree này.', 'There is no such worktree.');
+      }
+      const mine = [...this.all.values()].filter((pty) => pty.alive && pty.worktreeId === worktreeId);
+      await Promise.all(mine.map(({ id }) => this.kill(id, true, true)));
    }
 }

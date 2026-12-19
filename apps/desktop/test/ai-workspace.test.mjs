@@ -206,8 +206,12 @@ test('deleting a worktree says what would be lost, and the main worktree cannot 
    await pane.getByRole('button', { name: 'Delete worktree…' }).click();
    await pane.getByText('1 uncommitted file(s) will be lost.').waitFor();
    await pane.getByText('running terminal(s) will be stopped.').waitFor();
+   // One click, right after its terminals are stopped: their shells let go of the folder first, so it is
+   // never refused as in use. VI: Một lần bấm, ngay sau khi dừng terminal: shell buông thư mục trước, nên không bao giờ bị
+   // VI: từ chối vì đang được dùng.
    await pane.getByRole('button', { name: 'Delete', exact: true }).click();
    await until('the folder gone', () => !existsSync(folder));
+   assert.equal(await pane.getByText('is in use').count(), 0);
    // The branch holds a commit that is nowhere else, so it is kept and said so.
    // VI: Nhánh có commit chưa nằm ở đâu khác nên được giữ lại và có báo.
    await pane.getByText('is not merged, so it was kept').waitFor();

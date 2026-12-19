@@ -28,6 +28,8 @@ import { after, before, test } from 'node:test';
 import { build } from 'esbuild';
 
 const require = createRequire(import.meta.url);
+// A folder found in use is checked again quickly here. VI: Ở đây thư mục đang bị dùng được kiểm tra lại nhanh.
+process.env.FLOWIE_HOLDER_RETRY_MS = '50';
 const { Store } = require('../dist/ai/store.js');
 const { Workspaces } = require('../dist/ai/workspaces.js');
 const { commandOf, parse } = require('../dist/cli.js');
@@ -521,6 +523,32 @@ test('round 3, 4: changes made while the holders are scanned are caught by the c
       assert.ok(existsSync(join(detached.path, 'late-commit.txt')));
       await assert.rejects(workspaces.remove(swapped.id, false, { merged: true }), /no longer merged/);
       assert.ok(existsSync(join(at, 'away', 'late-swap', 'late-swap.txt')));
+   } finally {
+      holders.whoHolds = scan;
+   }
+});
+
+test('a folder in use only for a moment (a terminal just stopped) is removed on the first try; one that stays in use is refused', async () => {
+   const { workspaces, worktree, listed } = await project();
+   const brief = await worktree('brief');
+   const stays = await worktree('stays');
+   const scan = holders.whoHolds;
+   let asked = 0;
+   holders.whoHolds = async (folder) => {
+      const answer = await scan(folder);
+      asked += 1;
+      if (folder.toLowerCase() === stays.path.toLowerCase() || asked === 1) {
+         return { ...answer, busy: [join(folder, 'shell-cwd')] };
+      }
+      return answer;
+   };
+   try {
+      await workspaces.remove(brief.id, false, { merged: true });
+      assert.equal(existsSync(brief.path), false);
+      assert.ok(asked >= 2);
+      await assert.rejects(workspaces.remove(stays.id, false, { merged: true }), /shell-cwd.* is in use/);
+      assert.ok(existsSync(join(stays.path, 'stays.txt')));
+      assert.match(listed(), /[\\/]stays\s/);
    } finally {
       holders.whoHolds = scan;
    }
