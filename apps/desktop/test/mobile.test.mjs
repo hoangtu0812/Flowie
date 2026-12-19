@@ -340,6 +340,93 @@ test('the phone home lists what needs you, answered from the phone, and Activity
    await until('the result event', () => paired.events.some(({ channel }) => channel === 'mobile:result'));
 });
 
+test('a bot item with several questions tells the phone which one and which version it shows, and refuses an unbound answer', async () => {
+   const bot = await daemonCall('bots.create', { name: 'Quiz' });
+   const cli = (command, options) => daemonCall('orch.run', command, { bot: bot.id, ...options }, {});
+   await cli('bot.item.add', { title: 'Pick a plan', doneMeans: 'A plan is chosen' });
+   await cli('bot.item.set', { id: 1, status: 'needs-you', questions: JSON.stringify(['Start today?', { question: 'Which plan?', options: ['Small', 'Big'] }]) });
+   const shown = async () => (await paired.call('mobile.home')).needs.find(({ kind, botId }) => kind === 'bot' && botId === bot.id);
+   let need;
+   await until('the question on the phone', async () => !!(need = await shown()));
+   assert.deepEqual([need.ask, need.question, need.questions], ['Start today?', 0, 2]);
+   assert.ok(need.version > 0);
+   // An older phone app sends neither the question nor the version: it is told where to answer, nothing changes.
+   // VI: App điện thoại cũ không gửi số câu lẫn phiên bản: nó được bảo trả lời ở đâu, không gì thay đổi.
+   await assert.rejects(paired.call('bots.answer', need.botId, need.number, 'Yes'), /several questions: answer it in Flowie Desktop, or update Flowie AI/);
+   assert.equal((await shown()).question, 0);
+   await paired.call('bots.answer', need.botId, need.number, 'Yes', need.question, need.version);
+   // A double tap sends the same version again and is refused; the next question waits with a new version.
+   // VI: Bấm đúp gửi lại cùng phiên bản và bị từ chối; câu kế tiếp chờ với phiên bản mới.
+   await assert.rejects(paired.call('bots.answer', need.botId, need.number, 'Yes', need.question, need.version), /changed since you saw them/);
+   const next = await shown();
+   assert.deepEqual([next.ask, next.options, next.question, next.questions], ['Which plan?', ['Small', 'Big'], 1, 2]);
+   assert.ok(next.version > need.version);
+   await paired.call('bots.answer', next.botId, next.number, 'Big', next.question, next.version);
+   await until('answered', async () => !(await shown()));
+   // A single question is answered as before, with or without question and version.
+   // VI: Một câu hỏi được trả lời như trước, có hay không có số câu và phiên bản.
+   await cli('bot.item.add', { title: 'Ship it', doneMeans: 'Shipped' });
+   await cli('bot.item.set', { id: 2, status: 'needs-you', ask: 'Ship now?', option: ['Ship', 'Wait'] });
+   await until('the single question', async () => (need = await shown())?.number === 2);
+   assert.deepEqual([need.question, need.questions], [0, 1]);
+   await paired.call('bots.answer', need.botId, need.number, 'Ship');
+   await until('answered', async () => !(await shown()));
+});
+
+test('wrong types sent to the item methods by the app or the phone are refused and change nothing', async () => {
+   const bot = await daemonCall('bots.create', { name: 'Strict' });
+   const cli = (command, options) => daemonCall('orch.run', command, { bot: bot.id, ...options }, {});
+   await cli('bot.item.add', { title: 'Typed', doneMeans: 'Answered' });
+   await cli('bot.item.set', { id: 1, status: 'needs-you', questions: JSON.stringify(['A?', { question: 'B?', options: ['x', 'y'] }]) });
+   const stored = async () => JSON.stringify((await daemonCall('bots.list')).find(({ id }) => id === bot.id).items[0], (key, value) => (key === 'stale' ? undefined : value));
+   const before = await stored();
+   const v = JSON.parse(before).askedAt;
+   // What JSON can carry, each field wrong in turn. VI: Những gì JSON chở được, lần lượt sai từng trường.
+   const answers = [
+      [123, 1, 'Yes', 0, v],
+      [bot.id, '1', 'Yes', 0, v],
+      [bot.id, true, 'Yes', 0, v],
+      [bot.id, 1, { text: 'Yes' }, 0, v],
+      [bot.id, 1, ['Yes'], 0, v],
+      [bot.id, 1, 'x'.repeat(4001), 0, v],
+      [bot.id, 1, 'a\u0000b', 0, v],
+      [bot.id, 1, 'Yes', true, v],
+      [bot.id, 1, 'Yes', '0', v],
+      [bot.id, 1, 'Yes', 5, v],
+      [bot.id, 1, 'Yes', 0, [v]],
+      [bot.id, 1, 'Yes', 0, String(v)],
+      [bot.id, 1, 'Yes', 0, { v }],
+   ];
+   for (const [channel, call] of [['app', daemonCall], ['phone', (...args) => paired.call(...args)]]) {
+      for (const args of answers) {
+         await assert.rejects(call('bots.answer', ...args), /./, `${channel} ${JSON.stringify(args)}`);
+         assert.equal(await stored(), before, `${channel} ${JSON.stringify(args)}`);
+      }
+   }
+   // The methods only the app may call. VI: Các method chỉ app được gọi.
+   for (const args of [
+      ['bots.answerQuestions', bot.id, 1, [{ answer: 'ok' }, { answer: { x: 1 } }], v],
+      ['bots.answerQuestions', bot.id, 1, [{ answer: 'ok' }, { skip: 'yes' }], v],
+      ['bots.answerQuestions', bot.id, 1, [{ skip: true }, { skip: true, answer: 'x' }], v],
+      ['bots.answerQuestions', bot.id, 1, [{ skip: true }, { skip: true }], [v]],
+      ['bots.answerQuestions', bot.id, 1, 'x', v],
+      ['bots.comment', bot.id, 1, { text: 'hi' }],
+      ['bots.comment', bot.id, '1', 'hi'],
+      ['bots.setItemStatus', bot.id, 1, ['done']],
+      ['bots.setItemStatus', bot.id, true, 'done'],
+   ]) {
+      await assert.rejects(daemonCall(...args), /./, JSON.stringify(args));
+      assert.equal(await stored(), before, JSON.stringify(args));
+   }
+   // The phone cannot reach them at all. VI: Điện thoại không gọi được chúng.
+   for (const method of ['bots.answerQuestions', 'bots.comment', 'bots.setItemStatus']) {
+      await assert.rejects(paired.call(method, bot.id, 1, [{ skip: true }, { skip: true }], v), /./, method);
+   }
+   assert.equal(await stored(), before);
+   await paired.call('bots.answer', bot.id, 1, 'Yes', 0, v);
+   assert.notEqual(await stored(), before);
+});
+
 test('a spent ticket, a stranger and an altered or replayed frame are refused', async () => {
    const spent = await phone(offer);
    assert.equal(spent.refused, 4000);

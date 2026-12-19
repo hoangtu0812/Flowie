@@ -41,6 +41,11 @@ export type Bot = {
 
 export type ItemStatus = 'planned' | 'working' | 'waiting' | 'needs_you' | 'done' | 'canceled';
 export const OPEN_STATUSES: ItemStatus[] = ['planned', 'working', 'waiting', 'needs_you'];
+// One question of a Needs you item, as plain text with up to six options (the recommended one counted from 1). The
+// owner's answer or skip is kept here while other questions of the same item are still open.
+// VI: Một câu hỏi của item Cần bạn, dạng chữ thường với tối đa sáu lựa chọn (lựa chọn gợi ý đếm từ 1). Câu trả lời hay
+// VI: lượt bỏ qua của chủ được giữ ở đây khi các câu khác của cùng item còn đang mở.
+export type ItemQuestion = { text: string; options?: string[]; recommended?: number; answer?: string; skipped?: boolean };
 export type BotItem = {
    botId: string;
    number: number;
@@ -51,6 +56,15 @@ export type BotItem = {
    ask?: string;
    options?: string[];
    recommended?: number;
+   // Every question while the item needs its owner; ask, options and recommended repeat the first open one, for the
+   // phone and readers that know only one question.
+   // VI: Mọi câu hỏi khi item cần chủ; ask, options và recommended lặp lại câu đang mở đầu tiên, cho điện thoại và nơi
+   // VI: đọc chỉ biết một câu hỏi.
+   questions?: ItemQuestion[];
+   // When the questions were asked or last changed: the version the app sends back with an answer, so an answer to
+   // questions since replaced is refused. VI: Lúc câu hỏi được hỏi hay đổi lần cuối: phiên bản app gửi kèm câu trả lời,
+   // VI: để câu trả lời cho bộ câu đã bị thay bị từ chối.
+   askedAt?: number;
    note?: string;
    comments: { at: number; by: 'bot' | 'owner'; text: string }[];
    chatId?: string;
