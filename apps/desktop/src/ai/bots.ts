@@ -10,9 +10,8 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { crc32, inflateSync } from 'node:zlib';
 import { isAbsolute, join } from 'node:path';
-import { BotMemory, checkTidy, looksSecret, MEMORY_HEADER, normalDoc, readTidyAnswer, versionOf } from './bot-memory';
+import { BotMemory, checkTidy, cleanTemps, looksSecret, MEMORY_HEADER, normalDoc, readTidyAnswer, versionOf } from './bot-memory';
 import { isChatAgent, type ChatAgent, type ChatRules } from './chat';
 import { Problem } from './git';
 import { checkSchedule, describeSchedule, nextRun, ScheduleProblem, type Schedule } from './schedule';
@@ -69,6 +68,9 @@ export type BotsHost = {
    configure(chatId: string, change: { model?: string; effort?: string; permissionMode?: ChatPermissionMode }): Promise<unknown>;
    emit(channel: string, ...values: unknown[]): void;
    orchestration(): boolean;
+   // The size of an image whose pixels decode, or undefined when they do not (the daemon uses Electron's decoder).
+   // VI: Kích thước ảnh giải mã được điểm ảnh, hoặc undefined khi không (daemon dùng bộ giải mã của Electron).
+   imageSize?(png: Buffer): { width: number; height: number } | undefined;
 };
 
 const MODES_OF_BOT = new Set<ChatPermissionMode>(['default', 'acceptEdits', 'bypassPermissions', 'plan']);
@@ -165,51 +167,6 @@ type BotChange = Partial<Pick<Bot, 'name' | 'agent' | 'permissionMode' | 'projec
    look?: Partial<Pick<Bot['look'], 'on' | 'every' | 'weekdaysOnly' | 'focus'>>;
    tidy?: Partial<Pick<Bot['tidy'], 'on' | 'at'>>;
 };
-// A PNG the app can draw, checked whole before it is saved: the signature, every chunk's length and CRC, IHDR first
-// with 1 to 2048 pixels each way and a valid colour type and bit depth, no interlacing, image data that inflates to
-// exactly the image's rows (bounded), and IEND last with nothing after it.
-// VI: PNG app vẽ được, kiểm toàn bộ trước khi lưu: chữ ký, độ dài và CRC của mọi chunk, IHDR đứng đầu với 1 tới 2048
-// VI: điểm ảnh mỗi chiều cùng kiểu màu và độ sâu bit hợp lệ, không xen kẽ, dữ liệu ảnh giải nén ra đúng số dòng của ảnh (có
-// VI: giới hạn), và IEND ở cuối, sau đó không còn gì.
-const PNG_DEPTHS: Record<number, { channels: number; depths: number[] }> = {
-   0: { channels: 1, depths: [1, 2, 4, 8, 16] },
-   2: { channels: 3, depths: [8, 16] },
-   3: { channels: 1, depths: [1, 2, 4, 8] },
-   4: { channels: 2, depths: [8, 16] },
-   6: { channels: 4, depths: [8, 16] },
-};
-export function decodablePng(bytes: Buffer) {
-   if (bytes.length < 8 || bytes.readUInt32BE(0) !== 0x89504e47 || bytes.readUInt32BE(4) !== 0x0d0a1a0a) return false;
-   let at = 8;
-   let header: { width: number; height: number; depth: number; color: number; interlace: number } | undefined;
-   const data: Buffer[] = [];
-   let ended = false;
-   while (!ended && at + 12 <= bytes.length) {
-      const length = bytes.readUInt32BE(at);
-      if (length > bytes.length - at - 12) return false;
-      const type = bytes.toString('latin1', at + 4, at + 8);
-      const body = bytes.subarray(at + 8, at + 8 + length);
-      if (crc32(bytes.subarray(at + 4, at + 8 + length)) !== bytes.readUInt32BE(at + 8 + length)) return false;
-      if (!header && type !== 'IHDR') return false;
-      if (type === 'IHDR') {
-         if (header || length !== 13) return false;
-         header = { width: body.readUInt32BE(0), height: body.readUInt32BE(4), depth: body[8], color: body[9], interlace: body[12] };
-      } else if (type === 'IDAT') data.push(body);
-      else if (type === 'IEND') ended = true;
-      at += 12 + length;
-   }
-   if (!header || !ended || at !== bytes.length || !data.length) return false;
-   const kind = PNG_DEPTHS[header.color];
-   const { width, height, depth } = header;
-   if (!kind?.depths.includes(depth) || header.interlace !== 0 || width < 1 || height < 1 || width > 2048 || height > 2048) return false;
-   const size = (Math.ceil((width * kind.channels * depth) / 8) + 1) * height;
-   try {
-      return inflateSync(Buffer.concat(data), { maxOutputLength: size }).length === size;
-   } catch {
-      return false;
-   }
-}
-
 const objectOf = (value: unknown, what: string, keys: string[]) => {
    if (!value || typeof value !== 'object' || Array.isArray(value)) throw refused(`${what} must be an object.`);
    const unknown = Object.keys(value).find((key) => !keys.includes(key));
@@ -243,9 +200,8 @@ function readChange(given: unknown): BotChange {
    const image = textSetting(change.image, 'The image', 8_000_000);
    const png = image ? /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(image) : undefined;
    const bytes = png ? Buffer.from(png[1], 'base64') : undefined;
-   if (image && !(bytes && bytes.length <= 1_500_000 && decodablePng(bytes))) {
-      throw refused('The image must be a PNG data URL under 1.5 MB.');
-   }
+   // Its pixels are decoded in update, through the host, before anything changes. VI: Điểm ảnh được giải mã trong update, qua host, trước khi đổi gì.
+   if (image && !(bytes && bytes.length && bytes.length <= 1_500_000)) throw refused('The image must be a PNG data URL under 1.5 MB.');
    const look = change.look === undefined ? undefined : objectOf(change.look, 'Look around', ['on', 'every', 'weekdaysOnly', 'focus']);
    if (look?.every !== undefined && !(typeof look.every === 'string' && Object.hasOwn(LOOK_CRON, look.every))) throw refused(`Look around runs ${Object.keys(LOOK_CRON).join(', ')}.`);
    const tidy = change.tidy === undefined ? undefined : objectOf(change.tidy, 'Memory upkeep', ['on', 'at']);
@@ -473,6 +429,9 @@ export class Bots {
       for (const bot of this.store.bots) {
          bot.look.running = undefined;
          bot.tidy.running = undefined;
+         // Temporary files a crash left beside the soul and memory files. VI: File tạm do sập để lại cạnh file linh hồn và trí nhớ.
+         cleanTemps(this.homeOf(bot));
+         cleanTemps(join(this.homeOf(bot), 'memory'));
       }
    }
 
@@ -880,6 +839,12 @@ export class Bots {
    async update(botId: unknown, given: unknown) {
       const bot = this.bot(readId(botId));
       const change = readChange(given);
+      // The picture's pixels must decode, within 2048 pixels each way, before anything changes (all or nothing).
+      // VI: Điểm ảnh của ảnh phải giải mã được, tối đa 2048 điểm mỗi chiều, trước khi đổi gì (tất cả hoặc không gì).
+      if (change.png) {
+         const size = this.host.imageSize?.(change.png);
+         if (!size || size.width < 1 || size.height < 1 || size.width > 2048 || size.height > 2048) throw refused('The image must be a PNG that opens, at most 2048 pixels each way.');
+      }
       if (change.name !== undefined) bot.name = change.name;
       if (change.active !== undefined) bot.active = change.active;
       if (change.agent) bot.agent = change.agent;

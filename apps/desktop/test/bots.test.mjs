@@ -732,6 +732,31 @@ test("Settings open inside the bot's column: agent, permissions, Active, soul wi
    // Only the name, picture and agent travel; the soul stays on the computer. VI: Chỉ tên, ảnh và agent đi theo; linh hồn ở lại máy.
    const shared = JSON.parse(Buffer.from(link.slice('flowie://bot-template?d='.length).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
    assert.deepEqual(Object.keys(shared).sort(), ['agent', 'name', 'picture']);
+   // The daemon decodes a new picture with Electron before anything changes: an indexed PNG without its palette and
+   // one with an unknown row filter are refused and leave Active and the permissions as they were; a real PNG is kept.
+   // VI: Daemon giải mã ảnh mới bằng Electron trước khi đổi gì: PNG chỉ mục thiếu bảng màu và PNG có bộ lọc dòng lạ bị
+   // VI: từ chối, để Active và quyền y nguyên; PNG thật thì được giữ.
+   const { crc32, deflateSync } = await import('node:zlib');
+   const chunk = (type, data) => {
+      const head = Buffer.alloc(4);
+      head.writeUInt32BE(data.length);
+      const sum = Buffer.alloc(4);
+      sum.writeUInt32BE(crc32(Buffer.concat([Buffer.from(type, 'latin1'), data])));
+      return Buffer.concat([head, Buffer.from(type, 'latin1'), data, sum]);
+   };
+   const png = (ihdr, rows) =>
+      `data:image/png;base64,${Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', Buffer.from(ihdr)), chunk('IDAT', deflateSync(Buffer.from(rows))), chunk('IEND', Buffer.alloc(0))]).toString('base64')}`;
+   const before = await nunu();
+   for (const image of [
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAMAAAAoyzS7AAAACklEQVR4nGNgBAAAAwACS/Xd6gAAAABJRU5ErkJggg==',
+      png([0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0], [5, 255, 0, 0, 255]),
+   ]) {
+      await assert.rejects(daemonCall('bots.update', before.id, { active: false, permissionMode: 'plan', image }), /PNG that opens/);
+      const after = await nunu();
+      assert.deepEqual([after.active, after.permissionMode, after.picture], [before.active, before.permissionMode, before.picture]);
+   }
+   await daemonCall('bots.update', before.id, { image: png([0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0], [0, 255, 0, 0, 255]) });
+   assert.equal((await nunu()).picture.image, true);
    await settings.locator('[data-setting="Connectors"]').click();
    assert.equal(await homeColumn().getByRole('tab', { name: 'Connectors' }).getAttribute('aria-selected'), 'true');
    await homeColumn().getByRole('tab', { name: /^Home/ }).click();

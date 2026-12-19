@@ -8,7 +8,7 @@
 // VI: không có tool, viết MEMORY.md mới; file này kiểm câu trả lời theo các giới hạn cố định trước khi ghi gì,
 // VI: và giữ mọi thay đổi để người dùng hoàn tác được.
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, linkSync, lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { writeWhole } from './whole-file';
 
@@ -111,93 +111,73 @@ export function checkTidy(before: string, answer: Extract<TidyAnswer, { unchange
 }
 
 // ---- Writing a bot's soul and memory files safely. VI: Ghi file linh hồn và trí nhớ của bot an toàn.
-// The folder has been checked by the caller (Bots.docTarget). Here every write refuses a destination that is a link, not
-// a regular file, or a file with more than one hard link (so it cannot reach a file elsewhere), creates its temporary
-// file fresh and exclusively under a random name, and commits so that a change made by anyone else at the last moment
-// is never lost: the current file is moved aside and checked against what the caller expected, and the new text is
-// hard-linked in, which fails if the file was created again meanwhile. On a mismatch nothing is replaced and the error
-// is 'conflict'; the other writer's text stays in place.
-// VI: Thư mục đã được nơi gọi kiểm (Bots.docTarget). Ở đây mọi lần ghi từ chối đích là liên kết, không phải file thường,
-// VI: hay file có hơn một hard link (để không chạm tới file ở nơi khác), tạo file tạm mới và độc quyền với tên ngẫu nhiên,
-// VI: và chốt sao cho thay đổi của người khác vào phút chót không bao giờ mất: file hiện tại được dời sang bên và so với
-// VI: điều nơi gọi mong đợi, rồi nội dung mới được hard-link vào, việc này hỏng nếu file vừa được tạo lại. Không khớp thì
-// VI: không thay gì và lỗi là 'conflict'; nội dung của người kia ở nguyên chỗ.
+// The folder has been checked by the caller (Bots.docTarget). Every write refuses a destination that is a link, not a
+// regular file, or a file with more than one hard link; writes the new text to a fresh, exclusive temporary file in the
+// same folder; reads the current file again and compares it with what the caller expected right before the rename; and
+// renames the temporary file over it, which replaces it atomically, so a crash leaves the old or the new file, never
+// none (a temporary file left by a crash is removed on start, cleanTemps).
+// shortcut: a write by another program between the last comparison and the rename is replaced; a file lock would close
+// that window if it ever matters.
+// VI: Thư mục đã được nơi gọi kiểm (Bots.docTarget). Mọi lần ghi từ chối đích là liên kết, không phải file thường, hay
+// VI: file có hơn một hard link; ghi nội dung mới vào file tạm mới, độc quyền trong cùng thư mục; đọc lại file hiện tại và
+// VI: so với điều nơi gọi mong đợi ngay trước khi đổi tên; rồi đổi tên file tạm đè lên, việc này thay thế nguyên tử, nên
+// VI: có sập thì còn file cũ hoặc file mới, không bao giờ mất cả hai (file tạm do sập để lại được xoá khi khởi động, cleanTemps).
 const pause = new Int32Array(new SharedArrayBuffer(4));
+const TEMP = /^\.[0-9a-f-]{36}\.tmp$/;
 const plainFile = (file: string) => {
    const found = lstatSync(file, { throwIfNoEntry: false });
    if (found && (found.isSymbolicLink() || !found.isFile() || found.nlink > 1)) throw new Error(`${basename(file)} is not a plain file.`);
    return found;
 };
-// A rename, tried again while Windows briefly holds the file open. VI: Đổi tên, thử lại khi Windows giữ file mở trong chốc lát.
-const move = (from: string, to: string) => {
-   for (let turn = 0; ; turn += 1) {
-      try {
-         return renameSync(from, to);
-      } catch (cause) {
-         const code = (cause as NodeJS.ErrnoException).code;
-         if (turn >= 5 || (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES')) throw cause;
-         Atomics.wait(pause, 0, 0, 25 * (turn + 1));
-      }
-   }
-};
-// Moves the file aside and gives its text, or undefined when there was none. VI: Dời file sang bên và trả nội dung, hoặc undefined khi không có.
-const takeAside = (file: string, aside: string) => {
-   if (!plainFile(file)) return undefined;
-   move(file, aside);
-   return readFileSync(aside, 'utf8');
-};
-// Puts a file moved aside back when nothing took its place, else keeps it beside under a name of its own.
-// VI: Trả file đã dời về chỗ cũ khi chưa có gì thế chỗ, nếu không thì giữ bên cạnh với tên riêng.
-const putBack = (file: string, aside: string) => {
-   if (!existsSync(aside)) return;
-   if (!existsSync(file)) move(aside, file);
-   else move(aside, `${file}.kept-${Date.now()}`);
-};
+// The file's text now, or undefined when there is none. VI: Nội dung file lúc này, hoặc undefined khi không có.
+const current = (file: string) => (plainFile(file) ? readFileSync(file, 'utf8') : undefined);
 // Writes text over a file whose current text must be `expected` (undefined: the file must not exist yet).
 // VI: Ghi đè file mà nội dung hiện tại phải là `expected` (undefined: file chưa được tồn tại).
 export function safeWrite(file: string, text: string, expected: string | undefined) {
    plainFile(file);
    const temporary = join(dirname(file), `.${randomUUID()}.tmp`);
-   const aside = join(dirname(file), `.${randomUUID()}.old`);
    writeFileSync(temporary, text, { flag: 'wx' });
    try {
-      if (takeAside(file, aside) !== expected) {
-         putBack(file, aside);
-         throw new Error('conflict');
-      }
-      try {
-         linkSync(temporary, file);
-      } catch (cause) {
-         const code = (cause as NodeJS.ErrnoException).code;
-         if (code === 'EEXIST') {
-            putBack(file, aside);
-            throw new Error('conflict');
+      if (current(file) !== expected) throw new Error('conflict');
+      // Windows refuses a rename for a moment while another process has the file open. VI: Windows từ chối đổi tên trong chốc lát khi tiến trình khác đang mở file.
+      for (let turn = 0; ; turn += 1) {
+         try {
+            renameSync(temporary, file);
+            break;
+         } catch (cause) {
+            const code = (cause as NodeJS.ErrnoException).code;
+            if (turn >= 5 || (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES')) throw cause;
+            Atomics.wait(pause, 0, 0, 25 * (turn + 1));
          }
-         // A file system without hard links: only when the place is still empty. VI: Hệ thống file không có hard link: chỉ khi chỗ đó vẫn trống.
-         if (existsSync(file)) throw new Error('conflict');
-         move(temporary, file);
       }
-      if (existsSync(aside)) unlinkSync(aside);
    } finally {
       if (existsSync(temporary)) unlinkSync(temporary);
    }
 }
 // Removes a file whose text must be `expected`. VI: Xoá file mà nội dung phải là `expected`.
 export function safeRemove(file: string, expected: string) {
-   const aside = join(dirname(file), `.${randomUUID()}.old`);
-   if (takeAside(file, aside) !== expected) {
-      putBack(file, aside);
-      throw new Error('conflict');
-   }
-   unlinkSync(aside);
+   if (current(file) !== expected) throw new Error('conflict');
+   unlinkSync(file);
 }
 // Adds lines at the end of a file, through the same checked write. VI: Thêm dòng vào cuối file, qua cùng lần ghi đã kiểm.
 export function safeAppend(file: string, text: string) {
-   const before = plainFile(file) ? readFileSync(file, 'utf8') : undefined;
+   const before = current(file);
    safeWrite(file, `${before ?? ''}${text}`, before);
 }
-// The file's text now, or undefined when there is none. VI: Nội dung file lúc này, hoặc undefined khi không có.
-const current = (file: string) => (plainFile(file) ? readFileSync(file, 'utf8') : undefined);
+// Removes temporary files a crash left in a folder (only plain files named as safeWrite names them).
+// VI: Xoá file tạm do sập để lại trong một thư mục (chỉ file thường mang tên đúng như safeWrite đặt).
+export function cleanTemps(folder: string) {
+   let names: string[] = [];
+   try {
+      names = readdirSync(folder);
+   } catch {
+      return;
+   }
+   for (const name of names.filter((one) => TEMP.test(one))) {
+      const found = lstatSync(join(folder, name), { throwIfNoEntry: false });
+      if (found?.isFile() && !found.isSymbolicLink()) unlinkSync(join(folder, name));
+   }
+}
 
 // A history row with lines that look like secrets hidden, and its kept texts dropped when they hold one (no undo then).
 // VI: Một dòng lịch sử với các dòng giống bí mật được che, và nội dung giữ lại bị bỏ khi có bí mật (khi đó không hoàn tác).
@@ -217,19 +197,18 @@ export class BotMemory {
    private history: MemoryChange[];
 
    constructor(private readonly historyFile: string) {
-      let saved: MemoryChange[] = [];
+      // Loaded as it is, never rewritten here: rows from before lines were hidden are hidden when they are shown.
+      // VI: Nạp nguyên trạng, không bao giờ ghi lại ở đây: dòng từ trước khi che được che khi hiện ra.
       try {
-         saved = JSON.parse(readFileSync(historyFile, 'utf8')) as MemoryChange[];
+         const saved = JSON.parse(readFileSync(historyFile, 'utf8')) as MemoryChange[];
+         this.history = Array.isArray(saved) ? saved : [];
       } catch {
-         saved = [];
+         this.history = [];
       }
-      // History written before lines were hidden is cleaned once, on disk too. VI: Lịch sử ghi trước khi che dòng được làm sạch một lần, cả trên đĩa.
-      this.history = (Array.isArray(saved) ? saved : []).map(sanitized);
-      if (JSON.stringify(this.history) !== JSON.stringify(saved)) writeWhole(historyFile, JSON.stringify(this.history));
    }
 
    private keep(given: MemoryChange) {
-      // Lines that look like secrets never reach the history file or the app. VI: Dòng giống bí mật không bao giờ vào file lịch sử hay tới app.
+      // A new row never carries a line that looks like a secret. VI: Dòng lịch sử mới không bao giờ mang dòng giống bí mật.
       const change = sanitized(given);
       const oldest = Date.now() - HISTORY_DAYS * 86_400_000;
       this.history = [...this.history.filter(({ at }) => at > oldest), change].slice(-HISTORY_ROWS);

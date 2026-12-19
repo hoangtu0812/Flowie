@@ -418,6 +418,10 @@ export function runDaemon(home: string) {
       configure: (chatId, change) => chats.configure(chatId, change),
       emit: event,
       orchestration: () => orchestrationSettings().enabled,
+      imageSize: (png) => {
+         const image = nativeImage.createFromBuffer(png);
+         return image.isEmpty() ? undefined : image.getSize();
+      },
    });
    // The bots' clock. VI: Đồng hồ của bot.
    setInterval(() => void bots.tick(), Number(process.env.FLOWIE_BOT_TICK_MS) || 30_000).unref();
