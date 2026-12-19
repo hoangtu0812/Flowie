@@ -108,6 +108,17 @@ test('the menu holds Orca’s items Flowie has, beside the rail, and closes on E
    await menu().waitFor();
    await pane.mouse.click(box.x + box.width + 200, box.y + 20);
    await menu().waitFor({ state: 'detached' });
+   // A press elsewhere in the same moment the menu opens still closes it (a slow machine runs no timer in between).
+   // VI: Cú nhấn ra chỗ khác ngay lúc menu vừa mở vẫn đóng được menu (máy chậm không chạy timer nào xen giữa).
+   await pane.evaluate(async () => {
+      document.querySelector('button[aria-label="Settings menu"]').click();
+      // React commits the click in a microtask; only microtasks are awaited, so no timer can run.
+      // VI: React commit cú click trong một microtask; chỉ chờ microtask, nên không timer nào chạy được.
+      for (let turn = 0; turn < 100 && !document.querySelector('[data-gear-menu]'); turn++) await Promise.resolve();
+      if (!document.querySelector('[data-gear-menu]')) throw new Error('the menu did not open');
+      document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+   });
+   await menu().waitFor({ state: 'detached', timeout: 5_000 });
 });
 
 test('the gear is a menu button: its own click closes it, the arrows move among items, Escape gives the focus back', async () => {

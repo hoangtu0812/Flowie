@@ -133,10 +133,13 @@ export function Popover({
          onClose();
          anchor?.current?.querySelector('button')?.focus();
       };
-      const timer = setTimeout(() => addEventListener('mousedown', away));
+      // Listened to from the moment the popover is open: the press that opened it is already over (popovers open on
+      // click or key), and waiting a turn let a quick press elsewhere slip by and leave the popover open.
+      // VI: Nghe ngay từ lúc popover mở: cú nhấn mở nó đã xong (popover mở bằng click hoặc phím), còn chờ một nhịp thì
+      // VI: cú nhấn nhanh ra chỗ khác bị lọt qua và popover vẫn mở.
+      addEventListener('mousedown', away);
       addEventListener('keydown', escape, true);
       return () => {
-         clearTimeout(timer);
          removeEventListener('mousedown', away);
          removeEventListener('keydown', escape, true);
       };
