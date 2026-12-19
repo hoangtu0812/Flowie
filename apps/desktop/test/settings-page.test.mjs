@@ -55,20 +55,25 @@ before(async () => {
    server.listen(0, '127.0.0.1');
    await once(server, 'listening');
    FLOWIE = `http://127.0.0.1:${server.address().port}/flowie`;
-   // An empty home and a bare PATH: no agent CLI is found, as on the CI machines. The profile lives inside it.
-   // VI: Thư mục home trống và PATH tối giản: không tìm thấy agent CLI nào, như trên máy CI. Profile nằm trong đó.
+   // No agent CLI is found, as on the CI machines. On Windows that takes an empty home and a bare PATH. On macOS the
+   // home stays: the login Keychain lives there, and without it the daemon cannot read its key and never starts; the
+   // app reads PATH from the login shell there anyway, and the CI machines have no agent CLI. The profile lives in
+   // `home`, which goes after the tests.
+   // VI: Không tìm thấy agent CLI nào, như trên máy CI. Trên Windows cần home trống và PATH tối giản. Trên macOS giữ nguyên
+   // VI: home: Keychain đăng nhập nằm ở đó, thiếu nó daemon không đọc được khoá và không bao giờ khởi động; ở đó app vẫn đọc
+   // VI: PATH từ shell đăng nhập, và máy CI không có agent CLI. Profile nằm trong `home`, bị xoá sau các test.
    home = await mkdtemp(join(tmpdir(), 'flowie-settings-'));
    profile = join(home, 'profile');
-   const bare = process.platform === 'win32' ? `${process.env.SystemRoot}\\System32` : '/usr/bin:/bin';
+   const bare =
+      process.platform === 'win32'
+         ? { PATH: `${process.env.SystemRoot}\\System32`, HOME: home, USERPROFILE: home, LOCALAPPDATA: home }
+         : {};
    app = await _electron.launch({
       args: [APP, `--user-data-dir=${profile}`],
       env: {
          ...process.env,
+         ...bare,
          FLOWIE_DESKTOP_URL: FLOWIE,
-         PATH: bare,
-         HOME: home,
-         USERPROFILE: home,
-         LOCALAPPDATA: home,
          FLOWIE_CLAUDE_PATH: '',
          FLOWIE_CODEX_PATH: '',
          FLOWIE_AGY_PATH: '',
