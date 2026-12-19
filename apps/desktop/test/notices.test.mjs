@@ -226,6 +226,7 @@ test('a permission request and a finished turn notify while Flowie is not in fro
 test('quiet hours and switches in Settings stop notices', async () => {
    await pane.getByRole('button', { name: 'Settings menu' }).click();
    await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: 'Settings', exact: true }).click();
+   await pane.locator('[data-settings-section="notifications"]').click();
    await pane.getByRole('switch', { name: 'An agent finished' }).click();
    const now = new Date();
    const at = (minutes) => {
@@ -238,6 +239,8 @@ test('quiet hours and switches in Settings stop notices', async () => {
       const notifications = (await readJson(join(profile, 'ai-workspace.json')))?.settings?.notifications;
       return notifications?.done === false && notifications?.quietFrom === at(-30) && notifications?.quietTo === at(30);
    });
+   // Settings hides the worktree sidebar; Back to app brings it back. VI: Settings ẩn sidebar worktree; Back to app hiện lại.
+   await pane.getByRole('button', { name: 'Back to app' }).click();
    await pane.locator('[data-current]', { hasText: 'Say-hello' }).click();
    await daemonCall('app.focus', false);
    const before = (await logged()).length;

@@ -154,6 +154,7 @@ test('Settings › Appearance applies a built-in theme at once and goes back to 
 
    await pane.getByRole('button', { name: 'Settings menu' }).click();
    await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: 'Settings', exact: true }).click();
+   await pane.locator('[data-settings-section="appearance"]').click();
    await row('nord').waitFor();
    await defaultRow().getByText('In use').waitFor();
    await shot('2-settings-default');

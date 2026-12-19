@@ -1,12 +1,27 @@
-// Settings, after prototype v3 and Orca's agent settings: one row per agent in the catalog with its
-// version, whether it is signed in and on which plan, whether Flowie's MCP server is set up, and the
-// Default tag; an agent not installed is dimmed with how to install it. Orchestration and usage come
-// with their own steps.
-// VI: Settings, theo prototype v3 và phần cài đặt agent của Orca: mỗi agent trong danh mục một dòng với phiên
-// VI: bản, đã đăng nhập chưa và gói gì, MCP server của Flowie đã cài chưa, và nhãn Default; agent chưa cài
-// VI: thì mờ kèm cách cài. Điều phối và usage có ở các bước riêng.
-import { X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+// Settings, after Orca's: a page of two columns. On the left, Back to app, a search over every section in both
+// languages, and the sections in groups (General; Agents; App) with shortcuts to the Mobile and Automations pages;
+// on the right, the breadcrumb "Settings › <section>", the close button and the section itself. The sections keep
+// their behaviour; General holds the version and Check for updates (workspace.ts, the gear menu's channels).
+// VI: Settings, theo Orca: trang hai cột. Bên trái là Back to app, ô tìm trên mọi mục bằng cả hai ngôn ngữ, và các mục
+// VI: theo nhóm (General; Agents; App) cùng lối tắt tới trang Mobile và Automations; bên phải là breadcrumb
+// VI: "Settings › <mục>", nút đóng và nội dung mục. Các mục giữ nguyên hành vi; General có phiên bản và nút kiểm tra bản
+// VI: mới (workspace.ts, các kênh của menu bánh răng).
+import {
+   ArrowLeft,
+   Bell,
+   Bot,
+   CalendarClock,
+   ChevronRight,
+   Gauge,
+   House,
+   Palette,
+   RefreshCw,
+   Search,
+   Smartphone,
+   Workflow,
+   X,
+} from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { themeVars, type ThemeEntry } from '../ai/theme-format';
 import type { AgentAccount, AgentId, UsageAgent } from '../ai/types';
 import { api } from './api';
@@ -23,14 +38,340 @@ import {
 } from './store';
 import { AgentLogo, Button, cn, IconButton } from './ui';
 
+type Words = { vi: string; en: string };
+type SectionId = 'general' | 'agents' | 'orchestration' | 'appearance' | 'notifications' | 'usage';
+
+// Every fixed label of every section, in both languages: the sections show these and search looks through these,
+// so whatever a person reads on a section, in either language, finds it.
+// VI: Mọi nhãn cố định của mọi mục, bằng hai ngôn ngữ: các mục hiện đúng những nhãn này và ô tìm xét đúng những nhãn
+// VI: này, nên chữ nào người dùng đọc thấy trong một mục, ở ngôn ngữ nào, cũng tìm ra mục đó.
+const TEXT = {
+   general: {
+      updates: { vi: 'Cập nhật', en: 'Updates' },
+      aCopyRunFrom: { vi: 'Bản chạy từ mã nguồn không tự cập nhật.', en: 'A copy run from source does not update itself.' },
+      theAppLooksFor: { vi: 'App tự tìm bản mới mỗi 4 giờ và hỏi trước khi khởi động lại.', en: 'The app looks for a new version every 4 hours and asks before it restarts.' },
+      restartToUpdate: { vi: 'Khởi động lại để cập nhật', en: 'Restart to update' },
+      check: { vi: 'Kiểm tra', en: 'Check' },
+   },
+   agents: {
+      checking: { vi: 'Đang kiểm tra…', en: 'Checking…' },
+      signInKnownOnce: { vi: 'Đăng nhập: biết khi mở chat', en: 'Sign-in: known once a chat runs' },
+      signedIn: { vi: 'Đã đăng nhập', en: 'Signed in' },
+      flowieMcpSetUp: { vi: 'Flowie MCP đã cài', en: 'Flowie MCP set up' },
+      flowieMcpNotSet: { vi: 'Chưa cài Flowie MCP', en: 'Flowie MCP not set up' },
+      notInstalled: { vi: 'Chưa cài', en: 'Not installed' },
+      howToInstall: { vi: 'Hướng dẫn cài', en: 'How to install' },
+      makeDefault: { vi: 'Đặt mặc định', en: 'Make default' },
+   },
+   appearance: {
+      inUse: { vi: 'Đang dùng', en: 'In use' },
+      defaultFollowFlowie: { vi: 'Mặc định — theo Flowie', en: 'Default — follow Flowie' },
+      lightOrDarkAs: { vi: 'Sáng hay tối theo trang Flowie. Agent đổi được theme bằng `flowie theme`.', en: 'Light or dark as the Flowie page is. Agents can change the theme with `flowie theme`.' },
+      useDefault: { vi: 'Về mặc định', en: 'Use default' },
+      dark: { vi: 'Tối', en: 'Dark' },
+      light: { vi: 'Sáng', en: 'Light' },
+      builtIn: { vi: 'Dựng sẵn', en: 'Built-in' },
+      custom: { vi: 'Tự tạo', en: 'Custom' },
+      copyJson: { vi: 'Sao chép JSON', en: 'Copy JSON' },
+      delete: { vi: 'Xoá', en: 'Delete' },
+      apply: { vi: 'Áp dụng', en: 'Apply' },
+      importThemeJson: { vi: 'Nhập theme (JSON)…', en: 'Import theme (JSON)…' },
+   },
+   usage: {
+      showUsageInThe: { vi: 'Hiện usage trên thanh dưới', en: 'Show usage in the status bar' },
+      claudeCodexAndAntigravity: { vi: 'Claude, Codex và Antigravity · làm mới mỗi 15 phút · hiện “đã dùng” hoặc “còn lại”.', en: 'Claude, Codex and Antigravity · refreshed every 15 minutes · shows “used” or “left”.' },
+      howUsageShows: { vi: 'Cách hiện usage', en: 'How usage shows' },
+      used: { vi: 'Đã dùng', en: 'Used' },
+      left: { vi: 'Còn lại', en: 'Left' },
+   },
+   orchestration: {
+      letAgentsCoordinateWorkers: { vi: 'Cho agent điều phối worker', en: 'Let agents coordinate workers' },
+      agentsUseFlowieWorktree: { vi: 'Agent dùng lệnh `flowie worktree create`, `flowie worker start` để tạo worktree con và giao việc cho agent khác.', en: 'Agents use `flowie worktree create` and `flowie worker start` to make child worktrees and hand work to other agents.' },
+      closeSettledWorkers: { vi: 'Tự đóng worker đã xong', en: 'Close settled workers' },
+      closesAWorkerS: { vi: 'Đóng chat của worker 2 phút sau khi xong, trừ khi chọn Keep open.', en: 'Closes a worker’s chat 2 minutes after it is done, unless it was started with Keep open.' },
+      letTheCoordinatorAnswer: { vi: 'Cho agent điều phối duyệt quyền của worker', en: 'Let the coordinator answer its workers’ permission requests' },
+      youStillSeeAllow: { vi: 'Bạn vẫn thấy Allow/Deny; ai trả lời trước thì tính. (Sắp có)', en: 'You still see Allow/Deny; whoever answers first counts. (Coming soon)' },
+      workerNestingDepth: { vi: 'Số tầng worker lồng nhau', en: 'Worker nesting depth' },
+      whetherWorkersMayHand: { vi: 'Worker có được giao tiếp việc cho worker khác không.', en: 'Whether workers may hand work to workers of their own.' },
+      depth: { vi: 'Số tầng', en: 'Depth' },
+   },
+   notifications: {
+      anAgentNeedsYou: { vi: 'Agent cần bạn', en: 'An agent needs you' },
+      permissionRequestsPlansTo: { vi: 'Xin quyền, kế hoạch chờ duyệt, câu hỏi của agent hay của bot.', en: 'Permission requests, plans to review, questions from agents or bots.' },
+      anAgentFinished: { vi: 'Agent đã xong', en: 'An agent finished' },
+      aChatTurnEnded: { vi: 'Một lượt chat kết thúc.', en: 'A chat turn ended.' },
+      aTurnFailed: { vi: 'Lượt bị lỗi', en: 'A turn failed' },
+      aChatTurnStopped: { vi: 'Một lượt chat dừng vì lỗi.', en: 'A chat turn stopped with an error.' },
+      quietHours: { vi: 'Giờ yên lặng', en: 'Quiet hours' },
+      noNotificationsInThis: { vi: 'Không hiện thông báo trong khoảng này. Để trống để luôn báo.', en: 'No notifications in this window. Leave empty to always notify.' },
+      from: { vi: 'Từ', en: 'From' },
+      to: { vi: 'Đến', en: 'To' },
+      notificationsShowOnlyWhile: { vi: 'Thông báo chỉ hiện khi cửa sổ Flowie không ở phía trước, và vẫn có khi đã đóng app. Bấm vào thì mở đúng chat.', en: 'Notifications show only while no Flowie window is in front, and even after the app is closed. Clicking one opens its chat.' },
+   },
+} satisfies Record<SectionId, Record<string, Words>>;
+
+// The sections, each with its title and description; search also looks through its labels (TEXT).
+// VI: Các mục, mỗi mục có tiêu đề và mô tả; ô tìm còn xét các nhãn của mục (TEXT).
+const SECTIONS: {
+   id: SectionId;
+   group?: Words;
+   icon: ReactNode;
+   title: Words;
+   about: Words;
+   page: () => ReactNode;
+}[] = [
+   {
+      id: 'general',
+      icon: <House />,
+      title: { vi: 'Chung', en: 'General' },
+      about: { vi: 'Phiên bản Flowie và bản cập nhật.', en: 'The Flowie version and updates.' },
+      page: () => <GeneralSettings />,
+   },
+   {
+      id: 'agents',
+      group: { vi: 'Agent', en: 'Agents' },
+      icon: <Bot />,
+      title: { vi: 'Agent', en: 'Agents' },
+      about: {
+         vi: 'Agent trên máy này: phiên bản, đăng nhập, gói, Flowie MCP và agent mặc định.',
+         en: 'Agents on this computer: version, sign-in, plan, Flowie MCP and the default agent.',
+      },
+      page: () => <AgentSettings />,
+   },
+   {
+      id: 'orchestration',
+      group: { vi: 'Agent', en: 'Agents' },
+      icon: <Workflow />,
+      title: { vi: 'Điều phối', en: 'Orchestration' },
+      about: {
+         vi: 'Agent giao việc cho worker trong worktree con.',
+         en: 'Agents hand work to workers in child worktrees.',
+      },
+      page: () => <OrchestrationSettings />,
+   },
+   {
+      id: 'appearance',
+      group: { vi: 'Ứng dụng', en: 'App' },
+      icon: <Palette />,
+      title: { vi: 'Giao diện', en: 'Appearance' },
+      about: { vi: 'Theme của AI Workspace.', en: 'The theme of AI Workspace.' },
+      page: () => <AppearanceSettings />,
+   },
+   {
+      id: 'notifications',
+      group: { vi: 'Ứng dụng', en: 'App' },
+      icon: <Bell />,
+      title: { vi: 'Thông báo', en: 'Notifications' },
+      about: {
+         vi: 'Khi nào app báo cho bạn về agent.',
+         en: 'When the app tells you about your agents.',
+      },
+      page: () => <NoticeSettingsRows />,
+   },
+   {
+      id: 'usage',
+      group: { vi: 'Ứng dụng', en: 'App' },
+      icon: <Gauge />,
+      title: { vi: 'Usage', en: 'Usage' },
+      about: {
+         vi: 'Mức dùng gói của agent trên thanh dưới.',
+         en: 'The agents’ plan usage in the status bar.',
+      },
+      page: () => <UsageSettings />,
+   },
+];
+
+// Accents and case do not count: "giao dien" finds "Giao diện". VI: Không tính dấu và hoa thường: "giao dien" tìm ra "Giao diện".
+const plain = (text: string) =>
+   text
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[̀-ͯ]/g, '')
+      .replace(/đ/g, 'd');
+
+const matches = (section: (typeof SECTIONS)[number], query: string) => {
+   const words = plain(query).split(/\s+/).filter(Boolean);
+   const labels = [section.title, section.about, ...Object.values(TEXT[section.id])];
+   // Agent names come from the catalog, not from TEXT. VI: Tên agent lấy từ danh mục, không nằm trong TEXT.
+   const names = section.id === 'agents' ? Object.values(AGENT_NAMES) : [];
+   const text = plain([...labels.flatMap(({ vi, en }) => [vi, en]), ...names].join(' '));
+   return words.every((word) => text.includes(word));
+};
+
 export function SettingsPage() {
+   const say = useSay();
+   const [shown, setShown] = useState<SectionId>('general');
+   const [query, setQuery] = useState('');
+   const section = SECTIONS.find(({ id }) => id === shown)!;
+   const found = query.trim() ? SECTIONS.filter((one) => matches(one, query)) : SECTIONS;
+   // Back to the workspace, with the keyboard focus on the gear that opened Settings.
+   // VI: Về workspace, focus bàn phím trở lại nút bánh răng đã mở Settings.
+   const close = () => {
+      useApp.setState({ view: 'workspace' });
+      document.querySelector<HTMLElement>('button[aria-label="Settings menu"]')?.focus();
+   };
+   const open = (id: SectionId) => {
+      setShown(id);
+      setQuery('');
+   };
+   const row = (active: boolean) =>
+      cn(
+         'flex h-[30px] w-full items-center gap-2 rounded-md px-2.5 text-left text-[13px] [&_svg]:size-[15px] [&_svg]:shrink-0',
+         active ? 'bg-foreground/9 text-foreground' : 'text-foreground/85 hover:bg-foreground/6'
+      );
+   let group: string | undefined;
+   return (
+      <div className="flex min-w-0 flex-1" data-settings>
+         <nav
+            aria-label="Settings"
+            className="flex w-[200px] shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border px-2 py-2.5"
+         >
+            <button type="button" className={row(false)} onClick={close}>
+               <ArrowLeft />
+               {say({ vi: 'Về app', en: 'Back to app' })}
+            </button>
+            <label className="my-1.5 flex h-8 items-center gap-2 rounded-md border border-border px-2.5 text-muted-foreground focus-within:border-foreground/40 [&_svg]:size-[14px]">
+               <Search />
+               <input
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                     if (event.key === 'Enter' && found[0]) open(found[0].id);
+                     if (event.key === 'Escape') setQuery('');
+                  }}
+                  placeholder={say({ vi: 'Tìm cài đặt', en: 'Search settings' })}
+                  aria-label={say({ vi: 'Tìm cài đặt', en: 'Search settings' })}
+                  className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none"
+               />
+            </label>
+            {found.map((one) => {
+               const heading = one.group && say(one.group) !== group ? say(one.group) : undefined;
+               if (one.group) group = say(one.group);
+               return (
+                  <div key={one.id} className="contents">
+                     {heading && !query.trim() && (
+                        <div className="px-2.5 pt-3 pb-1 text-2xs text-muted-foreground">{heading}</div>
+                     )}
+                     <button
+                        type="button"
+                        data-settings-section={one.id}
+                        aria-current={one.id === shown ? 'page' : undefined}
+                        className={row(one.id === shown)}
+                        onClick={() => open(one.id)}
+                     >
+                        {one.icon}
+                        <span className="truncate">{say(one.title)}</span>
+                     </button>
+                  </div>
+               );
+            })}
+            {!found.length && (
+               <div className="px-2.5 py-2 text-xs text-muted-foreground">
+                  {say({ vi: 'Không có cài đặt nào khớp.', en: 'No settings match.' })}
+               </div>
+            )}
+            {!query.trim() && (
+               <>
+                  <span className="flex-1" />
+                  <div className="mt-3 border-t border-border pt-2">
+                     <button type="button" className={row(false)} onClick={() => useApp.setState({ view: 'mobile' })}>
+                        <Smartphone />
+                        Mobile
+                     </button>
+                     <button
+                        type="button"
+                        className={row(false)}
+                        onClick={() => useApp.setState({ view: 'automations' })}
+                     >
+                        <CalendarClock />
+                        Automations
+                     </button>
+                  </div>
+               </>
+            )}
+         </nav>
+         <div className="flex min-w-0 flex-1 flex-col">
+            <header className="flex h-11 shrink-0 items-center gap-1.5 px-5 text-[13px]">
+               <nav aria-label="Breadcrumb" className="flex min-w-0 flex-1 items-center gap-1.5" data-breadcrumb>
+                  <span className="text-muted-foreground">Settings</span>
+                  <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="truncate font-medium">{say(section.title)}</span>
+               </nav>
+               <IconButton label={say({ vi: 'Đóng', en: 'Close' })} onClick={close}>
+                  <X />
+               </IconButton>
+            </header>
+            <div className="min-h-0 flex-1 overflow-auto px-6 pb-8">
+               <div className="mx-auto flex max-w-[760px] flex-col gap-3" data-settings-page={section.id}>
+                  <h1 className="m-0 mt-2 text-xl font-semibold">{say(section.title)}</h1>
+                  <p className="m-0 mb-2 text-[13px] text-muted-foreground">{say(section.about)}</p>
+                  {section.page()}
+               </div>
+            </div>
+         </div>
+      </div>
+   );
+}
+
+// Settings › General: the version, and Check for updates with the same state as the gear menu and the status bar.
+// VI: Settings › General: phiên bản, và nút kiểm tra bản mới cùng trạng thái với menu bánh răng và thanh trạng thái.
+function GeneralSettings() {
+   const say = useSay();
+   const update = useApp((state) => state.update);
+   const [about, setAbout] = useState<{ version: string; packaged: boolean }>();
+   useEffect(() => void api.app.about().then(setAbout), []);
+   return (
+      <>
+         <h2 className="m-0 mt-1 text-[15px] font-semibold">{say(TEXT.general.updates)}</h2>
+         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[10px] border border-border px-3.5 py-3" data-updates>
+            <div className="min-w-[180px] flex-1">
+               <b>Flowie {about ? `v${about.version}` : ''}</b>
+               <div className="text-[12.5px] text-muted-foreground">
+                  {update.ready
+                     ? say({ vi: `Flowie ${update.version} đã sẵn sàng.`, en: `Flowie ${update.version} is ready.` })
+                     : update.percent !== undefined
+                       ? say({
+                            vi: `Đang tải Flowie ${update.version ?? ''} · ${update.percent}%`,
+                            en: `Downloading Flowie ${update.version ?? ''} · ${update.percent}%`,
+                         })
+                       : about && !about.packaged
+                         ? say(TEXT.general.aCopyRunFrom)
+                         : say(TEXT.general.theAppLooksFor)}
+               </div>
+            </div>
+            {update.ready ? (
+               <Button primary className="h-7" onClick={api.app.restartToUpdate}>
+                  <RefreshCw className="size-3.5" />
+                  {say(TEXT.general.restartToUpdate)}
+               </Button>
+            ) : (
+               <Button
+                  className="h-7"
+                  disabled={!about?.packaged || update.percent !== undefined}
+                  onClick={api.app.checkUpdates}
+               >
+                  {say(TEXT.general.check)}
+               </Button>
+            )}
+         </div>
+      </>
+   );
+}
+
+// Settings › Agents, after prototype v3 and Orca's agent settings: one row per agent in the catalog with its version,
+// whether it is signed in and on which plan, whether Flowie's MCP server is set up, and the Default tag; an agent not
+// installed is dimmed with how to install it.
+// VI: Settings › Agents, theo prototype v3 và phần cài đặt agent của Orca: mỗi agent trong danh mục một dòng với phiên
+// VI: bản, đã đăng nhập chưa và gói gì, MCP server của Flowie đã cài chưa, và nhãn Default; agent chưa cài thì mờ kèm
+// VI: cách cài.
+function AgentSettings() {
    const say = useSay();
    const agents = useApp((state) => state.agents);
    const defaultAgent = useApp((state) => state.settings?.defaultAgent);
    const [accounts, setAccounts] = useState<Partial<Record<AgentId, AgentAccount>>>({});
 
-   // Each installed agent is asked about its account once the page opens; slow agents fill in later.
-   // VI: Mỗi agent đã cài được hỏi về tài khoản khi trang mở; agent chậm thì điền sau.
+   // Each installed agent is asked about its account once the section opens; slow agents fill in later.
+   // VI: Mỗi agent đã cài được hỏi về tài khoản khi mục mở; agent chậm thì điền sau.
    useEffect(() => {
       for (const { id, installed } of agents) {
          if (!installed) continue;
@@ -42,118 +383,85 @@ export function SettingsPage() {
    }, [agents]);
 
    return (
-      <div className="flex-1 overflow-auto px-8 py-6" data-settings>
-         <div className="flex max-w-[760px] flex-col gap-3">
-            <div className="flex items-center">
-               <h1 className="m-0 flex-1 text-xl font-semibold">Settings</h1>
-               <IconButton
-                  label={say({ vi: 'Đóng', en: 'Close' })}
-                  onClick={() => useApp.setState({ view: 'workspace' })}
+      <>
+         {agents.map(({ id, name, installed, version, install }) => {
+            const account = accounts[id];
+            const parts = !installed
+               ? []
+               : !account
+                 ? [say(TEXT.agents.checking)]
+                 : [
+                      account.signedIn === null
+                         ? say(TEXT.agents.signInKnownOnce)
+                         : account.signedIn
+                           ? say(TEXT.agents.signedIn)
+                           : say({
+                                vi: `Chưa đăng nhập — chạy \`${id === 'antigravity' ? 'agy' : id}\` để đăng nhập`,
+                                en: `Not signed in — run \`${id === 'antigravity' ? 'agy' : id}\` to sign in`,
+                             }),
+                      ...(account.plan ? [account.plan] : []),
+                      account.mcp
+                         ? say(TEXT.agents.flowieMcpSetUp)
+                         : say(TEXT.agents.flowieMcpNotSet),
+                   ];
+            return (
+               <div
+                  key={id}
+                  data-agent={id}
+                  className={cn(
+                     'group/agent flex items-center gap-3 rounded-[10px] border border-border px-3.5 py-3',
+                     !installed && 'opacity-60'
+                  )}
                >
-                  <X />
-               </IconButton>
-            </div>
-            <h3 className="mt-3 mb-0 text-2xs font-semibold tracking-[0.05em] text-muted-foreground uppercase">
-               {say({ vi: 'Agent trên máy này', en: 'Agents on this computer' })}
-            </h3>
-            {agents.map(({ id, name, installed, version, install }) => {
-               const account = accounts[id];
-               const parts = !installed
-                  ? []
-                  : !account
-                    ? [say({ vi: 'Đang kiểm tra…', en: 'Checking…' })]
-                    : [
-                         account.signedIn === null
-                            ? say({
-                                 vi: 'Đăng nhập: biết khi mở chat',
-                                 en: 'Sign-in: known once a chat runs',
-                              })
-                            : account.signedIn
-                              ? say({ vi: 'Đã đăng nhập', en: 'Signed in' })
-                              : say({
-                                   vi: `Chưa đăng nhập — chạy \`${id === 'antigravity' ? 'agy' : id}\` để đăng nhập`,
-                                   en: `Not signed in — run \`${id === 'antigravity' ? 'agy' : id}\` to sign in`,
-                                }),
-                         ...(account.plan ? [account.plan] : []),
-                         account.mcp
-                            ? say({ vi: 'Flowie MCP đã cài', en: 'Flowie MCP set up' })
-                            : say({ vi: 'Chưa cài Flowie MCP', en: 'Flowie MCP not set up' }),
-                      ];
-               return (
-                  <div
-                     key={id}
-                     data-agent={id}
-                     className={cn(
-                        'group/agent flex items-center gap-3 rounded-[10px] border border-border px-3.5 py-3',
-                        !installed && 'opacity-60'
-                     )}
-                  >
-                     <AgentLogo agent={id} className="size-[22px]" />
-                     <div className="min-w-0 flex-1">
-                        <b>{name}</b>{' '}
-                        {version && (
-                           <span className="font-mono text-xs text-muted-foreground">
-                              v{version}
-                           </span>
-                        )}
-                        <div className="text-[12.5px] text-muted-foreground">
-                           {installed ? (
-                              parts.join(' · ')
-                           ) : (
-                              <>
-                                 {say({ vi: 'Chưa cài', en: 'Not installed' })} ·{' '}
-                                 <button
-                                    type="button"
-                                    className="underline"
-                                    onClick={() => void api.app.openLink(install.url)}
-                                 >
-                                    {say({ vi: 'Hướng dẫn cài', en: 'How to install' })}
-                                 </button>
-                                 {install.command && (
-                                    <>
-                                       {' · '}
-                                       <code className="font-mono">{install.command}</code>
-                                    </>
-                                 )}
-                              </>
-                           )}
-                        </div>
-                     </div>
-                     {defaultAgent === id ? (
-                        <span className="rounded-md bg-foreground/9 px-2 py-0.5 text-xs">
-                           Default
+                  <AgentLogo agent={id} className="size-[22px]" />
+                  <div className="min-w-0 flex-1">
+                     <b>{name}</b>{' '}
+                     {version && (
+                        <span className="font-mono text-xs text-muted-foreground">
+                           v{version}
                         </span>
-                     ) : (
-                        installed && (
-                           <Button
-                              className="h-7 opacity-0 group-hover/agent:opacity-100 focus:opacity-100"
-                              onClick={() => void setDefaultAgent(id).catch(showProblem)}
-                           >
-                              {say({ vi: 'Đặt mặc định', en: 'Make default' })}
-                           </Button>
-                        )
                      )}
+                     <div className="text-[12.5px] text-muted-foreground">
+                        {installed ? (
+                           parts.join(' · ')
+                        ) : (
+                           <>
+                              {say(TEXT.agents.notInstalled)} ·{' '}
+                              <button
+                                 type="button"
+                                 className="underline"
+                                 onClick={() => void api.app.openLink(install.url)}
+                              >
+                                 {say(TEXT.agents.howToInstall)}
+                              </button>
+                              {install.command && (
+                                 <>
+                                    {' · '}
+                                    <code className="font-mono">{install.command}</code>
+                                 </>
+                              )}
+                           </>
+                        )}
+                     </div>
                   </div>
-               );
-            })}
-            <h3 className="mt-3 mb-0 text-2xs font-semibold tracking-[0.05em] text-muted-foreground uppercase">
-               {say({ vi: 'Giao diện', en: 'Appearance' })}
-            </h3>
-            <AppearanceSettings />
-            <h3 className="mt-3 mb-0 text-2xs font-semibold tracking-[0.05em] text-muted-foreground uppercase">
-               Usage
-            </h3>
-            <UsageSettings />
-            <h3 className="mt-3 mb-0 text-2xs font-semibold tracking-[0.05em] text-muted-foreground uppercase">
-               Orchestration
-            </h3>
-            <OrchestrationSettings />
-            <h3 className="mt-3 mb-0 text-2xs font-semibold tracking-[0.05em] text-muted-foreground uppercase">
-               {say({ vi: 'Thông báo', en: 'Notifications' })}
-            </h3>
-            <NoticeSettingsRows />
-         </div>
-      </div>
+                  {defaultAgent === id ? (
+                     <span className="rounded-md bg-foreground/9 px-2 py-0.5 text-xs">
+                        Default
+                     </span>
+                  ) : (
+                     installed && (
+                        <Button
+                           className="h-7 opacity-0 group-hover/agent:opacity-100 focus:opacity-100"
+                           onClick={() => void setDefaultAgent(id).catch(showProblem)}
+                        >
+                           {say(TEXT.agents.makeDefault)}
+                        </Button>
+                     )
+                  )}
+               </div>
+            );
+         })}
+      </>
    );
 }
 
@@ -185,24 +493,21 @@ function AppearanceSettings() {
    };
    // Buttons wrap under the name in a narrow window instead of squeezing it. VI: Nút xuống dòng dưới tên khi cửa sổ hẹp thay vì ép tên.
    const row = 'flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[10px] border border-border px-3.5 py-2.5';
-   const inUse = <span className="rounded-md bg-foreground/9 px-2 py-0.5 text-xs">{say({ vi: 'Đang dùng', en: 'In use' })}</span>;
+   const inUse = <span className="rounded-md bg-foreground/9 px-2 py-0.5 text-xs">{say(TEXT.appearance.inUse)}</span>;
    return (
       <>
          <div className={row} data-theme-default>
             <div className="min-w-[180px] flex-1">
-               <b>{say({ vi: 'Mặc định — theo Flowie', en: 'Default — follow Flowie' })}</b>
+               <b>{say(TEXT.appearance.defaultFollowFlowie)}</b>
                <div className="text-[12.5px] text-muted-foreground">
                   {withCode(
-                     say({
-                        vi: 'Sáng hay tối theo trang Flowie. Agent đổi được theme bằng `flowie theme`.',
-                        en: 'Light or dark as the Flowie page is. Agents can change the theme with `flowie theme`.',
-                     })
+                     say(TEXT.appearance.lightOrDarkAs)
                   )}
                </div>
             </div>
             {active ? (
                <Button className="h-7" onClick={() => act(api.themes.reset())}>
-                  {say({ vi: 'Về mặc định', en: 'Use default' })}
+                  {say(TEXT.appearance.useDefault)}
                </Button>
             ) : (
                inUse
@@ -234,8 +539,8 @@ function AppearanceSettings() {
                      {entry.problems ? (
                         <span className="text-destructive">{entry.problems.join(' ')}</span>
                      ) : (
-                        `${entry.base === 'dark' ? say({ vi: 'Tối', en: 'Dark' }) : say({ vi: 'Sáng', en: 'Light' })} · ${
-                           entry.source === 'built-in' ? say({ vi: 'Dựng sẵn', en: 'Built-in' }) : say({ vi: 'Tự tạo', en: 'Custom' })
+                        `${entry.base === 'dark' ? say(TEXT.appearance.dark) : say(TEXT.appearance.light)} · ${
+                           entry.source === 'built-in' ? say(TEXT.appearance.builtIn) : say(TEXT.appearance.custom)
                         }`
                      )}
                   </div>
@@ -248,26 +553,26 @@ function AppearanceSettings() {
                         void navigator.clipboard.writeText(JSON.stringify(exported, null, 3)).catch(showProblem);
                      }}
                   >
-                     {say({ vi: 'Sao chép JSON', en: 'Copy JSON' })}
+                     {say(TEXT.appearance.copyJson)}
                   </Button>
                )}
                {entry.source === 'custom' && (
                   <Button className="h-7" onClick={() => act(api.themes.remove(entry.id))}>
-                     {say({ vi: 'Xoá', en: 'Delete' })}
+                     {say(TEXT.appearance.delete)}
                   </Button>
                )}
                {entry.id === active
                   ? inUse
                   : entry.theme && (
                        <Button primary className="h-7" onClick={() => act(api.themes.apply(entry.id))}>
-                          {say({ vi: 'Áp dụng', en: 'Apply' })}
+                          {say(TEXT.appearance.apply)}
                        </Button>
                     )}
             </div>
          ))}
          <div className="flex items-center gap-2">
             <Button className="h-7" onClick={() => file.current?.click()}>
-               {say({ vi: 'Nhập theme (JSON)…', en: 'Import theme (JSON)…' })}
+               {say(TEXT.appearance.importThemeJson)}
             </Button>
             <input
                ref={file}
@@ -303,12 +608,9 @@ function UsageSettings() {
    return (
       <div className="flex items-center gap-3 rounded-[10px] border border-border px-3.5 py-3">
          <div className="min-w-0 flex-1">
-            <b>{say({ vi: 'Hiện usage trên thanh dưới', en: 'Show usage in the status bar' })}</b>
+            <b>{say(TEXT.usage.showUsageInThe)}</b>
             <div className="text-[12.5px] text-muted-foreground">
-               {say({
-                  vi: 'Claude, Codex và Antigravity · làm mới mỗi 15 phút · hiện “đã dùng” hoặc “còn lại”.',
-                  en: 'Claude, Codex and Antigravity · refreshed every 15 minutes · shows “used” or “left”.',
-               })}
+               {say(TEXT.usage.claudeCodexAndAntigravity)}
             </div>
          </div>
          {(['claude', 'codex', 'antigravity'] as const).map((agent) => (
@@ -331,7 +633,7 @@ function UsageSettings() {
             </button>
          ))}
          <select
-            aria-label={say({ vi: 'Cách hiện usage', en: 'How usage shows' })}
+            aria-label={say(TEXT.usage.howUsageShows)}
             value={usage.show}
             onChange={(event) =>
                void setUsageSettings({ show: event.target.value as 'used' | 'left' }).catch(
@@ -340,8 +642,8 @@ function UsageSettings() {
             }
             className="h-7 rounded-md border border-border bg-background px-1.5 text-xs"
          >
-            <option value="used">{say({ vi: 'Đã dùng', en: 'Used' })}</option>
-            <option value="left">{say({ vi: 'Còn lại', en: 'Left' })}</option>
+            <option value="used">{say(TEXT.usage.used)}</option>
+            <option value="left">{say(TEXT.usage.left)}</option>
          </select>
       </div>
    );
@@ -365,30 +667,18 @@ function OrchestrationSettings() {
    }[] = [
       {
          key: 'enabled',
-         title: { vi: 'Cho agent điều phối worker', en: 'Let agents coordinate workers' },
-         detail: {
-            vi: 'Agent dùng lệnh `flowie worktree create`, `flowie worker start` để tạo worktree con và giao việc cho agent khác.',
-            en: 'Agents use `flowie worktree create` and `flowie worker start` to make child worktrees and hand work to other agents.',
-         },
+         title: TEXT.orchestration.letAgentsCoordinateWorkers,
+         detail: TEXT.orchestration.agentsUseFlowieWorktree,
       },
       {
          key: 'autoClose',
-         title: { vi: 'Tự đóng worker đã xong', en: 'Close settled workers' },
-         detail: {
-            vi: 'Đóng chat của worker 2 phút sau khi xong, trừ khi chọn Keep open.',
-            en: 'Closes a worker’s chat 2 minutes after it is done, unless it was started with Keep open.',
-         },
+         title: TEXT.orchestration.closeSettledWorkers,
+         detail: TEXT.orchestration.closesAWorkerS,
       },
       {
          key: 'coordinatorApproves',
-         title: {
-            vi: 'Cho agent điều phối duyệt quyền của worker',
-            en: 'Let the coordinator answer its workers’ permission requests',
-         },
-         detail: {
-            vi: 'Bạn vẫn thấy Allow/Deny; ai trả lời trước thì tính. (Sắp có)',
-            en: 'You still see Allow/Deny; whoever answers first counts. (Coming soon)',
-         },
+         title: TEXT.orchestration.letTheCoordinatorAnswer,
+         detail: TEXT.orchestration.youStillSeeAllow,
       },
    ];
    return (
@@ -424,16 +714,13 @@ function OrchestrationSettings() {
          ))}
          <div className="flex items-center gap-3 rounded-[10px] border border-border px-3.5 py-3">
             <div className="min-w-0 flex-1">
-               <b>{say({ vi: 'Số tầng worker lồng nhau', en: 'Worker nesting depth' })}</b>
+               <b>{say(TEXT.orchestration.workerNestingDepth)}</b>
                <div className="text-[12.5px] text-muted-foreground">
-                  {say({
-                     vi: 'Worker có được giao tiếp việc cho worker khác không.',
-                     en: 'Whether workers may hand work to workers of their own.',
-                  })}
+                  {say(TEXT.orchestration.whetherWorkersMayHand)}
                </div>
             </div>
             <select
-               aria-label={say({ vi: 'Số tầng', en: 'Depth' })}
+               aria-label={say(TEXT.orchestration.depth)}
                value={current.depth}
                onChange={(event) => change({ depth: Number(event.target.value) })}
                className="h-7 rounded-md border border-border bg-background px-1.5 text-xs"
@@ -471,21 +758,18 @@ function NoticeSettingsRows() {
    const rows: { key: 'needs' | 'done' | 'failed'; title: { vi: string; en: string }; detail: { vi: string; en: string } }[] = [
       {
          key: 'needs',
-         title: { vi: 'Agent cần bạn', en: 'An agent needs you' },
-         detail: {
-            vi: 'Xin quyền, kế hoạch chờ duyệt, câu hỏi của agent hay của bot.',
-            en: 'Permission requests, plans to review, questions from agents or bots.',
-         },
+         title: TEXT.notifications.anAgentNeedsYou,
+         detail: TEXT.notifications.permissionRequestsPlansTo,
       },
       {
          key: 'done',
-         title: { vi: 'Agent đã xong', en: 'An agent finished' },
-         detail: { vi: 'Một lượt chat kết thúc.', en: 'A chat turn ended.' },
+         title: TEXT.notifications.anAgentFinished,
+         detail: TEXT.notifications.aChatTurnEnded,
       },
       {
          key: 'failed',
-         title: { vi: 'Lượt bị lỗi', en: 'A turn failed' },
-         detail: { vi: 'Một lượt chat dừng vì lỗi.', en: 'A chat turn stopped with an error.' },
+         title: TEXT.notifications.aTurnFailed,
+         detail: TEXT.notifications.aChatTurnStopped,
       },
    ];
    return (
@@ -518,17 +802,14 @@ function NoticeSettingsRows() {
          ))}
          <div className="flex items-center gap-3 rounded-[10px] border border-border px-3.5 py-3">
             <div className="min-w-0 flex-1">
-               <b>{say({ vi: 'Giờ yên lặng', en: 'Quiet hours' })}</b>
+               <b>{say(TEXT.notifications.quietHours)}</b>
                <div className="text-[12.5px] text-muted-foreground">
-                  {say({
-                     vi: 'Không hiện thông báo trong khoảng này. Để trống để luôn báo.',
-                     en: 'No notifications in this window. Leave empty to always notify.',
-                  })}
+                  {say(TEXT.notifications.noNotificationsInThis)}
                </div>
             </div>
             <input
                type="time"
-               aria-label={say({ vi: 'Từ', en: 'From' })}
+               aria-label={say(TEXT.notifications.from)}
                value={current.quietFrom}
                onChange={(event) => change({ quietFrom: event.target.value })}
                className="h-7 rounded-md border border-border bg-background px-1.5 text-xs"
@@ -536,17 +817,14 @@ function NoticeSettingsRows() {
             <span className="text-xs text-muted-foreground">–</span>
             <input
                type="time"
-               aria-label={say({ vi: 'Đến', en: 'To' })}
+               aria-label={say(TEXT.notifications.to)}
                value={current.quietTo}
                onChange={(event) => change({ quietTo: event.target.value })}
                className="h-7 rounded-md border border-border bg-background px-1.5 text-xs"
             />
          </div>
          <p className="m-0 text-[12.5px] text-muted-foreground">
-            {say({
-               vi: 'Thông báo chỉ hiện khi cửa sổ Flowie không ở phía trước, và vẫn có khi đã đóng app. Bấm vào thì mở đúng chat.',
-               en: 'Notifications show only while no Flowie window is in front, and even after the app is closed. Clicking one opens its chat.',
-            })}
+            {say(TEXT.notifications.notificationsShowOnlyWhile)}
          </p>
       </>
    );
