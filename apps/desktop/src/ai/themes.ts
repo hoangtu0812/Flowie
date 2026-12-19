@@ -108,11 +108,28 @@ export class ThemeStore {
       try {
          this.checkRoot();
          const text = readPlain(join(this.root, `${id}.json`), THEME_LIMITS.bytes, TOO_BIG).toString('utf8');
-         return checkTheme(JSON.parse(text), id);
+         return checkTheme(JSON.parse(text), id, true);
       } catch (cause) {
          if (missing(cause)) return { problems: ['There is no such theme.'] };
          if (cause instanceof Problem) return { problems: [cause.en] };
          return { problems: [`Not valid JSON: ${shown((cause as Error).message)}`] };
+      }
+   }
+
+   // Whether the themes folder holds a file for this id. Such a file always wins over a built-in of the same id: a
+   // built-in added in a later version (Winter, DTD-1795) must never hide, replace or take the selection of a theme
+   // someone already had, so that built-in is simply not offered while the file is there.
+   // VI: Thư mục theme có file cho id này không. File như vậy luôn thắng theme dựng sẵn trùng id: theme dựng sẵn thêm ở bản
+   // VI: sau (Winter, DTD-1795) không bao giờ được che, thay hay chiếm lựa chọn của theme người dùng đã có, nên theme dựng
+   // VI: sẵn đó đơn giản là không được đưa ra khi file còn đó.
+   private hasFile(id: string) {
+      if (!isThemeId(id)) return false;
+      try {
+         this.checkRoot();
+         lstatSync(join(this.root, `${id}.json`));
+         return true;
+      } catch {
+         return false;
       }
    }
 
@@ -195,7 +212,7 @@ export class ThemeStore {
 
    list(): ThemeEntry[] {
       const active = this.activeId();
-      const entries: ThemeEntry[] = PRESETS.map((theme) => ({
+      const entries: ThemeEntry[] = PRESETS.filter((theme) => !this.hasFile(theme.id)).map((theme) => ({
          id: theme.id,
          label: theme.label,
          base: theme.base,
@@ -229,7 +246,7 @@ export class ThemeStore {
 
    get(id: string): Theme {
       const preset = PRESETS.find((theme) => theme.id === id);
-      if (preset) return preset;
+      if (preset && !this.hasFile(id)) return preset;
       if (!isThemeId(id)) throw new Problem('Không có theme này.', `There is no theme "${shown(id)}".`);
       const { theme, problems } = this.readCustom(id);
       if (!theme) throw new Problem(`Theme "${id}" không dùng được: ${problems.join(' ')}`, `Theme "${id}" cannot be used: ${problems.join(' ')}`);
@@ -253,7 +270,9 @@ export class ThemeStore {
             throw new Problem(`Theme không phải JSON hợp lệ: ${message}`, `The theme is not valid JSON: ${message}`);
          }
       }
-      const { theme, problems } = checkTheme(value, id || undefined);
+      // Saving over the person's own file of a built-in id edits that file; a new file may not take a built-in id.
+      // VI: Lưu đè file của chính người dùng mang id dựng sẵn là sửa file đó; file mới không được lấy id dựng sẵn.
+      const { theme, problems } = checkTheme(value, id || undefined, !!id && this.hasFile(id));
       if (!theme) {
          const list = problems.map((problem) => `- ${problem}`).join('\n');
          throw new Problem(`Theme không hợp lệ:\n${list}`, `The theme is not valid:\n${list}`);
@@ -271,7 +290,7 @@ export class ThemeStore {
    // VI: Theme tự tạo bị xoá tay trong lúc active.json chờ file bận thì không được kích hoạt.
    private async applyNow(id: string): Promise<Theme> {
       const theme = this.get(id);
-      const custom = !PRESETS.some((preset) => preset.id === theme.id);
+      const custom = this.hasFile(theme.id);
       const still = () => {
          if (!custom) return;
          try {
@@ -312,7 +331,7 @@ export class ThemeStore {
    }
 
    private removeNow(id: string) {
-      if (PRESETS.some((theme) => theme.id === id)) throw new Problem('Không xoá được theme dựng sẵn.', 'A built-in theme cannot be removed.');
+      if (PRESETS.some((theme) => theme.id === id) && !this.hasFile(id)) throw new Problem('Không xoá được theme dựng sẵn.', 'A built-in theme cannot be removed.');
       if (!isThemeId(id)) throw new Problem('Không có theme này.', `There is no theme "${shown(id)}".`);
       const wasActive = this.activeId() === id;
       try {

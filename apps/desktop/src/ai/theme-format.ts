@@ -146,7 +146,11 @@ const inRange = (value: unknown, [least, most]: readonly [number, number]) =>
 // VI: Kiểm tra một theme như nó đến từ file, CLI hay Settings. Thứ không biết hay ngoài khoảng đều là lỗi, và theme có
 // VI: lỗi nào thì bị từ chối cả, để agent biết mọi sai sót một lần thay vì nhận theme trông khác điều nó viết mà không
 // VI: báo gì. `id` là tên theme được lưu, khi đã biết.
-export function checkTheme(value: unknown, id?: string): { theme?: Theme; problems: string[] } {
+// `ownFile` is true for a theme file already in the themes folder: a built-in added later may share its id, and the
+// person's file keeps it (themes.ts), so only "active" stays refused.
+// VI: `ownFile` là true cho file theme đã có trong thư mục theme: theme dựng sẵn thêm sau có thể trùng id, và file của
+// VI: người dùng giữ id đó (themes.ts), nên chỉ "active" vẫn bị từ chối.
+export function checkTheme(value: unknown, id?: string, ownFile = false): { theme?: Theme; problems: string[] } {
    const problems: string[] = [];
    if (!isObject(value)) return { problems: ['A theme is a JSON object.'] };
    for (const key of Object.keys(value)) {
@@ -157,7 +161,7 @@ export function checkTheme(value: unknown, id?: string): { theme?: Theme; proble
       problems.push('"id" must be 1-40 lowercase letters, digits or "-", starting with a letter or digit, and not a Windows device name such as "con" or "com1".');
    } else if (id !== undefined && value.id !== undefined && value.id !== id) {
       problems.push(`"id" in the file is "${shown(String(value.id))}" but the theme is being saved as "${id}".`);
-   } else if (name === 'active' || PRESETS.some((preset) => preset.id === name)) {
+   } else if (name === 'active' || (!ownFile && PRESETS.some((preset) => preset.id === name))) {
       problems.push(`"${name}" is a built-in name; choose another id.`);
    }
    const label = value.label === undefined ? name : value.label;

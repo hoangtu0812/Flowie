@@ -141,6 +141,47 @@ test('a custom theme named winter from before the built-in keeps working and sta
    assert.equal(listed.filter(({ active }) => active).length, 1);
 });
 
+// A person's file always wins over a built-in of the same id, for every built-in: the built-in is not offered while
+// the file is there, nothing on disk is rewritten, and exactly one row is in use.
+// VI: File của người dùng luôn thắng theme dựng sẵn trùng id, với mọi theme dựng sẵn: theme dựng sẵn không được đưa ra khi
+// VI: file còn đó, không gì trên đĩa bị ghi lại, và đúng một dòng đang dùng.
+test('a custom file with a built-in id wins over that built-in and keeps its selection', async () => {
+   const folder = join(root, 'shadow');
+   mkdirSync(folder);
+   const mine = { id: 'flowie-winter', label: 'My Winter', base: 'dark', colors: { background: '#101820' } };
+   const myNord = { id: 'nord', label: 'My Nord', base: 'light' };
+   writeFileSync(join(folder, 'flowie-winter.json'), JSON.stringify(mine));
+   writeFileSync(join(folder, 'nord.json'), JSON.stringify(myNord));
+   writeFileSync(join(folder, 'active.json'), JSON.stringify({ id: 'flowie-winter' }));
+   const before = readdirSync(folder).map((name) => [name, readFileSync(join(folder, name), 'utf8')]);
+   const store = new ThemeStore(folder, () => {});
+
+   assert.deepEqual(store.active(), mine);
+   const listed = store.list();
+   for (const [id, theme] of [['flowie-winter', mine], ['nord', myNord]]) {
+      const rows = listed.filter((entry) => entry.id === id);
+      assert.equal(rows.length, 1, `one ${id} row`);
+      assert.equal(rows[0].source, 'custom');
+      assert.equal(rows[0].problems, undefined);
+      assert.deepEqual(rows[0].theme, theme);
+   }
+   assert.deepEqual(listed.filter(({ active }) => active).map(({ id }) => id), ['flowie-winter']);
+   assert.deepEqual(readdirSync(folder).map((name) => [name, readFileSync(join(folder, name), 'utf8')]), before, 'nothing on disk changed');
+
+   // Applying either id applies the person's theme; their file can be edited under its own id.
+   // VI: Áp dụng id nào cũng áp dụng theme của người dùng; file của họ sửa được dưới chính id đó.
+   assert.deepEqual(await store.apply('nord'), myNord);
+   assert.deepEqual(store.active(), myNord);
+   await store.save('nord', { ...myNord, label: 'My Nord 2' });
+   assert.equal(store.active().label, 'My Nord 2');
+   // Removing the file brings the built-in back. VI: Xoá file thì theme dựng sẵn trở lại.
+   await store.remove('flowie-winter');
+   assert.equal(store.list().find(({ id }) => id === 'flowie-winter').source, 'built-in');
+   assert.equal(store.get('flowie-winter').label, 'Winter');
+   // A new file still cannot take a built-in id. VI: File mới vẫn không được lấy id dựng sẵn.
+   await assert.rejects(store.save('dracula', { label: 'Mine' }), /built-in/);
+});
+
 // The frost keeps WCAG AA for text and labels or is not used. VI: Kính mờ giữ WCAG AA cho chữ và nhãn, không thì không dùng.
 test('frost is allowed only when text and labels keep 4.5:1 on the glass and under the corner frost', async () => {
    const winter = PRESETS.find(({ id }) => id === 'flowie-winter').colors;
