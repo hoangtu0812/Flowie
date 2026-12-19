@@ -84,7 +84,18 @@ function Section({ title, children }: { title: string; children: React.ReactNode
    );
 }
 
-export function BotHome({ bot, onSettings, onChat }: { bot: BotView; onSettings: () => void; onChat: (chatId: string) => void }) {
+export function BotHome({
+   bot,
+   floating,
+   onSettings,
+   onChat,
+}: {
+   bot: BotView;
+   // Drawn over the chat, on a page too narrow for both. VI: Vẽ đè lên chat, khi trang quá hẹp cho cả hai.
+   floating?: boolean;
+   onSettings: () => void;
+   onChat: (chatId: string) => void;
+}) {
    const say = useSay();
    const listings = useApp((state) => state.listings);
    const [tab, setTab] = useState<TabId>('home');
@@ -132,7 +143,14 @@ export function BotHome({ bot, onSettings, onChat }: { bot: BotView; onSettings:
    const tabClass = (on: boolean) =>
       cn('flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px]', ring, on ? 'bg-foreground/9' : 'text-muted-foreground hover:bg-foreground/5');
    return (
-      <aside className="flex w-[360px] shrink-0 flex-col border-l border-border" data-bot-home>
+      <aside
+         className={cn(
+            'flex w-[360px] max-w-full shrink-0 flex-col border-l border-border',
+            floating && 'absolute top-9 right-0 bottom-0 z-30 bg-background shadow-floating'
+         )}
+         data-bot-home
+         data-floating={floating || undefined}
+      >
          <div
             className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-2"
             role="tablist"
@@ -537,6 +555,11 @@ function SuggestionRow({ suggestion, onChat }: { suggestion: BotView['suggestion
    const why = useId();
    const lit = 'color-mix(in srgb, var(--foreground) 5%, var(--background))';
    const dismiss = say({ vi: 'Bỏ qua', en: 'Dismiss' });
+   // A mouse press leaves focus where it is: moving it would hide the why line shown on keyboard focus, and in a
+   // short, scrolled column the rows would shift under the pointer between press and release, losing the click.
+   // VI: Nhấn chuột giữ nguyên focus: đổi focus sẽ ẩn dòng lý do đang hiện khi focus bàn phím, và trong cột thấp đã
+   // VI: cuộn, các dòng sẽ dịch dưới con trỏ giữa lúc nhấn và nhả, làm mất cú click.
+   const keepFocus = (event: React.MouseEvent) => event.preventDefault();
    return (
       <div className="group rounded-md text-[13px] focus-within:bg-foreground/5 hover:bg-foreground/5" data-suggestion={suggestion.title}>
          <div className="relative flex min-h-8 items-center gap-2 pr-2 pl-7.5">
@@ -551,6 +574,7 @@ function SuggestionRow({ suggestion, onChat }: { suggestion: BotView['suggestion
                <button
                   type="button"
                   aria-label={`Start: ${suggestion.title}`}
+                  onMouseDown={keepFocus}
                   aria-describedby={suggestion.why ? why : undefined}
                   className={cn('h-6 rounded-full border border-border bg-background px-2.5 text-xs font-medium shadow-xs hover:bg-foreground/5', ring)}
                   onClick={() =>
@@ -565,6 +589,7 @@ function SuggestionRow({ suggestion, onChat }: { suggestion: BotView['suggestion
                <button
                   type="button"
                   aria-label={`${dismiss}: ${suggestion.title}`}
+                  onMouseDown={keepFocus}
                   aria-describedby={suggestion.why ? why : undefined}
                   title={dismiss}
                   className={cn('inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-foreground/8 hover:text-foreground', ring)}

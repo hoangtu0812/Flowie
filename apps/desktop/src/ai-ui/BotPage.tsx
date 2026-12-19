@@ -5,7 +5,7 @@
 // VI: terminal và các file mở từ tab Files, chính cuộc chat, cột Home của bot bên phải (BotHome.tsx, ẩn hiện cùng
 // VI: cột phải, Ctrl+L) và Settings của bot.
 import { CalendarClock, FileText, Plus, SquareTerminal, Undo2, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { BotView, LookEvery } from '../ai/bot-types';
 import type { AgentId, ChatPermissionMode, Tab } from '../ai/types';
 import { BotHome } from './BotHome';
@@ -17,6 +17,10 @@ import { ChatPane } from './chat/ChatPane';
 import { activateTab, AGENT_NAMES, closeTab, showProblem, useApp, useSay } from './store';
 import { TerminalPane } from './TerminalPane';
 import { Button, cn, Dialog, IconButton, MenuItem, Popover, shortTimeAgo } from './ui';
+
+// The page width in pixels under which the bot's column floats: room for its 360 px and a 200 px chat.
+// VI: Độ rộng trang (px) dưới mức này thì cột của bot nổi: đủ cho 360 px của cột và chat rộng 200 px.
+const FLOAT_BELOW = 560;
 
 // The tab a chat pane needs, for a bot's chat. VI: Tab mà pane chat cần, cho chat của bot.
 const tabOf = (bot: BotView, chatId: string, label: string): Tab => ({
@@ -39,6 +43,17 @@ export function BotPage() {
    const loaded = useBots((state) => state.loaded);
    const [settings, setSettings] = useState(false);
    const homeOpen = useApp((state) => state.botHomeOpen);
+   // Below FLOAT_BELOW the page has no room for both, so the bot's column floats over the chat, under its tab strip,
+   // instead of squeezing it to a sliver; Ctrl+L still hides it.
+   // VI: Dưới FLOAT_BELOW trang không đủ chỗ cho cả hai, nên cột của bot nổi trên chat, dưới dải tab của chat, thay vì
+   // VI: ép chat còn một vệt; Ctrl+L vẫn ẩn được nó.
+   const [floating, setFloating] = useState(false);
+   const watch = useCallback((node: HTMLDivElement | null) => {
+      if (!node) return;
+      const observer = new ResizeObserver(([entry]) => setFloating(entry.contentRect.width < FLOAT_BELOW));
+      observer.observe(node);
+      return () => observer.disconnect();
+   }, []);
    // The bot's terminals, which Run on a command block opens, and the files its Files tab opens: tabs beside its
    // chats, in the bot's own group.
    // VI: Các terminal của bot, do nút Chạy trên khối lệnh mở, và các file do tab Files mở: tab cạnh các chat, trong
@@ -64,7 +79,7 @@ export function BotPage() {
       if (group) activateTab(terminalOf, group.id, '');
    };
    return (
-      <div className="flex min-w-0 flex-1" data-bot={bot.name}>
+      <div ref={watch} className="relative flex min-w-0 flex-1" data-bot={bot.name}>
          <div className="flex min-w-0 flex-1 flex-col">
             {/* Many chats, terminals and files scroll sideways instead of running under the bot's column.
                 VI: Nhiều chat, terminal và file thì cuộn ngang thay vì tràn xuống dưới cột của bot. */}
@@ -158,7 +173,7 @@ export function BotPage() {
                )}
             </div>
          </div>
-         {homeOpen && <BotHome key={bot.id} bot={bot} onSettings={() => setSettings(true)} onChat={pick} />}
+         {homeOpen && <BotHome key={bot.id} bot={bot} floating={floating} onSettings={() => setSettings(true)} onChat={pick} />}
          <BotSettings bot={bot} open={settings} onClose={() => setSettings(false)} />
       </div>
    );

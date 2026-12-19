@@ -6,7 +6,7 @@
 // VI: có đưa (item của bot mở file trong nhà bot).
 import { Check, Copy, Play } from 'lucide-react';
 import { createContext, memo, useContext, useState } from 'react';
-import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform, type Components, type ExtraProps } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { commandOf, fenceOf } from '../../ai/command-block';
 import { api } from '../api';
@@ -89,15 +89,26 @@ function CodeBlock({ node, children }: ExtraProps & { children?: React.ReactNode
    );
 }
 
+// A drive-letter path ("C:\bots\a.md", "C:/bots/a.md") or a file: URL would be dropped as an unknown scheme by
+// the default transform. It is kept, encoded, behind this fragment instead, so the anchor never carries a file: or
+// drive scheme and only OpenFile ever sees the path; every other link goes through the default transform.
+// VI: Đường dẫn có ổ đĩa ("C:\bots\a.md", "C:/bots/a.md") hay URL file: sẽ bị transform mặc định bỏ vì là scheme lạ.
+// VI: Thay vào đó nó được giữ, đã mã hoá, sau fragment này, để thẻ a không bao giờ mang scheme file: hay ổ đĩa và chỉ
+// VI: OpenFile thấy đường dẫn; mọi link khác qua transform mặc định.
+const FILE_HREF = '#flowie-file=';
+const urlOf = (url: string) =>
+   /^(file:|[a-z]:[\\/])/i.test(url) ? FILE_HREF + encodeURIComponent(url) : defaultUrlTransform(url);
+
 function Link({ href, children }: { href?: string; children?: React.ReactNode }) {
    const open = useContext(OpenFile);
+   const target = href?.startsWith(FILE_HREF) ? decodeURIComponent(href.slice(FILE_HREF.length)) : href;
    return (
       <a
          href={href}
          onClick={(event) => {
             event.preventDefault();
-            if (href && /^https?:\/\//i.test(href)) api.app.openLink(href);
-            else if (href) open?.(href);
+            if (target && /^https?:\/\//i.test(target)) api.app.openLink(target);
+            else if (target) open?.(target);
          }}
          className="text-unread underline-offset-2 hover:underline"
       >
@@ -141,7 +152,7 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
    return (
       <div className="min-w-0 break-words select-text">
          <Source.Provider value={text}>
-            <ReactMarkdown remarkPlugins={[remarkGfm]} components={components} skipHtml>
+            <ReactMarkdown remarkPlugins={[remarkGfm]} components={components} urlTransform={urlOf} skipHtml>
                {text}
             </ReactMarkdown>
          </Source.Provider>

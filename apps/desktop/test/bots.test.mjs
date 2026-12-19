@@ -310,11 +310,16 @@ test('each item in the Home column opens its detail, and a waiting item says wha
    const report = first.locator('[data-item-entry="bot"]', { hasText: 'Line 1 of the deploy report.' });
    await report.getByRole('button', { name: 'Show more' }).click();
    await report.getByRole('link', { name: 'the other bot' }).click();
-   await report.getByRole('link', { name: 'SOUL.md' }).click();
    const files = pane.locator('[data-bot="Nunu"] [data-tab-kind="file"]');
-   await files.getByText('SOUL.md').waitFor();
-   assert.equal(await files.count(), 1);
-   await files.getByRole('button', { name: 'Close file' }).click();
+   // A relative path, an absolute path and a file: URL to the same file each open it, once.
+   // VI: Đường dẫn tương đối, tuyệt đối và URL file: tới cùng file đều mở được nó, một lần.
+   for (const name of ['SOUL.md', 'by path', 'by URL']) {
+      await report.getByRole('link', { name, exact: true }).click();
+      await files.getByText('SOUL.md').waitFor();
+      assert.equal(await files.count(), 1, name);
+      await files.getByRole('button', { name: 'Close file' }).click();
+      await files.first().waitFor({ state: 'detached' });
+   }
    await first.locator('[data-item-back]').click();
    await first.waitFor({ state: 'detached' });
    // A finished item moves to Closed with a green check and still opens; Filter hides Closed (DTD-1776).
@@ -529,6 +534,41 @@ test("a half-written answer stays with its bot, not on another bot's item with t
    assert.equal(await homeColumn().locator('[data-needs-you="1"]').getByPlaceholder('Answer…').inputValue(), '');
    await pane.locator('[data-bot-row="Nunu"]').click();
    await pane.locator('[data-bot="Nunu"]').waitFor();
+});
+
+test('in a small window the New bot agent menu stays on screen and the bot column floats over the chat', async () => {
+   const size = (width, height) =>
+      app.evaluate(({ BaseWindow }, [w, h]) => BaseWindow.getAllWindows().forEach((window) => window.setContentSize(w, h)), [width, height]);
+   await size(760, 600);
+   try {
+      // Too narrow for both, the column floats under the chat's tabs and the chat keeps its width; Ctrl+L hides it.
+      // VI: Quá hẹp cho cả hai, cột nổi dưới dải tab của chat và chat giữ độ rộng; Ctrl+L ẩn nó.
+      await pane.locator('[data-bot-row="Nunu"]').click();
+      await pane.locator('[data-bot-home][data-floating]').waitFor();
+      assert.ok((await input().boundingBox()).width > 300);
+      await pane.keyboard.press('Control+l');
+      await homeColumn().waitFor({ state: 'detached' });
+      await pane.keyboard.press('Control+l');
+      await pane.locator('[data-bot-home][data-floating]').waitFor();
+      // The agent menu of New bot opens where it fits, so its effort and permission buttons can be clicked.
+      // VI: Menu agent của New bot mở ở chỗ vừa, nên nút effort và quyền bấm được.
+      await pane.locator('[data-bots] button[aria-label="New bot or group"]').click();
+      await pane.getByRole('button', { name: 'New bot', exact: true }).press('Enter');
+      await pane.getByRole('button', { name: 'Start from scratch' }).press('Enter');
+      const dialog = pane.locator('[data-new-bot]');
+      await dialog.locator('[data-agent-picker]').click();
+      await pane.locator('[data-model="claude:sonnet"]').getByText('Sonnet 5.5').click();
+      await pane.locator('[data-agent-menu]').getByRole('button', { name: 'Low', exact: true }).click();
+      await pane.locator('[data-agent-menu]').getByRole('button', { name: 'Full access' }).click();
+      // The scrolling box that holds the menu. VI: Hộp cuộn chứa menu.
+      const menu = await pane.locator('[data-agent-menu]').locator('xpath=..').boundingBox();
+      assert.ok(menu.x >= 0 && menu.y >= 0 && menu.x + menu.width <= 760 && menu.y + menu.height <= 600, JSON.stringify(menu));
+      await pane.keyboard.press('Escape');
+      await pane.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'detached' });
+   } finally {
+      await size(944, 640);
+   }
 });
 
 test('Tidy memory writes a checked MEMORY.md and a topic file, and Undo puts it back', async () => {

@@ -135,8 +135,9 @@ export interface OrchestrationHost {
    // The project attached to the bot a "bot::<folder>" worktree id stands for, when there is one.
    // VI: Dự án gắn với bot mà worktree id "bot::<thư mục>" đại diện, nếu có.
    projectOf?(worktreeId: string): string | undefined;
-   // Whether the bot a "bot::<folder>" worktree id stands for has item n. VI: Bot của worktree id "bot::<thư mục>" có item n không.
-   hasItem?(worktreeId: string, number: number): boolean;
+   // Whether the bot that owns a verified chat has item n, the claimed worktree agreeing when it names a bot.
+   // VI: Bot sở hữu chat đã xác thực có item n không, worktree tự khai phải khớp khi nó chỉ một bot.
+   hasItem?(chatId: string, worktreeId: string | undefined, number: number): boolean;
 }
 
 const text = (value: unknown, most = 20_000) =>
@@ -221,14 +222,16 @@ export class Orchestration {
       return caller.worktreeId ? this.host.projectOf?.(caller.worktreeId) : undefined;
    }
 
-   // `--item <n>`: the item of the calling bot this worker works on. Refused unless the caller is a bot's chat
-   // and that bot has item n, so a chip never points at another bot's item or at nothing.
-   // VI: `--item <n>`: item của bot đang gọi mà worker này làm. Bị từ chối trừ khi người gọi là chat của bot và
-   // VI: bot đó có item n, để chip không bao giờ trỏ tới item của bot khác hay tới item không có.
+   // `--item <n>`: the item of the calling bot this worker works on. Refused unless the caller is a verified chat
+   // of a bot that has item n; the bot is the chat's, not the worktree the caller names, so a chip never points at
+   // another bot's item or at nothing.
+   // VI: `--item <n>`: item của bot đang gọi mà worker này làm. Bị từ chối trừ khi người gọi là chat đã xác thực của
+   // VI: một bot có item n; bot là của chat, không phải worktree người gọi nêu, để chip không bao giờ trỏ tới item
+   // VI: của bot khác hay tới item không có.
    private itemOf(options: Record<string, unknown>, caller: Caller) {
       if (options.item === undefined) return undefined;
       const number = typeof options.item === 'string' || typeof options.item === 'number' ? Number(options.item) : NaN;
-      if (!Number.isInteger(number) || number < 1 || !caller.worktreeId || this.host.hasItem?.(caller.worktreeId, number) !== true) {
+      if (!Number.isInteger(number) || number < 1 || !caller.chatId || this.host.hasItem?.(caller.chatId, caller.worktreeId, number) !== true) {
          throw new Problem(
             '--item cần số của một item thuộc bot đang chạy lệnh (flowie bot item list).',
             '--item takes the number of an item of the bot running the command (see flowie bot item list).'

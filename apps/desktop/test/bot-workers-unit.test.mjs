@@ -228,7 +228,9 @@ test('worker start --item links the worker to an item of the calling bot and ref
    const host = {
       settings: () => ({ enabled: true, depth: 2, autoClose: true, coordinatorApproves: false }),
       ask: async () => ({ id: 'r1::/code/flowie/w', name: 'w', path: '/code/flowie/w' }),
-      hasItem: (worktreeId, number) => worktreeId === 'bot::alice' && number === 4,
+      // Item 4 is Alice's, and Alice's chat is c1; the claimed worktree must not name another bot.
+      // VI: Item 4 là của Alice, chat của Alice là c1; worktree tự khai không được chỉ bot khác.
+      hasItem: (chatId, worktreeId, number) => chatId === 'c1' && (!worktreeId || worktreeId === 'bot::alice') && number === 4,
       openChat() {},
       message: async () => {},
       notify: async () => {},
@@ -242,7 +244,16 @@ test('worker start --item links the worker to an item of the calling bot and ref
    const alice = { chatId: 'c1', worktreeId: 'bot::alice' };
    await run.run('worker.start', { task: 'review', item: '4' }, alice);
    await run.run('worker.start', { task: 'plain' }, alice);
-   for (const [item, caller] of [['5', alice], ['0', alice], ['four', alice], [true, alice], ['4', { chatId: 'c2', worktreeId: 'bot::bob' }], ['4', { chatId: 'c3' }]]) {
+   // Bob's chat claiming Alice's worktree, a terminal or the plain CLI with Alice's worktree: all refused.
+   // VI: Chat của Bob tự khai worktree của Alice, terminal hay CLI thường với worktree của Alice: đều bị từ chối.
+   const spoofed = [
+      ['4', { chatId: 'c2', worktreeId: 'bot::alice' }],
+      ['4', { chatId: 'c2', worktreeId: 'bot::bob' }],
+      ['4', { ptyId: 'p1', worktreeId: 'bot::alice' }],
+      ['4', { worktreeId: 'bot::alice' }],
+      ['4', { chatId: 'c1', worktreeId: 'bot::bob' }],
+   ];
+   for (const [item, caller] of [['5', alice], ['0', alice], ['four', alice], [true, alice], ...spoofed]) {
       await assert.rejects(run.run('worker.start', { task: 'x', item }, caller), /--item takes the number/, String(item));
    }
    assert.deepEqual(run.workers().map(({ task, item }) => [task, item]), [['review', 4], ['plain', undefined]]);

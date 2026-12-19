@@ -279,13 +279,15 @@ export class Bots {
       return this.store.bots.find(({ folder }) => folder === worktreeId.slice(BOT_PREFIX.length))?.project;
    }
 
-   // Whether the bot of a "bot::<folder>" worktree id has item n, for `flowie worker start --item <n>`.
-   // VI: Bot của worktree id "bot::<thư mục>" có item n không, cho `flowie worker start --item <n>`.
-   hasItem(worktreeId: string, number: number) {
-      const bot = worktreeId.startsWith(BOT_PREFIX)
-         ? this.store.bots.find(({ folder }) => folder === worktreeId.slice(BOT_PREFIX.length))
-         : undefined;
-      return !!bot && this.store.items.some((item) => item.botId === bot.id && item.number === number);
+   // Whether the bot that owns a verified chat has item n, for `flowie worker start --item <n>`. The bot comes from
+   // the chat, never from the worktree the caller claims; a claimed bot worktree of another bot is refused too.
+   // VI: Bot sở hữu chat đã xác thực có item n không, cho `flowie worker start --item <n>`. Bot lấy từ chat, không bao
+   // VI: giờ từ worktree người gọi tự khai; worktree bot tự khai thuộc bot khác cũng bị từ chối.
+   hasItem(chatId: string, worktreeId: string | undefined, number: number) {
+      const found = this.chatOf(chatId);
+      if (!found) return false;
+      if (worktreeId?.startsWith(BOT_PREFIX) && worktreeId !== BOT_PREFIX + found.bot.folder) return false;
+      return this.store.items.some((item) => item.botId === found.bot.id && item.number === number);
    }
 
    // Whether anything is scheduled, so the daemon stays. VI: Có gì đang hẹn giờ không, để daemon ở lại.
@@ -1227,6 +1229,11 @@ export class Bots {
    run(command: string, options: Record<string, unknown>, callerChatId?: string) {
       const found = this.chatOf(callerChatId);
       const named = options.bot ? this.bot(String(options.bot)) : undefined;
+      // A bot's chat works on its own bot only; --bot names a bot for the plain CLI, never another bot from a chat.
+      // VI: Chat của bot chỉ làm việc trên chính bot đó; --bot chỉ chọn bot cho CLI thường, không bao giờ chọn bot khác từ một chat.
+      if (named && found && named.id !== found.bot.id) {
+         throw new Problem('Chat của bot chỉ làm việc trên chính bot đó.', "A bot's chat works on its own bot only; --bot cannot name another bot.");
+      }
       const bot = named ?? found?.bot;
       const need = () => {
          if (!bot) throw new Problem('Lệnh này chạy trong chat của một bot.', 'Run this in a bot\'s chat, or give --bot <name>.');
@@ -1305,6 +1312,9 @@ export class Bots {
                item.ask = undefined;
                item.options = undefined;
             }
+            // Every status set here is open, so an item reopened after it was closed loses its closing time.
+            // VI: Mọi trạng thái đặt ở đây đều là mở, nên item mở lại sau khi đã đóng bỏ thời điểm đóng.
+            if (status || options.ask) item.closedAt = undefined;
             item.updatedAt = Date.now();
             this.save();
             return item;

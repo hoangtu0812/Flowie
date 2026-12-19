@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline';
 
 const argv = process.argv.slice(2);
@@ -334,8 +335,15 @@ async function turn(prompt) {
    } else if (/^report on the deploy/.test(prompt)) {
       // A long comment on item #1 with a link to a file of the bot's home and one out of it (DTD-1793).
       // VI: Ghi chú dài trên item #1 có link tới file trong nhà bot và một link ra ngoài (DTD-1793).
+      // The same file by an absolute path and by a file: URL, as the bot's home is written on this computer.
+      // VI: Cùng file đó qua đường dẫn tuyệt đối và URL file:, theo cách nhà của bot được viết trên máy này.
+      const { home } = JSON.parse(flowie('bot', 'list', '--json')).find(({ name }) => name === 'Nunu');
+      const soul = join(home, 'SOUL.md');
       const long = Array.from({ length: 8 }, (_, line) => `Line ${line + 1} of the deploy report.`).join('\n\n');
-      flowie('bot', 'item', 'comment', '1', '--text', `${long}\n\nSee [SOUL.md](SOUL.md) and [the other bot](../other/SOUL.md).`);
+      flowie(
+         'bot', 'item', 'comment', '1', '--text',
+         `${long}\n\nSee [SOUL.md](SOUL.md) and [the other bot](../other/SOUL.md), [by path](<${soul.replaceAll('\\', '/')}>) and [by URL](${pathToFileURL(soul).href}).`
+      );
       await say('Reported.');
    } else if (/^finish the build/.test(prompt)) {
       // Closes item #2, for the Home column's Closed group (DTD-1776). VI: Đóng việc #2, cho nhóm Đã đóng ở cột Home (DTD-1776).

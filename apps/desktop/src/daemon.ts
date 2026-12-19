@@ -470,7 +470,7 @@ export function runDaemon(home: string) {
       emit: event,
       settings: orchestrationSettings,
       projectOf: (worktreeId) => bots.projectOf(worktreeId),
-      hasItem: (worktreeId, number) => bots.hasItem(worktreeId, number),
+      hasItem: (chatId, worktreeId, number) => bots.hasItem(chatId, worktreeId, number),
       liveIn: (worktreeId) => ({
          chats: chats.openIds().filter((chatId) => chats.stateOf(chatId)?.worktreeId === worktreeId),
          ptys: ptys.running(worktreeId).map(({ id }) => id),
