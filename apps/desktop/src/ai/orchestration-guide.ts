@@ -74,8 +74,11 @@ background (tests, builds) is waited for: when it ends, Flowie wakes you to carr
     flowie worktree create --name <name> [--parent current|--no-parent] [--agent <agent> --prompt "<brief>"]
     flowie worktree show <id>
     flowie worktree rm <id>
+    flowie worktree prune --merged [--dry-run]
 
-\`worktree rm\` refuses a worktree holding a worker, chat or terminal that is not yours.
+\`worktree rm\` refuses a worktree holding a worker, chat or terminal that is not yours. \`worktree prune --merged\`
+removes worktrees whose HEAD is already in origin/<default branch> with nothing uncommitted, untracked or
+unpushed, skipping the primary worktree, your own and any a worker still runs in; \`--dry-run\` only lists them.
 `;
 
 // The first message a worker gets. VI: Tin nhắn đầu tiên một worker nhận.

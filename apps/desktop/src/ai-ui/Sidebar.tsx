@@ -13,6 +13,7 @@ import {
    Smartphone,
    Crosshair,
    Ellipsis,
+   Eraser,
    FolderGit2,
    FolderOpen,
    FolderPlus,
@@ -452,6 +453,7 @@ function Project({
    const listing = useApp((state) => state.listing);
    const folded = listing.folded.includes(repo.id);
    const label = (one: Worktree) => (one.displayName || one.name).toLowerCase();
+   const mergedCount = useApp((state) => listed.filter(({ id }) => state.merged.includes(id)).length);
    // The main worktree first, then the order the person chose. VI: Worktree chính trước, rồi theo thứ tự người dùng chọn.
    const roots = worktrees
       .filter((one) => !parentOf(one) || !worktrees.some(({ id }) => id === parentOf(one)))
@@ -496,6 +498,17 @@ function Project({
                   <Ellipsis />
                </IconButton>
                <Popover open={menu} onClose={() => setMenu(false)} className="top-7 right-0 w-56">
+                  <MenuItem
+                     disabled={!mergedCount}
+                     hint={mergedCount || undefined}
+                     onClick={() => {
+                        setMenu(false);
+                        useApp.setState({ cleaning: repo.id });
+                     }}
+                  >
+                     <Eraser />
+                     {say({ vi: 'Dọn các worktree đã merge', en: 'Clean up merged worktrees' })}
+                  </MenuItem>
                   <MenuItem
                      onClick={() => {
                         setMenu(false);
@@ -554,6 +567,7 @@ function Card({ worktree, kids }: { worktree: Worktree; kids: Worktree[] }) {
    const [open, setOpen] = useState(true);
    const [menu, setMenu] = useState(false);
    const [choosing, setChoosing] = useState(false);
+   const merged = useApp((state) => state.merged.includes(worktree.id));
    // Orca's inline agent rows: one per agent tab, with the state it last reported.
    // VI: Dòng agent trong thẻ như Orca: mỗi tab agent một dòng, kèm trạng thái gần nhất nó báo.
    const rows = (tabs ?? [])
@@ -596,6 +610,18 @@ function Card({ worktree, kids }: { worktree: Worktree; kids: Worktree[] }) {
                {worktree.isMainWorktree && (
                   <span className="shrink-0 rounded-[5px] bg-foreground/9 px-1.5 text-3xs text-muted-foreground">
                      primary
+                  </span>
+               )}
+               {merged && (
+                  <span
+                     data-card-merged
+                     title={say({
+                        vi: 'Đã merge vào nhánh chính, không còn gì chưa lưu: có thể dọn',
+                        en: 'Merged into the default branch with nothing unsaved: safe to clean up',
+                     })}
+                     className="shrink-0 rounded-[5px] border border-border px-1.5 text-3xs text-muted-foreground"
+                  >
+                     merged
                   </span>
                )}
                {pull?.pr && pull.pr.state !== 'closed' && (

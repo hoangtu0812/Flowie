@@ -153,6 +153,7 @@ async function answerDaemon(method: string, args: unknown[]) {
    });
    const changed = () => pane?.webContents.send('app:worktrees-changed');
    if (method === 'worktree.list') return (await all()).map(place);
+   if (method === 'worktree.merged') return (await listed.merged()).map(place);
    if (method === 'worktree.show') {
       const found = (await all()).find(({ id }) => id === args[0]);
       if (!found) throw new Problem('Không có worktree này.', 'There is no such worktree.');
@@ -194,6 +195,11 @@ async function answerDaemon(method: string, args: unknown[]) {
       // VI: Chỉ worktree được liệt kê đúng id này, id mà điều phối đã kiểm tra, trước khi dừng bất cứ gì.
       if (!(await all()).some((one) => one.id === id)) {
          throw new Problem('Không có worktree này.', 'There is no such worktree.');
+      }
+      // A prune of merged worktrees checks git again before anything stops.
+      // VI: Lần dọn worktree đã merge kiểm tra git lại trước khi dừng bất cứ gì.
+      if (args[2] === true && !(await listed.isMerged(id))) {
+         throw new Problem('Worktree này không còn ở trạng thái đã merge.', 'This worktree is no longer merged and clean.');
       }
       // The ticket of the `flowie worktree rm` that asked, checked again by the daemon before it stops anything.
       // VI: Vé của lệnh `flowie worktree rm` đã yêu cầu, được daemon kiểm tra lại trước khi dừng bất cứ gì.

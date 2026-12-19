@@ -114,6 +114,34 @@ export function answerPane(
       await ptys.killWorktree(text(id));
       return workspaces.remove(text(id), force === true);
    });
+   // Merged worktrees no worker runs in, for the sidebar's mark and "Clean up merged worktrees".
+   // VI: Worktree đã merge mà không worker nào chạy, cho dấu ở sidebar và "Dọn các worktree đã merge".
+   handle('worktrees:merged', async () => {
+      const merged = (await workspaces.merged()).map(({ id }) => id);
+      const busy = new Set(await ptys.busy(merged));
+      return merged.filter((id) => !busy.has(id));
+   });
+   // Removes the merged worktrees the person confirmed, each checked again right before it stops; one that
+   // fails or is no longer merged does not stop the others and is answered with its reason.
+   // VI: Xoá các worktree đã merge người dùng xác nhận, mỗi cái kiểm tra lại ngay trước khi dừng; cái bị lỗi hoặc
+   // VI: không còn đã merge không chặn các cái khác và được trả về kèm lý do.
+   handle('worktrees:prune-merged', async (ids) => {
+      const failed: { id: string; error: Failure }[] = [];
+      for (const id of Array.isArray(ids) ? ids.map((one) => text(one)) : []) {
+         const { error } = await attempt(async () => {
+            if ((await ptys.busy([id])).length || !(await workspaces.isMerged(id))) {
+               throw new Problem(
+                  'Worktree này không còn đã merge và sạch, hoặc vừa có worker chạy.',
+                  'This worktree is no longer merged and clean, or a worker started in it.'
+               );
+            }
+            await ptys.killWorktree(id);
+            await workspaces.remove(id, false);
+         });
+         if (error) failed.push({ id, error });
+      }
+      return { failed };
+   });
    handle('worktrees:set-parent', (id, parentId) =>
       workspaces.setParent(text(id), text(parentId) || null)
    );

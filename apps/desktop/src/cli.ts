@@ -20,7 +20,7 @@ const USAGE = `flowie — Flowie orchestration
   flowie send --to <worker-id|coordinator> [--type question|status|handoff] "<message>"
   flowie check [--wait]
   flowie inbox
-  flowie worktree list | show [<id>] | rm <id>
+  flowie worktree list | show [<id>] | rm <id> | prune --merged [--dry-run]
   flowie worktree create --name <name> [--parent current|<id>] [--no-parent] [--agent <agent> --prompt "<brief>"]
   flowie skills get orchestration | theme
   flowie pair devices | revoke <device-id>
@@ -54,7 +54,7 @@ export function parse(argv: string[]) {
             ? value
             : [...(Array.isArray(before) ? before : [before]), value];
    };
-   const flags = new Set(['keep-open', 'no-parent', 'wait', 'json', 'all', 'help', 'once', 'apply']);
+   const flags = new Set(['keep-open', 'no-parent', 'wait', 'json', 'all', 'help', 'once', 'apply', 'merged', 'dry-run']);
    for (let at = 0; at < argv.length; at += 1) {
       const word = argv[at];
       if (!word.startsWith('--')) {

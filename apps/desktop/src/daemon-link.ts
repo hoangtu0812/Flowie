@@ -301,6 +301,8 @@ export function terminalsOf(daemon: Daemon) {
       adopt: (ptyId: string, chatId: string) =>
          daemon.call<{ agent: AgentId; worktreeId: string }>('pty.adopt', ptyId, chatId),
       killWorktree: (worktreeId: string) => daemon.call('pty.killWorktree', worktreeId),
+      // The given worktrees a worker still runs in (daemon.ts `busyIn`). VI: Các worktree đã cho mà worker còn chạy trong đó.
+      busy: (worktreeIds: string[]) => daemon.call<string[]>('worktree.busy', worktreeIds),
       running: (worktreeId?: string) => daemon.running(worktreeId),
    };
 }

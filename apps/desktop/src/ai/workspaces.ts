@@ -14,14 +14,17 @@ import {
    deleteBranchIfMerged,
    git,
    githubOwner,
+   hasChanges,
    isValidBranchName,
    listWorktrees,
+   mergedInto,
    Problem,
-   removeWorktree,
    repoRoot,
+   unregisterWorktree,
    unsavedWork,
    userName,
 } from './git';
+import { removeFolder } from './remove-folder';
 import { branchFor, sanitizeBranchName, sanitizeWorktreeName, suggestName } from './naming';
 import type { Store } from './store';
 import type {
@@ -32,6 +35,10 @@ import type {
    Worktree,
    WorktreeMeta,
 } from './types';
+
+// How often the merged check fetches the default branch of a project again.
+// VI: Bao lâu thì kiểm tra đã merge mới fetch lại nhánh mặc định của một dự án.
+const FETCH_EVERY = 5 * 60_000;
 
 const BADGES = ['#3b82f6', '#f59e0b', '#10b981', '#ec4899', '#8b5cf6', '#06b6d4', '#ef4444'];
 
@@ -78,6 +85,8 @@ export function originRepo(
 }
 
 export class Workspaces {
+   private readonly fetchedAt = new Map<string, number>();
+
    constructor(private readonly store: Store) {}
 
    repos() {
@@ -378,8 +387,60 @@ export class Workspaces {
       };
    }
 
-   // The main checkout never goes. Unmerged branches are kept and said so.
-   // VI: Bản checkout chính không bao giờ bị xoá. Nhánh chưa merge được giữ lại và báo ra.
+   // The ref a project's worktrees are merged into: origin/<default branch>, fetched again (that branch
+   // only, no tags) at most every FETCH_EVERY. Offline, the last fetched ref is used. A project without an
+   // origin default branch has none, and none of its worktrees is called merged.
+   // VI: Ref mà worktree của dự án được merge vào: origin/<nhánh mặc định>, fetch lại (chỉ nhánh đó, không tag) tối
+   // VI: đa mỗi FETCH_EVERY. Khi offline thì dùng ref đã fetch lần trước. Dự án không có nhánh mặc định trên origin
+   // VI: thì không có, và không worktree nào của nó được tính là đã merge.
+   private async mergeBase(repo: Repo) {
+      if (repo.kind !== 'git') return undefined;
+      const base = await defaultBaseRef(repo.path);
+      const branch = /^origin\/(.+)$/.exec(base)?.[1];
+      if (!branch) return undefined;
+      if (Date.now() - (this.fetchedAt.get(repo.id) ?? 0) > FETCH_EVERY) {
+         this.fetchedAt.set(repo.id, Date.now());
+         await git(repo.path, 'fetch', '--quiet', '--no-tags', 'origin', branch).catch(() => {});
+      }
+      return base;
+   }
+
+   // Whether git alone lets this worktree go as merged: listed, not the main one, not found-only, not
+   // locked, and `mergedInto` its project's default branch. Whether a worker still runs in it is the
+   // daemon's to say.
+   // VI: Riêng về git, worktree này có được xoá như đã merge không: được liệt kê, không phải worktree chính, không
+   // VI: chỉ là tìm thấy, không bị khoá, và `mergedInto` nhánh mặc định của dự án. Còn worker nào chạy trong đó
+   // VI: không thì do daemon trả lời.
+   private async mergedOne(repo: Repo, worktree: Worktree) {
+      if (worktree.isMainWorktree || worktree.discovered || worktree.locked || worktree.prunable) return false;
+      const base = await this.mergeBase(repo);
+      return !!base && mergedInto(worktree.path, base);
+   }
+
+   async merged(): Promise<Worktree[]> {
+      const listings = await this.list();
+      const found = await Promise.all(
+         listings.map(async ({ repo, worktrees }) => {
+            const merged = await Promise.all(worktrees.map((one) => this.mergedOne(repo, one)));
+            return worktrees.filter((_, at) => merged[at]);
+         })
+      );
+      return found.flat();
+   }
+
+   async isMerged(id: string) {
+      const listing = (await this.list()).find(({ worktrees }) => worktrees.some((one) => one.id === id));
+      const worktree = listing?.worktrees.find((one) => one.id === id);
+      return !!listing && !!worktree && this.mergedOne(listing.repo, worktree);
+   }
+
+   // The main checkout never goes. Without `force`, changed or untracked files or a lock refuse, as
+   // `git worktree remove` would. The folder is deleted first and git forgets the worktree only once it is
+   // gone, so a failure leaves a worktree git still lists, never a folder git no longer knows. Unmerged
+   // branches are kept and said so.
+   // VI: Bản checkout chính không bao giờ bị xoá. Không có `force` thì file đã đổi, chưa theo dõi hay khoá sẽ từ chối,
+   // VI: như `git worktree remove`. Thư mục bị xoá trước và git chỉ quên worktree khi thư mục đã mất, nên lỗi để lại
+   // VI: worktree git vẫn liệt kê, không bao giờ là thư mục git không còn biết. Nhánh chưa merge được giữ lại và báo ra.
    async remove(id: string, force: boolean) {
       const { repo, path, found } = await this.find(id);
       if (found?.isMainWorktree) {
@@ -388,7 +449,16 @@ export class Workspaces {
             'The main worktree cannot be removed.'
          );
       }
-      if (found) await removeWorktree(repo.path, path, force);
+      if (found && !force && (found.locked || (!found.prunable && (await hasChanges(path))))) {
+         throw new Problem(
+            'Worktree đang bị khoá hoặc có file chưa commit hay chưa theo dõi (untracked); không xoá.',
+            'The worktree is locked or has uncommitted or untracked files; it was not deleted.'
+         );
+      }
+      if (found) {
+         await removeFolder(path);
+         await unregisterWorktree(repo.path, path);
+      }
       const branchKept = found?.branch
          ? !(await deleteBranchIfMerged(repo.path, found.branch))
          : false;

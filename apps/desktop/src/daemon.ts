@@ -413,6 +413,18 @@ export function runDaemon(home: string) {
    const themes = new ThemeStore(themesRoot(), () => event('ai:theme:changed'));
    themes.watch();
 
+   // A worker actually runs in a worktree while a chat there is in a turn or a terminal there is alive; an
+   // idle chat, or a worker still marked running whose chat has gone, does not count. Such a worktree is not
+   // offered or pruned as merged.
+   // VI: Worker thật sự chạy trong worktree khi có chat ở đó đang trong lượt hoặc terminal ở đó còn sống; chat đang
+   // VI: rảnh, hay worker vẫn ghi là running mà chat đã mất, thì không tính. Worktree như vậy không được đề xuất hay
+   // VI: dọn như đã merge.
+   const busyIn = (worktreeId: string) =>
+      ptys.running(worktreeId).length > 0 ||
+      chats.openIds().some((chatId) => {
+         const chat = chats.stateOf(chatId);
+         return chat?.worktreeId === worktreeId && chat.status !== 'idle' && chat.status !== 'failed';
+      });
    const orchestration = new Orchestration(join(home, 'orchestration.json'), {
       openChat,
       message: (chatId, text) => chats.message(chatId, text),
@@ -445,6 +457,7 @@ export function runDaemon(home: string) {
          chats: chats.openIds().filter((chatId) => chats.stateOf(chatId)?.worktreeId === worktreeId),
          ptys: ptys.running(worktreeId).map(({ id }) => id),
       }),
+      busyIn,
    });
 
    // The methods a client may call, and nothing else. VI: Các method client được gọi, ngoài ra không gì khác.
@@ -581,6 +594,7 @@ export function runDaemon(home: string) {
       'mobile.revoke': (deviceId) => mobile!.revoke(String(deviceId)),
       'orch.workers': () => orchestration.workers(),
       'orch.forgetWorktree': (worktreeId) => orchestration.forgetWorktree(worktreeId),
+      'worktree.busy': (ids) => (Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && busyIn(id)) : []),
       state,
       'quit': () => void quit(),
    };

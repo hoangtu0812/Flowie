@@ -164,7 +164,7 @@ export function stopTree(child: ChildProcess) {
 // load the wrong module and fail to find Get-Acl; without it, powershell.exe uses its own default.
 // VI: Bỏ PSModulePath: biến kế thừa từ PowerShell 7 (terminal pwsh, runner CI) khiến Windows PowerShell 5.1 nạp sai module
 // VI: và không tìm thấy Get-Acl; không có nó, powershell.exe dùng giá trị mặc định của chính nó.
-const withoutModulePath = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^psmodulepath$/i.test(key)));
+export const withoutModulePath = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^psmodulepath$/i.test(key)));
 const shellOptions = { windowsHide: true, timeout: 10_000, env: withoutModulePath };
 // `ps` alone gets the C locale and UTC, so its start times read the same in every daemon.
 // VI: Chỉ `ps` nhận locale C và UTC, để thời điểm khởi động nó in ra giống nhau ở mọi daemon.

@@ -57,6 +57,12 @@ type State = WorkspaceSession & {
    rightOpen: boolean;
    create: { open: boolean; repoId?: string; parentWorktreeId?: string };
    removing?: string;
+   // Worktrees merged into their project's default branch with nothing to lose and no worker running, and the
+   // project whose "Clean up merged worktrees" dialog is open.
+   // VI: Worktree đã merge vào nhánh mặc định của dự án, không có gì để mất và không worker nào chạy, và dự án đang mở
+   // VI: hộp thoại "Dọn các worktree đã merge".
+   merged: string[];
+   cleaning?: string;
    mobileOpen?: boolean;
    problem?: Failure;
    // The Flowie update in the status bar, and the Restart or Later question.
@@ -146,6 +152,7 @@ export const useApp = create<State>(() => ({
    ptyIdByTabId: {},
    loaded: false,
    listings: [],
+   merged: [],
    agents: [],
    agentStatus: {},
    usage: [],
@@ -192,10 +199,19 @@ export async function refresh() {
    }
 }
 
+// The merged check fetches and runs git in every worktree, so it runs on opening, every few minutes and
+// after a cleanup, not on every refresh.
+// VI: Kiểm tra đã merge có fetch và chạy git trong mọi worktree, nên chạy khi mở, vài phút một lần và sau khi dọn,
+// VI: không phải mỗi lần refresh.
+export const checkMerged = () =>
+   api.worktrees.merged().then((merged) => set({ merged }), () => {});
+
 export async function load() {
    const [session] = await Promise.all([api.session.get().catch(() => undefined), refresh()]);
    if (session) set({ ...session, ptyIdByTabId: session.ptyIdByTabId ?? {} });
    set({ loaded: true });
+   void checkMerged();
+   setInterval(() => void checkMerged(), 5 * 60_000);
    void api.agents.detect().then((agents) => set({ agents }), showProblem);
    void api.settings.get().then((settings) => set({ settings }), showProblem);
    // The first usage read can end before the reply to `usage:get` arrives (an expired sign-in ends at once,

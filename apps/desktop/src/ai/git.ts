@@ -177,8 +177,40 @@ export async function unsavedWork(path: string) {
    return { files, commits: Number.isFinite(commits) ? commits : 0 };
 }
 
-export async function removeWorktree(repoPath: string, path: string, force: boolean) {
-   await git(repoPath, 'worktree', 'remove', ...(force ? ['--force'] : []), '--', path);
+// Unregisters a worktree whose folder `removeFolder` has already deleted; git's own removal is not used to
+// delete files, as it fails on Windows paths longer than MAX_PATH after unregistering part of the worktree.
+// VI: Gỡ đăng ký worktree mà `removeFolder` đã xoá thư mục; không dùng lệnh xoá của git để xoá file, vì trên Windows
+// VI: lệnh đó hỏng với đường dẫn dài hơn MAX_PATH sau khi đã gỡ đăng ký một phần worktree.
+export async function unregisterWorktree(repoPath: string, path: string) {
+   await git(repoPath, 'worktree', 'remove', '--force', '--', path);
+}
+
+// What `git worktree remove` without --force would refuse: changed or untracked files, whatever
+// status.showUntrackedFiles says. An unreadable worktree counts as changed.
+// VI: Những gì `git worktree remove` không có --force sẽ từ chối: file đã đổi hoặc chưa theo dõi, bất kể
+// VI: status.showUntrackedFiles nói gì. Worktree không đọc được thì tính là có thay đổi.
+export const hasChanges = (path: string) =>
+   git(path, 'status', '--porcelain', '--untracked-files=normal').then(Boolean, () => true);
+
+// Whether a worktree holds nothing that `base` (origin/<default branch>) lacks: no changed or untracked
+// file, and HEAD is an ancestor of `base`, which also means no commit is left unpushed. A HEAD on the
+// first-parent line of `base` is a worktree that never had work of its own (created and not used yet,
+// or fast-forwarded), so it is not called merged. Any git failure answers false.
+// VI: Worktree có chứa gì mà `base` (origin/<nhánh mặc định>) chưa có không: không có file đã đổi hay chưa theo dõi,
+// VI: và HEAD là tổ tiên của `base`, nghĩa là cũng không còn commit chưa push. HEAD nằm trên dòng cha-thứ-nhất của
+// VI: `base` là worktree chưa từng có việc riêng (mới tạo chưa dùng, hoặc được fast-forward), nên không tính là đã
+// VI: merge. Mọi lỗi git trả về false.
+export async function mergedInto(path: string, base: string) {
+   try {
+      const head = await git(path, 'rev-parse', '--verify', 'HEAD');
+      if (!(await git(path, 'merge-base', '--is-ancestor', head, base).then(() => true, () => false))) {
+         return false;
+      }
+      const line = await git(path, 'rev-list', '--first-parent', base, '--not', `${head}^@`);
+      return !line.split(/\r?\n/).includes(head) && !(await hasChanges(path));
+   } catch {
+      return false;
+   }
 }
 
 // The branch is deleted only when it holds nothing that is not elsewhere; otherwise it is kept.
