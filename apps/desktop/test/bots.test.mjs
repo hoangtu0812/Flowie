@@ -213,6 +213,12 @@ test('a bot made from the sidebar greets its owner in its Home Chat, with its fo
    assert.match(await readFile(join(home, 'fake.log'), 'utf8'), /"--effort=low","--model=sonnet"/);
    await pane.locator('[data-bot-row="Nunu"]').getByText(/Hi! What should I start on\?/).waitFor();
    await homeColumn().getByText('Nothing needs you').waitFor();
+   // The column is open whatever the screen width, and Ctrl+L hides and shows it on the bot's page.
+   // VI: Cột mở ở mọi độ rộng màn hình, và Ctrl+L ẩn hiện nó trên trang bot.
+   await pane.keyboard.press('Control+l');
+   await homeColumn().waitFor({ state: 'detached' });
+   await pane.keyboard.press('Control+l');
+   await homeColumn().getByText('Nothing needs you').waitFor();
    // The greeting turn opens with Nunu's own mascot, shown as done now that the turn has ended (DTD-1733).
    // VI: Lượt chào mở đầu bằng đúng mascot của Nunu, hiện trạng thái xong vì lượt đã kết thúc (DTD-1733).
    const head = shownChat().locator('[data-turn-picture] [data-bot-picture]').first();

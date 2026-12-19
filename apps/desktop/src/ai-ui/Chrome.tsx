@@ -24,7 +24,7 @@ import { api } from './api';
 import { useBots } from './bot-store';
 import { needsYou, useInbox } from './inbox';
 import { Help } from './Sidebar';
-import { selectWorktree, useApp, useSay, worktreeById } from './store';
+import { selectWorktree, toggleRight, useApp, useSay, worktreeById } from './store';
 import { cn, IconButton } from './ui';
 
 const mac = navigator.userAgent.includes('Macintosh');
@@ -86,7 +86,7 @@ export function TitleBar() {
          {(showWork || view === 'bot') && (
             <IconButton
                label={say({ vi: 'Ẩn/hiện cột phải (Ctrl+L)', en: 'Toggle right sidebar (Ctrl+L)' })}
-               onClick={() => useApp.setState((state) => ({ rightOpen: !state.rightOpen }))}
+               onClick={toggleRight}
             >
                <PanelRight />
             </IconButton>

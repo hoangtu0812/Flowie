@@ -38,7 +38,7 @@ export function BotPage() {
    const bot = useBots((state) => state.bots.find(({ id }) => id === botId));
    const loaded = useBots((state) => state.loaded);
    const [settings, setSettings] = useState(false);
-   const rightOpen = useApp((state) => state.rightOpen);
+   const homeOpen = useApp((state) => state.botHomeOpen);
    // The bot's terminals, which Run on a command block opens, and the files its Files tab opens: tabs beside its
    // chats, in the bot's own group.
    // VI: Các terminal của bot, do nút Chạy trên khối lệnh mở, và các file do tab Files mở: tab cạnh các chat, trong
@@ -158,7 +158,7 @@ export function BotPage() {
                )}
             </div>
          </div>
-         {rightOpen && <BotHome key={bot.id} bot={bot} onSettings={() => setSettings(true)} onChat={pick} />}
+         {homeOpen && <BotHome key={bot.id} bot={bot} onSettings={() => setSettings(true)} onChat={pick} />}
          <BotSettings bot={bot} open={settings} onClose={() => setSettings(false)} />
       </div>
    );

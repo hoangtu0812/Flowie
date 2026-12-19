@@ -39,6 +39,7 @@ import {
    selectWorktree,
    showProblem,
    openActivity,
+   toggleRight,
    useApp,
    useSay,
    worktreeById,
@@ -71,7 +72,7 @@ export function App() {
          if (!mod) return;
          const key = event.key.toLowerCase();
          if (key === 'b') useApp.setState((state) => ({ sidebarOpen: !state.sidebarOpen }));
-         else if (key === 'l') useApp.setState((state) => ({ rightOpen: !state.rightOpen }));
+         else if (key === 'l') toggleRight();
          else if (key === 'n') useApp.setState({ create: { open: true } });
          else return;
          event.preventDefault();
