@@ -336,6 +336,9 @@ export function runDaemon(home: string) {
    // VI: Các worktree mà một lần xoá đã giữ chỗ (`worktree.reserve`): từ lúc kiểm tra tới khi thư mục mất, không gì được
    // VI: bắt đầu trong đó, để không chat hay terminal mới nào xuất hiện giữa lần kiểm tra cuối và lúc xoá.
    const removing = new Set<string>();
+   // Terminals still starting, by worktree: a worktree with one counts as busy, as it is about to have a terminal.
+   // VI: Terminal còn đang mở, theo worktree: worktree có terminal như vậy tính là đang bận, vì sắp có terminal.
+   const starting = new Map<string, number>();
    const notRemoving = (worktreeId: unknown) => {
       if (typeof worktreeId === 'string' && removing.has(worktreeId)) {
          throw new Problem('Worktree này đang được xoá.', 'This worktree is being deleted.');
@@ -433,6 +436,7 @@ export function runDaemon(home: string) {
    // VI: rảnh, hay worker vẫn ghi là running mà chat đã mất, thì không tính. Worktree như vậy không được đề xuất hay
    // VI: dọn như đã merge.
    const busyIn = (worktreeId: string) =>
+      (starting.get(worktreeId) ?? 0) > 0 ||
       ptys.running(worktreeId).length > 0 ||
       chats.openIds().some((chatId) => {
          const chat = chats.stateOf(chatId);
@@ -490,8 +494,12 @@ export function runDaemon(home: string) {
          if (String(options?.worktreeId).startsWith('bot::') && !botHome) {
             throw new Problem('Bot này không còn nữa.', 'This bot is gone.');
          }
-         const opened = await ptys.spawn(botHome ? { ...options, cwd: botHome } : options);
-         if (removing.has(String(options?.worktreeId))) {
+         const place = String(options?.worktreeId);
+         starting.set(place, (starting.get(place) ?? 0) + 1);
+         const opened = await ptys
+            .spawn(botHome ? { ...options, cwd: botHome } : options)
+            .finally(() => (starting.get(place) === 1 ? starting.delete(place) : starting.set(place, starting.get(place)! - 1)));
+         if (removing.has(place)) {
             await ptys.kill(opened.id);
             notRemoving(options?.worktreeId);
          }

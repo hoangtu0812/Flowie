@@ -249,6 +249,28 @@ export async function mergedHead(path: string, commit: string, branch: string) {
    }
 }
 
+// Whether every commit the worktree's HEAD reflog and its branch's reflog name is in `commit` on the real
+// history, so a commit made there and left behind (a detached commit, an amend, a reset) is not lost with the
+// worktree. A reflog naming a commit git no longer has, or more than 2000 of them, answers false.
+// VI: Mọi commit mà reflog HEAD của worktree và reflog của nhánh nêu có nằm trong `commit` trên lịch sử thật không, để
+// VI: commit làm ở đó rồi bỏ lại (commit detached, amend, reset) không mất cùng worktree. Reflog nêu commit git không còn,
+// VI: hoặc hơn 2000 commit, thì trả về false.
+export async function reflogInside(path: string, commit: string, branch: string) {
+   try {
+      const logs = await Promise.all(
+         ['HEAD', ...(branch ? [`refs/heads/${branch}`] : [])].map((ref) =>
+            strictGit(path, 'reflog', 'show', '--format=%H', ref, '--')
+         )
+      );
+      const named = [...new Set(logs.join('\n').split(/\r?\n/).filter((line) => /^[0-9a-f]{40,64}$/.test(line)))];
+      if (named.length > 2000) return false;
+      if (!named.length) return true;
+      return !(await strictGit(path, 'rev-list', '--max-count=1', ...named, '--not', commit));
+   } catch {
+      return false;
+   }
+}
+
 // Ignored folders that only hold what a build or install makes again.
 // VI: Thư mục bị ignore chỉ chứa thứ build hay install tạo lại được.
 const DISPOSABLE = new Set([
@@ -256,30 +278,39 @@ const DISPOSABLE = new Set([
    '.pytest_cache', '.mypy_cache', '.ruff_cache', 'test-evidence', 'test-results', 'playwright-report',
 ]);
 
-// The `.git` entries anywhere under `folder`, without following links or junctions (a Dirent of a link is
-// not a directory). VI: Các mục `.git` ở bất kỳ đâu trong `folder`, không đi theo liên kết hay junction (Dirent của liên
-// VI: kết không phải thư mục).
-async function nestedRepositories(folder: string) {
+// The repositories anywhere inside a worktree other than its own: a `.git` file or folder below the top, or a
+// bare repository (a folder holding HEAD, objects and refs). Links and junctions are not followed (a Dirent
+// of a link is not a directory); a folder that cannot be read throws.
+// VI: Các repository ở bất kỳ đâu trong worktree ngoài chính nó: file hay thư mục `.git` bên dưới cấp trên cùng, hoặc
+// VI: repository bare (thư mục chứa HEAD, objects và refs). Không đi theo liên kết hay junction (Dirent của liên kết không
+// VI: phải thư mục); thư mục không đọc được thì ném lỗi.
+async function nestedRepositories(worktree: string) {
    const found: string[] = [];
    const walk = async (at: string): Promise<void> => {
-      for (const entry of await readdir(toNamespacedPath(at), { withFileTypes: true })) {
-         if (entry.name === '.git') found.push(join(at, entry.name));
-         else if (entry.isDirectory()) await walk(join(at, entry.name));
+      const entries = await readdir(toNamespacedPath(at), { withFileTypes: true });
+      const names = new Map(entries.map((entry) => [entry.name, entry]));
+      const bare =
+         names.get('HEAD')?.isFile() && names.get('objects')?.isDirectory() && names.get('refs')?.isDirectory();
+      if (bare) found.push(at);
+      for (const entry of entries) {
+         if (entry.name === '.git' && at !== worktree) found.push(join(at, entry.name));
+         else if (entry.isDirectory() && entry.name !== '.git') await walk(join(at, entry.name));
       }
    };
-   await walk(folder);
+   await walk(worktree);
    return found;
 }
 
-// What in a worktree `git worktree remove` would delete although it is not in the merged history:
-// changed, untracked or ignored entries, except ignored folders named in DISPOSABLE with no repository
-// anywhere inside; index entries marked assume-unchanged or skip-worktree, whose edits status does not
-// show; and initialized submodules, which keep refs and stashes of their own. `--ignored=matching` lists an
-// ignored folder once without reading inside it. Any failure throws.
+// What in a worktree `git worktree remove` would delete although it is not in the merged history: changed,
+// untracked or ignored entries, except ignored folders named in DISPOSABLE; any repository nested anywhere
+// inside (`nestedRepositories`); index entries marked assume-unchanged or skip-worktree, whose edits status
+// does not show; and initialized submodules. `--ignored=matching` lists an ignored folder once without
+// reading inside it. Any failure throws.
 // VI: Những gì trong worktree mà `git worktree remove` sẽ xoá dù không nằm trong lịch sử đã merge: mục đã đổi, chưa theo
-// VI: dõi hoặc bị ignore, trừ thư mục bị ignore có tên trong DISPOSABLE và không có repository nào bên trong; mục index
-// VI: được đánh dấu assume-unchanged hoặc skip-worktree, thứ mà status không hiện thay đổi; và submodule đã khởi tạo, có
-// VI: ref và stash riêng. `--ignored=matching` liệt kê thư mục bị ignore một lần mà không đọc bên trong. Lỗi thì ném ra.
+// VI: dõi hoặc bị ignore, trừ thư mục bị ignore có tên trong DISPOSABLE; mọi repository lồng ở bất kỳ đâu bên trong
+// VI: (`nestedRepositories`); mục index được đánh dấu assume-unchanged hoặc skip-worktree, thứ mà status không hiện thay
+// VI: đổi; và submodule đã khởi tạo. `--ignored=matching` liệt kê thư mục bị ignore một lần mà không đọc bên trong. Lỗi thì
+// VI: ném ra.
 export async function keptContent(path: string) {
    const status = await strictGit(
       path,
@@ -294,12 +325,9 @@ export async function keptContent(path: string) {
    for (const entry of status.split('\u0000').filter(Boolean)) {
       const file = entry.slice(3);
       const folder = file.endsWith('/') ? (file.slice(0, -1).split('/').pop() ?? '') : '';
-      const disposable =
-         entry.startsWith('!! ') &&
-         DISPOSABLE.has(folder) &&
-         !(await nestedRepositories(join(path, file))).length;
-      if (!disposable) kept.push(file || entry);
+      if (!entry.startsWith('!! ') || !DISPOSABLE.has(folder)) kept.push(file || entry);
    }
+   kept.push(...(await nestedRepositories(path)));
    for (const line of (await strictGit(path, 'ls-files', '-v')).split(/\r?\n/)) {
       if (/^[a-zS]/.test(line)) kept.push(line.slice(2));
    }

@@ -31,6 +31,7 @@ const require = createRequire(import.meta.url);
 const { Store } = require('../dist/ai/store.js');
 const { Workspaces } = require('../dist/ai/workspaces.js');
 const { commandOf, parse } = require('../dist/cli.js');
+const holders = require('../dist/ai/holders.js');
 const WINDOWS = process.platform === 'win32';
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
 let home;
@@ -367,7 +368,7 @@ test('review 7 (Windows): a program running from inside a merged worktree is nev
    try {
       assert.equal(await workspaces.isMerged(merged.id), true);
       await assert.rejects(workspaces.remove(merged.id, false, { merged: true }), (error) => {
-         assert.match(error.en, new RegExp(`electron\\.exe \\(${inside.pid}\\).* is using it`, 'i'));
+         assert.match(error.en, new RegExp(`electron\\.exe \\(${inside.pid}\\).* is in use`, 'i'));
          assert.match(error.en, /the worktree is intact/);
          return true;
       });
@@ -404,12 +405,123 @@ test('Windows: a file another program holds refuses the cleanup with that progra
          await new Promise((resolve) => setTimeout(resolve, 100));
       }
       await assert.rejects(workspaces.remove(merged.id, false, { merged: true }), (error) => {
-         assert.match(error.en, /PowerShell.*\(\d+\).* is using it/i);
+         assert.match(error.en, /PowerShell.*\(\d+\).* is in use/i);
          return true;
       });
       assert.ok(existsSync(join(merged.path, 'held.txt')));
       assert.match(listed(), /[\\/]held\s/);
    } finally {
       holder.kill();
+   }
+});
+
+test('round 3, 1: a bare repository inside an allowed build folder keeps a merged worktree', async () => {
+   const { workspaces, worktree } = await project();
+   const merged = await worktree('bare');
+   const bare = join(merged.path, 'build', 'private.git');
+   git(merged.path, 'init', '-q', '--bare', '-b', 'main', bare);
+   const tree = execFileSync('git', ['mktree'], { cwd: bare, input: '' }).toString().trim();
+   const commit = git(bare, '-c', 'user.name=T', '-c', 'user.email=t@e.com', 'commit-tree', tree, '-m', 'private');
+   git(bare, 'update-ref', 'refs/heads/main', commit);
+   assert.equal(await workspaces.isMerged(merged.id), false);
+   await assert.rejects(workspaces.remove(merged.id, false, { merged: true }), /no longer merged/);
+   assert.equal(git(bare, 'rev-parse', 'refs/heads/main'), commit);
+});
+
+test('round 3, 2 (Windows): a file in node_modules held without delete sharing refuses the cleanup; git keeps the worktree', { skip: !WINDOWS }, async () => {
+   const { workspaces, worktree, listed } = await project();
+   const merged = await worktree('locked');
+   mkdirSync(join(merged.path, 'node_modules'));
+   const file = join(merged.path, 'node_modules', 'locked.txt');
+   writeFileSync(file, 'x\n');
+   const holder = spawn(
+      'powershell.exe',
+      ['-NoProfile', '-Command', "$f = [IO.File]::Open($env:LOCKFILE, 'Open', 'Read', 'Read'); Start-Sleep 60"],
+      { env: { ...process.env, LOCKFILE: file }, stdio: 'ignore', windowsHide: true }
+   );
+   try {
+      for (let tries = 0; ; tries += 1) {
+         try {
+            closeSync(openSync(file, 'r+'));
+         } catch {
+            break;
+         }
+         assert.ok(tries < 100, 'the holder never opened the file');
+         await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      assert.equal(await workspaces.isMerged(merged.id), true);
+      await assert.rejects(workspaces.remove(merged.id, false, { merged: true }), (error) => {
+         assert.match(error.en, /locked\.txt.* is in use/);
+         return true;
+      });
+      assert.ok(existsSync(join(merged.path, '.git')));
+      assert.match(listed(), /[\\/]locked\s/);
+   } finally {
+      holder.kill();
+   }
+});
+
+test('round 3, 3: a checkout made again at the same path is not the one Flowie made', async () => {
+   const { repo, workspaces, worktree } = await project();
+   const merged = await worktree('again');
+   git(repo, 'worktree', 'remove', merged.path);
+   git(repo, 'worktree', 'add', '-q', '--detach', merged.path, 'again');
+   assert.equal(await workspaces.isMerged(merged.id), false);
+   await assert.rejects(workspaces.remove(merged.id, false, { merged: true }), /no longer merged/);
+   assert.ok(existsSync(join(merged.path, 'again.txt')));
+});
+
+test('round 3, 4: a commit left behind in the reflog, or a moved ancestor folder, keeps a merged worktree', async () => {
+   const { at, workspaces, worktree } = await project();
+   const left = await worktree('left');
+   git(left.path, 'checkout', '-q', '--detach');
+   git(left.path, 'commit', '-q', '--allow-empty', '-m', 'private');
+   git(left.path, 'checkout', '-q', 'left');
+   assert.equal(await workspaces.isMerged(left.id), false);
+
+   // Every folder between the workspaces folder and the worktree must be real: the project folder is moved
+   // out and a junction put in its place. VI: Mọi thư mục giữa thư mục workspaces và worktree phải là thật: thư mục dự án
+   // VI: bị dời ra ngoài và một junction được đặt vào chỗ đó.
+   const moved = await worktree('moved');
+   const parent = join(at, 'worktrees', 'repo');
+   const outside = join(at, 'elsewhere');
+   renameSync(parent, outside);
+   symlinkSync(outside, parent, WINDOWS ? 'junction' : 'dir');
+   assert.equal(await workspaces.isMerged(moved.id), false);
+   await assert.rejects(workspaces.remove(moved.id, false, { merged: true }), /no longer merged/);
+   assert.ok(existsSync(join(outside, 'moved', 'moved.txt')));
+});
+
+test('round 3, 4: changes made while the holders are scanned are caught by the check right before git', async () => {
+   const { at, workspaces, worktree } = await project();
+   const late = await worktree('late-env');
+   const detached = await worktree('late-commit');
+   const swapped = await worktree('late-swap');
+   const scan = holders.whoHolds;
+   const during = new Map([
+      [late.path, () => writeFileSync(join(late.path, '.env'), 'SECRET=1\n')],
+      [detached.path, () => {
+         git(detached.path, 'checkout', '-q', '--detach');
+         git(detached.path, 'commit', '-q', '--allow-empty', '-m', 'private');
+      }],
+      [swapped.path, () => {
+         renameSync(join(at, 'worktrees', 'repo'), join(at, 'away'));
+         symlinkSync(join(at, 'away'), join(at, 'worktrees', 'repo'), WINDOWS ? 'junction' : 'dir');
+      }],
+   ]);
+   holders.whoHolds = async (folder) => {
+      const answer = await scan(folder);
+      for (const [path, change] of during) if (folder.toLowerCase() === path.toLowerCase()) change();
+      return answer;
+   };
+   try {
+      await assert.rejects(workspaces.remove(late.id, false, { merged: true }), /no longer merged/);
+      assert.ok(existsSync(join(late.path, '.env')));
+      await assert.rejects(workspaces.remove(detached.id, false, { merged: true }), /no longer merged/);
+      assert.ok(existsSync(join(detached.path, 'late-commit.txt')));
+      await assert.rejects(workspaces.remove(swapped.id, false, { merged: true }), /no longer merged/);
+      assert.ok(existsSync(join(at, 'away', 'late-swap', 'late-swap.txt')));
+   } finally {
+      holders.whoHolds = scan;
    }
 });

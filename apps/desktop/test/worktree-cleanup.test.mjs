@@ -57,7 +57,10 @@ test('the sidebar marks merged worktrees and "Clean up merged worktrees" deletes
       git(repository, 'worktree', 'add', '-q', '-b', name, folder, 'origin/main');
       git(folder, 'commit', '-q', '--allow-empty', '-m', name);
       if (name.endsWith('-done')) git(repository, 'merge', '-q', '--no-ff', '-m', `Merge ${name}`, name);
-      meta[`acme::${folder.replaceAll('\\', '/')}`] = { flowieCreatedAt: 1, createdAt: 1 };
+      // The mark Flowie writes into git's record when it makes a worktree. VI: Dấu Flowie ghi vào bản ghi của git khi tạo worktree.
+      const flowieMark = `mark-${name}`;
+      await writeFile(join(git(folder, 'rev-parse', '--absolute-git-dir'), 'flowie-mark'), flowieMark);
+      meta[`acme::${folder.replaceAll('\\', '/')}`] = { flowieCreatedAt: 1, createdAt: 1, flowieMark };
    }
    git(repository, 'push', '-q', 'origin', 'main');
    profile = join(home, 'profile');
