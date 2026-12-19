@@ -8,8 +8,8 @@
 // VI: không có tool, viết MEMORY.md mới; file này kiểm câu trả lời theo các giới hạn cố định trước khi ghi gì,
 // VI: và giữ mọi thay đổi để người dùng hoàn tác được.
 import { createHash, randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, linkSync, lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { writeWhole } from './whole-file';
 
 export const MEMORY_HEADER = '# Memory\n\nOne line per fact, newest first. Longer notes go in memory/<topic>.md.\n';
@@ -110,28 +110,134 @@ export function checkTidy(before: string, answer: Extract<TidyAnswer, { unchange
    return undefined;
 }
 
+// ---- Writing a bot's soul and memory files safely. VI: Ghi file linh hồn và trí nhớ của bot an toàn.
+// The folder has been checked by the caller (Bots.docTarget). Here every write refuses a destination that is a link, not
+// a regular file, or a file with more than one hard link (so it cannot reach a file elsewhere), creates its temporary
+// file fresh and exclusively under a random name, and commits so that a change made by anyone else at the last moment
+// is never lost: the current file is moved aside and checked against what the caller expected, and the new text is
+// hard-linked in, which fails if the file was created again meanwhile. On a mismatch nothing is replaced and the error
+// is 'conflict'; the other writer's text stays in place.
+// VI: Thư mục đã được nơi gọi kiểm (Bots.docTarget). Ở đây mọi lần ghi từ chối đích là liên kết, không phải file thường,
+// VI: hay file có hơn một hard link (để không chạm tới file ở nơi khác), tạo file tạm mới và độc quyền với tên ngẫu nhiên,
+// VI: và chốt sao cho thay đổi của người khác vào phút chót không bao giờ mất: file hiện tại được dời sang bên và so với
+// VI: điều nơi gọi mong đợi, rồi nội dung mới được hard-link vào, việc này hỏng nếu file vừa được tạo lại. Không khớp thì
+// VI: không thay gì và lỗi là 'conflict'; nội dung của người kia ở nguyên chỗ.
+const pause = new Int32Array(new SharedArrayBuffer(4));
+const plainFile = (file: string) => {
+   const found = lstatSync(file, { throwIfNoEntry: false });
+   if (found && (found.isSymbolicLink() || !found.isFile() || found.nlink > 1)) throw new Error(`${basename(file)} is not a plain file.`);
+   return found;
+};
+// A rename, tried again while Windows briefly holds the file open. VI: Đổi tên, thử lại khi Windows giữ file mở trong chốc lát.
+const move = (from: string, to: string) => {
+   for (let turn = 0; ; turn += 1) {
+      try {
+         return renameSync(from, to);
+      } catch (cause) {
+         const code = (cause as NodeJS.ErrnoException).code;
+         if (turn >= 5 || (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES')) throw cause;
+         Atomics.wait(pause, 0, 0, 25 * (turn + 1));
+      }
+   }
+};
+// Moves the file aside and gives its text, or undefined when there was none. VI: Dời file sang bên và trả nội dung, hoặc undefined khi không có.
+const takeAside = (file: string, aside: string) => {
+   if (!plainFile(file)) return undefined;
+   move(file, aside);
+   return readFileSync(aside, 'utf8');
+};
+// Puts a file moved aside back when nothing took its place, else keeps it beside under a name of its own.
+// VI: Trả file đã dời về chỗ cũ khi chưa có gì thế chỗ, nếu không thì giữ bên cạnh với tên riêng.
+const putBack = (file: string, aside: string) => {
+   if (!existsSync(aside)) return;
+   if (!existsSync(file)) move(aside, file);
+   else move(aside, `${file}.kept-${Date.now()}`);
+};
+// Writes text over a file whose current text must be `expected` (undefined: the file must not exist yet).
+// VI: Ghi đè file mà nội dung hiện tại phải là `expected` (undefined: file chưa được tồn tại).
+export function safeWrite(file: string, text: string, expected: string | undefined) {
+   plainFile(file);
+   const temporary = join(dirname(file), `.${randomUUID()}.tmp`);
+   const aside = join(dirname(file), `.${randomUUID()}.old`);
+   writeFileSync(temporary, text, { flag: 'wx' });
+   try {
+      if (takeAside(file, aside) !== expected) {
+         putBack(file, aside);
+         throw new Error('conflict');
+      }
+      try {
+         linkSync(temporary, file);
+      } catch (cause) {
+         const code = (cause as NodeJS.ErrnoException).code;
+         if (code === 'EEXIST') {
+            putBack(file, aside);
+            throw new Error('conflict');
+         }
+         // A file system without hard links: only when the place is still empty. VI: Hệ thống file không có hard link: chỉ khi chỗ đó vẫn trống.
+         if (existsSync(file)) throw new Error('conflict');
+         move(temporary, file);
+      }
+      if (existsSync(aside)) unlinkSync(aside);
+   } finally {
+      if (existsSync(temporary)) unlinkSync(temporary);
+   }
+}
+// Removes a file whose text must be `expected`. VI: Xoá file mà nội dung phải là `expected`.
+export function safeRemove(file: string, expected: string) {
+   const aside = join(dirname(file), `.${randomUUID()}.old`);
+   if (takeAside(file, aside) !== expected) {
+      putBack(file, aside);
+      throw new Error('conflict');
+   }
+   unlinkSync(aside);
+}
+// Adds lines at the end of a file, through the same checked write. VI: Thêm dòng vào cuối file, qua cùng lần ghi đã kiểm.
+export function safeAppend(file: string, text: string) {
+   const before = plainFile(file) ? readFileSync(file, 'utf8') : undefined;
+   safeWrite(file, `${before ?? ''}${text}`, before);
+}
+// The file's text now, or undefined when there is none. VI: Nội dung file lúc này, hoặc undefined khi không có.
+const current = (file: string) => (plainFile(file) ? readFileSync(file, 'utf8') : undefined);
+
+// A history row with lines that look like secrets hidden, and its kept texts dropped when they hold one (no undo then).
+// VI: Một dòng lịch sử với các dòng giống bí mật được che, và nội dung giữ lại bị bỏ khi có bí mật (khi đó không hoàn tác).
+const sanitized = (row: MemoryChange): MemoryChange => {
+   const hide = (lines: string[]) => lines.map((line) => (looksSecret(line) ? HIDDEN : line));
+   const leaks = [row.before, row.after].some((text) => text !== undefined && linesOf(text).some(looksSecret));
+   const { before, after, ...rest } = row;
+   return {
+      ...rest,
+      added: hide(row.added ?? []),
+      removed: hide(row.removed ?? []),
+      ...(leaks ? { undoable: false } : before !== undefined || after !== undefined ? { before, after } : {}),
+   };
+};
+
 export class BotMemory {
    private history: MemoryChange[];
 
    constructor(private readonly historyFile: string) {
+      let saved: MemoryChange[] = [];
       try {
-         this.history = JSON.parse(readFileSync(historyFile, 'utf8')) as MemoryChange[];
+         saved = JSON.parse(readFileSync(historyFile, 'utf8')) as MemoryChange[];
       } catch {
-         this.history = [];
+         saved = [];
       }
+      // History written before lines were hidden is cleaned once, on disk too. VI: Lịch sử ghi trước khi che dòng được làm sạch một lần, cả trên đĩa.
+      this.history = (Array.isArray(saved) ? saved : []).map(sanitized);
+      if (JSON.stringify(this.history) !== JSON.stringify(saved)) writeWhole(historyFile, JSON.stringify(this.history));
    }
 
    private keep(given: MemoryChange) {
       // Lines that look like secrets never reach the history file or the app. VI: Dòng giống bí mật không bao giờ vào file lịch sử hay tới app.
-      const hide = (lines: string[]) => lines.map((line) => (looksSecret(line) ? HIDDEN : line));
-      const change = { ...given, added: hide(given.added), removed: hide(given.removed) };
+      const change = sanitized(given);
       const oldest = Date.now() - HISTORY_DAYS * 86_400_000;
       this.history = [...this.history.filter(({ at }) => at > oldest), change].slice(-HISTORY_ROWS);
       writeWhole(this.historyFile, JSON.stringify(this.history));
    }
 
    changes(botId: string) {
-      return this.history.filter((change) => change.botId === botId).reverse();
+      return this.history.filter((change) => change.botId === botId).reverse().map(sanitized);
    }
 
    // Writes MEMORY.md, keeps what left in archive.md and the change for undo.
@@ -144,20 +250,20 @@ export class BotMemory {
       of?: string
    ) {
       const file = join(home, 'MEMORY.md');
-      const before = existsSync(file) ? readFileSync(file, 'utf8') : MEMORY_HEADER;
+      const archive = join(home, 'memory', 'archive.md');
+      const found = current(file);
+      const before = found ?? MEMORY_HEADER;
       const old = linesOf(before);
       const lines = linesOf(next);
       const removed = old.filter((line) => line.trim() && !lines.includes(line));
       const added = lines.filter((line) => line.trim() && !old.includes(line));
       if (!removed.length && !added.length) return undefined;
-      writeWhole(file, `${lines.join('\n').trimEnd()}\n`);
+      plainFile(archive);
+      safeWrite(file, `${lines.join('\n').trimEnd()}\n`, found);
       if (removed.length) {
          mkdirSync(join(home, 'memory'), { recursive: true });
          const stamp = new Date().toISOString().slice(0, 10);
-         appendFileSync(
-            join(home, 'memory', 'archive.md'),
-            removed.map((line) => `${line}  (archived ${stamp}, ${by})`).join('\n') + '\n'
-         );
+         safeAppend(archive, removed.map((line) => `${line}  (archived ${stamp}, ${by})`).join('\n') + '\n');
       }
       const change: MemoryChange = {
          id: randomUUID(),
@@ -176,18 +282,19 @@ export class BotMemory {
    // Applies a checked tidy-up: the new MEMORY.md, and filed lines appended to their topic files.
    // VI: Áp dụng lượt dọn đã kiểm: MEMORY.md mới, và các dòng chuyển chỗ được nối vào file chủ đề.
    applyTidy(botId: string, home: string, answer: Extract<TidyAnswer, { unchanged: false }>) {
-      for (const [topic, lines] of Object.entries(answer.topics)) {
-         if (!lines.length) continue;
+      // Every file this tidy-up will touch is checked before the first write. VI: Mọi file lượt dọn này sẽ chạm được kiểm trước lần ghi đầu tiên.
+      const topics = Object.entries(answer.topics).filter(([, lines]) => lines.length);
+      for (const file of ['MEMORY.md', 'memory/archive.md', ...topics.map(([topic]) => `memory/${topic}.md`)]) plainFile(join(home, file));
+      for (const [topic, lines] of topics) {
          mkdirSync(join(home, 'memory'), { recursive: true });
-         appendFileSync(join(home, 'memory', `${topic}.md`), `${lines.join('\n')}\n`);
+         safeAppend(join(home, 'memory', `${topic}.md`), `${lines.join('\n')}\n`);
       }
       return this.write(botId, home, answer.memory, 'tidy-up');
    }
 
    // Takes one line out of MEMORY.md by its words. VI: Bỏ một dòng khỏi MEMORY.md theo nội dung.
    forget(botId: string, home: string, fact: string) {
-      const file = join(home, 'MEMORY.md');
-      const before = existsSync(file) ? readFileSync(file, 'utf8') : MEMORY_HEADER;
+      const before = current(join(home, 'MEMORY.md')) ?? MEMORY_HEADER;
       const wanted = fact.trim().toLowerCase();
       const lines = linesOf(before);
       const match = lines.filter((line) => DATED.test(line) && line.toLowerCase().includes(wanted));
@@ -206,8 +313,10 @@ export class BotMemory {
    // VI: đọc (so và ghi liền nhau); nếu không thì xung đột, và nội dung của bot được giữ nguyên.
    edit(botId: string, home: string, file: string, text: string, expected: string) {
       const full = join(home, file);
-      const existed = existsSync(full);
-      const before = existed ? readFileSync(full, 'utf8') : '';
+      const archive = join(home, 'memory', 'archive.md');
+      const found = current(full);
+      const existed = found !== undefined;
+      const before = found ?? '';
       if (versionOf(before) !== expected) throw new Error('conflict');
       const after = normalDoc(text);
       if (after === before) return undefined;
@@ -215,11 +324,12 @@ export class BotMemory {
       const lines = linesOf(after);
       const removed = old.filter((line) => line.trim() && !lines.includes(line));
       const added = lines.filter((line) => line.trim() && !old.includes(line));
+      plainFile(archive);
       mkdirSync(join(home, 'memory'), { recursive: true });
-      writeWhole(full, after);
+      safeWrite(full, after, found);
       if (file === 'MEMORY.md' && removed.length) {
          const stamp = new Date().toISOString().slice(0, 10);
-         appendFileSync(join(home, 'memory', 'archive.md'), removed.map((line) => `${line}  (archived ${stamp}, owner)`).join('\n') + '\n');
+         safeAppend(archive, removed.map((line) => `${line}  (archived ${stamp}, owner)`).join('\n') + '\n');
       }
       const undoable = ![...linesOf(before), ...lines].some(looksSecret);
       const change: MemoryChange = {
@@ -247,10 +357,14 @@ export class BotMemory {
          // An owner's edit goes back whole, only if the file is still as that edit left it.
          // VI: Thay đổi của chủ quay lại nguyên vẹn, chỉ khi file vẫn như thay đổi đó để lại.
          const full = join(home, change.file);
-         const now = existsSync(full) ? readFileSync(full, 'utf8') : '';
-         if (now !== change.after) throw new Error(`${change.file} changed after this edit; undo the later change first.`);
-         if (change.created) unlinkSync(full);
-         else writeWhole(full, change.before);
+         if (current(full) !== change.after) throw new Error(`${change.file} changed after this edit; undo the later change first.`);
+         try {
+            if (change.created) safeRemove(full, change.after!);
+            else safeWrite(full, change.before, change.after);
+         } catch (cause) {
+            if ((cause as Error).message !== 'conflict') throw cause;
+            throw new Error(`${change.file} changed after this edit; undo the later change first.`);
+         }
          const back: MemoryChange = {
             id: randomUUID(),
             botId,
@@ -265,8 +379,7 @@ export class BotMemory {
          this.keep(back);
          return back;
       }
-      const file = join(home, 'MEMORY.md');
-      const lines = linesOf(existsSync(file) ? readFileSync(file, 'utf8') : MEMORY_HEADER).filter(
+      const lines = linesOf(current(join(home, 'MEMORY.md')) ?? MEMORY_HEADER).filter(
          (line) => !change.added.includes(line)
       );
       const at = lines.findIndex((line) => DATED.test(line));

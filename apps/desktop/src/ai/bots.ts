@@ -10,6 +10,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { crc32, inflateSync } from 'node:zlib';
 import { isAbsolute, join } from 'node:path';
 import { BotMemory, checkTidy, looksSecret, MEMORY_HEADER, normalDoc, readTidyAnswer, versionOf } from './bot-memory';
 import { isChatAgent, type ChatAgent, type ChatRules } from './chat';
@@ -164,6 +165,51 @@ type BotChange = Partial<Pick<Bot, 'name' | 'agent' | 'permissionMode' | 'projec
    look?: Partial<Pick<Bot['look'], 'on' | 'every' | 'weekdaysOnly' | 'focus'>>;
    tidy?: Partial<Pick<Bot['tidy'], 'on' | 'at'>>;
 };
+// A PNG the app can draw, checked whole before it is saved: the signature, every chunk's length and CRC, IHDR first
+// with 1 to 2048 pixels each way and a valid colour type and bit depth, no interlacing, image data that inflates to
+// exactly the image's rows (bounded), and IEND last with nothing after it.
+// VI: PNG app vẽ được, kiểm toàn bộ trước khi lưu: chữ ký, độ dài và CRC của mọi chunk, IHDR đứng đầu với 1 tới 2048
+// VI: điểm ảnh mỗi chiều cùng kiểu màu và độ sâu bit hợp lệ, không xen kẽ, dữ liệu ảnh giải nén ra đúng số dòng của ảnh (có
+// VI: giới hạn), và IEND ở cuối, sau đó không còn gì.
+const PNG_DEPTHS: Record<number, { channels: number; depths: number[] }> = {
+   0: { channels: 1, depths: [1, 2, 4, 8, 16] },
+   2: { channels: 3, depths: [8, 16] },
+   3: { channels: 1, depths: [1, 2, 4, 8] },
+   4: { channels: 2, depths: [8, 16] },
+   6: { channels: 4, depths: [8, 16] },
+};
+export function decodablePng(bytes: Buffer) {
+   if (bytes.length < 8 || bytes.readUInt32BE(0) !== 0x89504e47 || bytes.readUInt32BE(4) !== 0x0d0a1a0a) return false;
+   let at = 8;
+   let header: { width: number; height: number; depth: number; color: number; interlace: number } | undefined;
+   const data: Buffer[] = [];
+   let ended = false;
+   while (!ended && at + 12 <= bytes.length) {
+      const length = bytes.readUInt32BE(at);
+      if (length > bytes.length - at - 12) return false;
+      const type = bytes.toString('latin1', at + 4, at + 8);
+      const body = bytes.subarray(at + 8, at + 8 + length);
+      if (crc32(bytes.subarray(at + 4, at + 8 + length)) !== bytes.readUInt32BE(at + 8 + length)) return false;
+      if (!header && type !== 'IHDR') return false;
+      if (type === 'IHDR') {
+         if (header || length !== 13) return false;
+         header = { width: body.readUInt32BE(0), height: body.readUInt32BE(4), depth: body[8], color: body[9], interlace: body[12] };
+      } else if (type === 'IDAT') data.push(body);
+      else if (type === 'IEND') ended = true;
+      at += 12 + length;
+   }
+   if (!header || !ended || at !== bytes.length || !data.length) return false;
+   const kind = PNG_DEPTHS[header.color];
+   const { width, height, depth } = header;
+   if (!kind?.depths.includes(depth) || header.interlace !== 0 || width < 1 || height < 1 || width > 2048 || height > 2048) return false;
+   const size = (Math.ceil((width * kind.channels * depth) / 8) + 1) * height;
+   try {
+      return inflateSync(Buffer.concat(data), { maxOutputLength: size }).length === size;
+   } catch {
+      return false;
+   }
+}
+
 const objectOf = (value: unknown, what: string, keys: string[]) => {
    if (!value || typeof value !== 'object' || Array.isArray(value)) throw refused(`${what} must be an object.`);
    const unknown = Object.keys(value).find((key) => !keys.includes(key));
@@ -197,7 +243,7 @@ function readChange(given: unknown): BotChange {
    const image = textSetting(change.image, 'The image', 8_000_000);
    const png = image ? /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(image) : undefined;
    const bytes = png ? Buffer.from(png[1], 'base64') : undefined;
-   if (image && !(bytes && bytes.length >= 8 && bytes.length <= 1_500_000 && bytes.readUInt32BE(0) === 0x89504e47)) {
+   if (image && !(bytes && bytes.length <= 1_500_000 && decodablePng(bytes))) {
       throw refused('The image must be a PNG data URL under 1.5 MB.');
    }
    const look = change.look === undefined ? undefined : objectOf(change.look, 'Look around', ['on', 'every', 'weekdaysOnly', 'focus']);

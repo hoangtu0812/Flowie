@@ -3,7 +3,7 @@
 // VI: Các phần của bot không cần app: khi nào automation chạy lần tới, Look around được chạy lệnh nào, câu trả
 // VI: lời dọn trí nhớ được đọc và kiểm ra sao, và CLI giữ cờ lặp lại thế nào.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -767,6 +767,156 @@ test("review 6423475765: permissions follow the bot, secrets stay out of links a
       assert.equal(told.length, 1);
       assert.deepEqual(bots.store.items.map(({ updatedAt }) => updatedAt), [10 * day, 1]);
    } finally {
+      bots?.flush();
+      rmSync(dir, { recursive: true, force: true });
+   }
+});
+
+test('review 6423527420: links, a last-moment external edit, old history and a fake PNG change nothing', async () => {
+   const { Bots, decodablePng } = require('../dist/ai/bots.js');
+   const fs = require('node:fs');
+   const { crc32, deflateSync } = require('node:zlib');
+   const dir = mkdtempSync(join(tmpdir(), 'bots-review2-'));
+   let bots;
+   const realRename = fs.renameSync;
+   const realLink = fs.linkSync;
+   try {
+      const file = join(dir, 'bots.json');
+      const bot = { id: 'b1', folder: 'nunu', name: 'Nunu', agent: 'claude', homeChatId: 'home', itemsStaleDays: 5, createdAt: 1, chats: [{ chatId: 'home', title: 'Home', kind: 'home', createdAt: 1 }], look: {}, tidy: {} };
+      writeFileSync(file, JSON.stringify({ bots: [bot], items: [], suggestions: [], dismissed: [], automations: [] }));
+      // 3. A row from before lines were hidden is cleaned on load, on disk too. VI: 3. Dòng lịch sử từ trước khi che được làm sạch khi nạp, cả trên đĩa.
+      const history = join(dir, 'bot-memory-history.json');
+      writeFileSync(history, JSON.stringify([{ id: 'old', botId: 'b1', at: Date.now(), by: 'owner', file: 'SOUL.md', added: ['token=example1234', 'plain line'], removed: [], undoable: false, before: 'a\n', after: 'token=example1234\n' }]));
+      const configured = [];
+      const host = {
+         openChat: () => {},
+         message: async () => {},
+         notify: async () => {},
+         configure: async (chatId, change) => configured.push(change),
+         transcript: () => ({ text: '', last: 0 }),
+         stateOf: (chatId) => (chatId === 'home' ? { chatId } : undefined),
+         closeChat: () => {},
+         emit: () => {},
+         orchestration: () => false,
+      };
+      bots = new Bots(file, host, dir);
+      const [old] = bots.list()[0].memoryChanges;
+      assert.deepEqual([old.added, old.before, old.after, old.undoable], [['(hidden: looks like a secret)', 'plain line'], undefined, undefined, false]);
+      assert.ok(!readFileSync(history, 'utf8').includes('example1234'));
+
+      const home = join(dir, 'nunu');
+      mkdirSync(join(home, 'memory'), { recursive: true });
+      writeFileSync(join(home, 'MEMORY.md'), '# Memory\n\n- 2026-12-01 Old fact\n');
+      writeFileSync(join(home, 'SOUL.md'), '# Nunu\n');
+      const sentinel = join(dir, 'sentinel.md');
+      writeFileSync(sentinel, 'sentinel\n');
+      // 1. A destination hard-linked to a file outside, or a symlink to one, is refused before any write; so is a tidy
+      // topic that is a link, before the first topic is written. VI: 1. Đích là hard link tới file bên ngoài, hay symlink
+      // VI: tới nó, bị từ chối trước khi ghi gì; chủ đề của lượt dọn là liên kết cũng vậy, trước khi ghi chủ đề đầu tiên.
+      const memoryText = readFileSync(join(home, 'MEMORY.md'), 'utf8');
+      fs.linkSync(sentinel, join(home, 'memory', 'archive.md'));
+      assert.throws(() => bots.writeDoc('b1', 'MEMORY.md', '# Memory\n', bots.store && require('node:crypto').createHash('sha256').update(memoryText).digest('hex')), /not a plain file/);
+      assert.deepEqual([readFileSync(sentinel, 'utf8'), readFileSync(join(home, 'MEMORY.md'), 'utf8')], ['sentinel\n', memoryText]);
+      fs.unlinkSync(join(home, 'memory', 'archive.md'));
+      fs.linkSync(sentinel, join(home, 'memory', 'notes.md'));
+      assert.throws(() => bots.memory.applyTidy('b1', home, { unchanged: false, memory: memoryText, topics: { deploys: ['- a'], notes: ['- b'] } }), /not a plain file/);
+      assert.deepEqual([readFileSync(sentinel, 'utf8'), existsSync(join(home, 'memory', 'deploys.md'))], ['sentinel\n', false]);
+      fs.unlinkSync(join(home, 'memory', 'notes.md'));
+      const soul = bots.readDoc('b1', 'SOUL.md');
+      fs.unlinkSync(join(home, 'SOUL.md'));
+      fs.linkSync(sentinel, join(home, 'SOUL.md'));
+      assert.throws(() => bots.writeDoc('b1', 'SOUL.md', 'owner\n', require('node:crypto').createHash('sha256').update('sentinel\n').digest('hex')), /not a plain file/);
+      assert.equal(readFileSync(sentinel, 'utf8'), 'sentinel\n');
+      fs.unlinkSync(join(home, 'SOUL.md'));
+      writeFileSync(join(home, 'SOUL.md'), soul.text);
+      try {
+         fs.symlinkSync(sentinel, join(home, 'memory', 'linked.md'), 'file');
+         assert.throws(() => bots.memory.applyTidy('b1', home, { unchanged: false, memory: memoryText, topics: { linked: ['- c'] } }), /not a plain file/);
+         assert.equal(readFileSync(sentinel, 'utf8'), 'sentinel\n');
+         fs.unlinkSync(join(home, 'memory', 'linked.md'));
+      } catch (cause) {
+         // File symlinks need a privilege on Windows; the hard-link cases above cover it there.
+         // VI: Symlink file cần quyền trên Windows; các trường hợp hard link ở trên phủ trường hợp đó.
+         if (cause.code !== 'EPERM') throw cause;
+      }
+
+      // 2. Another process writes MEMORY.md at the moment of replacement: the save is refused and its text survives.
+      // VI: 2. Tiến trình khác ghi MEMORY.md đúng lúc thay thế: lần lưu bị từ chối và nội dung của nó còn nguyên.
+      const memory = bots.readDoc('b1', 'MEMORY.md');
+      fs.renameSync = (from, to) => {
+         if (from === join(home, 'MEMORY.md')) {
+            fs.renameSync = realRename;
+            writeFileSync(join(home, 'MEMORY.md'), 'external update\n');
+         }
+         return realRename(from, to);
+      };
+      assert.throws(() => bots.writeDoc('b1', 'MEMORY.md', '# Memory\n\n- 2026-12-02 Owner save\n', memory.version), /changed since you opened it/);
+      fs.renameSync = realRename;
+      assert.equal(readFileSync(join(home, 'MEMORY.md'), 'utf8'), 'external update\n');
+      // The file made again between taking it aside and linking the new text in: refused, the new text stays.
+      // VI: File được tạo lại giữa lúc dời sang bên và lúc link nội dung mới vào: bị từ chối, nội dung mới đó ở lại.
+      const again = bots.readDoc('b1', 'MEMORY.md');
+      fs.linkSync = (from, to) => {
+         fs.linkSync = realLink;
+         writeFileSync(to, 'made again\n');
+         return realLink(from, to);
+      };
+      assert.throws(() => bots.writeDoc('b1', 'MEMORY.md', '# Memory\n', again.version), /changed since you opened it/);
+      fs.linkSync = realLink;
+      assert.equal(readFileSync(join(home, 'MEMORY.md'), 'utf8'), 'made again\n');
+      // Undo goes through the same writer: a hard link swapped in since is refused. VI: Hoàn tác qua cùng bộ ghi: hard link thay vào từ đó bị từ chối.
+      const before = bots.readDoc('b1', 'SOUL.md');
+      bots.writeDoc('b1', 'SOUL.md', '# Nunu\n\nEdited.\n', before.version);
+      const edit = bots.list()[0].memoryChanges.find(({ file: name, by }) => name === 'SOUL.md' && by === 'owner');
+      const edited = readFileSync(join(home, 'SOUL.md'), 'utf8');
+      fs.unlinkSync(join(home, 'SOUL.md'));
+      writeFileSync(sentinel, edited);
+      fs.linkSync(sentinel, join(home, 'SOUL.md'));
+      assert.throws(() => bots.undoMemory('b1', edit.id), /not a plain file/);
+      assert.equal(readFileSync(sentinel, 'utf8'), edited);
+      // No temporary or set-aside file is left behind. VI: Không còn file tạm hay file dời sang bên nào.
+      assert.deepEqual(readdirSync(home).filter((name) => name.startsWith('.')), []);
+      assert.deepEqual(readdirSync(join(home, 'memory')).filter((name) => name.startsWith('.')), []);
+
+      // 4. Only a PNG that decodes is saved; anything else leaves the avatar, the bot and every chat as they were.
+      // VI: 4. Chỉ PNG giải mã được mới được lưu; thứ khác để ảnh đại diện, bot và mọi chat y nguyên.
+      const chunk = (type, data) => {
+         const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+         const length = Buffer.alloc(4);
+         length.writeUInt32BE(data.length);
+         const sum = Buffer.alloc(4);
+         sum.writeUInt32BE(crc32(body));
+         return Buffer.concat([length, body, sum]);
+      };
+      const ihdr = Buffer.from([0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]);
+      const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      const png = Buffer.concat([signature, chunk('IHDR', ihdr), chunk('IDAT', deflateSync(Buffer.from([0, 255, 0, 0, 255]))), chunk('IEND', Buffer.alloc(0))]);
+      assert.equal(decodablePng(png), true);
+      const broken = Buffer.from(png);
+      broken[broken.length - 20] ^= 1;
+      const huge = Buffer.from([0, 0, 0x10, 0, 0, 0, 0x10, 0, 8, 6, 0, 0, 0]);
+      for (const bad of [
+         signature,
+         png.subarray(0, png.length - 12),
+         broken,
+         Buffer.concat([signature, chunk('IHDR', ihdr), chunk('IDAT', deflateSync(Buffer.from([0, 255]))), chunk('IEND', Buffer.alloc(0))]),
+         Buffer.concat([signature, chunk('IHDR', huge), chunk('IDAT', deflateSync(Buffer.alloc(10))), chunk('IEND', Buffer.alloc(0))]),
+         Buffer.concat([png, Buffer.from([0])]),
+      ]) {
+         assert.equal(decodablePng(bad), false, bad.toString('hex').slice(0, 40));
+      }
+      writeFileSync(join(home, 'avatar.png'), 'previous');
+      const start = JSON.stringify(bots.store.bots[0]);
+      await assert.rejects(
+         bots.update('b1', { active: false, permissionMode: 'bypassPermissions', image: `data:image/png;base64,${signature.toString('base64')}` }),
+         /PNG/
+      );
+      assert.deepEqual([JSON.stringify(bots.store.bots[0]), readFileSync(join(home, 'avatar.png'), 'utf8'), configured.length], [start, 'previous', 0]);
+      await bots.update('b1', { image: `data:image/png;base64,${png.toString('base64')}` });
+      assert.deepEqual(readFileSync(join(home, 'avatar.png')), png);
+   } finally {
+      fs.renameSync = realRename;
+      fs.linkSync = realLink;
       bots?.flush();
       rmSync(dir, { recursive: true, force: true });
    }
