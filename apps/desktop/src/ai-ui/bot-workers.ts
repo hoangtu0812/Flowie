@@ -11,3 +11,24 @@ export const workersUnder = (workers: Worker[], chatId: string) =>
       ({ coordinator, status }) =>
          coordinator === `chat:${chatId}` && (status === 'running' || status === 'settled')
    );
+
+type ChatRow = { chatId: string; title: string; preview?: string };
+
+// The bot column's Chats tab, after Orca: each chat with every worker it started, ended ones too, newest first,
+// narrowed by a search over the chat's title and preview and the workers' names and tasks. A chat whose own words
+// match keeps all its workers; otherwise it shows only the workers that match, and goes when none do.
+// VI: Tab Chats của cột bot, theo Orca: mỗi chat cùng mọi worker nó đã mở, cả worker đã kết thúc, mới nhất trước,
+// VI: lọc theo tìm kiếm trên tiêu đề và dòng xem trước của chat, tên và task của worker. Chat tự khớp thì giữ mọi
+// VI: worker; nếu không chỉ hiện worker khớp, và ẩn chat khi không worker nào khớp.
+export function chatGroups<Chat extends ChatRow>(chats: Chat[], workers: Worker[], query: string) {
+   const words = query.trim().toLowerCase();
+   const has = (...texts: (string | undefined)[]) => !words || texts.some((one) => one?.toLowerCase().includes(words));
+   return chats.flatMap((chat) => {
+      const under = workers
+         .filter(({ coordinator }) => coordinator === `chat:${chat.chatId}`)
+         .sort((one, other) => other.startedAt - one.startedAt);
+      if (has(chat.title, chat.preview)) return [{ chat, workers: under }];
+      const found = under.filter(({ name, task }) => has(name, task));
+      return found.length ? [{ chat, workers: found }] : [];
+   });
+}

@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { phoneFiles, phoneRead, phoneNewChat, phoneCreateAutomation, phoneSetAutomation } = require('../dist/mobile/phone.js');
+const { homeFiles, phoneFiles, phoneRead, phoneNewChat, phoneCreateAutomation, phoneSetAutomation } = require('../dist/mobile/phone.js');
 const { audited } = require('../dist/mobile/server.js');
 const { Bots } = require('../dist/ai/bots.js');
 const { mobileBots } = require('../dist/mobile/bot-summary.js');
@@ -56,6 +56,26 @@ test('files that usually hold secrets are neither listed nor read, and their exa
    }
    assert.equal(await phoneRead(root, '.env.example'), 'x');
    assert.equal(await phoneRead(root, 'README.md'), 'x');
+});
+
+test("a bot's Files tab lists its home without secrets and reads nothing outside it", async () => {
+   const home = join(scratch, 'bot-home');
+   const away = join(scratch, 'bot-away');
+   mkdirSync(join(home, 'memory'), { recursive: true });
+   mkdirSync(away);
+   writeFileSync(join(home, 'SOUL.md'), 'soul');
+   writeFileSync(join(home, 'memory', 'a.md'), 'note');
+   writeFileSync(join(home, 'deploy.pem'), 'key');
+   writeFileSync(join(away, 'other.md'), 'away');
+   symlinkSync(away, join(home, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
+   // Outside git the list skips links and dot folders; a key file is dropped by name.
+   // VI: Ngoài git danh sách bỏ liên kết và thư mục chấm; file khoá bị bỏ theo tên.
+   assert.deepEqual((await homeFiles(home)).sort(), ['SOUL.md', 'memory/a.md']);
+   assert.equal(await phoneRead(home, 'memory/a.md'), 'note');
+   await assert.rejects(phoneRead(home, '../bot-away/other.md'), /outside the worktree/);
+   await assert.rejects(phoneRead(home, join(away, 'other.md')), /outside the worktree/);
+   await assert.rejects(phoneRead(home, 'link/other.md'), /outside the worktree/);
+   await assert.rejects(phoneRead(home, 'deploy.pem'), /may hold secrets/);
 });
 
 test('a Git worktree lists regular files in its root and excludes linked directories', async () => {

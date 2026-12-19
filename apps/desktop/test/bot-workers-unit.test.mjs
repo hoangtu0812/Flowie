@@ -153,3 +153,32 @@ test('the sidebar lists the workers a chat started that are working or just done
    assert.deepEqual(bots.workersUnder(all, 'other').map(({ id }) => id), ['e']);
    assert.deepEqual(bots.workersUnder(all, 'none'), []);
 });
+
+test("the Chats tab lists every worker a chat started, newest first, and search narrows chats and workers", () => {
+   const worker = (id, coordinator, status, startedAt, task = '') => ({ id, name: `w-${id}`, task, coordinator, status, startedAt });
+   const all = [
+      worker('a', 'chat:home', 'ended', 1, 'Deploy dev'),
+      worker('b', 'chat:home', 'running', 3),
+      worker('c', 'chat:home', 'destroyed', 2),
+      worker('d', 'chat:two', 'settled', 1, 'Review UI'),
+      worker('e', 'pty:p1', 'running', 5),
+   ];
+   const chats = [
+      { chatId: 'home', title: 'Home Chat', preview: 'Orca has no table' },
+      { chatId: 'two', title: 'Chat' },
+      { chatId: 'empty', title: 'Notes' },
+   ];
+   const ids = (groups) => groups.map(({ chat, workers }) => [chat.chatId, workers.map(({ id }) => id)]);
+   assert.deepEqual(ids(bots.chatGroups(chats, all, '')), [
+      ['home', ['b', 'c', 'a']],
+      ['two', ['d']],
+      ['empty', []],
+   ]);
+   // A chat matching by its preview keeps all its workers. VI: Chat khớp theo dòng xem trước giữ mọi worker.
+   assert.deepEqual(ids(bots.chatGroups(chats, all, 'orca')), [['home', ['b', 'c', 'a']]]);
+   // A worker matching by name or task brings its chat with only the matching workers.
+   // VI: Worker khớp theo tên hoặc task kéo theo chat của nó, chỉ với các worker khớp.
+   assert.deepEqual(ids(bots.chatGroups(chats, all, ' DEPLOY ')), [['home', ['a']]]);
+   assert.deepEqual(ids(bots.chatGroups(chats, all, 'w-d')), [['two', ['d']]]);
+   assert.deepEqual(bots.chatGroups(chats, all, 'nothing'), []);
+});

@@ -233,18 +233,25 @@ test('an item the bot sets to Needs you shows in its Home column and Activity, a
    assert.equal(await card.getByText('Deploy now?').count(), 0);
    await card.locator('button[aria-expanded]').click();
    await card.getByText('Deploy now?').waitFor();
-   // A half-written answer survives a look at the Chats tab, reached with the arrow keys.
-   // VI: Câu trả lời viết dở còn nguyên sau khi xem tab Chats, chuyển bằng phím mũi tên.
+   // A half-written answer survives a look at the Connectors and Chats tabs, reached with the arrow keys.
+   // VI: Câu trả lời viết dở còn nguyên sau khi xem tab Connectors và Chats, chuyển bằng phím mũi tên.
    await card.getByPlaceholder('Answer…').fill('after lunch');
    const homeTab = homeColumn().getByRole('tab', { name: /^Home/ });
    const chatsTab = homeColumn().getByRole('tab', { name: 'Chats' });
    await homeTab.focus();
    await pane.keyboard.press('ArrowRight');
+   await homeColumn().getByRole('tabpanel', { name: 'Connectors' }).getByText('Reach Nunu in Slack, GitHub and Linear.', { exact: false }).waitFor();
+   await homeColumn().getByRole('button', { name: 'Add a connector' }).click();
+   await homeColumn().getByText('Connectors are coming soon.').waitFor();
+   await homeColumn().getByRole('tab', { name: 'Connectors' }).focus();
+   await pane.keyboard.press('ArrowRight');
    assert.equal(await chatsTab.getAttribute('aria-selected'), 'true');
-   assert.equal(await chatsTab.evaluate((tab) => tab === document.activeElement), true);
-   await homeColumn().getByRole('tabpanel', { name: 'Chats' }).locator('[data-home-chat="Home"]').waitFor();
+   await homeColumn().getByRole('tabpanel', { name: 'Chats' }).locator('[data-home-chat="Home Chat"]').waitFor();
+   await chatsTab.focus();
+   await pane.keyboard.press('ArrowLeft');
    await pane.keyboard.press('ArrowLeft');
    assert.equal(await homeTab.getAttribute('aria-selected'), 'true');
+   assert.equal(await homeTab.evaluate((tab) => tab === document.activeElement), true);
    assert.equal(await card.getByPlaceholder('Answer…').inputValue(), 'after lunch');
    await pane.locator('[data-bot-row="Nunu"]').getByText(/1 needs you/).waitFor();
    await pane.getByRole('button', { name: /^Activity/ }).click();
@@ -309,8 +316,18 @@ test('an automation the bot made runs from the Automations page and on its sched
    await shownChat().getByText('Report written.').waitFor();
    // The Home column's Chats tab goes back to the Home Chat. VI: Tab Chats của cột Home quay về Home Chat.
    await homeColumn().getByRole('tab', { name: 'Chats' }).click();
-   await homeColumn().locator('[data-home-chat="Home"]').click();
+   await homeColumn().getByPlaceholder('Search chats and workers').fill('morning');
+   await homeColumn().locator('[data-home-chat="Morning report"]').waitFor();
+   assert.equal(await homeColumn().locator('[data-home-chat="Home Chat"]').count(), 0);
+   await homeColumn().getByPlaceholder('Search chats and workers').fill('');
+   await homeColumn().locator('[data-home-chat="Home Chat"]').click();
    await shownChat().getByText('Hi! What should I start on?').waitFor();
+   // The Files tab opens a file of the bot's home in a tab beside its chats.
+   // VI: Tab Files mở một file trong nhà của bot thành tab cạnh các chat.
+   await homeColumn().getByRole('tab', { name: 'Files' }).click();
+   await homeColumn().getByText('SOUL.md', { exact: true }).click();
+   await pane.locator('[data-bot="Nunu"] [data-tab-kind="file"]').getByText('SOUL.md').waitFor();
+   await pane.locator('[data-bot="Nunu"] [data-tab-kind="file"]').getByRole('button', { name: 'Close file' }).click();
    await homeColumn().getByRole('tab', { name: /^Home/ }).click();
    // A one-time automation runs by itself on the bots' clock. VI: Automation một lần tự chạy theo đồng hồ của bot.
    const bots = await daemonCall('bots.list');
@@ -401,6 +418,14 @@ test('a bot with no project gets a clear error; with one, its worktree and worke
    await worker.waitFor({ state: 'detached' });
    await toggle.click();
    await worker.waitFor();
+   // The bot's Chats tab lists it under the Home Chat with how long it has run, and finds it by its task.
+   // VI: Tab Chats của bot liệt kê nó dưới Home Chat kèm thời gian đã chạy, và tìm được nó theo task.
+   await homeColumn().getByRole('tab', { name: 'Chats' }).click();
+   await homeColumn().getByPlaceholder('Search chats and workers').fill('build the bot');
+   const listed = homeColumn().locator('[data-bot-worker]', { hasText: 'bot-part' });
+   assert.match(await listed.innerText(), /\d+(s|m \d+s)$/);
+   await homeColumn().getByPlaceholder('Search chats and workers').fill('');
+   await homeColumn().getByRole('tab', { name: /^Home/ }).click();
    // Clicking it opens the worker's own chat, not the welcome screen. VI: Bấm vào mở chat của worker, không phải màn hình chào.
    await worker.click();
    await pane.locator('[data-chat]:visible [data-orchestration=task]', { hasText: 'Build the bot part' }).waitFor();

@@ -83,7 +83,7 @@ export function TitleBar() {
             <ArrowLeft />
          </IconButton>
          <span className="min-w-0 flex-1 truncate text-center text-[12.5px] text-muted-foreground">{title}</span>
-         {showWork && (
+         {(showWork || view === 'bot') && (
             <IconButton
                label={say({ vi: 'Ẩn/hiện cột phải (Ctrl+L)', en: 'Toggle right sidebar (Ctrl+L)' })}
                onClick={() => useApp.setState((state) => ({ rightOpen: !state.rightOpen }))}
