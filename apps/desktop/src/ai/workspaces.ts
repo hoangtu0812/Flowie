@@ -30,7 +30,7 @@ import {
 import { whoHolds } from './holders';
 import { branchFor, sanitizeBranchName, sanitizeWorktreeName, suggestName } from './naming';
 import { defaultSettings, type Store } from './store';
-import { worktreeParent } from './settings-check';
+import { isTaken, worktreeParent } from './settings-check';
 import type {
    CreateWorktreeRequest,
    RemoveCheck,
@@ -346,15 +346,34 @@ export class Workspaces {
             branch = `${branch.replace(/-\d+$/, '')}-${tier}`;
          }
       }
-      // Checked before git runs, so a link or a folder gone since it was chosen makes nothing anywhere.
-      // VI: Kiểm tra trước khi git chạy, nên link hay thư mục đã mất sau khi được chọn không tạo ra gì ở đâu cả.
-      const root = await worktreeParent(
-         settings.workspaceDir,
-         settings.nestWorkspaces ? sanitizeWorktreeName(repo.displayName) || 'repo' : undefined,
-         defaultSettings().workspaceDir
-      );
+      // Checked before git runs: a link, a folder gone since it was chosen, or a place inside any checkout makes nothing
+      // anywhere. Every worktree git lists for the repository counts, locked and prunable ones too, and the main checkout.
+      // VI: Kiểm tra trước khi git chạy: link, thư mục đã mất sau khi được chọn, hay chỗ nằm trong một checkout bất kỳ đều
+      // VI: không tạo ra gì ở đâu cả. Mọi worktree git liệt kê cho repo đều tính, kể cả worktree bị khoá hay chờ dọn, và
+      // VI: checkout chính.
+      const taken = (await listWorktrees(repo.path)).map(({ path }) => path);
+      const root = await worktreeParent({
+         root: settings.workspaceDir,
+         project: settings.nestWorkspaces ? sanitizeWorktreeName(repo.displayName) || 'repo' : undefined,
+         defaultRoot: defaultSettings().workspaceDir,
+         remembered: settings.projectFolders?.[repo.id],
+         taken,
+      });
+      // The project's folder is remembered once chosen, so later worktrees go in the same one.
+      // VI: Thư mục của dự án được ghi nhớ khi đã chọn, để các worktree sau vào cùng thư mục đó.
+      if (settings.nestWorkspaces && settings.projectFolders?.[repo.id] !== root) {
+         this.store.update((state) => {
+            state.settings.projectFolders = { ...state.settings.projectFolders, [repo.id]: root };
+         });
+      }
       let path = join(root, name);
       for (let tier = 2; existsSync(path); tier += 1) path = join(root, `${name}-${tier}`);
+      if (isTaken(path, taken)) {
+         throw new Problem(
+            'Worktree mới sẽ nằm trong một checkout có sẵn; Flowie không tạo nó ở đó.',
+            'The new worktree would be inside an existing checkout; Flowie does not make it there.'
+         );
+      }
       const base = request.baseRef?.trim() || (await this.baseRefs(repo.id)).default;
       await addWorktree(repo.path, path, branch, { existing, base });
 

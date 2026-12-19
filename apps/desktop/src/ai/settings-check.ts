@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { lstat, mkdir, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { Problem } from './git';
 import type { Settings } from './types';
 import { UPDATE_BEHAVIORS, UPDATE_DELAYS } from '../update-policy';
@@ -182,15 +182,37 @@ export async function checkSettingsChange(change: unknown, current: Settings): P
    return out;
 }
 
-// Where the next worktree's folder goes, checked when it is made: the workspaces folder as saved (the default one is
-// made on first use; any other must still exist) passes the same checks as when it was chosen, and the project's
-// folder inside it, when there is one, is a real folder whose real path is right under the real workspaces folder. So
-// a link put in place after the folder was chosen cannot send git elsewhere: nothing is created before this passes.
-// VI: Thư mục của worktree kế tiếp đặt ở đâu, kiểm tra lúc tạo: thư mục workspaces đã lưu (thư mục mặc định được tạo ở lần
-// VI: dùng đầu; thư mục khác phải vẫn còn) qua cùng các bước kiểm tra như lúc được chọn, và thư mục dự án bên trong, nếu
-// VI: có, là thư mục thật có đường dẫn thật nằm ngay dưới thư mục workspaces thật. Nhờ vậy link đặt vào sau khi chọn thư mục
-// VI: không đưa được git đi nơi khác: không tạo gì trước khi qua bước này.
-export async function worktreeParent(root: string, project: string | undefined, defaultRoot: string) {
+// Where the next worktree's folder goes, checked when it is made, before git creates anything.
+// - The workspaces folder as saved passes the same checks as when it was chosen. The default one is made on first use;
+//   any other must still exist.
+// - With Folder per project, the project's folder is chosen once and then remembered (`remembered`, kept per project
+//   in the settings), so a cleanup that removes a checkout, or a restart, never moves a project's worktrees elsewhere.
+//   The first time it is `<project>`, or `<project>-2`, `-3`… when that name is taken. A remembered folder that can no
+//   longer be used is refused rather than replaced.
+// - Taken means: a path git lists as a worktree of the repository (locked and prunable ones too), the main checkout, a
+//   folder inside one of them, or a folder holding a `.git` of its own. An existing folder is otherwise used only if it
+//   holds nothing but worktree folders (a project folder from before the choice was remembered).
+// - A link or a file under the name is refused, and the folder's real path must be right under the real workspaces
+//   folder.
+// VI: Thư mục của worktree kế tiếp đặt ở đâu, kiểm tra lúc tạo, trước khi git tạo bất cứ thứ gì.
+// VI: - Thư mục workspaces đã lưu qua cùng các bước kiểm tra như lúc được chọn. Thư mục mặc định được tạo ở lần dùng đầu;
+// VI:   thư mục khác phải vẫn còn.
+// VI: - Khi bật Thư mục theo dự án, thư mục của dự án được chọn một lần rồi ghi nhớ (`remembered`, lưu theo dự án trong
+// VI:   cài đặt), nên việc dọn một checkout, hay khởi động lại, không bao giờ chuyển worktree của dự án đi nơi khác. Lần đầu
+// VI:   là `<project>`, hoặc `<project>-2`, `-3`… khi tên đó đã bị chiếm. Thư mục đã nhớ mà không dùng được nữa thì bị từ
+// VI:   chối chứ không bị thay.
+// VI: - Bị chiếm nghĩa là: đường dẫn git liệt kê là worktree của repo (kể cả worktree bị khoá hay chờ dọn), checkout
+// VI:   chính, thư mục nằm trong một trong số đó, hoặc thư mục có `.git` riêng. Ngoài ra, thư mục có sẵn chỉ được dùng khi
+// VI:   bên trong chỉ có thư mục worktree (thư mục dự án từ trước khi lựa chọn được ghi nhớ).
+// VI: - Link hay file mang tên đó bị từ chối, và đường dẫn thật của thư mục phải nằm ngay dưới thư mục workspaces thật.
+export async function worktreeParent(place: {
+   root: string;
+   project?: string;
+   defaultRoot: string;
+   remembered?: string;
+   taken: string[];
+}) {
+   const { root, project, defaultRoot, remembered, taken } = place;
    if (same(root, defaultRoot) && !existsSync(root)) await mkdir(root, { recursive: true });
    if (!existsSync(root)) {
       refuse(
@@ -201,16 +223,9 @@ export async function worktreeParent(root: string, project: string | undefined, 
    await checkWorkspaceDir(root);
    if (!project) return root;
    const realRoot = await realpath(root);
-   // The project's folder is `<project>`, or `<project>-2`, `-3`… when that name is taken by something that is not a
-   // project folder: a checkout or worktree (a flat worktree named like the project, made while Folder per project was
-   // off) or any other folder with things of its own. The same name is found again every time, so a project's worktrees
-   // stay together. A link or a file under the name is refused, never stepped around.
-   // VI: Thư mục dự án là `<project>`, hoặc `<project>-2`, `-3`… khi tên đó đã bị thứ không phải thư mục dự án chiếm: một
-   // VI: checkout hay worktree (worktree phẳng trùng tên dự án, tạo lúc tắt Thư mục theo dự án) hay thư mục khác có nội dung
-   // VI: riêng. Lần nào cũng ra cùng một tên, nên các worktree của một dự án ở cùng chỗ. Link hay file mang tên đó thì bị từ
-   // VI: chối, không bao giờ bị lách qua.
-   for (let tier = 1; tier < 100; tier += 1) {
-      const name = tier === 1 ? project : `${project}-${tier}`;
+   const kept = remembered && same(dirname(remembered), root) ? basename(remembered) : undefined;
+   const names = kept ? [kept] : Array.from({ length: 99 }, (_, at) => (at ? `${project}-${at + 1}` : project));
+   for (const name of names) {
       const parent = join(root, name);
       const stat = await lstat(parent).catch(() => undefined);
       if (stat && (!stat.isDirectory() || stat.isSymbolicLink())) {
@@ -219,7 +234,17 @@ export async function worktreeParent(root: string, project: string | undefined, 
             `The project folder ${name} is a link or not a folder; Flowie does not make worktrees through it.`
          );
       }
-      if (stat && !(await isProjectFolder(parent))) continue;
+      const free =
+         !isTaken(parent, taken) && (!stat || kept !== undefined || (await holdsOnlyWorktrees(parent)));
+      if (!free) {
+         if (kept) {
+            refuse(
+               `Thư mục dự án ${name} giờ là một checkout; Flowie không tạo worktree trong đó.`,
+               `The project folder ${name} is now a checkout; Flowie does not make worktrees inside it.`
+            );
+         }
+         continue;
+      }
       if (!stat) await mkdir(parent);
       if (!same(await realpath(parent), join(realRoot, name))) {
          refuse(
@@ -235,12 +260,17 @@ export async function worktreeParent(root: string, project: string | undefined, 
    );
 }
 
-// A project folder as Flowie makes it: no checkout of its own (no `.git`), and nothing in it but worktree folders
-// (each with its `.git`), or nothing at all.
-// VI: Thư mục dự án đúng như Flowie tạo: tự nó không phải checkout (không có `.git`), và bên trong chỉ có thư mục worktree
-// VI: (mỗi thư mục có `.git`), hoặc không có gì.
-async function isProjectFolder(folder: string) {
-   if (existsSync(join(folder, '.git'))) return false;
+// Whether a folder is, or is inside, a checkout: a path in `taken` (git's worktrees and the main checkout), or a
+// folder with a `.git` of its own.
+// VI: Thư mục có phải, hoặc nằm trong, một checkout không: một đường dẫn trong `taken` (worktree của git và checkout chính),
+// VI: hoặc thư mục có `.git` riêng.
+export function isTaken(folder: string, taken: string[]) {
+   return existsSync(join(folder, '.git')) || taken.some((one) => isWithin(folder, one));
+}
+
+// An existing folder that holds nothing but worktree folders (each with its `.git`), or nothing at all.
+// VI: Thư mục có sẵn mà bên trong chỉ có thư mục worktree (mỗi thư mục có `.git`), hoặc không có gì.
+async function holdsOnlyWorktrees(folder: string) {
    const entries = await readdir(folder, { withFileTypes: true });
    return entries.every((entry) => entry.isDirectory() && existsSync(join(folder, entry.name, '.git')));
 }

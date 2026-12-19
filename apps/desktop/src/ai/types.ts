@@ -197,6 +197,9 @@ export type Settings = {
    // How Flowie updates itself in the background (src/update-policy.ts); missing in files from before it existed.
    // VI: Cách Flowie tự cập nhật trong nền (src/update-policy.ts); không có trong file từ trước khi có cài đặt này.
    updates?: UpdatePolicy;
+   // Each project's worktree folder once chosen with Folder per project, by repo id (workspaces.ts); not set from the UI.
+   // VI: Thư mục worktree của mỗi dự án khi đã chọn với Thư mục theo dự án, theo id repo (workspaces.ts); UI không đặt nó.
+   projectFolders?: Record<string, string>;
 };
 
 export type NoticeSettings = {

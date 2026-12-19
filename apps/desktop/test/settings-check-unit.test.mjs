@@ -4,13 +4,15 @@
 // VI: giá trị, không ép kiểu, và thư mục workspace là thư mục thật, ghi được, ngoài thư mục hệ thống và repo.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, parse, sep } from 'node:path';
 import { after, before, test } from 'node:test';
 import check from '../dist/ai/settings-check.js';
+import gitModule from '../dist/ai/git.js';
 
-const { checkSettingsChange, checkBranchPrefix, checkWorkspaceDir, isWithin, worktreeParent } = check;
+const { checkSettingsChange, checkBranchPrefix, checkWorkspaceDir, isTaken, isWithin, worktreeParent } = check;
 const current = {
    workspaceDir: '/x',
    nestWorkspaces: true,
@@ -144,32 +146,32 @@ test('where the next worktree goes: checked when it is made, before anything is 
    await mkdir(elsewhere);
    // The project folder is made inside the root, and found again the next time.
    // VI: Thư mục dự án được tạo trong root, và lần sau vẫn dùng lại.
-   assert.equal(await worktreeParent(root, 'acme', join(home, 'default')), join(root, 'acme'));
-   assert.equal(await worktreeParent(root, 'acme', join(home, 'default')), join(root, 'acme'));
-   assert.equal(await worktreeParent(root, undefined, join(home, 'default')), root);
+   assert.equal(await worktreeParent({ root: root, project: 'acme', defaultRoot: join(home, 'default'), taken: [] }), join(root, 'acme'));
+   assert.equal(await worktreeParent({ root: root, project: 'acme', defaultRoot: join(home, 'default'), taken: [] }), join(root, 'acme'));
+   assert.equal(await worktreeParent({ root: root, defaultRoot: join(home, 'default'), taken: [] }), root);
    // A link put in place of the project folder is refused, and nothing is made where it points.
    // VI: Link đặt vào chỗ thư mục dự án bị từ chối, và không tạo gì ở nơi nó trỏ tới.
    await symlink(elsewhere, join(root, 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
-   await refused(worktreeParent(root, 'linked', join(home, 'default')), /project folder linked is a link/);
+   await refused(worktreeParent({ root: root, project: 'linked', defaultRoot: join(home, 'default'), taken: [] }), /project folder linked is a link/);
    assert.deepEqual(await readdir(elsewhere), []);
    // A file in its place too. VI: File nằm ở chỗ đó cũng vậy.
    await writeFile(join(root, 'plain'), '');
-   await refused(worktreeParent(root, 'plain', join(home, 'default')), /project folder plain/);
+   await refused(worktreeParent({ root: root, project: 'plain', defaultRoot: join(home, 'default'), taken: [] }), /project folder plain/);
    // A chosen folder that is gone is not made again; only the default one is made on first use.
    // VI: Thư mục đã chọn mà mất thì không được tạo lại; chỉ thư mục mặc định được tạo ở lần dùng đầu.
-   await refused(worktreeParent(join(home, 'gone'), 'acme', join(home, 'default')), /workspace folder is gone/);
+   await refused(worktreeParent({ root: join(home, 'gone'), project: 'acme', defaultRoot: join(home, 'default'), taken: [] }), /workspace folder is gone/);
    assert.equal(await stat(join(home, 'gone')).catch(() => 'missing'), 'missing');
    const fresh = join(home, 'default');
-   assert.equal(await worktreeParent(fresh, 'acme', fresh), join(fresh, 'acme'));
+   assert.equal(await worktreeParent({ root: fresh, project: 'acme', defaultRoot: fresh, taken: [] }), join(fresh, 'acme'));
    // A root that became a link or went inside a repository is refused as when it was chosen.
    // VI: Root đã thành link hay nằm trong repo bị từ chối như lúc chọn.
    const linkRoot = join(home, 'link-root');
    await symlink(elsewhere, linkRoot, process.platform === 'win32' ? 'junction' : 'dir');
-   await refused(worktreeParent(linkRoot, 'acme', join(home, 'default')), /existing real folder/);
+   await refused(worktreeParent({ root: linkRoot, project: 'acme', defaultRoot: join(home, 'default'), taken: [] }), /existing real folder/);
    const repo = join(home, 'repo-root');
    await mkdir(join(repo, 'ws'), { recursive: true });
    execFileSync('git', ['init', '-q'], { cwd: repo });
-   await refused(worktreeParent(join(repo, 'ws'), 'acme', join(home, 'default')), /git repository/);
+   await refused(worktreeParent({ root: join(repo, 'ws'), project: 'acme', defaultRoot: join(home, 'default'), taken: [] }), /git repository/);
    assert.deepEqual(await readdir(join(repo, 'ws')), []);
 });
 
@@ -179,15 +181,62 @@ test('a project folder name taken by a checkout or a folder of its own steps asi
    // A checkout (a flat worktree or a clone) named like the project. VI: Một checkout (worktree phẳng hay bản clone) trùng tên dự án.
    await mkdir(join(root, 'repo'));
    execFileSync('git', ['init', '-q'], { cwd: join(root, 'repo') });
-   assert.equal(await worktreeParent(root, 'repo', join(home, 'default')), join(root, 'repo-2'));
-   assert.equal(await worktreeParent(root, 'repo', join(home, 'default')), join(root, 'repo-2'));
+   assert.equal(await worktreeParent({ root: root, project: 'repo', defaultRoot: join(home, 'default'), taken: [] }), join(root, 'repo-2'));
+   assert.equal(await worktreeParent({ root: root, project: 'repo', defaultRoot: join(home, 'default'), taken: [] }), join(root, 'repo-2'));
    assert.deepEqual(await readdir(join(root, 'repo')), ['.git']);
    // A folder with things of its own. VI: Thư mục có nội dung riêng.
    await mkdir(join(root, 'docs'));
    await writeFile(join(root, 'docs', 'notes.txt'), '');
-   assert.equal(await worktreeParent(root, 'docs', join(home, 'default')), join(root, 'docs-2'));
+   assert.equal(await worktreeParent({ root: root, project: 'docs', defaultRoot: join(home, 'default'), taken: [] }), join(root, 'docs-2'));
    // A project folder Flowie made, holding worktrees, is used again. VI: Thư mục dự án Flowie tạo, chứa worktree, được dùng lại.
    await mkdir(join(root, 'acme', 'one'), { recursive: true });
    await writeFile(join(root, 'acme', 'one', '.git'), 'gitdir: elsewhere\n');
-   assert.equal(await worktreeParent(root, 'acme', join(home, 'default')), join(root, 'acme'));
+   assert.equal(await worktreeParent({ root: root, project: 'acme', defaultRoot: join(home, 'default'), taken: [] }), join(root, 'acme'));
+});
+
+test('a project folder, once chosen, is remembered: a cleanup that removes the checkout beside it changes nothing', async () => {
+   const root = join(home, 'root-remembered');
+   await mkdir(root);
+   const place = (remembered) => ({ root, project: 'repo', defaultRoot: join(home, 'default'), remembered, taken: [] });
+   // `repo` is a flat checkout, so the project's folder becomes `repo-2`. VI: `repo` là checkout phẳng, nên thư mục dự án thành `repo-2`.
+   await mkdir(join(root, 'repo'));
+   execFileSync('git', ['init', '-q'], { cwd: join(root, 'repo') });
+   const chosen = await worktreeParent(place());
+   assert.equal(chosen, join(root, 'repo-2'));
+   // The checkout is cleaned up: the remembered folder stays, even though `repo` is free again.
+   // VI: Checkout được dọn: thư mục đã nhớ vẫn giữ, dù `repo` lại trống.
+   await rm(join(root, 'repo'), { recursive: true, force: true });
+   assert.equal(await worktreeParent(place(chosen)), chosen);
+   // A remembered folder that became a checkout is refused, not swapped for another.
+   // VI: Thư mục đã nhớ mà thành checkout thì bị từ chối, không bị đổi sang thư mục khác.
+   execFileSync('git', ['init', '-q'], { cwd: chosen });
+   await refused(worktreeParent(place(chosen)), /is now a checkout/);
+   // A remembered folder under another workspaces folder is not used: the choice is made again for this one.
+   // VI: Thư mục đã nhớ thuộc thư mục workspaces khác thì không dùng: lựa chọn được làm lại cho thư mục này.
+   assert.equal(await worktreeParent(place(join(home, 'old-root', 'repo'))), join(root, 'repo'));
+});
+
+test('every path git lists is taken, locked ones whose .git is missing too, and nothing is made inside them', async () => {
+   const root = join(home, 'root-listed');
+   await mkdir(root);
+   // A locked worktree git still lists, its .git gone for now, read through git as Flowie reads it.
+   // VI: Worktree bị khoá git vẫn liệt kê, tạm thời mất .git, đọc qua git như Flowie đọc.
+   const main = join(home, 'locked-main');
+   await mkdir(main);
+   const run = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' });
+   run(main, 'init', '-q', '-b', 'main');
+   run(main, '-c', 'user.name=T', '-c', 'user.email=t@e.com', 'commit', '-q', '--allow-empty', '-m', 'first');
+   const locked = join(root, 'repo');
+   run(main, 'worktree', 'add', '-q', '-b', 'locked', locked);
+   run(main, 'worktree', 'lock', locked);
+   await rm(join(locked, '.git'), { force: true });
+   const taken = (await gitModule.listWorktrees(main)).map(({ path }) => path);
+   assert.ok(taken.length === 2, 'git lists the main checkout and the locked worktree');
+   assert.equal(isTaken(locked, taken), true);
+   assert.equal(isTaken(join(locked, 'Inside'), taken), true);
+   assert.equal(isTaken(join(root, 'repo-2'), taken), false);
+   const place = { root, project: 'repo', defaultRoot: join(home, 'default'), taken };
+   assert.equal(await worktreeParent(place), join(root, 'repo-2'));
+   assert.equal(existsSync(join(locked, 'Inside')), false);
+   await refused(worktreeParent({ ...place, remembered: locked }), /is now a checkout/);
 });

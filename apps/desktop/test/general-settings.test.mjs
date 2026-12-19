@@ -272,6 +272,16 @@ test('a flat worktree named like the project is not used as its folder: the next
    assert.equal(existsSync(join(flat, 'Inside')), false);
    assert.equal(git(flat, 'status', '--porcelain'), '');
    assert.equal(git(inside, 'branch', '--show-current'), 'team/Inside');
+   // The project's folder is remembered in the settings a restart reads, and a cleanup that removes the flat checkout
+   // does not move the project back to `acme-web`. VI: Thư mục của dự án được ghi nhớ trong cài đặt mà lần khởi động lại
+   // VI: đọc, và việc dọn checkout phẳng không đưa dự án quay về `acme-web`.
+   await until('the project folder remembered', async () =>
+      (await saved()).projectFolders?.acme === join(home, 'elsewhere', 'acme-web-2')
+   );
+   git(repository, 'worktree', 'remove', '--force', flat);
+   await create('Second');
+   await until('the next worktree in the same folder', () => existsSync(join(home, 'elsewhere', 'acme-web-2', 'Second')));
+   assert.equal(existsSync(join(home, 'elsewhere', 'acme-web', 'Second')), false);
 });
 
 test('worktrees from other tools kept hidden are counted and shown again', async () => {
