@@ -3,7 +3,7 @@
 // VI: Các phần của bot không cần app: khi nào automation chạy lần tới, Look around được chạy lệnh nào, câu trả
 // VI: lời dọn trí nhớ được đọc và kiểm ra sao, và CLI giữ cờ lặp lại thế nào.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -566,76 +566,7 @@ test("a bot's settings are checked whole before any change, and Active off pause
    }
 });
 
-test("the owner edits SOUL.md, MEMORY.md and memory/<topic>.md inside the bot's home only, and each edit undoes exactly", () => {
-   const { Bots } = require('../dist/ai/bots.js');
-   const dir = mkdtempSync(join(tmpdir(), 'bots-docs-'));
-   let bots;
-   try {
-      const file = join(dir, 'bots.json');
-      const bot = { id: 'b1', folder: 'nunu', name: 'Nunu', agent: 'claude', homeChatId: 'home', chats: [], look: {}, tidy: {} };
-      writeFileSync(file, JSON.stringify({ bots: [bot], items: [], suggestions: [], dismissed: [], automations: [] }));
-      bots = new Bots(file, { openChat: () => {}, message: async () => {}, emit: () => {}, transcript: () => ({ text: '', last: 0 }), stateOf: () => undefined }, dir);
-      const home = join(dir, 'nunu');
-      mkdirSync(join(home, 'memory'), { recursive: true });
-      writeFileSync(join(home, 'SOUL.md'), '# Nunu\n\nKeeps the dev server.\n');
-      writeFileSync(join(home, 'MEMORY.md'), '# Memory\n\n- 2026-12-01 Deploys go to 90.53\n');
-      writeFileSync(join(home, 'memory', 'deploys.md'), '- dev is 192.168.90.53\n');
-      writeFileSync(join(home, 'memory', 'Not-a-topic.md'), 'x');
-      const outside = join(dir, 'outside.md');
-      writeFileSync(outside, 'outside');
-      // Only the three kinds of file, named plainly. VI: Chỉ ba loại file, đặt tên đơn giản.
-      for (const name of ['../outside.md', 'memory/../SOUL.md', outside, 'notes.md', 'memory/Not-a-topic.md', 'memory/sub/x.md', 'soul.md', 'memory/', 1, null, ['SOUL.md']]) {
-         assert.throws(() => bots.readDoc('b1', name), /SOUL\.md, MEMORY\.md or memory\/<topic>\.md/, String(name));
-      }
-      assert.deepEqual(bots.list()[0].docs, ['SOUL.md', 'MEMORY.md', 'memory/deploys.md']);
-      const soul = bots.readDoc('b1', 'SOUL.md');
-      assert.equal(soul.text, '# Nunu\n\nKeeps the dev server.\n');
-      // Text and version are checked before writing. VI: Nội dung và phiên bản được kiểm trước khi ghi.
-      for (const [text, version, reason] of [
-         [123, soul.version, /must be text/],
-         [{ text: 'x' }, soul.version, /must be text/],
-         ['x'.repeat(50_001), soul.version, /over 50000/],
-         ['a\u0000b', soul.version, /plain text/],
-         ['new', 'abc', /version must be/],
-         ['new', 1, /version must be/],
-         ['new', 'f'.repeat(64), /changed since you opened it/],
-      ]) {
-         assert.throws(() => bots.writeDoc('b1', 'SOUL.md', text, version), reason, String(text).slice(0, 20));
-         assert.equal(readFileSync(join(home, 'SOUL.md'), 'utf8'), soul.text);
-      }
-      const saved = bots.writeDoc('b1', 'SOUL.md', '# Nunu\n\nKeeps the dev and review servers.', soul.version);
-      assert.equal(readFileSync(join(home, 'SOUL.md'), 'utf8'), '# Nunu\n\nKeeps the dev and review servers.\n');
-      const [edit] = bots.list()[0].memoryChanges;
-      assert.deepEqual([edit.by, edit.file, edit.added, edit.removed, edit.before, edit.after], ['owner', 'SOUL.md', ['Keeps the dev and review servers.'], ['Keeps the dev server.'], undefined, undefined]);
-      // A later change blocks the undo; once it is gone the edit goes back exactly. VI: Thay đổi sau chặn hoàn tác; khi nó hết thì quay lại đúng như cũ.
-      writeFileSync(join(home, 'SOUL.md'), 'changed by the bot\n');
-      assert.throws(() => bots.undoMemory('b1', edit.id), /changed after this edit/);
-      writeFileSync(join(home, 'SOUL.md'), saved.text);
-      bots.undoMemory('b1', edit.id);
-      assert.equal(readFileSync(join(home, 'SOUL.md'), 'utf8'), soul.text);
-      assert.throws(() => bots.undoMemory('b1', edit.id), /already undone/);
-      assert.throws(() => bots.undoMemory('b1', 7), /change id/);
-      // A memory topic file, and MEMORY.md whose removed lines go to archive.md. VI: File chủ đề, và MEMORY.md có dòng bị bỏ vào archive.md.
-      const topic = bots.readDoc('b1', 'memory/deploys.md');
-      bots.writeDoc('b1', 'memory/deploys.md', '- dev is 192.168.90.54\n', topic.version);
-      const memory = bots.readDoc('b1', 'MEMORY.md');
-      bots.writeDoc('b1', 'MEMORY.md', '# Memory\n', memory.version);
-      assert.match(readFileSync(join(home, 'memory', 'archive.md'), 'utf8'), /Deploys go to 90\.53 {2}\(archived .*, owner\)/);
-      const fresh = bots.writeDoc('b1', 'memory/new-topic.md', '- a new topic\n', bots.readDoc('b1', 'memory/new-topic.md').version);
-      assert.equal(fresh.text, '- a new topic\n');
-      // A memory folder that is a link is never read or written through. VI: Thư mục memory là liên kết thì không bao giờ được đọc hay ghi qua.
-      rmSync(join(home, 'memory'), { recursive: true, force: true });
-      mkdirSync(join(dir, 'away'));
-      symlinkSync(join(dir, 'away'), join(home, 'memory'), process.platform === 'win32' ? 'junction' : 'dir');
-      assert.throws(() => bots.readDoc('b1', 'memory/deploys.md'), /not a plain folder/);
-      assert.throws(() => bots.writeDoc('b1', 'memory/deploys.md', 'x', 'f'.repeat(64)), /not a plain folder/);
-   } finally {
-      bots?.flush();
-      rmSync(dir, { recursive: true, force: true });
-   }
-});
-
-test("review 6423475765: permissions follow the bot, secrets stay out of links and history, edits are confined, compared and bounded, and a pause stops the tick", async () => {
+test('reviews of PR #521: permissions follow the bot, a change is all or nothing (no picture here), and a pause stops the tick', async () => {
    const { Bots } = require('../dist/ai/bots.js');
    const dir = mkdtempSync(join(tmpdir(), 'bots-review-'));
    let bots;
@@ -674,8 +605,8 @@ test("review 6423475765: permissions follow the bot, secrets stay out of links a
       };
       bots = new Bots(file, host, dir);
 
-      // 1. Setting and clearing Full access reconfigures the open chat; with none set the bot's chats run in Ask.
-      // VI: 1. Đặt và bỏ Full access cấu hình lại chat đang mở; không đặt thì chat của bot chạy ở Ask.
+      // Setting and clearing Full access reconfigures the open chat; with none set the bot's chats run in Ask.
+      // VI: Đặt và bỏ Full access cấu hình lại chat đang mở; không đặt thì chat của bot chạy ở Ask.
       await bots.update('b1', { permissionMode: 'bypassPermissions' });
       await bots.update('b1', { permissionMode: '' });
       assert.deepEqual(configured, [['home', 'bypassPermissions'], ['home', 'default']]);
@@ -684,81 +615,32 @@ test("review 6423475765: permissions follow the bot, secrets stay out of links a
       failConfigure = true;
       await assert.rejects(bots.update('b1', { permissionMode: 'plan' }), /could not switch permissions/);
       failConfigure = false;
-      // 6. A change refused for its picture switches no chat. VI: 6. Thay đổi bị từ chối vì ảnh không chuyển chat nào.
-      await assert.rejects(bots.update('b1', { permissionMode: 'bypassPermissions', picture: { mascot: 1, color: 'red' } }), /colour/);
-      assert.equal(configured.length, 2);
+      await bots.update('b1', { permissionMode: '' });
+      configured.length = 0;
 
+      // All or nothing: a change with any invalid field (a picture or image is not a setting here) changes nothing at
+      // all, not Active, not the permissions, not any chat, and no file in the bot's home.
+      // VI: Tất cả hoặc không gì: thay đổi có bất kỳ trường sai nào (ảnh không phải cài đặt ở đây) không đổi gì cả, không
+      // VI: Active, không quyền, không chat nào, và không file nào trong nhà của bot.
       const home = join(dir, 'nunu');
-      mkdirSync(join(home, 'memory'), { recursive: true });
-      writeFileSync(join(home, 'SOUL.md'), '# Nunu\n');
-      writeFileSync(join(home, 'MEMORY.md'), '# Memory\n');
-      // 2. A line that looks like a secret never reaches the history file or the app's history.
-      // VI: 2. Dòng giống bí mật không bao giờ vào file lịch sử hay lịch sử gửi app.
-      bots.writeDoc('b1', 'SOUL.md', '# Nunu\n\ntoken=example1234\n', bots.readDoc('b1', 'SOUL.md').version);
-      const [secret] = bots.list()[0].memoryChanges;
-      assert.deepEqual([secret.added, secret.undoable], [['(hidden: looks like a secret)'], false]);
-      assert.ok(!readFileSync(join(dir, 'bot-memory-history.json'), 'utf8').includes('example1234'));
+      mkdirSync(home, { recursive: true });
+      writeFileSync(join(home, 'avatar.png'), 'previous');
+      const start = JSON.stringify(bots.store.bots[0]);
+      for (const change of [
+         { active: false, permissionMode: 'bypassPermissions', image: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAMAAAAoyzS7AAAACklEQVR4nGNgBAAAAwACS/Xd6gAAAABJRU5ErkJggg==' },
+         { active: false, permissionMode: 'bypassPermissions', picture: { mascot: 1, color: '#ffffff' } },
+         { active: false, permissionMode: 'bypassPermissions', itemsStaleDays: 4 },
+         { active: false, permissionMode: 'bypassPermissions', look: { every: 'constructor' } },
+         { active: false, permissionMode: 'bypassPermissions', tidy: { at: '25:00' } },
+         { active: false, permissionMode: 'root' },
+         { active: 'false', permissionMode: 'bypassPermissions' },
+      ]) {
+         await assert.rejects(bots.update('b1', change), /Unknown setting|is one of|runs|permissions are|must be/, JSON.stringify(change));
+         assert.deepEqual([JSON.stringify(bots.store.bots[0]), readFileSync(join(home, 'avatar.png'), 'utf8'), configured.length], [start, 'previous', 0], JSON.stringify(change));
+      }
 
-      // 4. A bot write between the editor's read and the save wins: the save is refused and the bot's text stays.
-      // VI: 4. Bot ghi giữa lúc trình sửa đọc và lúc lưu thì thắng: lần lưu bị từ chối và nội dung của bot giữ nguyên.
-      const memory = bots.readDoc('b1', 'MEMORY.md');
-      const realEdit = bots.memory.edit.bind(bots.memory);
-      bots.memory.edit = (...args) => {
-         writeFileSync(join(home, 'MEMORY.md'), 'bot update\n');
-         return realEdit(...args);
-      };
-      assert.throws(() => bots.writeDoc('b1', 'MEMORY.md', '# Memory\n\n- owner line\n', memory.version), /changed since you opened it/);
-      bots.memory.edit = realEdit;
-      assert.equal(readFileSync(join(home, 'MEMORY.md'), 'utf8'), 'bot update\n');
-
-      // 5. The text is checked as written: 50,000 letters plus the final line break is refused before any write.
-      // VI: 5. Nội dung được kiểm đúng như khi ghi: 50.000 chữ cộng xuống dòng cuối bị từ chối trước khi ghi.
-      const soul = bots.readDoc('b1', 'SOUL.md');
-      assert.throws(() => bots.writeDoc('b1', 'SOUL.md', 'x'.repeat(50_000), soul.version), /over 50000/);
-      assert.equal(bots.readDoc('b1', 'SOUL.md').text, soul.text);
-      writeFileSync(join(home, 'memory', 'binary.md'), 'a\u0000b');
-      assert.throws(() => bots.readDoc('b1', 'memory/binary.md'), /not plain text/);
-      writeFileSync(join(home, 'memory', 'huge.md'), 'x'.repeat(200_001));
-      assert.throws(() => bots.readDoc('b1', 'memory/huge.md'), /too large/);
-      // Undoing the save that created a topic removes the file again. VI: Hoàn tác lần lưu đã tạo file chủ đề thì xoá file đó.
-      bots.writeDoc('b1', 'memory/new-topic.md', '- new\n', bots.readDoc('b1', 'memory/new-topic.md').version);
-      const created = bots.list()[0].memoryChanges.find(({ file: name }) => name === 'memory/new-topic.md');
-      bots.undoMemory('b1', created.id);
-      assert.equal(existsSync(join(home, 'memory', 'new-topic.md')), false);
-      assert.ok(!bots.list()[0].docs.includes('memory/new-topic.md'));
-
-      // 3. One confinement check for list, read, write and undo: an archive that is not a file, a memory folder turned
-      // into a link between a save and its undo, and a home that is a link.
-      // VI: 3. Một phép kiểm giới hạn cho liệt kê, đọc, ghi và hoàn tác: archive không phải file, thư mục memory đổi thành
-      // VI: liên kết giữa lần lưu và lần hoàn tác, và nhà là liên kết.
-      rmSync(join(home, 'memory', 'archive.md'), { force: true });
-      mkdirSync(join(home, 'memory', 'archive.md'));
-      assert.throws(() => bots.readDoc('b1', 'MEMORY.md'), /not a plain file/);
-      rmSync(join(home, 'memory', 'archive.md'), { recursive: true });
-      bots.writeDoc('b1', 'memory/kept.md', '- kept\n', bots.readDoc('b1', 'memory/kept.md').version);
-      const kept = bots.list()[0].memoryChanges.find(({ file: name }) => name === 'memory/kept.md');
-      const away = join(dir, 'away');
-      mkdirSync(away);
-      writeFileSync(join(away, 'kept.md'), '- kept\n');
-      rmSync(join(home, 'memory'), { recursive: true, force: true });
-      const link = process.platform === 'win32' ? 'junction' : 'dir';
-      symlinkSync(away, join(home, 'memory'), link);
-      assert.throws(() => bots.undoMemory('b1', kept.id), /not a plain folder/);
-      assert.equal(readFileSync(join(away, 'kept.md'), 'utf8'), '- kept\n');
-      // An unsafe memory folder hides every name, the home's own files too, until it is fixed.
-      // VI: Thư mục memory không an toàn che mọi tên, kể cả file của chính nhà, tới khi được sửa.
-      assert.deepEqual(bots.list()[0].docs, []);
-      rmSync(join(home, 'memory'), { recursive: true, force: true });
-      const real = join(dir, 'real-home');
-      mkdirSync(real);
-      writeFileSync(join(real, 'SOUL.md'), 'elsewhere\n');
-      rmSync(home, { recursive: true, force: true });
-      symlinkSync(real, home, link);
-      assert.throws(() => bots.readDoc('b1', 'SOUL.md'), /not a plain folder/);
-      assert.deepEqual(bots.list()[0].docs, []);
-
-      // 7. Switched off during the first waiting check: the second is not checked and stays due.
-      // VI: 7. Bị tắt trong lần kiểm item chờ đầu tiên: item thứ hai không bị kiểm và vẫn đến hạn.
+      // Switched off during the first waiting check: the second is not checked and stays due.
+      // VI: Bị tắt trong lần kiểm item chờ đầu tiên: item thứ hai không bị kiểm và vẫn đến hạn.
       told.length = 0;
       onNotify = () => {
          bots.store.bots[0].active = false;
@@ -767,143 +649,6 @@ test("review 6423475765: permissions follow the bot, secrets stay out of links a
       assert.equal(told.length, 1);
       assert.deepEqual(bots.store.items.map(({ updatedAt }) => updatedAt), [10 * day, 1]);
    } finally {
-      bots?.flush();
-      rmSync(dir, { recursive: true, force: true });
-   }
-});
-
-test('reviews 6423527420 and 6423589347: links, an edit just before the save, a crash, old history and an image that does not open', async () => {
-   const { Bots } = require('../dist/ai/bots.js');
-   const fs = require('node:fs');
-   const { createHash } = require('node:crypto');
-   const sha = (text) => createHash('sha256').update(text).digest('hex');
-   const dir = mkdtempSync(join(tmpdir(), 'bots-review3-'));
-   let bots;
-   const realWrite = fs.writeFileSync;
-   try {
-      const file = join(dir, 'bots.json');
-      const bot = { id: 'b1', folder: 'nunu', name: 'Nunu', agent: 'claude', homeChatId: 'home', itemsStaleDays: 5, createdAt: 1, chats: [{ chatId: 'home', title: 'Home', kind: 'home', createdAt: 1 }], look: {}, tidy: {} };
-      writeFileSync(file, JSON.stringify({ bots: [bot], items: [], suggestions: [], dismissed: [], automations: [] }));
-      const home = join(dir, 'nunu');
-      mkdirSync(join(home, 'memory'), { recursive: true });
-      writeFileSync(join(home, 'MEMORY.md'), '# Memory\n\n- 2026-12-01 Old fact\n');
-      writeFileSync(join(home, 'SOUL.md'), '# Nunu\n');
-      // A crash between writing the temporary file and the rename leaves the old file and a temporary one; the next
-      // start removes the temporary file and the old text reads as before.
-      // VI: Sập giữa lúc ghi file tạm và lúc đổi tên để lại file cũ và một file tạm; lần khởi động sau xoá file tạm và
-      // VI: nội dung cũ đọc được như trước.
-      const stale = [join(home, `.${'0'.repeat(8)}-0000-4000-8000-${'0'.repeat(12)}.tmp`), join(home, 'memory', `.${'1'.repeat(8)}-1111-4111-8111-${'1'.repeat(12)}.tmp`)];
-      for (const one of stale) writeFileSync(one, 'half');
-      writeFileSync(join(home, 'keep.tmp'), 'not ours');
-      // Old history is loaded as it is and never rewritten on load; a line that looks like a secret is hidden when shown.
-      // VI: Lịch sử cũ được nạp nguyên trạng, không bao giờ ghi lại khi nạp; dòng giống bí mật được che khi hiện ra.
-      const history = join(dir, 'bot-memory-history.json');
-      const rows = JSON.stringify([
-         { id: 'old', botId: 'b1', at: Date.now(), by: 'owner', file: 'SOUL.md', added: ['token=example1234', 'plain line'], removed: [], undoable: false, before: 'a\n', after: 'token=example1234\n' },
-         { id: 'fine', botId: 'b1', at: Date.now(), by: 'owner', file: 'SOUL.md', added: ['b'], removed: ['a'], undoable: true, before: 'a\n', after: 'b\n' },
-      ]);
-      writeFileSync(history, rows);
-      const configured = [];
-      const sizes = new Map();
-      const host = {
-         openChat: () => {},
-         message: async () => {},
-         notify: async () => {},
-         configure: async (chatId, change) => configured.push(change),
-         transcript: () => ({ text: '', last: 0 }),
-         stateOf: (chatId) => (chatId === 'home' ? { chatId } : undefined),
-         closeChat: () => {},
-         emit: () => {},
-         orchestration: () => false,
-         // Stands in for Electron's decoder, which the e2e test exercises for real. VI: Thay cho bộ giải mã của Electron, test e2e chạy bản thật.
-         imageSize: (png) => sizes.get(png.toString('base64')),
-      };
-      bots = new Bots(file, host, dir);
-      assert.deepEqual(stale.map((one) => existsSync(one)), [false, false]);
-      assert.equal(readFileSync(join(home, 'keep.tmp'), 'utf8'), 'not ours');
-      assert.equal(bots.readDoc('b1', 'MEMORY.md').text, '# Memory\n\n- 2026-12-01 Old fact\n');
-      assert.equal(readFileSync(history, 'utf8'), rows);
-      const shown = bots.list()[0].memoryChanges;
-      const old = shown.find(({ id }) => id === 'old');
-      assert.deepEqual([old.added, old.before, old.after], [['(hidden: looks like a secret)', 'plain line'], undefined, undefined]);
-      assert.equal(shown.find(({ id }) => id === 'fine').added[0], 'b');
-
-      // Destinations hard-linked or symlinked to a file outside are refused before any write: archive.md on an owner
-      // save, a tidy topic before the first topic is written, SOUL.md, and undo through the same writer.
-      // VI: Đích là hard link hay symlink tới file bên ngoài bị từ chối trước khi ghi: archive.md khi chủ lưu, chủ đề
-      // VI: của lượt dọn trước khi ghi chủ đề đầu tiên, SOUL.md, và hoàn tác qua cùng bộ ghi.
-      const sentinel = join(dir, 'sentinel.md');
-      writeFileSync(sentinel, 'sentinel\n');
-      const memoryText = readFileSync(join(home, 'MEMORY.md'), 'utf8');
-      fs.linkSync(sentinel, join(home, 'memory', 'archive.md'));
-      assert.throws(() => bots.writeDoc('b1', 'MEMORY.md', '# Memory\n', sha(memoryText)), /not a plain file/);
-      assert.deepEqual([readFileSync(sentinel, 'utf8'), readFileSync(join(home, 'MEMORY.md'), 'utf8')], ['sentinel\n', memoryText]);
-      fs.unlinkSync(join(home, 'memory', 'archive.md'));
-      fs.linkSync(sentinel, join(home, 'memory', 'notes.md'));
-      assert.throws(() => bots.memory.applyTidy('b1', home, { unchanged: false, memory: memoryText, topics: { deploys: ['- a'], notes: ['- b'] } }), /not a plain file/);
-      assert.deepEqual([readFileSync(sentinel, 'utf8'), existsSync(join(home, 'memory', 'deploys.md'))], ['sentinel\n', false]);
-      fs.unlinkSync(join(home, 'memory', 'notes.md'));
-      const soul = bots.readDoc('b1', 'SOUL.md');
-      fs.unlinkSync(join(home, 'SOUL.md'));
-      fs.linkSync(sentinel, join(home, 'SOUL.md'));
-      assert.throws(() => bots.writeDoc('b1', 'SOUL.md', 'owner\n', sha('sentinel\n')), /not a plain file/);
-      assert.equal(readFileSync(sentinel, 'utf8'), 'sentinel\n');
-      fs.unlinkSync(join(home, 'SOUL.md'));
-      writeFileSync(join(home, 'SOUL.md'), soul.text);
-      try {
-         fs.symlinkSync(sentinel, join(home, 'memory', 'linked.md'), 'file');
-         assert.throws(() => bots.memory.applyTidy('b1', home, { unchanged: false, memory: memoryText, topics: { linked: ['- c'] } }), /not a plain file/);
-         assert.equal(readFileSync(sentinel, 'utf8'), 'sentinel\n');
-         fs.unlinkSync(join(home, 'memory', 'linked.md'));
-      } catch (cause) {
-         // File symlinks need a privilege on Windows; the hard-link cases cover it there. VI: Symlink file cần quyền trên Windows; các ca hard link phủ trường hợp đó.
-         if (cause.code !== 'EPERM') throw cause;
-      }
-      bots.writeDoc('b1', 'SOUL.md', '# Nunu\n\nEdited.\n', bots.readDoc('b1', 'SOUL.md').version);
-      const edit = bots.list()[0].memoryChanges.find(({ file: name, by }) => name === 'SOUL.md' && by === 'owner');
-      const edited = readFileSync(join(home, 'SOUL.md'), 'utf8');
-      fs.unlinkSync(join(home, 'SOUL.md'));
-      writeFileSync(sentinel, edited);
-      fs.linkSync(sentinel, join(home, 'SOUL.md'));
-      assert.throws(() => bots.undoMemory('b1', edit.id), /not a plain file/);
-      assert.equal(readFileSync(sentinel, 'utf8'), edited);
-      fs.unlinkSync(join(home, 'SOUL.md'));
-      writeFileSync(join(home, 'SOUL.md'), edited);
-
-      // Another program writes MEMORY.md after the editor read it, up to the last check before the rename: the save is
-      // refused and its text stays. VI: Chương trình khác ghi MEMORY.md sau khi trình sửa đọc, tới lần kiểm cuối trước khi
-      // VI: đổi tên: lần lưu bị từ chối và nội dung của nó ở lại.
-      const memory = bots.readDoc('b1', 'MEMORY.md');
-      fs.writeFileSync = (to, ...rest) => {
-         const done = realWrite(to, ...rest);
-         if (String(to).endsWith('.tmp')) {
-            fs.writeFileSync = realWrite;
-            realWrite(join(home, 'MEMORY.md'), 'external update\n');
-         }
-         return done;
-      };
-      assert.throws(() => bots.writeDoc('b1', 'MEMORY.md', '# Memory\n\n- 2026-12-02 Owner save\n', memory.version), /changed since you opened it/);
-      fs.writeFileSync = realWrite;
-      assert.equal(readFileSync(join(home, 'MEMORY.md'), 'utf8'), 'external update\n');
-      // No temporary file is left behind. VI: Không còn file tạm nào.
-      assert.deepEqual(readdirSync(home).filter((name) => name.startsWith('.')), []);
-      assert.deepEqual(readdirSync(join(home, 'memory')).filter((name) => name.startsWith('.')), []);
-
-      // An image whose pixels do not decode, or too large, is refused before anything changes: Active, permissions,
-      // the avatar and every chat stay as they were. VI: Ảnh không giải mã được điểm ảnh, hay quá lớn, bị từ chối trước khi
-      // VI: đổi gì: Active, quyền, ảnh đại diện và mọi chat y nguyên.
-      writeFileSync(join(home, 'avatar.png'), 'previous');
-      const start = JSON.stringify(bots.store.bots[0]);
-      sizes.set(Buffer.from('big').toString('base64'), { width: 4096, height: 4096 });
-      for (const image of ['data:image/png;base64,iVBORw0KGgo=', `data:image/png;base64,${Buffer.from('big').toString('base64')}`]) {
-         await assert.rejects(bots.update('b1', { active: false, permissionMode: 'bypassPermissions', image }), /PNG that opens/);
-         assert.deepEqual([JSON.stringify(bots.store.bots[0]), readFileSync(join(home, 'avatar.png'), 'utf8'), configured.length], [start, 'previous', 0]);
-      }
-      sizes.set(Buffer.from('good').toString('base64'), { width: 64, height: 64 });
-      await bots.update('b1', { image: `data:image/png;base64,${Buffer.from('good').toString('base64')}` });
-      assert.equal(readFileSync(join(home, 'avatar.png'), 'utf8'), 'good');
-   } finally {
-      fs.writeFileSync = realWrite;
       bots?.flush();
       rmSync(dir, { recursive: true, force: true });
    }

@@ -32,7 +32,7 @@ import { BotTile } from './BotTile';
 import { api } from './api';
 import { refreshBots } from './bot-store';
 import { linkOf } from './NewBot';
-import { AGENT_NAMES, showProblem, useApp, useSay } from './store';
+import { AGENT_NAMES, openContentTab, showProblem, useApp, useSay } from './store';
 import { AgentLogo, Button, cn, shortTimeAgo } from './ui';
 
 const ring = 'focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none';
@@ -121,7 +121,18 @@ export function BotSettings({ bot, onClose, onConnectors }: { bot: BotView; onCl
    const main = () => setPage({ name: 'main' });
    const look = LOOK_EVERY.find(({ value }) => value === bot.look.every);
    const active = bot.active !== false;
-   const memoryFiles = bot.docs?.filter((file) => file !== 'SOUL.md');
+   // The soul and memory files, from the bot's home as its Files tab lists them (read-only here).
+   // VI: Các file linh hồn và trí nhớ, từ nhà của bot như tab Files liệt kê (ở đây chỉ đọc).
+   const [docs, setDocs] = useState<string[]>();
+   useEffect(
+      () =>
+         void api.files.list(`bot::${bot.folder}`).then(
+            (files) => setDocs(files.filter((file) => file === 'MEMORY.md' || /^memory\/[^/]+\.md$/.test(file)).sort()),
+            () => setDocs([])
+         ),
+      [bot.folder]
+   );
+   const memoryFiles = docs;
    // Sharing copies a template link with the bot's name, picture and agent only: its soul and memory are private and
    // never leave the computer in a link; whoever opens it writes their own.
    // VI: Sharing chép link template chỉ có tên, ảnh và agent của bot: linh hồn và trí nhớ là riêng tư, không bao giờ rời
@@ -273,12 +284,12 @@ export function BotSettings({ bot, onClose, onConnectors }: { bot: BotView; onCl
                      {bot.tidy.lastError}
                   </div>
                )}
-               <Changes bot={bot} file="MEMORY.md" />
+               <Changes bot={bot} />
             </div>
          )}
          {page.name === 'memory' && (
             <Group>
-               {(bot.docs ?? ['MEMORY.md']).filter((file) => file !== 'SOUL.md').map((file) => (
+               {(docs ?? []).map((file) => (
                   <Row key={file} icon={<Brain />} label={file} onOpen={() => setPage({ name: 'doc', file })} />
                ))}
             </Group>
@@ -364,59 +375,30 @@ function AgentPage({ bot, update }: { bot: BotView; update: (change: Record<stri
    );
 }
 
-// One soul or memory file, edited in place: Save writes it through the daemon with the version it was read with, so
-// a file the bot changed meanwhile is not overwritten; its changes below can be undone.
-// VI: Một file linh hồn hay trí nhớ, sửa tại chỗ: Save ghi qua daemon kèm phiên bản lúc đọc, để file bot đã đổi trong lúc
-// VI: đó không bị ghi đè; các thay đổi bên dưới hoàn tác được.
+// One soul or memory file, read-only in this version, with "Open in Files" for its tab beside the bot's chats; it
+// is read through the app's bot-scoped file reading (only the bot on screen, nothing outside its home).
+// VI: Một file linh hồn hay trí nhớ, chỉ đọc ở bản này, có "Open in Files" mở tab của nó cạnh các chat của bot; nó được
+// VI: đọc qua cách đọc file giới hạn theo bot của app (chỉ bot đang hiện, không gì ngoài nhà của nó).
 function DocPage({ bot, file }: { bot: BotView; file: string }) {
    const say = useSay();
-   const [doc, setDoc] = useState<{ text: string; version: string }>();
-   const [text, setText] = useState('');
-   const [busy, setBusy] = useState(false);
-   const load = () =>
-      void api.bots.readDoc(bot.id, file).then((read) => {
-         setDoc(read);
-         setText(read.text);
-      }, showProblem);
-   useEffect(load, [file]);
-   const save = () => {
-      if (!doc || busy) return;
-      setBusy(true);
-      void api.bots
-         .writeDoc(bot.id, file, text, doc.version)
-         .then((read) => {
-            setDoc(read);
-            setText(read.text);
-            refreshBots();
-         }, showProblem)
-         .finally(() => setBusy(false));
-   };
+   const [text, setText] = useState<string>();
+   useEffect(() => void api.files.read(`bot::${bot.folder}`, file).then(setText, () => setText('')), [file]);
    return (
       <div className="flex flex-col gap-2" data-doc={file}>
-         <textarea
-            aria-label={file}
-            value={text}
-            disabled={!doc}
-            onChange={(event) => setText(event.target.value)}
-            className="min-h-64 rounded-md border border-border bg-transparent p-2 font-mono text-[12.5px]"
-         />
-         <div className="flex justify-end gap-2">
-            <Button className="h-7" disabled={!doc || text === doc.text || busy} onClick={() => doc && setText(doc.text)}>
-               {say({ vi: 'Bỏ thay đổi', en: 'Discard' })}
-            </Button>
-            <Button primary className="h-7" disabled={!doc || text === doc.text || busy} onClick={save}>
-               {say({ vi: 'Lưu', en: 'Save' })}
-            </Button>
-         </div>
-         <Changes bot={bot} file={file} onUndone={load} />
+         <pre aria-label={file} className="max-h-96 min-h-24 overflow-auto rounded-md border border-border p-2 font-mono text-[12.5px] whitespace-pre-wrap select-text">
+            {text ?? '…'}
+         </pre>
+         <Button className="h-7 self-end" onClick={() => openContentTab(`bot::${bot.folder}`, { contentType: 'file', path: file })}>
+            {say({ vi: 'Mở trong Files', en: 'Open in Files' })}
+         </Button>
       </div>
    );
 }
 
-// A file's recent changes (tidy-ups, forgets, the owner's edits and undos), each undoable once.
-// VI: Các thay đổi gần đây của một file (dọn, quên, chủ sửa và hoàn tác), mỗi cái hoàn tác được một lần.
-function Changes({ bot, file, onUndone }: { bot: BotView; file: string; onUndone?: () => void }) {
-   const changes = bot.memoryChanges.filter((change) => (change.file ?? 'MEMORY.md') === file);
+// MEMORY.md's recent changes (tidy-ups, forgets and undos), each undoable once.
+// VI: Các thay đổi gần đây của MEMORY.md (dọn, quên và hoàn tác), mỗi cái hoàn tác được một lần.
+function Changes({ bot }: { bot: BotView }) {
+   const changes = bot.memoryChanges;
    if (!changes.length) return null;
    return (
       <div className="flex max-h-56 flex-col gap-1 overflow-y-auto" data-memory-changes>
@@ -444,10 +426,7 @@ function Changes({ bot, file, onUndone }: { bot: BotView; file: string; onUndone
                      title="Undo"
                      className={cn('rounded p-0.5 text-muted-foreground hover:text-foreground', ring)}
                      onClick={() =>
-                        void api.bots.undoMemory(bot.id, change.id).then(() => {
-                           refreshBots();
-                           onUndone?.();
-                        }, showProblem)
+                        void api.bots.undoMemory(bot.id, change.id).then(refreshBots, showProblem)
                      }
                   >
                      <Undo2 className="size-3.5" />

@@ -418,10 +418,6 @@ export function runDaemon(home: string) {
       configure: (chatId, change) => chats.configure(chatId, change),
       emit: event,
       orchestration: () => orchestrationSettings().enabled,
-      imageSize: (png) => {
-         const image = nativeImage.createFromBuffer(png);
-         return image.isEmpty() ? undefined : image.getSize();
-      },
    });
    // The bots' clock. VI: Đồng hồ của bot.
    setInterval(() => void bots.tick(), Number(process.env.FLOWIE_BOT_TICK_MS) || 30_000).unref();
@@ -646,8 +642,6 @@ export function runDaemon(home: string) {
       'bots.templates': () => BOT_TEMPLATES,
       'bots.importable': () => bots.importable(),
       'bots.update': (botId, change) => bots.update(botId, change),
-      'bots.readDoc': (botId, file) => bots.readDoc(botId, file),
-      'bots.writeDoc': (botId, file, text, version) => bots.writeDoc(botId, file, text, version),
       'bots.remove': (botId) => bots.remove(String(botId)),
       'bots.newChat': (botId, title) => bots.newChat(String(botId), 'chat', String(title ?? 'Chat')),
       'bots.closeChat': (botId, chatId) => bots.closeChat(String(botId), String(chatId)),
@@ -661,7 +655,7 @@ export function runDaemon(home: string) {
       'bots.dismissSuggestion': (id) => bots.dismissSuggestion(String(id)),
       'bots.lookNow': (botId) => bots.lookNow(String(botId)),
       'bots.tidyNow': (botId) => bots.tidyNow(String(botId)),
-      'bots.undoMemory': (botId, changeId) => bots.undoMemory(botId, changeId),
+      'bots.undoMemory': (botId, changeId) => bots.undoMemory(String(botId), String(changeId)),
       'automations.list': () => bots.allAutomations(),
       'automations.create': (botId, options) => bots.createAutomation(String(botId), options ?? {}),
       'automations.update': (id, change) => bots.updateAutomation(String(id), change ?? {}),

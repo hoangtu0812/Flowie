@@ -141,11 +141,6 @@ export const api = {
       lookNow: (botId: string) => call<string>('bots:call', 'bots.lookNow', botId),
       tidyNow: (botId: string) => call<string>('bots:call', 'bots.tidyNow', botId),
       undoMemory: (botId: string, changeId: string) => call<void>('bots:call', 'bots.undoMemory', botId, changeId),
-      // A soul or memory file of the bot, and saving it against the version it was read with (DTD-1793).
-      // VI: Một file linh hồn hay trí nhớ của bot, và lưu nó theo phiên bản lúc đọc (DTD-1793).
-      readDoc: (botId: string, file: string) => call<{ file: string; text: string; version: string }>('bots:call', 'bots.readDoc', botId, file),
-      writeDoc: (botId: string, file: string, text: string, version: string) =>
-         call<{ file: string; text: string; version: string }>('bots:call', 'bots.writeDoc', botId, file, text, version),
       onChanged: (listen: () => void) => ipcRenderer.on('ai:bots:changed', () => listen()),
    },
    workers: () => call<Worker[]>('bots:call', 'orch.workers'),

@@ -381,8 +381,6 @@ export const BOT_METHODS = new Set([
    'bots.lookNow',
    'bots.tidyNow',
    'bots.undoMemory',
-   'bots.readDoc',
-   'bots.writeDoc',
    'automations.list',
    'automations.create',
    'automations.update',

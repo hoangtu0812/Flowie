@@ -140,14 +140,9 @@ export type BotView = Bot & {
       id: string;
       at: number;
       by: string;
-      // The file changed, for edits by the owner; none is MEMORY.md. VI: File bị đổi, với thay đổi của chủ; không có là MEMORY.md.
-      file?: string;
       added: string[];
       removed: string[];
       undoable: boolean;
    }[];
-   // SOUL.md, MEMORY.md and memory/*.md as they are in the bot's home; absent from an older daemon.
-   // VI: SOUL.md, MEMORY.md và memory/*.md đang có trong nhà của bot; daemon cũ không có trường này.
-   docs?: string[];
 };
 export type AutomationView = Automation & { botName: string; describe: { vi: string; en: string } };

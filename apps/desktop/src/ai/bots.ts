@@ -8,10 +8,10 @@
 // VI: automation đánh thức nó theo lịch, Look around chỉ đọc để điền Suggestions cho chủ, và Tidy memory hằng
 // VI: đêm. Mọi thứ chạy trong daemon phiên, nên vẫn chạy khi app đóng.
 import { randomUUID } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import { BotMemory, checkTidy, cleanTemps, looksSecret, MEMORY_HEADER, normalDoc, readTidyAnswer, versionOf } from './bot-memory';
+import { BotMemory, checkTidy, looksSecret, MEMORY_HEADER, readTidyAnswer } from './bot-memory';
 import { isChatAgent, type ChatAgent, type ChatRules } from './chat';
 import { Problem } from './git';
 import { checkSchedule, describeSchedule, nextRun, ScheduleProblem, type Schedule } from './schedule';
@@ -68,9 +68,6 @@ export type BotsHost = {
    configure(chatId: string, change: { model?: string; effort?: string; permissionMode?: ChatPermissionMode }): Promise<unknown>;
    emit(channel: string, ...values: unknown[]): void;
    orchestration(): boolean;
-   // The size of an image whose pixels decode, or undefined when they do not (the daemon uses Electron's decoder).
-   // VI: Kích thước ảnh giải mã được điểm ảnh, hoặc undefined khi không (daemon dùng bộ giải mã của Electron).
-   imageSize?(png: Buffer): { width: number; height: number } | undefined;
 };
 
 const MODES_OF_BOT = new Set<ChatPermissionMode>(['default', 'acceptEdits', 'bypassPermissions', 'plan']);
@@ -129,28 +126,6 @@ const readVersion = (value: unknown) => {
    return value;
 };
 
-// The files of a bot's soul and memory the owner reads and edits from Settings: SOUL.md, MEMORY.md and
-// memory/<topic>.md, named relative to the bot's home; nothing else, no folders, no "..".
-// VI: Các file linh hồn và trí nhớ của bot mà chủ đọc và sửa từ Settings: SOUL.md, MEMORY.md và memory/<chủ đề>.md, tên
-// VI: tương đối với nhà của bot; không gì khác, không thư mục, không "..".
-const DOC = /^(SOUL\.md|MEMORY\.md|memory\/[a-z0-9]+(-[a-z0-9]+)*\.md)$/;
-const DOC_TEXT = 50_000;
-const readDoc = (value: unknown) => {
-   if (typeof value !== 'string' || !DOC.test(value)) throw refused('The file must be SOUL.md, MEMORY.md or memory/<topic>.md.');
-   return value;
-};
-const readDocText = (value: unknown) => {
-   if (typeof value !== 'string') throw refused('The file text must be text.');
-   // The text is checked as it will be written, so a save never fails after the file changed.
-   // VI: Nội dung được kiểm đúng như sẽ ghi, nên lưu không bao giờ hỏng sau khi file đã đổi.
-   const text = normalDoc(value);
-   if (text.length > DOC_TEXT) throw refused(`The file text is over ${DOC_TEXT} characters.`);
-   if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text)) throw refused('The file text must be plain text.');
-   return text;
-};
-// Bytes read at most from a soul or memory file: four per character covers any UTF-8.
-// VI: Số byte tối đa đọc từ file linh hồn hay trí nhớ: bốn byte mỗi ký tự đủ cho mọi UTF-8.
-const DOC_BYTES = DOC_TEXT * 4;
 // Read again after every wait: the owner may switch a bot off while the clock's work awaits.
 // VI: Đọc lại sau mỗi lần chờ: chủ có thể tắt bot trong lúc việc của đồng hồ đang chờ.
 const paused = (bot: Bot) => bot.active === false;
@@ -162,8 +137,6 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 // VI: Thay đổi cài đặt từ app, kiểm toàn bộ trước khi áp dụng gì: chỉ cài đặt đã biết, mỗi cái đúng kiểu và khoảng của nó
 // VI: (không ép kiểu), cài đặt lồng của Look around và dọn trí nhớ cũng vậy.
 type BotChange = Partial<Pick<Bot, 'name' | 'agent' | 'permissionMode' | 'project' | 'itemsStaleDays' | 'model' | 'effort' | 'active'>> & {
-   picture?: { mascot: number; color: string };
-   png?: Buffer;
    look?: Partial<Pick<Bot['look'], 'on' | 'every' | 'weekdaysOnly' | 'focus'>>;
    tidy?: Partial<Pick<Bot['tidy'], 'on' | 'at'>>;
 };
@@ -184,7 +157,8 @@ const flag = (value: unknown, what: string) => {
    return value;
 };
 function readChange(given: unknown): BotChange {
-   const change = objectOf(given, 'The change', ['name', 'agent', 'permissionMode', 'project', 'itemsStaleDays', 'model', 'effort', 'picture', 'image', 'look', 'tidy', 'active']);
+   // The picture is not changed here; New bot sets it. VI: Ảnh không đổi ở đây; New bot đặt nó.
+   const change = objectOf(given, 'The change', ['name', 'agent', 'permissionMode', 'project', 'itemsStaleDays', 'model', 'effort', 'look', 'tidy', 'active']);
    const name = textSetting(change.name, 'The name', 60);
    if (name !== undefined && !name.trim()) throw refused('The name is empty.');
    if (change.agent !== undefined && !isChatAgent(change.agent)) throw refused('The agent is claude, codex or antigravity.');
@@ -192,16 +166,6 @@ function readChange(given: unknown): BotChange {
    if (mode !== undefined && mode !== '' && !MODES_OF_BOT.has(mode as ChatPermissionMode)) throw refused('The permissions are default, acceptEdits, bypassPermissions, plan, or empty.');
    const stale = change.itemsStaleDays;
    if (stale !== undefined && !STALE_DAYS.includes(stale as number)) throw refused(`Stale after is one of ${STALE_DAYS.join(', ')} days.`);
-   const picture = change.picture === undefined ? undefined : objectOf(change.picture, 'The picture', ['mascot', 'color']);
-   if (picture && !(Number.isInteger(picture.mascot) && (picture.mascot as number) >= 0 && (picture.mascot as number) < MASCOTS)) {
-      throw refused(`The picture's mascot is a whole number from 0 to ${MASCOTS - 1}.`);
-   }
-   if (picture && !(typeof picture.color === 'string' && /^#[0-9a-f]{6}$/i.test(picture.color))) throw refused("The picture's colour is #rrggbb.");
-   const image = textSetting(change.image, 'The image', 8_000_000);
-   const png = image ? /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(image) : undefined;
-   const bytes = png ? Buffer.from(png[1], 'base64') : undefined;
-   // Its pixels are decoded in update, through the host, before anything changes. VI: Điểm ảnh được giải mã trong update, qua host, trước khi đổi gì.
-   if (image && !(bytes && bytes.length && bytes.length <= 1_500_000)) throw refused('The image must be a PNG data URL under 1.5 MB.');
    const look = change.look === undefined ? undefined : objectOf(change.look, 'Look around', ['on', 'every', 'weekdaysOnly', 'focus']);
    if (look?.every !== undefined && !(typeof look.every === 'string' && Object.hasOwn(LOOK_CRON, look.every))) throw refused(`Look around runs ${Object.keys(LOOK_CRON).join(', ')}.`);
    const tidy = change.tidy === undefined ? undefined : objectOf(change.tidy, 'Memory upkeep', ['on', 'at']);
@@ -214,8 +178,6 @@ function readChange(given: unknown): BotChange {
       itemsStaleDays: stale as number | undefined,
       model: textSetting(change.model, 'The model', 80),
       effort: textSetting(change.effort, 'The effort', 20),
-      picture: picture && { mascot: picture.mascot as number, color: (picture.color as string).toLowerCase() },
-      png: bytes,
       active: flag(change.active, 'Active'),
       look: look && {
          on: flag(look.on, 'Look around'),
@@ -429,9 +391,6 @@ export class Bots {
       for (const bot of this.store.bots) {
          bot.look.running = undefined;
          bot.tidy.running = undefined;
-         // Temporary files a crash left beside the soul and memory files. VI: File tạm do sập để lại cạnh file linh hồn và trí nhớ.
-         cleanTemps(this.homeOf(bot));
-         cleanTemps(join(this.homeOf(bot), 'memory'));
       }
    }
 
@@ -655,9 +614,7 @@ export class Bots {
                .filter(({ botId }) => botId === bot.id)
                .map((automation) => ({ ...automation, describe: { vi: describeSchedule(automation.schedule, 'vi'), en: describeSchedule(automation.schedule, 'en') } })),
             lookNextAt: bot.look.on ? nextRun(lookSchedule(bot.look), now) : undefined,
-            // The text kept for undo stays in the daemon. VI: Nội dung giữ để hoàn tác ở lại daemon.
-            memoryChanges: this.memory.changes(bot.id).slice(0, 20).map(({ before, after, ...change }) => change),
-            docs: this.docsOf(bot),
+            memoryChanges: this.memory.changes(bot.id).slice(0, 20),
          };
       });
    }
@@ -832,19 +789,13 @@ export class Bots {
       return bot;
    }
 
-   // Everything in the change is checked first (readChange, including the picture); only then is anything applied,
-   // so a refused change leaves the bot and its chats as they were.
-   // VI: Mọi thứ trong thay đổi được kiểm trước (readChange, gồm cả ảnh); chỉ sau đó mới áp dụng, nên thay đổi bị từ
-   // VI: chối để bot và các chat y nguyên.
+   // Everything in the change is checked first (readChange); only then is anything applied, all of it, so a refused
+   // change leaves the bot and its chats as they were.
+   // VI: Mọi thứ trong thay đổi được kiểm trước (readChange); chỉ sau đó mới áp dụng, toàn bộ, nên thay đổi bị từ chối để
+   // VI: bot và các chat y nguyên.
    async update(botId: unknown, given: unknown) {
       const bot = this.bot(readId(botId));
       const change = readChange(given);
-      // The picture's pixels must decode, within 2048 pixels each way, before anything changes (all or nothing).
-      // VI: Điểm ảnh của ảnh phải giải mã được, tối đa 2048 điểm mỗi chiều, trước khi đổi gì (tất cả hoặc không gì).
-      if (change.png) {
-         const size = this.host.imageSize?.(change.png);
-         if (!size || size.width < 1 || size.height < 1 || size.width > 2048 || size.height > 2048) throw refused('The image must be a PNG that opens, at most 2048 pixels each way.');
-      }
       if (change.name !== undefined) bot.name = change.name;
       if (change.active !== undefined) bot.active = change.active;
       if (change.agent) bot.agent = change.agent;
@@ -852,14 +803,6 @@ export class Bots {
       if (change.project !== undefined) bot.project = clip(change.project, 400) || undefined;
       if (change.model !== undefined) bot.model = clip(change.model, 80) || undefined;
       if (change.effort !== undefined) bot.effort = clip(change.effort, 20) || undefined;
-      if (change.png) {
-         mkdirSync(this.homeOf(bot), { recursive: true });
-         writeFileSync(join(this.homeOf(bot), 'avatar.png'), change.png);
-      }
-      if (change.picture || change.png) {
-         const { mascot, color } = change.picture ?? bot.picture ?? { mascot: 0, color: '#cfe3f7' };
-         bot.picture = { mascot, color, ...(change.png || (!change.picture && bot.picture?.image) ? { image: true } : {}) };
-      }
       if (change.itemsStaleDays !== undefined) bot.itemsStaleDays = change.itemsStaleDays;
       if (change.look) {
          const { on, every, weekdaysOnly, focus } = change.look;
@@ -1211,13 +1154,8 @@ export class Bots {
       return this.memory.changes(this.bot(botId).id);
    }
 
-   undoMemory(botId: unknown, changeId: unknown) {
-      const bot = this.bot(readId(botId));
-      if (typeof changeId !== 'string' || !changeId) throw refused('The change id must be text.');
-      // Undo passes the same check as a save, now: a folder turned into a link since is refused.
-      // VI: Hoàn tác qua cùng phép kiểm như khi lưu, ngay lúc này: thư mục đã thành liên kết từ đó thì bị từ chối.
-      const file = this.memory.changes(bot.id).find(({ id }) => id === changeId)?.file ?? 'MEMORY.md';
-      this.docTarget(bot, file);
+   undoMemory(botId: string, changeId: string) {
+      const bot = this.bot(botId);
       try {
          const change = this.memory.undo(bot.id, this.homeOf(bot), changeId);
          this.save();
@@ -1225,86 +1163,6 @@ export class Bots {
       } catch (cause) {
          throw new Problem('Không hoàn tác được thay đổi này.', (cause as Error).message);
       }
-   }
-
-   // SOUL.md, MEMORY.md and the memory/*.md files in a bot's home, for Settings' Soul and Memory.
-   // VI: SOUL.md, MEMORY.md và các file memory/*.md trong nhà của bot, cho mục Soul và Memory của Settings.
-   private docsOf(bot: Bot) {
-      const safe = (file: string) => {
-         try {
-            return existsSync(this.docTarget(bot, file));
-         } catch {
-            return false;
-         }
-      };
-      let topics: string[] = [];
-      try {
-         this.docTarget(bot, 'MEMORY.md');
-         topics = readdirSync(join(this.homeOf(bot), 'memory'))
-            .map((name) => `memory/${name}`)
-            .filter((file) => DOC.test(file) && safe(file))
-            .sort();
-      } catch {
-         // No memory folder, or one that may not be read. VI: Không có thư mục memory, hoặc thư mục không được đọc.
-      }
-      return [...['SOUL.md', 'MEMORY.md'].filter(safe), ...topics];
-   }
-
-   // The one confinement check for listing, reading, writing and undoing a soul or memory file: the bot's home must
-   // be a real folder (no link) whose real path is the bots root's own folder, memory/ a real folder, and the file and
-   // memory/archive.md, where they exist, regular files that are not links. Anything else is refused before a read or
-   // a write. VI: Phép kiểm giới hạn duy nhất cho liệt kê, đọc, ghi và hoàn tác file linh hồn hay trí nhớ: nhà của bot
-   // VI: phải là thư mục thật (không liên kết) có đường dẫn thật đúng là thư mục của nó trong gốc bots, memory/ là thư mục
-   // VI: thật, và file cùng memory/archive.md, nếu có, là file thường không phải liên kết. Mọi thứ khác bị từ chối trước
-   // VI: khi đọc hay ghi.
-   private docTarget(bot: Bot, file: string) {
-      const home = this.homeOf(bot);
-      const kind = (path: string) => lstatSync(path, { throwIfNoEntry: false });
-      const homeKind = kind(home);
-      if (!homeKind?.isDirectory() || homeKind.isSymbolicLink() || realpathSync(home) !== join(realpathSync(this.root), bot.folder)) {
-         throw refused(`${bot.name}'s home is not a plain folder; its files are not opened here.`);
-      }
-      const memory = kind(join(home, 'memory'));
-      if (memory && (memory.isSymbolicLink() || !memory.isDirectory())) throw refused('memory/ is not a plain folder; its files are not opened here.');
-      for (const path of [join(home, file), join(home, 'memory', 'archive.md')]) {
-         const found = kind(path);
-         if (found && (found.isSymbolicLink() || !found.isFile())) throw refused(`${file} is not a plain file; it is not opened here.`);
-      }
-      return join(home, file);
-   }
-
-   // A soul or memory file with its version (a hash of its text), for the editor in Settings.
-   // VI: Một file linh hồn hay trí nhớ kèm phiên bản (hash của nội dung), cho trình sửa trong Settings.
-   readDoc(botId: unknown, file: unknown) {
-      const bot = this.bot(readId(botId));
-      const name = readDoc(file);
-      const full = this.docTarget(bot, name);
-      const size = statSync(full, { throwIfNoEntry: false })?.size ?? 0;
-      if (size > DOC_BYTES) throw refused(`${name} is too large to edit here; edit it in its folder.`);
-      const text = size ? readFileSync(full, 'utf8') : '';
-      if (text.length > DOC_TEXT) throw refused(`${name} is over ${DOC_TEXT} characters; edit it in its folder.`);
-      if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text)) throw refused(`${name} is not plain text; edit it in its folder.`);
-      return { file: name, text, version: versionOf(text) };
-   }
-
-   // The owner's edit of a soul or memory file, through BotMemory so it can be undone; refused when the file changed
-   // since the editor read it (version), and checked whole before anything is written.
-   // VI: Chủ sửa file linh hồn hay trí nhớ, qua BotMemory để hoàn tác được; bị từ chối khi file đã đổi từ lúc trình sửa
-   // VI: đọc (phiên bản), và kiểm toàn bộ trước khi ghi gì.
-   writeDoc(botId: unknown, file: unknown, text: unknown, version: unknown) {
-      const bot = this.bot(readId(botId));
-      const name = readDoc(file);
-      const next = readDocText(text);
-      if (typeof version !== 'string' || !/^[0-9a-f]{64}$/.test(version)) throw refused('The version must be the one the file was read with.');
-      this.docTarget(bot, name);
-      try {
-         this.memory.edit(bot.id, this.homeOf(bot), name, next, version);
-      } catch (cause) {
-         if ((cause as Error).message !== 'conflict') throw cause;
-         throw new Problem('File đã đổi từ lúc bạn mở, hãy mở lại.', `${name} changed since you opened it; open it again.`);
-      }
-      this.save();
-      return this.readDoc(bot.id, name);
    }
 
    // ---- Items. VI: Item.
@@ -1580,7 +1438,6 @@ export class Bots {
             if ((this.readHome(bot, 'MEMORY.md') || MEMORY_HEADER) !== before) throw new Error('changed');
             // A scheduled run that ends after the bot was paused writes nothing. VI: Lượt theo lịch kết thúc sau khi bot bị tạm dừng thì không ghi gì.
             if (scheduled && paused(bot)) throw new Error('paused');
-            this.docTarget(bot, 'MEMORY.md');
             this.memory.applyTidy(bot.id, this.homeOf(bot), answer);
          }
          bot.tidy.failures = 0;
