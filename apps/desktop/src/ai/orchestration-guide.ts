@@ -105,7 +105,7 @@ export function workerPreamble(workerId: string, coordinator: string, task: stri
 // VI: dẫn `flowie skills get theme` in ra, để bot được nhờ "theme tối dịu nhấn xanh lá" viết, kiểm tra và áp dụng được.
 // VI: Tên token khớp theme-format.ts; CLI từ chối mọi thứ khác kèm lý do.
 export const THEME_HINT =
-   'When the user asks to change how Flowie Desktop looks (theme, colours, fonts, terminal colours), run `flowie skills get theme` and follow it.';
+   'When the user asks to change how Flowie Desktop looks (theme, colours, fonts, terminal colours, falling snow or rain, a frosted chat box), run `flowie skills get theme` and follow it.';
 
 export const THEME_GUIDE = `---
 name: theme
@@ -115,7 +115,8 @@ description: Create, apply and reset AI Workspace themes in Flowie Desktop with 
 # Flowie Desktop themes
 
 Use this when the user asks to change how Flowie Desktop (AI Workspace) looks: a colour theme, fonts,
-text size, terminal colours, corner radius, density or a chat wallpaper.
+text size, terminal colours, corner radius, density, a chat wallpaper, or effects: falling snow or rain
+behind the chat and a frosted chat box ("a winter theme", "make it snow").
 
 ## Commands
 
@@ -127,11 +128,12 @@ text size, terminal colours, corner radius, density or a chat wallpaper.
     flowie theme remove <id>                  # custom themes only
 
 Built-in ids: light, dark, nord, dracula, tokyo-night, gruvbox-dark, solarized-light, one-light,
-high-contrast. A change shows at once; nothing restarts.
+high-contrast, flowie-winter (light, snow and a frosted chat box). A change shows at once; nothing restarts.
 
 ## Making a theme
 
-1. Start from the closest built-in: \`flowie theme show nord\` (or \`one-light\` for a light theme).
+1. Start from the closest built-in: \`flowie theme show nord\` (or \`one-light\` for a light theme,
+   \`flowie-winter\` for a theme with snow).
 2. Write theme.json with only the fields below; leave out what you do not change (it comes from \`base\`).
 3. \`flowie theme set <id> --file theme.json\`. If it is refused, the reply lists every problem: fix them
    all and run it again.
@@ -150,7 +152,8 @@ high-contrast. A change shows at once; nothing restarts.
                  "size": 13, "terminalSize": 13 },
       "radius": 8,
       "density": "default",
-      "wallpaper": { "file": "leaves.png", "opacity": 0.2 }
+      "wallpaper": { "file": "leaves.png", "opacity": 0.2 },
+      "effects": { "background": "snow", "composer": "frost", "intensity": 0.6 }
     }
 
 (Comments above are for you; JSON files cannot hold comments.)
@@ -167,6 +170,19 @@ high-contrast. A change shows at once; nothing restarts.
 - radius 0-16 px; density compact, default or comfortable.
 - wallpaper: a .png, .jpg or .webp of at most 4 MiB, copied into the themes folder (~/.flowie/themes),
   named without a path; opacity above 0 up to 1. It shows behind chats.
+- effects: background "snow", "rain" or "none" (falls behind chats); composer "frost" or "none" (the
+  chat box turns frosted glass with snow on its edge); intensity 0.1-1 (how many flakes or drops,
+  default 0.6). Flowie draws them itself; a theme cannot bring CSS or script. They stop when the
+  system asks for reduced motion or the window is hidden, and the user can turn them off in
+  Settings › Appearance › Theme effects whatever the theme says. Frost stays off when the theme's
+  foreground or mutedForeground would fall below 4.5:1 on the glass (the background at 90% with a
+  pale frost in the corners): keep both at least 5:1 on background to be safe.
+
+## A winter theme
+
+When asked for a winter or snowy look, start from \`flowie theme show flowie-winter\`, keep its effects and
+change what the user asked (a dark winter: base "dark" with deep blue colours and the same effects).
+For a lighter snowfall lower intensity to 0.3; for rain use "background": "rain".
 
 ## Good themes
 

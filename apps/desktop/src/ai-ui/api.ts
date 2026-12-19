@@ -272,6 +272,7 @@ export const api = {
             | 'app:theme'
             | 'app:update'
             | 'app:update-notice'
+            | 'app:shown'
             | 'app:create-worktree'
             | 'app:show-worktree'
             | 'app:open-place'

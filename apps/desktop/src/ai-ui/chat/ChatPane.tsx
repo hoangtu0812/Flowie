@@ -51,6 +51,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { ApprovalCard } from './Approval';
 import { AttachmentChip } from './Attachment';
 import { BotTile } from '../BotTile';
+import { EffectsLayer, useThemeEffects } from '../effects';
 import { motionOf, turnMood } from '../bot-mood';
 import { isQuiet, type BotPicture } from '../../ai/bot-types';
 import { Composer } from './Composer';
@@ -232,6 +233,7 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
    const theme = useApp((app) => app.theme);
    const wallpaper = theme?.wallpaperUrl ? { url: theme.wallpaperUrl, opacity: theme.wallpaper?.opacity ?? 1 } : undefined;
    const veil = `color-mix(in srgb, var(--background) ${Math.round((1 - (wallpaper?.opacity ?? 1)) * 100)}%, transparent)`;
+   const effects = useThemeEffects();
    useEffect(() => {
       if (!visible) return;
       const keys = (event: KeyboardEvent) => {
@@ -257,7 +259,8 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
 
    return (
       <div
-         className="absolute inset-0 flex flex-col bg-background"
+         // `isolate` keeps the effects canvas above this background and below the chat. VI: `isolate` giữ canvas hiệu ứng trên nền này và dưới chat.
+         className="absolute inset-0 isolate flex flex-col bg-background"
          style={{
             visibility: visible ? 'visible' : 'hidden',
             ['--chat-width' as string]: CHAT_WIDTHS[view.width],
@@ -269,6 +272,7 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
          }}
          data-chat={chatId}
       >
+         <EffectsLayer effects={effects} active={visible} />
          {chat && state && <ChatToolbar chatId={chatId} state={state} tab={tab} />}
          <div
             ref={scroller}

@@ -25,6 +25,7 @@ import type { AgentId, ChatModel, ChatPermissionMode, ChatState, Tab } from '../
 import { api } from '../api';
 import { AGENT_NAMES, showFailure, showProblem, useApp, useSay, worktreeById } from '../store';
 import { AgentLogo, cn, MenuItem, MenuLabel, Popover } from '../ui';
+import { useFrost } from '../effects';
 
 export const MODES: Record<
    ChatPermissionMode,
@@ -94,6 +95,7 @@ function tokenAt(text: string, caret: number) {
 
 export function Composer({ chatId, state, tab }: { chatId: string; state: ChatState; tab: Tab }) {
    const say = useSay();
+   const frost = useFrost();
    const [text, setText] = useState('');
    // Files waiting to go with the next message, with their thumbnails. VI: File chờ gửi cùng tin nhắn tới, kèm ảnh thu nhỏ.
    const [attached, setAttached] = useState<{ file: ChatAttachment; preview: string }[]>([]);
@@ -208,7 +210,10 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
 
    return (
       <div className="mx-auto mb-2 w-[calc(100%-44px)] max-w-[var(--chat-width)]">
-      <div className="relative rounded-xl border border-border bg-foreground/3 px-3 pt-2.5 pb-2">
+      <div
+         className={cn('relative rounded-xl border border-border px-3 pt-2.5 pb-2', frost ? 'composer-frost' : 'bg-foreground/3')}
+         data-composer-frost={frost || undefined}
+      >
          {state.switchTo && (
             <div className="mb-1.5 flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
                <AgentLogo agent={state.switchTo} className="size-[13px]" />
