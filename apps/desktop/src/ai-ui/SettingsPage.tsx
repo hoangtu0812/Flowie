@@ -23,12 +23,14 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { themeVars, type ThemeEntry } from '../ai/theme-format';
-import type { AgentAccount, AgentId, UsageAgent } from '../ai/types';
-import { api } from './api';
+import type { AgentAccount, AgentId, Settings, UsageAgent } from '../ai/types';
+import { api, RequestFailed } from './api';
 import {
    AGENT_NAMES,
    setDefaultAgent,
    NOTICE_DEFAULTS,
+   refresh,
+   saveSettings,
    setNoticeSettings,
    setOrchestrationSettings,
    setUsageSettings,
@@ -52,6 +54,32 @@ const TEXT = {
       theAppLooksFor: { vi: 'App tự tìm bản mới mỗi 4 giờ và hỏi trước khi khởi động lại.', en: 'The app looks for a new version every 4 hours and asks before it restarts.' },
       restartToUpdate: { vi: 'Khởi động lại để cập nhật', en: 'Restart to update' },
       check: { vi: 'Kiểm tra', en: 'Check' },
+      download: { vi: 'Tải về', en: 'Download' },
+      updateBehavior: { vi: 'Cách cập nhật', en: 'Update behavior' },
+      off: { vi: 'Tắt', en: 'Off' },
+      checkMode: { vi: 'Chỉ báo', en: 'Check' },
+      install: { vi: 'Tự cài', en: 'Install' },
+      offAbout: { vi: 'Không tự tìm bản mới; chỉ tìm khi bạn bấm Kiểm tra.', en: 'Does not look for updates; only when you press Check.' },
+      checkAbout: { vi: 'Tìm trong nền và báo khi có bản mới; bạn bấm Tải về.', en: 'Checks in the background and tells you when an update is out; you press Download.' },
+      installAbout: { vi: 'Tìm và tải trong nền, rồi hỏi trước khi khởi động lại.', en: 'Checks and downloads in the background, then asks before it restarts.' },
+      updateDelay: { vi: 'Chờ trước khi cập nhật', en: 'Update delay' },
+      daysToWait: { vi: 'Số ngày chờ sau khi một bản mới phát hành; nút Kiểm tra luôn tìm ngay.', en: 'Days to wait before offering a new release; Check always looks at once.' },
+      noDelay: { vi: 'Không chờ', en: 'No delay' },
+      workspaces: { vi: 'Workspace', en: 'Workspaces' },
+      workspaceFolder: { vi: 'Thư mục workspace', en: 'Workspace folder' },
+      change: { vi: 'Đổi…', en: 'Change…' },
+      folderPerProject: { vi: 'Thư mục theo dự án', en: 'Folder per project' },
+      folderPerProjectAbout: { vi: 'Mỗi dự án một thư mục con cho các worktree của nó.', en: 'Each project gets a subfolder for its worktrees.' },
+      branchPrefix: { vi: 'Tiền tố nhánh', en: 'Branch prefix' },
+      branchPrefixAbout: { vi: 'Nhánh mới có dạng <tiền tố>/<tên>.', en: 'New branches are named <prefix>/<name>.' },
+      gitUserName: { vi: 'Tên người dùng git', en: 'Git user name' },
+      custom: { vi: 'Tuỳ chỉnh', en: 'Custom' },
+      none: { vi: 'Không có', en: 'None' },
+      customPrefix: { vi: 'Tiền tố tuỳ chỉnh', en: 'Custom prefix' },
+      save: { vi: 'Lưu', en: 'Save' },
+      worktreesFromOtherTools: { vi: 'Worktree từ công cụ khác', en: 'Worktrees from other tools' },
+      noneHidden: { vi: 'Không có worktree nào đang ẩn.', en: 'None hidden.' },
+      showThem: { vi: 'Hiện lại', en: 'Show them' },
    },
    agents: {
       checking: { vi: 'Đang kiểm tra…', en: 'Checking…' },
@@ -124,7 +152,7 @@ const SECTIONS: {
       id: 'general',
       icon: <House />,
       title: { vi: 'Chung', en: 'General' },
-      about: { vi: 'Phiên bản Flowie và bản cập nhật.', en: 'The Flowie version and updates.' },
+      about: { vi: 'Phiên bản và bản cập nhật Flowie, nơi đặt worktree và cách đặt tên nhánh.', en: 'The Flowie version and updates, where worktrees go and how their branches are named.' },
       page: () => <GeneralSettings />,
    },
    {
@@ -313,47 +341,256 @@ export function SettingsPage() {
    );
 }
 
-// Settings › General: the version, and Check for updates with the same state as the gear menu and the status bar.
-// VI: Settings › General: phiên bản, và nút kiểm tra bản mới cùng trạng thái với menu bánh răng và thanh trạng thái.
+// Settings › General, after Orca's: Updates (the version, Check, how the background check behaves and how long a new
+// release waits) and Workspaces (where worktrees go, a folder per project, the branch prefix, and worktrees from other
+// tools kept hidden). Every change goes through main's checks (settings-check.ts); a refused one shows why here and
+// changes nothing. They apply to the next background check and the next worktree.
+// VI: Settings › General, theo Orca: Cập nhật (phiên bản, nút Kiểm tra, cách kiểm tra nền và bản mới phải chờ bao lâu) và
+// VI: Workspace (worktree đặt ở đâu, thư mục theo dự án, tiền tố nhánh, và worktree từ công cụ khác đang ẩn). Mọi thay đổi
+// VI: qua các bước kiểm tra của main (settings-check.ts); thay đổi bị từ chối hiện lý do ở đây và không đổi gì. Chúng áp
+// VI: dụng cho lần kiểm tra nền và worktree kế tiếp.
 function GeneralSettings() {
    const say = useSay();
    const update = useApp((state) => state.update);
+   const settings = useApp((state) => state.settings);
    const [about, setAbout] = useState<{ version: string; packaged: boolean }>();
+   const [problem, setProblem] = useState<Words>();
+   const [hidden, setHidden] = useState(0);
+   const [custom, setCustom] = useState<string>();
    useEffect(() => void api.app.about().then(setAbout), []);
+   useEffect(() => void api.settings.hiddenCount().then(setHidden, () => {}), []);
+   const policy = settings?.updates ?? { behavior: 'install' as const, delayDays: 0 as const };
+   const prefix = settings?.branchPrefix ?? 'git-username';
+   const typed = custom ?? settings?.branchPrefixCustom ?? '';
+   // Saves through main's checks; a refusal is shown under the cards. VI: Lưu qua bước kiểm tra của main; lời từ chối hiện dưới các thẻ.
+   const save = (work: Promise<unknown>) =>
+      void work.then(
+         () => setProblem(undefined),
+         (error: unknown) =>
+            setProblem(
+               error instanceof RequestFailed && error.failure.vi && error.failure.en
+                  ? { vi: error.failure.vi, en: error.failure.en }
+                  : { vi: String(error), en: String(error) }
+            )
+      );
+   const card = 'flex flex-col divide-y divide-border rounded-[10px] border border-border';
+   const row = 'flex flex-wrap items-center gap-x-3 gap-y-2 px-3.5 py-3';
+   const field = 'h-7 rounded-md border border-border bg-background px-1.5 text-xs';
+   const behaviors = [
+      ['off', TEXT.general.off],
+      ['check', TEXT.general.checkMode],
+      ['install', TEXT.general.install],
+   ] as const;
    return (
       <>
          <h2 className="m-0 mt-1 text-[15px] font-semibold">{say(TEXT.general.updates)}</h2>
-         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[10px] border border-border px-3.5 py-3" data-updates>
-            <div className="min-w-[180px] flex-1">
-               <b>Flowie {about ? `v${about.version}` : ''}</b>
-               <div className="text-[12.5px] text-muted-foreground">
-                  {update.ready
-                     ? say({ vi: `Flowie ${update.version} đã sẵn sàng.`, en: `Flowie ${update.version} is ready.` })
-                     : update.percent !== undefined
-                       ? say({
-                            vi: `Đang tải Flowie ${update.version ?? ''} · ${update.percent}%`,
-                            en: `Downloading Flowie ${update.version ?? ''} · ${update.percent}%`,
-                         })
-                       : about && !about.packaged
-                         ? say(TEXT.general.aCopyRunFrom)
-                         : say(TEXT.general.theAppLooksFor)}
+         <div className={card}>
+            <div className={row} data-updates>
+               <div className="min-w-[180px] flex-1">
+                  <b>Flowie {about ? `v${about.version}` : ''}</b>
+                  <div className="text-[12.5px] text-muted-foreground">
+                     {update.ready
+                        ? say({ vi: `Flowie ${update.version} đã sẵn sàng.`, en: `Flowie ${update.version} is ready.` })
+                        : update.available
+                          ? say({ vi: `Có Flowie ${update.version}.`, en: `Flowie ${update.version} is available.` })
+                          : update.percent !== undefined
+                            ? say({
+                                 vi: `Đang tải Flowie ${update.version ?? ''} · ${update.percent}%`,
+                                 en: `Downloading Flowie ${update.version ?? ''} · ${update.percent}%`,
+                              })
+                            : about && !about.packaged
+                              ? say(TEXT.general.aCopyRunFrom)
+                              : say(TEXT.general.theAppLooksFor)}
+                  </div>
+               </div>
+               {update.ready ? (
+                  <Button primary className="h-7" onClick={api.app.restartToUpdate}>
+                     <RefreshCw className="size-3.5" />
+                     {say(TEXT.general.restartToUpdate)}
+                  </Button>
+               ) : update.available ? (
+                  <Button primary className="h-7" onClick={api.app.downloadUpdate}>
+                     {say(TEXT.general.download)}
+                  </Button>
+               ) : (
+                  <Button
+                     className="h-7"
+                     disabled={!about?.packaged || update.percent !== undefined}
+                     onClick={api.app.checkUpdates}
+                  >
+                     {say(TEXT.general.check)}
+                  </Button>
+               )}
+            </div>
+            <div className={row}>
+               <div className="min-w-[180px] flex-1">
+                  <b>{say(TEXT.general.updateBehavior)}</b>
+                  <div className="text-[12.5px] text-muted-foreground">
+                     {say(
+                        policy.behavior === 'off'
+                           ? TEXT.general.offAbout
+                           : policy.behavior === 'check'
+                             ? TEXT.general.checkAbout
+                             : TEXT.general.installAbout
+                     )}
+                  </div>
+               </div>
+               <div role="radiogroup" aria-label={say(TEXT.general.updateBehavior)} className="flex rounded-md border border-border p-0.5">
+                  {behaviors.map(([value, label]) => (
+                     <button
+                        key={value}
+                        type="button"
+                        role="radio"
+                        aria-checked={policy.behavior === value}
+                        onClick={() => save(saveSettings({ updates: { ...policy, behavior: value } }))}
+                        className={cn(
+                           'h-6 rounded px-2.5 text-xs',
+                           policy.behavior === value ? 'bg-foreground/10 font-medium text-foreground' : 'text-muted-foreground'
+                        )}
+                     >
+                        {say(label)}
+                     </button>
+                  ))}
                </div>
             </div>
-            {update.ready ? (
-               <Button primary className="h-7" onClick={api.app.restartToUpdate}>
-                  <RefreshCw className="size-3.5" />
-                  {say(TEXT.general.restartToUpdate)}
+            <div className={row}>
+               <div className="min-w-[180px] flex-1">
+                  <b>{say(TEXT.general.updateDelay)}</b>
+                  <div className="text-[12.5px] text-muted-foreground">{say(TEXT.general.daysToWait)}</div>
+               </div>
+               <select
+                  aria-label={say(TEXT.general.updateDelay)}
+                  value={policy.delayDays}
+                  onChange={(event) =>
+                     save(saveSettings({ updates: { ...policy, delayDays: Number(event.target.value) as 0 | 1 | 3 | 7 } }))
+                  }
+                  className={field}
+               >
+                  {([0, 1, 3, 7] as const).map((days) => (
+                     <option key={days} value={days}>
+                        {days === 0
+                           ? say(TEXT.general.noDelay)
+                           : say({ vi: `${days} ngày`, en: days === 1 ? '1 day' : `${days} days` })}
+                     </option>
+                  ))}
+               </select>
+            </div>
+         </div>
+
+         <h2 className="m-0 mt-4 text-[15px] font-semibold">{say(TEXT.general.workspaces)}</h2>
+         <div className={card} data-workspaces>
+            <div className={row}>
+               <div className="min-w-[180px] flex-1">
+                  <b>{say(TEXT.general.workspaceFolder)}</b>
+                  <div className="font-mono text-[12px] break-all text-muted-foreground" data-workspace-dir>
+                     {settings?.workspaceDir}
+                  </div>
+               </div>
+               <Button className="h-7" onClick={() => save(api.settings.pickWorkspaceDir().then((next) => useApp.setState({ settings: next })))}>
+                  {say(TEXT.general.change)}
                </Button>
-            ) : (
+            </div>
+            <div className={row}>
+               <div className="min-w-[180px] flex-1">
+                  <b>{say(TEXT.general.folderPerProject)}</b>
+                  <div className="text-[12.5px] text-muted-foreground">{say(TEXT.general.folderPerProjectAbout)}</div>
+               </div>
+               <button
+                  type="button"
+                  role="switch"
+                  aria-checked={!!settings?.nestWorkspaces}
+                  aria-label={say(TEXT.general.folderPerProject)}
+                  onClick={() => save(saveSettings({ nestWorkspaces: !settings?.nestWorkspaces }))}
+                  className={cn(
+                     'relative h-5 w-[34px] shrink-0 rounded-full transition-colors',
+                     settings?.nestWorkspaces ? 'bg-primary' : 'bg-foreground/15'
+                  )}
+               >
+                  <span
+                     className={cn(
+                        'absolute top-[3px] size-[14px] rounded-full bg-background transition-all',
+                        settings?.nestWorkspaces ? 'left-[17px]' : 'left-[3px]'
+                     )}
+                  />
+               </button>
+            </div>
+            <div className={row}>
+               <div className="min-w-[180px] flex-1">
+                  <b>{say(TEXT.general.branchPrefix)}</b>
+                  <div className="text-[12.5px] text-muted-foreground">{say(TEXT.general.branchPrefixAbout)}</div>
+               </div>
+               <select
+                  aria-label={say(TEXT.general.branchPrefix)}
+                  value={custom !== undefined ? 'custom' : prefix}
+                  onChange={(event) => {
+                     const value = event.target.value as Settings['branchPrefix'];
+                     // Custom waits for its text; the others save at once. VI: Tuỳ chỉnh chờ nhập chữ; các lựa chọn khác lưu ngay.
+                     if (value === 'custom') return setCustom(settings?.branchPrefixCustom ?? '');
+                     setCustom(undefined);
+                     save(saveSettings({ branchPrefix: value }));
+                  }}
+                  className={field}
+               >
+                  <option value="git-username">{say(TEXT.general.gitUserName)}</option>
+                  <option value="custom">{say(TEXT.general.custom)}</option>
+                  <option value="none">{say(TEXT.general.none)}</option>
+               </select>
+               {(custom !== undefined || prefix === 'custom') && (
+                  <form
+                     className="flex basis-full items-center gap-2"
+                     onSubmit={(event) => {
+                        event.preventDefault();
+                        save(
+                           saveSettings({ branchPrefix: 'custom', branchPrefixCustom: typed }).then(() => setCustom(undefined))
+                        );
+                     }}
+                  >
+                     <input
+                        value={typed}
+                        onChange={(event) => setCustom(event.target.value)}
+                        aria-label={say(TEXT.general.customPrefix)}
+                        placeholder="team"
+                        className={cn(field, 'min-w-0 flex-1 px-2 font-mono')}
+                     />
+                     <Button type="submit" className="h-7">
+                        {say(TEXT.general.save)}
+                     </Button>
+                  </form>
+               )}
+            </div>
+            <div className={row}>
+               <div className="min-w-[180px] flex-1">
+                  <b>{say(TEXT.general.worktreesFromOtherTools)}</b>
+                  <div className="text-[12.5px] text-muted-foreground" data-hidden-count={hidden}>
+                     {hidden
+                        ? say({ vi: `${hidden} worktree đang ẩn.`, en: `${hidden} hidden.` })
+                        : say(TEXT.general.noneHidden)}
+                  </div>
+               </div>
                <Button
                   className="h-7"
-                  disabled={!about?.packaged || update.percent !== undefined}
-                  onClick={api.app.checkUpdates}
+                  disabled={!hidden}
+                  onClick={() =>
+                     save(
+                        api.settings
+                           .showHidden()
+                           .then(() => api.settings.hiddenCount())
+                           .then((count) => {
+                              setHidden(count);
+                              void refresh();
+                           })
+                     )
+                  }
                >
-                  {say(TEXT.general.check)}
+                  {say(TEXT.general.showThem)}
                </Button>
-            )}
+            </div>
          </div>
+         {problem && (
+            <p role="alert" className="m-0 text-[12.5px] text-destructive">
+               {say(problem)}
+            </p>
+         )}
       </>
    );
 }

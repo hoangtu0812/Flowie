@@ -297,6 +297,15 @@ export async function setNoticeSettings(change: Partial<NonNullable<Settings['no
    await api.settings.set({ notifications });
 }
 
+// Saves a change through main's checks, then shows the settings as main saved them. A refused change throws its reason
+// and leaves the settings as they were.
+// VI: Lưu một thay đổi qua bước kiểm tra của main, rồi hiện cài đặt đúng như main đã lưu. Thay đổi bị từ chối ném ra lý do
+// VI: và giữ nguyên cài đặt cũ.
+export async function saveSettings(change: Partial<Settings>) {
+   await api.settings.set(change);
+   set({ settings: await api.settings.get() });
+}
+
 export async function setDefaultAgent(agent: AgentId) {
    await api.settings.set({ defaultAgent: agent });
    set((state) => ({ settings: state.settings && { ...state.settings, defaultAgent: agent } }));

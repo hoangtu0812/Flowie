@@ -179,6 +179,11 @@ export const api = {
    settings: {
       get: () => call<Settings>('settings:get'),
       set: (change: Partial<Settings>) => call<void>('settings:set', change),
+      // The system's folder picker for the workspace folder; the settings as saved, unchanged when it is closed.
+      // VI: Hộp chọn thư mục của hệ thống cho thư mục workspace; trả cài đặt đã lưu, không đổi khi đóng hộp chọn.
+      pickWorkspaceDir: () => call<Settings>('settings:pick-workspace-dir'),
+      hiddenCount: () => call<number>('repos:hidden-count'),
+      showHidden: () => call<void>('repos:show-hidden'),
    },
    pty: {
       spawn: (options: {
@@ -267,6 +272,7 @@ export const api = {
          ipcRenderer.send('app:open-page', name),
       checkUpdates: () => ipcRenderer.send('app:update-check'),
       relaunch: () => ipcRenderer.send('app:relaunch'),
+      downloadUpdate: () => ipcRenderer.send('app:update-download'),
       on: (
          channel:
             | 'app:theme'

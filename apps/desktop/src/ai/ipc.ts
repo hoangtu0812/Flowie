@@ -26,6 +26,7 @@ import {
    unstage,
 } from './source';
 import { isChatAgent } from './chat';
+import { checkSettingsChange } from './settings-check';
 import type { Usage } from './usage';
 import type { PaneBots, PaneChats, PaneMobile, Terminals } from '../daemon-link';
 import type { BotView } from './bot-types';
@@ -279,7 +280,30 @@ export function answerPane(
          store.update((state) => (state.session = session));
    });
    handle('settings:get', () => store.get().settings);
-   handle('settings:set', (change: Partial<Settings>) => {
+   // Settings › General › Workspace folder: the system's folder picker, then the same checks as any change. Nothing is
+   // saved when the picker is closed.
+   // VI: Settings › General › Thư mục workspace: hộp chọn thư mục của hệ thống, rồi cùng các bước kiểm tra như mọi thay
+   // VI: đổi. Đóng hộp chọn thì không lưu gì.
+   handle('settings:pick-workspace-dir', async () => {
+      const { filePaths, canceled } = await dialog.showOpenDialog(window(), {
+         defaultPath: store.get().settings.workspaceDir,
+         properties: ['openDirectory', 'createDirectory'],
+      });
+      if (canceled || !filePaths[0]) return store.get().settings;
+      const change = await checkSettingsChange({ workspaceDir: filePaths[0] }, store.get().settings);
+      store.update((state) => {
+         state.settings = { ...state.settings, ...change };
+      });
+      return store.get().settings;
+   });
+   // Worktrees from other tools that the person chose to keep hidden: how many, and showing them again.
+   // VI: Worktree từ công cụ khác mà người dùng chọn giữ ẩn: bao nhiêu, và hiện lại chúng.
+   handle('repos:hidden-count', () => workspaces.hiddenCount());
+   handle('repos:show-hidden', () => workspaces.showHidden());
+   // Every change is checked before it is saved (settings-check.ts); a refused one changes nothing.
+   // VI: Mọi thay đổi được kiểm tra trước khi lưu (settings-check.ts); thay đổi bị từ chối không đổi gì.
+   handle('settings:set', async (raw: unknown) => {
+      const change = await checkSettingsChange(raw, store.get().settings);
       store.update((state) => {
          state.settings = { ...state.settings, ...change };
       });

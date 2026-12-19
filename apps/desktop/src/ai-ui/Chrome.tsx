@@ -265,6 +265,11 @@ function GearMenu() {
                      <RefreshCw />
                      {say({ vi: 'Khởi động lại để cập nhật', en: 'Restart to update' })}
                   </MenuItem>
+               ) : update.available ? (
+                  <MenuItem role="menuitem" onClick={pick(api.app.downloadUpdate)} hint={update.version}>
+                     <RefreshCw />
+                     {say({ vi: 'Tải bản mới', en: 'Download update' })}
+                  </MenuItem>
                ) : (
                   <MenuItem
                      role="menuitem"

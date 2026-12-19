@@ -2,6 +2,7 @@ import { app, autoUpdater as system, BaseWindow, dialog, Notification } from 'el
 import type { MenuItemConstructorOptions } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import type { UpdateNotice, UpdateStatus } from './ai/types';
+import { backgroundStep, UPDATE_DEFAULTS, type UpdatePolicy } from './update-policy';
 
 const EVERY = 4 * 60 * 60 * 1000;
 const mac = process.platform === 'darwin';
@@ -13,6 +14,12 @@ let incoming: string | undefined;
 // How much of the new version is downloaded, 0 to 100, while it downloads.
 // VI: Phần trăm bản mới đã tải, từ 0 tới 100, trong lúc đang tải.
 let downloading: number | undefined;
+// A version the background check found in Check mode: shown with a Download action, not downloaded yet.
+// VI: Bản mà lần kiểm tra nền tìm thấy ở chế độ Check: hiện kèm nút Tải, chưa được tải.
+let available: string | undefined;
+// The update settings, read for every background check (workspace.ts reads them from ai-workspace.json).
+// VI: Cài đặt cập nhật, đọc cho mỗi lần kiểm tra nền (workspace.ts đọc chúng từ ai-workspace.json).
+let policyOf: () => UpdatePolicy = () => UPDATE_DEFAULTS;
 let notice: Notification;
 let restarting = false;
 let relaunching = false;
@@ -31,7 +38,29 @@ let shown = {
 export const showUpdatesIn = (window: typeof shown) => void (shown = window);
 
 export const updateStatus = (): UpdateStatus =>
-   waiting ? { version: waiting, ready: true } : { version: incoming, percent: downloading };
+   waiting
+      ? { version: waiting, ready: true }
+      : available && downloading === undefined
+        ? { version: available, available: true }
+        : { version: incoming, percent: downloading };
+
+// Downloads, as the person asked, a version the Check mode only offered; when it is done the app asks to restart.
+// VI: Tải, theo yêu cầu người dùng, bản mà chế độ Check chỉ báo có; tải xong app hỏi khởi động lại.
+export function downloadAvailable() {
+   if (!available || downloading !== undefined || waiting) return;
+   available = undefined;
+   downloading = 0;
+   shown.status(updateStatus());
+   autoUpdater.downloadUpdate().catch((error: Error) => {
+      downloading = undefined;
+      shown.status(updateStatus());
+      const reason = error.message.split('\n')[0];
+      void tell({
+         title: { vi: 'Chưa cập nhật được.', en: 'The update did not work.' },
+         detail: { vi: reason, en: reason },
+      });
+   });
+}
 
 // The person chose to keep a page with unsaved changes, so a later quit is only a quit.
 // VI: Người dùng chọn giữ trang còn thay đổi chưa lưu, nên lần thoát sau chỉ là thoát.
@@ -159,7 +188,8 @@ export async function checkNow() {
             en: 'Progress shows in the AI Workspace status bar and on the Flowie taskbar button; when it is done the app asks to restart.',
          },
       });
-      await found.downloadPromise;
+      available = undefined;
+      await autoUpdater.downloadUpdate();
       // macOS offers the version only after its own check, through the notification.
       // VI: macOS chỉ đưa ra bản mới sau lần kiểm tra của chính nó, qua thông báo.
       if (waiting) await askRestart(waiting);
@@ -172,7 +202,11 @@ export async function checkNow() {
    }
 }
 
-export function watchUpdates() {
+export function watchUpdates(policy: () => UpdatePolicy) {
+   policyOf = policy;
+   // Nothing downloads by itself: the background check and Check for Updates decide (update-policy.ts).
+   // VI: Không gì tự tải: lần kiểm tra nền và Check for Updates quyết định (update-policy.ts).
+   autoUpdater.autoDownload = false;
    // The relauncher waits for this process to end, so the new copy does not meet the single-instance lock.
    // VI: Tiến trình relaunch chờ tiến trình này kết thúc, nên bản mới không vướng khoá một-phiên-bản.
    app.on('quit', () => {
@@ -220,13 +254,25 @@ export function watchUpdates() {
       });
    }
 
-   // A server that cannot be reached is tried again next time.
-   // VI: Server không tới được thì lần sau thử lại.
-   const check = () =>
-      autoUpdater
-         .checkForUpdates()
-         .then((result) => result?.downloadPromise)
-         .catch(() => {});
+   // The background check, every 4 hours: nothing when updates are Off; a version newer than the delay allows waits
+   // for a later check; Check offers it, Install downloads it. A server that cannot be reached is tried again next time.
+   // VI: Lần kiểm tra nền, mỗi 4 giờ: không làm gì khi tắt cập nhật; bản mới hơn mức chờ cho phép thì đợi lần kiểm tra sau;
+   // VI: Check báo có bản mới, Install tải về. Server không tới được thì lần sau thử lại.
+   const check = async () => {
+      const policy = policyOf();
+      if (policy.behavior === 'off' || waiting || downloading !== undefined) return;
+      try {
+         const found = await autoUpdater.checkForUpdates();
+         if (!found?.isUpdateAvailable) return;
+         const step = backgroundStep(policy, found.updateInfo.releaseDate, Date.now());
+         if (step === 'offer') {
+            available = found.updateInfo.version;
+            shown.status(updateStatus());
+         } else if (step === 'download') await autoUpdater.downloadUpdate();
+      } catch {
+         // Tried again next time. VI: Lần sau thử lại.
+      }
+   };
    void check();
    setInterval(check, EVERY);
 }

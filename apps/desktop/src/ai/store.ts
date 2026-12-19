@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { PersistedState, Settings, WorkspaceSession } from './types';
+import { UPDATE_DEFAULTS } from '../update-policy';
 
 export const emptySession = (): WorkspaceSession => ({
    activeWorktreeId: null,
@@ -28,6 +29,7 @@ export const defaultSettings = (): Settings => ({
    defaultAgent: 'claude',
    usage: { claude: true, codex: true, antigravity: true, show: 'used' },
    orchestration: { enabled: true, depth: 2, autoClose: true, coordinatorApproves: false },
+   updates: { ...UPDATE_DEFAULTS },
 });
 
 const empty = (): PersistedState => ({

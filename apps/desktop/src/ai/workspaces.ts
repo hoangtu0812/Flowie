@@ -215,6 +215,20 @@ export class Workspaces {
       });
    }
 
+   // How many worktrees from other tools the person chose to keep hidden, over every project (Settings › General).
+   // VI: Số worktree từ công cụ khác mà người dùng chọn giữ ẩn, trên mọi dự án (Settings › General).
+   hiddenCount() {
+      return this.store.get().repos.reduce((sum, repo) => sum + (repo.hiddenWorktreePaths?.length ?? 0), 0);
+   }
+
+   // Shows them all again: they go back behind each project's "discovered" row, as when first found.
+   // VI: Hiện lại tất cả: chúng quay về sau dòng "discovered" của từng dự án, như lúc mới tìm thấy.
+   showHidden() {
+      this.store.update((state) => {
+         for (const repo of state.repos) delete repo.hiddenWorktreePaths;
+      });
+   }
+
    // A worker still works in a worktree the person chose to keep hidden: that one path is listed again.
    // The other hidden worktrees stay hidden.
    // VI: Một worker vẫn đang làm trong worktree mà người dùng chọn giữ ẩn: chỉ đường dẫn đó được liệt kê
