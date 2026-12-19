@@ -23,7 +23,7 @@ import {
    useSay,
 } from './store';
 import { AgentLogo, Button, cn, IconButton } from './ui';
-import { EffectsLayer, useThemeEffects } from './effects';
+import { EffectsLayer, useFrost, useThemeEffects } from './effects';
 
 export function SettingsPage() {
    const say = useSay();
@@ -171,6 +171,7 @@ function AppearanceSettings() {
    const themeEffects = useApp((state) => state.theme?.effects);
    const effectsOn = useApp((state) => state.settings?.effects !== false);
    const effects = useThemeEffects();
+   const frost = useFrost();
    const [entries, setEntries] = useState<ThemeEntry[]>([]);
    const file = useRef<HTMLInputElement>(null);
    const reload = () => void api.themes.list().then(setEntries, () => setEntries([]));
@@ -225,7 +226,7 @@ function AppearanceSettings() {
                <div
                   className={cn(
                      'relative w-full rounded-md border border-border px-1.5 py-1 text-[10px] text-muted-foreground',
-                     effects?.composer === 'frost' ? 'composer-frost' : 'bg-foreground/3'
+                     frost ? 'composer-frost' : 'bg-foreground/3'
                   )}
                >
                   Ask anything
@@ -243,6 +244,14 @@ function AppearanceSettings() {
                           vi: 'Theme đang dùng không có hiệu ứng; thử theme Winter.',
                           en: 'The theme in use has no effects; try Winter.',
                        })}
+                  {effects?.composer === 'frost' && !frost && (
+                     <span data-frost-refused>
+                        {say({
+                           vi: ' Khung nhập kính mờ đang tắt: chữ của theme này sẽ dưới 4.5:1 trên kính.',
+                           en: ' The frosted composer is off: this theme’s text would fall below 4.5:1 on the glass.',
+                        })}
+                     </span>
+                  )}
                </div>
             </div>
             <button

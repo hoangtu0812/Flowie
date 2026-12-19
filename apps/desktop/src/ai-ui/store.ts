@@ -54,8 +54,9 @@ type State = WorkspaceSession & {
    // The custom theme in use (DTD-1783); none means following the Flowie page. VI: Theme tự tạo đang dùng (DTD-1783); không có nghĩa là theo trang Flowie.
    theme?: ActiveTheme;
    // Whether a person can see the pane: false while it is behind the Flowie page or its window is hidden or
-   // minimised (workspace.ts sends it). VI: Có ai thấy pane không: sai khi pane nằm sau trang Flowie hoặc cửa sổ bị ẩn
-   // VI: hay thu nhỏ (workspace.ts gửi).
+   // minimised (workspace.ts sends it on every load and change); unknown counts as not seen.
+   // VI: Có ai thấy pane không: sai khi pane nằm sau trang Flowie hoặc cửa sổ bị ẩn hay thu nhỏ (workspace.ts gửi mỗi
+   // VI: lần tải và mỗi lần đổi); chưa biết thì coi như không ai thấy.
    shown?: boolean;
    sidebarOpen: boolean;
    rightOpen: boolean;

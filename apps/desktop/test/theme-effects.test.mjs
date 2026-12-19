@@ -107,23 +107,30 @@ const parse = (text) => {
 };
 const over = ([r, g, b, alpha], under) => [r, g, b].map((value, index) => value * alpha + under[index] * (1 - alpha));
 
-// The worst contrast of the composer's text over its frosted glass, whatever falls behind it (the chat's background,
-// a white flake or a black gap) and with the corner frost on top.
-// VI: Độ tương phản tệ nhất của chữ trong khung nhập trên kính mờ, bất kể gì rơi phía sau (nền chat, hạt tuyết trắng hay
-// VI: khoảng đen) và có lớp sương ở góc phủ lên.
-async function frostContrast() {
+// The worst contrast of the composer's text and of its placeholder (the colour of its labels) on the frosted glass as
+// the app really paints it, with the chat's background or a snowflake behind and with the corner frost on top.
+// VI: Độ tương phản tệ nhất của chữ và placeholder (màu của các nhãn) trong khung nhập trên kính mờ đúng như app vẽ, với
+// VI: nền chat hay một hạt tuyết phía sau và có lớp sương ở góc phủ lên.
+async function frostContrast(dark) {
    const read = await frost().evaluate((box) => {
       const style = getComputedStyle(box);
-      const text = getComputedStyle(box.querySelector('textarea'));
+      const input = box.querySelector('textarea');
       const page = getComputedStyle(box.closest('[data-chat]'));
-      return { glass: style.backgroundColor, tint: style.getPropertyValue('--frost'), text: text.color, page: page.backgroundColor };
+      return {
+         glass: style.backgroundColor,
+         tint: style.getPropertyValue('--frost'),
+         texts: [getComputedStyle(input).color, getComputedStyle(input, '::placeholder').color],
+         page: page.backgroundColor,
+      };
    });
    const glass = parse(read.glass);
    assert.ok(glass[3] >= 0.85, `the glass is mostly opaque: ${read.glass}`);
+   assert.notEqual(read.texts[0], read.texts[1], 'the placeholder colour was read');
    const tint = parse(read.tint);
-   const text = parse(read.text).slice(0, 3);
-   const behinds = [parse(read.page).slice(0, 3), [255, 255, 255], [0, 0, 0]];
-   return Math.min(...behinds.flatMap((behind) => [over(glass, behind), over(tint, over(glass, behind))]).map((under) => contrast(text, under)));
+   const page = parse(read.page).slice(0, 3);
+   const flake = dark ? [255, 255, 255, 0.7] : [110, 140, 178, 0.55];
+   const surfaces = [page, over(flake, page)].flatMap((behind) => [over(glass, behind), over(tint, over(glass, behind))]);
+   return Math.min(...read.texts.flatMap((text) => surfaces.map((under) => contrast(parse(text).slice(0, 3), under))));
 }
 
 async function launch() {
@@ -146,11 +153,16 @@ async function launch() {
    await pane.waitForLoadState('domcontentloaded');
    pane.on('pageerror', (error) => console.log('[pane error]', error.message));
    await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().forEach((window) => window.setContentSize(944, 648)));
-   await app.evaluate(({ webContents }) => {
+   await english();
+}
+
+// The stand-in Flowie page never says its language, so the pane is told English, also after a reload.
+// VI: Trang Flowie giả không báo ngôn ngữ, nên pane được báo tiếng Anh, kể cả sau khi tải lại.
+const english = () =>
+   app.evaluate(({ webContents }) => {
       const view = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
       view.send('app:theme', { scheme: 'light', lang: 'en' });
    });
-}
 
 async function quit() {
    await app.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 1));
@@ -186,7 +198,7 @@ test('Winter draws snow behind the chat and frosts the composer without taking a
    assert.equal(await snow().count(), 0, 'no theme, no effects');
    await shot('effects-1-before-default');
 
-   assert.equal(cli('theme', 'apply', 'winter').status, 0);
+   assert.equal(cli('theme', 'apply', 'flowie-winter').status, 0);
    await until('snow running', async () => (await snow().getAttribute('data-effects-state').catch(() => null)) === 'running');
    assert.equal(await snow().getAttribute('data-effects'), 'snow');
    await frost().waitFor();
@@ -209,7 +221,7 @@ test('Winter draws snow behind the chat and frosts the composer without taking a
    // Frames are being drawn: the canvas changes. VI: Khung hình đang được vẽ: canvas thay đổi.
    const first = await snow().evaluate((canvas) => canvas.toDataURL());
    await until('the snow moves', async () => (await snow().evaluate((canvas) => canvas.toDataURL())) !== first);
-   const light = await frostContrast();
+   const light = await frostContrast(false);
    assert.ok(light >= 4.5, `light frost contrast ${light.toFixed(2)}`);
    await shot('effects-2-after-winter');
 });
@@ -229,9 +241,26 @@ test('a dark theme with frost keeps AA contrast, and a theme without effects dra
    assert.equal(set.status, 0, set.stderr);
    await until('dark snow', async () => pane.evaluate(() => document.documentElement.classList.contains('dark')));
    await frost().waitFor();
-   const dark = await frostContrast();
+   const dark = await frostContrast(true);
    assert.ok(dark >= 4.5, `dark frost contrast ${dark.toFixed(2)}`);
    await shot('effects-3-after-night-snow');
+
+   // Labels that pass on the ordinary composer but not on the glass keep the ordinary composer, and Settings says why.
+   // VI: Nhãn đạt ở khung nhập thường nhưng không đạt trên kính thì giữ khung nhập thường, và Settings nói lý do.
+   const pale = join(home, 'pale-frost.json');
+   await writeFile(
+      pale,
+      JSON.stringify({
+         base: 'light',
+         colors: { background: '#ffffff', foreground: '#1a1a1a', mutedForeground: '#767676' },
+         effects: { background: 'snow', composer: 'frost' },
+      })
+   );
+   assert.equal(cli('theme', 'set', 'pale-frost', '--file', pale, '--apply').status, 0);
+   await until('pale snow', async () => pane.evaluate(() => document.documentElement.style.getPropertyValue('--muted-foreground') === '#767676'));
+   await until('snow without frost', async () => (await snow().count()) === 1 && (await frost().count()) === 0);
+   assert.equal(cli('theme', 'apply', 'night-snow').status, 0);
+   await frost().waitFor();
 
    const wrong = join(home, 'wrong.json');
    await writeFile(wrong, JSON.stringify({ effects: { background: 'fireworks', intensity: 3, css: 'x' } }));
@@ -248,7 +277,7 @@ test('a dark theme with frost keeps AA contrast, and a theme without effects dra
 });
 
 test('the snow stops while the window is minimised and is not drawn under reduced motion', async () => {
-   assert.equal(cli('theme', 'apply', 'winter').status, 0);
+   assert.equal(cli('theme', 'apply', 'flowie-winter').status, 0);
    await until('snow running', async () => (await snow().getAttribute('data-effects-state').catch(() => null)) === 'running');
    if (process.env.FLOWIE_EFFECTS_CPU === '1') {
       const on = await paneCpu(8000);
@@ -265,8 +294,20 @@ test('the snow stops while the window is minimised and is not drawn under reduce
    const still = await snow().evaluate((canvas) => canvas.toDataURL());
    await new Promise((resolve) => setTimeout(resolve, 400));
    assert.equal(await snow().evaluate((canvas) => canvas.toDataURL()), still, 'no frame is drawn while minimised');
+   // A pane reloaded while minimised, as after a renderer crash, stays paused until the window is back.
+   // VI: Pane tải lại khi đang thu nhỏ, như sau khi renderer sập, vẫn dừng cho tới khi cửa sổ trở lại.
+   await pane.reload();
+   await until('snow after the reload', async () => (await snow().count()) === 1);
+   await english();
+   await new Promise((resolve) => setTimeout(resolve, 500));
+   assert.equal(await snow().getAttribute('data-effects-state'), 'paused');
+   const reloaded = await snow().evaluate((canvas) => canvas.toDataURL());
+   await new Promise((resolve) => setTimeout(resolve, 1500));
+   assert.equal(await snow().evaluate((canvas) => canvas.toDataURL()), reloaded, 'no frame is drawn after a reload while minimised');
    await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].restore());
    await until('snow running again', async () => (await snow().getAttribute('data-effects-state')) === 'running');
+   const moving = await snow().evaluate((canvas) => canvas.toDataURL());
+   await until('the snow moves again', async () => (await snow().evaluate((canvas) => canvas.toDataURL())) !== moving);
 
    await pane.emulateMedia({ reducedMotion: 'reduce' });
    await until('no snow under reduced motion', async () => (await snow().count()) === 0);
@@ -283,7 +324,7 @@ test('Settings › Appearance previews the effects and turns them off and on, wh
    const preview = effectsRow().locator('[data-effects-preview]');
    await until('the preview snows', async () => (await preview.locator('canvas').getAttribute('data-effects-state').catch(() => null)) === 'running');
    assert.equal(await preview.locator('.composer-frost').count(), 1);
-   await pane.locator('[data-settings] [data-theme-row="winter"]').getByText(/snow · frost/).waitFor();
+   await pane.locator('[data-settings] [data-theme-row="flowie-winter"]').getByText(/snow · frost/).waitFor();
    await shot('effects-4-settings-on');
 
    const toggle = effectsRow().getByRole('switch', { name: 'Theme effects' });

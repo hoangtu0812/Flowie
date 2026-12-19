@@ -128,12 +128,12 @@ behind the chat and a frosted chat box ("a winter theme", "make it snow").
     flowie theme remove <id>                  # custom themes only
 
 Built-in ids: light, dark, nord, dracula, tokyo-night, gruvbox-dark, solarized-light, one-light,
-high-contrast, winter (light, snow and a frosted chat box). A change shows at once; nothing restarts.
+high-contrast, flowie-winter (light, snow and a frosted chat box). A change shows at once; nothing restarts.
 
 ## Making a theme
 
 1. Start from the closest built-in: \`flowie theme show nord\` (or \`one-light\` for a light theme,
-   \`winter\` for a theme with snow).
+   \`flowie-winter\` for a theme with snow).
 2. Write theme.json with only the fields below; leave out what you do not change (it comes from \`base\`).
 3. \`flowie theme set <id> --file theme.json\`. If it is refused, the reply lists every problem: fix them
    all and run it again.
@@ -174,11 +174,13 @@ high-contrast, winter (light, snow and a frosted chat box). A change shows at on
   chat box turns frosted glass with snow on its edge); intensity 0.1-1 (how many flakes or drops,
   default 0.6). Flowie draws them itself; a theme cannot bring CSS or script. They stop when the
   system asks for reduced motion or the window is hidden, and the user can turn them off in
-  Settings › Appearance › Theme effects whatever the theme says.
+  Settings › Appearance › Theme effects whatever the theme says. Frost stays off when the theme's
+  foreground or mutedForeground would fall below 4.5:1 on the glass (the background at 90% with a
+  pale frost in the corners): keep both at least 5:1 on background to be safe.
 
 ## A winter theme
 
-When asked for a winter or snowy look, start from \`flowie theme show winter\`, keep its effects and
+When asked for a winter or snowy look, start from \`flowie theme show flowie-winter\`, keep its effects and
 change what the user asked (a dark winter: base "dark" with deep blue colours and the same effects).
 For a lighter snowfall lower intensity to 0.3; for rain use "background": "rain".
 

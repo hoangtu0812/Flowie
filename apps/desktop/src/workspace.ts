@@ -542,6 +542,8 @@ function createPane() {
    contents.on('did-finish-load', () => {
       if (theme) contents.send('app:theme', theme);
       contents.send('app:update', updateStatus());
+      // A reloaded pane, also after a renderer crash, starts as hidden until told. VI: Pane vừa tải lại, kể cả sau khi renderer sập, coi như ẩn cho tới khi được báo.
+      tellShown();
    });
    contents.on('render-process-gone', (_event, { reason }) => {
       if (reason !== 'clean-exit') contents.reload();

@@ -8,10 +8,10 @@
 // VI: Theme chỉ nêu tên hiệu ứng và cường độ (theme-format.ts); việc vẽ đều ở đây, nên theme không mang được code.
 // VI: Canvas không bao giờ nhận click (pointer-events none, nằm dưới nội dung), giữ số hạt có giới hạn theo cường
 // VI: độ và diện tích canvas, vẽ tối đa 30 khung hình mỗi giây, dừng khi chat của nó không hiển thị, trang Flowie che
-// VI: pane hoặc cửa sổ bị ẩn hay thu nhỏ, và không vẽ gì khi hệ thống yêu cầu giảm chuyển động. Settings › Giao diện tắt được mọi hiệu ứng
-// VI: bất kể theme nói gì.
-import { useEffect, useRef, useState } from 'react';
-import type { ThemeEffects } from '../ai/theme-format';
+// VI: pane hoặc cửa sổ bị ẩn hay thu nhỏ, và không vẽ gì khi hệ thống yêu cầu giảm chuyển động. Settings › Giao diện
+// VI: tắt được mọi hiệu ứng bất kể theme nói gì.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { FROST, frostReadable, type ThemeEffects } from '../ai/theme-format';
 import { useApp } from './store';
 
 // At intensity 1 on a 960x640 area or larger; a smaller canvas, such as the Settings preview, gets fewer.
@@ -27,6 +27,25 @@ export function useThemeEffects(): ThemeEffects | undefined {
    const effects = useApp((state) => state.theme?.effects);
    const on = useApp((state) => state.settings?.effects !== false);
    return on ? effects : undefined;
+}
+
+// Whether the composer is frosted: the theme asks for it and the colours in use keep AA on the glass (frostReadable).
+// They are read from <html>, where theme.ts sets them before the theme reaches the store.
+// VI: Khung nhập có phủ kính mờ không: theme yêu cầu và màu đang dùng giữ AA trên kính (frostReadable). Màu đọc từ <html>,
+// VI: nơi theme.ts đặt chúng trước khi theme vào store.
+export function useFrost() {
+   const wanted = useThemeEffects()?.composer === 'frost';
+   const theme = useApp((state) => state.theme);
+   const dark = useApp((state) => state.dark);
+   return useMemo(() => {
+      if (!wanted) return false;
+      const css = getComputedStyle(document.documentElement);
+      const read = (name: string) => css.getPropertyValue(name).trim();
+      return frostReadable(
+         { background: read('--background'), foreground: read('--foreground'), mutedForeground: read('--muted-foreground') },
+         dark
+      );
+   }, [wanted, theme, dark]);
 }
 
 function useMedia(query: string) {
@@ -50,7 +69,7 @@ type Particle = { x: number; y: number; size: number; speed: number; drift: numb
 export function EffectsLayer({ effects, active }: { effects?: ThemeEffects; active: boolean }) {
    const canvas = useRef<HTMLCanvasElement>(null);
    const reduced = useMedia('(prefers-reduced-motion: reduce)');
-   const shown = useApp((state) => state.shown !== false);
+   const shown = useApp((state) => state.shown === true);
    const dark = useApp((state) => state.dark);
    const kind = effects?.background === 'snow' || effects?.background === 'rain' ? effects.background : undefined;
    const intensity = effects?.intensity ?? INTENSITY;
@@ -85,10 +104,8 @@ export function EffectsLayer({ effects, active }: { effects?: ThemeEffects; acti
       const particles = Array.from({ length: count }, () => spawn(true));
       // Pale enough to stay behind the text: white flakes on dark, slate-blue on light.
       // VI: Đủ nhạt để nằm sau chữ: hạt trắng trên nền tối, xanh xám trên nền sáng.
-      const colour =
-         kind === 'snow'
-            ? dark ? 'rgba(255,255,255,0.7)' : 'rgba(110,140,178,0.55)'
-            : dark ? 'rgba(185,205,235,0.32)' : 'rgba(80,110,150,0.3)';
+      const flake = FROST.flake[dark ? 'dark' : 'light'];
+      const colour = kind === 'snow' ? `rgba(${flake.join(',')})` : dark ? 'rgba(185,205,235,0.32)' : 'rgba(80,110,150,0.3)';
       let frame = 0;
       let last = performance.now();
       const draw = (now: number) => {

@@ -251,6 +251,61 @@ export function checkTheme(value: unknown, id?: string): { theme?: Theme; proble
    return { theme, problems };
 }
 
+// The frosted composer (styles.css .composer-frost) and the snow behind it (effects.tsx) as [r, g, b, alpha]: the
+// glass is the theme's background at `glass`, the bottom corners add `tint`, and a flake may fall behind. frostReadable
+// checks text against exactly these, so a change to the CSS or the flakes must change them too.
+// VI: Khung nhập kính mờ (styles.css .composer-frost) và tuyết phía sau (effects.tsx) dạng [r, g, b, alpha]: kính là nền
+// VI: của theme ở mức `glass`, hai góc dưới phủ thêm `tint`, và một hạt tuyết có thể rơi phía sau. frostReadable kiểm chữ
+// VI: theo đúng các giá trị này, nên đổi CSS hay hạt tuyết thì phải đổi ở đây.
+export const FROST = {
+   glass: 0.9,
+   tint: { light: [186, 212, 238, 0.4], dark: [220, 235, 255, 0.1] },
+   flake: { light: [110, 140, 178, 0.55], dark: [255, 255, 255, 0.7] },
+} as const;
+type Rgba = readonly [number, number, number, number];
+const rgba = (hex: string): Rgba | undefined => {
+   if (!HEX.test(hex)) return undefined;
+   const digits = hex.length < 6 ? [...hex.slice(1)].map((digit) => digit + digit).join('') : hex.slice(1);
+   const [r, g, b, a = 255] = (digits.match(/../g) ?? []).map((pair) => parseInt(pair, 16));
+   return [r, g, b, a / 255];
+};
+const over = (top: Rgba, under: Rgba): Rgba => [
+   top[0] * top[3] + under[0] * (1 - top[3]),
+   top[1] * top[3] + under[1] * (1 - top[3]),
+   top[2] * top[3] + under[2] * (1 - top[3]),
+   1,
+];
+const luminance = (colour: Rgba) =>
+   colour
+      .slice(0, 3)
+      .map((value) => value / 255)
+      .map((value) => (value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+const contrast = (a: Rgba, b: Rgba) => {
+   const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+   return (light + 0.05) / (dark + 0.05);
+};
+
+// Whether text (foreground) and the labels and placeholder (mutedForeground) keep WCAG AA, 4.5:1, everywhere on the
+// frosted composer: on the plain glass and under the corner frost, with the chat background or a flake behind. The
+// colours are the ones in use (the theme's or its base's) as hex; anything else counts as unreadable. A theme that
+// fails keeps the ordinary composer, so frost never makes a theme harder to read.
+// VI: Chữ (foreground) và nhãn cùng placeholder (mutedForeground) có giữ WCAG AA, 4.5:1, ở mọi chỗ trên khung nhập kính
+// VI: mờ không: trên kính trơn và dưới lớp sương ở góc, với nền chat hay một hạt tuyết phía sau. Màu là màu đang dùng (của
+// VI: theme hay của base) dạng hex; thứ khác coi như không đọc được. Theme không đạt thì giữ khung nhập thường, nên kính
+// VI: mờ không bao giờ làm theme khó đọc hơn.
+export function frostReadable(colors: { background: string; foreground: string; mutedForeground: string }, dark: boolean) {
+   const [background, foreground, muted] = [colors.background, colors.foreground, colors.mutedForeground].map(rgba);
+   if (!background || !foreground || !muted) return false;
+   const mode = dark ? 'dark' : 'light';
+   const page = over(background, dark ? [0, 0, 0, 1] : [255, 255, 255, 1]);
+   const surfaces = [page, over(FROST.flake[mode], page)].flatMap((behind) => {
+      const glass = over([page[0], page[1], page[2], FROST.glass], behind);
+      return [glass, over(FROST.tint[mode], glass)];
+   });
+   return [foreground, muted].every((text) => surfaces.every((surface) => contrast(over(text, surface), surface) >= 4.5));
+}
+
 export const kebab = (name: string) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 
 // The CSS variables a checked theme sets. Names come only from the token lists above, never from the theme's keys.
@@ -360,9 +415,12 @@ export const PRESETS: Theme[] = [
       ),
    },
    // A cold light theme with snow behind the chat and a frosted composer, as in the request's reference (DTD-1795).
-   // VI: Theme sáng lạnh có tuyết rơi sau chat và khung nhập kính mờ, như ảnh tham chiếu của yêu cầu (DTD-1795).
+   // Its id has the "flowie-" prefix because "winter" was a valid custom id before, and a built-in id hides a custom
+   // theme of the same name.
+   // VI: Theme sáng lạnh có tuyết rơi sau chat và khung nhập kính mờ, như ảnh tham chiếu của yêu cầu (DTD-1795). Id có
+   // VI: tiền tố "flowie-" vì "winter" từng là id tự tạo hợp lệ, và id dựng sẵn sẽ che theme tự tạo trùng tên.
    {
-      id: 'winter',
+      id: 'flowie-winter',
       label: 'Winter',
       base: 'light',
       colors: palette(

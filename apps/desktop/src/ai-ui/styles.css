@@ -319,19 +319,20 @@
    }
 }
 
-/* The frosted composer of a theme with effects.composer "frost" (DTD-1795): blurred glass that is still mostly the
-   card colour, so foreground text keeps the theme's own contrast (WCAG AA) over whatever falls behind it; frost tints
-   the bottom corners under the controls, and a rim of snow sits on the top edge outside the text. Nothing here takes
-   a click.
-   VI: Khung nhập kính mờ của theme có effects.composer "frost" (DTD-1795): kính mờ nhưng vẫn gần như màu card, nên chữ
-   giữ độ tương phản của chính theme (WCAG AA) bất kể gì rơi phía sau; sương phủ hai góc dưới, dưới các nút điều khiển,
-   và một viền tuyết nằm trên mép trên, ngoài vùng chữ. Không phần nào ở đây nhận click. */
+/* The frosted composer of a theme with effects.composer "frost" (DTD-1795): blurred glass that is mostly the chat's
+   own background, so text reads as on the ordinary composer; frost tints the bottom corners under the controls, and a
+   rim of snow sits on the top edge outside the text. The glass share and the tints are FROST in theme-format.ts,
+   which checks that the theme's text keeps 4.5:1 on them before this class is used. Nothing here takes a click.
+   VI: Khung nhập kính mờ của theme có effects.composer "frost" (DTD-1795): kính mờ chủ yếu là màu nền của chat, nên chữ
+   đọc như trên khung nhập thường; sương phủ hai góc dưới, dưới các nút điều khiển, và một viền tuyết nằm trên mép trên,
+   ngoài vùng chữ. Tỉ lệ kính và màu sương là FROST trong theme-format.ts, nơi kiểm chữ của theme giữ 4.5:1 trên chúng
+   trước khi class này được dùng. Không phần nào ở đây nhận click. */
 .composer-frost {
-   --frost: rgb(186 212 238 / 0.55);
+   --frost: rgb(186 212 238 / 0.4);
    background:
       radial-gradient(160px 46px at 0 100%, var(--frost), transparent 75%),
       radial-gradient(200px 52px at 100% 100%, var(--frost), transparent 75%),
-      color-mix(in srgb, var(--card) 88%, transparent);
+      color-mix(in srgb, var(--background) 90%, transparent);
    backdrop-filter: blur(10px) saturate(1.15);
    box-shadow:
       inset 0 1px 0 rgb(255 255 255 / 0.5),

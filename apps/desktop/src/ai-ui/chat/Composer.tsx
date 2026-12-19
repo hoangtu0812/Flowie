@@ -25,7 +25,7 @@ import type { AgentId, ChatModel, ChatPermissionMode, ChatState, Tab } from '../
 import { api } from '../api';
 import { AGENT_NAMES, showFailure, showProblem, useApp, useSay, worktreeById } from '../store';
 import { AgentLogo, cn, MenuItem, MenuLabel, Popover } from '../ui';
-import { useThemeEffects } from '../effects';
+import { useFrost } from '../effects';
 
 export const MODES: Record<
    ChatPermissionMode,
@@ -95,7 +95,7 @@ function tokenAt(text: string, caret: number) {
 
 export function Composer({ chatId, state, tab }: { chatId: string; state: ChatState; tab: Tab }) {
    const say = useSay();
-   const frost = useThemeEffects()?.composer === 'frost';
+   const frost = useFrost();
    const [text, setText] = useState('');
    // Files waiting to go with the next message, with their thumbnails. VI: File chờ gửi cùng tin nhắn tới, kèm ảnh thu nhỏ.
    const [attached, setAttached] = useState<{ file: ChatAttachment; preview: string }[]>([]);

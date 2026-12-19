@@ -14,7 +14,7 @@ import { spawnSync } from 'node:child_process';
 import { after, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { checkTheme, themeVars, PRESETS, COLOR_TOKENS, TERMINAL_TOKENS } = require('../dist/ai/theme-format.js');
+const { checkTheme, frostReadable, themeVars, PRESETS, COLOR_TOKENS, TERMINAL_TOKENS } = require('../dist/ai/theme-format.js');
 const { ThemeStore } = require('../dist/ai/themes.js');
 const { clean, commandOf, parse, show, withFiles } = require('../dist/cli.js');
 
@@ -116,10 +116,44 @@ test('effects take only the listed words and an intensity from 0.1 to 1, with no
 });
 
 test('the built-in Winter theme is light with snow and a frosted composer', async () => {
-   const winter = PRESETS.find(({ id }) => id === 'winter');
+   const winter = PRESETS.find(({ id }) => id === 'flowie-winter');
+   assert.equal(winter.label, 'Winter');
    assert.equal(winter.base, 'light');
    assert.deepEqual(winter.effects, { background: 'snow', composer: 'frost', intensity: 0.6 });
-   assert.match(checkTheme({ id: 'winter' }).problems.join(' '), /built-in/);
+   assert.match(checkTheme({ id: 'flowie-winter' }).problems.join(' '), /built-in/);
+   // "winter" was a valid custom id before Winter existed and still is. VI: "winter" là id tự tạo hợp lệ trước khi có Winter và vẫn hợp lệ.
+   assert.deepEqual(checkTheme({ id: 'winter' }).problems, []);
+});
+
+test('a custom theme named winter from before the built-in keeps working and stays in use', async () => {
+   const folder = join(root, 'upgrade');
+   mkdirSync(folder);
+   writeFileSync(join(folder, 'winter.json'), JSON.stringify({ id: 'winter', label: 'My Winter', base: 'dark' }));
+   writeFileSync(join(folder, 'active.json'), JSON.stringify({ id: 'winter' }));
+   const store = new ThemeStore(folder, () => {});
+   assert.deepEqual(store.active(), { id: 'winter', label: 'My Winter', base: 'dark' });
+   const listed = store.list();
+   const mine = listed.find(({ id }) => id === 'winter');
+   assert.equal(mine.source, 'custom');
+   assert.equal(mine.active, true);
+   assert.equal(mine.problems, undefined);
+   assert.equal(listed.find(({ id }) => id === 'flowie-winter').active, false);
+   assert.equal(listed.filter(({ active }) => active).length, 1);
+});
+
+// The frost keeps WCAG AA for text and labels or is not used. VI: Kính mờ giữ WCAG AA cho chữ và nhãn, không thì không dùng.
+test('frost is allowed only when text and labels keep 4.5:1 on the glass and under the corner frost', async () => {
+   const winter = PRESETS.find(({ id }) => id === 'flowie-winter').colors;
+   assert.equal(frostReadable(winter, false), true);
+   // The base looks: Flowie Light and Flowie Dark. VI: Giao diện gốc: Flowie Light và Flowie Dark.
+   assert.equal(frostReadable({ background: '#ffffff', foreground: '#0a0a0a', mutedForeground: '#696969' }, false), true);
+   assert.equal(frostReadable({ background: '#0a0a0a', foreground: '#f0f0f0', mutedForeground: '#a3a3a3' }, true), true);
+   assert.equal(frostReadable({ background: '#0f1724', foreground: '#e6eef8', mutedForeground: '#9fb2c8' }, true), true);
+   // Labels at 4.54:1 on white pass on the ordinary composer but not under the frost. VI: Nhãn 4.54:1 trên nền trắng đạt ở khung thường nhưng không đạt dưới sương.
+   assert.equal(frostReadable({ background: '#ffffff', foreground: '#0a0a0a', mutedForeground: '#767676' }, false), false);
+   assert.equal(frostReadable({ background: '#1e1e1e', foreground: '#6a6a6a', mutedForeground: '#a3a3a3' }, true), false);
+   assert.equal(frostReadable({ background: 'oklch(1 0 0)', foreground: '#000', mutedForeground: '#000' }, false), false);
+   assert.equal(frostReadable({ background: '#fff', foreground: '#000', mutedForeground: '#000' }, false), true);
 });
 
 test('every preset is a valid theme with every colour set', async () => {
