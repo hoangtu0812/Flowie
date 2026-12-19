@@ -242,9 +242,11 @@ const askLeave = () =>
    }) === 0;
 
 // Whether a page would ask before it is left: its beforeunload handlers are run on a BeforeUnloadEvent that does not
-// unload anything. A page that does not answer within 2 seconds, or has failed, is not waited for.
+// unload anything. A page that has failed, has no document yet or is still loading does not ask; a loaded page that
+// does not answer within 2 seconds is not responding.
 // VI: Trang có hỏi trước khi bị rời không: chạy các handler beforeunload của nó trên một BeforeUnloadEvent không rời
-// VI: trang. Trang không trả lời trong 2 giây, hoặc đã hỏng, thì không chờ.
+// VI: trang. Trang đã hỏng, chưa có tài liệu hoặc còn đang tải thì không hỏi; trang đã tải mà không trả lời trong 2
+// VI: giây là trang không phản hồi.
 const WOULD_ASK = `(() => {
    const event = document.createEvent('BeforeUnloadEvent');
    event.initEvent('beforeunload', false, true);
@@ -258,20 +260,45 @@ const WOULD_ASK = `(() => {
 // VI: Trước khi lần thoát đóng hay dừng bất cứ thứ gì, mọi trang đang mở (cửa sổ Flowie và mọi cửa sổ nó mở) còn
 // VI: thay đổi chưa lưu được hỏi có rời không, ở phía trước. Một lần Ở lại huỷ cả lần thoát, mọi trang, cửa sổ, phiên
 // VI: và daemon giữ nguyên; nếu không, các trang được đóng mà không bị hỏi lần hai.
+// Pages that do not answer are asked about once, together, by the app itself: Quit anyway or Stay.
+// VI: Các trang không trả lời được hỏi một lần, chung, bởi chính app: Vẫn thoát hay Ở lại.
 async function pagesMayLeave() {
+   let stuck = false;
    for (const page of webContents.getAllWebContents()) {
-      if (page.isDestroyed() || isPane(page)) continue;
+      if (page.isDestroyed() || isPane(page) || !page.getURL()) continue;
       const asks = await Promise.race([
          page.executeJavaScript(WOULD_ASK).then(Boolean, () => false),
-         new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 2000)),
+         new Promise<undefined>((resolve) => setTimeout(resolve, 2000)),
       ]);
+      if (asks === undefined && !page.isDestroyed() && !page.isLoading()) stuck = true;
       if (!asks || page.isDestroyed()) continue;
       const window = childWindow(page);
       if (window) window.show();
       else showMainWindow();
       if (!askLeave()) return false;
    }
-   return true;
+   return !stuck || askQuitAnyway();
+}
+
+const askQuitAnyway = () =>
+   dialog.showMessageBoxSync({
+      type: 'warning',
+      message: 'Một cửa sổ Flowie không phản hồi. / A Flowie window is not responding.',
+      detail: 'Thoát luôn có thể mất thay đổi chưa lưu trong cửa sổ đó.\nQuitting anyway may lose its unsaved changes.',
+      buttons: ['Vẫn thoát / Quit anyway', 'Ở lại / Stay'],
+      defaultId: 1,
+      cancelId: 1,
+   }) === 0;
+
+// Every page has agreed, so the quit is carried out without asking or waiting on any page: windows Flowie opened are
+// closed at once, and if the app is still running after 15 seconds it exits.
+// VI: Mọi trang đã đồng ý, nên lần thoát được làm mà không hỏi hay chờ trang nào: cửa sổ do Flowie mở được đóng ngay,
+// VI: và nếu sau 15 giây app vẫn còn chạy thì app tự thoát.
+function quitConfirmed() {
+   quitting = true;
+   for (const window of BrowserWindow.getAllWindows()) if (childWindow(window.webContents)) window.destroy();
+   setTimeout(() => app.exit(0), 15_000).unref();
+   app.quit();
 }
 
 // Electron also finds the main window here, although it is not a BrowserWindow.
@@ -391,9 +418,13 @@ function openMainWindow() {
    // close first, so it can warn about unsaved changes, because BaseWindow does not own it.
    // VI: Đóng chỉ là ẩn cửa sổ, để thông báo vẫn đến. Khi thoát, trang được yêu cầu đóng trước để kịp
    // VI: cảnh báo thay đổi chưa lưu, vì BaseWindow không sở hữu trang.
+   // A confirmed quit has asked the page already (`pagesMayLeave`), so it closes without waiting on the page's
+   // beforeunload, which a hung page would never finish.
+   // VI: Lần thoát đã xác nhận thì đã hỏi trang rồi (`pagesMayLeave`), nên đóng mà không chờ beforeunload của trang,
+   // VI: thứ mà trang bị treo không bao giờ chạy xong.
    window.on('close', (event) => {
       event.preventDefault();
-      if (quitting) contents.close({ waitForBeforeUnload: true });
+      if (quitting) contents.close();
       else hideMainWindow(window);
    });
    contents.on('destroyed', () => {
@@ -531,8 +562,7 @@ if (app.requestSingleInstanceLock()) {
          if (leave && answer === 'stop') await stopDaemon();
          asking = false;
          if (!leave) return cancelRestart();
-         quitting = true;
-         app.quit();
+         quitConfirmed();
       });
    });
    app.on('will-quit', leaveDaemon);

@@ -191,9 +191,34 @@ test('Restart Flowie goes through the usual quit: Stay keeps the app, a quit sta
    await pick('Settings');
    await pane.getByText('nord', { exact: true }).waitFor({ timeout: 10_000 });
 
-   await page.evaluate(() => removeEventListener('beforeunload', window.keep));
+   // The Flowie page hangs in its beforeunload. The app asks once itself, after 2 seconds: Stay keeps everything;
+   // Quit anyway quits and starts again within a bounded time, without waiting on that page.
+   // VI: Trang Flowie bị treo trong beforeunload. App tự hỏi một lần, sau 2 giây: Ở lại thì giữ nguyên mọi thứ; Vẫn
+   // VI: thoát thì thoát và mở lại trong thời gian có giới hạn, không chờ trang đó.
+   await page.evaluate(() => {
+      removeEventListener('beforeunload', window.keep);
+      onbeforeunload = () => {
+         for (;;);
+      };
+   });
+   const stuck = 'Một cửa sổ Flowie không phản hồi. / A Flowie window is not responding.';
+   const answer = (quit) =>
+      app.evaluate(({ dialog }, { stuck, quit }) => {
+         globalThis.asked = [];
+         dialog.showMessageBoxSync = ({ message }) => (globalThis.asked.push(message), message === stuck && quit ? 0 : 1);
+      }, { stuck, quit });
+   await answer(false);
+   await pick('Restart Flowie');
+   await until('the app asks about the page that does not answer', async () => (await app.evaluate(() => globalThis.asked)).includes(stuck));
+   await new Promise((resolve) => setTimeout(resolve, 1000));
+   assert.equal(running.exitCode, null);
+   await assert.rejects(readFile(relaunched, 'utf8'));
+
+   await answer(true);
    const exited = once(running, 'exit');
+   const started = Date.now();
    await pick('Restart Flowie').catch(() => {});
    await exited;
+   assert.ok(Date.now() - started < 20_000, `quit took ${Date.now() - started} ms`);
    assert.equal(await readFile(relaunched, 'utf8'), 'yes');
 });
