@@ -812,7 +812,18 @@ export async function continueInChat(tab: Tab) {
    closeTab(tab);
 }
 
-// Activity opens in the sidebar column, as in Orca. VI: Activity mở ở cột sidebar, như Orca.
+// Settings takes the sidebar's place, so anything that shows the sidebar leaves Settings first: Activity, which opens
+// in the sidebar column as in Orca, and the sidebar toggle (Ctrl+B), which inside Settings shows the sidebar instead of
+// flipping it out of sight.
+// VI: Settings chiếm chỗ của sidebar, nên thao tác nào hiện sidebar cũng rời Settings trước: Activity, mở ở cột sidebar
+// VI: như Orca, và nút bật/tắt sidebar (Ctrl+B), khi ở Settings thì hiện sidebar thay vì đổi trạng thái mà không thấy.
+const outOfSettings = (view: View): View => (view === 'settings' ? 'workspace' : view);
+
 export function openActivity() {
-   set({ leftPanel: 'activity', sidebarOpen: true });
+   set((state) => ({ leftPanel: 'activity', sidebarOpen: true, view: outOfSettings(state.view) }));
 }
+
+export const toggleSidebar = () =>
+   set((state) =>
+      state.view === 'settings' ? { view: 'workspace', sidebarOpen: true } : { sidebarOpen: !state.sidebarOpen }
+   );

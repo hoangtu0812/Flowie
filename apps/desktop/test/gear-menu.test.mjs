@@ -179,7 +179,7 @@ test('the gear is a menu button: its own click closes it, the arrows move among 
 
 test('Settings opens the Settings page and Keyboard Shortcuts a dialog', async () => {
    await pick('Settings');
-   await pane.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
+   await pane.locator('[data-breadcrumb]').getByText('General', { exact: true }).waitFor();
    await pick('Keyboard Shortcuts');
    const dialog = pane.getByRole('dialog');
    await dialog.getByText('Open or close AI Workspace').waitFor();
@@ -221,6 +221,7 @@ test('Restart Flowie goes through the usual quit: Stay keeps the app, a quit sta
    });
    // The daemon is linked first, so Stay is seen to keep that link. VI: Daemon được nối trước, để thấy Ở lại giữ nguyên kết nối đó.
    await pick('Settings');
+   await pane.locator('[data-settings-section="appearance"]').click();
    await pane.getByText('nord', { exact: true }).waitFor({ timeout: 30_000 });
    await page.mouse.click(5, 5);
    await pick('Restart Flowie');
@@ -231,6 +232,7 @@ test('Restart Flowie goes through the usual quit: Stay keeps the app, a quit sta
    // VI: Vẫn nối với daemon phiên: Settings đọc được các theme do daemon giữ.
    await pane.locator('[data-rail]').getByRole('button', { name: 'Workspaces' }).click();
    await pick('Settings');
+   await pane.locator('[data-settings-section="appearance"]').click();
    await pane.getByText('nord', { exact: true }).waitFor({ timeout: 10_000 });
 
    // A live page with a draft that is still loading an image: it is asked like any page (Leave this page?), never

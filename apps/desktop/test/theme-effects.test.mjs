@@ -319,6 +319,14 @@ test('the snow stops while the window is minimised and is not drawn under reduce
 test('Settings › Appearance previews the effects and turns them off and on, whatever the theme says', async () => {
    await pane.getByRole('button', { name: 'Settings menu' }).click();
    await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: 'Settings', exact: true }).click();
+   // Search finds the effects in either language, under Appearance. VI: Ô tìm ra hiệu ứng ở cả hai ngôn ngữ, trong mục Giao diện.
+   const search = pane.locator('[data-settings] nav[aria-label="Settings"] input');
+   for (const query of ['snow', 'hiệu ứng']) {
+      await search.fill(query);
+      assert.deepEqual(await pane.locator('[data-settings] [data-settings-section]').allInnerTexts(), ['Appearance'], query);
+   }
+   await pane.locator('[data-settings-section="appearance"]').click();
+   await search.fill('');
    await effectsRow().waitFor();
    await effectsRow().scrollIntoViewIfNeeded();
    const preview = effectsRow().locator('[data-effects-preview]');
@@ -349,6 +357,7 @@ test('Settings › Appearance previews the effects and turns them off and on, wh
 
    await pane.getByRole('button', { name: 'Settings menu' }).click();
    await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: 'Settings', exact: true }).click();
+   await pane.locator('[data-settings-section="appearance"]').click();
    await effectsRow().getByRole('switch', { name: 'Theme effects' }).click();
    await until('on saved', async () => (await readJson(join(profile, 'ai-workspace.json')))?.settings.effects === true);
    await pane.locator('[data-settings]').getByRole('button', { name: 'Close' }).click();
