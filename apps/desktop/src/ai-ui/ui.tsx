@@ -121,7 +121,7 @@ export function Popover({
    const box = useRef<HTMLDivElement>(null);
    useEffect(() => {
       if (!open) return;
-      const away = (event: MouseEvent) => {
+      const away = (event: PointerEvent) => {
          const target = event.target as Node;
          if (!box.current?.contains(target) && !anchor?.current?.contains(target)) onClose();
       };
@@ -134,13 +134,16 @@ export function Popover({
          anchor?.current?.querySelector('button')?.focus();
       };
       // Listened to from the moment the popover is open: the press that opened it is already over (popovers open on
-      // click or key), and waiting a turn let a quick press elsewhere slip by and leave the popover open.
+      // click or key), and waiting a turn let a quick press elsewhere slip by and leave the popover open. A pointer
+      // press, not a mouse one: Chromium sends no mousedown for a press on a disabled button (an agent that is not
+      // installed), only pointerdown.
       // VI: Nghe ngay từ lúc popover mở: cú nhấn mở nó đã xong (popover mở bằng click hoặc phím), còn chờ một nhịp thì
-      // VI: cú nhấn nhanh ra chỗ khác bị lọt qua và popover vẫn mở.
-      addEventListener('mousedown', away);
+      // VI: cú nhấn nhanh ra chỗ khác bị lọt qua và popover vẫn mở. Nghe pointer chứ không nghe chuột: Chromium không
+      // VI: gửi mousedown khi nhấn vào nút bị vô hiệu (agent chưa cài), chỉ gửi pointerdown.
+      addEventListener('pointerdown', away);
       addEventListener('keydown', escape, true);
       return () => {
-         removeEventListener('mousedown', away);
+         removeEventListener('pointerdown', away);
          removeEventListener('keydown', escape, true);
       };
    }, [open, onClose, anchor]);

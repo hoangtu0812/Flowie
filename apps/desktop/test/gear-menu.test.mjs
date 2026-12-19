@@ -11,7 +11,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { after, before, test } from 'node:test';
+import { after, afterEach, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { stopDaemon } from './stop-daemon.mjs';
@@ -63,6 +63,16 @@ before(async () => {
    });
 });
 
+// A test that fails with the menu or a dialog open must not leave it for the next one.
+// VI: Test hỏng khi menu hoặc hộp thoại còn mở không được để lại nó cho test sau.
+afterEach(async () => {
+   for (let turn = 0; turn < 2 && !pane.isClosed(); turn++) {
+      const open = await pane.locator('[data-gear-menu], [role="dialog"]').count().catch(() => 0);
+      if (!open) break;
+      await pane.keyboard.press('Escape').catch(() => {});
+   }
+});
+
 after(async () => {
    stopDaemon(profile);
    running?.kill('SIGKILL');
@@ -106,8 +116,23 @@ test('the menu holds Orca’s items Flowie has, beside the rail, and closes on E
    await menu().waitFor({ state: 'detached' });
    await gear().click();
    await menu().waitFor();
-   await pane.mouse.click(box.x + box.width + 200, box.y + 20);
+   await pane.getByText('FLOWIE AI', { exact: true }).click();
    await menu().waitFor({ state: 'detached' });
+   // A press on a disabled button (an agent that is not installed) is a press elsewhere too: Chromium sends it no
+   // mousedown, only pointerdown.
+   // VI: Nhấn vào nút bị vô hiệu (agent chưa cài) cũng là nhấn ra chỗ khác: Chromium không gửi mousedown, chỉ gửi
+   // VI: pointerdown.
+   await pane.evaluate(() => {
+      const button = Object.assign(document.createElement('button'), { disabled: true, textContent: 'not installed' });
+      button.dataset.disabledProbe = '';
+      Object.assign(button.style, { position: 'fixed', right: '40px', top: '120px', zIndex: '30' });
+      document.body.append(button);
+   });
+   await gear().click();
+   await menu().waitFor();
+   await pane.locator('[data-disabled-probe]').click({ force: true });
+   await menu().waitFor({ state: 'detached', timeout: 5_000 });
+   await pane.evaluate(() => document.querySelector('[data-disabled-probe]').remove());
    // A press elsewhere in the same moment the menu opens still closes it (a slow machine runs no timer in between).
    // VI: Cú nhấn ra chỗ khác ngay lúc menu vừa mở vẫn đóng được menu (máy chậm không chạy timer nào xen giữa).
    await pane.evaluate(async () => {
@@ -116,7 +141,7 @@ test('the menu holds Orca’s items Flowie has, beside the rail, and closes on E
       // VI: React commit cú click trong một microtask; chỉ chờ microtask, nên không timer nào chạy được.
       for (let turn = 0; turn < 100 && !document.querySelector('[data-gear-menu]'); turn++) await Promise.resolve();
       if (!document.querySelector('[data-gear-menu]')) throw new Error('the menu did not open');
-      document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
    });
    await menu().waitFor({ state: 'detached', timeout: 5_000 });
 });
