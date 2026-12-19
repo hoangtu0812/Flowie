@@ -115,6 +115,8 @@ export const api = {
       // The bot this window shows, or none; its Files tab may read only that bot's home.
       // VI: Bot cửa sổ này đang hiện, hoặc không; tab Files chỉ được đọc nhà của bot đó.
       viewing: (botId?: string) => call<void>('bots:viewing', botId),
+      setItemStatus: (botId: string, number: number, status: string) =>
+         call<void>('bots:call', 'bots.setItemStatus', botId, number, status),
       create: (options: NewBotOptions) => call<Bot>('bots:call', 'bots.create', options),
       models: (agent?: AgentId) =>
          call<{ agent: AgentId; models: ChatModel[]; effort: string }[]>('bots:call', 'bots.models', agent),

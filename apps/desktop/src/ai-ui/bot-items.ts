@@ -1,7 +1,8 @@
-// What the Home column shows about a bot's items and schedule, without the app (DTD-1738, DTD-1776): what a
-// Waiting item waits for, the item groups, a project's two letters and a next run written short.
-// VI: Cột Home hiện gì về các việc và lịch của bot, không cần app (DTD-1738, DTD-1776): việc Waiting đang chờ gì,
-// VI: các nhóm việc, hai chữ của dự án và lần chạy tới viết ngắn.
+// What the Home column shows about a bot's items and schedule, without the app (DTD-1738, DTD-1776, DTD-1793): what
+// a Waiting item waits for, the item groups, a project's two letters, a next run written short, and which file of
+// the bot's home a link in an item opens.
+// VI: Cột Home hiện gì về các việc và lịch của bot, không cần app (DTD-1738, DTD-1776, DTD-1793): việc Waiting đang
+// VI: chờ gì, các nhóm việc, hai chữ của dự án, lần chạy tới viết ngắn, và link trong item mở file nào trong nhà bot.
 
 // The first line of the item's note, markdown marks dropped and cut to `max` characters; empty when the bot
 // wrote no note. The full note stays in the item's detail.
@@ -54,4 +55,33 @@ export function shortSchedule(at?: number, now = Date.now()) {
    if (days < 0 || days > 6) return when.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
    const time = when.toLocaleTimeString('en-US', { hour: 'numeric', ...(when.getMinutes() ? { minute: '2-digit' } : {}) });
    return days === 0 ? time : `${when.toLocaleDateString('en-US', { weekday: 'short' })} ${time}`;
+}
+
+// The file of the bot's home a link in an item names, as a path relative to the home with `/`, or undefined when
+// the link is not a file of that home: a web or mail link, an absolute path elsewhere, or a path that climbs out
+// with `..`. An absolute path or file:// URL inside the home is made relative. This only decides what the link
+// opens; reading the file is still refused by the app outside the home of the bot on screen.
+// VI: File trong nhà của bot mà link trong item chỉ tới, dạng đường dẫn tương đối với nhà, dùng `/`, hoặc undefined
+// VI: khi link không phải file của nhà đó: link web hay mail, đường dẫn tuyệt đối ở nơi khác, hay đường dẫn trèo ra
+// VI: ngoài bằng `..`. Đường dẫn tuyệt đối hay URL file:// nằm trong nhà được đổi thành tương đối. Hàm này chỉ quyết
+// VI: định link mở gì; việc đọc file vẫn bị app từ chối nếu ngoài nhà của bot đang hiện.
+export function botFileOf(home: string, href: string) {
+   let path = href.trim().replace(/[?#].*$/, '');
+   try {
+      path = decodeURIComponent(path);
+   } catch {
+      return undefined;
+   }
+   path = path.replace(/^file:\/\//i, '').replaceAll('\\', '/').replace(/^\/([a-z]:)/i, '$1');
+   if (/^([a-z]:)?\//i.test(path)) {
+      // An absolute path must be inside the home; a Windows path compares without case, as its file system does.
+      // VI: Đường dẫn tuyệt đối phải nằm trong nhà; đường dẫn Windows so không phân biệt hoa thường, như hệ thống file của nó.
+      const root = `${home.replaceAll('\\', '/').replace(/\/+$/, '')}/`;
+      const windows = /^[a-z]:/i.test(root);
+      if (!(windows ? path.toLowerCase().startsWith(root.toLowerCase()) : path.startsWith(root))) return undefined;
+      path = path.slice(root.length);
+   }
+   const parts = path.split('/').filter((part) => part && part !== '.');
+   if (!parts.length || parts.some((part) => part === '..' || part.includes(':'))) return undefined;
+   return parts.join('/');
 }

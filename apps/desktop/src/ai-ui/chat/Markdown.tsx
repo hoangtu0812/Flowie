@@ -1,10 +1,12 @@
 // The agent's words as Markdown, drawn as React elements: raw HTML in them is never run or inserted,
-// and links open in the person's browser only when they are http(s).
+// and links open in the person's browser only when they are http(s); any other link is offered to OpenFile
+// when the place drawing it gives one (a bot item opens files of the bot's home).
 // VI: Lời của agent dạng Markdown, vẽ thành phần tử React: HTML thô bên trong không bao giờ được chạy hay
-// VI: chèn vào, và liên kết chỉ mở bằng trình duyệt khi là http(s).
+// VI: chèn vào, và liên kết chỉ mở bằng trình duyệt khi là http(s); link khác được đưa cho OpenFile khi nơi vẽ
+// VI: có đưa (item của bot mở file trong nhà bot).
 import { Check, Copy, Play } from 'lucide-react';
-import { createContext, memo, useContext, useState } from 'react';
-import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown';
+import { Component, createContext, memo, useContext, useState, type ReactNode } from 'react';
+import ReactMarkdown, { defaultUrlTransform, type Components, type ExtraProps } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { commandOf, fenceOf } from '../../ai/command-block';
 import { api } from '../api';
@@ -16,6 +18,8 @@ import { cn } from '../ui';
 // VI: Thứ chạy lệnh trong terminal, chat chỉ đưa cho câu trả lời đã xong. Không có nó (kế hoạch trong thẻ xin
 // VI: quyền, câu trả lời còn đang viết) thì khối chỉ có Sao chép, không có Chạy.
 export const RunCommand = createContext<((command: string) => void) | undefined>(undefined);
+// What opens a link that is not http(s), given by a place whose links may name files. VI: Thứ mở link không phải http(s), do nơi có link chỉ tới file đưa.
+export const OpenFile = createContext<((href: string) => void) | undefined>(undefined);
 // The Markdown being drawn, so a block can look at its own source. VI: Markdown đang vẽ, để khối nhìn được nguồn của chính nó.
 const Source = createContext('');
 
@@ -85,19 +89,48 @@ function CodeBlock({ node, children }: ExtraProps & { children?: React.ReactNode
    );
 }
 
-const components: Components = {
-   a: ({ href, children }) => (
+// A drive-letter path ("C:\bots\a.md", "C:/bots/a.md") or a file: URL would be dropped as an unknown scheme by
+// the default transform. It is kept, encoded, behind this fragment instead, so the anchor never carries a file: or
+// drive scheme and only OpenFile ever sees the path; every other link goes through the default transform.
+// VI: Đường dẫn có ổ đĩa ("C:\bots\a.md", "C:/bots/a.md") hay URL file: sẽ bị transform mặc định bỏ vì là scheme lạ.
+// VI: Thay vào đó nó được giữ, đã mã hoá, sau fragment này, để thẻ a không bao giờ mang scheme file: hay ổ đĩa và chỉ
+// VI: OpenFile thấy đường dẫn; mọi link khác qua transform mặc định.
+const FILE_HREF = '#flowie-file=';
+// An agent's text is untrusted, so encoding or decoding a link never throws: a link that cannot be read is no link.
+// VI: Chữ của agent không đáng tin, nên mã hoá hay giải mã link không bao giờ ném lỗi: link không đọc được thì không là link.
+const coded = (text: string, code: (text: string) => string) => {
+   try {
+      return code(text);
+   } catch {
+      return '';
+   }
+};
+const urlOf = (url: string) =>
+   /^(file:|[a-z]:[\\/])/i.test(url) ? coded(url, (text) => FILE_HREF + encodeURIComponent(text)) : defaultUrlTransform(url);
+
+// A link the person can follow, or plain text when there is nowhere to go (a dropped scheme, a malformed path).
+// VI: Link người dùng bấm được, hoặc chữ thường khi không có nơi để tới (scheme bị bỏ, đường dẫn hỏng).
+function Link({ href, children }: { href?: string; children?: React.ReactNode }) {
+   const open = useContext(OpenFile);
+   const target = href?.startsWith(FILE_HREF) ? coded(href.slice(FILE_HREF.length), decodeURIComponent) : href;
+   if (!target) return <span data-inert-link>{children}</span>;
+   return (
       <a
          href={href}
          onClick={(event) => {
             event.preventDefault();
-            if (href && /^https?:\/\//i.test(href)) api.app.openLink(href);
+            if (target && /^https?:\/\//i.test(target)) api.app.openLink(target);
+            else if (target) open?.(target);
          }}
          className="text-unread underline-offset-2 hover:underline"
       >
          {children}
       </a>
-   ),
+   );
+}
+
+const components: Components = {
+   a: Link,
    p: ({ children }) => <p className="my-2 first:mt-0 last:mb-0">{children}</p>,
    ul: ({ children }) => <ul className="my-2 list-disc pl-5">{children}</ul>,
    ol: ({ children }) => <ol className="my-2 list-decimal pl-5">{children}</ol>,
@@ -127,14 +160,32 @@ const components: Components = {
    img: ({ alt }) => <span className="text-muted-foreground">[{alt || 'image'}]</span>,
 };
 
+// One message that fails to draw shows as its plain text instead of taking the whole page down with it; a new text
+// tries Markdown again.
+// VI: Một tin vẽ lỗi thì hiện chữ thường của nó thay vì kéo cả trang sập theo; chữ mới thì thử vẽ Markdown lại.
+class PlainOnError extends Component<{ text: string; children: ReactNode }, { failed: boolean }> {
+   state = { failed: false };
+   static getDerivedStateFromError() {
+      return { failed: true };
+   }
+   componentDidUpdate(before: { text: string }) {
+      if (this.state.failed && before.text !== this.props.text) this.setState({ failed: false });
+   }
+   render() {
+      return this.state.failed ? <div className="whitespace-pre-wrap" data-markdown-failed>{this.props.text}</div> : this.props.children;
+   }
+}
+
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
    return (
       <div className="min-w-0 break-words select-text">
-         <Source.Provider value={text}>
-            <ReactMarkdown remarkPlugins={[remarkGfm]} components={components} skipHtml>
-               {text}
-            </ReactMarkdown>
-         </Source.Provider>
+         <PlainOnError text={text}>
+            <Source.Provider value={text}>
+               <ReactMarkdown remarkPlugins={[remarkGfm]} components={components} urlTransform={urlOf} skipHtml>
+                  {text}
+               </ReactMarkdown>
+            </Source.Provider>
+         </PlainOnError>
       </div>
    );
 });

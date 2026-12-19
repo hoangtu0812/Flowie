@@ -41,3 +41,25 @@ export function chatGroups<Chat extends ChatRow>(chats: Chat[], workers: Worker[
 // VI: dừng mà không có doneAt thì không biết lúc kết thúc, nên không có thời gian.
 export const ranFor = ({ status, startedAt, doneAt }: Pick<Worker, 'status' | 'startedAt' | 'doneAt'>, now: number) =>
    status === 'running' ? now - startedAt : doneAt === undefined ? undefined : doneAt - startedAt;
+
+// The workers on a bot item, as chips in its detail: those a chat of the bot (ended chats too) started with
+// `--item <n>`, oldest first. A worker from an older daemon has no item and shows on none.
+// VI: Các worker của một item của bot, thành chip trong chi tiết: những worker mà chat của bot (cả chat đã đóng) mở
+// VI: bằng `--item <n>`, cũ nhất trước. Worker từ daemon cũ không có item nên không hiện ở item nào.
+export const itemWorkers = (workers: Worker[], chatIds: string[], number: number) =>
+   workers
+      .filter(({ item, coordinator }) => item === number && chatIds.some((chatId) => coordinator === `chat:${chatId}`))
+      .sort((one, other) => one.startedAt - other.startedAt);
+
+export type ItemEntry = { at: number; by: 'bot' | 'owner'; text: string; worker?: Worker };
+
+// An item's timeline: its comments, and a "Worker finished" entry at the doneAt of each of its workers that has
+// stopped, in time order (a comment and a finish at the same moment keep the comment first).
+// VI: Dòng thời gian của item: các ghi chú, và một mục "Worker finished" ở doneAt của mỗi worker của nó đã dừng, theo
+// VI: thời gian (ghi chú và lúc xong cùng thời điểm thì ghi chú đứng trước).
+export function itemTimeline(comments: { at: number; by: 'bot' | 'owner'; text: string }[], workers: Worker[]): ItemEntry[] {
+   const finished = workers
+      .filter(({ status, doneAt }) => status !== 'running' && doneAt !== undefined)
+      .map((worker) => ({ at: worker.doneAt!, by: 'bot' as const, text: worker.summary ?? '', worker }));
+   return [...comments, ...finished].sort((one, other) => one.at - other.at);
+}
