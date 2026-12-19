@@ -85,6 +85,9 @@ export const api = {
          call<void>('worktrees:set-parent', id, parentId),
       remove: (id: string, force: boolean) =>
          call<{ branchKept?: string }>('worktrees:remove', id, force),
+      merged: () => call<string[]>('worktrees:merged'),
+      pruneMerged: (ids: string[]) =>
+         call<{ failed: { id: string; error: Failure }[] }>('worktrees:prune-merged', ids),
       updateMeta: (id: string, change: Record<string, unknown>) =>
          call<void>('worktrees:update-meta', id, change),
       openFolder: (id: string) => call<void>('worktrees:open-folder', id),
@@ -109,6 +112,9 @@ export const api = {
    // Bots and their automations, run by the daemon. VI: Bot và automation của chúng, do daemon chạy.
    bots: {
       list: () => call<BotView[]>('bots:call', 'bots.list'),
+      // The bot this window shows, or none; its Files tab may read only that bot's home.
+      // VI: Bot cửa sổ này đang hiện, hoặc không; tab Files chỉ được đọc nhà của bot đó.
+      viewing: (botId?: string) => call<void>('bots:viewing', botId),
       create: (options: NewBotOptions) => call<Bot>('bots:call', 'bots.create', options),
       models: (agent?: AgentId) =>
          call<{ agent: AgentId; models: ChatModel[]; effort: string }[]>('bots:call', 'bots.models', agent),

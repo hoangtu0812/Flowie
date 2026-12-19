@@ -186,7 +186,9 @@ export function runDaemon(home: string) {
       const chatId = typeof given.chatId === 'string' && sameToken(given.token, `chat:${given.chatId}`) ? given.chatId : undefined;
       const ptyId = typeof given.ptyId === 'string' && sameToken(given.token, `pty:${given.ptyId}`) ? given.ptyId : undefined;
       const worktreeId = typeof given.worktreeId === 'string' ? given.worktreeId : undefined;
-      return { chatId, ptyId: chatId ? undefined : ptyId, worktreeId };
+      // Claimed, not proven: only ever used to leave more alone. VI: Tự khai, không chứng minh: chỉ dùng để chừa thêm ra.
+      const cwd = typeof given.cwd === 'string' ? given.cwd : undefined;
+      return { chatId, ptyId: chatId ? undefined : ptyId, worktreeId, cwd };
    };
    // What every terminal and chat gets so its agent can run `flowie`. VI: Mọi terminal và chat đều nhận để agent chạy được `flowie`.
    const flowieEnv = (extra: Record<string, string>) => ({
@@ -329,7 +331,21 @@ export function runDaemon(home: string) {
          write(app, { type: 'ask', id, method, args });
       });
    };
+   // Worktrees a removal has reserved (`worktree.reserve`): from the check until the folder is gone, nothing
+   // may start in them, so no new chat or terminal appears between the last check and the deletion.
+   // VI: Các worktree mà một lần xoá đã giữ chỗ (`worktree.reserve`): từ lúc kiểm tra tới khi thư mục mất, không gì được
+   // VI: bắt đầu trong đó, để không chat hay terminal mới nào xuất hiện giữa lần kiểm tra cuối và lúc xoá.
+   const removing = new Set<string>();
+   // Terminals still starting, by worktree: a worktree with one counts as busy, as it is about to have a terminal.
+   // VI: Terminal còn đang mở, theo worktree: worktree có terminal như vậy tính là đang bận, vì sắp có terminal.
+   const starting = new Map<string, number>();
+   const notRemoving = (worktreeId: unknown) => {
+      if (typeof worktreeId === 'string' && removing.has(worktreeId)) {
+         throw new Problem('Worktree này đang được xoá.', 'This worktree is being deleted.');
+      }
+   };
    const openChat = (chatId: string, worktreeId: string, agent: AgentId, folder: string, permissionMode?: ChatPermissionMode) => {
+      notRemoving(worktreeId);
       folders.set(worktreeId, folder);
       chats.open(chatId, worktreeId, agent);
       if (permissionMode) void chats.configure(chatId, { permissionMode });
@@ -413,6 +429,19 @@ export function runDaemon(home: string) {
    const themes = new ThemeStore(themesRoot(), () => event('ai:theme:changed'));
    themes.watch();
 
+   // A worker actually runs in a worktree while a chat there is in a turn or a terminal there is alive; an
+   // idle chat, or a worker still marked running whose chat has gone, does not count. Such a worktree is not
+   // offered or pruned as merged.
+   // VI: Worker thật sự chạy trong worktree khi có chat ở đó đang trong lượt hoặc terminal ở đó còn sống; chat đang
+   // VI: rảnh, hay worker vẫn ghi là running mà chat đã mất, thì không tính. Worktree như vậy không được đề xuất hay
+   // VI: dọn như đã merge.
+   const busyIn = (worktreeId: string) =>
+      (starting.get(worktreeId) ?? 0) > 0 ||
+      ptys.running(worktreeId).length > 0 ||
+      chats.openIds().some((chatId) => {
+         const chat = chats.stateOf(chatId);
+         return chat?.worktreeId === worktreeId && chat.status !== 'idle' && chat.status !== 'failed';
+      });
    const orchestration = new Orchestration(join(home, 'orchestration.json'), {
       openChat,
       message: (chatId, text) => chats.message(chatId, text),
@@ -445,17 +474,36 @@ export function runDaemon(home: string) {
          chats: chats.openIds().filter((chatId) => chats.stateOf(chatId)?.worktreeId === worktreeId),
          ptys: ptys.running(worktreeId).map(({ id }) => id),
       }),
+      busyIn,
+      // The worktree a verified chat or terminal works in. VI: Worktree mà chat hay terminal đã xác thực đang làm trong đó.
+      placeOf: ({ chatId, ptyId }) =>
+         (chatId && chats.stateOf(chatId)?.worktreeId) ||
+         (ptyId && ptys.list().find(({ id }) => id === ptyId)?.worktreeId) ||
+         undefined,
    });
 
    // The methods a client may call, and nothing else. VI: Các method client được gọi, ngoài ra không gì khác.
    const methods: Record<string, (...args: any[]) => unknown> = {
       // A bot's terminal opens in the bot's home, whatever folder the caller names.
       // VI: Terminal của bot mở trong thư mục nhà của bot, bất kể bên gọi nêu thư mục nào.
-      'pty.spawn': (options) => {
-         if (!String(options?.worktreeId).startsWith('bot::')) return ptys.spawn(options);
-         const botHome = bots.folderOf(options.worktreeId);
-         if (!botHome) throw new Problem('Bot này không còn nữa.', 'This bot is gone.');
-         return ptys.spawn({ ...options, cwd: botHome });
+      // A terminal that was still starting when its worktree got reserved is stopped again at once.
+      // VI: Terminal còn đang mở khi worktree của nó bị giữ chỗ thì bị dừng lại ngay.
+      'pty.spawn': async (options) => {
+         notRemoving(options?.worktreeId);
+         const botHome = String(options?.worktreeId).startsWith('bot::') ? bots.folderOf(options.worktreeId) : undefined;
+         if (String(options?.worktreeId).startsWith('bot::') && !botHome) {
+            throw new Problem('Bot này không còn nữa.', 'This bot is gone.');
+         }
+         const place = String(options?.worktreeId);
+         starting.set(place, (starting.get(place) ?? 0) + 1);
+         const opened = await ptys
+            .spawn(botHome ? { ...options, cwd: botHome } : options)
+            .finally(() => (starting.get(place) === 1 ? starting.delete(place) : starting.set(place, starting.get(place)! - 1)));
+         if (removing.has(place)) {
+            await ptys.kill(opened.id);
+            notRemoving(options?.worktreeId);
+         }
+         return opened;
       },
       'pty.write': (id, data) => ptys.write(id, data),
       'pty.resize': (id, cols, rows) => ptys.resize(id, cols, rows),
@@ -477,8 +525,10 @@ export function runDaemon(home: string) {
                'This terminal has no Claude Code or Codex session to continue in chat.'
             );
          }
+         notRemoving(pty.worktreeId);
          agents.forget(pty.id);
          await ptys.kill(pty.id);
+         notRemoving(pty.worktreeId);
          const records = about.agent === 'claude' && about.transcript ? claudeTranscript(about.transcript) : [];
          chats.adopt(String(chatId), pty.worktreeId, about.agent, about.sessionId, records);
          return { agent: about.agent, worktreeId: pty.worktreeId };
@@ -486,6 +536,7 @@ export function runDaemon(home: string) {
       // A session from the history becomes a chat: resumed, or handed to another agent without its session.
       // VI: Một phiên trong lịch sử thành chat: được resume, hoặc trao cho agent khác không kèm phiên.
       'chat.adopt': (chatId, worktreeId, agent, sessionId, records, note) =>
+         notRemoving(worktreeId) ??
          chats.adopt(
             String(chatId),
             String(worktreeId),
@@ -494,7 +545,44 @@ export function runDaemon(home: string) {
             Array.isArray(records) ? records.slice(-200) : [],
             typeof note === 'string' ? note.slice(0, 200) : undefined
          ),
+      // Reserves a worktree while git removes it, in one step with no wait: refused when another removal holds
+      // it, when orchestration's check for the `flowie worktree rm|prune` ticket fails, or (`idleOnly`, the
+      // merged cleanup) when a worker runs in it. Then its workers end, chats close and terminals stop, and no
+      // new one starts until `worktree.release`.
+      // VI: Giữ chỗ một worktree trong lúc git xoá nó, trong một bước không chờ: bị từ chối khi lần xoá khác đang giữ, khi
+      // VI: kiểm tra của điều phối cho vé `flowie worktree rm|prune` thất bại, hoặc (`idleOnly`, dọn worktree đã merge) khi có
+      // VI: worker chạy trong đó. Sau đó worker kết thúc, chat đóng và terminal dừng, và không cái mới nào bắt đầu tới khi
+      // VI: `worktree.release`.
+      'worktree.reserve': async (worktreeId, ticket, idleOnly) => {
+         // A missing or empty id is refused before anything is reserved or stopped.
+         // VI: Id thiếu hoặc rỗng bị từ chối trước khi giữ chỗ hay dừng bất cứ gì.
+         if (typeof worktreeId !== 'string' || !worktreeId) {
+            throw new Problem('Không có worktree này.', 'There is no such worktree.');
+         }
+         const id = worktreeId;
+         notRemoving(id);
+         orchestration.beforeKill(id, typeof ticket === 'string' ? ticket : undefined);
+         if (idleOnly === true && busyIn(id)) {
+            throw new Problem('Worktree này vừa có worker chạy.', 'A worker runs in this worktree.');
+         }
+         removing.add(id);
+         try {
+            for (const { id: ptyId } of ptys.running(id)) agents.forget(ptyId);
+            orchestration.endWorktree(id);
+            chats.closeWorktree(id);
+            await ptys.killWorktree(id);
+            // Agents need a moment to let go of the folder. VI: Agent cần một chút để buông thư mục.
+            await new Promise((resolve) => setTimeout(resolve, 500));
+         } catch (error) {
+            removing.delete(id);
+            throw error;
+         }
+      },
+      'worktree.release': (worktreeId) => void removing.delete(String(worktreeId)),
       'pty.killWorktree': async (worktreeId, ticket) => {
+         if (typeof worktreeId !== 'string' || !worktreeId) {
+            throw new Problem('Không có worktree này.', 'There is no such worktree.');
+         }
          for (const { id } of ptys.running(worktreeId)) agents.forget(id);
          orchestration.beforeKill(String(worktreeId), typeof ticket === 'string' ? ticket : undefined);
          orchestration.endWorktree(String(worktreeId));
@@ -504,6 +592,7 @@ export function runDaemon(home: string) {
          await new Promise((resolve) => setTimeout(resolve, 500));
       },
       'chat.open': (chatId, worktreeId, agent, folder) => {
+         notRemoving(worktreeId);
          if (typeof worktreeId === 'string' && typeof folder === 'string') {
             folders.set(worktreeId, folder);
          }
@@ -512,6 +601,7 @@ export function runDaemon(home: string) {
          return { ...structuredClone(chats.open(chatId, worktreeId, agent)), order: { epoch, seq: made } };
       },
       'chat.message': (chatId, text, attachments) =>
+         notRemoving(chats.stateOf(String(chatId))?.worktreeId) ??
          chats.message(chatId, text, Array.isArray(attachments) ? attachments : []),
       'chat.unqueue': (chatId, id, sendNow) => chats.unqueue(chatId, id, sendNow),
       'chat.answer': (chatId, approvalId, answer) => chats.answer(chatId, approvalId, answer),
@@ -581,6 +671,7 @@ export function runDaemon(home: string) {
       'mobile.revoke': (deviceId) => mobile!.revoke(String(deviceId)),
       'orch.workers': () => orchestration.workers(),
       'orch.forgetWorktree': (worktreeId) => orchestration.forgetWorktree(worktreeId),
+      'worktree.busy': (ids) => (Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && busyIn(id)) : []),
       state,
       'quit': () => void quit(),
    };
@@ -1005,12 +1096,14 @@ export function runDaemon(home: string) {
          if (method === 'pty.history') return ptys.history(String(args[0]));
          if (method === 'chat.open') {
             const [chatId, worktreeId, agent] = args as [string, string, AgentId];
+            notRemoving(worktreeId);
             // A bot's chat runs in the bot's home, which the daemon knows. VI: Chat của bot chạy trong nhà của bot, daemon biết chỗ đó.
             if (!worktreeId.startsWith('bot::') || !bots.folderOf(worktreeId)) {
                folders.set(worktreeId, worktreePath(worktreeId));
             }
             return withoutPaths(chats.open(chatId, worktreeId, agent));
          }
+         if (method === 'chat.message') notRemoving(chats.stateOf(String(args[0]))?.worktreeId);
          if (method === 'chat.message') return chats.message(String(args[0]), String(args[1] ?? ''), images.take(args[0], args[2]));
          if (method === 'chat.attach') return images.save(args[0], args[1], args[2], args[3], args[4]);
          if (method === 'chat.attachment') return images.thumbnail(args[0], args[1]);

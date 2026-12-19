@@ -13,6 +13,7 @@ import { join as nodeJoin } from 'node:path';
 import { hostname } from 'node:os';
 import { detectAgents, inspectAgent, startupCommand } from './agents';
 import { defaultBaseRef, Problem } from './git';
+import { homeFiles, phoneRead, viewedBotHome } from '../mobile/phone';
 import {
    commit,
    discard,
@@ -111,8 +112,46 @@ export function answerPane(
       workspaces.checkRemoval(text(id), ptys.running(text(id)).length)
    );
    handle('worktrees:remove', async (id, force) => {
-      await ptys.killWorktree(text(id));
-      return workspaces.remove(text(id), force === true);
+      await ptys.reserve(text(id), false);
+      try {
+         return await workspaces.remove(text(id), force === true);
+      } finally {
+         await ptys.release(text(id));
+      }
+   });
+   // Merged worktrees no worker runs in, for the sidebar's mark and "Clean up merged worktrees".
+   // VI: Worktree đã merge mà không worker nào chạy, cho dấu ở sidebar và "Dọn các worktree đã merge".
+   handle('worktrees:merged', async () => {
+      const merged = (await workspaces.merged()).map(({ id }) => id);
+      const busy = new Set(await ptys.busy(merged));
+      return merged.filter((id) => !busy.has(id));
+   });
+   // Removes the merged worktrees the person confirmed, each checked again right before it stops; one that
+   // fails or is no longer merged does not stop the others and is answered with its reason.
+   // VI: Xoá các worktree đã merge người dùng xác nhận, mỗi cái kiểm tra lại ngay trước khi dừng; cái bị lỗi hoặc
+   // VI: không còn đã merge không chặn các cái khác và được trả về kèm lý do.
+   handle('worktrees:prune-merged', async (ids) => {
+      const failed: { id: string; error: Failure }[] = [];
+      for (const id of Array.isArray(ids) ? ids.map((one) => text(one)) : []) {
+         // Checked before anything stops, then again under the reservation (`remove` with `merged`).
+         // VI: Kiểm tra trước khi dừng bất cứ gì, rồi kiểm tra lại khi đã giữ chỗ (`remove` với `merged`).
+         const { error } = await attempt(async () => {
+            if (!(await workspaces.isMerged(id))) {
+               throw new Problem(
+                  'Worktree này không còn đã merge và sạch.',
+                  'This worktree is no longer merged and clean.'
+               );
+            }
+            await ptys.reserve(id, true);
+            try {
+               await workspaces.remove(id, false, { merged: true });
+            } finally {
+               await ptys.release(id);
+            }
+         });
+         if (error) failed.push({ id, error });
+      }
+      return { failed };
    });
    handle('worktrees:set-parent', (id, parentId) =>
       workspaces.setParent(text(id), text(parentId) || null)
@@ -188,19 +227,35 @@ export function answerPane(
    handle('git:generate', async (id) =>
       commitMessage((await worktreeOf(id)).worktree.path, store.get().settings.defaultAgent ?? 'claude')
    );
-   // A bot's chat ("bot::<folder>") works in the bot's home, which only the daemon's bot list knows.
-   // VI: Chat của bot ("bot::<thư mục>") làm việc trong nhà của bot, chỉ danh sách bot của daemon biết.
-   handle('files:list', async (id) => {
-      if (text(id).startsWith('bot::')) {
-         const list = (await bots.call('bots.list', [])) as BotView[];
-         const bot = list.find(({ folder }) => `bot::${folder}` === text(id));
-         if (!bot) throw new Problem('Không có bot này.', 'There is no such bot.');
-         return listFiles(bot.home);
-      }
-      return listFiles((await worktreeOf(id)).worktree.path);
-   });
-   handle('files:read', async (id, file) =>
-      readWorktreeFile((await worktreeOf(id)).worktree.path, text(file, 2000))
+   // A bot's chat ("bot::<folder>") works in the bot's home, which only the daemon's bot list knows. Its Files tab
+   // lists and reads with the phone's rules (mobile/phone.ts): nothing outside the home, even through a link, and
+   // no file that usually holds secrets.
+   // VI: Chat của bot ("bot::<thư mục>") làm việc trong nhà của bot, chỉ danh sách bot của daemon biết. Tab Files của
+   // VI: bot liệt kê và đọc theo quy tắc của điện thoại (mobile/phone.ts): không gì ngoài nhà của bot, kể cả qua liên
+   // VI: kết, và không file nào thường chứa bí mật.
+   // Only the bot each window shows, by id, as its bot page says when it opens (bots:viewing).
+   // VI: Chỉ bot mà mỗi cửa sổ đang hiện, theo id, do trang bot báo khi mở (bots:viewing).
+   const viewing = new Map<number, string>();
+   ipc.handle('bots:viewing', (event, botId) =>
+      attempt(() => void (botId ? viewing.set(event.sender.id, text(botId)) : viewing.delete(event.sender.id)))
+   );
+   const botHome = async (sender: number, id: string) => {
+      const shown = viewing.get(sender);
+      return viewedBotHome((await bots.call('bots.list', [])) as BotView[], shown, id);
+   };
+   ipc.handle('files:list', (event, id) =>
+      attempt(async () =>
+         text(id).startsWith('bot::')
+            ? homeFiles(await botHome(event.sender.id, text(id)))
+            : listFiles((await worktreeOf(id)).worktree.path)
+      )
+   );
+   ipc.handle('files:read', (event, id, file) =>
+      attempt(async () =>
+         text(id).startsWith('bot::')
+            ? phoneRead(await botHome(event.sender.id, text(id)), text(file, 2000))
+            : readWorktreeFile((await worktreeOf(id)).worktree.path, text(file, 2000))
+      )
    );
 
    handle('agents:detect', detectAgents);

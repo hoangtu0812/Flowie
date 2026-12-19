@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { phoneFiles, phoneRead, phoneNewChat, phoneCreateAutomation, phoneSetAutomation } = require('../dist/mobile/phone.js');
+const { homeFiles, phoneFiles, phoneRead, viewedBotHome, phoneNewChat, phoneCreateAutomation, phoneSetAutomation } = require('../dist/mobile/phone.js');
 const { audited } = require('../dist/mobile/server.js');
 const { Bots } = require('../dist/ai/bots.js');
 const { mobileBots } = require('../dist/mobile/bot-summary.js');
@@ -56,6 +56,40 @@ test('files that usually hold secrets are neither listed nor read, and their exa
    }
    assert.equal(await phoneRead(root, '.env.example'), 'x');
    assert.equal(await phoneRead(root, 'README.md'), 'x');
+});
+
+test("a bot's Files tab lists its home without secrets and reads nothing outside it", async () => {
+   const home = join(scratch, 'bot-home');
+   const away = join(scratch, 'bot-away');
+   mkdirSync(join(home, 'memory'), { recursive: true });
+   mkdirSync(away);
+   writeFileSync(join(home, 'SOUL.md'), 'soul');
+   writeFileSync(join(home, 'memory', 'a.md'), 'note');
+   writeFileSync(join(home, 'deploy.pem'), 'key');
+   writeFileSync(join(away, 'other.md'), 'away');
+   symlinkSync(away, join(home, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
+   // Outside git the list skips links and dot folders; a key file is dropped by name.
+   // VI: Ngoài git danh sách bỏ liên kết và thư mục chấm; file khoá bị bỏ theo tên.
+   assert.deepEqual((await homeFiles(home)).sort(), ['SOUL.md', 'memory/a.md']);
+   assert.equal(await phoneRead(home, 'memory/a.md'), 'note');
+   await assert.rejects(phoneRead(home, '../bot-away/other.md'), /outside the worktree/);
+   await assert.rejects(phoneRead(home, join(away, 'other.md')), /outside the worktree/);
+   await assert.rejects(phoneRead(home, 'link/other.md'), /outside the worktree/);
+   await assert.rejects(phoneRead(home, 'deploy.pem'), /may hold secrets/);
+});
+
+test("a page showing bot A can neither list nor read bot B's home, whatever folder it names", () => {
+   const list = [
+      { id: 'a', folder: 'alice', home: join(scratch, 'alice') },
+      { id: 'b', folder: 'bob', home: join(scratch, 'bob') },
+   ];
+   assert.equal(viewedBotHome(list, 'a', 'bot::alice'), join(scratch, 'alice'));
+   assert.throws(() => viewedBotHome(list, 'a', 'bot::bob'), /bot you have open/);
+   // No bot shown, or a bot that is gone, reads nothing. VI: Không hiện bot nào, hoặc bot đã bị gỡ, thì không đọc gì.
+   assert.throws(() => viewedBotHome(list, undefined, 'bot::alice'), /bot you have open/);
+   assert.throws(() => viewedBotHome(list, 'gone', 'bot::alice'), /bot you have open/);
+   // The folder is only compared: a path in its place matches no bot. VI: Thư mục chỉ để so: đường dẫn thay vào không khớp bot nào.
+   assert.throws(() => viewedBotHome(list, 'a', `bot::${join(scratch, 'bob')}`), /bot you have open/);
 });
 
 test('a Git worktree lists regular files in its root and excludes linked directories', async () => {

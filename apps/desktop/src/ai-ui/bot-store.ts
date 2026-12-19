@@ -34,6 +34,22 @@ export function listenToBots() {
    api.bots.onChanged(refreshBots);
    api.chat.onState(refreshBots);
    refreshBots();
+   // Tells the main process which bot the page shows as the state changes, before React draws the page, so the
+   // Files tab's first request already finds its bot.
+   // VI: Báo tiến trình chính bot nào đang hiện ngay khi state đổi, trước khi React vẽ trang, để yêu cầu đầu tiên
+   // VI: của tab Files đã tìm thấy bot của nó.
+   const viewed = () => {
+      const { view, botId } = useApp.getState();
+      return view === 'bot' ? botId : undefined;
+   };
+   let told = viewed();
+   void api.bots.viewing(told).catch(() => {});
+   useApp.subscribe(() => {
+      const now = viewed();
+      if (now === told) return;
+      told = now;
+      void api.bots.viewing(now).catch(() => {});
+   });
 }
 
 // Shows a bot, on its Home Chat unless a chat is named. VI: Hiện một bot, ở Home Chat trừ khi chỉ định chat khác.

@@ -38,8 +38,12 @@ terminal.onData((text) => {
    if (onTheWay > MOST) terminal.pause();
 });
 terminal.onExit(({ exitCode }) => process.exit(exitCode));
+// `{ end: true }`: the shell is ended and this process exits with it (`onExit` above), so the folder is free
+// once this process has gone. VI: `{ end: true }`: shell bị kết thúc và tiến trình này thoát theo (`onExit` ở trên), nên
+// VI: thư mục được giải phóng khi tiến trình này đã thoát.
 process.parentPort.on('message', ({ data }) => {
    if (typeof data === 'string') terminal.write(data);
+   else if (data && typeof data === 'object' && data.end === true) terminal.kill();
    else if (typeof data === 'number') {
       onTheWay -= data;
       if (onTheWay < ENOUGH) terminal.resume();

@@ -1,20 +1,37 @@
-// A bot's Home column, after Orca's bot home (DTD-1776): a tab strip with Home and the bot's chats, then the
-// bot with what needs its owner, its open and closed items, its project, its automations and its Suggestions.
-// Every row is one line cut with "…" and no card border; the data and the calls are the bot's own (BotView, api.bots).
-// VI: Cột Home của bot, theo trang bot của Orca (DTD-1776): dải tab Home và các chat của bot, rồi bot cùng những gì
-// VI: cần chủ, việc đang mở và đã đóng, dự án, các automation và Suggestions. Mỗi dòng chỉ một dòng, cắt "…", không
-// VI: viền thẻ; dữ liệu và lệnh gọi vẫn là của bot (BotView, api.bots).
+// A bot's Home column, after Orca's bot home (DTD-1776, DTD-1793): a tab strip with Home, Connectors, Chats and
+// Files, then on Home the bot with what needs its owner, its open and closed items, its project, its automations and
+// its Suggestions. Connectors is only an empty state until real connectors exist; Chats lists each chat with every
+// worker it started; Files is the Explorer on the bot's home. Every row is one line cut with "…" and no card border;
+// the data and the calls are the bot's own (BotView, api.bots).
+// VI: Cột Home của bot, theo trang bot của Orca (DTD-1776, DTD-1793): dải tab Home, Connectors, Chats và Files, rồi ở
+// VI: Home là bot cùng những gì cần chủ, việc đang mở và đã đóng, dự án, các automation và Suggestions. Connectors chỉ
+// VI: là trạng thái trống tới khi có connector thật; Chats liệt kê mỗi chat cùng mọi worker nó đã mở; Files là
+// VI: Explorer trên thư mục nhà của bot. Mỗi dòng chỉ một dòng, cắt "…", không viền thẻ; dữ liệu và lệnh gọi vẫn là
+// VI: của bot (BotView, api.bots).
 import {
    CalendarClock,
+   ChevronDown,
+   ChevronRight,
+   Chrome,
    CircleCheck,
    CircleX,
    Eye,
+   Figma,
+   Files,
+   Github,
    House,
    ListFilter,
+   Mail,
    MessageSquare,
+   MessagesSquare,
    Moon,
    MoreHorizontal,
+   Plug,
+   Plus,
+   Search,
+   Send,
    Settings as Gear,
+   Slack,
    X,
 } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
@@ -24,14 +41,28 @@ import { Markdown } from './chat/Markdown';
 import { api } from './api';
 import { partitionBotItems, projectMonogram, shortSchedule, waitingOn } from './bot-items';
 import { botMood } from './bot-mood';
-import { refreshBots } from './bot-store';
-import { showProblem, useApp, useSay } from './store';
-import { Button, cn, Dialog, IconButton, MenuItem, Popover, shortTimeAgo } from './ui';
+import { refreshBots, useBots } from './bot-store';
+import { chatGroups, ranFor } from './bot-workers';
+import { took } from './chat/activity';
+import { Explorer } from './RightPanels';
+import { showProblem, showWorkerChat, useApp, useSay } from './store';
+import { Button, cn, Dialog, IconButton, MenuItem, Popover, shortTimeAgo, StatusGlyph, useTicking } from './ui';
 
 type Item = BotView['items'][number];
 
 // How many closed items show before "Show all". VI: Số việc đã đóng hiện trước khi bấm "Xem tất cả".
 const CLOSED_SHOWN = 5;
+// How many workers a chat shows on the Chats tab before "Show N more", as in Orca.
+// VI: Số worker một chat hiện ở tab Chats trước "Show N more", như Orca.
+const WORKERS_SHOWN = 5;
+
+const TABS = [
+   { id: 'home', icon: House, label: 'Home' },
+   { id: 'connectors', icon: Plug, label: 'Connectors' },
+   { id: 'chats', icon: MessagesSquare, label: 'Chats' },
+   { id: 'files', icon: Files, label: 'Files' },
+] as const;
+type TabId = (typeof TABS)[number]['id'];
 
 const STATUS_WORDS = {
    planned: { vi: 'Đã lên kế hoạch', en: 'Planned' },
@@ -55,7 +86,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 export function BotHome({ bot, onSettings, onChat }: { bot: BotView; onSettings: () => void; onChat: (chatId: string) => void }) {
    const say = useSay();
    const listings = useApp((state) => state.listings);
-   const [tab, setTab] = useState<'home' | 'chats'>('home');
+   const [tab, setTab] = useState<TabId>('home');
    const [menu, setMenu] = useState(false);
    const [filter, setFilter] = useState(false);
    const [projects, setProjects] = useState(false);
@@ -85,7 +116,7 @@ export function BotHome({ bot, onSettings, onChat }: { bot: BotView; onSettings:
       });
    }, [waiting]);
    const ids = useId();
-   const tabs = ['home', 'chats'] as const;
+   const tabs = TABS.map(({ id }) => id);
    // Left and Right move between the tabs, as the WAI-ARIA tabs pattern asks; only the chosen tab is in the Tab order.
    // VI: Phím trái và phải chuyển giữa các tab theo mẫu tabs của WAI-ARIA; chỉ tab đang chọn nằm trong thứ tự Tab.
    const arrows = (event: React.KeyboardEvent) => {
@@ -95,49 +126,39 @@ export function BotHome({ bot, onSettings, onChat }: { bot: BotView; onSettings:
       setTab(next);
       document.getElementById(`${ids}-${next}`)?.focus();
    };
-   const chats = bot.chats.filter(({ ended, kind }) => !ended && (kind === 'home' || kind === 'chat' || kind === 'automation'));
    const color = listings.find(({ repo }) => repo.displayName === bot.project)?.repo.badgeColor;
    const tabClass = (on: boolean) =>
       cn('flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px]', ring, on ? 'bg-foreground/9' : 'text-muted-foreground hover:bg-foreground/5');
    return (
-      <aside className="flex w-[316px] shrink-0 flex-col border-l border-border" data-bot-home>
+      <aside className="flex w-[360px] shrink-0 flex-col border-l border-border" data-bot-home>
          <div
             className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-2"
             role="tablist"
             aria-label={say({ vi: `Cột của ${bot.name}`, en: `${bot.name}'s column` })}
             onKeyDown={arrows}
          >
-            <button
-               type="button"
-               role="tab"
-               id={`${ids}-home`}
-               aria-controls={`${ids}-panel`}
-               aria-selected={tab === 'home'}
-               tabIndex={tab === 'home' ? 0 : -1}
-               className={tabClass(tab === 'home')}
-               onClick={() => setTab('home')}
-            >
-               <House className="size-3.5" />
-               Home
-               {bot.needsYou > 0 && (
-                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-foreground px-1 text-[10px] font-semibold text-background tabular-nums" data-home-badge>
-                     {bot.needsYou}
-                  </span>
-               )}
-            </button>
-            <button
-               type="button"
-               role="tab"
-               id={`${ids}-chats`}
-               aria-controls={`${ids}-panel`}
-               aria-selected={tab === 'chats'}
-               tabIndex={tab === 'chats' ? 0 : -1}
-               className={tabClass(tab === 'chats')}
-               onClick={() => setTab('chats')}
-            >
-               <MessageSquare className="size-3.5" />
-               Chats
-            </button>
+            {TABS.map(({ id, icon: Icon, label }) => (
+               <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  id={`${ids}-${id}`}
+                  aria-controls={`${ids}-panel`}
+                  aria-selected={tab === id}
+                  tabIndex={tab === id ? 0 : -1}
+                  data-bot-tab={id}
+                  className={tabClass(tab === id)}
+                  onClick={() => setTab(id)}
+               >
+                  <Icon className="size-3.5" />
+                  {label}
+                  {id === 'home' && bot.needsYou > 0 && (
+                     <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-foreground px-1 text-[10px] font-semibold text-background tabular-nums" data-home-badge>
+                        {bot.needsYou}
+                     </span>
+                  )}
+               </button>
+            ))}
          </div>
          {/* The scrollbar's room is always kept: a suggestion's why line shows on keyboard focus and hides when a
              mouse press moves focus, and a scrollbar coming or going with it would slide Start and Dismiss sideways
@@ -145,21 +166,18 @@ export function BotHome({ bot, onSettings, onChat }: { bot: BotView; onSettings:
              VI: Luôn chừa chỗ cho thanh cuộn: dòng lý do của gợi ý hiện khi focus bằng bàn phím và ẩn khi nhấn chuột
              làm đổi focus, nếu thanh cuộn hiện hay mất theo thì Start và Dismiss trượt ngang giữa lúc nhấn và nhả,
              cú click sẽ trượt khỏi nút. */}
-         <div className="min-h-0 flex-1 overflow-y-auto px-3 [scrollbar-gutter:stable] py-3.5" role="tabpanel" id={`${ids}-panel`} aria-labelledby={`${ids}-${tab}`}>
-            {tab === 'chats' ? (
-               chats.map((chat) => (
-                  <button key={chat.chatId} type="button" className={row} data-home-chat={chat.title} onClick={() => onChat(chat.chatId)}>
-                     {chat.kind === 'home' ? (
-                        <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-4" />
-                     ) : chat.kind === 'automation' ? (
-                        <CalendarClock className="size-4 shrink-0 text-muted-foreground" />
-                     ) : (
-                        <MessageSquare className="size-4 shrink-0 text-muted-foreground" />
-                     )}
-                     <span className="min-w-0 flex-1 truncate">{chat.title}</span>
-                     <span className={aside}>{shortTimeAgo(chat.createdAt)}</span>
-                  </button>
-               ))
+         <div
+            className={cn('min-h-0 flex-1', tab === 'files' ? 'flex flex-col' : 'overflow-y-auto px-3 [scrollbar-gutter:stable] py-3.5')}
+            role="tabpanel"
+            id={`${ids}-panel`}
+            aria-labelledby={`${ids}-${tab}`}
+         >
+            {tab === 'files' ? (
+               <Explorer worktreeId={`bot::${bot.folder}`} />
+            ) : tab === 'connectors' ? (
+               <Connectors bot={bot} />
+            ) : tab === 'chats' ? (
+               <Chats bot={bot} onChat={onChat} />
             ) : (
                <>
                   <div className="flex items-center gap-2.5 px-1.5">
@@ -600,5 +618,143 @@ function ItemDetail({ item, onClose }: { item?: BotView['items'][number]; onClos
             </div>
          )}
       </Dialog>
+   );
+}
+
+// The apps a connector will reach, as Orca's empty state shows them. VI: Các app connector sẽ nối tới, như trạng thái trống của Orca.
+const CONNECTOR_APPS = [
+   { name: 'Slack', icon: Slack },
+   { name: 'Telegram', icon: Send },
+   { name: 'Google', icon: Chrome },
+   { name: 'Gmail', icon: Mail },
+   { name: 'Figma', icon: Figma },
+   { name: 'GitHub', icon: Github },
+];
+
+// Connectors as an empty state only: no connector exists yet, so "Add a connector" says it is coming instead of
+// opening a form that could not save anything.
+// VI: Connectors chỉ là trạng thái trống: chưa có connector nào, nên "Add a connector" báo sắp có thay vì mở một
+// VI: form không lưu được gì.
+function Connectors({ bot }: { bot: BotView }) {
+   const say = useSay();
+   const [asked, setAsked] = useState(false);
+   return (
+      <div className="flex flex-col items-center gap-3 px-2 pt-6 text-center" data-bot-connectors>
+         <div className="flex gap-2">
+            {CONNECTOR_APPS.map(({ name, icon: Icon }) => (
+               <span key={name} title={name} className="inline-flex size-8 items-center justify-center rounded-lg border border-border">
+                  <Icon className="size-4" />
+               </span>
+            ))}
+         </div>
+         <p className="m-0 text-[13px] text-muted-foreground">
+            {say({
+               vi: `Gọi ${bot.name} từ Slack, GitHub và Linear. Kết nối Google và các app khác để bot dùng.`,
+               en: `Reach ${bot.name} in Slack, GitHub and Linear. Connect Google and other apps it can use.`,
+            })}
+         </p>
+         <Button primary onClick={() => setAsked(true)}>
+            <Plus className="size-4" />
+            {say({ vi: 'Thêm connector', en: 'Add a connector' })}
+         </Button>
+         {asked && (
+            <p className="m-0 text-xs text-muted-foreground" role="status">
+               {say({ vi: 'Connector sắp có.', en: 'Connectors are coming soon.' })}
+            </p>
+         )}
+      </div>
+   );
+}
+
+// The Chats tab: a search over chats and workers, then each chat (folded by its header) with its last line and
+// time, and under it every worker it started with its state and how long it ran; a running worker counts to now.
+// VI: Tab Chats: ô tìm chat và worker, rồi mỗi chat (gập bằng dòng tiêu đề) với dòng cuối và thời gian, bên dưới là
+// VI: mọi worker chat đó đã mở cùng trạng thái và thời gian chạy; worker đang chạy tính tới hiện tại.
+function Chats({ bot, onChat }: { bot: BotView; onChat: (chatId: string) => void }) {
+   const say = useSay();
+   const workers = useBots((state) => state.workers);
+   const [query, setQuery] = useState('');
+   const [folded, setFolded] = useState<Record<string, boolean>>({});
+   const [all, setAll] = useState<Record<string, boolean>>({});
+   // Only the Home Chat has a last line in BotView; the others show their title alone.
+   // VI: Chỉ Home Chat có dòng cuối trong BotView; các chat khác chỉ hiện tiêu đề.
+   const chats = bot.chats
+      .filter(({ ended, kind }) => !ended && (kind === 'home' || kind === 'chat' || kind === 'automation'))
+      .map((chat) =>
+         chat.kind === 'home'
+            ? { ...chat, title: 'Home Chat', preview: bot.lastText, at: bot.lastActivityAt }
+            : { ...chat, preview: undefined, at: chat.createdAt }
+      );
+   const groups = chatGroups(chats, workers, query);
+   // A running worker's time is redrawn every second. VI: Thời gian của worker đang chạy được vẽ lại mỗi giây.
+   useTicking(groups.some(({ workers: under }) => under.some(({ status }) => status === 'running')));
+   const now = Date.now();
+   return (
+      <div className="flex flex-col gap-2" data-bot-chats>
+         <label className="flex h-8 items-center gap-2 rounded-md border border-border px-2 focus-within:border-ring">
+            <Search className="size-3.5 shrink-0 text-muted-foreground" />
+            <input
+               value={query}
+               onChange={(event) => setQuery(event.target.value)}
+               placeholder={say({ vi: 'Tìm chat và worker', en: 'Search chats and workers' })}
+               className="min-w-0 flex-1 bg-transparent text-[13px] outline-none"
+            />
+         </label>
+         {!groups.length && <div className="px-1.5 text-xs text-muted-foreground">{say({ vi: 'Không tìm thấy.', en: 'Nothing found.' })}</div>}
+         {groups.map(({ chat, workers: under }) => {
+            const open = !folded[chat.chatId] || !!query.trim();
+            const shown = all[chat.chatId] ? under : under.slice(0, WORKERS_SHOWN);
+            return (
+               <section key={chat.chatId}>
+                  <div className="flex items-start gap-0.5">
+                     <IconButton
+                        label={open ? say({ vi: 'Thu gọn', en: 'Collapse' }) : say({ vi: 'Mở rộng', en: 'Expand' })}
+                        className="size-6"
+                        onClick={() => setFolded((was) => ({ ...was, [chat.chatId]: open }))}
+                     >
+                        {open ? <ChevronDown /> : <ChevronRight />}
+                     </IconButton>
+                     <button
+                        type="button"
+                        className={cn('flex min-w-0 flex-1 flex-col rounded-md px-1 py-0.5 text-left hover:bg-foreground/5', ring)}
+                        data-home-chat={chat.title}
+                        onClick={() => onChat(chat.chatId)}
+                     >
+                        <span className="flex w-full items-center gap-2 text-[13px] font-medium">
+                           {chat.kind === 'automation' && <CalendarClock className="size-3.5 shrink-0 text-muted-foreground" />}
+                           {chat.kind === 'chat' && <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />}
+                           <span className="min-w-0 flex-1 truncate">{chat.title}</span>
+                           <span className={aside}>{shortTimeAgo(chat.at)}</span>
+                        </span>
+                        {chat.preview && <span className="w-full truncate text-xs text-muted-foreground">{chat.preview}</span>}
+                     </button>
+                  </div>
+                  {open &&
+                     shown.map((worker) => {
+                        const ran = ranFor(worker, now);
+                        return (
+                           <button
+                              key={worker.id}
+                              type="button"
+                              className={cn(row, 'pl-7')}
+                              data-bot-worker={worker.id}
+                              title={worker.task}
+                              onClick={() => void showWorkerChat(worker)}
+                           >
+                              <StatusGlyph state={worker.status === 'running' ? 'working' : worker.status === 'destroyed' ? 'inactive' : 'done'} />
+                              <span className="min-w-0 flex-1 truncate">{worker.name}</span>
+                              <span className={aside}>{ran === undefined ? '' : took(ran)}</span>
+                           </button>
+                        );
+                     })}
+                  {open && under.length > shown.length && (
+                     <button type="button" className={cn(row, 'pl-7 text-xs text-muted-foreground')} onClick={() => setAll((was) => ({ ...was, [chat.chatId]: true }))}>
+                        {say({ vi: `Xem thêm ${under.length - shown.length}`, en: `Show ${under.length - shown.length} more` })}
+                     </button>
+                  )}
+               </section>
+            );
+         })}
+      </div>
    );
 }

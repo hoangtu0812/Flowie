@@ -55,8 +55,17 @@ type State = WorkspaceSession & {
    theme?: ActiveTheme;
    sidebarOpen: boolean;
    rightOpen: boolean;
+   // A bot's column on its page (DTD-1793), open at any screen width since it holds what needs the owner.
+   // VI: Cột của bot trên trang bot (DTD-1793), mở ở mọi độ rộng màn hình vì nó chứa những gì cần chủ.
+   botHomeOpen: boolean;
    create: { open: boolean; repoId?: string; parentWorktreeId?: string };
    removing?: string;
+   // Worktrees merged into their project's default branch with nothing to lose and no worker running, and the
+   // project whose "Clean up merged worktrees" dialog is open.
+   // VI: Worktree đã merge vào nhánh mặc định của dự án, không có gì để mất và không worker nào chạy, và dự án đang mở
+   // VI: hộp thoại "Dọn các worktree đã merge".
+   merged: string[];
+   cleaning?: string;
    mobileOpen?: boolean;
    problem?: Failure;
    // The Flowie update in the status bar, and the Restart or Later question.
@@ -146,6 +155,7 @@ export const useApp = create<State>(() => ({
    ptyIdByTabId: {},
    loaded: false,
    listings: [],
+   merged: [],
    agents: [],
    agentStatus: {},
    usage: [],
@@ -163,11 +173,17 @@ export const useApp = create<State>(() => ({
    // VI: Trên màn hình hẹp hơn 1280px, cửa sổ không đủ chỗ cho hai sidebar và vùng giữa dùng được, nên sidebar phải
    // VI: gập sẵn; Ctrl+L hoặc nút trên thanh tiêu đề mở nó.
    rightOpen: screen.availWidth >= 1280,
+   botHomeOpen: true,
    create: { open: false },
 }));
 
 const set = useApp.setState;
 const get = useApp.getState;
+
+// Ctrl+L and the title-bar button: on a bot's page they show or hide the bot's column, elsewhere the right sidebar.
+// VI: Ctrl+L và nút trên thanh tiêu đề: ở trang bot thì ẩn hiện cột của bot, nơi khác thì ẩn hiện sidebar phải.
+export const toggleRight = () =>
+   set((state) => (state.view === 'bot' ? { botHomeOpen: !state.botHomeOpen } : { rightOpen: !state.rightOpen }));
 
 export function showProblem(cause: unknown) {
    set({ problem: cause instanceof RequestFailed ? cause.failure : { detail: String(cause) } });
@@ -192,10 +208,24 @@ export async function refresh() {
    }
 }
 
+// The merged check fetches and runs git in every worktree, so it runs on opening, every few minutes and
+// after a cleanup, not on every refresh.
+// VI: Kiểm tra đã merge có fetch và chạy git trong mọi worktree, nên chạy khi mở, vài phút một lần và sau khi dọn,
+// VI: không phải mỗi lần refresh.
+export const checkMerged = () =>
+   api.worktrees.merged().then((merged) => {
+      set({ merged });
+      // The merged mark shows the pull request, so it is read for marked worktrees not opened yet.
+      // VI: Dấu đã merge hiện pull request, nên đọc pull request cho worktree có dấu mà chưa được mở.
+      for (const id of merged) if (!get().pullRequests[id]) void loadPullRequest(id).catch(() => {});
+   }, () => {});
+
 export async function load() {
    const [session] = await Promise.all([api.session.get().catch(() => undefined), refresh()]);
    if (session) set({ ...session, ptyIdByTabId: session.ptyIdByTabId ?? {} });
    set({ loaded: true });
+   void checkMerged();
+   setInterval(() => void checkMerged(), 5 * 60_000);
    void api.agents.detect().then((agents) => set({ agents }), showProblem);
    void api.settings.get().then((settings) => set({ settings }), showProblem);
    // The first usage read can end before the reply to `usage:get` arrives (an expired sign-in ends at once,
