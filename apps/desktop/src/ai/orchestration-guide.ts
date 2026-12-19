@@ -77,8 +77,10 @@ background (tests, builds) is waited for: when it ends, Flowie wakes you to carr
     flowie worktree prune --merged [--dry-run]
 
 \`worktree rm\` refuses a worktree holding a worker, chat or terminal that is not yours. \`worktree prune --merged\`
-removes worktrees whose HEAD is already in origin/<default branch> with nothing uncommitted, untracked or
-unpushed, skipping the primary worktree, your own and any a worker still runs in; \`--dry-run\` only lists them.
+removes worktrees Flowie made whose HEAD and branch are already in origin/<default branch> (freshly fetched),
+with no changed, untracked or ignored files other than build output such as node_modules or dist, skipping
+the primary worktree, your own, any a worker runs in and any holding someone else's chat or terminal;
+\`--dry-run\` only lists them. Anything in doubt is kept.
 `;
 
 // The first message a worker gets. VI: Tin nhắn đầu tiên một worker nhận.

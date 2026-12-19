@@ -111,8 +111,12 @@ export function answerPane(
       workspaces.checkRemoval(text(id), ptys.running(text(id)).length)
    );
    handle('worktrees:remove', async (id, force) => {
-      await ptys.killWorktree(text(id));
-      return workspaces.remove(text(id), force === true);
+      const { daemonPid } = await ptys.reserve(text(id), false);
+      try {
+         return await workspaces.remove(text(id), force === true, { spare: [daemonPid] });
+      } finally {
+         await ptys.release(text(id));
+      }
    });
    // Merged worktrees no worker runs in, for the sidebar's mark and "Clean up merged worktrees".
    // VI: Worktree đã merge mà không worker nào chạy, cho dấu ở sidebar và "Dọn các worktree đã merge".
@@ -128,15 +132,21 @@ export function answerPane(
    handle('worktrees:prune-merged', async (ids) => {
       const failed: { id: string; error: Failure }[] = [];
       for (const id of Array.isArray(ids) ? ids.map((one) => text(one)) : []) {
+         // Checked before anything stops, then again under the reservation (`remove` with `merged`).
+         // VI: Kiểm tra trước khi dừng bất cứ gì, rồi kiểm tra lại khi đã giữ chỗ (`remove` với `merged`).
          const { error } = await attempt(async () => {
-            if ((await ptys.busy([id])).length || !(await workspaces.isMerged(id))) {
+            if (!(await workspaces.isMerged(id))) {
                throw new Problem(
-                  'Worktree này không còn đã merge và sạch, hoặc vừa có worker chạy.',
-                  'This worktree is no longer merged and clean, or a worker started in it.'
+                  'Worktree này không còn đã merge và sạch.',
+                  'This worktree is no longer merged and clean.'
                );
             }
-            await ptys.killWorktree(id);
-            await workspaces.remove(id, false);
+            const { daemonPid } = await ptys.reserve(id, true);
+            try {
+               await workspaces.remove(id, false, { merged: true, spare: [daemonPid] });
+            } finally {
+               await ptys.release(id);
+            }
          });
          if (error) failed.push({ id, error });
       }

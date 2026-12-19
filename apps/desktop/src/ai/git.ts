@@ -3,7 +3,9 @@
 // VI: Git, qua chương trình git, như Orca làm (src/main/git): liệt kê, thêm, xoá worktree và các bước
 // VI: kiểm tra trước khi xoá.
 import { execFile } from 'node:child_process';
-import { dirname } from 'node:path';
+import { existsSync } from 'node:fs';
+import { readdir, readFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
@@ -177,14 +179,6 @@ export async function unsavedWork(path: string) {
    return { files, commits: Number.isFinite(commits) ? commits : 0 };
 }
 
-// Unregisters a worktree whose folder `removeFolder` has already deleted; git's own removal is not used to
-// delete files, as it fails on Windows paths longer than MAX_PATH after unregistering part of the worktree.
-// VI: Gỡ đăng ký worktree mà `removeFolder` đã xoá thư mục; không dùng lệnh xoá của git để xoá file, vì trên Windows
-// VI: lệnh đó hỏng với đường dẫn dài hơn MAX_PATH sau khi đã gỡ đăng ký một phần worktree.
-export async function unregisterWorktree(repoPath: string, path: string) {
-   await git(repoPath, 'worktree', 'remove', '--force', '--', path);
-}
-
 // What `git worktree remove` without --force would refuse: changed or untracked files, whatever
 // status.showUntrackedFiles says. An unreadable worktree counts as changed.
 // VI: Những gì `git worktree remove` không có --force sẽ từ chối: file đã đổi hoặc chưa theo dõi, bất kể
@@ -192,25 +186,110 @@ export async function unregisterWorktree(repoPath: string, path: string) {
 export const hasChanges = (path: string) =>
    git(path, 'status', '--porcelain', '--untracked-files=normal').then(Boolean, () => true);
 
-// Whether a worktree holds nothing that `base` (origin/<default branch>) lacks: no changed or untracked
-// file, and HEAD is an ancestor of `base`, which also means no commit is left unpushed. A HEAD on the
-// first-parent line of `base` is a worktree that never had work of its own (created and not used yet,
-// or fast-forwarded), so it is not called merged. Any git failure answers false.
-// VI: Worktree có chứa gì mà `base` (origin/<nhánh mặc định>) chưa có không: không có file đã đổi hay chưa theo dõi,
-// VI: và HEAD là tổ tiên của `base`, nghĩa là cũng không còn commit chưa push. HEAD nằm trên dòng cha-thứ-nhất của
-// VI: `base` là worktree chưa từng có việc riêng (mới tạo chưa dùng, hoặc được fast-forward), nên không tính là đã
-// VI: merge. Mọi lỗi git trả về false.
-export async function mergedInto(path: string, base: string) {
-   try {
-      const head = await git(path, 'rev-parse', '--verify', 'HEAD');
-      if (!(await git(path, 'merge-base', '--is-ancestor', head, base).then(() => true, () => false))) {
-         return false;
-      }
-      const line = await git(path, 'rev-list', '--first-parent', base, '--not', `${head}^@`);
-      return !line.split(/\r?\n/).includes(head) && !(await hasChanges(path));
-   } catch {
-      return false;
+// Paths compare without case where the file system ignores it. VI: So đường dẫn không phân biệt hoa thường ở nơi hệ thống file không phân biệt.
+export const sameFile = (one: string, other: string) =>
+   process.platform === 'linux'
+      ? resolve(one) === resolve(other)
+      : resolve(one).toLowerCase() === resolve(other).toLowerCase();
+
+// The admin folder `<common>/worktrees/<name>` whose `gitdir` file points at `<path>/.git`: git's own record
+// of that linked worktree, found from the record side so it is known even when the folder is gone.
+// VI: Thư mục quản trị `<common>/worktrees/<tên>` có file `gitdir` trỏ tới `<path>/.git`: bản ghi của chính git về
+// VI: worktree liên kết đó, tìm từ phía bản ghi nên vẫn biết được khi thư mục đã mất.
+export async function adminDirOf(repoPath: string, path: string) {
+   const records = join(await commonDir(repoPath), 'worktrees');
+   for (const name of await readdir(records).catch(() => [] as string[])) {
+      const back = await readFile(join(records, name, 'gitdir'), 'utf8').catch(() => '');
+      if (back && sameFile(dirname(back.trim()), path)) return join(records, name);
    }
+   return undefined;
+}
+
+// origin's default branch as a fully qualified remote-tracking ref (never a short name, which a local
+// branch called `origin/main` could answer), refreshed now from the configured origin, and the commit it
+// points to, pinned for the checks that follow. Undefined without an origin, a default branch, or a
+// successful fetch.
+// VI: Nhánh mặc định của origin dưới dạng ref remote-tracking đầy đủ (không bao giờ là tên ngắn, thứ mà nhánh local tên
+// VI: `origin/main` có thể trả lời), vừa được làm mới từ origin đã cấu hình, và commit nó trỏ tới, được ghim cho các
+// VI: bước kiểm tra sau. Undefined khi không có origin, không có nhánh mặc định, hoặc fetch không thành công.
+export async function fetchedDefault(repoPath: string) {
+   const prefix = 'refs/remotes/origin/';
+   try {
+      if (!(await git(repoPath, 'remote', 'get-url', 'origin'))) return undefined;
+      const head = await git(repoPath, 'symbolic-ref', '--quiet', `${prefix}HEAD`).catch(() => '');
+      const candidates = head.startsWith(prefix) ? [head] : [`${prefix}main`, `${prefix}master`];
+      for (const ref of candidates) {
+         if (!(await exists(repoPath, ref))) continue;
+         const branch = ref.slice(prefix.length);
+         await git(repoPath, 'fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${branch}:${ref}`);
+         return { ref, commit: await git(repoPath, 'rev-parse', '--verify', `${ref}^{commit}`) };
+      }
+      return undefined;
+   } catch {
+      return undefined;
+   }
+}
+
+// HEAD when it and the worktree's branch tip are both in `commit` and HEAD is not on `commit`'s first-parent
+// line, i.e. the worktree had work of its own that was merged (created-and-unused and fast-forwarded ones
+// are not). Undefined otherwise or on any git failure.
+// VI: HEAD khi nó và đầu nhánh của worktree đều nằm trong `commit` và HEAD không nằm trên dòng cha-thứ-nhất của
+// VI: `commit`, tức worktree đã có việc riêng được merge (worktree mới tạo chưa dùng hay được fast-forward thì không).
+// VI: Undefined trong trường hợp khác hoặc khi git lỗi.
+export async function mergedHead(path: string, commit: string, branch: string) {
+   try {
+      const head = await git(path, 'rev-parse', '--verify', 'HEAD^{commit}');
+      const tips = [head];
+      if (branch) tips.push(await git(path, 'rev-parse', '--verify', `refs/heads/${branch}^{commit}`));
+      for (const tip of tips) {
+         const inside = await git(path, 'merge-base', '--is-ancestor', tip, commit).then(() => true, () => false);
+         if (!inside) return undefined;
+      }
+      const line = await git(path, 'rev-list', '--first-parent', commit, '--not', `${head}^@`);
+      return line.split(/\r?\n/).includes(head) ? undefined : head;
+   } catch {
+      return undefined;
+   }
+}
+
+// Ignored folders that only hold what a build or install makes again.
+// VI: Thư mục bị ignore chỉ chứa thứ build hay install tạo lại được.
+const DISPOSABLE = new Set([
+   'node_modules', 'dist', 'build', 'out', '.next', '.turbo', '.cache', 'coverage', '__pycache__',
+   '.pytest_cache', '.mypy_cache', '.ruff_cache', 'test-evidence', 'test-results', 'playwright-report',
+]);
+
+// What in a worktree would be lost by deleting it although its history is merged: changed, untracked or
+// ignored entries, except ignored folders named in DISPOSABLE that hold no repository of their own, and
+// initialized submodules (which keep refs and stashes of their own). `--ignored=matching` lists an ignored
+// folder once without reading inside it, so node_modules costs nothing. Any git failure throws.
+// VI: Những gì trong worktree sẽ mất khi xoá dù lịch sử đã merge: mục đã đổi, chưa theo dõi hoặc bị ignore, trừ thư mục
+// VI: bị ignore có tên trong DISPOSABLE và không chứa repository riêng, và submodule đã khởi tạo (có ref và stash riêng).
+// VI: `--ignored=matching` liệt kê thư mục bị ignore một lần mà không đọc bên trong, nên node_modules không tốn gì.
+// VI: Git lỗi thì ném lỗi.
+export async function keptContent(path: string) {
+   const status = await git(
+      path,
+      'status',
+      '--porcelain=v1',
+      '-z',
+      '--untracked-files=normal',
+      '--ignored=matching',
+      '--ignore-submodules=none'
+   );
+   const kept: string[] = [];
+   for (const entry of status.split('\u0000').filter(Boolean)) {
+      const file = entry.slice(3);
+      const folder = file.endsWith('/') ? (file.slice(0, -1).split('/').pop() ?? '') : '';
+      const disposable =
+         entry.startsWith('!! ') && DISPOSABLE.has(folder) && !existsSync(join(path, file, '.git'));
+      if (!disposable) kept.push(file || entry);
+   }
+   const submodules = await git(path, 'submodule', 'status', '--recursive');
+   for (const line of submodules.split(/\r?\n/).filter(Boolean)) {
+      if (!line.startsWith('-')) kept.push(line.trim().split(/\s+/)[1] ?? line);
+   }
+   return kept;
 }
 
 // The branch is deleted only when it holds nothing that is not elsewhere; otherwise it is kept.

@@ -62,7 +62,12 @@ export function parse(argv: string[]) {
          continue;
       }
       const [key, inline] = word.slice(2).split(/=(.*)/s);
-      if (inline !== undefined) put(key, inline);
+      // A flag spelled `--flag=true|false` is that boolean; any other value stays a string, which the daemon
+      // refuses for a flag, so `--dry-run=yes` never runs as if no preview had been asked.
+      // VI: Cờ viết `--cờ=true|false` là giá trị boolean đó; giá trị khác vẫn là chuỗi, thứ daemon từ chối cho một cờ,
+      // VI: để `--dry-run=yes` không bao giờ chạy như thể không xin xem trước.
+      if (inline !== undefined && flags.has(key) && /^(true|false)$/i.test(inline)) put(key, /^true$/i.test(inline));
+      else if (inline !== undefined) put(key, inline);
       else if (flags.has(key)) put(key, true);
       else put(key, argv[(at += 1)] ?? '');
    }
@@ -272,6 +277,9 @@ export async function run(argv: string[]) {
       chatId: process.env.FLOWIE_CHAT_ID || undefined,
       ptyId: process.env.FLOWIE_PTY_ID || undefined,
       worktreeId: process.env.FLOWIE_WORKTREE_ID || undefined,
+      // Where the command runs; used only to leave that worktree alone (`worktree prune`).
+      // VI: Nơi lệnh chạy; chỉ dùng để chừa worktree đó ra (`worktree prune`).
+      cwd: process.cwd(),
       // Proves the chat or terminal above is really this one (daemon.ts `verified`).
       // VI: Chứng minh chat hay terminal ở trên đúng là nơi này (`verified` trong daemon.ts).
       token: process.env.FLOWIE_CALLER_TOKEN || undefined,

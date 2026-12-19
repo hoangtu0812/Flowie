@@ -455,8 +455,8 @@ function CleanUpMerged() {
          </h2>
          <p className="m-0 text-muted-foreground">
             {say({
-               vi: 'Các worktree này đã merge vào nhánh chính và không có gì chưa commit hay chưa push. Thư mục và nhánh local của chúng sẽ bị xoá; nhánh trên remote được giữ.',
-               en: 'These worktrees are merged into the default branch with nothing uncommitted or unpushed. Their folders and local branches will be deleted; remote branches are kept.',
+               vi: 'Các worktree này đã merge vào nhánh chính, không có gì chưa commit hay chưa push, và chỉ có file build tạo lại được (như node_modules, dist). Thư mục và nhánh local của chúng sẽ bị xoá; nhánh trên remote được giữ.',
+               en: 'These worktrees are merged into the default branch with nothing uncommitted or unpushed, and only rebuildable output (such as node_modules, dist) besides. Their folders and local branches will be deleted; remote branches are kept.',
             })}
          </p>
          <ul data-clean-list className="m-0 flex max-h-64 flex-col gap-1 overflow-auto p-0">
