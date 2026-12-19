@@ -192,6 +192,9 @@ export type Settings = {
    // Which notifications the computer shows, and the quiet hours ("HH:MM", empty for none).
    // VI: Máy tính hiện những thông báo nào, và giờ yên lặng ("HH:MM", rỗng nếu không có).
    notifications?: NoticeSettings;
+   // Whether the theme's effects (snow, rain, frosted composer) are drawn; missing counts as on (DTD-1795).
+   // VI: Có vẽ hiệu ứng của theme (tuyết, mưa, khung nhập kính mờ) không; thiếu tính là bật (DTD-1795).
+   effects?: boolean;
 };
 
 export type NoticeSettings = {

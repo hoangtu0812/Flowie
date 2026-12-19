@@ -76,6 +76,52 @@ test('CSS, script, URLs, paths, unknown fields and out-of-range values are refus
    assert.deepEqual(checkTheme([]).problems, ['A theme is a JSON object.']);
 });
 
+// Theme effects (DTD-1795): only the listed words and an intensity in range; anything else refuses the whole theme.
+// VI: Hiệu ứng theme (DTD-1795): chỉ các từ trong danh sách và cường độ trong khoảng; thứ khác làm cả theme bị từ chối.
+test('effects take only the listed words and an intensity from 0.1 to 1, with no coercion', async () => {
+   for (const effects of [
+      { background: 'snow', composer: 'frost', intensity: 0.6 },
+      { background: 'rain' },
+      { background: 'none', composer: 'none' },
+      { intensity: 0.1 },
+      { intensity: 1 },
+      {},
+   ]) {
+      const { theme, problems } = checkTheme({ ...calm, effects });
+      assert.deepEqual(problems, [], JSON.stringify(effects));
+      assert.deepEqual(theme.effects, effects);
+   }
+   const refused = (effects, words) => {
+      const { theme, problems } = checkTheme({ ...calm, effects });
+      assert.equal(theme, undefined, JSON.stringify(effects));
+      assert.ok(problems.some((problem) => problem.includes(words)), `${JSON.stringify(effects)}: ${problems.join(' | ')}`);
+   };
+   refused('snow', '"effects" must be an object');
+   refused(['snow'], '"effects" must be an object');
+   refused(null, '"effects" must be an object');
+   refused({ background: 'fireworks' }, 'effects.background');
+   refused({ background: 'Snow' }, 'effects.background');
+   refused({ background: ['snow'] }, 'effects.background');
+   refused({ composer: 'glass' }, 'effects.composer');
+   refused({ composer: true }, 'effects.composer');
+   refused({ intensity: 0 }, 'effects.intensity');
+   refused({ intensity: 1.5 }, 'effects.intensity');
+   refused({ intensity: '0.5' }, 'effects.intensity');
+   refused({ intensity: Number.NaN }, 'effects.intensity');
+   refused({ script: 'alert(1)' }, 'Unknown effects field "script"');
+   refused({ css: 'body{}' }, 'Unknown effects field "css"');
+   // A theme without effects is read exactly as before. VI: Theme không có effects được đọc y như trước.
+   assert.equal('effects' in checkTheme(calm).theme, false);
+   assert.deepEqual(Object.keys(themeVars({ ...calm, effects: { background: 'snow' } })), Object.keys(themeVars(calm)));
+});
+
+test('the built-in Winter theme is light with snow and a frosted composer', async () => {
+   const winter = PRESETS.find(({ id }) => id === 'winter');
+   assert.equal(winter.base, 'light');
+   assert.deepEqual(winter.effects, { background: 'snow', composer: 'frost', intensity: 0.6 });
+   assert.match(checkTheme({ id: 'winter' }).problems.join(' '), /built-in/);
+});
+
 test('every preset is a valid theme with every colour set', async () => {
    for (const preset of PRESETS) {
       const { problems } = checkTheme({ ...preset, id: `copy-${preset.id}` });

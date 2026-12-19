@@ -32,6 +32,7 @@ api.app.on('app:theme', (theme) => {
 });
 listenToTheme();
 api.app.on('app:update', (update) => useApp.setState({ update }));
+api.app.on('app:shown', (shown) => useApp.setState({ shown: shown !== false }));
 // Restart or Later is asked in a dialog; any other answer is shown as the pane's notices are.
 // VI: Khởi động lại hay Để sau được hỏi bằng hộp thoại; câu trả lời khác hiện như các thông báo khác của pane.
 api.app.on('app:update-notice', (notice: UpdateNotice) => {

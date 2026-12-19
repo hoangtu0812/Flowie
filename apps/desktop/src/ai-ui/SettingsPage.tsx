@@ -7,12 +7,13 @@
 // VI: thì mờ kèm cách cài. Điều phối và usage có ở các bước riêng.
 import { X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { themeVars, type ThemeEntry } from '../ai/theme-format';
+import { themeVars, type ThemeEffects, type ThemeEntry } from '../ai/theme-format';
 import type { AgentAccount, AgentId, UsageAgent } from '../ai/types';
 import { api } from './api';
 import {
    AGENT_NAMES,
    setDefaultAgent,
+   setEffects,
    NOTICE_DEFAULTS,
    setNoticeSettings,
    setOrchestrationSettings,
@@ -22,6 +23,7 @@ import {
    useSay,
 } from './store';
 import { AgentLogo, Button, cn, IconButton } from './ui';
+import { EffectsLayer, useThemeEffects } from './effects';
 
 export function SettingsPage() {
    const say = useSay();
@@ -166,6 +168,9 @@ export function SettingsPage() {
 function AppearanceSettings() {
    const say = useSay();
    const active = useApp((state) => state.theme?.id);
+   const themeEffects = useApp((state) => state.theme?.effects);
+   const effectsOn = useApp((state) => state.settings?.effects !== false);
+   const effects = useThemeEffects();
    const [entries, setEntries] = useState<ThemeEntry[]>([]);
    const file = useRef<HTMLInputElement>(null);
    const reload = () => void api.themes.list().then(setEntries, () => setEntries([]));
@@ -208,6 +213,57 @@ function AppearanceSettings() {
                inUse
             )}
          </div>
+         {/* Theme effects (DTD-1795): a live preview of the theme in use and a switch that overrides it.
+             VI: Hiệu ứng theme (DTD-1795): xem trước trực tiếp theme đang dùng và công tắc ghi đè nó. */}
+         <div className={row} data-theme-effects>
+            <div
+               aria-hidden
+               className="relative isolate flex h-[64px] w-[150px] shrink-0 items-end overflow-hidden rounded-md border border-border bg-background p-1.5"
+               data-effects-preview
+            >
+               <EffectsLayer effects={effects} active />
+               <div
+                  className={cn(
+                     'relative w-full rounded-md border border-border px-1.5 py-1 text-[10px] text-muted-foreground',
+                     effects?.composer === 'frost' ? 'composer-frost' : 'bg-foreground/3'
+                  )}
+               >
+                  Ask anything
+               </div>
+            </div>
+            <div className="min-w-[180px] flex-1">
+               <b>{say({ vi: 'Hiệu ứng theme', en: 'Theme effects' })}</b>
+               <div className="text-[12.5px] text-muted-foreground">
+                  {themeEffects
+                     ? say({
+                          vi: 'Tuyết/mưa rơi sau chat và khung nhập kính mờ của theme đang dùng. Tự tắt khi hệ thống bật giảm chuyển động.',
+                          en: 'Snow or rain behind chats and the frosted composer of the theme in use. Off when the system asks for reduced motion.',
+                       })
+                     : say({
+                          vi: 'Theme đang dùng không có hiệu ứng; thử theme Winter.',
+                          en: 'The theme in use has no effects; try Winter.',
+                       })}
+               </div>
+            </div>
+            <button
+               type="button"
+               role="switch"
+               aria-checked={effectsOn}
+               aria-label={say({ vi: 'Hiệu ứng theme', en: 'Theme effects' })}
+               onClick={() => void setEffects(!effectsOn).catch(showProblem)}
+               className={cn(
+                  'relative h-5 w-[34px] shrink-0 rounded-full transition-colors',
+                  effectsOn ? 'bg-primary' : 'bg-foreground/15'
+               )}
+            >
+               <span
+                  className={cn(
+                     'absolute top-[3px] size-[14px] rounded-full bg-background transition-all',
+                     effectsOn ? 'left-[17px]' : 'left-[3px]'
+                  )}
+               />
+            </button>
+         </div>
          {entries.map((entry) => (
             <div key={entry.id} className={row} data-theme-row={entry.id}>
                {entry.theme ? (
@@ -236,7 +292,7 @@ function AppearanceSettings() {
                      ) : (
                         `${entry.base === 'dark' ? say({ vi: 'Tối', en: 'Dark' }) : say({ vi: 'Sáng', en: 'Light' })} · ${
                            entry.source === 'built-in' ? say({ vi: 'Dựng sẵn', en: 'Built-in' }) : say({ vi: 'Tự tạo', en: 'Custom' })
-                        }`
+                        }${effectNames(entry.theme?.effects)}`
                      )}
                   </div>
                </div>
@@ -450,6 +506,10 @@ function OrchestrationSettings() {
 }
 
 // Words in `backticks` shown as code, as prototype v3 writes commands. VI: Chữ trong `dấu huyền` hiện thành mã, như prototype v3 ghi lệnh.
+// The effects a theme row names, such as " · snow · frost". VI: Hiệu ứng một dòng theme nêu, như " · snow · frost".
+const effectNames = (effects?: ThemeEffects) =>
+   [effects?.background, effects?.composer].map((name) => (name && name !== 'none' ? ` · ${name}` : '')).join('');
+
 function withCode(text: string) {
    return text.split(/`([^`]+)`/).map((part, index) =>
       index % 2 ? (

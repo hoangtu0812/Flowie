@@ -64,6 +64,9 @@ export type ColorToken = (typeof COLOR_TOKENS)[number];
 export type TerminalToken = (typeof TERMINAL_TOKENS)[number];
 export type ThemeBase = 'light' | 'dark';
 export type Density = 'compact' | 'default' | 'comfortable';
+// Motion and glass the app draws itself (DTD-1795): a theme only picks from these words and an intensity, never code.
+// VI: Chuyển động và kính mờ do app tự vẽ (DTD-1795): theme chỉ chọn trong các từ này và một cường độ, không bao giờ là code.
+export type ThemeEffects = { background?: 'snow' | 'rain' | 'none'; composer?: 'frost' | 'none'; intensity?: number };
 export type Theme = {
    id: string;
    label: string;
@@ -76,6 +79,8 @@ export type Theme = {
    density?: Density;
    // A picture behind the chat, a file in the themes folder. VI: Ảnh nền sau chat, là một file trong thư mục theme.
    wallpaper?: { file: string; opacity?: number };
+   // Falling snow or rain behind the chat and a frosted composer. VI: Tuyết hay mưa rơi sau chat và khung nhập kính mờ.
+   effects?: ThemeEffects;
 };
 // The theme in use, as the pane gets it: the wallpaper comes read, as a data URL.
 // VI: Theme đang dùng, như pane nhận: hình nền đã được đọc sẵn thành data URL.
@@ -97,7 +102,9 @@ export const THEME_LIMITS = {
    size: [11, 18],
    terminalSize: [9, 24],
    radius: [0, 16],
+   intensity: [0.1, 1],
 } as const;
+const EFFECT_WORDS = { background: ['snow', 'rain', 'none'], composer: ['frost', 'none'] } as const;
 const DENSITY_SPACING: Record<Density, string | undefined> = {
    compact: '0.22rem',
    default: undefined,
@@ -126,7 +133,7 @@ const isWallpaperName = (name: string) => WALLPAPER.test(name) && !DEVICE.test(n
 // VI: chạy như chuỗi escape, được hiện thành `\u001b` và tương tự.
 export const shown = (text: string) =>
    text.replace(/[\u0000-\u001f\u007f-\u009f]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
-const KEYS = ['id', 'label', 'base', 'colors', 'terminal', 'fonts', 'radius', 'density', 'wallpaper'];
+const KEYS = ['id', 'label', 'base', 'colors', 'terminal', 'fonts', 'radius', 'density', 'wallpaper', 'effects'];
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
    !!value && typeof value === 'object' && !Array.isArray(value);
@@ -216,6 +223,22 @@ export function checkTheme(value: unknown, id?: string): { theme?: Theme; proble
          }
       }
    }
+   if (value.effects !== undefined) {
+      const given = value.effects;
+      if (!isObject(given)) problems.push('"effects" must be an object.');
+      else {
+         for (const [key, word] of Object.entries(given)) {
+            if (key === 'background' || key === 'composer') {
+               const words: readonly string[] = EFFECT_WORDS[key];
+               if (typeof word !== 'string' || !words.includes(word)) {
+                  problems.push(`effects.${key} must be ${words.map((one) => `"${one}"`).join(', ')}.`);
+               }
+            } else if (key === 'intensity') {
+               if (!inRange(word, THEME_LIMITS.intensity)) problems.push('effects.intensity must be a number from 0.1 to 1.');
+            } else problems.push(`Unknown effects field "${shown(key)}". Allowed: background, composer, intensity.`);
+         }
+      }
+   }
    if (problems.length) return { problems };
    const theme: Theme = { id: name as string, label: (label as string).trim(), base: base as ThemeBase };
    if (colors) theme.colors = colors;
@@ -224,6 +247,7 @@ export function checkTheme(value: unknown, id?: string): { theme?: Theme; proble
    if (value.radius !== undefined) theme.radius = value.radius as number;
    if (value.density !== undefined) theme.density = value.density as Density;
    if (wallpaper) theme.wallpaper = wallpaper;
+   if (value.effects !== undefined) theme.effects = value.effects as ThemeEffects;
    return { theme, problems };
 }
 
@@ -334,5 +358,17 @@ export const PRESETS: Theme[] = [
       colors: palette(
          '#000000 #ffffff #0a0a0a #0a0a0af5 #ffd400 #000000 #1a1a1a #e6e6e6 #262626 #8a8a8a #ffd400 #ff6b6b #000000 #333333 #404040 #ffd400 #ff9f1c #3dff8b #5cc8ff #3dff8b #ff6b6b'
       ),
+   },
+   // A cold light theme with snow behind the chat and a frosted composer, as in the request's reference (DTD-1795).
+   // VI: Theme sáng lạnh có tuyết rơi sau chat và khung nhập kính mờ, như ảnh tham chiếu của yêu cầu (DTD-1795).
+   {
+      id: 'winter',
+      label: 'Winter',
+      base: 'light',
+      colors: palette(
+         '#f4f8fc #1c2b3a #ffffff #fffffff2 #2f6fb0 #ffffff #e8f0f7 #4f6275 #e3edf6 #d3e0ec #7fa6cc #d1434b #e6eef6 #dbe7f2 #d0deeb #b7791f #c05621 #2f855a #2f6fb0 #2f855a #d1434b'
+      ),
+      terminal: ansi('#1c2b3a #d1434b #2f855a #b7791f #2f6fb0 #8a4fb5 #1f7f8f #d3e0ec #4f6275 #e05d64 #38a169 #c98a2a #4a88c7 #a066c8 #2b97a8 #f4f8fc'),
+      effects: { background: 'snow', composer: 'frost', intensity: 0.6 },
    },
 ];
