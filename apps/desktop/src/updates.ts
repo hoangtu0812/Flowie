@@ -15,6 +15,7 @@ let incoming: string | undefined;
 let downloading: number | undefined;
 let notice: Notification;
 let restarting = false;
+let relaunching = false;
 
 type Say = { vi: string; en: string };
 
@@ -36,6 +37,7 @@ export const updateStatus = (): UpdateStatus =>
 // VI: Người dùng chọn giữ trang còn thay đổi chưa lưu, nên lần thoát sau chỉ là thoát.
 export function cancelRestart() {
    restarting = false;
+   relaunching = false;
 }
 
 export const isRestarting = () => restarting;
@@ -47,6 +49,18 @@ export const isRestarting = () => restarting;
 export function restart() {
    if (!waiting) return;
    restarting = true;
+   app.quit();
+}
+
+// Restart Flowie from the gear menu: the same quit as any other, so the person is asked about running sessions
+// and unsaved changes and Stay keeps the app; only a quit that goes through starts the app again. A downloaded
+// version restarts through its installer instead, which would otherwise run while the new copy starts.
+// VI: Restart Flowie từ menu bánh răng: cùng lần thoát như mọi lần khác, nên người dùng được hỏi về phiên đang chạy và
+// VI: thay đổi chưa lưu, chọn Ở lại thì app vẫn mở; chỉ lần thoát thật sự mới mở lại app. Bản mới đã tải thì khởi
+// VI: động lại qua bộ cài của nó, nếu không bộ cài sẽ chạy cùng lúc bản app vừa mở.
+export function relaunch() {
+   if (waiting) return restart();
+   relaunching = true;
    app.quit();
 }
 
@@ -159,6 +173,11 @@ export async function checkNow() {
 }
 
 export function watchUpdates() {
+   // The relauncher waits for this process to end, so the new copy does not meet the single-instance lock.
+   // VI: Tiến trình relaunch chờ tiến trình này kết thúc, nên bản mới không vướng khoá một-phiên-bản.
+   app.on('quit', () => {
+      if (relaunching) app.relaunch();
+   });
    autoUpdater.disableWebInstaller = true;
    // Only whole files are published. VI: Chỉ phát hành nguyên file.
    autoUpdater.disableDifferentialDownload = true;

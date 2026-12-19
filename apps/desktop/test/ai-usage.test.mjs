@@ -282,7 +282,8 @@ test("an agent's details list every window, the plan and when they were read", a
 });
 
 test('Settings switch the bar to what is left and turn Codex off', async () => {
-   await pane.getByRole('button', { name: 'Settings' }).click();
+   await pane.getByRole('button', { name: 'Settings menu' }).click();
+   await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: 'Settings', exact: true }).click();
    await pane.getByLabel('How usage shows').selectOption('left');
    await cluster('claude').getByText('58% 2h 48m · 41% 4d 6h').waitFor();
    await pane.getByRole('switch', { name: 'Usage codex' }).click();

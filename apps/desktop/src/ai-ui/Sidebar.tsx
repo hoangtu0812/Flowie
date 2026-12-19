@@ -26,7 +26,6 @@ import {
    Plus,
    Search,
    Trash2,
-   CircleHelp,
    House,
    MessageSquare,
    SlidersHorizontal,
@@ -352,44 +351,6 @@ function ListingOptions() {
             <MenuItem onClick={() => setListing({ hideMain: !listing.hideMain })} hint={listing.hideMain ? undefined : '✓'}>
                {say({ vi: 'Worktree chính của dự án', en: 'Each project’s main worktree' })}
             </MenuItem>
-         </Popover>
-      </span>
-   );
-}
-
-// Help beside Settings, as in prototype v3: the keyboard shortcuts. VI: Help cạnh Settings, như prototype v3: các phím tắt.
-export function Help() {
-   const say = useSay();
-   const [open, setOpen] = useState(false);
-   const keys: [string, { vi: string; en: string }][] = [
-      ['Ctrl N', { vi: 'Tạo worktree', en: 'New worktree' }],
-      ['Ctrl Enter', { vi: 'Tạo (trong hộp thoại)', en: 'Create (in the dialog)' }],
-      ['Ctrl B', { vi: 'Ẩn/hiện sidebar', en: 'Toggle the sidebar' }],
-      ['Ctrl L', { vi: 'Ẩn/hiện cột phải', en: 'Toggle the right sidebar' }],
-      ['Enter', { vi: 'Gửi tin trong chat', en: 'Send in a chat' }],
-      ['Shift Enter', { vi: 'Xuống dòng', en: 'New line' }],
-      ['/', { vi: 'Lệnh của agent', en: 'The agent’s commands' }],
-      ['@', { vi: 'Nhắc tới một file', en: 'Mention a file' }],
-   ];
-   return (
-      <span className="relative">
-         <IconButton label="Help" className="size-8" onClick={() => setOpen(!open)}>
-            <CircleHelp />
-         </IconButton>
-         <Popover open={open} onClose={() => setOpen(false)} className="bottom-0 left-9 w-72">
-            <MenuLabel>{say({ vi: 'Phím tắt', en: 'Keyboard shortcuts' })}</MenuLabel>
-            {keys.map(([key, label]) => (
-               <div key={key} className="flex items-center gap-2 px-2 py-1 text-[13px]">
-                  <span className="flex-1">{say(label)}</span>
-                  <kbd className="font-mono text-2xs text-muted-foreground">{key}</kbd>
-               </div>
-            ))}
-            <div className="px-2 pt-1.5 pb-1 text-xs text-muted-foreground">
-               {say({
-                  vi: 'Có gì mới: menu Help › What’s new của cửa sổ Flowie.',
-                  en: 'What’s new: Help › What’s new in the Flowie window.',
-               })}
-            </div>
          </Popover>
       </span>
    );
