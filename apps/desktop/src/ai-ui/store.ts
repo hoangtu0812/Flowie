@@ -55,6 +55,9 @@ type State = WorkspaceSession & {
    theme?: ActiveTheme;
    sidebarOpen: boolean;
    rightOpen: boolean;
+   // A bot's column on its page (DTD-1793), open at any screen width since it holds what needs the owner.
+   // VI: Cột của bot trên trang bot (DTD-1793), mở ở mọi độ rộng màn hình vì nó chứa những gì cần chủ.
+   botHomeOpen: boolean;
    create: { open: boolean; repoId?: string; parentWorktreeId?: string };
    removing?: string;
    // Worktrees merged into their project's default branch with nothing to lose and no worker running, and the
@@ -170,11 +173,17 @@ export const useApp = create<State>(() => ({
    // VI: Trên màn hình hẹp hơn 1280px, cửa sổ không đủ chỗ cho hai sidebar và vùng giữa dùng được, nên sidebar phải
    // VI: gập sẵn; Ctrl+L hoặc nút trên thanh tiêu đề mở nó.
    rightOpen: screen.availWidth >= 1280,
+   botHomeOpen: true,
    create: { open: false },
 }));
 
 const set = useApp.setState;
 const get = useApp.getState;
+
+// Ctrl+L and the title-bar button: on a bot's page they show or hide the bot's column, elsewhere the right sidebar.
+// VI: Ctrl+L và nút trên thanh tiêu đề: ở trang bot thì ẩn hiện cột của bot, nơi khác thì ẩn hiện sidebar phải.
+export const toggleRight = () =>
+   set((state) => (state.view === 'bot' ? { botHomeOpen: !state.botHomeOpen } : { rightOpen: !state.rightOpen }));
 
 export function showProblem(cause: unknown) {
    set({ problem: cause instanceof RequestFailed ? cause.failure : { detail: String(cause) } });

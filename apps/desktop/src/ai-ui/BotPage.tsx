@@ -1,13 +1,16 @@
 // A bot's page, after prototype v3 (Nunu) and Orca's bot home: a tab strip with Home and the bot's other
-// chats, the chat itself, the bot's Home column on the right (BotHome.tsx) and the bot's Settings.
+// chats, its terminals and the files opened from its Files tab, the chat itself, the bot's Home column on the
+// right (BotHome.tsx, shown and hidden with the right sidebar, Ctrl+L) and the bot's Settings.
 // VI: Trang của bot, theo prototype v3 (Nunu) và trang bot của Orca: dải tab có Home và các chat khác của bot,
-// VI: chính cuộc chat, cột Home của bot bên phải (BotHome.tsx) và Settings của bot.
-import { CalendarClock, Plus, SquareTerminal, Undo2, X } from 'lucide-react';
+// VI: terminal và các file mở từ tab Files, chính cuộc chat, cột Home của bot bên phải (BotHome.tsx, ẩn hiện cùng
+// VI: cột phải, Ctrl+L) và Settings của bot.
+import { CalendarClock, FileText, Plus, SquareTerminal, Undo2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { BotView, LookEvery } from '../ai/bot-types';
 import type { AgentId, ChatPermissionMode, Tab } from '../ai/types';
 import { BotHome } from './BotHome';
 import { BotTile } from './BotTile';
+import { CodeView } from './CodeView';
 import { api } from './api';
 import { refreshBots, showBot, useBots } from './bot-store';
 import { ChatPane } from './chat/ChatPane';
@@ -35,11 +38,15 @@ export function BotPage() {
    const bot = useBots((state) => state.bots.find(({ id }) => id === botId));
    const loaded = useBots((state) => state.loaded);
    const [settings, setSettings] = useState(false);
-   // The bot's terminals, which Run on a command block opens: tabs beside its chats, in the bot's own group.
-   // VI: Các terminal của bot, do nút Chạy trên khối lệnh mở: tab cạnh các chat, trong nhóm riêng của bot.
+   const homeOpen = useApp((state) => state.botHomeOpen);
+   // The bot's terminals, which Run on a command block opens, and the files its Files tab opens: tabs beside its
+   // chats, in the bot's own group.
+   // VI: Các terminal của bot, do nút Chạy trên khối lệnh mở, và các file do tab Files mở: tab cạnh các chat, trong
+   // VI: nhóm riêng của bot.
    const terminalOf = bot ? `bot::${bot.folder}` : '';
    const group = useApp((state) => state.groupsByWorktree[terminalOf]?.[0]);
-   const terminals = useApp((state) => state.tabsByWorktree[terminalOf])?.filter(({ contentType }) => contentType === 'terminal') ?? [];
+   const terminals =
+      useApp((state) => state.tabsByWorktree[terminalOf])?.filter(({ contentType }) => contentType === 'terminal' || contentType === 'file') ?? [];
    const terminal = terminals.find(({ id }) => id === group?.activeTabId);
    if (!bot) {
       return (
@@ -59,7 +66,9 @@ export function BotPage() {
    return (
       <div className="flex min-w-0 flex-1" data-bot={bot.name}>
          <div className="flex min-w-0 flex-1 flex-col">
-            <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-2">
+            {/* Many chats, terminals and files scroll sideways instead of running under the bot's column.
+                VI: Nhiều chat, terminal và file thì cuộn ngang thay vì tràn xuống dưới cột của bot. */}
+            <div className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-border px-2 [scrollbar-width:none]">
                {chats.map((chat) => (
                   <div
                      key={chat.chatId}
@@ -94,7 +103,7 @@ export function BotPage() {
                {terminals.map((tab) => (
                   <div
                      key={tab.id}
-                     data-tab-kind="terminal"
+                     data-tab-kind={tab.contentType}
                      className={cn(
                         'group flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px]',
                         tab.id === terminal?.id ? 'bg-foreground/9' : 'text-muted-foreground hover:bg-foreground/5'
@@ -103,14 +112,15 @@ export function BotPage() {
                      <button
                         type="button"
                         className="flex items-center gap-1.5"
+                        title={tab.path}
                         onClick={() => group && activateTab(terminalOf, group.id, tab.id)}
                      >
-                        <SquareTerminal className="size-3.5" />
+                        {tab.contentType === 'file' ? <FileText className="size-3.5" /> : <SquareTerminal className="size-3.5" />}
                         <span className="max-w-[160px] truncate">{tab.customLabel || tab.label}</span>
                      </button>
                      <button
                         type="button"
-                        aria-label={say({ vi: 'Đóng terminal', en: 'Close terminal' })}
+                        aria-label={tab.contentType === 'file' ? say({ vi: 'Đóng file', en: 'Close file' }) : say({ vi: 'Đóng terminal', en: 'Close terminal' })}
                         className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                         onClick={() => closeTab(tab)}
                      >
@@ -139,12 +149,16 @@ export function BotPage() {
                      visible={!terminal}
                   />
                )}
-               {terminals.map((tab) => (
-                  <TerminalPane key={tab.id} tab={tab} visible={tab.id === terminal?.id} />
-               ))}
+               {terminals.map((tab) =>
+                  tab.contentType === 'file' ? (
+                     <CodeView key={tab.id} tab={tab} visible={tab.id === terminal?.id} />
+                  ) : (
+                     <TerminalPane key={tab.id} tab={tab} visible={tab.id === terminal?.id} />
+                  )
+               )}
             </div>
          </div>
-         <BotHome key={bot.id} bot={bot} onSettings={() => setSettings(true)} onChat={pick} />
+         {homeOpen && <BotHome key={bot.id} bot={bot} onSettings={() => setSettings(true)} onChat={pick} />}
          <BotSettings bot={bot} open={settings} onClose={() => setSettings(false)} />
       </div>
    );
