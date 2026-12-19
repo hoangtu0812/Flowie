@@ -8,7 +8,7 @@ import { lstat, opendir, realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { git, ignoredGitPaths, Problem } from '../ai/git';
 import type { Bots } from '../ai/bots';
-import { readWorktreeFile } from '../ai/source';
+import { listFiles, readWorktreeFile } from '../ai/source';
 
 // Bound the disk walk for both repositories and ordinary folders so a large tree cannot stall the daemon.
 // VI: Giới hạn lượt duyệt đĩa cho cả repository và thư mục thường để cây thư mục lớn không làm daemon đứng.
@@ -16,9 +16,9 @@ const MOST_WALKED = 5000;
 const DEEPEST = 8;
 const MOST_RESULTS = 50;
 
-// Files that usually hold secrets are never listed or read on a phone: .env files (their .example, .sample and
+// Files that usually hold secrets are never listed or read on a phone or in a bot's Files tab: .env files (their .example, .sample and
 // .template stay), keys and certificate stores, SSH keys, and the npm and netrc login files.
-// VI: File thường chứa bí mật không bao giờ được liệt kê hay đọc trên điện thoại: file .env (giữ lại .example, .sample và
+// VI: File thường chứa bí mật không bao giờ được liệt kê hay đọc trên điện thoại hay ở tab Files của bot: file .env (giữ lại .example, .sample và
 // VI: .template), khoá và kho chứng thư, khoá SSH, và file đăng nhập npm, netrc.
 const SECRET = /(^|\/)(\.env(\.(?!example$|sample$|template$)[^/]*)?|[^/]*\.(pem|key|p12|pfx|jks|keystore)|id_(rsa|dsa|ecdsa|ed25519)[^/]*|\.npmrc|\.netrc|_netrc)$/i;
 export const isSecret = (file: string) => SECRET.test(file.replaceAll('\\', '/'));
@@ -110,13 +110,33 @@ export async function phoneRead(root: string, file: string) {
    const full = resolve(root, file);
    const away = relative(root, full);
    if (!file || away.startsWith('..') || isAbsolute(away)) throw outside();
-   if (isSecret(away)) throw new Problem('File này có thể chứa bí mật, không mở trên điện thoại.', 'This file may hold secrets and is not opened on a phone.');
+   if (isSecret(away)) throw new Problem('File này có thể chứa bí mật, không được mở.', 'This file may hold secrets and is not opened.');
    const [realRoot, realFile] = await Promise.all([realpath(root), realpath(full).catch(() => full)]);
    const really = relative(realRoot, realFile);
    if (really.startsWith('..') || isAbsolute(really)) throw outside();
    // A link with a harmless name may lead to a secret inside the root. VI: Liên kết có tên vô hại có thể dẫn tới file bí mật trong thư mục gốc.
-   if (isSecret(really)) throw new Problem('File này có thể chứa bí mật, không mở trên điện thoại.', 'This file may hold secrets and is not opened on a phone.');
+   if (isSecret(really)) throw new Problem('File này có thể chứa bí mật, không được mở.', 'This file may hold secrets and is not opened.');
    return readWorktreeFile(root, file);
+}
+
+// The files of a bot's home for Desktop's Files tab: the folder's own list without the files that usually hold
+// secrets; each is then opened with phoneRead, so the tab keeps the phone's root and secret rules.
+// VI: Các file trong nhà của bot cho tab Files của Desktop: danh sách của chính thư mục, bỏ các file thường chứa bí
+// VI: mật; mỗi file sau đó được mở bằng phoneRead, nên tab giữ đúng quy tắc thư mục gốc và bí mật của điện thoại.
+export const homeFiles = async (home: string) => (await listFiles(home)).filter((file) => !isSecret(file));
+
+// The home a Files request may use: only the home of the bot the window is showing, as the main process recorded
+// it by bot id, and only when the request names that same bot ("bot::<folder>"). The folder in the request is only
+// compared, never used as a path, so a page showing bot A cannot list or read bot B's home.
+// VI: Thư mục nhà mà một yêu cầu Files được dùng: chỉ nhà của bot cửa sổ đang hiện, do tiến trình chính ghi theo id
+// VI: bot, và chỉ khi yêu cầu nêu đúng bot đó ("bot::<thư mục>"). Thư mục trong yêu cầu chỉ để so, không bao giờ
+// VI: dùng làm đường dẫn, nên trang đang hiện bot A không liệt kê hay đọc được nhà của bot B.
+export function viewedBotHome(bots: { id: string; folder: string; home: string }[], viewing: string | undefined, id: string) {
+   const bot = bots.find((one) => one.id === viewing);
+   if (!bot || `bot::${bot.folder}` !== id) {
+      throw new Problem('Chỉ xem được file của bot đang mở.', "Only the files of the bot you have open can be shown.");
+   }
+   return bot.home;
 }
 
 // A new chat of a bot, opened on the computer with the bot's agent, model and effort before the phone opens it.
