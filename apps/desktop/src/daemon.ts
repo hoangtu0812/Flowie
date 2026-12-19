@@ -645,8 +645,12 @@ export function runDaemon(home: string) {
       'bots.remove': (botId) => bots.remove(String(botId)),
       'bots.newChat': (botId, title) => bots.newChat(String(botId), 'chat', String(title ?? 'Chat')),
       'bots.closeChat': (botId, chatId) => bots.closeChat(String(botId), String(chatId)),
-      'bots.answer': (botId, number, text) => bots.answer(String(botId), Number(number), String(text ?? '')),
-      'bots.setItemStatus': (botId, number, status) => bots.setItemStatus(String(botId), Number(number), String(status ?? '')),
+      // Passed as sent: Bots checks every type and range itself, so nothing is coerced on the way (DTD-1793).
+      // VI: Chuyển nguyên như đã gửi: Bots tự kiểm mọi kiểu và khoảng, nên không gì bị ép kiểu dọc đường (DTD-1793).
+      'bots.answer': (botId, number, text, question, version) => bots.answer(botId, number, text, question, version),
+      'bots.comment': (botId, number, text) => bots.comment(botId, number, text),
+      'bots.answerQuestions': (botId, number, answers, version) => bots.answerQuestions(botId, number, answers, version),
+      'bots.setItemStatus': (botId, number, status) => bots.setItemStatus(botId, number, status),
       'bots.startSuggestion': (id) => bots.startSuggestion(String(id)),
       'bots.dismissSuggestion': (id) => bots.dismissSuggestion(String(id)),
       'bots.lookNow': (botId) => bots.lookNow(String(botId)),
@@ -834,6 +838,11 @@ export function runDaemon(home: string) {
                ask: item.ask ?? item.title,
                options: (item.options ?? []).map((option) => option.split('|')[0].trim()),
                recommended: item.recommended,
+               // Which question the phone shows, of how many, and the version it saw, sent back with the answer.
+               // VI: Điện thoại đang hiện câu nào, trong bao nhiêu câu, và phiên bản nó đã thấy, gửi lại kèm câu trả lời.
+               question: Math.max(0, (item.questions ?? []).findIndex(({ answer, skipped }) => answer === undefined && !skipped)),
+               questions: Math.max(1, item.questions?.length ?? 0),
+               version: item.askedAt ?? 0,
                at: item.updatedAt,
             });
          }

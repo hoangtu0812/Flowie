@@ -85,3 +85,17 @@ export function botFileOf(home: string, href: string) {
    if (!parts.length || parts.some((part) => part === '..' || part.includes(':'))) return undefined;
    return parts.join('/');
 }
+
+type Asked = {
+   ask?: string;
+   options?: string[];
+   recommended?: number;
+   questions?: { text: string; options?: string[]; recommended?: number; answer?: string; skipped?: boolean }[];
+};
+
+// The questions of a Needs you item: its list, or the one question an older daemon wrote only as ask and options.
+// VI: Các câu hỏi của item Cần bạn: danh sách của nó, hoặc một câu hỏi mà daemon cũ chỉ ghi bằng ask và options.
+export function questionsOf(item: Asked) {
+   if (item.questions?.length) return item.questions;
+   return item.ask ? [{ text: item.ask, options: item.options, recommended: item.recommended }] : [];
+}

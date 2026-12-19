@@ -593,7 +593,10 @@ export function NeedCard({ hostId, need, place }: { hostId: string; need: NeedIt
             </Text>
             <Button small label="Open bot" onPress={() => navigate({ name: 'botPage', hostId, botId: need.botId })} />
          </View>
-         <Text style={{ color: colors.text, fontWeight: '600' }}>{need.ask}</Text>
+         <Text style={{ color: colors.text, fontWeight: '600' }}>
+            {(need.questions ?? 1) > 1 ? `${(need.question ?? 0) + 1}/${need.questions} · ` : ''}
+            {need.ask}
+         </Text>
          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             {need.options.map((option, index) => (
                <Button
@@ -603,7 +606,7 @@ export function NeedCard({ hostId, need, place }: { hostId: string; need: NeedIt
                   label={option}
                   accessibilityLabel={`${option}, ${where}${need.bot}`}
                   disabled={busy}
-                  onPress={() => act(call(hostId, 'bots.answer', need.botId, need.number, option))}
+                  onPress={() => act(call(hostId, 'bots.answer', need.botId, need.number, option, need.question, need.version))}
                />
             ))}
          </View>
