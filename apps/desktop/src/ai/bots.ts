@@ -7,11 +7,11 @@
 // VI: (MEMORY.md, memory/), một Home Chat không bao giờ mất cùng các chat khác, các item nó theo dõi cho chủ,
 // VI: automation đánh thức nó theo lịch, Look around chỉ đọc để điền Suggestions cho chủ, và Tidy memory hằng
 // VI: đêm. Mọi thứ chạy trong daemon phiên, nên vẫn chạy khi app đóng.
-import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import { BotMemory, checkTidy, looksSecret, MEMORY_HEADER, readTidyAnswer } from './bot-memory';
+import { BotMemory, checkTidy, looksSecret, MEMORY_HEADER, normalDoc, readTidyAnswer, versionOf } from './bot-memory';
 import { isChatAgent, type ChatAgent, type ChatRules } from './chat';
 import { Problem } from './git';
 import { checkSchedule, describeSchedule, nextRun, ScheduleProblem, type Schedule } from './schedule';
@@ -138,11 +138,19 @@ const readDoc = (value: unknown) => {
 };
 const readDocText = (value: unknown) => {
    if (typeof value !== 'string') throw refused('The file text must be text.');
-   if (value.length > DOC_TEXT) throw refused(`The file text is over ${DOC_TEXT} characters.`);
-   if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)) throw refused('The file text must be plain text.');
-   return value;
+   // The text is checked as it will be written, so a save never fails after the file changed.
+   // VI: Nội dung được kiểm đúng như sẽ ghi, nên lưu không bao giờ hỏng sau khi file đã đổi.
+   const text = normalDoc(value);
+   if (text.length > DOC_TEXT) throw refused(`The file text is over ${DOC_TEXT} characters.`);
+   if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text)) throw refused('The file text must be plain text.');
+   return text;
 };
-const versionOf = (text: string) => createHash('sha256').update(text).digest('hex');
+// Bytes read at most from a soul or memory file: four per character covers any UTF-8.
+// VI: Số byte tối đa đọc từ file linh hồn hay trí nhớ: bốn byte mỗi ký tự đủ cho mọi UTF-8.
+const DOC_BYTES = DOC_TEXT * 4;
+// Read again after every wait: the owner may switch a bot off while the clock's work awaits.
+// VI: Đọc lại sau mỗi lần chờ: chủ có thể tắt bot trong lúc việc của đồng hồ đang chờ.
+const paused = (bot: Bot) => bot.active === false;
 const STALE_DAYS = [3, 5, 7, 14, 3650];
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -151,8 +159,8 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 // VI: Thay đổi cài đặt từ app, kiểm toàn bộ trước khi áp dụng gì: chỉ cài đặt đã biết, mỗi cái đúng kiểu và khoảng của nó
 // VI: (không ép kiểu), cài đặt lồng của Look around và dọn trí nhớ cũng vậy.
 type BotChange = Partial<Pick<Bot, 'name' | 'agent' | 'permissionMode' | 'project' | 'itemsStaleDays' | 'model' | 'effort' | 'active'>> & {
-   picture?: unknown;
-   image?: string;
+   picture?: { mascot: number; color: string };
+   png?: Buffer;
    look?: Partial<Pick<Bot['look'], 'on' | 'every' | 'weekdaysOnly' | 'focus'>>;
    tidy?: Partial<Pick<Bot['tidy'], 'on' | 'at'>>;
 };
@@ -181,9 +189,19 @@ function readChange(given: unknown): BotChange {
    if (mode !== undefined && mode !== '' && !MODES_OF_BOT.has(mode as ChatPermissionMode)) throw refused('The permissions are default, acceptEdits, bypassPermissions, plan, or empty.');
    const stale = change.itemsStaleDays;
    if (stale !== undefined && !STALE_DAYS.includes(stale as number)) throw refused(`Stale after is one of ${STALE_DAYS.join(', ')} days.`);
-   if (change.picture !== undefined && (!change.picture || typeof change.picture !== 'object' || Array.isArray(change.picture))) throw refused('The picture must be an object.');
+   const picture = change.picture === undefined ? undefined : objectOf(change.picture, 'The picture', ['mascot', 'color']);
+   if (picture && !(Number.isInteger(picture.mascot) && (picture.mascot as number) >= 0 && (picture.mascot as number) < MASCOTS)) {
+      throw refused(`The picture's mascot is a whole number from 0 to ${MASCOTS - 1}.`);
+   }
+   if (picture && !(typeof picture.color === 'string' && /^#[0-9a-f]{6}$/i.test(picture.color))) throw refused("The picture's colour is #rrggbb.");
+   const image = textSetting(change.image, 'The image', 8_000_000);
+   const png = image ? /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(image) : undefined;
+   const bytes = png ? Buffer.from(png[1], 'base64') : undefined;
+   if (image && !(bytes && bytes.length >= 8 && bytes.length <= 1_500_000 && bytes.readUInt32BE(0) === 0x89504e47)) {
+      throw refused('The image must be a PNG data URL under 1.5 MB.');
+   }
    const look = change.look === undefined ? undefined : objectOf(change.look, 'Look around', ['on', 'every', 'weekdaysOnly', 'focus']);
-   if (look?.every !== undefined && !(typeof look.every === 'string' && look.every in LOOK_CRON)) throw refused(`Look around runs ${Object.keys(LOOK_CRON).join(', ')}.`);
+   if (look?.every !== undefined && !(typeof look.every === 'string' && Object.hasOwn(LOOK_CRON, look.every))) throw refused(`Look around runs ${Object.keys(LOOK_CRON).join(', ')}.`);
    const tidy = change.tidy === undefined ? undefined : objectOf(change.tidy, 'Memory upkeep', ['on', 'at']);
    if (tidy?.at !== undefined && !(typeof tidy.at === 'string' && TIME.test(tidy.at))) throw refused('Memory upkeep runs at HH:MM.');
    return {
@@ -194,8 +212,8 @@ function readChange(given: unknown): BotChange {
       itemsStaleDays: stale as number | undefined,
       model: textSetting(change.model, 'The model', 80),
       effort: textSetting(change.effort, 'The effort', 20),
-      picture: change.picture,
-      image: textSetting(change.image, 'The image', 8_000_000),
+      picture: picture && { mascot: picture.mascot as number, color: (picture.color as string).toLowerCase() },
+      png: bytes,
       active: flag(change.active, 'Active'),
       look: look && {
          on: flag(look.on, 'Look around'),
@@ -592,7 +610,10 @@ export class Bots {
       if (chat.kind === 'tidy') {
          return { guard: () => 'This run has no tools.', noTools: true, ownSettingsOnly: true, permissionMode: 'default' };
       }
-      return { append, ...(bot.permissionMode ? { permissionMode: bot.permissionMode } : {}) };
+      // A bot's chats always run with the bot's mode; with none set that is Ask, the mode a new chat starts in, so
+      // clearing Full access never leaves a chat privileged. VI: Chat của bot luôn chạy với chế độ của bot; không đặt thì
+      // VI: là Ask, chế độ chat mới bắt đầu, nên bỏ Full access không bao giờ để chat còn đặc quyền.
+      return { append, permissionMode: bot.permissionMode ?? 'default' };
    }
 
    // ---- What the app shows. VI: Những gì app hiện.
@@ -806,25 +827,28 @@ export class Bots {
       return bot;
    }
 
-   update(botId: unknown, given: unknown) {
+   // Everything in the change is checked first (readChange, including the picture); only then is anything applied,
+   // so a refused change leaves the bot and its chats as they were.
+   // VI: Mọi thứ trong thay đổi được kiểm trước (readChange, gồm cả ảnh); chỉ sau đó mới áp dụng, nên thay đổi bị từ
+   // VI: chối để bot và các chat y nguyên.
+   async update(botId: unknown, given: unknown) {
       const bot = this.bot(readId(botId));
       const change = readChange(given);
       if (change.name !== undefined) bot.name = change.name;
       if (change.active !== undefined) bot.active = change.active;
       if (change.agent) bot.agent = change.agent;
-      if (change.permissionMode !== undefined) {
-         bot.permissionMode = change.permissionMode || undefined;
-         // Chats open now take the new permissions at once; the others when they open (Chats.open).
-         // VI: Chat đang mở nhận quyền mới ngay; các chat khác nhận khi được mở (Chats.open).
-         const permissionMode = bot.permissionMode;
-         for (const { chatId, kind } of permissionMode ? bot.chats : []) {
-            if (kind !== 'look' && kind !== 'tidy') void this.host.configure(chatId, { permissionMode }).catch(() => {});
-         }
-      }
+      if (change.permissionMode !== undefined) bot.permissionMode = change.permissionMode || undefined;
       if (change.project !== undefined) bot.project = clip(change.project, 400) || undefined;
       if (change.model !== undefined) bot.model = clip(change.model, 80) || undefined;
       if (change.effort !== undefined) bot.effort = clip(change.effort, 20) || undefined;
-      if (change.picture !== undefined || change.image) bot.picture = this.pictureFrom(bot, change.picture ?? bot.picture ?? {}, change.image);
+      if (change.png) {
+         mkdirSync(this.homeOf(bot), { recursive: true });
+         writeFileSync(join(this.homeOf(bot), 'avatar.png'), change.png);
+      }
+      if (change.picture || change.png) {
+         const { mascot, color } = change.picture ?? bot.picture ?? { mascot: 0, color: '#cfe3f7' };
+         bot.picture = { mascot, color, ...(change.png || (!change.picture && bot.picture?.image) ? { image: true } : {}) };
+      }
       if (change.itemsStaleDays !== undefined) bot.itemsStaleDays = change.itemsStaleDays;
       if (change.look) {
          const { on, every, weekdaysOnly, focus } = change.look;
@@ -845,6 +869,21 @@ export class Bots {
       }
       this.writeHome(bot);
       this.save();
+      // Every open chat of the bot switches to the bot's mode now (Ask when none is set); one that cannot is reported.
+      // Chats not open take it when they open (rulesOf). VI: Mọi chat đang mở của bot chuyển sang chế độ của bot ngay
+      // VI: (Ask khi không đặt); chat nào không chuyển được thì được báo. Chat chưa mở nhận khi mở (rulesOf).
+      if (change.permissionMode !== undefined) {
+         const permissionMode = bot.permissionMode ?? 'default';
+         const open = bot.chats.filter(({ chatId, kind, ended }) => !ended && kind !== 'look' && kind !== 'tidy' && this.host.stateOf(chatId));
+         const done = await Promise.allSettled(open.map(({ chatId }) => this.host.configure(chatId, { permissionMode })));
+         const failed = done.filter(({ status }) => status === 'rejected').length;
+         if (failed) {
+            throw new Problem(
+               `Đã lưu quyền, nhưng ${failed} chat đang mở chưa chuyển được; đóng và mở lại các chat đó.`,
+               `Saved, but ${failed} open chat${failed === 1 ? '' : 's'} could not switch permissions; close and reopen ${failed === 1 ? 'it' : 'them'}.`
+            );
+         }
+      }
       return bot;
    }
 
@@ -1164,6 +1203,10 @@ export class Bots {
    undoMemory(botId: unknown, changeId: unknown) {
       const bot = this.bot(readId(botId));
       if (typeof changeId !== 'string' || !changeId) throw refused('The change id must be text.');
+      // Undo passes the same check as a save, now: a folder turned into a link since is refused.
+      // VI: Hoàn tác qua cùng phép kiểm như khi lưu, ngay lúc này: thư mục đã thành liên kết từ đó thì bị từ chối.
+      const file = this.memory.changes(bot.id).find(({ id }) => id === changeId)?.file ?? 'MEMORY.md';
+      this.docTarget(bot, file);
       try {
          const change = this.memory.undo(bot.id, this.homeOf(bot), changeId);
          this.save();
@@ -1176,26 +1219,47 @@ export class Bots {
    // SOUL.md, MEMORY.md and the memory/*.md files in a bot's home, for Settings' Soul and Memory.
    // VI: SOUL.md, MEMORY.md và các file memory/*.md trong nhà của bot, cho mục Soul và Memory của Settings.
    private docsOf(bot: Bot) {
-      const home = this.homeOf(bot);
+      const safe = (file: string) => {
+         try {
+            return existsSync(this.docTarget(bot, file));
+         } catch {
+            return false;
+         }
+      };
       let topics: string[] = [];
       try {
-         topics = readdirSync(join(home, 'memory')).map((name) => `memory/${name}`).filter((file) => DOC.test(file)).sort();
+         this.docTarget(bot, 'MEMORY.md');
+         topics = readdirSync(join(this.homeOf(bot), 'memory'))
+            .map((name) => `memory/${name}`)
+            .filter((file) => DOC.test(file) && safe(file))
+            .sort();
       } catch {
-         // No memory folder yet. VI: Chưa có thư mục memory.
+         // No memory folder, or one that may not be read. VI: Không có thư mục memory, hoặc thư mục không được đọc.
       }
-      return [...['SOUL.md', 'MEMORY.md'].filter((file) => existsSync(join(home, file))), ...topics];
+      return [...['SOUL.md', 'MEMORY.md'].filter(safe), ...topics];
    }
 
-   // The path of a soul or memory file inside the bot's home, refusing a file or memory folder that is a link, so an
-   // edit never reaches outside the home. VI: Đường dẫn của file linh hồn hay trí nhớ trong nhà bot, từ chối file hay thư
-   // VI: mục memory là liên kết, để việc sửa không bao giờ chạm ra ngoài nhà.
-   private docPath(bot: Bot, file: string) {
+   // The one confinement check for listing, reading, writing and undoing a soul or memory file: the bot's home must
+   // be a real folder (no link) whose real path is the bots root's own folder, memory/ a real folder, and the file and
+   // memory/archive.md, where they exist, regular files that are not links. Anything else is refused before a read or
+   // a write. VI: Phép kiểm giới hạn duy nhất cho liệt kê, đọc, ghi và hoàn tác file linh hồn hay trí nhớ: nhà của bot
+   // VI: phải là thư mục thật (không liên kết) có đường dẫn thật đúng là thư mục của nó trong gốc bots, memory/ là thư mục
+   // VI: thật, và file cùng memory/archive.md, nếu có, là file thường không phải liên kết. Mọi thứ khác bị từ chối trước
+   // VI: khi đọc hay ghi.
+   private docTarget(bot: Bot, file: string) {
       const home = this.homeOf(bot);
-      const full = join(home, file);
-      for (const part of [join(home, 'memory'), full]) {
-         if (lstatSync(part, { throwIfNoEntry: false })?.isSymbolicLink()) throw refused(`${file} is a link; it is not opened here.`);
+      const kind = (path: string) => lstatSync(path, { throwIfNoEntry: false });
+      const homeKind = kind(home);
+      if (!homeKind?.isDirectory() || homeKind.isSymbolicLink() || realpathSync(home) !== join(realpathSync(this.root), bot.folder)) {
+         throw refused(`${bot.name}'s home is not a plain folder; its files are not opened here.`);
       }
-      return full;
+      const memory = kind(join(home, 'memory'));
+      if (memory && (memory.isSymbolicLink() || !memory.isDirectory())) throw refused('memory/ is not a plain folder; its files are not opened here.');
+      for (const path of [join(home, file), join(home, 'memory', 'archive.md')]) {
+         const found = kind(path);
+         if (found && (found.isSymbolicLink() || !found.isFile())) throw refused(`${file} is not a plain file; it is not opened here.`);
+      }
+      return join(home, file);
    }
 
    // A soul or memory file with its version (a hash of its text), for the editor in Settings.
@@ -1203,9 +1267,12 @@ export class Bots {
    readDoc(botId: unknown, file: unknown) {
       const bot = this.bot(readId(botId));
       const name = readDoc(file);
-      const full = this.docPath(bot, name);
-      const text = existsSync(full) ? readFileSync(full, 'utf8') : '';
+      const full = this.docTarget(bot, name);
+      const size = statSync(full, { throwIfNoEntry: false })?.size ?? 0;
+      if (size > DOC_BYTES) throw refused(`${name} is too large to edit here; edit it in its folder.`);
+      const text = size ? readFileSync(full, 'utf8') : '';
       if (text.length > DOC_TEXT) throw refused(`${name} is over ${DOC_TEXT} characters; edit it in its folder.`);
+      if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text)) throw refused(`${name} is not plain text; edit it in its folder.`);
       return { file: name, text, version: versionOf(text) };
    }
 
@@ -1218,10 +1285,13 @@ export class Bots {
       const name = readDoc(file);
       const next = readDocText(text);
       if (typeof version !== 'string' || !/^[0-9a-f]{64}$/.test(version)) throw refused('The version must be the one the file was read with.');
-      const full = this.docPath(bot, name);
-      const now = existsSync(full) ? readFileSync(full, 'utf8') : '';
-      if (versionOf(now) !== version) throw new Problem('File đã đổi từ lúc bạn mở, hãy mở lại.', `${name} changed since you opened it; open it again.`);
-      this.memory.edit(bot.id, this.homeOf(bot), name, next);
+      this.docTarget(bot, name);
+      try {
+         this.memory.edit(bot.id, this.homeOf(bot), name, next, version);
+      } catch (cause) {
+         if ((cause as Error).message !== 'conflict') throw cause;
+         throw new Problem('File đã đổi từ lúc bạn mở, hãy mở lại.', `${name} changed since you opened it; open it again.`);
+      }
       this.save();
       return this.readDoc(bot.id, name);
    }
@@ -1431,14 +1501,14 @@ export class Bots {
       }
    }
 
-   async tidyNow(botId: string) {
+   async tidyNow(botId: string, scheduled = false) {
       const bot = this.bot(botId);
       if (bot.tidy.running) return bot.tidy.running;
       const chat = this.newChat(bot.id, 'chat', 'Tidy memory');
       chat.kind = 'tidy';
       bot.tidy.running = chat.chatId;
       this.save();
-      void this.tidy(bot, chat);
+      void this.tidy(bot, chat, scheduled);
       return chat.chatId;
    }
 
@@ -1478,7 +1548,7 @@ export class Bots {
       ].join('\n');
    }
 
-   private async tidy(bot: Bot, chat: BotChat) {
+   private async tidy(bot: Bot, chat: BotChat, scheduled = false) {
       const since = bot.tidy.checkedAt ?? 0;
       const checkedAt = Date.now();
       try {
@@ -1497,6 +1567,9 @@ export class Bots {
             if (broken) throw new Error(broken);
             // MEMORY.md changed during the run: start again next time. VI: MEMORY.md đổi trong lúc chạy: lần sau làm lại.
             if ((this.readHome(bot, 'MEMORY.md') || MEMORY_HEADER) !== before) throw new Error('changed');
+            // A scheduled run that ends after the bot was paused writes nothing. VI: Lượt theo lịch kết thúc sau khi bot bị tạm dừng thì không ghi gì.
+            if (scheduled && paused(bot)) throw new Error('paused');
+            this.docTarget(bot, 'MEMORY.md');
             this.memory.applyTidy(bot.id, this.homeOf(bot), answer);
          }
          bot.tidy.failures = 0;
@@ -1562,9 +1635,13 @@ export class Bots {
                   await this.lookNow(bot.id).catch(() => {});
                }
             }
+            // Active is checked again after every wait: a pause stops the rest of this tick.
+            // VI: Active được kiểm lại sau mỗi lần chờ: tạm dừng thì phần còn lại của tick dừng.
+            if (paused(bot)) continue;
             if (bot.tidy.on && !bot.tidy.running && this.tidyDue(bot, now)) {
-               await this.tidyNow(bot.id).catch(() => {});
+               await this.tidyNow(bot.id, true).catch(() => {});
             }
+            if (paused(bot)) continue;
             await this.checkWaiting(bot, now);
          }
       } finally {
@@ -1591,6 +1668,9 @@ export class Bots {
    // VI: Item đang chờ mà không có gì hẹn đánh thức bot thì được nhắc sau ba ngày.
    private async checkWaiting(bot: Bot, now: number) {
       for (const item of this.store.items) {
+         // A pause during an earlier check leaves the rest due for when the bot is on again.
+         // VI: Tạm dừng trong lần kiểm trước để phần còn lại đến hạn cho khi bot bật lại.
+         if (paused(bot)) return;
          if (item.botId !== bot.id || item.status !== 'waiting' || now - item.updatedAt < WAITING_CHECK_MS) continue;
          item.updatedAt = now;
          this.save();

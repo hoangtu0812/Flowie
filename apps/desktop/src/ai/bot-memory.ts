@@ -7,8 +7,8 @@
 // VI: memory/<chủ đề>.md, và những gì rời MEMORY.md được giữ ở memory/archive.md. Lượt dọn hằng đêm nhờ agent,
 // VI: không có tool, viết MEMORY.md mới; file này kiểm câu trả lời theo các giới hạn cố định trước khi ghi gì,
 // VI: và giữ mọi thay đổi để người dùng hoàn tác được.
-import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeWhole } from './whole-file';
 
@@ -30,6 +30,13 @@ const SECRET =
 const TOPIC = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 export const looksSecret = (line: string) => SECRET.test(line);
+// What a history row shows in place of a line that looks like a secret. VI: Thứ dòng lịch sử hiện thay cho dòng giống bí mật.
+export const HIDDEN = '(hidden: looks like a secret)';
+// A soul or memory file's version: the sha256 of its text. VI: Phiên bản của file linh hồn hay trí nhớ: sha256 của nội dung.
+export const versionOf = (text: string) => createHash('sha256').update(text).digest('hex');
+// The text as it is written: one kind of line break, no trailing spaces, one final line break.
+// VI: Nội dung đúng như được ghi: một kiểu xuống dòng, không dấu cách cuối dòng, đúng một xuống dòng cuối.
+export const normalDoc = (text: string) => `${linesOf(text).join('\n').trimEnd()}\n`;
 
 export type MemoryChange = {
    id: string;
@@ -38,11 +45,13 @@ export type MemoryChange = {
    by: 'tidy-up' | 'undo' | 'forget' | 'owner';
    of?: string;
    // An edit by the owner names its file and keeps the text before and after, so undo puts the file back exactly,
-   // and only while nothing else changed it since. VI: Thay đổi của chủ ghi tên file và giữ nội dung trước và sau, để
-   // VI: hoàn tác trả file về đúng như cũ, và chỉ khi chưa có gì khác đổi nó.
+   // and only while nothing else changed it since; created marks a file the edit made, which undo removes.
+   // VI: Thay đổi của chủ ghi tên file và giữ nội dung trước và sau, để hoàn tác trả file về đúng như cũ, và chỉ khi chưa
+   // VI: có gì khác đổi nó; created đánh dấu file do lần sửa tạo ra, hoàn tác thì xoá nó.
    file?: string;
    before?: string;
    after?: string;
+   created?: boolean;
    added: string[];
    removed: string[];
    undoable: boolean;
@@ -112,7 +121,10 @@ export class BotMemory {
       }
    }
 
-   private keep(change: MemoryChange) {
+   private keep(given: MemoryChange) {
+      // Lines that look like secrets never reach the history file or the app. VI: Dòng giống bí mật không bao giờ vào file lịch sử hay tới app.
+      const hide = (lines: string[]) => lines.map((line) => (looksSecret(line) ? HIDDEN : line));
+      const change = { ...given, added: hide(given.added), removed: hide(given.removed) };
       const oldest = Date.now() - HISTORY_DAYS * 86_400_000;
       this.history = [...this.history.filter(({ at }) => at > oldest), change].slice(-HISTORY_ROWS);
       writeWhole(this.historyFile, JSON.stringify(this.history));
@@ -189,10 +201,15 @@ export class BotMemory {
    // text, kept with the old one for undo unless either looks like a secret; lines leaving MEMORY.md go to archive.md.
    // VI: Chủ tự sửa SOUL.md, MEMORY.md hay memory/<chủ đề>.md, nơi gọi đã kiểm: toàn bộ nội dung mới, giữ cùng nội dung cũ
    // VI: để hoàn tác trừ khi một trong hai giống bí mật; dòng rời MEMORY.md vào archive.md.
-   edit(botId: string, home: string, file: string, text: string) {
+   // The write happens only if the file on disk still has the version the editor read (compare and write with nothing
+   // in between); otherwise a conflict, and the bot's text stays. VI: Chỉ ghi nếu file trên đĩa vẫn có phiên bản trình sửa đã
+   // VI: đọc (so và ghi liền nhau); nếu không thì xung đột, và nội dung của bot được giữ nguyên.
+   edit(botId: string, home: string, file: string, text: string, expected: string) {
       const full = join(home, file);
-      const before = existsSync(full) ? readFileSync(full, 'utf8') : '';
-      const after = `${linesOf(text).join('\n').trimEnd()}\n`;
+      const existed = existsSync(full);
+      const before = existed ? readFileSync(full, 'utf8') : '';
+      if (versionOf(before) !== expected) throw new Error('conflict');
+      const after = normalDoc(text);
       if (after === before) return undefined;
       const old = linesOf(before);
       const lines = linesOf(after);
@@ -212,6 +229,7 @@ export class BotMemory {
          by: 'owner',
          file,
          ...(undoable ? { before, after } : {}),
+         ...(existed ? {} : { created: true }),
          added,
          removed,
          undoable,
@@ -231,7 +249,8 @@ export class BotMemory {
          const full = join(home, change.file);
          const now = existsSync(full) ? readFileSync(full, 'utf8') : '';
          if (now !== change.after) throw new Error(`${change.file} changed after this edit; undo the later change first.`);
-         writeWhole(full, change.before);
+         if (change.created) unlinkSync(full);
+         else writeWhole(full, change.before);
          const back: MemoryChange = {
             id: randomUUID(),
             botId,

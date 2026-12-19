@@ -696,14 +696,14 @@ test("Settings open inside the bot's column: agent, permissions, Active, soul wi
    await settings.locator('[role="switch"][aria-label="Active"][aria-checked="false"]').waitFor();
    await settings.getByRole('switch', { name: 'Active' }).click();
    await until('active', async () => (await nunu()).active === true);
-   // Nunu was made with Full access; the agent page changes it, and "As in Settings" shows the Default badge.
-   // VI: Nunu được tạo với Full access; trang agent đổi nó, và "As in Settings" hiện huy hiệu Default.
+   // Nunu was made with Full access; the agent page changes it, and "Default (Ask)" shows the Default badge.
+   // VI: Nunu được tạo với Full access; trang agent đổi nó, và "Default (Ask)" hiện huy hiệu Default.
    await settings.locator('[data-setting="Permissions"]').getByText('Full access').waitFor();
    await settings.locator('[data-setting="Permissions"]').click();
    const agent = homeColumn().locator('[data-agent-settings]');
    await agent.getByRole('button', { name: 'Accept edits' }).click();
    await until('accept edits', async () => (await nunu()).permissionMode === 'acceptEdits');
-   await agent.getByRole('button', { name: /As in Settings/ }).click();
+   await agent.getByRole('button', { name: /^Default \(Ask\)/ }).click();
    await until('as in settings', async () => !(await nunu()).permissionMode);
    await homeColumn().locator('[data-settings-back]').click();
    await settings.locator('[data-setting="Permissions"]').getByText('Default', { exact: true }).waitFor();
@@ -727,7 +727,11 @@ test("Settings open inside the bot's column: agent, permissions, Active, soul wi
    await settings.locator('[data-setting="Memory"]').getByText(/\d+ files?/).waitFor();
    await settings.locator('[data-setting="Sharing"]').click();
    await settings.getByText('Link copied').first().waitFor();
-   assert.match(await app.evaluate(({ clipboard }) => clipboard.readText()), /^flowie:\/\/bot-template\?d=/);
+   const link = await app.evaluate(({ clipboard }) => clipboard.readText());
+   assert.match(link, /^flowie:\/\/bot-template\?d=/);
+   // Only the name, picture and agent travel; the soul stays on the computer. VI: Chỉ tên, ảnh và agent đi theo; linh hồn ở lại máy.
+   const shared = JSON.parse(Buffer.from(link.slice('flowie://bot-template?d='.length).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
+   assert.deepEqual(Object.keys(shared).sort(), ['agent', 'name', 'picture']);
    await settings.locator('[data-setting="Connectors"]').click();
    assert.equal(await homeColumn().getByRole('tab', { name: 'Connectors' }).getAttribute('aria-selected'), 'true');
    await homeColumn().getByRole('tab', { name: /^Home/ }).click();

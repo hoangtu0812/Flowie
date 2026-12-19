@@ -46,12 +46,16 @@ const LOOK_EVERY: { value: LookEvery; short: string; vi: string; en: string }[] 
    { value: 'twice-daily', short: '2× a day', vi: 'Hai lần mỗi ngày (9, 15 giờ)', en: 'Twice a day (9, 3)' },
    { value: 'mornings', short: 'Mornings', vi: 'Mỗi sáng (9 giờ)', en: 'Mornings (9)' },
 ];
+// Every mode the daemon accepts. None set ('') runs the bot's chats in Ask, the mode a new chat starts in.
+// VI: Mọi chế độ daemon nhận. Không đặt ('') thì chat của bot chạy ở Ask, chế độ chat mới bắt đầu.
 const PERMISSIONS: { value: ChatPermissionMode | ''; vi: string; en: string }[] = [
-   { value: '', vi: 'Như cài đặt chung', en: 'As in Settings' },
+   { value: '', vi: 'Mặc định (Hỏi)', en: 'Default (Ask)' },
    { value: 'default', vi: 'Hỏi', en: 'Ask' },
    { value: 'acceptEdits', vi: 'Tự nhận sửa file', en: 'Accept edits' },
+   { value: 'plan', vi: 'Lập kế hoạch', en: 'Plan' },
    { value: 'bypassPermissions', vi: 'Toàn quyền', en: 'Full access' },
 ];
+const permissionOf = (mode?: string) => PERMISSIONS.find(({ value }) => value === (mode ?? '')) ?? { vi: String(mode), en: String(mode) };
 // What a bot can run, as its preamble lists it, and the guides it can read. VI: Những gì bot chạy được, như phần mở đầu liệt kê, và các hướng dẫn nó đọc được.
 const TOOLS = ['flowie bot item', 'flowie automations', 'flowie bot memory forget', 'flowie theme', 'flowie worker'];
 const SKILLS = ['orchestration', 'theme'];
@@ -118,15 +122,17 @@ export function BotSettings({ bot, onClose, onConnectors }: { bot: BotView; onCl
    const look = LOOK_EVERY.find(({ value }) => value === bot.look.every);
    const active = bot.active !== false;
    const memoryFiles = bot.docs?.filter((file) => file !== 'SOUL.md');
-   // Sharing copies a template link of this bot: its name, picture, agent and SOUL.md as its identity.
-   // VI: Sharing chép link template của bot này: tên, ảnh, agent và SOUL.md làm danh tính.
-   const share = () =>
-      void api.bots.readDoc(bot.id, 'SOUL.md').then(({ text }) => {
-         const picture = bot.picture && bot.picture.mascot !== undefined && bot.picture.color ? { mascot: bot.picture.mascot, color: bot.picture.color } : undefined;
-         void navigator.clipboard.writeText(linkOf({ name: bot.name, identity: text.slice(0, 4000), agent: bot.agent, ...(picture ? { picture } : {}) }));
+   // Sharing copies a template link with the bot's name, picture and agent only: its soul and memory are private and
+   // never leave the computer in a link; whoever opens it writes their own.
+   // VI: Sharing chép link template chỉ có tên, ảnh và agent của bot: linh hồn và trí nhớ là riêng tư, không bao giờ rời
+   // VI: máy trong link; người mở link tự viết phần của họ.
+   const share = () => {
+      const picture = bot.picture ? { mascot: bot.picture.mascot, color: bot.picture.color } : undefined;
+      void navigator.clipboard.writeText(linkOf({ name: bot.name, agent: bot.agent, ...(picture ? { picture } : {}) })).then(() => {
          setShared(true);
          setTimeout(() => setShared(false), 2000);
       }, showProblem);
+   };
    const titles: Record<Exclude<Page['name'], 'main' | 'doc'>, string> = {
       agent: 'Agent',
       look: 'Look around',
@@ -161,7 +167,7 @@ export function BotSettings({ bot, onClose, onConnectors }: { bot: BotView; onCl
                   <Row icon={<BotIcon />} label="Agent" value={`${AGENT_NAMES[bot.agent]}${bot.model ? ` · ${bot.model}` : ''}`} onOpen={() => setPage({ name: 'agent' })} />
                   <Row icon={<Shield />} label="Permissions" onOpen={() => setPage({ name: 'agent' })}>
                      {!bot.permissionMode && <span className="rounded border border-border px-1 text-2xs text-muted-foreground">Default</span>}
-                     <span className={aside}>{say(PERMISSIONS.find(({ value }) => value === (bot.permissionMode ?? ''))!)}</span>
+                     <span className={aside}>{say(permissionOf(bot.permissionMode))}</span>
                   </Row>
                   <Row icon={<Laptop />} label="Computer" value={host} />
                   <Row icon={<Activity />} label="Active">

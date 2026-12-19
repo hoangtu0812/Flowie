@@ -3,7 +3,7 @@
 // VI: Các phần của bot không cần app: khi nào automation chạy lần tới, Look around được chạy lệnh nào, câu trả
 // VI: lời dọn trí nhớ được đọc và kiểm ra sao, và CLI giữ cờ lặp lại thế nào.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -539,18 +539,23 @@ test("a bot's settings are checked whole before any change, and Active off pause
          { active: 0 }, { project: 1 }, { model: ['x'] }, { effort: {} }, { picture: [] }, { image: 1 }, { look: 'on' },
          { look: { on: 'true' } }, { look: { every: 'hourly' } }, { look: { focus: 1 } }, { look: { cron: '* * * * *' } },
          { tidy: { at: '25:00' } }, { tidy: { at: '9:00' } }, { tidy: { on: 1 } }, { active: false, agent: 'gpt' },
+         // Review 6423475765: a bad picture or image leaves Active as it was; inherited keys are not schedules.
+         // VI: Review 6423475765: ảnh sai để Active như cũ; khoá kế thừa không phải lịch.
+         { active: false, image: 'bad' }, { active: false, image: 'data:image/png;base64,AAAA' }, { look: { every: 'constructor' } },
+         { look: { every: 'toString' } }, { picture: { mascot: 99, color: '#ffffff' } }, { picture: { mascot: 1, color: 'red' } },
+         { picture: { mascot: 1 } }, { picture: { mascot: 1, color: '#ffffff', image: true } }, { picture: { mascot: '1', color: '#ffffff' } },
       ]) {
-         assert.throws(() => bots.update('b1', change), /must|Unknown setting|is one of|empty|agent is|permissions are|runs/, JSON.stringify(change));
+         await assert.rejects(bots.update('b1', change), /must|Unknown setting|is one of|empty|agent is|permissions are|runs|mascot|colour|image/, JSON.stringify(change));
          assert.equal(before(), start, JSON.stringify(change));
       }
-      assert.throws(() => bots.update(1, { active: false }), /bot id/);
-      bots.update('b1', { active: false, itemsStaleDays: 7, look: { every: 'mornings', weekdaysOnly: true }, tidy: { at: '22:30' } });
+      await assert.rejects(bots.update(1, { active: false }), /bot id/);
+      await bots.update('b1', { active: false, itemsStaleDays: 7, look: { every: 'mornings', weekdaysOnly: true }, tidy: { at: '22:30' } });
       assert.deepEqual([bots.store.bots[0].active, bots.store.bots[0].itemsStaleDays, bots.store.bots[0].look.every, bots.store.bots[0].tidy.at], [false, 7, 'mornings', '22:30']);
       // Off: the waiting item is not checked and the automation does not run. VI: Tắt: item đang chờ không bị kiểm và automation không chạy.
       await bots.tick(10 * day);
       assert.deepEqual([told.length, bots.store.items[0].updatedAt, bots.store.automations[0].runs.length], [0, 1, 0]);
       // On again: both happen. VI: Bật lại: cả hai đều chạy.
-      bots.update('b1', { active: true });
+      await bots.update('b1', { active: true });
       await bots.tick(10 * day);
       assert.equal(bots.store.items[0].updatedAt, 10 * day);
       assert.ok(told.some((text) => /has been waiting for 3 days/.test(text)));
@@ -622,8 +627,145 @@ test("the owner edits SOUL.md, MEMORY.md and memory/<topic>.md inside the bot's 
       rmSync(join(home, 'memory'), { recursive: true, force: true });
       mkdirSync(join(dir, 'away'));
       symlinkSync(join(dir, 'away'), join(home, 'memory'), process.platform === 'win32' ? 'junction' : 'dir');
-      assert.throws(() => bots.readDoc('b1', 'memory/deploys.md'), /is a link/);
-      assert.throws(() => bots.writeDoc('b1', 'memory/deploys.md', 'x', 'f'.repeat(64)), /is a link/);
+      assert.throws(() => bots.readDoc('b1', 'memory/deploys.md'), /not a plain folder/);
+      assert.throws(() => bots.writeDoc('b1', 'memory/deploys.md', 'x', 'f'.repeat(64)), /not a plain folder/);
+   } finally {
+      bots?.flush();
+      rmSync(dir, { recursive: true, force: true });
+   }
+});
+
+test("review 6423475765: permissions follow the bot, secrets stay out of links and history, edits are confined, compared and bounded, and a pause stops the tick", async () => {
+   const { Bots } = require('../dist/ai/bots.js');
+   const dir = mkdtempSync(join(tmpdir(), 'bots-review-'));
+   let bots;
+   try {
+      const file = join(dir, 'bots.json');
+      const day = 86_400_000;
+      const bot = {
+         id: 'b1', folder: 'nunu', name: 'Nunu', agent: 'claude', homeChatId: 'home', itemsStaleDays: 5, homeTurns: 0, createdAt: 1,
+         chats: [{ chatId: 'home', title: 'Home', kind: 'home', createdAt: 1 }, { chatId: 'closed', title: 'Old', kind: 'chat', createdAt: 1, ended: true }],
+         look: { on: false, every: 'every-4h', weekdaysOnly: false, focus: '', failures: 0 },
+         tidy: { on: false, at: '03:00', failures: 0 },
+      };
+      const waiting = (number) => ({ botId: 'b1', number, title: `#${number}`, status: 'waiting', comments: [], createdAt: 1, updatedAt: 1 });
+      writeFileSync(file, JSON.stringify({ bots: [bot], items: [waiting(1), waiting(2)], suggestions: [], dismissed: [], automations: [] }));
+      const configured = [];
+      let failConfigure = false;
+      const told = [];
+      let onNotify = () => {};
+      const host = {
+         openChat: () => {},
+         message: async () => {},
+         notify: async (chatId, card, text) => {
+            told.push(text);
+            onNotify();
+         },
+         configure: async (chatId, change) => {
+            if (failConfigure) throw new Error('chat gone');
+            configured.push([chatId, change.permissionMode]);
+         },
+         transcript: () => ({ text: '', last: 0 }),
+         // Only the Home Chat is open. VI: Chỉ Home Chat đang mở.
+         stateOf: (chatId) => (chatId === 'home' ? { chatId } : undefined),
+         closeChat: () => {},
+         emit: () => {},
+         orchestration: () => false,
+      };
+      bots = new Bots(file, host, dir);
+
+      // 1. Setting and clearing Full access reconfigures the open chat; with none set the bot's chats run in Ask.
+      // VI: 1. Đặt và bỏ Full access cấu hình lại chat đang mở; không đặt thì chat của bot chạy ở Ask.
+      await bots.update('b1', { permissionMode: 'bypassPermissions' });
+      await bots.update('b1', { permissionMode: '' });
+      assert.deepEqual(configured, [['home', 'bypassPermissions'], ['home', 'default']]);
+      assert.equal(bots.rulesOf({ chatId: 'home' }).permissionMode, 'default');
+      assert.equal(bots.rulesOf({ chatId: 'closed' }).permissionMode, 'default');
+      failConfigure = true;
+      await assert.rejects(bots.update('b1', { permissionMode: 'plan' }), /could not switch permissions/);
+      failConfigure = false;
+      // 6. A change refused for its picture switches no chat. VI: 6. Thay đổi bị từ chối vì ảnh không chuyển chat nào.
+      await assert.rejects(bots.update('b1', { permissionMode: 'bypassPermissions', picture: { mascot: 1, color: 'red' } }), /colour/);
+      assert.equal(configured.length, 2);
+
+      const home = join(dir, 'nunu');
+      mkdirSync(join(home, 'memory'), { recursive: true });
+      writeFileSync(join(home, 'SOUL.md'), '# Nunu\n');
+      writeFileSync(join(home, 'MEMORY.md'), '# Memory\n');
+      // 2. A line that looks like a secret never reaches the history file or the app's history.
+      // VI: 2. Dòng giống bí mật không bao giờ vào file lịch sử hay lịch sử gửi app.
+      bots.writeDoc('b1', 'SOUL.md', '# Nunu\n\ntoken=example1234\n', bots.readDoc('b1', 'SOUL.md').version);
+      const [secret] = bots.list()[0].memoryChanges;
+      assert.deepEqual([secret.added, secret.undoable], [['(hidden: looks like a secret)'], false]);
+      assert.ok(!readFileSync(join(dir, 'bot-memory-history.json'), 'utf8').includes('example1234'));
+
+      // 4. A bot write between the editor's read and the save wins: the save is refused and the bot's text stays.
+      // VI: 4. Bot ghi giữa lúc trình sửa đọc và lúc lưu thì thắng: lần lưu bị từ chối và nội dung của bot giữ nguyên.
+      const memory = bots.readDoc('b1', 'MEMORY.md');
+      const realEdit = bots.memory.edit.bind(bots.memory);
+      bots.memory.edit = (...args) => {
+         writeFileSync(join(home, 'MEMORY.md'), 'bot update\n');
+         return realEdit(...args);
+      };
+      assert.throws(() => bots.writeDoc('b1', 'MEMORY.md', '# Memory\n\n- owner line\n', memory.version), /changed since you opened it/);
+      bots.memory.edit = realEdit;
+      assert.equal(readFileSync(join(home, 'MEMORY.md'), 'utf8'), 'bot update\n');
+
+      // 5. The text is checked as written: 50,000 letters plus the final line break is refused before any write.
+      // VI: 5. Nội dung được kiểm đúng như khi ghi: 50.000 chữ cộng xuống dòng cuối bị từ chối trước khi ghi.
+      const soul = bots.readDoc('b1', 'SOUL.md');
+      assert.throws(() => bots.writeDoc('b1', 'SOUL.md', 'x'.repeat(50_000), soul.version), /over 50000/);
+      assert.equal(bots.readDoc('b1', 'SOUL.md').text, soul.text);
+      writeFileSync(join(home, 'memory', 'binary.md'), 'a\u0000b');
+      assert.throws(() => bots.readDoc('b1', 'memory/binary.md'), /not plain text/);
+      writeFileSync(join(home, 'memory', 'huge.md'), 'x'.repeat(200_001));
+      assert.throws(() => bots.readDoc('b1', 'memory/huge.md'), /too large/);
+      // Undoing the save that created a topic removes the file again. VI: Hoàn tác lần lưu đã tạo file chủ đề thì xoá file đó.
+      bots.writeDoc('b1', 'memory/new-topic.md', '- new\n', bots.readDoc('b1', 'memory/new-topic.md').version);
+      const created = bots.list()[0].memoryChanges.find(({ file: name }) => name === 'memory/new-topic.md');
+      bots.undoMemory('b1', created.id);
+      assert.equal(existsSync(join(home, 'memory', 'new-topic.md')), false);
+      assert.ok(!bots.list()[0].docs.includes('memory/new-topic.md'));
+
+      // 3. One confinement check for list, read, write and undo: an archive that is not a file, a memory folder turned
+      // into a link between a save and its undo, and a home that is a link.
+      // VI: 3. Một phép kiểm giới hạn cho liệt kê, đọc, ghi và hoàn tác: archive không phải file, thư mục memory đổi thành
+      // VI: liên kết giữa lần lưu và lần hoàn tác, và nhà là liên kết.
+      rmSync(join(home, 'memory', 'archive.md'), { force: true });
+      mkdirSync(join(home, 'memory', 'archive.md'));
+      assert.throws(() => bots.readDoc('b1', 'MEMORY.md'), /not a plain file/);
+      rmSync(join(home, 'memory', 'archive.md'), { recursive: true });
+      bots.writeDoc('b1', 'memory/kept.md', '- kept\n', bots.readDoc('b1', 'memory/kept.md').version);
+      const kept = bots.list()[0].memoryChanges.find(({ file: name }) => name === 'memory/kept.md');
+      const away = join(dir, 'away');
+      mkdirSync(away);
+      writeFileSync(join(away, 'kept.md'), '- kept\n');
+      rmSync(join(home, 'memory'), { recursive: true, force: true });
+      const link = process.platform === 'win32' ? 'junction' : 'dir';
+      symlinkSync(away, join(home, 'memory'), link);
+      assert.throws(() => bots.undoMemory('b1', kept.id), /not a plain folder/);
+      assert.equal(readFileSync(join(away, 'kept.md'), 'utf8'), '- kept\n');
+      // An unsafe memory folder hides every name, the home's own files too, until it is fixed.
+      // VI: Thư mục memory không an toàn che mọi tên, kể cả file của chính nhà, tới khi được sửa.
+      assert.deepEqual(bots.list()[0].docs, []);
+      rmSync(join(home, 'memory'), { recursive: true, force: true });
+      const real = join(dir, 'real-home');
+      mkdirSync(real);
+      writeFileSync(join(real, 'SOUL.md'), 'elsewhere\n');
+      rmSync(home, { recursive: true, force: true });
+      symlinkSync(real, home, link);
+      assert.throws(() => bots.readDoc('b1', 'SOUL.md'), /not a plain folder/);
+      assert.deepEqual(bots.list()[0].docs, []);
+
+      // 7. Switched off during the first waiting check: the second is not checked and stays due.
+      // VI: 7. Bị tắt trong lần kiểm item chờ đầu tiên: item thứ hai không bị kiểm và vẫn đến hạn.
+      told.length = 0;
+      onNotify = () => {
+         bots.store.bots[0].active = false;
+      };
+      await bots.tick(10 * day);
+      assert.equal(told.length, 1);
+      assert.deepEqual(bots.store.items.map(({ updatedAt }) => updatedAt), [10 * day, 1]);
    } finally {
       bots?.flush();
       rmSync(dir, { recursive: true, force: true });
