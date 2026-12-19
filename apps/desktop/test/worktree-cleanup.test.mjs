@@ -63,6 +63,13 @@ test('the sidebar marks merged worktrees and "Clean up merged worktrees" deletes
       meta[`acme::${folder.replaceAll('\\', '/')}`] = { flowieCreatedAt: 1, createdAt: 1, flowieMark };
    }
    git(repository, 'push', '-q', 'origin', 'main');
+   const pulls = join(home, 'gh.json');
+   await writeFile(
+      pulls,
+      JSON.stringify({
+         created: [{ number: 468, head: 'dtd-1790-done', title: 'test(DTD-1790): guard and session tests', state: 'MERGED' }],
+      })
+   );
    profile = join(home, 'profile');
    await mkdir(profile);
    await writeFile(
@@ -77,7 +84,14 @@ test('the sidebar marks merged worktrees and "Clean up merged worktrees" deletes
 
    const app = await _electron.launch({
       args: [APP, `--user-data-dir=${profile}`],
-      env: { ...process.env, FLOWIE_DESKTOP_URL: `http://127.0.0.1:${server.address().port}/flowie` },
+      env: {
+         ...process.env,
+         FLOWIE_DESKTOP_URL: `http://127.0.0.1:${server.address().port}/flowie`,
+         // One merged pull request on GitHub, for the mark's "Reviews" popover. VI: Một pull request đã merge trên GitHub, cho popover "Reviews".
+         FLOWIE_GIT_HOSTING: 'github',
+         FLOWIE_GH_PATH: join(APP, 'test', 'fixtures', 'fake-gh.mjs'),
+         FAKE_GH_STATE: pulls,
+      },
    });
    running = app.process();
    const page = await app.firstWindow();
@@ -95,7 +109,19 @@ test('the sidebar marks merged worktrees and "Clean up merged worktrees" deletes
    await card('dtd-1791-done').locator('[data-card-merged]').waitFor();
    assert.equal(await card('dtd-1792-wip').locator('[data-card-merged]').count(), 0);
    assert.equal(await card('acme-web').locator('[data-card-merged]').count(), 0);
-   if (shots) await pane.locator('aside').first().screenshot({ path: join(shots, 'dtd-1792-sidebar.png') });
+   if (shots) await pane.locator('aside').first().screenshot({ path: join(shots, 'dtd-1792-sidebar-after.png') });
+
+   // The mark opens "Reviews": the merged pull request with its link, or a note when there is none.
+   // VI: Dấu mở "Reviews": pull request đã merge kèm link, hoặc ghi chú khi không có.
+   await card('dtd-1790-done').locator('[data-card-merged]').click();
+   const merged = pane.locator('[data-merged-pr="468"]');
+   await merged.waitFor();
+   assert.match(await merged.textContent(), /test\(DTD-1790\): guard and session tests.*PR #468 · acme\/web/);
+   if (shots) await pane.screenshot({ path: join(shots, 'dtd-1792-reviews-popover.png') });
+   await pane.keyboard.press('Escape');
+   await card('dtd-1791-done').locator('[data-card-merged]').click();
+   await pane.getByText('no pull request was found').waitFor();
+   await pane.keyboard.press('Escape');
 
    await pane.getByText('acme-web', { exact: true }).first().hover();
    await pane.getByRole('button', { name: 'Project actions' }).click();

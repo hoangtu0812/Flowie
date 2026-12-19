@@ -18,6 +18,9 @@ import {
    FolderOpen,
    FolderPlus,
    GitFork,
+   GitMerge,
+   GitPullRequest,
+   Github,
    Globe,
    Monitor,
    Plus,
@@ -612,19 +615,7 @@ function Card({ worktree, kids }: { worktree: Worktree; kids: Worktree[] }) {
                      primary
                   </span>
                )}
-               {merged && (
-                  <span
-                     data-card-merged
-                     title={say({
-                        vi: 'Đã merge vào nhánh chính, không còn gì chưa lưu: có thể dọn',
-                        en: 'Merged into the default branch with nothing unsaved: safe to clean up',
-                     })}
-                     className="shrink-0 rounded-[5px] border border-border px-1.5 text-3xs text-muted-foreground"
-                  >
-                     merged
-                  </span>
-               )}
-               {pull?.pr && pull.pr.state !== 'closed' && (
+               {pull?.pr && pull.pr.state !== 'closed' && pull.pr.state !== 'merged' && (
                   <span
                      data-card-pr={pull.pr.number}
                      title={`${pull.pr.title}${summary.text ? ` · ${summary.text}` : ''}`}
@@ -730,8 +721,11 @@ function Card({ worktree, kids }: { worktree: Worktree; kids: Worktree[] }) {
                   </Popover>
                </span>
             </div>
-            <div className="truncate pl-5 font-mono text-xs text-muted-foreground">
-               {worktree.branch || worktree.head.slice(0, 8) || ' '}
+            <div className="flex items-center gap-1 pl-5">
+               <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
+                  {worktree.branch || worktree.head.slice(0, 8) || ' '}
+               </span>
+               {(merged || pull?.pr?.state === 'merged') && <MergedMark worktreeId={worktree.id} safe={merged} />}
             </div>
             {slot && (
                <div
@@ -749,6 +743,77 @@ function Card({ worktree, kids }: { worktree: Worktree; kids: Worktree[] }) {
          {open && !!kids.length && <Kids kids={kids} />}
          {choosing && <ChooseParent worktree={worktree} onClose={() => setChoosing(false)} />}
       </div>
+   );
+}
+
+// Orca's merged mark at the card's bottom right: a purple merge icon when the worktree's pull request is merged
+// or its branch is in the default branch with nothing to lose (`safe`, which "Clean up merged worktrees"
+// offers). It opens "Reviews": the pull request's title, linking to it, and "PR #n · owner/repo"; a merged
+// branch without a pull request says so instead.
+// VI: Dấu đã merge của Orca ở góc dưới bên phải thẻ: icon merge màu tím khi pull request của worktree đã merge hoặc nhánh
+// VI: đã nằm trong nhánh mặc định mà không có gì để mất (`safe`, thứ "Dọn các worktree đã merge" đề xuất). Bấm mở "Reviews":
+// VI: tiêu đề pull request, dẫn tới nó, và "PR #n · owner/repo"; nhánh đã merge mà không có pull request thì nói vậy.
+function MergedMark({ worktreeId, safe }: { worktreeId: string; safe: boolean }) {
+   const say = useSay();
+   const view = useApp((state) => state.pullRequests[worktreeId]);
+   const [open, setOpen] = useState(false);
+   const pr = view?.pr?.state === 'merged' ? view.pr : undefined;
+   const repo = pr && /github\.com\/([^/]+\/[^/]+)\/pull\//i.exec(pr.url)?.[1];
+   const label = say({ vi: 'Đã merge', en: 'Merged' });
+   return (
+      <span className="relative shrink-0" onClick={(event) => event.stopPropagation()}>
+         <button
+            type="button"
+            data-card-merged={safe ? '' : undefined}
+            aria-label={label}
+            title={label}
+            onClick={() => setOpen(!open)}
+            className="flex size-5 items-center justify-center rounded-md bg-foreground/6 text-[#a371f7] hover:bg-foreground/12"
+         >
+            <GitMerge className="size-3.5" />
+         </button>
+         <Popover open={open} onClose={() => setOpen(false)} className="top-6 right-0 w-60 p-2">
+            <div className="flex items-center gap-1.5 px-1 pb-1.5 text-2xs font-semibold tracking-wide text-muted-foreground uppercase">
+               <GitPullRequest className="size-3" />
+               Reviews · {pr ? 1 : 0}
+            </div>
+            {pr ? (
+               <div data-merged-pr={pr.number} className="flex gap-2 rounded-md px-1 py-1 hover:bg-foreground/5">
+                  <GitMerge className="mt-0.5 size-3.5 shrink-0 text-[#a371f7]" />
+                  <div className="min-w-0 flex-1">
+                     <button
+                        type="button"
+                        title={pr.title}
+                        onClick={() => api.app.openLink(pr.url)}
+                        className="block w-full truncate text-left text-[13px] font-medium underline"
+                     >
+                        {pr.title}
+                     </button>
+                     <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                        <Github className="size-3" />
+                        PR #{pr.number}
+                        {repo ? ` · ${repo}` : ''}
+                     </div>
+                  </div>
+               </div>
+            ) : (
+               <p className="m-0 px-1 text-xs text-muted-foreground">
+                  {say({
+                     vi: 'Nhánh đã merge vào nhánh mặc định; không tìm thấy pull request.',
+                     en: 'The branch is merged into the default branch; no pull request was found.',
+                  })}
+               </p>
+            )}
+            {safe && (
+               <p className="m-0 px-1 pt-1.5 text-xs text-muted-foreground">
+                  {say({
+                     vi: 'Không còn gì chưa lưu: có thể dọn trong menu … của dự án.',
+                     en: "Nothing unsaved: it can be cleaned up from the project's … menu.",
+                  })}
+               </p>
+            )}
+         </Popover>
+      </span>
    );
 }
 

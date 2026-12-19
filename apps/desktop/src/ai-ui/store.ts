@@ -204,7 +204,12 @@ export async function refresh() {
 // VI: Kiểm tra đã merge có fetch và chạy git trong mọi worktree, nên chạy khi mở, vài phút một lần và sau khi dọn,
 // VI: không phải mỗi lần refresh.
 export const checkMerged = () =>
-   api.worktrees.merged().then((merged) => set({ merged }), () => {});
+   api.worktrees.merged().then((merged) => {
+      set({ merged });
+      // The merged mark shows the pull request, so it is read for marked worktrees not opened yet.
+      // VI: Dấu đã merge hiện pull request, nên đọc pull request cho worktree có dấu mà chưa được mở.
+      for (const id of merged) if (!get().pullRequests[id]) void loadPullRequest(id).catch(() => {});
+   }, () => {});
 
 export async function load() {
    const [session] = await Promise.all([api.session.get().catch(() => undefined), refresh()]);
