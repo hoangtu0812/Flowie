@@ -288,10 +288,40 @@ test('each item in the Home column opens its detail, and a waiting item says wha
    await detail.getByText('Opened', { exact: false }).waitFor();
    await pane.keyboard.press('Escape');
    await detail.waitFor({ state: 'detached' });
-   // Items of every other status open too. VI: Việc ở trạng thái khác cũng mở được.
+   // Items of every other status open too, inline in the Home tab with "← Home" (DTD-1793).
+   // VI: Việc ở trạng thái khác cũng mở được, ngay trong tab Home với "← Home" (DTD-1793).
+   await send('report on the deploy');
+   await shownChat().getByText('Reported.').waitFor();
    await homeColumn().locator('[data-item="1"]').click();
-   await pane.locator('[data-item-detail="1"]').getByRole('button', { name: 'Close' }).click();
-   await pane.locator('[data-item-detail="1"]').waitFor({ state: 'detached' });
+   const first = homeColumn().locator('[data-item-detail="1"]');
+   await first.getByRole('heading', { name: '#1 Deploy dev to 90.53' }).waitFor();
+   // The status menu moves the item at once, and the move is kept as the owner's note.
+   // VI: Menu trạng thái đổi item ngay, và việc đổi được giữ thành ghi chú của chủ.
+   await first.locator('[data-item-status="working"]').click();
+   await pane.getByRole('button', { name: 'Waiting' }).click();
+   await first.locator('[data-item-status="waiting"]').waitFor();
+   await first.locator('[data-item-entry="owner"]').getByText('Moved to Waiting.').waitFor();
+   await first.locator('[data-item-status="waiting"]').click();
+   await pane.getByRole('button', { name: 'In progress' }).click();
+   await first.locator('[data-item-status="working"]').waitFor();
+   // A long card folds under Show more; its link to a file of the bot's home opens it beside the chats, and a
+   // link out of the home opens nothing.
+   // VI: Thẻ dài gập dưới Show more; link tới file trong nhà bot mở file cạnh các chat, link ra ngoài nhà không mở gì.
+   const report = first.locator('[data-item-entry="bot"]', { hasText: 'Line 1 of the deploy report.' });
+   await report.getByRole('button', { name: 'Show more' }).click();
+   await report.getByRole('link', { name: 'the other bot' }).click();
+   const files = pane.locator('[data-bot="Nunu"] [data-tab-kind="file"]');
+   // A relative path, an absolute path and a file: URL to the same file each open it, once.
+   // VI: Đường dẫn tương đối, tuyệt đối và URL file: tới cùng file đều mở được nó, một lần.
+   for (const name of ['SOUL.md', 'by path', 'by URL']) {
+      await report.getByRole('link', { name, exact: true }).click();
+      await files.getByText('SOUL.md').waitFor();
+      assert.equal(await files.count(), 1, name);
+      await files.getByRole('button', { name: 'Close file' }).click();
+      await files.first().waitFor({ state: 'detached' });
+   }
+   await first.locator('[data-item-back]').click();
+   await first.waitFor({ state: 'detached' });
    // A finished item moves to Closed with a green check and still opens; Filter hides Closed (DTD-1776).
    // VI: Việc xong chuyển sang Đã đóng với dấu tick xanh và vẫn mở được; Lọc ẩn nhóm Đã đóng (DTD-1776).
    await send('finish the build');
@@ -432,6 +462,13 @@ test('a bot with no project gets a clear error; with one, its worktree and worke
    assert.match(await listed.innerText(), /\d+(s|m \d+s)$/);
    await homeColumn().getByPlaceholder('Search chats and workers').fill('');
    await homeColumn().getByRole('tab', { name: /^Home/ }).click();
+   // Started with --item 1, it is a chip on item #1, which opens its chat; an item the bot lacks was refused.
+   // VI: Mở bằng --item 1, nó là chip trên item #1, bấm mở chat của nó; item bot không có thì bị từ chối.
+   assert.match(await readFile(join(home, 'fake.log'), 'utf8'), /bot-item-99 .*--item takes the number of an item/);
+   await homeColumn().locator('[data-item="1"]').click();
+   const chip = homeColumn().locator('[data-item-detail="1"] [data-item-worker="bot-part"]');
+   await chip.click();
+   await pane.locator('[data-chat]:visible [data-orchestration=task]', { hasText: 'Build the bot part' }).waitFor();
    // Clicking it opens the worker's own chat, not the welcome screen. VI: Bấm vào mở chat của worker, không phải màn hình chào.
    await worker.click();
    await pane.locator('[data-chat]:visible [data-orchestration=task]', { hasText: 'Build the bot part' }).waitFor();
@@ -497,6 +534,59 @@ test("a half-written answer stays with its bot, not on another bot's item with t
    assert.equal(await homeColumn().locator('[data-needs-you="1"]').getByPlaceholder('Answer…').inputValue(), '');
    await pane.locator('[data-bot-row="Nunu"]').click();
    await pane.locator('[data-bot="Nunu"]').waitFor();
+});
+
+test("links with broken percent-encoding in a bot's chat draw as plain text and leave the bot page standing", async () => {
+   await pane.locator('[data-bot-row="Nunu"]').click();
+   await send('say bad links');
+   await shownChat().getByText('Still here.').waitFor();
+   for (const name of ['bad one', 'bad two']) {
+      await shownChat().locator('[data-inert-link]', { hasText: name }).click();
+   }
+   assert.equal(await shownChat().getByRole('link', { name: /^bad (one|two)$/ }).count(), 0);
+   // A lone % (which Markdown writes back as %25), a drive path or a file: URL with a broken escape stays a link that
+   // opens nothing.
+   // VI: Dấu % đơn (Markdown viết lại thành %25), đường dẫn ổ đĩa hay URL file: có mã thoát hỏng vẫn là link nhưng
+   // VI: không mở gì.
+   for (const name of ['bad three', 'bad drive', 'bad url']) await shownChat().getByRole('link', { name, exact: true }).click();
+   assert.equal(await pane.locator('[data-bot="Nunu"] [data-tab-kind="file"]').count(), 0);
+   await homeColumn().getByText('Nunu', { exact: true }).first().waitFor();
+   await input().waitFor();
+});
+
+test('in a small window the New bot agent menu stays on screen and the bot column floats over the chat', async () => {
+   const size = (width, height) =>
+      app.evaluate(({ BaseWindow }, [w, h]) => BaseWindow.getAllWindows().forEach((window) => window.setContentSize(w, h)), [width, height]);
+   await size(760, 600);
+   try {
+      // Too narrow for both, the column floats under the chat's tabs and the chat keeps its width; Ctrl+L hides it.
+      // VI: Quá hẹp cho cả hai, cột nổi dưới dải tab của chat và chat giữ độ rộng; Ctrl+L ẩn nó.
+      await pane.locator('[data-bot-row="Nunu"]').click();
+      await pane.locator('[data-bot-home][data-floating]').waitFor();
+      assert.ok((await input().boundingBox()).width > 300);
+      await pane.keyboard.press('Control+l');
+      await homeColumn().waitFor({ state: 'detached' });
+      await pane.keyboard.press('Control+l');
+      await pane.locator('[data-bot-home][data-floating]').waitFor();
+      // The agent menu of New bot opens where it fits, so its effort and permission buttons can be clicked.
+      // VI: Menu agent của New bot mở ở chỗ vừa, nên nút effort và quyền bấm được.
+      await pane.locator('[data-bots] button[aria-label="New bot or group"]').click();
+      await pane.getByRole('button', { name: 'New bot', exact: true }).press('Enter');
+      await pane.getByRole('button', { name: 'Start from scratch' }).press('Enter');
+      const dialog = pane.locator('[data-new-bot]');
+      await dialog.locator('[data-agent-picker]').click();
+      await pane.locator('[data-model="claude:sonnet"]').getByText('Sonnet 5.5').click();
+      await pane.locator('[data-agent-menu]').getByRole('button', { name: 'Low', exact: true }).click();
+      await pane.locator('[data-agent-menu]').getByRole('button', { name: 'Full access' }).click();
+      // The scrolling box that holds the menu. VI: Hộp cuộn chứa menu.
+      const menu = await pane.locator('[data-agent-menu]').locator('xpath=..').boundingBox();
+      assert.ok(menu.x >= 0 && menu.y >= 0 && menu.x + menu.width <= 760 && menu.y + menu.height <= 600, JSON.stringify(menu));
+      await pane.keyboard.press('Escape');
+      await pane.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'detached' });
+   } finally {
+      await size(944, 640);
+   }
 });
 
 test('Tidy memory writes a checked MEMORY.md and a topic file, and Undo puts it back', async () => {

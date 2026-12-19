@@ -189,7 +189,8 @@ function NewBotDialog({ preset }: { preset?: BotPreset }) {
    const [project, setProject] = useState<string>();
    const [menu, setMenu] = useState<'picture' | 'agent' | 'project' | null>(null);
    const [busy, setBusy] = useState(false);
-   const [upward, setUpward] = useState(false);
+   // Where the agent menu opens and how tall it may be. VI: Menu agent mở về phía nào và cao tối đa bao nhiêu.
+   const [place, setPlace] = useState({ upward: false, room: 400, right: false });
    const template = preset?.template;
    const host = navigator.userAgent.includes('Mac') ? 'macOS' : 'Windows';
 
@@ -303,8 +304,17 @@ function NewBotDialog({ preset }: { preset?: BotPreset }) {
                         type="button"
                         data-agent-picker
                         onClick={(event) => {
-                           // It opens upward when the window has no room below for it. VI: Mở lên trên khi cửa sổ không đủ chỗ phía dưới.
-                           setUpward(innerHeight - event.currentTarget.getBoundingClientRect().bottom < 400);
+                           // It opens upward when there is no room below for it and more above, lines up with the
+                           // picker's right edge when the window has no room on the right, and scrolls inside the room
+                           // it has, so a small window never puts its buttons off screen.
+                           // VI: Mở lên trên khi phía dưới không đủ chỗ và phía trên rộng hơn, canh theo mép phải của
+                           // VI: nút chọn khi cửa sổ không đủ chỗ bên phải, và cuộn trong khoảng nó có, để cửa sổ nhỏ
+                           // VI: không bao giờ đẩy nút của menu ra ngoài màn hình.
+                           const box = event.currentTarget.getBoundingClientRect();
+                           const below = innerHeight - box.bottom - 12;
+                           const above = box.top - 12;
+                           const upward = below < 400 && above > below;
+                           setPlace({ upward, room: Math.max(160, upward ? above : below), right: box.left + 540 > innerWidth - 8 });
                            setMenu('agent');
                         }}
                         className="flex h-10 items-center gap-2 rounded-lg border border-border px-3 text-left text-[13.5px] text-foreground hover:bg-foreground/4"
@@ -314,21 +324,23 @@ function NewBotDialog({ preset }: { preset?: BotPreset }) {
                         {permission === 'bypassPermissions' && <ShieldAlert className="size-3.5 text-amber-600" />}
                         <ChevronDown className="size-3.5 text-muted-foreground" />
                      </button>
-                     <Popover open={menu === 'agent'} onClose={() => setMenu(null)} className={cn('left-0 w-[540px]', upward ? 'bottom-[44px]' : 'top-[64px]')}>
-                        <AgentPicker
-                           agent={agent}
-                           model={model}
-                           effort={effort}
-                           permission={permission}
-                           onAgent={(next, nextModel, nextLabel) => {
-                              setAgent(next);
-                              setModel(nextModel);
-                              setModelLabel(nextLabel);
-                              setEffort(undefined);
-                           }}
-                           onEffort={setEffort}
-                           onPermission={setPermission}
-                        />
+                     <Popover open={menu === 'agent'} onClose={() => setMenu(null)} className={cn('w-[540px] max-w-[calc(100vw-16px)]', place.right ? 'right-0' : 'left-0', place.upward ? 'bottom-[44px]' : 'top-[64px]')}>
+                        <div className="overflow-y-auto" style={{ maxHeight: place.room }}>
+                           <AgentPicker
+                              agent={agent}
+                              model={model}
+                              effort={effort}
+                              permission={permission}
+                              onAgent={(next, nextModel, nextLabel) => {
+                                 setAgent(next);
+                                 setModel(nextModel);
+                                 setModelLabel(nextLabel);
+                                 setEffort(undefined);
+                              }}
+                              onEffort={setEffort}
+                              onPermission={setPermission}
+                           />
+                        </div>
                      </Popover>
                   </div>
                </div>

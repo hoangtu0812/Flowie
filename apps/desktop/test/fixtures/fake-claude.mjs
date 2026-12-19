@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline';
 
 const argv = process.argv.slice(2);
@@ -314,6 +315,10 @@ async function turn(prompt) {
       await say('Checks done.');
    } else if (/^say nothing/.test(prompt)) {
       await say('[quiet]');
+   } else if (/^say bad links/.test(prompt)) {
+      // Links whose percent-encoding is broken draw as plain text and leave the page standing (DTD-1793).
+      // VI: Link có mã phần trăm hỏng vẽ thành chữ thường và trang vẫn đứng (DTD-1793).
+      await say('[bad one](#flowie-file=%FF) [bad two](#flowie-file=%E0%A4%A) [bad three](#flowie-file=%) [bad drive](C:/x%FF.md) [bad url](file:///%FF)\n\nStill here.');
    } else if (/^explain the marker/.test(prompt)) {
       await say('The [quiet] marker keeps a bot silent.');
    } else if (/you were just created/.test(prompt)) {
@@ -331,6 +336,19 @@ async function turn(prompt) {
       flowie('bot', 'item', 'add', '--title', 'Ship the build to the review server and tell the team', '--done-means', 'The build runs on review', '--description', 'Build **v2** and push it.', '--status', 'in-progress');
       flowie('bot', 'item', 'set', '2', '--status', 'waiting', '--note', 'PR https://example.com/pull/7 to be merged\nthen deploy', '--comment', 'Opened https://example.com/pull/7');
       await say('Tracked the build.');
+   } else if (/^report on the deploy/.test(prompt)) {
+      // A long comment on item #1 with a link to a file of the bot's home and one out of it (DTD-1793).
+      // VI: Ghi chú dài trên item #1 có link tới file trong nhà bot và một link ra ngoài (DTD-1793).
+      // The same file by an absolute path and by a file: URL, as the bot's home is written on this computer.
+      // VI: Cùng file đó qua đường dẫn tuyệt đối và URL file:, theo cách nhà của bot được viết trên máy này.
+      const { home } = JSON.parse(flowie('bot', 'list', '--json')).find(({ name }) => name === 'Nunu');
+      const soul = join(home, 'SOUL.md');
+      const long = Array.from({ length: 8 }, (_, line) => `Line ${line + 1} of the deploy report.`).join('\n\n');
+      flowie(
+         'bot', 'item', 'comment', '1', '--text',
+         `${long}\n\nSee [SOUL.md](SOUL.md) and [the other bot](../other/SOUL.md), [by path](<${soul.replaceAll('\\', '/')}>) and [by URL](${pathToFileURL(soul).href}).`
+      );
+      await say('Reported.');
    } else if (/^finish the build/.test(prompt)) {
       // Closes item #2, for the Home column's Closed group (DTD-1776). VI: Đóng việc #2, cho nhóm Đã đóng ở cột Home (DTD-1776).
       flowie('bot', 'item', 'done', '2', '--note', 'Shipped.');
@@ -370,8 +388,16 @@ async function turn(prompt) {
       await say('Tried.');
    } else if (/^start a bot worker/.test(prompt)) {
       const made = JSON.parse(flowie('worktree', 'create', '--name', 'bot-tree', '--json'));
+      // An item the bot does not have is refused; item #1 takes the worker (DTD-1793).
+      // VI: Item bot không có bị từ chối; item #1 nhận worker (DTD-1793).
+      try {
+         flowie('worker', 'start', '--agent', 'claude', '--name', 'no-item', '--task', 'Nothing', '--item', '99', '--json');
+         log('bot-item-99 started');
+      } catch (error) {
+         log(`bot-item-99 ${String(error.stderr ?? error.message).replace(/\s+/g, ' ')}`);
+      }
       const started = JSON.parse(
-         flowie('worker', 'start', '--agent', 'claude', '--name', 'bot-part', '--task', 'Build the bot part', '--json')
+         flowie('worker', 'start', '--agent', 'claude', '--name', 'bot-part', '--task', 'Build the bot part', '--item', '1', '--json')
       );
       log(`bot-worker ${made.name} ${started.worker.worktree}`);
       await say('Bot worker started.');

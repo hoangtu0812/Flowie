@@ -223,3 +223,48 @@ test("a bot's chat shows the bot's permissions, new or saved, and other chats ke
       rmSync(folder, { recursive: true, force: true });
    }
 });
+
+test("a bot's chat reaches only its own bot's items: --item, --bot and a claimed worktree cannot cross to another bot", () => {
+   const { Bots } = require('../dist/ai/bots.js');
+   const dir = mkdtempSync(join(tmpdir(), 'bots-own-'));
+   let bots;
+   try {
+      const file = join(dir, 'bots.json');
+      const bot = (id, folder) => ({ id, folder, name: folder, agent: 'claude', homeChatId: `${id}-home`, chats: [{ chatId: `${id}-home`, title: 'Home', kind: 'home', createdAt: 1 }], look: {}, tidy: {} });
+      const item = (botId, number, status) => ({ botId, number, title: `#${number}`, status, comments: [], createdAt: 1, updatedAt: 1 });
+      writeFileSync(
+         file,
+         JSON.stringify({
+            bots: [bot('a', 'alice'), bot('b', 'bob')],
+            items: [item('a', 4, 'working'), item('b', 1, 'working')],
+            suggestions: [],
+            dismissed: [],
+            automations: [],
+         })
+      );
+      bots = new Bots(file, { openChat: () => {}, message: async () => {}, emit: () => {} }, dir);
+      // The bot is the verified chat's: Bob's chat naming Alice's worktree does not reach Alice's item 4.
+      // VI: Bot là của chat đã xác thực: chat của Bob nêu worktree của Alice không chạm được item 4 của Alice.
+      assert.equal(bots.hasItem('a-home', 'bot::alice', 4), true);
+      assert.equal(bots.hasItem('a-home', undefined, 4), true);
+      assert.equal(bots.hasItem('b-home', 'bot::alice', 4), false);
+      assert.equal(bots.hasItem('b-home', 'bot::bob', 4), false);
+      assert.equal(bots.hasItem('a-home', 'bot::bob', 4), false);
+      assert.equal(bots.hasItem('nobody', 'bot::alice', 4), false);
+      // --bot cannot take Bob's chat to Alice; the plain CLI (no verified chat) still names a bot with it.
+      // VI: --bot không đưa được chat của Bob sang Alice; CLI thường (không có chat xác thực) vẫn chọn bot bằng nó.
+      assert.throws(() => bots.run('bot.item.set', { bot: 'alice', id: 4, status: 'waiting' }, 'b-home'), /own bot only/);
+      assert.throws(() => bots.run('bot.item.done', { bot: 'alice', id: 4 }, 'b-home'), /own bot only/);
+      assert.equal(bots.run('bot.item.set', { bot: 'bob', id: 1, status: 'waiting' }, 'b-home').status, 'waiting');
+      assert.equal(bots.run('bot.item.set', { bot: 'alice', id: 4, status: 'waiting' }).status, 'waiting');
+      // Closed from the app, then reopened by the bot: the closing time goes with it.
+      // VI: Đóng từ app rồi bot mở lại: thời điểm đóng cũng bỏ theo.
+      assert.ok(bots.setItemStatus('a', 4, 'done').closedAt);
+      assert.equal(bots.run('bot.item.set', { id: 4, status: 'in-progress' }, 'a-home').closedAt, undefined);
+      assert.ok(bots.setItemStatus('a', 4, 'canceled').closedAt);
+      assert.equal(bots.setItemStatus('a', 4, 'planned').closedAt, undefined);
+   } finally {
+      bots?.flush();
+      rmSync(dir, { recursive: true, force: true });
+   }
+});
