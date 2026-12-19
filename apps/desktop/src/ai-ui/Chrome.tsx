@@ -29,7 +29,7 @@ import {
    UserRound,
    X,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { api } from './api';
 import { useBots } from './bot-store';
 import { needsYou, useInbox } from './inbox';
@@ -179,12 +179,37 @@ function GearMenu() {
       setOpen(false);
       act();
    };
+   const close = useCallback(() => setOpen(false), []);
+   const anchor = useRef<HTMLSpanElement>(null);
+   const list = useRef<HTMLDivElement>(null);
+   const items = () => [...(list.current?.querySelectorAll<HTMLElement>('[role=menuitem]:not(:disabled)') ?? [])];
+   // A menu button's keys: opening focuses the first item, the arrows (and Home, End) move among the items that
+   // can be used, from the gear too, and Escape (Popover) closes and gives the focus back to the gear.
+   // VI: Phím của nút menu: mở thì focus mục đầu, các phím mũi tên (và Home, End) chuyển giữa các mục dùng được, kể
+   // VI: cả khi đang ở nút bánh răng, còn Escape (Popover) đóng menu và trả focus về nút bánh răng.
+   useEffect(() => {
+      if (open) items()[0]?.focus();
+   }, [open]);
+   const move = (event: KeyboardEvent) => {
+      const all = open ? items() : [];
+      const at = all.indexOf(document.activeElement as HTMLElement);
+      const next = {
+         ArrowDown: (at + 1) % all.length,
+         ArrowUp: at <= 0 ? all.length - 1 : at - 1,
+         Home: 0,
+         End: all.length - 1,
+      }[event.key];
+      if (!all.length || next === undefined) return;
+      event.preventDefault();
+      all[next]!.focus();
+   };
    const outside = <ExternalLink className="size-3!" />;
    return (
-      <span className="relative">
+      <span ref={anchor} className="relative" onKeyDown={move}>
          <IconButton
             label="Settings menu"
             active={open || view === 'settings'}
+            expanded={open}
             className="size-8"
             onClick={() => setOpen(!open)}
          >
@@ -192,36 +217,37 @@ function GearMenu() {
          </IconButton>
          <Popover
             open={open}
-            onClose={() => setOpen(false)}
+            onClose={close}
+            anchor={anchor}
             className="bottom-0 left-10 max-h-[calc(100vh-4rem)] w-60 overflow-y-auto"
          >
-            <div data-gear-menu>
-               <MenuItem onClick={pick(() => api.app.openPage('account'))} hint={outside}>
+            <div ref={list} role="menu" aria-label="Settings menu" data-gear-menu>
+               <MenuItem role="menuitem" onClick={pick(() => api.app.openPage('account'))} hint={outside}>
                   <UserRound />
                   {say({ vi: 'Tài khoản Flowie', en: 'Flowie account' })}
                </MenuItem>
-               <MenuItem onClick={pick(() => useApp.setState({ view: 'settings' }))}>
+               <MenuItem role="menuitem" onClick={pick(() => useApp.setState({ view: 'settings' }))}>
                   <Settings />
                   Settings
                </MenuItem>
                <hr className="my-1 border-border" />
-               <MenuItem onClick={pick(() => setKeys(true))}>
+               <MenuItem role="menuitem" onClick={pick(() => setKeys(true))}>
                   <Keyboard />
                   {say({ vi: 'Phím tắt', en: 'Keyboard Shortcuts' })}
                </MenuItem>
-               <MenuItem onClick={pick(() => api.app.openPage('feedback'))} hint={outside}>
+               <MenuItem role="menuitem" onClick={pick(() => api.app.openPage('feedback'))} hint={outside}>
                   <MessageSquareText />
                   {say({ vi: 'Gửi góp ý', en: 'Send Feedback' })}
                </MenuItem>
-               <MenuItem onClick={pick(() => api.app.openPage('guide'))} hint={outside}>
+               <MenuItem role="menuitem" onClick={pick(() => api.app.openPage('guide'))} hint={outside}>
                   <BookOpen />
                   {say({ vi: 'Hướng dẫn', en: 'Docs' })}
                </MenuItem>
-               <MenuItem onClick={pick(() => api.app.openPage('whats-new'))} hint={outside}>
+               <MenuItem role="menuitem" onClick={pick(() => api.app.openPage('whats-new'))} hint={outside}>
                   <ScrollText />
                   {say({ vi: 'Có gì mới', en: 'Changelog' })}
                </MenuItem>
-               <MenuItem onClick={pick(() => api.app.openPage('github'))} hint={outside}>
+               <MenuItem role="menuitem" onClick={pick(() => api.app.openPage('github'))} hint={outside}>
                   <Github />
                   GitHub
                </MenuItem>
@@ -231,12 +257,13 @@ function GearMenu() {
                    VI: Cùng trạng thái với thanh trạng thái: bản đã tải thì khởi động lại vào nó, đang tải thì hiện tới
                    VI: đâu, và bản chạy từ mã nguồn thì không kiểm tra được. */}
                {update.ready ? (
-                  <MenuItem onClick={pick(api.app.restartToUpdate)} hint={update.version}>
+                  <MenuItem role="menuitem" onClick={pick(api.app.restartToUpdate)} hint={update.version}>
                      <RefreshCw />
                      {say({ vi: 'Khởi động lại để cập nhật', en: 'Restart to update' })}
                   </MenuItem>
                ) : (
                   <MenuItem
+                     role="menuitem"
                      disabled={!about?.packaged || update.percent !== undefined}
                      onClick={pick(api.app.checkUpdates)}
                      hint={update.percent !== undefined ? `${update.percent}%` : about && `v${about.version}`}
@@ -245,7 +272,7 @@ function GearMenu() {
                      {say({ vi: 'Tìm bản mới', en: 'Check for Updates' })}
                   </MenuItem>
                )}
-               <MenuItem onClick={pick(api.app.relaunch)}>
+               <MenuItem role="menuitem" onClick={pick(api.app.relaunch)}>
                   <RotateCcw />
                   {say({ vi: 'Khởi động lại Flowie', en: 'Restart Flowie' })}
                </MenuItem>

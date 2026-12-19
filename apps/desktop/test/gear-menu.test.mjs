@@ -28,7 +28,7 @@ const gear = () => pane.getByRole('button', { name: 'Settings menu' });
 const menu = () => pane.locator('[data-gear-menu]');
 const pick = async (name) => {
    await gear().click();
-   await menu().getByRole('button', { name, exact: true }).click();
+   await menu().getByRole('menuitem', { name, exact: true }).click();
 };
 const showPane = async () => {
    await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('workspace').click());
@@ -68,7 +68,7 @@ after(async () => {
 
 test('the menu holds Orca’s items Flowie has, beside the rail, and closes on Escape or a click elsewhere', async () => {
    await gear().click();
-   const items = await menu().getByRole('button').allInnerTexts();
+   const items = await menu().getByRole('menuitem').allInnerTexts();
    assert.deepEqual(
       items.map((text) => text.split('\n')[0].trim()),
       [
@@ -85,7 +85,7 @@ test('the menu holds Orca’s items Flowie has, beside the rail, and closes on E
    );
    // Run from source, so there is nothing to update; the version is still shown.
    // VI: Chạy từ mã nguồn nên không có gì để cập nhật; phiên bản vẫn được hiện.
-   const check = menu().getByRole('button', { name: /Check for Updates/ });
+   const check = menu().getByRole('menuitem', { name: /Check for Updates/ });
    assert.equal(await check.isDisabled(), true);
    const { version } = JSON.parse(await readFile(join(APP, 'package.json'), 'utf8'));
    assert.match(await check.innerText(), new RegExp(`v${version.replaceAll('.', '\\.')}`));
@@ -102,6 +102,37 @@ test('the menu holds Orca’s items Flowie has, beside the rail, and closes on E
    await menu().waitFor();
    await pane.mouse.click(box.x + box.width + 200, box.y + 20);
    await menu().waitFor({ state: 'detached' });
+});
+
+test('the gear is a menu button: its own click closes it, the arrows move among items, Escape gives the focus back', async () => {
+   const focused = () => pane.evaluate(() => document.activeElement?.textContent?.trim() || document.activeElement?.getAttribute('aria-label'));
+   const expanded = () => gear().getAttribute('aria-expanded');
+   await gear().click();
+   assert.equal(await expanded(), 'true');
+   await gear().click();
+   await menu().waitFor({ state: 'detached' });
+   assert.equal(await expanded(), 'false');
+
+   await gear().focus();
+   await pane.keyboard.press('Enter');
+   await menu().waitFor();
+   assert.equal(await focused(), 'Flowie account');
+   await pane.keyboard.press('ArrowDown');
+   assert.equal(await focused(), 'Settings');
+   // Check for Updates cannot be used here, so the arrows pass it. VI: Check for Updates không dùng được ở đây, nên mũi tên bỏ qua nó.
+   await pane.keyboard.press('ArrowUp');
+   await pane.keyboard.press('ArrowUp');
+   assert.equal(await focused(), 'Restart Flowie');
+   await pane.keyboard.press('ArrowUp');
+   assert.match(await focused(), /^GitHub/);
+   await pane.keyboard.press('Home');
+   assert.equal(await focused(), 'Flowie account');
+   await pane.keyboard.press('Tab');
+   await pane.keyboard.press('ArrowDown');
+   assert.equal(await focused(), 'Keyboard Shortcuts');
+   await pane.keyboard.press('Escape');
+   await menu().waitFor({ state: 'detached' });
+   assert.equal(await focused(), 'Settings menu');
 });
 
 test('Settings opens the Settings page and Keyboard Shortcuts a dialog', async () => {
@@ -146,11 +177,19 @@ test('Restart Flowie goes through the usual quit: Stay keeps the app, a quit sta
       window.keep = (event) => event.preventDefault();
       addEventListener('beforeunload', window.keep);
    });
+   // The daemon is linked first, so Stay is seen to keep that link. VI: Daemon được nối trước, để thấy Ở lại giữ nguyên kết nối đó.
+   await pick('Settings');
+   await pane.getByText('nord', { exact: true }).waitFor({ timeout: 30_000 });
    await page.mouse.click(5, 5);
    await pick('Restart Flowie');
    await new Promise((resolve) => setTimeout(resolve, 1000));
    assert.equal(running.exitCode, null);
    await assert.rejects(readFile(relaunched, 'utf8'));
+   // Still linked to the session daemon: Settings reads the themes it keeps.
+   // VI: Vẫn nối với daemon phiên: Settings đọc được các theme do daemon giữ.
+   await pane.locator('[data-rail]').getByRole('button', { name: 'Workspaces' }).click();
+   await pick('Settings');
+   await pane.getByText('nord', { exact: true }).waitFor({ timeout: 10_000 });
 
    await page.evaluate(() => removeEventListener('beforeunload', window.keep));
    const exited = once(running, 'exit');

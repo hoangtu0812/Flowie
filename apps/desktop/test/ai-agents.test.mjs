@@ -177,7 +177,7 @@ test('Settings lists each agent with what it reports about its version, sign-in,
    await launch();
    await pane.getByText('acme-web', { exact: true }).first().waitFor();
    await pane.getByRole('button', { name: 'Settings menu' }).click();
-   await pane.locator('[data-gear-menu]').getByRole('button', { name: 'Settings', exact: true }).click();
+   await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: 'Settings', exact: true }).click();
    await row('claude').getByText('v9.9.9').waitFor();
    await row('claude').getByText('Signed in · Claude Max · Flowie MCP set up').waitFor();
    await row('claude').getByText('Default', { exact: true }).waitFor();

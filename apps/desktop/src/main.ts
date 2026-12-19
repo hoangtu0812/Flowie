@@ -33,7 +33,9 @@ import {
    attachWorkspace,
    isPane,
    lockPane,
+   leaveDaemon,
    mayQuit,
+   stopDaemon,
    openWorkspace,
    setContent,
    setSignedIn,
@@ -480,14 +482,25 @@ if (app.requestSingleInstanceLock()) {
    app.on('before-quit', (event) => {
       if (quitting) return;
       const answer = mayQuit();
-      if (answer === 'quit') quitting = true;
-      else {
-         event.preventDefault();
-         // Stopping the daemon first keeps a pending update restart; staying cancels it.
-         // VI: Đang dừng daemon thì vẫn giữ lần khởi động lại để cập nhật; ở lại thì huỷ.
-         if (answer === 'stay') cancelRestart();
-      }
+      if (answer === 'quit') return void (quitting = true);
+      event.preventDefault();
+      if (answer === 'stay') return cancelRestart();
+      // Stopping sessions cannot be undone, so the Flowie page is left first: leaving it asks about unsaved changes
+      // as closing would, and Stay calls the navigation off (will-prevent-unload) with every session untouched. The
+      // page stays alive while the daemon stops; the app quits after that.
+      // VI: Dừng phiên thì không hoàn tác được, nên rời trang Flowie trước: rời trang hỏi về thay đổi chưa lưu như khi
+      // VI: đóng, và Ở lại huỷ việc chuyển trang (will-prevent-unload), mọi phiên còn nguyên. Trang vẫn sống trong lúc
+      // VI: daemon dừng; sau đó app mới thoát.
+      void (mainPage?.loadURL('about:blank') ?? Promise.resolve()).then(
+         () =>
+            stopDaemon().then(() => {
+               quitting = true;
+               app.quit();
+            }),
+         () => cancelRestart()
+      );
    });
+   app.on('will-quit', leaveDaemon);
    ipcMain.on('unread', (event, count: unknown, badge: unknown) => {
       if (!isFromFlowie(event) || childWindow(event.sender)) return;
       if (!Number.isSafeInteger(count) || typeof badge !== 'string') return;
