@@ -115,8 +115,37 @@ before(async () => {
    });
 });
 
-// A test that fails inside Settings must not leave it open for the next one. VI: Test hỏng trong Settings không được để nó mở cho test sau.
+// Create worktree, named and confirmed from the dialog's own field: a terminal that has just started may hold the
+// keyboard focus, and a key pressed on the page would go to it instead. VI: Tạo worktree, đặt tên và xác nhận ngay trong ô
+// của hộp thoại: terminal vừa mở có thể đang giữ focus bàn phím, và phím bấm trên trang sẽ đi vào terminal thay vì hộp thoại.
+async function openCreate(name) {
+   await pane.keyboard.press('Control+n');
+   const dialog = pane.getByRole('dialog');
+   await dialog.waitFor();
+   await pane.locator('[role=dialog] select').nth(1).selectOption('');
+   const field = pane.locator('[role=dialog] input').first();
+   await field.fill(name);
+   await field.press('Control+Enter');
+   return dialog;
+}
+// A dialog that stays open says why in the failure. VI: Hộp thoại không đóng thì nói lý do trong thông báo lỗi.
+async function create(name) {
+   const dialog = await openCreate(name);
+   await dialog.waitFor({ state: 'detached', timeout: 15_000 }).catch(async () => {
+      const said = (await dialog.innerText().catch(() => '')).replace(/\s+/g, ' ');
+      throw new Error(`Create worktree stayed open for ${name}: ${said}`);
+   });
+}
+const closeDialogs = async () => {
+   for (let turn = 0; turn < 3 && (await pane.getByRole('dialog').count()); turn++) {
+      await pane.getByRole('dialog').getByRole('button', { name: 'Close' }).first().click().catch(() => {});
+   }
+};
+
+// A test that fails with Settings or a dialog open must not leave them for the next one.
+// VI: Test hỏng khi Settings hay một hộp thoại còn mở không được để chúng lại cho test sau.
 afterEach(async () => {
+   await closeDialogs();
    if (await settings().count()) await settings().getByRole('button', { name: 'Close' }).click();
 });
 
@@ -213,12 +242,7 @@ test('Folder per project and a custom branch prefix are saved; a prefix with a s
 });
 
 test('the next worktree is made with what was saved: the chosen folder, no project folder, the custom prefix', async () => {
-   await pane.keyboard.press('Control+n');
-   await pane.getByRole('dialog').waitFor();
-   await pane.locator('[role=dialog] select').nth(1).selectOption('');
-   await pane.locator('[role=dialog] input').first().fill('Alpha');
-   await pane.keyboard.press('Control+Enter');
-   await pane.getByRole('dialog').waitFor({ state: 'detached' });
+   await create('Alpha');
    const folder = join(home, 'elsewhere', 'Alpha');
    await until('the folder', () => existsSync(folder));
    assert.equal(git(folder, 'branch', '--show-current'), 'team/Alpha');
@@ -232,27 +256,15 @@ test('a link put where the project folder goes stops the next worktree before gi
    const target = join(home, 'target');
    await mkdir(target);
    await symlink(target, join(home, 'elsewhere', 'acme-web'), process.platform === 'win32' ? 'junction' : 'dir');
-   await pane.keyboard.press('Control+n');
-   await pane.getByRole('dialog').waitFor();
-   await pane.locator('[role=dialog] select').nth(1).selectOption('');
-   await pane.locator('[role=dialog] input').first().fill('Beta');
-   await pane.keyboard.press('Control+Enter');
+   await openCreate('Beta');
    await pane.getByText('The project folder acme-web is a link or not a folder', { exact: false }).first().waitFor();
    assert.deepEqual(await readdir(target), []);
    assert.equal(git(repository, 'branch', '--list', 'team/Beta'), '');
-   await pane.keyboard.press('Escape');
+   await closeDialogs();
    await rm(join(home, 'elsewhere', 'acme-web'), { recursive: false, force: true });
 });
 
 test('a flat worktree named like the project is not used as its folder: the next worktree goes beside it, never inside', async () => {
-   const create = async (name) => {
-      await pane.keyboard.press('Control+n');
-      await pane.getByRole('dialog').waitFor();
-      await pane.locator('[role=dialog] select').nth(1).selectOption('');
-      await pane.locator('[role=dialog] input').first().fill(name);
-      await pane.keyboard.press('Control+Enter');
-      await pane.getByRole('dialog').waitFor({ state: 'detached' });
-   };
    const folderPerProject = async (on) => {
       await openGeneral();
       const toggle = general().getByRole('switch', { name: 'Folder per project' });
