@@ -23,6 +23,8 @@ pull request and commit references, which are for us.
 
 - On macOS, Restart to update no longer closes Flowie and then waits forever: the update now also stops the background session process kept for the phone or scheduled bots, which held back the installer, and the new version starts it again. Needs the next Flowie Desktop. (DTD-1818, #538)
   VI: Trên macOS, bấm khởi động lại để cập nhật không còn đóng Flowie rồi chờ mãi: bản cập nhật nay dừng cả tiến trình phiên chạy nền được giữ lại cho điện thoại hay bot hẹn giờ, vốn chặn bộ cài, và bản mới sẽ mở lại nó. Cần bản Flowie Desktop kế tiếp. (DTD-1818, #538)
+- Flowie Desktop 0.32.15 is published, bringing the macOS fix for Restart to update closing Flowie without installing or reopening it (#538) to installed copies through Check for updates. Copies on 0.32.14 or older may still stall once on this update: quit the Flowie process left running in Activity Monitor and the installer goes on. (#PR)
+  VI: Flowie Desktop 0.32.15 được phát hành, đưa bản sửa trên macOS cho lỗi bấm khởi động lại để cập nhật thì Flowie đóng mà không cài, không mở lại (#538) tới các máy đã cài qua Check for updates. Máy đang ở 0.32.14 trở về trước có thể còn kẹt một lần ở lần cập nhật này: thoát tiến trình Flowie còn chạy trong Activity Monitor là bộ cài chạy tiếp. (#PR)
 
 ## [0.27.0] — 2026-12-20 14:26 +07
 
