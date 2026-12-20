@@ -232,7 +232,7 @@ export function ThemePreferences() {
       <>
          {accountId && (
             <SettingsCard className="relative has-[>svg]:mt-8">
-               <SeasonalHat className="absolute end-3 bottom-full" />
+               <SeasonalHat className="absolute end-3 bottom-full border-0" />
                <SettingsRow
                   title="Flowie theme"
                   description="Choose a theme shared with Flowie Desktop"

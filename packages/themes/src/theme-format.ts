@@ -667,7 +667,7 @@ export const PRESETS: Theme[] = [
       label: 'Christmas',
       base: 'dark',
       colors: palette(
-         '#112820 #fff8ee #19392f #1c4035 #ff9b9f #291516 #204236 #cfddd2 #294e41 #54776a #ffcc75 #ff9b9f #10241d #214637 #2a5042 #ffcc75 #ff9b9f #a4e7b5 #ffcc75 #a4e7b5 #ff9b9f'
+         '#112820 #fff8ee #19392f #1c4035 #ff9b9f #291516 #204236 #cfddd2 #294e41 #54776a #ffcc75 #ff9b9f #10241d #214637 #284d40 #ffcc75 #ff9b9f #a4e7b5 #ffcc75 #a4e7b5 #ff9b9f'
       ),
       terminal: ansi('#142b23 #ec8188 #92d9a6 #f3c371 #8fc5ed #deaac4 #92d7cf #f2f2dc #657c6c #ff9b9f #a4e7b5 #ffdd93 #b1dafa #efbdd5 #b8eee5 #fff8ee'),
       effects: {

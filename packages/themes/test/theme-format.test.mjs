@@ -29,6 +29,20 @@ test('Christmas uses a readable palette, snow and a complete set of bounded orna
    const { background, seasonal } = resolveEffects(christmas.effects, true);
    assert.equal(background.kind, 'snow');
    assert.ok(backgroundReadable(christmas.colors, background));
+   const luminance = (hex) => [1, 3, 5]
+      .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+   const ratio = (a, b) => {
+      const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+      return (light + 0.05) / (dark + 0.05);
+   };
+   const { colors } = christmas;
+   for (const surface of ['background', 'card', 'tabActive', 'sidebarAccent']) {
+      for (const ink of ['foreground', 'mutedForeground', 'primary', 'destructive', 'agentQuestion', 'agentDone', 'removed']) {
+         assert.ok(ratio(colors[ink], colors[surface]) >= 4.5, `${ink} on ${surface}`);
+      }
+   }
    assert.deepEqual(seasonal, { sleigh: { intervalSeconds: 45 }, gifts: 3, hat: true, lights: { periodSeconds: 7 } });
 
    const custom = { id: 'holiday', label: 'Holiday', base: 'dark' };

@@ -221,7 +221,7 @@ export function Dialog({
       <div
          role="dialog"
          className={cn(
-            'flex max-h-[90vh] flex-col rounded-xl border border-border bg-card shadow-floating',
+            'pointer-events-auto flex max-h-[90vh] flex-col rounded-xl border border-border bg-card shadow-floating',
             // A bare dialog lets its pickers float outside it, as Orca's do. VI: Hộp thoại bare cho bộ chọn nổi ra ngoài, như của Orca.
             bare ? 'overflow-visible p-0' : 'gap-4 overflow-auto p-6',
             width
@@ -236,7 +236,9 @@ export function Dialog({
          onMouseDown={(event) => event.target === event.currentTarget && onClose()}
       >
          {hat ? (
-            <div className="relative pt-8">
+            // The strip beside the hat passes clicks to the overlay, so it closes the dialog like the rest of it.
+            // VI: Dải cạnh nón chuyển click xuống lớp phủ, nên cũng đóng hộp thoại như phần còn lại của lớp phủ.
+            <div className="pointer-events-none relative pt-8">
                <SantaHat className="absolute top-0 end-3" />
                {dialog}
             </div>

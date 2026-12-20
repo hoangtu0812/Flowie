@@ -463,6 +463,15 @@ test('Christmas decorates the chat without covering the composer, and reduced mo
       return sleigh && Number(getComputedStyle(sleigh).opacity) === 1 && sleigh.getBoundingClientRect().left > innerWidth / 2;
    }, null, { timeout: 30_000 });
    await shot('DTD-1808-desktop-christmas');
+   // A dialog wears the hat, and a click on the strip beside it closes the dialog like the rest of the overlay.
+   // VI: Hộp thoại đội nón, và click vào dải cạnh nón đóng hộp thoại như phần còn lại của lớp phủ.
+   await pane.keyboard.press('Control+n');
+   const dialog = pane.getByRole('dialog');
+   await dialog.waitFor();
+   assert.equal(await pane.locator('[data-santa-hat]').count(), 2);
+   const box = await dialog.boundingBox();
+   await pane.mouse.click(box.x + 12, box.y - 16);
+   await dialog.waitFor({ state: 'detached' });
 
    await pane.emulateMedia({ reducedMotion: 'reduce' });
    await chat().locator('[data-seasonal-sleigh]').waitFor({ state: 'detached' });
