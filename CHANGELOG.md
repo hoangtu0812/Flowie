@@ -76,7 +76,7 @@ pull request and commit references, which are for us.
 
 - Flowie Desktop’s Winter theme has larger layered flakes, thicker snow ledges, and a cool blue and white palette. Custom theme JSON can tune snow, rain, and composer frost through validated controls. `flowie theme set --apply` applies edits immediately and the theme skill includes soft snow and blizzard examples. Needs the next Flowie Desktop build for the new controls. (#529)
   VI: Theme Winter của Flowie Desktop có bông tuyết nhiều lớp lớn hơn, gờ tuyết dày hơn và bảng màu xanh lạnh, trắng. File JSON của theme tùy chỉnh cho phép chỉnh tuyết, mưa và kính mờ bằng các thông số được kiểm tra. `flowie theme set --apply` áp dụng thay đổi ngay và skill theme có ví dụ tuyết nhẹ và bão tuyết. Cần bản dựng Flowie Desktop kế tiếp để dùng các thông số mới.
-- Flowie Desktop opens directly into AI Workspace and opens project management, account and help links in the system browser. Existing Desktop sessions and phone pairings carry over. Requires a new Desktop build. (DTD-1807)
+- Flowie Desktop opens directly into AI Workspace and opens project management, account and help links in the system browser. Existing Desktop sessions and phone pairings carry over. Requires a new Desktop build. (#532)
   VI: Flowie Desktop mở thẳng AI Workspace và mở các liên kết quản trị dự án, tài khoản và trợ giúp bằng trình duyệt hệ thống. Phiên đăng nhập Desktop và ghép đôi điện thoại hiện có được giữ lại. Cần bản build Desktop mới.
 
 - Flowie Desktop 0.32.13 is published, bringing bot Settings that show the bound project saved as a folder path instead of "No project" (#527) to installed copies through Check for updates. (#528)
