@@ -43,17 +43,12 @@ export function projectMonogram(name: string) {
    return letters.toUpperCase() || '?';
 }
 
-// The repo a bot's saved project names, matched as the daemon's originRepo does: by display name, or by path with
-// either slash, no trailing slash and any letter case (the New bot dialog saves the path, the old Home column saved
-// the name). Undefined when nothing matches, so the caller can show the saved value itself.
-// shortcut: no realpath (the renderer has no fs), so a symlink or junction to a repo does not match; add an IPC call if that comes up.
-// VI: Repo mà project đã lưu của bot chỉ tới, khớp như originRepo của daemon: theo tên hiển thị, hoặc theo đường dẫn
-// VI: với dấu gạch bất kỳ, không có gạch cuối và không phân biệt hoa thường (hộp New bot lưu đường dẫn, cột Home cũ
-// VI: lưu tên). Undefined khi không khớp, để nơi gọi hiện chính giá trị đã lưu.
-export function boundRepo<Repo extends { displayName: string; path: string }>(repos: Repo[], project?: string): Repo | undefined {
-   const key = (value: string) => value.trim().replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase();
-   const wanted = project ? key(project) : '';
-   return wanted ? repos.find(({ displayName, path }) => displayName.trim().toLowerCase() === wanted || key(path) === wanted) : undefined;
+// A project's name in a list, with its path when another listed project has the same name, so two checkouts
+// never look alike.
+// VI: Tên dự án trong danh sách, kèm đường dẫn khi dự án khác trong danh sách cùng tên, để hai checkout không
+// VI: bao giờ trông giống nhau.
+export function repoLabel(repos: { displayName: string }[], repo: { displayName: string; path: string }) {
+   return repos.filter(({ displayName }) => displayName === repo.displayName).length > 1 ? `${repo.displayName} (${repo.path})` : repo.displayName;
 }
 
 // A next run as Orca writes it: "12 PM" or "3:30 PM" today, "Fri 8 AM" within the coming week, "Dec 20"

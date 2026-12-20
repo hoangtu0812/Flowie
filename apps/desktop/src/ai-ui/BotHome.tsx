@@ -40,12 +40,12 @@ import {
    X,
 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
-import type { BotView, ItemQuestion } from '../ai/bot-types';
+import { boundRepo, type BotView, type ItemQuestion } from '../ai/bot-types';
 import { BotSettings } from './BotSettings';
 import { BotTile } from './BotTile';
 import { Markdown, OpenFile } from './chat/Markdown';
 import { api } from './api';
-import { botFileOf, boundRepo, partitionBotItems, projectMonogram, questionsOf, shortSchedule, waitingOn } from './bot-items';
+import { botFileOf, partitionBotItems, projectMonogram, questionsOf, repoLabel, shortSchedule, waitingOn } from './bot-items';
 import { botMood } from './bot-mood';
 import { refreshBots, useBots } from './bot-store';
 import { chatGroups, itemTimeline, itemWorkers, ranFor, type ItemEntry } from './bot-workers';
@@ -144,9 +144,11 @@ export function BotHome({
       setTab(next);
       document.getElementById(`${ids}-${next}`)?.focus();
    };
-   const bound = boundRepo(listings.map(({ repo }) => repo), bot.project);
-   const color = bound?.badgeColor;
-   const projectName = bound?.displayName ?? bot.project;
+   const repos = listings.map(({ repo }) => repo);
+   const bound = boundRepo(repos, bot.project, navigator.userAgent.includes('Windows'));
+   const color = typeof bound === 'object' ? bound.badgeColor : undefined;
+   const projectName =
+      typeof bound === 'object' ? repoLabel(repos, bound) : bound === 'ambiguous' ? `${say({ vi: 'Không rõ', en: 'Ambiguous' })}: ${bot.project}` : bot.project;
    const tabClass = (on: boolean) =>
       cn('flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px]', ring, on ? 'bg-foreground/9' : 'text-muted-foreground hover:bg-foreground/5');
    return (
@@ -330,7 +332,7 @@ export function BotHome({
                                     : { background: 'color-mix(in srgb, var(--foreground) 8%, transparent)' }
                               }
                            >
-                              {projectName ? projectMonogram(projectName) : '+'}
+                              {bot.project ? projectMonogram(typeof bound === 'object' ? bound.displayName : bot.project) : '+'}
                            </span>
                            <span className={cn('min-w-0 truncate', !bot.project && 'text-muted-foreground')}>
                               {projectName || say({ vi: 'Chọn dự án', en: 'Choose a project' })}
@@ -345,7 +347,7 @@ export function BotHome({
                                     void api.bots.update(bot.id, { project: repo.path }).then(refreshBots, showProblem);
                                  }}
                               >
-                                 {repo.displayName}
+                                 {repoLabel(repos, repo)}
                               </MenuItem>
                            ))}
                            {bot.project && (

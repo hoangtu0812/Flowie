@@ -692,15 +692,15 @@ test("Settings open inside the bot's column: agent, permissions, Active, soul wi
    await settings.getByText('Nunu', { exact: true }).first().waitFor();
    assert.equal(await pane.getByRole('dialog').count(), 0);
    const nunu = async () => (await daemonCall('bots.list')).find(({ name }) => name === 'Nunu');
-   // Bound project names the repo however its path was saved (other slashes, trailing slash, letter case), shows an
-   // unknown saved path as it is, and opening or closing Settings writes nothing (DTD-1805).
-   // VI: Bound project chỉ đúng repo dù đường dẫn được lưu dạng nào (dấu gạch khác, gạch cuối, hoa thường), hiện
-   // VI: nguyên văn đường dẫn lạ, và mở hay đóng Settings không ghi gì (DTD-1805).
+   // Bound project names the repo however its path was saved (other slashes, trailing slash, letter case on Windows
+   // only), shows an unknown saved path as it is, and opening or closing Settings writes nothing (DTD-1805).
+   // VI: Bound project chỉ đúng repo dù đường dẫn được lưu dạng nào (dấu gạch khác, gạch cuối, hoa thường chỉ trên
+   // VI: Windows), hiện nguyên văn đường dẫn lạ, và mở hay đóng Settings không ghi gì (DTD-1805).
    const bound = settings.getByRole('combobox', { name: 'Bound project' });
    const boundText = () => bound.evaluate((select) => select.selectedOptions[0]?.textContent);
    const { id, project: savedProject } = await nunu();
    const repository = join(home, 'acme-web');
-   const odd = `${repository.replaceAll('/', '\\').toUpperCase()}\\`;
+   const odd = process.platform === 'win32' ? `${repository.toUpperCase()}\\` : `${repository}/`;
    await daemonCall('bots.update', id, { project: odd });
    await until('acme-web from an odd path', async () => (await boundText()) === 'acme-web');
    const botsFile = join(profile, 'bots.json');

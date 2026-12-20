@@ -74,6 +74,21 @@ test('a bot command without --parent uses the project attached to the bot, by na
    assert.equal(workspaces.originRepo(known, repos, { ...given, project: '/code/other' }), 'r2');
 });
 
+test('a bot command never picks one of two projects sharing the saved name, and prefers the exact spelling (DTD-1805)', () => {
+   const given = { from: 'bot::alice', parent: 'bot::alice' };
+   const twins = [
+      { id: 'a', displayName: 'api', path: '/a/api' },
+      { id: 'b', displayName: 'api', path: '/b/api' },
+   ];
+   assert.equal(workspaces.originRepo(known, twins, { ...given, project: 'api' }), undefined);
+   assert.equal(workspaces.originRepo(known, twins, { ...given, project: '/b/api/' }), 'b');
+   const cased = [
+      { id: 'A', displayName: 'API', path: '/a/API' },
+      { id: 'b', displayName: 'api', path: '/b/api' },
+   ];
+   assert.equal(workspaces.originRepo(known, cased, { ...given, project: 'api' }), 'b');
+});
+
 test('no project to be found is no repo, so the app can say how to fix it', () => {
    assert.equal(workspaces.originRepo(known, repos, { from: 'bot::alice', parent: 'bot::alice' }), undefined);
    assert.equal(workspaces.originRepo(known, repos, { from: 'bot::alice', project: 'Gone' }), undefined);

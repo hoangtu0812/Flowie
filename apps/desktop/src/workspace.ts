@@ -10,6 +10,7 @@ import { app, dialog, Menu, session, WebContentsView, type BaseWindow, type WebC
 import { answerPane } from './ai/ipc';
 import { Usage } from './ai/usage';
 import { Store } from './ai/store';
+import { boundRepo } from './ai/bot-types';
 import { originRepo, Workspaces } from './ai/workspaces';
 import { Problem } from './ai/git';
 import { botsOf, chatsOf, Daemon, mobileOf, reserveWorktree, terminalsOf } from './daemon-link';
@@ -192,6 +193,12 @@ async function answerDaemon(method: string, args: unknown[]) {
       };
       const known = await all();
       const repoId = originRepo(known, listed.repos(), { from, parent, project });
+      if (!repoId && boundRepo(listed.repos(), project, process.platform === 'win32') === 'ambiguous') {
+         throw new Problem(
+            `Có nhiều dự án tên "${project}" trong Flowie. Hãy chọn lại đúng dự án ở Settings của bot › Bound project, hoặc truyền --parent <id worktree>.`,
+            `More than one project in Flowie is named "${project}". Choose the right one in the bot's Settings › Bound project, or pass --parent <worktree id>.`
+         );
+      }
       if (!repoId) {
          throw new Problem(
             project
