@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { signedInServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -26,9 +26,9 @@ const FAKE_CODEX = join(APP, 'test', 'fixtures', 'fake-codex.mjs');
 const FAKE_CLAUDE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
 const FAKE_AGY = join(APP, 'test', 'fixtures', 'fake-agy.mjs');
 let usageCalls = 0;
-// Flowie's page, and a stand-in of Claude's usage endpoint that wants Claude Code's token.
-// VI: Trang Flowie, và bản giả của endpoint usage của Claude, đòi token của Claude Code.
-const server = createServer((request, response) => {
+// A signed-in Flowie account and a mock usage endpoint for Claude Code.
+// VI: Tài khoản Flowie đã đăng nhập và endpoint usage giả lập của Claude Code.
+const server = signedInServer((request, response) => {
    if (request.url === '/usage') {
       usageCalls += 1;
       if (
@@ -55,8 +55,7 @@ const server = createServer((request, response) => {
          })
       );
    }
-   response.setHeader('Content-Type', 'text/html; charset=utf-8');
-   response.end('<title>Flowie</title><p>Flowie</p>');
+   response.writeHead(404).end();
 });
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
 let FLOWIE, home, profile, bin, folder, app, pane, running;
@@ -91,11 +90,8 @@ async function launch() {
       },
    });
    running = app.process();
-   const page = await app.firstWindow();
-   await page.waitForFunction(() => document.title === 'Flowie');
-   await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('workspace').click());
-   await until('the pane', () => app.windows().some((window) => window.url().endsWith('ai.html')));
-   pane = app.windows().find((window) => window.url().endsWith('ai.html'));
+   pane = await app.firstWindow();
+   await pane.waitForURL('**/ai.html');
    await pane.waitForLoadState('domcontentloaded');
    pane.on('pageerror', (error) => console.log('[pane error]', error.message));
    await app.evaluate(({ webContents }) => {

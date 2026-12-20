@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { signedInServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -19,16 +19,20 @@ import { stopDaemon } from './stop-daemon.mjs';
 import { until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
-const server = createServer((_request, response) => {
-   response.setHeader('Content-Type', 'text/html; charset=utf-8');
-   response.end('<title>Flowie</title><p>Flowie</p>');
-});
+const server = signedInServer();
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
 const shots = process.env.FLOWIE_SHOTS;
 let home, profile, running;
 
 after(async () => {
    stopDaemon(profile);
+   // On Windows a killed Electron leaves its children running and the test process waiting; the tree goes too.
+   // VI: Trên Windows, Electron bị kill để lại tiến trình con chạy tiếp và tiến trình test phải chờ; dừng cả cây.
+   if (process.platform === 'win32' && running?.pid && running.exitCode === null) {
+      try {
+         execFileSync('taskkill', ['/PID', String(running.pid), '/T', '/F'], { stdio: 'ignore' });
+      } catch {}
+   }
    running?.kill('SIGKILL');
    server.closeAllConnections();
    server.close();
@@ -94,9 +98,6 @@ test('the sidebar marks merged worktrees and "Clean up merged worktrees" deletes
       },
    });
    running = app.process();
-   const page = await app.firstWindow();
-   await page.waitForFunction(() => document.title === 'Flowie');
-   await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('workspace').click());
    await until('the pane', () => app.windows().some((window) => window.url().endsWith('ai.html')));
    const pane = app.windows().find((window) => window.url().endsWith('ai.html'));
    await app.evaluate(({ webContents }) => {

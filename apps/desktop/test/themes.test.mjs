@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { signedInServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -22,10 +22,7 @@ import { readJson, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const SHOTS = process.env.FLOWIE_THEME_SHOTS;
-const server = createServer((_request, response) => {
-   response.setHeader('Content-Type', 'text/html; charset=utf-8');
-   response.end('<title>Flowie</title><p>Flowie</p>');
-});
+const server = signedInServer();
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
 let FLOWIE, home, profile, themes, app, pane, running;
 
@@ -38,13 +35,10 @@ async function launch() {
       env: { ...outside(), FLOWIE_DESKTOP_URL: FLOWIE, FLOWIE_THEMES_DIR: themes },
    });
    running = app.process();
-   const page = await app.firstWindow();
-   await page.waitForFunction(() => document.title === 'Flowie');
+   pane = await app.firstWindow();
+   await pane.waitForURL('**/ai.html');
    // A desktop-sized window, for the screenshots. VI: Cửa sổ cỡ máy bàn, cho ảnh chụp.
    await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].setSize(1280, 800));
-   await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('workspace').click());
-   await until('the pane', () => app.windows().some((window) => window.url().endsWith('ai.html')));
-   pane = app.windows().find((window) => window.url().endsWith('ai.html'));
    await pane.waitForLoadState('domcontentloaded');
    pane.on('pageerror', (error) => console.log('[pane error]', error.message));
    await app.evaluate(({ webContents }) => {

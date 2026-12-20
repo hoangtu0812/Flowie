@@ -92,7 +92,6 @@ export class Daemon {
 
    constructor(
       private readonly onEvent: (channel: string, values: unknown[], order?: ChatOrder) => void,
-      private readonly onState: () => void,
       // Answers the daemon's questions about worktrees, which the app owns.
       // VI: Trả lời câu hỏi của daemon về worktree, thứ do app quản lý.
       private readonly onAsk: (method: string, args: unknown[]) => Promise<unknown> = () =>
@@ -128,7 +127,6 @@ export class Daemon {
                   wait.reject(new Error('The session daemon stopped.'));
                this.waiting.clear();
                this.state = { ptys: [], working: 0 };
-               this.onState();
             });
             socket.on('data', (chunk: string) => {
                rest += chunk;
@@ -158,7 +156,6 @@ export class Daemon {
          this.onEvent(String(message.channel), (message.values as unknown[]) ?? [], orderOf(message.order));
       } else if (message.type === 'state') {
          this.state = message.state as DaemonState;
-         this.onState();
       } else if (message.type === 'ask') {
          const { id, method, args } = message;
          void this.onAsk(String(method), Array.isArray(args) ? args : []).then(
@@ -199,7 +196,6 @@ export class Daemon {
             // VI: nếu cùng giao thức, nên tự cập nhật không bao giờ tự dừng agent đang chạy.
             if (found.protocol === PROTOCOL && (busy || found.version === app.getVersion())) {
                this.state = found.state;
-               this.onState();
                return;
             }
             const old = this.socket;
@@ -219,7 +215,6 @@ export class Daemon {
          const found = await this.tryLink(file);
          if (found) {
             this.state = found.state;
-            this.onState();
             return;
          }
       }

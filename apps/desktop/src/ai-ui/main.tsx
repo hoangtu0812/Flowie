@@ -6,7 +6,7 @@ import css from 'ai-ui.css';
 import { listenToBots, openPlace, refreshBots } from './bot-store';
 import { createRoot } from 'react-dom/client';
 import { api } from './api';
-import { App, openWorktree } from './App';
+import { App } from './App';
 import {
    closeWorkerTab,
    listenToChats,
@@ -20,10 +20,8 @@ import {
 import type { UpdateNotice } from '../ai/types';
 import { listenToTheme, loadTheme, setPageDark } from './theme';
 
-// Only light or dark and the language are taken from the Flowie page; a custom theme, when one is applied,
-// decides light or dark instead (theme.ts).
-// VI: Chỉ lấy sáng/tối và ngôn ngữ từ trang Flowie; khi có theme tự tạo được áp dụng thì theme quyết định sáng hay
-// VI: tối (theme.ts).
+// The app provides account language and the system color scheme; a custom theme can override the latter.
+// VI: App cung cấp ngôn ngữ tài khoản và chế độ màu hệ thống; chủ đề tùy chỉnh có thể ghi đè chế độ màu.
 api.app.on('app:theme', (theme) => {
    const lang = theme?.lang === 'en' ? 'en' : 'vi';
    document.documentElement.lang = lang;
@@ -43,9 +41,11 @@ api.app.on('app:update-notice', (notice: UpdateNotice) => {
 });
 listenToChats();
 listenToBots();
-api.app.on('app:create-worktree', () => useApp.setState({ create: { open: true } }));
-api.app.on('app:show-worktree', (id) => typeof id === 'string' && openWorktree(id));
-api.app.on('app:open-place', (place) => openPlace(place));
+let pendingPlace: unknown;
+api.app.on('app:open-place', (place) => {
+   if (useApp.getState().loaded) openPlace(place);
+   else pendingPlace = place;
+});
 // Worktrees and workers the `flowie` CLI made or ended. VI: Worktree và worker mà CLI `flowie` tạo hay kết thúc.
 api.app.on('app:worktrees-changed', () => void refresh());
 api.app.on('ai:orch:open', (open) => {
@@ -63,6 +63,9 @@ addEventListener('DOMContentLoaded', () => {
    document.head.append(style);
    document.documentElement.classList.toggle('dark', useApp.getState().dark);
    createRoot(document.getElementById('root')!).render(<App />);
-   void load();
+   void load().then(() => {
+      if (pendingPlace) openPlace(pendingPlace);
+      pendingPlace = undefined;
+   });
    void loadTheme();
 });

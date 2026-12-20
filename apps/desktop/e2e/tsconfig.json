@@ -1,7 +1,0 @@
-{
-   "extends": "../../web/tsconfig.json",
-   "compilerOptions": {
-      "paths": { "@playwright/test": ["./in-app.ts"] }
-   },
-   "include": ["*.ts"]
-}

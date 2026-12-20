@@ -259,7 +259,6 @@ export const api = {
    },
    app: {
       host: () => call<string>('app:host'),
-      close: () => ipcRenderer.send('app:close'),
       // The app menu, from the title bar. VI: Menu của app, từ thanh tiêu đề.
       menu: (x: number, y: number) => ipcRenderer.send('app:menu', x, y),
       terminalHasKeys: (value: boolean) => ipcRenderer.send('app:terminal-has-keys', value),
@@ -279,8 +278,6 @@ export const api = {
             | 'app:update'
             | 'app:update-notice'
             | 'app:shown'
-            | 'app:create-worktree'
-            | 'app:show-worktree'
             | 'app:open-place'
             | 'app:worktrees-changed'
             | 'ai:orch:open'

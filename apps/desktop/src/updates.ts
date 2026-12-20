@@ -32,10 +32,10 @@ let relaunching = false;
 type Say = { vi: string; en: string };
 
 // The app window says these itself when it can (workspace.ts): `tell` answers false when no window is on
-// screen, or the page shown cannot show them (a Flowie website older than the bridge's version 5), and
+// screen, or AI Workspace is still loading, and
 // then the system dialog says it.
 // VI: Cửa sổ app tự nói các điều này khi được (workspace.ts): `tell` trả false khi không có cửa sổ nào trên màn
-// VI: hình, hoặc trang đang hiện không hiện được (website Flowie cũ hơn bridge version 5), khi đó hộp thoại hệ thống nói.
+// VI: hình, hoặc AI Workspace còn đang tải, khi đó hộp thoại hệ thống hiện thông báo.
 let shown = {
    status: (_status: UpdateStatus) => {},
    tell: (_notice: UpdateNotice) => false,

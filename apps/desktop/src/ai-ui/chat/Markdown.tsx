@@ -1,8 +1,8 @@
 // The agent's words as Markdown, drawn as React elements: raw HTML in them is never run or inserted,
-// and links open in the person's browser only when they are http(s); any other link is offered to OpenFile
+// and HTTP(S) and Flowie deep links go through the app router. File links are offered to OpenFile
 // when the place drawing it gives one (a bot item opens files of the bot's home).
 // VI: Lời của agent dạng Markdown, vẽ thành phần tử React: HTML thô bên trong không bao giờ được chạy hay
-// VI: chèn vào, và liên kết chỉ mở bằng trình duyệt khi là http(s); link khác được đưa cho OpenFile khi nơi vẽ
+// VI: chèn vào; link HTTP(S) và deep link Flowie qua bộ định tuyến của app. Link file đưa cho OpenFile khi nơi vẽ
 // VI: có đưa (item của bot mở file trong nhà bot).
 import { Check, Copy, Play } from 'lucide-react';
 import { Component, createContext, memo, useContext, useState, type ReactNode } from 'react';
@@ -18,7 +18,7 @@ import { cn } from '../ui';
 // VI: Thứ chạy lệnh trong terminal, chat chỉ đưa cho câu trả lời đã xong. Không có nó (kế hoạch trong thẻ xin
 // VI: quyền, câu trả lời còn đang viết) thì khối chỉ có Sao chép, không có Chạy.
 export const RunCommand = createContext<((command: string) => void) | undefined>(undefined);
-// What opens a link that is not http(s), given by a place whose links may name files. VI: Thứ mở link không phải http(s), do nơi có link chỉ tới file đưa.
+// A handler for links to files in the current workspace. VI: Hàm xử lý liên kết tới file trong workspace hiện tại.
 export const OpenFile = createContext<((href: string) => void) | undefined>(undefined);
 // The Markdown being drawn, so a block can look at its own source. VI: Markdown đang vẽ, để khối nhìn được nguồn của chính nó.
 const Source = createContext('');
@@ -91,10 +91,10 @@ function CodeBlock({ node, children }: ExtraProps & { children?: React.ReactNode
 
 // A drive-letter path ("C:\bots\a.md", "C:/bots/a.md") or a file: URL would be dropped as an unknown scheme by
 // the default transform. It is kept, encoded, behind this fragment instead, so the anchor never carries a file: or
-// drive scheme and only OpenFile ever sees the path; every other link goes through the default transform.
+// drive scheme and only OpenFile sees the path. Flowie deep links are handled explicitly by Link.
 // VI: Đường dẫn có ổ đĩa ("C:\bots\a.md", "C:/bots/a.md") hay URL file: sẽ bị transform mặc định bỏ vì là scheme lạ.
 // VI: Thay vào đó nó được giữ, đã mã hoá, sau fragment này, để thẻ a không bao giờ mang scheme file: hay ổ đĩa và chỉ
-// VI: OpenFile thấy đường dẫn; mọi link khác qua transform mặc định.
+// VI: OpenFile thấy đường dẫn. Link xử lý riêng deep link Flowie.
 const FILE_HREF = '#flowie-file=';
 // An agent's text is untrusted, so encoding or decoding a link never throws: a link that cannot be read is no link.
 // VI: Chữ của agent không đáng tin, nên mã hoá hay giải mã link không bao giờ ném lỗi: link không đọc được thì không là link.
@@ -119,7 +119,7 @@ function Link({ href, children }: { href?: string; children?: React.ReactNode })
          href={href}
          onClick={(event) => {
             event.preventDefault();
-            if (target && /^https?:\/\//i.test(target)) api.app.openLink(target);
+            if (target && /^(?:https?|flowie):\/\//i.test(target)) api.app.openLink(target);
             else if (target) open?.(target);
          }}
          className="text-unread underline-offset-2 hover:underline"

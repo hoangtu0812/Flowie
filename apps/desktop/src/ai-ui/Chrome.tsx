@@ -1,14 +1,13 @@
 // The window's own title bar and the icon rail, after Orca's: the window has no system title bar or menu
-// bar, so the top row carries the mark, the app menu (…), the sidebar toggle, the way back to Flowie, the
+// bar, so the top row carries the mark, the app menu (…), the sidebar toggle, the
 // place to drag the window by, and room for the system's window buttons (right on Windows, left on
 // macOS). The rail down the left holds Workspaces, Activity, Automations and Mobile, and at its foot the
 // current worktree and the gear menu.
 // VI: Thanh tiêu đề riêng của cửa sổ và thanh icon dọc, theo Orca: cửa sổ không có thanh tiêu đề hay thanh menu của hệ
-// VI: thống, nên hàng trên cùng mang logo, menu của app (…), nút ẩn/hiện sidebar, đường quay về Flowie, chỗ để kéo cửa
+// VI: thống, nên hàng trên cùng mang logo, menu của app (…), nút ẩn/hiện sidebar, chỗ để kéo cửa
 // VI: sổ, và chỗ trống cho các nút cửa sổ của hệ thống (bên phải trên Windows, bên trái trên macOS). Thanh dọc bên trái
 // VI: có Workspaces, Activity, Automations và Mobile, dưới cùng là worktree đang mở và menu bánh răng.
 import {
-   ArrowLeft,
    Bell,
    BookOpen,
    CalendarClock,
@@ -85,12 +84,6 @@ export function TitleBar() {
          >
             <PanelLeft />
          </IconButton>
-         <IconButton
-            label={say({ vi: 'Về Flowie (phiên vẫn chạy)', en: 'Back to Flowie (sessions keep running)' })}
-            onClick={() => api.app.close()}
-         >
-            <ArrowLeft />
-         </IconButton>
          <span className="min-w-0 flex-1 truncate text-center text-[12.5px] text-muted-foreground">{title}</span>
          {(showWork || view === 'bot') && (
             <IconButton
@@ -166,11 +159,11 @@ export function Rail() {
 // Orca's gear menu at the foot of the rail, kept to what Flowie has: the Flowie account and Settings; the
 // keyboard shortcuts, feedback, the feature guide, what's new and GitHub; the version, Check for Updates and
 // Restart Flowie. It opens beside the rail with its foot on the gear, so the status bar below stays visible.
-// Pages open by name (api.app.openPage): Flowie's in the Flowie window, GitHub in the browser.
+// Pages open in the system browser through api.app.openPage.
 // VI: Menu bánh răng của Orca ở chân thanh dọc, chỉ giữ những gì Flowie có: tài khoản Flowie và Settings; phím tắt,
 // VI: góp ý, hướng dẫn chức năng, có gì mới và GitHub; phiên bản, Check for Updates và Restart Flowie. Menu mở cạnh
 // VI: thanh dọc, đáy ngang nút bánh răng, nên thanh trạng thái bên dưới vẫn thấy được. Các trang mở theo tên
-// VI: (api.app.openPage): trang Flowie trong cửa sổ Flowie, GitHub bằng trình duyệt.
+// VI: (api.app.openPage): các trang mở trong trình duyệt hệ thống.
 function GearMenu() {
    const say = useSay();
    const view = useApp((state) => state.view);
@@ -300,7 +293,6 @@ function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () => void
       [
          { vi: 'Cửa sổ', en: 'Window' },
          [
-            ['Ctrl J', { vi: 'Mở/đóng AI Workspace', en: 'Open or close AI Workspace' }],
             ['Ctrl B', { vi: 'Ẩn/hiện sidebar', en: 'Toggle the sidebar' }],
             ['Ctrl L', { vi: 'Ẩn/hiện cột phải', en: 'Toggle the right sidebar' }],
          ],
