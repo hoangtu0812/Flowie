@@ -21,7 +21,21 @@ import { callDaemon, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
-const server = signedInServer();
+// Task DTD-7 for the brief of a chat's first message (DTD-1823). VI: Task DTD-7 cho tóm tắt của tin đầu (DTD-1823).
+const TASK = {
+   '/flowie/api/v1/issues/lookup/DTD-7?workspaceId=acme': {
+      data: { id: 'i7', identifier: 'DTD-7', title: 'Greet in `src/hello.ts`', description: 'It should wave.', status: { name: 'Todo' } },
+   },
+   '/flowie/api/v1/comments?workspaceId=acme&issueId=i7&limit=3': {
+      data: [{ content: 'Use a hand emoji.', author: { name: 'An' }, createdAt: '2026-12-20T01:00:00Z' }],
+   },
+   '/flowie/api/v1/documents/issue-links?workspaceId=acme&issueId=i7': { data: [{ id: 'd1', title: 'FDS · Greeting' }] },
+};
+const server = signedInServer((request, response) => {
+   const found = TASK[request.url];
+   if (!found) return response.writeHead(404).end();
+   response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(found));
+});
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
 let FLOWIE, home, profile, bin, folder, app, pane, running;
 
@@ -148,6 +162,36 @@ test('a Claude chat that has not run yet lists the versioned models', async () =
    await until('Sonnet 5.5 in the chat', async () =>
       (await open()).models.some(({ label }) => label === 'Sonnet 5.5')
    );
+   await callDaemon(profile, app, 'chat.close', chatId);
+});
+
+// A new chat's first message naming a task brings its brief and the files likely involved (DTD-1823).
+// VI: Tin đầu của chat mới nhắc một task thì mang theo tóm tắt và các file có thể liên quan (DTD-1823).
+test('the first message naming a Flowie task carries its brief', async () => {
+   const repository = join(home, 'brief');
+   await mkdir(join(repository, 'src'), { recursive: true });
+   git(home, 'init', '-q', '-b', 'main', repository);
+   await writeFile(join(repository, 'src', 'hello.ts'), 'export {};\n');
+   await writeFile(join(repository, 'src', 'greet.ts'), 'export {};\n');
+   git(repository, 'add', '.');
+   git(repository, '-c', 'user.name=T', '-c', 'user.email=t@e.com', 'commit', '-q', '-m', 'DTD-7 first greeting');
+   const chatId = randomUUID();
+   await callDaemon(profile, app, 'chat.open', chatId, 'brief', 'claude', repository);
+   await callDaemon(profile, app, 'chat.message', chatId, 'please do DTD-7');
+   let records = [];
+   await until('the agent answers with the brief', async () => {
+      records = (await callDaemon(profile, app, 'chat.open', chatId, 'brief', 'claude', repository)).records;
+      return records.some(({ kind, text }) => kind === 'text' && /Echo: please do DTD-7/.test(text ?? ''));
+   });
+   const echo = records.find(({ kind, text }) => kind === 'text' && /Echo:/.test(text ?? '')).text;
+   assert.match(echo, /Task: DTD-7 · Greet in `src\/hello\.ts`/);
+   assert.match(echo, /- An, 2026-12-20: Use a hand emoji\./);
+   assert.match(echo, /- FDS · Greeting \(d1\)/);
+   assert.match(echo, /- src\/hello\.ts \(named in the task\)/);
+   assert.match(echo, /- src\/greet\.ts \(changed in commits of DTD-7\)/);
+   assert.ok(records.some(({ kind, text }) => kind === 'notice' && text === 'Flowie added the brief of DTD-7 with 2 likely files.'));
+   // The person's own bubble keeps only their words. VI: Bong bóng của người dùng chỉ giữ lời của họ.
+   assert.equal(records.find(({ kind }) => kind === 'user').text, 'please do DTD-7');
    await callDaemon(profile, app, 'chat.close', chatId);
 });
 

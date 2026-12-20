@@ -76,6 +76,12 @@ export type ChatChange = {
 // VI: Những gì chủ của chat thêm vào cách nó chạy, như bot (bots.ts): lời nối vào system prompt của agent, quyết
 // VI: định cho mỗi yêu cầu cấp quyền mà không cần người dùng, bỏ quy tắc allow riêng của người dùng để không gì
 // VI: vượt qua quyết định đó, và lượt chạy không có tool nào.
+// What goes after a first message (DTD-1823): the text the agent reads and the note the chat shows.
+// VI: Phần đi sau tin nhắn đầu (DTD-1823): văn bản agent đọc và dòng ghi chú chat hiện ra.
+export type ChatBrief = { text: string; note: string };
+// How long a first message waits for its brief before it goes without one. VI: Tin đầu chờ tóm tắt bao lâu trước khi gửi không có nó.
+const BRIEF_WAIT = 15_000;
+
 export type ChatRules = {
    append?: string;
    // true allows, a string refuses with that reason, undefined asks the person.
@@ -167,7 +173,9 @@ export class Chats {
       private readonly send: (channel: string, ...values: unknown[]) => void,
       private readonly cwdOf: (worktreeId: string) => Promise<string>,
       private readonly envOf: (state: ChatState) => Record<string, string> = () => ({}),
-      private readonly rulesOf: (state: ChatState) => ChatRules = () => ({})
+      private readonly rulesOf: (state: ChatState) => ChatRules = () => ({}),
+      // The brief of the Flowie task the first message names, if any (DTD-1823). VI: Tóm tắt task Flowie mà tin đầu nhắc tới (DTD-1823).
+      private readonly briefOf?: (state: ChatState, text: string) => Promise<ChatBrief | undefined>
    ) {
       mkdirSync(folder, { recursive: true });
    }
@@ -516,7 +524,20 @@ export class Chats {
       this.publish(chat);
       // The first message to a new agent brings the conversation so far, as Orca's handoff does.
       // VI: Tin nhắn đầu tiên tới agent mới mang theo cuộc trò chuyện trước đó, như handoff của Orca.
-      const prompt = chat.carry ? carryOver(chat.records.slice(0, -1), text) : text;
+      let prompt = chat.carry ? carryOver(chat.records.slice(0, -1), text) : text;
+      // A new chat's first message brings the brief of the task it names, when Flowie can read it in time.
+      // VI: Tin đầu của chat mới mang theo tóm tắt task nó nhắc tới, khi Flowie đọc được kịp lúc.
+      if (this.briefOf && !chat.carry && !chat.session.started && chat.records.filter(({ kind }) => kind === 'user').length === 1) {
+         const brief = await Promise.race([
+            this.briefOf(chat.state, text).catch(() => undefined),
+            new Promise<undefined>((resolve) => setTimeout(resolve, BRIEF_WAIT)),
+         ]);
+         if (brief) {
+            prompt = `${prompt}\n\n${brief.text}`;
+            this.add(chat, { kind: 'notice', id: randomUUID(), text: brief.note, tone: 'info' });
+            this.publish(chat);
+         }
+      }
       try {
          chat.engine ??=
             chat.state.agent === 'codex'

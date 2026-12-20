@@ -138,11 +138,8 @@ const FLOWIE_PAGES: Record<string, string> = {
 
 const request = sessionRequest(FLOWIE);
 
-async function openMenuPage(name: unknown) {
-   if (name === 'github') return openOutside('https://github.com/hoangtu0812/Flowie');
-   if (typeof name !== 'string' || !Object.hasOwn(FLOWIE_PAGES, name)) return;
-   // Resolve the workspace from the account, independently of the browser's own session.
-   // VI: Xác định workspace từ tài khoản, độc lập với phiên riêng của trình duyệt.
+// The account's workspace: the one it prefers, or else its first. VI: Workspace của tài khoản: cái được ưu tiên, nếu không thì cái đầu.
+async function accountWorkspace() {
    const [memberships, preferences] = await Promise.all([
       request('/workspaces/me').then((result) => result.ok ? result.json() : undefined).catch(() => undefined),
       request('/users/me/ui-preferences').then((result) => result.ok ? result.json() : undefined).catch(() => undefined),
@@ -150,9 +147,56 @@ async function openMenuPage(name: unknown) {
    const workspaces: { workspace?: { id: string; slug: string } }[] =
       Array.isArray(memberships?.data) ? memberships.data : [];
    const preferred = preferences?.data?.values?.defaultWorkspaceId;
-   const workspace = workspaces.find(({ workspace }) => workspace?.id === preferred)?.workspace ?? workspaces[0]?.workspace;
+   return workspaces.find(({ workspace }) => workspace?.id === preferred)?.workspace ?? workspaces[0]?.workspace;
+}
+
+async function openMenuPage(name: unknown) {
+   if (name === 'github') return openOutside('https://github.com/hoangtu0812/Flowie');
+   if (typeof name !== 'string' || !Object.hasOwn(FLOWIE_PAGES, name)) return;
+   // Resolve the workspace from the account, independently of the browser's own session.
+   // VI: Xác định workspace từ tài khoản, độc lập với phiên riêng của trình duyệt.
+   const workspace = await accountWorkspace();
    const page = workspace && linkedPage(`flowie://${workspace.slug}/${FLOWIE_PAGES[name]}`, FLOWIE);
    openOutside(page || FLOWIE.href);
+}
+
+// A task for a chat's brief (DTD-1823): itself, its three latest comments and its documents, read with the
+// person's sign-in; anything missing or refused is no task.
+// VI: Task cho tóm tắt của chat (DTD-1823): bản thân task, ba comment mới nhất và tài liệu, đọc bằng phiên đăng nhập
+// VI: của người dùng; thiếu hay bị từ chối thì coi như không có task.
+async function readTask(id: string) {
+   if (!/^[A-Z][A-Z0-9]{1,9}-\d{1,6}$/.test(id)) return undefined;
+   const workspace = await accountWorkspace();
+   if (!workspace) return undefined;
+   const json = (path: string) => request(path).then((result) => (result.ok ? result.json() : undefined)).catch(() => undefined);
+   const query = `workspaceId=${encodeURIComponent(workspace.id)}`;
+   const issue = (await json(`/issues/lookup/${encodeURIComponent(id)}?${query}`))?.data;
+   if (!issue?.id) return undefined;
+   const issueQuery = `${query}&issueId=${encodeURIComponent(issue.id)}`;
+   const [comments, documents] = await Promise.all([
+      json(`/comments?${issueQuery}&limit=3`),
+      json(`/documents/issue-links?${issueQuery}`),
+   ]);
+   const text = (value: unknown) => (typeof value === 'string' ? value : '');
+   return {
+      identifier: text(issue.identifier) || id,
+      title: text(issue.title),
+      status: text(issue.status?.name) || undefined,
+      priority: text(issue.priority) || undefined,
+      parent: text(issue.parent?.identifier) || undefined,
+      description: text(issue.description) || undefined,
+      comments: (Array.isArray(comments?.data) ? comments.data : [])
+         .filter((comment: { deletedAt?: unknown; content?: unknown }) => !comment.deletedAt && text(comment.content))
+         .reverse()
+         .map((comment: { author?: { name?: unknown }; createdAt?: unknown; content?: unknown }) => ({
+            author: text(comment.author?.name) || 'someone',
+            at: text(comment.createdAt),
+            text: text(comment.content),
+         })),
+      documents: (Array.isArray(documents?.data) ? documents.data : [])
+         .map((document: { id?: unknown; title?: unknown }) => ({ id: text(document.id), title: text(document.title) }))
+         .filter(({ id, title }: { id: string; title: string }) => id && title),
+   };
 }
 
 function openMainWindow() {
@@ -185,6 +229,7 @@ function openMainWindow() {
       openLink: (url, language) => void openFromPane(url, language).catch(console.error),
       openPage: (page) => void openMenuPage(page),
       show: showMainWindow,
+      readTask,
    });
 
    window.on('close', (event) => {

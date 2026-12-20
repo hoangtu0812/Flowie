@@ -34,7 +34,8 @@ import { app, nativeImage, Notification, safeStorage } from 'electron';
 import { Notices, NOTICES, type NoticeSettings, type Place } from './ai/notices';
 import { Attachments } from './ai/attachments';
 import { Chats } from './ai/chat';
-import { Problem } from './ai/git';
+import { git, Problem } from './ai/git';
+import { briefText, filesFor, taskIdIn, taskIdOfBranch, type TaskFacts } from './ai/task-brief';
 import { Orchestration } from './ai/orchestration';
 import { endTreesNow, journalChildren } from './ai/process-tree';
 import { Ptys } from './ai/pty';
@@ -303,7 +304,22 @@ export function runDaemon(home: string) {
       },
       ({ chatId, worktreeId }) =>
          flowieEnv({ FLOWIE_CHAT_ID: chatId, FLOWIE_WORKTREE_ID: worktreeId, FLOWIE_CALLER_TOKEN: callerToken(`chat:${chatId}`) }),
-      (state) => bots?.rulesOf(state) ?? {}
+      (state) => bots?.rulesOf(state) ?? {},
+      // The task a new chat's first message names, or else its worktree's branch; the app reads it with the
+      // person's sign-in, and a bot's chats get none (DTD-1823).
+      // VI: Task mà tin đầu của chat mới nhắc tới, nếu không thì theo nhánh của worktree; app đọc nó bằng phiên đăng
+      // VI: nhập của người dùng, và chat của bot không có (DTD-1823).
+      async ({ worktreeId }, text) => {
+         const cwd = folders.get(worktreeId);
+         if (!cwd || worktreeId.startsWith('bot::')) return undefined;
+         const id = taskIdIn(text) ?? taskIdOfBranch((await git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD').catch(() => '')).trim());
+         if (!id) return undefined;
+         const facts = (await ask('task.read', [id]).catch(() => undefined)) as TaskFacts | undefined;
+         if (!facts?.identifier) return undefined;
+         const files = await filesFor(cwd, facts);
+         const note = `Flowie added the brief of ${facts.identifier}${files.length ? ` with ${files.length} likely files` : ''}.`;
+         return { text: briefText(facts, files), note };
+      }
    );
    // Agents a crashed or killed daemon left running are reported in this daemon's log, and this daemon's agents are
    // written down for the next one (process-tree.ts). Ending any other way than leave() still stops the agents this
