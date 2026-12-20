@@ -1,7 +1,7 @@
 // Theme data selects bounded parameters; the app owns every path, colour blend and animation loop.
 // VI: Theme chọn các tham số có giới hạn; app kiểm soát mọi đường vẽ, phép pha màu và vòng lặp hoạt ảnh.
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { effectParticleCount, FROST, frostReadable, resolveEffects, type ResolvedEffects } from '../ai/theme-format';
+import { activeWallpaperOpacity, effectParticleCount, FROST, frostReadable, resolveEffects, type ResolvedEffects } from '../ai/theme-format';
 import { useApp } from './store';
 
 const FRAME_MS = 1000 / 30;
@@ -100,10 +100,9 @@ export function useFrost() {
       if (effects.composer.kind !== 'frost') return undefined;
       const css = getComputedStyle(document.documentElement);
       const read = (name: string) => css.getPropertyValue(name).trim();
-      const wallpaperOpacity = theme?.wallpaperUrl ? theme.wallpaper?.opacity ?? 0.2 : 0;
       const readable = frostReadable(
          { background: read('--background'), foreground: read('--foreground'), mutedForeground: read('--muted-foreground') },
-         dark, effects, wallpaperOpacity
+         dark, effects, activeWallpaperOpacity(theme)
       );
       return readable ? effects.composer : undefined;
    }, [effects, theme, dark]);

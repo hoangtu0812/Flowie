@@ -14,7 +14,7 @@ import { spawnSync } from 'node:child_process';
 import { after, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { checkTheme, effectParticleCount, frostReadable, resolveEffects, themeVars, PRESETS, COLOR_TOKENS, TERMINAL_TOKENS } = require('../dist/ai/theme-format.js');
+const { activeWallpaperOpacity, checkTheme, effectParticleCount, frostReadable, resolveEffects, themeVars, PRESETS, COLOR_TOKENS, TERMINAL_TOKENS } = require('../dist/ai/theme-format.js');
 const { ThemeStore } = require('../dist/ai/themes.js');
 const { clean, commandOf, parse, show, withFiles } = require('../dist/cli.js');
 
@@ -636,4 +636,22 @@ test('custom glass opacity and particle colour take part in the contrast gate', 
    effects.composer.glassOpacity = 1;
    effects.composer.crystals = 0;
    assert.equal(frostReadable(colors, false, resolveEffects(effects, false)), true);
+});
+
+test('a loaded wallpaper with no opacity uses full opacity in the frost contrast gate', () => {
+   for (const [id, glassOpacity] of [['dracula', 0.9], ['flowie-winter', 0.56]]) {
+      const theme = {
+         ...PRESETS.find((preset) => preset.id === id),
+         wallpaper: { file: 'wall.png' },
+         effects: { background: 'snow', composer: { kind: 'frost', glassOpacity } },
+      };
+      const dark = theme.base === 'dark';
+      const effects = resolveEffects(theme.effects, dark);
+      const readable = (active) => frostReadable(theme.colors, dark, effects, activeWallpaperOpacity(active));
+      assert.equal(readable(theme), true, `${id} with no loaded image`);
+      const loaded = { ...theme, wallpaperUrl: 'data:image/png;base64,iVBORw==' };
+      assert.equal(activeWallpaperOpacity(loaded), 1);
+      assert.equal(readable(loaded), false, id);
+      assert.equal(readable({ ...loaded, wallpaper: { ...loaded.wallpaper, opacity: 0.2 } }), true, `${id} with an explicit veil`);
+   }
 });

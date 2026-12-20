@@ -364,6 +364,42 @@ test('a dark theme with frost keeps AA contrast, and a theme without effects dra
    assert.match(cli('skills', 'get', 'theme').stdout, /"effects": \{ "background": "snow", "composer": "frost"/);
 });
 
+test('full-opacity wallpapers with no opacity override can disable frost in Dracula and Winter', async () => {
+   const file = join(home, 'wallpaper-contrast.json');
+   for (const [preset, glassOpacity, color] of [['dracula', 0.9, '#fff'], ['flowie-winter', 0.56, '#000']]) {
+      const image = await pane.evaluate((color) => {
+         const canvas = document.createElement('canvas');
+         canvas.width = canvas.height = 1;
+         const context = canvas.getContext('2d');
+         context.fillStyle = color;
+         context.fillRect(0, 0, 1, 1);
+         return canvas.toDataURL().split(',')[1];
+      }, color);
+      const filename = `${preset}.png`;
+      await writeFile(join(themes, filename), Buffer.from(image, 'base64'));
+      const wallpaperIsDrawn = () => chat().evaluate((box, image) => getComputedStyle(box).backgroundImage.includes(image), image);
+      const theme = {
+         ...JSON.parse(cli('theme', 'show', preset).stdout),
+         id: 'wallpaper-contrast',
+         effects: { background: 'snow', composer: { kind: 'frost', glassOpacity } },
+         wallpaper: { file: filename, opacity: 0.2 },
+      };
+      await writeFile(file, JSON.stringify(theme));
+      const veiled = cli('theme', 'set', theme.id, '--file', file, '--apply');
+      assert.equal(veiled.status, 0, veiled.stderr);
+      await until(`${preset} wallpaper drawn`, wallpaperIsDrawn);
+      await frost().waitFor();
+
+      delete theme.wallpaper.opacity;
+      await writeFile(file, JSON.stringify(theme));
+      const full = cli('theme', 'set', theme.id, '--file', file, '--apply');
+      assert.equal(full.status, 0, full.stderr);
+      await frost().waitFor({ state: 'detached' });
+      assert.ok(await wallpaperIsDrawn());
+      assert.equal(await snow().count(), 1);
+   }
+});
+
 test('the snow stops while the window is minimised and is not drawn under reduced motion', async () => {
    assert.equal(cli('theme', 'apply', 'flowie-winter').status, 0);
    await until('snow running', async () => (await snow().getAttribute('data-effects-state').catch(() => null)) === 'running');
