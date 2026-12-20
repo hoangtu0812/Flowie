@@ -443,7 +443,8 @@ test('Christmas decorates the chat without covering the composer, and reduced mo
    const hat = chat().locator('[data-santa-hat]');
    await hat.waitFor();
    await until('snow running', async () => (await snow().getAttribute('data-effects-state').catch(() => null)) === 'running');
-   assert.equal(await chat().locator('[data-seasonal-gifts] svg').count(), 3);
+   // Four gifts on a snow drift (DTD-1821); only the gifts are counted. VI: Bốn hộp quà trên dải tuyết (DTD-1821); chỉ đếm quà.
+   assert.equal(await chat().locator('[data-seasonal-gifts] svg[viewBox="0 0 28 29"]').count(), 4);
    await chat().locator('[data-seasonal-lights]').waitFor();
    const [hatBox, inputBox] = await Promise.all([hat.boundingBox(), chat().locator('[data-chat-input]').boundingBox()]);
    assert.ok(hatBox.y + hatBox.height <= inputBox.y + 1, 'the hat stays above the composer');
