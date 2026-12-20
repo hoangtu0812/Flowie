@@ -118,6 +118,9 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Shared theme tests run with Node 20 and remain part of Desktop installer verification. (#536)
+  VI: Bộ test theme dùng chung chạy được với Node 20 và vẫn nằm trong bước kiểm tra bộ cài Desktop. (#536)
+
 - Flowie Desktop checks frosted composer contrast against the wallpaper opacity actually displayed. A wallpaper with no opacity set is treated as fully visible. (#529, 0edde40)
   VI: Flowie Desktop kiểm tra độ tương phản của khung nhập kính mờ theo đúng độ đục của hình nền đang hiển thị. Hình nền không đặt độ đục được xem là hiển thị đầy đủ.
 

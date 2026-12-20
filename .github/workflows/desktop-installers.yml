@@ -45,6 +45,7 @@ jobs:
           node-version: '22'
           cache: pnpm
       - run: pnpm install --frozen-lockfile --filter @flowie/desktop...
+      - run: pnpm --filter @flowie/themes test
       - run: pnpm test
       # What a failed test left behind, a screenshot and the logs of its windows and daemon: made-up test data
       # only, no token and no environment. It is kept for a test that failed and then passed too.
