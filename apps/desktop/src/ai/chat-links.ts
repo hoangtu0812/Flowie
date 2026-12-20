@@ -12,6 +12,20 @@ export function chatWebUrl(text: string) {
    if (!url.username && !url.password) return url;
 }
 
+// Prose is full of dotted words and slashes that are not files ("e.g", "Node.js", "console.log", "example.com",
+// "and/or", "TCP/IP", "1/2"). Without an explicit Markdown link or a :line, a bare name links only with an extension
+// from this list, and a relative path with a separator only with a ./, ../ or ~/ prefix or an extension on its last
+// part. Rooted paths always link. "log" and "com" are left out because "console.log" and "example.com" are words.
+// shortcut: decided from the text alone, so a bare "App.js" or "server.log" is not linked; upgrade to an existence
+// check through main if people miss them.
+// VI: Văn bản có nhiều từ có dấu chấm và gạch chéo không phải file ("e.g", "Node.js", "console.log", "example.com",
+// VI: "and/or", "TCP/IP", "1/2"). Không có link Markdown hay :dòng, tên trần chỉ thành link khi có phần mở rộng trong
+// VI: danh sách này, và đường dẫn tương đối có gạch chéo chỉ khi bắt đầu bằng ./, ../ hay ~/ hoặc phần cuối có phần
+// VI: mở rộng. Đường dẫn tuyệt đối luôn là link. Bỏ "log" và "com" vì "console.log" và "example.com" là từ thường.
+const known = /\.(?:md|mdx|txt|json|jsonc|ya?ml|toml|ini|cfg|conf|env|csv|tsv|xml|html?|css|scss|less|[cm]?[jt]sx?|py|ipynb|rb|go|rs|java|kts?|swift|c|h|cpp|hpp|cc|cs|php|sh|bash|zsh|ps1|psm1|bat|cmd|sql|prisma|graphql|proto|vue|svelte|dart|lua|lock|patch|diff|pdf|docx?|xlsx?|pptx?|png|jpe?g|gif|svg|webp|ico|bmp|mp[34]|wav|webm|zip|gz|tar|exe|msi|dll)$/i;
+// Library names written like files: "Node.js", "Next.js", "Vue.js". VI: Tên thư viện viết như file: "Node.js", "Next.js".
+const library = /^[A-Z][a-z]+\.js$/;
+
 export function chatFileOf(text: string, explicit = false): ChatFile | undefined {
    const match = /^(.*?)(?::([1-9]\d*)(?::([1-9]\d*))?)?$/.exec(text.trim());
    if (!match) return;
@@ -26,8 +40,22 @@ export function chatFileOf(text: string, explicit = false): ChatFile | undefined
    const line = row ? Number(row) : undefined;
    const column = col ? Number(col) : undefined;
    if ((line && !Number.isSafeInteger(line)) || (column && !Number.isSafeInteger(column))) return;
-   if (!explicit && !/[\\/]/.test(path) && !/(?:^\.|[\p{L}\p{N}_-]\.)[\p{L}][\p{L}\d]{0,11}$/u.test(path) && !line) return;
+   if (!explicit && !line && !drive.test(path) && !/^(?:\/|~[\\/]|\.{1,2}[\\/])/.test(path)) {
+      const name = path.split(/[\\/]/).at(-1) ?? '';
+      const named = /[\\/]/.test(path)
+         ? /[\p{L}\p{N}_-]\.[\p{L}][\p{L}\d]{0,11}$/u.test(name)
+         : known.test(name) && !library.test(name) && /^[\p{L}\p{N}_.-]+$/u.test(name);
+      if (!named) return;
+   }
    return { path, line, column };
+}
+
+// A Markdown link to a local file:/// URL, as older bot items wrote, becomes the same path the opener resolves.
+// file://host/ (a network share) is left as is and refused like any other scheme.
+// VI: Link Markdown tới URL file:/// cục bộ, như các item bot cũ đã viết, thành đúng đường dẫn mà trình mở phân giải.
+// VI: file://host/ (thư mục mạng) giữ nguyên và bị từ chối như mọi scheme khác.
+export function chatHrefFile(href: string) {
+   return href.replace(/^file:\/\/\/(?=[a-z]:[\\/])/i, '').replace(/^file:\/\/(?=\/)/i, '');
 }
 
 // In prose a whitespace-delimited path can be extensionless. For paths with spaces, a quoted or inline-code
@@ -38,7 +66,7 @@ export function chatFileOf(text: string, explicit = false): ChatFile | undefined
 const rootedWithSpaces = /^(?:[a-z]:[\\/]|~?\/)(?![\\/])(?:[\p{L}\p{N}_.@+-]+(?: [\p{L}\p{N}_.@+-]+)*[\\/])*[\p{L}\p{N}_.@+-]+(?: [\p{L}\p{N}_.@+-]+)*\.[a-z][a-z\d]{0,11}(?::[1-9]\d*(?::[1-9]\d*)?)?(?=$|[\s,;!.)\]}])/iu;
 
 export function* chatTextLinks(text: string) {
-   const tokens = /(^|[\s(\[{<])(?:(["“'])([^"”'\r\n]+)["”']|([^\s<>"“”'(\[{]+))/gu;
+   const tokens = /(^|[\s(\[{<])(?:(["“‘'])([^"”’'\r\n]+)["”’']|([^\s<>"“”‘’'(\[{]+))/gu;
    let end = 0;
    for (const match of text.matchAll(tokens)) {
       const quoted = match[3];

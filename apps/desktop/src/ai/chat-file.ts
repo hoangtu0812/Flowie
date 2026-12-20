@@ -1,11 +1,15 @@
 import { realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { extname, resolve, sep } from 'node:path';
+import { resolve, sep } from 'node:path';
 import { chatFileOf } from './chat-links';
 import { Problem } from './git';
 
 const scripts = /\.(?:app|action|apk|appinstaller|application|appref-ms|appx|appxbundle|bat|bin|cmd|com|command|cpl|desktop|dll|dmg|exe|gadget|hta|inf|ins|isp|jar|jnlp|js|jse|mjs|cjs|ksh|lnk|msc|msi|msix|msixbundle|msp|mst|osx|out|pkg|pif|ps1|ps1xml|ps2|psc1|psc2|psd1|psm1|py|pyw|rb|reg|scf|scr|sct|sh|tool|url|vb|vbe|vbs|website|workflow|ws|wsf|wsh|zsh)$/i;
-const documents = /\.(?:avif|bmp|csv|docx?|gif|heic|ico|jpe?g|json|log|md|mp[34]|od[fpst]|pdf|png|pptx?|rtf|tiff?|toml|tsv|txt|wav|web[mpp]|xlsx?|ya?ml)$/i;
+// Types the default app may open. Legacy .doc, .xls, .ppt, .rtf and OpenDocument files are left out: they can carry
+// macros, and a local file has no download mark, so Office would not open it in Protected View.
+// VI: Các loại được mở bằng ứng dụng mặc định. Bỏ .doc, .xls, .ppt, .rtf và OpenDocument: chúng có thể chứa macro, và
+// VI: file cục bộ không có dấu tải về nên Office không mở chúng ở Protected View.
+const documents = /\.(?:avif|bmp|csv|docx|gif|heic|ico|jpe?g|json|log|md|mp[34]|pdf|png|pptx|tiff?|toml|tsv|txt|wav|web[mp]|xlsx|ya?ml)$/i;
 // Documents the Files tab can show as text; other document and media types (a deck, a PDF, an image) open through
 // the menu even inside the root, because the tab cannot draw them.
 // VI: Tài liệu tab Files hiện được dạng chữ; các loại tài liệu và media khác (slide, PDF, ảnh) mở qua menu kể cả khi
@@ -55,12 +59,12 @@ export async function inspectChatFile(root: string, reference: string) {
       if (network.test(full)) throw missingChatFile();
       const info = await stat(full);
       const executable = scripts.test(candidate) || scripts.test(full) || (!windows && !!(info.mode & 0o111));
-      if (!info.isFile() && !(info.isDirectory() && extname(full).toLowerCase() === '.app')) throw missingChatFile();
+      if (!info.isFile() && !info.isDirectory()) throw missingChatFile();
       const inside = fileInChatRoot(realRoot, full);
       return {
          full,
-         tab: inside && !executable && (texts.test(full) || !documents.test(full)) ? { ...target, path: inside } : undefined,
-         openWithDefault: !executable && documents.test(candidate) && documents.test(full),
+         tab: inside && info.isFile() && !executable && (texts.test(full) || !documents.test(full)) ? { ...target, path: inside } : undefined,
+         openWithDefault: info.isFile() && !executable && documents.test(candidate) && documents.test(full),
       };
    } catch (cause) {
       if (['ENOENT', 'ENOTDIR', 'ELOOP'].includes((cause as NodeJS.ErrnoException).code ?? '')) throw missingChatFile();

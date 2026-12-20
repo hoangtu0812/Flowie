@@ -4,7 +4,7 @@ import { Check, Copy, Play } from 'lucide-react';
 import { Component, createContext, memo, useContext, useState, type ReactNode } from 'react';
 import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { chatFileOf, chatTextLinks, chatWebUrl } from '../../ai/chat-links';
+import { chatFileOf, chatHrefFile, chatTextLinks, chatWebUrl } from '../../ai/chat-links';
 import { commandOf, fenceOf } from '../../ai/command-block';
 import { api } from '../api';
 import { openContentTab, showProblem, useApp, useSay } from '../store';
@@ -117,7 +117,7 @@ function chatLinks() {
                let target = typeof href === 'string' && chatWebUrl(href) ? href : '';
                if (!target && typeof href === 'string') {
                   try {
-                     const decoded = decodeURIComponent(href);
+                     const decoded = chatHrefFile(decodeURIComponent(href));
                      if (chatFileOf(decoded, true)) target = decoded;
                   } catch {
                      // Invalid escapes leave the label inert. VI: Mã thoát sai khiến nhãn chỉ hiển thị chữ.

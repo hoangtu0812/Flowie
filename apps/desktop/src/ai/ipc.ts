@@ -259,7 +259,13 @@ export function answerPane(
          const action = await new Promise<Action | undefined>((choose) => {
             const item = (action: Action, en: string, vi: string): MenuItemConstructorOptions =>
                ({ id: action, label: lang === 'vi' ? vi : en, click: () => choose(action) });
+            // The real path heads the menu: a Markdown label can show one path and point at another.
+            // `&` is doubled so Windows does not read it as a menu shortcut.
+            // VI: Đường dẫn thật đứng đầu menu: nhãn Markdown có thể hiện một đường dẫn nhưng trỏ tới đường dẫn khác.
+            // VI: `&` được nhân đôi để Windows không hiểu nó là phím tắt menu.
             const menu = Menu.buildFromTemplate([
+               { id: 'path', label: found.full.replaceAll('&', '&&'), enabled: false },
+               { type: 'separator' },
                ...(found.openWithDefault ? [item('open', 'Open with default app', 'Mở bằng ứng dụng mặc định')] : []),
                item('show', 'Show in folder', 'Hiện trong thư mục'),
                item('copy', 'Copy path', 'Sao chép đường dẫn'),

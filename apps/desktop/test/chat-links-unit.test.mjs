@@ -44,3 +44,56 @@ test('text scanning keeps punctuation outside paths and does not take pieces of 
    }
    assert.equal(chatWebUrl('HTTP://example.test').href, 'http://example.test/');
 });
+
+test('ordinary prose and code words are not file links', () => {
+   for (const prose of [
+      'Use console.log and JSON.parse, e.g. for Node.js or Next.js apps, i.e. ASP.NET too.',
+      'a/b and and/or and either/or input/output TCP/IP 1/2 và/hoặc',
+      'see example.com or www.google.com',
+      'Mr. Smith said hi. The end.Next sentence.',
+   ]) {
+      assert.deepEqual([...chatTextLinks(prose)].map(({ target }) => target), [], prose);
+   }
+   for (const code of ['os.path.join', 'JSON.parse', 'console.log', 'Node.js', 'src/ai', 'and/or']) {
+      assert.equal(chatFileOf(code), undefined, code);
+   }
+   for (const code of ['README.md', 'package.json', 'index.ts', 'deck.pptx', 'src/ai/chat-links.ts', './src/ai', 'app.log:3']) {
+      assert.ok(chatFileOf(code), code);
+   }
+});
+
+test('curly quotes bound a path and stay outside it', () => {
+   assert.deepEqual([...chatTextLinks('Open ‘/tmp/x.txt’ or “/tmp/my file.pdf”.')].map(({ target }) => target), [
+      '/tmp/x.txt', '/tmp/my file.pdf',
+   ]);
+});
+
+test('file:/// hrefs become local paths and file://host stays refused', () => {
+   const { chatHrefFile } = require('../dist/ai/chat-links.js');
+   assert.equal(chatHrefFile('file:///C:/Users/me/a.md'), 'C:/Users/me/a.md');
+   assert.equal(chatHrefFile('file:///tmp/a.pdf'), '/tmp/a.pdf');
+   assert.equal(chatFileOf(chatHrefFile('file://server/share/a.pdf'), true), undefined);
+});
+
+test('the resolver reveals folders and keeps legacy Office formats away from the default app', async () => {
+   const { mkdtemp, mkdir, realpath, writeFile, rm } = await import('node:fs/promises');
+   const { tmpdir } = await import('node:os');
+   const { join } = await import('node:path');
+   const { inspectChatFile } = require('../dist/ai/chat-file.js');
+   const root = await realpath(await mkdtemp(join(tmpdir(), 'chat-file-')));
+   try {
+      await mkdir(join(root, 'sub'));
+      for (const name of ['a.docx', 'a.doc', 'a.xls', 'a.ppt', 'a.rtf', 'a.odt', 'notes.md', 'deck.pptx']) {
+         await writeFile(join(root, name), 'x');
+      }
+      assert.deepEqual(await inspectChatFile(root, 'sub'), { full: join(root, 'sub'), tab: undefined, openWithDefault: false });
+      assert.equal((await inspectChatFile(root, 'a.docx')).openWithDefault, true);
+      for (const name of ['a.doc', 'a.xls', 'a.ppt', 'a.rtf', 'a.odt']) {
+         assert.equal((await inspectChatFile(root, name)).openWithDefault, false, name);
+      }
+      assert.equal((await inspectChatFile(root, 'notes.md:2')).tab?.path, 'notes.md');
+      assert.equal((await inspectChatFile(root, 'deck.pptx')).tab, undefined);
+   } finally {
+      await rm(root, { recursive: true, force: true });
+   }
+});

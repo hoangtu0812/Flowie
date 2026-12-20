@@ -20,7 +20,7 @@ const botChat = '10000000-0000-4000-8000-000000000002';
 const inline = (path) => '\x60' + path + '\x60';
 const fileText = Array.from({ length: 100 }, (_, index) => 'Contents of row ' + (index + 1)).join('\n');
 const chat = (pane, id) => pane.locator('[data-chat="' + id + '"]');
-let app, pane, profile, folder, repository, botHome, pptx, pdf, script, missing, knownUrl;
+let app, pane, profile, folder, repository, botHome, pptx, pdf, legacy, script, missing, knownUrl;
 
 async function saveJson(path, data) {
    await writeFile(path, JSON.stringify(data));
@@ -45,12 +45,14 @@ before(async () => {
    pdf = join(folder, 'review.pdf');
    script = join(repository, 'blocked.psm1');
    missing = join(folder, 'missing.pdf');
+   legacy = join(folder, 'legacy.doc');
    await Promise.all([
       writeFile(join(repository, 'notes.txt'), fileText),
       writeFile(join(botHome, 'bot-notes.txt'), fileText),
       writeFile(join(botHome, 'deck.pptx'), 'slide fixture'),
       writeFile(pptx, 'slide fixture'),
       writeFile(pdf, 'pdf fixture'),
+      writeFile(legacy, 'legacy fixture'),
       writeFile(script, 'inert script fixture'),
    ]);
    const path = repository.replaceAll('\\', '/');
@@ -87,7 +89,8 @@ before(async () => {
    });
    const worktreeReply = [
       'Open ./notes.txt:72:3 or ' + inline(join(repository, 'notes.txt') + ':13'),
-      'Files: ' + inline(pptx) + ', ' + (windows ? inline('~/review.pdf') : inline(pdf)) + ', ' + inline(script) + ', ' + inline(missing),
+      'Files: ' + inline(pptx) + ', ' + (windows ? inline('~/review.pdf') : inline(pdf)) + ', ' + inline(script) + ', ' + inline(missing) + ', ' + inline(legacy) + ', folder ' + inline(folder),
+      'Words, not files: console.log, e.g. Node.js and/or TCP/IP, example.com, ' + inline('JSON.parse') + '.',
       '[secure](https://example.test/a) [configured host](' + knownUrl + ') [unfamiliar](http://example.test/a)',
       '[email](mailto:user@example.test) [file scheme](' + pathToFileURL(pdf).href + ') [script scheme](javascript:alert%281%29)',
       '\x60\x60\x60txt\n./inside-a-fence.txt\n\x60\x60\x60',
@@ -161,10 +164,15 @@ async function clickFile(view, name) {
    await view.getByRole('link', { name, exact: true }).click();
 }
 
-async function fileMenu(path, labels, action, view = chat(pane, worktreeChat)) {
-   await clickFile(view, path);
+// The menu is headed by the real path it acts on, disabled, then the actions.
+// VI: Menu mở đầu bằng đường dẫn thật mà nó thao tác, ở dạng tắt, rồi tới các thao tác.
+async function fileMenu(name, real, labels, action, view = chat(pane, worktreeChat)) {
+   await clickFile(view, name);
    await until('native file menu', () => app.evaluate(() => Boolean(globalThis.chatLinks.menu)));
-   assert.deepEqual(await app.evaluate(() => globalThis.chatLinks.menu.map(({ label }) => label)), labels);
+   assert.deepEqual(
+      await app.evaluate(() => globalThis.chatLinks.menu.filter(({ type }) => type !== 'separator').map(({ label, enabled }) => [label, enabled])),
+      [[real, false], ...labels.map((label) => [label, true])]
+   );
    await app.evaluate((_electron, action) => {
       const calls = globalThis.chatLinks;
       calls.menu.find((item) => item.id === action)?.click();
@@ -190,24 +198,38 @@ test('worktree replies open a file tab and locate each requested line', async ()
 
 test('external documents can open by association, executable files can only be revealed or copied, and missing files are reported', async () => {
    const full = ['Open with default app', 'Show in folder', 'Copy path'];
-   await fileMenu(pptx, full, 'open');
-   await fileMenu(windows ? '~/review.pdf' : pdf, full, 'open');
-   await fileMenu(script, full.slice(1), 'show');
-   await fileMenu(script, full.slice(1), 'copy');
+   await fileMenu(pptx, pptx, full, 'open');
+   await fileMenu(windows ? '~/review.pdf' : pdf, pdf, full, 'open');
+   await fileMenu(script, script, full.slice(1), 'show');
+   await fileMenu(script, script, full.slice(1), 'copy');
    await until('copy path', () => app.evaluate(() => globalThis.chatLinks.copied.length === 1));
    assert.deepEqual(
       await app.evaluate(() => { const { opened, shown, copied } = globalThis.chatLinks; return { opened, shown, copied }; }),
       { opened: [pptx, pdf], shown: [script], copied: [script] }
    );
-   await clickFile(chat(pane, worktreeChat), missing);
+   // Legacy Office files can carry macros, so they are only revealed; a folder is revealed instead of failing.
+   // VI: File Office đời cũ có thể chứa macro nên chỉ được hiện trong thư mục; thư mục được hiện thay vì báo lỗi.
+   await fileMenu(legacy, legacy, full.slice(1), 'show');
+   await fileMenu(folder, folder, full.slice(1), 'show');
+   await until('legacy file and folder revealed', () => app.evaluate(() => globalThis.chatLinks.shown.length === 3));
+   assert.deepEqual(await app.evaluate(() => globalThis.chatLinks.shown), [script, legacy, folder]);
+   assert.equal(await app.evaluate(() => globalThis.chatLinks.opened.length), 2);
+   const view = chat(pane, worktreeChat);
+   for (const word of ['console.log', 'e.g', 'Node.js', 'and/or', 'TCP/IP', 'example.com', 'JSON.parse']) {
+      assert.equal(await view.getByRole('link', { name: word, exact: true }).count(), 0, word);
+   }
+   await clickFile(view, missing);
    await pane.getByText('File not found.').waitFor();
 });
 
 test('HTTPS and the configured host open directly, unfamiliar HTTP asks first, and other schemes are inert', async () => {
    const view = chat(pane, worktreeChat);
-   for (const label of ['email', 'file scheme', 'script scheme']) {
+   for (const label of ['email', 'script scheme']) {
       await view.locator('[data-inert-link]', { hasText: label }).waitFor();
    }
+   // A file:/// link goes through the same resolver, and its menu names the real file behind the label.
+   // VI: Link file:/// đi qua cùng trình phân giải, và menu nêu file thật đằng sau nhãn.
+   await fileMenu('file scheme', pdf, ['Open with default app', 'Show in folder', 'Copy path'], 'copy');
    await clickFile(view, 'secure');
    await clickFile(view, 'configured host');
    await clickFile(view, 'unfamiliar');
@@ -223,7 +245,7 @@ test('bot replies and item timeline comments open files in the bot scope', async
    await pane.locator('[data-bot-row="Link Bot"]').click();
    // A deck in the bot home cannot be drawn as text, so it opens with its default app (the DTD-1809 report).
    // VI: Slide trong nhà bot không hiện được dạng chữ nên mở bằng ứng dụng mặc định (trường hợp báo lỗi DTD-1809).
-   await fileMenu(join(botHome, 'deck.pptx'), ['Open with default app', 'Show in folder', 'Copy path'], 'open', chat(pane, botChat));
+   await fileMenu(join(botHome, 'deck.pptx'), join(botHome, 'deck.pptx'), ['Open with default app', 'Show in folder', 'Copy path'], 'open', chat(pane, botChat));
    await until('deck opened', () => app.evaluate(() => globalThis.chatLinks.opened.length === 3));
    assert.equal(await app.evaluate(() => globalThis.chatLinks.opened.at(-1)), join(botHome, 'deck.pptx'));
    await clickFile(chat(pane, botChat), join(botHome, 'bot-notes.txt') + ':24');

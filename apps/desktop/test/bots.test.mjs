@@ -311,9 +311,9 @@ test('each item in the Home column opens its detail, and a waiting item says wha
    const report = first.locator('[data-item-entry="bot"]', { hasText: 'Line 1 of the deploy report.' });
    await report.getByRole('button', { name: 'Show more' }).click();
    const files = pane.locator('[data-bot="Nunu"] [data-tab-kind="file"]');
-   // Both path forms open one tab. A file: URL is inert. VI: Hai dạng đường dẫn đều mở một tab. URL file: chỉ hiện chữ.
-   await report.locator('[data-inert-link]', { hasText: 'by URL' }).waitFor();
-   for (const name of ['SOUL.md', 'by path']) {
+   // A relative path, an absolute path and a file: URL to the same file each open it, once.
+   // VI: Đường dẫn tương đối, tuyệt đối và URL file: tới cùng file đều mở được nó, một lần.
+   for (const name of ['SOUL.md', 'by path', 'by URL']) {
       await report.getByRole('link', { name, exact: true }).click();
       await files.getByText('SOUL.md').waitFor();
       assert.equal(await files.count(), 1, name);
