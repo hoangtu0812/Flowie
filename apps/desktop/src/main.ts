@@ -193,8 +193,12 @@ function openMainWindow() {
       hideMainWindow(window);
    });
    window.on('closed', () => (mainWindow = undefined));
-   // A slow server must not leave the app invisible. VI: Server chậm không được làm app vô hình.
-   setTimeout(() => window.isDestroyed() || window.isVisible() || window.show(), 5000).unref();
+   // A slow server must not leave the app invisible. Only the first showing: later, show() would restore a window the
+   // person minimised or hid, and isVisible() does not tell a minimised window apart on Windows.
+   // VI: Server chậm không được làm app vô hình. Chỉ cho lần hiện đầu: về sau show() sẽ mở lại cửa sổ người dùng đã thu
+   // VI: nhỏ hay ẩn, và isVisible() không phân biệt được cửa sổ thu nhỏ trên Windows.
+   const fallback = setTimeout(() => window.isDestroyed() || window.isVisible() || window.show(), 5000).unref();
+   window.once('show', () => clearTimeout(fallback));
 
    void desktopSession(FLOWIE, window, () => {
       openWorkspace();
