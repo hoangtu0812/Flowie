@@ -13,15 +13,17 @@ export function chatWebUrl(text: string) {
 }
 
 // Prose is full of dotted words and slashes that are not files ("e.g", "Node.js", "console.log", "example.com",
-// "and/or", "TCP/IP", "1/2"). Without an explicit Markdown link or a :line, a bare name links only with an extension
-// from this list, and a relative path with a separator only with a ./, ../ or ~/ prefix or an extension on its last
-// part. Rooted paths always link. "log" and "com" are left out because "console.log" and "example.com" are words.
-// shortcut: decided from the text alone, so a bare "App.js" or "server.log" is not linked; upgrade to an existence
-// check through main if people miss them.
+// "and/or", "TCP/IP", "1/2"). Without an explicit Markdown link, a bare name links only with an extension from this
+// list, and a relative path with a separator only with a ./, ../ or ~/ prefix or an extension on its last part. A
+// :line suffix does not relax this, so "localhost:3000", "127.0.0.1:8080" and "10:30" stay text. Rooted paths always
+// link. "log" and "com" are left out because "console.log" and "example.com" are words.
+// shortcut: decided from the text alone, so a bare "App.js", "server.log" or "Makefile:4" is not linked; upgrade to
+// an existence check through main if people miss them.
 // VI: Văn bản có nhiều từ có dấu chấm và gạch chéo không phải file ("e.g", "Node.js", "console.log", "example.com",
-// VI: "and/or", "TCP/IP", "1/2"). Không có link Markdown hay :dòng, tên trần chỉ thành link khi có phần mở rộng trong
-// VI: danh sách này, và đường dẫn tương đối có gạch chéo chỉ khi bắt đầu bằng ./, ../ hay ~/ hoặc phần cuối có phần
-// VI: mở rộng. Đường dẫn tuyệt đối luôn là link. Bỏ "log" và "com" vì "console.log" và "example.com" là từ thường.
+// VI: "and/or", "TCP/IP", "1/2"). Không có link Markdown, tên trần chỉ thành link khi có phần mở rộng trong danh sách
+// VI: này, và đường dẫn tương đối có gạch chéo chỉ khi bắt đầu bằng ./, ../ hay ~/ hoặc phần cuối có phần mở rộng.
+// VI: Hậu tố :dòng không nới quy tắc này, nên "localhost:3000", "127.0.0.1:8080" và "10:30" vẫn là chữ. Đường dẫn
+// VI: tuyệt đối luôn là link. Bỏ "log" và "com" vì "console.log" và "example.com" là từ thường.
 const known = /\.(?:md|mdx|txt|json|jsonc|ya?ml|toml|ini|cfg|conf|env|csv|tsv|xml|html?|css|scss|less|[cm]?[jt]sx?|py|ipynb|rb|go|rs|java|kts?|swift|c|h|cpp|hpp|cc|cs|php|sh|bash|zsh|ps1|psm1|bat|cmd|sql|prisma|graphql|proto|vue|svelte|dart|lua|lock|patch|diff|pdf|docx?|xlsx?|pptx?|png|jpe?g|gif|svg|webp|ico|bmp|mp[34]|wav|webm|zip|gz|tar|exe|msi|dll)$/i;
 // Library names written like files: "Node.js", "Next.js", "Vue.js". VI: Tên thư viện viết như file: "Node.js", "Next.js".
 const library = /^[A-Z][a-z]+\.js$/;
@@ -40,7 +42,7 @@ export function chatFileOf(text: string, explicit = false): ChatFile | undefined
    const line = row ? Number(row) : undefined;
    const column = col ? Number(col) : undefined;
    if ((line && !Number.isSafeInteger(line)) || (column && !Number.isSafeInteger(column))) return;
-   if (!explicit && !line && !drive.test(path) && !/^(?:\/|~[\\/]|\.{1,2}[\\/])/.test(path)) {
+   if (!explicit && !drive.test(path) && !/^(?:\/|~[\\/]|\.{1,2}[\\/])/.test(path)) {
       const name = path.split(/[\\/]/).at(-1) ?? '';
       const named = /[\\/]/.test(path)
          ? /[\p{L}\p{N}_-]\.[\p{L}][\p{L}\d]{0,11}$/u.test(name)
@@ -63,7 +65,11 @@ export function chatHrefFile(href: string) {
 // VI: Trong văn bản, đường dẫn ngăn cách bằng khoảng trắng có thể không có phần mở rộng. Với đường dẫn có
 // VI: khoảng trắng, dấu nháy hoặc code nội tuyến xác định ranh giới. Đường dẫn tuyệt đối không có dấu nháy
 // VI: cũng có thể dùng phần mở rộng của tên file để xác định ranh giới.
-const rootedWithSpaces = /^(?:[a-z]:[\\/]|~?\/)(?![\\/])(?:[\p{L}\p{N}_.@+-]+(?: [\p{L}\p{N}_.@+-]+)*[\\/])*[\p{L}\p{N}_.@+-]+(?: [\p{L}\p{N}_.@+-]+)*\.[a-z][a-z\d]{0,11}(?::[1-9]\d*(?::[1-9]\d*)?)?(?=$|[\s,;!.)\]}])/iu;
+// The folders repeat lazily, so the path ends at the first file name with an extension and a following
+// "and updated docs/x.md" is not swallowed into it.
+// VI: Phần thư mục lặp kiểu lazy, nên đường dẫn dừng ở tên file đầu tiên có phần mở rộng và đoạn
+// VI: "and updated docs/x.md" phía sau không bị nuốt vào.
+const rootedWithSpaces = /^(?:[a-z]:[\\/]|~?\/)(?![\\/])(?:[\p{L}\p{N}_.@+-]+(?: [\p{L}\p{N}_.@+-]+)*[\\/])*?[\p{L}\p{N}_.@+-]+(?: [\p{L}\p{N}_.@+-]+)*\.[a-z][a-z\d]{0,11}(?::[1-9]\d*(?::[1-9]\d*)?)?(?=$|[\s,;!.)\]}])/iu;
 
 export function* chatTextLinks(text: string) {
    const tokens = /(^|[\s(\[{<])(?:(["“‘'])([^"”’'\r\n]+)["”’']|([^\s<>"“”‘’'(\[{]+))/gu;

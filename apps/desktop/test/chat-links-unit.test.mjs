@@ -15,7 +15,7 @@ test('chat paths support drive, POSIX, home and relative references with line an
       ['src/main.ts:44:9', 'src/main.ts', 44, 9],
       ['..\\src\\notes.md', '..\\src\\notes.md'],
       ['SOUL.md', 'SOUL.md'],
-      ['Makefile:4', 'Makefile', 4],
+      ['app.ts:4', 'app.ts', 4],
    ];
    for (const [input, path, line, column] of cases) {
       assert.deepEqual(chatFileOf(input), { path, line, column }, input);
@@ -51,15 +51,25 @@ test('ordinary prose and code words are not file links', () => {
       'a/b and and/or and either/or input/output TCP/IP 1/2 và/hoặc',
       'see example.com or www.google.com',
       'Mr. Smith said hi. The end.Next sentence.',
+      'Serve on localhost:3000 or 127.0.0.1:8080 at 10:30, in 16:9, verse 12:5.',
    ]) {
       assert.deepEqual([...chatTextLinks(prose)].map(({ target }) => target), [], prose);
    }
-   for (const code of ['os.path.join', 'JSON.parse', 'console.log', 'Node.js', 'src/ai', 'and/or']) {
+   for (const code of [
+      'os.path.join', 'JSON.parse', 'console.log', 'Node.js', 'src/ai', 'and/or',
+      'localhost:3000', '127.0.0.1:8080', '10:30', '16:9', '12:5',
+   ]) {
       assert.equal(chatFileOf(code), undefined, code);
    }
-   for (const code of ['README.md', 'package.json', 'index.ts', 'deck.pptx', 'src/ai/chat-links.ts', './src/ai', 'app.log:3']) {
+   for (const code of ['README.md', 'package.json', 'index.ts', 'deck.pptx', 'src/ai/chat-links.ts', './src/ai', 'app.ts:3']) {
       assert.ok(chatFileOf(code), code);
    }
+});
+
+test('a rooted path ends at its first file name, so following words stay outside it', () => {
+   assert.deepEqual([...chatTextLinks('Saved C:\\out\\deck.pptx and updated docs/x.md')].map(({ target }) => target), [
+      'C:\\out\\deck.pptx', 'docs/x.md',
+   ]);
 });
 
 test('curly quotes bound a path and stay outside it', () => {
