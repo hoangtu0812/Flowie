@@ -1,5 +1,5 @@
 import { useMemo, type ComponentProps } from 'react';
-import { frostReadable, resolveEffects } from '@flowie/themes';
+import { activeWallpaperOpacity, frostReadable, resolveEffects } from '@flowie/themes';
 import {
    EffectsLayer as SharedEffectsLayer,
    FrostDecoration as SharedFrostDecoration,
@@ -35,10 +35,9 @@ export function useFrost() {
       if (effects.composer.kind !== 'frost') return undefined;
       const css = getComputedStyle(document.documentElement);
       const read = (name: string) => css.getPropertyValue(name).trim();
-      const wallpaperOpacity = theme?.wallpaperUrl ? theme.wallpaper?.opacity ?? 0.2 : 0;
       const readable = frostReadable(
          { background: read('--background'), foreground: read('--foreground'), mutedForeground: read('--muted-foreground') },
-         dark, effects, wallpaperOpacity
+         dark, effects, activeWallpaperOpacity(theme)
       );
       return readable ? effects.composer : undefined;
    }, [effects, theme, dark]);

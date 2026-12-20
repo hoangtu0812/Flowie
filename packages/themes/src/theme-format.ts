@@ -117,6 +117,14 @@ export type Theme = {
 // The theme in use, as the pane gets it: the wallpaper comes read, as a data URL.
 // VI: Theme đang dùng, như pane nhận: hình nền đã được đọc sẵn thành data URL.
 export type ActiveTheme = Theme & { wallpaperUrl?: string };
+const DEFAULT_WALLPAPER_OPACITY = 1;
+
+// Both the chat veil and the frost contrast gate use the opacity of the image actually loaded.
+// VI: L?p ph? n?n chat v? ph?p ki?m tra ?? t??ng ph?n d?ng chung ?? ??c c?a ?nh ?? t?i.
+export function activeWallpaperOpacity(theme: ActiveTheme | undefined): number {
+   return theme?.wallpaperUrl ? theme.wallpaper?.opacity ?? DEFAULT_WALLPAPER_OPACITY : 0;
+}
+
 // One row of `flowie theme list` and of Settings › Appearance. VI: Một dòng của `flowie theme list` và của Settings › Giao diện.
 export type ThemeEntry = {
    id: string;
