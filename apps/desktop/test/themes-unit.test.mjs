@@ -14,7 +14,7 @@ import { spawnSync } from 'node:child_process';
 import { after, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { checkTheme, frostReadable, themeVars, PRESETS, COLOR_TOKENS, TERMINAL_TOKENS } = require('../dist/ai/theme-format.js');
+const { activeWallpaperOpacity, checkTheme, effectParticleCount, frostReadable, resolveEffects, themeVars, PRESETS, COLOR_TOKENS, TERMINAL_TOKENS } = require('../dist/ai/theme-format.js');
 const { ThemeStore } = require('../dist/ai/themes.js');
 const { clean, commandOf, parse, show, withFiles } = require('../dist/cli.js');
 
@@ -119,7 +119,8 @@ test('the built-in Winter theme is light with snow and a frosted composer', asyn
    const winter = PRESETS.find(({ id }) => id === 'flowie-winter');
    assert.equal(winter.label, 'Winter');
    assert.equal(winter.base, 'light');
-   assert.deepEqual(winter.effects, { background: 'snow', composer: 'frost', intensity: 0.6 });
+   assert.equal(winter.effects.background.kind, 'snow');
+   assert.equal(winter.effects.composer.kind, 'frost');
    assert.match(checkTheme({ id: 'flowie-winter' }).problems.join(' '), /built-in/);
    // "winter" was a valid custom id before Winter existed and still is. VI: "winter" là id tự tạo hợp lệ trước khi có Winter và vẫn hợp lệ.
    assert.deepEqual(checkTheme({ id: 'winter' }).problems, []);
@@ -565,4 +566,92 @@ test('a change that fails does not stop the changes asked after it', async () =>
    await assert.rejects(failed, /missing/);
    assert.equal((await next).id, 'nord');
    assert.equal(activeOf(folder), 'nord');
+});
+
+test('every object effect field refuses invalid types, values and bounds', () => {
+   const background = [
+      ['kind', ['snow', 'rain', 'none'], ['Snow', null, 1]],
+      ['density', [0, 1], [-0.01, 1.01, '1']],
+      ['size', [{ min: 1, max: 24 }], [{ min: 3 }, { min: 1, max: 25 }, { min: 0, max: 1 }, { min: 10, max: 2 }, { min: 1, max: 2, unit: 'px' }, { min: '1', max: 2 }]],
+      ['opacity', [{ min: 0, max: 1 }], [{ min: 0.7, max: 0.5 }, { min: -1, max: 1 }, { min: 0, max: 2 }, { min: 0, max: true }, [0, 1]]],
+      ['speed', [0.1, 3], [0.09, 3.1, '1']],
+      ['wind', [-1, 1], [-1.01, 1.01, false]],
+      ['sway', [0, 1], [-1, 2, null]],
+      ['rotation', [0, 1], [-1, 2, Infinity]],
+      ['shapes', [[], ['dot', 'star', 'crystal', 'flake6']], [['drop'], ['dot', 'dot'], ['star', 1], 'dot']],
+      ['color', ['#fff', '#abcdef', '#12345680'], ['white', 'var(--color)', '#abcde', 3]],
+      ['layers', [1, 4], [0, 5, 1.5, '2']],
+      ['script', [], ['alert(1)']],
+   ];
+   const composer = [
+      ['kind', ['frost', 'none'], ['glass', null, 1]],
+      ['ledgeTop', [0, 24], [-1, 25, '12px']],
+      ['ledgeBottom', [0, 24], [-1, 25, false]],
+      ['waviness', [0, 1], [-1, 2, '0.5']],
+      ['ledgeColor', ['#fff', '#abcdef', '#12345680'], ['white', 'url(a)', '#abcd']],
+      ['glassOpacity', [0.5, 1], [0.49, 1.01, null]],
+      ['crystals', [0, 30], [-1, 31, 2.5]],
+      ['crystalSize', [2, 12], [1.9, 12.1, '2']],
+      ['glow', [0, 1], [-1, 2, true]],
+      ['css', [], ['body {}']],
+   ];
+   for (const [group, kind, fields] of [['background', 'snow', background], ['composer', 'frost', composer]]) {
+      assert.equal(checkTheme({ ...calm, effects: { [group]: {} } }).theme, undefined);
+      for (const [field, valid, invalid] of fields) {
+         for (const value of valid) {
+            const effects = { [group]: { kind, [field]: value } };
+            assert.deepEqual(checkTheme({ ...calm, effects }).theme?.effects, effects);
+         }
+         for (const value of invalid) {
+            const { theme, problems } = checkTheme({ ...calm, effects: { [group]: { kind, [field]: value } } });
+            assert.equal(theme, undefined);
+            const path = 'effects.' + group + (field === 'kind' ? '' : '.' + field);
+            assert.ok(problems.some((problem) => problem.includes(path)), problems.join(' '));
+         }
+      }
+   }
+});
+
+test('effect density resolves legacy intensity and stays bounded across layers and window sizes', () => {
+   const legacy = resolveEffects({ background: 'snow', composer: 'frost', intensity: 0.4 }, false);
+   assert.equal(legacy.background.density, 0.4);
+   assert.equal(legacy.composer.glassOpacity, 0.9);
+   const snow = resolveEffects({ background: { kind: 'snow', density: 1, layers: 4 }, intensity: 0.1 }, false).background;
+   const rain = resolveEffects({ background: { kind: 'rain', density: 1, layers: 4 } }, false).background;
+   assert.equal(effectParticleCount(20_000, 20_000, snow), 120);
+   assert.equal(effectParticleCount(20_000, 20_000, rain), 200);
+   assert.ok(effectParticleCount(944, 648, snow) > effectParticleCount(150, 64, snow));
+   assert.equal(effectParticleCount(944, 648, { ...snow, density: 0 }), 0);
+   assert.equal(effectParticleCount(944, 648, { ...snow, shapes: [] }), 0);
+   assert.equal(effectParticleCount(944, 648, { ...snow, opacity: { min: 0, max: 0 } }), 0);
+});
+
+test('custom glass opacity and particle colour take part in the contrast gate', () => {
+   const colors = { background: '#ffffff', foreground: '#121212', mutedForeground: '#696969' };
+   const effects = {
+      background: { kind: 'snow', color: '#000', opacity: { min: 0, max: 1 } },
+      composer: { kind: 'frost', glassOpacity: 0.5 },
+   };
+   assert.equal(frostReadable(colors, false, resolveEffects(effects, false)), false);
+   effects.composer.glassOpacity = 1;
+   effects.composer.crystals = 0;
+   assert.equal(frostReadable(colors, false, resolveEffects(effects, false)), true);
+});
+
+test('a loaded wallpaper with no opacity uses full opacity in the frost contrast gate', () => {
+   for (const [id, glassOpacity] of [['dracula', 0.9], ['flowie-winter', 0.56]]) {
+      const theme = {
+         ...PRESETS.find((preset) => preset.id === id),
+         wallpaper: { file: 'wall.png' },
+         effects: { background: 'snow', composer: { kind: 'frost', glassOpacity } },
+      };
+      const dark = theme.base === 'dark';
+      const effects = resolveEffects(theme.effects, dark);
+      const readable = (active) => frostReadable(theme.colors, dark, effects, activeWallpaperOpacity(active));
+      assert.equal(readable(theme), true, `${id} with no loaded image`);
+      const loaded = { ...theme, wallpaperUrl: 'data:image/png;base64,iVBORw==' };
+      assert.equal(activeWallpaperOpacity(loaded), 1);
+      assert.equal(readable(loaded), false, id);
+      assert.equal(readable({ ...loaded, wallpaper: { ...loaded.wallpaper, opacity: 0.2 } }), true, `${id} with an explicit veil`);
+   }
 });

@@ -319,43 +319,54 @@
    }
 }
 
-/* The frosted composer of a theme with effects.composer "frost" (DTD-1795): blurred glass that is mostly the chat's
-   own background, so text reads as on the ordinary composer; frost tints the bottom corners under the controls, and a
-   rim of snow sits on the top edge outside the text. The glass share and the tints are FROST in theme-format.ts,
-   which checks that the theme's text keeps 4.5:1 on them before this class is used. Nothing here takes a click.
-   VI: Khung nhập kính mờ của theme có effects.composer "frost" (DTD-1795): kính mờ chủ yếu là màu nền của chat, nên chữ
-   đọc như trên khung nhập thường; sương phủ hai góc dưới, dưới các nút điều khiển, và một viền tuyết nằm trên mép trên,
-   ngoài vùng chữ. Tỉ lệ kính và màu sương là FROST trong theme-format.ts, nơi kiểm chữ của theme giữ 4.5:1 trên chúng
-   trước khi class này được dùng. Không phần nào ở đây nhận click. */
+/* Frost uses the chat's background over a blurred backdrop. The ledges sit outside the text area and the
+   crystals share the corner tint, so FROST in theme-format.ts can check contrast on both layers together.
+   VI: Kính mờ dùng màu nền chat trên lớp nền làm mờ. Hai gờ nằm ngoài vùng chữ và bông tuyết dùng màu sương ở góc,
+   để FROST trong theme-format.ts kiểm tra tương phản trên cả hai lớp chồng nhau. */
 .composer-frost {
-   --frost: rgb(186 212 238 / 0.4);
+   --frost: rgb(186 212 238 / 0.26);
+   --snow-ledge-base: color-mix(in srgb, var(--snow-ledge) 80%, rgb(from var(--snow-ledge) 163 197 233 / alpha));
+   --snow-shadow: rgb(95 147 200 / calc(var(--snow-glow) * 0.7));
+   isolation: isolate;
    background:
-      radial-gradient(160px 46px at 0 100%, var(--frost), transparent 75%),
-      radial-gradient(200px 52px at 100% 100%, var(--frost), transparent 75%),
-      color-mix(in srgb, var(--background) 90%, transparent);
-   backdrop-filter: blur(10px) saturate(1.15);
+      radial-gradient(110px 48px at 0 100%, var(--frost), transparent 85%) left / 50% 100% no-repeat,
+      radial-gradient(160px 55px at 100% 0, var(--frost), transparent 85%) right / 50% 100% no-repeat,
+      color-mix(in srgb, var(--background) var(--frost-glass), transparent);
+   backdrop-filter: blur(10px);
    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.5),
+      inset 0 0 0 1px rgb(255 255 255 / 0.5),
       0 8px 22px -14px rgb(40 70 110 / 0.35);
 }
 .dark .composer-frost {
-   --frost: rgb(220 235 255 / 0.1);
+   --frost: rgb(220 235 255 / 0.06);
+   --snow-ledge-base: color-mix(in srgb, var(--snow-ledge) 76%, rgb(from var(--snow-ledge) 130 157 185 / alpha));
+   --snow-shadow: rgb(114 162 209 / calc(var(--snow-glow) * 0.6));
    box-shadow:
       inset 0 1px 0 rgb(255 255 255 / 0.08),
       0 8px 22px -14px rgb(0 0 0 / 0.6);
 }
-.composer-frost::before {
-   content: '';
+.frost-decoration {
    position: absolute;
-   inset: -9px 8px auto;
-   height: 12px;
+   inset: 0;
+   z-index: -1;
    pointer-events: none;
-   border-radius: 6px 6px 2px 2px;
-   /* A band of snow over the top border with an uneven top: bumps of two sizes and periods on a solid base.
-      VI: Một dải tuyết phủ mép trên với đỉnh gồ ghề: các ụ hai cỡ, hai chu kỳ trên một nền liền. */
-   background:
-      linear-gradient(#fff, #fff) 0 100% / 100% 4px no-repeat,
-      radial-gradient(circle at 50% 100%, #fff 4.5px, transparent 5px) 0 0 / 13px 8px repeat-x,
-      radial-gradient(circle at 50% 100%, #fff 3px, transparent 3.5px) 5px 0 / 9px 8px repeat-x;
-   filter: drop-shadow(0 1px 1px rgb(90 125 170 / 0.45));
+   border-radius: inherit;
+}
+.frost-gradient {
+   position: absolute;
+}
+[data-frost-ledge] {
+   position: absolute;
+   inset-inline: 10px;
+   width: calc(100% - 20px);
+   filter: drop-shadow(0 -1px calc(var(--snow-glow) * 3px) var(--snow-shadow));
+}
+[data-frost-ledge='top'] {
+   top: calc(-1 * var(--snow-top));
+   height: var(--snow-top);
+}
+[data-frost-ledge='bottom'] {
+   bottom: calc(-1 * var(--snow-bottom));
+   height: var(--snow-bottom);
+   transform: scale(-1);
 }

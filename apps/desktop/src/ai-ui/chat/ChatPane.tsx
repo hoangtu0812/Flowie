@@ -56,6 +56,7 @@ import { motionOf, turnMood } from '../bot-mood';
 import { isQuiet, type BotPicture } from '../../ai/bot-types';
 import { Composer } from './Composer';
 import { typedOf } from '../../ai/command-block';
+import { activeWallpaperOpacity } from '../../ai/theme-format';
 import { Markdown, RunCommand } from './Markdown';
 import { describeTool, ToolRow } from './tools';
 
@@ -231,8 +232,8 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
    // VI: Ctrl+= / Ctrl+- / Ctrl+0 đổi cỡ chữ của chat đang xem, như Orca.
    const view = useApp((app) => app.chatView);
    const theme = useApp((app) => app.theme);
-   const wallpaper = theme?.wallpaperUrl ? { url: theme.wallpaperUrl, opacity: theme.wallpaper?.opacity ?? 1 } : undefined;
-   const veil = `color-mix(in srgb, var(--background) ${Math.round((1 - (wallpaper?.opacity ?? 1)) * 100)}%, transparent)`;
+   const wallpaper = theme?.wallpaperUrl;
+   const veil = `color-mix(in srgb, var(--background) ${(1 - activeWallpaperOpacity(theme)) * 100}%, transparent)`;
    const effects = useThemeEffects();
    useEffect(() => {
       if (!visible) return;
@@ -265,9 +266,9 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
             visibility: visible ? 'visible' : 'hidden',
             ['--chat-width' as string]: CHAT_WIDTHS[view.width],
             ...(wallpaper && {
-               // The theme's wallpaper (DTD-1783) under a veil of the background, so text stays readable at any opacity.
-               // VI: Hình nền của theme (DTD-1783) dưới một lớp màu nền, để chữ vẫn đọc được ở mọi độ mờ.
-               background: `linear-gradient(${veil}, ${veil}), url("${wallpaper.url}") center / cover no-repeat var(--background)`,
+               // The background veil uses the same wallpaper opacity as the composer contrast check.
+               // VI: Lớp phủ màu nền dùng chung độ đục wallpaper với phép kiểm tra tương phản khung nhập.
+               background: `linear-gradient(${veil}, ${veil}), url("${wallpaper}") center / cover no-repeat var(--background)`,
             }),
          }}
          data-chat={chatId}

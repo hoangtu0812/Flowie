@@ -64,9 +64,41 @@ export type ColorToken = (typeof COLOR_TOKENS)[number];
 export type TerminalToken = (typeof TERMINAL_TOKENS)[number];
 export type ThemeBase = 'light' | 'dark';
 export type Density = 'compact' | 'default' | 'comfortable';
-// Motion and glass the app draws itself (DTD-1795): a theme only picks from these words and an intensity, never code.
-// VI: Chuyển động và kính mờ do app tự vẽ (DTD-1795): theme chỉ chọn trong các từ này và một cường độ, không bao giờ là code.
-export type ThemeEffects = { background?: 'snow' | 'rain' | 'none'; composer?: 'frost' | 'none'; intensity?: number };
+const EFFECT_WORDS = { background: ['snow', 'rain', 'none'], composer: ['frost', 'none'] } as const;
+const SNOW_SHAPES = ['dot', 'star', 'crystal', 'flake6'] as const;
+type BackgroundKind = (typeof EFFECT_WORDS.background)[number];
+type ComposerKind = (typeof EFFECT_WORDS.composer)[number];
+export type SnowShape = (typeof SNOW_SHAPES)[number];
+type Span = { min: number; max: number };
+export type BackgroundEffect = {
+   kind: BackgroundKind;
+   density?: number;
+   size?: Span;
+   opacity?: Span;
+   speed?: number;
+   wind?: number;
+   sway?: number;
+   rotation?: number;
+   shapes?: SnowShape[];
+   color?: string;
+   layers?: number;
+};
+export type ComposerEffect = {
+   kind: ComposerKind;
+   ledgeTop?: number;
+   ledgeBottom?: number;
+   waviness?: number;
+   ledgeColor?: string;
+   glassOpacity?: number;
+   crystals?: number;
+   crystalSize?: number;
+   glow?: number;
+};
+export type ThemeEffects = {
+   background?: BackgroundKind | BackgroundEffect;
+   composer?: ComposerKind | ComposerEffect;
+   intensity?: number;
+};
 export type Theme = {
    id: string;
    label: string;
@@ -85,6 +117,14 @@ export type Theme = {
 // The theme in use, as the pane gets it: the wallpaper comes read, as a data URL.
 // VI: Theme đang dùng, như pane nhận: hình nền đã được đọc sẵn thành data URL.
 export type ActiveTheme = Theme & { wallpaperUrl?: string };
+const DEFAULT_WALLPAPER_OPACITY = 1;
+
+// Both the chat veil and the frost contrast gate use the opacity of the image actually loaded.
+// VI: Lớp phủ nền chat và phép kiểm tra độ tương phản dùng chung độ đục của ảnh đã tải.
+export function activeWallpaperOpacity(theme: ActiveTheme | undefined): number {
+   return theme?.wallpaperUrl ? theme.wallpaper?.opacity ?? DEFAULT_WALLPAPER_OPACITY : 0;
+}
+
 // One row of `flowie theme list` and of Settings › Appearance. VI: Một dòng của `flowie theme list` và của Settings › Giao diện.
 export type ThemeEntry = {
    id: string;
@@ -104,7 +144,13 @@ export const THEME_LIMITS = {
    radius: [0, 16],
    intensity: [0.1, 1],
 } as const;
-const EFFECT_WORDS = { background: ['snow', 'rain', 'none'], composer: ['frost', 'none'] } as const;
+const BACKGROUND_NUMBERS: Record<string, readonly [number, number]> = {
+   density: [0, 1], speed: [0.1, 3], wind: [-1, 1], sway: [0, 1], rotation: [0, 1], layers: [1, 4],
+};
+const COMPOSER_NUMBERS: Record<string, readonly [number, number]> = {
+   ledgeTop: [0, 24], ledgeBottom: [0, 24], waviness: [0, 1], glassOpacity: [0.5, 1],
+   crystals: [0, 30], crystalSize: [2, 12], glow: [0, 1],
+};
 const DENSITY_SPACING: Record<Density, string | undefined> = {
    compact: '0.22rem',
    default: undefined,
@@ -139,6 +185,44 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
    !!value && typeof value === 'object' && !Array.isArray(value);
 const inRange = (value: unknown, [least, most]: readonly [number, number]) =>
    typeof value === 'number' && Number.isFinite(value) && value >= least && value <= most;
+
+function checkEffect(group: 'background' | 'composer', value: unknown, problems: string[]) {
+   const field = `effects.${group}`;
+   const kinds: readonly unknown[] = EFFECT_WORDS[group];
+   if (kinds.includes(value)) return;
+   if (!isObject(value) || !kinds.includes(value.kind)) {
+      problems.push(`${field} must be one of ${kinds.join(', ')} or an object with one of those kinds.`);
+   }
+   if (!isObject(value)) return;
+   const numbers = group === 'background' ? BACKGROUND_NUMBERS : COMPOSER_NUMBERS;
+   for (const [key, entry] of Object.entries(value)) {
+      const path = `${field}.${shown(key)}`;
+      if (key === 'kind') continue;
+      if (Object.hasOwn(numbers, key)) {
+         const range = numbers[key];
+         const integer = key === 'layers' || key === 'crystals';
+         if (!inRange(entry, range) || (integer && !Number.isInteger(entry))) {
+            problems.push(`${path} must be ${integer ? 'an integer' : 'a number'} from ${range[0]} to ${range[1]}.`);
+         }
+      } else if (group === 'background' && (key === 'size' || key === 'opacity')) {
+         const range = key === 'size' ? [1, 24] as const : [0, 1] as const;
+         if (!isObject(entry) || Object.keys(entry).some((bound) => bound !== 'min' && bound !== 'max') ||
+             !inRange(entry.min, range) || !inRange(entry.max, range) || Number(entry.min) > Number(entry.max)) {
+            problems.push(`${path} must contain only numeric min and max from ${range[0]} to ${range[1]}, with min <= max.`);
+         }
+      } else if (group === 'background' && key === 'shapes') {
+         const allowed: readonly unknown[] = SNOW_SHAPES;
+         if (!Array.isArray(entry) || entry.length > allowed.length ||
+             new Set(entry).size !== entry.length || ![...entry].every((shape) => allowed.includes(shape))) {
+            problems.push(`${path} must be an array of unique shapes from ${allowed.join(', ')}.`);
+         }
+      } else if (key === (group === 'background' ? 'color' : 'ledgeColor')) {
+         if (typeof entry !== 'string' || !HEX.test(entry)) problems.push(`${path} must be a hex colour.`);
+      } else {
+         problems.push(`Unknown effect field "${path}".`);
+      }
+   }
+}
 
 // Checks a theme as it came from a file, the CLI or Settings. Anything unknown or out of range is a problem, and a
 // theme with any problem is refused whole, so an agent learns every mistake at once instead of getting a theme that
@@ -233,10 +317,7 @@ export function checkTheme(value: unknown, id?: string, ownFile = false): { them
       else {
          for (const [key, word] of Object.entries(given)) {
             if (key === 'background' || key === 'composer') {
-               const words: readonly string[] = EFFECT_WORDS[key];
-               if (typeof word !== 'string' || !words.includes(word)) {
-                  problems.push(`effects.${key} must be ${words.map((one) => `"${one}"`).join(', ')}.`);
-               }
+               checkEffect(key, word, problems);
             } else if (key === 'intensity') {
                if (!inRange(word, THEME_LIMITS.intensity)) problems.push('effects.intensity must be a number from 0.1 to 1.');
             } else problems.push(`Unknown effects field "${shown(key)}". Allowed: background, composer, intensity.`);
@@ -255,16 +336,16 @@ export function checkTheme(value: unknown, id?: string, ownFile = false): { them
    return { theme, problems };
 }
 
-// The frosted composer (styles.css .composer-frost) and the snow behind it (effects.tsx) as [r, g, b, alpha]: the
-// glass is the theme's background at `glass`, the bottom corners add `tint`, and a flake may fall behind. frostReadable
-// checks text against exactly these, so a change to the CSS or the flakes must change them too.
-// VI: Khung nhập kính mờ (styles.css .composer-frost) và tuyết phía sau (effects.tsx) dạng [r, g, b, alpha]: kính là nền
-// VI: của theme ở mức `glass`, hai góc dưới phủ thêm `tint`, và một hạt tuyết có thể rơi phía sau. frostReadable kiểm chữ
-// VI: theo đúng các giá trị này, nên đổi CSS hay hạt tuyết thì phải đổi ở đây.
+// The CSS glass uses the theme background at `glass` opacity. The corners and their crystals share `tint`, and
+// the snow canvas uses `flake` as its composite colour and opacity cap, including where sprites overlap.
+// VI: Kính CSS dùng nền theme ở độ mờ `glass`. Các góc và bông trên kính dùng chung màu `tint`, còn canvas tuyết
+// VI: dùng `flake` làm màu và giới hạn độ mờ tổng, kể cả nơi các sprite chồng nhau.
 export const FROST = {
    glass: 0.9,
-   tint: { light: [186, 212, 238, 0.4], dark: [220, 235, 255, 0.1] },
+   tint: { light: [186, 212, 238, 0.26], dark: [220, 235, 255, 0.06] },
+   crystalOpacity: 0.65,
    flake: { light: [110, 140, 178, 0.55], dark: [255, 255, 255, 0.7] },
+   rain: { light: [80, 110, 150, 0.3], dark: [185, 205, 235, 0.32] },
 } as const;
 type Rgba = readonly [number, number, number, number];
 const rgba = (hex: string): Rgba | undefined => {
@@ -273,6 +354,43 @@ const rgba = (hex: string): Rgba | undefined => {
    const [r, g, b, a = 255] = (digits.match(/../g) ?? []).map((pair) => parseInt(pair, 16));
    return [r, g, b, a / 255];
 };
+
+export function resolveEffects(effects: ThemeEffects | undefined, dark: boolean) {
+   const background: BackgroundEffect = typeof effects?.background === 'object' ? effects.background : { kind: effects?.background ?? 'none' };
+   const composer: ComposerEffect = typeof effects?.composer === 'object' ? effects.composer : { kind: effects?.composer ?? 'none' };
+   const rain = background.kind === 'rain';
+   const mode = dark ? 'dark' : 'light';
+   const fallback = FROST[rain ? 'rain' : 'flake'][mode];
+   const [r, g, b, alpha] = (background.color && rgba(background.color)) || [fallback[0], fallback[1], fallback[2], 1];
+   const opacity = background.opacity ?? { min: fallback[3] * 0.55, max: fallback[3] };
+   const shapes: readonly (SnowShape | 'streak')[] = background.shapes ?? (rain ? ['streak'] : ['dot', 'star', 'flake6']);
+   return {
+      background: {
+         kind: background.kind, shapes, opacity, color: [r, g, b, alpha] as Rgba,
+         density: background.density ?? effects?.intensity ?? 0.6,
+         size: background.size ?? (rain ? { min: 9, max: 18 } : { min: 2, max: 10 }),
+         speed: background.speed ?? 1, wind: background.wind ?? (rain ? 0.2 : 0),
+         sway: background.sway ?? (rain ? 0 : 0.6), rotation: background.rotation ?? (rain ? 0 : 0.4),
+         layers: background.layers ?? 3,
+      },
+      composer: {
+         kind: composer.kind, ledgeTop: composer.ledgeTop ?? 14, ledgeBottom: composer.ledgeBottom ?? 10,
+         waviness: composer.waviness ?? 0.48, ledgeColor: composer.ledgeColor ?? (dark ? '#cbddef' : '#ffffff'),
+         glassOpacity: composer.glassOpacity ?? FROST.glass, crystals: composer.crystals ?? 8,
+         crystalSize: composer.crystalSize ?? 7, glow: composer.glow ?? 0.5,
+      },
+   };
+}
+
+export type ResolvedEffects = ReturnType<typeof resolveEffects>;
+
+// Density scales by area, then saturates at one screenful. The cap applies across all shapes and layers.
+// VI: Mật độ tăng theo diện tích rồi dừng ở một màn hình. Giới hạn tính chung mọi hình và lớp.
+export function effectParticleCount(width: number, height: number, effect: ResolvedEffects['background']) {
+   if (effect.kind === 'none' || effect.opacity.max === 0 || effect.color[3] === 0 || !effect.shapes.length) return 0;
+   const cap = effect.kind === 'snow' ? 120 : 200;
+   return Math.round(cap * effect.density * Math.min(1, (width * height) / (960 * 640)));
+}
 const over = (top: Rgba, under: Rgba): Rgba => [
    top[0] * top[3] + under[0] * (1 - top[3]),
    top[1] * top[3] + under[1] * (1 - top[3]),
@@ -291,23 +409,49 @@ const contrast = (a: Rgba, b: Rgba) => {
 };
 
 // Whether text (foreground) and the labels and placeholder (mutedForeground) keep WCAG AA, 4.5:1, everywhere on the
-// frosted composer: on the plain glass and under the corner frost, with the chat background or a flake behind. The
+// frosted composer: on plain glass, under corner frost and under overlapping crystals, over the chat or snow. The
 // colours are the ones in use (the theme's or its base's) as hex; anything else counts as unreadable. A theme that
 // fails keeps the ordinary composer, so frost never makes a theme harder to read.
 // VI: Chữ (foreground) và nhãn cùng placeholder (mutedForeground) có giữ WCAG AA, 4.5:1, ở mọi chỗ trên khung nhập kính
-// VI: mờ không: trên kính trơn và dưới lớp sương ở góc, với nền chat hay một hạt tuyết phía sau. Màu là màu đang dùng (của
+// VI: mờ không: trên kính trơn, dưới lớp sương ở góc và dưới bông chồng lên sương, với nền chat hay tuyết phía sau. Màu đang dùng (của
 // VI: theme hay của base) dạng hex; thứ khác coi như không đọc được. Theme không đạt thì giữ khung nhập thường, nên kính
 // VI: mờ không bao giờ làm theme khó đọc hơn.
-export function frostReadable(colors: { background: string; foreground: string; mutedForeground: string }, dark: boolean) {
+export function frostReadable(
+   colors: { background: string; foreground: string; mutedForeground: string },
+   dark: boolean,
+   effects = resolveEffects({ background: 'snow', composer: 'frost' }, dark),
+   wallpaperOpacity = 0
+) {
    const [background, foreground, muted] = [colors.background, colors.foreground, colors.mutedForeground].map(rgba);
    if (!background || !foreground || !muted) return false;
    const mode = dark ? 'dark' : 'light';
-   const page = over(background, dark ? [0, 0, 0, 1] : [255, 255, 255, 1]);
-   const surfaces = [page, over(FROST.flake[mode], page)].flatMap((behind) => {
-      const glass = over([page[0], page[1], page[2], FROST.glass], behind);
-      return [glass, over(FROST.tint[mode], glass)];
+   const black: Rgba = [0, 0, 0, 1];
+   const white: Rgba = [255, 255, 255, 1];
+   const page = over(background, dark ? black : white);
+   const tint = FROST.tint[mode];
+   const crystal: Rgba = [tint[0], tint[1], tint[2], tint[3] * FROST.crystalOpacity];
+   const { background: motion, composer } = effects;
+   const veil: Rgba = [background[0], background[1], background[2], background[3] * (1 - wallpaperOpacity)];
+   const backgrounds = wallpaperOpacity || background[3] < 1 ? [over(veil, black), over(veil, white)] : [page];
+   const [r, g, b, alpha] = motion.color;
+   const particle: Rgba = [r, g, b, effectParticleCount(960, 640, motion) ? motion.opacity.max * alpha : 0];
+   const surfaces = backgrounds.flatMap((under) => [under, over(particle, under)]).flatMap((behind) => {
+      const glass = over([background[0], background[1], background[2], background[3] * composer.glassOpacity], behind);
+      const corner = over(tint, glass);
+      return composer.crystals ? [glass, corner, over(crystal, corner)] : [glass, corner];
    });
-   return [foreground, muted].every((text) => surfaces.every((surface) => contrast(over(text, surface), surface) >= 4.5));
+   // Bound each channel across the layers to cover intermediate pixels from blur and anti-aliasing.
+   // VI: Chặn từng kênh màu qua các lớp để tính cả pixel trung gian do làm mờ và khử răng cưa.
+   for (const bound of [Math.min, Math.max]) {
+      surfaces.push([bound(...surfaces.map(([r]) => r)), bound(...surfaces.map(([, g]) => g)), bound(...surfaces.map(([, , b]) => b)), 1]);
+   }
+   return [foreground, muted].every((text) => {
+      const lighterText = luminance(over(text, surfaces[0])) > luminance(surfaces[0]);
+      return surfaces.every((surface) => {
+         const ink = over(text, surface);
+         return (luminance(ink) > luminance(surface)) === lighterText && contrast(ink, surface) >= 4.5;
+      });
+   });
 }
 
 export const kebab = (name: string) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
@@ -418,19 +562,26 @@ export const PRESETS: Theme[] = [
          '#000000 #ffffff #0a0a0a #0a0a0af5 #ffd400 #000000 #1a1a1a #e6e6e6 #262626 #8a8a8a #ffd400 #ff6b6b #000000 #333333 #404040 #ffd400 #ff9f1c #3dff8b #5cc8ff #3dff8b #ff6b6b'
       ),
    },
-   // A cold light theme with snow behind the chat and a frosted composer, as in the request's reference (DTD-1795).
-   // Its id has the "flowie-" prefix because "winter" was a valid custom id before, and a built-in id hides a custom
-   // theme of the same name.
-   // VI: Theme sáng lạnh có tuyết rơi sau chat và khung nhập kính mờ, như ảnh tham chiếu của yêu cầu (DTD-1795). Id có
-   // VI: tiền tố "flowie-" vì "winter" từng là id tự tạo hợp lệ, và id dựng sẵn sẽ che theme tự tạo trùng tên.
+   // Winter uses cool whites for chat and ice blue for the sidebar. The prefix keeps "winter" available as a custom id.
+   // VI: Winter dùng trắng lạnh cho chat và xanh băng cho sidebar. Tiền tố giữ "winter" làm id tùy chỉnh.
    {
       id: 'flowie-winter',
       label: 'Winter',
       base: 'light',
       colors: palette(
-         '#f4f8fc #1c2b3a #ffffff #fffffff2 #2f6fb0 #ffffff #e8f0f7 #4f6275 #e3edf6 #d3e0ec #7fa6cc #d1434b #e6eef6 #dbe7f2 #d0deeb #b7791f #c05621 #2f855a #2f6fb0 #2f855a #d1434b'
+         '#f9fcff #203247 #ffffff #fbfdfff7 #29619a #ffffff #e8f2fb #465e76 #e0eefb #d2e3f3 #5687b7 #c83b47 #eaf3fc #dcebf9 #d7e8f8 #9a6017 #a84820 #27724d #29619a #27724d #c83b47'
       ),
       terminal: ansi('#1c2b3a #d1434b #2f855a #b7791f #2f6fb0 #8a4fb5 #1f7f8f #d3e0ec #4f6275 #e05d64 #38a169 #c98a2a #4a88c7 #a066c8 #2b97a8 #f4f8fc'),
-      effects: { background: 'snow', composer: 'frost', intensity: 0.6 },
+      effects: {
+         background: {
+            kind: 'snow', density: 0.82, size: { min: 3, max: 15 }, opacity: { min: 0.24, max: 0.83 },
+            speed: 0.8, wind: 0.12, sway: 0.6, rotation: 0.32, shapes: ['dot', 'star', 'crystal', 'flake6'],
+            color: '#638fc4', layers: 4,
+         },
+         composer: {
+            kind: 'frost', ledgeTop: 22, ledgeBottom: 16, waviness: 0.65, ledgeColor: '#ffffff',
+            glassOpacity: 0.94, crystals: 14, crystalSize: 10, glow: 0.72,
+         },
+      },
    },
 ];

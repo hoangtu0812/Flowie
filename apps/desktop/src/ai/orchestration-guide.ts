@@ -170,19 +170,67 @@ high-contrast, flowie-winter (light, snow and a frosted chat box). A change show
 - radius 0-16 px; density compact, default or comfortable.
 - wallpaper: a .png, .jpg or .webp of at most 4 MiB, copied into the themes folder (~/.flowie/themes),
   named without a path; opacity above 0 up to 1. It shows behind chats.
-- effects: background "snow", "rain" or "none" (falls behind chats); composer "frost" or "none" (the
-  chat box turns frosted glass with snow on its edge); intensity 0.1-1 (how many flakes or drops,
-  default 0.6). Flowie draws them itself; a theme cannot bring CSS or script. They stop when the
-  system asks for reduced motion or the window is hidden, and the user can turn them off in
-  Settings › Appearance › Theme effects whatever the theme says. Frost stays off when the theme's
-  foreground or mutedForeground would fall below 4.5:1 on the glass (the background at 90% with a
-  pale frost in the corners): keep both at least 5:1 on background to be safe.
+## Effects
 
-## A winter theme
+The short form above still works. \`background\` and \`composer\` can also be objects. Each object
+requires \`kind\`; the other fields are optional. Top-level \`effects.intensity\` accepts 0.1–1
+and supplies density when the background object omits it (default 0.6). A range object must contain
+both numeric bounds with min ≤ max. Colours use the same hex formats as theme colours.
 
-When asked for a winter or snowy look, start from \`flowie theme show flowie-winter\`, keep its effects and
-change what the user asked (a dark winter: base "dark" with deep blue colours and the same effects).
-For a lighter snowfall lower intensity to 0.3; for rain use "background": "rain".
+| Background field | Values | Default in the short form |
+| --- | --- | --- |
+| kind | snow, rain, none | none if omitted |
+| density | 0–1 | intensity or 0.6 |
+| size | {min,max}, 1–24 px | snow 2–10, rain 9–18 |
+| opacity | {min,max}, 0–1 | snow 0.30–0.55 light / 0.39–0.70 dark, rain about 0.17–0.30 light / 0.18–0.32 dark |
+| speed | 0.1–3, speed multiplier | 1 |
+| wind | -1–1, negative moves left | snow 0, rain 0.2 |
+| sway | 0–1 | snow 0.6, rain 0 |
+| rotation | 0–1 | snow 0.4, rain 0 |
+| shapes | unique array drawn from dot, star, crystal, flake6; [] draws no particles | snow dot/star/flake6, rain streaks |
+| color | hex particle colour | slate blue on light, white snow or pale blue rain on dark |
+| layers | integer 1–4, parallax depth | 3 |
+
+| Composer field | Values | Default in the short form |
+| --- | --- | --- |
+| kind | frost, none | none if omitted |
+| ledgeTop | 0–24 px | 14 |
+| ledgeBottom | 0–24 px | 10 |
+| waviness | 0–1, 0 flattens the ledge crest | 0.48 |
+| ledgeColor | hex | white on light, ice blue on dark |
+| glassOpacity | 0.5–1, share of theme background colour | 0.9 |
+| crystals | integer 0–30 | 8 |
+| crystalSize | 2–12 px | 7 |
+| glow | 0–1, light around the ledges | 0.5 |
+
+Flowie draws every effect and caps the animation at 30 frames per second per canvas. Reduced motion
+disables falling particles, hidden panes pause them, and Settings › Appearance › Theme effects
+can turn everything off. The composer uses frost only if text and placeholders keep at least
+4.5:1 contrast on the configured glass. Invalid fields reject the whole edit.
+
+Start from \`flowie theme show flowie-winter\`, give the copy a new id, and save it as JSON. After
+the app supports these fields, \`flowie theme set <id> --file theme.json --apply\` applies new
+settings immediately, including edits to an active custom theme.
+
+Soft snow:
+
+    {
+      "id": "soft-snow", "base": "light",
+      "effects": {
+        "background": {"kind":"snow","density":0.38,"size":{"min":2,"max":8},"opacity":{"min":0.15,"max":0.55},"speed":0.6,"shapes":["dot","flake6"],"color":"#7196c7","layers":2},
+        "composer": {"kind":"frost","ledgeTop":12,"ledgeBottom":6,"waviness":0.35,"crystals":6,"crystalSize":6,"glow":0.3}
+      }
+    }
+
+Blizzard:
+
+    {
+      "id": "blizzard", "base": "light",
+      "effects": {
+        "background": {"kind":"snow","density":1,"size":{"min":5,"max":20},"opacity":{"min":0.3,"max":0.92},"speed":2.1,"wind":0.65,"sway":0.8,"rotation":0.8,"shapes":["dot","star","crystal","flake6"],"color":"#5c85b8","layers":4},
+        "composer": {"kind":"frost","ledgeTop":24,"ledgeBottom":22,"waviness":0.92,"ledgeColor":"#ffffff","glassOpacity":0.96,"crystals":24,"crystalSize":11,"glow":0.88}
+      }
+    }
 
 ## Good themes
 

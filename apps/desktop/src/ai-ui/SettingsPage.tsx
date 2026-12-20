@@ -40,7 +40,7 @@ import {
    useSay,
 } from './store';
 import { AgentLogo, Button, cn, IconButton } from './ui';
-import { EffectsLayer, useFrost, useThemeEffects } from './effects';
+import { EffectsLayer, FrostDecoration, frostStyle, useFrost, useThemeEffects } from './effects';
 
 type Words = { vi: string; en: string };
 type SectionId = 'general' | 'agents' | 'orchestration' | 'appearance' | 'notifications' | 'usage';
@@ -774,7 +774,9 @@ function AppearanceSettings() {
                      'relative w-full rounded-md border border-border px-1.5 py-1 text-[10px] text-muted-foreground',
                      frost ? 'composer-frost' : 'bg-foreground/3'
                   )}
+                  style={frostStyle(frost, true)}
                >
+                  {frost && <FrostDecoration frost={frost} />}
                   Ask anything
                </div>
             </div>
@@ -782,7 +784,7 @@ function AppearanceSettings() {
                <b>{say(TEXT.appearance.themeEffects)}</b>
                <div className="text-[12.5px] text-muted-foreground">
                   {themeEffects ? say(TEXT.appearance.snowOrRain) : say(TEXT.appearance.noEffects)}
-                  {effects?.composer === 'frost' && !frost && <span data-frost-refused> {say(TEXT.appearance.frostOff)}</span>}
+                  {effects.composer.kind === 'frost' && !frost && <span data-frost-refused> {say(TEXT.appearance.frostOff)}</span>}
                </div>
             </div>
             <button
@@ -1030,7 +1032,9 @@ function OrchestrationSettings() {
 // Words in `backticks` shown as code, as prototype v3 writes commands. VI: Chữ trong `dấu huyền` hiện thành mã, như prototype v3 ghi lệnh.
 // The effects a theme row names, such as " · snow · frost". VI: Hiệu ứng một dòng theme nêu, như " · snow · frost".
 const effectNames = (effects?: ThemeEffects) =>
-   [effects?.background, effects?.composer].map((name) => (name && name !== 'none' ? ` · ${name}` : '')).join('');
+   [effects?.background, effects?.composer]
+      .map((effect) => typeof effect === 'object' ? effect.kind : effect)
+      .map((name) => (name && name !== 'none' ? ` · ${name}` : '')).join('');
 
 function withCode(text: string) {
    return text.split(/`([^`]+)`/).map((part, index) =>

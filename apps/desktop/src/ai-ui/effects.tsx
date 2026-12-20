@@ -1,141 +1,279 @@
-// Theme effects (DTD-1795): falling snow or rain drawn on a canvas behind the chat, and whether the composer is
-// frosted. A theme only names an effect and an intensity (theme-format.ts); the drawing is all here, so a theme
-// cannot bring code. The canvas never takes a click (pointer-events none, under the content), keeps a bounded
-// number of particles scaled by intensity and by the canvas's area, draws at most 30 frames a second, stops while
-// its chat is not in view, the Flowie page covers the pane or the window is hidden or minimised, and is not drawn at
-// all when the system asks for reduced motion. Settings › Appearance can turn every effect off whatever the theme says.
-// VI: Hiệu ứng theme (DTD-1795): tuyết hay mưa rơi vẽ trên canvas sau chat, và khung nhập có phủ kính mờ không.
-// VI: Theme chỉ nêu tên hiệu ứng và cường độ (theme-format.ts); việc vẽ đều ở đây, nên theme không mang được code.
-// VI: Canvas không bao giờ nhận click (pointer-events none, nằm dưới nội dung), giữ số hạt có giới hạn theo cường
-// VI: độ và diện tích canvas, vẽ tối đa 30 khung hình mỗi giây, dừng khi chat của nó không hiển thị, trang Flowie che
-// VI: pane hoặc cửa sổ bị ẩn hay thu nhỏ, và không vẽ gì khi hệ thống yêu cầu giảm chuyển động. Settings › Giao diện
-// VI: tắt được mọi hiệu ứng bất kể theme nói gì.
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { FROST, frostReadable, type ThemeEffects } from '../ai/theme-format';
+// Theme data selects bounded parameters; the app owns every path, colour blend and animation loop.
+// VI: Theme chọn các tham số có giới hạn; app kiểm soát mọi đường vẽ, phép pha màu và vòng lặp hoạt ảnh.
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { activeWallpaperOpacity, effectParticleCount, FROST, frostReadable, resolveEffects, type ResolvedEffects } from '../ai/theme-format';
 import { useApp } from './store';
 
-// At intensity 1 on a 960x640 area or larger; a smaller canvas, such as the Settings preview, gets fewer.
-// VI: Ở cường độ 1 trên diện tích 960x640 trở lên; canvas nhỏ hơn, như ô xem trước trong Settings, có ít hơn.
-const MOST = { snow: 160, rain: 200 };
-const AREA = 960 * 640;
 const FRAME_MS = 1000 / 30;
-const INTENSITY = 0.6;
+const TURN = Math.PI * 2;
+const SPRITE_SIZE = 48;
+const CRYSTAL_PATH = 'M12 2v20M3.34 7l17.32 10M3.34 17l17.32-10M9 4l3 3 3-3M9 20l3-3 3 3';
 
-// The theme's effects in use, or none when the person turned effects off in Settings (missing counts as on).
-// VI: Hiệu ứng của theme đang dùng, hoặc không có khi người dùng tắt hiệu ứng trong Settings (thiếu tính là bật).
-export function useThemeEffects(): ThemeEffects | undefined {
-   const effects = useApp((state) => state.theme?.effects);
-   const on = useApp((state) => state.settings?.effects !== false);
-   return on ? effects : undefined;
+type Background = ResolvedEffects['background'];
+type Frost = ResolvedEffects['composer'];
+type Particle = {
+   x: number; y: number; size: number; speed: number; opacity: number; drift: number;
+   phase: number; sprite: number; angle: number; spin: number; sway: number;
+};
+
+const mix = (min: number, max: number, fraction: number) => min + (max - min) * fraction;
+
+// Each shape is rasterized once on a detached canvas. No per-frame paths or filters are needed.
+// VI: Mỗi hình được vẽ một lần lên canvas tách rời. Mỗi khung hình không cần tạo đường vẽ hay bộ lọc.
+function makeSprites(effect: Background) {
+   const [red, green, blue] = effect.color;
+   const rgb = [red, green, blue].join(' ');
+   const ink = 'rgb(' + rgb + ')';
+   return effect.shapes.map((shape) => {
+      const sprite = document.createElement('canvas');
+      sprite.width = sprite.height = SPRITE_SIZE;
+      const ctx = sprite.getContext('2d');
+      if (!ctx) return sprite;
+      ctx.translate(24, 24);
+      ctx.beginPath();
+      ctx.strokeStyle = ink;
+      ctx.fillStyle = ink;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      switch (shape) {
+         case 'dot': {
+            const gradient = ctx.createRadialGradient(0, 0, 2, 0, 0, 22);
+            gradient.addColorStop(0, ink);
+            gradient.addColorStop(0.55, 'rgb(' + rgb + ' / 0.8)');
+            gradient.addColorStop(1, 'rgb(' + rgb + ' / 0)');
+            ctx.fillStyle = gradient;
+            ctx.arc(0, 0, 22, 0, TURN);
+            ctx.fill();
+            break;
+         }
+         case 'star':
+         case 'crystal':
+            for (let i = 0; i < 8; i++) {
+               const angle = i * TURN / 8;
+               const radius = i % 2 ? 5 : i % 4 ? 14 : 22;
+               ctx.lineTo(radius * Math.cos(angle), radius * Math.sin(angle));
+            }
+            ctx.closePath();
+            if (shape === 'star') ctx.fill();
+            else {
+               ctx.lineWidth = 3;
+               ctx.stroke();
+            }
+            break;
+         case 'flake6':
+            for (let arm = 0; arm < 6; arm++) {
+               ctx.moveTo(0, 0);
+               ctx.lineTo(0, -21);
+               ctx.moveTo(-6, -17);
+               ctx.lineTo(0, -11);
+               ctx.lineTo(6, -17);
+               ctx.rotate(TURN / 6);
+            }
+            ctx.lineWidth = 3.5;
+            ctx.stroke();
+            break;
+         case 'streak':
+            ctx.moveTo(0, -21);
+            ctx.lineTo(0, 21);
+            ctx.lineWidth = 3.5;
+            ctx.stroke();
+            break;
+      }
+      return sprite;
+   });
 }
 
-// Whether the composer is frosted: the theme asks for it and the colours in use keep AA on the glass (frostReadable).
-// They are read from <html>, where theme.ts sets them before the theme reaches the store.
-// VI: Khung nhập có phủ kính mờ không: theme yêu cầu và màu đang dùng giữ AA trên kính (frostReadable). Màu đọc từ <html>,
-// VI: nơi theme.ts đặt chúng trước khi theme vào store.
+export function useThemeEffects() {
+   const effects = useApp((state) => state.theme?.effects);
+   const on = useApp((state) => state.settings?.effects !== false);
+   const dark = useApp((state) => state.dark);
+   return useMemo(() => resolveEffects(on ? effects : undefined, dark), [on, effects, dark]);
+}
+
+// The gate sees the same opacity and colour bounds as the renderer, including a custom wallpaper when present.
+// VI: Bộ kiểm tra dùng cùng giới hạn độ mờ và màu với trình vẽ, kể cả wallpaper tùy chỉnh khi có.
 export function useFrost() {
-   const wanted = useThemeEffects()?.composer === 'frost';
+   const effects = useThemeEffects();
    const theme = useApp((state) => state.theme);
    const dark = useApp((state) => state.dark);
    return useMemo(() => {
-      if (!wanted) return false;
+      if (effects.composer.kind !== 'frost') return undefined;
       const css = getComputedStyle(document.documentElement);
       const read = (name: string) => css.getPropertyValue(name).trim();
-      return frostReadable(
+      const readable = frostReadable(
          { background: read('--background'), foreground: read('--foreground'), mutedForeground: read('--muted-foreground') },
-         dark
+         dark, effects, activeWallpaperOpacity(theme)
       );
-   }, [wanted, theme, dark]);
+      return readable ? effects.composer : undefined;
+   }, [effects, theme, dark]);
 }
 
-function useMedia(query: string) {
-   const [matches, setMatches] = useState(() => matchMedia(query).matches);
+export function frostStyle(frost: Frost | undefined, preview = false): CSSProperties | undefined {
+   if (!frost) return undefined;
+   const top = frost.ledgeTop * (preview ? 0.55 : 1);
+   const bottom = frost.ledgeBottom * (preview ? 0.55 : 1);
+   return {
+      '--frost-glass': (frost.glassOpacity * 100) + '%',
+      '--snow-ledge': frost.ledgeColor,
+      '--snow-glow': frost.glow,
+      '--snow-top': top + 'px',
+      '--snow-bottom': bottom + 'px',
+      marginBlockStart: preview ? undefined : top,
+      marginBlockEnd: bottom,
+   } as CSSProperties;
+}
+
+// The ledges have their own space outside the text; the cluster opacity applies once even if crystals overlap.
+// VI: Hai gờ có khoảng trống riêng ngoài vùng chữ; độ mờ áp dụng một lần cho cả cụm dù các bông chồng lên nhau.
+export function FrostDecoration({ frost }: { frost: Frost }) {
+   const gradient = useId();
+   const dark = useApp((state) => state.dark);
+   const [red, green, blue, tint] = FROST.tint[dark ? 'dark' : 'light'];
+   const peaks = [5, 6, 3, 5, 4, 7, 4, 5, 2, 6, 5, 7, 3, 6, 4, 7, 5, 6, 3, 5, 6];
+   const y = (height: number) => mix(3, height, frost.waviness);
+   const ledge = 'M0 14 Q8 ' + y(7) + ' 20 ' + y(peaks[0]) +
+      peaks.slice(1).map((height, i) => {
+         const x = (i + 1) * 28 + 20;
+         return ' C' + (x - 19) + ' ' + y(peaks[i]) + ' ' + (x - 9) + ' ' + y(height) + ' ' + x + ' ' + y(height);
+      }).join('') + ' Q592 ' + y(7) + ' 600 14Z';
+   return (
+      <span aria-hidden className="frost-decoration">
+         <svg className="frost-gradient" width="0" height="0">
+            <defs>
+               <linearGradient id={gradient} x2="0" y2="1">
+                  <stop offset="20%" stopColor="var(--snow-ledge)" />
+                  <stop offset="100%" stopColor="var(--snow-ledge-base)" />
+               </linearGradient>
+            </defs>
+         </svg>
+         {(['top', 'bottom'] as const).map((edge) =>
+            (edge === 'top' ? frost.ledgeTop : frost.ledgeBottom) > 0 && (
+               <svg key={edge} data-frost-ledge={edge} viewBox="0 0 600 14" preserveAspectRatio="none">
+                  <path d={ledge} fill={'url(#' + gradient + ')'} />
+               </svg>
+            )
+         )}
+         {frost.crystals > 0 && (
+            <span data-frost-crystals className="absolute inset-0 overflow-hidden rounded-[inherit]"
+               style={{ color: 'rgb(' + [red, green, blue].join(' ') + ')', opacity: tint * FROST.crystalOpacity }}>
+               {Array.from({ length: frost.crystals }, (_, index) => {
+                  const right = index % 2 === 0;
+                  const offset = (index * 27) % 85;
+                  const inset = 4 + (index * 17) % 28;
+                  const size = frost.crystalSize * (index % 3 ? 1 : 0.7);
+                  return (
+                     <svg key={index} data-frost-crystal viewBox="0 0 24 24" className="absolute"
+                        style={{ width: size, height: size, ...(right ? { right: offset, top: inset } : { left: offset, bottom: inset }) }}>
+                        {index % 3 === 0 ? <circle cx="12" cy="12" r="4" fill="currentColor" /> : (
+                           <path d={CRYSTAL_PATH} fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" />
+                        )}
+                     </svg>
+                  );
+               })}
+            </span>
+         )}
+      </span>
+   );
+}
+
+function useReducedMotion() {
+   const query = '(prefers-reduced-motion: reduce)';
+   const [reduced, setReduced] = useState(() => matchMedia(query).matches);
    useEffect(() => {
       const list = matchMedia(query);
-      const change = () => setMatches(list.matches);
+      const change = () => setReduced(list.matches);
       change();
       list.addEventListener('change', change);
       return () => list.removeEventListener('change', change);
-   }, [query]);
-   return matches;
+   }, []);
+   return reduced;
 }
 
-type Particle = { x: number; y: number; size: number; speed: number; drift: number; phase: number };
-
-// The falling layer. Its parent must be positioned and isolated (`isolate`) so the canvas's negative z-index puts it
-// above the parent's background and below every child. `data-effects-state` tells tests whether frames are drawn.
-// VI: Lớp rơi. Phần tử cha phải được định vị và cô lập (`isolate`) để z-index âm của canvas đặt nó trên nền của cha và
-// VI: dưới mọi phần tử con. `data-effects-state` cho test biết có đang vẽ khung hình không.
-export function EffectsLayer({ effects, active }: { effects?: ThemeEffects; active: boolean }) {
+// The isolated parent puts this negative z-index canvas above its background and below the chat. Applying the
+// opacity cap to the whole canvas keeps even overlapping sprites within the contrast gate's bounds.
+// VI: Phần tử cha cô lập đặt canvas z-index âm trên nền và dưới chat. Giới hạn độ mờ cho cả canvas giữ các
+// VI: sprite chồng nhau trong giới hạn của phép kiểm tra tương phản.
+export function EffectsLayer({ effects, active }: { effects: ResolvedEffects; active: boolean }) {
    const canvas = useRef<HTMLCanvasElement>(null);
-   const reduced = useMedia('(prefers-reduced-motion: reduce)');
+   const reduced = useReducedMotion();
    const shown = useApp((state) => state.shown === true);
-   const dark = useApp((state) => state.dark);
-   const kind = effects?.background === 'snow' || effects?.background === 'rain' ? effects.background : undefined;
-   const intensity = effects?.intensity ?? INTENSITY;
-   const running = !!kind && active && shown && !reduced;
+   const effect = effects.background;
+   const enabled = effectParticleCount(960, 640, effect) > 0;
+   const running = enabled && active && shown && !reduced;
 
    useEffect(() => {
       const element = canvas.current;
       const context = element?.getContext('2d');
-      if (!element || !context || !kind || !running) return;
+      if (!element || !context || !running) return;
+      const sprites = makeSprites(effect);
+      const rain = effect.kind === 'rain';
+      const particles: Particle[] = [];
       let width = 0;
       let height = 0;
+      let ratio = 1;
+      const spawn = (initial: boolean): Particle => {
+         const depth = Math.min(effect.layers - 1, Math.floor(Math.random() ** 1.5 * effect.layers));
+         const parallax = effect.layers === 1 ? 0.5 : depth / (effect.layers - 1);
+         const detail = (depth + Math.random()) / effect.layers;
+         const size = mix(effect.size.min, effect.size.max, detail);
+         const sprite = Math.min(sprites.length - 1, Math.floor(detail * sprites.length));
+         return {
+            x: Math.random() * width, y: initial ? Math.random() * height : -size,
+            size, sprite, phase: Math.random() * TURN,
+            speed: (rain ? mix(220, 570, parallax) : mix(12, 44, parallax)) * effect.speed,
+            drift: effect.wind * (rain ? 120 : mix(12, 38, parallax)),
+            opacity: mix(effect.opacity.min, effect.opacity.max, detail) / effect.opacity.max,
+            angle: effect.shapes[sprite] === 'streak' ? -effect.wind * 0.35 : Math.random() * TURN,
+            spin: effect.rotation * mix(0.08, 0.8, parallax) * (Math.random() < 0.5 ? -1 : 1),
+            sway: effect.sway * mix(3, 21, parallax),
+         };
+      };
       const fit = () => {
-         const ratio = Math.min(devicePixelRatio || 1, 2);
-         width = element.clientWidth;
-         height = element.clientHeight;
+         const nextWidth = element.clientWidth;
+         const nextHeight = element.clientHeight;
+         const nextRatio = Math.min(devicePixelRatio || 1, 2, 2048 / Math.max(nextWidth, nextHeight, 1));
+         if (nextWidth === width && nextHeight === height && nextRatio === ratio) return;
+         width = nextWidth;
+         height = nextHeight;
+         ratio = nextRatio;
          element.width = Math.round(width * ratio);
          element.height = Math.round(height * ratio);
-         context.setTransform(ratio, 0, 0, ratio, 0, 0);
+         const count = effectParticleCount(width, height, effect);
+         particles.length = 0;
+         for (let index = 0; index < count; index++) particles.push(spawn(true));
+         element.dataset.effectsParticles = String(count);
       };
       fit();
       const resize = new ResizeObserver(fit);
       resize.observe(element);
-      const count = Math.max(12, Math.round(MOST[kind] * intensity * Math.min(1, (width * height) / AREA)));
-      const spawn = (anywhere: boolean): Particle => ({
-         x: Math.random() * width,
-         y: anywhere ? Math.random() * height : -20,
-         size: kind === 'snow' ? 1 + Math.random() * 2.2 : 9 + Math.random() * 9,
-         speed: kind === 'snow' ? 18 + Math.random() * 30 : 380 + Math.random() * 220,
-         drift: kind === 'snow' ? 6 + Math.random() * 14 : 40,
-         phase: Math.random() * Math.PI * 2,
-      });
-      const particles = Array.from({ length: count }, () => spawn(true));
-      // Pale enough to stay behind the text: white flakes on dark, slate-blue on light.
-      // VI: Đủ nhạt để nằm sau chữ: hạt trắng trên nền tối, xanh xám trên nền sáng.
-      const flake = FROST.flake[dark ? 'dark' : 'light'];
-      const colour = kind === 'snow' ? `rgba(${flake.join(',')})` : dark ? 'rgba(185,205,235,0.32)' : 'rgba(80,110,150,0.3)';
       let frame = 0;
       let last = performance.now();
+      let elapsed = 0;
       const draw = (now: number) => {
          frame = requestAnimationFrame(draw);
-         if (now - last < FRAME_MS) return;
-         // A long gap (a stall, a tab switch) moves the particles one ordinary step, not a jump.
-         // VI: Một quãng dài (bị nghẽn, đổi tab) chỉ dịch hạt một bước thường, không nhảy.
+         if (now - last < FRAME_MS || !particles.length) return;
+         // Clamp long gaps so a stalled renderer does not jump the particles forward.
+         // VI: Giới hạn quãng dài để hạt không nhảy xa khi trình vẽ bị nghẽn.
          const step = Math.min(now - last, 100) / 1000;
          last = now;
+         elapsed += step;
+         context.setTransform(ratio, 0, 0, ratio, 0, 0);
          context.clearRect(0, 0, width, height);
-         context.beginPath();
          for (const particle of particles) {
             particle.y += particle.speed * step;
-            particle.x += kind === 'snow' ? Math.sin(now / 1400 + particle.phase) * particle.drift * step : particle.drift * step;
-            if (particle.y > height + 20 || particle.x > width + 20) Object.assign(particle, spawn(false));
-            if (kind === 'snow') {
-               context.moveTo(particle.x + particle.size, particle.y);
-               context.arc(particle.x, particle.y, particle.size, 0, Math.PI * 2);
-            } else {
-               context.moveTo(particle.x, particle.y);
-               context.lineTo(particle.x - particle.size * 0.08, particle.y - particle.size);
-            }
-         }
-         if (kind === 'snow') {
-            context.fillStyle = colour;
-            context.fill();
-         } else {
-            context.strokeStyle = colour;
-            context.lineWidth = 1;
-            context.stroke();
+            particle.x += particle.drift * step;
+            if (particle.y > height + particle.size) Object.assign(particle, spawn(false));
+            const margin = particle.size + particle.sway;
+            if (particle.x > width + margin) particle.x = -margin;
+            if (particle.x < -margin) particle.x = width + margin;
+            const x = particle.x + Math.sin(elapsed * 0.85 + particle.phase) * particle.sway;
+            particle.angle += particle.spin * step;
+            const cosine = Math.cos(particle.angle) * ratio;
+            const sine = Math.sin(particle.angle) * ratio;
+            context.setTransform(cosine, sine, -sine, cosine, x * ratio, particle.y * ratio);
+            context.globalAlpha = particle.opacity;
+            const half = particle.size / 2;
+            context.drawImage(sprites[particle.sprite], -half, -half, particle.size, particle.size);
          }
       };
       frame = requestAnimationFrame(draw);
@@ -143,16 +281,11 @@ export function EffectsLayer({ effects, active }: { effects?: ThemeEffects; acti
          cancelAnimationFrame(frame);
          resize.disconnect();
       };
-   }, [running, kind, intensity, dark]);
+   }, [running, effect]);
 
-   if (!kind || reduced) return null;
+   if (!enabled || reduced) return null;
    return (
-      <canvas
-         ref={canvas}
-         aria-hidden
-         data-effects={kind}
-         data-effects-state={running ? 'running' : 'paused'}
-         className="pointer-events-none absolute inset-0 -z-10 size-full"
-      />
+      <canvas ref={canvas} aria-hidden data-effects={effect.kind} data-effects-state={running ? 'running' : 'paused'}
+         className="pointer-events-none absolute inset-0 -z-10 size-full" style={{ opacity: effect.opacity.max * effect.color[3] }} />
    );
 }
