@@ -74,7 +74,7 @@ pull request and commit references, which are for us.
 
 ### Changed
 
-- Flowie Desktop 0.32.13 is published, bringing bot Settings that show the bound project saved as a folder path instead of "No project" (#527) to installed copies through Check for updates.
+- Flowie Desktop 0.32.13 is published, bringing bot Settings that show the bound project saved as a folder path instead of "No project" (#527) to installed copies through Check for updates. (#528)
   VI: Flowie Desktop 0.32.13 được phát hành, đưa bản sửa để Settings của bot hiện đúng dự án đã gắn khi dự án được lưu dạng đường dẫn thư mục thay vì "No project" (#527) tới các máy đã cài qua Check for updates.
 - Flowie Desktop 0.32.12 is published, bringing bot Settings inside the bot's column with the Active switch (#521), Settings as a two-column page with search (#523), theme effects with the Winter theme (#524) and Settings › General with update behavior, update delay, workspace folder and branch prefix (#525) to installed copies through Check for updates; bot Settings also need a restart of the background service. (#526)
   VI: Flowie Desktop 0.32.12 được phát hành, đưa Settings của bot ngay trong cột của bot với công tắc Active (#521), Settings dạng trang hai cột có ô tìm (#523), hiệu ứng theme với theme Winter (#524) và Settings › General với cách cập nhật, thời gian chờ cập nhật, thư mục workspace và tiền tố nhánh (#525) tới các máy đã cài qua Check for updates; Settings của bot cần khởi động lại dịch vụ nền.
