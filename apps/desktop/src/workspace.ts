@@ -37,13 +37,20 @@ export function lockPane(contents: WebContents) {
 let openLink: (url: string, chatLanguage?: 'en' | 'vi') => void = () => {};
 let openPage: (page: unknown) => void = () => {};
 let showWindow: () => void = () => {};
+let readTask: (id: string) => Promise<unknown> = async () => undefined;
 let pendingPlace: unknown;
 
 export function attachWorkspace(
    mainWindow: BaseWindow,
-   actions: { openLink: (url: string, chatLanguage?: 'en' | 'vi') => void; openPage: (page: unknown) => void; show: () => void }
+   actions: {
+      openLink: (url: string, chatLanguage?: 'en' | 'vi') => void;
+      openPage: (page: unknown) => void;
+      show: () => void;
+      readTask?: (id: string) => Promise<unknown>;
+   }
 ) {
    ({ openLink, openPage, show: showWindow } = actions);
+   if (actions.readTask) readTask = actions.readTask;
    window = mainWindow;
    window.on('resize', layOut);
    window.contentView.on('bounds-changed', layOut);
@@ -143,6 +150,8 @@ async function answerDaemon(method: string, args: unknown[]) {
       parentWorktreeId: worktree.parentWorktreeId,
    });
    const changed = () => pane?.webContents.send('app:worktrees-changed');
+   // A Flowie task for a chat's brief (DTD-1823), read with the person's sign-in. VI: Task Flowie cho tóm tắt của chat (DTD-1823).
+   if (method === 'task.read') return typeof args[0] === 'string' ? readTask(args[0]) : undefined;
    if (method === 'worktree.list') return (await all()).map(place);
    if (method === 'worktree.merged') return (await listed.merged()).map(place);
    if (method === 'worktree.show') {
