@@ -138,12 +138,13 @@ test('a 403 shows sign-in, and a register page that leaves with router.replace o
       await until('the window shown with the sign-in view', () =>
          desktop.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().some((window) => window.isVisible()))
       );
-      const paneOpened = desktop.waitForEvent('window', { predicate: (page) => page.url().endsWith('ai.html') });
       await signIn.getByRole('button', { name: 'Create account' }).click({ noWaitAfter: true });
-      const pane = await paneOpened;
-      await pane.waitForLoadState('domcontentloaded');
+      // Polled, so a miss fails in 30 s with its name; the app is stopped by its process tree in finally, because
+      // close() can wait on a launcher that outlives Electron under load.
+      // VI: Hỏi lặp, để khi hụt thì hỏng sau 30 s kèm tên bước; app được dừng theo cây tiến trình ở finally, vì
+      // VI: close() có thể chờ một tiến trình khởi chạy sống lâu hơn Electron khi máy tải nặng.
+      await until('AI Workspace', () => desktop.windows().some((page) => page.url().endsWith('ai.html')));
       await until('the sign-in view closed', () => signIn.isClosed());
-      await desktop.close();
    } finally {
       if (running?.exitCode === null) killTree(running.pid);
       stopDaemon(profile);
