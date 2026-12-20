@@ -33,7 +33,7 @@ import type {
 
 // Kept per chat on disk and in memory. VI: Giới hạn lưu cho mỗi chat trên đĩa và trong bộ nhớ.
 const MOST_RECORDS = 3000;
-const MODES = new Set<ChatPermissionMode>(['default', 'acceptEdits', 'plan', 'bypassPermissions']);
+const MODES = new Set<ChatPermissionMode>(['default', 'acceptEdits', 'auto', 'plan', 'bypassPermissions']);
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 // The agents a chat can run. VI: Các agent mà một chat có thể chạy.
@@ -679,6 +679,9 @@ export class Chats {
          } else {
             state.switchTo = target;
          }
+         // Only Claude Code has Auto; the other agents would treat it as asking, so the chat says so.
+         // VI: Chỉ Claude Code có Auto; agent khác coi nó như hỏi trước, nên chat ghi đúng như vậy.
+         if (target !== 'claude' && state.permissionMode === 'auto') state.permissionMode = 'default';
          state.model = change.model?.slice(0, 200) || 'default';
          const efforts = known.get(target)?.find(({ value }) => value === state.model)?.efforts;
          if (efforts && !efforts.includes(state.effort)) state.effort = DEFAULT_EFFORT[target];

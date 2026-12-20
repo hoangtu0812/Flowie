@@ -14,6 +14,7 @@ import {
    Monitor,
    Shield,
    ShieldQuestion,
+   Sparkles,
    Square,
    type LucideIcon,
    Paperclip,
@@ -43,6 +44,14 @@ export const MODES: Record<
       label: 'Accept edits',
       vi: 'Tự cho sửa file; lệnh khác vẫn hỏi',
       en: 'Edits files freely; still asks for other commands',
+   },
+   // Claude Code's own Auto mode: its classifier approves safe actions and blocks or asks about risky ones.
+   // VI: Chế độ Auto của chính Claude Code: bộ phân loại của nó tự duyệt thao tác an toàn, chặn hoặc hỏi thao tác rủi ro.
+   auto: {
+      icon: Sparkles,
+      label: 'Auto',
+      vi: 'Tự duyệt lệnh an toàn; chặn hoặc hỏi lệnh rủi ro',
+      en: 'Approves safe actions itself; blocks or asks about risky ones',
    },
    bypassPermissions: {
       icon: Shield,
@@ -357,7 +366,10 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
                   onClose={() => setMenu(null)}
                   className="bottom-8 left-0 w-80"
                >
-                  {(['default', 'acceptEdits', 'bypassPermissions'] as const).map((value) => {
+                  {(next === 'claude'
+                     ? (['default', 'acceptEdits', 'auto', 'bypassPermissions'] as const)
+                     : (['default', 'acceptEdits', 'bypassPermissions'] as const)
+                  ).map((value) => {
                      const { icon: Icon, label, vi, en } = modes[value];
                      return (
                         <MenuItem key={value} onClick={() => configure({ permissionMode: value })}>

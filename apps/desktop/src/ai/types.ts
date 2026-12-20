@@ -303,7 +303,7 @@ export type SourceStatus = {
 // agent said, the tools it ran with their results, the permissions it asked for, and each finished turn.
 // VI: Chat native với coding agent, theo phiên agent có cấu trúc của Orca: người dùng và agent nói gì,
 // VI: tool agent đã chạy cùng kết quả, các lần xin quyền, và từng lượt đã xong.
-export type ChatPermissionMode = 'default' | 'acceptEdits' | 'plan' | 'bypassPermissions';
+export type ChatPermissionMode = 'default' | 'acceptEdits' | 'auto' | 'plan' | 'bypassPermissions';
 // Reasoning effort as the agent names it: Claude's low…max, or what each Codex model lists.
 // VI: Mức effort theo tên agent đặt: low…max của Claude, hoặc mức mà từng model Codex liệt kê.
 export type ChatEffort = string;

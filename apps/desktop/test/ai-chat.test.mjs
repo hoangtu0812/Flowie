@@ -217,6 +217,16 @@ test('the model and plan mode change while chatting; approving the plan leaves p
    await chat()
       .getByText(/Echo: which model \| model opus \| mode default/)
       .waitFor();
+   // Claude Code's own Auto mode reaches the agent as it is, then the chat asks again (DTD-1819).
+   // VI: Chế độ Auto của Claude Code tới agent đúng như vậy, rồi chat trở lại hỏi trước (DTD-1819).
+   await pane.getByRole('button', { name: /Ask for approval/ }).click();
+   await pane.getByRole('button', { name: /^Auto Approves safe actions/ }).click();
+   await send('which mode');
+   await chat()
+      .getByText(/Echo: which mode \| model opus \| mode auto/)
+      .waitFor();
+   await pane.getByRole('button', { name: 'Auto', exact: true }).click();
+   await pane.getByRole('button', { name: /Ask for approval/ }).click();
 });
 
 // The agent's question board has an "Other" row to type an answer (DTD-1762). Not run on the machine it was

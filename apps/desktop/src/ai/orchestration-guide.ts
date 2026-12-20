@@ -34,7 +34,7 @@ in your own worktree stay with you.
   with the same id or tell the user.
 - Add \`--keep-open\` when the user wants to keep working in the worker's chat afterwards.
 - A worker runs with your chat's permission mode (Full access gives Full access). Pass
-  \`--permission default|acceptEdits|bypassPermissions|plan\` to narrow it; it is never wider than yours.
+  \`--permission default|acceptEdits|auto|bypassPermissions|plan\` to narrow it; it is never wider than yours.
 
 ## Talk to workers
 
