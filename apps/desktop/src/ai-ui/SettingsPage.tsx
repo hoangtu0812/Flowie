@@ -40,7 +40,7 @@ import {
    useSay,
 } from './store';
 import { AgentLogo, Button, cn, IconButton } from './ui';
-import { EffectsLayer, useFrost, useThemeEffects } from './effects';
+import { EffectsLayer, FrostDecoration, useFrost, useThemeEffects } from './effects';
 
 type Words = { vi: string; en: string };
 type SectionId = 'general' | 'agents' | 'orchestration' | 'appearance' | 'notifications' | 'usage';
@@ -775,6 +775,7 @@ function AppearanceSettings() {
                      frost ? 'composer-frost' : 'bg-foreground/3'
                   )}
                >
+                  {frost && <FrostDecoration />}
                   Ask anything
                </div>
             </div>

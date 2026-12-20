@@ -74,6 +74,9 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Flowie Desktop’s Winter theme uses layered snowflakes that sway and turn behind the chat, a bright frosted composer with snow along both edges, and a cooler blue and white palette for the chat and sidebar. Needs the next Flowie Desktop build.
+  VI: Theme Winter của Flowie Desktop có nhiều lớp bông tuyết xoay và lắc nhẹ phía sau chat, khung nhập kính mờ sáng phủ tuyết ở hai mép và bảng màu xanh lạnh, trắng cho chat và sidebar. Cần bản dựng Flowie Desktop kế tiếp.
+
 - Flowie Desktop 0.32.13 is published, bringing bot Settings that show the bound project saved as a folder path instead of "No project" (#527) to installed copies through Check for updates. (#528)
   VI: Flowie Desktop 0.32.13 được phát hành, đưa bản sửa để Settings của bot hiện đúng dự án đã gắn khi dự án được lưu dạng đường dẫn thư mục thay vì "No project" (#527) tới các máy đã cài qua Check for updates.
 - Flowie Desktop 0.32.12 is published, bringing bot Settings inside the bot's column with the Active switch (#521), Settings as a two-column page with search (#523), theme effects with the Winter theme (#524) and Settings › General with update behavior, update delay, workspace folder and branch prefix (#525) to installed copies through Check for updates; bot Settings also need a restart of the background service. (#526)

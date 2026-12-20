@@ -25,7 +25,7 @@ import type { AgentId, ChatModel, ChatPermissionMode, ChatState, Tab } from '../
 import { api } from '../api';
 import { AGENT_NAMES, showFailure, showProblem, useApp, useSay, worktreeById } from '../store';
 import { AgentLogo, cn, MenuItem, MenuLabel, Popover } from '../ui';
-import { useFrost } from '../effects';
+import { FrostDecoration, useFrost } from '../effects';
 
 export const MODES: Record<
    ChatPermissionMode,
@@ -214,6 +214,7 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
          className={cn('relative rounded-xl border border-border px-3 pt-2.5 pb-2', frost ? 'composer-frost' : 'bg-foreground/3')}
          data-composer-frost={frost || undefined}
       >
+         {frost && <FrostDecoration />}
          {state.switchTo && (
             <div className="mb-1.5 flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
                <AgentLogo agent={state.switchTo} className="size-[13px]" />

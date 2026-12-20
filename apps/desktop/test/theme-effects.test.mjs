@@ -110,9 +110,9 @@ const parse = (text) => {
 const over = ([r, g, b, alpha], under) => [r, g, b].map((value, index) => value * alpha + under[index] * (1 - alpha));
 
 // The worst contrast of the composer's text and of its placeholder (the colour of its labels) on the frosted glass as
-// the app really paints it, with the chat's background or a snowflake behind and with the corner frost on top.
+// the app paints it, with the chat background or snow behind and the corner frost and crystals on top.
 // VI: Độ tương phản tệ nhất của chữ và placeholder (màu của các nhãn) trong khung nhập trên kính mờ đúng như app vẽ, với
-// VI: nền chat hay một hạt tuyết phía sau và có lớp sương ở góc phủ lên.
+// VI: nền chat hay tuyết phía sau và có lớp sương ở góc cùng bông tuyết phủ lên.
 async function frostContrast(dark) {
    const read = await frost().evaluate((box) => {
       const style = getComputedStyle(box);
@@ -121,6 +121,7 @@ async function frostContrast(dark) {
       return {
          glass: style.backgroundColor,
          tint: style.getPropertyValue('--frost'),
+         crystalOpacity: Number(getComputedStyle(box.querySelector('[data-frost-crystals]')).opacity),
          texts: [getComputedStyle(input).color, getComputedStyle(input, '::placeholder').color],
          page: page.backgroundColor,
       };
@@ -131,7 +132,12 @@ async function frostContrast(dark) {
    const tint = parse(read.tint);
    const page = parse(read.page).slice(0, 3);
    const flake = dark ? [255, 255, 255, 0.7] : [110, 140, 178, 0.55];
-   const surfaces = [page, over(flake, page)].flatMap((behind) => [over(glass, behind), over(tint, over(glass, behind))]);
+   const crystal = [...tint.slice(0, 3), tint[3] * read.crystalOpacity];
+   const surfaces = [page, over(flake, page)].flatMap((behind) => {
+      const plain = over(glass, behind);
+      const corner = over(tint, plain);
+      return [plain, corner, over(crystal, corner)];
+   });
    return Math.min(...read.texts.flatMap((text) => surfaces.map((under) => contrast(parse(text).slice(0, 3), under))));
 }
 
@@ -143,6 +149,7 @@ async function launch() {
          FLOWIE_DESKTOP_URL: FLOWIE,
          FLOWIE_THEMES_DIR: themes,
          FLOWIE_CLAUDE_PATH: FAKE,
+         ...(process.platform === 'win32' ? { HOME: home } : {}),
          PATH: `${bin}${delimiter}${process.env.PATH}`,
       },
    });
@@ -197,6 +204,8 @@ test('Winter draws snow behind the chat and frosts the composer without taking a
    await pane.keyboard.press('Control+Enter');
    await pane.getByRole('dialog').waitFor({ state: 'detached' });
    await chat().getByText(/Echo: Say hello/).waitFor();
+   const hideSidebar = pane.getByRole('button', { name: 'Hide right sidebar (Ctrl+L)' });
+   if (await hideSidebar.isVisible()) await hideSidebar.click();
    assert.equal(await snow().count(), 0, 'no theme, no effects');
    await shot('effects-1-before-default');
 
@@ -205,6 +214,19 @@ test('Winter draws snow behind the chat and frosts the composer without taking a
    assert.equal(await snow().getAttribute('data-effects'), 'snow');
    await frost().waitFor();
    assert.equal(await snow().evaluate((canvas) => getComputedStyle(canvas).pointerEvents), 'none');
+   assert.deepEqual(await pane.evaluate(() => [innerWidth, innerHeight]), [944, 648]);
+   await until('snow sprites paint visible pixels', () => snow().evaluate((canvas) => {
+      const { width, height } = canvas;
+      const { data } = canvas.getContext('2d').getImageData(0, 0, width, height);
+      return data.some((channel, index) => index % 4 === 3 && channel > 0);
+   }));
+   for (const edge of ['top', 'bottom']) await frost().locator(`[data-frost-ledge="${edge}"]`).waitFor();
+   const crystals = frost().locator('[data-frost-crystals]');
+   assert.equal(await crystals.count(), 2);
+   for (const cluster of await crystals.all()) {
+      assert.equal(await cluster.isVisible(), true);
+      assert.equal(await cluster.evaluate((svg) => getComputedStyle(svg).pointerEvents), 'none');
+   }
    // What is under the middle of the chat and the composer is the page, never the canvas.
    // VI: Thứ nằm dưới giữa chat và khung nhập là trang, không bao giờ là canvas.
    const hits = await chat().evaluate((box) => {
@@ -353,7 +375,10 @@ test('Settings › Appearance previews the effects and turns them off and on, wh
    await quit();
    await launch();
    await chat().waitFor();
-   await until('Winter again', async () => pane.evaluate(() => document.documentElement.style.getPropertyValue('--background') === '#f4f8fc'));
+   await until('Winter colours restored', () => pane.evaluate(() => {
+      const style = document.documentElement.style;
+      return style.getPropertyValue('--background') === '#f9fcff' && style.getPropertyValue('--shell-frame') === '#eaf3fc';
+   }));
    assert.equal(await snow().count(), 0);
    assert.equal(await frost().count(), 0);
 
