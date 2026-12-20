@@ -45,13 +45,13 @@ import { BotSettings } from './BotSettings';
 import { BotTile } from './BotTile';
 import { Markdown, OpenFile } from './chat/Markdown';
 import { api } from './api';
-import { botFileOf, partitionBotItems, projectMonogram, questionsOf, repoLabel, shortSchedule, waitingOn } from './bot-items';
+import { partitionBotItems, projectMonogram, questionsOf, repoLabel, shortSchedule, waitingOn } from './bot-items';
 import { botMood } from './bot-mood';
 import { refreshBots, useBots } from './bot-store';
 import { chatGroups, itemTimeline, itemWorkers, ranFor, type ItemEntry } from './bot-workers';
 import { took } from './chat/activity';
 import { Explorer } from './RightPanels';
-import { openContentTab, showProblem, showWorkerChat, useApp, useSay } from './store';
+import { showProblem, showWorkerChat, useApp, useSay } from './store';
 import { Button, cn, IconButton, MenuItem, Popover, shortTimeAgo, StatusGlyph, useTicking } from './ui';
 
 type Item = BotView['items'][number];
@@ -786,10 +786,6 @@ function ItemDetail({
    useEffect(() => back.current?.focus(), [item.number]);
    const linked = itemWorkers(workers, bot.chats.map(({ chatId }) => chatId), item.number);
    const timeline = itemTimeline(item.comments, linked);
-   const openFile = (href: string) => {
-      const path = botFileOf(bot.home, href);
-      if (path) openContentTab(`bot::${bot.folder}`, { contentType: 'file', path });
-   };
    const move = (status: (typeof MOVES)[number]) => {
       setMenu(false);
       void api.bots.setItemStatus(bot.id, item.number, status).then(refreshBots, showProblem);
@@ -802,7 +798,7 @@ function ItemDetail({
          </section>
       ) : null;
    return (
-      <OpenFile.Provider value={openFile}>
+      <OpenFile.Provider value={`bot::${bot.folder}`}>
          <div
             className="flex min-h-full flex-col gap-3 px-1.5 text-[13px]"
             data-item-detail={item.number}

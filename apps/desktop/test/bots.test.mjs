@@ -306,12 +306,10 @@ test('each item in the Home column opens its detail, and a waiting item says wha
    await first.locator('[data-item-status="waiting"]').click();
    await pane.getByRole('button', { name: 'In progress' }).click();
    await first.locator('[data-item-status="working"]').waitFor();
-   // A long card folds under Show more; its link to a file of the bot's home opens it beside the chats, and a
-   // link out of the home opens nothing.
-   // VI: Thẻ dài gập dưới Show more; link tới file trong nhà bot mở file cạnh các chat, link ra ngoài nhà không mở gì.
+   // A long card folds under Show more, and a file in the bot's home opens beside the chats.
+   // VI: Thẻ dài gập dưới Show more và file trong nhà bot mở cạnh các chat.
    const report = first.locator('[data-item-entry="bot"]', { hasText: 'Line 1 of the deploy report.' });
    await report.getByRole('button', { name: 'Show more' }).click();
-   await report.getByRole('link', { name: 'the other bot' }).click();
    const files = pane.locator('[data-bot="Nunu"] [data-tab-kind="file"]');
    // A relative path, an absolute path and a file: URL to the same file each open it, once.
    // VI: Đường dẫn tương đối, tuyệt đối và URL file: tới cùng file đều mở được nó, một lần.
@@ -602,15 +600,10 @@ test("links with broken percent-encoding in a bot's chat draw as plain text and 
    await pane.locator('[data-bot-row="Nunu"]').click();
    await send('say bad links');
    await shownChat().getByText('Still here.').waitFor();
-   for (const name of ['bad one', 'bad two']) {
+   for (const name of ['bad one', 'bad two', 'bad three', 'bad drive', 'bad url']) {
       await shownChat().locator('[data-inert-link]', { hasText: name }).click();
    }
-   assert.equal(await shownChat().getByRole('link', { name: /^bad (one|two)$/ }).count(), 0);
-   // A lone % (which Markdown writes back as %25), a drive path or a file: URL with a broken escape stays a link that
-   // opens nothing.
-   // VI: Dấu % đơn (Markdown viết lại thành %25), đường dẫn ổ đĩa hay URL file: có mã thoát hỏng vẫn là link nhưng
-   // VI: không mở gì.
-   for (const name of ['bad three', 'bad drive', 'bad url']) await shownChat().getByRole('link', { name, exact: true }).click();
+   assert.equal(await shownChat().getByRole('link', { name: /^bad / }).count(), 0);
    assert.equal(await pane.locator('[data-bot="Nunu"] [data-tab-kind="file"]').count(), 0);
    await homeColumn().getByText('Nunu', { exact: true }).first().waitFor();
    await input().waitFor();

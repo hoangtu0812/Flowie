@@ -29,6 +29,7 @@ import {
    workspaceSlug,
 } from './addresses';
 import { openFindBar } from './find';
+import { chatWebUrl } from './ai/chat-links';
 import { cancelRestart, checkNow, restart, versionItems, watchUpdates } from './updates';
 import {
    attachWorkspace,
@@ -207,6 +208,28 @@ function openFromTerminal(url: string) {
    // A failed load is shown by the did-fail-load handler.
    // VI: Lỗi tải trang đã được hiển thị ở handler did-fail-load.
    new BrowserWindow({ ...windowIcon, webPreferences }).loadURL(url).catch(() => {});
+}
+
+async function openFromPane(link: string, chatLanguage?: 'en' | 'vi') {
+   if (!chatLanguage) return openFromTerminal(link);
+   const url = chatWebUrl(link);
+   if (!url) return;
+   if (url.protocol !== 'https:' && url.host !== FLOWIE.host) {
+      const vi = chatLanguage === 'vi';
+      const options = {
+         type: 'question' as const,
+         buttons: vi ? ['Hủy', 'Mở liên kết'] : ['Cancel', 'Open link'],
+         defaultId: 0,
+         cancelId: 0,
+         message: vi ? 'Mở liên kết HTTP này?' : 'Open this HTTP link?',
+         detail: url.href,
+      };
+      const { response } = mainWindow && !mainWindow.isDestroyed()
+         ? await dialog.showMessageBox(mainWindow, options)
+         : await dialog.showMessageBox(options);
+      if (response !== 1) return;
+   }
+   openOutside(url.href);
 }
 
 // The gear menu's pages, by name: the pane cannot choose an address. Flowie's open in the main window, in the
@@ -434,7 +457,11 @@ function openMainWindow() {
    mainWindow = window;
    mainPage = contents;
    window.contentView.addChildView(view);
-   attachWorkspace(window, view, { openLink: openFromTerminal, openPage: openMenuPage, show: showMainWindow });
+   attachWorkspace(window, view, {
+      openLink: (url, language) => void openFromPane(url, language).catch(console.error),
+      openPage: openMenuPage,
+      show: showMainWindow,
+   });
 
    // Closing only hides the window, so notifications keep arriving. To quit, the page is asked to
    // close first, so it can warn about unsaved changes, because BaseWindow does not own it.

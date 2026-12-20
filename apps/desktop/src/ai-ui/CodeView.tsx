@@ -3,7 +3,7 @@
 // VI: Tab diff hoặc file: chỉ đọc, chữ đơn cách, có số dòng; dòng thêm và bớt được tô như cách Orca hiện
 // VI: diff. Chữ trong file chỉ hiện là chữ, không bao giờ thành markup.
 import { RefreshCw } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Tab } from '../ai/types';
 import { api, RequestFailed } from './api';
 import { cn, IconButton } from './ui';
@@ -42,6 +42,8 @@ export function CodeView({ tab, visible }: { tab: Tab; visible: boolean }) {
    const say = useSay();
    const [lines, setLines] = useState<Line[]>();
    const [problem, setProblem] = useState('');
+   const destination = useRef<HTMLElement>(null);
+   const targetLine = lines?.length && tab.location ? Math.min(tab.location.line, lines.length) : undefined;
    const load = () => {
       setProblem('');
       const request =
@@ -65,6 +67,9 @@ export function CodeView({ tab, visible }: { tab: Tab; visible: boolean }) {
    useEffect(() => {
       if (visible) load();
    }, [visible]);
+   useEffect(() => {
+      if (visible) destination.current?.scrollIntoView({ block: 'center', inline: 'nearest' });
+   }, [lines, tab.location, visible]);
    return (
       <div
          className="absolute inset-0 flex flex-col bg-background"
@@ -91,14 +96,18 @@ export function CodeView({ tab, visible }: { tab: Tab; visible: boolean }) {
                </p>
             )}
             <div className="w-max min-w-full">
-               {lines?.map((line, index) => (
-                  <div
+               {lines?.map((line, index) => {
+                  const selected = targetLine !== undefined && line.now === targetLine;
+                  const column = Math.min((tab.location?.column ?? 1) - 1, line.text.length);
+                  return <div
                      key={index}
+                     data-target-line={selected ? targetLine : undefined}
                      className={cn(
                         'flex',
                         line.kind === 'add' && 'bg-added/12',
                         line.kind === 'del' && 'bg-removed/12',
-                        line.kind === 'hunk' && 'text-muted-foreground'
+                        line.kind === 'hunk' && 'text-muted-foreground',
+                        selected && 'bg-unread/10'
                      )}
                   >
                      {tab.contentType === 'diff' && (
@@ -118,9 +127,17 @@ export function CodeView({ tab, visible }: { tab: Tab; visible: boolean }) {
                      >
                         {line.kind === 'add' ? '+' : line.kind === 'del' ? '−' : ''}
                      </span>
-                     <span className="pr-6 whitespace-pre">{line.text}</span>
-                  </div>
-               ))}
+                     <span className="pr-6 whitespace-pre">
+                        {selected ? (
+                           <>
+                              {line.text.slice(0, column)}
+                              <span ref={destination} className="inline-block" />
+                              {line.text.slice(column)}
+                           </>
+                        ) : line.text}
+                     </span>
+                  </div>;
+               })}
             </div>
          </div>
       </div>
