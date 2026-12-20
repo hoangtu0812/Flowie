@@ -43,6 +43,19 @@ export function projectMonogram(name: string) {
    return letters.toUpperCase() || '?';
 }
 
+// The repo a bot's saved project names, matched as the daemon's originRepo does: by display name, or by path with
+// either slash, no trailing slash and any letter case (the New bot dialog saves the path, the old Home column saved
+// the name). Undefined when nothing matches, so the caller can show the saved value itself.
+// shortcut: no realpath (the renderer has no fs), so a symlink or junction to a repo does not match; add an IPC call if that comes up.
+// VI: Repo mà project đã lưu của bot chỉ tới, khớp như originRepo của daemon: theo tên hiển thị, hoặc theo đường dẫn
+// VI: với dấu gạch bất kỳ, không có gạch cuối và không phân biệt hoa thường (hộp New bot lưu đường dẫn, cột Home cũ
+// VI: lưu tên). Undefined khi không khớp, để nơi gọi hiện chính giá trị đã lưu.
+export function boundRepo<Repo extends { displayName: string; path: string }>(repos: Repo[], project?: string): Repo | undefined {
+   const key = (value: string) => value.trim().replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase();
+   const wanted = project ? key(project) : '';
+   return wanted ? repos.find(({ displayName, path }) => displayName.trim().toLowerCase() === wanted || key(path) === wanted) : undefined;
+}
+
 // A next run as Orca writes it: "12 PM" or "3:30 PM" today, "Fri 8 AM" within the coming week, "Dec 20"
 // further out (or for a day already past); empty when there is no run.
 // VI: Lần chạy tới theo cách Orca ghi: "12 PM" hoặc "3:30 PM" trong ngày, "Fri 8 AM" trong tuần tới, "Dec 20"

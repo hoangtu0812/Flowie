@@ -110,3 +110,14 @@ test('a Needs you item lists its questions, and an older one written as ask and 
    assert.deepEqual(items.questionsOf({ ask: 'Deploy now?', questions: [] }), [{ text: 'Deploy now?', options: undefined, recommended: undefined }]);
    assert.deepEqual(items.questionsOf({}), []);
 });
+
+test("a bot's saved project finds its repo by name or by path in any slash, trailing slash and case (DTD-1805)", () => {
+   const repos = [{ displayName: 'Flowie', path: 'C:/Users/Hoang Tu/Desktop/BSR/1. Source Code/Flowie' }, { displayName: 'acme', path: '/home/tu/acme' }];
+   for (const saved of ['C:/Users/Hoang Tu/Desktop/BSR/1. Source Code/Flowie', 'c:\\users\\hoang tu\\desktop\\bsr\\1. source code\\flowie\\', 'flowie', ' Flowie ']) {
+      assert.equal(items.boundRepo(repos, saved)?.displayName, 'Flowie', saved);
+   }
+   assert.equal(items.boundRepo(repos, '/home/tu/acme/')?.displayName, 'acme');
+   assert.equal(items.boundRepo(repos, 'D:/elsewhere/Flowie'), undefined);
+   assert.equal(items.boundRepo(repos, ''), undefined);
+   assert.equal(items.boundRepo(repos, undefined), undefined);
+});

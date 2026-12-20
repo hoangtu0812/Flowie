@@ -29,6 +29,7 @@ import { useEffect, useState } from 'react';
 import type { BotView, LookEvery } from '../ai/bot-types';
 import type { AgentId, ChatModel, ChatPermissionMode } from '../ai/types';
 import { BotTile } from './BotTile';
+import { boundRepo } from './bot-items';
 import { api } from './api';
 import { refreshBots } from './bot-store';
 import { linkOf } from './NewBot';
@@ -121,6 +122,7 @@ export function BotSettings({ bot, onClose, onConnectors }: { bot: BotView; onCl
    const main = () => setPage({ name: 'main' });
    const look = LOOK_EVERY.find(({ value }) => value === bot.look.every);
    const active = bot.active !== false;
+   const bound = boundRepo(listings.map(({ repo }) => repo), bot.project);
    // The soul and memory files, from the bot's home as its Files tab lists them (read-only here).
    // VI: Các file linh hồn và trí nhớ, từ nhà của bot như tab Files liệt kê (ở đây chỉ đọc).
    const [docs, setDocs] = useState<string[]>();
@@ -191,13 +193,14 @@ export function BotSettings({ bot, onClose, onConnectors }: { bot: BotView; onCl
                      <span className="text-xs text-muted-foreground">
                         {say({ vi: 'Không bắt buộc. Để trống thì bot là bot thư mục độc lập.', en: 'Optional. Leave unset to keep this bot as a standalone folder bot.' })}
                      </span>
-                     <select aria-label="Bound project" className={cn(field, 'self-start')} value={bot.project ?? ''} onChange={(event) => update({ project: event.target.value })}>
+                     <select aria-label="Bound project" className={cn(field, 'self-start')} value={bound?.path ?? bot.project ?? ''} onChange={(event) => update({ project: event.target.value })}>
                         <option value="">{say({ vi: 'Không có dự án', en: 'No project' })}</option>
                         {listings.map(({ repo }) => (
-                           <option key={repo.id} value={repo.displayName}>
+                           <option key={repo.id} value={repo.path}>
                               {repo.displayName}
                            </option>
                         ))}
+                        {bot.project && !bound && <option value={bot.project}>{bot.project}</option>}
                      </select>
                   </div>
                </Group>

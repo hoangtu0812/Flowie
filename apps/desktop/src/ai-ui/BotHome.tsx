@@ -45,7 +45,7 @@ import { BotSettings } from './BotSettings';
 import { BotTile } from './BotTile';
 import { Markdown, OpenFile } from './chat/Markdown';
 import { api } from './api';
-import { botFileOf, partitionBotItems, projectMonogram, questionsOf, shortSchedule, waitingOn } from './bot-items';
+import { botFileOf, boundRepo, partitionBotItems, projectMonogram, questionsOf, shortSchedule, waitingOn } from './bot-items';
 import { botMood } from './bot-mood';
 import { refreshBots, useBots } from './bot-store';
 import { chatGroups, itemTimeline, itemWorkers, ranFor, type ItemEntry } from './bot-workers';
@@ -144,7 +144,9 @@ export function BotHome({
       setTab(next);
       document.getElementById(`${ids}-${next}`)?.focus();
    };
-   const color = listings.find(({ repo }) => repo.displayName === bot.project)?.repo.badgeColor;
+   const bound = boundRepo(listings.map(({ repo }) => repo), bot.project);
+   const color = bound?.badgeColor;
+   const projectName = bound?.displayName ?? bot.project;
    const tabClass = (on: boolean) =>
       cn('flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px]', ring, on ? 'bg-foreground/9' : 'text-muted-foreground hover:bg-foreground/5');
    return (
@@ -328,10 +330,10 @@ export function BotHome({
                                     : { background: 'color-mix(in srgb, var(--foreground) 8%, transparent)' }
                               }
                            >
-                              {bot.project ? projectMonogram(bot.project) : '+'}
+                              {projectName ? projectMonogram(projectName) : '+'}
                            </span>
                            <span className={cn('min-w-0 truncate', !bot.project && 'text-muted-foreground')}>
-                              {bot.project || say({ vi: 'Chọn dự án', en: 'Choose a project' })}
+                              {projectName || say({ vi: 'Chọn dự án', en: 'Choose a project' })}
                            </span>
                         </button>
                         <Popover open={projects} onClose={() => setProjects(false)} className="top-8 left-0">
@@ -340,7 +342,7 @@ export function BotHome({
                                  key={repo.id}
                                  onClick={() => {
                                     setProjects(false);
-                                    void api.bots.update(bot.id, { project: repo.displayName }).then(refreshBots, showProblem);
+                                    void api.bots.update(bot.id, { project: repo.path }).then(refreshBots, showProblem);
                                  }}
                               >
                                  {repo.displayName}
