@@ -94,7 +94,15 @@ export type ComposerEffect = {
    crystalSize?: number;
    glow?: number;
 };
+export type SeasonalEffects = {
+   sleigh?: false | { intervalSeconds: number };
+   gifts?: number;
+   hat?: boolean;
+   lights?: false | { periodSeconds: number };
+};
+
 export type ThemeEffects = {
+   seasonal?: SeasonalEffects;
    background?: BackgroundKind | BackgroundEffect;
    composer?: ComposerKind | ComposerEffect;
    intensity?: number;
@@ -224,6 +232,43 @@ function checkEffect(group: 'background' | 'composer', value: unknown, problems:
    }
 }
 
+const SEASONAL_RANGES = {
+   sleigh: { key: 'intervalSeconds', range: [30, 180] },
+   lights: { key: 'periodSeconds', range: [5, 20] },
+} as const;
+
+function checkSeasonal(value: unknown, problems: string[]) {
+   const name = 'effects.seasonal';
+   if (!isObject(value)) {
+      problems.push(`${name} must be an object.`);
+      return;
+   }
+   for (const [key, entry] of Object.entries(value)) {
+      const field = `${name}.${shown(key)}`;
+      switch (key) {
+         case 'hat':
+            if (typeof entry !== 'boolean') problems.push(`${field} must be a boolean.`);
+            break;
+         case 'gifts':
+            if (!inRange(entry, [0, 4]) || !Number.isInteger(entry))
+               problems.push(`${field} must be an integer from 0 to 4.`);
+            break;
+         case 'sleigh':
+         case 'lights': {
+            const { key: parameter, range } = SEASONAL_RANGES[key];
+            if (entry !== false &&
+                (!isObject(entry) || Object.keys(entry).length !== 1 ||
+                 !Object.hasOwn(entry, parameter) || !inRange(entry[parameter], range))) {
+               problems.push(`${field} must be false or contain only ${parameter} from ${range[0]} to ${range[1]}.`);
+            }
+            break;
+         }
+         default:
+            problems.push(`Unknown effect field "${field}".`);
+      }
+   }
+}
+
 // Checks a theme as it came from a file, the CLI or Settings. Anything unknown or out of range is a problem, and a
 // theme with any problem is refused whole, so an agent learns every mistake at once instead of getting a theme that
 // silently looks different from what it wrote. `id` is the name the theme is saved under, when it is known.
@@ -318,9 +363,11 @@ export function checkTheme(value: unknown, id?: string, ownFile = false): { them
          for (const [key, word] of Object.entries(given)) {
             if (key === 'background' || key === 'composer') {
                checkEffect(key, word, problems);
+            } else if (key === 'seasonal') {
+               checkSeasonal(word, problems);
             } else if (key === 'intensity') {
                if (!inRange(word, THEME_LIMITS.intensity)) problems.push('effects.intensity must be a number from 0.1 to 1.');
-            } else problems.push(`Unknown effects field "${shown(key)}". Allowed: background, composer, intensity.`);
+            } else problems.push(`Unknown effects field "${shown(key)}". Allowed: background, composer, seasonal, intensity.`);
          }
       }
    }
@@ -365,6 +412,7 @@ export function resolveEffects(effects: ThemeEffects | undefined, dark: boolean)
    const opacity = background.opacity ?? { min: fallback[3] * 0.55, max: fallback[3] };
    const shapes: readonly (SnowShape | 'streak')[] = background.shapes ?? (rain ? ['streak'] : ['dot', 'star', 'flake6']);
    return {
+      seasonal: effects?.seasonal,
       background: {
          kind: background.kind, shapes, opacity, color: [r, g, b, alpha] as Rgba,
          density: background.density ?? effects?.intensity ?? 0.6,
@@ -612,6 +660,22 @@ export const PRESETS: Theme[] = [
             kind: 'frost', ledgeTop: 22, ledgeBottom: 16, waviness: 0.65, ledgeColor: '#ffffff',
             glassOpacity: 0.94, crystals: 14, crystalSize: 10, glow: 0.72,
          },
+      },
+   },
+   {
+      id: 'flowie-christmas',
+      label: 'Christmas',
+      base: 'dark',
+      colors: palette(
+         '#112820 #fff8ee #19392f #1c4035 #ff9b9f #291516 #204236 #cfddd2 #294e41 #54776a #ffcc75 #ff9b9f #10241d #214637 #2a5042 #ffcc75 #ff9b9f #a4e7b5 #ffcc75 #a4e7b5 #ff9b9f'
+      ),
+      terminal: ansi('#142b23 #ec8188 #92d9a6 #f3c371 #8fc5ed #deaac4 #92d7cf #f2f2dc #657c6c #ff9b9f #a4e7b5 #ffdd93 #b1dafa #efbdd5 #b8eee5 #fff8ee'),
+      effects: {
+         background: {
+            kind: 'snow', density: 0.7, size: { min: 2, max: 12 }, opacity: { min: 0.12, max: 0.28 },
+            speed: 0.72, sway: 0.42, rotation: 0.3, shapes: ['dot', 'flake6', 'star'], color: '#fff3d8',
+         },
+         seasonal: { sleigh: { intervalSeconds: 45 }, gifts: 3, hat: true, lights: { periodSeconds: 7 } },
       },
    },
 ];

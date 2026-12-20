@@ -162,13 +162,7 @@ export function useReducedMotion() {
    return reduced;
 }
 
-// The isolated parent puts this negative z-index canvas above its background and below the chat. Applying the
-// opacity cap to the whole canvas keeps even overlapping sprites within the contrast gate's bounds.
-// VI: Phần tử cha cô lập đặt canvas z-index âm trên nền và dưới chat. Giới hạn độ mờ cho cả canvas giữ các
-// VI: sprite chồng nhau trong giới hạn của phép kiểm tra tương phản.
-export function EffectsLayer({ effects, active }: { effects: ResolvedEffects; active: boolean }) {
-   const canvas = useRef<HTMLCanvasElement>(null);
-   const reduced = useReducedMotion();
+export function useEffectsVisible() {
    const [visible, setVisible] = useState(false);
    useEffect(() => {
       const sync = () => setVisible(!document.hidden);
@@ -176,6 +170,17 @@ export function EffectsLayer({ effects, active }: { effects: ResolvedEffects; ac
       document.addEventListener('visibilitychange', sync);
       return () => document.removeEventListener('visibilitychange', sync);
    }, []);
+   return visible;
+}
+
+// The isolated parent puts this negative z-index canvas above its background and below the chat. Applying the
+// opacity cap to the whole canvas keeps even overlapping sprites within the contrast gate's bounds.
+// VI: Phần tử cha cô lập đặt canvas z-index âm trên nền và dưới chat. Giới hạn độ mờ cho cả canvas giữ các
+// VI: sprite chồng nhau trong giới hạn của phép kiểm tra tương phản.
+export function EffectsLayer({ effects, active }: { effects: ResolvedEffects; active: boolean }) {
+   const canvas = useRef<HTMLCanvasElement>(null);
+   const reduced = useReducedMotion();
+   const visible = useEffectsVisible();
    const effect = effects.background;
    const enabled = effectParticleCount(960, 640, effect) > 0;
    const running = enabled && active && visible && !reduced;

@@ -7,7 +7,8 @@ import {
    DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { PRESETS } from '@flowie/themes';
-import { useSharedTheme, useSharedThemeStore } from '@/store/shared-theme-store';
+import { SeasonalHat } from '@/components/layout/seasonal-hat';
+import { type Decoration, useSharedTheme, useSharedThemeStore } from '@/store/shared-theme-store';
 import { Switch } from '@/components/ui/switch';
 import { DarkVariant, LightVariant, ThemeMode, useThemeStore } from '@/store/theme-store';
 import { Check, ChevronDown, Pipette } from 'lucide-react';
@@ -22,6 +23,13 @@ interface ThemeOption {
    label: string;
    swatch: { bg: string; fg: string; accent: string };
 }
+
+const DECORATIONS: Record<Decoration, string> = {
+   sleigh: 'Santa and reindeer',
+   gifts: 'Gift boxes',
+   hat: 'Santa hats',
+   lights: 'String lights',
+};
 
 const SWATCHES: Record<string, ThemeOption['swatch']> = {
    'system': { bg: '#ffffff', fg: '#18181b', accent: '#6771c5' },
@@ -223,7 +231,8 @@ export function ThemePreferences() {
    return (
       <>
          {accountId && (
-            <SettingsCard>
+            <SettingsCard className="relative has-[>svg]:mt-8">
+               <SeasonalHat className="absolute end-3 bottom-full" />
                <SettingsRow
                   title="Flowie theme"
                   description="Choose a theme shared with Flowie Desktop"
@@ -248,6 +257,29 @@ export function ThemePreferences() {
                      }
                   />
                )}
+               {selection.effects &&
+                  (Object.keys(DECORATIONS) as Decoration[]).map((key) =>
+                     shared?.effects?.seasonal?.[key] ? (
+                        <SettingsRow
+                           key={key}
+                           title={DECORATIONS[key]}
+                           trailing={
+                              <Switch
+                                 aria-label={DECORATIONS[key]}
+                                 checked={!selection.hiddenDecorations?.[key]}
+                                 onCheckedChange={(enabled) =>
+                                    update({
+                                       hiddenDecorations: {
+                                          ...selection.hiddenDecorations,
+                                          [key]: !enabled,
+                                       },
+                                    })
+                                 }
+                              />
+                           }
+                        />
+                     ) : null
+                  )}
             </SettingsCard>
          )}
          {!shared && (

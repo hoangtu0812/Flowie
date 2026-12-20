@@ -46,7 +46,7 @@ export default function WorkspaceLayout({ children }: { children: React.ReactNod
          <HelpCenter />
          <ReleaseAnnouncement />
          <div className="h-svh overflow-hidden lg:p-2 w-full">
-            <div className="relative isolate lg:border lg:rounded-md overflow-hidden flex flex-col items-center justify-start bg-container h-full w-full">
+            <div className="relative isolate has-[>[data-seasonal-top]]:pt-9 has-[>[data-seasonal-gifts]]:pb-8 lg:border lg:rounded-md overflow-hidden flex flex-col items-center justify-start bg-container h-full w-full">
                <SharedThemeEffects />
                {children}
                {/* In Flowie Desktop a workspace opened from the sidebar lies over this area.

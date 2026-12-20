@@ -440,6 +440,38 @@ test('the snow stops while the window is minimised and is not drawn under reduce
    await until('snow back', async () => (await snow().count()) === 1);
 });
 
+// Christmas draws its ornaments in lanes the chat leaves free: they take no click, the hat sits above the composer,
+// and reduced motion removes the sleigh but keeps the still ornaments.
+// VI: Giáng sinh vẽ đồ trang trí trong các dải chat chừa sẵn: chúng không nhận click, nón nằm trên khung nhập,
+// VI: và giảm chuyển động bỏ xe tuần lộc nhưng giữ các món đứng yên.
+test('Christmas decorates the chat without covering the composer, and reduced motion grounds the sleigh', async () => {
+   assert.equal(cli('theme', 'apply', 'flowie-christmas').status, 0);
+   const hat = chat().locator('[data-santa-hat]');
+   await hat.waitFor();
+   await until('snow running', async () => (await snow().getAttribute('data-effects-state').catch(() => null)) === 'running');
+   assert.equal(await chat().locator('[data-seasonal-gifts] svg').count(), 3);
+   await chat().locator('[data-seasonal-lights]').waitFor();
+   const [hatBox, inputBox] = await Promise.all([hat.boundingBox(), chat().locator('[data-chat-input]').boundingBox()]);
+   assert.ok(hatBox.y + hatBox.height <= inputBox.y + 1, 'the hat stays above the composer');
+   const hit = await hat.evaluate((svg) => {
+      const box = svg.getBoundingClientRect();
+      return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('[data-santa-hat]') === null;
+   });
+   assert.ok(hit, 'the hat takes no click');
+   await pane.waitForFunction(() => {
+      const sleigh = document.querySelector('[data-seasonal-sleigh]');
+      return sleigh && Number(getComputedStyle(sleigh).opacity) === 1 && sleigh.getBoundingClientRect().left > innerWidth / 2;
+   }, null, { timeout: 30_000 });
+   await shot('DTD-1808-desktop-christmas');
+
+   await pane.emulateMedia({ reducedMotion: 'reduce' });
+   await chat().locator('[data-seasonal-sleigh]').waitFor({ state: 'detached' });
+   assert.equal(await hat.count(), 1);
+   await pane.emulateMedia({ reducedMotion: 'no-preference' });
+   assert.equal(cli('theme', 'apply', 'flowie-winter').status, 0);
+   await until('Winter back', async () => (await chat().locator('[data-santa-hat]').count()) === 0);
+});
+
 test('Settings › Appearance previews the effects and turns them off and on, whatever the theme says', async () => {
    await pane.getByRole('button', { name: 'Settings menu' }).click();
    await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: 'Settings', exact: true }).click();
