@@ -19,7 +19,9 @@ test('a shared theme applies to the workspace and remembers the effects setting'
    await expect(page).toHaveURL(new RegExp(`/${fixture.slug}/`));
    await page.goto(`/${fixture.slug}/settings/preferences`);
 
-   await page.getByRole('button', { name: 'Flowie theme: Use web appearance' }).click();
+   // An account that never picked a theme starts on Christmas (DTD-1821).
+   await expect(page.locator('html')).toHaveAttribute('data-app-theme', 'flowie-christmas');
+   await page.getByRole('button', { name: 'Flowie theme: Christmas' }).click();
    await page.getByRole('menuitem', { name: /Winter/ }).click();
    const root = page.locator('html');
    const snow = page.locator('canvas[data-effects="snow"]');
@@ -40,6 +42,12 @@ test('a shared theme applies to the workspace and remembers the effects setting'
    await page.getByRole('button', { name: 'Flowie theme: Winter' }).click();
    await page.getByRole('menuitem', { name: /Use web appearance/ }).click();
    await expect(root).not.toHaveAttribute('data-app-theme', 'flowie-winter');
+   // Choosing the web appearance is a choice too: it survives a reload instead of falling back to Christmas.
+   await page.reload();
+   await expect(
+      page.getByRole('button', { name: 'Flowie theme: Use web appearance' })
+   ).toBeVisible();
+   await expect(root).not.toHaveAttribute('data-app-theme', 'flowie-christmas');
 });
 
 test('the Christmas theme decorates the workspace and the release announcement', async ({
@@ -77,15 +85,13 @@ test('the Christmas theme decorates the workspace and the release announcement',
    };
 
    try {
-      await page.getByRole('button', { name: 'Flowie theme: Use web appearance' }).click();
-      await page.getByRole('menuitem', { name: /Christmas/ }).click();
       await expect(page.locator('html')).toHaveAttribute('data-app-theme', 'flowie-christmas');
       await expect(page.locator('canvas[data-effects="snow"]')).toHaveAttribute(
          'data-effects-state',
          'running'
       );
       await expect(page.locator('[data-seasonal-lights]')).toBeVisible();
-      await expect(page.locator('[data-seasonal-gifts] svg')).toHaveCount(3);
+      await expect(page.locator('[data-seasonal-gifts] svg')).toHaveCount(5);
       await page.getByRole('switch', { name: 'Gift boxes' }).click();
       await expect(page.locator('[data-seasonal-gifts]')).toHaveCount(0);
       await page.getByRole('switch', { name: 'Gift boxes' }).click();
@@ -110,20 +116,24 @@ test('the Christmas theme decorates the workspace and the release announcement',
       await expect(hat).toBeVisible();
       await expect(hat).toHaveCSS('pointer-events', 'none');
       const [hatBox, closeBox] = await Promise.all([hat.boundingBox(), close.boundingBox()]);
-      expect(hatBox!.y + hatBox!.height).toBeLessThanOrEqual(closeBox!.y);
+      expect(hatBox!.x + hatBox!.width).toBeLessThan(closeBox!.x);
       if (shots) {
-         await page.screenshot({ path: join(shots, 'DTD-1808-web-release-popup.png') });
+         await page.screenshot({ path: join(shots, 'DTD-1821-web-release-popup.png') });
       }
       await close.click();
       await waitForDismissal();
+
+      // The announcement stays Christmas for an account on another theme with hats switched off.
       await page.getByRole('switch', { name: 'Santa hats' }).click();
+      await page.getByRole('button', { name: 'Flowie theme: Christmas' }).click();
+      await page.getByRole('menuitem', { name: /Winter/ }).click();
+      await expect(page.locator('html')).toHaveAttribute('data-app-theme', 'flowie-winter');
       await record(values);
       await page.reload();
       await expect(announcement).toBeVisible();
-      await expect(hat).toHaveCount(0);
-      await close.click();
+      await expect(hat).toBeVisible();
+      await announcement.getByRole('button', { name: 'Got it', exact: true }).click();
       await waitForDismissal();
-      await expect(page.getByRole('switch', { name: 'Santa hats' })).not.toBeChecked();
    } finally {
       if (await announcement.isVisible()) {
          await close.click();

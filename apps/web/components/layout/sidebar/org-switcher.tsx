@@ -1,5 +1,6 @@
 'use client';
 
+import { SeasonalHat } from '@/components/layout/seasonal-hat';
 import * as React from 'react';
 import { ChevronsUpDown, ShieldCheck, Star } from 'lucide-react';
 import { useUiPreferencesStore } from '@/store/ui-preferences-store';
@@ -59,7 +60,7 @@ const workspaceMark = (workspace?: { name: string; icon?: string | null }) =>
  * workspace id: stable for one workspace and different between two, which a
  * fixed orange square could never be.
  */
-function WorkspaceMark({ workspace }: { workspace?: WorkspaceSummary }) {
+function WorkspaceMark({ workspace, hat }: { workspace?: WorkspaceSummary; hat?: boolean }) {
    const icon = workspace?.icon?.trim();
    const seed = [...(workspace?.id ?? '')].reduce(
       (total, character) => total + character.charCodeAt(0),
@@ -68,7 +69,7 @@ function WorkspaceMark({ workspace }: { workspace?: WorkspaceSummary }) {
    return (
       <div
          className={cn(
-            'flex aspect-square size-6 items-center justify-center rounded text-xs font-medium shrink-0',
+            'relative flex aspect-square size-6 items-center justify-center rounded text-xs font-medium shrink-0',
             icon ? 'bg-muted/50' : 'text-white'
          )}
          style={
@@ -80,6 +81,7 @@ function WorkspaceMark({ workspace }: { workspace?: WorkspaceSummary }) {
          }
       >
          {workspaceMark(workspace)}
+         {hat && <SeasonalHat className="absolute -top-4 -start-3 w-8 h-auto -rotate-[18deg]" />}
       </div>
    );
 }
@@ -221,7 +223,7 @@ export function OrgSwitcher() {
                            size="lg"
                            className="h-8 p-1 data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
                         >
-                           <WorkspaceMark workspace={currentWorkspace} />
+                           <WorkspaceMark workspace={currentWorkspace} hat />
                            <div className="grid flex-1 text-left text-sm leading-tight">
                               <span className="truncate font-semibold">
                                  {currentWorkspace?.name ??

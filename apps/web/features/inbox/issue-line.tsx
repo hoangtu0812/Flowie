@@ -66,7 +66,7 @@ export default function IssueLine({
             <div className="min-w-0 flex-1">
                <div className="flex items-center gap-1.5">
                   {!notification.read && (
-                     <div className="size-2 bg-blue-500 rounded-full flex-shrink-0" />
+                     <div className="size-2 bg-[var(--unread,var(--color-blue-500))] rounded-full flex-shrink-0" />
                   )}
                   {showId && (
                      <span
