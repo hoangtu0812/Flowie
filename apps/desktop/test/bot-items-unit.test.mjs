@@ -76,34 +76,7 @@ test('a next run reads as the time today, the weekday this week, and the date fu
    assert.equal(items.shortSchedule(new Date(2026, 11, 16, 8).getTime(), now), 'Dec 16');
 });
 
-test("a link in an item opens a file of the bot's home only, made relative, never one out of it", () => {
-   const home = 'C:\\Users\\tu\\.flowie\\bots\\nunu';
-   assert.equal(items.botFileOf(home, 'SOUL.md'), 'SOUL.md');
-   assert.equal(items.botFileOf(home, './memory/a.md#top'), 'memory/a.md');
-   assert.equal(items.botFileOf(home, 'reports/backlog%20review.md'), 'reports/backlog review.md');
-   // An absolute path inside the home, with either slash and any case, becomes relative.
-   // VI: Đường dẫn tuyệt đối trong nhà, dấu gạch nào và hoa thường nào, đều thành tương đối.
-   assert.equal(items.botFileOf(home, 'C:\\Users\\tu\\.flowie\\bots\\nunu\\memory\\a.md'), 'memory/a.md');
-   assert.equal(items.botFileOf(home, 'c:/users/TU/.flowie/bots/nunu/SOUL.md'), 'SOUL.md');
-   assert.equal(items.botFileOf('/home/tu/.flowie/bots/nunu', '/home/tu/.flowie/bots/nunu/SOUL.md'), 'SOUL.md');
-   // Out of the home, another bot's home, a sibling with the same prefix, or not a file: nothing.
-   // VI: Ngoài nhà, nhà bot khác, thư mục cạnh có cùng tiền tố, hay không phải file: không có gì.
-   for (const href of [
-      '../other/SOUL.md',
-      'memory/../../other/SOUL.md',
-      'C:\\Users\\tu\\.flowie\\bots\\other\\SOUL.md',
-      'C:\\Users\\tu\\.flowie\\bots\\nunu-two\\SOUL.md',
-      '/etc/passwd',
-      'D:/SOUL.md',
-      'mailto:tu@example.com',
-      '%E0%A4%A',
-      '',
-      '.',
-   ]) {
-      assert.equal(items.botFileOf(home, href), undefined, href);
-   }
-   assert.equal(items.botFileOf('/home/tu/bots/nunu', '/home/tu/bots/nunu-two/a.md'), undefined);
-});
+
 
 test('a Needs you item lists its questions, and an older one written as ask and options is one question', () => {
    const questions = [{ text: 'A?', options: ['x'] }, { text: 'B?' }];

@@ -200,15 +200,10 @@ test('links with broken percent-encoding draw as plain text and the chat keeps w
    await send('say bad links');
    await chat().getByText('Still here.').waitFor();
    // Each is inert text, not a link, and clicking it changes nothing. VI: Mỗi cái là chữ thường, không phải link, bấm không đổi gì.
-   for (const name of ['bad one', 'bad two']) {
+   for (const name of ['bad one', 'bad two', 'bad three', 'bad drive', 'bad url']) {
       await chat().locator('[data-inert-link]', { hasText: name }).click();
    }
-   assert.equal(await chat().getByRole('link', { name: /^bad (one|two)$/ }).count(), 0);
-   // A lone % (which Markdown writes back as %25), a drive path or a file: URL with a broken escape stays a link that
-   // opens nothing.
-   // VI: Dấu % đơn (Markdown viết lại thành %25), đường dẫn ổ đĩa hay URL file: có mã thoát hỏng vẫn là link nhưng
-   // VI: không mở gì.
-   for (const name of ['bad three', 'bad drive', 'bad url']) await chat().getByRole('link', { name, exact: true }).click();
+   assert.equal(await chat().getByRole('link', { name: /^bad / }).count(), 0);
    await input().waitFor();
 });
 

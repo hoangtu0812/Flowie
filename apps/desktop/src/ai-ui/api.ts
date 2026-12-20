@@ -35,6 +35,7 @@ import type { BotTemplate } from '../ai/bot-templates';
 import type { Worker } from '../ai/orchestration';
 import type { HistorySession } from '../ai/session-history';
 import type { ActiveTheme, Theme, ThemeEntry } from '../ai/theme-format';
+import type { ChatFile } from '../ai/chat-links';
 
 export type Failure = { vi?: string; en?: string; detail?: string };
 
@@ -225,6 +226,8 @@ export const api = {
       generate: (id: string) => call<string>('git:generate', id),
    },
    files: {
+      openChatFile: (id: string, path: string, lang: 'en' | 'vi', x: number, y: number) =>
+         call<ChatFile | undefined>('files:open-chat', id, path, lang, x, y),
       list: (id: string) => call<string[]>('files:list', id),
       read: (id: string, path: string) => call<string>('files:read', id, path),
    },
@@ -263,7 +266,7 @@ export const api = {
       // The app menu, from the title bar. VI: Menu của app, từ thanh tiêu đề.
       menu: (x: number, y: number) => ipcRenderer.send('app:menu', x, y),
       terminalHasKeys: (value: boolean) => ipcRenderer.send('app:terminal-has-keys', value),
-      openLink: (url: string) => ipcRenderer.send('app:open-link', url),
+      openLink: (url: string, chatLanguage?: 'en' | 'vi') => ipcRenderer.send('app:open-link', url, chatLanguage),
       // Restarts into the downloaded Flowie version. VI: Khởi động lại lên bản Flowie đã tải.
       restartToUpdate: () => ipcRenderer.send('app:update-restart'),
       // The gear menu's channels (workspace.ts). VI: Các kênh của menu bánh răng (workspace.ts).

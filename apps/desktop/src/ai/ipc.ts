@@ -2,7 +2,7 @@
 // Orca's `<namespace>:<verb>` naming. Every request answers `{ value }` or `{ error }`.
 // VI: Các kênh của AI Workspace, gắn vào webContents.ipc của riêng pane nên không trang nào khác gọi được,
 // VI: đặt tên theo kiểu `<namespace>:<verb>` của Orca. Mỗi yêu cầu trả về `{ value }` hoặc `{ error }`.
-import { dialog, shell, type BaseWindow, type WebContents } from 'electron';
+import { clipboard, dialog, Menu, shell, type BaseWindow, type MenuItemConstructorOptions, type WebContents } from 'electron';
 import { Worker } from 'node:worker_threads';
 import type { HistorySession } from './session-history';
 import { commitMessage } from './commit-message';
@@ -26,6 +26,7 @@ import {
    unstage,
 } from './source';
 import { isChatAgent } from './chat';
+import { inspectChatFile } from './chat-file';
 import { checkSettingsChange } from './settings-check';
 import type { Usage } from './usage';
 import type { PaneBots, PaneChats, PaneMobile, Terminals } from '../daemon-link';
@@ -244,6 +245,48 @@ export function answerPane(
       const shown = viewing.get(sender);
       return viewedBotHome((await bots.call('bots.list', [])) as BotView[], shown, id);
    };
+   ipc.handle('files:open-chat', (event, id, reference, lang, x, y) =>
+      attempt(async () => {
+         const scope = text(id);
+         const rootOf = async () => scope.startsWith('bot::')
+            ? botHome(event.sender.id, scope)
+            : (await worktreeOf(scope)).worktree.path;
+         const file = text(reference, 32768);
+         const found = await inspectChatFile(await rootOf(), file);
+         if (found.tab) return found.tab;
+
+         type Action = 'open' | 'show' | 'copy';
+         const action = await new Promise<Action | undefined>((choose) => {
+            const item = (action: Action, en: string, vi: string): MenuItemConstructorOptions =>
+               ({ id: action, label: lang === 'vi' ? vi : en, click: () => choose(action) });
+            const menu = Menu.buildFromTemplate([
+               ...(found.openWithDefault ? [item('open', 'Open with default app', 'Mở bằng ứng dụng mặc định')] : []),
+               item('show', 'Show in folder', 'Hiện trong thư mục'),
+               item('copy', 'Copy path', 'Sao chép đường dẫn'),
+            ]);
+            menu.popup({
+               window: window(),
+               x: Number.isFinite(x) ? Math.round(x) : undefined,
+               y: Number.isFinite(y) ? Math.round(y) : undefined,
+               callback: () => setImmediate(() => choose(undefined)),
+            });
+         });
+         if (action === 'copy') clipboard.writeText(found.full);
+         if (action === 'show' || action === 'open') {
+            // The path or bot on screen may have changed while the native menu was open.
+            // VI: Đường dẫn hoặc bot trên màn hình có thể đã đổi khi menu hệ thống đang mở.
+            const current = await inspectChatFile(await rootOf(), file);
+            if (current.full !== found.full || (action === 'open' && !current.openWithDefault)) {
+               throw new Problem('File đã thay đổi. Hãy bấm lại vào đường dẫn.', 'The file changed. Click the path again.');
+            }
+            if (action === 'show') shell.showItemInFolder(current.full);
+            else {
+               const failure = await shell.openPath(current.full);
+               if (failure) throw new Error(failure);
+            }
+         }
+      })
+   );
    ipc.handle('files:list', (event, id) =>
       attempt(async () =>
          text(id).startsWith('bot::')

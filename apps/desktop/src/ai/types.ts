@@ -118,6 +118,7 @@ export type Tab = {
    // VI: Tab diff hoặc file: đường dẫn tương đối trong worktree, và diff có phải phần đã stage không.
    path?: string;
    staged?: boolean;
+   location?: { line: number; column?: number };
    // An agent-session tab: its chat, whose id is also the agent's own session id.
    // VI: Tab agent-session: cuộc chat của nó, id cũng là id phiên của chính agent.
    chatId?: string;

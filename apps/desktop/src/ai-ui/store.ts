@@ -647,13 +647,26 @@ export function useSay() {
 // VI: Diff hoặc file mở ở nhóm đang dùng, dùng lại tab đang hiện nó, như tab editor của Orca.
 export function openContentTab(
    worktreeId: string,
-   { contentType, path, staged }: { contentType: 'diff' | 'file'; path: string; staged?: boolean }
+   { contentType, path, staged, line, column }: {
+      contentType: 'diff' | 'file'; path: string; staged?: boolean; line?: number; column?: number;
+   }
 ) {
    const groupId = get().activeGroupIdByWorktree[worktreeId] ?? ensureGroup(worktreeId);
    const known = (get().tabsByWorktree[worktreeId] ?? []).find(
       (tab) => tab.contentType === contentType && tab.path === path && !!tab.staged === !!staged
    );
-   if (known) return activateTab(worktreeId, known.groupId, known.id);
+   const location = line ? { line, column } : undefined;
+   if (known) {
+      if (location) set((state) => ({
+         tabsByWorktree: {
+            ...state.tabsByWorktree,
+            [worktreeId]: state.tabsByWorktree[worktreeId].map((tab) =>
+               tab.id === known.id ? { ...tab, location } : tab
+            ),
+         },
+      }));
+      return activateTab(worktreeId, known.groupId, known.id);
+   }
    const tab: Tab = {
       id: uid(),
       groupId,
@@ -663,6 +676,7 @@ export function openContentTab(
       customLabel: null,
       path,
       staged,
+      location,
       createdAt: Date.now(),
    };
    set((state) => {
