@@ -146,7 +146,7 @@ export function ThemeApplier() {
    const shared = useSharedTheme();
 
    // Keep next-themes in sync with the selected mode.
-   // VI: ??ng b? next-themes v?i ch? ?? ?? ch?n.
+   // VI: Đồng bộ next-themes với chế độ đã chọn.
    useEffect(() => {
       if (shared) setTheme(shared.base);
       else if (mode === 'system') setTheme('system');
@@ -156,7 +156,7 @@ export function ThemeApplier() {
    }, [mode, custom.background, setTheme, shared]);
 
    // Clear the previous palette when switching between shared and web-only presets.
-   // VI: X?a b?ng m?u tr??c khi chuy?n gi?a theme d?ng chung v? theme ri?ng cho web.
+   // VI: Xóa bảng màu trước khi chuyển giữa theme dùng chung và theme riêng của web.
    useEffect(() => {
       const root = document.documentElement;
 

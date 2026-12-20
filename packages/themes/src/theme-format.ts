@@ -120,7 +120,7 @@ export type ActiveTheme = Theme & { wallpaperUrl?: string };
 const DEFAULT_WALLPAPER_OPACITY = 1;
 
 // Both the chat veil and the frost contrast gate use the opacity of the image actually loaded.
-// VI: L?p ph? n?n chat v? ph?p ki?m tra ?? t??ng ph?n d?ng chung ?? ??c c?a ?nh ?? t?i.
+// VI: Lớp phủ nền chat và phép kiểm tra độ tương phản của khung kính mờ dùng độ đục của ảnh thực sự đã tải.
 export function activeWallpaperOpacity(theme: ActiveTheme | undefined): number {
    return theme?.wallpaperUrl ? theme.wallpaper?.opacity ?? DEFAULT_WALLPAPER_OPACITY : 0;
 }
@@ -410,8 +410,8 @@ const contrast = (a: Rgba, b: Rgba) => {
 
 // Require AA on the plain background and at maximum particle opacity. With a fixed ink colour,
 // intermediate opacities stay between those luminances when the RGB channels move together.
-// VI: Y?u c?u AA tr?n n?n g?c v? t?i ?? m? h?t t?i ?a. Khi c?c k?nh RGB c?ng chi?u,
-// VI: ?? s?ng c?a c?c m?c m? trung gian n?m gi?a hai ?i?m n?y.
+// VI: Yêu cầu AA trên nền gốc và tại độ mờ hạt tối đa. Với màu mực cố định, khi các kênh RGB cùng chiều,
+// VI: độ sáng ở các mức mờ trung gian nằm giữa hai điểm này.
 export function backgroundReadable(colors: Theme['colors'], effect: ResolvedEffects['background']) {
    const background = rgba(colors?.background ?? '');
    if (!background || background[3] !== 1) return false;
@@ -429,8 +429,8 @@ export function backgroundReadable(colors: Theme['colors'], effect: ResolvedEffe
 
 // Try the selected opacity first, then a subtler overlay. If neither keeps the text readable,
 // suppress the effect on this surface. Desktop's chat continues to use the selected parameters.
-// VI: ?u ti?n ?? m? ?? ch?n, r?i th? l?p ph? nh? h?n. N?u c? hai ??u kh? ??c,
-// VI: t?t hi?u ?ng tr?n b? m?t n?y. Chat Desktop v?n d?ng tham s? ?? ch?n.
+// VI: Thử độ mờ đã chọn trước, rồi lớp phủ nhẹ hơn. Nếu cả hai đều khó đọc,
+// VI: tắt hiệu ứng trên bề mặt này. Chat Desktop vẫn dùng tham số đã chọn.
 export function readableBackground(colors: Theme['colors'], effect: ResolvedEffects['background']) {
    if (backgroundReadable(colors, effect)) return effect;
    const max = Math.min(effect.opacity.max, 0.3);

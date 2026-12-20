@@ -31,7 +31,7 @@ export const useSharedThemeStore = create<State>((set, get) => ({
             };
          } catch {
             // An unavailable browser store leaves the theme at its defaults.
-            // VI: Khi kh?ng truy c?p ???c b? nh? tr?nh duy?t, theme gi? gi? tr? m?c ??nh.
+            // VI: Khi không truy cập được bộ nhớ trình duyệt, theme giữ giá trị mặc định.
          }
       }
       set({ accountId, selection });
@@ -45,7 +45,7 @@ export const useSharedThemeStore = create<State>((set, get) => ({
          localStorage.setItem(key(accountId), JSON.stringify(next));
       } catch {
          // The current page keeps the selection when persistence is unavailable.
-         // VI: Trang hi?n t?i gi? l?a ch?n khi kh?ng l?u ???c v?o b? nh?.
+         // VI: Trang hiện tại giữ lựa chọn khi không lưu được vào bộ nhớ.
       }
    },
 }));
