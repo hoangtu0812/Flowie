@@ -292,6 +292,7 @@ jobs:
         run: |
           pnpm --filter @flowie/database exec prisma generate --schema prisma/schema.prisma
           pnpm --filter @flowie/contracts build
+          pnpm --filter @flowie/themes test
           pnpm --filter @flowie/web lint --max-warnings 0
           pnpm --filter @flowie/web test:unit
           pnpm --filter @flowie/web build

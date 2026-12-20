@@ -158,7 +158,7 @@ const nextConfig: NextConfig = {
    /* config options here */
    basePath,
    devIndicators: false,
-   transpilePackages: ['thinking-orbs'],
+   transpilePackages: ['thinking-orbs', '@flowie/themes'],
    env: {
       NEXT_PUBLIC_BASE_PATH: basePath,
       NEXT_PUBLIC_APP_VERSION: process.env.NEXT_PUBLIC_APP_VERSION ?? release.version,

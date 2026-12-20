@@ -1,0 +1,19 @@
+{
+   "name": "@flowie/themes",
+   "version": "0.1.0",
+   "private": true,
+   "exports": {
+      ".": "./src/theme-format.ts",
+      "./effects": "./src/effects.tsx",
+      "./seasonal": "./src/seasonal.tsx"
+   },
+   "scripts": {
+      "test": "node --experimental-strip-types --test test/*.test.mjs"
+   },
+   "peerDependencies": {
+      "react": ">=19"
+   },
+   "devDependencies": {
+      "@types/react": "^19"
+   }
+}

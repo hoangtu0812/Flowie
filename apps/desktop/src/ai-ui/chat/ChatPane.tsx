@@ -51,6 +51,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { ApprovalCard } from './Approval';
 import { AttachmentChip } from './Attachment';
 import { BotTile } from '../BotTile';
+import { SeasonalDecorations, seasonalInsets } from '@flowie/themes/seasonal';
 import { EffectsLayer, useThemeEffects } from '../effects';
 import { motionOf, turnMood } from '../bot-mood';
 import { isQuiet, type BotPicture } from '../../ai/bot-types';
@@ -235,6 +236,8 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
    const wallpaper = theme?.wallpaperUrl;
    const veil = `color-mix(in srgb, var(--background) ${(1 - activeWallpaperOpacity(theme)) * 100}%, transparent)`;
    const effects = useThemeEffects();
+   const { top, bottom } = seasonalInsets(effects.seasonal);
+   const shown = useApp((app) => app.shown === true);
    useEffect(() => {
       if (!visible) return;
       const keys = (event: KeyboardEvent) => {
@@ -263,6 +266,8 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
          // `isolate` keeps the effects canvas above this background and below the chat. VI: `isolate` giữ canvas hiệu ứng trên nền này và dưới chat.
          className="absolute inset-0 isolate flex flex-col bg-background"
          style={{
+            paddingBlockStart: top,
+            paddingBlockEnd: bottom,
             visibility: visible ? 'visible' : 'hidden',
             ['--chat-width' as string]: CHAT_WIDTHS[view.width],
             ...(wallpaper && {
@@ -274,7 +279,8 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
          data-chat={chatId}
       >
          <EffectsLayer effects={effects} active={visible} />
-         {chat && state && <ChatToolbar chatId={chatId} state={state} tab={tab} />}
+         {effects.seasonal && <SeasonalDecorations seasonal={effects.seasonal} active={visible && shown} />}
+         {chat && state && <ChatToolbar chatId={chatId} state={state} tab={tab} topInset={top} />}
          <div
             ref={scroller}
             onScroll={(event) => {
@@ -839,7 +845,9 @@ function RunningWorkers({ records }: { records: ChatRecord[] }) {
 // conversation so far), Continue in terminal, and the text size and width.
 // VI: Góc của chat, theo Orca: Hand off to agent (tin nhắn kế tiếp tới agent khác, mang theo cuộc trò chuyện), Continue
 // VI: in terminal, và cỡ chữ cùng độ rộng.
-function ChatToolbar({ chatId, state, tab }: { chatId: string; state: ChatState; tab: Tab }) {
+function ChatToolbar({ chatId, state, tab, topInset }: {
+   chatId: string; state: ChatState; tab: Tab; topInset?: number;
+}) {
    const say = useSay();
    const installed = useApp((app) => app.agents);
    const view = useApp((app) => app.chatView);
@@ -854,7 +862,8 @@ function ChatToolbar({ chatId, state, tab }: { chatId: string; state: ChatState;
          .catch(showProblem);
    const shortcut = (keys: string) => <span className="ml-auto pl-3 text-[11.5px] text-muted-foreground">{keys}</span>;
    return (
-      <div className="absolute top-2 right-3 z-10 flex items-center gap-0.5" data-chat-toolbar>
+      <div className="absolute top-2 right-3 z-10 flex items-center gap-0.5" data-chat-toolbar
+         style={topInset ? { top: `calc(var(--spacing) * 2 + ${topInset}px)` } : undefined}>
          <span className="relative">
             <IconButton label="Hand off to agent" className="size-7" onClick={() => setMenu('hand')}>
                <MessageSquareShare />

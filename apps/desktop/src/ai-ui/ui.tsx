@@ -1,10 +1,12 @@
 // Small building blocks in Orca's style: icon buttons, status glyphs, agent logos, menus and dialogs.
 // VI: Các khối nhỏ theo kiểu Orca: nút icon, dấu trạng thái, logo agent, menu và hộp thoại.
+import { SantaHat } from '@flowie/themes/seasonal';
 import clsx from 'clsx';
 import { CircleCheck, CircleHelp } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { AgentId, AgentState } from '../ai/types';
 import { AGENT_MARKS } from './agent-marks';
+import { useApp } from './store';
 
 export const cn = clsx;
 
@@ -207,6 +209,7 @@ export function Dialog({
    // Without padding, for a dialog that draws its own parts. VI: Không padding, cho hộp thoại tự vẽ các phần của nó.
    bare?: boolean;
 }) {
+   const hat = useApp((state) => state.settings?.effects !== false && state.theme?.effects?.seasonal?.hat === true);
    useEffect(() => {
       if (!open) return;
       const escape = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
@@ -214,22 +217,32 @@ export function Dialog({
       return () => removeEventListener('keydown', escape);
    }, [open, onClose]);
    if (!open) return null;
+   const dialog = (
+      <div
+         role="dialog"
+         className={cn(
+            'pointer-events-auto flex max-h-[90vh] flex-col rounded-xl border border-border bg-card shadow-floating',
+            // A bare dialog lets its pickers float outside it, as Orca's do. VI: Hộp thoại bare cho bộ chọn nổi ra ngoài, như của Orca.
+            bare ? 'overflow-visible p-0' : 'gap-4 overflow-auto p-6',
+            width
+         )}
+      >
+         {children}
+      </div>
+   );
    return (
       <div
          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45"
          onMouseDown={(event) => event.target === event.currentTarget && onClose()}
       >
-         <div
-            role="dialog"
-            className={cn(
-               'flex max-h-[90vh] flex-col rounded-xl border border-border bg-card shadow-floating',
-               // A bare dialog lets its pickers float outside it, as Orca's do. VI: Hộp thoại bare cho bộ chọn nổi ra ngoài, như của Orca.
-               bare ? 'overflow-visible p-0' : 'gap-4 overflow-auto p-6',
-               width
-            )}
-         >
-            {children}
-         </div>
+         {hat ? (
+            // The strip beside the hat passes clicks to the overlay, so it closes the dialog like the rest of it.
+            // VI: Dải cạnh nón chuyển click xuống lớp phủ, nên cũng đóng hộp thoại như phần còn lại của lớp phủ.
+            <div className="pointer-events-none relative pt-8">
+               <SantaHat className="absolute top-0 end-3" />
+               {dialog}
+            </div>
+         ) : dialog}
       </div>
    );
 }
