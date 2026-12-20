@@ -8,12 +8,13 @@
       "./seasonal": "./src/seasonal.tsx"
    },
    "scripts": {
-      "test": "node --experimental-strip-types --test test/*.test.mjs"
+      "test": "pnpm exec tsc src/theme-format.ts --target ES2022 --module commonjs --outDir dist && node --test test/*.test.mjs"
    },
    "peerDependencies": {
       "react": ">=19"
    },
    "devDependencies": {
-      "@types/react": "^19"
+      "@types/react": "^19",
+      "typescript": "^5.8.3"
    }
 }

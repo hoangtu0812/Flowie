@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
    backgroundReadable, checkTheme, effectParticleCount, PRESETS, readableBackground, resolveEffects, themeVars,
-} from '../src/theme-format.ts';
+} from '../dist/theme-format.js';
 
 test('shared presets validate and only emit values for supported CSS tokens', () => {
    for (const preset of PRESETS) assert.deepEqual(checkTheme(preset, preset.id, true).problems, [], preset.id);
