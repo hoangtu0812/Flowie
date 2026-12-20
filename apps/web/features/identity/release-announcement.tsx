@@ -1,10 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { Layout, LayoutContent } from '@astryxdesign/core/Layout';
-import { SeasonalHat } from '@/components/layout/seasonal-hat';
+import { Button } from '@astryxdesign/core/Button';
+import { HStack, Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
+import { PRESETS } from '@flowie/themes';
+import { LightString, SantaHat } from '@flowie/themes/seasonal';
 import { DesignSurface } from '@/components/common/design-surface';
+import { withBasePath } from '@/lib/base-path';
 import { useUiPreferencesStore } from '@/store/ui-preferences-store';
 import { APP_VERSION, releaseAnnouncement } from '@/lib/release';
 import { ReleaseNotes } from './release-notes';
@@ -50,6 +53,19 @@ import { recordSeenRelease } from './account-preferences';
  * lần truy cập sau, vẫn tốt hơn nhiều so với việc chặn người dùng sau một modal
  * hoặc khoá mất những control họ đang dùng.
  */
+// The announcement always wears Christmas, whatever theme the account picked, as the owner asked (DTD-1821).
+// VI: Thông báo luôn mặc theme Giáng sinh, bất kể tài khoản chọn theme nào, theo yêu cầu của chủ dự án (DTD-1821).
+const CHRISTMAS = PRESETS.find((preset) => preset.id === 'flowie-christmas');
+// The red band carries its own text colours: the theme's secondary green-grey is unreadable on red.
+// VI: Dải đỏ dùng màu chữ riêng: màu phụ xanh xám của theme không đọc được trên nền đỏ.
+const BAND = {
+   'background': 'linear-gradient(160deg, #b3202d, #7a1420)',
+   '--color-text-primary': '#fff8ee',
+   '--color-text-secondary': '#ffe3d6',
+   '--color-icon-primary': '#fff8ee',
+   '--color-icon-secondary': '#ffe3d6',
+} as CSSProperties;
+
 export function ReleaseAnnouncement() {
    const locale = useUiPreferencesStore((state) => state.locale);
    const lastSeen = useUiPreferencesStore((state) => state.lastSeenReleaseVersion);
@@ -77,7 +93,7 @@ export function ReleaseAnnouncement() {
       record();
    };
    return (
-      <DesignSurface>
+      <DesignSurface preset={CHRISTMAS}>
          <Dialog
             isOpen={isOpen}
             onOpenChange={(value) => {
@@ -99,14 +115,29 @@ export function ReleaseAnnouncement() {
                 một bản mười một mục mà không ai đọc quá được mục thứ năm. */}
             <Layout
                header={
-                  <section className="relative has-[>svg]:pt-8">
-                     {isOpen && <SeasonalHat className="absolute top-0 end-3" />}
+                  <section className="relative shrink-0 overflow-hidden pt-8" style={BAND}>
+                     <span
+                        aria-hidden="true"
+                        className="absolute inset-x-0 top-0 pointer-events-none"
+                     >
+                        <LightString />
+                     </span>
                      <DialogHeader
                         title={copy("What's new in Flowie", 'Flowie có gì mới')}
                         subtitle={copy(
-                           'Flowie was updated. Here is what changed in this release.',
-                           'Flowie vừa được cập nhật. Dưới đây là những thay đổi của bản này.'
+                           'Merry Christmas! Flowie was updated. Here is what changed in this release.',
+                           'Giáng sinh an lành! Flowie vừa được cập nhật. Dưới đây là những thay đổi của bản này.'
                         )}
+                        startContent={
+                           <span className="relative grid size-11 shrink-0 place-items-center rounded-xl bg-[#fff8ee]">
+                              <img
+                                 src={withBasePath('/flowie-icon.svg')}
+                                 alt=""
+                                 className="size-7"
+                              />
+                              <SantaHat className="absolute -top-5 -start-3 w-10 h-auto -rotate-[16deg]" />
+                           </span>
+                        }
                         onOpenChange={(value) => {
                            if (!value) dismiss();
                         }}
@@ -134,6 +165,17 @@ export function ReleaseAnnouncement() {
                    lại cả nó thì dialog khi mở sẽ không có tên. */}
                      {isOpen && <ReleaseNotes locale={locale} />}
                   </LayoutContent>
+               }
+               footer={
+                  <LayoutFooter>
+                     <HStack hAlign="end">
+                        <Button
+                           label={copy('Got it', 'Đã hiểu')}
+                           variant="primary"
+                           onClick={dismiss}
+                        />
+                     </HStack>
+                  </LayoutFooter>
                }
             />
          </Dialog>

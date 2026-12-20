@@ -7,12 +7,14 @@ import { astryxMessages } from '@/features/shared/astryx-messages.vi';
 import { neutralTheme } from '@astryxdesign/theme-neutral/built';
 import { useTheme } from 'next-themes';
 import { useSharedTheme } from '@/store/shared-theme-store';
+import type { Theme as SharedTheme } from '@flowie/themes';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 
 /** Keeps updated features on the same tokens without overriding legacy user themes. */
-export function DesignSurface({ children }: { children: ReactNode }) {
+export function DesignSurface({ children, preset }: { children: ReactNode; preset?: SharedTheme }) {
    const { resolvedTheme } = useTheme();
-   const shared = useSharedTheme();
+   const selected = useSharedTheme();
+   const shared = preset ?? selected;
    const theme = useMemo(() => {
       const colors = shared?.colors;
       if (!shared || !colors) return neutralTheme;

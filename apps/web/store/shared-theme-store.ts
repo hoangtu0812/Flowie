@@ -12,7 +12,9 @@ interface Selection {
    hiddenDecorations?: Partial<Record<Decoration, boolean>>;
 }
 
-const DEFAULT: Selection = { themeId: '', effects: true };
+// Accounts that never picked a theme in this browser get Christmas; "Use web appearance" stores ''.
+// VI: Tài khoản chưa từng chọn theme trên trình duyệt này dùng Christmas; "Use web appearance" lưu ''.
+const DEFAULT: Selection = { themeId: 'flowie-christmas', effects: true };
 interface State {
    accountId?: string;
    selection: Selection;
@@ -30,7 +32,10 @@ export const useSharedThemeStore = create<State>((set, get) => ({
          try {
             const stored = JSON.parse(localStorage.getItem(key(accountId)) ?? 'null');
             selection = {
-               themeId: PRESETS.find((preset) => preset.id === stored?.themeId)?.id ?? '',
+               themeId:
+                  typeof stored?.themeId === 'string'
+                     ? (PRESETS.find((preset) => preset.id === stored.themeId)?.id ?? '')
+                     : DEFAULT.themeId,
                effects: stored?.effects !== false,
                hiddenDecorations: {
                   hat: stored?.hiddenDecorations?.hat === true,

@@ -667,15 +667,15 @@ export const PRESETS: Theme[] = [
       label: 'Christmas',
       base: 'dark',
       colors: palette(
-         '#112820 #fff8ee #19392f #1c4035 #ff9b9f #291516 #204236 #cfddd2 #294e41 #54776a #ffcc75 #ff9b9f #10241d #214637 #284d40 #ffcc75 #ff9b9f #a4e7b5 #ffcc75 #a4e7b5 #ff9b9f'
+         '#0d2118 #fbf5e9 #12291f #163226 #ff5f69 #1a0507 #183a2c #d6e3d9 #1e4434 #2a5242 #f1c35b #ff8a8a #0a1a13 #143023 #143023 #f1c35b #ff9b9f #8fdca5 #f1c35b #8fdca5 #ff8f95'
       ),
       terminal: ansi('#142b23 #ec8188 #92d9a6 #f3c371 #8fc5ed #deaac4 #92d7cf #f2f2dc #657c6c #ff9b9f #a4e7b5 #ffdd93 #b1dafa #efbdd5 #b8eee5 #fff8ee'),
       effects: {
          background: {
-            kind: 'snow', density: 0.7, size: { min: 2, max: 12 }, opacity: { min: 0.12, max: 0.28 },
+            kind: 'snow', density: 0.6, size: { min: 3, max: 14 }, opacity: { min: 0.2, max: 0.32 },
             speed: 0.72, sway: 0.42, rotation: 0.3, shapes: ['dot', 'flake6', 'star'], color: '#fff3d8',
          },
-         seasonal: { sleigh: { intervalSeconds: 45 }, gifts: 3, hat: true, lights: { periodSeconds: 7 } },
+         seasonal: { sleigh: { intervalSeconds: 45 }, gifts: 4, hat: true, lights: { periodSeconds: 7 } },
       },
    },
 ];

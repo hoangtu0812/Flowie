@@ -43,7 +43,7 @@ test('Christmas uses a readable palette, snow and a complete set of bounded orna
          assert.ok(ratio(colors[ink], colors[surface]) >= 4.5, `${ink} on ${surface}`);
       }
    }
-   assert.deepEqual(seasonal, { sleigh: { intervalSeconds: 45 }, gifts: 3, hat: true, lights: { periodSeconds: 7 } });
+   assert.deepEqual(seasonal, { sleigh: { intervalSeconds: 45 }, gifts: 4, hat: true, lights: { periodSeconds: 7 } });
 
    const custom = { id: 'holiday', label: 'Holiday', base: 'dark' };
    const disabled = { sleigh: false, gifts: 0, hat: false, lights: false };
