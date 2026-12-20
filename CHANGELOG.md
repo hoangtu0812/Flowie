@@ -21,7 +21,7 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- Christmas is available on Desktop and web with a red, green, white and gold palette, snowfall, Santa's sleigh, gift boxes, hats and string lights. The web update dialog wears a Santa hat with this theme. Requires a new Desktop build and a web image rebuild.
+- Christmas is available on Desktop and web with a red, green, white and gold palette, snowfall, Santa's sleigh, gift boxes, hats and string lights. The web update dialog wears a Santa hat with this theme. Requires a new Desktop build and a web image rebuild. (#531)
   VI: Theme Giáng sinh trên Desktop và web có bảng màu đỏ, xanh lá, trắng, vàng cùng tuyết, xe tuần lộc, hộp quà, nón Noel và dây đèn. Hộp thoại cập nhật web đội nón Noel khi dùng theme này. Cần bản Desktop mới và build lại image web.
 
 - Web Preferences offers the themes from Flowie Desktop and saves the selection and effects setting for each account in the current browser. Rebuild the web image to make the picker available. (#530)
