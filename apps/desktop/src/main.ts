@@ -134,6 +134,9 @@ function openMainWindow() {
       width: Math.min(1280, width - 80),
       height: Math.min(800, height - 80),
       title: 'Flowie',
+      // Shown once AI Workspace or the sign-in view has drawn, so the session check shows no empty window.
+      // VI: Chỉ hiện khi AI Workspace hoặc view đăng nhập đã vẽ, để lúc kiểm tra phiên không hiện cửa sổ trống.
+      show: false,
       ...(windows ? { icon: join(__dirname, '../icons/icon.ico') } : {}),
       titleBarStyle: mac ? 'hiddenInset' : 'hidden',
       ...(mac
@@ -157,6 +160,8 @@ function openMainWindow() {
       hideMainWindow(window);
    });
    window.on('closed', () => (mainWindow = undefined));
+   // A slow server must not leave the app invisible. VI: Server chậm không được làm app vô hình.
+   setTimeout(() => window.isDestroyed() || window.isVisible() || window.show(), 5000).unref();
 
    void desktopSession(FLOWIE, window, () => {
       openWorkspace();

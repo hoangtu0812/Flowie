@@ -29,6 +29,16 @@ export function desktopSession(
    let view: WebContentsView | undefined;
    let checking = false;
    let authenticated = false;
+   const isUnderBase = (target: URL) => target.origin === flowie.origin && target.pathname.startsWith(pathname + '/');
+   // Only the existing Flowie authentication pages, the OAuth exchange and Microsoft sign-in stay in the view.
+   // VI: Chỉ các trang xác thực Flowie, bước trao đổi OAuth và trang đăng nhập Microsoft được ở lại trong view.
+   const isAuthPage = (target: URL) => {
+      const authPath = target.pathname.slice(pathname.length);
+      return isSignInPage(target.href) || (isUnderBase(target) && (
+         /^\/auth\/(login|mfa|register|forgot-password|reset-password)\/?$/.test(authPath) ||
+         /^\/api\/v1\/auth\/microsoft\/(start|callback)\/?$/.test(authPath)
+      ));
+   };
    const resize = () => {
       const [width, height] = window.getContentSize();
       view?.setBounds({ x: 0, y: 36, width, height: Math.max(0, height - 36) });
@@ -57,23 +67,26 @@ export function desktopSession(
             return;
          }
          const target = new URL(url);
-         const authPath = target.pathname.slice(pathname.length);
          const onServer = target.origin === flowie.origin;
-         const underBase = onServer && target.pathname.startsWith(pathname + '/');
-         if (
-            isSignInPage(url) ||
-            (underBase && (
-               /^\/auth\/(login|mfa|register|forgot-password|reset-password)\/?$/.test(authPath) ||
-               /^\/api\/v1\/auth\/microsoft\/(start|callback)\/?$/.test(authPath)
-            ))
-         ) return;
+         if (isAuthPage(target)) return;
          event.preventDefault();
-         if (underBase || (onServer && target.pathname === pathname)) {
+         if (isUnderBase(target) || (onServer && target.pathname === pathname)) {
             void check(url);
          } else openLink(url);
       };
       page.on('will-navigate', navigate);
       page.on('will-redirect', navigate);
+      // The web's register page moves on with router.replace, a history change that fires no will-navigate:
+      // a same-document move away from the auth pages checks the session the same way.
+      // VI: Trang đăng ký của web đi tiếp bằng router.replace, một thay đổi history không phát will-navigate:
+      // VI: di chuyển trong cùng tài liệu ra khỏi trang xác thực cũng kiểm tra phiên như vậy.
+      page.on('did-navigate-in-page', (_event, url, isMainFrame) => {
+         const target = new URL(url);
+         if (isMainFrame && !isAuthPage(target) && isUnderBase(target)) void check();
+      });
+      // The window stays hidden until its first view has something to show (main.ts).
+      // VI: Cửa sổ ẩn cho tới khi view đầu tiên có nội dung để hiện (main.ts).
+      page.once('did-finish-load', () => window.isDestroyed() || window.isVisible() || window.show());
       page.setWindowOpenHandler(({ url }) => {
          openLink(url);
          return { action: 'deny' };
@@ -110,14 +123,17 @@ export function desktopSession(
       if (checking || authenticated) return;
       checking = true;
       try {
+         // 401 and 403 both mean this session cannot be used: sign in again rather than offer a retry.
+         // VI: 401 và 403 đều nghĩa là phiên này không dùng được: đăng nhập lại thay vì mời thử lại.
+         const signedOut = (response: Response) => response.status === 401 || response.status === 403;
          let user = await request('/users/me');
-         if (user.status === 401) {
+         if (signedOut(user)) {
             const refresh = await request('/auth/refresh', { method: 'POST' });
             if (refresh.ok) user = await request('/users/me');
-            else if (refresh.status !== 401) throw new Error(`HTTP ${refresh.status}`);
+            else if (!signedOut(refresh)) throw new Error(`HTTP ${refresh.status}`);
          }
          if (window.isDestroyed()) return;
-         if (user.status === 401) {
+         if (signedOut(user)) {
             if (destination) openLink(destination);
             const page = signInView();
             if (page.getURL() !== login) void page.loadURL(login).catch(() => {});

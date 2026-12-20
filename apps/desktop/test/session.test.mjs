@@ -101,3 +101,54 @@ test('sign-in opens AI Workspace and the same Electron profile restores an expir
       await rm(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
    }
 });
+
+// A 403 is a signed-out session, not an outage; and the web's register page moves on with router.replace, which only
+// changes history, so AI Workspace must open without a page load and without a restart.
+// VI: 403 là phiên đã đăng xuất, không phải mất kết nối; trang đăng ký của web đi tiếp bằng router.replace, chỉ đổi
+// VI: history, nên AI Workspace phải mở mà không cần tải trang hay khởi động lại.
+test('a 403 shows sign-in, and a register page that leaves with router.replace opens AI Workspace', async () => {
+   const server = createServer((request, response) => {
+      const signedIn = (request.headers.cookie ?? '').includes('flowie_access=active');
+      if (request.url === '/flowie/api/v1/users/me' || request.url === '/flowie/api/v1/auth/refresh') {
+         if (!signedIn) return response.writeHead(403).end();
+         return response.writeHead(200, { 'Content-Type': 'application/json' }).end('{"data":{"id":"tester"}}');
+      }
+      if (request.url === '/flowie/api/v1/auth/register' && request.method === 'POST') {
+         return response.writeHead(200, { 'Set-Cookie': 'flowie_access=active; Path=/; HttpOnly' }).end('{}');
+      }
+      if (request.url === '/flowie/auth/login') {
+         return response.writeHead(200, { 'Content-Type': 'text/html' }).end(
+            `<title>Sign in</title><button onclick="fetch('/flowie/api/v1/auth/register', { method: 'POST' })
+               .then(() => history.replaceState(null, '', '/flowie/acme/inbox'))">Create account</button>`
+         );
+      }
+      response.writeHead(404).end();
+   });
+   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+   const profile = await mkdtemp(join(tmpdir(), 'flowie-desktop-register-'));
+   let desktop, running;
+   try {
+      desktop = await _electron.launch({
+         args: [APP, `--user-data-dir=${profile}`],
+         env: { ...process.env, FLOWIE_DESKTOP_URL: `http://127.0.0.1:${server.address().port}/flowie` },
+      });
+      running = desktop.process();
+      const signIn = await desktop.firstWindow();
+      await signIn.waitForURL('**/auth/login');
+      await until('the window shown with the sign-in view', () =>
+         desktop.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().some((window) => window.isVisible()))
+      );
+      const paneOpened = desktop.waitForEvent('window', { predicate: (page) => page.url().endsWith('ai.html') });
+      await signIn.getByRole('button', { name: 'Create account' }).click({ noWaitAfter: true });
+      const pane = await paneOpened;
+      await pane.waitForLoadState('domcontentloaded');
+      await until('the sign-in view closed', () => signIn.isClosed());
+      await desktop.close();
+   } finally {
+      if (running?.exitCode === null) killTree(running.pid);
+      stopDaemon(profile);
+      server.closeAllConnections();
+      server.close();
+      await rm(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+   }
+});

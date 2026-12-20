@@ -229,6 +229,7 @@ function popUpMenu(x: number, y: number) {
 export function openWorkspace() {
    if (pane) return;
    pane = createPane();
+   pane.webContents.once('did-finish-load', () => window.isDestroyed() || window.isVisible() || window.show());
    layOut();
    pane.webContents.focus();
    if (pendingPlace) openPlace(pendingPlace);
