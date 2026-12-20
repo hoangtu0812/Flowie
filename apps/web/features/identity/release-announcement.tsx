@@ -130,6 +130,7 @@ export function ReleaseAnnouncement() {
                         )}
                         startContent={
                            <span className="relative grid size-11 shrink-0 place-items-center rounded-xl bg-[#fff8ee]">
+                              {/* eslint-disable-next-line @next/next/no-img-element -- a small static SVG icon */}
                               <img
                                  src={withBasePath('/flowie-icon.svg')}
                                  alt=""
