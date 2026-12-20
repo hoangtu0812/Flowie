@@ -34,14 +34,14 @@ export function lockPane(contents: WebContents) {
    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
 }
 
-let openLink: (url: string) => void = () => {};
+let openLink: (url: string, chatLanguage?: 'en' | 'vi') => void = () => {};
 let openPage: (page: unknown) => void = () => {};
 let showWindow: () => void = () => {};
 let pendingPlace: unknown;
 
 export function attachWorkspace(
    mainWindow: BaseWindow,
-   actions: { openLink: (url: string) => void; openPage: (page: unknown) => void; show: () => void }
+   actions: { openLink: (url: string, chatLanguage?: 'en' | 'vi') => void; openPage: (page: unknown) => void; show: () => void }
 ) {
    ({ openLink, openPage, show: showWindow } = actions);
    window = mainWindow;
@@ -353,8 +353,12 @@ function createPane() {
    contents.ipc.on('app:terminal-has-keys', (_event, value: boolean) => (terminalHasKeys = value));
    // The pane's title bar opens the app menu too. VI: Thanh tiêu đề của pane cũng mở được menu của app.
    contents.ipc.on('app:menu', (_event, x: unknown, y: unknown) => popUpMenu(Number(x) || 0, Number(y) || 0));
-   contents.ipc.on('app:open-link', (_event, url: unknown) => {
-      if (typeof url === 'string') openLink(url);
+   // Chat links carry the chat's language so main can confirm plain HTTP to an unfamiliar host; other pane links
+   // (terminal, flowie://) go through the same router without it.
+   // VI: Link trong chat mang ngôn ngữ của chat để main xác nhận HTTP không mã hóa tới host lạ; link khác của pane
+   // VI: (terminal, flowie://) đi qua cùng bộ định tuyến mà không có ngôn ngữ.
+   contents.ipc.on('app:open-link', (_event, url: unknown, language: unknown) => {
+      if (typeof url === 'string') openLink(url, language === 'en' || language === 'vi' ? language : undefined);
    });
    contents.on('before-input-event', (_event, { control }) =>
       contents.setIgnoreMenuShortcuts(

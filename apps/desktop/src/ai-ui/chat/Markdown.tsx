@@ -1,16 +1,13 @@
-// The agent's words as Markdown, drawn as React elements: raw HTML in them is never run or inserted,
-// and HTTP(S) and Flowie deep links go through the app router. File links are offered to OpenFile
-// when the place drawing it gives one (a bot item opens files of the bot's home).
-// VI: Lời của agent dạng Markdown, vẽ thành phần tử React: HTML thô bên trong không bao giờ được chạy hay
-// VI: chèn vào; link HTTP(S) và deep link Flowie qua bộ định tuyến của app. Link file đưa cho OpenFile khi nơi vẽ
-// VI: có đưa (item của bot mở file trong nhà bot).
+// Chat Markdown renders raw HTML inert and routes web and file clicks through Desktop's main process.
+// VI: Markdown trong chat không chạy HTML thô và chuyển thao tác mở web hoặc file qua tiến trình chính.
 import { Check, Copy, Play } from 'lucide-react';
 import { Component, createContext, memo, useContext, useState, type ReactNode } from 'react';
-import ReactMarkdown, { defaultUrlTransform, type Components, type ExtraProps } from 'react-markdown';
+import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { chatFileOf, chatHrefFile, chatTextLinks, chatWebUrl } from '../../ai/chat-links';
 import { commandOf, fenceOf } from '../../ai/command-block';
 import { api } from '../api';
-import { useSay } from '../store';
+import { openContentTab, showProblem, useApp, useSay } from '../store';
 import { cn } from '../ui';
 
 // What runs a command in a terminal, given by the chat only for an answer that is finished. Without
@@ -18,8 +15,8 @@ import { cn } from '../ui';
 // VI: Thứ chạy lệnh trong terminal, chat chỉ đưa cho câu trả lời đã xong. Không có nó (kế hoạch trong thẻ xin
 // VI: quyền, câu trả lời còn đang viết) thì khối chỉ có Sao chép, không có Chạy.
 export const RunCommand = createContext<((command: string) => void) | undefined>(undefined);
-// A handler for links to files in the current workspace. VI: Hàm xử lý liên kết tới file trong workspace hiện tại.
-export const OpenFile = createContext<((href: string) => void) | undefined>(undefined);
+// The worktree or bot file-tab scope, resolved by main. VI: Phạm vi tab file của worktree hoặc bot, do tiến trình chính tra cứu.
+export const OpenFile = createContext<string | undefined>(undefined);
 // The Markdown being drawn, so a block can look at its own source. VI: Markdown đang vẽ, để khối nhìn được nguồn của chính nó.
 const Source = createContext('');
 
@@ -89,40 +86,92 @@ function CodeBlock({ node, children }: ExtraProps & { children?: React.ReactNode
    );
 }
 
-// A drive-letter path ("C:\bots\a.md", "C:/bots/a.md") or a file: URL would be dropped as an unknown scheme by
-// the default transform. It is kept, encoded, behind this fragment instead, so the anchor never carries a file: or
-// drive scheme and only OpenFile sees the path. Flowie deep links are handled explicitly by Link.
-// VI: Đường dẫn có ổ đĩa ("C:\bots\a.md", "C:/bots/a.md") hay URL file: sẽ bị transform mặc định bỏ vì là scheme lạ.
-// VI: Thay vào đó nó được giữ, đã mã hoá, sau fragment này, để thẻ a không bao giờ mang scheme file: hay ổ đĩa và chỉ
-// VI: OpenFile thấy đường dẫn. Link xử lý riêng deep link Flowie.
-const FILE_HREF = '#flowie-file=';
-// An agent's text is untrusted, so encoding or decoding a link never throws: a link that cannot be read is no link.
-// VI: Chữ của agent không đáng tin, nên mã hoá hay giải mã link không bao giờ ném lỗi: link không đọc được thì không là link.
-const coded = (text: string, code: (text: string) => string) => {
-   try {
-      return code(text);
-   } catch {
-      return '';
-   }
+type MarkdownNode = {
+   type: string;
+   tagName?: string;
+   value?: string;
+   properties?: Record<string, unknown>;
+   children?: MarkdownNode[];
+   position?: { start: { offset?: number }; end: { offset?: number } };
 };
-const urlOf = (url: string) =>
-   /^(file:|[a-z]:[\\/])/i.test(url) ? coded(url, (text) => FILE_HREF + encodeURIComponent(text)) : defaultUrlTransform(url);
 
-// A link the person can follow, or plain text when there is nowhere to go (a dropped scheme, a malformed path).
-// VI: Link người dùng bấm được, hoặc chữ thường khi không có nơi để tới (scheme bị bỏ, đường dẫn hỏng).
-function Link({ href, children }: { href?: string; children?: React.ReactNode }) {
-   const open = useContext(OpenFile);
-   const target = href?.startsWith(FILE_HREF) ? coded(href.slice(FILE_HREF.length), decodeURIComponent) : href;
-   if (!target) return <span data-inert-link>{children}</span>;
+const linkNode = (value: string, target: string): MarkdownNode => ({
+   type: 'element',
+   tagName: 'a',
+   properties: { href: '#', dataChatTarget: target },
+   children: [{ type: 'text', value }],
+});
+
+// Work on the rendered tree so emphasis, tables and inline code keep their formatting. Fenced code, existing
+// link labels, and other schemes never get scanned as prose. Synthetic hrefs keep browser navigation inert.
+// VI: Duyệt cây hiển thị để giữ định dạng chữ nhấn mạnh, bảng và code nội tuyến. Không dò khối code, nhãn
+// VI: link có sẵn hay scheme khác như văn bản. Href thay thế không điều hướng trình duyệt.
+function chatLinks() {
+   return (tree: MarkdownNode, file: { value: unknown }) => {
+      const source = String(file.value);
+      const walk = (parent: MarkdownNode): void => {
+         parent.children = parent.children?.flatMap((node) => {
+            if (node.tagName === 'pre') return [node];
+            if (node.tagName === 'a') {
+               const href = node.properties?.href;
+               let target = typeof href === 'string' && chatWebUrl(href) ? href : '';
+               if (!target && typeof href === 'string') {
+                  try {
+                     const decoded = chatHrefFile(decodeURIComponent(href));
+                     if (chatFileOf(decoded, true)) target = decoded;
+                  } catch {
+                     // Invalid escapes leave the label inert. VI: Mã thoát sai khiến nhãn chỉ hiển thị chữ.
+                  }
+               }
+               node.properties = { href: '#', dataChatTarget: target };
+            } else if (node.tagName === 'code') {
+               const value = textOf(node);
+               if (chatFileOf(value) || chatWebUrl(value)) node.children = [linkNode(value, value.trim())];
+            } else if (node.type === 'text' && node.value) {
+               const raw = source.slice(node.position?.start.offset, node.position?.end.offset);
+               const unescape = (value: string) => value.replace(/\\([!-/:-@[-\x60{-~])/g, '$1');
+               const fromSource = raw !== node.value && unescape(raw) === node.value;
+               const value = fromSource ? raw : node.value;
+               const plain = (part: string): MarkdownNode => ({ type: 'text', value: fromSource ? unescape(part) : part });
+               const children: MarkdownNode[] = [];
+               let end = 0;
+               for (const { start, target } of chatTextLinks(value)) {
+                  children.push(plain(value.slice(end, start)), linkNode(target, target));
+                  end = start + target.length;
+               }
+               if (end) return [...children, plain(value.slice(end))];
+            } else {
+               walk(node);
+            }
+            return [node];
+         });
+      };
+      walk(tree);
+   };
+}
+
+function Link({ node, children }: ExtraProps & { children?: ReactNode }) {
+   const scope = useContext(OpenFile);
+   const lang = useApp((state) => state.lang);
+   const target = node?.properties.dataChatTarget;
+   const web = typeof target === 'string' && chatWebUrl(target);
+   if (typeof target !== 'string' || !target || (!web && !scope)) return <span data-inert-link>{children}</span>;
    return (
       <a
-         href={href}
+         href="#"
+         title={target}
+         onAuxClick={(event) => event.preventDefault()}
          onClick={(event) => {
             event.preventDefault();
-            if (target && /^(?:https?|flowie):\/\//i.test(target)) api.app.openLink(target);
-            else if (target) open?.(target);
+            if (web) api.app.openLink(web.href, lang);
+            else if (scope) {
+               const bounds = event.currentTarget.getBoundingClientRect();
+               void api.files.openChatFile(scope, target, lang, bounds.left, bounds.bottom).then((tab) => {
+                  if (tab) openContentTab(scope, { contentType: 'file', ...tab });
+               }, showProblem);
+            }
          }}
-         className="text-unread underline-offset-2 hover:underline"
+         className="break-all text-unread underline underline-offset-2"
       >
          {children}
       </a>
@@ -181,7 +230,7 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
       <div className="min-w-0 break-words select-text">
          <PlainOnError text={text}>
             <Source.Provider value={text}>
-               <ReactMarkdown remarkPlugins={[remarkGfm]} components={components} urlTransform={urlOf} skipHtml>
+               <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[chatLinks]} components={components} skipHtml>
                   {text}
                </ReactMarkdown>
             </Source.Provider>

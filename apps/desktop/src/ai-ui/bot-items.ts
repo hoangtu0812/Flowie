@@ -65,35 +65,6 @@ export function shortSchedule(at?: number, now = Date.now()) {
    return days === 0 ? time : `${when.toLocaleDateString('en-US', { weekday: 'short' })} ${time}`;
 }
 
-// The file of the bot's home a link in an item names, as a path relative to the home with `/`, or undefined when
-// the link is not a file of that home: a web or mail link, an absolute path elsewhere, or a path that climbs out
-// with `..`. An absolute path or file:// URL inside the home is made relative. This only decides what the link
-// opens; reading the file is still refused by the app outside the home of the bot on screen.
-// VI: File trong nhà của bot mà link trong item chỉ tới, dạng đường dẫn tương đối với nhà, dùng `/`, hoặc undefined
-// VI: khi link không phải file của nhà đó: link web hay mail, đường dẫn tuyệt đối ở nơi khác, hay đường dẫn trèo ra
-// VI: ngoài bằng `..`. Đường dẫn tuyệt đối hay URL file:// nằm trong nhà được đổi thành tương đối. Hàm này chỉ quyết
-// VI: định link mở gì; việc đọc file vẫn bị app từ chối nếu ngoài nhà của bot đang hiện.
-export function botFileOf(home: string, href: string) {
-   let path = href.trim().replace(/[?#].*$/, '');
-   try {
-      path = decodeURIComponent(path);
-   } catch {
-      return undefined;
-   }
-   path = path.replace(/^file:\/\//i, '').replaceAll('\\', '/').replace(/^\/([a-z]:)/i, '$1');
-   if (/^([a-z]:)?\//i.test(path)) {
-      // An absolute path must be inside the home; a Windows path compares without case, as its file system does.
-      // VI: Đường dẫn tuyệt đối phải nằm trong nhà; đường dẫn Windows so không phân biệt hoa thường, như hệ thống file của nó.
-      const root = `${home.replaceAll('\\', '/').replace(/\/+$/, '')}/`;
-      const windows = /^[a-z]:/i.test(root);
-      if (!(windows ? path.toLowerCase().startsWith(root.toLowerCase()) : path.startsWith(root))) return undefined;
-      path = path.slice(root.length);
-   }
-   const parts = path.split('/').filter((part) => part && part !== '.');
-   if (!parts.length || parts.some((part) => part === '..' || part.includes(':'))) return undefined;
-   return parts.join('/');
-}
-
 type Asked = {
    ask?: string;
    options?: string[];

@@ -58,7 +58,7 @@ import { isQuiet, type BotPicture } from '../../ai/bot-types';
 import { Composer } from './Composer';
 import { typedOf } from '../../ai/command-block';
 import { activeWallpaperOpacity } from '../../ai/theme-format';
-import { Markdown, RunCommand } from './Markdown';
+import { Markdown, OpenFile, RunCommand } from './Markdown';
 import { describeTool, ToolRow } from './tools';
 
 type Turn = {
@@ -278,6 +278,7 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
          }}
          data-chat={chatId}
       >
+         <OpenFile.Provider value={tab.worktreeId}>
          <EffectsLayer effects={effects} active={visible} />
          {effects.seasonal && <SeasonalDecorations seasonal={effects.seasonal} active={visible && shown} />}
          {chat && state && <ChatToolbar chatId={chatId} state={state} tab={tab} topInset={top} />}
@@ -375,6 +376,7 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
                   <Composer chatId={chatId} state={state} tab={tab} />
                </>
             ))}
+         </OpenFile.Provider>
       </div>
    );
 }

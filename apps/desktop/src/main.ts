@@ -1,8 +1,9 @@
 import { join } from 'node:path';
-import { app, BaseWindow, Menu, nativeTheme, screen, session, shell, Tray } from 'electron';
+import { app, BaseWindow, dialog, Menu, nativeTheme, screen, session, shell, Tray } from 'electron';
 import { linkedPage, opensOutside } from './addresses';
 import { desktopSession, sessionRequest } from './desktop-session';
 import { cancelRestart, checkNow, versionItems, watchUpdates } from './updates';
+import { chatWebUrl } from './ai/chat-links';
 import {
    attachWorkspace, isPane, leaveDaemon, lockPane, mayQuit, openPlace, openWorkspace, stopDaemon, updatePolicy, useAccountLocale,
 } from './workspace';
@@ -100,6 +101,34 @@ function createTray() {
    tray.on('right-click', openMenu);
 }
 
+// A chat link: only a plain web address, and plain HTTP to a host other than Flowie's is confirmed first. Every
+// Flowie page opens in the system browser now, like any other site. Links without a chat language (terminal,
+// flowie://) take the usual router.
+// VI: Link trong chat: chỉ địa chỉ web thường, và HTTP không mã hóa tới host khác Flowie phải được xác nhận trước. Mọi
+// VI: trang Flowie giờ mở bằng trình duyệt hệ thống như mọi trang khác. Link không có ngôn ngữ chat (terminal,
+// VI: flowie://) đi bộ định tuyến thường.
+async function openFromPane(link: string, chatLanguage?: 'en' | 'vi') {
+   if (!chatLanguage) return openLink(link);
+   const url = chatWebUrl(link);
+   if (!url) return;
+   if (url.protocol !== 'https:' && url.host !== FLOWIE.host) {
+      const vi = chatLanguage === 'vi';
+      const options = {
+         type: 'question' as const,
+         buttons: vi ? ['Hủy', 'Mở liên kết'] : ['Cancel', 'Open link'],
+         defaultId: 0,
+         cancelId: 0,
+         message: vi ? 'Mở liên kết HTTP này?' : 'Open this HTTP link?',
+         detail: url.href,
+      };
+      const { response } = mainWindow && !mainWindow.isDestroyed()
+         ? await dialog.showMessageBox(mainWindow, options)
+         : await dialog.showMessageBox(options);
+      if (response !== 1) return;
+   }
+   openOutside(url.href);
+}
+
 const FLOWIE_PAGES: Record<string, string> = {
    account: 'settings/profile',
    feedback: 'inbox?create=issue',
@@ -152,7 +181,11 @@ function openMainWindow() {
       nativeTheme.on('updated', matchSystemCaption);
       window.once('closed', () => nativeTheme.removeListener('updated', matchSystemCaption));
    }
-   attachWorkspace(window, { openLink, openPage: (page) => void openMenuPage(page), show: showMainWindow });
+   attachWorkspace(window, {
+      openLink: (url, language) => void openFromPane(url, language).catch(console.error),
+      openPage: (page) => void openMenuPage(page),
+      show: showMainWindow,
+   });
 
    window.on('close', (event) => {
       if (quitting) return;
