@@ -13,6 +13,7 @@ import { PresenceHeartbeat } from '@/components/common/presence-heartbeat';
 import { PreferenceSync } from '@/features/identity/preference-sync';
 import { ReleaseAnnouncement } from '@/features/identity/release-announcement';
 import { WorkspaceCanonicalRoute } from '@/components/layout/workspace-canonical-route';
+import { SharedThemeEffects } from '@/components/layout/shared-theme-effects';
 import { DesktopContentBounds } from '@/components/layout/desktop-content-bounds';
 
 /**
@@ -45,7 +46,8 @@ export default function WorkspaceLayout({ children }: { children: React.ReactNod
          <HelpCenter />
          <ReleaseAnnouncement />
          <div className="h-svh overflow-hidden lg:p-2 w-full">
-            <div className="relative lg:border lg:rounded-md overflow-hidden flex flex-col items-center justify-start bg-container h-full w-full">
+            <div className="relative isolate lg:border lg:rounded-md overflow-hidden flex flex-col items-center justify-start bg-container h-full w-full">
+               <SharedThemeEffects />
                {children}
                {/* In Flowie Desktop a workspace opened from the sidebar lies over this area.
                    VI: Trong Flowie Desktop, workspace mở từ sidebar nằm đè lên vùng này. */}

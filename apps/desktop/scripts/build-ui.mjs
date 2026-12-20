@@ -39,3 +39,14 @@ await build({
    legalComments: 'linked',
    logLevel: 'warning',
 });
+
+// Package the shared format at the existing CommonJS path used by Electron and the Desktop tests.
+// VI: ??ng g?i ??nh d?ng d?ng chung t?i ???ng d?n CommonJS hi?n c? c?a Electron v? test Desktop.
+await build({
+   entryPoints: ['@flowie/themes'],
+   absWorkingDir: app,
+   outfile: join(app, 'dist/ai/theme-format.js'),
+   bundle: true,
+   platform: 'node',
+   format: 'cjs',
+});

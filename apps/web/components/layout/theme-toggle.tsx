@@ -12,6 +12,7 @@ import {
    DropdownMenuSubTrigger,
    DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { useSharedThemeStore } from '@/store/shared-theme-store';
 import { DarkVariant, LightVariant, useThemeStore } from '@/store/theme-store';
 
 const LIGHT_VARIANTS: { id: LightVariant; label: string }[] = [
@@ -33,6 +34,8 @@ const DARK_VARIANTS: { id: DarkVariant; label: string }[] = [
 export function ThemeToggle() {
    const { mode, lightVariant, darkVariant, setMode, setLightVariant, setDarkVariant } =
       useThemeStore();
+
+   const clearSharedTheme = useSharedThemeStore((state) => state.update);
 
    // Avoid hydration mismatches: the store is persisted in localStorage.
    const [mounted, setMounted] = React.useState(false);
@@ -69,6 +72,7 @@ export function ThemeToggle() {
                         onClick={() => {
                            setLightVariant(variant.id);
                            setMode('light');
+                           clearSharedTheme({ themeId: '' });
                         }}
                      >
                         <span className="flex-1">{variant.label}</span>
@@ -92,6 +96,7 @@ export function ThemeToggle() {
                         onClick={() => {
                            setDarkVariant(variant.id);
                            setMode('dark');
+                           clearSharedTheme({ themeId: '' });
                         }}
                      >
                         <span className="flex-1">{variant.label}</span>
@@ -102,7 +107,12 @@ export function ThemeToggle() {
                   ))}
                </DropdownMenuSubContent>
             </DropdownMenuSub>
-            <DropdownMenuItem onClick={() => setMode('system')}>
+            <DropdownMenuItem
+               onClick={() => {
+                  setMode('system');
+                  clearSharedTheme({ themeId: '' });
+               }}
+            >
                <Laptop className="mr-2 h-4 w-4" />
                <span className="flex-1">System</span>
                {mode === 'system' && <Check className="h-3.5 w-3.5" />}

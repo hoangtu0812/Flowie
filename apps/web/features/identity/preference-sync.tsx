@@ -1,5 +1,6 @@
 'use client';
 import { useEffect } from 'react';
+import { useSharedThemeStore } from '@/store/shared-theme-store';
 import { useUiPreferencesStore } from '@/store/ui-preferences-store';
 import { authenticatedFetch } from '@/lib/workspaces';
 import { responseData } from '@/lib/http';
@@ -49,6 +50,8 @@ export function PreferenceSync() {
       void (async () => {
          try {
             const user = await loadCurrentUser();
+            if (!active) return;
+            useSharedThemeStore.getState().load(user.id);
             const saved = await responseData<{
                values: Values & { lastSeenReleaseVersion?: string | null };
                version: number;
@@ -119,6 +122,7 @@ export function PreferenceSync() {
       })();
       return () => {
          active = false;
+         useSharedThemeStore.getState().load();
          unsubscribe?.();
          if (timer) clearTimeout(timer);
       };

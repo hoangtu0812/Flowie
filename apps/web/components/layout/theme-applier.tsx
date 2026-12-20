@@ -1,5 +1,7 @@
 'use client';
 
+import { useSharedTheme } from '@/store/shared-theme-store';
+import { themeVars, type Theme } from '@flowie/themes';
 import { useThemeStore } from '@/store/theme-store';
 import { useTheme } from 'next-themes';
 import { useEffect } from 'react';
@@ -106,6 +108,32 @@ const CUSTOM_VARS = [
    ),
 ];
 
+function sharedVars(theme: Theme): Record<string, string> {
+   const vars = themeVars(theme);
+   const { colors } = theme;
+   if (!colors) return vars;
+   const aliases = {
+      'container': colors.background,
+      'card-foreground': colors.foreground,
+      'popover-foreground': colors.foreground,
+      'secondary': colors.muted,
+      'secondary-foreground': colors.foreground,
+      'accent-foreground': colors.foreground,
+      'input': colors.border,
+      'sidebar': colors.shellFrame,
+      'sidebar-foreground': colors.foreground,
+      'sidebar-accent-foreground': colors.foreground,
+      'sidebar-primary': colors.primary,
+      'sidebar-primary-foreground': colors.primaryForeground,
+      'sidebar-border': colors.border,
+      'sidebar-ring': colors.ring,
+   };
+   for (const [key, value] of Object.entries(aliases)) {
+      if (value) vars[`--${key}`] = value;
+   }
+   return vars;
+}
+
 /**
  * Applies the theme-store state to the DOM: keeps next-themes in charge of
  * the light/dark/system class, adds `data-app-theme` for the named variants
@@ -115,20 +143,33 @@ const CUSTOM_VARS = [
 export function ThemeApplier() {
    const { mode, lightVariant, darkVariant, custom } = useThemeStore();
    const { resolvedTheme, setTheme } = useTheme();
+   const shared = useSharedTheme();
 
    // Keep next-themes in sync with the selected mode.
+   // VI: ??ng b? next-themes v?i ch? ?? ?? ch?n.
    useEffect(() => {
-      if (mode === 'system') setTheme('system');
+      if (shared) setTheme(shared.base);
+      else if (mode === 'system') setTheme('system');
       else if (mode === 'light') setTheme('light');
       else if (mode === 'dark') setTheme('dark');
       else setTheme(isDarkColor(custom.background) ? 'dark' : 'light');
-   }, [mode, custom.background, setTheme]);
+   }, [mode, custom.background, setTheme, shared]);
 
-   // Apply the variant / custom variables.
+   // Clear the previous palette when switching between shared and web-only presets.
+   // VI: X?a b?ng m?u tr??c khi chuy?n gi?a theme d?ng chung v? theme ri?ng cho web.
    useEffect(() => {
       const root = document.documentElement;
 
       for (const name of CUSTOM_VARS) root.style.removeProperty(name);
+
+      if (shared) {
+         root.dataset.appTheme = shared.id;
+         const vars = Object.entries(sharedVars(shared));
+         for (const [name, value] of vars) root.style.setProperty(name, value);
+         return () => {
+            for (const [name] of vars) root.style.removeProperty(name);
+         };
+      }
 
       if (mode === 'custom') {
          root.dataset.appTheme = 'custom';
@@ -161,7 +202,7 @@ export function ThemeApplier() {
       const variant = resolvedTheme === 'dark' ? darkVariant : lightVariant;
       if (variant === 'light' || variant === 'dark') delete root.dataset.appTheme;
       else root.dataset.appTheme = variant;
-   }, [mode, lightVariant, darkVariant, custom, resolvedTheme]);
+   }, [mode, lightVariant, darkVariant, custom, resolvedTheme, shared]);
 
    return null;
 }
