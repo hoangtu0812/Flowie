@@ -146,3 +146,30 @@ export type BotView = Bot & {
    }[];
 };
 export type AutomationView = Automation & { botName: string; describe: { vi: string; en: string } };
+
+// The repo a bot's saved project names, for the daemon (worktree.create) and the pane alike. A path matches first:
+// either slash and a trailing slash are ignored, letter case only on Windows (`windows`), where the file system
+// ignores it; elsewhere /src/App and /src/app are two folders. Otherwise the value is an older bot's project name
+// (the Home column once saved names): exactly one repo with that spelling, else exactly one ignoring case. A name
+// two repos share is 'ambiguous' and resolves to nothing until the owner picks one; no match is undefined.
+// VI: Repo mà project đã lưu của bot chỉ tới, dùng chung cho daemon (worktree.create) và pane. Đường dẫn khớp trước:
+// VI: bỏ qua loại dấu gạch và gạch cuối, chỉ bỏ qua hoa thường trên Windows (`windows`), nơi hệ thống file bỏ qua nó;
+// VI: chỗ khác /src/App và /src/app là hai thư mục. Nếu không, giá trị là tên dự án của bot cũ (cột Home từng lưu
+// VI: tên): đúng một repo cùng cách viết, nếu không thì đúng một repo khi bỏ qua hoa thường. Tên mà hai repo cùng
+// VI: có là 'ambiguous' và không trỏ tới repo nào đến khi chủ bot chọn; không khớp là undefined.
+export function boundRepo<Repo extends { displayName: string; path: string }>(
+   repos: Repo[],
+   project: string | undefined,
+   windows: boolean
+): Repo | 'ambiguous' | undefined {
+   const saved = project?.trim();
+   if (!saved) return undefined;
+   const key = (path: string) => path.trim().replaceAll('\\', '/').replace(/\/+$/, '');
+   const byPath =
+      repos.find(({ path }) => key(path) === key(saved)) ??
+      (windows ? repos.find(({ path }) => key(path).toLowerCase() === key(saved).toLowerCase()) : undefined);
+   if (byPath) return byPath;
+   const exact = repos.filter(({ displayName }) => displayName.trim() === saved);
+   const named = exact.length ? exact : repos.filter(({ displayName }) => displayName.trim().toLowerCase() === saved.toLowerCase());
+   return named.length > 1 ? 'ambiguous' : named[0];
+}

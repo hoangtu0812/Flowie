@@ -692,6 +692,31 @@ test("Settings open inside the bot's column: agent, permissions, Active, soul wi
    await settings.getByText('Nunu', { exact: true }).first().waitFor();
    assert.equal(await pane.getByRole('dialog').count(), 0);
    const nunu = async () => (await daemonCall('bots.list')).find(({ name }) => name === 'Nunu');
+   // Bound project names the repo however its path was saved (other slashes, trailing slash, letter case on Windows
+   // only), shows an unknown saved path as it is, and opening or closing Settings writes nothing (DTD-1805).
+   // VI: Bound project chỉ đúng repo dù đường dẫn được lưu dạng nào (dấu gạch khác, gạch cuối, hoa thường chỉ trên
+   // VI: Windows), hiện nguyên văn đường dẫn lạ, và mở hay đóng Settings không ghi gì (DTD-1805).
+   const bound = settings.getByRole('combobox', { name: 'Bound project' });
+   const boundText = () => bound.evaluate((select) => select.selectedOptions[0]?.textContent);
+   const { id, project: savedProject } = await nunu();
+   const repository = join(home, 'acme-web');
+   const odd = process.platform === 'win32' ? `${repository.toUpperCase()}\\` : `${repository}/`;
+   await daemonCall('bots.update', id, { project: odd });
+   await until('acme-web from an odd path', async () => (await boundText()) === 'acme-web');
+   const botsFile = join(profile, 'bots.json');
+   const bytes = await readFile(botsFile);
+   await homeColumn().locator('[data-settings-back]').click();
+   await homeColumn().getByRole('button', { name: 'Settings' }).click();
+   await until('acme-web again', async () => (await boundText()) === 'acme-web');
+   assert.deepEqual(await readFile(botsFile), bytes);
+   assert.equal((await nunu()).project, odd);
+   await daemonCall('bots.update', id, { project: 'D:/elsewhere/old-repo' });
+   await until('the unknown path as it is', async () => (await boundText()) === 'D:/elsewhere/old-repo');
+   await bound.selectOption({ label: 'No project' });
+   await until('no project', async () => !(await nunu()).project);
+   await bound.selectOption({ label: 'acme-web' });
+   await until('acme-web by path', async () => (await nunu()).project === repository.replaceAll('\\', '/'));
+   await daemonCall('bots.update', id, { project: savedProject ?? '' });
    // Active off is saved and pauses the bot's own work. VI: Tắt Active được lưu và dừng việc tự làm của bot.
    await settings.getByRole('switch', { name: 'Active' }).click();
    await until('inactive', async () => (await nunu()).active === false);

@@ -43,6 +43,14 @@ export function projectMonogram(name: string) {
    return letters.toUpperCase() || '?';
 }
 
+// A project's name in a list, with its path when another listed project has the same name, so two checkouts
+// never look alike.
+// VI: Tên dự án trong danh sách, kèm đường dẫn khi dự án khác trong danh sách cùng tên, để hai checkout không
+// VI: bao giờ trông giống nhau.
+export function repoLabel(repos: { displayName: string }[], repo: { displayName: string; path: string }) {
+   return repos.filter(({ displayName }) => displayName === repo.displayName).length > 1 ? `${repo.displayName} (${repo.path})` : repo.displayName;
+}
+
 // A next run as Orca writes it: "12 PM" or "3:30 PM" today, "Fri 8 AM" within the coming week, "Dec 20"
 // further out (or for a day already past); empty when there is no run.
 // VI: Lần chạy tới theo cách Orca ghi: "12 PM" hoặc "3:30 PM" trong ngày, "Fri 8 AM" trong tuần tới, "Dec 20"

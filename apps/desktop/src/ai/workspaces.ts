@@ -27,6 +27,7 @@ import {
    unsavedWork,
    userName,
 } from './git';
+import { boundRepo } from './bot-types';
 import { whoHolds } from './holders';
 import { branchFor, sanitizeBranchName, sanitizeWorktreeName, suggestName } from './naming';
 import { defaultSettings, type Store } from './store';
@@ -71,11 +72,12 @@ export function splitFound(all: Worktree[], hiddenPaths: string[] = []): Worktre
 }
 
 // The project a CLI command makes a worktree in: the worktree it ran in, then the one --parent names,
-// then the project attached to the bot (by its name or folder). A bot's home belongs to no project, so
-// it is the last two that lead a bot's command.
+// then the project attached to the bot (by its folder, or an older bot's unique name, as boundRepo matches it;
+// an ambiguous name leads nowhere). A bot's home belongs to no project, so it is the last two that lead a
+// bot's command.
 // VI: Dự án mà lệnh CLI tạo worktree trong đó: worktree nơi lệnh chạy, rồi worktree --parent chỉ, rồi dự án
-// VI: gắn với bot (theo tên hoặc thư mục). Nhà của bot không thuộc dự án nào, nên với lệnh của bot là hai
-// VI: cái sau dẫn đường.
+// VI: gắn với bot (theo thư mục, hoặc tên duy nhất của bot cũ, như boundRepo khớp; tên mơ hồ không dẫn tới
+// VI: đâu). Nhà của bot không thuộc dự án nào, nên với lệnh của bot là hai cái sau dẫn đường.
 export function originRepo(
    known: Worktree[],
    repos: Repo[],
@@ -85,11 +87,8 @@ export function originRepo(
       const found = id ? known.find((one) => one.id === id) : undefined;
       if (found) return found.repoId;
    }
-   const name = project?.trim().toLowerCase();
-   if (!name) return undefined;
-   return repos.find(
-      ({ displayName, path }) => displayName.toLowerCase() === name || samePath(path, name)
-   )?.id;
+   const bound = boundRepo(repos, project, process.platform === 'win32');
+   return bound === 'ambiguous' ? undefined : bound?.id;
 }
 
 export class Workspaces {

@@ -12,11 +12,15 @@ import { build } from 'esbuild';
 
 let folder;
 let items;
+let types;
 before(async () => {
    folder = await mkdtemp(join(tmpdir(), 'flowie-items-unit-'));
    const file = join(folder, 'bot-items.mjs');
    await build({ entryPoints: ['src/ai-ui/bot-items.ts'], bundle: true, format: 'esm', outfile: file, logLevel: 'silent' });
    items = await import(pathToFileURL(file).href);
+   const shared = join(folder, 'bot-types.mjs');
+   await build({ entryPoints: ['src/ai/bot-types.ts'], bundle: true, format: 'esm', outfile: shared, logLevel: 'silent' });
+   types = await import(pathToFileURL(shared).href);
 });
 after(() => rm(folder, { recursive: true, force: true }));
 
@@ -109,4 +113,36 @@ test('a Needs you item lists its questions, and an older one written as ask and 
    ]);
    assert.deepEqual(items.questionsOf({ ask: 'Deploy now?', questions: [] }), [{ text: 'Deploy now?', options: undefined, recommended: undefined }]);
    assert.deepEqual(items.questionsOf({}), []);
+});
+
+test("a bot's saved project finds its repo by path in any slash and trailing slash, case only on Windows, or by a unique name (DTD-1805)", () => {
+   const repos = [{ displayName: 'Flowie', path: 'C:/Users/Hoang Tu/Desktop/BSR/1. Source Code/Flowie' }, { displayName: 'acme', path: '/home/tu/acme' }];
+   for (const saved of ['C:/Users/Hoang Tu/Desktop/BSR/1. Source Code/Flowie', 'c:\\users\\hoang tu\\desktop\\bsr\\1. source code\\flowie\\', 'flowie', ' Flowie ']) {
+      assert.equal(types.boundRepo(repos, saved, true)?.displayName, 'Flowie', saved);
+   }
+   assert.equal(types.boundRepo(repos, 'C:\\Users\\Hoang Tu\\Desktop\\BSR\\1. Source Code\\Flowie\\', false)?.displayName, 'Flowie');
+   assert.equal(types.boundRepo(repos, '/home/tu/acme/', false)?.displayName, 'acme');
+   assert.equal(types.boundRepo(repos, 'D:/elsewhere/Flowie', true), undefined);
+   assert.equal(types.boundRepo(repos, '', true), undefined);
+   assert.equal(types.boundRepo(repos, undefined, true), undefined);
+});
+
+test('on a case-sensitive file system a saved path never lands on a checkout spelled differently (DTD-1805)', () => {
+   const repos = [{ displayName: 'app', path: '/src/app' }];
+   assert.equal(types.boundRepo(repos, '/src/App', false), undefined);
+   assert.equal(types.boundRepo(repos, '/src/App', true)?.path, '/src/app');
+});
+
+test('an older bot\'s project name picks a repo only when exactly one has it, preferring the exact spelling (DTD-1805)', () => {
+   const cased = [{ displayName: 'API', path: '/a/API' }, { displayName: 'api', path: '/b/api' }];
+   assert.equal(types.boundRepo(cased, 'api', false)?.path, '/b/api');
+   assert.equal(types.boundRepo([...cased].reverse(), 'api', false)?.path, '/b/api');
+   assert.equal(types.boundRepo(cased, 'Api', false), 'ambiguous');
+   const twins = [{ displayName: 'api', path: '/a/api' }, { displayName: 'api', path: '/b/api' }];
+   assert.equal(types.boundRepo(twins, 'api', true), 'ambiguous');
+   assert.equal(types.boundRepo([...twins].reverse(), 'api', true), 'ambiguous');
+   assert.equal(types.boundRepo(twins, '/b/api', false)?.path, '/b/api');
+   // Two checkouts with one name show their paths. VI: Hai checkout cùng tên hiện đường dẫn.
+   assert.deepEqual(twins.map((repo) => items.repoLabel(twins, repo)), ['api (/a/api)', 'api (/b/api)']);
+   assert.equal(items.repoLabel(cased, cased[0]), 'API');
 });
