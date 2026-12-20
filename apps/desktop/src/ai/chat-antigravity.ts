@@ -145,6 +145,7 @@ export async function readAntigravityUsage(limit = ASK_LIMIT): Promise<Json> {
 const MODE: Record<ChatPermissionMode, string> = {
    default: 'default',
    acceptEdits: 'accept-edits',
+   auto: 'default',
    plan: 'plan',
    bypassPermissions: 'default',
 };

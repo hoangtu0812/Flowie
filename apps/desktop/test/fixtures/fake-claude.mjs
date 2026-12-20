@@ -193,7 +193,7 @@ async function useTool(name, input) {
          content: [{ type: 'tool_use', id, name, input }],
       },
    });
-   const free = name !== 'ExitPlanMode' && (mode === 'bypassPermissions' || mode === 'acceptEdits');
+   const free = name !== 'ExitPlanMode' && ['bypassPermissions', 'acceptEdits', 'auto'].includes(mode);
    const answer = free ? { behavior: 'allow', updatedInput: input } : await ask(name, input, id);
    log(`answer ${JSON.stringify(answer)}`);
    const allowed = answer?.behavior === 'allow';

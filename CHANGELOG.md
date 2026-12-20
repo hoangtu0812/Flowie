@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- Claude chats in Flowie Desktop have an Auto permission mode, Claude Code's own: its classifier approves safe actions by itself and blocks or asks about risky ones, so a task no longer stops at every command it would allow. Codex and Antigravity chats keep their modes, and a chat in Auto moved to them asks again. Workers ranked by access now put Auto between Accept edits and Full access. Needs the next Flowie Desktop. (DTD-1819, #540)
+  VI: Chat Claude trong Flowie Desktop có chế độ quyền Auto của chính Claude Code: bộ phân loại của nó tự duyệt thao tác an toàn, chặn hoặc hỏi thao tác rủi ro, nên task không còn dừng ở từng lệnh mà nó cho phép. Chat Codex và Antigravity giữ chế độ của chúng; chat đang Auto chuyển sang chúng thì trở lại hỏi trước. Thứ bậc quyền của worker nay đặt Auto giữa Accept edits và Full access. Cần bản Flowie Desktop kế tiếp. (DTD-1819, #540)
+
 ### Fixed
 
 - On macOS, Restart to update no longer closes Flowie and then waits forever: the update now also stops the background session process kept for the phone or scheduled bots, which held back the installer, and the new version starts it again. Needs the next Flowie Desktop. (DTD-1818, #538)

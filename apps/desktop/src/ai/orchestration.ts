@@ -25,7 +25,7 @@ const NAMES: Record<AgentId, string> = {
    antigravity: 'Antigravity',
 };
 // Permission modes from the narrowest to the widest. VI: Các chế độ quyền từ hẹp nhất tới rộng nhất.
-const MODES: ChatPermissionMode[] = ['plan', 'default', 'acceptEdits', 'bypassPermissions'];
+const MODES: ChatPermissionMode[] = ['plan', 'default', 'acceptEdits', 'auto', 'bypassPermissions'];
 // How long `flowie check --wait` waits for mail. VI: `flowie check --wait` chờ thư bao lâu.
 const WAIT = 10 * 60_000;
 // How much mail is kept. VI: Giữ bao nhiêu thư.
@@ -622,8 +622,8 @@ export class Orchestration {
       if (!given) return ceiling;
       if (!MODES.includes(given as ChatPermissionMode)) {
          throw new Problem(
-            'Quyền không hợp lệ: dùng default, acceptEdits, bypassPermissions hoặc plan.',
-            `Unknown permission ${given}: use default, acceptEdits, bypassPermissions or plan.`
+            'Quyền không hợp lệ: dùng default, acceptEdits, auto, bypassPermissions hoặc plan.',
+            `Unknown permission ${given}: use default, acceptEdits, auto, bypassPermissions or plan.`
          );
       }
       if (MODES.indexOf(given as ChatPermissionMode) > MODES.indexOf(ceiling)) {
