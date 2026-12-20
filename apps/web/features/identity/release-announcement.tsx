@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { Layout, LayoutContent } from '@astryxdesign/core/Layout';
+import { SeasonalHat } from '@/components/layout/seasonal-hat';
 import { DesignSurface } from '@/components/common/design-surface';
 import { useUiPreferencesStore } from '@/store/ui-preferences-store';
 import { APP_VERSION, releaseAnnouncement } from '@/lib/release';
@@ -98,16 +99,19 @@ export function ReleaseAnnouncement() {
                 một bản mười một mục mà không ai đọc quá được mục thứ năm. */}
             <Layout
                header={
-                  <DialogHeader
-                     title={copy("What's new in Flowie", 'Flowie có gì mới')}
-                     subtitle={copy(
-                        'Flowie was updated. Here is what changed in this release.',
-                        'Flowie vừa được cập nhật. Dưới đây là những thay đổi của bản này.'
-                     )}
-                     onOpenChange={(value) => {
-                        if (!value) dismiss();
-                     }}
-                  />
+                  <section className="relative has-[>svg]:pt-8">
+                     {isOpen && <SeasonalHat className="absolute top-0 end-3" />}
+                     <DialogHeader
+                        title={copy("What's new in Flowie", 'Flowie có gì mới')}
+                        subtitle={copy(
+                           'Flowie was updated. Here is what changed in this release.',
+                           'Flowie vừa được cập nhật. Dưới đây là những thay đổi của bản này.'
+                        )}
+                        onOpenChange={(value) => {
+                           if (!value) dismiss();
+                        }}
+                     />
+                  </section>
                }
                content={
                   <LayoutContent>

@@ -128,7 +128,8 @@ behind the chat and a frosted chat box ("a winter theme", "make it snow").
     flowie theme remove <id>                  # custom themes only
 
 Built-in ids: light, dark, nord, dracula, tokyo-night, gruvbox-dark, solarized-light, one-light,
-high-contrast, flowie-winter (light, snow and a frosted chat box). A change shows at once; nothing restarts.
+high-contrast, flowie-winter (light, snow and a frosted chat box), flowie-christmas (dark green and
+red, with snow and decorations). A change shows at once; nothing restarts.
 
 ## Making a theme
 
@@ -207,6 +208,13 @@ Flowie draws every effect and caps the animation at 30 frames per second per can
 disables falling particles, hidden panes pause them, and Settings › Appearance › Theme effects
 can turn everything off. The composer uses frost only if text and placeholders keep at least
 4.5:1 contrast on the configured glass. Invalid fields reject the whole edit.
+
+Use \`flowie theme show flowie-christmas\` to see the seasonal parameters. In
+a copy of this theme with a custom id, \`effects.seasonal\` supports:
+- \`sleigh\`: false or \`{ "intervalSeconds": 45 }\` (30–180 seconds);
+- \`lights\`: false or \`{ "periodSeconds": 7 }\` (5–20 seconds);
+- \`gifts\`: 0–4 boxes; \`hat\`: true or false.
+These are app-owned drawings. The sleigh and light animations respect reduced motion.
 
 Start from \`flowie theme show flowie-winter\`, give the copy a new id, and save it as JSON. After
 the app supports these fields, \`flowie theme set <id> --file theme.json --apply\` applies new

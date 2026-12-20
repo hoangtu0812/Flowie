@@ -6,6 +6,9 @@ import {
    DropdownMenuItem,
    DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { PRESETS } from '@flowie/themes';
+import { SeasonalHat } from '@/components/layout/seasonal-hat';
+import { type Decoration, useSharedTheme, useSharedThemeStore } from '@/store/shared-theme-store';
 import { Switch } from '@/components/ui/switch';
 import { DarkVariant, LightVariant, ThemeMode, useThemeStore } from '@/store/theme-store';
 import { Check, ChevronDown, Pipette } from 'lucide-react';
@@ -20,6 +23,13 @@ interface ThemeOption {
    label: string;
    swatch: { bg: string; fg: string; accent: string };
 }
+
+const DECORATIONS: Record<Decoration, string> = {
+   sleigh: 'Santa and reindeer',
+   gifts: 'Gift boxes',
+   hat: 'Santa hats',
+   lights: 'String lights',
+};
 
 const SWATCHES: Record<string, ThemeOption['swatch']> = {
    'system': { bg: '#ffffff', fg: '#18181b', accent: '#6771c5' },
@@ -46,6 +56,18 @@ const option = (id: string): ThemeOption => ({ id, label: LABELS[id], swatch: SW
 const LIGHT_VARIANTS = ['light', 'pure-light'].map(option);
 const DARK_VARIANTS = ['dark', 'magic-blue', 'classic-dark'].map(option);
 const ALL_OPTIONS = [option('system'), ...LIGHT_VARIANTS, ...DARK_VARIANTS, option('custom')];
+const SHARED_OPTIONS: ThemeOption[] = [
+   { ...option('system'), id: '', label: 'Use web appearance' },
+   ...PRESETS.map(({ id, label, base, colors }) => ({
+      id,
+      label,
+      swatch: {
+         bg: colors?.background ?? SWATCHES[base].bg,
+         fg: colors?.foreground ?? SWATCHES[base].fg,
+         accent: colors?.primary ?? SWATCHES[base].accent,
+      },
+   })),
+];
 
 function ThemeSwatch({ swatch }: { swatch: ThemeOption['swatch'] }) {
    return (
@@ -63,7 +85,9 @@ function ThemeSelect({
    options,
    value,
    onChange,
+   label,
 }: {
+   label?: string;
    options: ThemeOption[];
    value: string;
    onChange: (id: string) => void;
@@ -71,7 +95,10 @@ function ThemeSelect({
    const current = options.find((candidate) => candidate.id === value) ?? options[0];
    return (
       <DropdownMenu>
-         <DropdownMenuTrigger className="h-8 px-2.5 rounded-md border bg-container text-sm inline-flex items-center gap-1.5 hover:bg-accent transition-colors outline-none">
+         <DropdownMenuTrigger
+            aria-label={label ? `${label}: ${current.label}` : undefined}
+            className="h-8 px-2.5 rounded-md border bg-container text-sm inline-flex items-center gap-1.5 hover:bg-accent transition-colors outline-none"
+         >
             <ThemeSwatch swatch={current.swatch} />
             {current.label}
             <ChevronDown className="size-3.5 text-muted-foreground" />
@@ -152,6 +179,8 @@ export function ThemePreferences() {
       setDarkVariant,
       setCustom,
    } = useThemeStore();
+   const shared = useSharedTheme();
+   const { accountId, selection, update } = useSharedThemeStore();
    const [mounted, setMounted] = useState(false);
    useEffect(() => setMounted(true), []);
 
@@ -201,78 +230,132 @@ export function ThemePreferences() {
 
    return (
       <>
-         <SettingsCard>
-            <SettingsRow
-               title="Interface theme"
-               description="Select or customize your interface color scheme"
-               trailing={
-                  <ThemeSelect
-                     options={ALL_OPTIONS}
-                     value={interfaceValue}
-                     onChange={handleInterfaceChange}
-                  />
-               }
-            />
-            {mode !== 'custom' && (
-               <>
+         {accountId && (
+            <SettingsCard className="relative has-[>svg]:mt-8">
+               <SeasonalHat className="absolute end-3 bottom-full border-0" />
+               <SettingsRow
+                  title="Flowie theme"
+                  description="Choose a theme shared with Flowie Desktop"
+                  trailing={
+                     <ThemeSelect
+                        label="Flowie theme"
+                        options={SHARED_OPTIONS}
+                        value={selection.themeId}
+                        onChange={(themeId) => update({ themeId })}
+                     />
+                  }
+               />
+               {shared?.effects && (
                   <SettingsRow
-                     title="Light"
-                     description="Theme to use for light system appearance"
+                     title="Theme effects"
                      trailing={
-                        <ThemeSelect
-                           options={LIGHT_VARIANTS}
-                           value={lightVariant}
-                           onChange={(id) => setLightVariant(id as LightVariant)}
+                        <Switch
+                           aria-label="Theme effects"
+                           checked={selection.effects}
+                           onCheckedChange={(effects) => update({ effects })}
                         />
                      }
                   />
-                  <SettingsRow
-                     title="Dark"
-                     description="Theme to use for dark system appearance"
-                     trailing={
-                        <ThemeSelect
-                           options={DARK_VARIANTS}
-                           value={darkVariant}
-                           onChange={(id) => setDarkVariant(id as DarkVariant)}
+               )}
+               {selection.effects &&
+                  (Object.keys(DECORATIONS) as Decoration[]).map((key) =>
+                     shared?.effects?.seasonal?.[key] ? (
+                        <SettingsRow
+                           key={key}
+                           title={DECORATIONS[key]}
+                           trailing={
+                              <Switch
+                                 aria-label={DECORATIONS[key]}
+                                 checked={!selection.hiddenDecorations?.[key]}
+                                 onCheckedChange={(enabled) =>
+                                    update({
+                                       hiddenDecorations: {
+                                          ...selection.hiddenDecorations,
+                                          [key]: !enabled,
+                                       },
+                                    })
+                                 }
+                              />
+                           }
                         />
-                     }
-                  />
-               </>
-            )}
-            {mode === 'custom' && (
-               <>
-                  <SettingsRow
-                     title="Accent"
-                     trailing={
-                        <ColorField
-                           value={custom.accent}
-                           onChange={(accent) => setCustom({ accent })}
-                        />
-                     }
-                  />
-                  <SettingsRow
-                     title="Background"
-                     trailing={
-                        <ColorField
-                           value={custom.background}
-                           onChange={(background) => setCustom({ background })}
-                        />
-                     }
-                  />
-                  <SettingsRow
-                     title="Contrast"
-                     trailing={
-                        <ContrastField
-                           value={custom.contrast}
-                           onChange={(contrast) => setCustom({ contrast })}
-                        />
-                     }
-                  />
-               </>
-            )}
-         </SettingsCard>
+                     ) : null
+                  )}
+            </SettingsCard>
+         )}
+         {!shared && (
+            <SettingsCard>
+               <SettingsRow
+                  title="Interface theme"
+                  description="Select or customize your interface color scheme"
+                  trailing={
+                     <ThemeSelect
+                        options={ALL_OPTIONS}
+                        value={interfaceValue}
+                        onChange={handleInterfaceChange}
+                     />
+                  }
+               />
+               {mode !== 'custom' && (
+                  <>
+                     <SettingsRow
+                        title="Light"
+                        description="Theme to use for light system appearance"
+                        trailing={
+                           <ThemeSelect
+                              options={LIGHT_VARIANTS}
+                              value={lightVariant}
+                              onChange={(id) => setLightVariant(id as LightVariant)}
+                           />
+                        }
+                     />
+                     <SettingsRow
+                        title="Dark"
+                        description="Theme to use for dark system appearance"
+                        trailing={
+                           <ThemeSelect
+                              options={DARK_VARIANTS}
+                              value={darkVariant}
+                              onChange={(id) => setDarkVariant(id as DarkVariant)}
+                           />
+                        }
+                     />
+                  </>
+               )}
+               {mode === 'custom' && (
+                  <>
+                     <SettingsRow
+                        title="Accent"
+                        trailing={
+                           <ColorField
+                              value={custom.accent}
+                              onChange={(accent) => setCustom({ accent })}
+                           />
+                        }
+                     />
+                     <SettingsRow
+                        title="Background"
+                        trailing={
+                           <ColorField
+                              value={custom.background}
+                              onChange={(background) => setCustom({ background })}
+                           />
+                        }
+                     />
+                     <SettingsRow
+                        title="Contrast"
+                        trailing={
+                           <ContrastField
+                              value={custom.contrast}
+                              onChange={(contrast) => setCustom({ contrast })}
+                           />
+                        }
+                     />
+                  </>
+               )}
+            </SettingsCard>
+         )}
 
-         {mode === 'custom' && (
+         {!shared && mode === 'custom' && (
             <>
                <SettingsCard>
                   <SettingsRow
