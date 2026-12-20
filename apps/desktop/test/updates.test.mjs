@@ -124,16 +124,19 @@ test('AI Workspace shows the download, asks in its own dialog, and restarts thro
    await callDaemon(profile, app, 'pty.kill', id);
 
    const installed = join(profile, 'installed');
+   // The installer is called with the daemon already gone, or the macOS installer would wait for it (DTD-1818).
+   // VI: Bộ cài được gọi khi daemon đã tắt, nếu không bộ cài macOS sẽ chờ nó (DTD-1818).
    await app.evaluate(
-      (_electron, { installed, updater }) => {
+      (_electron, { installed, updater, daemon }) => {
          const require = process.mainModule.require;
+         const { existsSync, writeFileSync } = require('node:fs');
          require(updater).autoUpdater.quitAndInstall = (...args) =>
-            require('node:fs').writeFileSync(installed, JSON.stringify(args));
+            writeFileSync(installed, JSON.stringify({ args, daemon: existsSync(daemon) }));
       },
-      { installed, updater: UPDATER }
+      { installed, updater: UPDATER, daemon: join(profile, 'daemon.json') }
    );
    const exited = once(running, 'exit');
    await button.click({ noWaitAfter: true }).catch(() => {});
    await exited;
-   assert.deepEqual(JSON.parse(await readFile(installed, 'utf8')), [true, true]);
+   assert.deepEqual(JSON.parse(await readFile(installed, 'utf8')), { args: [true, true], daemon: false });
 });
