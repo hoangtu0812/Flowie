@@ -278,6 +278,11 @@ export function mayQuit(): 'quit' | 'stop' | 'stay' {
    const count = daemon.running().length;
    const talking = daemon.state.working;
    if (!count && !talking) {
+      // The macOS installer waits until no copy of Flowie runs, and a daemon kept for the phone or scheduled bots
+      // would hold it forever; the new app starts the daemon again (DTD-1818).
+      // VI: Bộ cài macOS chờ tới khi không còn bản Flowie nào chạy, daemon giữ lại cho điện thoại hay bot hẹn giờ sẽ
+      // VI: giữ nó mãi; app mới sẽ mở lại daemon (DTD-1818).
+      if (isRestarting()) return 'stop';
       keeping = true;
       return 'quit';
    }
