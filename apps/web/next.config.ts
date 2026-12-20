@@ -39,15 +39,15 @@ const RELEASE_HEADING = /^## \[(\d+\.\d+\.\d+)\]\s*[—-]\s*(.+?)\s*$/;
 const VIETNAMESE_LINE = /^VI:\s*/;
 
 /**
- * Trailing `(DTD-491, #170, 431edd6)`, in any combination of task, pull request
- * and commit. Only a parenthesis whose whole content is references is removed,
- * so a sentence that genuinely ends in brackets keeps them.
- * VI: Phần `(DTD-491, #170, 431edd6)` ở cuối, với bất kỳ tổ hợp task, pull
- * request và commit. Chỉ xoá ngoặc mà toàn bộ nội dung là tham chiếu, nên câu
- * thực sự kết thúc bằng ngoặc vẫn được giữ.
+ * Removes trailing task, pull request and merge commit references, including a
+ * closed PR recorded as `#closed via #merged`. The parentheses are removed
+ * only when every token is a reference, leaving ordinary closing prose intact.
+ * VI: Xóa tham chiếu task, pull request và commit merge ở cuối, kể cả PR đã đóng
+ * được ghi là `#đã đóng via #đã merge`. Chỉ xóa ngoặc khi mọi phần đều là tham
+ * chiếu, để giữ nguyên câu văn thông thường kết thúc bằng ngoặc.
  */
 const REFERENCES =
-   /\s*\((?:DTD-\d+|#\d+|[0-9a-f]{7,40})(?:\s*,\s*(?:DTD-\d+|#\d+|[0-9a-f]{7,40}))*\)\s*$/;
+   /\s*\((?:DTD-\d+|#\d+|[0-9a-f]{7,40})(?:\s+via\s+#\d+)?(?:\s*,\s*(?:DTD-\d+|#\d+|[0-9a-f]{7,40}))*\)\s*$/;
 
 function withoutReferences(text: string): string {
    return text.replace(REFERENCES, '').trim();
