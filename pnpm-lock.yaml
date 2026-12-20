@@ -42,6 +42,9 @@ importers:
         specifier: 8.23.0
         version: 8.23.0
     devDependencies:
+      '@flowie/themes':
+        specifier: workspace:*
+        version: link:../../packages/themes
       '@playwright/test':
         specifier: 1.64.0
         version: 1.64.0
@@ -132,6 +135,9 @@ importers:
       '@flowie/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@flowie/themes':
+        specifier: workspace:*
+        version: link:../../packages/themes
       '@hookform/resolvers':
         specifier: ^4.1.2
         version: 4.1.2(react-hook-form@7.54.2(react@19.0.1))
@@ -397,6 +403,16 @@ importers:
       prisma:
         specifier: ^6.7.0
         version: 6.19.3(typescript@5.9.3)
+
+  packages/themes:
+    dependencies:
+      react:
+        specifier: '>=19'
+        version: 19.0.1
+    devDependencies:
+      '@types/react':
+        specifier: ^19
+        version: 19.0.10
 
   packages/thinking-orbs:
     dependencies:
