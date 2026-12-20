@@ -41,6 +41,11 @@ const chat = () => pane.locator('[data-chat]').first();
 const snow = () => chat().locator('canvas[data-effects]');
 const frost = () => chat().locator('[data-composer-frost]');
 const effectsRow = () => pane.locator('[data-settings] [data-theme-effects]');
+const waitForSnowPixels = () => until('snow sprites paint visible pixels', () => snow().evaluate((canvas) => {
+   const { width, height } = canvas;
+   const { data } = canvas.getContext('2d').getImageData(0, 0, width, height);
+   return data.some((channel, index) => index % 4 === 3 && channel > 0);
+}));
 
 before(async () => {
    server.listen(0, '127.0.0.1');
@@ -113,7 +118,7 @@ const over = ([r, g, b, alpha], under) => [r, g, b].map((value, index) => value 
 // the app paints it, with the chat background or snow behind and the corner frost and crystals on top.
 // VI: Độ tương phản tệ nhất của chữ và placeholder (màu của các nhãn) trong khung nhập trên kính mờ đúng như app vẽ, với
 // VI: nền chat hay tuyết phía sau và có lớp sương ở góc cùng bông tuyết phủ lên.
-async function frostContrast(dark) {
+async function frostContrast(particleColor) {
    const read = await frost().evaluate((box) => {
       const style = getComputedStyle(box);
       const input = box.querySelector('textarea');
@@ -122,6 +127,7 @@ async function frostContrast(dark) {
          glass: style.backgroundColor,
          tint: style.getPropertyValue('--frost'),
          crystalOpacity: Number(getComputedStyle(box.querySelector('[data-frost-crystals]')).opacity),
+         particleOpacity: Number(getComputedStyle(box.closest('[data-chat]').querySelector('canvas[data-effects]')).opacity),
          texts: [getComputedStyle(input).color, getComputedStyle(input, '::placeholder').color],
          page: page.backgroundColor,
       };
@@ -131,8 +137,8 @@ async function frostContrast(dark) {
    assert.notEqual(read.texts[0], read.texts[1], 'the placeholder colour was read');
    const tint = parse(read.tint);
    const page = parse(read.page).slice(0, 3);
-   const flake = dark ? [255, 255, 255, 0.7] : [110, 140, 178, 0.55];
-   const crystal = [...tint.slice(0, 3), tint[3] * read.crystalOpacity];
+   const flake = [...particleColor, read.particleOpacity];
+   const crystal = [...tint.slice(0, 3), read.crystalOpacity];
    const surfaces = [page, over(flake, page)].flatMap((behind) => {
       const plain = over(glass, behind);
       const corner = over(tint, plain);
@@ -215,14 +221,10 @@ test('Winter draws snow behind the chat and frosts the composer without taking a
    await frost().waitFor();
    assert.equal(await snow().evaluate((canvas) => getComputedStyle(canvas).pointerEvents), 'none');
    assert.deepEqual(await pane.evaluate(() => [innerWidth, innerHeight]), [944, 648]);
-   await until('snow sprites paint visible pixels', () => snow().evaluate((canvas) => {
-      const { width, height } = canvas;
-      const { data } = canvas.getContext('2d').getImageData(0, 0, width, height);
-      return data.some((channel, index) => index % 4 === 3 && channel > 0);
-   }));
+   await waitForSnowPixels();
    for (const edge of ['top', 'bottom']) await frost().locator(`[data-frost-ledge="${edge}"]`).waitFor();
    const crystals = frost().locator('[data-frost-crystals]');
-   assert.equal(await crystals.count(), 2);
+   assert.equal(await crystals.locator('[data-frost-crystal]').count(), 14);
    for (const cluster of await crystals.all()) {
       assert.equal(await cluster.isVisible(), true);
       assert.equal(await cluster.evaluate((svg) => getComputedStyle(svg).pointerEvents), 'none');
@@ -245,9 +247,71 @@ test('Winter draws snow behind the chat and frosts the composer without taking a
    // Frames are being drawn: the canvas changes. VI: Khung hình đang được vẽ: canvas thay đổi.
    const first = await snow().evaluate((canvas) => canvas.toDataURL());
    await until('the snow moves', async () => (await snow().evaluate((canvas) => canvas.toDataURL())) !== first);
-   const light = await frostContrast(false);
+   const light = await frostContrast([99, 143, 196]);
    assert.ok(light >= 4.5, `light frost contrast ${light.toFixed(2)}`);
-   await shot('effects-2-after-winter');
+   await shot('DTD-1806-tunable-winter');
+});
+
+test('set --apply reloads particle and glass parameters in the same active chat', async () => {
+   const file = join(home, 'tunable-winter.json');
+   const theme = JSON.parse(cli('theme', 'show', 'flowie-winter').stdout);
+   theme.id = 'tunable-winter';
+   theme.label = 'Tunable Winter';
+   const save = async () => {
+      await writeFile(file, JSON.stringify(theme));
+      return cli('theme', 'set', theme.id, '--file', file, '--apply');
+   };
+   const count = async () => Number(await snow().getAttribute('data-effects-particles'));
+   const ledge = (edge) => frost().locator(`[data-frost-ledge="${edge}"]`);
+   const height = (edge) => ledge(edge).evaluate((edge) => edge.getBoundingClientRect().height);
+   const chatId = await chat().getAttribute('data-chat');
+   const appPid = running.pid;
+   await pane.evaluate(() => { window.__winterReloadCheck = true; });
+   theme.effects = {
+      background: {
+         kind: 'snow', density: 0.38, size: { min: 2, max: 8 }, opacity: { min: 0.15, max: 0.55 },
+         speed: 0.6, shapes: ['dot', 'flake6'], color: '#7196c7', layers: 2,
+      },
+      composer: { kind: 'frost', ledgeTop: 12, ledgeBottom: 6, waviness: 0.35, crystals: 6, crystalSize: 6, glow: 0.3 },
+   };
+   const soft = await save();
+   assert.equal(soft.status, 0, soft.stderr);
+   await until('soft snow is applied', async () => await height('top') === 12);
+   const softCount = await count();
+   assert.ok(softCount > 0);
+   assert.equal(await frost().locator('[data-frost-crystal]').count(), 6);
+   await waitForSnowPixels();
+   await shot('DTD-1806-soft-snow');
+
+   theme.effects = {
+      background: {
+         kind: 'snow', density: 1, size: { min: 5, max: 20 }, opacity: { min: 0.3, max: 0.92 },
+         speed: 2.1, wind: 0.65, sway: 0.8, rotation: 0.8, shapes: ['dot', 'star', 'crystal', 'flake6'], color: '#5c85b8', layers: 4,
+      },
+      composer: {
+         kind: 'frost', ledgeTop: 24, ledgeBottom: 22, waviness: 0.92, ledgeColor: '#ffffff',
+         glassOpacity: 0.96, crystals: 24, crystalSize: 11, glow: 0.88,
+      },
+   };
+   const blizzard = await save();
+   assert.equal(blizzard.status, 0, blizzard.stderr);
+   await until('blizzard parameters applied', async () => await height('top') === 24 && await count() > softCount);
+   assert.equal(await height('bottom'), 22);
+   assert.ok(await count() <= 120);
+   assert.equal(await frost().locator('[data-frost-crystal]').count(), 24);
+   assert.equal(await chat().getAttribute('data-chat'), chatId);
+   assert.equal(running.pid, appPid);
+   assert.equal(await pane.evaluate(() => window.__winterReloadCheck), true);
+   await waitForSnowPixels();
+   await shot('DTD-1806-blizzard');
+
+   const original = cli('theme', 'show').stdout;
+   theme.effects.composer.ledgeTop = '12px';
+   const rejected = await save();
+   assert.equal(rejected.status, 1);
+   assert.match(rejected.stderr, /effects\.composer\.ledgeTop/);
+   assert.equal(cli('theme', 'show').stdout, original);
+   assert.equal(await height('top'), 24);
 });
 
 test('a dark theme with frost keeps AA contrast, and a theme without effects draws none', async () => {
@@ -265,7 +329,7 @@ test('a dark theme with frost keeps AA contrast, and a theme without effects dra
    assert.equal(set.status, 0, set.stderr);
    await until('dark snow', async () => pane.evaluate(() => document.documentElement.classList.contains('dark')));
    await frost().waitFor();
-   const dark = await frostContrast(true);
+   const dark = await frostContrast([255, 255, 255]);
    assert.ok(dark >= 4.5, `dark frost contrast ${dark.toFixed(2)}`);
    await shot('effects-3-after-night-snow');
 

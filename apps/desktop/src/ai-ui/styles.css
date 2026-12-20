@@ -325,14 +325,13 @@
    để FROST trong theme-format.ts kiểm tra tương phản trên cả hai lớp chồng nhau. */
 .composer-frost {
    --frost: rgb(186 212 238 / 0.26);
-   --snow-ledge: #ffffff;
-   --snow-ledge-base: #d7e8f9;
-   --snow-shadow: rgb(95 147 200 / 0.48);
+   --snow-ledge-base: color-mix(in srgb, var(--snow-ledge) 80%, rgb(from var(--snow-ledge) 163 197 233 / alpha));
+   --snow-shadow: rgb(95 147 200 / calc(var(--snow-glow) * 0.7));
    isolation: isolate;
    background:
       radial-gradient(110px 48px at 0 100%, var(--frost), transparent 85%) left / 50% 100% no-repeat,
       radial-gradient(160px 55px at 100% 0, var(--frost), transparent 85%) right / 50% 100% no-repeat,
-      color-mix(in srgb, var(--background) 90%, transparent);
+      color-mix(in srgb, var(--background) var(--frost-glass), transparent);
    backdrop-filter: blur(10px);
    box-shadow:
       inset 0 0 0 1px rgb(255 255 255 / 0.5),
@@ -340,9 +339,8 @@
 }
 .dark .composer-frost {
    --frost: rgb(220 235 255 / 0.06);
-   --snow-ledge: #cbddef;
-   --snow-ledge-base: #829db9;
-   --snow-shadow: rgb(114 162 209 / 0.4);
+   --snow-ledge-base: color-mix(in srgb, var(--snow-ledge) 76%, rgb(from var(--snow-ledge) 130 157 185 / alpha));
+   --snow-shadow: rgb(114 162 209 / calc(var(--snow-glow) * 0.6));
    box-shadow:
       inset 0 1px 0 rgb(255 255 255 / 0.08),
       0 8px 22px -14px rgb(0 0 0 / 0.6);
@@ -352,34 +350,23 @@
    inset: 0;
    z-index: -1;
    pointer-events: none;
+   border-radius: inherit;
+}
+.frost-gradient {
+   position: absolute;
 }
 [data-frost-ledge] {
    position: absolute;
    inset-inline: 10px;
    width: calc(100% - 20px);
-   height: 14px;
-   filter: drop-shadow(0 -1px 1px var(--snow-shadow));
+   filter: drop-shadow(0 -1px calc(var(--snow-glow) * 3px) var(--snow-shadow));
 }
 [data-frost-ledge='top'] {
-   top: -14px;
+   top: calc(-1 * var(--snow-top));
+   height: var(--snow-top);
 }
 [data-frost-ledge='bottom'] {
-   bottom: -14px;
-   height: 10px;
+   bottom: calc(-1 * var(--snow-bottom));
+   height: var(--snow-bottom);
    transform: scale(-1);
-}
-[data-frost-crystals] {
-   position: absolute;
-   width: 61px;
-   height: 31px;
-   color: var(--frost);
-}
-[data-frost-crystals='right'] {
-   top: 2px;
-   right: 5px;
-}
-[data-frost-crystals='left'] {
-   bottom: 1px;
-   left: 4px;
-   transform: scale(-0.83, 0.83);
 }
