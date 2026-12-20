@@ -1,7 +1,7 @@
 {
    "name": "@flowie/desktop",
    "productName": "Flowie",
-   "version": "0.32.15",
+   "version": "0.32.16",
    "description": "Flowie Desktop",
    "author": "BSR",
    "private": true,
