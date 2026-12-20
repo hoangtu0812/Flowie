@@ -21,8 +21,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- On macOS, Restart to update no longer closes Flowie and then waits forever: the update now also stops the background session process kept for the phone or scheduled bots, which held back the installer, and the new version starts it again. Needs the next Flowie Desktop. (DTD-1818, #PR)
-  VI: Trên macOS, bấm khởi động lại để cập nhật không còn đóng Flowie rồi chờ mãi: bản cập nhật nay dừng cả tiến trình phiên chạy nền được giữ lại cho điện thoại hay bot hẹn giờ, vốn chặn bộ cài, và bản mới sẽ mở lại nó. Cần bản Flowie Desktop kế tiếp. (DTD-1818, #PR)
+- On macOS, Restart to update no longer closes Flowie and then waits forever: the update now also stops the background session process kept for the phone or scheduled bots, which held back the installer, and the new version starts it again. Needs the next Flowie Desktop. (DTD-1818, #538)
+  VI: Trên macOS, bấm khởi động lại để cập nhật không còn đóng Flowie rồi chờ mãi: bản cập nhật nay dừng cả tiến trình phiên chạy nền được giữ lại cho điện thoại hay bot hẹn giờ, vốn chặn bộ cài, và bản mới sẽ mở lại nó. Cần bản Flowie Desktop kế tiếp. (DTD-1818, #538)
 
 ## [0.27.0] — 2026-12-20 14:26 +07
 
