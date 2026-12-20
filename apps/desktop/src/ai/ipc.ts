@@ -68,7 +68,6 @@ export function answerPane(
       usage,
       mobile,
       bots,
-      close,
    }: {
       workspaces: Workspaces;
       store: Store;
@@ -77,7 +76,6 @@ export function answerPane(
       usage: Usage;
       mobile: PaneMobile;
       bots: PaneBots;
-      close: () => void;
    }
 ) {
    const { ipc } = contents;
@@ -535,5 +533,4 @@ export function answerPane(
    });
    handle('usage:refresh', () => usage.refresh(true));
    handle('chat:close', (chatId) => chats.close(text(chatId, 64)));
-   ipc.on('app:close', close);
 }

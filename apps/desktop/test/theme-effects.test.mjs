@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { signedInServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -26,10 +26,7 @@ import { readJson, until } from './wait.mjs';
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
 const SHOTS = process.env.FLOWIE_THEME_SHOTS;
-const server = createServer((_request, response) => {
-   response.setHeader('Content-Type', 'text/html; charset=utf-8');
-   response.end('<title>Flowie</title><p>Flowie</p>');
-});
+const server = signedInServer();
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
 let FLOWIE, home, profile, themes, bin, app, pane, running;
 
@@ -160,19 +157,16 @@ async function launch() {
       },
    });
    running = app.process();
-   const page = await app.firstWindow();
-   await page.waitForFunction(() => document.title === 'Flowie');
-   await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('workspace').click());
-   await until('the pane', () => app.windows().some((window) => window.url().endsWith('ai.html')));
-   pane = app.windows().find((window) => window.url().endsWith('ai.html'));
+   pane = await app.firstWindow();
+   await pane.waitForURL('**/ai.html');
    await pane.waitForLoadState('domcontentloaded');
    pane.on('pageerror', (error) => console.log('[pane error]', error.message));
    await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().forEach((window) => window.setContentSize(944, 648)));
    await english();
 }
 
-// The stand-in Flowie page never says its language, so the pane is told English, also after a reload.
-// VI: Trang Flowie giả không báo ngôn ngữ, nên pane được báo tiếng Anh, kể cả sau khi tải lại.
+// Set the locale and color scheme for the theme assertions, including after a reload.
+// VI: Đặt ngôn ngữ và chế độ màu để kiểm tra chủ đề, kể cả sau khi tải lại.
 const english = () =>
    app.evaluate(({ webContents }) => {
       const view = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));

@@ -1,10 +1,10 @@
 # Flowie Desktop
 
-An Electron window around the live Flowie website. The interface comes from the server, so it always
-matches the web and a web deploy needs no new desktop build.
+Flowie Desktop opens AI Workspace. Sign in with your Flowie account when prompted. Project management
+opens in your system browser.
 
-VI: Một cửa sổ Electron bọc trang Flowie đang chạy. Giao diện lấy từ server nên luôn giống web, và
-deploy web không cần build lại bản desktop.
+VI: Flowie Desktop mở AI Workspace. Đăng nhập bằng tài khoản Flowie khi được yêu cầu. Phần quản trị
+dự án mở bằng trình duyệt hệ thống.
 
 ## Run / Chạy
 
@@ -16,12 +16,12 @@ VI: Cần Node 22.12 trở lên. Lần chạy đầu tải file chạy của Ele
 pnpm --filter @flowie/desktop dev
 ```
 
-Development runs can open another server; installed copies ignore this variable.
+Development runs can use another Flowie server that serves the web and API under the same base path. Installed copies use the configured production server.
 
-VI: Khi phát triển có thể mở server khác; bản đã cài bỏ qua biến này.
+VI: Bản phát triển có thể dùng máy chủ Flowie khác nếu web và API dùng chung đường dẫn gốc. Bản đã cài dùng máy chủ production đã cấu hình.
 
 ```bash
-FLOWIE_DESKTOP_URL=http://localhost:3000 pnpm --filter @flowie/desktop dev
+FLOWIE_DESKTOP_URL=https://flowie.example/flowie pnpm --filter @flowie/desktop dev
 ```
 
 ## Test / Kiểm thử
@@ -41,18 +41,6 @@ test hỏng được chạy lại một lần, riêng một mình: đạt thì l
 phần tóm tắt của run; hỏng lần nữa thì lượt chạy hỏng. Test hỏng để lại ảnh màn hình và log của cửa sổ, main
 process và daemon trong `test-evidence/`, CI đưa lên artifact `desktop-test-evidence-*`. Test chờ bằng `until`
 và `callDaemon` trong `test/wait.mjs`, không đọc trạng thái ngay hay ngủ một khoảng cố định.
-
-The web app's own browser tests can also run inside the desktop app, to find anything that works only in
-a browser. Set up the database, the fixture and the web build as the `web-tests` job of
-`desktop-installers.yml` does, then:
-
-VI: Bộ test trình duyệt của web cũng chạy được bên trong app desktop, để tìm chỗ nào chỉ chạy đúng trong
-trình duyệt. Chuẩn bị database, dữ liệu mẫu và bản build web như job `web-tests` trong
-`desktop-installers.yml`, rồi:
-
-```bash
-pnpm --filter @flowie/web exec playwright test --config ../desktop/e2e/playwright.config.ts
-```
 
 ## Installers / Bộ cài
 

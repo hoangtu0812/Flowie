@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { signedInServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -20,10 +20,7 @@ import { stopDaemon } from './stop-daemon.mjs';
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const UPDATER = join(APP, 'node_modules', 'electron-updater');
 const DAY = 24 * 60 * 60 * 1000;
-const server = createServer((_request, response) => {
-   response.setHeader('Content-Type', 'text/html; charset=utf-8');
-   response.end('<title>Flowie</title><p>Flowie</p>');
-});
+const server = signedInServer();
 let home, profile, app, running;
 
 // The next answers of the update server, and what was downloaded. VI: Các câu trả lời kế tiếp của server cập nhật, và những gì đã tải.
@@ -73,8 +70,7 @@ before(async () => {
       env: { ...process.env, FLOWIE_DESKTOP_URL: `http://127.0.0.1:${server.address().port}/flowie` },
    });
    running = app.process();
-   const page = await app.firstWindow();
-   await page.waitForFunction(() => document.title === 'Flowie');
+   await (await app.firstWindow()).waitForURL('**/ai.html');
    // The same file main.js loaded, so the same module and its state. VI: Đúng file main.js đã nạp, nên cùng module và trạng thái của nó.
    await app.evaluate((_electron, path) => void (globalThis.updatesPath = path), join(APP, 'dist', 'updates.js'));
 });

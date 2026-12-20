@@ -12,7 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { signedInServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -26,10 +26,7 @@ import { callDaemon, until } from './wait.mjs';
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 let PORT;
 const FAKE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
-const server = createServer((_request, response) => {
-   response.setHeader('Content-Type', 'text/html; charset=utf-8');
-   response.end('<title>Flowie</title><p>Flowie</p>');
-});
+const server = signedInServer();
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
 let FLOWIE, home, profile, bin, folder, app, pane, running;
 
@@ -47,11 +44,8 @@ async function launch() {
       },
    });
    running = app.process();
-   const page = await app.firstWindow();
-   await page.waitForFunction(() => document.title === 'Flowie');
-   await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('workspace').click());
-   await until('the pane', () => app.windows().some((window) => window.url().endsWith('ai.html')));
-   pane = app.windows().find((window) => window.url().endsWith('ai.html'));
+   pane = await app.firstWindow();
+   await pane.waitForURL('**/ai.html');
    await pane.waitForLoadState('domcontentloaded');
    pane.on('pageerror', (error) => console.log('[pane error]', error.message));
    await app.evaluate(({ webContents }) => {
@@ -445,6 +439,17 @@ test('a spent ticket, a stranger and an altered or replayed frame are refused', 
    await third.call('mobile.overview');
    third.socket.send(third.frames[0]);
    assert.equal(await third.closed, 4000);
+});
+
+test('a paired phone reconnects after restarting Desktop with the same profile', async () => {
+   await quit();
+   await launch();
+   const status = await daemonCall('mobile.status');
+   assert.ok(status.devices.some(({ id }) => id === paired.welcome.device));
+   const reconnected = await phone(offer, paired.keys, { ticket: '' });
+   assert.equal(reconnected.welcome.device, paired.welcome.device);
+   await reconnected.call('mobile.overview');
+   reconnected.socket.close();
 });
 
 test('revoking the phone cuts it off, and the audit log keeps calls but not what was typed', async () => {

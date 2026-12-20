@@ -1,12 +1,5 @@
-// AI Workspace in the app window: a view of its own that, like Orca, covers the whole window when open,
-// while the Flowie page waits underneath. Its interface (src/ai-ui) talks only to the channels in
-// src/ai/ipc.ts; the Flowie page can only open it, read a list of worktrees without folders, and show one.
-// VI: AI Workspace trong cửa sổ app: một view riêng, như Orca, phủ cả cửa sổ khi mở, còn trang Flowie chờ ở
-// VI: dưới. Giao diện của nó (src/ai-ui) chỉ nói chuyện với các kênh trong src/ai/ipc.ts; trang Flowie chỉ
-// VI: mở được nó, đọc danh sách worktree không kèm thư mục, và hiện một worktree.
-import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { app, dialog, Menu, session, WebContentsView, type BaseWindow, type WebContents } from 'electron';
+import { app, dialog, Menu, nativeTheme, session, WebContentsView, type BaseWindow, type WebContents } from 'electron';
 import { answerPane } from './ai/ipc';
 import { Usage } from './ai/usage';
 import { Store } from './ai/store';
@@ -20,23 +13,13 @@ import { checkNow, downloadAvailable, isRestarting, relaunch, restart, showUpdat
 import { UPDATE_DEFAULTS, type UpdatePolicy } from './update-policy';
 
 let window: BaseWindow;
-let page: WebContentsView;
-let bar: WebContentsView | undefined;
 let pane: WebContentsView | undefined;
-let active: WebContentsView;
-let theme: unknown;
-let signedIn = false;
-let paneOpen = false;
+let locale: 'en' | 'vi' = 'vi';
 let store: Store | undefined;
 let workspaces: Workspaces | undefined;
 let daemon: Daemon | undefined;
 let usage: Usage | undefined;
 let terminalHasKeys = false;
-
-// The Flowie page names a worktree only by an id made here. VI: Trang Flowie chỉ gọi worktree bằng id tạo ở đây.
-const ids = new Map<string, string>();
-const worktreeIds = new Map<string, string>();
-let shownId: string | undefined;
 
 // The pane keeps its data apart from Flowie's: it has no sign-in, and Flowie cannot read what it saves.
 // VI: Dữ liệu của pane tách khỏi Flowie: pane không có phiên đăng nhập, Flowie không đọc được thứ pane lưu.
@@ -58,18 +41,14 @@ let pendingPlace: unknown;
 
 export function attachWorkspace(
    mainWindow: BaseWindow,
-   mainPage: WebContentsView,
    actions: { openLink: (url: string, chatLanguage?: 'en' | 'vi') => void; openPage: (page: unknown) => void; show: () => void }
 ) {
    ({ openLink, openPage, show: showWindow } = actions);
    window = mainWindow;
-   page = active = mainPage;
-   bar = createTitleBar();
-   layOut();
    window.on('resize', layOut);
    window.contentView.on('bounds-changed', layOut);
-   page.webContents.on('focus', () => (active = page));
-   window.on('focus', () => liveContents(active)?.focus());
+   window.on('focus', () => liveContents(pane)?.focus());
+   window.once('closed', () => liveContents(pane)?.close());
    // The daemon stays quiet while a Flowie window has focus; tests say it themselves (FLOWIE_NOTIFY_FOCUS=test).
    // VI: Daemon im lặng khi cửa sổ Flowie đang được focus; test tự báo điều này (FLOWIE_NOTIFY_FOCUS=test).
    if (process.env.FLOWIE_NOTIFY_FOCUS !== 'test') {
@@ -82,37 +61,25 @@ export function attachWorkspace(
    window.on('restore', tellShown);
    window.on('hide', tellShown);
    window.on('show', tellShown);
-   page.webContents.once('destroyed', () => pane?.webContents.close());
-   // A new document has not asked for update notices yet. VI: Trang vừa tải chưa xin nhận thông báo cập nhật.
-   page.webContents.on('did-navigate', () => (pageHearsUpdates = false));
    showUpdatesIn({
       status: (status) => liveContents(pane)?.send('app:update', status),
       tell: tellInWindow,
    });
 }
 
-// Whether the Flowie page shows update notices itself (bridge version 5); an older website does not.
-// VI: Trang Flowie có tự hiện thông báo cập nhật không (bridge version 5); website cũ hơn thì không.
-let pageHearsUpdates = false;
-export const setPageHearsUpdates = (value: boolean) => void (pageHearsUpdates = value);
-
-// Tells the pane whether a person can see it: open, in a window that is shown and not minimised. Theme effects
-// (DTD-1795) stop drawing while it cannot.
-// VI: Báo pane có ai thấy nó không: đang mở, trong cửa sổ đang hiện và không thu nhỏ. Hiệu ứng theme (DTD-1795) ngừng
-// VI: vẽ khi không ai thấy.
+// The pane pauses theme effects when the window is hidden or minimized.
+// VI: Pane tạm dừng hiệu ứng chủ đề khi cửa sổ bị ẩn hoặc thu nhỏ.
 function tellShown() {
-   liveContents(pane)?.send('app:shown', paneOpen && window.isVisible() && !window.isMinimized());
+   liveContents(pane)?.send('app:shown', window.isVisible() && !window.isMinimized());
 }
 
-// An update notice goes to what the window shows: AI Workspace, or the Flowie page if it listens. A hidden or
-// minimised window, or a pane still loading, leaves it to the system dialog.
-// VI: Thông báo cập nhật tới thứ cửa sổ đang hiện: AI Workspace, hoặc trang Flowie nếu trang có nghe. Cửa sổ bị ẩn
-// VI: hay thu nhỏ, hoặc pane còn đang tải, thì để hộp thoại hệ thống nói.
+// A hidden window or a pane still loading leaves update notices to the system dialog.
+// VI: Cửa sổ bị ẩn hoặc pane còn đang tải để hộp thoại hệ thống hiển thị thông báo cập nhật.
 function tellInWindow(notice: UpdateNotice) {
    if (window.isDestroyed() || !window.isVisible() || window.isMinimized()) return false;
-   const target = paneOpen ? liveContents(pane) : pageHearsUpdates ? liveContents(page) : undefined;
+   const target = liveContents(pane);
    if (!target || target.isLoading()) return false;
-   target.send(paneOpen ? 'app:update-notice' : 'update-notice', notice);
+   target.send('app:update-notice', notice);
    return true;
 }
 
@@ -137,7 +104,6 @@ function model() {
          const ordered = channel === 'ai:chat:record' || channel === 'ai:chat:state' ? [...values, order] : values;
          if (pane && !pane.webContents.isDestroyed()) pane.webContents.send(channel, ...ordered);
       },
-      () => void publish(),
       (method, args) => answerDaemon(method, args)
    );
    // The daemon learns at once whether a Flowie window is in front. VI: Daemon biết ngay cửa sổ Flowie có ở phía trước không.
@@ -249,196 +215,60 @@ async function answerDaemon(method: string, args: unknown[]) {
    throw new Problem('Câu hỏi không hợp lệ.', `Unknown question: ${method}`);
 }
 
-export const workspaceIsOpen = () => paneOpen;
-
-export function toggleWorkspace() {
-   if (signedIn) setOpen(!paneOpen);
-}
-
-export function showFlowie() {
-   if (paneOpen) setOpen(false);
-}
-
-function setOpen(open: boolean) {
-   pane ??= createPane();
-   if (open && !paneOpen) window.contentView.addChildView(pane);
-   paneOpen = open;
-   if (!open) shownId = undefined;
-   pane.setVisible(open);
-   page.setVisible(!open);
-   layOut();
-   active = open ? pane : page;
-   liveContents(active)?.focus();
-   tellShown();
-   void publish();
-}
-
 function layOut() {
    const [width, height] = window.getContentSize();
-   // The Flowie page sits under the window's own title bar; AI Workspace draws its own and covers all.
-   // VI: Trang Flowie nằm dưới thanh tiêu đề riêng của cửa sổ; AI Workspace tự vẽ thanh của nó và phủ toàn bộ.
-   bar?.setBounds({ x: 0, y: 0, width, height: TITLE_BAR });
-   bar?.setVisible(!paneOpen);
-   page.setBounds({ x: 0, y: TITLE_BAR, width, height: Math.max(0, height - TITLE_BAR) });
    pane?.setBounds({ x: 0, y: 0, width, height });
 }
 
-// The window's own title bar over the Flowie page (title-bar.html), after Orca's: the window has no
-// system title bar or menu bar. Its menu button opens the app menu, which keeps every shortcut.
-// VI: Thanh tiêu đề riêng của cửa sổ phía trên trang Flowie (title-bar.html), theo Orca: cửa sổ không có thanh tiêu đề hay
-// VI: thanh menu của hệ thống. Nút menu mở menu của app, nơi vẫn giữ mọi phím tắt.
-export const TITLE_BAR = 36;
-const dark = () => (theme as { scheme?: string } | undefined)?.scheme === 'dark';
-
-function createTitleBar() {
-   const view = new WebContentsView({ webPreferences: { preload: join(__dirname, 'title-bar.js') } });
-   const contents = view.webContents;
-   contents.setWindowOpenHandler(() => ({ action: 'deny' }));
-   contents.on('will-navigate', (event) => event.preventDefault());
-   contents.ipc.on('title-bar', (_event, action: unknown, x: unknown, y: unknown) => {
-      const history = liveContents(page)?.navigationHistory;
-      if (!history) return;
-      if (action === 'back' && history.canGoBack()) history.goBack();
-      else if (action === 'forward' && history.canGoForward()) history.goForward();
-      else if (action === 'workspace') toggleWorkspace();
-      else if (action === 'menu') popUpMenu(Number(x) || 0, Number(y) || 0);
-   });
-   contents.on('did-finish-load', showChrome);
-   page.webContents.on('did-navigate', showChrome);
-   page.webContents.on('did-navigate-in-page', showChrome);
-   window.contentView.addChildView(view);
-   // It loads once the Flowie page (or the retry page) is ready, so the page stays the window's first.
-   // VI: Nó tải khi trang Flowie (hoặc trang thử lại) đã sẵn sàng, để trang vẫn là trang đầu tiên của cửa sổ.
-   page.webContents.once('dom-ready', () => {
-      if (!contents.isDestroyed()) contents.loadFile(join(__dirname, '../title-bar.html')).catch((error) => console.error(error));
-   });
-   return view;
-}
-
-// The app menu, from a title bar's menu button. VI: Menu của app, mở từ nút menu của một thanh tiêu đề.
-export function popUpMenu(x: number, y: number) {
+// The application menu is accessible from the AI Workspace title bar.
+// VI: Menu ứng dụng mở được từ thanh tiêu đề AI Workspace.
+function popUpMenu(x: number, y: number) {
    Menu.getApplicationMenu()?.popup({ window, x: Math.round(x), y: Math.round(y) });
 }
 
-// The title bar and the window's buttons follow the page's theme. VI: Thanh tiêu đề và nút cửa sổ theo giao diện của trang.
-function showChrome() {
-   // Not once the page is gone: the app is quitting. VI: Không làm khi trang đã mất: app đang thoát.
-   const history = liveContents(page)?.navigationHistory;
-   if (!history) return;
-   liveContents(bar)?.send('state', { dark: dark(), back: history.canGoBack(), forward: history.canGoForward(), workspace: signedIn });
-   if (process.platform !== 'darwin') {
-      try {
-         window.setTitleBarOverlay(
-            dark() ? { color: '#2a2a2a', symbolColor: '#e5e5e5' } : { color: '#f5f5f5', symbolColor: '#3a3a3a' }
-         );
-      } catch {
-         // A window without an overlay. VI: Cửa sổ không có overlay.
-      }
-   }
+export function openWorkspace() {
+   if (pane) return;
+   pane = createPane();
+   pane.webContents.once('did-finish-load', () => window.isDestroyed() || window.isVisible() || window.show());
+   layOut();
+   pane.webContents.focus();
+   if (pendingPlace) openPlace(pendingPlace);
 }
 
-// From the Flowie page: open AI Workspace, with Create worktree when nothing is named.
-// VI: Từ trang Flowie: mở AI Workspace, kèm Tạo worktree khi không nêu gì.
-export function openWorkspace(_task?: unknown) {
-   if (!signedIn) return;
-   if (!paneOpen) setOpen(true);
-   pane?.webContents.send('app:create-worktree');
-}
-
-// A notification's place: the window comes forward on AI Workspace, which opens the chat, bot or Activity.
-// VI: Nơi của một thông báo: cửa sổ hiện lên ở AI Workspace, rồi mở chat, bot hay Activity tương ứng.
+// Queue cold-start deep links until the AI view exists and its preload can receive the destination.
+// VI: Giữ deep link lúc khởi động cho tới khi có view AI và preload của view nhận được đích đến.
 export function openPlace(place: unknown) {
    if (!place || typeof place !== 'object') return;
-   // Before the window and sign-in are ready, the place waits. VI: Trước khi cửa sổ và đăng nhập sẵn sàng, chỗ cần mở phải chờ.
-   if (!signedIn || !window) {
+   const contents = liveContents(pane);
+   if (!contents) {
       pendingPlace = place;
       return;
    }
    pendingPlace = undefined;
    showWindow();
-   if (!paneOpen) setOpen(true);
-   const send = () => pane?.webContents.send('app:open-place', place);
-   if (pane?.webContents.isLoading()) pane.webContents.once('did-finish-load', send);
+   const send = () => liveContents(pane)?.send('app:open-place', place);
+   if (contents.isLoading() || !contents.getURL()) contents.once('did-finish-load', send);
    else send();
 }
 
-export function showWorkspace(id: unknown) {
-   const worktreeId = typeof id === 'string' ? worktreeIds.get(id) : undefined;
-   if (!signedIn || !worktreeId) return;
-   if (!paneOpen) setOpen(true);
-   shownId = id as string;
-   pane?.webContents.send('app:show-worktree', worktreeId);
-   void publish();
+export function useAccountLocale(value: unknown) {
+   if (value !== 'en' && value !== 'vi') return;
+   locale = value;
+   sendPresentation();
 }
 
-// The page still reports its content box (bridge version 4); the workspace covers the whole window.
-// VI: Trang vẫn báo khung nội dung (bridge version 4); workspace phủ cả cửa sổ.
-export function setContent(_value: unknown) {}
-
-// What the Flowie sidebar may see: names, branches and states, never a folder.
-// VI: Những gì sidebar Flowie được thấy: tên, nhánh, trạng thái, không bao giờ có thư mục.
-export async function workspaceTree() {
-   if (!workspaces) return { repositories: [] };
-   const listings = await workspaces.list();
-   const idOf = (worktreeId: string) => {
-      if (!ids.has(worktreeId)) {
-         const id = randomUUID();
-         ids.set(worktreeId, id);
-         worktreeIds.set(id, worktreeId);
-      }
-      return ids.get(worktreeId)!;
-   };
-   return {
-      shown: paneOpen ? shownId : undefined,
-      repositories: listings.map(({ repo, worktrees, githubOwner }) => ({
-         name: repo.displayName,
-         owner: githubOwner,
-         workspaces: worktrees
-            .filter(({ discovered }) => !discovered)
-            .map((worktree) => ({
-            id: idOf(worktree.id),
-            title: worktree.displayName || worktree.name,
-            branch: worktree.branch,
-            state: daemon?.running(worktree.id).length ? 'open' : '',
-            agent: worktree.createdWithAgent,
-            folders: 1,
-         })),
-      })),
-   };
-}
-
-async function publish() {
-   if (liveContents(page) && workspaces) {
-      const tree = await workspaceTree();
-      // The page may have closed while the tree was read. VI: Trang có thể đã đóng trong lúc đọc cây.
-      liveContents(page)?.send('workspaces', tree);
-   }
-}
-
-export function setSignedIn(value: boolean) {
-   if (!value) showFlowie();
-   signedIn = value;
-   showChrome();
-   if (value && pendingPlace) openPlace(pendingPlace);
-}
-
-// The Flowie sidebar asks once drawn; the model is read then, without making the pane.
-// VI: Sidebar Flowie hỏi ngay khi vẽ; lúc đó đọc mô hình, chưa cần tạo pane.
-export function readWorkspaces() {
-   if (signedIn) model();
-   return workspaceTree();
+function sendPresentation() {
+   liveContents(pane)?.send('app:theme', { lang: locale, scheme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light' });
 }
 
 // Terminals and chats live in the session daemon, so quitting the app can leave them running: the
 // person chooses, as in Orca. An update must stop them, since the installer replaces the program the
 // daemon runs, so it asks before it does. Nothing is done to the daemon here, because a page with unsaved
 // changes can still choose Stay: "keep" is noted and `leaveDaemon` lets go once the quit goes through, and
-// "stop" is done by the caller (main.ts) with `stopDaemon` after the page has agreed to be left.
+// The main process stops the daemon after the user chooses to stop the running sessions.
 // VI: Terminal và chat sống trong daemon phiên, nên thoát app có thể để chúng chạy tiếp: người dùng chọn, như
 // VI: Orca. Khi cập nhật thì phải dừng, vì bộ cài thay chương trình mà daemon đang chạy, nên hỏi trước khi dừng.
-// VI: Ở đây không làm gì với daemon, vì trang còn thay đổi chưa lưu vẫn có thể chọn Ở lại: "keep" được ghi lại và
-// VI: `leaveDaemon` rời daemon khi lần thoát thật sự diễn ra, còn "stop" do nơi gọi (main.ts) làm bằng `stopDaemon`
-// VI: sau khi trang đã đồng ý cho rời đi.
+// VI: Main process dừng daemon sau khi người dùng chọn dừng các phiên.
 let keeping = false;
 
 export function mayQuit(): 'quit' | 'stop' | 'stay' {
@@ -496,13 +326,6 @@ export async function stopDaemon() {
    daemon?.disconnect();
 }
 
-// Only light or dark and the language are taken from the page. VI: Chỉ lấy sáng/tối và ngôn ngữ từ trang.
-export function setTheme(value: unknown) {
-   theme = value;
-   pane?.webContents.send('app:theme', theme);
-   showChrome();
-}
-
 function createPane() {
    const view = new WebContentsView({
       webPreferences: {
@@ -524,25 +347,22 @@ function createPane() {
    contents.session.setPermissionRequestHandler((_contents, permission, respond) =>
       respond(permission === 'clipboard-sanitized-write')
    );
-   contents.on('focus', () => (active = view));
-   answerPane(contents, () => window, { ...model(), close: showFlowie });
-   // On Windows the menu would take Ctrl+R, Ctrl+W and others before the terminal gets them; Ctrl+J stays
-   // with the app, so the keyboard can always leave.
-   // VI: Trên Windows, menu sẽ lấy mất Ctrl+R, Ctrl+W… trước terminal; Ctrl+J vẫn thuộc về app để luôn rời
-   // VI: được bằng bàn phím.
+   answerPane(contents, () => window, model());
+   // Keep native menu accelerators from consuming terminal shortcuts on Windows.
+   // VI: Không để menu hệ thống nhận mất phím tắt của terminal trên Windows.
    contents.ipc.on('app:terminal-has-keys', (_event, value: boolean) => (terminalHasKeys = value));
    // The pane's title bar opens the app menu too. VI: Thanh tiêu đề của pane cũng mở được menu của app.
    contents.ipc.on('app:menu', (_event, x: unknown, y: unknown) => popUpMenu(Number(x) || 0, Number(y) || 0));
-   // Pane links share the existing opener; chat asks for confirmation before sending plain HTTP to an unfamiliar host.
-   // VI: Các link trong pane dùng chung trình mở; chat hỏi xác nhận trước khi gửi HTTP không mã hóa đến host lạ.
+   // Chat links carry the chat's language so main can confirm plain HTTP to an unfamiliar host; other pane links
+   // (terminal, flowie://) go through the same router without it.
+   // VI: Link trong chat mang ngôn ngữ của chat để main xác nhận HTTP không mã hóa tới host lạ; link khác của pane
+   // VI: (terminal, flowie://) đi qua cùng bộ định tuyến mà không có ngôn ngữ.
    contents.ipc.on('app:open-link', (_event, url: unknown, language: unknown) => {
-      if (typeof url === 'string' && /^https?:\/\//i.test(url)) {
-         openLink(url, language === 'en' || language === 'vi' ? language : undefined);
-      }
+      if (typeof url === 'string') openLink(url, language === 'en' || language === 'vi' ? language : undefined);
    });
-   contents.on('before-input-event', (_event, { control, key }) =>
+   contents.on('before-input-event', (_event, { control }) =>
       contents.setIgnoreMenuShortcuts(
-         process.platform === 'win32' && terminalHasKeys && control && key.toLowerCase() !== 'j'
+         process.platform === 'win32' && terminalHasKeys && control
       )
    );
    // The status bar's Restart to update. VI: Nút Khởi động lại để cập nhật ở thanh trạng thái.
@@ -561,7 +381,7 @@ function createPane() {
    // VI: Settings › General và thanh trạng thái tải bản mà chế độ Check chỉ báo có.
    contents.ipc.on('app:update-download', downloadAvailable);
    contents.on('did-finish-load', () => {
-      if (theme) contents.send('app:theme', theme);
+      sendPresentation();
       contents.send('app:update', updateStatus());
       // A reloaded pane, also after a renderer crash, starts as hidden until told. VI: Pane vừa tải lại, kể cả sau khi renderer sập, coi như ẩn cho tới khi được báo.
       tellShown();
@@ -569,7 +389,8 @@ function createPane() {
    contents.on('render-process-gone', (_event, { reason }) => {
       if (reason !== 'clean-exit') contents.reload();
    });
-   view.setVisible(false);
+   nativeTheme.on('updated', sendPresentation);
+   contents.once('destroyed', () => nativeTheme.removeListener('updated', sendPresentation));
    window.contentView.addChildView(view);
    contents.loadFile(join(__dirname, '../ai.html')).catch((error) => console.error(error));
    return view;

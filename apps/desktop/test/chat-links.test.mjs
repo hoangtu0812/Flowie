@@ -2,19 +2,19 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { _electron } from '@playwright/test';
+import { signedInServer } from './flowie-server.mjs';
 import { freePort } from './free-port.mjs';
 import { stopDaemon } from './stop-daemon.mjs';
 import { until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const windows = process.platform === 'win32';
-const server = createServer((_request, response) => response.end('<title>Flowie</title>'));
+const server = signedInServer();
 const worktreeChat = '10000000-0000-4000-8000-000000000001';
 const botChat = '10000000-0000-4000-8000-000000000002';
 const inline = (path) => '\x60' + path + '\x60';
@@ -116,13 +116,12 @@ before(async () => {
       args: [APP, '--user-data-dir=' + profile],
       env: { ...process.env, ...isolatedWindows, FLOWIE_DESKTOP_URL: flowie, FLOWIE_BOTS_DIR: bots, FLOWIE_MOBILE_PORT: String(await freePort()) },
    });
-   await app.firstWindow();
-   await app.evaluate(({ BaseWindow, Menu }) => {
-      BaseWindow.getAllWindows().forEach((window) => window.setContentSize(944, 648));
-      Menu.getApplicationMenu().getMenuItemById('workspace').click();
-   });
    await until('workspace opens', () => app.windows().some((window) => window.url().endsWith('ai.html')));
    pane = app.windows().find((window) => window.url().endsWith('ai.html'));
+   await app.evaluate(({ BaseWindow }) => {
+      BaseWindow.getAllWindows().forEach((window) => window.setContentSize(944, 648));
+   });
+   await until('the 944x648 pane', () => pane.evaluate(() => innerWidth === 944 && innerHeight === 648));
    await chat(pane, worktreeChat).waitFor();
    await app.evaluate(({ webContents, Menu, shell, dialog, clipboard }) => {
       const view = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));

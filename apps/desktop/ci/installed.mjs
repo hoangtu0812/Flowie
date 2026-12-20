@@ -350,16 +350,15 @@ await stopped();
 // Neither switch may work on an installed copy: both would run code from outside the package.
 // VI: Hai cách này không được có tác dụng trên bản đã cài: cả hai đều chạy mã từ ngoài gói.
 start('--inspect=9334', '--', 'flowie://check/issue/CHECK-2');
-await until('the page of a link that starts Flowie', shows('/issue/CHECK-2'));
 await until('the real server', shows('poc-dtd.bsr.com.vn/flowie'));
 await assert.rejects(fetch('http://127.0.0.1:9334/json'), 'the Node debugger is open');
-// A link that arrives while the page is still loading can be lost, so it is sent again every 15 seconds.
-// VI: Link tới lúc trang còn đang tải có thể bị mất, nên được gửi lại mỗi 15 giây.
-let linkAge = 0;
-await until('the page of a link to a running Flowie', () => {
-   if (linkAge++ % 15 === 0) system.open('flowie://check/issue/CHECK-3');
-   return shows('/issue/CHECK-3')();
-});
+// Web links open outside Electron. The desktop stays on its sign-in or retry screen in CI.
+// VI: Link web mở ngoài Electron. Desktop ở lại màn hình đăng nhập hoặc thử lại trong CI.
+system.open('flowie://check/issue/CHECK-3');
+await pause(3);
+assert.equal(await shows('/issue/CHECK-2')(), false);
+assert.equal(await shows('/issue/CHECK-3')(), false);
+assert.ok(system.running());
 
 system.stop();
 await stopped();
