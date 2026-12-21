@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { pinWebAppearance } from './web-appearance';
 
 const fixture = JSON.parse(readFileSync('.e2e-fixture.json', 'utf8')) as {
    slug: string;
@@ -14,6 +15,7 @@ test('a related document opens below the task header, which keeps working, and c
    page,
    context,
 }) => {
+   await pinWebAppearance(page);
    await page.goto('/auth/login');
    await page.getByLabel('Email', { exact: true }).fill(fixture.email);
    await page.getByLabel('Password', { exact: true }).fill(fixture.password);

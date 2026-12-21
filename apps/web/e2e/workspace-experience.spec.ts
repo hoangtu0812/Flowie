@@ -1,6 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
+import { pinWebAppearance } from './web-appearance';
 
 async function fixture(page: Page, locale: 'en' | 'vi' = 'en') {
+   await pinWebAppearance(page);
    const state = {
       accountId: 'account-one',
       version: 1,
