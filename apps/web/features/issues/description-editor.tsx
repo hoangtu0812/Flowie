@@ -6,13 +6,15 @@ import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Button } from '@astryxdesign/core/Button';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Text } from '@astryxdesign/core/Text';
-import { Bold, Italic, List, ListOrdered, Link } from 'lucide-react';
+import { Bold, Italic, List, ListOrdered, Link, LockKeyhole } from 'lucide-react';
 import { Textarea } from '@/components/ui/textarea';
 import { MarkdownPreview } from '@/components/common/markdown/markdown-preview';
 import { imagesFromClipboard, insertAtCursor } from '@/lib/attachments';
 import { useMessages } from '@/features/shared/use-messages';
 import { descriptionDocument, safeDescriptionLink } from './description-markdown';
-import { descriptionExtensions } from './description-schema';
+import { descriptionExtensions, insertSecretBlock } from './description-schema';
+import { SecretBlockContext, type SecretBlockState } from './secret-block-context';
+import { SecretBlockNodeView } from './secret-block';
 
 const modeKey = 'flowie.issue-description-mode';
 const messages = {
@@ -27,6 +29,7 @@ const messages = {
    'Bullet list': 'Danh sách gạch đầu dòng',
    'Numbered list': 'Danh sách đánh số',
    'Insert link': 'Chèn liên kết',
+   'Insert secret block': 'Chèn khối bí mật',
    'Link URL': 'URL liên kết',
    'Apply link': 'Áp dụng liên kết',
    'Remove link': 'Gỡ liên kết',
@@ -38,16 +41,25 @@ const messages = {
 } as const;
 
 type StagedImage = { url: string; name: string };
+
+// New descriptions are composed by the signed-in author, so their secret blocks stay editable.
+// VI: Mô tả mới do tác giả đã đăng nhập soạn nên khối bí mật của nó vẫn sửa được.
+const standaloneSecret: SecretBlockState = { unlocked: true };
+const editorExtensions = descriptionExtensions(SecretBlockNodeView);
 export function DescriptionEditor({
    value,
    onChange,
    isDisabled,
    onImages,
    onTextPaste,
+   secret,
 }: {
    value: string;
    onChange: (value: string) => void;
    isDisabled: boolean;
+   /** Account unlock state when editing an existing issue; omitted for brand-new descriptions. */
+   /** VI: Trạng thái mở khóa của tài khoản khi sửa issue hiện có; bỏ trống với mô tả mới. */
+   secret?: SecretBlockState;
    onImages: (files: File[]) => StagedImage[];
    /**
     * Optional handler for a Markdown-mode paste without images, such as titling a pasted link.
@@ -75,7 +87,7 @@ export function DescriptionEditor({
    const editor = useEditor({
       immediatelyRender: false,
       shouldRerenderOnTransaction: true,
-      extensions: descriptionExtensions,
+      extensions: editorExtensions,
       content: '',
       editorProps: {
          attributes: {
@@ -136,184 +148,197 @@ export function DescriptionEditor({
    };
    const hasSource = editor?.getJSON().content?.some((node) => node.type === 'markdownSource');
    return (
-      <VStack gap={1} className="min-w-0 rounded border border-border">
-         <HStack gap={1} wrap="wrap" justify="end" className="p-1 border-b border-border">
-            <Button
-               size="sm"
-               label={tx('Rich Text')}
-               variant={mode === 'rich' ? 'secondary' : 'ghost'}
-               aria-pressed={mode === 'rich'}
-               isDisabled={isDisabled}
-               onClick={() => chooseMode('rich')}
-            />
-            <Button
-               size="sm"
-               label={tx('Markdown')}
-               variant={mode === 'markdown' ? 'secondary' : 'ghost'}
-               aria-pressed={mode === 'markdown'}
-               isDisabled={isDisabled}
-               onClick={() => chooseMode('markdown')}
-            />
-            {mode === 'markdown' && (
+      <SecretBlockContext.Provider value={secret ?? standaloneSecret}>
+         <VStack gap={1} className="min-w-0 rounded border border-border">
+            <HStack gap={1} wrap="wrap" justify="end" className="p-1 border-b border-border">
                <Button
                   size="sm"
-                  label={tx(preview ? 'Edit Markdown' : 'Preview')}
-                  variant="ghost"
-                  aria-pressed={preview}
-                  onClick={() => setPreview(!preview)}
+                  label={tx('Rich Text')}
+                  variant={mode === 'rich' ? 'secondary' : 'ghost'}
+                  aria-pressed={mode === 'rich'}
+                  isDisabled={isDisabled}
+                  onClick={() => chooseMode('rich')}
                />
-            )}
-         </HStack>
-         {mode === 'rich' ? (
-            <>
-               <HStack
-                  gap={1}
-                  wrap="wrap"
-                  className="px-1"
-                  onMouseDown={(event) => {
-                     // Keep the text selection during pointer formatting; keyboard focus remains native.
-                     // VI: Giữ vùng chọn khi bấm định dạng bằng chuột; focus bàn phím vẫn theo trình duyệt.
-                     if ((event.target as HTMLElement).closest('button')) event.preventDefault();
-                  }}
-               >
+               <Button
+                  size="sm"
+                  label={tx('Markdown')}
+                  variant={mode === 'markdown' ? 'secondary' : 'ghost'}
+                  aria-pressed={mode === 'markdown'}
+                  isDisabled={isDisabled}
+                  onClick={() => chooseMode('markdown')}
+               />
+               {mode === 'markdown' && (
                   <Button
                      size="sm"
-                     isIconOnly
-                     label={tx('Bold')}
-                     icon={<Bold />}
+                     label={tx(preview ? 'Edit Markdown' : 'Preview')}
                      variant="ghost"
-                     aria-pressed={editor?.isActive('bold')}
-                     isDisabled={isDisabled || !editor}
-                     onClick={() => editor?.chain().focus().toggleBold().run()}
+                     aria-pressed={preview}
+                     onClick={() => setPreview(!preview)}
                   />
-                  <Button
-                     size="sm"
-                     isIconOnly
-                     label={tx('Italic')}
-                     icon={<Italic />}
-                     variant="ghost"
-                     aria-pressed={editor?.isActive('italic')}
-                     isDisabled={isDisabled || !editor}
-                     onClick={() => editor?.chain().focus().toggleItalic().run()}
-                  />
-                  <Button
-                     size="sm"
-                     isIconOnly
-                     label={tx('Bullet list')}
-                     icon={<List />}
-                     variant="ghost"
-                     aria-pressed={editor?.isActive('bulletList')}
-                     isDisabled={isDisabled || !editor}
-                     onClick={() => editor?.chain().focus().toggleBulletList().run()}
-                  />
-                  <Button
-                     size="sm"
-                     isIconOnly
-                     label={tx('Numbered list')}
-                     icon={<ListOrdered />}
-                     variant="ghost"
-                     aria-pressed={editor?.isActive('orderedList')}
-                     isDisabled={isDisabled || !editor}
-                     onClick={() => editor?.chain().focus().toggleOrderedList().run()}
-                  />
-                  <Button
-                     size="sm"
-                     isIconOnly
-                     label={tx('Insert link')}
-                     icon={<Link />}
-                     variant="ghost"
-                     isDisabled={isDisabled || !editor}
-                     onClick={() => {
-                        setUrl(editor?.getAttributes('link').href ?? '');
-                        setLinkError(false);
-                        setLinkOpen(!linkOpen);
+               )}
+            </HStack>
+            {mode === 'rich' ? (
+               <>
+                  <HStack
+                     gap={1}
+                     wrap="wrap"
+                     className="px-1"
+                     onMouseDown={(event) => {
+                        // Keep the text selection during pointer formatting; keyboard focus remains native.
+                        // VI: Giữ vùng chọn khi bấm định dạng bằng chuột; focus bàn phím vẫn theo trình duyệt.
+                        if ((event.target as HTMLElement).closest('button')) event.preventDefault();
                      }}
-                  />
-               </HStack>
-               {linkOpen && (
-                  <VStack gap={1} className="px-2">
-                     <TextInput
-                        label={tx('Link URL')}
-                        value={url}
-                        onChange={setUrl}
-                        onEnter={applyLink}
-                        placeholder="https://example.com"
+                  >
+                     <Button
                         size="sm"
-                        status={
-                           linkError
-                              ? {
-                                   type: 'error',
-                                   message: tx('Use an https, http, mailto or relative link.'),
-                                }
-                              : undefined
+                        isIconOnly
+                        label={tx('Bold')}
+                        icon={<Bold />}
+                        variant="ghost"
+                        aria-pressed={editor?.isActive('bold')}
+                        isDisabled={isDisabled || !editor}
+                        onClick={() => editor?.chain().focus().toggleBold().run()}
+                     />
+                     <Button
+                        size="sm"
+                        isIconOnly
+                        label={tx('Italic')}
+                        icon={<Italic />}
+                        variant="ghost"
+                        aria-pressed={editor?.isActive('italic')}
+                        isDisabled={isDisabled || !editor}
+                        onClick={() => editor?.chain().focus().toggleItalic().run()}
+                     />
+                     <Button
+                        size="sm"
+                        isIconOnly
+                        label={tx('Bullet list')}
+                        icon={<List />}
+                        variant="ghost"
+                        aria-pressed={editor?.isActive('bulletList')}
+                        isDisabled={isDisabled || !editor}
+                        onClick={() => editor?.chain().focus().toggleBulletList().run()}
+                     />
+                     <Button
+                        size="sm"
+                        isIconOnly
+                        label={tx('Numbered list')}
+                        icon={<ListOrdered />}
+                        variant="ghost"
+                        aria-pressed={editor?.isActive('orderedList')}
+                        isDisabled={isDisabled || !editor}
+                        onClick={() => editor?.chain().focus().toggleOrderedList().run()}
+                     />
+                     <Button
+                        size="sm"
+                        isIconOnly
+                        label={tx('Insert link')}
+                        icon={<Link />}
+                        variant="ghost"
+                        isDisabled={isDisabled || !editor}
+                        onClick={() => {
+                           setUrl(editor?.getAttributes('link').href ?? '');
+                           setLinkError(false);
+                           setLinkOpen(!linkOpen);
+                        }}
+                     />
+                     <Button
+                        size="sm"
+                        isIconOnly
+                        label={tx('Insert secret block')}
+                        icon={<LockKeyhole />}
+                        variant="ghost"
+                        isDisabled={isDisabled || !editor}
+                        onClick={() =>
+                           editor?.chain().focus().insertContent(insertSecretBlock()).run()
                         }
                      />
-                     <HStack gap={1} wrap="wrap">
-                        <Button size="sm" label={tx('Apply link')} onClick={applyLink} />
-                        <Button
+                  </HStack>
+                  {linkOpen && (
+                     <VStack gap={1} className="px-2">
+                        <TextInput
+                           label={tx('Link URL')}
+                           value={url}
+                           onChange={setUrl}
+                           onEnter={applyLink}
+                           placeholder="https://example.com"
                            size="sm"
-                           label={tx('Remove link')}
-                           variant="ghost"
-                           onClick={() => {
-                              editor?.chain().focus().extendMarkRange('link').unsetLink().run();
-                              setLinkOpen(false);
-                           }}
+                           status={
+                              linkError
+                                 ? {
+                                      type: 'error',
+                                      message: tx('Use an https, http, mailto or relative link.'),
+                                   }
+                                 : undefined
+                           }
                         />
-                        <Button
-                           size="sm"
-                           label={tx('Cancel')}
-                           variant="ghost"
-                           onClick={() => setLinkOpen(false)}
-                        />
-                     </HStack>
-                  </VStack>
-               )}
-               {hasSource && (
-                  <Text type="supporting" className="px-2">
-                     {tx('Some blocks keep their original source. Edit them in Markdown.')}
-                  </Text>
-               )}
-               <EditorContent editor={editor} className="min-w-0" />
-            </>
-         ) : preview ? (
-            <VStack
-               className="min-h-28 max-h-64 overflow-y-auto p-2 min-w-0"
-               data-testid="description-preview"
-            >
-               <MarkdownPreview content={value} appearance="issue" />
-            </VStack>
-         ) : (
-            <Textarea
-               aria-label={tx('Issue description')}
-               placeholder={tx('Add description...')}
-               className="min-h-28 max-h-64 border-none shadow-none resize-y font-mono text-sm"
-               value={value}
-               disabled={isDisabled}
-               onChange={(event) => onChange(event.target.value)}
-               onPaste={(event) => {
-                  const files = imagesFromClipboard(event.clipboardData);
-                  if (!files.length) return onTextPaste?.(event);
-                  event.preventDefault();
-                  if (isDisabled) return;
-                  const staged = onImages(files);
-                  if (!staged.length) return;
-                  let current = value;
-                  let start = event.currentTarget.selectionStart;
-                  let end = event.currentTarget.selectionEnd;
-                  for (const image of staged) {
-                     const next = insertAtCursor(
-                        current,
-                        start,
-                        end,
-                        `![${image.name}](${image.url})`
-                     );
-                     current = next.value;
-                     start = end = next.caret;
-                  }
-                  onChange(current);
-               }}
-            />
-         )}
-      </VStack>
+                        <HStack gap={1} wrap="wrap">
+                           <Button size="sm" label={tx('Apply link')} onClick={applyLink} />
+                           <Button
+                              size="sm"
+                              label={tx('Remove link')}
+                              variant="ghost"
+                              onClick={() => {
+                                 editor?.chain().focus().extendMarkRange('link').unsetLink().run();
+                                 setLinkOpen(false);
+                              }}
+                           />
+                           <Button
+                              size="sm"
+                              label={tx('Cancel')}
+                              variant="ghost"
+                              onClick={() => setLinkOpen(false)}
+                           />
+                        </HStack>
+                     </VStack>
+                  )}
+                  {hasSource && (
+                     <Text type="supporting" className="px-2">
+                        {tx('Some blocks keep their original source. Edit them in Markdown.')}
+                     </Text>
+                  )}
+                  <EditorContent editor={editor} className="min-w-0" />
+               </>
+            ) : preview ? (
+               <VStack
+                  className="min-h-28 max-h-64 overflow-y-auto p-2 min-w-0"
+                  data-testid="description-preview"
+               >
+                  <MarkdownPreview content={value} appearance="issue" />
+               </VStack>
+            ) : (
+               <Textarea
+                  aria-label={tx('Issue description')}
+                  placeholder={tx('Add description...')}
+                  className="min-h-28 max-h-64 border-none shadow-none resize-y font-mono text-sm"
+                  value={value}
+                  disabled={isDisabled}
+                  onChange={(event) => onChange(event.target.value)}
+                  onPaste={(event) => {
+                     const files = imagesFromClipboard(event.clipboardData);
+                     if (!files.length) return onTextPaste?.(event);
+                     event.preventDefault();
+                     if (isDisabled) return;
+                     const staged = onImages(files);
+                     if (!staged.length) return;
+                     let current = value;
+                     let start = event.currentTarget.selectionStart;
+                     let end = event.currentTarget.selectionEnd;
+                     for (const image of staged) {
+                        const next = insertAtCursor(
+                           current,
+                           start,
+                           end,
+                           `![${image.name}](${image.url})`
+                        );
+                        current = next.value;
+                        start = end = next.caret;
+                     }
+                     onChange(current);
+                  }}
+               />
+            )}
+         </VStack>
+      </SecretBlockContext.Provider>
    );
 }

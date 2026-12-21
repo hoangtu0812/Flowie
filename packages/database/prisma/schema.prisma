@@ -223,6 +223,7 @@ model User {
   securityEvents           AccountSecurityEvent[]
   mfa                      AccountMfa?
   mfaChallenges            MfaChallenge[]
+  issueSecretUnlock        IssueSecretUnlock?
   personalApiKeys          PersonalApiKey[]
   mcpConnections           McpConnection[]
   workspaceApiKeys         WorkspaceApiKey[]
@@ -344,6 +345,22 @@ model AccountMfa {
   user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("account_mfa")
+}
+
+/// Per-account window during which secret blocks in issue descriptions are revealed after a
+/// successful identity verification (DTD-1831). One row per user; `unlocked_until` is compared
+/// against the current time on every issue read, so expiry needs no background job.
+/// VI: Khung thời gian theo tài khoản để mở khối bí mật trong mô tả issue sau khi xác minh danh tính
+/// VI: thành công (DTD-1831). Mỗi người dùng một dòng; `unlocked_until` được so với giờ hiện tại
+/// VI: mỗi lần đọc issue nên hết hạn không cần job nền.
+model IssueSecretUnlock {
+  userId        String    @id @map("user_id")
+  unlockedUntil DateTime  @map("unlocked_until")
+  verifiedAt    DateTime  @map("verified_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("issue_secret_unlocks")
 }
 
 model MfaChallenge {

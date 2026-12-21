@@ -716,6 +716,11 @@ UPDATE_ISSUE_SELECT_ISSUES = text(
 )
 
 
+UPDATE_ISSUE_SELECT_DESCRIPTION = text(
+    "SELECT description FROM issues WHERE id=:id"
+)
+
+
 CREATE_ISSUE_SELECT_ISSUES = text("""SELECT 1 FROM issues WHERE id = :issue_id AND workspace_id = :workspace_id
                     AND team_id IS NOT DISTINCT FROM :team_id AND archived_at IS NULL""")
 

@@ -79,6 +79,7 @@ from .modules.work_items.bulk_api import router as bulk_router
 from .modules.work_items.comments_api import public_router as comments_router
 from .modules.work_items.comments_api import router as native_comments_router
 from .modules.work_items.documents_api import router as native_documents_router
+from .modules.work_items.issue_secrets.api import router as issue_secrets_router
 from .modules.work_items.issues_api import public_router as issues_router
 from .modules.work_items.issues_api import router as native_issues_router
 from .modules.work_items.manual_order import router as manual_order_router
@@ -141,6 +142,7 @@ ROUTERS: list[APIRouter] = [
     reporting_router,
     account_security_router,
     mfa_router,
+    issue_secrets_router,
     pulse_router,
     emojis_router,
     link_metadata_router,

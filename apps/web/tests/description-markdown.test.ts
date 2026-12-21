@@ -7,9 +7,14 @@ import {
    sameMarkdownMeaning,
 } from '../features/issues/description-markdown';
 import { descriptionExtensions } from '../features/issues/description-schema';
+import {
+   mergeSecretBodies,
+   redactSecretBlocks,
+   secretUnlockRemaining,
+} from '../features/issues/issue-secrets';
 
 const markdown = new MarkdownManager({
-   extensions: descriptionExtensions,
+   extensions: descriptionExtensions(),
    markedOptions: { gfm: true },
 });
 
@@ -56,4 +61,64 @@ test('safe links reject executable schemes and whitespace obfuscation', () => {
       'java\nscript:alert(1)',
    ])
       assert(!safeDescriptionLink(url));
+});
+
+test('secret blocks survive Markdown round-trips without becoming inert source', () => {
+   for (const source of [
+      'Intro\n\n```flowie-secret id=block_1\nTOP SECRET\nline 2\n```\n\nOutro',
+      '```flowie-secret\nno id yet\n```',
+      '```flowie-secret id=has_fence\ncontains ``` inside\n```',
+      '```flowie-secret id=empty\n\n```',
+      '```ts\nconst normal = 1;\n```',
+   ]) {
+      const doc = descriptionDocument(source, markdown);
+      assert.equal(
+         doc.content?.some((node) => node.type === 'markdownSource'),
+         false,
+         source
+      );
+      assert(sameMarkdownMeaning(source, markdown.serialize(doc)), source);
+      if (source.startsWith('```ts')) {
+         assert(doc.content?.some((node) => node.type === 'codeBlock'));
+         assert.equal(
+            doc.content?.some((node) => node.type === 'secretBlock'),
+            false
+         );
+      } else {
+         assert(
+            doc.content?.some((node) => node.type === 'secretBlock'),
+            source
+         );
+      }
+   }
+   const parsed = markdown.parse('```flowie-secret id=block_1\nTOP SECRET\n```');
+   const secret = parsed.content?.[0];
+   assert.equal(secret?.type, 'secretBlock');
+   assert.equal(secret?.attrs?.id, 'block_1');
+   assert.equal(secret?.attrs?.content, 'TOP SECRET');
+});
+
+test('redaction and merge keep locked bodies by id and compute the unlock delay', () => {
+   const locked =
+      'Intro\n\n```flowie-secret id=abc\n\n```\n\nOutro\n\n```flowie-secret id=def\n\n```';
+   const fresh =
+      'Intro\n\n```flowie-secret id=abc\nfirst secret\n```\n\nOutro changed\n\n```flowie-secret id=def\nsecond\nline\n```';
+   assert.equal(
+      redactSecretBlocks('Intro\n\n```flowie-secret id=abc\nfirst secret\n```\n\nOutro'),
+      'Intro\n\n```flowie-secret id=abc\n```\n\nOutro'
+   );
+   const merged = mergeSecretBodies(locked, fresh);
+   assert(merged.includes('first secret'));
+   assert(merged.includes('second\nline'));
+   // Ordinary unsaved edits around the blocks are preserved.
+   const edited = locked.replace('Intro', 'Intro edited').replace('Outro', 'Outro edited');
+   const withSecrets = mergeSecretBodies(edited, fresh);
+   assert(withSecrets.startsWith('Intro edited'));
+   assert(withSecrets.includes('Outro edited'));
+   assert(withSecrets.includes('first secret'));
+   assert.equal(redactSecretBlocks(withSecrets).includes('first secret'), false);
+   const now = Date.parse('2026-12-21T10:00:00Z');
+   assert.equal(secretUnlockRemaining('2026-12-21T10:30:00Z', now), 30 * 60 * 1000);
+   assert.equal(secretUnlockRemaining('2026-12-21T09:59:59Z', now), null);
+   assert.equal(secretUnlockRemaining(null, now), null);
 });

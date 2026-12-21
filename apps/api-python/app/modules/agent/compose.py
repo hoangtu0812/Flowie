@@ -24,6 +24,8 @@ from ..access.projects import (
     workspace_access,
 )
 from ..identity.auth import current_user
+from ..work_items.issue_secrets.blocks import redact_description
+from ..work_items.issue_secrets.session import secret_unlocked
 from .commands import (
     APPLY_PROJECT_SCHEDULE_INSERT_ACTIVITIES,
     APPLY_PROJECT_SCHEDULE_INSERT_AUDIT_LOGS,
@@ -295,6 +297,9 @@ async def _project_schedule_facts(
         raise ApiError(400, 'AI scheduling supports up to 100 open issues per project.', 'Bad Request')
 
     today = datetime.now(ZoneInfo('Asia/Ho_Chi_Minh')).date()
+    # Only the requester's currently visible secret blocks enter the schedule prompt.
+    # VI: Chỉ khối bí mật người yêu cầu đang được xem mới vào prompt xếp lịch.
+    unlocked = await secret_unlocked(db, user_id)
     project_start = _date_only(project['start_date'])
     target_date = _date_only(project['target_date'])
     assert target_date is not None
@@ -316,7 +321,7 @@ async def _project_schedule_facts(
                 'parentIssueId': row['parent_issue_id'],
                 'identifier': row['identifier'],
                 'title': row['title'],
-                'description': (row['description'] or '')[:1600],
+                'description': (redact_description(row['description'], unlocked) or '')[:1600],
                 'estimatedEffort': row['estimated_effort'],
                 'status': row['status_name'],
                 'currentStartDate': _date_only(row['start_date']),

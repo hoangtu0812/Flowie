@@ -385,7 +385,7 @@ PORTFOLIO_FACTS_SELECT_ISSUES = text('''SELECT issue.identifier, issue.title, pr
 MENTIONED_ISSUES_SELECT_ISSUES = text('''SELECT issue.identifier, issue.title, status.name AS status, issue.priority,
                        assignee.name AS assignee, project.identifier AS project, issue.start_date,
                        issue.target_date, issue.due_date, issue.updated_at,
-                       LEFT(issue.description, :description_chars) AS description
+                       issue.description AS description
                 FROM issues issue
                 JOIN issue_statuses status ON status.id = issue.status_id
                 LEFT JOIN projects project ON project.id = issue.project_id

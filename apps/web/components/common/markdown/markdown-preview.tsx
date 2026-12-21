@@ -14,9 +14,48 @@ import { MermaidDiagram } from './mermaid-diagram';
 import { cn } from '@/lib/utils';
 import { documentFrontMatter } from '@/lib/document-front-matter';
 import { MarkdownContext } from './markdown-context';
+import { SecretBlockCard } from '@/features/issues/secret-block';
 import { useMessages } from '@/features/shared/use-messages';
 
-type MarkdownNode = { type: string; value?: string; children?: MarkdownNode[]; data?: object };
+type MarkdownNode = {
+   type: string;
+   value?: string;
+   lang?: string | null;
+   meta?: string | null;
+   children?: MarkdownNode[];
+   data?: {
+      hName?: string;
+      hProperties?: Record<string, unknown>;
+      [key: string]: unknown;
+   };
+};
+
+/**
+ * Remark plugin marking `flowie-secret` fences with the id from their meta so the `pre` renderer
+ * can replace the code block with a locked or unlocked secret card. The body is never rendered as
+ * ordinary code when the card is locked.
+ * VI: Plugin remark đánh dấu fence `flowie-secret` kèm id từ meta để renderer `pre` thay code block
+ * VI: bằng thẻ bí mật khóa hoặc mở. Thân khối không bao giờ được render như code thường khi thẻ khóa.
+ */
+function remarkSecretBlocks() {
+   return (tree: MarkdownNode) => {
+      const walk = (node: MarkdownNode) => {
+         if (node.type === 'code') {
+            const info = `${node.lang ?? ''} ${node.meta ?? ''}`.trim();
+            const [language, ...rest] = info.split(/\s+/);
+            if (language === 'flowie-secret') {
+               const id = /\bid=([A-Za-z0-9_-]+)\b/.exec(rest.join(' '))?.[1] ?? '';
+               node.data = {
+                  ...node.data,
+                  hProperties: { ...node.data?.hProperties, 'data-secret-id': id },
+               };
+            }
+         }
+         node.children?.forEach(walk);
+      };
+      walk(tree);
+   };
+}
 
 /**
  * Remark plugin that wraps `@Name` for the given names in a highlighted span. It rewrites
@@ -201,8 +240,22 @@ function markdownComponents(readable: boolean, copyCode = false): Components {
       a: MarkdownLink,
       // A mermaid block renders as a diagram, so it must not sit inside <pre>.
       // VI: Khối mermaid được vẽ thành sơ đồ nên không được nằm trong <pre>.
-      pre: ({ children, node }) =>
-         isMermaid((node?.children?.[0] as HtmlNode | undefined)?.properties?.className) ? (
+      pre: ({ children, node }) => {
+         const codeNode = node?.children?.[0] as HtmlNode | undefined;
+         const classes = codeNode?.properties?.className;
+         const isSecret = (Array.isArray(classes) ? classes : [classes]).includes(
+            'language-flowie-secret'
+         );
+         if (isSecret && codeNode) {
+            const id = codeNode.properties?.['data-secret-id'];
+            return (
+               <SecretBlockCard
+                  id={typeof id === 'string' ? id : ''}
+                  content={textOf(codeNode).replace(/\n$/, '')}
+               />
+            );
+         }
+         return isMermaid(classes) ? (
             <>{children}</>
          ) : copyCode ? (
             <CopyableCode
@@ -223,7 +276,8 @@ function markdownComponents(readable: boolean, copyCode = false): Components {
             >
                {children}
             </pre>
-         ),
+         );
+      },
       code: ({ children, className }) =>
          className === 'language-mermaid' ? (
             <MermaidDiagram code={String(children).replace(/\n$/, '')} />
@@ -339,8 +393,8 @@ export function MarkdownPreview({
                skipHtml
                remarkPlugins={
                   mentions.length
-                     ? [remarkGfm, remarkMathPlugin, remarkMentions(mentions)]
-                     : [remarkGfm, remarkMathPlugin]
+                     ? [remarkGfm, remarkMathPlugin, remarkSecretBlocks, remarkMentions(mentions)]
+                     : [remarkGfm, remarkMathPlugin, remarkSecretBlocks]
                }
                rehypePlugins={[rehypeMathPlugin, rehypeHeadingIds]}
                components={COMPONENTS[appearance]}

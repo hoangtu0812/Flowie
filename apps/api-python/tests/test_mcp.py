@@ -565,6 +565,19 @@ class McpIntegrationTests(unittest.IsolatedAsyncioTestCase):
             await db.commit()
 
         self.assertEqual(await ids(hasParent=False), sorted([root["id"], orphan["id"]]))
+        # A secret block body is never searchable, while ordinary description text still is.
+        # VI: Thân khối bí mật không bao giờ tìm được, còn văn bản mô tả thường vẫn tìm được.
+        async with self.factory() as db:
+            await db.execute(
+                text("UPDATE issues SET description=:description WHERE id=:id"),
+                {
+                    "id": orphan["id"],
+                    "description": "Public note\n\n```flowie-secret id=hidden\nhidden needle\n```",
+                },
+            )
+            await db.commit()
+        self.assertEqual(await ids(hasParent=False, query="hidden needle"), [])
+        self.assertEqual(await ids(hasParent=False, query="Public note"), [orphan["id"]])
         self.assertEqual(
             await ids(hasParent=True), sorted([first["id"], second["id"], grandchild["id"]])
         )

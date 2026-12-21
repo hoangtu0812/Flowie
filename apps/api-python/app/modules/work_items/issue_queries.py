@@ -10,6 +10,8 @@ from ...core.clock import utcnow
 from ...core.errors import ApiError
 from ..access.projects import workspace_access
 from .bug_contracts import BUG_COLUMNS
+from .issue_secrets.blocks import redact_description
+from .issue_secrets.session import unlocked_until
 from .queries import (
     ISSUE_ROWS_SELECT_ISSUE_CYCLES,
     ISSUE_ROWS_SELECT_ISSUE_LABELS,
@@ -28,6 +30,10 @@ async def _issue_rows(
 ) -> list[dict[str, Any]]:
     if not issue_ids:
         return []
+    # One lookup per page: the unlock window belongs to the account, not to a single issue.
+    # VI: Tra một lần cho cả trang: phiên mở khóa thuộc tài khoản, không thuộc riêng một issue.
+    unlocked_until_value = await unlocked_until(db, user_id)
+    unlocked = unlocked_until_value is not None
     result = await db.execute(
         ISSUE_ROWS_SELECT_ISSUE_SUBSCRIPTIONS,
         {"issue_ids": issue_ids, "workspace_id": workspace_id, "user_id": user_id},
@@ -91,6 +97,8 @@ async def _issue_rows(
             cycle_map[row["id"]],
             release_map[row["id"]],
             user_id,
+            unlocked=unlocked,
+            unlocked_until=unlocked_until_value,
         )
         | {
             "subProjectLabels": [
@@ -117,7 +125,9 @@ async def issue_row(
     return rows[0]
 
 
-def _present_issue(row, labels, cycles, releases, user_id):
+def _present_issue(
+    row, labels, cycles, releases, user_id, *, unlocked: bool = False, unlocked_until=None
+):
     return {
         "id": row["id"],
         "workspaceId": row["workspace_id"],
@@ -140,7 +150,9 @@ def _present_issue(row, labels, cycles, releases, user_id):
         "identifier": row["identifier"],
         "number": row["number"],
         "title": row["title"],
-        "description": row["description"],
+        "description": redact_description(row["description"], unlocked),
+        "secretUnlocked": unlocked,
+        "secretUnlockedUntil": unlocked_until,
         "priority": row["priority"],
         **{field: row[column] for field, column in BUG_COLUMNS.items()},
         "resolution": row["resolution"],
