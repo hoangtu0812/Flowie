@@ -60,6 +60,8 @@ type NativeIssue = BugFields & {
    identifier: string;
    title: string;
    description?: string | null;
+   secretUnlocked?: boolean;
+   secretUnlockedUntil?: string | null;
    priority: 'NONE' | 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
    startDate?: string | null;
    targetDate?: string | null;
@@ -230,6 +232,8 @@ function asIssue(native: NativeIssue): Issue {
       identifier: native.identifier,
       title: native.title,
       description: native.description ?? '',
+      secretUnlocked: native.secretUnlocked ?? false,
+      secretUnlockedUntil: native.secretUnlockedUntil ?? null,
       status: liveStatus,
       assignee,
       priority,
@@ -390,6 +394,9 @@ interface IssuesState {
    updateIssueReporter: (issueId: string, reporterId: string | null) => Promise<Issue>;
    updateIssueTitle: (issueId: string, title: string) => Promise<Issue>;
    updateIssueDescription: (issueId: string, description: string) => Promise<Issue>;
+   /** Reloads one issue after verifying or expiring the secret-block unlock window. */
+   /** VI: Tải lại một issue sau khi xác minh hoặc hết hạn phiên mở khóa khối bí mật. */
+   refreshIssue: (issueId: string) => Promise<Issue>;
    setIssueParent: (issueId: string, parentIssueId: string | null) => Promise<Issue>;
    moveIssue: (issueId: string, teamId: string | null, projectId?: string) => Promise<Issue>;
    classifyIssue: (
@@ -1270,6 +1277,19 @@ export const useIssuesStore = create<IssuesState>((set, get) => ({
          throw new Error(body?.message ?? 'Could not update the description.');
       }
       const issue = asIssue(((await response.json()) as { data: NativeIssue }).data);
+      get().updateIssue(issueId, issue);
+      return issue;
+   },
+
+   refreshIssue: async (issueId) => {
+      const workspaceId = get().workspaceId ?? (await loadCurrentWorkspace()).id;
+      const issue = asIssue(
+         await responseData<NativeIssue>(
+            await authenticatedFetch(
+               `${api}/issues/${issueId}?${new URLSearchParams({ workspaceId })}`
+            )
+         )
+      );
       get().updateIssue(issueId, issue);
       return issue;
    },

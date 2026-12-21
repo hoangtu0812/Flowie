@@ -27,6 +27,8 @@ from ..identity.password_reset import limit_request
 from ..teams.insights_api import (
     hcm_today,
 )
+from ..work_items.issue_secrets.blocks import redact_description
+from ..work_items.issue_secrets.session import secret_unlocked
 from .ask import answer_with_tools, asker_principal, run_tool, tool_specs
 from .assignments import _assignment_turn
 from .insights import (
@@ -246,10 +248,18 @@ async def _mentioned_issues(db: AsyncSession, workspace_id: str, user_id: str, m
         MENTIONED_ISSUES_SELECT_ISSUES,
         {
             'workspace_id': workspace_id, 'identifiers': identifiers, 'user_id': user_id,
-            'description_chars': MENTIONED_ISSUE_DESCRIPTION_CHARS,
         },
     )
-    return [dict(row) for row in rows.mappings().all()]
+    unlocked = await secret_unlocked(db, user_id)
+    return [
+        {
+            **row,
+            'description': (
+                redact_description(row['description'], unlocked) or ''
+            )[:MENTIONED_ISSUE_DESCRIPTION_CHARS],
+        }
+        for row in rows.mappings().all()
+    ]
 
 
 async def _analyst_turn(

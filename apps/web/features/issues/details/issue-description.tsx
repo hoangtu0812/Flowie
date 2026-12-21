@@ -18,6 +18,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pencil } from 'lucide-react';
 import { useModifierKey } from '@/features/shared/use-modifier-key';
 import { SubmissionGate } from '@/features/shared/submission-gate';
+import { SecretBlockContext, type SecretBlockState } from '../secret-block-context';
+import { SecretUnlockDialog } from '../secret-unlock-dialog';
+import { mergeSecretBodies, redactSecretBlocks, secretUnlockRemaining } from '../issue-secrets';
 
 // Load the shared Rich Text/Markdown editor only when editing starts, keeping Tiptap out of the
 // issue page bundle; it is client-only because ProseMirror needs the DOM.
@@ -45,13 +48,22 @@ export function IssueDescription({ issue }: { issue: Issue }) {
    const tx = useMessages(messages);
 
    const update = useIssuesStore((state) => state.updateIssueDescription);
+   const refreshIssue = useIssuesStore((state) => state.refreshIssue);
    const workspaceId = useIssuesStore((state) => state.workspaceId);
    const [editing, setEditing] = useState(false);
    const [draft, setDraft] = useState(issue.description);
    const [saving, setSaving] = useState(false);
    const [pendingImages, setPendingImages] = useState(0);
    const [error, setError] = useState<string>();
+   const [verifyOpen, setVerifyOpen] = useState(false);
+   // Expiry string this tab has already locked locally. A newly issued expiry from verification
+   // differs from it, so the same state unlocks again without another effect.
+   // VI: Chuỗi hết hạn mà tab này đã tự khóa cục bộ. Hạn mới do xác minh cấp khác giá trị này,
+   // VI: nên chỉ cần trạng thái này là mở lại được mà không cần thêm effect.
+   const [lockedUntil, setLockedUntil] = useState<string | null>(null);
    const gate = useRef(new SubmissionGate());
+   const editingRef = useRef(editing);
+   editingRef.current = editing;
    const modifier = useModifierKey();
    const identity = useRef(issue.id);
    const scope = useMemo(() => ({ id: issue.id }), [issue.id]);
@@ -80,6 +92,53 @@ export function IssueDescription({ issue }: { issue: Issue }) {
    useEffect(() => {
       if (!editing) setDraft(issue.description);
    }, [issue.description, editing]);
+   // Verification lasts 30 minutes per account; once the stored expiry passes, reload the issue so
+   // secret bodies disappear from both the preview and an open draft without waiting for a manual refresh.
+   // VI: Xác minh có hiệu lực 30 phút theo tài khoản; khi mốc hết hạn đã lưu qua đi, tải lại issue để
+   // VI: thân bí mật biến mất khỏi cả xem trước lẫn bản nháp đang mở mà không cần tải lại tay.
+   const unlocked =
+      Boolean(issue.secretUnlocked) && lockedUntil !== (issue.secretUnlockedUntil ?? null);
+   useEffect(() => {
+      if (!unlocked) return;
+      const remaining = secretUnlockRemaining(issue.secretUnlockedUntil);
+      let cancelled = false;
+      const lock = () => {
+         // Hide locally at the deadline even if the refresh fails; the server also rejects the
+         // expired window on its next request.
+         // VI: Ẩn cục bộ ngay tại hạn kể cả khi tải lại lỗi; server cũng từ chối phiên hết hạn ở
+         // VI: request kế tiếp.
+         setLockedUntil(issue.secretUnlockedUntil ?? null);
+         if (editingRef.current) setDraft((current) => redactSecretBlocks(current));
+         void refreshIssue(issue.id)
+            .then((fresh) => {
+               if (cancelled || identity.current !== fresh.id) return;
+               if (!editingRef.current) setDraft(fresh.description);
+            })
+            .catch(() => undefined);
+      };
+      if (remaining === null) {
+         lock();
+         return () => {
+            cancelled = true;
+         };
+      }
+      const timer = window.setTimeout(lock, remaining + 250);
+      return () => {
+         cancelled = true;
+         window.clearTimeout(timer);
+      };
+   }, [issue.id, issue.secretUnlockedUntil, unlocked, refreshIssue]);
+   const secretState = useMemo<SecretBlockState>(
+      () => ({ unlocked, requestVerification: () => setVerifyOpen(true) }),
+      [unlocked]
+   );
+   const handleUnlocked = async () => {
+      const fresh = await refreshIssue(issue.id);
+      if (identity.current !== fresh.id) return;
+      if (editingRef.current) setDraft((current) => mergeSecretBodies(current, fresh.description));
+      else setDraft(fresh.description);
+      setVerifyOpen(false);
+   };
    const uploading = pendingImages > 0;
    /**
     * Shows each pasted image at once through a local object URL, which the editor inserts at the
@@ -143,98 +202,106 @@ export function IssueDescription({ issue }: { issue: Issue }) {
          }
       });
    return (
-      <VStack
-         gap={3}
-         paddingBlock={0}
-         className="min-w-0"
-         onKeyDown={(event) => {
-            if (!editing || event.nativeEvent.isComposing || saving) return;
-            if (event.key === 'Escape' && draft === issue.description) setEditing(false);
-         }}
-         onKeyDownCapture={(event) => {
-            // Ctrl/⌘+Enter saves before the Rich Text editor sees it; ProseMirror would otherwise
-            // insert a hard break into the draft first.
-            // VI: Ctrl/⌘+Enter lưu trước khi editor Rich Text nhận phím; nếu không ProseMirror sẽ
-            // VI: chèn một hard break vào bản nháp trước.
-            if (!editing || event.nativeEvent.isComposing) return;
-            if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-               event.preventDefault();
-               event.stopPropagation();
-               if (!saving) void save();
-            }
-         }}
-      >
-         {editing ? (
-            <VStack
-               gap={3}
-               padding={3}
-               role="group"
-               aria-label={tx('Issue description')}
-               className="min-w-0 rounded-lg border border-border bg-background focus-within:ring-2 focus-within:ring-ring"
-            >
-               <DescriptionEditor
-                  value={draft}
-                  onChange={setDraft}
-                  isDisabled={saving}
-                  onImages={stageImages}
-                  onTextPaste={onPaste}
-               />
-               <DraftImages
-                  value={draft}
-                  onChange={setDraft}
-                  label={tx('Images in this description')}
-                  removeLabel={tx('Remove image')}
-                  isDisabled={saving || uploading}
-               />
-               {error && <Text role="alert">{error}</Text>}
-               <HStack gap={2} vAlign="center" hAlign="between" wrap="wrap">
-                  <Text type="supporting">
-                     {uploading
-                        ? tx('Uploading image…')
-                        : `${modifier}+Enter to save · paste to add an image`}
-                  </Text>
-                  <HStack gap={2} className="ml-auto">
-                     <Button
-                        label={tx('Cancel')}
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                           setDraft(issue.description);
-                           setEditing(false);
-                        }}
-                        isDisabled={saving}
-                     />
-                     <Button
-                        label={tx('Save')}
-                        variant="primary"
-                        size="sm"
-                        clickAction={save}
-                        isLoading={saving}
-                        isDisabled={uploading}
-                     />
+      <SecretBlockContext.Provider value={secretState}>
+         <VStack
+            gap={3}
+            paddingBlock={0}
+            className="min-w-0"
+            onKeyDown={(event) => {
+               if (!editing || event.nativeEvent.isComposing || saving) return;
+               if (event.key === 'Escape' && draft === issue.description) setEditing(false);
+            }}
+            onKeyDownCapture={(event) => {
+               // Ctrl/⌘+Enter saves before the Rich Text editor sees it; ProseMirror would otherwise
+               // insert a hard break into the draft first.
+               // VI: Ctrl/⌘+Enter lưu trước khi editor Rich Text nhận phím; nếu không ProseMirror sẽ
+               // VI: chèn một hard break vào bản nháp trước.
+               if (!editing || event.nativeEvent.isComposing) return;
+               if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  if (!saving) void save();
+               }
+            }}
+         >
+            {editing ? (
+               <VStack
+                  gap={3}
+                  padding={3}
+                  role="group"
+                  aria-label={tx('Issue description')}
+                  className="min-w-0 rounded-lg border border-border bg-background focus-within:ring-2 focus-within:ring-ring"
+               >
+                  <DescriptionEditor
+                     value={draft}
+                     onChange={setDraft}
+                     isDisabled={saving}
+                     onImages={stageImages}
+                     onTextPaste={onPaste}
+                     secret={secretState}
+                  />
+                  <DraftImages
+                     value={draft}
+                     onChange={setDraft}
+                     label={tx('Images in this description')}
+                     removeLabel={tx('Remove image')}
+                     isDisabled={saving || uploading}
+                  />
+                  {error && <Text role="alert">{error}</Text>}
+                  <HStack gap={2} vAlign="center" hAlign="between" wrap="wrap">
+                     <Text type="supporting">
+                        {uploading
+                           ? tx('Uploading image…')
+                           : `${modifier}+Enter to save · paste to add an image`}
+                     </Text>
+                     <HStack gap={2} className="ml-auto">
+                        <Button
+                           label={tx('Cancel')}
+                           variant="ghost"
+                           size="sm"
+                           onClick={() => {
+                              setDraft(issue.description);
+                              setEditing(false);
+                           }}
+                           isDisabled={saving}
+                        />
+                        <Button
+                           label={tx('Save')}
+                           variant="primary"
+                           size="sm"
+                           clickAction={save}
+                           isLoading={saving}
+                           isDisabled={uploading}
+                        />
+                     </HStack>
                   </HStack>
-               </HStack>
-            </VStack>
-         ) : (
-            <HStack gap={2} vAlign="start" className="min-w-0">
-               <VStack className="min-w-0 flex-1">
-                  {issue.description.trim() ? (
-                     <MarkdownPreview content={issue.description} appearance="issue" />
-                  ) : (
-                     <Text type="supporting">{tx('No description yet.')}</Text>
-                  )}
                </VStack>
-               <Button
-                  label={tx('Edit description')}
-                  tooltip={tx('Edit description')}
-                  icon={<Pencil className="size-4" />}
-                  isIconOnly
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setEditing(true)}
-               />
-            </HStack>
-         )}
-      </VStack>
+            ) : (
+               <HStack gap={2} vAlign="start" className="min-w-0">
+                  <VStack className="min-w-0 flex-1">
+                     {issue.description.trim() ? (
+                        <MarkdownPreview content={issue.description} appearance="issue" />
+                     ) : (
+                        <Text type="supporting">{tx('No description yet.')}</Text>
+                     )}
+                  </VStack>
+                  <Button
+                     label={tx('Edit description')}
+                     tooltip={tx('Edit description')}
+                     icon={<Pencil className="size-4" />}
+                     isIconOnly
+                     variant="ghost"
+                     size="sm"
+                     onClick={() => setEditing(true)}
+                  />
+               </HStack>
+            )}
+            <SecretUnlockDialog
+               open={verifyOpen}
+               onOpenChange={setVerifyOpen}
+               onUnlocked={handleUnlocked}
+            />
+         </VStack>
+      </SecretBlockContext.Provider>
    );
 }

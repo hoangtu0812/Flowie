@@ -408,8 +408,17 @@ class QueryService:
             filters.append("i.milestone_id=:milestone")
             params["milestone"] = payload.milestoneId
         if payload.query:
+            # Search never matches secret block bodies: the fences are stripped before the
+            # description comparison, so a query cannot confirm hidden text by probing.
+            # VI: Tìm kiếm không bao giờ khớp thân khối bí mật: bỏ fence trước khi so mô tả để
+            # VI: truy vấn không thể xác nhận văn bản đang ẩn bằng cách dò.
+            secret_free_description = (
+                "regexp_replace(i.description, '[ ]{0,3}```+flowie-secret[^' || chr(10) || ']*'"
+                " || chr(10) || '.*?' || chr(10) || '[ ]{0,3}```+', '', 'gs')"
+            )
             filters.append(
-                "(i.title ILIKE :query ESCAPE '\\' OR i.identifier ILIKE :query ESCAPE '\\' OR i.description ILIKE :query ESCAPE '\\')"
+                "(i.title ILIKE :query ESCAPE '\\' OR i.identifier ILIKE :query ESCAPE '\\'"
+                f" OR {secret_free_description} ILIKE :query ESCAPE '\\')"
             )
             params["query"] = literal_search(payload.query)
         for field, operator in [("updatedAfter", ">="), ("updatedBefore", "<=")]:

@@ -12,6 +12,8 @@ from ...core.xlsx_export import xlsx_bytes
 from ..access.projects import workspace_access
 from ..work_items.document_repository import document_team_access
 from ..work_items.issue_search import issue_scope
+from ..work_items.issue_secrets.blocks import redact_description
+from ..work_items.issue_secrets.session import secret_unlocked
 from .queries import (
     EXPORT_DOCUMENTS_SELECT_ATTACHMENTS,
     EXPORT_DOCUMENTS_SELECT_DOCUMENTS,
@@ -40,6 +42,15 @@ async def export_issues(db, user, payload):
         raise ApiError(
             400, "Narrow the filters to at most 10000 issues.", "Bad Request"
         )
+    # Secret blocks in descriptions follow the same account unlock window as the issue screen,
+    # so an export never hands out a secret the exporting account cannot see on screen.
+    # VI: Khối bí mật trong mô tả theo cùng phiên mở khóa theo tài khoản như màn hình issue, nên
+    # VI: bản xuất không bao giờ lộ bí mật mà tài khoản xuất không thấy được trên màn hình.
+    unlocked = await secret_unlocked(db, user["id"])
+    rows = [
+        {**dict(row), "description": redact_description(row["description"], unlocked)}
+        for row in rows
+    ]
     if payload.format == "xlsx":
         return _issues_workbook(rows)
     columns = [

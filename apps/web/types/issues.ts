@@ -25,6 +25,12 @@ export interface Issue {
    identifier: string;
    title: string;
    description: string;
+   /** True while the account's 30-minute secret reveal window is open. */
+   /** VI: True khi phiên hiện khối bí mật 30 phút của tài khoản còn mở. */
+   secretUnlocked?: boolean;
+   /** UTC instant when the secret reveal window closes, if it is open. */
+   /** VI: Mốc UTC phiên hiện khối bí mật đóng lại, nếu đang mở. */
+   secretUnlockedUntil?: string | null;
    status: Status;
    assignee: User | null;
    creator?: User;

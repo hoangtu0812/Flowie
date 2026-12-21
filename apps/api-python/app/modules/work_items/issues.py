@@ -42,10 +42,17 @@ from .issue_rules import (
     validate_references,
     validate_schedule_dates,
 )
+from .issue_secrets.blocks import (
+    merge_secret_blocks,
+    normalize_description,
+    redact_description,
+)
+from .issue_secrets.session import secret_unlocked
 from .lifecycle import actor_context
 from .milestones import validate_milestone
 from .queries import (
     CREATE_ISSUE_SELECT_ISSUES,
+    UPDATE_ISSUE_SELECT_DESCRIPTION,
     UPDATE_ISSUE_SELECT_ISSUES,
     UPDATE_ISSUE_SELECT_ISSUES_2,
 )
@@ -67,6 +74,11 @@ async def create_issue(
         await team_writer(db, payload.workspaceId, payload.teamId, user["id"])
     await actor_context(db, user["id"])
     values = payload.model_dump()
+    # Secret blocks need stable ids before the first save so later locked edits can keep their
+    # bodies; descriptions without secret blocks are untouched.
+    # VI: Khối bí mật cần id ổn định trước lần lưu đầu để lần sửa lúc khóa sau giữ được thân khối;
+    # VI: mô tả không có khối bí mật giữ nguyên.
+    values["description"] = normalize_description(values.get("description"))
     category = await validate_references(
         db, payload.workspaceId, payload.teamId, values, creating=True
     )
@@ -213,7 +225,11 @@ async def create_issue(
         entity_path=f"/issue/{identifier}",
         entity_label=identifier,
         details=created_details,
-        body=values.get("description"),
+        # Notifications go to teammates without checking their unlock window, so secret bodies
+        # never enter the shared notification body.
+        # VI: Thông báo gửi tới đồng đội mà không xét phiên mở khóa của họ, nên thân bí mật
+        # VI: không bao giờ vào nội dung thông báo dùng chung.
+        body=redact_description(values.get("description"), False),
     )
     assignment_batch = await create_notification_batch(
         db,
@@ -260,6 +276,18 @@ async def update_issue(
     await actor_context(db, user["id"])
     values = payload.model_dump(exclude_unset=True)
     expected_version = values.pop("expectedVersion", None)
+    # A locked account still edits ordinary text; stored secret bodies are restored by id so the
+    # client's redacted copy never overwrites a secret the person cannot see.
+    # VI: Tài khoản đang khóa vẫn sửa được văn bản thường; thân bí mật đã lưu được phục hồi theo
+    # VI: id để bản đã che của client không ghi đè bí mật người đó không nhìn thấy.
+    unlocked = await secret_unlocked(db, user["id"])
+    if "description" in values:
+        stored_description = (
+            await db.execute(UPDATE_ISSUE_SELECT_DESCRIPTION, {"id": issue_id})
+        ).scalar_one_or_none()
+        values["description"] = normalize_description(
+            merge_secret_blocks(values["description"], stored_description, unlocked)
+        )
     if expected_version is not None and issue["version"] != expected_version:
         raise ApiError(409, "This issue changed since you loaded it.", "Conflict")
     if "subIssueSort" in values and values["subIssueSort"] is None:
@@ -548,7 +576,10 @@ async def update_issue(
                 _transition(issue["actualEffort"], values["actualEffort"]),
             )
         )
-    if "description" in values and values["description"] != issue["description"]:
+    if (
+        "description" in values
+        and redact_description(values["description"], unlocked) != issue["description"]
+    ):
         changes.append(("Description", "updated"))
     # Stores each change as a field label and a "before → after" text so the activity feed can
     # say what changed without re-deriving historical names; "fields" keeps older readers working.

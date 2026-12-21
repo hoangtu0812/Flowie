@@ -36,6 +36,8 @@ from ..work_items.comments import create_comment
 from ..work_items.contracts import CreateCommentInput, UpdateIssueInput
 from ..work_items.issue_activity import _write_activity
 from ..work_items.issue_queries import issue_row
+from ..work_items.issue_secrets.blocks import redact_description
+from ..work_items.issue_secrets.session import secret_unlocked
 from ..work_items.issues import update_issue
 from ..work_items.lifecycle import actor_context
 from .commands import (
@@ -402,12 +404,19 @@ async def on_heartbeat(db: AsyncSession, machine: dict, held: list[str], can_run
             if claimed is not None:
                 context = (await db.execute(CONTEXT_SELECT_ISSUES, {"issue": job["issue_id"]})).mappings().one()
                 comments = (await db.execute(CONTEXT_SELECT_COMMENTS, {"issue": job["issue_id"]})).mappings().all()
+                # The machine acts for its owner, so the task description sent as the job prompt follows
+                # that account's secret unlock window like the issue screen.
+                # VI: Máy hành động thay chủ máy, nên mô tả task gửi làm prompt cho job theo đúng phiên
+                # VI: mở khóa khối bí mật của tài khoản đó như màn hình issue.
+                description = redact_description(
+                    context["description"], await secret_unlocked(db, machine["user_id"])
+                )
                 offer = {
                     "id": job["id"], "attempt": claimed, "workspaceId": job["workspace_id"], "issueId": job["issue_id"],
                     "identifier": job["identifier"], "title": job["title"], "kind": job["kind"],
                     "pullRequest": job["pr_url"] if job["kind"] in FOLLOW_UPS else None,
                     "request": {"author": job["requester_name"], "content": job["request"]} if job["request"] else None,
-                    "project": context["project_name"], "description": (context["description"] or "")[:20000],
+                    "project": context["project_name"], "description": (description or "")[:20000],
                     "comments": [{"author": c["author"], "content": c["content"][:4000]} for c in comments],
                     "repository": {
                         "name": job["repository_name"], "url": canonical_repo_url(job["repository_url"]),
