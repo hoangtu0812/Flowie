@@ -1,6 +1,5 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { pinWebAppearance } from './web-appearance';
 const fixture = JSON.parse(readFileSync('.e2e-fixture.json', 'utf8'));
 const base = process.env.FLOWIE_E2E_BASE_PATH ?? '';
 
@@ -19,13 +18,17 @@ test('supplied branding loads locally and motion respects reduced-motion prefere
       if (message.type() === 'error' && /hydration|hydrating|#418|#425/i.test(message.text()))
          hydrationErrors.push(message.text());
    });
-   await pinWebAppearance(page);
    await page.goto(`${base}/auth/login`);
    const logo = page.getByRole('img', { name: 'Flowie', exact: true });
    await expect(logo).toBeVisible();
+   // Signed out there is no theme choice to read, so the login page keeps the default Christmas theme, which is
+   // dark even on a light system (DTD-1821); the light logo is still served for the web appearance.
+   // VI: Khi chưa đăng nhập không có lựa chọn theme nào để đọc, nên trang đăng nhập giữ theme Giáng sinh mặc định,
+   // VI: vốn tối kể cả khi hệ thống sáng (DTD-1821); logo sáng vẫn được phục vụ cho giao diện web.
+   await expect(page.locator('html')).toHaveClass(/dark/);
    await expect(logo.locator('image')).toHaveAttribute(
       'href',
-      `${base}/brand/flowie-pixel-logo.svg`
+      `${base}/brand/flowie-pixel-logo-dark.svg`
    );
    const icon = await context.request.get(`${base}/flowie-icon.svg`);
    expect(icon.ok()).toBeTruthy();
@@ -57,7 +60,7 @@ test('supplied branding loads locally and motion respects reduced-motion prefere
    // VI: Một hình chữ nhật nền sẽ thành mảng sáng trên theme tối.
    expect(markup).not.toContain('<rect');
    expect(markup).not.toMatch(/<script|foreignObject|<use |https?:\/\/(?!www\.w3\.org)/);
-   await page.screenshot({ path: testInfo.outputPath('brand-auth-light.png') });
+   await page.screenshot({ path: testInfo.outputPath('brand-auth-christmas.png') });
    await page.emulateMedia({ colorScheme: 'dark' });
    await page.reload();
    await expect(page.locator('html')).toHaveClass(/dark/);
