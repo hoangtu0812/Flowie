@@ -36,6 +36,8 @@ pull request and commit references, which are for us.
 
 - On macOS, Restart to update no longer closes Flowie and then waits forever: the update now also stops the background session process kept for the phone or scheduled bots, which held back the installer, and the new version starts it again. Needs the next Flowie Desktop. (DTD-1818, #538)
   VI: Trên macOS, bấm khởi động lại để cập nhật không còn đóng Flowie rồi chờ mãi: bản cập nhật nay dừng cả tiến trình phiên chạy nền được giữ lại cho điện thoại hay bot hẹn giờ, vốn chặn bộ cài, và bản mới sẽ mở lại nó. Cần bản Flowie Desktop kế tiếp. (DTD-1818, #538)
+- The web browser tests that check the plain look (branding, the reports page, the document viewer) open the web as an account that chose Use web appearance, since an account with no choice now gets the dark Christmas theme with a gift lane at the bottom. (DTD-1821, #546)
+  VI: Các test trình duyệt kiểm tra giao diện thường (thương hiệu, trang báo cáo, khung xem tài liệu) mở web như tài khoản đã chọn Use web appearance, vì tài khoản chưa chọn nay dùng theme Giáng sinh tối với dải hộp quà ở đáy. (DTD-1821, #546)
 - The web lint check passes again: the Flowie icon in the Christmas What's new dialog is marked as a plain image, which the lint rule allows. (DTD-1821, #545)
   VI: Kiểm tra lint của web qua lại: biểu tượng Flowie trong popup What's new kiểu Giáng sinh được đánh dấu là ảnh thường, điều mà quy tắc lint cho phép. (DTD-1821, #545)
 - The Flowie Desktop installer build no longer fails on the Christmas theme test, which still expected three gifts after the theme moved to four on a snow drift. (DTD-1821, #544)

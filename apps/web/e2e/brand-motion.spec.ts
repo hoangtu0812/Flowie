@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { pinWebAppearance } from './web-appearance';
 const fixture = JSON.parse(readFileSync('.e2e-fixture.json', 'utf8'));
 const base = process.env.FLOWIE_E2E_BASE_PATH ?? '';
 
@@ -18,6 +19,7 @@ test('supplied branding loads locally and motion respects reduced-motion prefere
       if (message.type() === 'error' && /hydration|hydrating|#418|#425/i.test(message.text()))
          hydrationErrors.push(message.text());
    });
+   await pinWebAppearance(page);
    await page.goto(`${base}/auth/login`);
    const logo = page.getByRole('img', { name: 'Flowie', exact: true });
    await expect(logo).toBeVisible();
