@@ -557,7 +557,7 @@ export function runDaemon(home: string) {
          chats.adopt(
             String(chatId),
             String(worktreeId),
-            agent === 'codex' || agent === 'antigravity' ? agent : 'claude',
+            agent === 'codex' || agent === 'antigravity' || agent === 'opencode' ? agent : 'claude',
             typeof sessionId === 'string' && /^[\w-]{6,128}$/.test(sessionId) ? sessionId : undefined,
             Array.isArray(records) ? records.slice(-200) : [],
             typeof note === 'string' ? note.slice(0, 200) : undefined

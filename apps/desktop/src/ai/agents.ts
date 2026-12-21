@@ -15,9 +15,9 @@ import type { AgentAccount, AgentId, AgentInfo } from './types';
 export type AgentSpec = {
    name: string;
    command: string;
-   // How the first request reaches the agent: as an argument after `--`, or as a plain argument.
-   // VI: Yêu cầu đầu tiên tới agent thế nào: làm tham số sau `--`, hoặc tham số thường.
-   prompt: 'argv-separator' | 'argv';
+   // How the first request reaches the agent: as an argument after `--`, a plain argument, or after `--prompt`.
+   // VI: Yêu cầu đầu tiên tới agent thế nào: làm tham số sau `--`, tham số thường, hoặc sau `--prompt`.
+   prompt: 'argv-separator' | 'argv' | '--prompt';
    // How its native chat runs. VI: Chat native của nó chạy bằng gì.
    chat: 'claude-sdk' | 'codex-app-server' | 'acp';
    // The flag that adds a folder to the agent's workspace. VI: Cờ thêm một thư mục vào workspace của agent.
@@ -60,6 +60,15 @@ export const AGENT_CATALOG: Record<AgentId, AgentSpec> = {
       addDir: '--add-dir',
       mcpCheck: ['mcp', 'list'],
       install: { url: 'https://antigravity.google/download' },
+   },
+   // A plain argument would be the folder OpenCode opens. VI: Tham số thường sẽ là thư mục OpenCode mở.
+   opencode: {
+      name: 'OpenCode',
+      command: 'opencode',
+      prompt: '--prompt',
+      chat: 'acp',
+      mcpCheck: ['mcp', 'list'],
+      install: { url: 'https://opencode.ai/docs/', command: 'npm install -g opencode-ai' },
    },
 };
 
@@ -254,7 +263,7 @@ export async function startupCommand(agent: AgentId, prompt?: string) {
    const { command, prompt: way } = AGENT_CATALOG[agent];
    if (!prompt?.trim()) return command;
    const quoted = quoteForShell(prompt, await shellTargetOf(command));
-   return `${command} ${way === 'argv-separator' ? '-- ' : ''}${quoted}`;
+   return `${command} ${way === 'argv-separator' ? '-- ' : way === '--prompt' ? '--prompt ' : ''}${quoted}`;
 }
 
 // An agent's environment with Flowie's own variables, and Flowie's bin folder (the `flowie` CLI)

@@ -18,11 +18,12 @@ import { Problem } from './git';
 import { ORCHESTRATION_GUIDE, THEME_GUIDE, workerPreamble } from './orchestration-guide';
 import type { AgentId, ChatPermissionMode, ChatRecord, ChatState, Settings } from './types';
 
-const AGENTS = new Set<AgentId>(['claude', 'codex', 'antigravity']);
+const AGENTS = new Set<AgentId>(['claude', 'codex', 'antigravity', 'opencode']);
 const NAMES: Record<AgentId, string> = {
    claude: 'Claude Code',
    codex: 'Codex',
    antigravity: 'Antigravity',
+   opencode: 'OpenCode',
 };
 // Permission modes from the narrowest to the widest. VI: Các chế độ quyền từ hẹp nhất tới rộng nhất.
 const MODES: ChatPermissionMode[] = ['plan', 'default', 'acceptEdits', 'auto', 'bypassPermissions'];

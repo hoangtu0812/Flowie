@@ -21,7 +21,7 @@ export type Place = { worktreeId?: string; chatId?: string; tabId?: string; botI
 export type Notice = { title: string; body: string; place: Place; kind: 'needs' | 'done' | 'failed' };
 
 const GATHER_MS = Number(process.env.FLOWIE_NOTIFY_GATHER_MS) || 1500;
-const NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
+const NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' };
 const agentName = (agent: string) => NAMES[agent] ?? agent;
 const keyOf = needKey;
 
