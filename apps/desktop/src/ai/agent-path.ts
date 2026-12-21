@@ -95,3 +95,17 @@ export function findAntigravity(): Promise<string> {
       )
    );
 }
+
+// OpenCode's install script puts `opencode` under ~/.opencode/bin; npm puts it on PATH.
+// VI: Script cài OpenCode đặt `opencode` trong ~/.opencode/bin; npm đặt nó trên PATH.
+export function findOpenCode(): Promise<string> {
+   return findProgram(
+      'opencode',
+      process.env.FLOWIE_OPENCODE_PATH,
+      [join(homedir(), '.opencode', 'bin'), join(homedir(), '.local', 'bin')],
+      new Problem(
+         'Chưa thấy OpenCode (opencode) trên máy này. Cài OpenCode rồi mở lại tab chat.',
+         'OpenCode (opencode) is not installed on this computer. Install it, then open the chat again.'
+      )
+   );
+}

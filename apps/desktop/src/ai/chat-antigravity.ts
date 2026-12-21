@@ -34,15 +34,21 @@ const obj = (value: unknown) =>
 // VI: Thời gian việc đọc danh sách model và usage chờ agy trước khi bỏ; agy 1.5.31 trả lời trong khoảng 5 giây.
 const ASK_LIMIT = 20_000;
 
-// The program and arguments that run agy with these arguments: auto-update off, Flowie's extra variables, and
-// node in front when the program found through a shim is a script. Outside Windows agy runs as the leader of its
-// own process group (`detached`), so stopTree can stop the commands it started along with it.
-// VI: Chương trình và tham số để chạy agy với các tham số này: tắt tự cập nhật, thêm biến của Flowie, và thêm node
-// VI: phía trước khi chương trình tìm qua shim là một script. Ngoài Windows agy chạy làm trưởng nhóm tiến trình riêng
-// VI: (`detached`), để stopTree dừng được cả các lệnh nó đã mở.
-async function agyCommand(args: string[], extra: Record<string, string> = {}) {
-   const [program, PATH] = await Promise.all([findAntigravity(), pathOfPerson()]);
-   const env = withFlowie({ ...process.env, PATH, AGY_CLI_DISABLE_AUTO_UPDATE: 'true' }, extra);
+// The program and arguments that run an ACP agent with these arguments: the agent's own variables (auto-update
+// off), Flowie's extra variables, and node in front when the program found through a shim is a script. Outside
+// Windows the agent runs as the leader of its own process group (`detached`), so stopTree can stop the commands it
+// started along with it.
+// VI: Chương trình và tham số để chạy một agent ACP với các tham số này: biến riêng của agent (tắt tự cập nhật), biến
+// VI: của Flowie, và thêm node phía trước khi chương trình tìm qua shim là một script. Ngoài Windows agent chạy làm
+// VI: trưởng nhóm tiến trình riêng (`detached`), để stopTree dừng được cả các lệnh nó đã mở.
+export async function acpCommand(
+   find: () => Promise<string>,
+   args: string[],
+   extra: Record<string, string> = {},
+   own: Record<string, string> = {}
+) {
+   const [program, PATH] = await Promise.all([find(), pathOfPerson()]);
+   const env = withFlowie({ ...process.env, PATH, ...own }, extra);
    delete env.ELECTRON_RUN_AS_NODE;
    const script = /\.[cm]?js$/i.test(program);
    return {
@@ -52,6 +58,9 @@ async function agyCommand(args: string[], extra: Record<string, string> = {}) {
       detached: process.platform !== 'win32',
    };
 }
+
+const agyCommand = (args: string[], extra: Record<string, string> = {}) =>
+   acpCommand(findAntigravity, args, extra, { AGY_CLI_DISABLE_AUTO_UPDATE: 'true' });
 
 const hello = () => ({
    protocolVersion: 1,
@@ -65,8 +74,9 @@ const hello = () => ({
 // VI: mang các lựa chọn `thought_level` làm effort. Không có option thì trả danh sách rỗng.
 export function antigravityModels(options: Json[]): ChatModel[] {
    if (!options.length) return [];
+   // OpenCode names its effort option `effort` in the `thought_level` category. VI: OpenCode đặt tên option effort là `effort`, thuộc nhóm `thought_level`.
    const choices = (id: string) =>
-      ((options.find((option) => option.id === id)?.options ?? []) as Json[]).map((choice) => ({
+      ((options.find((option) => option.id === id || option.category === id)?.options ?? []) as Json[]).map((choice) => ({
          value: str(choice.value),
          label: str(choice.name) || str(choice.value),
          description: str(choice.description) || undefined,
@@ -213,6 +223,36 @@ function resultOf(call: Json) {
    return (texts.join('\n') || output).slice(-MOST_RESULT);
 }
 
+// What differs between the agents a chat speaks ACP with (Antigravity here, OpenCode in chat-opencode.ts): how the
+// agent starts for a permission mode, its name in messages, the command that signs it in, and the session mode
+// that stands for each permission mode. A change of `launchKey` restarts the agent on the same session.
+// VI: Những gì khác nhau giữa các agent mà chat nói ACP (Antigravity ở đây, OpenCode trong chat-opencode.ts): cách
+// VI: mở agent cho một chế độ quyền, tên trong thông báo, lệnh đăng nhập, và mode phiên ứng với từng chế độ quyền.
+// VI: `launchKey` đổi thì mở lại agent trên đúng phiên đó.
+export type AcpDialect = {
+   name: string;
+   signIn: string;
+   launch: (cwd: string, mode: ChatPermissionMode, extra: Record<string, string>) => ReturnType<typeof acpCommand>;
+   launchKey: (mode: ChatPermissionMode) => string;
+   modes: Record<ChatPermissionMode, string>;
+   // What the agent says about the account beside a new session. VI: Những gì agent cho biết về tài khoản kèm phiên mới.
+   account?: (reply: Json) => void;
+};
+
+const ANTIGRAVITY: AcpDialect = {
+   name: 'Antigravity',
+   signIn: 'agy',
+   launch: (cwd, mode, extra) =>
+      agyCommand(['acp', '--add-dir', cwd, ...(mode === 'bypassPermissions' ? ['--dangerously-skip-permissions'] : [])], extra),
+   launchKey: (mode) => (mode === 'bypassPermissions' ? 'full' : ''),
+   modes: MODE,
+   // agy names the person's plan beside a new session, e.g. "Google AI Pro". VI: agy ghi gói của người dùng kèm phiên mới.
+   account: (reply) => {
+      const tier = str(obj(obj(obj(reply._meta).antigravity).tier).name);
+      if (tier) noteAccount('antigravity', tier);
+   },
+};
+
 export class AntigravityEngine implements Engine {
    private child?: ChildProcessWithoutNullStreams;
    private connection?: Connection;
@@ -223,8 +263,8 @@ export class AntigravityEngine implements Engine {
    // VI: Chỉ close() đặt, khác với `closing` mà việc mở lại cho Full access xoá đi.
    private closed = false;
    private prompting = false;
-   // Whether the running agy was started with Full access. VI: agy đang chạy có được mở với Full access không.
-   private fullAccess = false;
+   // What the running agent was started for (dialect.launchKey). VI: Agent đang chạy được mở cho cấu hình nào.
+   private launchedFor = '';
    // While an old session loads, agy replays it; the chat already shows it. VI: Khi tải phiên cũ, agy phát lại; chat đã có.
    private loading = false;
    private turnStartedAt = 0;
@@ -242,14 +282,22 @@ export class AntigravityEngine implements Engine {
    // Whether agy takes images in a prompt. VI: agy có nhận ảnh trong prompt không.
    private takesImages = false;
    private readonly pending = new Map<string, { rpcId: number | string; options: Option[] }>();
+   // The config option that holds the effort; OpenCode names it `effort`. VI: Config option giữ effort; OpenCode gọi là `effort`.
+   private effortId = 'thought_level';
+   // The efforts the current model takes; OpenCode offers them only for some models. VI: Các effort model hiện tại nhận; OpenCode chỉ có cho vài model.
+   private efforts = new Set<string>();
 
-   constructor(private readonly room: Room) {}
+   constructor(
+      private readonly room: Room,
+      private readonly dialect: AcpDialect = ANTIGRAVITY
+   ) {}
 
    async send(text: string, _id: string, attachments: ChatAttachment[] = []) {
-      // Full access is a launch flag: a change restarts agy, which resumes the same session.
-      // VI: Full access là cờ khi chạy: đổi thì mở lại agy, agy resume đúng phiên đó.
-      const wantFull = this.room.state.permissionMode === 'bypassPermissions';
-      if (this.child && wantFull !== this.fullAccess) this.shutdown();
+      // Some permissions are set when the agent starts (agy's Full access, OpenCode's rules): a change restarts it,
+      // and it resumes the same session.
+      // VI: Một số quyền được đặt khi agent khởi động (Full access của agy, luật của OpenCode): đổi thì mở lại agent,
+      // VI: và nó resume đúng phiên đó.
+      if (this.child && this.dialect.launchKey(this.room.state.permissionMode) !== this.launchedFor) this.shutdown();
       await (this.starting ??= this.start().catch((cause: unknown) => {
          this.starting = undefined;
          throw cause;
@@ -290,11 +338,9 @@ export class AntigravityEngine implements Engine {
       const { room } = this;
       const cwd = await room.cwd();
       this.closing = false;
-      this.fullAccess = room.state.permissionMode === 'bypassPermissions';
-      const { file, args, env, detached } = await agyCommand(
-         ['acp', '--add-dir', cwd, ...(this.fullAccess ? ['--dangerously-skip-permissions'] : [])],
-         room.env()
-      );
+      const mode = room.state.permissionMode;
+      this.launchedFor = this.dialect.launchKey(mode);
+      const { file, args, env, detached } = await this.dialect.launch(cwd, mode, room.env());
       // Closed while starting (a worker stopped, its worktree removed): nothing may start after that.
       // VI: Bị đóng khi đang khởi động (worker bị dừng, worktree bị xoá): sau đó không được khởi động gì nữa.
       if (this.closed) throw new Error('Closed.');
@@ -318,7 +364,7 @@ export class AntigravityEngine implements Engine {
          child.once('error', (error) => reject(error));
          child.once('exit', (code) => {
             const error = new Error(
-               connection.stderr.trim() || `Antigravity stopped (exit code ${code}).`
+               connection.stderr.trim() || `${this.dialect.name} stopped (exit code ${code}).`
             );
             connection.dropAll(error);
             reject(error);
@@ -357,10 +403,11 @@ export class AntigravityEngine implements Engine {
                this.sessionId = str(reply.sessionId);
             }
          } catch (cause) {
-            // Most often agy has no login yet. VI: Thường là agy chưa đăng nhập.
+            // Most often the agent has no login yet. VI: Thường là agent chưa đăng nhập.
+            const { name, signIn } = this.dialect;
             throw new Problem(
-               `Antigravity chưa mở được phiên: ${(cause as Error).message}\nNếu chưa đăng nhập, chạy \`agy\` trong terminal để đăng nhập rồi thử lại.`,
-               `Antigravity could not open a session: ${(cause as Error).message}\nIf it is not signed in, run \`agy\` in a terminal to sign in, then try again.`
+               `${name} chưa mở được phiên: ${(cause as Error).message}\nNếu chưa đăng nhập, chạy \`${signIn}\` trong terminal để đăng nhập rồi thử lại.`,
+               `${name} could not open a session: ${(cause as Error).message}\nIf it is not signed in, run \`${signIn}\` in a terminal to sign in, then try again.`
             );
          }
          this.readSettings(reply);
@@ -374,12 +421,13 @@ export class AntigravityEngine implements Engine {
 
    // agy lists its models, thinking levels and modes as config options. VI: agy liệt kê model, mức suy nghĩ và mode dạng config option.
    private readSettings(reply: Json) {
-      // agy names the person's plan beside a new session, e.g. "Google AI Pro". VI: agy ghi gói của người dùng kèm phiên mới.
-      const tier = str(obj(obj(obj(reply._meta).antigravity).tier).name);
-      if (tier) noteAccount('antigravity', tier);
+      this.dialect.account?.(reply);
       const options = Array.isArray(reply.configOptions) ? (reply.configOptions as Json[]) : [];
       if (!options.length) return;
       this.configs = new Set(options.map((option) => str(option.id)));
+      const effort = options.find((option) => option.id === 'thought_level' || option.category === 'thought_level');
+      this.effortId = str(effort?.id) || 'thought_level';
+      this.efforts = new Set(((effort?.options ?? []) as Json[]).map((choice) => str(choice.value)));
       for (const option of options) this.applied.set(str(option.id), str(option.currentValue));
       const models = antigravityModels(options);
       if (models.length > 1) this.room.models(models);
@@ -390,12 +438,13 @@ export class AntigravityEngine implements Engine {
       const { state } = this.room;
       const wanted: [string, string | undefined][] = [
          ['model', state.model !== 'default' ? state.model : undefined],
-         ['thought_level', state.effort],
-         ['mode', MODE[state.permissionMode]],
+         [this.effortId, state.effort],
+         ['mode', this.dialect.modes[state.permissionMode]],
       ];
       for (const [configId, value] of wanted) {
          if (!value || !this.configs.has(configId) || this.applied.get(configId) === value)
             continue;
+         if (configId === this.effortId && !this.efforts.has(value)) continue;
          try {
             await this.connection!.request('session/set_config_option', {
                sessionId: this.sessionId,
@@ -407,7 +456,7 @@ export class AntigravityEngine implements Engine {
             this.room.add({
                kind: 'notice',
                id: `n:${Date.now()}:${configId}`,
-               text: `Antigravity: ${(cause as Error).message}`,
+               text: `${this.dialect.name}: ${(cause as Error).message}`,
                tone: 'info',
             });
          }

@@ -34,6 +34,7 @@ export const AGENT_NAMES: Record<AgentId, string> = {
    claude: 'Claude Code',
    codex: 'Codex',
    antigravity: 'Antigravity',
+   opencode: 'OpenCode',
 };
 
 type View = 'workspace' | 'settings' | 'activity' | 'bot' | 'automations' | 'mobile';

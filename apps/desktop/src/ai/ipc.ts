@@ -41,7 +41,7 @@ import type {
 } from './types';
 import type { Workspaces } from './workspaces';
 
-const AGENT_IDS = new Set(['claude', 'codex', 'antigravity']);
+const AGENT_IDS = new Set(['claude', 'codex', 'antigravity', 'opencode']);
 
 export type Failure = { vi?: string; en?: string; detail?: string };
 
@@ -308,7 +308,7 @@ export function answerPane(
 
    handle('agents:detect', detectAgents);
    handle('agents:inspect', (agent: AgentId) => {
-      if (!['claude', 'codex', 'antigravity'].includes(agent)) {
+      if (!AGENT_IDS.has(agent)) {
          throw new Problem('Agent không hợp lệ.', 'This agent is not valid.');
       }
       return inspectAgent(agent);

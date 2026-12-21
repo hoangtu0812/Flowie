@@ -284,7 +284,7 @@ export function SearchBar({
 
 // ---- Usage. VI: Usage.
 
-const AGENT_TITLES: Record<string, string> = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
+const AGENT_TITLES: Record<string, string> = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' };
 const PROBLEMS: Record<string, string> = {
    'not-signed-in': 'Not signed in',
    expired: 'Sign-in expired',

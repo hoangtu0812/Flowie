@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { CLAUDE_MODELS, ClaudeEngine, listClaudeModels } from './chat-claude';
 import { AntigravityEngine, listAntigravityModels } from './chat-antigravity';
 import { CodexEngine, listCodexModels } from './chat-codex';
+import { listOpenCodeModels, OpenCodeEngine } from './chat-opencode';
 import { Problem } from './git';
 import { carryOver } from './handoff';
 import type {
@@ -37,15 +38,15 @@ const MODES = new Set<ChatPermissionMode>(['default', 'acceptEdits', 'auto', 'pl
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 // The agents a chat can run. VI: Các agent mà một chat có thể chạy.
-export type ChatAgent = 'claude' | 'codex' | 'antigravity';
-const CHAT_AGENTS: ChatAgent[] = ['claude', 'codex', 'antigravity'];
-export const isChatAgent = (agent: unknown): agent is ChatAgent =>
-   agent === 'claude' || agent === 'codex' || agent === 'antigravity';
+export type ChatAgent = 'claude' | 'codex' | 'antigravity' | 'opencode';
+const CHAT_AGENTS: ChatAgent[] = ['claude', 'codex', 'antigravity', 'opencode'];
+export const isChatAgent = (agent: unknown): agent is ChatAgent => CHAT_AGENTS.includes(agent as ChatAgent);
 
 const DEFAULT_EFFORT: Record<ChatAgent, string> = {
    claude: 'high',
    codex: 'medium',
    antigravity: 'high',
+   opencode: 'medium',
 };
 
 // The models each agent last listed, shared by every chat so the switch menu can offer them.
@@ -54,6 +55,7 @@ const known = new Map<ChatAgent, ChatModel[]>([
    ['claude', CLAUDE_MODELS],
    ['codex', [{ value: 'default', label: 'Default' }]],
    ['antigravity', [{ value: 'default', label: 'Default' }]],
+   ['opencode', [{ value: 'default', label: 'Default' }]],
 ]);
 
 // Whether a list is the one shown before the agent has listed its own: Claude's fixed list without versions,
@@ -258,26 +260,32 @@ export class Chats {
       void this.askModels('claude', async () => homedir());
       void this.askModels('codex', () => this.cwdOf(chat.state.worktreeId));
       void this.askModels('antigravity', async () => homedir());
+      void this.askModels('opencode', async () => homedir());
       return { ...chat.state, records: chat.records };
    }
 
-   // Claude Code, Codex and Antigravity are asked for their models while their list is still the placeholder
+   // Claude Code, Codex, Antigravity and OpenCode are asked for their models while their list is still the placeholder
    // (Claude's fixed list without versions, or only "Default"), so a chat that has not run yet already offers
    // "Opus 5.5" and not only "Opus", and Antigravity's Gemini and Claude models and not only "Default". One ask per
    // agent is in flight at a time; its list goes to every chat of that agent still on the placeholder and to every
-   // chat's switch menu. A failed or empty answer keeps the placeholder and the next ask tries again. Claude Code
-   // and Antigravity are asked in the home folder, so no project's own hooks or settings run for them.
-   // VI: Claude Code, Codex và Antigravity được hỏi danh sách model khi danh sách vẫn là bản tạm (danh sách cố định
+   // chat's switch menu. A failed or empty answer keeps the placeholder and the next ask tries again. Claude Code,
+   // Antigravity and OpenCode are asked in the home folder, so no project's own hooks or settings run for them.
+   // VI: Claude Code, Codex, Antigravity và OpenCode được hỏi danh sách model khi danh sách vẫn là bản tạm (danh sách cố định
    // VI: không phiên bản của Claude, hoặc chỉ có "Default"), để chat chưa chạy cũng đã đưa ra "Opus 5.5" chứ không chỉ
    // VI: "Opus", và các model Gemini, Claude của Antigravity chứ không chỉ "Default". Mỗi agent chỉ có một lời hỏi
    // VI: đang chạy; danh sách trả về được gán cho mọi chat của agent đó còn dùng bản tạm, và cho menu chuyển agent của
-   // VI: mọi chat. Trả lời lỗi hoặc rỗng thì giữ bản tạm, lần hỏi sau thử lại. Claude Code và Antigravity được hỏi
-   // VI: trong thư mục nhà, để không chạy hook hay cài đặt riêng của dự án nào.
+   // VI: mọi chat. Trả lời lỗi hoặc rỗng thì giữ bản tạm, lần hỏi sau thử lại. Claude Code, Antigravity
+   // VI: và OpenCode được hỏi trong thư mục nhà, để không chạy hook hay cài đặt riêng của dự án nào.
    private askModels(agent: ChatAgent, cwd: () => Promise<string>): Promise<boolean> {
       if (!isPlaceholder(agent, known.get(agent) ?? [])) return Promise.resolve(true);
       let asked = this.asking.get(agent);
       if (!asked) {
-         const list = { claude: listClaudeModels, codex: listCodexModels, antigravity: listAntigravityModels }[agent];
+         const list = {
+            claude: listClaudeModels,
+            codex: listCodexModels,
+            antigravity: listAntigravityModels,
+            opencode: listOpenCodeModels,
+         }[agent];
          asked = cwd()
             .then(list)
             .then((models) => {
@@ -544,7 +552,9 @@ export class Chats {
                ? new CodexEngine(chat.room)
                : chat.state.agent === 'antigravity'
                  ? new AntigravityEngine(chat.room)
-                 : new ClaudeEngine(chat.room);
+                 : chat.state.agent === 'opencode'
+                   ? new OpenCodeEngine(chat.room)
+                   : new ClaudeEngine(chat.room);
          await chat.engine.send(prompt, id, attachments);
          if (chat.carry) {
             chat.carry = false;
@@ -727,31 +737,33 @@ export class Chats {
    }
 
    // The command a terminal runs to continue this chat's session on its own, after Orca's "Continue in
-   // terminal": a fork, so the chat and the terminal never write the same session. agy cannot fork, so
-   // its chat lets go of the conversation and the terminal continues it.
+   // terminal": a fork, so the chat and the terminal never write the same session. agy and OpenCode 2 cannot
+   // fork, so their chat lets go of the conversation and the terminal continues it.
    // VI: Lệnh terminal chạy để tiếp tục phiên của chat này, theo "Continue in terminal" của Orca: một bản fork,
-   // VI: để chat và terminal không bao giờ cùng ghi một phiên. agy không fork được, nên chat của nó buông cuộc
-   // VI: trò chuyện và terminal tiếp tục nó.
+   // VI: để chat và terminal không bao giờ cùng ghi một phiên. agy và OpenCode 2 không fork được, nên chat của
+   // VI: chúng buông cuộc trò chuyện và terminal tiếp tục nó.
    forkCommand(chatId: string): { agent: ChatAgent; command: string } {
       const chat = this.chat(chatId);
       const { id, started } = chat.session;
-      if (!id || !started || !ID.test(id)) {
+      // OpenCode names its sessions `ses_…`. VI: OpenCode đặt tên phiên dạng `ses_…`.
+      if (!id || !started || !(ID.test(id) || /^ses_[A-Za-z0-9]+$/.test(id))) {
          throw new Problem(
             'Phiên này chưa có gì để tiếp tục. Gửi một tin nhắn trước.',
             'This session has nothing to continue yet. Send a message first.'
          );
       }
       const agent = chat.state.agent as ChatAgent;
-      if (agent === 'antigravity') {
+      if (agent === 'antigravity' || agent === 'opencode') {
+         const name = agent === 'antigravity' ? 'Antigravity' : 'OpenCode';
          if (chat.state.status !== 'idle' && chat.state.status !== 'failed') {
             throw new Problem(
-               'Đợi Antigravity làm xong lượt này rồi mới tiếp tục trong terminal.',
-               'Wait for Antigravity to finish this turn before continuing in a terminal.'
+               `Đợi ${name} làm xong lượt này rồi mới tiếp tục trong terminal.`,
+               `Wait for ${name} to finish this turn before continuing in a terminal.`
             );
          }
          chat.engine?.close();
          chat.engine = undefined;
-         return { agent, command: `agy --conversation ${id}` };
+         return { agent, command: agent === 'antigravity' ? `agy --conversation ${id}` : `opencode --session ${id}` };
       }
       return {
          agent,
