@@ -161,7 +161,8 @@ function readChange(given: unknown): BotChange {
    const change = objectOf(given, 'The change', ['name', 'agent', 'permissionMode', 'project', 'itemsStaleDays', 'model', 'effort', 'look', 'tidy', 'active']);
    const name = textSetting(change.name, 'The name', 60);
    if (name !== undefined && !name.trim()) throw refused('The name is empty.');
-   if (change.agent !== undefined && !isChatAgent(change.agent)) throw refused('The agent is claude, codex or antigravity.');
+   // Bots do not run on OpenCode yet: its chat does not take a bot's rules. VI: Bot chưa chạy trên OpenCode: chat của nó chưa nhận luật của bot.
+   if (change.agent !== undefined && (!isChatAgent(change.agent) || change.agent === 'opencode')) throw refused('The agent is claude, codex or antigravity.');
    const mode = change.permissionMode;
    if (mode !== undefined && mode !== '' && !MODES_OF_BOT.has(mode as ChatPermissionMode)) throw refused('The permissions are default, acceptEdits, bypassPermissions, plan, or empty.');
    const stale = change.itemsStaleDays;
@@ -172,7 +173,7 @@ function readChange(given: unknown): BotChange {
    if (tidy?.at !== undefined && !(typeof tidy.at === 'string' && TIME.test(tidy.at))) throw refused('Memory upkeep runs at HH:MM.');
    return {
       name: name?.trim(),
-      agent: change.agent as ChatAgent | undefined,
+      agent: change.agent as Exclude<ChatAgent, 'opencode'> | undefined,
       permissionMode: mode as ChatPermissionMode | undefined,
       project: textSetting(change.project, 'The project', 400),
       itemsStaleDays: stale as number | undefined,

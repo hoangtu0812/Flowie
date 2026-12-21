@@ -644,7 +644,7 @@ export function stateColor(status?: string) {
    return STATE.done;
 }
 
-export const AGENT_NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
+export const AGENT_NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' };
 
 // "now", "5m", "2h", "3d". VI: "now", "5m", "2h", "3d".
 export function ago(at?: number) {

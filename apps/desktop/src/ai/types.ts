@@ -76,7 +76,7 @@ export type RepoListing = {
    error?: string;
 };
 
-export type AgentId = 'claude' | 'codex' | 'antigravity';
+export type AgentId = 'claude' | 'codex' | 'antigravity' | 'opencode';
 
 export type AgentInfo = {
    id: AgentId;

@@ -17,12 +17,12 @@ description: Run work in separate Flowie worker agents, each in its own worktree
 # Flowie orchestration
 
 Use this when the user asks to split work across agents or branches, to have another agent (Claude
-Code, Codex, Antigravity) do part of it, or to report back when work is done. Searches and reading
-in your own worktree stay with you.
+Code, Codex, Antigravity, OpenCode) do part of it, or to report back when work is done. Searches and
+reading in your own worktree stay with you.
 
 ## Start workers
 
-    flowie worker start --worktree new-child --name <short-name> --agent <claude|codex|antigravity> --task "<task>" --request-id <id>
+    flowie worker start --worktree new-child --name <short-name> --agent <claude|codex|antigravity|opencode> --task "<task>" --request-id <id>
 
 - \`--worktree new-child\` makes a worktree under yours; \`current\` shares yours; or pass a worktree id
   from \`flowie worktree list\`.

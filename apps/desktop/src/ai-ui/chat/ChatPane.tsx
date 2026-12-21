@@ -854,7 +854,7 @@ function ChatToolbar({ chatId, state, tab, topInset }: {
    const installed = useApp((app) => app.agents);
    const view = useApp((app) => app.chatView);
    const [menu, setMenu] = useState<'hand' | 'view' | null>(null);
-   const others = (['claude', 'codex', 'antigravity'] as const).filter(
+   const others = (['claude', 'codex', 'antigravity', 'opencode'] as const).filter(
       (one) => one !== (state.switchTo ?? state.agent) && installed.find(({ id }) => id === one)?.installed !== false
    );
    const fork = () =>
