@@ -10,9 +10,15 @@ import {
 } from '@/components/ui/dropdown-menu';
 import type { User } from '@/types/users';
 import { BotBadge } from '@/components/common/bot-badge';
-import { isAssignable, isBot } from '@/lib/team-roles';
+import { canAssignExplicitly, isAssignable, isBot } from '@/lib/team-roles';
 import { useIssuesStore } from '@/store/issues-store';
-import { CheckIcon, CircleUserRound, UserIcon, type LucideIcon } from 'lucide-react';
+import {
+   CheckIcon,
+   ChevronDown,
+   CircleUserRound,
+   UserIcon,
+   type LucideIcon,
+} from 'lucide-react';
 import { useState } from 'react';
 
 /**
@@ -50,10 +56,12 @@ interface AssigneeUserProps {
     */
    rowIcon?: LucideIcon;
    /**
-    * Team of the issue. When set, the menu hides that team's VIEWERs, who cannot be assigned, and
-    * marks its BOTs; leave it unset for fields such as the reporter, which any member may hold.
-    * VI: Team của issue. Khi có, menu ẩn VIEWER của team đó vì không được giao việc, và đánh dấu
-    * VI: BOT; để trống cho các trường như reporter, mà thành viên nào cũng giữ được.
+    * Team of the issue. When set, the default list hides that team's VIEWERs and GUESTs; the
+    * "More" section lists its GUESTs for an explicit assignment, and BOTs get a badge. Leave it
+    * unset for fields such as the reporter, which any member may hold.
+    * VI: Team của issue. Khi có, danh sách mặc định ẩn VIEWER và GUEST của team đó; mục "More"
+    * VI: liệt kê GUEST để gán đích danh, và BOT có badge. Để trống cho các trường như reporter,
+    * VI: mà thành viên nào cũng giữ được.
     */
    teamId?: string | null;
 }
@@ -70,9 +78,18 @@ export function AssigneeUser({
 }: AssigneeUserProps) {
    const row = Boolean(RowIcon);
    const [open, setOpen] = useState(false);
+   const [showGuests, setShowGuests] = useState(false);
    const [saving, setSaving] = useState(false);
    const { members: allMembers, updateIssueAssignee } = useIssuesStore();
    const members = allMembers.filter((member) => isAssignable(member.teamRoles, teamId));
+   // Guests stay out of the default list but can be picked on purpose from "More"; VIEWERs are
+   // never offered because the API refuses assigning them.
+   // VI: Khách mời không nằm trong danh sách mặc định nhưng chọn đích danh được từ "More";
+   // VI: VIEWER không bao giờ hiện vì API từ chối giao việc cho họ.
+   const guests = allMembers.filter(
+      (member) =>
+         canAssignExplicitly(member.teamRoles, teamId) && !isAssignable(member.teamRoles, teamId)
+   );
 
    const assign = async (nextAssignee: User | null) => {
       setOpen(false);
@@ -115,7 +132,13 @@ export function AssigneeUser({
    }
 
    return (
-      <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenu
+         open={open}
+         onOpenChange={(next) => {
+            setOpen(next);
+            if (!next) setShowGuests(false);
+         }}
+      >
          <DropdownMenuTrigger asChild>
             <button
                aria-label={`${labels.field}: ${user?.name ?? labels.empty}`}
@@ -186,8 +209,51 @@ export function AssigneeUser({
                   {user?.id === member.id && <CheckIcon className="ml-auto h-4 w-4 shrink-0" />}
                </DropdownMenuItem>
             ))}
-            {members.length === 0 && (
+            {members.length === 0 && guests.length === 0 && (
                <DropdownMenuItem disabled>No workspace members yet</DropdownMenuItem>
+            )}
+            {guests.length > 0 && (
+               <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                     onSelect={(event) => {
+                        event.preventDefault();
+                        setShowGuests((shown) => !shown);
+                     }}
+                  >
+                     <div className="flex items-center gap-2">
+                        <ChevronDown
+                           className={`h-4 w-4 transition-transform ${showGuests ? 'rotate-180' : ''}`}
+                        />
+                        <span>More</span>
+                     </div>
+                  </DropdownMenuItem>
+                  {showGuests && (
+                     <>
+                        <DropdownMenuLabel>Guests (view only)</DropdownMenuLabel>
+                        {guests.map((member) => (
+                           <DropdownMenuItem
+                              key={member.id}
+                              onClick={(event) => {
+                                 event.stopPropagation();
+                                 void assign(member);
+                              }}
+                           >
+                              <div className="flex min-w-0 items-center gap-2">
+                                 <Avatar className="h-5 w-5">
+                                    <AvatarImage src={member.avatarUrl} alt={member.name} />
+                                    <AvatarFallback>{member.name[0]}</AvatarFallback>
+                                 </Avatar>
+                                 <span className="truncate">{member.name}</span>
+                              </div>
+                              {user?.id === member.id && (
+                                 <CheckIcon className="ml-auto h-4 w-4 shrink-0" />
+                              )}
+                           </DropdownMenuItem>
+                        ))}
+                     </>
+                  )}
+               </>
             )}
          </DropdownMenuContent>
       </DropdownMenu>

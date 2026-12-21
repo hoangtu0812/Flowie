@@ -53,7 +53,17 @@ test('a team Bot is badged and a team Viewer reads issues without edit controls'
       );
       expect(refused.status()).toBe(403);
       await page.goto(`/${fixture.slug}/issue/${issue.identifier}`);
-      await expect(page.getByRole('note')).toContainText(/Viewer/);
+      await expect(page.getByRole('note')).toContainText(/view-only|chỉ xem/i);
+      await expect(page.getByRole('button', { name: /Edit description|Sửa mô tả/ })).toBeDisabled();
+
+      await setRole('GUEST');
+      const guestRefused = await context.request.patch(
+         `${api}/issues/${issue.id}?workspaceId=${fixture.workspace_id}`,
+         { data: { title: 'Renamed by a guest' } }
+      );
+      expect(guestRefused.status()).toBe(403);
+      await page.reload();
+      await expect(page.getByRole('note')).toContainText(/view-only|chỉ xem/i);
       await expect(page.getByRole('button', { name: /Edit description|Sửa mô tả/ })).toBeDisabled();
    } finally {
       await context.request.delete(`${api}/teams/${team.id}?workspaceId=${fixture.workspace_id}`);

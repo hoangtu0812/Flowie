@@ -1,7 +1,10 @@
-"""Team VIEWER and BOT roles (DTD-918): VIEWER reads but never writes the team's issues,
-projects and documents and is never assigned; BOT writes like a member and is flagged in activity.
-VI: Vai trò team VIEWER và BOT (DTD-918): VIEWER đọc nhưng không bao giờ ghi issue, dự án, tài liệu
-VI: của team và không được giao việc; BOT ghi như member và được đánh dấu trong activity.
+"""Team VIEWER, GUEST and BOT roles (DTD-918, DTD-1832): VIEWER reads and comments but never
+writes or gets assigned; GUEST also reads and comments, is refused content writes even when
+assigned, and can be assigned when picked explicitly; BOT writes like a member and is flagged in
+activity.
+VI: Vai trò team VIEWER, GUEST và BOT (DTD-918, DTD-1832): VIEWER đọc và comment nhưng không bao
+VI: giờ ghi hay được giao việc; GUEST cũng đọc và comment, bị chặn ghi nội dung kể cả khi được
+VI: giao, và giao được khi chọn đích danh; BOT ghi như member và được đánh dấu trong activity.
 """
 
 import asyncio
@@ -69,18 +72,19 @@ async def verify_roles():
             workspace, team = seed["workspace_id"], seed["team_id"]
             member = await add_member(db, workspace, team, name="Member")
             viewer = await add_member(db, workspace, team, name="Leader")
+            guest = await add_member(db, workspace, team, name="Guest")
             bot = await add_member(db, workspace, team, name="Agent")
             await db.commit()
 
             # Roles change through the team members API; unknown roles are rejected by the contract.
             # VI: Vai trò đổi qua API thành viên team; vai trò lạ bị contract từ chối.
-            for person, role in [(viewer, "VIEWER"), (bot, "BOT")]:
+            for person, role in [(viewer, "VIEWER"), (guest, "GUEST"), (bot, "BOT")]:
                 changed = await update_member(
                     team, person["id"], TeamMemberRoleInput(role=role), workspace, owner, db
                 )
                 assert changed["data"]["role"] == role
             with pytest.raises(ValidationError):
-                TeamMemberRoleInput(role="GUEST")
+                TeamMemberRoleInput(role="CONTRACTOR")
 
             issue = (
                 await create_issue(
@@ -119,13 +123,74 @@ async def verify_roles():
             )
             await db.rollback()
 
-            # VIEWER may still comment. VI: VIEWER vẫn comment được.
+            # GUEST has the same read-only limits as VIEWER: no create, update, archive or
+            # document write, but comments stay open.
+            # VI: GUEST có giới hạn chỉ xem như VIEWER: không tạo, sửa, archive hay ghi tài liệu,
+            # VI: nhưng comment vẫn được.
+            guest_error = await expect_error(
+                403,
+                create_issue(
+                    CreateIssueInput(workspaceId=workspace, teamId=team, title="Guest issue"),
+                    guest,
+                    db,
+                ),
+            )
+            assert guest_error.message == "Your role in this team is view-only."
+            await db.rollback()
+            await expect_error(
+                403,
+                update_issue(issue["id"], UpdateIssueInput(title="Guest rename"), workspace, guest, db),
+            )
+            await db.rollback()
+            await expect_error(403, archive_issue(issue["id"], workspace, guest, db, False))
+            await db.rollback()
+            await expect_error(
+                403,
+                create_document(
+                    CreateDocumentInput(workspaceId=workspace, teamId=team, title="Guest doc"),
+                    guest,
+                    db,
+                ),
+            )
+            await db.rollback()
+
+            # VIEWER and GUEST may still comment. VI: VIEWER và GUEST vẫn comment được.
             comment = await create_comment(
                 CreateCommentInput(workspaceId=workspace, issueId=issue["id"], content="Seen"),
                 viewer,
                 db,
             )
             assert comment["data"]["content"] == "Seen"
+            guest_comment = await create_comment(
+                CreateCommentInput(workspaceId=workspace, issueId=issue["id"], content="Guest seen"),
+                guest,
+                db,
+            )
+            assert guest_comment["data"]["content"] == "Guest seen"
+            await db.commit()
+
+            # GUEST can be assigned explicitly and stays unable to edit that issue afterwards.
+            # VI: GUEST gán đích danh được và sau đó vẫn không sửa được issue đó.
+            assigned = await update_issue(
+                issue["id"], UpdateIssueInput(assigneeId=guest["id"]), workspace, member, db
+            )
+            assert assigned["data"]["assignee"]["id"] == guest["id"]
+            await db.commit()
+            await expect_error(
+                403,
+                update_issue(
+                    issue["id"], UpdateIssueInput(title="Guest edit"), workspace, guest, db
+                ),
+            )
+            await db.rollback()
+            guest_created = await create_issue(
+                CreateIssueInput(
+                    workspaceId=workspace, teamId=team, title="Assigned guest", assigneeId=guest["id"]
+                ),
+                member,
+                db,
+            )
+            assert guest_created["data"]["assignee"]["id"] == guest["id"]
             await db.commit()
 
             # VIEWER cannot be assigned; BOT can. VI: Không giao được cho VIEWER; giao được cho BOT.
@@ -174,6 +239,7 @@ async def verify_roles():
             options = await issue_options(workspace, team, owner, db, False)
             roles = {person["id"]: person["teamRoles"] for person in options["data"]["members"]}
             assert roles[viewer["id"]] == {team: "VIEWER"}
+            assert roles[guest["id"]] == {team: "GUEST"}
             assert roles[bot["id"]] == {team: "BOT"}
             assert roles[owner["id"]] == {team: "LEAD"}
     finally:
