@@ -188,14 +188,15 @@ export function CreateNewIssue() {
             loadJoinedWorkspaceTeams(),
             loadCurrentUser(),
          ]);
-         // A team where the person is a VIEWER cannot receive their issues (the API answers 403),
-         // so it is not offered; a route pointing at such a team falls back to no team.
-         // VI: Team mà người dùng là VIEWER không nhận issue của họ (API trả 403) nên không được
-         // VI: đưa ra chọn; route trỏ tới team đó quay về trạng thái không có team.
-         const writableTeams = joinedTeams.teams.filter(
-            (candidate) =>
-               candidate.members.find((member) => member.id === actor.id)?.role !== 'VIEWER'
-         );
+         // A team where the person is a VIEWER or GUEST cannot receive their issues (the API
+         // answers 403), so it is not offered; a route pointing at such a team falls back to no
+         // team.
+         // VI: Team mà người dùng là VIEWER hoặc GUEST không nhận issue của họ (API trả 403) nên
+         // VI: không được đưa ra chọn; route trỏ tới team đó quay về trạng thái không có team.
+         const writableTeams = joinedTeams.teams.filter((candidate) => {
+            const role = candidate.members.find((member) => member.id === actor.id)?.role;
+            return role !== 'VIEWER' && role !== 'GUEST';
+         });
          let team = writableTeams.find(
             (candidate) =>
                candidate.id === teamIdentifier || candidate.identifier === teamIdentifier
