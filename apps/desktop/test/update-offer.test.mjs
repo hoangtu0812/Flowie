@@ -6,16 +6,15 @@
 // VI: gỡ lời mời, nút Tải hỏi lại server cập nhật và chỉ tải đúng bản đang hiện khi cài đặt vẫn cho phép, và nút Tải chờ
 // VI: lần kiểm tra còn đang chạy. Chạy trong tiến trình chính của app, với các lời gọi server của bộ cập nhật được thay.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
 import { signedInServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
-import { stopDaemon } from './stop-daemon.mjs';
+import { endApp } from './stop-daemon.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const UPDATER = join(APP, 'node_modules', 'electron-updater');
@@ -75,19 +74,7 @@ before(async () => {
    await app.evaluate((_electron, path) => void (globalThis.updatesPath = path), join(APP, 'dist', 'updates.js'));
 });
 
-after(async () => {
-   stopDaemon(profile);
-   if (process.platform === 'win32' && running?.pid && running.exitCode === null) {
-      try {
-         execFileSync('taskkill', ['/PID', String(running.pid), '/T', '/F'], { stdio: 'ignore' });
-      } catch {}
-   }
-   running?.kill('SIGKILL');
-   server.closeAllConnections();
-   server.close();
-   await new Promise((resolve) => setTimeout(resolve, 500));
-   await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-});
+after(() => endApp({ profile, running, server, folder: home }));
 
 test('a later check that finds only a too-new version takes the offer away, and Download then fetches nothing', async () => {
    await answers([found('1.1.0', 2)]);

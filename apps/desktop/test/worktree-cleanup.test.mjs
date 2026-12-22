@@ -8,14 +8,14 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
 import { signedInServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
-import { stopDaemon } from './stop-daemon.mjs';
+import { endApp } from './stop-daemon.mjs';
 import { until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
@@ -24,21 +24,7 @@ const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).
 const shots = process.env.FLOWIE_SHOTS;
 let home, profile, running;
 
-after(async () => {
-   stopDaemon(profile);
-   // On Windows a killed Electron leaves its children running and the test process waiting; the tree goes too.
-   // VI: Trên Windows, Electron bị kill để lại tiến trình con chạy tiếp và tiến trình test phải chờ; dừng cả cây.
-   if (process.platform === 'win32' && running?.pid && running.exitCode === null) {
-      try {
-         execFileSync('taskkill', ['/PID', String(running.pid), '/T', '/F'], { stdio: 'ignore' });
-      } catch {}
-   }
-   running?.kill('SIGKILL');
-   server.closeAllConnections();
-   server.close();
-   await new Promise((resolve) => setTimeout(resolve, 500));
-   await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-});
+after(() => endApp({ profile, running, server, folder: home }));
 
 test('the sidebar marks merged worktrees and "Clean up merged worktrees" deletes only what it listed', async () => {
    server.listen(0, '127.0.0.1');

@@ -4,6 +4,7 @@
 // VI: thứ nó đang chạy.
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 export function stopDaemon(profile) {
@@ -13,6 +14,47 @@ export function stopDaemon(profile) {
       killTree(JSON.parse(readFileSync(file, 'utf8')).pid, resolve(profile));
    } catch {
       // No daemon was started. VI: Chưa mở daemon.
+   }
+}
+
+// What a test file does when its tests are done: stop the daemon and the app with everything they run, then delete the
+// folder. Every step has a limit and says its name when it overruns, so a clean-up that cannot finish fails the file in
+// seconds with a reason instead of holding the run until the 300 s test timeout with none.
+// VI: Việc file test làm khi test đã xong: dừng daemon và app cùng mọi thứ chúng chạy, rồi xoá thư mục. Mỗi bước có giới hạn
+// VI: và nêu tên khi quá giờ, nên việc dọn dẹp không xong được sẽ làm hỏng file trong vài giây kèm lý do, thay vì giữ lượt
+// VI: chạy tới hết 300 giây của test mà không có lý do nào.
+export async function endApp({ profile, running, server, folder }) {
+   if (profile) stopDaemon(profile);
+   stopApp(running);
+   server.closeAllConnections();
+   server.close();
+   await new Promise((done) => setTimeout(done, 500));
+   if (folder) await within('deleting the test folder', 30_000, rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+}
+
+// On Windows a killed Electron leaves its agents running and holding the folder; the tree goes too.
+// VI: Trên Windows, Electron bị kill để lại agent đang chạy giữ thư mục; dừng cả cây tiến trình.
+export function stopApp(running) {
+   if (WINDOWS && running?.pid && running.exitCode === null) {
+      try {
+         execFileSync('taskkill', ['/PID', String(running.pid), '/T', '/F'], { stdio: 'ignore', timeout: 15_000 });
+      } catch (error) {
+         // Any other failure means it has already ended. VI: Lỗi khác nghĩa là nó đã thoát rồi.
+         if (error.code === 'ETIMEDOUT') console.log(`[clean-up] taskkill of the app (pid ${running.pid}) took over 15 s and was ended`);
+      }
+   }
+   running?.kill('SIGKILL');
+}
+
+export async function within(step, limit, work) {
+   let timer;
+   const late = new Promise((_, fail) => {
+      timer = setTimeout(() => fail(new Error(`[clean-up] ${step} took over ${limit / 1000} s`)), limit);
+   });
+   try {
+      return await Promise.race([work, late]);
+   } finally {
+      clearTimeout(timer);
    }
 }
 
@@ -109,7 +151,7 @@ export function descendants(pid, table = psTable()) {
    return found;
 }
 
-function psTable(pid) {
+export function psTable(pid) {
    try {
       return execFileSync('/bin/ps', ['-ww', ...(pid === undefined ? ['-A'] : ['-p', String(pid)]),
          '-o', 'pid=,ppid=,pgid=,lstart=,command='], {

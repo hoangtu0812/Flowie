@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Fixed
+
+- The desktop tests no longer leave Electron, session daemons or agents running when a run is stopped, killed or times out: each test file has its own temp folder, and whatever still uses it is ended with the file. The clean-up shared by 31 test files has a time limit and names the step that overran, so a Windows run no longer hangs for five minutes with no reason given (DTD-1779, DTD-1804, #556)
+  VI: Test desktop không còn để sót Electron, daemon phiên hay agent khi lượt chạy bị dừng, bị kill hoặc quá giờ: mỗi file test có thư mục tạm riêng, và thứ gì còn dùng thư mục đó sẽ bị dừng cùng file. Phần dọn dẹp dùng chung của 31 file test có giới hạn thời gian và nêu tên bước bị quá giờ, nên lượt chạy Windows không còn treo năm phút mà không rõ lý do
+
 ## [0.28.0] — 2026-12-22 18:23 +07
 
 ### Added

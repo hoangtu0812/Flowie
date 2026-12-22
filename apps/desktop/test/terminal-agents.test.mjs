@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises';
 import { signedInServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -18,7 +18,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { createRequire } from 'node:module';
-import { stopDaemon } from './stop-daemon.mjs';
+import { endApp, stopApp, stopDaemon } from './stop-daemon.mjs';
 import { freePort } from './free-port.mjs';
 import { callDaemon, scrollUntil, until } from './wait.mjs';
 
@@ -130,21 +130,7 @@ before(async () => {
    folder = join(home, 'workspaces', 'acme-web', 'Hooks');
 });
 
-after(async () => {
-   stopDaemon(profile);
-   // On Windows a killed Electron leaves its agents running and holding the folder; the tree goes too.
-   // VI: Trên Windows, Electron bị kill để lại agent đang chạy giữ thư mục; dừng cả cây tiến trình.
-   if (process.platform === 'win32' && running?.pid && running.exitCode === null) {
-      try {
-         execFileSync('taskkill', ['/PID', String(running.pid), '/T', '/F'], { stdio: 'ignore' });
-      } catch {}
-   }
-   running?.kill('SIGKILL');
-   server.closeAllConnections();
-   server.close();
-   await new Promise((resolve) => setTimeout(resolve, 500));
-   await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-});
+after(() => endApp({ profile, running, server, folder: home }));
 
 // Calls the daemon as the app does, to turn mobile on and make pairing codes.
 // VI: Gọi daemon như app, để bật mobile và tạo mã ghép đôi.
@@ -201,12 +187,7 @@ test('a terminal whose daemon was killed comes back with its screen and resumes 
    // The screen reaches the disk within two seconds. VI: Màn hình được ghi xuống đĩa trong hai giây.
    await new Promise((resolve) => setTimeout(resolve, 2500));
    stopDaemon(profile);
-   if (process.platform === 'win32') {
-      try {
-         execFileSync('taskkill', ['/PID', String(running.pid), '/T', '/F'], { stdio: 'ignore' });
-      } catch {}
-   }
-   running.kill('SIGKILL');
+   stopApp(running);
    await once(running, 'exit').catch(() => {});
    await launch();
    await pane.getByText('Hooks', { exact: true }).first().click();

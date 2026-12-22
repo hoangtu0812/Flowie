@@ -5,16 +5,15 @@
 // VI: Automations; cột phải có breadcrumb, nút đóng và nội dung mục. Sidebar worktree tạm ẩn trong lúc đó. Chạy như trên
 // VI: máy CI: không cài agent CLI nào, và cửa sổ hẹp.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp } from 'node:fs/promises';
 import { signedInServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, afterEach, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
-import { stopDaemon } from './stop-daemon.mjs';
+import { endApp } from './stop-daemon.mjs';
 import { until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
@@ -92,21 +91,7 @@ afterEach(async () => {
    if (await settings().count()) await settings().getByRole('button', { name: 'Close' }).click();
 });
 
-after(async () => {
-   stopDaemon(profile);
-   // On Windows a killed Electron leaves its helpers holding the folder; the tree goes too.
-   // VI: Trên Windows, Electron bị kill để lại tiến trình phụ giữ thư mục; dừng cả cây tiến trình.
-   if (process.platform === 'win32' && running?.pid && running.exitCode === null) {
-      try {
-         execFileSync('taskkill', ['/PID', String(running.pid), '/T', '/F'], { stdio: 'ignore' });
-      } catch {}
-   }
-   running?.kill('SIGKILL');
-   server.closeAllConnections();
-   server.close();
-   await new Promise((resolve) => setTimeout(resolve, 500));
-   await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-});
+after(() => endApp({ profile, running, server, folder: home }));
 
 test('Settings opens on General beside a column of sections, and the worktree sidebar steps aside', async () => {
    assert.equal(await sidebar().count(), 1);

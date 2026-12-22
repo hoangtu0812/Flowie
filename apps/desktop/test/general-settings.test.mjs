@@ -17,7 +17,7 @@ import { dirname, join } from 'node:path';
 import { after, afterEach, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
-import { stopDaemon } from './stop-daemon.mjs';
+import { endApp } from './stop-daemon.mjs';
 import { until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
@@ -143,21 +143,7 @@ afterEach(async () => {
    if (await settings().count()) await settings().getByRole('button', { name: 'Close' }).click();
 });
 
-after(async () => {
-   stopDaemon(profile);
-   // On Windows a killed Electron leaves its helpers holding the folder; the tree goes too.
-   // VI: Trên Windows, Electron bị kill để lại tiến trình phụ giữ thư mục; dừng cả cây tiến trình.
-   if (process.platform === 'win32' && running?.pid && running.exitCode === null) {
-      try {
-         execFileSync('taskkill', ['/PID', String(running.pid), '/T', '/F'], { stdio: 'ignore' });
-      } catch {}
-   }
-   running?.kill('SIGKILL');
-   server.closeAllConnections();
-   server.close();
-   await new Promise((resolve) => setTimeout(resolve, 500));
-   await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-});
+after(() => endApp({ profile, running, server, folder: home }));
 
 test('the update behaviour and delay are saved as chosen, and Install with no delay is the default', async () => {
    await openGeneral();
