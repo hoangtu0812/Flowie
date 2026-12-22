@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { stopDaemon } from './stop-daemon.mjs';
 import { appKeyOf } from './app-key.mjs';
-import { daemonInfo, until } from './wait.mjs';
+import { daemonInfo, scrollUntil, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
@@ -329,7 +329,7 @@ test('a window whose daemon died shows its chat and terminal again once a new da
    assert.notEqual((await daemon()).pid, pid);
    // A hidden terminal has no text to read. VI: Terminal đang ẩn thì không đọc được chữ.
    await pane.locator('[data-current]', { hasText: 'Keep-going' }).first().click();
-   await until('the terminal restored', async () => /Restored from/.test((await pane.locator('.xterm-rows').allInnerTexts()).join('\n')), 60_000);
+   await scrollUntil('the terminal restored', pane, /tick \d+[\s\S]*Restored from/, -100, 60_000);
 });
 
 test('"Stop all and quit" ends the daemon with everything in it', async () => {

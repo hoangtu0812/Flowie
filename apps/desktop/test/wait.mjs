@@ -27,6 +27,24 @@ export async function until(what, read, timeout = 30_000, interval = 100) {
    }
 }
 
+// Waits until the terminal on screen shows `words`, scrolling by `step` pixels while it does not: on Windows a
+// restored screen sits in the scrollback, above a fresh one.
+// VI: Chờ tới khi terminal trên màn hình hiện `words`, cuộn `step` pixel mỗi lần khi chưa thấy: trên Windows màn hình
+// VI: được khôi phục nằm trong vùng cuộn, phía trên màn hình mới.
+export function scrollUntil(what, pane, words, step, timeout) {
+   const terminal = pane.locator('.xterm:visible').first();
+   return until(
+      what,
+      async () => {
+         const text = await terminal.locator('.xterm-rows').innerText().catch(() => '');
+         if (words.test(text)) return text;
+         await terminal.hover({ timeout: 1000 }).catch(() => {});
+         await pane.mouse.wheel(0, step);
+      },
+      timeout
+   );
+}
+
 // A JSON file the app writes while the test runs, or `undefined` while it is not there yet or only half
 // written. For the `read` of an `until`, which a plain `readFile` would end with ENOENT on the first turn.
 // VI: File JSON mà app ghi trong lúc test chạy, hoặc `undefined` khi chưa có hay mới ghi nửa chừng. Dùng cho

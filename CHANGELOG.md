@@ -52,6 +52,9 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- A terminal that comes back after the session daemon stopped keeps its earlier screen: on Windows the new shell no longer clears it (scroll up to read it), and the "Restored from" line no longer covers earlier text. (DTD-1786, #553)
+  VI: Terminal mở lại sau khi daemon phiên dừng giữ được màn hình cũ: trên Windows shell mới không còn xoá mất (cuộn lên để đọc), và dòng "Restored from" không còn đè lên chữ cũ.
+
 - A change in Settings reaches the session daemon at once, and a failed read of the settings file no longer puts the orchestration settings back to their defaults. (DTD-1785, #553)
   VI: Thay đổi trong Cài đặt có hiệu lực ngay với daemon phiên, và đọc hụt file cài đặt không còn đưa cài đặt điều phối về mặc định.
 
