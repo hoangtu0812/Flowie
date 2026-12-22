@@ -16,7 +16,11 @@ from datetime import datetime, timedelta
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ....core.clock import utcnow
-from .commands import UPSERT_ISSUE_SECRET_UNLOCK
+from .commands import (
+    LOCK_ISSUE_SECRETS,
+    REOPEN_ISSUE_SECRETS,
+    UPSERT_ISSUE_SECRET_UNLOCK,
+)
 from .queries import SELECT_ISSUE_SECRET_UNLOCK
 
 UNLOCK_DURATION = timedelta(minutes=30)
@@ -67,3 +71,26 @@ async def unlock_account(
         {"user": user_id, "until": until, "now": verified_at},
     )
     return until
+
+
+async def lock_account(db: AsyncSession, user_id: str) -> None:
+    """Close the account's window now, for every open tab, token and export (DTD-1843).
+
+    VI: Đóng phiên của tài khoản ngay lúc này, cho mọi tab, token và lần xuất dữ liệu (DTD-1843).
+    """
+    await db.execute(LOCK_ISSUE_SECRETS, {"user": user_id, "now": utcnow()})
+
+
+async def reopen_account(db: AsyncSession, user_id: str) -> datetime | None:
+    """Reopen a window closed by ``lock_account`` without extending it past the verification.
+
+    Returns ``None`` once 30 minutes have passed since the last verification.
+    VI: Mở lại phiên đã đóng bằng ``lock_account`` mà không kéo dài quá hạn của lần xác minh.
+    VI: Trả ``None`` khi đã quá 30 phút kể từ lần xác minh gần nhất.
+    """
+    return (
+        await db.execute(
+            REOPEN_ISSUE_SECRETS,
+            {"user": user_id, "now": utcnow(), "window": UNLOCK_DURATION},
+        )
+    ).scalar_one_or_none()

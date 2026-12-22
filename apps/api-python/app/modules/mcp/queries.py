@@ -293,3 +293,8 @@ def connection_audit_summary_connections_sql(counts, scope) -> TextClause:
         LEFT JOIN users u ON u.id=COALESCE(c.user_id,s.actor)
         ORDER BY s.calls DESC,s."connectionId" LIMIT 100"""
     )
+
+
+def issues_with_secrets_matching_sql(policy) -> TextClause:
+    return text(f"""SELECT i.id,i.description FROM issues i WHERE {policy.issue_clause()}
+        AND i.description LIKE '%flowie-secret%' AND i.description ILIKE :query ESCAPE '\\'""")

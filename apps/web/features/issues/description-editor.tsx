@@ -6,15 +6,15 @@ import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Button } from '@astryxdesign/core/Button';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Text } from '@astryxdesign/core/Text';
-import { Bold, Italic, List, ListOrdered, Link, LockKeyhole } from 'lucide-react';
+import { Bold, Italic, List, ListOrdered, Link, LockKeyhole, SquareAsterisk } from 'lucide-react';
 import { Textarea } from '@/components/ui/textarea';
 import { MarkdownPreview } from '@/components/common/markdown/markdown-preview';
 import { imagesFromClipboard, insertAtCursor } from '@/lib/attachments';
 import { useMessages } from '@/features/shared/use-messages';
 import { descriptionDocument, safeDescriptionLink } from './description-markdown';
-import { descriptionExtensions, insertSecretBlock } from './description-schema';
+import { descriptionExtensions, insertSecret } from './description-schema';
 import { SecretBlockContext, type SecretBlockState } from './secret-block-context';
-import { SecretBlockNodeView } from './secret-block';
+import { SecretNodeView } from './secret-block';
 
 const modeKey = 'flowie.issue-description-mode';
 const messages = {
@@ -29,6 +29,7 @@ const messages = {
    'Bullet list': 'Danh sách gạch đầu dòng',
    'Numbered list': 'Danh sách đánh số',
    'Insert link': 'Chèn liên kết',
+   'Insert secret text': 'Chèn chữ bí mật trong dòng',
    'Insert secret block': 'Chèn khối bí mật',
    'Link URL': 'URL liên kết',
    'Apply link': 'Áp dụng liên kết',
@@ -45,7 +46,7 @@ type StagedImage = { url: string; name: string };
 // New descriptions are composed by the signed-in author, so their secret blocks stay editable.
 // VI: Mô tả mới do tác giả đã đăng nhập soạn nên khối bí mật của nó vẫn sửa được.
 const standaloneSecret: SecretBlockState = { unlocked: true };
-const editorExtensions = descriptionExtensions(SecretBlockNodeView);
+const editorExtensions = descriptionExtensions(SecretNodeView);
 export function DescriptionEditor({
    value,
    onChange,
@@ -245,13 +246,20 @@ export function DescriptionEditor({
                      <Button
                         size="sm"
                         isIconOnly
+                        label={tx('Insert secret text')}
+                        icon={<SquareAsterisk />}
+                        variant="ghost"
+                        isDisabled={isDisabled || !editor || editor.isActive('codeBlock')}
+                        onClick={() => editor && insertSecret(editor, 'inline')}
+                     />
+                     <Button
+                        size="sm"
+                        isIconOnly
                         label={tx('Insert secret block')}
                         icon={<LockKeyhole />}
                         variant="ghost"
-                        isDisabled={isDisabled || !editor}
-                        onClick={() =>
-                           editor?.chain().focus().insertContent(insertSecretBlock()).run()
-                        }
+                        isDisabled={isDisabled || !editor || editor.isActive('codeBlock')}
+                        onClick={() => editor && insertSecret(editor, 'block')}
                      />
                   </HStack>
                   {linkOpen && (

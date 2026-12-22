@@ -14,7 +14,9 @@ import { MermaidDiagram } from './mermaid-diagram';
 import { cn } from '@/lib/utils';
 import { documentFrontMatter } from '@/lib/document-front-matter';
 import { MarkdownContext } from './markdown-context';
-import { SecretBlockCard } from '@/features/issues/secret-block';
+import { SecretText } from '@/features/issues/secret-block';
+import { useSecretBlockState } from '@/features/issues/secret-block-context';
+import { parseInlineSecret } from '@/features/issues/issue-secrets';
 import { useMessages } from '@/features/shared/use-messages';
 
 type MarkdownNode = {
@@ -29,33 +31,6 @@ type MarkdownNode = {
       [key: string]: unknown;
    };
 };
-
-/**
- * Remark plugin marking `flowie-secret` fences with the id from their meta so the `pre` renderer
- * can replace the code block with a locked or unlocked secret card. The body is never rendered as
- * ordinary code when the card is locked.
- * VI: Plugin remark đánh dấu fence `flowie-secret` kèm id từ meta để renderer `pre` thay code block
- * VI: bằng thẻ bí mật khóa hoặc mở. Thân khối không bao giờ được render như code thường khi thẻ khóa.
- */
-function remarkSecretBlocks() {
-   return (tree: MarkdownNode) => {
-      const walk = (node: MarkdownNode) => {
-         if (node.type === 'code') {
-            const info = `${node.lang ?? ''} ${node.meta ?? ''}`.trim();
-            const [language, ...rest] = info.split(/\s+/);
-            if (language === 'flowie-secret') {
-               const id = /\bid=([A-Za-z0-9_-]+)\b/.exec(rest.join(' '))?.[1] ?? '';
-               node.data = {
-                  ...node.data,
-                  hProperties: { ...node.data?.hProperties, 'data-secret-id': id },
-               };
-            }
-         }
-         node.children?.forEach(walk);
-      };
-      walk(tree);
-   };
-}
 
 /**
  * Remark plugin that wraps `@Name` for the given names in a highlighted span. It rewrites
@@ -188,6 +163,28 @@ function CopyableCode({ children, language }: { children?: React.ReactNode; lang
 }
 
 /**
+ * Code span or fence body. In an issue description, a secret shows its text or a mask here while
+ * keeping the look of ordinary code.
+ * VI: Code span hoặc thân fence. Trong mô tả issue, bí mật hiện chữ hoặc mặt nạ tại đây mà vẫn giữ
+ * VI: dáng vẻ của code thường.
+ */
+function MarkdownCode({ children, className }: { children?: React.ReactNode; className?: string }) {
+   const inDescription = useSecretBlockState() !== null;
+   const secret = !inDescription
+      ? null
+      : className === 'language-flowie-secret'
+        ? { content: String(children ?? '').replace(/\n$/, '') }
+        : className
+          ? null
+          : parseInlineSecret(String(children ?? ''));
+   return (
+      <code className={className ?? 'rounded bg-muted px-1 font-mono'}>
+         {secret ? <SecretText content={secret.content} /> : children}
+      </code>
+   );
+}
+
+/**
  * Element renderers for both appearances, built once at module load. react-markdown compares
  * component identity on every render, so an inline object would remount each element on any
  * parent update — an embedded screenshot would then fetch again and fall back to its loading
@@ -243,18 +240,6 @@ function markdownComponents(readable: boolean, copyCode = false): Components {
       pre: ({ children, node }) => {
          const codeNode = node?.children?.[0] as HtmlNode | undefined;
          const classes = codeNode?.properties?.className;
-         const isSecret = (Array.isArray(classes) ? classes : [classes]).includes(
-            'language-flowie-secret'
-         );
-         if (isSecret && codeNode) {
-            const id = codeNode.properties?.['data-secret-id'];
-            return (
-               <SecretBlockCard
-                  id={typeof id === 'string' ? id : ''}
-                  content={textOf(codeNode).replace(/\n$/, '')}
-               />
-            );
-         }
          return isMermaid(classes) ? (
             <>{children}</>
          ) : copyCode ? (
@@ -282,7 +267,7 @@ function markdownComponents(readable: boolean, copyCode = false): Components {
          className === 'language-mermaid' ? (
             <MermaidDiagram code={String(children).replace(/\n$/, '')} />
          ) : (
-            <code className={className ?? 'rounded bg-muted px-1 font-mono'}>{children}</code>
+            <MarkdownCode className={className}>{children}</MarkdownCode>
          ),
       ul: ({ children }) => <ul className="list-disc space-y-1 pl-6">{children}</ul>,
       ol: ({ children, start }) => (
@@ -393,8 +378,8 @@ export function MarkdownPreview({
                skipHtml
                remarkPlugins={
                   mentions.length
-                     ? [remarkGfm, remarkMathPlugin, remarkSecretBlocks, remarkMentions(mentions)]
-                     : [remarkGfm, remarkMathPlugin, remarkSecretBlocks]
+                     ? [remarkGfm, remarkMathPlugin, remarkMentions(mentions)]
+                     : [remarkGfm, remarkMathPlugin]
                }
                rehypePlugins={[rehypeMathPlugin, rehypeHeadingIds]}
                components={COMPONENTS[appearance]}

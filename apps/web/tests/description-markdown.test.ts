@@ -9,7 +9,9 @@ import {
 import { descriptionExtensions } from '../features/issues/description-schema';
 import {
    mergeSecretBodies,
+   parseInlineSecret,
    redactSecretBlocks,
+   renderInlineSecret,
    secretUnlockRemaining,
 } from '../features/issues/issue-secrets';
 
@@ -121,4 +123,41 @@ test('redaction and merge keep locked bodies by id and compute the unlock delay'
    assert.equal(secretUnlockRemaining('2026-12-21T10:30:00Z', now), 30 * 60 * 1000);
    assert.equal(secretUnlockRemaining('2026-12-21T09:59:59Z', now), null);
    assert.equal(secretUnlockRemaining(null, now), null);
+});
+
+test('inline secrets round-trip in paragraphs and table cells, ordinary code stays code', () => {
+   const awkward = 'a | b ` c  d %7C 100% \n end ';
+   const inline = renderInlineSecret('s1', awkward);
+   assert.deepEqual(parseInlineSecret(inline.slice(1, -1)), { id: 's1', content: awkward });
+   for (const source of [
+      `Login ${inline} then go`,
+      `| Name | Value |\n| --- | --- |\n| pw | ${inline} |`,
+   ]) {
+      const json = markdown.parse(source);
+      assert(JSON.stringify(json).includes(JSON.stringify(awkward).slice(1, -1)), source);
+      assert(sameMarkdownMeaning(source, markdown.serialize(json)), source);
+      const hidden = redactSecretBlocks(source);
+      assert(hidden.includes('`flowie-secret id=s1`') && !hidden.includes('100%'));
+      assert.equal(mergeSecretBodies(hidden, source), source);
+   }
+   for (const plain of ['Use `flowie-secret` here', 'Plain `code` span']) {
+      assert(!JSON.stringify(markdown.parse(plain)).includes('secretInline'));
+      assert.equal(markdown.serialize(markdown.parse(plain)), plain);
+      assert.equal(redactSecretBlocks(plain), plain);
+   }
+});
+
+test('nested fences are redacted and refilled, unsaved secrets survive a lock', () => {
+   for (const source of [
+      '- item\n\n  ```flowie-secret id=a\n  HIDDEN\n  two\n  ```\n\nafter',
+      '> ```flowie-secret id=a\n> HIDDEN\n> ```\n\nafter',
+   ]) {
+      const hidden = redactSecretBlocks(source);
+      assert(!hidden.includes('HIDDEN') && hidden.endsWith('after'));
+      assert.equal(mergeSecretBodies(hidden, source), source);
+   }
+   const saved = '`flowie-secret id=old OLD`';
+   const draft = `${saved} and \`flowie-secret id=new TYPED\``;
+   const locked = redactSecretBlocks(draft, saved);
+   assert(!locked.includes('OLD') && locked.includes('TYPED'));
 });
