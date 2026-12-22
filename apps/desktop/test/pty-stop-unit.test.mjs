@@ -79,6 +79,13 @@ test('an empty worktree id stops no terminal; a worktree id stops only its own, 
    assert.deepEqual(ptys.running().map(({ id }) => id), ['pb']);
 });
 
+test('the wait for a shell to exit leaves no timer behind', async () => {
+   const timers = () => process.getActiveResourcesInfo().filter((one) => one === 'Timeout').length;
+   const before = timers();
+   await terminals([['pt', 'r::/t', new Terminal({ end: true })]]).killWorktree('r::/t');
+   assert.equal(timers(), before);
+});
+
 test('a terminal that never exits makes the stop fail within its bound and stays listed, never hanging', async () => {
    const stuck = new Terminal({});
    const ptys = terminals([['ps', 'r::/s', stuck]]);
@@ -86,6 +93,7 @@ test('a terminal that never exits makes the stop fail within its bound and stays
    await assert.rejects(ptys.killWorktree('r::/s'), /did not stop/);
    assert.ok(Date.now() - started < 2000, 'the stop waited too long');
    assert.deepEqual(stuck.asked, ['end', 'kill']);
+   assert.equal(stuck.listenerCount('exit'), 0);
    assert.deepEqual(ptys.running('r::/s').map(({ id }) => id), ['ps']);
    // A shell that ignores the request but whose process goes when stopped is fine.
    // VI: Shell bỏ qua yêu cầu nhưng tiến trình của nó mất khi bị dừng thì vẫn ổn.

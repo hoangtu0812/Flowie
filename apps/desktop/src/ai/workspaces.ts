@@ -540,7 +540,7 @@ export class Workspaces {
    // VI: quét, rồi git chạy ngay. Giữa lần kiểm tra cuối và git vẫn có thể lọt một thay đổi; khoảng ngắn đó được chấp nhận
    // VI: (TDS). Nếu git vẫn lỗi, lỗi nói file nào còn lại và git còn liệt kê worktree không; không đăng ký lại gì. Nhánh
    // VI: chưa merge được giữ lại và báo ra.
-   async remove(id: string, force: boolean, { merged = false }: { merged?: boolean } = {}) {
+   async remove(id: string, force: boolean, { merged = false, beforeGit }: { merged?: boolean; beforeGit?: () => void } = {}) {
       const { repo, path, found } = await this.find(id);
       if (found?.isMainWorktree) {
          throw new Problem(
@@ -582,6 +582,8 @@ export class Workspaces {
             );
          }
          if (merged && !(await this.isMerged(id, false))) throw notMerged();
+         // The last point a cleanup can still be stopped at: it throws. VI: Điểm cuối còn dừng được việc dọn: nó ném lỗi.
+         beforeGit?.();
          try {
             await removeWorktree(repo.path, path, force && !merged);
          } catch (error) {

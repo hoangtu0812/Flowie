@@ -440,14 +440,24 @@ function CleanUpMerged() {
    const repoId = useApp((state) => state.cleaning);
    const merged = useApp((state) => state.merged);
    const listing = useApp((state) => state.listings.find(({ repo }) => repo.id === repoId));
+   const step = useApp((state) => state.cleanStep);
    const [busy, setBusy] = useState(false);
+   const [stopping, setStopping] = useState(false);
    const chosen = (listing?.worktrees ?? []).filter(({ id }) => merged.includes(id));
    const close = () => useApp.setState({ cleaning: undefined });
+   // While it runs, Cancel and Escape stop it; the dialog closes once it has. VI: Khi đang chạy, Huỷ và Escape dừng nó; hộp thoại đóng khi đã dừng.
+   const cancel = () => {
+      if (!busy) return close();
+      setStopping(true);
+      void api.worktrees.stopPruning().catch(showProblem);
+   };
    const clean = async () => {
       setBusy(true);
+      setStopping(false);
+      useApp.setState({ cleanStep: undefined });
       try {
-         const { failed } = await api.worktrees.pruneMerged(chosen.map(({ id }) => id));
-         const left = new Set(failed.map(({ id }) => id));
+         const { failed, kept } = await api.worktrees.pruneMerged(chosen.map(({ id }) => id));
+         const left = new Set([...kept, ...failed.map(({ id }) => id)]);
          for (const { id } of chosen) if (!left.has(id)) forgetWorktree(id);
          await refresh();
          await checkMerged();
@@ -468,7 +478,7 @@ function CleanUpMerged() {
       }
    };
    return (
-      <Dialog open={!!repoId} onClose={close} width="w-[460px]">
+      <Dialog open={!!repoId} onClose={cancel} width="w-[460px]">
          <h2 className="m-0 text-lg font-semibold">
             {say({ vi: 'Dọn các worktree đã merge?', en: 'Clean up merged worktrees?' })}
          </h2>
@@ -487,7 +497,19 @@ function CleanUpMerged() {
             ))}
          </ul>
          <div className="flex justify-end gap-2">
-            <Button onClick={close}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
+            {busy && (
+               <span role="status" data-clean-step className="mr-auto self-center text-sm text-muted-foreground">
+                  {stopping
+                     ? say({ vi: 'Đang dừng…', en: 'Stopping…' })
+                     : step &&
+                       (step.deleting
+                          ? say({ vi: `Đang xoá ${step.at}/${step.of}…`, en: `Deleting ${step.at}/${step.of}…` })
+                          : say({ vi: `Đang kiểm tra ${step.at}/${step.of}…`, en: `Checking ${step.at}/${step.of}…` }))}
+               </span>
+            )}
+            <Button disabled={stopping && busy} onClick={cancel}>
+               {say({ vi: 'Huỷ', en: 'Cancel' })}
+            </Button>
             <Button
                primary
                disabled={busy || !chosen.length}

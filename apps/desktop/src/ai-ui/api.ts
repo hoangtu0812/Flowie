@@ -88,7 +88,8 @@ export const api = {
          call<{ branchKept?: string }>('worktrees:remove', id, force),
       merged: () => call<string[]>('worktrees:merged'),
       pruneMerged: (ids: string[]) =>
-         call<{ failed: { id: string; error: Failure }[] }>('worktrees:prune-merged', ids),
+         call<{ failed: { id: string; error: Failure }[]; kept: string[] }>('worktrees:prune-merged', ids),
+      stopPruning: () => call<void>('worktrees:stop-pruning'),
       updateMeta: (id: string, change: Record<string, unknown>) =>
          call<void>('worktrees:update-meta', id, change),
       openFolder: (id: string) => call<void>('worktrees:open-folder', id),
@@ -283,6 +284,7 @@ export const api = {
             | 'app:shown'
             | 'app:open-place'
             | 'app:worktrees-changed'
+            | 'app:worktrees-cleaning'
             | 'ai:resync'
             | 'ai:orch:open'
             | 'ai:orch:close',

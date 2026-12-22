@@ -74,6 +74,8 @@ type State = WorkspaceSession & {
    // VI: hộp thoại "Dọn các worktree đã merge".
    merged: string[];
    cleaning?: string;
+   // Which worktree the clean-up is at. VI: Việc dọn đang ở worktree nào.
+   cleanStep?: { at: number; of: number; deleting: boolean };
    mobileOpen?: boolean;
    problem?: Failure;
    // The Flowie update in the status bar, and the Restart or Later question.

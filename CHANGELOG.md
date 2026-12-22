@@ -29,6 +29,9 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Cleaning up merged worktrees shows which one it is at and whether it is checking or deleting, and Cancel stops it before git starts on the next deletion; what was not reached is kept. Waiting for a terminal to exit leaves no timer or listener behind (DTD-1801, #556)
+  VI: Dọn các worktree đã merge hiện đang làm tới cái nào, đang kiểm tra hay đang xóa, và Huỷ dừng trước khi git bắt đầu lần xóa kế tiếp; những cái chưa tới lượt được giữ. Chờ terminal thoát không để sót bộ đếm giờ hay listener
+
 - Links in AI Workspace chats, bots, documents and terminals open at once only for Flowie, GitHub, Azure DevOps, the agents' install pages and this computer; any other site is asked about first with its whole address, and can be remembered. Plain HTTP to another site always asks, and other kinds of address are never opened (DTD-1800, #556)
   VI: Liên kết trong chat, bot, tài liệu và terminal của AI Workspace chỉ mở ngay với Flowie, GitHub, Azure DevOps, trang cài agent và chính máy này; trang khác được hỏi trước kèm địa chỉ đầy đủ, và có thể chọn nhớ. HTTP không mã hóa tới trang khác luôn hỏi, các loại địa chỉ khác không bao giờ được mở
 

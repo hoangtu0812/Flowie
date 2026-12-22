@@ -54,6 +54,7 @@ api.app.on('ai:resync', (relinked) => {
 });
 // Worktrees and workers the `flowie` CLI made or ended. VI: Worktree và worker mà CLI `flowie` tạo hay kết thúc.
 api.app.on('app:worktrees-changed', () => void refresh());
+api.app.on('app:worktrees-cleaning', (cleanStep) => useApp.setState({ cleanStep }));
 api.app.on('ai:orch:open', (open) => {
    refreshBots();
    void openWorkerTab(open).catch(showProblem);

@@ -299,18 +299,30 @@ export class Ptys {
       const pty = this.all.get(id);
       if (pty && !forget) this.save(pty);
       if (pty?.alive) {
-         const ended = once(pty.process, 'exit').then(() => true);
-         const within = () =>
-            Promise.race([ended, new Promise<false>((resolve) => setTimeout(() => resolve(false), STOP_MS))]);
-         if (gently) pty.process.postMessage({ end: true });
-         if (!(gently && (await within()))) {
-            pty.process.kill();
-            if (!(await within())) {
-               throw new Problem(
-                  'Một terminal không dừng được; nó vẫn chạy và không có gì bị xoá.',
-                  'A terminal did not stop; it is still running and nothing was removed.'
-               );
+         // Neither the wait's timer nor its exit listener outlives this call. VI: Bộ đếm giờ và listener của lần chờ không sống lâu hơn lần gọi này.
+         const waiting = new AbortController();
+         const ended = once(pty.process, 'exit', { signal: waiting.signal }).then(
+            () => true,
+            () => false
+         );
+         const within = async () => {
+            let timer: NodeJS.Timeout | undefined;
+            const late = new Promise<false>((resolve) => (timer = setTimeout(() => resolve(false), STOP_MS)));
+            return Promise.race([ended, late]).finally(() => clearTimeout(timer));
+         };
+         try {
+            if (gently) pty.process.postMessage({ end: true });
+            if (!(gently && (await within()))) {
+               pty.process.kill();
+               if (!(await within())) {
+                  throw new Problem(
+                     'Một terminal không dừng được; nó vẫn chạy và không có gì bị xoá.',
+                     'A terminal did not stop; it is still running and nothing was removed.'
+                  );
+               }
             }
+         } finally {
+            waiting.abort();
          }
       }
       this.all.delete(id);

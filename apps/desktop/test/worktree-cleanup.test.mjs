@@ -122,11 +122,34 @@ test('the sidebar marks merged worktrees and "Clean up merged worktrees" deletes
    assert.deepEqual((await list.allTextContents()).sort(), ['dtd-1790-donedtd-1790-done', 'dtd-1791-donedtd-1791-done']);
    if (shots) await pane.screenshot({ path: join(shots, 'dtd-1792-confirm.png') });
 
+   // A slow fetch holds the first check, so Cancel comes before git: nothing goes. VI: Fetch chậm giữ lần kiểm tra đầu, nên Huỷ đến trước git: không gì bị xoá.
+   git(repository, 'config', 'remote.origin.uploadpack', 'sleep 3; git-upload-pack');
+   await pane.getByRole('button', { name: 'Delete 2 worktree(s)' }).click();
+   await pane.locator('[data-clean-step]').getByText('Checking 1/2…').waitFor();
+   if (shots) await pane.screenshot({ path: join(shots, 'dtd-1801-progress.png') });
+   await pane.getByRole('button', { name: 'Cancel', exact: true }).click();
+   await pane.getByText('Stopping…').waitFor();
+   await pane.getByRole('dialog').waitFor({ state: 'detached', timeout: 60_000 });
+   git(repository, 'config', '--unset', 'remote.origin.uploadpack');
+   assert.ok(existsSync(join(workspaces, 'dtd-1790-done')) && existsSync(join(workspaces, 'dtd-1791-done')));
+   assert.equal(await card('-done').count(), 2);
+
+   await pane.getByText('acme-web', { exact: true }).first().hover();
+   await pane.getByRole('button', { name: 'Project actions' }).click();
+   await pane.getByRole('button', { name: /Clean up merged worktrees/ }).click();
+   await pane.evaluate(() => {
+      window.cleanSteps = new Set();
+      new MutationObserver(() => {
+         const step = document.querySelector('[data-clean-step]')?.textContent;
+         if (step) window.cleanSteps.add(step);
+      }).observe(document.body, { subtree: true, childList: true, characterData: true });
+   });
    await pane.getByRole('button', { name: 'Delete 2 worktree(s)' }).click();
    // Each worktree is checked twice in full and scanned for holders before git removes it, which takes
    // longer on a loaded machine. VI: Mỗi worktree được kiểm tra đầy đủ hai lần và quét thứ đang giữ trước khi git xoá,
    // VI: việc này lâu hơn trên máy đang tải.
    await until('the merged worktrees gone', async () => (await card('-done').count()) === 0, 120_000);
+   assert.deepEqual(await pane.evaluate(() => [...window.cleanSteps]), ['Checking 1/2…', 'Deleting 1/2…', 'Checking 2/2…', 'Deleting 2/2…']);
    assert.equal(existsSync(join(workspaces, 'dtd-1790-done')), false);
    assert.equal(existsSync(join(workspaces, 'dtd-1791-done')), false);
    assert.ok(existsSync(join(workspaces, 'dtd-1792-wip')));
