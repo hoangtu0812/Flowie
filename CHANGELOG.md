@@ -40,6 +40,9 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop bots share notes: `flowie notes index`, `read` and `add` keep checked lessons and errors already met in `~/.flowie/shared-notes`, beside `owner.md`, which only the owner writes. Every bot sees the index in its instructions; a turn adds at most 2 notes, and text that looks like a secret is refused (DTD-1816, #557)
+  VI: Các bot trong Flowie Desktop dùng chung ghi chú: `flowie notes index`, `read` và `add` giữ bài học đã kiểm chứng và lỗi đã gặp trong `~/.flowie/shared-notes`, cạnh `owner.md` chỉ chủ bot viết. Bot nào cũng thấy mục lục trong lời dặn; mỗi lượt thêm nhiều nhất 2 ghi chú, và chữ giống bí mật bị từ chối
+
 - Bots ask each other for help: `flowie send --to bot:<name>` opens a turn in the other bot's Home Chat and `flowie reply` brings the answer back to the chat that asked, on a card that names the bot, without asking the owner and each with its own permissions. Bots pass work on at most 5 times in a row after the owner's message, then the owner is told; a request nobody answers is reported once, also after a restart (DTD-1872, #556)
   VI: Các bot nhờ nhau được: `flowie send --to bot:<tên>` mở một lượt trong Home Chat của bot kia và `flowie reply` mang câu trả lời về đúng chat đã hỏi, trên thẻ ghi tên bot, không cần owner duyệt và mỗi bot dùng quyền của chính nó. Các bot chuyển việc cho nhau tối đa 5 lần liên tiếp kể từ tin của owner, quá thì báo owner; yêu cầu không ai trả lời được báo đúng một lần, kể cả sau khi mở lại
 

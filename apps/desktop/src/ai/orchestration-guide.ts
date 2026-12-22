@@ -278,7 +278,7 @@ Blizzard:
 // VI: test trong cli-guide-unit.test.mjs đòi phần chữ xung quanh có một dòng về từng lệnh.
 const FLOWIE_CLI_GUIDE = `---
 name: flowie-cli
-description: Every flowie command: workers, mail, worktrees, projects, plans and quota, bots, automations, themes, phones.
+description: Every flowie command: workers, mail, worktrees, projects, plans and quota, bots, shared notes, automations, themes, phones.
 ---
 
 # The flowie CLI
@@ -317,6 +317,8 @@ Your own work as a bot:
   \`bot item show\`: what your owner follows. Status \`needs-you\` with \`--ask\` asks your owner.
 - \`bot suggest\`: an idea, only while looking around. \`bot memory forget\`: drops a line of your memory.
 - \`bot list\`: the bots here. \`bot chats\`: your chats. \`bot new-chat\`: opens another of your chats.
+- \`notes index\`, \`notes read\`, \`notes add\`: notes all bots here share: what the owner likes (\`owner\`), checked
+  lessons and errors already met. Read what touches your work first; add at most 2 a turn, first line the point.
 - \`automations create\`, \`automations list\`, \`automations show\`, \`automations edit\`, \`automations remove\`,
   \`automations run\`, \`automations runs\`: later and repeated work, and how it went.
 

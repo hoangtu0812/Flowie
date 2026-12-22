@@ -39,6 +39,7 @@ Bots (inside a bot's chat):
   flowie bot suggest --title "<title>" --why "<why>" --ask "<message>" [--link <url>]   (Look around only)
   flowie bot memory forget --fact "<its words>"
   flowie bot list | chats [--all] | new-chat
+  flowie notes index | read <topic> | add <topic> --file <note.md>   (topic: lessons/<name> or errors/<name>)
   flowie automations create --name "<name>" --prompt "<what to do>" (--every hourly|daily|weekdays|weekly [--time HH:MM] [--day 0-6] | --cron "<m h dom mon dow>" | --once --at <ISO time>) [--runs-in new|home]
   flowie automations list | show <id> | edit <id> [...] | remove <id> | run <id> | runs <id>
 
@@ -122,8 +123,8 @@ export function commandOf(words: string[], options: Record<string, string | bool
       };
    }
    if ((first === 'account' || first === 'repo' || first === 'skills') && second === 'list') return { command: `${first}.list`, options: given };
-   if (first === 'theme' && second) {
-      return { command: `theme.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
+   if ((first === 'theme' || first === 'notes') && second) {
+      return { command: `${first}.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
    }
    if (first === 'skills' && second === 'get')
       return { command: 'skills.get', options: { name: rest[0] } };
@@ -162,6 +163,7 @@ function accountLines(one: Record<string, unknown>) {
 }
 
 export function show(command: string, value: unknown) {
+   if (command.startsWith('notes.')) return String(value);
    if (command === 'skills.get') return String((value as { guide: string }).guide);
    if (Array.isArray(value)) {
       if (!value.length) return command === 'check' ? 'No new mail.' : 'Nothing.';

@@ -703,8 +703,8 @@ function serve(home: string, appKey: string, pipe: string) {
          if (command === 'hook') {
             return agents.hook(caller.ptyId, String(options?.agent ?? ''), (options?.payload ?? {}) as Record<string, unknown>);
          }
-         // `flowie bot …` and `flowie automations …` belong to the bots. VI: `flowie bot …` và `flowie automations …` thuộc về bot.
-         if (/^(bot|automations)\./.test(String(command))) {
+         // `flowie bot …`, `flowie automations …` and `flowie notes …` belong to the bots. VI: `flowie bot …`, `flowie automations …` và `flowie notes …` thuộc về bot.
+         if (/^(bot|automations|notes)\./.test(String(command))) {
             return bots.run(String(command), options ?? {}, caller.chatId);
          }
          if (/^theme\./.test(String(command))) return themes.run(String(command), options ?? {});
