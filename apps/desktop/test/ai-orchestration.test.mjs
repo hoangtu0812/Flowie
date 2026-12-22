@@ -417,6 +417,12 @@ test('a worker waiting on background tests is still woken after the app closes',
    // VI: Lượt của nó đã kết thúc với test vẫn chạy khi app đóng. Không còn gì khác chạy, nên nếu không tính việc đang
    // VI: chờ, daemon sẽ thoát sau vài giây chờ và mang theo cả test.
    await until('the turn ended', async () => (await turns()) >= 1);
+   // The coordinator's card says what it runs with, and that it is still at work. VI: Thẻ của coordinator cho biết nó chạy bằng gì, và nó vẫn đang làm.
+   const card = coordinator().locator('[data-orchestration=started]', { hasText: 'bg-late' });
+   assert.equal(await card.locator('[data-worker-model]').innerText(), 'sonnet · low');
+   await card.locator('[data-worker-now=working]', { hasText: 'In background: tests of bg-late' }).waitFor();
+   const started = (await readFile(join(home, 'claude.log'), 'utf8')).split('\n').filter((line) => line.startsWith('argv '));
+   assert.ok(started.some((line) => /"--model[=",]+sonnet"/.test(line) && /"--effort[=",]+low"/.test(line)), 'Claude Code was started with both');
    await quitKeeping();
    await until(
       'done while the app is closed',

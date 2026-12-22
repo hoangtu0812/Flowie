@@ -16,7 +16,8 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { Problem } from './git';
 import { ORCHESTRATION_GUIDE, THEME_GUIDE, workerPreamble } from './orchestration-guide';
-import type { AgentId, CancelReason, ChatAnswer, ChatPermissionMode, ChatRecord, ChatState, Settings } from './types';
+import type { ChatChange } from './chat';
+import type { AgentId, CancelReason, ChatAnswer, ChatModel, ChatPermissionMode, ChatRecord, ChatState, Settings } from './types';
 
 const AGENTS = new Set<AgentId>(['claude', 'codex', 'antigravity', 'opencode']);
 const NAMES: Record<AgentId, string> = {
@@ -60,6 +61,10 @@ export type Worker = {
    // as a chip. VI: Item của bot mà worker làm (`--item <n>`), chỉ với worker do chat của bot mở; chi tiết item
    // VI: hiện nó thành một chip.
    item?: number;
+   // Chosen with --model and --effort; without them the agent's own defaults count.
+   // VI: Chọn bằng --model và --effort; không chọn thì dùng mặc định của agent.
+   model?: string;
+   effort?: string;
    startedAt: number;
    doneAt?: number;
    // Requests its coordinator was told about and that are still open, by id. VI: Các yêu cầu coordinator đã được báo và còn mở, theo id.
@@ -131,7 +136,10 @@ type Place = { id: string; name: string; path: string; branch?: string; parentWo
 
 // What orchestration needs from the daemon around it. VI: Những gì điều phối cần từ daemon chứa nó.
 export interface OrchestrationHost {
-   openChat(chatId: string, worktreeId: string, agent: AgentId, folder: string, permissionMode?: ChatPermissionMode): void;
+   openChat(chatId: string, worktreeId: string, agent: AgentId, folder: string, change?: ChatChange): void;
+   // The models an agent offers, `default` first; asked of the agent when not known yet.
+   // VI: Các model một agent có, `default` đứng đầu; chưa biết thì hỏi agent.
+   models?(agent: AgentId): Promise<ChatModel[]>;
    message(chatId: string, text: string): Promise<void>;
    // `done` hears once whether the agent took the message as a turn (chat.ts `notify`).
    // VI: `done` được báo một lần agent có nhận tin thành một lượt không (`notify` trong chat.ts).
@@ -574,6 +582,7 @@ export class Orchestration {
       if (!task) throw new Problem('Thiếu --task.', 'A worker needs --task.');
       const permissionMode = this.permissionOf(options, caller);
       const item = this.itemOf(options, caller);
+      const picked = await this.pickedModel(options, agent);
       const where = text(options.worktree) || 'new-child';
       const name = text(options.name, 60) || task.split(/\s+/).slice(0, 4).join(' ');
       const place = (
@@ -606,11 +615,12 @@ export class Orchestration {
          status: 'running',
          keepOpen: options.keepOpen === true,
          ...(item ? { item } : {}),
+         ...picked,
          startedAt: Date.now(),
       };
       this.saved.workers.push(worker);
       this.save();
-      this.host.openChat(chatId, place.id, agent, place.path, permissionMode);
+      this.host.openChat(chatId, place.id, agent, place.path, { permissionMode, ...picked });
       this.host.emit('ai:orch:open', { worktreeId: place.id, chatId, agent, worker: worker.name });
       if (caller.chatId) {
          this.host.note(caller.chatId, {
@@ -623,6 +633,7 @@ export class Orchestration {
             at: Date.now(),
             worktreeId: place.id,
             chatId,
+            ...picked,
          });
       }
       await this.host.notify(
@@ -639,8 +650,36 @@ export class Orchestration {
          workerPreamble(id, coordinatorName, task)
       );
       return {
-         worker: { id, name: worker.name, agent, worktreeId: place.id, worktree: place.name },
+         worker: { id, name: worker.name, agent, worktreeId: place.id, worktree: place.name, ...picked },
       };
+   }
+
+   // --model and --effort, checked against what the agent offers before anything is made, so a wrong name comes back
+   // with the choices instead of as a worker that fails. An agent that lists nothing (not installed, signed out) is not
+   // guessed about; Claude Code also takes its short names and full model ids, which its list leaves out.
+   // VI: --model và --effort, được kiểm theo những gì agent có trước khi tạo bất cứ gì, để tên sai được trả về kèm các lựa
+   // VI: chọn thay vì thành một worker lỗi. Agent không liệt kê gì (chưa cài, chưa đăng nhập) thì không đoán; Claude Code
+   // VI: còn nhận tên ngắn và id model đầy đủ, vốn không có trong danh sách của nó.
+   private async pickedModel(options: Record<string, unknown>, agent: AgentId): Promise<{ model?: string; effort?: string }> {
+      const model = text(options.model, 200);
+      const effort = text(options.effort, 20);
+      if (options.model !== undefined && !model) throw new Problem('Thiếu tên model sau --model.', '--model needs a model.');
+      if (options.effort !== undefined && !effort) throw new Problem('Thiếu mức sau --effort.', '--effort needs a level.');
+      if (!model && !effort) return {};
+      const models = (await this.host.models?.(agent)) ?? [];
+      const listed = models.find(({ value }) => value === (model || 'default'));
+      if (model && !listed && models.length > 1 && !(agent === 'claude' && /^(opus|sonnet|haiku|claude-[\w.[\]-]+)$/.test(model))) {
+         const choices = models.map(({ value }) => value).join(', ');
+         throw new Problem(`${agent} không có model ${model}. Chọn: ${choices}.`, `${agent} has no model ${model}. Choose from: ${choices}.`);
+      }
+      const efforts = listed?.efforts ?? models[0]?.efforts ?? ['low', 'medium', 'high', 'xhigh', 'max'];
+      if (effort && !efforts.includes(effort)) {
+         throw new Problem(
+            `Effort ${effort} không dùng được ở đây. Chọn: ${efforts.join(', ')}.`,
+            `Effort ${effort} is not available here. Choose from: ${efforts.join(', ')}.`
+         );
+      }
+      return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
    }
 
    private async workerDone(options: Record<string, unknown>, caller: Caller) {

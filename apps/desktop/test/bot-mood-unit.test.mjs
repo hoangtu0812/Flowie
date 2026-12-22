@@ -74,13 +74,18 @@ test('the mood of a whole chat is that of its newest turn', () => {
    const quiet = { kind: 'text', id: 'q', text: '[quiet]' };
    const card = { kind: 'approval', id: 'a', toolName: 'Bash', input: {}, state: 'pending' };
    assert.equal(mood.chatMood([]), 'idle');
-   assert.equal(mood.chatMood([user, tool, ended(), user], 'working'), 'thinking');
-   assert.equal(mood.chatMood([user, tool], 'working'), 'working');
-   assert.equal(mood.chatMood([user, quiet], 'working'), 'thinking');
-   assert.equal(mood.chatMood([user, tool, card], 'working'), 'waiting');
-   assert.equal(mood.chatMood([user, tool, ended()], 'idle'), 'done');
-   assert.equal(mood.chatMood([user, ended({ isError: true, error: 'boom' })], 'idle'), 'failed');
+   assert.equal(mood.chatMood([user, tool, ended(), user], { status: 'working' }), 'thinking');
+   // The turn ended, but what it started still runs. VI: Lượt đã hết, nhưng việc nó mở vẫn chạy.
+   const behind = { status: 'idle', background: [{ id: 'b', description: 'tests' }] };
+   assert.equal(mood.chatMood([user, tool, ended()], behind), 'working');
+   assert.equal(mood.chatMood([user, tool, ended()], { status: 'idle', background: [] }), 'done');
+   assert.equal(mood.chatMood([user, tool, ended({ isError: true, error: 'x' })], behind), 'failed');
+   assert.equal(mood.chatMood([user, tool], { status: 'working' }), 'working');
+   assert.equal(mood.chatMood([user, quiet], { status: 'working' }), 'thinking');
+   assert.equal(mood.chatMood([user, tool, card], { status: 'working' }), 'waiting');
+   assert.equal(mood.chatMood([user, tool, ended()], { status: 'idle' }), 'done');
+   assert.equal(mood.chatMood([user, ended({ isError: true, error: 'boom' })], { status: 'idle' }), 'failed');
    // A chat read from its journal has no status. VI: Chat đọc từ journal thì không có status.
    assert.equal(mood.chatMood([user, tool, ended()]), 'done');
-   assert.equal(mood.chatMood([user, ended(), { kind: 'notice', id: 'n', text: 'x', tone: 'error' }], 'failed'), 'failed');
+   assert.equal(mood.chatMood([user, ended(), { kind: 'notice', id: 'n', text: 'x', tone: 'error' }], { status: 'failed' }), 'failed');
 });

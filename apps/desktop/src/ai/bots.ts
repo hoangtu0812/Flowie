@@ -29,7 +29,7 @@ import type {
    LookEvery,
    Suggestion,
 } from './bot-types';
-import { MASCOTS, OPEN_STATUSES, QUIET } from './bot-types';
+import { MASCOTS, OPEN_STATUSES, QUIET, runsBehind } from './bot-types';
 import { writeWhole } from './whole-file';
 
 export const BOT_PREFIX = 'bot::';
@@ -604,7 +604,7 @@ export class Bots {
             ...bot,
             home: this.homeOf(bot),
             pictureUrl: this.pictureUrl(bot),
-            working: states.filter((state) => state && state.status !== 'idle' && state.status !== 'failed').length,
+            working: states.filter((state) => state && ((state.status !== 'idle' && state.status !== 'failed') || runsBehind(state))).length,
             waiting: states.filter((state) => state?.status === 'waiting').length,
             needsYou: items.filter(({ status }) => status === 'needs_you').length,
             lastText: home.text.split('\n').filter(Boolean).at(-1)?.replace(/^(You|Bot): /, '').slice(0, 160) ?? '',

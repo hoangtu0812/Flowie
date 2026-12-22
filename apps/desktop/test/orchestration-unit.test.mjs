@@ -90,10 +90,11 @@ function setup(modes = {}, pace = {}, seed) {
          known.add(id);
          return { id, name: `w${made}`, path: `/w${made}` };
       },
-      openChat: (chatId, worktreeId, agent, path, mode) => {
+      openChat: (chatId, worktreeId, agent, path, { permissionMode: mode, ...picked } = {}) => {
          open.add(chatId);
-         opened.push({ chatId, worktreeId, mode });
+         opened.push({ chatId, worktreeId, mode, picked });
       },
+      models: async (agent) => hooks.models?.[agent] ?? [],
       message: async () => {},
       approval: (chatId, id) => (requests[id]?.state === 'pending' ? requests[id] : undefined),
       answer: (chatId, id, answer) => {
@@ -147,6 +148,37 @@ test('a worker takes its coordinator chat mode, plan included, and --permission 
       opened.map(({ mode }) => mode),
       ['bypassPermissions', 'plan', 'acceptEdits', 'plan', 'default']
    );
+});
+
+test('--model and --effort reach the worker, and what the agent does not offer is refused before anything is made', async () => {
+   const { run, opened, asked, hooks } = setup({ asks: 'default' });
+   const efforts = ['low', 'high', 'max'];
+   hooks.models = {
+      claude: [{ value: 'default', efforts }, { value: 'claude-opus-5-5[1m]', efforts }],
+      codex: [{ value: 'default', efforts: ['low', 'medium'] }, { value: 'gpt-a', efforts: ['low'] }],
+   };
+   const start = (options) => run.run('worker.start', { task: 'x', ...options }, { chatId: 'asks' });
+   await assert.rejects(start({ model: 'gpt-a' }), /claude has no model gpt-a\. Choose from: default, claude-opus-5-5\[1m\]/);
+   await assert.rejects(start({ agent: 'codex', model: 'opus' }), /codex has no model opus/);
+   await assert.rejects(start({ agent: 'codex', model: 'gpt-a', effort: 'medium' }), /medium is not available here\. Choose from: low\./);
+   await assert.rejects(start({ effort: 'medium' }), /Choose from: low, high, max/);
+   await assert.rejects(start({ model: true }), /--model needs a model/);
+   assert.deepEqual([asked, opened], [[], []]);
+
+   const { worker } = await start({ model: 'claude-opus-5-5[1m]', effort: 'high' });
+   assert.deepEqual([worker.model, worker.effort], ['claude-opus-5-5[1m]', 'high']);
+   await start({ model: 'sonnet' });
+   await start({ agent: 'codex', effort: 'medium' });
+   // An agent that lists nothing is not guessed about, but an effort must still be a level.
+   // VI: Agent không liệt kê gì thì không đoán, nhưng effort vẫn phải là một mức có thật.
+   await start({ agent: 'opencode', model: 'some/model', effort: 'max' });
+   await assert.rejects(start({ agent: 'opencode', effort: 'huge' }), /huge is not available/);
+   await start({});
+   assert.deepEqual(
+      opened.map(({ picked }) => picked),
+      [{ model: 'claude-opus-5-5[1m]', effort: 'high' }, { model: 'sonnet' }, { effort: 'medium' }, { model: 'some/model', effort: 'max' }, {}]
+   );
+   assert.equal(run.workers()[0].effort, 'high', 'kept with the worker');
 });
 
 test('--permission never widens access: an Ask chat, a Plan chat and a terminal are refused', async () => {

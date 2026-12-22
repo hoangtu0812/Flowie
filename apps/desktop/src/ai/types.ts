@@ -366,6 +366,9 @@ export type ChatRecord =
         at: number;
         worktreeId?: string;
         chatId?: string;
+        // What a started worker was told to run with, when it was. VI: Model và effort được chọn cho worker, nếu có chọn.
+        model?: string;
+        effort?: ChatEffort;
      }
    // A bot's note in its chat: it was created, an automation or Look around started this run, or its
    // owner answered an item. VI: Ghi chú của bot trong chat: bot vừa được tạo, automation hay Look around mở

@@ -496,7 +496,7 @@ async function turn(prompt) {
       await say('Progress done.');
    } else if (/^start a background worker /.test(prompt)) {
       const name = prompt.slice('start a background worker '.length).trim();
-      flowie('worker', 'start', '--agent', 'claude', '--name', name, '--worktree', 'current', '--task', `background job ${name}`, '--json');
+      flowie('worker', 'start', '--agent', 'claude', '--name', name, '--worktree', 'current', '--model', 'sonnet', '--effort', 'low', '--task', `background job ${name}`, '--json');
       await say(`Background ${name} started.`);
    } else if (/You are a dispatched worker[\s\S]*background job (\S+)/.test(prompt)) {
       // The worker ends its turn with tests running. bg-resume continues on its own, bg-exit loses the provider

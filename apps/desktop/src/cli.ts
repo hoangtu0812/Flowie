@@ -13,7 +13,7 @@ import { join } from 'node:path';
 
 const USAGE = `flowie — Flowie orchestration
 
-  flowie worker start --agent <claude|codex|antigravity|opencode> --task "<task>" [--worktree new-child|current|<id>] [--name <name>] [--permission default|acceptEdits|auto|bypassPermissions|plan] [--keep-open] [--item <n>] [--request-id <id>]
+  flowie worker start --agent <claude|codex|antigravity|opencode> --task "<task>" [--worktree new-child|current|<id>] [--name <name>] [--model <id>] [--effort low|medium|high|xhigh|max] [--permission default|acceptEdits|auto|bypassPermissions|plan] [--keep-open] [--item <n>] [--request-id <id>]
   flowie worker done --summary "<what you did>"
   flowie worker stop <worker-id|name>
   flowie worker approve <worker-id|name> <request-id> [--answer "<answer>"...] | deny <worker-id|name> <request-id> [--reason "<why>"]

@@ -54,7 +54,7 @@ import { BotTile } from '../BotTile';
 import { SeasonalDecorations, seasonalInsets } from '@flowie/themes/seasonal';
 import { EffectsLayer, useThemeEffects } from '../effects';
 import { motionOf, turnMood } from '../bot-mood';
-import { isQuiet, type BotPicture } from '../../ai/bot-types';
+import { isQuiet, runsBehind, type BotPicture } from '../../ai/bot-types';
 import { Composer } from './Composer';
 import { typedOf } from '../../ai/command-block';
 import { activeWallpaperOpacity } from '../../ai/theme-format';
@@ -154,10 +154,14 @@ export function statusOf(
          detail: notice?.kind === 'notice' ? notice.text.split('\n')[0] : undefined,
       };
    }
-   if (!end) return { state: 'idle' };
-   if (end.isError && end.error && end.error !== 'Interrupted by the user.') {
+   if (end?.isError && end.error && end.error !== 'Interrupted by the user.') {
       return { state: 'failed', detail: end.error.split('\n')[0] };
    }
+   if (runsBehind(state)) {
+      const [first, ...more] = state.background!;
+      return { state: 'working', detail: `In background: ${first.description}${more.length ? ` (+${more.length})` : ''}` };
+   }
+   if (!end) return { state: 'idle' };
    return { state: 'done', detail: `Done in ${took(end.ms)}` };
 }
 
@@ -322,6 +326,7 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
                         newest={index === turns.length - 1}
                         status={state?.status}
                         approvalPending={!!approval}
+                        behind={runsBehind(state)}
                      />
                   </RunCommand.Provider>
                ))}
@@ -390,6 +395,7 @@ function TurnView({
    newest,
    status,
    approvalPending,
+   behind,
 }: {
    turn: Turn;
    live: boolean;
@@ -399,6 +405,7 @@ function TurnView({
    newest: boolean;
    status?: ChatStatus;
    approvalPending: boolean;
+   behind: boolean;
 }) {
    const [open, setOpen] = useState(false);
    const { user, work, end } = turn;
@@ -414,10 +421,10 @@ function TurnView({
    const cards = before.filter((record) => record.kind === 'orchestration' || record.kind === 'bot');
    const folded = before.filter((record) => record.kind !== 'orchestration' && record.kind !== 'bot');
    const shown = end ? work.slice(answerFrom) : work;
-   const mood = turnMood(turn, { live, newest, status, approvalPending });
+   const mood = turnMood(turn, { live, newest, status, approvalPending, behind });
    const head =
       bot && (live || work.length > 0 || end) ? (
-         <BotTile name={bot.name} picture={bot.picture} url={bot.url} size="size-6" mood={mood} motion={motionOf(mood, live, newest)} />
+         <BotTile name={bot.name} picture={bot.picture} url={bot.url} size="size-6" mood={mood} motion={motionOf(mood, live || behind, newest)} />
       ) : undefined;
    const workedFor = (
       <button
@@ -734,6 +741,11 @@ function OrchestrationCard({ record }: { record: Extract<ChatRecord, { kind: 'or
                <IconButton label={`Open ${record.worker}`} className="size-5" onClick={go}>
                   <ArrowUpRight />
                </IconButton>
+            )}
+            {(record.model || record.effort) && (
+               <span className="min-w-0 truncate text-[12.5px] text-muted-foreground" data-worker-model>
+                  {[record.model, record.effort].filter(Boolean).join(' · ')}
+               </span>
             )}
             <span className="ml-auto shrink-0 text-[12.5px] text-muted-foreground">
                {new Date(record.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}

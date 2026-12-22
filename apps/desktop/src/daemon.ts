@@ -34,7 +34,7 @@ import { app, nativeImage, Notification, safeStorage } from 'electron';
 import { Notices, NOTICES, type NoticeSettings, type Place } from './ai/notices';
 import { Attachments } from './ai/attachments';
 import { CallerTokens } from './ai/caller-token';
-import { Chats } from './ai/chat';
+import { Chats, type ChatChange } from './ai/chat';
 import { git, Problem } from './ai/git';
 import { briefText, filesFor, taskIdIn, taskIdOfBranch, type TaskFacts } from './ai/task-brief';
 import { Orchestration } from './ai/orchestration';
@@ -42,7 +42,7 @@ import { endTreesNow, journalChildren } from './ai/process-tree';
 import { Ptys } from './ai/pty';
 import { claudeTranscript } from './ai/adopt';
 import { resumeCommand, TerminalAgents, withHooks, writeHookFiles } from './ai/terminal-agents';
-import type { AgentId, ChatPermissionMode, ChatState, Settings, Tab } from './ai/types';
+import type { AgentId, ChatState, Settings, Tab } from './ai/types';
 import type {
    HomeView,
    NeedItem,
@@ -59,7 +59,7 @@ import { Usage } from './ai/usage';
 import { phoneCreateAutomation, phoneFiles, phoneNewChat, phoneRead, phoneSetAutomation } from './mobile/phone';
 import { Bots } from './ai/bots';
 import { ThemeStore, themesRoot } from './ai/themes';
-import { isQuiet } from './ai/bot-types';
+import { isQuiet, runsBehind } from './ai/bot-types';
 import { BOT_TEMPLATES } from './ai/bot-templates';
 import type { ChatRecord } from './ai/types';
 import { writeWhole } from './ai/whole-file';
@@ -246,7 +246,7 @@ function serve(home: string, appKey: string, pipe: string) {
       if (channel === 'ai:bots:changed') checkNeeds();
    };
 
-   const moodOf = (chatId: string) => chatMood(chats.recordsOf(chatId), chats.stateOf(chatId)?.status);
+   const moodOf = (chatId: string) => chatMood(chats.recordsOf(chatId), chats.stateOf(chatId));
    // A bot goes from thinking to working inside one turn, which no other event tells a phone's bot list.
    // VI: Bot chuyển từ suy nghĩ sang làm việc ngay trong một lượt, mà không sự kiện nào khác báo cho danh sách bot trên
    // VI: điện thoại.
@@ -259,7 +259,14 @@ function serve(home: string, appKey: string, pipe: string) {
       mobile.event('ai:bots:changed', []);
    };
 
-   const state = (): DaemonState => ({ ptys: ptys.list(), working: chats.working() });
+   // Chats in a turn, or whose background work still runs. A worker's background work is left to `pending`, which stops
+   // counting it once it hangs. VI: Chat đang trong lượt, hoặc còn việc nền đang chạy. Việc nền của worker để `pending` lo,
+   // VI: nơi thôi tính nó khi nó bị treo.
+   const working = () => {
+      const workers = new Set(orchestration.workers().map(({ chatId }) => chatId));
+      return chats.working() + chats.openIds().filter((chatId) => !workers.has(chatId) && runsBehind(chats.stateOf(chatId))).length;
+   };
+   const state = (): DaemonState => ({ ptys: ptys.list(), working: working() });
    const changed = () => {
       everyone({ type: 'state', state: state() });
       stayOrLeave();
@@ -381,11 +388,11 @@ function serve(home: string, appKey: string, pipe: string) {
          throw new Problem('Worktree này đang được xoá.', 'This worktree is being deleted.');
       }
    };
-   const openChat = (chatId: string, worktreeId: string, agent: AgentId, folder: string, permissionMode?: ChatPermissionMode) => {
+   const openChat = (chatId: string, worktreeId: string, agent: AgentId, folder: string, change?: ChatChange) => {
       notRemoving(worktreeId);
       folders.set(worktreeId, folder);
       chats.open(chatId, worktreeId, agent);
-      if (permissionMode) void chats.configure(chatId, { permissionMode });
+      if (change) void chats.configure(chatId, change);
    };
    // Who waits for a chat's turn to end, and whether the chat was busy since. VI: Ai chờ lượt của chat kết thúc, và chat đã bận chưa.
    const busySince = new Set<string>();
@@ -477,10 +484,11 @@ function serve(home: string, appKey: string, pipe: string) {
       ptys.running(worktreeId).length > 0 ||
       chats.openIds().some((chatId) => {
          const chat = chats.stateOf(chatId);
-         return chat?.worktreeId === worktreeId && chat.status !== 'idle' && chat.status !== 'failed';
+         return chat?.worktreeId === worktreeId && ((chat.status !== 'idle' && chat.status !== 'failed') || runsBehind(chat));
       });
    const orchestration = new Orchestration(join(home, 'orchestration.json'), {
       openChat,
+      models: async (agent) => (await chats.models(agent))[0]?.models ?? [],
       message: (chatId, text) => chats.message(chatId, text),
       notify: (chatId, card, text, done, mails) => chats.notify(chatId, card, text, done, mails),
       fate: (chatId, mailId) => chats.fate(chatId, mailId),
@@ -925,7 +933,7 @@ function serve(home: string, appKey: string, pipe: string) {
          worktrees,
          needs: needs(),
          bots: mobileBots(bots.list(), heldPictures, moodOf, orchestration.workers()),
-         sessions: ptys.list().filter(({ alive }) => alive).length + chats.working(),
+         sessions: ptys.list().filter(({ alive }) => alive).length + working(),
       };
    };
 
@@ -1060,7 +1068,7 @@ function serve(home: string, appKey: string, pipe: string) {
       // With mobile on, the daemon stays for the phone; with anything scheduled, for the bots.
       // VI: Bật mobile thì daemon ở lại cho điện thoại; có gì hẹn giờ thì ở lại cho bot.
       if (mobile?.status().enabled || bots.scheduled()) return;
-      const busy = ptys.list().some(({ alive }) => alive) || chats.working() > 0 || orchestration.pending();
+      const busy = ptys.list().some(({ alive }) => alive) || working() > 0 || orchestration.pending();
       if (!busy && !watchers().length) leaving = setTimeout(leave, LINGER);
    }
 

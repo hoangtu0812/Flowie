@@ -1,7 +1,7 @@
 // What bots are, shared by the daemon (bots.ts) and the pane, with nothing that needs Node.
 // VI: Bot là gì, dùng chung cho daemon (bots.ts) và pane, không có gì cần Node.
 import type { Schedule } from './schedule';
-import type { ChatPermissionMode } from './types';
+import type { ChatPermissionMode, ChatState } from './types';
 
 // The agents a bot can run, as in chat.ts. VI: Các agent bot có thể chạy, như trong chat.ts.
 type ChatAgent = 'claude' | 'codex' | 'antigravity';
@@ -122,6 +122,11 @@ export const MASCOTS = 8;
 // VI: thông báo; tin chỉ có chứa nó là tin bình thường.
 export const QUIET = '[quiet]';
 export const isQuiet = (text: string) => text.trim() === QUIET;
+
+// A chat whose turn has ended while work it started (a subagent, a test run) still runs: it is not done yet.
+// VI: Chat đã hết lượt mà việc nó mở (subagent, lượt test) còn chạy: nó chưa xong.
+export const runsBehind = (state?: Pick<ChatState, 'status' | 'background'>) =>
+   state?.status === 'idle' && !!state.background?.length;
 
 export type BotView = Bot & {
    home: string;

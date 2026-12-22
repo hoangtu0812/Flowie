@@ -33,6 +33,10 @@ reading in your own worktree stay with you.
 - Pick a fresh \`--request-id\` for each start. If a start fails, do not retry with a new id: rerun
   with the same id or tell the user.
 - Add \`--keep-open\` when the user wants to keep working in the worker's chat afterwards.
+- Add \`--model <id>\` and \`--effort low|medium|high|xhigh|max\` when the user asks for a model or the task needs
+  more or less thinking; without them the agent's defaults count. Each agent has its own: a wrong one is refused
+  with the choices. Work that needs a given model can so go to a
+  worker the user can see, instead of a subagent inside your own chat.
 - A worker runs with your chat's permission mode (Full access gives Full access). Pass
   \`--permission default|acceptEdits|auto|bypassPermissions|plan\` to narrow it; it is never wider than yours.
   In Plan, your workers only plan too: each stops and waits for its plan to be approved.
