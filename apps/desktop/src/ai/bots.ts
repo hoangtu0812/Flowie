@@ -587,7 +587,7 @@ export class Bots {
          '- Every other command (projects, plans and quota, worktrees, mail): `flowie skills get flowie-cli`.',
          ...(this.host.orchestration()
             ? [
-                 '- Code work: `flowie worker start --agent <claude|codex|antigravity> --task "<task>" [--item <n>]`; see `flowie skills get orchestration`.',
+                 '- Code work: `flowie worker start --agent <claude|codex|antigravity> --task-file <brief.md> [--item <n>]`. The worker knows only that brief: goal, files, what you found, when it is done; see `flowie skills get orchestration`.',
                  '- Another bot knows or does something better: `flowie bot list`, then `flowie send --to bot:<name> --type question|handoff --text "<everything it needs to know>"`, and end your turn; its answer wakes you. `--type status` only leaves a note.',
                  '- When another bot asks you: `flowie reply --id <request id> --text "<answer>"`. Answer only what was asked; no thanks or greetings back and forth. Bots may pass work on 5 times in a row, then Flowie stops them.',
                  '- Pass `--item <n>` when the worker does the work of one of your items: your owner sees it on the item, and when it finishes.',

@@ -42,6 +42,21 @@ reading in your own worktree stay with you.
   \`--permission default|acceptEdits|auto|bypassPermissions|plan\` to narrow it; it is never wider than yours.
   In Plan, your workers only plan too: each stops and waits for its plan to be approved.
 
+## Write the task as a brief
+
+A worker starts knowing only the words of its task: what you already read, it would have to find and read again.
+So write a short brief in a file and pass \`--task-file <path>\`:
+
+    Goal: <the result, in one or two sentences>
+    Files: <path:line or path and function, each with what it is for>
+    Known: <what you found, what was decided, what was tried or ruled out>
+    Limits: <what to leave alone>
+    Done when: <the check to run and what it must show>
+
+- Name the files, do not paste them. Leave a line out when you have nothing for it, and say when you guess.
+- A worktree from \`new-child\` starts from the project's main branch and holds only what is committed there: name the
+  branch or commit it should start from, and give it nothing that lies uncommitted in yours.
+
 ## Talk to workers
 
     flowie send --to <worker-id> --type question|status|handoff "<message>"
@@ -111,7 +126,7 @@ the primary worktree, your own, any a worker runs in and any holding someone els
 export function workerPreamble(workerId: string, coordinator: string, task: string) {
    return [
       `You are a dispatched worker in Flowie (worker id ${workerId}), started by ${coordinator}.`,
-      'Do the task below in your current worktree.',
+      'Do the task below in your current worktree. Start from the files and facts it names and read further only when they are not enough.',
       'To ask your coordinator: `flowie send --to coordinator --type question "<question>"`, then end your turn; the answer wakes you.',
       'When you are done: `flowie worker done --summary "<what you did, branch, PR>"`.',
       'For the full guide: `flowie skills get orchestration`.',
@@ -303,7 +318,7 @@ Look around first (these change nothing):
 - \`skills list\`, \`skills get\`: the guides; \`orchestration\` for workers, \`theme\` for themes.
 
 Work in other agents (read \`flowie skills get orchestration\` first):
-- \`worker start\` gives a task to an agent in its own worktree; then end your turn, its update wakes you.
+- \`worker start\` gives a task to an agent in its own worktree (a brief with goal, files and what is known); then end your turn, its update wakes you.
 - \`worker stop\` cancels one of yours; \`worker approve\` and \`worker deny\` answer what it waits for;
   \`worker done\` is what a worker itself runs at the end.
 - \`send\` writes to a worker, your coordinator or, with \`--to bot:<name>\`, another bot (see \`bot list\`); \`reply\`

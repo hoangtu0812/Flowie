@@ -32,6 +32,9 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Flowie Desktop: agents that start a worker are asked to write a brief (goal, files, what is known, when it is done), and a worker starts from the files its brief names instead of exploring the repository again. In a trial with Claude Sonnet this took about half the tokens (DTD-1830, #557)
+  VI: Flowie Desktop: agent giao việc cho worker được dặn viết bản tóm tắt (mục tiêu, file, điều đã biết, khi nào xong), và worker bắt đầu từ các file được nêu thay vì khám phá lại cả repo. Đo thử với Claude Sonnet, cách này tốn khoảng một nửa số token
+
 - Cleaning up merged worktrees shows which one it is at and whether it is checking or deleting, and Cancel stops it before git starts on the next deletion; what was not reached is kept. Waiting for a terminal to exit leaves no timer or listener behind (DTD-1801, #556)
   VI: Dọn các worktree đã merge hiện đang làm tới cái nào, đang kiểm tra hay đang xóa, và Huỷ dừng trước khi git bắt đầu lần xóa kế tiếp; những cái chưa tới lượt được giữ. Chờ terminal thoát không để sót bộ đếm giờ hay listener
 
