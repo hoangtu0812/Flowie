@@ -456,7 +456,7 @@ export class CodexEngine implements Engine {
             this.turnId = undefined;
             for (const [id, pending] of this.pending) {
                if (pending.kind === 'plan') continue;
-               room.settle(id, 'cancelled');
+               room.cancel(id, 'turnEnded');
                this.pending.delete(id);
             }
             room.ended({
@@ -603,7 +603,7 @@ export class CodexEngine implements Engine {
    async stop() {
       for (const [id, pending] of this.pending) {
          if (pending.kind === 'plan') continue;
-         this.room.settle(id, 'cancelled');
+         this.room.cancel(id, 'aborted');
          if (pending.kind === 'question') this.connection?.reply(pending.rpcId, { answers: {} });
          else this.connection?.reply(pending.rpcId, { decision: 'cancel' });
          this.pending.delete(id);

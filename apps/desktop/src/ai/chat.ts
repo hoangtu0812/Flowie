@@ -23,6 +23,7 @@ import { carryOver } from './handoff';
 import { sessionHolds } from './session-search';
 import type {
    AgentId,
+   CancelReason,
    ChatAnswer,
    ChatAttachment,
    ChatEffort,
@@ -118,7 +119,9 @@ export interface Room {
    publish(): void;
    ended(end: TurnEnd): void;
    failed(cause: unknown): void;
-   settle(id: string, state: 'allowed' | 'denied' | 'cancelled', answer?: string): void;
+   settle(id: string, state: 'allowed' | 'denied', answer?: string): void;
+   // A request that ends without an answer, and why. VI: Yêu cầu kết thúc mà không có câu trả lời, và vì sao.
+   cancel(id: string, reason: CancelReason): void;
    // The agent shows it is still at work without a new record (a tool's progress). VI: Agent cho thấy vẫn đang làm mà không có bản ghi mới (tiến độ của tool).
    alive(): void;
    // A message from the person that the engine sends on their behalf, as after approving a plan.
@@ -262,8 +265,10 @@ export class Chats {
          chat.room = this.roomOf(chat);
          // An answer lost with the app cannot come any more. VI: Câu trả lời mất theo app sẽ không tới nữa.
          for (const record of chat.records) {
-            if (record.kind === 'approval' && record.state === 'pending')
+            if (record.kind === 'approval' && record.state === 'pending') {
                record.state = 'cancelled';
+               record.reason = 'restarted';
+            }
          }
          this.all.set(chatId, chat);
       }
@@ -362,6 +367,7 @@ export class Chats {
          ended: (end) => this.ended(chat, end),
          failed: (cause) => this.fail(chat, cause),
          settle: (id, state, answer) => this.settle(chat, id, state, answer),
+         cancel: (id, reason) => this.settle(chat, id, 'cancelled', undefined, reason),
          say: (text) => void this.message(chat.state.chatId, text),
          alive: () => this.send('ai:chat:alive', chat.state.chatId),
       };
@@ -618,6 +624,7 @@ export class Chats {
       state.switchTo = undefined;
       chat.engine?.close();
       chat.engine = undefined;
+      this.cancelAll(chat, 'superseded');
       state.agent = to;
       state.background = undefined;
       state.models = known.get(to) ?? [];
@@ -677,13 +684,24 @@ export class Chats {
       chat: Chat,
       id: string,
       state: 'allowed' | 'denied' | 'cancelled',
-      answer?: string
+      answer?: string,
+      reason?: CancelReason
    ) {
-      const record = chat.records.find((one) => one.id === id && one.kind === 'approval');
+      // The latest one: an agent that restarted counts its requests from the start again.
+      // VI: Cái mới nhất: agent mở lại sẽ đánh số yêu cầu lại từ đầu.
+      const record = chat.records.findLast((one) => one.id === id && one.kind === 'approval');
       if (record?.kind !== 'approval') return;
       record.state = state;
       record.answer = answer;
+      record.reason = reason;
       this.changed(chat, record);
+   }
+
+   // Ends every request still open in a chat that can no longer take an answer. VI: Kết thúc mọi yêu cầu còn mở trong một chat không còn nhận câu trả lời được.
+   private cancelAll(chat: Chat, reason: CancelReason) {
+      for (const record of chat.records) {
+         if (record.kind === 'approval' && record.state === 'pending') this.settle(chat, record.id, 'cancelled', undefined, reason);
+      }
    }
 
    // Stop ends the turn at once; what the person queued stays for them to send or drop, and orchestration's
@@ -706,6 +724,7 @@ export class Chats {
          if (chat.state.status === 'idle') return;
          chat.engine?.close();
          chat.engine = undefined;
+         this.cancelAll(chat, 'aborted');
          this.took(chat, false);
          this.stopped(chat);
          chat.state.status = 'idle';
@@ -823,9 +842,7 @@ export class Chats {
       if (!chat) return;
       chat.engine?.close();
       chat.engine = undefined;
-      for (const record of chat.records) {
-         if (record.kind === 'approval' && record.state === 'pending') this.settle(chat, record.id, 'cancelled');
-      }
+      this.cancelAll(chat, 'dismissed');
       if (chat.state.status !== 'idle' && chat.state.status !== 'failed') {
          chat.state.status = 'idle';
          chat.state.turnStartedAt = undefined;
@@ -886,6 +903,7 @@ export class Chats {
       chat.state.turnStartedAt = undefined;
       chat.engine?.close();
       chat.engine = undefined;
+      this.cancelAll(chat, 'agentEnded');
       this.took(chat, false);
       this.release(chat);
       this.publish(chat);

@@ -297,6 +297,31 @@ test('a worker waiting for approval opens from "1 running", and worker stop ends
    await pane.locator('[data-running-workers]').waitFor({ state: 'detached' });
 });
 
+test("a worker's request nobody answers reaches the coordinator, which approves it only once the person allows that", async () => {
+   await send('start a held worker named asked-part');
+   await showLead('Held asked-part started.');
+   await coordinator().locator('[data-orchestration=update]', { hasText: 'permission to use Write' }).waitFor();
+   await showLead(/Approve: .*Only the person can approve this/);
+   const asked = () => saved().then(({ workers }) => workers.find(({ name }) => name === 'asked-part'));
+   assert.equal((await asked()).asked.length, 1, 'still open');
+   await pane.getByRole('button', { name: 'Settings menu' }).click();
+   await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: 'Settings', exact: true }).click();
+   await pane.locator('[data-settings-section="orchestration"]').click();
+   const allow = pane.getByRole('switch', { name: /Let the coordinator answer/ });
+   await allow.click();
+   await until('the setting', async () => (await allow.getAttribute('aria-checked')) === 'true');
+   await pane.getByRole('button', { name: 'Back to app' }).click();
+   await showLead('Held asked-part started.');
+   await send('approve the last request');
+   await showLead(/Approve: .*"answer":"approved"/);
+   const { worktreeId } = await asked();
+   await until('the approved write', async () => existsSync(join(worktreeId.slice(worktreeId.indexOf('::') + 2), 'held.md')));
+   assert.deepEqual((await asked()).asked, []);
+   await send('stop the worker asked-part');
+   await until('asked worker ended', async () => (await asked()).status === 'ended');
+   await rm(join(worktreeId.slice(worktreeId.indexOf('::') + 2), 'held.md'));
+});
+
 test('removing the worktree of a worker waiting for approval ends it, and no row stays waiting', async () => {
    await send('start a held worker in a child');
    await showLead('Held held-child started.');

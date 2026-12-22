@@ -467,7 +467,7 @@ export class AntigravityEngine implements Engine {
       if (!this.prompting) return;
       this.prompting = false;
       for (const [id, pending] of this.pending) {
-         this.room.settle(id, 'cancelled');
+         this.room.cancel(id, 'turnEnded');
          this.connection?.reply(pending.rpcId, { outcome: { outcome: 'cancelled' } });
       }
       this.pending.clear();
@@ -653,7 +653,7 @@ export class AntigravityEngine implements Engine {
 
    async stop() {
       for (const [id, pending] of this.pending) {
-         this.room.settle(id, 'cancelled');
+         this.room.cancel(id, 'aborted');
          this.connection?.reply(pending.rpcId, { outcome: { outcome: 'cancelled' } });
       }
       this.pending.clear();

@@ -283,7 +283,11 @@ export function runDaemon(home: string) {
          if (channel === 'ai:chat:closed') return callers.revoke(`chat:${values[0]}`);
          event(channel, ...values);
          // A chat that starts or ends a turn changes what is running. VI: Chat bắt đầu hay xong lượt làm đổi việc đang chạy.
-         if (channel === 'ai:chat:record' && (values[1] as { kind?: string })?.kind === 'approval') checkNeeds();
+         const record = channel === 'ai:chat:record' ? (values[1] as ChatRecord) : undefined;
+         if (record?.kind === 'approval') {
+            checkNeeds();
+            orchestration.approvalChanged(String(values[0]), record);
+         }
          if (channel === 'ai:chat:record') {
             tellMood(String(values[0]));
             orchestration.chatActive(String(values[0]));
@@ -461,6 +465,11 @@ export function runDaemon(home: string) {
       message: (chatId, text) => chats.message(chatId, text),
       notify: (chatId, card, text, done, mails) => chats.notify(chatId, card, text, done, mails),
       fate: (chatId, mailId) => chats.fate(chatId, mailId),
+      approval: (chatId, id) => {
+         const record = chats.stateOf(chatId) && chats.recordsOf(chatId).findLast((one) => one.kind === 'approval' && one.id === id);
+         return record?.kind === 'approval' && record.state === 'pending' ? record : undefined;
+      },
+      answer: (chatId, id, answer) => chats.answer(chatId, id, answer),
       note: (chatId, card) => chats.note(chatId, card),
       closeChat: (chatId) => chats.close(chatId),
       chatAgent: (chatId) => chats.agentOf(chatId),
@@ -1157,6 +1166,7 @@ export function runDaemon(home: string) {
       // VI: Windows đặt tên thông báo theo id của app, giống APP_ID trong src/main.ts.
       app.setAppUserModelId(app.isPackaged ? 'io.flowie.desktop' : 'io.flowie.desktop.dev');
       notices.needs(needs());
+      orchestration.restored();
       if (!windows) rmSync(pipe, { force: true });
       server.listen(pipe, () => {
          if (!windows) chmodSync(pipe, 0o600);

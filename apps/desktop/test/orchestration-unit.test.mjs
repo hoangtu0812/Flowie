@@ -63,11 +63,14 @@ function setup(modes = {}, pace = {}, seed) {
    const known = new Set(['r::/idle']);
    const removed = [];
    const hooks = { beforeRemove: () => {}, outcomes: [] };
+   // Requests open in chats, by request id, and the answers given to them. VI: Các yêu cầu đang mở trong chat, theo id, và câu trả lời đã đưa.
+   const requests = {};
+   const answers = [];
    let failNotify = false;
    let made = 0;
    let run;
    const host = {
-      settings: () => ({ enabled: true, depth: 2, autoClose: true, coordinatorApproves: false }),
+      settings: () => ({ enabled: true, depth: 2, autoClose: true, coordinatorApproves: false, ...hooks.settings }),
       ask: async (method, [given, ticket] = []) => {
          asked.push(method);
          if (method === 'worktree.show') {
@@ -92,6 +95,12 @@ function setup(modes = {}, pace = {}, seed) {
          opened.push({ chatId, worktreeId, mode });
       },
       message: async () => {},
+      approval: (chatId, id) => (requests[id]?.state === 'pending' ? requests[id] : undefined),
+      answer: (chatId, id, answer) => {
+         answers.push({ chatId, id, ...answer });
+         requests[id] = { ...requests[id], state: answer.decision === 'deny' ? 'denied' : 'allowed' };
+         run.approvalChanged(chatId, requests[id]);
+      },
       // The agent takes a message at once, unless `hooks.queue` keeps its outcome for the test to give later, as a
       // busy chat's queue does. `hooks.onNotify` runs before notify resolves, as a chat publishing its new state does.
       // VI: Agent nhận tin ngay, trừ khi `hooks.queue` giữ kết quả để test trả sau, như hàng đợi của chat đang bận.
@@ -124,7 +133,7 @@ function setup(modes = {}, pace = {}, seed) {
    const file = join(folder, `orchestration-${Math.random().toString(36).slice(2)}.json`);
    if (seed) writeFileSync(file, JSON.stringify(seed));
    run = new orchestration.Orchestration(file, host, 60_000, pace);
-   return { file, run, opened, closed, emitted, asked, open, notified, said, turns, changes, live, removed, hooks, failing: (on) => (failNotify = on) };
+   return { file, run, opened, closed, emitted, asked, open, notified, said, turns, changes, live, removed, hooks, requests, answers, failing: (on) => (failNotify = on) };
 }
 
 test('a worker takes its coordinator chat mode, plan included, and --permission may narrow it', async () => {
@@ -988,4 +997,97 @@ test("mail the agent's session already holds is pointed to, not repeated; unsure
    assert.match(said[0].text, /may have received this message before[\s\S]*words of unsure/);
    assert.equal(said[0].text.match(/may have received/g).length, 1);
    assert.match(said[0].text, /words of new/);
+});
+
+// A worker of `lead` with one request open. VI: Một worker của `lead` có một yêu cầu đang mở.
+async function asking(modes, record = {}, pace = { ask: 20 }) {
+   const all = setup(modes, pace);
+   const { worker } = await all.run.run('worker.start', { task: 'a part' }, { chatId: 'lead' });
+   const { chatId } = all.run.workers().find(({ id }) => id === worker.id);
+   const request = { kind: 'approval', id: 'a:1', toolName: 'Bash', input: { command: 'pnpm test' }, state: 'pending', ...record };
+   all.requests[request.id] = request;
+   const settle = (change) => all.run.approvalChanged(chatId, (all.requests[request.id] = { ...all.requests[request.id], ...change }));
+   all.run.approvalChanged(chatId, request);
+   const mail = () => all.said.filter(({ chatId: to }) => to === 'lead');
+   const given = { id: worker.id, request: request.id };
+   return { ...all, chatId, settle, mail, given, id: worker.id };
+}
+const LEAD = { chatId: 'lead' };
+
+test("a worker's request reaches its coordinator only when nobody answers it soon", async () => {
+   const quick = await asking({}, {}, { ask: 60 });
+   quick.settle({ state: 'allowed' });
+   await sleep(120);
+   assert.equal(quick.mail().length, 0);
+
+   const slow = await asking({});
+   await until('the mail', async () => slow.mail().length === 1);
+   slow.settle({});
+   await sleep(60);
+   assert.equal(slow.mail().length, 1, 'told once');
+   assert.match(slow.mail()[0].text, /\[approval\][\s\S]*permission to use Bash[\s\S]*pnpm test/);
+   assert.match(slow.mail()[0].text, /Only the person can approve this/);
+   assert.match(slow.mail()[0].text, new RegExp(`flowie worker deny ${slow.id} "a:1" --reason`));
+});
+
+test('approving a request takes the setting, and a plan or a coordinator in Plan always takes the person; refusing does not', async () => {
+   const only = /Only the person can approve/;
+   const off = await asking({});
+   await assert.rejects(off.run.run('worker.approve', off.given, LEAD), only);
+   await assert.rejects(off.run.run('worker.deny', off.given, { chatId: 'other-lead' }), /Only the coordinator/);
+   await assert.rejects(off.run.run('worker.deny', off.given, {}), /cannot tell which chat or terminal/);
+   assert.equal(off.answers.length, 0);
+   await off.run.run('worker.deny', { ...off.given, reason: 'use vitest' }, LEAD);
+   assert.deepEqual([off.answers[0].decision, off.answers[0].message], ['deny', 'Your coordinator refused this: use vitest']);
+   await assert.rejects(off.run.run('worker.deny', off.given, LEAD), /no longer open/);
+
+   for (const [modes, record] of [[{}, { toolName: 'ExitPlanMode', input: { plan: '1. Go' } }], [{ lead: 'plan' }, {}]]) {
+      const one = await asking(modes, record);
+      one.hooks.settings = { coordinatorApproves: true };
+      await until('the mail', async () => one.mail().length === 1);
+      assert.match(one.mail()[0].text, only);
+      await assert.rejects(one.run.run('worker.approve', one.given, LEAD), only);
+   }
+
+   const on = await asking({});
+   on.hooks.settings = { coordinatorApproves: true };
+   await until('the mail', async () => on.mail().length === 1);
+   assert.match(on.mail()[0].text, new RegExp(`flowie worker approve ${on.id} "a:1"`));
+   await on.run.run('worker.approve', { ...on.given, decision: 'allow-session' }, LEAD);
+   assert.equal(on.answers[0].decision, 'allow', 'once, never for the session');
+   assert.equal(on.mail().length, 1, 'an answered request sends nothing more');
+});
+
+test('a question is answered with one --answer for each thing it asks', async () => {
+   const input = { questions: [{ question: 'Which DB?', options: [{ label: 'Postgres' }, { label: 'SQLite' }] }, { question: 'Name?' }] };
+   const one = await asking({}, { toolName: 'AskUserQuestion', input });
+   one.hooks.settings = { coordinatorApproves: true };
+   await until('the mail', async () => one.mail().length === 1);
+   assert.match(one.mail()[0].text, /- Which DB\? \(Postgres \| SQLite\)\n- Name\?/);
+   await assert.rejects(one.run.run('worker.approve', { ...one.given, answer: 'Postgres' }, LEAD), /asks 2 questions/);
+   const { words, options } = cli.parse(['worker', 'approve', one.id, 'a:1', '--answer', 'Postgres', '--answer', 'shop']);
+   const asked = cli.commandOf(words, options);
+   await one.run.run(asked.command, asked.options, LEAD);
+   assert.deepEqual(one.answers[0].answers, { 'Which DB?': 'Postgres', 'Name?': 'shop' });
+});
+
+test('a request that ends without an answer is reported with why, also after a restart', async () => {
+   const one = await asking({});
+   await until('the mail', async () => one.mail().length === 1);
+   one.settle({ state: 'cancelled', reason: 'aborted' });
+   await until('the reason', async () => one.mail().length === 2);
+   assert.match(one.mail()[1].text, /\[approval_cancelled\][\s\S]*its turn was stopped \(aborted\)/);
+
+   const before = await asking({});
+   before.open.delete('lead');
+   await until('kept', async () => JSON.parse(readFileSync(before.file, 'utf8')).mail.length === 1);
+   const next = setup({}, {}, JSON.parse(readFileSync(before.file, 'utf8')));
+   next.open.delete('lead');
+   next.run.restored();
+   await sleep(20);
+   next.open.add('lead');
+   next.run.chatOpened('lead');
+   await until('told after the restart', async () => next.said.length === 1);
+   assert.match(next.said[0].text, /Flowie restarted.*\(restarted\)/);
+   assert.doesNotMatch(next.said[0].text, /permission to use Bash/, 'the request is gone, so its mail is too');
 });

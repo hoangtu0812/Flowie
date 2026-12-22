@@ -163,7 +163,7 @@ test('review 1: a malformed or unknown prune option never removes anything', asy
       ['worktree', 'prune'],
    ]) {
       const { command, options } = commandOf(...Object.values(parse(argv)));
-      await assert.rejects(run.run(command, options, {}), /Usage: flowie worktree prune/, argv.join(' '));
+      await assert.rejects(run.run(command, options, { ptyId: 'p1' }), /Usage: flowie worktree prune/, argv.join(' '));
    }
    assert.deepEqual(removed, []);
 });

@@ -42,6 +42,7 @@ reading in your own worktree stay with you.
     flowie send --to <worker-id> --type question|status|handoff "<message>"
     flowie inbox
     flowie worker stop <worker-id>
+    flowie worker approve|deny <worker-id> <request-id>
 
 Mail to a worker from anyone but its coordinator waits in its inbox and starts nothing.
 \`worker stop\` cancels one of your workers at once, also one waiting for an approval; a message sent to it later
@@ -57,6 +58,11 @@ Flowie also writes for a worker that goes quiet, so you never wait on one that s
 
 - \`[turn_ended]\`: the worker ended its turn without \`worker done\` and without writing to you. Read its
   last words: tell it what to do next with \`flowie send\`, or \`flowie worker stop\` it.
+- \`[approval]\`: the worker waits for a permission, an answer or its plan to be approved, and nobody has
+  answered yet. The mail says what it wants and the commands to answer. You may always refuse, with a reason.
+  You may approve, once, only when the user turned that on in Settings; otherwise tell the user where to
+  answer. Allowing for the whole session and approving a plan always take the user.
+- \`[approval_cancelled]\`: that request ended without an answer; the mail says why.
 - \`[failed]\`: its agent failed (the process died, a usage limit). Send it a message to retry, or stop it.
 - \`[stalled]\`: its turn has shown nothing new for a long time. It may be running a long command; stop
   it only if it is clearly stuck.

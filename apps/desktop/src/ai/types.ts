@@ -337,6 +337,7 @@ export type ChatRecord =
         description?: string;
         state: 'pending' | 'allowed' | 'denied' | 'cancelled';
         answer?: string;
+        reason?: CancelReason;
      }
    | {
         kind: 'turn';
@@ -416,6 +417,12 @@ export type OpenedChat = ChatSnapshot & { order?: ChatOrder };
 
 // A file sent with a chat message, kept by Flowie (attachments.ts). VI: File gửi kèm tin nhắn chat, Flowie giữ (attachments.ts).
 export type ChatAttachment = { name: string; mime: string; path: string; size: number };
+
+// Why a request ended without an answer, after Orca's: its chat was closed, Stop was pressed, its turn ended, the
+// agent's process ended, Flowie restarted, or the agent withdrew it.
+// VI: Vì sao một yêu cầu kết thúc mà không có câu trả lời, theo Orca: chat bị đóng, bấm Stop, lượt của nó kết thúc,
+// VI: tiến trình agent kết thúc, Flowie khởi động lại, hoặc agent tự rút lại.
+export type CancelReason = 'dismissed' | 'aborted' | 'turnEnded' | 'agentEnded' | 'restarted' | 'superseded';
 
 export type ChatAnswer = {
    decision: 'allow' | 'allow-session' | 'deny';

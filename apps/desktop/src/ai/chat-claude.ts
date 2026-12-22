@@ -223,12 +223,16 @@ export class ClaudeEngine implements Engine {
                   });
                   room.status('waiting');
                   options.signal.addEventListener('abort', () => {
-                     if (!this.pending.delete(id)) return;
-                     room.settle(id, 'cancelled');
-                     // Claude Code withdrew the request and goes on without it, so the chat no longer waits.
-                     // VI: Claude Code rút lại yêu cầu và làm tiếp không cần nó, nên chat không còn chờ nữa.
-                     if (this.query && !this.pending.size && room.state.status === 'waiting') room.status('working');
                      resolve({ behavior: 'deny', message: 'Cancelled.' });
+                     // An agent that died aborts its requests too, just before `read` sees the end and names that reason.
+                     // VI: Agent chết cũng làm các yêu cầu bị huỷ, ngay trước khi `read` thấy kết thúc và ghi đúng lý do đó.
+                     setImmediate(() => {
+                        if (!this.pending.delete(id)) return;
+                        room.cancel(id, 'superseded');
+                        // Claude Code withdrew the request and goes on without it, so the chat no longer waits.
+                        // VI: Claude Code rút lại yêu cầu và làm tiếp không cần nó, nên chat không còn chờ nữa.
+                        if (this.query && !this.pending.size && room.state.status === 'waiting') room.status('working');
+                     });
                   });
                }),
             stderr: (data) => {
@@ -257,7 +261,7 @@ export class ClaudeEngine implements Engine {
             this.query = undefined;
             this.inbox = undefined;
             for (const [id, pending] of this.pending) {
-               room.settle(id, 'cancelled');
+               room.cancel(id, 'agentEnded');
                pending.resolve({ behavior: 'deny', message: 'Cancelled.' });
             }
             this.pending.clear();
@@ -462,7 +466,7 @@ export class ClaudeEngine implements Engine {
 
    async stop() {
       for (const [id, pending] of this.pending) {
-         this.room.settle(id, 'cancelled');
+         this.room.cancel(id, 'aborted');
          pending.resolve({
             behavior: 'deny',
             message: 'The user stopped this turn.',
@@ -490,11 +494,12 @@ export class ClaudeEngine implements Engine {
       const { query, inbox } = this;
       this.query = undefined;
       this.inbox = undefined;
+      // Emptied first: closing the query withdraws its requests, which are not the agent's own doing.
+      // VI: Dọn trước: đóng query sẽ rút các yêu cầu của nó, mà đó không phải do agent tự rút.
+      const open = [...this.pending.values()];
+      this.pending.clear();
       inbox?.end();
       query?.close();
-      for (const [, pending] of this.pending) {
-         pending.resolve({ behavior: 'deny', message: 'Closed.' });
-      }
-      this.pending.clear();
+      for (const pending of open) pending.resolve({ behavior: 'deny', message: 'Closed.' });
    }
 }

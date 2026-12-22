@@ -6,6 +6,7 @@
 // VI: được giữ lại tới sau khi đóng, rồi không được có tiến trình Claude Code hay Codex nào chạy và không báo lỗi. Cùng
 // VI: lần khởi động mà không đóng thì agent có chạy, để phép kiểm tra có ý nghĩa.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -300,4 +301,36 @@ test('a caller token shown by the agent is never written to the journal', async 
    const text = readFileSync(join(folder, 'journals', `${chatId}.json`), 'utf8');
    assert.ok(!text.includes(token));
    assert.match(text, /flowie-caller-\*\*\*/);
+});
+
+test('a request that ends without an answer keeps why it ended', async () => {
+   const endings = {
+      aborted: (open, chatId) => open.stop(chatId),
+      dismissed: (open, chatId) => open.close(chatId),
+      restarted: (open) => open.closeAll(),
+      // Windows has no pkill. VI: Windows không có pkill.
+      ...(process.platform !== 'win32' && {
+         agentEnded: async (open, chatId) => {
+            execFileSync('pkill', ['-9', '-P', String(process.pid), '-f', 'fake-claude']);
+            await until('failed', async () => open.stateOf(chatId).status === 'failed');
+         },
+      }),
+   };
+   for (const [reason, end] of Object.entries(endings)) {
+      const { open, chatId } = opened();
+      const asked = () => open.recordsOf(chatId).find(({ kind }) => kind === 'approval');
+      await open.message(chatId, 'You are a dispatched worker: hold for approval');
+      await until('the request', async () => asked()?.state === 'pending');
+      const record = asked();
+      await end(open, chatId);
+      if (reason === 'restarted') {
+         const { chats: next } = held();
+         next.open(chatId, 'wt', 'claude');
+         assert.equal(next.recordsOf(chatId).find(({ kind }) => kind === 'approval').reason, reason);
+         next.close(chatId);
+      } else {
+         assert.deepEqual([record.state, record.reason], ['cancelled', reason]);
+         if (reason !== 'dismissed') open.close(chatId);
+      }
+   }
 });

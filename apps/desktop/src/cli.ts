@@ -16,6 +16,7 @@ const USAGE = `flowie — Flowie orchestration
   flowie worker start --agent <claude|codex|antigravity|opencode> --task "<task>" [--worktree new-child|current|<id>] [--name <name>] [--permission default|acceptEdits|auto|bypassPermissions|plan] [--keep-open] [--item <n>] [--request-id <id>]
   flowie worker done --summary "<what you did>"
   flowie worker stop <worker-id|name>
+  flowie worker approve <worker-id|name> <request-id> [--answer "<answer>"...] | deny <worker-id|name> <request-id> [--reason "<why>"]
   flowie worker list [--all]
   flowie send --to <worker-id|coordinator> [--type question|status|handoff] "<message>"
   flowie check [--wait]
@@ -85,7 +86,7 @@ export function commandOf(words: string[], options: Record<string, string | bool
          .map(([key, value]) => [camel(key), value])
    );
    if (first === 'worker' && second) {
-      return { command: `worker.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
+      return { command: `worker.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}), ...(rest[1] ? { request: rest[1] } : {}) } };
    }
    if (first === 'worktree' && second) {
       return {

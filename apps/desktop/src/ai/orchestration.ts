@@ -16,7 +16,7 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { Problem } from './git';
 import { ORCHESTRATION_GUIDE, THEME_GUIDE, workerPreamble } from './orchestration-guide';
-import type { AgentId, ChatPermissionMode, ChatRecord, ChatState, Settings } from './types';
+import type { AgentId, CancelReason, ChatAnswer, ChatPermissionMode, ChatRecord, ChatState, Settings } from './types';
 
 const AGENTS = new Set<AgentId>(['claude', 'codex', 'antigravity', 'opencode']);
 const NAMES: Record<AgentId, string> = {
@@ -62,7 +62,10 @@ export type Worker = {
    item?: number;
    startedAt: number;
    doneAt?: number;
+   // Requests its coordinator was told about and that are still open, by id. VI: Các yêu cầu coordinator đã được báo và còn mở, theo id.
+   asked?: string[];
 };
+type Approval = Extract<ChatRecord, { kind: 'approval' }>;
 
 export type Mail = {
    id: string;
@@ -77,6 +80,8 @@ export type Mail = {
    // coordinator is only kept, for `flowie check`. VI: Dành để đánh thức người nhận, ngay hoặc ở lượt kế tiếp của họ; thư
    // VI: từ người không phải coordinator của worker chỉ được giữ, cho `flowie check`.
    wakes?: boolean;
+   // The worker's request this mail tells of. VI: Yêu cầu của worker mà thư này báo.
+   about?: string;
 };
 
 type Saved = { workers: Worker[]; mail: Mail[]; requests: Record<string, unknown> };
@@ -90,7 +95,18 @@ type Saved = { workers: Worker[]; mail: Mail[]; requests: Record<string, unknown
 // VI: trước khi Flowie đánh thức nó, và `stall` là worker đang bận được im bao lâu trước khi coordinator được báo.
 // `ack` is how long `flowie check` has to say it printed the mail it was given.
 // VI: `ack` là `flowie check` có bao lâu để báo đã in thư nó nhận.
-export type Pace = { quiet: number; wake: number; stall: number; ack: number };
+// `ask` is how long a person has to answer a worker's request before its coordinator hears of it.
+// VI: `ask` là người dùng có bao lâu để trả lời yêu cầu của worker trước khi coordinator được báo.
+export type Pace = { quiet: number; wake: number; stall: number; ack: number; ask: number };
+
+const CANCELLED: Record<CancelReason, string> = {
+   dismissed: 'its chat was closed',
+   aborted: 'its turn was stopped',
+   turnEnded: 'its turn ended',
+   agentEnded: 'its agent stopped running',
+   restarted: 'Flowie restarted, which also ended its turn',
+   superseded: 'its agent withdrew the request',
+};
 
 // What is known of one worker's chat between its state changes; kept in memory only, as the chat is.
 // VI: Những gì biết về chat của một worker giữa các lần đổi trạng thái; chỉ giữ trong bộ nhớ, như chat.
@@ -122,6 +138,9 @@ export interface OrchestrationHost {
    notify(chatId: string, card: ChatRecord, text: string, done?: (delivered: boolean) => void, mails?: string[]): Promise<void>;
    // What became of mail given to a chat before (chat.ts `fate`). VI: Chuyện gì đã xảy ra với thư từng đưa cho chat (`fate` trong chat.ts).
    fate?(chatId: string, mailId: string): 'new' | 'seen' | 'unsure';
+   // A request still open in a chat, and the answer to it. VI: Một yêu cầu còn mở trong chat, và câu trả lời cho nó.
+   approval?(chatId: string, id: string): Approval | undefined;
+   answer?(chatId: string, id: string, answer: ChatAnswer): void;
    note(chatId: string, card: ChatRecord): void;
    closeChat(chatId: string): void;
    chatAgent(chatId: string): AgentId | undefined;
@@ -154,6 +173,14 @@ export interface OrchestrationHost {
 
 const text = (value: unknown, most = LONGEST) =>
    typeof value === 'string' ? value.trim().slice(0, most) : '';
+// What a question asks and offers; empty for a request that is not a question. VI: Câu hỏi hỏi gì và đưa lựa chọn nào; rỗng nếu yêu cầu không phải câu hỏi.
+const questionsOf = ({ toolName, input }: Approval) =>
+   toolName !== 'AskUserQuestion' || !Array.isArray(input.questions)
+      ? []
+      : (input.questions as { question?: unknown; options?: { label?: unknown }[] }[]).map(({ question, options }) => ({
+           question: String(question ?? ''),
+           options: (Array.isArray(options) ? options : []).map(({ label }) => String(label ?? '')),
+        }));
 const keyOf = ({ chatId, ptyId }: Caller) =>
    chatId ? `chat:${chatId}` : ptyId ? `pty:${ptyId}` : 'cli';
 
@@ -175,6 +202,9 @@ export class Orchestration {
    // check. VI: Các lần xoá do `flowie worktree rm` yêu cầu mà app đang thực hiện, mỗi lần một vé riêng kèm worktree và
    // VI: người yêu cầu, để hai lần xoá cùng worktree không bao giờ dùng chung hay xoá mất kiểm tra của nhau.
    private readonly removing = new Map<string, { worktreeId: string; check: () => void }>();
+   // Workers' open requests, by chat id and request id, with the wait before the coordinator hears.
+   // VI: Các yêu cầu còn mở của worker, theo id chat và id yêu cầu, kèm lần chờ trước khi báo coordinator.
+   private readonly asking = new Map<string, NodeJS.Timeout>();
    // Running workers' chats, by chat id. VI: Chat của các worker đang chạy, theo id chat.
    private readonly watches = new Map<string, Watch>();
    private readonly pace: Pace;
@@ -190,6 +220,7 @@ export class Orchestration {
          wake: Number(process.env.FLOWIE_WORKER_WAKE_MS) || 30_000,
          stall: Number(process.env.FLOWIE_WORKER_STALL_MS) || 15 * 60_000,
          ack: 10_000,
+         ask: Number(process.env.FLOWIE_WORKER_ASK_MS) || 5000,
          ...pace,
       };
       try {
@@ -476,6 +507,9 @@ export class Orchestration {
             return this.workerDone(options, caller);
          case 'worker.stop':
             return this.stopWorker(options, caller);
+         case 'worker.approve':
+         case 'worker.deny':
+            return this.answerWorker(command === 'worker.approve', options, caller);
          case 'send':
             return this.send(options, caller);
          case 'check':
@@ -622,7 +656,7 @@ export class Orchestration {
       worker.summary = text(options.summary, 8000) || 'Done.';
       worker.doneAt = Date.now();
       this.save();
-      await this.post(caller, worker.coordinator, 'done', worker.summary, true, true, true);
+      await this.post(caller, worker.coordinator, 'done', worker.summary, { must: true });
       // A settled worker closes after a while unless asked to stay open, as in Orca.
       // VI: Worker đã xong tự đóng sau một lúc trừ khi được giữ mở, như Orca.
       if (this.host.settings().autoClose && !worker.keepOpen) {
@@ -675,6 +709,8 @@ export class Orchestration {
       clearTimeout(this.timers.get(worker.id));
       this.timers.delete(worker.id);
       this.unwatch(worker.chatId);
+      // Its requests end with it, and whoever ended it knows. VI: Các yêu cầu kết thúc cùng nó, và người kết thúc nó đã biết.
+      worker.asked = undefined;
       if (worker.status !== 'destroyed') worker.status = 'ended';
       worker.doneAt ??= Date.now();
       this.save();
@@ -697,6 +733,130 @@ export class Orchestration {
       }
       if (worker.status === 'running' || worker.status === 'settled') this.end(worker);
       return { worker: worker.id, status: worker.status };
+   }
+
+   // `flowie worker approve|deny <worker> <request>`: the coordinator answers a request of its own worker in the
+   // person's place; whoever answers first counts. Refusing is always open to it. Approving, once, takes the person's
+   // setting, and some things always take a person: allowing for the session (there is no such command), leaving Plan
+   // mode, and anything at all when the coordinator itself may only plan.
+   // VI: `flowie worker approve|deny <worker> <yêu cầu>`: coordinator trả lời yêu cầu của worker của chính nó thay người
+   // VI: dùng; ai trả lời trước thì tính. Từ chối thì luôn được. Duyệt, một lần, cần cài đặt của người dùng, và có những
+   // VI: thứ luôn cần người: cho phép cả phiên (không có lệnh nào), rời chế độ Plan, và mọi thứ khi chính coordinator
+   // VI: chỉ được lập kế hoạch.
+   private answerWorker(allow: boolean, options: Record<string, unknown>, caller: Caller) {
+      const worker = this.pick(text(options.id), caller);
+      if (worker.coordinator !== keyOf(caller)) {
+         throw new Problem(
+            'Chỉ coordinator của worker này mới trả lời được yêu cầu của nó.',
+            'Only the coordinator that started this worker can answer its requests.'
+         );
+      }
+      const id = text(options.request);
+      const asked = id ? this.host.approval?.(worker.chatId, id) : undefined;
+      if (!asked) throw new Problem('Yêu cầu này đã hết hiệu lực.', 'This request is no longer open.');
+      if (!allow) {
+         const why = text(options.reason, 3000);
+         this.host.answer?.(worker.chatId, id, { decision: 'deny', message: `Your coordinator refused this${why ? `: ${why}` : '.'}` });
+         return { worker: worker.id, request: id, answer: 'denied' };
+      }
+      if (!this.mayApprove(worker, asked)) {
+         throw new Problem(
+            'Yêu cầu này cần người dùng duyệt, trong chat của worker trên Flowie Desktop. Bạn chỉ từ chối được.',
+            "Only the person can approve this, in the worker's chat in Flowie Desktop. You can only refuse it."
+         );
+      }
+      const answers = this.answersOf(asked, options.answer);
+      this.host.answer?.(worker.chatId, id, { decision: 'allow', message: `Approved by ${this.nameOf(caller)}, its coordinator`, ...(answers && { answers }) });
+      return { worker: worker.id, request: id, answer: 'approved' };
+   }
+
+   private mayApprove(worker: Worker, asked: Approval) {
+      const own = worker.coordinator.startsWith('chat:') ? this.host.chatPermission?.(worker.coordinator.slice(5)) : undefined;
+      return this.host.settings().coordinatorApproves && asked.toolName !== 'ExitPlanMode' && own !== 'plan';
+   }
+
+   // A question takes one `--answer` for each thing it asks, in order. VI: Câu hỏi cần một `--answer` cho mỗi điều nó hỏi, theo thứ tự.
+   private answersOf(asked: Approval, given: unknown) {
+      const questions = questionsOf(asked);
+      if (!questions.length) return undefined;
+      const said = (Array.isArray(given) ? given : [given]).map((one) => text(one)).filter(Boolean);
+      if (said.length !== questions.length) {
+         throw new Problem(
+            `Câu hỏi này cần ${questions.length} --answer, theo thứ tự.`,
+            `This request asks ${questions.length} question${questions.length === 1 ? '' : 's'}; give one --answer for each, in order.`
+         );
+      }
+      return Object.fromEntries(questions.map(({ question }, at) => [question, said[at]]));
+   }
+
+   // Every approval record of a chat comes here (daemon.ts). A running worker's request that nobody answers within
+   // `ask` is mailed to its coordinator; the mail is dropped if the answer comes before it was read, and a request the
+   // coordinator heard of that ends without an answer is reported with the reason.
+   // VI: Mọi bản ghi xin duyệt của chat đều tới đây (daemon.ts). Yêu cầu của worker đang chạy mà không ai trả lời trong
+   // VI: `ask` được gửi thư cho coordinator; thư bị bỏ nếu có câu trả lời trước khi được đọc, và yêu cầu coordinator đã
+   // VI: biết mà kết thúc không có câu trả lời thì được báo kèm lý do.
+   approvalChanged(chatId: string, record: Approval) {
+      const worker = this.saved.workers.find((one) => one.chatId === chatId);
+      if (!worker) return;
+      const key = `${chatId} ${record.id}`;
+      if (record.state === 'pending') {
+         if (worker.status !== 'running' || this.asking.has(key) || worker.asked?.includes(record.id)) return;
+         const timer = setTimeout(() => {
+            this.asking.delete(key);
+            if (worker.status !== 'running' || !this.host.approval?.(chatId, record.id)) return;
+            worker.asked = [...(worker.asked ?? []), record.id];
+            void this.report(worker, 'approval', this.askText(worker, record), record.id);
+         }, this.pace.ask);
+         timer.unref();
+         this.asking.set(key, timer);
+         return;
+      }
+      clearTimeout(this.asking.get(key));
+      this.asking.delete(key);
+      if (!worker.asked?.includes(record.id)) return;
+      this.answered(worker, record.id, record.state === 'cancelled' ? (record.reason ?? 'dismissed') : undefined);
+   }
+
+   // A request the coordinator was mailed about is over; `reason` when nobody answered it.
+   // VI: Một yêu cầu đã gửi thư cho coordinator nay đã xong; có `reason` khi không ai trả lời.
+   private answered(worker: Worker, id: string, reason?: CancelReason) {
+      worker.asked = worker.asked?.filter((one) => one !== id);
+      for (const mail of this.saved.mail) {
+         if (mail.from === worker.id && mail.about === id && !this.sending.has(mail.id)) mail.read = true;
+      }
+      this.save();
+      if (!reason) return;
+      const next = reason === 'superseded' ? '' : ` Send the worker a message to go on, or \`flowie worker stop ${worker.id}\` it.`;
+      void this.report(worker, 'approval_cancelled', `The worker's request ${id} ended without an answer: ${CANCELLED[reason]} (${reason}).${next}`);
+   }
+
+   private askText(worker: Worker, record: Approval) {
+      const questions = questionsOf(record);
+      const plan = record.toolName === 'ExitPlanMode';
+      const mine = this.mayApprove(worker, record);
+      const id = `${worker.id} ${JSON.stringify(record.id)}`;
+      const what = questions.length
+         ? `The worker asks:\n${questions.map(({ question, options }) => `- ${question}${options.length ? ` (${options.join(' | ')})` : ''}`).join('\n')}`
+         : plan
+           ? `The worker waits for its plan to be approved:\n\n${text(record.input.plan, 6000)}`
+           : `The worker waits for permission to use ${record.toolName}${record.title ? ` (${record.title.slice(0, 300)})` : ''}:\n\n${JSON.stringify(record.input).slice(0, 2000)}`;
+      return [
+         what,
+         '',
+         mine
+            ? `Approve it once: \`flowie worker approve ${id}${questions.map(() => ' --answer "<answer>"').join('')}\`. Approve only what the task you gave needs.`
+            : `Only the person can ${questions.length ? 'answer' : 'approve'} this, in the worker's chat in Flowie Desktop: tell them, then end your turn.`,
+         `Refuse it: \`flowie worker deny ${id} --reason "<what to do instead>"\`.`,
+      ].join('\n');
+   }
+
+   // After a daemon start: requests its coordinators heard of went away with the old daemon.
+   // VI: Sau khi daemon mở lại: các yêu cầu coordinator đã được báo mất theo daemon cũ.
+   restored() {
+      for (const worker of this.saved.workers) {
+         if (worker.status !== 'running') worker.asked = undefined;
+         for (const id of worker.asked ?? []) this.answered(worker, id, 'restarted');
+      }
    }
 
    // The person closed a worker's tab: the worker has ended, so mail opens it again instead of failing.
@@ -730,7 +890,7 @@ export class Orchestration {
       // VI: của worker cho `flowie check`, nên không bao giờ khởi động một lượt với quyền của worker (kể cả worker Full
       // VI: access) theo lời người khác.
       const worker = this.pick(to, caller);
-      return this.post(caller, `chat:${worker.chatId}`, type, body, worker.coordinator === keyOf(caller));
+      return this.post(caller, `chat:${worker.chatId}`, type, body, { wake: worker.coordinator === keyOf(caller) });
    }
 
    // Keeps the mail and, unless it is only kept, wakes whoever it is for: now (`wake`), or with their next turn
@@ -743,7 +903,13 @@ export class Orchestration {
    // VI: Hộp thư đầy thư chưa ai thấy thì không nhận thêm: `flowie send` bị từ chối, để người gửi giữ lời của mình. Báo cáo
    // VI: (`must`: done, hoặc thư Flowie viết thay worker) không thể bị từ chối, nên được gộp vào báo cáo gần nhất còn chờ của
    // VI: cùng worker, nếu không có thì vượt giới hạn, nhiều nhất một lần cho mỗi worker.
-   private async post(caller: Caller, to: string, type: string, body: string, wake = true, wakes = wake, must = false) {
+   private async post(
+      caller: Caller,
+      to: string,
+      type: string,
+      body: string,
+      { wake = true, wakes = wake, must = false, about }: { wake?: boolean; wakes?: boolean; must?: boolean; about?: string } = {}
+   ) {
       const sender = this.workerOf(caller);
       this.trim(body.length);
       const full = this.isFull(body.length);
@@ -776,6 +942,7 @@ export class Orchestration {
          at: Date.now(),
          read: false,
          ...(wakes ? { wakes: true } : {}),
+         ...(about ? { about } : {}),
       };
       this.saved.mail.push(mail);
       this.save();
@@ -1198,6 +1365,8 @@ export class Orchestration {
       if (worker.status !== 'running' || watch.busy || watch.failed) return;
       const turn = this.host.turnOf?.(worker.chatId) ?? { reply: '', failed: false };
       if (turn.failed || watch.background.length || watch.wake || watch.spoke) return;
+      // A plan waiting for its answer is told by itself (`approvalChanged`). VI: Kế hoạch đang chờ trả lời có thư riêng (`approvalChanged`).
+      if ([...this.asking.keys()].some((key) => key.startsWith(`${worker.chatId} `)) || worker.asked?.length) return;
       const said = turn.reply.trim().slice(-4000);
       await this.report(
          worker,
@@ -1237,11 +1406,11 @@ export class Orchestration {
    // VI: Thư từ worker tới coordinator mà Flowie viết thay worker; thư không giao được vẫn chưa đọc, chờ `flowie check`.
    // VI: Coordinator cũng là worker chỉ được đánh thức khi nó đang chạy với chat đang mở: báo cáo tự động không bao giờ mở
    // VI: lại worker cha đã bị dừng, đóng hay đã xong; chỉ thư do ai đó chủ động gửi mới làm vậy.
-   private async report(worker: Worker, type: string, text: string) {
+   private async report(worker: Worker, type: string, text: string, about?: string) {
       const parent = this.saved.workers.find(({ chatId }) => `chat:${chatId}` === worker.coordinator);
       const awake = !parent || (parent.status === 'running' && !!this.host.chatAgent(parent.chatId));
       try {
-         await this.post({ chatId: worker.chatId }, worker.coordinator, type, text, awake, true, true);
+         await this.post({ chatId: worker.chatId }, worker.coordinator, type, text, { wake: awake, wakes: true, must: true, about });
       } catch {
          // Kept, unread. VI: Đã giữ, chưa đọc.
       }
