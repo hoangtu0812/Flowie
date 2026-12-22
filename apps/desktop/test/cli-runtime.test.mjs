@@ -166,7 +166,8 @@ test('without Node, the flowie shim runs Flowie itself and its commands answer',
    assert.ok(worktrees.some((one) => /acme-web/.test(JSON.stringify(one))));
    const [project] = JSON.parse(flowie(['repo', 'list', '--json']));
    assert.deepEqual([project.name, project.mainBranch, project.instructions, typeof project.worktrees], ['acme-web', 'main', [], 'number']);
-   assert.match(flowie(['skills', 'list']), /^orchestration — .+\ntheme — .+\nflowie-cli — /);
+   // Electron starts with an empty line on Windows. VI: Electron in một dòng trống khi khởi động trên Windows.
+   assert.match(flowie(['skills', 'list']).trimStart(), /^orchestration — .+\ntheme — .+\nflowie-cli — /);
    // Usage prints and says how to pass awkward text. VI: Hướng dẫn in ra và nói cách đưa chữ khó.
    assert.throws(() => flowie(['nonsense']), (error) => /--<option>-file/.test(String(error.stdout)));
    // A hook from an unknown place ends at once with nothing printed; Electron itself starts with an empty
