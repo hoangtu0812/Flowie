@@ -62,31 +62,28 @@ import { ThemeStore, themesRoot } from './ai/themes';
 import { isQuiet } from './ai/bot-types';
 import { BOT_TEMPLATES } from './ai/bot-templates';
 import type { ChatRecord } from './ai/types';
+import { writeWhole } from './ai/whole-file';
+import { claim, clearSocket, daemonFile, PROTOCOL, type DaemonFile, type DaemonState } from './daemon-file';
 
-// 2: the app and the CLI have tokens of their own. VI: 2: app và CLI có token riêng.
-export const PROTOCOL = 2;
 // Left with nothing running and nobody connected, the daemon waits this long before it ends.
 // VI: Khi không còn gì chạy và không ai kết nối, daemon chờ chừng này rồi mới thoát.
 const LINGER = 5_000;
 
-export type DaemonFile = {
-   pid: number;
-   pipe: string;
-   token: string;
-   version: string;
-   protocol: number;
-};
-export const daemonFile = (home: string) => join(home, 'daemon.json');
-
-// What the daemon runs, as the app needs to know it without asking. VI: Những gì daemon đang chạy, để app biết mà không phải hỏi.
-export type DaemonState = {
-   ptys: { id: string; worktreeId: string; paneKey: string; alive: boolean }[];
-   working: number;
-};
+// An app this far behind in reading gets no more chat events until it has caught up; then it reads its chats again.
+// VI: App đọc chậm tới mức này thì không nhận thêm sự kiện chat cho tới khi theo kịp; khi đó nó đọc lại các chat.
+// More than a socket's own buffer (64 KB), or no 'drain' tells when it has. VI: Phải lớn hơn bộ đệm của socket (64 KB), nếu không sẽ không có 'drain' báo khi đã kịp.
+const MOST_UNREAD = Number(process.env.FLOWIE_MOST_UNREAD) || 8 * 1024 * 1024;
+// What the app would learn again by reading its chats. VI: Những gì app biết lại được khi đọc lại các chat.
+const REREAD = new Set(['ai:chat:record', 'ai:chat:state']);
+// How long the app may take to answer: git makes and removes worktrees, which can be slow.
+// VI: App có bao lâu để trả lời: git tạo và xoá worktree, việc có thể chậm.
+const ASK_MS = Number(process.env.FLOWIE_ASK_MS) || 60_000;
+const SLOW_ASK_MS = 10 * 60_000;
 
 // The app sees events and answers the daemon's questions; the `flowie` CLI may only run commands.
 // VI: App nhận sự kiện và trả lời câu hỏi của daemon; CLI `flowie` chỉ được chạy lệnh.
-type Client = { socket: Socket; ok: boolean; role: 'app' | 'cli' };
+// `behind`: events were left out because it reads too slowly. VI: `behind`: đã bỏ bớt sự kiện vì nó đọc quá chậm.
+type Client = { socket: Socket; ok: boolean; role: 'app' | 'cli'; behind?: boolean };
 
 const ORCHESTRATION: Settings['orchestration'] = {
    enabled: true,
@@ -134,12 +131,30 @@ export function runDaemon(home: string) {
       app.exit(1);
       return;
    }
-   const clients = new Set<Client>();
-   const token = randomBytes(32).toString('hex');
+   // Said before Electron is ready, as it asks. VI: Phải nói trước khi Electron sẵn sàng, theo yêu cầu của nó.
+   app.disableHardwareAcceleration();
+   app.dock?.hide();
+   // No window is ever opened, so nothing ends the daemon but itself.
+   // VI: Daemon không mở cửa sổ nào, nên chỉ chính nó mới tự kết thúc.
+   app.on('window-all-closed', () => {});
    const windows = process.platform === 'win32';
    const pipe = windows
       ? `\\\\.\\pipe\\flowie-${randomBytes(16).toString('hex')}`
       : join(home, 'daemon.sock');
+   // Before anything in the profile is read or written. VI: Trước khi đọc hay ghi bất cứ gì trong profile.
+   void claim(home)
+      .then((claimed) => claimed && (windows || clearSocket(pipe)))
+      .then((free) => (free ? serve(home, appKey, pipe) : Promise.reject(new Error('Another session daemon serves this profile.'))))
+      .catch((cause: unknown) => {
+         console.error('[daemon] not started:', cause);
+         app.exit(1);
+      });
+}
+
+function serve(home: string, appKey: string, pipe: string) {
+   const clients = new Set<Client>();
+   const token = randomBytes(32).toString('hex');
+   const windows = process.platform === 'win32';
    // Chats run in the folder the app names for each worktree when it opens a chat there.
    // VI: Chat chạy trong thư mục app cho biết của mỗi worktree khi mở chat ở đó.
    const folders = new Map<string, string>();
@@ -148,7 +163,7 @@ export function runDaemon(home: string) {
    const SHUTTING_DOWN = new Problem('Daemon phiên đang tắt.', 'The session daemon is shutting down.');
    const asks = new Map<
       number,
-      { resolve: (value: unknown) => void; reject: (error: Error) => void }
+      { app: Client; timer: NodeJS.Timeout; resolve: (value: unknown) => void; reject: (error: Error) => void }
    >();
    let nextAsk = 1;
    const shims = writeShims(home);
@@ -196,18 +211,18 @@ export function runDaemon(home: string) {
       ...extra,
    });
 
-   app.disableHardwareAcceleration();
-   app.dock?.hide();
-   // No window is ever opened, so nothing ends the daemon but itself.
-   // VI: Daemon không mở cửa sổ nào, nên chỉ chính nó mới tự kết thúc.
-   app.on('window-all-closed', () => {});
-
    const write = (client: Client, message: object) => {
       if (!client.socket.destroyed) client.socket.write(`${JSON.stringify(message)}\n`);
    };
    const watchers = () => [...clients].filter(({ ok, role }) => ok && role === 'app');
-   const everyone = (message: object) => {
-      for (const client of watchers()) write(client, message);
+   const everyone = (message: { type: string; channel?: string; [key: string]: unknown }) => {
+      for (const client of watchers()) {
+         if (message.type === 'state' || REREAD.has(message.channel ?? '')) {
+            client.behind ||= client.socket.writableLength > MOST_UNREAD;
+            if (client.behind) continue;
+         }
+         write(client, message);
+      }
    };
    let mobile: MobileServer | undefined;
    // Events are numbered in the order they are made, and a chat's snapshot carries the number of the last one
@@ -345,7 +360,11 @@ export function runDaemon(home: string) {
       }
       const id = nextAsk++;
       return new Promise<unknown>((resolve, reject) => {
-         asks.set(id, { resolve, reject });
+         const timer = setTimeout(() => {
+            asks.delete(id);
+            reject(new Problem('App Flowie không trả lời kịp.', 'The Flowie app did not answer in time.'));
+         }, /^worktree\.(create|remove)$/.test(method) ? SLOW_ASK_MS : ASK_MS);
+         asks.set(id, { app, timer, resolve, reject });
          write(app, { type: 'ask', id, method, args });
       });
    };
@@ -1021,11 +1040,13 @@ export function runDaemon(home: string) {
       if (message.type === 'call') void call(client, message);
       else if (message.type === 'answer' && client.role === 'app') {
          const waiting = asks.get(Number(message.id));
+         if (waiting?.app !== client) return;
+         clearTimeout(waiting.timer);
          asks.delete(Number(message.id));
          const error = message.error as { vi?: string; en?: string; message?: string } | undefined;
-         if (!error) waiting?.resolve(message.value);
+         if (!error) waiting.resolve(message.value);
          else
-            waiting?.reject(
+            waiting.reject(
                error.vi && error.en
                   ? new Problem(error.vi, error.en)
                   : new Error(error.message ?? 'The app refused.')
@@ -1096,8 +1117,20 @@ export function runDaemon(home: string) {
          }
       });
       socket.on('error', () => socket.destroy());
+      socket.on('drain', () => {
+         if (!client.behind) return;
+         client.behind = false;
+         write(client, { type: 'state', state: state() });
+         write(client, { type: 'resync' });
+      });
       socket.on('close', () => {
          clients.delete(client);
+         for (const [id, asked] of asks) {
+            if (asked.app !== client) continue;
+            clearTimeout(asked.timer);
+            asks.delete(id);
+            asked.reject(new Problem('App Flowie đã đóng trước khi trả lời.', 'The Flowie app closed before it answered.'));
+         }
          // With no screen left, what terminals printed counts as read. VI: Không còn màn hình thì output coi như đã đọc.
          if (!watchers().length) ptys.release();
          stayOrLeave();
@@ -1167,7 +1200,10 @@ export function runDaemon(home: string) {
       app.setAppUserModelId(app.isPackaged ? 'io.flowie.desktop' : 'io.flowie.desktop.dev');
       notices.needs(needs());
       orchestration.restored();
-      if (!windows) rmSync(pipe, { force: true });
+      server.on('error', (cause) => {
+         console.error('[daemon] cannot listen:', cause);
+         app.exit(1);
+      });
       server.listen(pipe, () => {
          if (!windows) chmodSync(pipe, 0o600);
          const file: DaemonFile = {
@@ -1177,7 +1213,7 @@ export function runDaemon(home: string) {
             version: app.getVersion(),
             protocol: PROTOCOL,
          };
-         writeFileSync(daemonFile(home), JSON.stringify(file), { mode: 0o600 });
+         writeWhole(daemonFile(home), JSON.stringify(file), { mode: 0o600, flush: true });
          stayOrLeave();
       });
    });

@@ -15,7 +15,7 @@ import type { ChatChange } from './ai/chat';
 import { Problem } from './ai/git';
 import type { SpawnOptions } from './ai/pty';
 import type { AgentId, ChatAnswer, ChatAttachment, ChatOrder, ChatSnapshot, MobileStatus, AgentStatus, OpenedChat } from './ai/types';
-import { daemonFile, PROTOCOL, type DaemonFile, type DaemonState } from './daemon';
+import { daemonFile, gone, holderOf, PROTOCOL, type DaemonFile, type DaemonState } from './daemon-file';
 
 type Message = Record<string, unknown> & { type: string };
 
@@ -28,6 +28,11 @@ function orderOf(value: unknown): ChatOrder | undefined {
 type Waiting = { resolve: (value: unknown) => void; reject: (error: Error) => void };
 
 const home = () => app.getPath('userData');
+// While a call waits and the daemon has said nothing for this long, it is asked for a sign of life; without one, it
+// counts as gone. A long call to a daemon that lives is left to finish.
+// VI: Khi có lời gọi đang chờ mà daemon im lặng chừng này, nó được hỏi xem còn sống không; không thấy gì thì coi như đã mất.
+// VI: Lời gọi dài tới daemon còn sống thì được chờ tới khi xong.
+const SILENT = Number(process.env.FLOWIE_DAEMON_SILENT_MS) || 30_000;
 
 function readFile(): DaemonFile | undefined {
    try {
@@ -88,6 +93,14 @@ export class Daemon {
    private stopped = false;
    private nextId = 1;
    private readonly waiting = new Map<number, Waiting>();
+   private linked = false;
+   // The chats this app has open, as it opened them. VI: Các chat app này đang mở, đúng như lúc nó mở.
+   private readonly chats = new Map<unknown, unknown[]>();
+   // The last event heard, to see that one is missing. VI: Sự kiện nghe được cuối cùng, để thấy khi thiếu một cái.
+   private last?: ChatOrder;
+   private heardAt = 0;
+   private askedAt?: number;
+   private pulse?: NodeJS.Timeout;
    state: DaemonState = { ptys: [], working: 0 };
 
    constructor(
@@ -123,22 +136,34 @@ export class Daemon {
                // VI: Daemon đã mất: việc đang chờ thì lỗi, và lần gọi sau sẽ kết nối lại.
                this.socket = undefined;
                this.linking = undefined;
+               clearInterval(this.pulse);
+               this.pulse = undefined;
                for (const [, wait] of this.waiting)
                   wait.reject(new Error('The session daemon stopped.'));
                this.waiting.clear();
                this.state = { ptys: [], working: 0 };
             });
             socket.on('data', (chunk: string) => {
+               this.heardAt = Date.now();
+               this.askedAt = undefined;
                rest += chunk;
                let end: number;
                while ((end = rest.indexOf('\n')) >= 0) {
-                  const message = JSON.parse(rest.slice(0, end)) as Message;
+                  const line = rest.slice(0, end);
                   rest = rest.slice(end + 1);
+                  let message: Message;
+                  try {
+                     message = JSON.parse(line) as Message;
+                  } catch {
+                     // What it said is lost; the gap in the order shows if it was an event. VI: Mất câu đó; nếu là sự kiện thì chỗ thiếu trong thứ tự sẽ cho thấy.
+                     continue;
+                  }
                   if (welcomed) this.heard(message);
                   else if (message.type === 'welcome') {
                      welcomed = true;
                      clearTimeout(timer);
                      this.socket = socket;
+                     this.last = undefined;
                      resolve({
                         version: String(message.version),
                         protocol: Number(message.protocol),
@@ -153,7 +178,14 @@ export class Daemon {
 
    private heard(message: Message) {
       if (message.type === 'event') {
-         this.onEvent(String(message.channel), (message.values as unknown[]) ?? [], orderOf(message.order));
+         const order = orderOf(message.order);
+         const missed = !!order && !!this.last && order.seq !== this.last.seq + 1;
+         if (order) this.last = order;
+         this.onEvent(String(message.channel), (message.values as unknown[]) ?? [], order);
+         if (missed) this.resync();
+      } else if (message.type === 'resync') {
+         this.last = undefined;
+         this.resync();
       } else if (message.type === 'state') {
          this.state = message.state as DaemonState;
       } else if (message.type === 'ask') {
@@ -184,7 +216,26 @@ export class Daemon {
       }
    }
 
+   // Events were missed: the pane reads what it shows again; `relinked` after another link, perhaps to another daemon.
+   // VI: Có sự kiện bị lỡ: pane đọc lại những gì nó đang hiện; `relinked` khi đã kết nối lại, có thể tới daemon khác.
+   private resync(relinked = false) {
+      this.onEvent('ai:resync', [relinked]);
+   }
+
    private async link() {
+      const again = this.linked;
+      await this.find();
+      this.linked = true;
+      if (!again) return;
+      // Opened first, so a message on its way to one finds it. VI: Mở lại trước, để tin nhắn đang chờ gửi tới chat thấy nó.
+      await Promise.all([...this.chats.values()].map((args) => this.request('chat.open', args).catch(() => {})));
+      this.resync(true);
+   }
+
+   private async find() {
+      // One left by a link that was refused below. VI: Kết nối còn lại từ lần bị từ chối ở dưới.
+      this.disconnect();
+      let quitting: number | undefined;
       const before = readFile();
       if (before) {
          const found = await this.tryLink(before);
@@ -198,14 +249,37 @@ export class Daemon {
                this.state = found.state;
                return;
             }
+            if (busy) {
+               // Kept, so "Stop all and quit" still reaches it. VI: Giữ kết nối, để "Dừng hết và thoát" vẫn tới được nó.
+               this.state = found.state;
+               throw new Problem(
+                  'Phiên bản Flowie khác còn đang chạy terminal hoặc agent. Đợi chúng xong rồi thử lại, hoặc thoát Flowie và chọn dừng hết.',
+                  'Another version of Flowie still runs terminals or agents. Wait for them and try again, or quit Flowie and choose to stop them all.'
+               );
+            }
             const old = this.socket;
             void this.call('quit').catch(() => {});
             // Let go of the old daemon first, so its closing does not undo this link.
             // VI: Buông daemon cũ trước, để việc nó đóng không làm hỏng lần kết nối này.
             this.socket = undefined;
             old?.end();
-            await new Promise((resolve) => setTimeout(resolve, 500));
+            quitting = before.pid;
          }
+      }
+      // The old daemon must be gone before a new one reads the profile. One too busy to say hello gets another chance.
+      // VI: Daemon cũ phải mất hẳn trước khi daemon mới đọc profile. Daemon bận tới mức chưa kịp chào được thử thêm lần nữa.
+      const holder = (await holderOf(home())) ?? quitting;
+      if (holder && !(await gone(holder))) {
+         const file = readFile();
+         const found = file && (await this.tryLink(file));
+         if (found && found.protocol === PROTOCOL) {
+            this.state = found.state;
+            return;
+         }
+         throw new Problem(
+            `Daemon phiên cũ (tiến trình ${holder}) còn chạy nhưng không trả lời. Đợi một chút rồi thử lại; nếu vẫn vậy, hãy kết thúc tiến trình đó hoặc khởi động lại máy.`,
+            `The old session daemon (process ${holder}) still runs but does not answer. Wait a moment and try again; if it stays so, end that process or restart the computer.`
+         );
       }
       startDaemon();
       for (let turn = 0; turn < 150; turn += 1) {
@@ -236,6 +310,13 @@ export class Daemon {
 
    async call<T = unknown>(method: string, ...args: unknown[]): Promise<T> {
       if (method !== 'quit') await this.ready();
+      const value = await this.request<T>(method, args);
+      if (method === 'chat.open') this.chats.set(args[0], args);
+      if (method === 'chat.close') this.chats.delete(args[0]);
+      return value;
+   }
+
+   private async request<T>(method: string, args: unknown[]): Promise<T> {
       const socket = this.socket;
       if (!socket)
          throw new Problem('Daemon phiên không chạy.', 'The session daemon is not running.');
@@ -243,7 +324,25 @@ export class Daemon {
       return new Promise<T>((resolve, reject) => {
          this.waiting.set(id, { resolve: resolve as (value: unknown) => void, reject });
          socket.write(`${JSON.stringify({ type: 'call', id, method, args })}\n`);
+         if (this.pulse) return;
+         this.heardAt = Date.now();
+         this.pulse = setInterval(() => this.listen(), SILENT / 6);
+         this.pulse.unref();
       });
+   }
+
+   // Every daemon answers a call it does not know, so that is the sign of life asked for.
+   // VI: Daemon nào cũng trả lời lời gọi nó không biết, nên đó là dấu hiệu sống được hỏi.
+   private listen() {
+      if (!this.waiting.size) {
+         clearInterval(this.pulse);
+         this.pulse = undefined;
+      } else if (this.askedAt) {
+         if (Date.now() - this.askedAt > SILENT / 3) this.socket?.destroy();
+      } else if (Date.now() - this.heardAt > SILENT) {
+         this.askedAt = Date.now();
+         this.socket?.write(`${JSON.stringify({ type: 'call', id: 0, method: 'ping', args: [] })}\n`);
+      }
    }
 
    // A call whose answer nobody waits for, such as a key typed into a terminal.

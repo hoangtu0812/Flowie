@@ -13,6 +13,7 @@ import {
    load,
    openWorkerTab,
    refresh,
+   resync,
    showFailure,
    showProblem,
    useApp,
@@ -45,6 +46,11 @@ let pendingPlace: unknown;
 api.app.on('app:open-place', (place) => {
    if (useApp.getState().loaded) openPlace(place);
    else pendingPlace = place;
+});
+api.app.on('ai:resync', (relinked) => {
+   resync(relinked === true);
+   refreshBots();
+   void loadTheme();
 });
 // Worktrees and workers the `flowie` CLI made or ended. VI: Worktree và worker mà CLI `flowie` tạo hay kết thúc.
 api.app.on('app:worktrees-changed', () => void refresh());

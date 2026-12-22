@@ -41,6 +41,8 @@ type View = 'workspace' | 'settings' | 'activity' | 'bot' | 'automations' | 'mob
 
 type State = WorkspaceSession & {
    loaded: boolean;
+   // How often the app linked to the daemon again. VI: Số lần app kết nối lại với daemon.
+   link: number;
    listings: RepoListing[];
    agents: AgentInfo[];
    settings?: Settings;
@@ -160,6 +162,7 @@ export const useApp = create<State>(() => ({
    pendingStartupByTabId: {},
    ptyIdByTabId: {},
    loaded: false,
+   link: 0,
    listings: [],
    merged: [],
    agents: [],
@@ -746,6 +749,23 @@ export function renameTab(tab: Tab, label: string) {
          ),
       },
    }));
+}
+
+// Reads again what events keep current, after some were missed. After another link (`relinked`) the daemon may be a new
+// one, which has none of the chats this window only heard of, and the terminals attach again.
+// VI: Đọc lại những gì được sự kiện giữ cho mới, sau khi lỡ một số. Sau khi kết nối lại (`relinked`) daemon có thể là cái
+// VI: mới, không có các chat cửa sổ này chỉ nghe nói tới, và terminal được gắn lại.
+export function resync(relinked: boolean) {
+   for (const [chatId, { state, partial }] of Object.entries(useChats.getState())) {
+      if (partial && relinked) {
+         useChats.setState((chats) => {
+            const { [chatId]: _, ...rest } = chats;
+            return rest;
+         }, true);
+      } else openChat(chatId, state.worktreeId, state.agent).catch(() => {});
+   }
+   void api.pty.agents().then((all) => all.forEach(setAgentStatus), () => {});
+   if (relinked) set((state) => ({ link: state.link + 1 }));
 }
 
 export function listenToChats() {

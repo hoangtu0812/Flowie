@@ -14,11 +14,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { freePort } from './free-port.mjs';
 import { stopDaemon } from './stop-daemon.mjs';
 import { until } from './wait.mjs';
 
 const require = createRequire(import.meta.url);
 const ELECTRON = require('electron');
+const { decodeOffer } = require('../dist/mobile/protocol.js');
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE_CODEX = join(APP, 'test', 'fixtures', 'fake-codex.mjs');
 const home = realpathSync(mkdtempSync(join(tmpdir(), 'flowie-shutdown-')));
@@ -39,6 +41,7 @@ after(async () => {
 function link(pipe, key) {
    const socket = connect(pipe);
    const waiting = new Map();
+   const heard = [];
    let next = 1;
    let rest = '';
    const fail = (error) => {
@@ -55,6 +58,7 @@ function link(pipe, key) {
          for (let end; (end = rest.indexOf('\n')) >= 0; ) {
             const message = JSON.parse(rest.slice(0, end));
             rest = rest.slice(end + 1);
+            heard.push(message);
             if (message.type === 'welcome') resolve();
             const wait = waiting.get(message.id);
             if (message.type === 'result' && wait) (waiting.delete(message.id), wait.resolve(message.value));
@@ -66,6 +70,7 @@ function link(pipe, key) {
    return {
       welcomed,
       socket,
+      heard,
       call: async (method, ...args) => {
          await welcomed;
          const id = next++;
@@ -77,13 +82,86 @@ function link(pipe, key) {
    };
 }
 
-test('a daemon that is leaving takes no more work on its old pipe', async () => {
-   const key = randomBytes(32).toString('hex');
-   daemon = spawn(ELECTRON, [APP, `--flowie-daemon=${home}`, `--user-data-dir=${join(home, 'daemon')}`], {
-      env: { ...process.env, FLOWIE_DAEMON_KEY: key, FLOWIE_CODEX_PATH: FAKE_CODEX, FAKE_CODEX_LOG: join(home, 'codex.log') },
+// A real daemon on the profile, with the port its phones would use. VI: Một daemon thật trên profile, kèm cổng điện thoại sẽ dùng.
+const start = (key, env = {}) =>
+   spawn(ELECTRON, [APP, `--flowie-daemon=${home}`, `--user-data-dir=${join(home, 'daemon')}`], {
+      env: { ...process.env, FLOWIE_DAEMON_KEY: key, FLOWIE_CODEX_PATH: FAKE_CODEX, FAKE_CODEX_LOG: join(home, 'codex.log'), ...env },
       stdio: 'ignore',
       windowsHide: true,
    });
+const over = (child) => child.exitCode !== null || child.signalCode !== null;
+
+test('a second daemon leaves a new profile alone, and the one after the first is gone keeps its phone key', async () => {
+   const key = randomBytes(32).toString('hex');
+   const env = { FLOWIE_MOBILE_PORT: String(await freePort()) };
+   const file = join(home, 'daemon.json');
+   daemon = start(key, env);
+   await until('daemon.json', () => existsSync(file));
+   const first = link(JSON.parse(readFileSync(file, 'utf8')).pipe, key);
+   await first.call('mobile.enable', true);
+   const keyOf = async (one) => decodeOffer((await one.call('mobile.offer')).url).key;
+   const phoneKey = await keyOf(first);
+   const second = start(key, env);
+   await until('the second gives up', () => over(second), 15_000);
+   assert.equal(second.exitCode, 1);
+   assert.equal(await keyOf(first), phoneKey, 'the first goes on');
+   void first.call('quit').catch(() => {});
+   await until('the first gone', () => over(daemon), 15_000);
+   daemon = start(key, env);
+   await until('daemon.json again', () => existsSync(file));
+   const third = link(JSON.parse(readFileSync(file, 'utf8')).pipe, key);
+   assert.equal((await third.call('mobile.status')).enabled, true);
+   assert.equal(await keyOf(third), phoneKey);
+   await third.call('mobile.enable', false);
+   void third.call('quit').catch(() => {});
+   await until('the third gone', () => over(daemon), 15_000);
+});
+
+test('an app that reads too slowly is told to read again, and one that is gone or silent does not hold a question', async () => {
+   const key = randomBytes(32).toString('hex');
+   const file = join(home, 'daemon.json');
+   daemon = start(key, { FLOWIE_MOST_UNREAD: '200000', FLOWIE_ASK_MS: '500' });
+   await until('daemon.json', () => existsSync(file));
+   const { pipe, token } = JSON.parse(readFileSync(file, 'utf8'));
+   const slow = link(pipe, key);
+   await slow.welcomed;
+   const cli = link(pipe, token);
+   const list = () => cli.call('orch.run', 'worktree.list', {}, {});
+   await assert.rejects(list(), /did not answer in time/);
+   assert.ok(slow.heard.some(({ type, method }) => type === 'ask' && method === 'worktree.list'));
+
+   const busy = link(pipe, key);
+   const chatId = randomUUID();
+   await busy.call('chat.open', chatId, 'work', 'codex', home);
+   slow.socket.pause();
+   // Each publishes the chat's state. VI: Mỗi lời gọi công bố trạng thái của chat.
+   for (let turn = 0; turn < 40; turn += 1) {
+      await Promise.all(Array.from({ length: 50 }, () => busy.call('chat.unqueue', chatId, 'none', false)));
+   }
+   slow.socket.resume();
+   await until('the resync', () => slow.heard.some(({ type }) => type === 'resync'));
+   const states = ({ heard }) => heard.filter(({ channel }) => channel === 'ai:chat:state').length;
+   assert.ok(states(slow) < states(busy), `${states(slow)} of ${states(busy)} events`);
+   const before = states(slow);
+   await busy.call('chat.unqueue', chatId, 'none', false);
+   await until('events again', () => states(slow) > before);
+   assert.ok(!busy.heard.some(({ type }) => type === 'resync'), 'one that keeps up misses nothing');
+   busy.socket.destroy();
+
+   const asked = slow.heard.filter(({ type }) => type === 'ask').length;
+   const held = assert.rejects(list(), /closed before it answered/);
+   await until('the question', () => slow.heard.filter(({ type }) => type === 'ask').length > asked);
+   slow.socket.destroy();
+   await held;
+   cli.socket.destroy();
+   const last = link(pipe, key);
+   void last.call('quit').catch(() => {});
+   await until('the daemon gone', () => over(daemon), 15_000);
+});
+
+test('a daemon that is leaving takes no more work on its old pipe', async () => {
+   const key = randomBytes(32).toString('hex');
+   daemon = start(key);
    const file = join(home, 'daemon.json');
    await until('daemon.json', () => existsSync(file));
    const { pipe } = JSON.parse(readFileSync(file, 'utf8'));
