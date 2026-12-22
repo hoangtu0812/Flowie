@@ -286,7 +286,8 @@ test('a worker waiting for approval opens from "1 running", and worker stop ends
 test("a worker's request nobody answers reaches the coordinator, which approves it only once the person allows that", async () => {
    await send('start a held worker named asked-part');
    await showLead('Held asked-part started.');
-   await coordinator().locator('[data-orchestration=update]', { hasText: 'permission to use Write' }).waitFor();
+   // The worker's tab may come to the front late, over the coordinator's. VI: Tab của worker có thể lên trước muộn, che tab coordinator.
+   await showLead(/permission to use Write/);
    await showLead(/Approve: .*Only the person can approve this/);
    const asked = () => saved().then(({ workers }) => workers.find(({ name }) => name === 'asked-part'));
    assert.equal((await asked()).asked.length, 1, 'still open');

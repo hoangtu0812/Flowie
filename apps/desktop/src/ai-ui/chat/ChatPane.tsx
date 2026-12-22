@@ -737,8 +737,12 @@ function OrchestrationCard({ record }: { record: Extract<ChatRecord, { kind: 'or
       >
          <div className="flex items-center gap-2 text-[13.5px]">
             <AgentLogo agent={record.agent} />
-            <span className="whitespace-nowrap text-muted-foreground">{label}</span>
-            <b className="min-w-0 truncate font-semibold">{title}</b>
+            {/* In one line of text, so a narrow chat wraps a bot's name and never cuts it. VI: Nằm chung một dòng chữ, nên chat hẹp cho tên bot xuống dòng chứ không cắt. */}
+            <span className="min-w-0 text-muted-foreground">
+               {label}
+               {record.mail && <b className="break-words font-semibold text-foreground"> {title}</b>}
+            </span>
+            {!record.mail && <b className="min-w-0 truncate font-semibold">{title}</b>}
             {record.chatId && (
                <IconButton label={`Open ${record.worker}`} className="size-5" onClick={go}>
                   <ArrowUpRight />
