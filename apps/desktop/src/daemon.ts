@@ -28,7 +28,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Socket } from 'node:net';
 import { hostname } from 'node:os';
-import { basename, delimiter, join } from 'node:path';
+import { basename, delimiter, dirname, join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { app, nativeImage, Notification, safeStorage } from 'electron';
 import { Notices, NOTICES, type NoticeSettings, type Place } from './ai/notices';
@@ -56,9 +56,11 @@ import { PhoneImages, withoutPaths } from './mobile/images';
 import { machineName, WorktreePulls } from './mobile/machine';
 import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
+import { accountOf, readTiers } from './ai/accounts';
 import { phoneCreateAutomation, phoneFiles, phoneNewChat, phoneRead, phoneSetAutomation } from './mobile/phone';
 import { Bots } from './ai/bots';
 import { ThemeStore, themesRoot } from './ai/themes';
+import { detectAgents } from './ai/agents';
 import { isQuiet, runsBehind } from './ai/bot-types';
 import { BOT_TEMPLATES } from './ai/bot-templates';
 import type { ChatRecord } from './ai/types';
@@ -694,6 +696,8 @@ function serve(home: string, appKey: string, pipe: string) {
             return bots.run(String(command), options ?? {}, caller.chatId);
          }
          if (/^theme\./.test(String(command))) return themes.run(String(command), options ?? {});
+         // Reads this computer only, so any caller may ask. VI: Chỉ đọc máy này, nên ai gọi cũng được.
+         if (command === 'account.list') return accounts();
          // `flowie pair devices|revoke` manage the phones. VI: `flowie pair devices|revoke` quản lý điện thoại.
          if (command === 'pair.devices') return mobile!.status().devices;
          if (command === 'pair.revoke') return mobile!.revoke(String(options?.id ?? '')).devices;
@@ -930,6 +934,21 @@ function serve(home: string, appKey: string, pipe: string) {
    const phoneUsage = async (asked: unknown) => {
       usage ??= new Usage(() => {}, (agent) => savedWorkspace().settings?.usage?.[agent] !== false);
       return usage.refresh(asked === true);
+   };
+   // `flowie account list`; slow agents are asked together. VI: `flowie account list`; các agent chậm được hỏi cùng lúc.
+   const accounts = async () => {
+      const [found, used] = await Promise.all([detectAgents(), phoneUsage(false)]);
+      const tiers = readTiers(join(dirname(themesRoot()), 'model-tiers.json'));
+      return Promise.all(
+         found.map(async (info) =>
+            accountOf(
+               info,
+               info.installed ? ((await chats.models(info.id))[0]?.models ?? []) : [],
+               used.find(({ agent }) => agent === info.id),
+               tiers
+            )
+         )
+      );
    };
    const homeView = (heldPictures?: unknown): HomeView => {
       const worktrees = overview();

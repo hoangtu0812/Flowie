@@ -9,7 +9,7 @@
 // VI: kèm lúc làm mới; phần chi tiết liệt kê mọi cửa sổ và gói; Settings đổi giữa đã dùng và còn lại và tắt
 // VI: một agent; đăng nhập hết hạn thì báo vậy mà không gọi ra ngoài.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { chmod, mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
 import { signedInServer } from './flowie-server.mjs';
@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { _electron } from '@playwright/test';
 import { endApp } from './stop-daemon.mjs';
 import { readJson, until } from './wait.mjs';
@@ -83,6 +84,7 @@ async function launch() {
          CLAUDE_CONFIG_DIR: join(home, 'claude-home'),
          FLOWIE_CLAUDE_USAGE_URL: FLOWIE.replace('/flowie', '/usage'),
          FAKE_CODEX_LOG: join(home, 'codex.log'),
+         FLOWIE_THEMES_DIR: join(home, 'dot-flowie', 'themes'),
          FAKE_CLAUDE_LOG: join(home, 'claude.log'),
          // Agent detection and the forked terminal find the stand-ins first.
          // VI: Việc dò agent và terminal fork gặp bản giả trước.
@@ -263,6 +265,25 @@ test("an agent's details list every window, the plan and when they were read", a
    await details.getByText('Resets in 2h 48m').waitFor();
    await details.getByText(/^Updated /).waitFor();
    await pane.keyboard.press('Escape');
+});
+
+test('`flowie account list` gives a bot the plans, quota, models and tiers, and nothing else of a sign-in', async () => {
+   await mkdir(join(home, 'dot-flowie'), { recursive: true });
+   await writeFile(join(home, 'dot-flowie', 'model-tiers.json'), JSON.stringify({ codex: { cheap: 'gpt-mini', strongest: 'gpt-fake' } }));
+   const shim = join(profile, 'bin', process.platform === 'win32' ? 'flowie.cmd' : 'flowie');
+   // Not the Sync one: the usage endpoint is served by this very process. VI: Không dùng bản Sync: endpoint usage do chính tiến trình này phục vụ.
+   const run = async (...args) => {
+      const [file, given] = process.platform === 'win32' ? ['cmd.exe', ['/d', '/c', shim, ...args]] : [shim, args];
+      return (await promisify(execFile)(file, given, { env: { ...process.env, FLOWIE_HOME: profile }, timeout: 90_000 })).stdout;
+   };
+   const printed = await run('account', 'list', '--json');
+   const by = Object.fromEntries(JSON.parse(printed).map((one) => [one.agent, one]));
+   assert.deepEqual([by.claude.plan, by.claude.signedIn, by.codex.plan], ['Claude Max', true, 'ChatGPT Pro']);
+   assert.deepEqual(by.claude.usage.map(({ window, usedPercent }) => [window, usedPercent]), [['5 hours', 42], ['Weekly', 59], ['Weekly · Fable', 3]]);
+   assert.ok(by.codex.usage.every(({ resetsAt }) => new Date(resetsAt) > new Date()));
+   assert.deepEqual(by.codex.models.find(({ id }) => id === 'gpt-mini').efforts, ['low', 'medium', 'high']);
+   assert.deepEqual([by.codex.tiers.cheap, by.codex.tiers.strongest], ['gpt-mini', 'gpt-fake']);
+   assert.doesNotMatch(printed + (await run('account', 'list')), /test-token|e30\.|@|accessToken|id_token/);
 });
 
 test('Settings switch the bar to what is left and turn Codex off', async () => {

@@ -32,6 +32,11 @@ pull request and commit references, which are for us.
 - Links in AI Workspace chats, bots, documents and terminals open at once only for Flowie, GitHub, Azure DevOps, the agents' install pages and this computer; any other site is asked about first with its whole address, and can be remembered. Plain HTTP to another site always asks, and other kinds of address are never opened (DTD-1800, #556)
   VI: Liên kết trong chat, bot, tài liệu và terminal của AI Workspace chỉ mở ngay với Flowie, GitHub, Azure DevOps, trang cài agent và chính máy này; trang khác được hỏi trước kèm địa chỉ đầy đủ, và có thể chọn nhớ. HTTP không mã hóa tới trang khác luôn hỏi, các loại địa chỉ khác không bao giờ được mở
 
+### Added
+
+- `flowie account list` tells a bot which agents this computer has, the plan each is signed in on, its models and efforts, how much of the plan is used and when it resets, and a model for each of four tiers (cheap, good, strong, strongest), which ~/.flowie/model-tiers.json can change. No email, token or key is printed (DTD-1813, #556)
+  VI: `flowie account list` cho bot biết máy có agent nào, mỗi agent đăng nhập gói gì, có model và effort nào, đã dùng bao nhiêu phần gói và khi nào hồi, cùng model cho mỗi bậc trong bốn bậc (rẻ, khá, mạnh, mạnh nhất), đổi được bằng ~/.flowie/model-tiers.json. Không in email, token hay khóa
+
 ## [0.28.0] — 2026-12-22 18:23 +07
 
 ### Added

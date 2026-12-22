@@ -23,6 +23,7 @@ const USAGE = `flowie — Flowie orchestration
   flowie inbox
   flowie worktree list | show [<id>] | rm <id> | prune --merged [--dry-run]
   flowie worktree create --name <name> [--parent current|<id>] [--no-parent] [--agent <agent> --prompt "<brief>"]
+  flowie account list
   flowie skills get orchestration | theme
   flowie pair devices | revoke <device-id>
 
@@ -116,6 +117,7 @@ export function commandOf(words: string[], options: Record<string, string | bool
          options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) },
       };
    }
+   if (first === 'account' && second === 'list') return { command: 'account.list', options: given };
    if (first === 'theme' && second) {
       return { command: `theme.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
    }
@@ -139,10 +141,27 @@ export function commandOf(words: string[], options: Record<string, string | bool
 export const clean = (text: string) =>
    text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
+// One agent of `flowie account list` in a few lines; --json has every effort of every model.
+// VI: Một agent của `flowie account list` trong vài dòng; --json có đủ effort của từng model.
+function accountLines(one: Record<string, unknown>) {
+   if (!one.installed) return `${one.name}: not installed`;
+   const used = (one.usage as { window: string; usedPercent: number; resetsAt?: string }[]).map(
+      ({ window, usedPercent, resetsAt }) => `${window} ${usedPercent}% used${resetsAt ? `, resets ${resetsAt}` : ''}`
+   );
+   const signedIn = one.signedIn === false ? 'not signed in' : one.signedIn ? 'signed in' : 'sign-in unknown';
+   return [
+      `${one.name} (${one.agent}): ${signedIn}${one.plan ? `, ${one.plan}` : ''}`,
+      `   usage: ${used.join('; ') || 'unknown'}${one.usageProblem ? ` (${one.usageProblem})` : ''}`,
+      ...(one.tiers ? [`   tiers: ${Object.entries(one.tiers).map(([tier, id]) => `${tier}=${id}`).join(' ')}`] : []),
+      `   models: ${(one.models as { id: string }[]).map(({ id }) => id).join(', ') || 'unknown'}`,
+   ].join('\n');
+}
+
 export function show(command: string, value: unknown) {
    if (command === 'skills.get') return String((value as { guide: string }).guide);
    if (Array.isArray(value)) {
       if (!value.length) return command === 'check' ? 'No new mail.' : 'Nothing.';
+      if (command === 'account.list') return value.map(accountLines).join('\n\n');
       // One line per theme, `*` marking the one in use. VI: Mỗi theme một dòng, `*` đánh dấu theme đang dùng.
       if (command === 'theme.list') {
          return value
