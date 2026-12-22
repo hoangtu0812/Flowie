@@ -68,6 +68,7 @@ export type NewBotOptions = {
    template?: string;
    importFrom?: { app: string; path: string };
    offer?: string;
+   lang?: 'vi' | 'en';
 };
 
 export const api = {

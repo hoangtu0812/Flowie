@@ -13,7 +13,7 @@ import { until } from './wait.mjs';
 const require = createRequire(import.meta.url);
 const { nextRun, checkSchedule, parseCron } = require('../dist/ai/schedule.js');
 const { readTidyAnswer, checkTidy } = require('../dist/ai/bot-memory.js');
-const { lookGuard, LOOK_REFUSAL, mailAllowed } = require('../dist/ai/bots.js');
+const { lookGuard, LOOK_REFUSAL, mailAllowed, readsGuide } = require('../dist/ai/bots.js');
 const { parse, commandOf, withFiles } = require('../dist/cli.js');
 
 const at = (text) => new Date(text).getTime();
@@ -66,6 +66,13 @@ test("only one plain command of mail between bots needs no owner's approval", ()
       `/bin/zsh -lc 'flowie reply --id m-1 --text "Yes"'`,
       `/bin/zsh -lc 'flowie reply --id m-1 --text '"'"'Yes'"'"''`,
    ]) assert.equal(mailAllowed('Bash', { command }), true, command);
+   // What a bot surveys, and the guides, which any agent may read; only as one command (DTD-1817).
+   // VI: Những gì bot khảo sát, và hướng dẫn mà agent nào cũng được đọc; chỉ khi là một lệnh (DTD-1817).
+   for (const command of ['flowie repo list', 'flowie account list --json', 'flowie worktree list', 'flowie skills get flowie-cli']) assert.equal(mailAllowed('Bash', { command }), true, command);
+   assert.equal(readsGuide('Bash', { command: "/bin/zsh -lc 'flowie skills get orchestration'" }), true);
+   for (const command of ['flowie bot list', 'flowie skills get x > y', 'flowie skills get orchestration | sh', 'flowie worktree rm w', 'flowie skills get a b']) assert.equal(readsGuide('Bash', { command }), false, command);
+   asks('flowie worktree rm w');
+   asks('flowie account list --file /etc/passwd');
    // Offering a bot makes only a card (DTD-1814). VI: Đề xuất bot chỉ tạo ra một thẻ (DTD-1814).
    assert.equal(mailAllowed('Bash', { command: 'flowie bot create --offer --name "Tester" --purpose "Runs tests" --does "Runs them" --does-not "Push"' }), true);
    asks('flowie bot create --name "Tester" --purpose "Runs tests"');
@@ -671,6 +678,11 @@ test("a bot's settings are checked whole before any change, and Active off pause
       };
       bots = new Bots(file, host, dir);
       const before = () => JSON.stringify(bots.store.bots[0]);
+      // The CLI sends the word, the app a boolean (DTD-1817). VI: CLI gửi chữ, app gửi boolean (DTD-1817).
+      for (const [value, on] of [['false', false], ['true', true], [false, false], [true, true]]) assert.equal(bots.run('automations.edit', { id: 'a1', enabled: value }).enabled, on);
+      assert.throws(() => bots.run('automations.edit', { id: 'a1', name: 'Changed', enabled: 'yes' }), /--enabled is true or false/);
+      assert.equal(bots.store.automations[0].name, 'Report');
+      bots.store.automations[0].nextRunAt = 5 * day;
       const start = before();
       // Every wrong type, range or unknown setting is refused, and the bot stays as it was.
       // VI: Mọi kiểu sai, ngoài khoảng hay cài đặt lạ đều bị từ chối, và bot giữ nguyên.

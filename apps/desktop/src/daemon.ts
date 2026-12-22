@@ -58,7 +58,7 @@ import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
 import { accountOf, readTiers } from './ai/accounts';
 import { phoneCreateAutomation, phoneFiles, phoneNewChat, phoneRead, phoneSetAutomation } from './mobile/phone';
-import { Bots } from './ai/bots';
+import { Bots, readsGuide } from './ai/bots';
 import { ThemeStore, themesRoot } from './ai/themes';
 import { detectAgents } from './ai/agents';
 import { isQuiet, runsBehind } from './ai/bot-types';
@@ -339,7 +339,7 @@ function serve(home: string, appKey: string, pipe: string) {
       },
       ({ chatId, worktreeId }) =>
          flowieEnv({ FLOWIE_CHAT_ID: chatId, FLOWIE_WORKTREE_ID: worktreeId, FLOWIE_CALLER_TOKEN: callers.of(`chat:${chatId}`) }),
-      (state) => bots?.rulesOf(state) ?? {},
+      (state) => ({ allow: readsGuide, ...bots?.rulesOf(state) }),
       // The task a new chat's first message names, or else its worktree's branch; the app reads it with the
       // person's sign-in, and a bot's chats get none (DTD-1823).
       // VI: Task mà tin đầu của chat mới nhắc tới, nếu không thì theo nhánh của worktree; app đọc nó bằng phiên đăng

@@ -211,6 +211,7 @@ function NewBotDialog({ preset }: { preset?: BotPreset }) {
             ...(model ? { model } : {}),
             ...(effort ? { effort } : {}),
             permissionMode: permission,
+            lang: useApp.getState().lang,
             ...(project ? { project } : {}),
             picture,
             ...(image ? { image } : {}),
