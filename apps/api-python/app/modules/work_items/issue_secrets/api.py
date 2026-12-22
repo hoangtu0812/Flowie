@@ -1,15 +1,17 @@
-"""HTTP endpoints for viewing secret blocks in issue descriptions (DTD-1831).
+"""HTTP endpoints for viewing secret blocks in issue descriptions (DTD-1831, DTD-1843).
 
 ``GET /api/v1/account-security/secret-unlock`` tells the client whether the account is unlocked
 and which proof the verification dialog should ask for. ``POST`` accepts the same proof as
 account-security changes: the Flowie password (or a fresh Microsoft session for SSO-only
 accounts) plus an authenticator/recovery code when MFA is enabled. Success refreshes the
-30-minute window stored in ``issue_secret_unlocks``.
+30-minute window stored in ``issue_secret_unlocks``. ``DELETE`` closes the window at once, and
+``POST .../reopen`` opens it again without proof while those 30 minutes still run.
 VI: Endpoint HTTP để xem khối bí mật trong mô tả issue (DTD-1831). ``GET`` cho client biết tài
 khoản đã mở khóa chưa và hộp thoại xác minh cần bằng chứng gì. ``POST`` nhận cùng bằng chứng như
 thao tác bảo mật tài khoản: mật khẩu Flowie (hoặc phiên Microsoft mới trong 5 phút với tài khoản
 chỉ dùng SSO) kèm mã ứng dụng xác thực/mã khôi phục khi đã bật MFA. Thành công làm mới phiên 30
-phút lưu trong ``issue_secret_unlocks``.
+phút lưu trong ``issue_secret_unlocks``. ``DELETE`` đóng phiên ngay, còn ``POST .../reopen`` mở
+lại mà không cần bằng chứng khi 30 phút đó chưa hết.
 """
 
 from __future__ import annotations
@@ -28,7 +30,7 @@ from ...identity.security.api import private_response
 from ...identity.security.mfa.actions import locked_actor
 from ...identity.security.mfa.proofs import consume_factor, first_factor, reject
 from ...identity.security.mfa.repository import factor
-from .session import unlock_account, unlocked_until
+from .session import lock_account, reopen_account, unlock_account, unlocked_until
 
 router = UtcAPIRouter(tags=["issue-secrets"], dependencies=[Depends(private_response)])
 
@@ -96,3 +98,18 @@ async def unlock(
     until = await unlock_account(db, locked["id"])
     await db.commit()
     return {"data": {"unlocked": True, "unlockedUntil": until}}
+
+
+@router.delete("/api/v1/account-security/secret-unlock")
+async def lock(user=Depends(current_user), db=Depends(get_session)):
+    await lock_account(db, user["id"])
+    await db.commit()
+    return {"data": {"unlocked": False, "unlockedUntil": None}}
+
+
+@router.post("/api/v1/account-security/secret-unlock/reopen")
+async def reopen(user=Depends(current_user), db=Depends(get_session)):
+    locked = await locked_actor(db, user)
+    until = await reopen_account(db, locked["id"])
+    await db.commit()
+    return {"data": {"unlocked": until is not None, "unlockedUntil": until}}

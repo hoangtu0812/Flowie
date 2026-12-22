@@ -1,13 +1,13 @@
 export const secretMessages = {
-   'Secret block': 'Khối bí mật',
-   'Secret content is hidden until you verify your identity.':
-      'Nội dung bí mật được ẩn cho tới khi bạn xác minh danh tính.',
-   'Verify to view': 'Xác minh để xem',
-   'Secret block unlocked': 'Khối bí mật đã mở khóa',
-   'Empty secret block': 'Khối bí mật trống',
+   'Hidden secret': 'Bí mật đang ẩn',
+   'Empty secret': 'Bí mật trống',
    'Secret content': 'Nội dung bí mật',
-   'Insert secret block': 'Chèn khối bí mật',
-   'Remove secret block': 'Xóa khối bí mật',
+   'Unlock all': 'Mở khóa tất cả',
+   'Lock again': 'Khóa lại',
+   'Save or cancel your changes before locking.': 'Hãy lưu hoặc hủy thay đổi trước khi khóa lại.',
+   'Could not unlock the secrets. Try again.': 'Không mở được khối bí mật. Hãy thử lại.',
+   'The server did not lock your secrets. Try again.':
+      'Server chưa khóa lại được khối bí mật. Hãy thử lại.',
    'Verify to view secret blocks': 'Xác minh để xem khối bí mật',
    'Verify your identity to reveal secret blocks in this issue for 30 minutes.':
       'Xác minh danh tính để mở khối bí mật trong issue này trong 30 phút.',

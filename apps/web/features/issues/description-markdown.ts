@@ -4,7 +4,7 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import type { JSONContent } from '@tiptap/core';
 
-const parser = unified().use(remarkParse).use(remarkGfm).use(remarkMath);
+export const markdownParser = unified().use(remarkParse).use(remarkGfm).use(remarkMath);
 
 function semantic(value: unknown): unknown {
    if (Array.isArray(value)) return value.map(semantic);
@@ -18,7 +18,8 @@ function semantic(value: unknown): unknown {
 
 export function sameMarkdownMeaning(left: string, right: string): boolean {
    return (
-      JSON.stringify(semantic(parser.parse(left))) === JSON.stringify(semantic(parser.parse(right)))
+      JSON.stringify(semantic(markdownParser.parse(left))) ===
+      JSON.stringify(semantic(markdownParser.parse(right)))
    );
 }
 
@@ -56,7 +57,7 @@ export function descriptionDocument(
    source: string,
    converter: { parse: (source: string) => JSONContent; serialize: (doc: JSONContent) => string }
 ): JSONContent {
-   const tree = parser.parse(source);
+   const tree = markdownParser.parse(source);
    const content = tree.children.flatMap((block): JSONContent[] => {
       const raw = source.slice(block.position!.start.offset, block.position!.end.offset);
       try {
@@ -65,8 +66,8 @@ export function descriptionDocument(
             if (sameMarkdownMeaning(raw, converter.serialize(parsed))) return parsed.content ?? [];
          }
       } catch {
-         // Preserve the source when a third-party parser rejects a block.
-         // VI: Giữ nguyên nguồn khi parser thư viện từ chối khối nội dung.
+         // Preserve the source when a third-party markdownParser rejects a block.
+         // VI: Giữ nguyên nguồn khi markdownParser thư viện từ chối khối nội dung.
       }
       return [{ type: 'markdownSource', attrs: { source: raw } }];
    });

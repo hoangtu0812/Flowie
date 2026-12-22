@@ -1,5 +1,8 @@
 import { authenticatedFetch } from '@/lib/workspaces';
 import { responseData } from '@/lib/http';
+import { useIssuesStore } from '@/store/issues-store';
+import { groupIssuesByStatus } from '@/types/issues';
+import { redactSecretBlocks } from './issue-secrets';
 
 const secretUnlockApi = `${process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1'}/account-security/secret-unlock`;
 
@@ -31,3 +34,37 @@ export const verifySecretUnlock = async (payload: SecretVerification) =>
          headers: { 'Content-Type': 'application/json' },
       })
    );
+
+/** Reopens the window after a lock while the last verification is under 30 minutes old. */
+/** VI: Mở lại phiên sau khi khóa nếu lần xác minh gần nhất chưa quá 30 phút. */
+export const reopenSecretUnlock = async () =>
+   responseData<{ unlocked: boolean }>(
+      await authenticatedFetch(`${secretUnlockApi}/reopen`, { method: 'POST' })
+   );
+
+/**
+ * Hides secrets on this page at once, in every loaded issue, then closes the account's window on
+ * the server. Rejects when the server did not confirm, so the caller can say so.
+ * VI: Ẩn ngay bí mật trên trang này, ở mọi issue đã tải, rồi đóng phiên của tài khoản trên server.
+ * VI: Báo lỗi khi server không xác nhận để nơi gọi thông báo.
+ */
+export async function lockSecrets() {
+   useIssuesStore.setState((state) => {
+      const issues = state.issues.map((issue) =>
+         issue.secretUnlocked
+            ? {
+                 ...issue,
+                 description: redactSecretBlocks(issue.description),
+                 secretUnlocked: false,
+                 secretUnlockedUntil: null,
+              }
+            : issue
+      );
+      return {
+         issueMutationEpoch: state.issueMutationEpoch + 1,
+         issues,
+         issuesByStatus: groupIssuesByStatus(issues),
+      };
+   });
+   await responseData(await authenticatedFetch(secretUnlockApi, { method: 'DELETE' }));
+}

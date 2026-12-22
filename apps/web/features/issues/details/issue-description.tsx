@@ -15,12 +15,19 @@ import { imageReferences, removeImageReference } from '@/lib/markdown-images';
 import { Issue } from '@/types/issues';
 import { useIssuesStore } from '@/store/issues-store';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pencil } from 'lucide-react';
+import { Lock, LockOpen, Pencil } from 'lucide-react';
 import { useModifierKey } from '@/features/shared/use-modifier-key';
 import { SubmissionGate } from '@/features/shared/submission-gate';
 import { SecretBlockContext, type SecretBlockState } from '../secret-block-context';
 import { SecretUnlockDialog } from '../secret-unlock-dialog';
-import { mergeSecretBodies, redactSecretBlocks, secretUnlockRemaining } from '../issue-secrets';
+import {
+   hasSecrets,
+   mergeSecretBodies,
+   redactSecretBlocks,
+   secretUnlockRemaining,
+} from '../issue-secrets';
+import { lockSecrets, reopenSecretUnlock } from '../secret-api';
+import { secretMessages } from '../secret-messages';
 
 // Load the shared Rich Text/Markdown editor only when editing starts, keeping Tiptap out of the
 // issue page bundle; it is client-only because ProseMirror needs the DOM.
@@ -46,6 +53,7 @@ const DescriptionEditor = dynamic(
  */
 export function IssueDescription({ issue }: { issue: Issue }) {
    const tx = useMessages(messages);
+   const secretTx = useMessages(secretMessages);
 
    const update = useIssuesStore((state) => state.updateIssueDescription);
    const refreshIssue = useIssuesStore((state) => state.refreshIssue);
@@ -56,6 +64,7 @@ export function IssueDescription({ issue }: { issue: Issue }) {
    const [pendingImages, setPendingImages] = useState(0);
    const [error, setError] = useState<string>();
    const [verifyOpen, setVerifyOpen] = useState(false);
+   const [switching, setSwitching] = useState(false);
    // Expiry string this tab has already locked locally. A newly issued expiry from verification
    // differs from it, so the same state unlocks again without another effect.
    // VI: Chuỗi hết hạn mà tab này đã tự khóa cục bộ. Hạn mới do xác minh cấp khác giá trị này,
@@ -64,6 +73,8 @@ export function IssueDescription({ issue }: { issue: Issue }) {
    const gate = useRef(new SubmissionGate());
    const editingRef = useRef(editing);
    editingRef.current = editing;
+   const savedRef = useRef(issue.description);
+   savedRef.current = issue.description;
    const modifier = useModifierKey();
    const identity = useRef(issue.id);
    const scope = useMemo(() => ({ id: issue.id }), [issue.id]);
@@ -108,7 +119,8 @@ export function IssueDescription({ issue }: { issue: Issue }) {
          // VI: Ẩn cục bộ ngay tại hạn kể cả khi tải lại lỗi; server cũng từ chối phiên hết hạn ở
          // VI: request kế tiếp.
          setLockedUntil(issue.secretUnlockedUntil ?? null);
-         if (editingRef.current) setDraft((current) => redactSecretBlocks(current));
+         if (editingRef.current)
+            setDraft((current) => redactSecretBlocks(current, savedRef.current));
          void refreshIssue(issue.id)
             .then((fresh) => {
                if (cancelled || identity.current !== fresh.id) return;
@@ -128,16 +140,37 @@ export function IssueDescription({ issue }: { issue: Issue }) {
          window.clearTimeout(timer);
       };
    }, [issue.id, issue.secretUnlockedUntil, unlocked, refreshIssue]);
-   const secretState = useMemo<SecretBlockState>(
-      () => ({ unlocked, requestVerification: () => setVerifyOpen(true) }),
-      [unlocked]
-   );
+   const secretState = useMemo<SecretBlockState>(() => ({ unlocked }), [unlocked]);
    const handleUnlocked = async () => {
       const fresh = await refreshIssue(issue.id);
       if (identity.current !== fresh.id) return;
       if (editingRef.current) setDraft((current) => mergeSecretBodies(current, fresh.description));
       else setDraft(fresh.description);
       setVerifyOpen(false);
+   };
+   /**
+    * One button for the whole description. Unlocking first tries to reopen a window this account
+    * locked itself, and asks for verification only when none is left.
+    * VI: Một nút cho cả mô tả. Khi mở khóa, thử mở lại phiên mà tài khoản đã tự khóa trước, và chỉ
+    * VI: hỏi xác minh khi không còn phiên nào.
+    */
+   const switchLock = async () => {
+      setSwitching(true);
+      try {
+         if (unlocked) await lockSecrets();
+         else if ((await reopenSecretUnlock()).unlocked) await handleUnlocked();
+         else setVerifyOpen(true);
+      } catch {
+         toast.error(
+            secretTx(
+               unlocked
+                  ? 'The server did not lock your secrets. Try again.'
+                  : 'Could not unlock the secrets. Try again.'
+            )
+         );
+      } finally {
+         setSwitching(false);
+      }
    };
    const uploading = pendingImages > 0;
    /**
@@ -224,6 +257,24 @@ export function IssueDescription({ issue }: { issue: Issue }) {
                }
             }}
          >
+            {hasSecrets(issue.description) && (
+               <HStack>
+                  <Button
+                     label={secretTx(unlocked ? 'Lock again' : 'Unlock all')}
+                     tooltip={
+                        unlocked && editing
+                           ? secretTx('Save or cancel your changes before locking.')
+                           : undefined
+                     }
+                     icon={unlocked ? <Lock className="size-4" /> : <LockOpen className="size-4" />}
+                     variant="secondary"
+                     size="sm"
+                     isLoading={switching}
+                     isDisabled={switching || saving || (unlocked && editing)}
+                     onClick={() => void switchLock()}
+                  />
+               </HStack>
+            )}
             {editing ? (
                <VStack
                   gap={3}

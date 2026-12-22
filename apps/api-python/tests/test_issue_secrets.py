@@ -36,6 +36,8 @@ from app.modules.work_items.contracts import CreateIssueInput, UpdateIssueInput
 from app.modules.work_items.issue_queries import issue_row
 from app.modules.work_items.issue_secrets.api import (
     SecretVerification,
+    lock,
+    reopen,
     status,
     unlock,
 )
@@ -77,6 +79,66 @@ def test_secret_block_parsing_redaction_and_merge_round_trip():
     changed = normalized.replace("first\nsecond", "new secret")
     assert merge_secret_blocks(changed, normalized, True) == changed
     assert redact_description(normalized, True) == normalized
+
+
+# Every form the web client reads as a secret must be hidden from a locked reader and restored
+# unchanged by a locked save (DTD-1843).
+# VI: Mọi dạng mà web đọc là bí mật phải được che với người đọc đang khóa và được phục hồi nguyên
+# VI: vẹn khi lưu lúc khóa (DTD-1843).
+@pytest.mark.parametrize(
+    "source",
+    [
+        "Login `flowie-secret id=a HIDDEN` then go",
+        "| Name | Value |\n| --- | --- |\n| pw | `flowie-secret id=a HIDDEN%7Cx` |",
+        "``flowie-secret id=a HIDDEN ` x``",
+        "`flowie-secret id=a HIDDEN`\n`flowie-secret id=b HIDDEN two`",
+        "A stray ` mark\n\n- `flowie-secret id=a HIDDEN`",
+        "- one\n  - two\n\n    - three\n\n      ```flowie-secret id=a\n      HIDDEN\n        kept indent\n      ```\n",
+        "1. ```flowie-secret id=a\n   HIDDEN\n   ```",
+        "> ```flowie-secret id=a\n> HIDDEN\n> ```\n> after",
+        "```flowie-secret id=a\nHIDDEN\n    ```\nHIDDEN tail\n```",
+        "Text\n\n```flowie-secret id=a\nHIDDEN",
+    ],
+)
+def test_every_secret_form_is_hidden_and_survives_a_locked_save(source):
+    redacted = redact_description(source, False)
+    assert redacted is not None and "HIDDEN" not in redacted
+    assert "id=a" in redacted
+    merged = merge_secret_blocks(redacted, source, False)
+    bodies = [block.body for block in parse_secret_blocks(source)]
+    assert all("HIDDEN" in body for body in bodies)
+    assert [block.body for block in parse_secret_blocks(merged)] == bodies
+    assert "HIDDEN" not in (redact_description(merged, False) or "")
+
+
+def test_tilde_fences_are_secrets_and_plain_mentions_are_not():
+    assert "HIDDEN" not in (
+        redact_description("~~~flowie-secret id=a\nHIDDEN\n~~~", False) or ""
+    )
+    for text_only in [
+        "The `flowie-secret` block",
+        "`flowie-secret without an id`",
+        "```ts\nconst value = 1;\n```",
+    ]:
+        assert parse_secret_blocks(text_only) == []
+        assert normalize_description(text_only) == text_only
+
+
+def test_a_locked_save_with_a_shorter_fence_never_exposes_the_body():
+    stored = "````flowie-secret id=a\none\n```\nHIDDEN\n````"
+    # The locked editor only knows an empty body, so it sends the shortest fence.
+    merged = merge_secret_blocks("```flowie-secret id=a\n\n```", stored, False)
+    assert merged == stored
+
+
+def test_copied_and_unfinished_secrets_get_their_own_id_and_an_end():
+    copied = "`flowie-secret id=a one` and `flowie-secret id=a two`"
+    first, second = parse_secret_blocks(normalize_description(copied))
+    assert (first.id, first.body, second.body) == ("a", "one", "two")
+    assert second.id != "a"
+    unfinished = normalize_description("```flowie-secret\nbody\n")
+    (block,) = parse_secret_blocks(unfinished)
+    assert block.closed and block.id and block.body == "body"
 
 
 @pytest.mark.skipif(
@@ -266,6 +328,26 @@ async def verify_secret_unlock():
             )
             rows = list(csv.reader(StringIO(exported.decode("utf-8-sig"))))
             assert any(secret_body in cell for row in rows for cell in row)
+
+            # Locking hides the secret from every read at once; reopening within the verified 30
+            # minutes needs no proof and never extends them (DTD-1843).
+            # VI: Khóa lại ẩn bí mật ở mọi đường đọc ngay lập tức; mở lại trong 30 phút đã xác minh
+            # VI: không cần bằng chứng và không kéo dài thêm (DTD-1843).
+            assert (await lock(actor, db))["data"]["unlocked"] is False
+            locked_row = await issue_row(db, issue_id, workspace, owner_id)
+            assert locked_row["secretUnlocked"] is False
+            assert "TOP SECRET" not in locked_row["description"]
+            assert (await status(request, actor, db))["data"]["unlocked"] is False
+            reopened = (await reopen(actor, db))["data"]
+            assert reopened == {"unlocked": True, "unlockedUntil": until}
+            await lock(actor, db)
+            await db.execute(
+                text(
+                    "UPDATE issue_secret_unlocks SET verified_at=:old WHERE user_id=:id"
+                ),
+                {"id": owner_id, "old": utcnow() - timedelta(minutes=31)},
+            )
+            assert (await reopen(actor, db))["data"]["unlocked"] is False
 
             past = utcnow() - timedelta(seconds=1)
             await db.execute(

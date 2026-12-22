@@ -2,21 +2,18 @@
 
 import { createContext, useContext } from 'react';
 
-/** State shared by the description preview, the editor and its secret block node view. */
-/** VI: Trạng thái dùng chung giữa xem trước mô tả, editor và node view khối bí mật. */
-export type SecretBlockState = {
-   unlocked: boolean;
-   requestVerification?: () => void;
-};
+/** Unlock state shared by the description preview, the editor and its secret node view. */
+/** VI: Trạng thái mở khóa dùng chung giữa xem trước mô tả, editor và node view bí mật. */
+export type SecretBlockState = { unlocked: boolean };
 
 /**
- * Defaults to locked so any generic Markdown preview never shows a secret block body unless an
- * issue page explicitly provides the account's verified state.
- * VI: Mặc định khóa để mọi xem trước Markdown chung không bao giờ hiện thân khối bí mật trừ khi
- * VI: trang issue truyền rõ trạng thái đã xác minh của tài khoản.
+ * Null outside an issue description. Comments and documents are not redacted by the server, so
+ * there the syntax renders as the ordinary code it is instead of looking protected.
+ * VI: Null khi ở ngoài mô tả issue. Server không che comment và tài liệu, nên ở đó cú pháp này
+ * VI: hiện như code thường thay vì trông như đang được bảo vệ.
  */
-export const SecretBlockContext = createContext<SecretBlockState>({ unlocked: false });
+export const SecretBlockContext = createContext<SecretBlockState | null>(null);
 
-export function useSecretBlockState(): SecretBlockState {
+export function useSecretBlockState(): SecretBlockState | null {
    return useContext(SecretBlockContext);
 }

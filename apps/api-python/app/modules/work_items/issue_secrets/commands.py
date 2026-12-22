@@ -13,3 +13,17 @@ UPSERT_ISSUE_SECRET_UNLOCK = text(
         verified_at=EXCLUDED.verified_at,
         updated_at=EXCLUDED.updated_at"""
 )
+
+# Locking keeps verified_at, so the account can reopen the rest of its verified 30 minutes.
+# VI: Khóa lại vẫn giữ verified_at để tài khoản mở lại được phần còn lại của 30 phút đã xác minh.
+LOCK_ISSUE_SECRETS = text(
+    """UPDATE issue_secret_unlocks SET unlocked_until=:now, updated_at=:now
+    WHERE user_id=:user AND unlocked_until>:now"""
+)
+
+REOPEN_ISSUE_SECRETS = text(
+    """UPDATE issue_secret_unlocks
+    SET unlocked_until=verified_at + CAST(:window AS interval), updated_at=:now
+    WHERE user_id=:user AND verified_at + CAST(:window AS interval)>:now
+    RETURNING unlocked_until"""
+)

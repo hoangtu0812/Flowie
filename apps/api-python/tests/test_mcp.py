@@ -572,12 +572,14 @@ class McpIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 text("UPDATE issues SET description=:description WHERE id=:id"),
                 {
                     "id": orphan["id"],
-                    "description": "Public note\n\n```flowie-secret id=hidden\nhidden needle\n```",
+                    "description": "Public note `flowie-secret id=inline hidden needle` middle note\n\n"
+                    "- item\n\n    ```flowie-secret id=hidden\n    hidden needle\n    ```\n\nlast note",
                 },
             )
             await db.commit()
         self.assertEqual(await ids(hasParent=False, query="hidden needle"), [])
-        self.assertEqual(await ids(hasParent=False, query="Public note"), [orphan["id"]])
+        for visible in ("Public note", "middle note", "last note"):
+            self.assertEqual(await ids(hasParent=False, query=visible), [orphan["id"]])
         self.assertEqual(
             await ids(hasParent=True), sorted([first["id"], second["id"], grandchild["id"]])
         )

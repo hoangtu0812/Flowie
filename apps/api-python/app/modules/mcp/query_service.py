@@ -13,6 +13,7 @@ from ..teams.insights_api import hcm_today
 from ..ui_map import service as ui_map
 from ..ui_map.checks import check_screens
 from ..ui_map.guide import UI_MAP_GUIDE
+from ..work_items.issue_secrets.blocks import redact_description
 from .pagination import CursorCodec, literal_search
 from .policy import AccessPolicy
 from .queries import (
@@ -26,6 +27,7 @@ from .queries import (
     PROJECT_REPOSITORIES_SELECT_PROJECT_REPOSITORIES,
     context_select_issue_relations_sql,
     context_select_issues_sql,
+    issues_with_secrets_matching_sql,
     page_select_sql,
 )
 
@@ -408,18 +410,27 @@ class QueryService:
             filters.append("i.milestone_id=:milestone")
             params["milestone"] = payload.milestoneId
         if payload.query:
-            # Search never matches secret block bodies: the fences are stripped before the
-            # description comparison, so a query cannot confirm hidden text by probing.
-            # VI: Tìm kiếm không bao giờ khớp thân khối bí mật: bỏ fence trước khi so mô tả để
-            # VI: truy vấn không thể xác nhận văn bản đang ẩn bằng cách dò.
-            secret_free_description = (
-                "regexp_replace(i.description, '[ ]{0,3}```+flowie-secret[^' || chr(10) || ']*'"
-                " || chr(10) || '.*?' || chr(10) || '[ ]{0,3}```+', '', 'gs')"
-            )
+            # Search never matches secret bodies, so a query cannot confirm hidden text by
+            # probing. Descriptions holding a secret are few: they are compared after the same
+            # redaction every read uses, not with a second SQL version of its rules.
+            # VI: Tìm kiếm không bao giờ khớp thân bí mật, nên truy vấn không thể dò ra văn bản
+            # VI: đang ẩn. Mô tả có bí mật rất ít: chúng được so sau khi che bằng đúng hàm mà mọi
+            # VI: đường đọc dùng, thay vì một bản SQL thứ hai của quy tắc đó.
             filters.append(
                 "(i.title ILIKE :query ESCAPE '\\' OR i.identifier ILIKE :query ESCAPE '\\'"
-                f" OR {secret_free_description} ILIKE :query ESCAPE '\\')"
+                " OR (i.description ILIKE :query ESCAPE '\\'"
+                " AND i.description NOT LIKE '%flowie-secret%') OR i.id=ANY(:secret_matches))"
             )
+            candidates = await self.db.execute(
+                issues_with_secrets_matching_sql(self.policy),
+                {**self.policy.params, "query": literal_search(payload.query)},
+            )
+            needle = payload.query.lower()
+            params["secret_matches"] = [
+                row["id"]
+                for row in candidates.mappings()
+                if needle in (redact_description(row["description"], False) or "").lower()
+            ]
             params["query"] = literal_search(payload.query)
         for field, operator in [("updatedAfter", ">="), ("updatedBefore", "<=")]:
             value = getattr(payload, field)
