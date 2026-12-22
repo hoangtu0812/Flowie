@@ -293,6 +293,37 @@ test('mail is noted in the journal before the agent has it, and its session then
    next.close(chatId);
 });
 
+test('a reply cut short when the daemon died keeps its words, and the next reply is not written over it', async () => {
+   const { open, chatId } = opened();
+   await open.message(chatId, 'slow');
+   const cut = (all) => all.find(({ kind, text }) => kind === 'text' && text);
+   await until('half a reply on disk', async () => existsSync(join(folder, 'journals', `${chatId}.json`)) && cut(journal(chatId).records));
+   const { id, text, done } = cut(journal(chatId).records);
+   assert.ok(!done, 'cut in the middle');
+   const { chats: next, release } = held();
+   release();
+   next.open(chatId, 'wt', 'claude');
+   await next.message(chatId, 'after the crash');
+   await until('the reply', async () => next.stateOf(chatId).status === 'idle' && next.recordsOf(chatId).some((record) => /^Echo: after the crash/.test(record.text)));
+   const replies = next.recordsOf(chatId).filter(({ kind }) => kind === 'text');
+   assert.equal(replies.find((record) => record.id === id).text, text);
+   assert.equal(replies.filter((record) => /^Echo: after the crash/.test(record.text)).length, 1);
+   next.close(chatId);
+   open.close(chatId);
+});
+
+// Windows has no pkill. VI: Windows không có pkill.
+test('a reply cut short when its agent died is closed too', { skip: process.platform === 'win32' }, async () => {
+   const { open, chatId } = opened();
+   const cut = () => open.recordsOf(chatId).find(({ kind, text }) => kind === 'text' && text);
+   await open.message(chatId, 'slow');
+   await until('half a reply', async () => cut());
+   execFileSync('pkill', ['-9', '-P', String(process.pid), '-f', 'fake-claude']);
+   await until('failed', async () => open.stateOf(chatId).status === 'failed');
+   assert.equal(cut().done, true);
+   open.close(chatId);
+});
+
 test('a caller token shown by the agent is never written to the journal', async () => {
    const { open, chatId } = opened();
    const token = `flowie-caller-${'a1'.repeat(32)}`;

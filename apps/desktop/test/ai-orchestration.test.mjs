@@ -309,7 +309,10 @@ test("a worker's request nobody answers reaches the coordinator, which approves 
    await pane.locator('[data-settings-section="orchestration"]').click();
    const allow = pane.getByRole('switch', { name: /Let the coordinator answer/ });
    await allow.click();
-   await until('the setting', async () => (await allow.getAttribute('aria-checked')) === 'true');
+   // The daemon reads it from the file. VI: Daemon đọc nó từ file.
+   await until('the setting', async () =>
+      readFile(join(profile, 'ai-workspace.json'), 'utf8').then((text) => JSON.parse(text).settings.orchestration?.coordinatorApproves, () => false)
+   );
    await pane.getByRole('button', { name: 'Back to app' }).click();
    await showLead('Held asked-part started.');
    await send('approve the last request');

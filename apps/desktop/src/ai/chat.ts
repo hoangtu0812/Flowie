@@ -263,11 +263,16 @@ export class Chats {
             if (card) this.cards.set(item.id, card);
          }
          chat.room = this.roomOf(chat);
-         // An answer lost with the app cannot come any more. VI: Câu trả lời mất theo app sẽ không tới nữa.
+         // An answer lost with the app cannot come any more, and neither can the rest of a reply cut short: left open,
+         // the next reply would be written over it.
+         // VI: Câu trả lời mất theo app sẽ không tới nữa, phần còn lại của câu trả lời bị ngắt cũng vậy: nếu để mở, câu
+         // VI: trả lời kế tiếp sẽ ghi đè lên nó.
          for (const record of chat.records) {
             if (record.kind === 'approval' && record.state === 'pending') {
                record.state = 'cancelled';
                record.reason = 'restarted';
+            } else if (record.kind === 'text' || record.kind === 'thinking' || record.kind === 'tool') {
+               record.done = true;
             }
          }
          this.all.set(chatId, chat);
@@ -641,15 +646,7 @@ export class Chats {
    // VI: dùng đã bấm Stop.
    private ended(chat: Chat, end: TurnEnd) {
       clearTimeout(chat.stopTimer);
-      for (const record of chat.records) {
-         if (
-            (record.kind === 'text' || record.kind === 'thinking' || record.kind === 'tool') &&
-            !record.done
-         ) {
-            record.done = true;
-            this.changed(chat, record);
-         }
-      }
+      this.finish(chat);
       // A turn that ends cleanly took its message even if the agent said nothing; one that ends in an error before
       // the agent showed anything (a usage limit, Stop) did not. VI: Lượt kết thúc không lỗi là đã nhận tin dù agent không
       // VI: nói gì; lượt kết thúc lỗi trước khi agent hiện gì (chạm giới hạn usage, Stop) là chưa nhận.
@@ -887,7 +884,22 @@ export class Chats {
       }
    }
 
+   // Closes what the agent left unfinished, so the next reply is not written over it.
+   // VI: Đóng những gì agent để dở, để câu trả lời kế tiếp không ghi đè lên nó.
+   private finish(chat: Chat) {
+      for (const record of chat.records) {
+         if (
+            (record.kind === 'text' || record.kind === 'thinking' || record.kind === 'tool') &&
+            !record.done
+         ) {
+            record.done = true;
+            this.changed(chat, record);
+         }
+      }
+   }
+
    private fail(chat: Chat, cause: unknown) {
+      this.finish(chat);
       const message =
          cause instanceof Problem
             ? `${cause.vi}\n${cause.en}`

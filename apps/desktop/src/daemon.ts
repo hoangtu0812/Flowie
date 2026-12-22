@@ -170,15 +170,19 @@ function serve(home: string, appKey: string, pipe: string) {
    const hookFiles = writeHookFiles(home, shims.runtime);
    // Orchestration settings are the app's; the daemon reads them as saved.
    // VI: Cài đặt điều phối là của app; daemon đọc theo bản đã lưu.
+   // A read that fails, as while Windows swaps the file, keeps the last ones instead of the defaults.
+   // VI: Lần đọc bị lỗi, như khi Windows đang thay file, thì giữ bản đọc gần nhất thay vì về mặc định.
+   let lastSettings = ORCHESTRATION;
    const orchestrationSettings = (): Settings['orchestration'] => {
       try {
          const saved = JSON.parse(readFileSync(join(home, 'ai-workspace.json'), 'utf8')) as {
             settings?: { orchestration?: Partial<Settings['orchestration']> };
          };
-         return { ...ORCHESTRATION, ...saved.settings?.orchestration };
+         lastSettings = { ...ORCHESTRATION, ...saved.settings?.orchestration };
       } catch {
-         return ORCHESTRATION;
+         // Kept as it was. VI: Giữ như cũ.
       }
+      return lastSettings;
    };
    // Who a `flowie` command comes from is only believed with the token this daemon gave that chat or
    // terminal in FLOWIE_CALLER_TOKEN: the CLI token in daemon.json is the same for every agent, and

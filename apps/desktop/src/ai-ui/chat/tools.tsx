@@ -302,8 +302,8 @@ export function ToolRow({ tool, root }: { tool: Tool; root?: string }) {
             )}
             {!!added && <span className="shrink-0 text-added">+{added}</span>}
             {!!removed && <span className="shrink-0 text-removed">−{removed}</span>}
-            {/* How long it ran, or has run so far. VI: Đã chạy bao lâu, hoặc tới giờ đã chạy bao lâu. */}
-            {!!tool.startedAt && (
+            {/* How long it ran, or has run so far; unknown when it was cut short. VI: Đã chạy bao lâu, hoặc tới giờ đã chạy bao lâu; không rõ khi bị ngắt. */}
+            {!!tool.startedAt && (!!tool.endedAt || !tool.done) && (
                <span className="ml-auto shrink-0 pl-2 text-2xs text-muted-foreground tabular-nums" data-took>
                   {took((tool.endedAt ?? Date.now()) - tool.startedAt)}
                </span>
