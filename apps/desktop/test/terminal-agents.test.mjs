@@ -20,7 +20,7 @@ import { _electron } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { stopDaemon } from './stop-daemon.mjs';
 import { freePort } from './free-port.mjs';
-import { callDaemon, until } from './wait.mjs';
+import { callDaemon, scrollUntil, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 let PORT;
@@ -210,10 +210,8 @@ test('a terminal whose daemon was killed comes back with its screen and resumes 
    await once(running, 'exit').catch(() => {});
    await launch();
    await pane.getByText('Hooks', { exact: true }).first().click();
-   await until('the restored screen', async () => /Restored from/.test(await screenText().catch(() => '')));
-   const text = await screenText();
-   assert.match(text, /Wrote notes\.md/);
-   await until('the resumed session', async () => new RegExp(`resumed session ${sessionId}`).test(await screenText()));
+   await scrollUntil('the restored screen', pane, /Wrote notes\.md[\s\S]*Restored from/, -100);
+   await scrollUntil('the resumed session', pane, new RegExp(`resumed session ${sessionId}`), 100);
    await until('the hook again', async () => (await statusOf())?.sessionId === sessionId);
 });
 

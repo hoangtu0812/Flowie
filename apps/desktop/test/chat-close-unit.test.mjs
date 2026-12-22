@@ -6,7 +6,8 @@
 // VI: được giữ lại tới sau khi đóng, rồi không được có tiến trình Claude Code hay Codex nào chạy và không báo lỗi. Cùng
 // VI: lần khởi động mà không đóng thì agent có chạy, để phép kiểm tra có ý nghĩa.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -236,4 +237,131 @@ test("after Stop's fallback the next turn's queue goes on as usual", async () =>
    await until('the report taken after the turn', async () => outcomes.length === 1, 20_000);
    assert.deepEqual(outcomes, [['report', true]]);
    open.close(chatId);
+});
+
+// The daemon ends without a word, as when it is killed: a new Chats reads what the old one left on disk.
+// VI: Daemon dừng đột ngột, như khi bị kill: một Chats mới đọc những gì Chats cũ để lại trên đĩa.
+const journal = (chatId) => JSON.parse(readFileSync(join(folder, 'journals', `${chatId}.json`), 'utf8'));
+
+test('queued messages survive a closed tab and a new daemon with their cards; mail stays with its sender', async () => {
+   const { open, chatId, outcomes, tell } = opened();
+   await open.message(chatId, 'slow');
+   await open.message(chatId, 'my draft');
+   const automation = cardOf('automation');
+   await open.notify(chatId, automation, 'run the report');
+   await open.notify(chatId, cardOf('report'), 'report', tell('report'), ['m-1']);
+   open.close(chatId);
+   assert.deepEqual(outcomes, [['report', false]]);
+   assert.deepEqual(journal(chatId).queued.map(({ text }) => text), ['my draft', 'run the report']);
+   const { chats: next, release } = held();
+   release();
+   assert.deepEqual(next.open(chatId, 'wt', 'claude').queued.map(({ text }) => text), ['my draft', 'run the report']);
+   // They wait, as after Stop, and go on after the next turn; the automation still shows as its card.
+   // VI: Chúng chờ, như sau Stop, và chạy tiếp sau lượt kế; automation vẫn hiện thành thẻ của nó.
+   await next.message(chatId, 'hello');
+   await until('the queue ran', async () => !next.stateOf(chatId).queued.length && next.stateOf(chatId).status === 'idle', 20_000);
+   const records = next.recordsOf(chatId);
+   assert.ok(records.some((record) => record.kind === 'user' && record.text === 'my draft'));
+   assert.ok(records.some((record) => record.id === automation.id));
+   next.close(chatId);
+   assert.deepEqual(journal(chatId).queued, []);
+});
+
+test('mail is noted in the journal before the agent has it, and its session then tells whether it got it', async () => {
+   const { open, chatId, tell } = opened();
+   await open.notify(chatId, cardOf('mail'), 'hang forever', tell('mail'), ['m-held']);
+   await until('noted', async () => existsSync(join(folder, 'journals', `${chatId}.json`)) && journal(chatId).sent.includes('m-held'));
+   const { sessionId } = journal(chatId);
+   // Killed here: nothing told the old daemon that the agent took it. VI: Bị kill tại đây: chưa gì báo cho daemon cũ rằng agent đã nhận.
+   const { chats: next } = held();
+   next.open(chatId, 'wt', 'claude');
+   process.env.FLOWIE_HISTORY_HOME = join(folder, 'history');
+   try {
+      assert.equal(next.fate(chatId, 'm-other'), 'new', 'never given');
+      const project = join(folder, 'history', '.claude', 'projects', '-wt');
+      mkdirSync(project, { recursive: true });
+      const file = join(project, `${sessionId}.jsonl`);
+      const line = (type) => `${JSON.stringify({ type, message: { content: 'hang forever (Flowie mail m-held)' } })}\n`;
+      writeFileSync(file, line('queue-operation'));
+      assert.equal(next.fate(chatId, 'm-held'), 'new', 'only waiting inside Claude Code, which a resumed session drops');
+      appendFileSync(file, line('user'));
+      assert.equal(next.fate(chatId, 'm-held'), 'seen');
+   } finally {
+      delete process.env.FLOWIE_HISTORY_HOME;
+   }
+   open.close(chatId);
+   next.close(chatId);
+});
+
+test('a reply cut short when the daemon died keeps its words, and the next reply is not written over it', async () => {
+   const { open, chatId } = opened();
+   await open.message(chatId, 'slow');
+   const cut = (all) => all.find(({ kind, text }) => kind === 'text' && text);
+   await until('half a reply on disk', async () => existsSync(join(folder, 'journals', `${chatId}.json`)) && cut(journal(chatId).records));
+   const { id, text, done } = cut(journal(chatId).records);
+   assert.ok(!done, 'cut in the middle');
+   const { chats: next, release } = held();
+   release();
+   next.open(chatId, 'wt', 'claude');
+   await next.message(chatId, 'after the crash');
+   await until('the reply', async () => next.stateOf(chatId).status === 'idle' && next.recordsOf(chatId).some((record) => /^Echo: after the crash/.test(record.text)));
+   const replies = next.recordsOf(chatId).filter(({ kind }) => kind === 'text');
+   assert.equal(replies.find((record) => record.id === id).text, text);
+   assert.equal(replies.filter((record) => /^Echo: after the crash/.test(record.text)).length, 1);
+   next.close(chatId);
+   open.close(chatId);
+});
+
+// Windows has no pkill. VI: Windows không có pkill.
+test('a reply cut short when its agent died is closed too', { skip: process.platform === 'win32' }, async () => {
+   const { open, chatId } = opened();
+   const cut = () => open.recordsOf(chatId).find(({ kind, text }) => kind === 'text' && text);
+   await open.message(chatId, 'slow');
+   await until('half a reply', async () => cut());
+   execFileSync('pkill', ['-9', '-P', String(process.pid), '-f', 'fake-claude']);
+   await until('failed', async () => open.stateOf(chatId).status === 'failed');
+   assert.equal(cut().done, true);
+   open.close(chatId);
+});
+
+test('a caller token shown by the agent is never written to the journal', async () => {
+   const { open, chatId } = opened();
+   const token = `flowie-caller-${'a1'.repeat(32)}`;
+   open.note(chatId, { ...cardOf('env'), text: `FLOWIE_CALLER_TOKEN=${token}` });
+   open.close(chatId);
+   const text = readFileSync(join(folder, 'journals', `${chatId}.json`), 'utf8');
+   assert.ok(!text.includes(token));
+   assert.match(text, /flowie-caller-\*\*\*/);
+});
+
+test('a request that ends without an answer keeps why it ended', async () => {
+   const endings = {
+      aborted: (open, chatId) => open.stop(chatId),
+      dismissed: (open, chatId) => open.close(chatId),
+      restarted: (open) => open.closeAll(),
+      // Windows has no pkill. VI: Windows không có pkill.
+      ...(process.platform !== 'win32' && {
+         agentEnded: async (open, chatId) => {
+            execFileSync('pkill', ['-9', '-P', String(process.pid), '-f', 'fake-claude']);
+            await until('failed', async () => open.stateOf(chatId).status === 'failed');
+         },
+      }),
+   };
+   for (const [reason, end] of Object.entries(endings)) {
+      const { open, chatId } = opened();
+      const asked = () => open.recordsOf(chatId).find(({ kind }) => kind === 'approval');
+      await open.message(chatId, 'You are a dispatched worker: hold for approval');
+      await until('the request', async () => asked()?.state === 'pending');
+      const record = asked();
+      await end(open, chatId);
+      if (reason === 'restarted') {
+         const { chats: next } = held();
+         next.open(chatId, 'wt', 'claude');
+         assert.equal(next.recordsOf(chatId).find(({ kind }) => kind === 'approval').reason, reason);
+         next.close(chatId);
+      } else {
+         assert.deepEqual([record.state, record.reason], ['cancelled', reason]);
+         if (reason !== 'dismissed') open.close(chatId);
+      }
+   }
 });

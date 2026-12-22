@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { stopDaemon } from './stop-daemon.mjs';
 import { appKeyOf } from './app-key.mjs';
-import { daemonInfo, until } from './wait.mjs';
+import { daemonInfo, scrollUntil, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
@@ -315,6 +315,21 @@ test('an event made after a chat snapshot is numbered after it, even when it rea
    assert.ok(lines.indexOf(after) < lines.indexOf(opened), 'the later event reached the socket first');
    assert.equal(after.order.epoch, opened.value.order.epoch);
    assert.ok(after.order.seq > opened.value.order.seq, `event ${after.order.seq} after snapshot ${opened.value.order.seq}`);
+});
+
+test('a window whose daemon died shows its chat and terminal again once a new daemon runs', async () => {
+   const { pid } = await daemon();
+   process.kill(pid, 'SIGKILL');
+   await until('the daemon gone', async () => !alive(pid));
+   // Any call links again; the window then reads its chats and starts its terminals from what was kept.
+   // VI: Lời gọi nào cũng kết nối lại; cửa sổ khi đó đọc lại các chat và mở terminal từ phần đã giữ.
+   await pane.locator('[data-current]', { hasText: 'a-slow-one' }).first().click();
+   await send('after the crash');
+   await chat().getByText(/Echo: after the crash/).waitFor();
+   assert.notEqual((await daemon()).pid, pid);
+   // A hidden terminal has no text to read. VI: Terminal đang ẩn thì không đọc được chữ.
+   await pane.locator('[data-current]', { hasText: 'Keep-going' }).first().click();
+   await scrollUntil('the terminal restored', pane, /tick \d+[\s\S]*Restored from/, -100, 60_000);
 });
 
 test('"Stop all and quit" ends the daemon with everything in it', async () => {

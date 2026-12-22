@@ -192,7 +192,7 @@ test('making Codex the default moves the tag, is saved, and is what Create workt
    await until('the saved setting', async () => (await readJson(join(profile, 'ai-workspace.json')))?.settings?.defaultAgent === 'codex');
    await pane.keyboard.press('Control+n');
    await pane.getByRole('dialog').waitFor();
-   assert.equal(await pane.locator('[role=dialog] select').nth(1).inputValue(), 'codex');
+   await until('Codex offered', async () => (await pane.locator('[role=dialog] select').nth(1).inputValue()) === 'codex');
    await pane.keyboard.press('Escape');
    await quit();
 });

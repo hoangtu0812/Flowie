@@ -69,6 +69,8 @@ export function TerminalPane({ tab, visible }: { tab: Tab; visible: boolean }) {
    const fit = useRef<FitAddon | null>(null);
    const dark = useApp((state) => state.dark);
    const theme = useApp((state) => state.theme);
+   // Another link to the daemon starts the screen again from what the terminal has. VI: Kết nối lại với daemon thì mở lại màn hình từ những gì terminal đang có.
+   const link = useApp((state) => state.link);
 
    useEffect(() => {
       route();
@@ -124,7 +126,7 @@ export function TerminalPane({ tab, visible }: { tab: Tab; visible: boolean }) {
          if (ptyId) screens.delete(ptyId);
          screen.dispose();
       };
-   }, [tab.id]);
+   }, [tab.id, link]);
 
    useEffect(() => {
       if (!visible) return;

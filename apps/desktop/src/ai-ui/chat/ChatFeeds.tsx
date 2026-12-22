@@ -9,6 +9,7 @@
 // VI: đây được theo dõi qua sự kiện của daemon (listenToChats trong store.ts) mà không mở nó, nên không gì chạy trong thư mục của nó.
 import { useEffect, useRef } from 'react';
 import { useShallow } from 'zustand/react/shallow';
+import { runsBehind } from '../../ai/bot-types';
 import type { ChatRecord, Tab } from '../../ai/types';
 import { setAgentStatus, useApp, useChats, worktreeById } from '../store';
 import { firstAsk, runningStep } from './activity';
@@ -47,7 +48,7 @@ function Feed({ tab }: { tab: Tab }) {
       const title = asked ? chatTitle(asked) : '';
       // Working counts from the turn's start; otherwise from when the last turn ended.
       // VI: Đang làm thì tính từ lúc lượt bắt đầu; không thì từ lúc lượt cuối kết thúc.
-      const startedAt = status.state === 'working' ? (state.turnStartedAt ?? Date.now()) : (end?.at ?? Date.now());
+      const startedAt = status.state === 'working' ? ((runsBehind(state) ? end?.at : state.turnStartedAt) ?? Date.now()) : (end?.at ?? Date.now());
       const key = JSON.stringify([status.state, detail, since, title, state.agent, startedAt]);
       if (key === last.current) return;
       last.current = key;

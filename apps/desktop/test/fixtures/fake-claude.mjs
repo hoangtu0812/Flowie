@@ -181,6 +181,7 @@ async function ask(toolName, input, toolUseId) {
    return answered;
 }
 
+let lastRequest = [];
 async function useTool(name, input) {
    const id = `toolu_${randomUUID().replaceAll('-', '')}`;
    out({
@@ -431,6 +432,17 @@ async function turn(prompt) {
       const found = JSON.parse(flowie('worktree', 'list', '--json')).find(({ name }) => name === 'found-wt');
       flowie('worker', 'start', '--agent', 'claude', '--name', 'found-part', '--task', 'Build in found', '--worktree', found.id, '--json');
       await say('Found worker started.');
+   } else if (/\[approval\]/.test(prompt) || /^approve the last request/.test(prompt)) {
+      // Told of a worker's request, the coordinator tries to approve it; `approve the last request` tries again.
+      // VI: Được báo yêu cầu của worker, coordinator thử duyệt; `approve the last request` thử lại.
+      lastRequest = /worker deny (\S+) "([^"]+)"/.exec(prompt)?.slice(1) ?? lastRequest;
+      let out;
+      try {
+         out = flowie('worker', 'approve', ...lastRequest, '--json');
+      } catch (error) {
+         out = String(error.stderr ?? error.message);
+      }
+      await say(`Approve: ${out.trim()}`);
    } else if (/^start a held worker/.test(prompt)) {
       // `start a held worker [in a child] [named <name>]`. VI: `start a held worker [in a child] [named <tên>]`.
       const child = /in a child/.test(prompt);
@@ -484,7 +496,7 @@ async function turn(prompt) {
       await say('Progress done.');
    } else if (/^start a background worker /.test(prompt)) {
       const name = prompt.slice('start a background worker '.length).trim();
-      flowie('worker', 'start', '--agent', 'claude', '--name', name, '--worktree', 'current', '--task', `background job ${name}`, '--json');
+      flowie('worker', 'start', '--agent', 'claude', '--name', name, '--worktree', 'current', '--model', 'sonnet', '--effort', 'low', '--task', `background job ${name}`, '--json');
       await say(`Background ${name} started.`);
    } else if (/You are a dispatched worker[\s\S]*background job (\S+)/.test(prompt)) {
       // The worker ends its turn with tests running. bg-resume continues on its own, bg-exit loses the provider

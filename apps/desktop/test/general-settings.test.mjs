@@ -232,7 +232,7 @@ test('Folder per project and a custom branch prefix are saved; a prefix with a s
       const now = await saved();
       return now.branchPrefix === 'custom' && now.branchPrefixCustom === 'team';
    });
-   assert.equal(await general().getByRole('alert').count(), 0);
+   await general().getByRole('alert').waitFor({ state: 'detached' });
 });
 
 test('the next worktree is made with what was saved: the chosen folder, no project folder, the custom prefix', async () => {

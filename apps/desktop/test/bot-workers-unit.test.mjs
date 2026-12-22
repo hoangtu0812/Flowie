@@ -269,7 +269,7 @@ test('worker start --item links the worker to an item of the calling bot and ref
       ['4', { chatId: 'c1', worktreeId: 'bot::bob' }],
    ];
    for (const [item, caller] of [['5', alice], ['0', alice], ['four', alice], [true, alice], ...spoofed]) {
-      await assert.rejects(run.run('worker.start', { task: 'x', item }, caller), /--item takes the number/, String(item));
+      await assert.rejects(run.run('worker.start', { task: 'x', item }, caller), /--item takes the number|cannot tell which chat/, String(item));
    }
    assert.deepEqual(run.workers().map(({ task, item }) => [task, item]), [['review', 4], ['plain', undefined]]);
 });

@@ -17,10 +17,13 @@ import { CLAUDE_MODELS, ClaudeEngine, listClaudeModels } from './chat-claude';
 import { AntigravityEngine, listAntigravityModels } from './chat-antigravity';
 import { CodexEngine, listCodexModels } from './chat-codex';
 import { listOpenCodeModels, OpenCodeEngine } from './chat-opencode';
+import { masked } from './caller-token';
 import { Problem } from './git';
 import { carryOver } from './handoff';
+import { sessionHolds } from './session-search';
 import type {
    AgentId,
+   CancelReason,
    ChatAnswer,
    ChatAttachment,
    ChatEffort,
@@ -116,7 +119,9 @@ export interface Room {
    publish(): void;
    ended(end: TurnEnd): void;
    failed(cause: unknown): void;
-   settle(id: string, state: 'allowed' | 'denied' | 'cancelled', answer?: string): void;
+   settle(id: string, state: 'allowed' | 'denied', answer?: string): void;
+   // A request that ends without an answer, and why. VI: Yêu cầu kết thúc mà không có câu trả lời, và vì sao.
+   cancel(id: string, reason: CancelReason): void;
    // The agent shows it is still at work without a new record (a tool's progress). VI: Agent cho thấy vẫn đang làm mà không có bản ghi mới (tiến độ của tool).
    alive(): void;
    // A message from the person that the engine sends on their behalf, as after approving a plan.
@@ -148,7 +153,12 @@ type Chat = {
    // Who waits to hear whether the agent took the message this turn opened with (see `notify`).
    // VI: Ai chờ biết agent có nhận tin nhắn mà lượt này mở ra không (xem `notify`).
    taking?: (delivered: boolean) => void;
+   // The orchestration mail given to the agent, by mail id, newest last (see `fate`). VI: Thư điều phối đã đưa cho agent, theo mã thư, mới nhất ở cuối (xem `fate`).
+   sent: string[];
 };
+// How many mail ids a journal keeps. VI: Journal giữ bao nhiêu mã thư.
+const MOST_SENT = 200;
+
 
 type Saved = Pick<
    ChatState,
@@ -157,6 +167,9 @@ type Saved = Pick<
    sessionId?: string;
    started: boolean;
    carry?: boolean;
+   // Messages still waiting, with the card one shows as. VI: Các tin còn đang chờ, kèm thẻ mà tin đó hiện ra.
+   queued?: (ChatState['queued'][number] & { card?: ChatRecord })[];
+   sent?: string[];
    records: ChatRecord[];
 };
 
@@ -167,7 +180,7 @@ export class Chats {
    private readonly cards = new Map<string, ChatRecord>();
    // Who waits to hear whether a queued message from orchestration reached the agent, by queue item id.
    // VI: Ai chờ biết tin từ điều phối đang xếp hàng có tới được agent không, theo id mục trong hàng đợi.
-   private readonly outcomes = new Map<string, (delivered: boolean) => void>();
+   private readonly outcomes = new Map<string, { done: (delivered: boolean) => void; mails: string[] }>();
    private readonly asking = new Map<ChatAgent, Promise<boolean>>();
 
    constructor(
@@ -241,12 +254,26 @@ export class Chats {
                started: saved.started === true,
             },
             carry: saved.carry === true,
+            sent: Array.isArray(saved.sent) ? saved.sent : [],
          } as Omit<Chat, 'room'> as Chat;
+         // What was still queued when the chat closed or the daemon ended waits again, as after Stop.
+         // VI: Những gì còn xếp hàng khi chat đóng hay daemon dừng lại tiếp tục chờ, như sau Stop.
+         for (const { card, ...item } of Array.isArray(saved.queued) ? saved.queued : []) {
+            chat.state.queued.push(item);
+            if (card) this.cards.set(item.id, card);
+         }
          chat.room = this.roomOf(chat);
-         // An answer lost with the app cannot come any more. VI: Câu trả lời mất theo app sẽ không tới nữa.
+         // An answer lost with the app cannot come any more, and neither can the rest of a reply cut short: left open,
+         // the next reply would be written over it.
+         // VI: Câu trả lời mất theo app sẽ không tới nữa, phần còn lại của câu trả lời bị ngắt cũng vậy: nếu để mở, câu
+         // VI: trả lời kế tiếp sẽ ghi đè lên nó.
          for (const record of chat.records) {
-            if (record.kind === 'approval' && record.state === 'pending')
+            if (record.kind === 'approval' && record.state === 'pending') {
                record.state = 'cancelled';
+               record.reason = 'restarted';
+            } else if (record.kind === 'text' || record.kind === 'thinking' || record.kind === 'tool') {
+               record.done = true;
+            }
          }
          this.all.set(chatId, chat);
       }
@@ -345,6 +372,7 @@ export class Chats {
          ended: (end) => this.ended(chat, end),
          failed: (cause) => this.fail(chat, cause),
          settle: (id, state, answer) => this.settle(chat, id, state, answer),
+         cancel: (id, reason) => this.settle(chat, id, 'cancelled', undefined, reason),
          say: (text) => void this.message(chat.state.chatId, text),
          alive: () => this.send('ai:chat:alive', chat.state.chatId),
       };
@@ -407,6 +435,7 @@ export class Chats {
       } else {
          chat.state.queued.push({ id: randomUUID(), text, ...(attachments.length ? { attachments } : {}) });
          this.publish(chat);
+         this.save(chat);
       }
    }
 
@@ -415,33 +444,36 @@ export class Chats {
    // agent's own work: the agent's first record of that turn, or the turn ending cleanly; a prompt handed to the
    // agent's process is not enough, as the process may never start. Not taken means it never will be: the turn
    // failed or ended in an error before the agent showed anything, or the message left the queue undelivered
-   // (Stop, the chat failing, closing or the daemon ending; see `release`). The queue lives in memory only, so
-   // this is how the sender keeps mail it must not lose.
+   // (Stop, the chat failing, closing or the daemon ending; see `release`). A message with
+   // `done` belongs to its sender, which keeps it on disk and sends it again, so only the others are saved with the
+   // queue. `mails` are the ids of the mail it carries, noted in the journal before the agent gets it (`fate`).
    // VI: Tin nhắn từ điều phối: hiện thành thẻ thay cho bong bóng, và xếp hàng như tin khác khi agent đang làm. `done`
    // VI: được báo một lần agent có nhận tin không. Đã nhận là lượt nó mở ra có việc của chính agent: bản ghi đầu tiên của
    // VI: agent trong lượt đó, hoặc lượt kết thúc không lỗi; chỉ đưa prompt cho tiến trình agent thì chưa đủ, vì tiến trình
    // VI: có thể không bao giờ chạy. Không nhận là sẽ không bao giờ nhận: lượt thất bại hay kết thúc lỗi trước khi agent
-   // VI: hiện gì, hoặc tin rời hàng đợi mà chưa giao (Stop, chat thất bại, đóng hay daemon dừng; xem `release`). Hàng đợi chỉ
-   // VI: nằm trong bộ nhớ, nên đây là cách người gửi giữ thư không được mất.
-   async notify(chatId: string, card: ChatRecord, text: string, done?: (delivered: boolean) => void) {
+   // VI: hiện gì, hoặc tin rời hàng đợi mà chưa giao (Stop, chat thất bại, đóng hay daemon dừng; xem `release`). Tin có
+   // VI: `done` thuộc về người gửi, nơi giữ nó trên đĩa và gửi lại, nên chỉ các tin khác được lưu cùng hàng đợi. `mails`
+   // VI: là mã các thư nó mang, được ghi vào journal trước khi agent nhận (`fate`).
+   async notify(chatId: string, card: ChatRecord, text: string, done?: (delivered: boolean) => void, mails: string[] = []) {
       const chat = this.chat(chatId);
       if (chat.state.status === 'idle' || chat.state.status === 'failed') {
-         await this.deliver(chat, text, card, [], done);
+         await this.deliver(chat, text, card, [], done, mails);
       } else {
          const id = randomUUID();
          this.cards.set(id, card);
-         if (done) this.outcomes.set(id, done);
+         if (done) this.outcomes.set(id, { done, mails });
          chat.state.queued.push({ id, text, quiet: true });
          this.publish(chat);
+         this.save(chat);
       }
    }
 
    // Ends the wait of a queued message's sender. VI: Kết thúc việc chờ của người gửi một tin đang xếp hàng.
    private outcome(id: string, delivered: boolean) {
-      const done = this.outcomes.get(id);
+      const waiting = this.outcomes.get(id);
       this.outcomes.delete(id);
       this.cards.delete(id);
-      done?.(delivered);
+      waiting?.done(delivered);
    }
 
    // Ends the wait of the message the current turn opened with. VI: Kết thúc việc chờ của tin nhắn mà lượt hiện tại mở ra.
@@ -452,12 +484,11 @@ export class Chats {
    }
 
    // Gives orchestration's queued messages back to their sender when this queue will not deliver them (Stop, the
-   // chat failing), or every queued message when the chat goes away. The person's own drafts stay queued for
-   // them to send or drop, unless the chat goes away.
+   // chat failing or going away). Everything else, such as the person's own drafts, stays queued, on disk too.
    // VI: Trả các tin của điều phối đang xếp hàng về cho người gửi khi hàng đợi này sẽ không giao chúng (Stop, chat thất
-   // VI: bại), hoặc mọi tin khi chat mất đi. Bản nháp của người dùng vẫn xếp hàng để họ gửi hay bỏ, trừ khi chat mất đi.
-   private release(chat: Chat, all = false) {
-      const kept = chat.state.queued.filter(({ id }) => !all && !this.outcomes.has(id));
+   // VI: bại hay mất đi). Mọi tin khác, như bản nháp của người dùng, vẫn xếp hàng, cả trên đĩa.
+   private release(chat: Chat) {
+      const kept = chat.state.queued.filter(({ id }) => !this.outcomes.has(id));
       const released = chat.state.queued.filter((item) => !kept.includes(item));
       if (!released.length) return;
       chat.state.queued = kept;
@@ -486,6 +517,17 @@ export class Chats {
       return this.all.get(chatId)?.state;
    }
 
+   // What became of mail this chat was given before: `new`, its agent never got it; `seen`, the agent's session holds
+   // it; `unsure`, it was given and the session cannot be read to tell.
+   // VI: Chuyện gì đã xảy ra với thư từng đưa cho chat này: `new`, agent chưa từng nhận; `seen`, phiên của agent đang có
+   // VI: nó; `unsure`, đã đưa nhưng không đọc được phiên để biết chắc.
+   fate(chatId: string, mailId: string): 'new' | 'seen' | 'unsure' {
+      const chat = this.all.get(chatId);
+      if (!chat?.sent.includes(mailId)) return 'new';
+      const holds = sessionHolds(chat.state.agent, chat.session.id, mailId);
+      return holds === undefined ? 'unsure' : holds ? 'seen' : 'new';
+   }
+
    agentOf(chatId: string) {
       return this.all.get(chatId)?.state.agent;
    }
@@ -502,12 +544,13 @@ export class Chats {
       if (!item || (sendNow && item.quiet && !free)) return this.publish(chat);
       chat.state.queued = chat.state.queued.filter((one) => one.id !== id);
       this.publish(chat);
+      this.save(chat);
       if (!sendNow) return this.outcome(id, false);
       const card = this.cards.get(id);
-      const done = this.outcomes.get(id);
+      const waiting = this.outcomes.get(id);
       this.cards.delete(id);
       this.outcomes.delete(id);
-      if (free) await this.deliver(chat, item.text, card, item.attachments, done);
+      if (free) await this.deliver(chat, item.text, card, item.attachments, waiting?.done, waiting?.mails);
       else await this.message(chatId, item.text, item.attachments);
    }
 
@@ -516,7 +559,8 @@ export class Chats {
       text: string,
       card?: ChatRecord,
       attachments: ChatAttachment[] = [],
-      done?: (delivered: boolean) => void
+      done?: (delivered: boolean) => void,
+      mails: string[] = []
    ) {
       // A turn that never showed whether it took its message has not. VI: Lượt chưa từng cho thấy đã nhận tin là chưa nhận.
       this.took(chat, false);
@@ -555,6 +599,12 @@ export class Chats {
                  : chat.state.agent === 'opencode'
                    ? new OpenCodeEngine(chat.room)
                    : new ClaudeEngine(chat.room);
+         // On disk before the agent can have it, so a daemon that dies now knows to look for it (`fate`).
+         // VI: Ghi xuống đĩa trước khi agent có thể nhận, để daemon chết lúc này vẫn biết mà tìm (`fate`).
+         if (mails.length) {
+            chat.sent = [...chat.sent.filter((one) => !mails.includes(one)), ...mails].slice(-MOST_SENT);
+            this.flush(chat);
+         }
          await chat.engine.send(prompt, id, attachments);
          if (chat.carry) {
             chat.carry = false;
@@ -579,6 +629,7 @@ export class Chats {
       state.switchTo = undefined;
       chat.engine?.close();
       chat.engine = undefined;
+      this.cancelAll(chat, 'superseded');
       state.agent = to;
       state.background = undefined;
       state.models = known.get(to) ?? [];
@@ -595,15 +646,7 @@ export class Chats {
    // VI: dùng đã bấm Stop.
    private ended(chat: Chat, end: TurnEnd) {
       clearTimeout(chat.stopTimer);
-      for (const record of chat.records) {
-         if (
-            (record.kind === 'text' || record.kind === 'thinking' || record.kind === 'tool') &&
-            !record.done
-         ) {
-            record.done = true;
-            this.changed(chat, record);
-         }
-      }
+      this.finish(chat);
       // A turn that ends cleanly took its message even if the agent said nothing; one that ends in an error before
       // the agent showed anything (a usage limit, Stop) did not. VI: Lượt kết thúc không lỗi là đã nhận tin dù agent không
       // VI: nói gì; lượt kết thúc lỗi trước khi agent hiện gì (chạm giới hạn usage, Stop) là chưa nhận.
@@ -618,10 +661,10 @@ export class Chats {
       if (next) {
          this.publish(chat);
          const card = this.cards.get(next.id);
-         const done = this.outcomes.get(next.id);
+         const waiting = this.outcomes.get(next.id);
          this.cards.delete(next.id);
          this.outcomes.delete(next.id);
-         void this.deliver(chat, next.text, card, next.attachments, done);
+         void this.deliver(chat, next.text, card, next.attachments, waiting?.done, waiting?.mails);
       }
    }
 
@@ -638,13 +681,24 @@ export class Chats {
       chat: Chat,
       id: string,
       state: 'allowed' | 'denied' | 'cancelled',
-      answer?: string
+      answer?: string,
+      reason?: CancelReason
    ) {
-      const record = chat.records.find((one) => one.id === id && one.kind === 'approval');
+      // The latest one: an agent that restarted counts its requests from the start again.
+      // VI: Cái mới nhất: agent mở lại sẽ đánh số yêu cầu lại từ đầu.
+      const record = chat.records.findLast((one) => one.id === id && one.kind === 'approval');
       if (record?.kind !== 'approval') return;
       record.state = state;
       record.answer = answer;
+      record.reason = reason;
       this.changed(chat, record);
+   }
+
+   // Ends every request still open in a chat that can no longer take an answer. VI: Kết thúc mọi yêu cầu còn mở trong một chat không còn nhận câu trả lời được.
+   private cancelAll(chat: Chat, reason: CancelReason) {
+      for (const record of chat.records) {
+         if (record.kind === 'approval' && record.state === 'pending') this.settle(chat, record.id, 'cancelled', undefined, reason);
+      }
    }
 
    // Stop ends the turn at once; what the person queued stays for them to send or drop, and orchestration's
@@ -667,6 +721,7 @@ export class Chats {
          if (chat.state.status === 'idle') return;
          chat.engine?.close();
          chat.engine = undefined;
+         this.cancelAll(chat, 'aborted');
          this.took(chat, false);
          this.stopped(chat);
          chat.state.status = 'idle';
@@ -784,18 +839,18 @@ export class Chats {
       if (!chat) return;
       chat.engine?.close();
       chat.engine = undefined;
-      for (const record of chat.records) {
-         if (record.kind === 'approval' && record.state === 'pending') this.settle(chat, record.id, 'cancelled');
-      }
+      this.cancelAll(chat, 'dismissed');
       if (chat.state.status !== 'idle' && chat.state.status !== 'failed') {
          chat.state.status = 'idle';
          chat.state.turnStartedAt = undefined;
          this.publish(chat);
       }
       this.took(chat, false);
-      this.release(chat, true);
+      this.release(chat);
       this.flush(chat);
+      for (const { id } of chat.state.queued) this.cards.delete(id);
       this.all.delete(chatId);
+      this.send('ai:chat:closed', chatId);
    }
 
    // A worktree about to be removed has its chats closed first: an agent working in the folder
@@ -824,12 +879,27 @@ export class Chats {
          chat.engine?.close();
          chat.engine = undefined;
          this.took(chat, false);
-         this.release(chat, true);
+         this.release(chat);
          this.flush(chat);
       }
    }
 
+   // Closes what the agent left unfinished, so the next reply is not written over it.
+   // VI: Đóng những gì agent để dở, để câu trả lời kế tiếp không ghi đè lên nó.
+   private finish(chat: Chat) {
+      for (const record of chat.records) {
+         if (
+            (record.kind === 'text' || record.kind === 'thinking' || record.kind === 'tool') &&
+            !record.done
+         ) {
+            record.done = true;
+            this.changed(chat, record);
+         }
+      }
+   }
+
    private fail(chat: Chat, cause: unknown) {
+      this.finish(chat);
       const message =
          cause instanceof Problem
             ? `${cause.vi}\n${cause.en}`
@@ -845,6 +915,7 @@ export class Chats {
       chat.state.turnStartedAt = undefined;
       chat.engine?.close();
       chat.engine = undefined;
+      this.cancelAll(chat, 'agentEnded');
       this.took(chat, false);
       this.release(chat);
       this.publish(chat);
@@ -944,9 +1015,13 @@ export class Chats {
          sessionId: chat.session.id,
          started: chat.session.started,
          carry: chat.carry,
+         queued: chat.state.queued
+            .filter(({ id }) => !this.outcomes.has(id))
+            .map((item) => ({ ...item, card: this.cards.get(item.id) })),
+         sent: chat.sent,
          records: chat.records,
       };
       const file = this.file(chatId);
-      writeWhole(file, JSON.stringify(saved));
+      writeWhole(file, masked(JSON.stringify(saved)));
    }
 }

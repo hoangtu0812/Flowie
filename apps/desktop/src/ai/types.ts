@@ -337,6 +337,7 @@ export type ChatRecord =
         description?: string;
         state: 'pending' | 'allowed' | 'denied' | 'cancelled';
         answer?: string;
+        reason?: CancelReason;
      }
    | {
         kind: 'turn';
@@ -365,6 +366,9 @@ export type ChatRecord =
         at: number;
         worktreeId?: string;
         chatId?: string;
+        // What a started worker was told to run with, when it was. VI: Model và effort được chọn cho worker, nếu có chọn.
+        model?: string;
+        effort?: ChatEffort;
      }
    // A bot's note in its chat: it was created, an automation or Look around started this run, or its
    // owner answered an item. VI: Ghi chú của bot trong chat: bot vừa được tạo, automation hay Look around mở
@@ -416,6 +420,12 @@ export type OpenedChat = ChatSnapshot & { order?: ChatOrder };
 
 // A file sent with a chat message, kept by Flowie (attachments.ts). VI: File gửi kèm tin nhắn chat, Flowie giữ (attachments.ts).
 export type ChatAttachment = { name: string; mime: string; path: string; size: number };
+
+// Why a request ended without an answer, after Orca's: its chat was closed, Stop was pressed, its turn ended, the
+// agent's process ended, Flowie restarted, or the agent withdrew it.
+// VI: Vì sao một yêu cầu kết thúc mà không có câu trả lời, theo Orca: chat bị đóng, bấm Stop, lượt của nó kết thúc,
+// VI: tiến trình agent kết thúc, Flowie khởi động lại, hoặc agent tự rút lại.
+export type CancelReason = 'dismissed' | 'aborted' | 'turnEnded' | 'agentEnded' | 'restarted' | 'superseded';
 
 export type ChatAnswer = {
    decision: 'allow' | 'allow-session' | 'deny';

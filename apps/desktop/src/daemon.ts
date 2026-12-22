@@ -24,7 +24,7 @@
 // VI: - token CLI trong daemon.json, mọi agent đọc được qua FLOWIE_HOME. Nó chỉ chạy `orch.run`, nên agent không
 // VI:   thể tự duyệt yêu cầu cấp quyền của mình hay tự nới quyền.
 // VI: Gửi gì khác là bị cắt kết nối. Tên pipe cũng ngẫu nhiên, nên tài khoản khác trên máy không thể mở trước.
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Socket } from 'node:net';
 import { hostname } from 'node:os';
@@ -33,7 +33,8 @@ import { spawn } from 'node:child_process';
 import { app, nativeImage, Notification, safeStorage } from 'electron';
 import { Notices, NOTICES, type NoticeSettings, type Place } from './ai/notices';
 import { Attachments } from './ai/attachments';
-import { Chats } from './ai/chat';
+import { CallerTokens } from './ai/caller-token';
+import { Chats, type ChatChange } from './ai/chat';
 import { git, Problem } from './ai/git';
 import { briefText, filesFor, taskIdIn, taskIdOfBranch, type TaskFacts } from './ai/task-brief';
 import { Orchestration } from './ai/orchestration';
@@ -41,7 +42,7 @@ import { endTreesNow, journalChildren } from './ai/process-tree';
 import { Ptys } from './ai/pty';
 import { claudeTranscript } from './ai/adopt';
 import { resumeCommand, TerminalAgents, withHooks, writeHookFiles } from './ai/terminal-agents';
-import type { AgentId, ChatPermissionMode, ChatState, Settings, Tab } from './ai/types';
+import type { AgentId, ChatState, Settings, Tab } from './ai/types';
 import type {
    HomeView,
    NeedItem,
@@ -58,34 +59,31 @@ import { Usage } from './ai/usage';
 import { phoneCreateAutomation, phoneFiles, phoneNewChat, phoneRead, phoneSetAutomation } from './mobile/phone';
 import { Bots } from './ai/bots';
 import { ThemeStore, themesRoot } from './ai/themes';
-import { isQuiet } from './ai/bot-types';
+import { isQuiet, runsBehind } from './ai/bot-types';
 import { BOT_TEMPLATES } from './ai/bot-templates';
 import type { ChatRecord } from './ai/types';
+import { writeWhole } from './ai/whole-file';
+import { claim, clearSocket, daemonFile, PROTOCOL, type DaemonFile, type DaemonState } from './daemon-file';
 
-// 2: the app and the CLI have tokens of their own. VI: 2: app và CLI có token riêng.
-export const PROTOCOL = 2;
 // Left with nothing running and nobody connected, the daemon waits this long before it ends.
 // VI: Khi không còn gì chạy và không ai kết nối, daemon chờ chừng này rồi mới thoát.
 const LINGER = 5_000;
 
-export type DaemonFile = {
-   pid: number;
-   pipe: string;
-   token: string;
-   version: string;
-   protocol: number;
-};
-export const daemonFile = (home: string) => join(home, 'daemon.json');
-
-// What the daemon runs, as the app needs to know it without asking. VI: Những gì daemon đang chạy, để app biết mà không phải hỏi.
-export type DaemonState = {
-   ptys: { id: string; worktreeId: string; paneKey: string; alive: boolean }[];
-   working: number;
-};
+// An app this far behind in reading gets no more chat events until it has caught up; then it reads its chats again.
+// VI: App đọc chậm tới mức này thì không nhận thêm sự kiện chat cho tới khi theo kịp; khi đó nó đọc lại các chat.
+// More than a socket's own buffer (64 KB), or no 'drain' tells when it has. VI: Phải lớn hơn bộ đệm của socket (64 KB), nếu không sẽ không có 'drain' báo khi đã kịp.
+const MOST_UNREAD = Number(process.env.FLOWIE_MOST_UNREAD) || 8 * 1024 * 1024;
+// What the app would learn again by reading its chats. VI: Những gì app biết lại được khi đọc lại các chat.
+const REREAD = new Set(['ai:chat:record', 'ai:chat:state']);
+// How long the app may take to answer: git makes and removes worktrees, which can be slow.
+// VI: App có bao lâu để trả lời: git tạo và xoá worktree, việc có thể chậm.
+const ASK_MS = Number(process.env.FLOWIE_ASK_MS) || 60_000;
+const SLOW_ASK_MS = 10 * 60_000;
 
 // The app sees events and answers the daemon's questions; the `flowie` CLI may only run commands.
 // VI: App nhận sự kiện và trả lời câu hỏi của daemon; CLI `flowie` chỉ được chạy lệnh.
-type Client = { socket: Socket; ok: boolean; role: 'app' | 'cli' };
+// `behind`: events were left out because it reads too slowly. VI: `behind`: đã bỏ bớt sự kiện vì nó đọc quá chậm.
+type Client = { socket: Socket; ok: boolean; role: 'app' | 'cli'; behind?: boolean };
 
 const ORCHESTRATION: Settings['orchestration'] = {
    enabled: true,
@@ -133,12 +131,30 @@ export function runDaemon(home: string) {
       app.exit(1);
       return;
    }
-   const clients = new Set<Client>();
-   const token = randomBytes(32).toString('hex');
+   // Said before Electron is ready, as it asks. VI: Phải nói trước khi Electron sẵn sàng, theo yêu cầu của nó.
+   app.disableHardwareAcceleration();
+   app.dock?.hide();
+   // No window is ever opened, so nothing ends the daemon but itself.
+   // VI: Daemon không mở cửa sổ nào, nên chỉ chính nó mới tự kết thúc.
+   app.on('window-all-closed', () => {});
    const windows = process.platform === 'win32';
    const pipe = windows
       ? `\\\\.\\pipe\\flowie-${randomBytes(16).toString('hex')}`
       : join(home, 'daemon.sock');
+   // Before anything in the profile is read or written. VI: Trước khi đọc hay ghi bất cứ gì trong profile.
+   void claim(home)
+      .then((claimed) => claimed && (windows || clearSocket(pipe)))
+      .then((free) => (free ? serve(home, appKey, pipe) : Promise.reject(new Error('Another session daemon serves this profile.'))))
+      .catch((cause: unknown) => {
+         console.error('[daemon] not started:', cause);
+         app.exit(1);
+      });
+}
+
+function serve(home: string, appKey: string, pipe: string) {
+   const clients = new Set<Client>();
+   const token = randomBytes(32).toString('hex');
+   const windows = process.platform === 'win32';
    // Chats run in the folder the app names for each worktree when it opens a chat there.
    // VI: Chat chạy trong thư mục app cho biết của mỗi worktree khi mở chat ở đó.
    const folders = new Map<string, string>();
@@ -147,45 +163,44 @@ export function runDaemon(home: string) {
    const SHUTTING_DOWN = new Problem('Daemon phiên đang tắt.', 'The session daemon is shutting down.');
    const asks = new Map<
       number,
-      { resolve: (value: unknown) => void; reject: (error: Error) => void }
+      { app: Client; timer: NodeJS.Timeout; resolve: (value: unknown) => void; reject: (error: Error) => void }
    >();
    let nextAsk = 1;
    const shims = writeShims(home);
    const hookFiles = writeHookFiles(home, shims.runtime);
    // Orchestration settings are the app's; the daemon reads them as saved.
    // VI: Cài đặt điều phối là của app; daemon đọc theo bản đã lưu.
+   // A read that fails, as while Windows swaps the file, keeps the last ones instead of the defaults.
+   // VI: Lần đọc bị lỗi, như khi Windows đang thay file, thì giữ bản đọc gần nhất thay vì về mặc định.
+   let lastSettings = ORCHESTRATION;
    const orchestrationSettings = (): Settings['orchestration'] => {
       try {
          const saved = JSON.parse(readFileSync(join(home, 'ai-workspace.json'), 'utf8')) as {
             settings?: { orchestration?: Partial<Settings['orchestration']> };
          };
-         return { ...ORCHESTRATION, ...saved.settings?.orchestration };
+         lastSettings = { ...ORCHESTRATION, ...saved.settings?.orchestration };
       } catch {
-         return ORCHESTRATION;
+         // Kept as it was. VI: Giữ như cũ.
       }
+      return lastSettings;
    };
    // Who a `flowie` command comes from is only believed with the token this daemon gave that chat or
    // terminal in FLOWIE_CALLER_TOKEN: the CLI token in daemon.json is the same for every agent, and
    // FLOWIE_CHAT_ID is only an environment variable, so without it an agent could name another chat
-   // (a Full access bot) to start Full access workers or stop that chat's workers. The secret lives only
-   // in this process; the chats and terminals it starts end with it.
+   // (a Full access bot) to start Full access workers or stop that chat's workers. A token lives in this
+   // process only, from when its chat or terminal opens until it closes (caller-token.ts).
    // VI: Lệnh `flowie` đến từ ai chỉ được tin khi kèm token daemon này đã cấp cho chat hay terminal đó qua
    // VI: FLOWIE_CALLER_TOKEN: token CLI trong daemon.json giống nhau cho mọi agent, còn FLOWIE_CHAT_ID chỉ là biến môi
    // VI: trường, nên không có nó agent có thể khai tên chat khác (một bot Full access) để mở worker Full access hay
-   // VI: dừng worker của chat đó. Bí mật chỉ nằm trong tiến trình này; chat và terminal nó mở kết thúc cùng nó.
-   const callerSecret = randomBytes(32);
-   const callerToken = (key: string) => createHmac('sha256', callerSecret).update(key).digest('hex');
-   const sameToken = (given: unknown, key: string) => {
-      const expected = Buffer.from(callerToken(key));
-      const offered = Buffer.from(typeof given === 'string' ? given : '');
-      return offered.length === expected.length && timingSafeEqual(offered, expected);
-   };
+   // VI: dừng worker của chat đó. Token chỉ nằm trong tiến trình này, từ lúc chat hay terminal của nó mở tới lúc đóng
+   // VI: (caller-token.ts).
+   const callers = new CallerTokens();
    // The caller with only what its token proves; an unproven chat or terminal is the plain CLI.
    // VI: Người gọi chỉ giữ những gì token chứng minh được; chat hay terminal không chứng minh được là CLI thường.
    const verified = (caller: unknown) => {
       const given = (caller && typeof caller === 'object' ? caller : {}) as Record<string, unknown>;
-      const chatId = typeof given.chatId === 'string' && sameToken(given.token, `chat:${given.chatId}`) ? given.chatId : undefined;
-      const ptyId = typeof given.ptyId === 'string' && sameToken(given.token, `pty:${given.ptyId}`) ? given.ptyId : undefined;
+      const chatId = typeof given.chatId === 'string' && callers.proves(given.token, `chat:${given.chatId}`) ? given.chatId : undefined;
+      const ptyId = typeof given.ptyId === 'string' && callers.proves(given.token, `pty:${given.ptyId}`) ? given.ptyId : undefined;
       const worktreeId = typeof given.worktreeId === 'string' ? given.worktreeId : undefined;
       // Claimed, not proven: only ever used to leave more alone. VI: Tự khai, không chứng minh: chỉ dùng để chừa thêm ra.
       const cwd = typeof given.cwd === 'string' ? given.cwd : undefined;
@@ -200,18 +215,18 @@ export function runDaemon(home: string) {
       ...extra,
    });
 
-   app.disableHardwareAcceleration();
-   app.dock?.hide();
-   // No window is ever opened, so nothing ends the daemon but itself.
-   // VI: Daemon không mở cửa sổ nào, nên chỉ chính nó mới tự kết thúc.
-   app.on('window-all-closed', () => {});
-
    const write = (client: Client, message: object) => {
       if (!client.socket.destroyed) client.socket.write(`${JSON.stringify(message)}\n`);
    };
    const watchers = () => [...clients].filter(({ ok, role }) => ok && role === 'app');
-   const everyone = (message: object) => {
-      for (const client of watchers()) write(client, message);
+   const everyone = (message: { type: string; channel?: string; [key: string]: unknown }) => {
+      for (const client of watchers()) {
+         if (message.type === 'state' || REREAD.has(message.channel ?? '')) {
+            client.behind ||= client.socket.writableLength > MOST_UNREAD;
+            if (client.behind) continue;
+         }
+         write(client, message);
+      }
    };
    let mobile: MobileServer | undefined;
    // Events are numbered in the order they are made, and a chat's snapshot carries the number of the last one
@@ -235,7 +250,7 @@ export function runDaemon(home: string) {
       if (channel === 'ai:bots:changed') checkNeeds();
    };
 
-   const moodOf = (chatId: string) => chatMood(chats.recordsOf(chatId), chats.stateOf(chatId)?.status);
+   const moodOf = (chatId: string) => chatMood(chats.recordsOf(chatId), chats.stateOf(chatId));
    // A bot goes from thinking to working inside one turn, which no other event tells a phone's bot list.
    // VI: Bot chuyển từ suy nghĩ sang làm việc ngay trong một lượt, mà không sự kiện nào khác báo cho danh sách bot trên
    // VI: điện thoại.
@@ -248,7 +263,14 @@ export function runDaemon(home: string) {
       mobile.event('ai:bots:changed', []);
    };
 
-   const state = (): DaemonState => ({ ptys: ptys.list(), working: chats.working() });
+   // Chats in a turn, or whose background work still runs. A worker's background work is left to `pending`, which stops
+   // counting it once it hangs. VI: Chat đang trong lượt, hoặc còn việc nền đang chạy. Việc nền của worker để `pending` lo,
+   // VI: nơi thôi tính nó khi nó bị treo.
+   const working = () => {
+      const workers = new Set(orchestration.workers().map(({ chatId }) => chatId));
+      return chats.working() + chats.openIds().filter((chatId) => !workers.has(chatId) && runsBehind(chats.stateOf(chatId))).length;
+   };
+   const state = (): DaemonState => ({ ptys: ptys.list(), working: working() });
    const changed = () => {
       everyone({ type: 'state', state: state() });
       stayOrLeave();
@@ -267,10 +289,11 @@ export function runDaemon(home: string) {
       changed,
       () => watchers().length > 0,
       (ptyId, worktreeId) =>
-         flowieEnv({ FLOWIE_PTY_ID: ptyId, FLOWIE_WORKTREE_ID: worktreeId, FLOWIE_CALLER_TOKEN: callerToken(`pty:${ptyId}`) }),
+         flowieEnv({ FLOWIE_PTY_ID: ptyId, FLOWIE_WORKTREE_ID: worktreeId, FLOWIE_CALLER_TOKEN: callers.of(`pty:${ptyId}`) }),
       {
          started: ({ id, worktreeId, paneKey, agent }) => agents.track(id, worktreeId, paneKey, agent),
          output: (id, text) => agents.output(id, text),
+         ended: (id) => callers.revoke(`pty:${id}`),
          sessionOf: (id) => agents.sessionOf(id),
          prepare: (command) => withHooks(command, hookFiles),
          resume: resumeCommand,
@@ -283,9 +306,14 @@ export function runDaemon(home: string) {
          // Only orchestration's stall clock needs to hear an agent is alive; the screens do not.
          // VI: Chỉ đồng hồ báo kẹt của điều phối cần biết agent còn sống; các màn hình thì không.
          if (channel === 'ai:chat:alive') return orchestration.chatActive(String(values[0]));
+         if (channel === 'ai:chat:closed') return callers.revoke(`chat:${values[0]}`);
          event(channel, ...values);
          // A chat that starts or ends a turn changes what is running. VI: Chat bắt đầu hay xong lượt làm đổi việc đang chạy.
-         if (channel === 'ai:chat:record' && (values[1] as { kind?: string })?.kind === 'approval') checkNeeds();
+         const record = channel === 'ai:chat:record' ? (values[1] as ChatRecord) : undefined;
+         if (record?.kind === 'approval') {
+            checkNeeds();
+            orchestration.approvalChanged(String(values[0]), record);
+         }
          if (channel === 'ai:chat:record') {
             tellMood(String(values[0]));
             orchestration.chatActive(String(values[0]));
@@ -303,7 +331,7 @@ export function runDaemon(home: string) {
          return folder;
       },
       ({ chatId, worktreeId }) =>
-         flowieEnv({ FLOWIE_CHAT_ID: chatId, FLOWIE_WORKTREE_ID: worktreeId, FLOWIE_CALLER_TOKEN: callerToken(`chat:${chatId}`) }),
+         flowieEnv({ FLOWIE_CHAT_ID: chatId, FLOWIE_WORKTREE_ID: worktreeId, FLOWIE_CALLER_TOKEN: callers.of(`chat:${chatId}`) }),
       (state) => bots?.rulesOf(state) ?? {},
       // The task a new chat's first message names, or else its worktree's branch; the app reads it with the
       // person's sign-in, and a bot's chats get none (DTD-1823).
@@ -343,7 +371,11 @@ export function runDaemon(home: string) {
       }
       const id = nextAsk++;
       return new Promise<unknown>((resolve, reject) => {
-         asks.set(id, { resolve, reject });
+         const timer = setTimeout(() => {
+            asks.delete(id);
+            reject(new Problem('App Flowie không trả lời kịp.', 'The Flowie app did not answer in time.'));
+         }, /^worktree\.(create|remove)$/.test(method) ? SLOW_ASK_MS : ASK_MS);
+         asks.set(id, { app, timer, resolve, reject });
          write(app, { type: 'ask', id, method, args });
       });
    };
@@ -360,11 +392,11 @@ export function runDaemon(home: string) {
          throw new Problem('Worktree này đang được xoá.', 'This worktree is being deleted.');
       }
    };
-   const openChat = (chatId: string, worktreeId: string, agent: AgentId, folder: string, permissionMode?: ChatPermissionMode) => {
+   const openChat = (chatId: string, worktreeId: string, agent: AgentId, folder: string, change?: ChatChange) => {
       notRemoving(worktreeId);
       folders.set(worktreeId, folder);
       chats.open(chatId, worktreeId, agent);
-      if (permissionMode) void chats.configure(chatId, { permissionMode });
+      if (change) void chats.configure(chatId, change);
    };
    // Who waits for a chat's turn to end, and whether the chat was busy since. VI: Ai chờ lượt của chat kết thúc, và chat đã bận chưa.
    const busySince = new Set<string>();
@@ -456,12 +488,19 @@ export function runDaemon(home: string) {
       ptys.running(worktreeId).length > 0 ||
       chats.openIds().some((chatId) => {
          const chat = chats.stateOf(chatId);
-         return chat?.worktreeId === worktreeId && chat.status !== 'idle' && chat.status !== 'failed';
+         return chat?.worktreeId === worktreeId && ((chat.status !== 'idle' && chat.status !== 'failed') || runsBehind(chat));
       });
    const orchestration = new Orchestration(join(home, 'orchestration.json'), {
       openChat,
+      models: async (agent) => (await chats.models(agent))[0]?.models ?? [],
       message: (chatId, text) => chats.message(chatId, text),
-      notify: (chatId, card, text, done) => chats.notify(chatId, card, text, done),
+      notify: (chatId, card, text, done, mails) => chats.notify(chatId, card, text, done, mails),
+      fate: (chatId, mailId) => chats.fate(chatId, mailId),
+      approval: (chatId, id) => {
+         const record = chats.stateOf(chatId) && chats.recordsOf(chatId).findLast((one) => one.kind === 'approval' && one.id === id);
+         return record?.kind === 'approval' && record.state === 'pending' ? record : undefined;
+      },
+      answer: (chatId, id, answer) => chats.answer(chatId, id, answer),
       note: (chatId, card) => chats.note(chatId, card),
       closeChat: (chatId) => chats.close(chatId),
       chatAgent: (chatId) => chats.agentOf(chatId),
@@ -498,6 +537,15 @@ export function runDaemon(home: string) {
          (ptyId && ptys.list().find(({ id }) => id === ptyId)?.worktreeId) ||
          undefined,
    });
+
+   // Opens a chat a screen shows; one that was not open yet then gets the mail waiting for it.
+   // VI: Mở chat mà một màn hình đang hiện; chat trước đó chưa mở thì sau đó nhận các thư đang chờ nó.
+   const openTab = (chatId: string, worktreeId: string, agent: AgentId) => {
+      const fresh = !chats.stateOf(chatId);
+      const snapshot = chats.open(chatId, worktreeId, agent);
+      if (fresh) setImmediate(() => orchestration.chatOpened(chatId));
+      return snapshot;
+   };
 
    // The methods a client may call, and nothing else. VI: Các method client được gọi, ngoài ra không gì khác.
    const methods: Record<string, (...args: any[]) => unknown> = {
@@ -615,7 +663,7 @@ export function runDaemon(home: string) {
          }
          // Copied now, as it is at this number, not as it is when the answer is written.
          // VI: Chép ngay lúc này, đúng như tại số này, không phải như lúc câu trả lời được ghi.
-         return { ...structuredClone(chats.open(chatId, worktreeId, agent)), order: { epoch, seq: made } };
+         return { ...structuredClone(openTab(chatId, worktreeId, agent)), order: { epoch, seq: made } };
       },
       'chat.message': (chatId, text, attachments) =>
          notRemoving(chats.stateOf(String(chatId))?.worktreeId) ??
@@ -889,7 +937,7 @@ export function runDaemon(home: string) {
          worktrees,
          needs: needs(),
          bots: mobileBots(bots.list(), heldPictures, moodOf, orchestration.workers()),
-         sessions: ptys.list().filter(({ alive }) => alive).length + chats.working(),
+         sessions: ptys.list().filter(({ alive }) => alive).length + working(),
       };
    };
 
@@ -1004,11 +1052,13 @@ export function runDaemon(home: string) {
       if (message.type === 'call') void call(client, message);
       else if (message.type === 'answer' && client.role === 'app') {
          const waiting = asks.get(Number(message.id));
+         if (waiting?.app !== client) return;
+         clearTimeout(waiting.timer);
          asks.delete(Number(message.id));
          const error = message.error as { vi?: string; en?: string; message?: string } | undefined;
-         if (!error) waiting?.resolve(message.value);
+         if (!error) waiting.resolve(message.value);
          else
-            waiting?.reject(
+            waiting.reject(
                error.vi && error.en
                   ? new Problem(error.vi, error.en)
                   : new Error(error.message ?? 'The app refused.')
@@ -1022,7 +1072,7 @@ export function runDaemon(home: string) {
       // With mobile on, the daemon stays for the phone; with anything scheduled, for the bots.
       // VI: Bật mobile thì daemon ở lại cho điện thoại; có gì hẹn giờ thì ở lại cho bot.
       if (mobile?.status().enabled || bots.scheduled()) return;
-      const busy = ptys.list().some(({ alive }) => alive) || chats.working() > 0 || orchestration.pending();
+      const busy = ptys.list().some(({ alive }) => alive) || working() > 0 || orchestration.pending();
       if (!busy && !watchers().length) leaving = setTimeout(leave, LINGER);
    }
 
@@ -1079,8 +1129,20 @@ export function runDaemon(home: string) {
          }
       });
       socket.on('error', () => socket.destroy());
+      socket.on('drain', () => {
+         if (!client.behind) return;
+         client.behind = false;
+         write(client, { type: 'state', state: state() });
+         write(client, { type: 'resync' });
+      });
       socket.on('close', () => {
          clients.delete(client);
+         for (const [id, asked] of asks) {
+            if (asked.app !== client) continue;
+            clearTimeout(asked.timer);
+            asks.delete(id);
+            asked.reject(new Problem('App Flowie đã đóng trước khi trả lời.', 'The Flowie app closed before it answered.'));
+         }
          // With no screen left, what terminals printed counts as read. VI: Không còn màn hình thì output coi như đã đọc.
          if (!watchers().length) ptys.release();
          stayOrLeave();
@@ -1128,7 +1190,7 @@ export function runDaemon(home: string) {
             if (!worktreeId.startsWith('bot::') || !bots.folderOf(worktreeId)) {
                folders.set(worktreeId, worktreePath(worktreeId));
             }
-            return withoutPaths(chats.open(chatId, worktreeId, agent));
+            return withoutPaths(openTab(chatId, worktreeId, agent));
          }
          if (method === 'chat.message') notRemoving(chats.stateOf(String(args[0]))?.worktreeId);
          if (method === 'chat.message') return chats.message(String(args[0]), String(args[1] ?? ''), images.take(args[0], args[2]));
@@ -1149,7 +1211,11 @@ export function runDaemon(home: string) {
       // VI: Windows đặt tên thông báo theo id của app, giống APP_ID trong src/main.ts.
       app.setAppUserModelId(app.isPackaged ? 'io.flowie.desktop' : 'io.flowie.desktop.dev');
       notices.needs(needs());
-      if (!windows) rmSync(pipe, { force: true });
+      orchestration.restored();
+      server.on('error', (cause) => {
+         console.error('[daemon] cannot listen:', cause);
+         app.exit(1);
+      });
       server.listen(pipe, () => {
          if (!windows) chmodSync(pipe, 0o600);
          const file: DaemonFile = {
@@ -1159,7 +1225,7 @@ export function runDaemon(home: string) {
             version: app.getVersion(),
             protocol: PROTOCOL,
          };
-         writeFileSync(daemonFile(home), JSON.stringify(file), { mode: 0o600 });
+         writeWhole(daemonFile(home), JSON.stringify(file), { mode: 0o600, flush: true });
          stayOrLeave();
       });
    });

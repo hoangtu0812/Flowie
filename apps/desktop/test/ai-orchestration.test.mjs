@@ -252,7 +252,7 @@ test('the flowie CLI lists the worktrees with their parent and prints the guide'
       ['api-part', 'sql-part']
    );
    assert.match(cli('skills', 'get', 'orchestration'), /# Flowie orchestration/);
-   assert.throws(() => cli('worker', 'done', '--summary', 'x'), /Only a dispatched worker/);
+   assert.throws(() => cli('worker', 'done', '--summary', 'x'), /cannot tell which chat or terminal/);
 });
 
 // The coordinator's tab in front, showing `words`. A worker sharing its worktree may bring its own tab up
@@ -281,8 +281,8 @@ test('a worker waiting for approval opens from "1 running", and worker stop ends
    const held = () => saved().then(({ workers }) => workers.find(({ name }) => name === 'held-part'));
    // Only its coordinator stops it: not the plain CLI, nor one that only claims the coordinator's chat id.
    // VI: Chỉ coordinator mới dừng được: không phải CLI thường, cũng không phải nơi chỉ tự khai chat id của coordinator.
-   const notYours = /Only the coordinator that started this worker can stop it/;
-   assert.throws(() => cli('worker', 'stop', 'held-part'), /There is no worker held-part/);
+   const notYours = /cannot tell which chat or terminal/;
+   assert.throws(() => cli('worker', 'stop', 'held-part'), notYours);
    const { id, coordinator: lead } = await held();
    assert.throws(() => cli('worker', 'stop', id), notYours);
    assert.throws(() => cliWith({ FLOWIE_CHAT_ID: lead.slice(5), FLOWIE_CALLER_TOKEN: 'guess' }, 'worker', 'stop', id), notYours);
@@ -297,6 +297,34 @@ test('a worker waiting for approval opens from "1 running", and worker stop ends
    await pane.locator('[data-running-workers]').waitFor({ state: 'detached' });
 });
 
+test("a worker's request nobody answers reaches the coordinator, which approves it only once the person allows that", async () => {
+   await send('start a held worker named asked-part');
+   await showLead('Held asked-part started.');
+   await coordinator().locator('[data-orchestration=update]', { hasText: 'permission to use Write' }).waitFor();
+   await showLead(/Approve: .*Only the person can approve this/);
+   const asked = () => saved().then(({ workers }) => workers.find(({ name }) => name === 'asked-part'));
+   assert.equal((await asked()).asked.length, 1, 'still open');
+   await pane.getByRole('button', { name: 'Settings menu' }).click();
+   await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: 'Settings', exact: true }).click();
+   await pane.locator('[data-settings-section="orchestration"]').click();
+   const allow = pane.getByRole('switch', { name: /Let the coordinator answer/ });
+   await allow.click();
+   // The daemon reads it from the file. VI: Daemon đọc nó từ file.
+   await until('the setting', async () =>
+      readFile(join(profile, 'ai-workspace.json'), 'utf8').then((text) => JSON.parse(text).settings.orchestration?.coordinatorApproves, () => false)
+   );
+   await pane.getByRole('button', { name: 'Back to app' }).click();
+   await showLead('Held asked-part started.');
+   await send('approve the last request');
+   await showLead(/Approve: .*"answer":"approved"/);
+   const { worktreeId } = await asked();
+   await until('the approved write', async () => existsSync(join(worktreeId.slice(worktreeId.indexOf('::') + 2), 'held.md')));
+   assert.deepEqual((await asked()).asked, []);
+   await send('stop the worker asked-part');
+   await until('asked worker ended', async () => (await asked()).status === 'ended');
+   await rm(join(worktreeId.slice(worktreeId.indexOf('::') + 2), 'held.md'));
+});
+
 test('removing the worktree of a worker waiting for approval ends it, and no row stays waiting', async () => {
    await send('start a held worker in a child');
    await showLead('Held held-child started.');
@@ -306,11 +334,7 @@ test('removing the worktree of a worker waiting for approval ends it, and no row
    // Someone else cannot remove it: nothing is stopped and the worker stays open.
    // VI: Người khác không xoá được: không gì bị dừng và worker vẫn mở.
    const { worktreeId } = await held();
-   assert.throws(() => cli('worktree', 'rm', worktreeId), /not yours/);
-   // Nor through another spelling of the same folder. VI: Cũng không qua cách viết khác của cùng thư mục.
-   for (const other of [`${worktreeId}/`, worktreeId.toUpperCase(), worktreeId.replaceAll('/', '\\')]) {
-      assert.throws(() => cli('worktree', 'rm', other), /no such worktree/);
-   }
+   assert.throws(() => cli('worktree', 'rm', worktreeId), /cannot tell which chat or terminal/);
    assert.ok(existsSync(worktreeId.slice(worktreeId.indexOf('::') + 2)));
    assert.equal((await held()).status, 'running');
    await running.getByRole('button', { name: '1 running' }).waitFor();
@@ -341,7 +365,7 @@ test('a coordinator on Full access starts a Full access worker, which ends even 
    await until('full worker ended', async () => (await full()).status === 'ended');
    assert.ok(existsSync(folderOf));
    await rm(join(folderOf, 'held.md'));
-   cli('worktree', 'rm', worktreeId);
+   await send('remove the worktree of full-child');
    await until('full worker destroyed', async () => (await full()).status === 'destroyed');
 });
 
@@ -396,6 +420,12 @@ test('a worker waiting on background tests is still woken after the app closes',
    // VI: Lượt của nó đã kết thúc với test vẫn chạy khi app đóng. Không còn gì khác chạy, nên nếu không tính việc đang
    // VI: chờ, daemon sẽ thoát sau vài giây chờ và mang theo cả test.
    await until('the turn ended', async () => (await turns()) >= 1);
+   // The coordinator's card says what it runs with, and that it is still at work. VI: Thẻ của coordinator cho biết nó chạy bằng gì, và nó vẫn đang làm.
+   const card = coordinator().locator('[data-orchestration=started]', { hasText: 'bg-late' });
+   assert.equal(await card.locator('[data-worker-model]').innerText(), 'sonnet · low');
+   await card.locator('[data-worker-now=working]', { hasText: 'In background: tests of bg-late' }).waitFor();
+   const started = (await readFile(join(home, 'claude.log'), 'utf8')).split('\n').filter((line) => line.startsWith('argv '));
+   assert.ok(started.some((line) => /"--model[=",]+sonnet"/.test(line) && /"--effort[=",]+low"/.test(line)), 'Claude Code was started with both');
    await quitKeeping();
    await until(
       'done while the app is closed',

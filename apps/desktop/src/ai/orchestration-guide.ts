@@ -33,14 +33,20 @@ reading in your own worktree stay with you.
 - Pick a fresh \`--request-id\` for each start. If a start fails, do not retry with a new id: rerun
   with the same id or tell the user.
 - Add \`--keep-open\` when the user wants to keep working in the worker's chat afterwards.
+- Add \`--model <id>\` and \`--effort low|medium|high|xhigh|max\` when the user asks for a model or the task needs
+  more or less thinking; without them the agent's defaults count. Each agent has its own: a wrong one is refused
+  with the choices. Work that needs a given model can so go to a
+  worker the user can see, instead of a subagent inside your own chat.
 - A worker runs with your chat's permission mode (Full access gives Full access). Pass
   \`--permission default|acceptEdits|auto|bypassPermissions|plan\` to narrow it; it is never wider than yours.
+  In Plan, your workers only plan too: each stops and waits for its plan to be approved.
 
 ## Talk to workers
 
     flowie send --to <worker-id> --type question|status|handoff "<message>"
     flowie inbox
     flowie worker stop <worker-id>
+    flowie worker approve|deny <worker-id> <request-id>
 
 Mail to a worker from anyone but its coordinator waits in its inbox and starts nothing.
 \`worker stop\` cancels one of your workers at once, also one waiting for an approval; a message sent to it later
@@ -56,6 +62,11 @@ Flowie also writes for a worker that goes quiet, so you never wait on one that s
 
 - \`[turn_ended]\`: the worker ended its turn without \`worker done\` and without writing to you. Read its
   last words: tell it what to do next with \`flowie send\`, or \`flowie worker stop\` it.
+- \`[approval]\`: the worker waits for a permission, an answer or its plan to be approved, and nobody has
+  answered yet. The mail says what it wants and the commands to answer. You may always refuse, with a reason.
+  You may approve, once, only when the user turned that on in Settings; otherwise tell the user where to
+  answer. Allowing for the whole session and approving a plan always take the user.
+- \`[approval_cancelled]\`: that request ended without an answer; the mail says why.
 - \`[failed]\`: its agent failed (the process died, a usage limit). Send it a message to retry, or stop it.
 - \`[stalled]\`: its turn has shown nothing new for a long time. It may be running a long command; stop
   it only if it is clearly stuck.

@@ -354,6 +354,8 @@ export function answerPane(
       store.update((state) => {
          state.settings = { ...state.settings, ...change };
       });
+      // Written now: the daemon reads the settings from the file. VI: Ghi ngay: daemon đọc cài đặt từ file.
+      store.flush();
       // A provider turned on is read at once; one turned off leaves the bar. VI: Bật thì đọc ngay; tắt thì rời thanh.
       if (change.usage) void usage.refresh();
    });

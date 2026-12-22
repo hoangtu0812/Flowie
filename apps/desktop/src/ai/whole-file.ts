@@ -9,9 +9,14 @@ import { renameSync, writeFileSync } from 'node:fs';
 
 const pause = new Int32Array(new SharedArrayBuffer(4));
 
-export function writeWhole(file: string, text: string | Uint8Array) {
+// `flush` waits for the disk to have it. VI: `flush` chờ tới khi đĩa đã có dữ liệu.
+export function writeWhole(
+   file: string,
+   text: string | Uint8Array,
+   options: { mode?: number; flush?: boolean } = {}
+) {
    const temporary = `${file}.tmp`;
-   writeFileSync(temporary, text);
+   writeFileSync(temporary, text, options);
    for (let turn = 0; turn < 6; turn += 1) {
       try {
          renameSync(temporary, file);
@@ -22,5 +27,5 @@ export function writeWhole(file: string, text: string | Uint8Array) {
          Atomics.wait(pause, 0, 0, 25 * (turn + 1));
       }
    }
-   writeFileSync(file, text);
+   writeFileSync(file, text, options);
 }

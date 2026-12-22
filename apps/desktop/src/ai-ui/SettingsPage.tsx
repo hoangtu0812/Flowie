@@ -124,7 +124,7 @@ const TEXT = {
       closeSettledWorkers: { vi: 'Tự đóng worker đã xong', en: 'Close settled workers' },
       closesAWorkerS: { vi: 'Đóng chat của worker 2 phút sau khi xong, trừ khi chọn Keep open.', en: 'Closes a worker’s chat 2 minutes after it is done, unless it was started with Keep open.' },
       letTheCoordinatorAnswer: { vi: 'Cho agent điều phối duyệt quyền của worker', en: 'Let the coordinator answer its workers’ permission requests' },
-      youStillSeeAllow: { vi: 'Bạn vẫn thấy Allow/Deny; ai trả lời trước thì tính. (Sắp có)', en: 'You still see Allow/Deny; whoever answers first counts. (Coming soon)' },
+      youStillSeeAllow: { vi: 'Bạn vẫn thấy Allow/Deny; ai trả lời trước thì tính. Cho phép cả phiên và duyệt kế hoạch luôn cần bạn.', en: 'You still see Allow/Deny; whoever answers first counts. Allowing for the session and approving a plan always need you.' },
       workerNestingDepth: { vi: 'Số tầng worker lồng nhau', en: 'Worker nesting depth' },
       whetherWorkersMayHand: { vi: 'Worker có được giao tiếp việc cho worker khác không.', en: 'Whether workers may hand work to workers of their own.' },
       depth: { vi: 'Số tầng', en: 'Depth' },

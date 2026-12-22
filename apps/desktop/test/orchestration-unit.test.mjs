@@ -63,11 +63,14 @@ function setup(modes = {}, pace = {}, seed) {
    const known = new Set(['r::/idle']);
    const removed = [];
    const hooks = { beforeRemove: () => {}, outcomes: [] };
+   // Requests open in chats, by request id, and the answers given to them. VI: Các yêu cầu đang mở trong chat, theo id, và câu trả lời đã đưa.
+   const requests = {};
+   const answers = [];
    let failNotify = false;
    let made = 0;
    let run;
    const host = {
-      settings: () => ({ enabled: true, depth: 2, autoClose: true, coordinatorApproves: false }),
+      settings: () => ({ enabled: true, depth: 2, autoClose: true, coordinatorApproves: false, ...hooks.settings }),
       ask: async (method, [given, ticket] = []) => {
          asked.push(method);
          if (method === 'worktree.show') {
@@ -87,19 +90,27 @@ function setup(modes = {}, pace = {}, seed) {
          known.add(id);
          return { id, name: `w${made}`, path: `/w${made}` };
       },
-      openChat: (chatId, worktreeId, agent, path, mode) => {
+      openChat: (chatId, worktreeId, agent, path, { permissionMode: mode, ...picked } = {}) => {
          open.add(chatId);
-         opened.push({ chatId, worktreeId, mode });
+         opened.push({ chatId, worktreeId, mode, picked });
       },
+      models: async (agent) => hooks.models?.[agent] ?? [],
       message: async () => {},
+      approval: (chatId, id) => (requests[id]?.state === 'pending' ? requests[id] : undefined),
+      answer: (chatId, id, answer) => {
+         answers.push({ chatId, id, ...answer });
+         requests[id] = { ...requests[id], state: answer.decision === 'deny' ? 'denied' : 'allowed' };
+         run.approvalChanged(chatId, requests[id]);
+      },
       // The agent takes a message at once, unless `hooks.queue` keeps its outcome for the test to give later, as a
       // busy chat's queue does. `hooks.onNotify` runs before notify resolves, as a chat publishing its new state does.
       // VI: Agent nhận tin ngay, trừ khi `hooks.queue` giữ kết quả để test trả sau, như hàng đợi của chat đang bận.
       // VI: `hooks.onNotify` chạy trước khi notify xong, như chat công bố trạng thái mới.
-      notify: async (chatId, card, text, done) => {
+      fate: (chatId, mailId) => hooks.fates?.[mailId] ?? 'new',
+      notify: async (chatId, card, text, done, mails) => {
          if (failNotify || !open.has(chatId)) throw new Error('This chat is not open.');
          notified.push(chatId);
-         said.push({ chatId, text });
+         said.push({ chatId, text, mails });
          hooks.onNotify?.(chatId);
          if (hooks.queue?.has(chatId)) hooks.outcomes.push(done);
          else done?.(true);
@@ -123,10 +134,10 @@ function setup(modes = {}, pace = {}, seed) {
    const file = join(folder, `orchestration-${Math.random().toString(36).slice(2)}.json`);
    if (seed) writeFileSync(file, JSON.stringify(seed));
    run = new orchestration.Orchestration(file, host, 60_000, pace);
-   return { file, run, opened, closed, emitted, asked, open, notified, said, turns, changes, live, removed, hooks, failing: (on) => (failNotify = on) };
+   return { file, run, opened, closed, emitted, asked, open, notified, said, turns, changes, live, removed, hooks, requests, answers, failing: (on) => (failNotify = on) };
 }
 
-test('a worker takes its coordinator chat mode, plan becomes default, and --permission may narrow it', async () => {
+test('a worker takes its coordinator chat mode, plan included, and --permission may narrow it', async () => {
    const { run, opened } = setup({ full: 'bypassPermissions', planning: 'plan', asks: 'default' });
    await run.run('worker.start', { task: 'a' }, { chatId: 'full' });
    await run.run('worker.start', { task: 'b' }, { chatId: 'planning' });
@@ -135,17 +146,47 @@ test('a worker takes its coordinator chat mode, plan becomes default, and --perm
    await run.run('worker.start', { task: 'e' }, { ptyId: 'p1' });
    assert.deepEqual(
       opened.map(({ mode }) => mode),
-      ['bypassPermissions', 'default', 'acceptEdits', 'plan', 'default']
+      ['bypassPermissions', 'plan', 'acceptEdits', 'plan', 'default']
    );
 });
 
-test('--permission never widens access: an Ask chat, a Plan chat, a terminal and the plain CLI are refused', async () => {
+test('--model and --effort reach the worker, and what the agent does not offer is refused before anything is made', async () => {
+   const { run, opened, asked, hooks } = setup({ asks: 'default' });
+   const efforts = ['low', 'high', 'max'];
+   hooks.models = {
+      claude: [{ value: 'default', efforts }, { value: 'claude-opus-5-5[1m]', efforts }],
+      codex: [{ value: 'default', efforts: ['low', 'medium'] }, { value: 'gpt-a', efforts: ['low'] }],
+   };
+   const start = (options) => run.run('worker.start', { task: 'x', ...options }, { chatId: 'asks' });
+   await assert.rejects(start({ model: 'gpt-a' }), /claude has no model gpt-a\. Choose from: default, claude-opus-5-5\[1m\]/);
+   await assert.rejects(start({ agent: 'codex', model: 'opus' }), /codex has no model opus/);
+   await assert.rejects(start({ agent: 'codex', model: 'gpt-a', effort: 'medium' }), /medium is not available here\. Choose from: low\./);
+   await assert.rejects(start({ effort: 'medium' }), /Choose from: low, high, max/);
+   await assert.rejects(start({ model: true }), /--model needs a model/);
+   assert.deepEqual([asked, opened], [[], []]);
+
+   const { worker } = await start({ model: 'claude-opus-5-5[1m]', effort: 'high' });
+   assert.deepEqual([worker.model, worker.effort], ['claude-opus-5-5[1m]', 'high']);
+   await start({ model: 'sonnet' });
+   await start({ agent: 'codex', effort: 'medium' });
+   // An agent that lists nothing is not guessed about, but an effort must still be a level.
+   // VI: Agent không liệt kê gì thì không đoán, nhưng effort vẫn phải là một mức có thật.
+   await start({ agent: 'opencode', model: 'some/model', effort: 'max' });
+   await assert.rejects(start({ agent: 'opencode', effort: 'huge' }), /huge is not available/);
+   await start({});
+   assert.deepEqual(
+      opened.map(({ picked }) => picked),
+      [{ model: 'claude-opus-5-5[1m]', effort: 'high' }, { model: 'sonnet' }, { effort: 'medium' }, { model: 'some/model', effort: 'max' }, {}]
+   );
+   assert.equal(run.workers()[0].effort, 'high', 'kept with the worker');
+});
+
+test('--permission never widens access: an Ask chat, a Plan chat and a terminal are refused', async () => {
    const { run, asked } = setup({ asks: 'default', planning: 'plan' });
    const wider = /cannot have more access than its coordinator/;
    await assert.rejects(run.run('worker.start', { task: 'x', permission: 'bypassPermissions' }, { chatId: 'asks' }), wider);
    await assert.rejects(run.run('worker.start', { task: 'x', permission: 'acceptEdits' }, { chatId: 'planning' }), wider);
    await assert.rejects(run.run('worker.start', { task: 'x', permission: 'bypassPermissions' }, { ptyId: 'p1' }), wider);
-   await assert.rejects(run.run('worker.start', { task: 'x', permission: 'bypassPermissions' }, {}), wider);
    // A wrong value is refused before any worktree is made. VI: Giá trị sai bị từ chối trước khi tạo worktree nào.
    await assert.rejects(run.run('worker.start', { task: 'x', permission: 'yolo' }, { chatId: 'asks' }), /Unknown permission yolo/);
    assert.deepEqual(asked, []);
@@ -173,7 +214,7 @@ test('another coordinator cannot stop a worker, and the worker stays open', asyn
    const notYours = /Only the coordinator that started this worker can stop it/;
    await assert.rejects(run.run('worker.stop', { id: worker.id }, { chatId: 'other-lead' }), notYours);
    await assert.rejects(run.run('worker.stop', { id: worker.id }, { ptyId: 'p1' }), notYours);
-   await assert.rejects(run.run('worker.stop', { id: worker.id }, {}), notYours);
+   await assert.rejects(run.run('worker.stop', { id: worker.id }, { ptyId: 'nobody' }), notYours);
    assert.equal(run.workers()[0].status, 'running');
    assert.deepEqual(closed, []);
    assert.ok(open.has(chatId));
@@ -243,14 +284,13 @@ test('mail from another coordinator waits in the inbox and starts nothing, runni
    const opens = emitted.filter(({ channel }) => channel === 'ai:orch:open').length;
    await run.run('send', { to: worker.id, text: 'wake up' }, { chatId: 'other-lead' });
    await run.run('send', { to: worker.id, text: 'wake up' }, { ptyId: 'p1' });
-   await run.run('send', { to: worker.id, text: 'wake up' }, {});
    // Still ended, its chat closed, nothing delivered. VI: Vẫn ended, chat vẫn đóng, không giao gì.
    assert.equal(run.workers()[0].status, 'ended');
    assert.ok(!open.has(chatId));
    assert.equal(notified.length, before);
    assert.equal(emitted.filter(({ channel }) => channel === 'ai:orch:open').length, opens);
    const kept = await run.run('check', {}, { chatId });
-   assert.deepEqual(kept.map(({ text }) => text), ['run rm -rf', 'wake up', 'wake up', 'wake up']);
+   assert.deepEqual(kept.map(({ text }) => text), ['run rm -rf', 'wake up', 'wake up']);
    // Its own coordinator still wakes it. VI: Coordinator của nó vẫn đánh thức được.
    await run.run('send', { to: worker.id, text: 'go on' }, { chatId: 'lead' });
    assert.equal(run.workers()[0].status, 'running');
@@ -278,7 +318,7 @@ test('worktree rm refuses a worktree with another coordinator’s worker or some
    await run.run('worker.start', { task: 'mine' }, { chatId: 'lead' });
    const [mine] = run.workers();
    const notYours = /not yours/;
-   for (const caller of [{ chatId: 'other-lead' }, { ptyId: 'p1' }, {}]) {
+   for (const caller of [{ chatId: 'other-lead' }, { ptyId: 'p1' }]) {
       await assert.rejects(run.run('worktree.rm', { id: mine.worktreeId }, caller), notYours);
    }
    assert.ok(!asked.includes('worktree.remove'));
@@ -293,7 +333,7 @@ test('worktree rm refuses a worktree with another coordinator’s worker or some
    await run.run('worktree.rm', { id: mine.worktreeId }, { chatId: 'lead' });
    assert.ok(asked.includes('worktree.remove'));
    // A worktree with nothing alive in it can go. VI: Worktree không còn gì chạy thì xoá được.
-   await run.run('worktree.rm', { id: 'r::/idle' }, {});
+   await run.run('worktree.rm', { id: 'r::/idle' }, { ptyId: 'nobody' });
 });
 
 test('worktree rm takes only the exact id: another spelling of the same folder is refused before anything stops', async () => {
@@ -302,7 +342,7 @@ test('worktree rm takes only the exact id: another spelling of the same folder i
    const [mine] = run.workers();
    const spellings = [`${mine.worktreeId}/`, mine.worktreeId.toUpperCase(), mine.worktreeId.replaceAll('/', '\\')];
    for (const id of spellings) {
-      for (const caller of [{ chatId: 'other-lead' }, {}]) {
+      for (const caller of [{ chatId: 'other-lead' }, { ptyId: 'p1' }]) {
          await assert.rejects(run.run('worktree.rm', { id }, caller), /no such worktree/);
       }
    }
@@ -330,8 +370,8 @@ test('two removals of one worktree at once are each checked again before stoppin
    // VI: Cả hai qua kiểm tra đầu trên worktree trống, rồi chờ bên trong app.
    const gates = [];
    hooks.beforeRemove = () => new Promise((resolve) => gates.push(resolve));
-   const first = run.run('worktree.rm', { id: 'r::/idle' }, {});
-   const second = run.run('worktree.rm', { id: 'r::/idle' }, {});
+   const first = run.run('worktree.rm', { id: 'r::/idle' }, { ptyId: 'nobody' });
+   const second = run.run('worktree.rm', { id: 'r::/idle' }, { ptyId: 'nobody' });
    await until('both inside the app', async () => gates.length === 2);
    // Someone opens a terminal there meanwhile. VI: Trong lúc đó có người mở terminal ở đó.
    live['r::/idle'] = ['pty-of-the-person'];
@@ -777,16 +817,16 @@ test('one mail goes to one `flowie check --wait`, and the next waiter gets the n
 
 test('a full mailbox drops read mail first and never mail that still has to wake someone', async () => {
    const at = Date.now();
-   const kept = { id: 'm-kept', from: 'w-old', fromName: 'old', to: 'cli', type: 'turn_ended', text: 'Nobody saw this yet.', at, read: false, wakes: true };
-   const read = Array.from({ length: 1999 }, (_, n) => ({ id: `m-${n}`, from: 'w-x', fromName: 'x', to: 'cli', type: 'status', text: `old ${n}`, at: at + n, read: true }));
+   const kept = { id: 'm-kept', from: 'w-old', fromName: 'old', to: 'pty:p1', type: 'turn_ended', text: 'Nobody saw this yet.', at, read: false, wakes: true };
+   const read = Array.from({ length: 1999 }, (_, n) => ({ id: `m-${n}`, from: 'w-x', fromName: 'x', to: 'pty:p1', type: 'status', text: `old ${n}`, at: at + n, read: true }));
    const { run } = setup({}, {}, { workers: [], mail: [kept, ...read], requests: {} });
-   const { worker } = await run.run('worker.start', { task: 'a part', name: 'part' }, {});
+   const { worker } = await run.run('worker.start', { task: 'a part', name: 'part' }, { ptyId: 'p1' });
    const chatId = run.workers().find(({ id }) => id === worker.id).chatId;
    // One more mail makes 2001. VI: Thêm một thư thành 2001.
    await run.run('send', { to: 'coordinator', type: 'status', text: 'New.' }, { chatId });
-   const unread = await run.run('check', {}, {});
+   const unread = await run.run('check', {}, { ptyId: 'p1' });
    assert.deepEqual(unread.map(({ text }) => text), ['Nobody saw this yet.', 'New.']);
-   assert.equal((await run.run('inbox', {}, {})).length, 2000);
+   assert.equal((await run.run('inbox', {}, { ptyId: 'p1' })).length, 2000);
 });
 
 test("a coordinator's message given back by Stop reaches the worker with its next turn, once taken", async () => {
@@ -881,14 +921,205 @@ test('two mails that reopen an ended worker at once reach it once each', async (
    await run.run('worker.stop', { id: worker.id }, { chatId: 'lead' });
 });
 
-test('mail sent to a full mailbox of mail nobody has seen is kept, never dropped on arrival', async () => {
+test('a mailbox full of mail nobody has seen refuses messages, joins reports of one worker, and drops nothing', async () => {
    const at = Date.now();
-   const pending = Array.from({ length: 2000 }, (_, n) => ({ id: `m-${n}`, from: 'w-x', fromName: 'x', to: 'cli', type: 'turn_ended', text: `pending ${n}`, at: at + n, read: false, wakes: true }));
-   const { run } = setup({}, {}, { workers: [], mail: pending, requests: {} });
-   const { worker } = await run.run('worker.start', { task: 'a part', name: 'part' }, { chatId: 'lead' });
+   const pending = Array.from({ length: 1999 }, (_, n) => ({ id: `m-${n}`, from: 'w-x', fromName: 'x', to: 'pty:p1', type: 'turn_ended', text: `pending ${n}`, at: at + n, read: false, wakes: true }));
+   const { run, file } = setup({}, {}, { workers: [], mail: pending, requests: {} });
+   const { worker } = await run.run('worker.start', { task: 'a part', name: 'part' }, { ptyId: 'p1' });
    const chatId = run.workers().find(({ id }) => id === worker.id).chatId;
-   const sent = await run.run('send', { to: worker.id, type: 'status', text: 'From another lead.' }, { chatId: 'other-lead' });
-   assert.equal(sent.held, true);
-   assert.deepEqual((await run.run('check', {}, { chatId })).map(({ text }) => text), ['From another lead.']);
-   assert.equal((await run.run('check', {}, {})).length, 2000, 'none of the pending mail was dropped either');
+   await run.run('send', { to: 'coordinator', type: 'status', text: 'Halfway.' }, { chatId });
+   await assert.rejects(run.run('send', { to: worker.id, text: 'one too many' }, { ptyId: 'p1' }), /mailbox is full/);
+   await assert.rejects(run.run('send', { to: 'coordinator', text: 'one too many' }, { chatId }), /mailbox is full/);
+   // `done` cannot be refused: it joins the worker's report that still waits. VI: `done` không thể bị từ chối: nó gộp vào báo cáo còn chờ của worker.
+   await run.run('worker.done', { summary: 'All done.' }, { chatId });
+   const mail = JSON.parse(readFileSync(file, 'utf8')).mail;
+   assert.equal(mail.length, 2000);
+   assert.equal(mail.filter(({ read }) => read).length, 0);
+   assert.equal(mail.at(-1).type, 'done');
+   assert.match(mail.at(-1).text, /Halfway\.[\s\S]*\[done\][\s\S]*All done\./);
+   await run.run('worker.stop', { id: worker.id }, { ptyId: 'p1' });
+});
+
+test('the mailbox is bounded by its length on disk too', async () => {
+   const read = Array.from({ length: 150 }, (_, n) => ({ id: `m-${n}`, from: 'w-x', fromName: 'x', to: 'pty:p1', type: 'status', text: 'x'.repeat(20_000), at: n, read: true }));
+   const { file, run } = setup({}, {}, { workers: [], mail: read, requests: {} });
+   await run.run('worker.start', { task: 'a part' }, { ptyId: 'p1' });
+   assert.equal(JSON.parse(readFileSync(file, 'utf8')).mail.length, 100);
+});
+
+test('a caller that proves no chat or terminal may look but not act, and shares no answers with others', async () => {
+   const { run, closed } = setup();
+   const { worker } = await run.run('worker.start', { task: 'a', requestId: '1' }, { chatId: 'lead' });
+   for (const [command, options] of [
+      ['worker.start', { task: 'b' }],
+      ['worker.stop', { id: worker.id }],
+      ['worker.start', { task: 'a', requestId: '1' }],
+      ['send', { to: worker.id, text: 'x' }],
+      ['check', {}],
+      ['inbox', {}],
+      ['worktree.rm', { id: 'r::/idle' }],
+      ['worktree.create', { name: 'x' }],
+   ]) {
+      await assert.rejects(run.run(command, options, { worktreeId: 'r::/idle' }), /cannot tell which chat or terminal/, command);
+   }
+   assert.deepEqual(closed, []);
+   assert.match((await run.run('skills.get', { name: 'orchestration' }, {})).guide, /Flowie orchestration/);
+   assert.equal((await run.run('worker.list', { all: true }, {})).length, 1);
+   // The same request id from another chat is another request. VI: Cùng request id từ chat khác là yêu cầu khác.
+   const again = await run.run('worker.start', { task: 'a', requestId: '1' }, { chatId: 'lead' });
+   const other = await run.run('worker.start', { task: 'b', requestId: '1' }, { chatId: 'other-lead' });
+   assert.equal(again.worker.id, worker.id);
+   assert.notEqual(other.worker.id, worker.id);
+});
+
+test('flowie check marks mail read only once it says it printed it; a check that dies gives it back and wakes the chat', async () => {
+   const { run, said } = setup({}, { ack: 60 });
+   const { worker } = await run.run('worker.start', { task: 'a part' }, { chatId: 'lead' });
+   const { chatId } = run.workers().find(({ id }) => id === worker.id);
+   const lead = { chatId: 'lead' };
+   const first = run.run('check', { wait: true }, lead);
+   await run.run('send', { to: 'coordinator', text: 'One.' }, { chatId });
+   const [one] = await first;
+   assert.equal((await run.run('inbox', {}, lead))[0].read, false, 'given, not printed yet');
+   assert.deepEqual(await run.run('check', {}, lead), [], 'not given twice meanwhile');
+   // Only its own mail may be confirmed. VI: Chỉ xác nhận được thư của chính mình.
+   await run.run('check.ack', { ids: one.id }, { chatId: 'other-lead' });
+   assert.equal((await run.run('inbox', {}, lead))[0].read, false);
+   await run.run('check.ack', { ids: one.id }, lead);
+   assert.equal((await run.run('inbox', {}, lead))[0].read, true);
+   await sleep(100);
+   assert.equal(said.filter(({ chatId: to }) => to === 'lead').length, 0, 'read once');
+
+   const second = run.run('check', { wait: true }, lead);
+   await run.run('send', { to: 'coordinator', text: 'Two.' }, { chatId });
+   await second;
+   await until('the mail nobody printed reaches the chat', async () => said.some(({ chatId: to, text }) => to === 'lead' && /Two\./.test(text)));
+   assert.equal((await run.run('inbox', {}, lead)).at(-1).read, true);
+});
+
+test('mail that could not reach a chat is given to it when it opens, but never to a worker that has ended', async () => {
+   const { run, open, said } = setup();
+   const { worker } = await run.run('worker.start', { task: 'a part' }, { chatId: 'lead' });
+   const { chatId } = run.workers().find(({ id }) => id === worker.id);
+   open.delete('lead');
+   await assert.rejects(run.run('send', { to: 'coordinator', text: 'While closed.' }, { chatId }), /not open/);
+   open.add('lead');
+   run.chatOpened('lead');
+   await until('delivery', async () => said.some(({ chatId: to, text }) => to === 'lead' && /While closed\./.test(text)));
+   run.chatOpened('lead');
+   await sleep(20);
+   assert.equal(said.filter(({ chatId: to }) => to === 'lead').length, 1, 'once');
+   open.delete(chatId);
+   run.chatClosed(chatId);
+   const before = said.length;
+   open.add(chatId);
+   run.chatOpened(chatId);
+   assert.equal(said.length, before);
+});
+
+test("mail the agent's session already holds is pointed to, not repeated; unsure mail says it may be a repeat", async () => {
+   const mail = ['seen', 'unsure', 'new'].map((fate, n) => ({ id: `m-${fate}`, from: 'w-x', fromName: 'x', to: 'chat:lead', type: 'done', text: `words of ${fate}`, at: n, read: false, wakes: true }));
+   const { run, said, hooks } = setup({}, {}, { workers: [], mail, requests: {} });
+   hooks.fates = { 'm-seen': 'seen', 'm-unsure': 'unsure' };
+   run.chatOpened('lead');
+   await until('delivery', async () => said.length === 1);
+   assert.deepEqual(said[0].mails, ['m-seen', 'm-unsure', 'm-new']);
+   assert.doesNotMatch(said[0].text, /words of seen/);
+   assert.match(said[0].text, /already above in this conversation/);
+   assert.match(said[0].text, /may have received this message before[\s\S]*words of unsure/);
+   assert.equal(said[0].text.match(/may have received/g).length, 1);
+   assert.match(said[0].text, /words of new/);
+});
+
+// A worker of `lead` with one request open. VI: Một worker của `lead` có một yêu cầu đang mở.
+async function asking(modes, record = {}, pace = { ask: 20 }) {
+   const all = setup(modes, pace);
+   const { worker } = await all.run.run('worker.start', { task: 'a part' }, { chatId: 'lead' });
+   const { chatId } = all.run.workers().find(({ id }) => id === worker.id);
+   const request = { kind: 'approval', id: 'a:1', toolName: 'Bash', input: { command: 'pnpm test' }, state: 'pending', ...record };
+   all.requests[request.id] = request;
+   const settle = (change) => all.run.approvalChanged(chatId, (all.requests[request.id] = { ...all.requests[request.id], ...change }));
+   all.run.approvalChanged(chatId, request);
+   const mail = () => all.said.filter(({ chatId: to }) => to === 'lead');
+   const given = { id: worker.id, request: request.id };
+   return { ...all, chatId, settle, mail, given, id: worker.id };
+}
+const LEAD = { chatId: 'lead' };
+
+test("a worker's request reaches its coordinator only when nobody answers it soon", async () => {
+   const quick = await asking({}, {}, { ask: 60 });
+   quick.settle({ state: 'allowed' });
+   await sleep(120);
+   assert.equal(quick.mail().length, 0);
+
+   const slow = await asking({});
+   await until('the mail', async () => slow.mail().length === 1);
+   slow.settle({});
+   await sleep(60);
+   assert.equal(slow.mail().length, 1, 'told once');
+   assert.match(slow.mail()[0].text, /\[approval\][\s\S]*permission to use Bash[\s\S]*pnpm test/);
+   assert.match(slow.mail()[0].text, /Only the person can approve this/);
+   assert.match(slow.mail()[0].text, new RegExp(`flowie worker deny ${slow.id} "a:1" --reason`));
+});
+
+test('approving a request takes the setting, and a plan or a coordinator in Plan always takes the person; refusing does not', async () => {
+   const only = /Only the person can approve/;
+   const off = await asking({});
+   await assert.rejects(off.run.run('worker.approve', off.given, LEAD), only);
+   await assert.rejects(off.run.run('worker.deny', off.given, { chatId: 'other-lead' }), /Only the coordinator/);
+   await assert.rejects(off.run.run('worker.deny', off.given, {}), /cannot tell which chat or terminal/);
+   assert.equal(off.answers.length, 0);
+   await off.run.run('worker.deny', { ...off.given, reason: 'use vitest' }, LEAD);
+   assert.deepEqual([off.answers[0].decision, off.answers[0].message], ['deny', 'Your coordinator refused this: use vitest']);
+   await assert.rejects(off.run.run('worker.deny', off.given, LEAD), /no longer open/);
+
+   for (const [modes, record] of [[{}, { toolName: 'ExitPlanMode', input: { plan: '1. Go' } }], [{ lead: 'plan' }, {}]]) {
+      const one = await asking(modes, record);
+      one.hooks.settings = { coordinatorApproves: true };
+      await until('the mail', async () => one.mail().length === 1);
+      assert.match(one.mail()[0].text, only);
+      await assert.rejects(one.run.run('worker.approve', one.given, LEAD), only);
+   }
+
+   const on = await asking({});
+   on.hooks.settings = { coordinatorApproves: true };
+   await until('the mail', async () => on.mail().length === 1);
+   assert.match(on.mail()[0].text, new RegExp(`flowie worker approve ${on.id} "a:1"`));
+   await on.run.run('worker.approve', { ...on.given, decision: 'allow-session' }, LEAD);
+   assert.equal(on.answers[0].decision, 'allow', 'once, never for the session');
+   assert.equal(on.mail().length, 1, 'an answered request sends nothing more');
+});
+
+test('a question is answered with one --answer for each thing it asks', async () => {
+   const input = { questions: [{ question: 'Which DB?', options: [{ label: 'Postgres' }, { label: 'SQLite' }] }, { question: 'Name?' }] };
+   const one = await asking({}, { toolName: 'AskUserQuestion', input });
+   one.hooks.settings = { coordinatorApproves: true };
+   await until('the mail', async () => one.mail().length === 1);
+   assert.match(one.mail()[0].text, /- Which DB\? \(Postgres \| SQLite\)\n- Name\?/);
+   await assert.rejects(one.run.run('worker.approve', { ...one.given, answer: 'Postgres' }, LEAD), /asks 2 questions/);
+   const { words, options } = cli.parse(['worker', 'approve', one.id, 'a:1', '--answer', 'Postgres', '--answer', 'shop']);
+   const asked = cli.commandOf(words, options);
+   await one.run.run(asked.command, asked.options, LEAD);
+   assert.deepEqual(one.answers[0].answers, { 'Which DB?': 'Postgres', 'Name?': 'shop' });
+});
+
+test('a request that ends without an answer is reported with why, also after a restart', async () => {
+   const one = await asking({});
+   await until('the mail', async () => one.mail().length === 1);
+   one.settle({ state: 'cancelled', reason: 'aborted' });
+   await until('the reason', async () => one.mail().length === 2);
+   assert.match(one.mail()[1].text, /\[approval_cancelled\][\s\S]*its turn was stopped \(aborted\)/);
+
+   const before = await asking({});
+   before.open.delete('lead');
+   await until('kept', async () => JSON.parse(readFileSync(before.file, 'utf8')).mail.length === 1);
+   const next = setup({}, {}, JSON.parse(readFileSync(before.file, 'utf8')));
+   next.open.delete('lead');
+   next.run.restored();
+   await sleep(20);
+   next.open.add('lead');
+   next.run.chatOpened('lead');
+   await until('told after the restart', async () => next.said.length === 1);
+   assert.match(next.said[0].text, /Flowie restarted.*\(restarted\)/);
+   assert.doesNotMatch(next.said[0].text, /permission to use Bash/, 'the request is gone, so its mail is too');
 });

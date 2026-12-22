@@ -283,6 +283,7 @@ export const api = {
             | 'app:shown'
             | 'app:open-place'
             | 'app:worktrees-changed'
+            | 'ai:resync'
             | 'ai:orch:open'
             | 'ai:orch:close',
          listen: (value: any) => void

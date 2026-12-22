@@ -2,8 +2,8 @@
 // (its status, a permission card waiting, how the last turn ended); nothing new is tracked for it.
 // VI: Ảnh bot cho thấy điều gì về chat của nó. Trạng thái đọc từ dữ liệu chat đã có (status, thẻ xin quyền đang
 // VI: chờ, lượt cuối kết thúc ra sao); không theo dõi thêm nguồn nào mới.
-import { isQuiet } from '../ai/bot-types';
-import type { ChatRecord, ChatStatus } from '../ai/types';
+import { isQuiet, runsBehind } from '../ai/bot-types';
+import type { ChatRecord, ChatState, ChatStatus } from '../ai/types';
 
 export type BotMood = 'idle' | 'thinking' | 'working' | 'waiting' | 'done' | 'failed';
 
@@ -32,18 +32,20 @@ type Turn = {
 //   is open; thinking while nothing has been done yet or the step now open is a thought; else working.
 // - A finished turn: failed when it ended in an error, done when it is the newest turn, resting when it is
 //   an older one (so a long chat is not a wall of check marks). An error stays visible on any turn.
+// - The newest turn stays working while work it started in the background still runs (`behind`).
 // - The newest turn of a chat that failed before it could end is failed too.
 // VI: Trạng thái của một lượt.
 // VI: - Lượt đang chạy (`live`): chờ người dùng khi chat `waiting` hoặc có thẻ xin quyền đang mở; suy nghĩ khi chưa làm
 // VI:   gì hay bước đang mở là một đoạn suy nghĩ; còn lại là làm việc.
 // VI: - Lượt đã xong: lỗi nếu kết thúc bằng lỗi, xong nếu là lượt mới nhất, nghỉ nếu là lượt cũ (để chat dài không thành
 // VI:   một bức tường dấu tick). Lỗi vẫn hiện ở mọi lượt.
+// VI: - Lượt mới nhất vẫn là đang làm khi việc nó cho chạy nền còn chạy (`behind`).
 // VI: - Lượt mới nhất của chat lỗi trước khi kịp kết thúc cũng là lỗi.
 export function turnMood(
    turn: Turn,
-   options: { live: boolean; newest: boolean; status?: ChatStatus; approvalPending?: boolean }
+   options: { live: boolean; newest: boolean; status?: ChatStatus; approvalPending?: boolean; behind?: boolean }
 ): BotMood {
-   const { live, newest, status, approvalPending } = options;
+   const { live, newest, status, approvalPending, behind } = options;
    if (live) {
       if (approvalPending || status === 'waiting') return 'waiting';
       const last = turn.work[turn.work.length - 1];
@@ -53,6 +55,7 @@ export function turnMood(
    const { end } = turn;
    if (end) {
       if (end.isError && end.error && end.error !== STOPPED) return 'failed';
+      if (newest && behind) return approvalPending ? 'waiting' : 'working';
       return newest ? 'done' : 'idle';
    }
    return newest && status === 'failed' ? 'failed' : 'idle';
@@ -62,7 +65,8 @@ export function turnMood(
 // does not draw (a bot's silent [quiet], a card still waiting) is not a step.
 // VI: Trạng thái của một chat: của lượt mới nhất, theo cách khung chat gom bản ghi thành lượt. Thứ khung chat không vẽ
 // VI: ([quiet] im lặng của bot, thẻ còn đang chờ) không tính là một bước.
-export function chatMood(records: ChatRecord[], status?: ChatStatus): BotMood {
+export function chatMood(records: ChatRecord[], state?: Pick<ChatState, 'status' | 'background'>): BotMood {
+   const status = state?.status;
    const last = records.at(-1);
    const end = last?.kind === 'turn' ? last : undefined;
    const said = end ? records.slice(0, -1) : records;
@@ -79,6 +83,7 @@ export function chatMood(records: ChatRecord[], status?: ChatStatus): BotMood {
          live: !!status && status !== 'idle' && status !== 'failed',
          newest: true,
          status,
+         behind: runsBehind(state),
          approvalPending: records.some((record) => record.kind === 'approval' && record.state === 'pending'),
       }
    );
