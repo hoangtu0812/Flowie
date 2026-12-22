@@ -306,12 +306,18 @@ export async function run(argv: string[]) {
                method: 'orch.run',
                args: [wanted.command, wanted.options, caller],
             });
-         } else if (message.type === 'result') {
-            console.log(
-               clean(options.json ? JSON.stringify(message.value) : show(wanted.command, message.value))
-            );
-            socket.end();
+         } else if (message.id === 2) {
             process.exit(0);
+         } else if (message.type === 'result') {
+            const printed = clean(options.json ? JSON.stringify(message.value) : show(wanted.command, message.value));
+            const mails = wanted.command === 'check' && Array.isArray(message.value) ? (message.value as { id: string }[]) : [];
+            // Mail counts as read once it is printed, so mail this command never got to print comes again.
+            // VI: Thư chỉ tính là đã đọc khi đã in ra, để thư mà lệnh này chưa kịp in sẽ tới lại.
+            process.stdout.write(`${printed}\n`, () => {
+               if (!mails.length) process.exit(0);
+               setTimeout(() => process.exit(0), 2000);
+               send({ type: 'call', id: 2, method: 'orch.run', args: ['check.ack', { ids: mails.map(({ id }) => id).join(',') }, caller] });
+            });
          } else if (message.type === 'error') {
             const error = message.error as { en?: string; message?: string };
             console.error(clean(`flowie: ${error.en ?? error.message}`));

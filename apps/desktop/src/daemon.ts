@@ -24,7 +24,7 @@
 // VI: - token CLI trong daemon.json, mọi agent đọc được qua FLOWIE_HOME. Nó chỉ chạy `orch.run`, nên agent không
 // VI:   thể tự duyệt yêu cầu cấp quyền của mình hay tự nới quyền.
 // VI: Gửi gì khác là bị cắt kết nối. Tên pipe cũng ngẫu nhiên, nên tài khoản khác trên máy không thể mở trước.
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Socket } from 'node:net';
 import { hostname } from 'node:os';
@@ -33,6 +33,7 @@ import { spawn } from 'node:child_process';
 import { app, nativeImage, Notification, safeStorage } from 'electron';
 import { Notices, NOTICES, type NoticeSettings, type Place } from './ai/notices';
 import { Attachments } from './ai/attachments';
+import { CallerTokens } from './ai/caller-token';
 import { Chats } from './ai/chat';
 import { git, Problem } from './ai/git';
 import { briefText, filesFor, taskIdIn, taskIdOfBranch, type TaskFacts } from './ai/task-brief';
@@ -167,25 +168,20 @@ export function runDaemon(home: string) {
    // Who a `flowie` command comes from is only believed with the token this daemon gave that chat or
    // terminal in FLOWIE_CALLER_TOKEN: the CLI token in daemon.json is the same for every agent, and
    // FLOWIE_CHAT_ID is only an environment variable, so without it an agent could name another chat
-   // (a Full access bot) to start Full access workers or stop that chat's workers. The secret lives only
-   // in this process; the chats and terminals it starts end with it.
+   // (a Full access bot) to start Full access workers or stop that chat's workers. A token lives in this
+   // process only, from when its chat or terminal opens until it closes (caller-token.ts).
    // VI: Lệnh `flowie` đến từ ai chỉ được tin khi kèm token daemon này đã cấp cho chat hay terminal đó qua
    // VI: FLOWIE_CALLER_TOKEN: token CLI trong daemon.json giống nhau cho mọi agent, còn FLOWIE_CHAT_ID chỉ là biến môi
    // VI: trường, nên không có nó agent có thể khai tên chat khác (một bot Full access) để mở worker Full access hay
-   // VI: dừng worker của chat đó. Bí mật chỉ nằm trong tiến trình này; chat và terminal nó mở kết thúc cùng nó.
-   const callerSecret = randomBytes(32);
-   const callerToken = (key: string) => createHmac('sha256', callerSecret).update(key).digest('hex');
-   const sameToken = (given: unknown, key: string) => {
-      const expected = Buffer.from(callerToken(key));
-      const offered = Buffer.from(typeof given === 'string' ? given : '');
-      return offered.length === expected.length && timingSafeEqual(offered, expected);
-   };
+   // VI: dừng worker của chat đó. Token chỉ nằm trong tiến trình này, từ lúc chat hay terminal của nó mở tới lúc đóng
+   // VI: (caller-token.ts).
+   const callers = new CallerTokens();
    // The caller with only what its token proves; an unproven chat or terminal is the plain CLI.
    // VI: Người gọi chỉ giữ những gì token chứng minh được; chat hay terminal không chứng minh được là CLI thường.
    const verified = (caller: unknown) => {
       const given = (caller && typeof caller === 'object' ? caller : {}) as Record<string, unknown>;
-      const chatId = typeof given.chatId === 'string' && sameToken(given.token, `chat:${given.chatId}`) ? given.chatId : undefined;
-      const ptyId = typeof given.ptyId === 'string' && sameToken(given.token, `pty:${given.ptyId}`) ? given.ptyId : undefined;
+      const chatId = typeof given.chatId === 'string' && callers.proves(given.token, `chat:${given.chatId}`) ? given.chatId : undefined;
+      const ptyId = typeof given.ptyId === 'string' && callers.proves(given.token, `pty:${given.ptyId}`) ? given.ptyId : undefined;
       const worktreeId = typeof given.worktreeId === 'string' ? given.worktreeId : undefined;
       // Claimed, not proven: only ever used to leave more alone. VI: Tự khai, không chứng minh: chỉ dùng để chừa thêm ra.
       const cwd = typeof given.cwd === 'string' ? given.cwd : undefined;
@@ -267,10 +263,11 @@ export function runDaemon(home: string) {
       changed,
       () => watchers().length > 0,
       (ptyId, worktreeId) =>
-         flowieEnv({ FLOWIE_PTY_ID: ptyId, FLOWIE_WORKTREE_ID: worktreeId, FLOWIE_CALLER_TOKEN: callerToken(`pty:${ptyId}`) }),
+         flowieEnv({ FLOWIE_PTY_ID: ptyId, FLOWIE_WORKTREE_ID: worktreeId, FLOWIE_CALLER_TOKEN: callers.of(`pty:${ptyId}`) }),
       {
          started: ({ id, worktreeId, paneKey, agent }) => agents.track(id, worktreeId, paneKey, agent),
          output: (id, text) => agents.output(id, text),
+         ended: (id) => callers.revoke(`pty:${id}`),
          sessionOf: (id) => agents.sessionOf(id),
          prepare: (command) => withHooks(command, hookFiles),
          resume: resumeCommand,
@@ -283,6 +280,7 @@ export function runDaemon(home: string) {
          // Only orchestration's stall clock needs to hear an agent is alive; the screens do not.
          // VI: Chỉ đồng hồ báo kẹt của điều phối cần biết agent còn sống; các màn hình thì không.
          if (channel === 'ai:chat:alive') return orchestration.chatActive(String(values[0]));
+         if (channel === 'ai:chat:closed') return callers.revoke(`chat:${values[0]}`);
          event(channel, ...values);
          // A chat that starts or ends a turn changes what is running. VI: Chat bắt đầu hay xong lượt làm đổi việc đang chạy.
          if (channel === 'ai:chat:record' && (values[1] as { kind?: string })?.kind === 'approval') checkNeeds();
@@ -303,7 +301,7 @@ export function runDaemon(home: string) {
          return folder;
       },
       ({ chatId, worktreeId }) =>
-         flowieEnv({ FLOWIE_CHAT_ID: chatId, FLOWIE_WORKTREE_ID: worktreeId, FLOWIE_CALLER_TOKEN: callerToken(`chat:${chatId}`) }),
+         flowieEnv({ FLOWIE_CHAT_ID: chatId, FLOWIE_WORKTREE_ID: worktreeId, FLOWIE_CALLER_TOKEN: callers.of(`chat:${chatId}`) }),
       (state) => bots?.rulesOf(state) ?? {},
       // The task a new chat's first message names, or else its worktree's branch; the app reads it with the
       // person's sign-in, and a bot's chats get none (DTD-1823).
@@ -461,7 +459,8 @@ export function runDaemon(home: string) {
    const orchestration = new Orchestration(join(home, 'orchestration.json'), {
       openChat,
       message: (chatId, text) => chats.message(chatId, text),
-      notify: (chatId, card, text, done) => chats.notify(chatId, card, text, done),
+      notify: (chatId, card, text, done, mails) => chats.notify(chatId, card, text, done, mails),
+      fate: (chatId, mailId) => chats.fate(chatId, mailId),
       note: (chatId, card) => chats.note(chatId, card),
       closeChat: (chatId) => chats.close(chatId),
       chatAgent: (chatId) => chats.agentOf(chatId),
@@ -498,6 +497,15 @@ export function runDaemon(home: string) {
          (ptyId && ptys.list().find(({ id }) => id === ptyId)?.worktreeId) ||
          undefined,
    });
+
+   // Opens a chat a screen shows; one that was not open yet then gets the mail waiting for it.
+   // VI: Mở chat mà một màn hình đang hiện; chat trước đó chưa mở thì sau đó nhận các thư đang chờ nó.
+   const openTab = (chatId: string, worktreeId: string, agent: AgentId) => {
+      const fresh = !chats.stateOf(chatId);
+      const snapshot = chats.open(chatId, worktreeId, agent);
+      if (fresh) setImmediate(() => orchestration.chatOpened(chatId));
+      return snapshot;
+   };
 
    // The methods a client may call, and nothing else. VI: Các method client được gọi, ngoài ra không gì khác.
    const methods: Record<string, (...args: any[]) => unknown> = {
@@ -615,7 +623,7 @@ export function runDaemon(home: string) {
          }
          // Copied now, as it is at this number, not as it is when the answer is written.
          // VI: Chép ngay lúc này, đúng như tại số này, không phải như lúc câu trả lời được ghi.
-         return { ...structuredClone(chats.open(chatId, worktreeId, agent)), order: { epoch, seq: made } };
+         return { ...structuredClone(openTab(chatId, worktreeId, agent)), order: { epoch, seq: made } };
       },
       'chat.message': (chatId, text, attachments) =>
          notRemoving(chats.stateOf(String(chatId))?.worktreeId) ??
@@ -1128,7 +1136,7 @@ export function runDaemon(home: string) {
             if (!worktreeId.startsWith('bot::') || !bots.folderOf(worktreeId)) {
                folders.set(worktreeId, worktreePath(worktreeId));
             }
-            return withoutPaths(chats.open(chatId, worktreeId, agent));
+            return withoutPaths(openTab(chatId, worktreeId, agent));
          }
          if (method === 'chat.message') notRemoving(chats.stateOf(String(args[0]))?.worktreeId);
          if (method === 'chat.message') return chats.message(String(args[0]), String(args[1] ?? ''), images.take(args[0], args[2]));

@@ -12,6 +12,7 @@ import { utilityProcess, type UtilityProcess } from 'electron';
 import { pathOfPerson, withFlowie } from './agents';
 import { Problem } from './git';
 import { writeWhole } from './whole-file';
+import { masked } from './caller-token';
 import type { AgentId } from './types';
 
 // The longest a shell is given to exit by itself, and then a stopped terminal process to be gone.
@@ -134,7 +135,7 @@ export class Ptys {
          paneKey: pty.paneKey,
          agent: about?.agent ?? pty.agent,
          sessionId: about?.sessionId,
-         replay: pty.replay.join('').slice(-KEPT),
+         replay: masked(pty.replay.join('')).slice(-KEPT),
          savedAt: Date.now(),
       };
       writeWhole(file, JSON.stringify(kept));

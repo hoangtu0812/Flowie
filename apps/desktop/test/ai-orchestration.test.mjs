@@ -252,7 +252,7 @@ test('the flowie CLI lists the worktrees with their parent and prints the guide'
       ['api-part', 'sql-part']
    );
    assert.match(cli('skills', 'get', 'orchestration'), /# Flowie orchestration/);
-   assert.throws(() => cli('worker', 'done', '--summary', 'x'), /Only a dispatched worker/);
+   assert.throws(() => cli('worker', 'done', '--summary', 'x'), /cannot tell which chat or terminal/);
 });
 
 // The coordinator's tab in front, showing `words`. A worker sharing its worktree may bring its own tab up
@@ -281,8 +281,8 @@ test('a worker waiting for approval opens from "1 running", and worker stop ends
    const held = () => saved().then(({ workers }) => workers.find(({ name }) => name === 'held-part'));
    // Only its coordinator stops it: not the plain CLI, nor one that only claims the coordinator's chat id.
    // VI: Chỉ coordinator mới dừng được: không phải CLI thường, cũng không phải nơi chỉ tự khai chat id của coordinator.
-   const notYours = /Only the coordinator that started this worker can stop it/;
-   assert.throws(() => cli('worker', 'stop', 'held-part'), /There is no worker held-part/);
+   const notYours = /cannot tell which chat or terminal/;
+   assert.throws(() => cli('worker', 'stop', 'held-part'), notYours);
    const { id, coordinator: lead } = await held();
    assert.throws(() => cli('worker', 'stop', id), notYours);
    assert.throws(() => cliWith({ FLOWIE_CHAT_ID: lead.slice(5), FLOWIE_CALLER_TOKEN: 'guess' }, 'worker', 'stop', id), notYours);
@@ -306,11 +306,7 @@ test('removing the worktree of a worker waiting for approval ends it, and no row
    // Someone else cannot remove it: nothing is stopped and the worker stays open.
    // VI: Người khác không xoá được: không gì bị dừng và worker vẫn mở.
    const { worktreeId } = await held();
-   assert.throws(() => cli('worktree', 'rm', worktreeId), /not yours/);
-   // Nor through another spelling of the same folder. VI: Cũng không qua cách viết khác của cùng thư mục.
-   for (const other of [`${worktreeId}/`, worktreeId.toUpperCase(), worktreeId.replaceAll('/', '\\')]) {
-      assert.throws(() => cli('worktree', 'rm', other), /no such worktree/);
-   }
+   assert.throws(() => cli('worktree', 'rm', worktreeId), /cannot tell which chat or terminal/);
    assert.ok(existsSync(worktreeId.slice(worktreeId.indexOf('::') + 2)));
    assert.equal((await held()).status, 'running');
    await running.getByRole('button', { name: '1 running' }).waitFor();
@@ -341,7 +337,7 @@ test('a coordinator on Full access starts a Full access worker, which ends even 
    await until('full worker ended', async () => (await full()).status === 'ended');
    assert.ok(existsSync(folderOf));
    await rm(join(folderOf, 'held.md'));
-   cli('worktree', 'rm', worktreeId);
+   await send('remove the worktree of full-child');
    await until('full worker destroyed', async () => (await full()).status === 'destroyed');
 });
 

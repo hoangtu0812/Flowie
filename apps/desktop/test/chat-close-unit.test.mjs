@@ -6,7 +6,7 @@
 // VI: được giữ lại tới sau khi đóng, rồi không được có tiến trình Claude Code hay Codex nào chạy và không báo lỗi. Cùng
 // VI: lần khởi động mà không đóng thì agent có chạy, để phép kiểm tra có ý nghĩa.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -236,4 +236,68 @@ test("after Stop's fallback the next turn's queue goes on as usual", async () =>
    await until('the report taken after the turn', async () => outcomes.length === 1, 20_000);
    assert.deepEqual(outcomes, [['report', true]]);
    open.close(chatId);
+});
+
+// The daemon ends without a word, as when it is killed: a new Chats reads what the old one left on disk.
+// VI: Daemon dừng đột ngột, như khi bị kill: một Chats mới đọc những gì Chats cũ để lại trên đĩa.
+const journal = (chatId) => JSON.parse(readFileSync(join(folder, 'journals', `${chatId}.json`), 'utf8'));
+
+test('queued messages survive a closed tab and a new daemon with their cards; mail stays with its sender', async () => {
+   const { open, chatId, outcomes, tell } = opened();
+   await open.message(chatId, 'slow');
+   await open.message(chatId, 'my draft');
+   const automation = cardOf('automation');
+   await open.notify(chatId, automation, 'run the report');
+   await open.notify(chatId, cardOf('report'), 'report', tell('report'), ['m-1']);
+   open.close(chatId);
+   assert.deepEqual(outcomes, [['report', false]]);
+   assert.deepEqual(journal(chatId).queued.map(({ text }) => text), ['my draft', 'run the report']);
+   const { chats: next, release } = held();
+   release();
+   assert.deepEqual(next.open(chatId, 'wt', 'claude').queued.map(({ text }) => text), ['my draft', 'run the report']);
+   // They wait, as after Stop, and go on after the next turn; the automation still shows as its card.
+   // VI: Chúng chờ, như sau Stop, và chạy tiếp sau lượt kế; automation vẫn hiện thành thẻ của nó.
+   await next.message(chatId, 'hello');
+   await until('the queue ran', async () => !next.stateOf(chatId).queued.length && next.stateOf(chatId).status === 'idle', 20_000);
+   const records = next.recordsOf(chatId);
+   assert.ok(records.some((record) => record.kind === 'user' && record.text === 'my draft'));
+   assert.ok(records.some((record) => record.id === automation.id));
+   next.close(chatId);
+   assert.deepEqual(journal(chatId).queued, []);
+});
+
+test('mail is noted in the journal before the agent has it, and its session then tells whether it got it', async () => {
+   const { open, chatId, tell } = opened();
+   await open.notify(chatId, cardOf('mail'), 'hang forever', tell('mail'), ['m-held']);
+   await until('noted', async () => existsSync(join(folder, 'journals', `${chatId}.json`)) && journal(chatId).sent.includes('m-held'));
+   const { sessionId } = journal(chatId);
+   // Killed here: nothing told the old daemon that the agent took it. VI: Bị kill tại đây: chưa gì báo cho daemon cũ rằng agent đã nhận.
+   const { chats: next } = held();
+   next.open(chatId, 'wt', 'claude');
+   process.env.FLOWIE_HISTORY_HOME = join(folder, 'history');
+   try {
+      assert.equal(next.fate(chatId, 'm-other'), 'new', 'never given');
+      const project = join(folder, 'history', '.claude', 'projects', '-wt');
+      mkdirSync(project, { recursive: true });
+      const file = join(project, `${sessionId}.jsonl`);
+      const line = (type) => `${JSON.stringify({ type, message: { content: 'hang forever (Flowie mail m-held)' } })}\n`;
+      writeFileSync(file, line('queue-operation'));
+      assert.equal(next.fate(chatId, 'm-held'), 'new', 'only waiting inside Claude Code, which a resumed session drops');
+      appendFileSync(file, line('user'));
+      assert.equal(next.fate(chatId, 'm-held'), 'seen');
+   } finally {
+      delete process.env.FLOWIE_HISTORY_HOME;
+   }
+   open.close(chatId);
+   next.close(chatId);
+});
+
+test('a caller token shown by the agent is never written to the journal', async () => {
+   const { open, chatId } = opened();
+   const token = `flowie-caller-${'a1'.repeat(32)}`;
+   open.note(chatId, { ...cardOf('env'), text: `FLOWIE_CALLER_TOKEN=${token}` });
+   open.close(chatId);
+   const text = readFileSync(join(folder, 'journals', `${chatId}.json`), 'utf8');
+   assert.ok(!text.includes(token));
+   assert.match(text, /flowie-caller-\*\*\*/);
 });
