@@ -54,8 +54,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie Desktop 0.32.18 brings safer work between agents and their workers, a background daemon that recovers after a crash, and the choice of a worker's model and effort (#553, #554) to installed copies through Check for updates. (#RELEASE)
-  VI: Flowie Desktop 0.32.18 đưa việc điều phối agent và worker an toàn hơn, daemon nền tự phục hồi sau khi sập, và chọn model, effort cho worker (#553, #554) tới các máy đã cài qua Check for updates. (#RELEASE)
+- Flowie Desktop 0.32.18 brings safer work between agents and their workers, a background daemon that recovers after a crash, and the choice of a worker's model and effort (#553, #554) to installed copies through Check for updates. (#555)
+  VI: Flowie Desktop 0.32.18 đưa việc điều phối agent và worker an toàn hơn, daemon nền tự phục hồi sau khi sập, và chọn model, effort cho worker (#553, #554) tới các máy đã cài qua Check for updates. (#555)
 
 - A Flowie Desktop session daemon that cannot start, or cannot save as it leaves (a full disk, a folder that is gone), now ends instead of staying behind and keeping the app from starting another. (DTD-1786, #554, 9f3eb35)
   VI: Daemon phiên của Flowie Desktop không khởi động được, hoặc không lưu được lúc rời đi (đầy đĩa, thư mục đã mất), giờ sẽ tự kết thúc thay vì nằm lại và khiến app không mở được daemon khác. (DTD-1786, #554, 9f3eb35)
