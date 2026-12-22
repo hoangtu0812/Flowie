@@ -52,7 +52,7 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- A Flowie Desktop session daemon that cannot start, or cannot save as it leaves (a full disk, a folder that is gone), now ends instead of staying behind and keeping the app from starting another. (DTD-1786)
+- A Flowie Desktop session daemon that cannot start, or cannot save as it leaves (a full disk, a folder that is gone), now ends instead of staying behind and keeping the app from starting another. (DTD-1786, #554)
   VI: Daemon phiên của Flowie Desktop không khởi động được, hoặc không lưu được lúc rời đi (đầy đĩa, thư mục đã mất), giờ sẽ tự kết thúc thay vì nằm lại và khiến app không mở được daemon khác.
 
 - A terminal that comes back after the session daemon stopped keeps its earlier screen: on Windows the new shell no longer clears it (scroll up to read it), and the "Restored from" line no longer covers earlier text. (DTD-1786, #553)
