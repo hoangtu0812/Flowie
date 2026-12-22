@@ -478,6 +478,9 @@ function serve(home: string, appKey: string, pipe: string) {
       orchestration: () => orchestrationSettings().enabled,
       chainOf: (chatId) => orchestration.chainOf(chatId),
       botGone: (botId, why) => orchestration.botGone(botId, why),
+      note: (chatId, card) => chats.note(chatId, card),
+      repos: () => savedWorkspace().repos ?? [],
+      pickedModel: (options, agent) => orchestration.pickedModel(options, agent),
    });
    // The bots' clock. VI: Đồng hồ của bot.
    setInterval(() => void bots.tick(), Number(process.env.FLOWIE_BOT_TICK_MS) || 30_000).unref();
@@ -737,6 +740,8 @@ function serve(home: string, appKey: string, pipe: string) {
       'bots.answerQuestions': (botId, number, answers, version) => bots.answerQuestions(botId, number, answers, version),
       'bots.setItemStatus': (botId, number, status) => bots.setItemStatus(botId, number, status),
       'bots.startSuggestion': (id) => bots.startSuggestion(String(id)),
+      'bots.acceptOffer': (id, permissionMode) => bots.acceptOffer(id, permissionMode),
+      'bots.dismissOffer': (id) => bots.dismissOffer(id),
       'bots.dismissSuggestion': (id) => bots.dismissSuggestion(String(id)),
       'bots.lookNow': (botId) => bots.lookNow(String(botId)),
       'bots.tidyNow': (botId) => bots.tidyNow(String(botId)),

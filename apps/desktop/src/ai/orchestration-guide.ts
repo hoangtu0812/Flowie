@@ -330,6 +330,9 @@ Work in other agents (read \`flowie skills get orchestration\` first):
 Your own work as a bot:
 - \`bot item add\`, \`bot item set\`, \`bot item comment\`, \`bot item done\`, \`bot item cancel\`, \`bot item list\`,
   \`bot item show\`: what your owner follows. Status \`needs-you\` with \`--ask\` asks your owner.
+- \`bot create\` with \`--offer\`: proposes a new bot on a card; only your owner makes it, and you are told what they
+  chose. Offer one for work that keeps coming and fits no bot here; ask for \`bypassPermissions\` only when it cannot
+  work without it, and never offer a declined bot again.
 - \`bot suggest\`: an idea, only while looking around. \`bot memory forget\`: drops a line of your memory.
 - \`bot list\`: the bots here. \`bot chats\`: your chats. \`bot new-chat\`: opens another of your chats.
 - \`notes index\`, \`notes read\`, \`notes add\`: notes all bots here share: what the owner likes (\`owner\`), checked

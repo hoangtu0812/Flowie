@@ -51,6 +51,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { ApprovalCard } from './Approval';
 import { AttachmentChip } from './Attachment';
 import { BotTile } from '../BotTile';
+import { OfferCard } from '../OfferCard';
 import { SeasonalDecorations, seasonalInsets } from '@flowie/themes/seasonal';
 import { EffectsLayer, useThemeEffects } from '../effects';
 import { motionOf, turnMood } from '../bot-mood';
@@ -668,6 +669,7 @@ function Item({ record, root }: { record: ChatRecord; root?: string }) {
       case 'orchestration':
          return <OrchestrationCard record={record} />;
       case 'bot':
+         if (record.event === 'offer' && record.offer) return <OfferCard id={record.offer} fallback={record.text} />;
          return (
             <div className="flex items-center gap-2 text-[13px] text-muted-foreground" data-bot-note={record.event}>
                <Sparkles className="size-[15px]" />

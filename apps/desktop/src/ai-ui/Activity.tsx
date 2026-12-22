@@ -57,9 +57,20 @@ export function ActivityPage({ compact = false }: { compact?: boolean }) {
    const bots = useBots((state) => state.bots);
    // Items a bot set to Needs you, as prototype v3's "Nunu · Waiting for your answer".
    // VI: Item mà bot đặt Needs you, như "Nunu · Waiting for your answer" của prototype v3.
-   const botTodo = bots.flatMap((bot) =>
-      bot.items.filter(({ status }) => status === 'needs_you').map((item) => ({ bot, item }))
-   );
+   const botTodo = bots.flatMap((bot) => {
+      const placeOf = (chatId?: string) => {
+         const title = bot.chats.find((one) => one.chatId === chatId)?.title ?? 'Home';
+         return title === 'Home' ? 'Home Chat' : title;
+      };
+      return [
+         ...bot.offers
+            .filter(({ status }) => status === 'open')
+            .map(({ id, name, chatId, createdAt }) => ({ key: id, botId: bot.id, title: `${bot.name} · Offers a new bot`, detail: name, place: placeOf(chatId), at: createdAt })),
+         ...bot.items
+            .filter(({ status }) => status === 'needs_you')
+            .map((item) => ({ key: `${bot.id}#${item.number}`, botId: bot.id, title: `${bot.name} · Waiting for your answer`, detail: item.ask ?? item.title, place: placeOf(item.chatId), at: item.updatedAt })),
+      ];
+   });
    const todo = Object.values(statuses)
       .filter(needsYou)
       .sort((a, b) => b.stateStartedAt - a.stateStartedAt);
@@ -117,16 +128,8 @@ export function ActivityPage({ compact = false }: { compact?: boolean }) {
             {showTodo && !!(todo.length + botTodo.length) && (
                <>
                   <Heading>To do</Heading>
-                  {botTodo.map(({ bot, item }) => (
-                     <Row
-                        key={`${bot.id}#${item.number}`}
-                        title={`${bot.name} · Waiting for your answer`}
-                        detail={item.ask ?? item.title}
-                        place={bot.chats.find(({ chatId }) => chatId === item.chatId)?.title === 'Home' || !item.chatId ? 'Home Chat' : (bot.chats.find(({ chatId }) => chatId === item.chatId)?.title ?? 'Home Chat')}
-                        at={item.updatedAt}
-                        unread
-                        onClick={() => showBot(bot.id)}
-                     />
+                  {botTodo.map(({ key, botId, ...row }) => (
+                     <Row key={key} {...row} unread onClick={() => showBot(botId)} />
                   ))}
                   {todo.map((status) => (
                      <TodoRow key={status.paneKey} status={status} />

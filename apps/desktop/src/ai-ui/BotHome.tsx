@@ -50,6 +50,7 @@ import { botMood } from './bot-mood';
 import { refreshBots, useBots } from './bot-store';
 import { chatGroups, itemTimeline, itemWorkers, ranFor, type ItemEntry } from './bot-workers';
 import { took } from './chat/activity';
+import { OfferRow } from './OfferCard';
 import { Explorer } from './RightPanels';
 import { showProblem, showWorkerChat, useApp, useSay } from './store';
 import { Button, cn, IconButton, MenuItem, Popover, shortTimeAgo, StatusGlyph, useTicking } from './ui';
@@ -286,6 +287,15 @@ export function BotHome({
                                  onDetail={() => setDetail(item.number)}
                               />
                            ))}
+                        </Section>
+                     )}
+                     {bot.offers.some(({ status }) => status === 'open') && (
+                        <Section title={say({ vi: 'Đề xuất bot mới', en: 'New bots offered' })}>
+                           {bot.offers
+                              .filter(({ status }) => status === 'open')
+                              .map((offer) => (
+                                 <OfferRow key={offer.id} offer={offer} />
+                              ))}
                         </Section>
                      )}
                      {!!open.length && (

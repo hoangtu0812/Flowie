@@ -51,6 +51,12 @@ export type BotPreset = {
    agent?: AgentId;
    template?: string;
    importFrom?: { app: string; path: string };
+   // A bot another bot offered, being edited before its owner makes it. VI: Bot do bot khác đề xuất, đang được sửa trước khi chủ tạo.
+   offer?: { id: string; by: string };
+   model?: string;
+   effort?: string;
+   permission?: ChatPermissionMode;
+   project?: string;
 };
 export type NewBotState = { step: 'form' | 'templates' | 'link' | 'import'; preset?: BotPreset };
 
@@ -182,11 +188,11 @@ function NewBotDialog({ preset }: { preset?: BotPreset }) {
    const [picture, setPicture] = useState(preset?.picture ?? { mascot: Math.floor(Math.random() * MASCOT_COUNT), color: PICTURE_COLORS[0].value });
    const [image, setImage] = useState<string>();
    const [agent, setAgent] = useState<AgentId | undefined>(preset?.agent);
-   const [model, setModel] = useState<string>();
+   const [model, setModel] = useState<string | undefined>(preset?.model);
    const [modelLabel, setModelLabel] = useState<string>();
-   const [effort, setEffort] = useState<string>();
-   const [permission, setPermission] = useState<ChatPermissionMode>('default');
-   const [project, setProject] = useState<string>();
+   const [effort, setEffort] = useState<string | undefined>(preset?.effort);
+   const [permission, setPermission] = useState<ChatPermissionMode>(preset?.permission ?? 'default');
+   const [project, setProject] = useState<string | undefined>(preset?.project);
    const [menu, setMenu] = useState<'picture' | 'agent' | 'project' | null>(null);
    const [busy, setBusy] = useState(false);
    // Where the agent menu opens and how tall it may be. VI: Menu agent mở về phía nào và cao tối đa bao nhiêu.
@@ -210,6 +216,7 @@ function NewBotDialog({ preset }: { preset?: BotPreset }) {
             ...(image ? { image } : {}),
             ...(template ? { template } : {}),
             ...(preset?.importFrom ? { importFrom: preset.importFrom } : {}),
+            ...(preset?.offer ? { offer: preset.offer.id } : {}),
          })
          .then((bot) => {
             closeNewBot();
@@ -247,11 +254,13 @@ function NewBotDialog({ preset }: { preset?: BotPreset }) {
                      <X className="size-4" />
                   </button>
                </div>
-               {(template || preset?.importFrom) && (
+               {(template || preset?.importFrom || preset?.offer) && (
                   <p className="m-0 mt-1 text-[12.5px] text-muted-foreground">
                      {preset?.importFrom
                         ? say({ vi: `Nhập từ ${preset.importFrom.app}: bot mới đọc bot cũ và tự thiết lập.`, en: `From ${preset.importFrom.app}: your new bot reads the old one and sets itself up.` })
-                        : say({ vi: 'Từ template', en: 'From a template' })}
+                        : preset?.offer
+                          ? say({ vi: `${preset.offer.by} đề xuất. Sửa rồi bấm Tạo.`, en: `Offered by ${preset.offer.by}. Edit it, then press Create.` })
+                          : say({ vi: 'Từ template', en: 'From a template' })}
                   </p>
                )}
                <div className="mt-4 flex items-center gap-3">
@@ -493,7 +502,7 @@ function PicturePicker({
    );
 }
 
-const EFFORT_NAMES: Record<string, { vi: string; en: string }> = {
+export const EFFORT_NAMES: Record<string, { vi: string; en: string }> = {
    low: { vi: 'Thấp', en: 'Low' },
    medium: { vi: 'Vừa', en: 'Medium' },
    high: { vi: 'Cao', en: 'High' },

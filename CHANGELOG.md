@@ -21,6 +21,9 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: a bot is told where the project you chose for it is, instead of searching the computer for it (DTD-1814, #557)
+  VI: Flowie Desktop: bot được cho biết dự án bạn chọn cho nó nằm ở đâu, thay vì phải đi tìm khắp máy (DTD-1814, #557)
+
 - A bot's Look around refuses commands that hide another command inside double quotes, behind an escaped quote or in parentheses; it could run them before although it may only read (DTD-1872, #556)
   VI: Look around của bot từ chối lệnh giấu lệnh khác trong nháy kép, sau dấu nháy bị thoát hay trong ngoặc tròn; trước đây chúng chạy được dù Look around chỉ được đọc
 
@@ -42,6 +45,9 @@ pull request and commit references, which are for us.
   VI: Liên kết trong chat, bot, tài liệu và terminal của AI Workspace chỉ mở ngay với Flowie, GitHub, Azure DevOps, trang cài agent và chính máy này; trang khác được hỏi trước kèm địa chỉ đầy đủ, và có thể chọn nhớ. HTTP không mã hóa tới trang khác luôn hỏi, các loại địa chỉ khác không bao giờ được mở
 
 ### Added
+
+- Flowie Desktop: a bot can offer you a new bot with `flowie bot create --offer`: a card in its chat and in the Home column shows what the bot does, does not do and hands over, with its agent, permissions and project. Nothing is made until you approve; you can edit it first, or decline it (DTD-1814, #557)
+  VI: Flowie Desktop: bot đề xuất được bot mới cho bạn bằng `flowie bot create --offer`: thẻ trong chat và ở cột Home ghi bot đó làm gì, không làm gì, chuyển việc cho ai, cùng agent, quyền và dự án. Chưa duyệt thì chưa tạo gì; bạn có thể sửa trước, hoặc bỏ (DTD-1814, #557)
 
 - Flowie Desktop bots share notes: `flowie notes index`, `read` and `add` keep checked lessons and errors already met in `~/.flowie/shared-notes`, beside `owner.md`, which only the owner writes. Every bot sees the index in its instructions; a turn adds at most 2 notes, and text that looks like a secret is refused (DTD-1816, #557)
   VI: Các bot trong Flowie Desktop dùng chung ghi chú: `flowie notes index`, `read` và `add` giữ bài học đã kiểm chứng và lỗi đã gặp trong `~/.flowie/shared-notes`, cạnh `owner.md` chỉ chủ bot viết. Bot nào cũng thấy mục lục trong lời dặn; mỗi lượt thêm nhiều nhất 2 ghi chú, và chữ giống bí mật bị từ chối

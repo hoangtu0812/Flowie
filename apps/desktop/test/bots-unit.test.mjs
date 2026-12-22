@@ -66,6 +66,10 @@ test("only one plain command of mail between bots needs no owner's approval", ()
       `/bin/zsh -lc 'flowie reply --id m-1 --text "Yes"'`,
       `/bin/zsh -lc 'flowie reply --id m-1 --text '"'"'Yes'"'"''`,
    ]) assert.equal(mailAllowed('Bash', { command }), true, command);
+   // Offering a bot makes only a card (DTD-1814). VI: Đề xuất bot chỉ tạo ra một thẻ (DTD-1814).
+   assert.equal(mailAllowed('Bash', { command: 'flowie bot create --offer --name "Tester" --purpose "Runs tests" --does "Runs them" --does-not "Push"' }), true);
+   asks('flowie bot create --name "Tester" --purpose "Runs tests"');
+   asks('flowie bot create --offer --name x --purpose-file /etc/passwd');
    asks('flowie send --to coordinator --text x');
    asks('flowie send --to bot:a --to w-1 --text x');
    asks('flowie send --to bot:a --text-file /etc/passwd');
@@ -300,6 +304,106 @@ test("a bot's chat reaches only its own bot's items: --item, --bot and a claimed
       assert.equal(bots.run('bot.item.set', { id: 4, status: 'in-progress' }, 'a-home').closedAt, undefined);
       assert.ok(bots.setItemStatus('a', 4, 'canceled').closedAt);
       assert.equal(bots.setItemStatus('a', 4, 'planned').closedAt, undefined);
+   } finally {
+      bots?.flush();
+      rmSync(dir, { recursive: true, force: true });
+   }
+});
+
+test('an offered bot is checked, made only by its owner, once, and the bot that offered it is told (DTD-1814)', async () => {
+   const { Bots } = require('../dist/ai/bots.js');
+   const dir = mkdtempSync(join(tmpdir(), 'bots-offer-'));
+   let bots;
+   try {
+      const file = join(dir, 'bots.json');
+      const chats = ['home', 'side', 'look'].map((kind) => ({ chatId: `a-${kind}`, title: kind, kind: kind === 'side' ? 'chat' : kind, createdAt: 1 }));
+      const alice = { id: 'a', folder: 'alice', name: 'Alice', agent: 'claude', homeChatId: 'a-home', chats, look: {}, tidy: {} };
+      // A file from before offers. VI: File từ trước khi có đề xuất.
+      writeFileSync(file, JSON.stringify({ bots: [alice], items: [], suggestions: [], dismissed: [], automations: [] }));
+      const told = [];
+      const cards = [];
+      const host = {
+         openChat: () => {},
+         configure: async () => {},
+         message: async () => {},
+         emit: () => {},
+         closeChat: () => {},
+         orchestration: () => true,
+         stateOf: () => undefined,
+         transcript: () => ({ text: '', last: 0 }),
+         notify: async (chatId, _card, text) => void told.push([chatId, text]),
+         note: (chatId, card) => cards.push([chatId, card]),
+         repos: () => [{ displayName: 'acme-web', path: '/work/acme-web' }],
+         pickedModel: async ({ model, effort }) => {
+            if (model === 'nope') throw new Error('no such model');
+            return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
+         },
+      };
+      bots = new Bots(file, host, dir);
+      const good = { offer: true, name: 'Tester', purpose: 'Runs the tests.', does: 'Runs them nightly.', doesNot: 'Never pushes.', project: 'none' };
+      const offer = (change = {}, chat = 'a-side') => (async () => bots.run('bot.create', { ...good, ...change }, chat))();
+      const view = () => bots.list().find(({ id }) => id === 'a');
+      const refusals = [
+         [{ offer: undefined }, /Only your owner makes a bot/],
+         [{ picture: 'x' }, /Unknown option: picture/],
+         [{ name: undefined }, /--name/],
+         [{ name: 'x'.repeat(61) }, /over 60 characters/],
+         [{ name: 'alice' }, /already a bot named/],
+         [{ does: 'x'.repeat(1001) }, /over 1000 characters/],
+         [{ does: `Uses ghp_${'a1B2'.repeat(9)}` }, /looks secret/],
+         [{ agent: 'gpt' }, /--agent is/],
+         [{ permission: 'plan' }, /--permission is/],
+         [{ project: 'elsewhere' }, /Say which project.*Projects: acme-web/],
+         [{ project: undefined }, /Say which project.*or --project none/],
+         [{ model: 'nope' }, /no such model/],
+      ];
+      for (const [change, reason] of refusals) await assert.rejects(offer(change), reason, JSON.stringify(change).slice(0, 60));
+      await assert.rejects(offer({}, 'a-look'), /in its own chat/);
+      await assert.rejects(offer({}, 'nobody'), /in its own chat/);
+      assert.equal(view().offers.length, 0);
+      assert.equal(cards.length, 0);
+
+      // The offer is a card and a count; no bot yet. VI: Đề xuất là một thẻ và một số đếm; chưa có bot.
+      await offer({ model: 'sonnet', effort: 'low', permission: 'bypassPermissions', project: 'acme-web', handsOver: 'Alice, when a test fails.' });
+      const [open] = view().offers;
+      assert.deepEqual([cards[0][0], cards[0][1].event, cards[0][1].offer], ['a-side', 'offer', open.id]);
+      assert.equal(open.project, '/work/acme-web');
+      assert.equal(view().needsYou, 1);
+      assert.equal(bots.list().length, 1);
+      await assert.rejects(offer({ name: 'tester' }), /already offered/);
+      // Never wider than the card said. VI: Không bao giờ rộng hơn thẻ đã ghi.
+      await assert.rejects(bots.acceptOffer(open.id, 'acceptEdits'), /permissions are/);
+
+      // Two clicks at once make one bot. VI: Hai cú bấm cùng lúc chỉ tạo một bot.
+      const clicks = await Promise.allSettled([bots.acceptOffer(open.id, 'default'), bots.acceptOffer(open.id, 'bypassPermissions')]);
+      assert.deepEqual(clicks.map(({ status }) => status), ['fulfilled', 'rejected']);
+      const made = bots.list().find(({ name }) => name === 'Tester');
+      assert.deepEqual([made.permissionMode, made.model, made.effort, made.project], ['default', 'sonnet', 'low', '/work/acme-web']);
+      assert.match(readFileSync(join(dir, 'tester', 'SOUL.md'), 'utf8'), /Runs the tests\.[^]*Runs them nightly\.[^]*Never pushes\.[^]*Alice, when a test fails\./);
+      assert.deepEqual([view().offers[0].status, view().offers[0].madeBotId, view().needsYou], ['created', made.id, 0]);
+      assert.match(bots.preamble(made, made.chats[0]), /Your project is in \/work\/acme-web\./);
+      await until('word of the yes', () => told.some(([chatId, text]) => chatId === 'a-side' && /approved the bot you offered.*permissions: default.*bot:tester/.test(text)));
+
+      // Edited and renamed in the dialog, it still closes the offer. VI: Sửa và đổi tên trong hộp thoại thì vẫn đóng đề xuất.
+      await offer({ name: 'Writer' });
+      const writer = view().offers.find(({ name }) => name === 'Writer');
+      await bots.create({ name: 'Scribe', purpose: 'Writes.', offer: writer.id });
+      assert.equal(view().offers.find(({ id }) => id === writer.id).status, 'created');
+
+      // Declined: told once, and not offered again. VI: Bị bỏ: báo một lần, và không được đề xuất lại.
+      await offer({ name: 'Noise' });
+      const noise = view().offers.find(({ name }) => name === 'Noise');
+      bots.dismissOffer(noise.id);
+      await until('word of the no', () => told.some(([chatId, text]) => chatId === 'a-side' && /declined the bot "Noise"/.test(text)));
+      await assert.rejects(offer({ name: 'noise' }), /declined/);
+      await assert.rejects(bots.acceptOffer(noise.id, 'default'), /already decided/);
+
+      for (const name of ['One', 'Two', 'Three']) await offer({ name });
+      await assert.rejects(offer({ name: 'Four' }), /3 of your offers wait/);
+      // Kept across a restart. VI: Giữ qua lần khởi động lại.
+      bots.flush();
+      bots = new Bots(file, host, dir);
+      assert.equal(view().offers.filter(({ status }) => status === 'open').length, 3);
    } finally {
       bots?.flush();
       rmSync(dir, { recursive: true, force: true });

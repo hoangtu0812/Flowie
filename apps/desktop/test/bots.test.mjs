@@ -745,6 +745,56 @@ test("Settings open inside the bot's column: agent, permissions, Active, soul wi
    await homeColumn().locator('[data-bot-items]').waitFor();
 });
 
+test('a bot offers new bots: one is approved with fewer permissions, one edited, one declined (DTD-1814)', async () => {
+   const shot = async (name) => process.env.FLOWIE_SHOTS && pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, `dtd-1814-${name}.png`) });
+   await daemonCall('bots.create', { name: 'Olga', agent: 'claude' });
+   await pane.locator('[data-bot-row="Olga"]').click();
+   await pane.locator('[data-bot="Olga"]').waitFor();
+   const card = (name) => shownChat().locator(`[data-offer="${name}"]`);
+   const names = async () => (await daemonCall('bots.list')).map(({ name }) => name);
+
+   // Wider than Olga, who asks: said on the card, and Ask is the first button. VI: Rộng hơn Olga, vốn ở Ask: thẻ nói rõ, và Ask là nút đầu.
+   await send('offer a bot: Runner');
+   await shownChat().getByText('Offered Runner.').waitFor();
+   await card('Runner').locator('[data-offer-wider]').waitFor();
+   await homeColumn().getByText('1 needs you').waitFor();
+   assert.ok(!(await names()).includes('Runner'));
+   await shot('card');
+   await card('Runner').getByRole('button', { name: 'Approve with Ask' }).click();
+   await shownChat().getByText('Heard: approved.').waitFor();
+   await card('Runner').getByText(/Created at/).waitFor();
+   const runner = (await daemonCall('bots.list')).find(({ name }) => name === 'Runner');
+   assert.deepEqual([runner.permissionMode, runner.model, runner.effort], ['default', 'sonnet', 'low']);
+
+   // From the Home column, Edit opens New bot filled in. VI: Từ cột Home, Sửa mở New bot đã điền sẵn.
+   await send('offer a bot: Tester');
+   await homeColumn().locator('[data-offer-row="Tester"]').getByRole('button', { name: 'View' }).click();
+   await shot('home');
+   await pane.getByRole('dialog').getByRole('button', { name: 'Edit…' }).click();
+   const dialog = pane.locator('[data-new-bot]');
+   await dialog.getByText('Offered by Olga. Edit it, then press Create.').waitFor();
+   assert.equal(await dialog.getByLabel('Name').inputValue(), 'Tester');
+   assert.match(await dialog.getByLabel('Identity').inputValue(), /Never changes code/);
+   await shot('edit');
+   await dialog.getByLabel('Name').fill('Night tester');
+   await dialog.getByLabel('Name').press('Control+Enter');
+   await pane.locator('[data-bot="Night tester"]').waitFor();
+   await pane.locator('[data-bot-row="Olga"]').click();
+   await card('Tester').getByText('Night tester').waitFor();
+
+   await send('offer a bot: Noise');
+   await card('Noise').getByRole('button', { name: 'Decline' }).click();
+   await shownChat().getByText('Heard: declined.').waitFor();
+   await card('Noise').getByText(/will not offer it again/).waitFor();
+   await shot('decided');
+   await homeColumn().getByText('Nothing needs you').waitFor();
+   assert.ok(!(await names()).includes('Noise'));
+   for (const { id, name } of await daemonCall('bots.list')) if (['Olga', 'Runner', 'Night tester'].includes(name)) await daemonCall('bots.remove', id);
+   await pane.locator('[data-bot-row="Olga"]').waitFor({ state: 'detached' });
+   await pane.locator('[data-bot-row="Nunu"]').click();
+   await pane.locator('[data-bot="Nunu"]').waitFor();
+});
+
 test('a bot in Ask mode asks a Full access bot without an approval, hears the answer in its own chat, and is told when none comes (DTD-1872)', async () => {
    const ann = await daemonCall('bots.create', { name: 'Ann', agent: 'claude' });
    const ben = await daemonCall('bots.create', { name: 'Ben', agent: 'claude', permissionMode: 'bypassPermissions' });

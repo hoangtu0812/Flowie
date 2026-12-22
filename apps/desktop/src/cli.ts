@@ -37,6 +37,7 @@ Bots (inside a bot's chat):
   flowie bot item comment <n> --text "<text>" | done <n> [--note "<result>"] | cancel <n> --reason "<why>"
   flowie bot item list [--all] | show <n>
   flowie bot suggest --title "<title>" --why "<why>" --ask "<message>" [--link <url>]   (Look around only)
+  flowie bot create --offer --name "<name>" --purpose "<one line>" --does "<what it does>" --does-not "<what it never does>" [--hands-over "<to whom, and when>"] [--agent claude|codex|antigravity] [--model <id>] [--effort <level>] [--permission default|bypassPermissions] --project <name, path or none>
   flowie bot memory forget --fact "<its words>"
   flowie bot list | chats [--all] | new-chat
   flowie notes index | read <topic> | add <topic> --file <note.md>   (topic: lessons/<name> or errors/<name>)
@@ -61,7 +62,7 @@ export function parse(argv: string[]) {
             ? value
             : [...(Array.isArray(before) ? before : [before]), value];
    };
-   const flags = new Set(['keep-open', 'no-parent', 'wait', 'json', 'all', 'help', 'once', 'apply', 'merged', 'dry-run']);
+   const flags = new Set(['keep-open', 'no-parent', 'wait', 'json', 'all', 'help', 'once', 'apply', 'merged', 'dry-run', 'offer']);
    for (let at = 0; at < argv.length; at += 1) {
       const word = argv[at];
       if (!word.startsWith('--')) {

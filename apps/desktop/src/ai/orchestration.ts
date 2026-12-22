@@ -716,7 +716,7 @@ export class Orchestration {
    // VI: --model và --effort, được kiểm theo những gì agent có trước khi tạo bất cứ gì, để tên sai được trả về kèm các lựa
    // VI: chọn thay vì thành một worker lỗi. Agent không liệt kê gì (chưa cài, chưa đăng nhập) thì không đoán; Claude Code
    // VI: còn nhận tên ngắn và id model đầy đủ, vốn không có trong danh sách của nó.
-   private async pickedModel(options: Record<string, unknown>, agent: AgentId): Promise<{ model?: string; effort?: string }> {
+   async pickedModel(options: Record<string, unknown>, agent: AgentId): Promise<{ model?: string; effort?: string }> {
       const model = text(options.model, 200);
       const effort = text(options.effort, 20);
       if (options.model !== undefined && !model) throw new Problem('Thiếu tên model sau --model.', '--model needs a model.');

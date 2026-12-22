@@ -58,7 +58,8 @@ export function mobileBots(
          folder,
          agent,
          homeChatId,
-         needsYou,
+         // Offered bots are decided on the computer, so the phone counts only what it can answer. VI: Bot được đề xuất được quyết định trên máy, nên điện thoại chỉ đếm việc nó trả lời được.
+         needsYou: needsYou - (bot.offers ?? []).filter(({ status }) => status === 'open').length,
          working,
          waiting,
          lastText,
