@@ -162,7 +162,7 @@ const MOST_SENT = 200;
 
 type Saved = Pick<
    ChatState,
-   'chatId' | 'worktreeId' | 'agent' | 'model' | 'permissionMode' | 'effort'
+   'chatId' | 'worktreeId' | 'agent' | 'model' | 'runs' | 'permissionMode' | 'effort'
 > & {
    sessionId?: string;
    started: boolean;
@@ -230,6 +230,7 @@ export class Chats {
                agent: runs,
                status: 'idle',
                model: typeof saved.model === 'string' ? saved.model : 'default',
+               runs: typeof saved.runs === 'string' ? saved.runs : undefined,
                permissionMode:
                   saved.permissionMode && MODES.has(saved.permissionMode)
                      ? saved.permissionMode
@@ -285,7 +286,7 @@ export class Chats {
       if (forced && MODES.has(forced)) chat.state.permissionMode = forced;
       this.refresh(chat);
       void this.askModels('claude', async () => homedir());
-      void this.askModels('codex', () => this.cwdOf(chat.state.worktreeId));
+      void this.askModels('codex', async () => homedir());
       void this.askModels('antigravity', async () => homedir());
       void this.askModels('opencode', async () => homedir());
       return { ...chat.state, records: chat.records };
@@ -633,6 +634,7 @@ export class Chats {
       state.agent = to;
       state.background = undefined;
       state.models = known.get(to) ?? [];
+      state.runs = undefined;
       state.commands = [];
       chat.session.id = undefined;
       chat.session.started = false;
@@ -760,6 +762,7 @@ export class Chats {
             state.agent = target;
             state.switchTo = undefined;
             state.models = known.get(target) ?? [];
+            state.runs = undefined;
             chat.session.id = undefined;
             chat.session.started = false;
          } else {
@@ -1007,7 +1010,7 @@ export class Chats {
    // Written whole through a temporary file, so a crash never leaves half a journal.
    // VI: Ghi trọn qua file tạm nên app sập không để lại journal dở dang.
    private flush(chat: Chat) {
-      const { chatId, worktreeId, agent, model, permissionMode, effort } = chat.state;
+      const { chatId, worktreeId, agent, model, runs, permissionMode, effort } = chat.state;
       clearTimeout(this.saveTimers.get(chatId));
       this.saveTimers.delete(chatId);
       const saved: Saved = {
@@ -1015,6 +1018,7 @@ export class Chats {
          worktreeId,
          agent,
          model,
+         runs,
          permissionMode,
          effort,
          sessionId: chat.session.id,

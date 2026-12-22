@@ -10,14 +10,14 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises';
 import { signedInServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
-import { stopDaemon } from './stop-daemon.mjs';
+import { endApp } from './stop-daemon.mjs';
 import { callDaemon, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
@@ -142,21 +142,7 @@ before(async () => {
    folder = join(home, 'workspaces', 'acme-web', 'Say-hello');
 });
 
-after(async () => {
-   stopDaemon(profile);
-   // On Windows a killed Electron leaves its agents running and holding the folder; the tree goes too.
-   // VI: Trên Windows, Electron bị kill để lại agent đang chạy giữ thư mục; dừng cả cây tiến trình.
-   if (process.platform === 'win32' && running?.pid && running.exitCode === null) {
-      try {
-         execFileSync('taskkill', ['/PID', String(running.pid), '/T', '/F'], { stdio: 'ignore' });
-      } catch {}
-   }
-   running?.kill('SIGKILL');
-   server.closeAllConnections();
-   server.close();
-   await new Promise((resolve) => setTimeout(resolve, 500));
-   await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-});
+after(() => endApp({ profile, running, server, folder: home }));
 
 const agyLog = () => readFile(join(home, 'agy.log'), 'utf8');
 
@@ -243,7 +229,8 @@ test('model, thinking level and plan mode reach agy; Full access restarts it on 
       .getByRole('button', { name: /Default/ })
       .last()
       .click();
-   await pane.getByRole('button', { name: 'Agy Pro' }).click();
+   assert.equal(await pane.getByRole('button', { name: /^Default · Agy Fast/ }).count(), 2);
+   await pane.getByRole('button', { name: 'Agy Pro', exact: true }).click();
    await pane
       .getByRole('button', { name: /Agy Pro/ })
       .last()
@@ -328,7 +315,7 @@ test('a Codex chat moves to Antigravity with the conversation so far', async () 
       .getByRole('button', { name: /Default/ })
       .last()
       .click();
-   await pane.getByRole('button', { name: 'Agy Fast' }).click();
+   await pane.getByRole('button', { name: 'Agy Fast', exact: true }).click();
    await pane.getByText('Switches to Antigravity for your next message').waitFor();
    await send('what did I say');
    await chat().getByText('Switched from Codex to Antigravity').waitFor();

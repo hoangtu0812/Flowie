@@ -18,7 +18,7 @@ import { ownChild, stopTree } from './process-tree';
 import type { ChatChange, ChatRules, Engine, Room } from './chat';
 import { ORCHESTRATION_HINT, THEME_HINT } from './orchestration-guide';
 import { Problem } from './git';
-import type { ChatAnswer, ChatModel, ChatPermissionMode, ChatRecord } from './types';
+import { defaultLabel, type ChatAnswer, type ChatModel, type ChatPermissionMode, type ChatRecord } from './types';
 
 const MOST_RESULT = 20_000;
 
@@ -76,7 +76,20 @@ export function guardedPolicy(rules: ChatRules, policy: ReturnType<typeof codexP
    };
 }
 
-function modelsOf(reply: Json): ChatModel[] {
+// Codex's models, "Default" first with the name of the model it stands for: the one the person's config.toml sets, or
+// else the one Codex marks as its default. Asked without a folder, so no project's config names the default of all chats.
+// VI: Các model của Codex, "Default" đầu tiên kèm tên model mà nó chỉ: model config.toml của người dùng đặt, nếu không thì
+// VI: model Codex đánh dấu mặc định. Hỏi mà không nêu thư mục, để config của một dự án không đặt tên mặc định cho mọi chat.
+async function codexModels(connection: Connection): Promise<ChatModel[]> {
+   const [list, settings] = await Promise.all([
+      connection.request('model/list', {}),
+      // A Codex without this request still lists its models. VI: Codex không có request này vẫn liệt kê được model.
+      connection.request('config/read', { includeLayers: false }).catch((): Json => ({})),
+   ]);
+   return modelsOf(list, str((settings.config as Json | undefined)?.model));
+}
+
+export function modelsOf(reply: Json, configured = ''): ChatModel[] {
    const data = Array.isArray(reply.data) ? (reply.data as Json[]) : [];
    const models = data
       .filter((model) => model.hidden !== true)
@@ -89,9 +102,9 @@ function modelsOf(reply: Json): ChatModel[] {
             : undefined,
       }))
       .filter(({ value }) => value);
-   const preferred = data.find((model) => model.isDefault === true);
-   const efforts = models.find(({ value }) => value === str(preferred?.model))?.efforts;
-   return [{ value: 'default', label: 'Default', efforts }, ...models];
+   const preferred = configured || str(data.find((model) => model.isDefault === true)?.model);
+   const named = models.find(({ value }) => value === preferred);
+   return [{ value: 'default', label: defaultLabel(named?.label ?? preferred), efforts: named?.efforts }, ...models];
 }
 
 type Pending =
@@ -130,7 +143,7 @@ async function handshake(connection: Connection) {
 // VI: Các model Codex cung cấp, hỏi một app-server chạy ngắn để chat có thể chuyển sang Codex trước khi
 // VI: Codex chạy trong chat đó. Liệt kê model không mở thread và không tốn hạn mức.
 // One request to a short-lived app-server that opens no thread. VI: Một request tới app-server chạy ngắn, không mở thread.
-async function askCodex(cwd: string, method: string, params: Json) {
+async function askCodex<T>(cwd: string, ask: (connection: Connection) => Promise<T>) {
    const child = await startServer(cwd);
    const connection = new Connection(
       child,
@@ -140,7 +153,7 @@ async function askCodex(cwd: string, method: string, params: Json) {
    child.on('error', () => {});
    try {
       await handshake(connection);
-      return await connection.request(method, params);
+      return await ask(connection);
    } finally {
       connection.dropAll(new Error('Closed.'));
       stopTree(child);
@@ -149,7 +162,7 @@ async function askCodex(cwd: string, method: string, params: Json) {
 
 // Codex's rate limits for the signed-in account, read without spending anything.
 // VI: Hạn mức của tài khoản Codex đang đăng nhập, đọc mà không tốn gì.
-export const readCodexRateLimits = (cwd: string) => askCodex(cwd, 'account/rateLimits/read', {});
+export const readCodexRateLimits = (cwd: string) => askCodex(cwd, (connection) => connection.request('account/rateLimits/read', {}));
 
 // Rate limits Codex reports while a chat runs, for the usage bar. VI: Hạn mức Codex báo khi chat chạy, cho thanh usage.
 let rateLimitsListener: ((snapshot: Json) => void) | undefined;
@@ -157,9 +170,7 @@ export function onCodexRateLimits(listen: (snapshot: Json) => void) {
    rateLimitsListener = listen;
 }
 
-export async function listCodexModels(cwd: string): Promise<ChatModel[]> {
-   return modelsOf(await askCodex(cwd, 'model/list', {}));
-}
+export const listCodexModels = (cwd: string) => askCodex(cwd, codexModels);
 
 export class CodexEngine implements Engine {
    private child?: ChildProcessWithoutNullStreams;
@@ -259,10 +270,7 @@ export class CodexEngine implements Engine {
       gone.catch(() => {});
       const open = async () => {
          await handshake(connection);
-         void connection.request('model/list', {}).then(
-            (reply) => room.models(modelsOf(reply)),
-            () => {}
-         );
+         void codexModels(connection).then((models) => room.models(models), () => {});
          const { session, state } = room;
          const rules = room.rules();
          const policy = guardedPolicy(rules, codexPolicy(rules.permissionMode ?? state.permissionMode, cwd));
@@ -293,6 +301,7 @@ export class CodexEngine implements Engine {
          const thread = (reply.thread ?? {}) as Json;
          this.threadId = str(thread.id) || session.id;
          this.threadModel = str(reply.model) || str(thread.model);
+         if (state.model === 'default') state.runs = this.threadModel || undefined;
          session.id = this.threadId;
          session.started = true;
          room.save();

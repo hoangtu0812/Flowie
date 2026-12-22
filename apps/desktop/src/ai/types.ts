@@ -311,6 +311,8 @@ export type ChatPermissionMode = 'default' | 'acceptEdits' | 'auto' | 'plan' | '
 // VI: Mức effort theo tên agent đặt: low…max của Claude, hoặc mức mà từng model Codex liệt kê.
 export type ChatEffort = string;
 export type ChatModel = { value: string; label: string; description?: string; efforts?: string[] };
+// "Default" with the model it stands for, when known. VI: "Default" kèm model mà nó chỉ, khi đã biết.
+export const defaultLabel = (model?: string) => (model ? `Default · ${model}` : 'Default');
 export type ChatStatus = 'idle' | 'starting' | 'working' | 'waiting' | 'failed';
 
 export type ChatRecord =
@@ -392,6 +394,10 @@ export type ChatState = {
    model: string;
    permissionMode: ChatPermissionMode;
    effort: ChatEffort;
+   // The model the agent says its session runs while "Default" is picked: a project's own config can set another than
+   // the one the list names. VI: Model agent báo phiên đang chạy khi chọn "Default": config riêng của dự án có thể đặt
+   // VI: model khác với model danh sách nêu.
+   runs?: string;
    turnStartedAt?: number;
    models: ChatModel[];
    // Another agent picked in the model menu, which takes over with the next message.
