@@ -24,7 +24,7 @@
 // VI: - token CLI trong daemon.json, mọi agent đọc được qua FLOWIE_HOME. Nó chỉ chạy `orch.run`, nên agent không
 // VI:   thể tự duyệt yêu cầu cấp quyền của mình hay tự nới quyền.
 // VI: Gửi gì khác là bị cắt kết nối. Tên pipe cũng ngẫu nhiên, nên tài khoản khác trên máy không thể mở trước.
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Socket } from 'node:net';
 import { hostname } from 'node:os';
@@ -322,6 +322,7 @@ function serve(home: string, appKey: string, pipe: string) {
          }
          if (channel === 'ai:chat:record') {
             tellMood(String(values[0]));
+            orchestration.recordAdded(String(values[0]), values[1] as ChatRecord);
             orchestration.chatActive(String(values[0]));
          }
          if (channel === 'ai:chat:state') {
@@ -468,10 +469,15 @@ function serve(home: string, appKey: string, pipe: string) {
          }),
       stateOf: (chatId) => chats.stateOf(chatId),
       transcript,
-      closeChat: (chatId) => chats.close(chatId),
+      closeChat: (chatId) => {
+         chats.close(chatId);
+         orchestration.chatClosed(chatId);
+      },
       configure: (chatId, change) => chats.configure(chatId, change),
       emit: event,
       orchestration: () => orchestrationSettings().enabled,
+      chainOf: (chatId) => orchestration.chainOf(chatId),
+      botGone: (botId, why) => orchestration.botGone(botId, why),
    });
    // The bots' clock. VI: Đồng hồ của bot.
    setInterval(() => void bots.tick(), Number(process.env.FLOWIE_BOT_TICK_MS) || 30_000).unref();
@@ -532,6 +538,12 @@ function serve(home: string, appKey: string, pipe: string) {
       settings: orchestrationSettings,
       projectOf: (worktreeId) => bots.projectOf(worktreeId),
       hasItem: (chatId, worktreeId, number) => bots.hasItem(chatId, worktreeId, number),
+      bots: () => bots.kept(),
+      openBot: (chatId) => bots.openFor(chatId),
+      tellOwner: (chatId, bot, said) => {
+         notices.stopped(bot, said.vi);
+         if (chats.stateOf(chatId)) chats.note(chatId, { kind: 'notice', id: randomUUID(), text: said.en, tone: 'info' });
+      },
       liveIn: (worktreeId) => ({
          chats: chats.openIds().filter((chatId) => chats.stateOf(chatId)?.worktreeId === worktreeId),
          ptys: ptys.running(worktreeId).map(({ id }) => id),

@@ -5,6 +5,8 @@
 // VI: các nhóm tab xếp thành cây chia khung; tab terminal chạy một pty, và agent chạy trong terminal.
 // VI: Dùng chung cho tiến trình chính và giao diện, nên chỉ chứa dữ liệu thuần.
 
+import type { Chain } from './bot-types';
+
 export type Repo = {
    id: string;
    path: string;
@@ -374,6 +376,8 @@ export type ChatRecord =
         // What a started worker was told to run with, when it was. VI: Model và effort được chọn cho worker, nếu có chọn.
         model?: string;
         effort?: ChatEffort;
+        // Mail between bots, and of what kind; `worker` then names the other bot. VI: Thư giữa các bot, và loại gì; khi đó `worker` là tên bot kia.
+        mail?: 'question' | 'handoff' | 'reply' | 'unanswered';
      }
    // A bot's note in its chat: it was created, an automation or Look around started this run, or its
    // owner answered an item. VI: Ghi chú của bot trong chat: bot vừa được tạo, automation hay Look around mở
@@ -384,6 +388,8 @@ export type ChatRecord =
         event: 'created' | 'automation' | 'look' | 'tidy' | 'answer' | 'check';
         text: string;
         at: number;
+        // The chain of bot requests an automation was made in. VI: Chuỗi yêu cầu giữa bot mà automation được tạo trong đó.
+        chain?: Chain;
      };
 
 export type ChatState = {

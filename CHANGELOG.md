@@ -40,6 +40,9 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Bots ask each other for help: `flowie send --to bot:<name>` opens a turn in the other bot's Home Chat and `flowie reply` brings the answer back to the chat that asked, without asking the owner and each with its own permissions. Bots pass work on at most 5 times in a row after the owner's message, then the owner is told; a request nobody answers is reported once, also after a restart (DTD-1872, #556)
+  VI: Các bot nhờ nhau được: `flowie send --to bot:<tên>` mở một lượt trong Home Chat của bot kia và `flowie reply` mang câu trả lời về đúng chat đã hỏi, không cần owner duyệt và mỗi bot dùng quyền của chính nó. Các bot chuyển việc cho nhau tối đa 5 lần liên tiếp kể từ tin của owner, quá thì báo owner; yêu cầu không ai trả lời được báo đúng một lần, kể cả sau khi mở lại
+
 - `flowie repo list` shows the projects in Flowie with their folder, main branch, number of worktrees and whether they have CLAUDE.md or AGENTS.md; `flowie skills get flowie-cli` explains every command and always holds what `flowie --help` says; `flowie skills list` names the guides (DTD-1815, #556)
   VI: `flowie repo list` hiện các dự án trong Flowie kèm thư mục, nhánh chính, số worktree và có CLAUDE.md hay AGENTS.md không; `flowie skills get flowie-cli` giải thích mọi lệnh và luôn chứa đúng nội dung `flowie --help`; `flowie skills list` liệt kê các hướng dẫn
 

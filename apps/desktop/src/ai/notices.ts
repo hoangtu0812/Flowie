@@ -103,6 +103,11 @@ export class Notices {
       });
    }
 
+   // Bots passed work on too many times, so one of them stopped and its owner should look. VI: Các bot chuyển việc cho nhau quá nhiều lần, nên một bot đã dừng và owner nên xem.
+   stopped(bot: { id: string; name: string }, body: string) {
+      this.add({ kind: 'needs', title: `${bot.name} cần bạn`, body, place: { botId: bot.id } });
+   }
+
    private add(notice: Notice) {
       const settings = this.host.settings();
       if (!settings[notice.kind] || quiet(settings) || this.host.focused()) return;

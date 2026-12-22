@@ -20,6 +20,8 @@ export const USAGE = `flowie — Flowie orchestration
   flowie worker approve <worker-id|name> <request-id> [--answer "<answer>"...] | deny <worker-id|name> <request-id> [--reason "<why>"]
   flowie worker list [--all]
   flowie send --to <worker-id|coordinator> [--type question|status|handoff] "<message>"
+  flowie send --to bot:<name|id> [--type question|handoff|status] --text "<message>"   (from a bot, or its worker)
+  flowie reply --id <request-id> --text "<answer>"
   flowie check [--wait]
   flowie inbox
   flowie worktree list | show [<id>] | rm <id> | prune --merged [--dry-run]
@@ -125,10 +127,10 @@ export function commandOf(words: string[], options: Record<string, string | bool
    }
    if (first === 'skills' && second === 'get')
       return { command: 'skills.get', options: { name: rest[0] } };
-   if (first === 'send')
+   if (first === 'send' || first === 'reply')
       return {
-         command: 'send',
-         options: { ...given, text: [second, ...rest].filter(Boolean).join(' ') },
+         command: first,
+         options: { ...given, text: [second, ...rest].filter(Boolean).join(' ') || given.text },
       };
    if (first === 'check' || first === 'inbox') return { command: first, options: given };
    return undefined;

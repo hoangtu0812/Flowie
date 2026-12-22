@@ -745,6 +745,35 @@ test("Settings open inside the bot's column: agent, permissions, Active, soul wi
    await homeColumn().locator('[data-bot-items]').waitFor();
 });
 
+test('a bot in Ask mode asks a Full access bot without an approval, hears the answer in its own chat, and is told when none comes (DTD-1872)', async () => {
+   const ann = await daemonCall('bots.create', { name: 'Ann', agent: 'claude' });
+   const ben = await daemonCall('bots.create', { name: 'Ben', agent: 'claude', permissionMode: 'bypassPermissions' });
+   await pane.locator('[data-bot-row="Ann"]').click();
+   await pane.locator('[data-bot="Ann"]').waitFor();
+   const between = async () => (await readFile(join(home, 'fake.log'), 'utf8')).split('\n').filter((line) => line.startsWith('between'));
+   await send('ask Ben: Is dev up?');
+   await shownChat().getByText('Ben is heard: Dev runs since 9.').waitFor();
+   const card = shownChat().locator('[data-orchestration=update]', { hasText: 'Answer from' });
+   await card.getByText('Dev runs since 9.').waitFor();
+   if (process.env.FLOWIE_SHOTS) await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'dtd-1872-answer.png') });
+   assert.equal(await shownChat().locator('[data-approval]:visible button').count(), 0);
+   // The two agents write the log at the same time. VI: Hai agent ghi log cùng lúc.
+   assert.deepEqual((await between()).sort(), ['between ask default allow', 'between asked bypassPermissions']);
+   await send('ask Ben: Please keep quiet');
+   await shownChat().getByText(/Ben is heard: Ben did not answer: its turn ended\./).waitFor();
+   await shownChat().locator('[data-orchestration=update]', { hasText: 'No answer from' }).waitFor();
+   const modes = await daemonCall('bots.list');
+   assert.deepEqual([ann, ben].map(({ id }) => modes.find((one) => one.id === id).permissionMode ?? 'default'), ['default', 'bypassPermissions']);
+   // Ben's chat shows who asked. VI: Chat của Ben hiện ai đã hỏi.
+   await pane.locator('[data-bot-row="Ben"]').click();
+   await pane.locator('[data-bot="Ben"]').waitFor();
+   await shownChat().locator('[data-orchestration=update]', { hasText: 'Question from' }).first().getByText('Ann').first().waitFor();
+   assert.equal(await shownChat().locator('[data-orchestration=update]').count(), 2);
+   for (const { id } of [ann, ben]) await daemonCall('bots.remove', id);
+   await pane.locator('[data-bot-row="Nunu"]').click();
+   await pane.locator('[data-bot="Nunu"]').waitFor();
+});
+
 test('Tidy memory writes a checked MEMORY.md and a topic file, and Undo puts it back', async () => {
    await homeColumn().getByRole('button', { name: 'Settings' }).click();
    await homeColumn().locator('[data-setting="Memory upkeep"]').click();

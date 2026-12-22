@@ -53,6 +53,17 @@ Mail to a worker from anyone but its coordinator waits in its inbox and starts n
 \`worker stop\` cancels one of your workers at once, also one waiting for an approval; a message sent to it later
 starts it again.
 
+## Other bots
+
+    flowie bot list
+    flowie send --to bot:<name> --type question|handoff|status --text "<message>"
+    flowie reply --id <request-id> --text "<answer>"
+
+Bots, and workers a bot started, may write to a bot. A question or hand-off opens a turn in its Home Chat, where it
+works with its own permissions; end your turn, its answer wakes the chat that asked. A status is only kept. When no
+answer comes, Flowie says so once. Bots may pass work on 5 times in a row after the owner's message; then Flowie
+refuses, and you tell your owner what you need. A worker cannot hand work off, only ask.
+
 ## When Flowie wakes you
 
 Each update arrives as a message from a worker ("Update from worker …"). Act on it: answer a
@@ -295,7 +306,8 @@ Work in other agents (read \`flowie skills get orchestration\` first):
 - \`worker start\` gives a task to an agent in its own worktree; then end your turn, its update wakes you.
 - \`worker stop\` cancels one of yours; \`worker approve\` and \`worker deny\` answer what it waits for;
   \`worker done\` is what a worker itself runs at the end.
-- \`send\` writes to a worker or your coordinator. \`check\` prints new mail (\`--wait\` waits for some) and
+- \`send\` writes to a worker, your coordinator or, with \`--to bot:<name>\`, another bot (see \`bot list\`); \`reply\`
+  answers a bot that asked you, by the id in its message. \`check\` prints new mail (\`--wait\` waits for some) and
   \`inbox\` all of it; Flowie wakes you with mail anyway, so do not poll.
 - \`worktree create\` makes a worktree, \`worktree rm\` removes one, \`worktree prune\` removes merged ones
   (\`--dry-run\` first).

@@ -92,6 +92,9 @@ export type ChatRules = {
    // true allows, a string refuses with that reason, undefined asks the person.
    // VI: true là cho phép, chuỗi là từ chối với lý do đó, undefined là hỏi người dùng.
    guard?: (toolName: string, input: Record<string, unknown>) => true | string | undefined;
+   // Requests allowed without asking, beside what the chat's own mode allows; anything else goes its usual way.
+   // VI: Các yêu cầu được cho phép mà không hỏi, ngoài những gì chế độ của chat cho phép; mọi thứ khác đi như thường.
+   allow?: (toolName: string, input: Record<string, unknown>) => boolean;
    ownSettingsOnly?: boolean;
    noTools?: boolean;
    permissionMode?: ChatPermissionMode;
@@ -949,7 +952,9 @@ export class Chats {
       // A request the chat's rules decide is answered at once, whatever the engine.
       // VI: Yêu cầu mà luật của chat quyết định thì được trả lời ngay, bất kể engine nào.
       if (record.kind === 'approval' && record.state === 'pending') {
-         const decided = this.rulesOf(chat.state).guard?.(record.toolName, record.input as Record<string, unknown>);
+         const { guard, allow } = this.rulesOf(chat.state);
+         const input = record.input as Record<string, unknown>;
+         const decided = guard ? guard(record.toolName, input) : allow?.(record.toolName, input) || undefined;
          if (decided !== undefined) {
             setImmediate(() => {
                try {
