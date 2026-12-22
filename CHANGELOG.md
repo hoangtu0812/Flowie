@@ -21,6 +21,9 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- A bot's Look around refuses commands that hide another command inside double quotes, behind an escaped quote or in parentheses; it could run them before although it may only read (DTD-1872, #556)
+  VI: Look around của bot từ chối lệnh giấu lệnh khác trong nháy kép, sau dấu nháy bị thoát hay trong ngoặc tròn; trước đây chúng chạy được dù Look around chỉ được đọc
+
 - The model menu says which model Default stands for with Codex and Antigravity, and a chat shows the one it really runs, also when a project's own Codex settings choose another (DTD-1811, #556)
   VI: Menu model nêu rõ Default là model nào với Codex và Antigravity, và chat hiện đúng model đang chạy, kể cả khi cài đặt Codex riêng của dự án chọn model khác
 

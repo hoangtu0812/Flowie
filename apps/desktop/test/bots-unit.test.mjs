@@ -45,6 +45,11 @@ test('Look around may read and suggest, and nothing that writes or chains anothe
    assert.equal(lookGuard('Bash', { command: 'git status && rm -rf .' }), LOOK_REFUSAL);
    assert.equal(lookGuard('Bash', { command: 'git log > notes.md' }), LOOK_REFUSAL);
    assert.equal(lookGuard('Bash', { command: 'cat $(echo x)' }), LOOK_REFUSAL);
+   // A shell still runs these inside double quotes, and an escaped quote is no quote. VI: Shell vẫn chạy những thứ này trong nháy kép, và nháy bị thoát không phải là nháy.
+   for (const command of ['echo "$(git push)"', 'echo "`git push`"', 'echo \\" ; git push ; echo \\"', 'echo "${ git push; }"', 'ls *(e:"git push":)', 'echo "open']) {
+      assert.equal(lookGuard('Bash', { command }), LOOK_REFUSAL, command);
+   }
+   assert.equal(lookGuard('Bash', { command: `flowie bot suggest --title 'Costs $(5) & more' --why "It's $5; cheap" --ask x` }), true);
    assert.equal(lookGuard('Bash', { command: 'flowie bot item set 1 --status done' }), LOOK_REFUSAL);
    assert.equal(lookGuard('Write', { file_path: 'MEMORY.md' }), LOOK_REFUSAL);
    assert.equal(lookGuard('Edit', { file_path: 'SOUL.md' }), LOOK_REFUSAL);

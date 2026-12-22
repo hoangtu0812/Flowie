@@ -273,17 +273,30 @@ const READ_COMMANDS = [
 ];
 export const LOOK_REFUSAL = 'Looking around can only read. Suggest this as a next step instead.';
 
-// The command's words outside quotes, to find chaining and redirection. VI: Phần lệnh ngoài dấu nháy, để tìm lệnh nối và chuyển hướng.
-function unquoted(command: string) {
-   let out = '';
+// Whether a shell would run or read more than the one command it seems to be: chaining, redirection, `(…)`, and a
+// substitution, which works inside double quotes too. A quote behind a backslash, a “curly” quote on Windows (PowerShell
+// takes it for a plain one) and a quote left open are refused, as the shell would see other words than this does.
+// `strict` also refuses variables. VI: Shell có chạy hay đọc nhiều hơn đúng một lệnh trông thấy không: lệnh nối, chuyển
+// VI: hướng, `(…)`, và thay thế lệnh, thứ chạy cả trong dấu nháy kép. Dấu nháy sau gạch ngược, dấu nháy “cong” trên Windows
+// VI: (PowerShell coi như nháy thường) và dấu nháy chưa đóng bị từ chối, vì shell sẽ hiểu các từ khác với ở đây. `strict` từ
+// VI: chối cả biến.
+function runsMore(command: string, strict = false) {
+   if (process.platform === 'win32' && /[\u2018-\u201e]/.test(command)) return true;
    let quote = '';
-   for (const char of command) {
+   for (let at = 0; at < command.length; at += 1) {
+      const char = command[at];
+      const next = command[at + 1] ?? '';
+      if (quote === "'") {
+         if (char === quote) quote = '';
+         continue;
+      }
+      if (char === '`' || (char === '\\' && /["'\\\n]/.test(next)) || (char === '$' && (strict || /[({[]/.test(next)))) return true;
       if (quote) {
          if (char === quote) quote = '';
       } else if (char === '"' || char === "'") quote = char;
-      else out += char;
+      else if (/[;&|<>()\r\n]/.test(char)) return true;
    }
-   return quote ? `${out}"` : out;
+   return !!quote;
 }
 
 // The command's words with their quotes taken off. VI: Các từ của lệnh, đã bỏ dấu nháy.
@@ -355,8 +368,7 @@ export function lookGuard(toolName: string, input: Record<string, unknown>): tru
    if (READ_TOOLS.has(toolName)) return true;
    if (toolName !== 'Bash') return LOOK_REFUSAL;
    const command = String(input.command ?? '').trim();
-   const bare = unquoted(command);
-   if (/[;&|<>`\n]|\$\(/.test(bare)) return LOOK_REFUSAL;
+   if (runsMore(command)) return LOOK_REFUSAL;
    if (!READ_COMMANDS.some((pattern) => pattern.test(command))) return LOOK_REFUSAL;
    const [program, ...args] = wordsOf(command);
    if (program === 'git' && !gitReads(args)) return LOOK_REFUSAL;
