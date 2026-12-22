@@ -52,17 +52,20 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop 0.32.18 is published, bringing safer work between agents and their workers, a background daemon that recovers after a crash, and the choice of a worker's model and effort (#553, #554) to installed copies through Check for updates. (#RELEASE)
+  VI: Flowie Desktop 0.32.18 được phát hành, đưa việc điều phối agent và worker an toàn hơn, daemon nền tự phục hồi sau khi sập, và chọn model, effort cho worker (#553, #554) tới các máy đã cài qua Check for updates. (#RELEASE)
+
 - A Flowie Desktop session daemon that cannot start, or cannot save as it leaves (a full disk, a folder that is gone), now ends instead of staying behind and keeping the app from starting another. (DTD-1786, #554)
-  VI: Daemon phiên của Flowie Desktop không khởi động được, hoặc không lưu được lúc rời đi (đầy đĩa, thư mục đã mất), giờ sẽ tự kết thúc thay vì nằm lại và khiến app không mở được daemon khác.
+  VI: Daemon phiên của Flowie Desktop không khởi động được, hoặc không lưu được lúc rời đi (đầy đĩa, thư mục đã mất), giờ sẽ tự kết thúc thay vì nằm lại và khiến app không mở được daemon khác. (DTD-1786, #554)
 
 - A terminal that comes back after the session daemon stopped keeps its earlier screen: on Windows the new shell no longer clears it (scroll up to read it), and the "Restored from" line no longer covers earlier text. (DTD-1786, #553)
-  VI: Terminal mở lại sau khi daemon phiên dừng giữ được màn hình cũ: trên Windows shell mới không còn xoá mất (cuộn lên để đọc), và dòng "Restored from" không còn đè lên chữ cũ.
+  VI: Terminal mở lại sau khi daemon phiên dừng giữ được màn hình cũ: trên Windows shell mới không còn xoá mất (cuộn lên để đọc), và dòng "Restored from" không còn đè lên chữ cũ. (DTD-1786, #553)
 
 - A change in Settings reaches the session daemon at once, and a failed read of the settings file no longer puts the orchestration settings back to their defaults. (DTD-1785, #553)
-  VI: Thay đổi trong Cài đặt có hiệu lực ngay với daemon phiên, và đọc hụt file cài đặt không còn đưa cài đặt điều phối về mặc định.
+  VI: Thay đổi trong Cài đặt có hiệu lực ngay với daemon phiên, và đọc hụt file cài đặt không còn đưa cài đặt điều phối về mặc định. (DTD-1785, #553)
 
 - A reply cut short when its agent or the session daemon stopped keeps its words; the next reply no longer replaces it and shows twice, and a step cut short no longer shows a time that keeps growing. (DTD-1786, #553)
-  VI: Câu trả lời bị ngắt khi agent hoặc daemon phiên dừng giữ nguyên phần đã viết; câu trả lời kế tiếp không còn ghi đè lên nó rồi hiện hai lần, và bước bị ngắt không còn hiện thời gian cứ tăng mãi.
+  VI: Câu trả lời bị ngắt khi agent hoặc daemon phiên dừng giữ nguyên phần đã viết; câu trả lời kế tiếp không còn ghi đè lên nó rồi hiện hai lần, và bước bị ngắt không còn hiện thời gian cứ tăng mãi. (DTD-1786, #553)
 
 - Flowie Desktop runs one session daemon per profile. A second one leaves without touching the first one's files, the app waits for an old daemon to be gone before it starts a new one (paired phones are kept), and a daemon of another version that is still working is not stopped. If the daemon dies, open chats and terminals come back in the window by themselves; a window that fell behind reads its chats again; a question to an app that closed or does not answer fails instead of waiting for ever (DTD-1786, #553)
   VI: Flowie Desktop chỉ chạy một daemon phiên cho mỗi profile. Daemon thứ hai tự thoát mà không đụng file của daemon trước, app chờ daemon cũ mất hẳn rồi mới mở cái mới (giữ được điện thoại đã ghép), và không dừng daemon phiên bản khác khi nó còn đang làm việc. Nếu daemon chết, chat và terminal đang mở tự hiện lại trong cửa sổ; cửa sổ bị chậm sẽ đọc lại chat; câu hỏi gửi tới app đã đóng hoặc không trả lời sẽ báo lỗi thay vì chờ mãi (DTD-1786, #553)
