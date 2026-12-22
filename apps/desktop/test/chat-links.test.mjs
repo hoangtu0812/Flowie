@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { _electron } from '@playwright/test';
 import { signedInServer } from './flowie-server.mjs';
 import { freePort } from './free-port.mjs';
-import { stopDaemon } from './stop-daemon.mjs';
+import { endApp } from './stop-daemon.mjs';
 import { until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
@@ -138,26 +138,12 @@ before(async () => {
       shell.openExternal = async (url) => { calls.web.push(url); };
       dialog.showMessageBox = async (...args) => {
          calls.confirms.push(args.at(-1).detail);
-         return { response: calls.accept ? 1 : 0 };
+         return { response: calls.accept ? 1 : 0, checkboxChecked: Boolean(calls.keep && args.at(-1).checkboxLabel) };
       };
    });
 });
 
-after(async () => {
-   if (profile) stopDaemon(profile);
-   // A killed Electron on Windows leaves its children holding the folder, so the whole tree stops.
-   // VI: Electron bị kill trên Windows để lại tiến trình con giữ thư mục, nên dừng cả cây tiến trình.
-   const running = app?.process();
-   if (windows && running?.pid && running.exitCode === null) {
-      try {
-         execFileSync('taskkill', ['/PID', String(running.pid), '/T', '/F'], { stdio: 'ignore' });
-      } catch {}
-   }
-   running?.kill('SIGKILL');
-   server.closeAllConnections();
-   server.close();
-   if (folder) await rm(folder, { recursive: true, force: true, maxRetries: 12, retryDelay: 250 });
-});
+after(() => endApp({ profile, running: app?.process(), server, folder }));
 
 async function clickFile(view, name) {
    await view.getByRole('link', { name, exact: true }).click();
@@ -221,7 +207,7 @@ test('external documents can open by association, executable files can only be r
    await pane.getByText('File not found.').waitFor();
 });
 
-test('HTTPS and the configured host open directly, unfamiliar HTTP asks first, and other schemes are inert', async () => {
+test('the configured host opens directly, unfamiliar hosts ask first and can be kept, and other schemes are inert', async () => {
    const view = chat(pane, worktreeChat);
    for (const label of ['email', 'script scheme']) {
       await view.locator('[data-inert-link]', { hasText: label }).waitFor();
@@ -232,11 +218,21 @@ test('HTTPS and the configured host open directly, unfamiliar HTTP asks first, a
    await clickFile(view, 'secure');
    await clickFile(view, 'configured host');
    await clickFile(view, 'unfamiliar');
-   await until('HTTP confirmation', () => app.evaluate(() => globalThis.chatLinks.confirms.length === 1));
-   assert.deepEqual(await app.evaluate(() => globalThis.chatLinks.web), ['https://example.test/a', knownUrl]);
+   await until('both questions', () => app.evaluate(() => globalThis.chatLinks.confirms.length === 2));
+   assert.deepEqual(await app.evaluate(() => globalThis.chatLinks.confirms), ['https://example.test/a', 'http://example.test/a']);
+   assert.deepEqual(await app.evaluate(() => globalThis.chatLinks.web), [knownUrl]);
+   // Kept once, the host opens without a question over HTTPS, and still asks over HTTP.
+   // VI: Đã chọn nhớ một lần thì host mở không cần hỏi qua HTTPS, và vẫn hỏi khi là HTTP.
+   await app.evaluate(() => Object.assign(globalThis.chatLinks, { accept: true, keep: true }));
+   await clickFile(view, 'secure');
+   await until('kept host opened', () => app.evaluate(() => globalThis.chatLinks.web.length === 2));
+   await app.evaluate(() => { globalThis.chatLinks.accept = false; });
+   await clickFile(view, 'secure');
+   await until('kept host opened again', () => app.evaluate(() => globalThis.chatLinks.web.length === 3));
+   assert.equal(await app.evaluate(() => globalThis.chatLinks.confirms.length), 3);
    await app.evaluate(() => { globalThis.chatLinks.accept = true; });
    await clickFile(view, 'unfamiliar');
-   await until('confirmed HTTP opened', () => app.evaluate(() => globalThis.chatLinks.web.length === 3));
+   await until('confirmed HTTP opened', () => app.evaluate(() => globalThis.chatLinks.web.length === 4));
    assert.equal(await app.evaluate(() => globalThis.chatLinks.web.at(-1)), 'http://example.test/a');
 });
 

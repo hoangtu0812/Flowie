@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises';
 import { signedInServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
-import { stopDaemon } from './stop-daemon.mjs';
+import { endApp } from './stop-daemon.mjs';
 import { until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
@@ -95,14 +95,7 @@ before(async () => {
    );
 });
 
-after(async () => {
-   stopDaemon(profile);
-   running?.kill('SIGKILL');
-   server.closeAllConnections();
-   server.close();
-   await new Promise((resolve) => setTimeout(resolve, 500));
-   await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-});
+after(() => endApp({ profile, running, server, folder: home }));
 
 test('a project lists its main worktree, and found worktrees stay folded until opened', async () => {
    await launch();

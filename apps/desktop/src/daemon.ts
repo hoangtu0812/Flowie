@@ -24,18 +24,18 @@
 // VI: - token CLI trong daemon.json, mọi agent đọc được qua FLOWIE_HOME. Nó chỉ chạy `orch.run`, nên agent không
 // VI:   thể tự duyệt yêu cầu cấp quyền của mình hay tự nới quyền.
 // VI: Gửi gì khác là bị cắt kết nối. Tên pipe cũng ngẫu nhiên, nên tài khoản khác trên máy không thể mở trước.
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Socket } from 'node:net';
 import { hostname } from 'node:os';
-import { basename, delimiter, join } from 'node:path';
+import { basename, delimiter, dirname, join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { app, nativeImage, Notification, safeStorage } from 'electron';
 import { Notices, NOTICES, type NoticeSettings, type Place } from './ai/notices';
 import { Attachments } from './ai/attachments';
 import { CallerTokens } from './ai/caller-token';
 import { Chats, type ChatChange } from './ai/chat';
-import { git, Problem } from './ai/git';
+import { defaultBaseRef, git, listWorktrees, Problem } from './ai/git';
 import { briefText, filesFor, taskIdIn, taskIdOfBranch, type TaskFacts } from './ai/task-brief';
 import { Orchestration } from './ai/orchestration';
 import { endTreesNow, journalChildren } from './ai/process-tree';
@@ -56,9 +56,11 @@ import { PhoneImages, withoutPaths } from './mobile/images';
 import { machineName, WorktreePulls } from './mobile/machine';
 import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
+import { accountOf, readTiers } from './ai/accounts';
 import { phoneCreateAutomation, phoneFiles, phoneNewChat, phoneRead, phoneSetAutomation } from './mobile/phone';
 import { Bots } from './ai/bots';
 import { ThemeStore, themesRoot } from './ai/themes';
+import { detectAgents } from './ai/agents';
 import { isQuiet, runsBehind } from './ai/bot-types';
 import { BOT_TEMPLATES } from './ai/bot-templates';
 import type { ChatRecord } from './ai/types';
@@ -320,6 +322,7 @@ function serve(home: string, appKey: string, pipe: string) {
          }
          if (channel === 'ai:chat:record') {
             tellMood(String(values[0]));
+            orchestration.recordAdded(String(values[0]), values[1] as ChatRecord);
             orchestration.chatActive(String(values[0]));
          }
          if (channel === 'ai:chat:state') {
@@ -466,10 +469,15 @@ function serve(home: string, appKey: string, pipe: string) {
          }),
       stateOf: (chatId) => chats.stateOf(chatId),
       transcript,
-      closeChat: (chatId) => chats.close(chatId),
+      closeChat: (chatId) => {
+         chats.close(chatId);
+         orchestration.chatClosed(chatId);
+      },
       configure: (chatId, change) => chats.configure(chatId, change),
       emit: event,
       orchestration: () => orchestrationSettings().enabled,
+      chainOf: (chatId) => orchestration.chainOf(chatId),
+      botGone: (botId, why) => orchestration.botGone(botId, why),
    });
    // The bots' clock. VI: Đồng hồ của bot.
    setInterval(() => void bots.tick(), Number(process.env.FLOWIE_BOT_TICK_MS) || 30_000).unref();
@@ -530,6 +538,12 @@ function serve(home: string, appKey: string, pipe: string) {
       settings: orchestrationSettings,
       projectOf: (worktreeId) => bots.projectOf(worktreeId),
       hasItem: (chatId, worktreeId, number) => bots.hasItem(chatId, worktreeId, number),
+      bots: () => bots.kept(),
+      openBot: (chatId) => bots.openFor(chatId),
+      tellOwner: (chatId, bot, said) => {
+         notices.stopped(bot, said.vi);
+         if (chats.stateOf(chatId)) chats.note(chatId, { kind: 'notice', id: randomUUID(), text: said.en, tone: 'info' });
+      },
       liveIn: (worktreeId) => ({
          chats: chats.openIds().filter((chatId) => chats.stateOf(chatId)?.worktreeId === worktreeId),
          ptys: ptys.running(worktreeId).map(({ id }) => id),
@@ -694,6 +708,9 @@ function serve(home: string, appKey: string, pipe: string) {
             return bots.run(String(command), options ?? {}, caller.chatId);
          }
          if (/^theme\./.test(String(command))) return themes.run(String(command), options ?? {});
+         // Reads this computer only, so any caller may ask. VI: Chỉ đọc máy này, nên ai gọi cũng được.
+         if (command === 'account.list') return accounts();
+         if (command === 'repo.list') return repos();
          // `flowie pair devices|revoke` manage the phones. VI: `flowie pair devices|revoke` quản lý điện thoại.
          if (command === 'pair.devices') return mobile!.status().devices;
          if (command === 'pair.revoke') return mobile!.revoke(String(options?.id ?? '')).devices;
@@ -755,7 +772,7 @@ function serve(home: string, appKey: string, pipe: string) {
    // VI: Điều điện thoại thấy đầu tiên: mỗi worktree có tab đang mở, các chat và terminal cùng trạng thái, đọc
    // VI: từ những gì app đã lưu, nên vẫn chạy khi app đóng.
    type Saved = {
-      repos?: { id: string; displayName: string }[];
+      repos?: { id: string; displayName: string; path: string; kind?: string; worktreeBaseRef?: string }[];
       session?: { tabsByWorktree?: Record<string, Tab[]>; ptyIdByTabId?: Record<string, string> };
       worktreeMeta?: Record<string, { lastActivityAt?: number }>;
       settings?: { usage?: Partial<Record<string, boolean>> };
@@ -930,6 +947,36 @@ function serve(home: string, appKey: string, pipe: string) {
    const phoneUsage = async (asked: unknown) => {
       usage ??= new Usage(() => {}, (agent) => savedWorkspace().settings?.usage?.[agent] !== false);
       return usage.refresh(asked === true);
+   };
+   // `flowie repo list`, from what the app saved, so it answers while the app is closed. VI: `flowie repo list`, từ những gì app đã lưu, nên trả lời được khi app đóng.
+   const repos = () =>
+      Promise.all(
+         (savedWorkspace().repos ?? []).map(async ({ id, displayName: name, path, kind, worktreeBaseRef }) => {
+            const known = { id, name, path, instructions: ['CLAUDE.md', 'AGENTS.md'].filter((file) => existsSync(join(path, file))) };
+            if (!existsSync(path)) return { ...known, worktrees: 0, problem: 'the folder is gone' };
+            if (kind === 'folder') return { ...known, worktrees: 1, problem: 'a folder, not a git repository' };
+            try {
+               const [listed, base] = await Promise.all([listWorktrees(path), worktreeBaseRef ?? defaultBaseRef(path)]);
+               return { ...known, mainBranch: base === 'HEAD' ? undefined : base.replace(/^origin\//, ''), worktrees: listed.filter(({ isBare }) => !isBare).length };
+            } catch {
+               return { ...known, worktrees: 0, problem: 'git could not read it' };
+            }
+         })
+      );
+   // `flowie account list`; slow agents are asked together. VI: `flowie account list`; các agent chậm được hỏi cùng lúc.
+   const accounts = async () => {
+      const [found, used] = await Promise.all([detectAgents(), phoneUsage(false)]);
+      const tiers = readTiers(join(dirname(themesRoot()), 'model-tiers.json'));
+      return Promise.all(
+         found.map(async (info) =>
+            accountOf(
+               info,
+               info.installed ? ((await chats.models(info.id))[0]?.models ?? []) : [],
+               used.find(({ agent }) => agent === info.id),
+               tiers
+            )
+         )
+      );
    };
    const homeView = (heldPictures?: unknown): HomeView => {
       const worktrees = overview();

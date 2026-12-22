@@ -14,6 +14,7 @@ import { isAbsolute, join } from 'node:path';
 import { BotMemory, checkTidy, looksSecret, MEMORY_HEADER, readTidyAnswer } from './bot-memory';
 import { isChatAgent, type ChatAgent, type ChatRules } from './chat';
 import { Problem } from './git';
+import { parse } from '../cli';
 import { checkSchedule, describeSchedule, nextRun, ScheduleProblem, type Schedule } from './schedule';
 import type { ChatPermissionMode, ChatRecord, ChatState } from './types';
 import { BOT_TEMPLATES } from './bot-templates';
@@ -24,6 +25,7 @@ import type {
    BotChat,
    BotItem,
    BotPicture,
+   Chain,
    ItemQuestion,
    ItemStatus,
    LookEvery,
@@ -68,6 +70,10 @@ export type BotsHost = {
    configure(chatId: string, change: { model?: string; effort?: string; permissionMode?: ChatPermissionMode }): Promise<unknown>;
    emit(channel: string, ...values: unknown[]): void;
    orchestration(): boolean;
+   // The chain of bot requests a chat's turn belongs to, and word that a bot was paused or removed (orchestration.ts).
+   // VI: Chuỗi yêu cầu giữa bot mà lượt của chat thuộc về, và báo rằng một bot bị tạm dừng hay xoá (orchestration.ts).
+   chainOf?(chatId?: string): Chain | undefined;
+   botGone?(botId: string, why: 'paused' | 'removed'): void;
 };
 
 const MODES_OF_BOT = new Set<ChatPermissionMode>(['default', 'acceptEdits', 'bypassPermissions', 'plan']);
@@ -273,17 +279,57 @@ const READ_COMMANDS = [
 ];
 export const LOOK_REFUSAL = 'Looking around can only read. Suggest this as a next step instead.';
 
-// The command's words outside quotes, to find chaining and redirection. VI: Phần lệnh ngoài dấu nháy, để tìm lệnh nối và chuyển hướng.
-function unquoted(command: string) {
-   let out = '';
+// Whether a shell would run or read more than the one command it seems to be: chaining, redirection, `(…)`, and a
+// substitution, which works inside double quotes too. A quote behind a backslash, a “curly” quote on Windows (PowerShell
+// takes it for a plain one) and a quote left open are refused, as the shell would see other words than this does.
+// `strict` also refuses variables. VI: Shell có chạy hay đọc nhiều hơn đúng một lệnh trông thấy không: lệnh nối, chuyển
+// VI: hướng, `(…)`, và thay thế lệnh, thứ chạy cả trong dấu nháy kép. Dấu nháy sau gạch ngược, dấu nháy “cong” trên Windows
+// VI: (PowerShell coi như nháy thường) và dấu nháy chưa đóng bị từ chối, vì shell sẽ hiểu các từ khác với ở đây. `strict` từ
+// VI: chối cả biến.
+function runsMore(command: string, strict = false) {
+   if (process.platform === 'win32' && /[\u2018-\u201e]/.test(command)) return true;
    let quote = '';
-   for (const char of command) {
+   for (let at = 0; at < command.length; at += 1) {
+      const char = command[at];
+      const next = command[at + 1] ?? '';
+      if (quote === "'") {
+         if (char === quote) quote = '';
+         continue;
+      }
+      if (char === '`' || (char === '\\' && /["'\\\n]/.test(next)) || (char === '$' && (strict || /[({[]/.test(next)))) return true;
       if (quote) {
          if (char === quote) quote = '';
       } else if (char === '"' || char === "'") quote = char;
-      else out += char;
+      else if (/[;&|<>()\r\n]/.test(char)) return true;
    }
-   return quote ? `${out}"` : out;
+   return !!quote;
+}
+
+// The command inside `/bin/zsh -lc '…'`, as Codex shows the commands it wants to run. VI: Lệnh nằm trong `/bin/zsh -lc '…'`, cách Codex hiện lệnh nó muốn chạy.
+function unwrapped(command: string) {
+   const [shell, flag, inner, ...more] = runsMore(command) ? [] : wordsOf(command);
+   return inner && !more.length && /(^|\/)(zsh|bash|sh)$/.test(shell) && /^-l?c$/.test(flag) ? inner : command;
+}
+
+// What a bot may run in any mode without its owner's approval, as the owner decided for mail between bots (DTD-1872):
+// one plain `flowie send --to bot:…`, `flowie reply` or `flowie bot list`. Words from a file (--text-file) or a shell
+// variable still ask, as they can carry what the bot may not read. Outside quotes only characters no shell expands are
+// taken, so `--text{,-file}` is not mistaken for something else.
+// VI: Những gì bot được chạy ở mọi chế độ mà không cần owner duyệt, theo quyết định của owner về thư giữa các bot
+// VI: (DTD-1872): đúng một lệnh `flowie send --to bot:…`, `flowie reply` hay `flowie bot list`. Chữ lấy từ file (--text-file)
+// VI: hay biến của shell thì vẫn hỏi, vì có thể mang thứ bot không được đọc. Ngoài dấu nháy chỉ nhận ký tự mà không shell nào
+// VI: khai triển, để `--text{,-file}` không bị hiểu nhầm.
+export function mailAllowed(toolName: string, input: Record<string, unknown>) {
+   if (toolName !== 'Bash') return false;
+   const command = unwrapped(String(input.command ?? '').trim());
+   if (runsMore(command, true) || !/^[\p{L}\p{N} :.,@/+=_-]*$/u.test(command.replace(/"[^"]*"|'[^']*'/g, ''))) return false;
+   const [program, ...args] = wordsOf(command);
+   const { words, options } = parse(args);
+   const only = (...keys: string[]) => Object.keys(options).every((key) => keys.includes(key));
+   if (program !== 'flowie') return false;
+   if (words[0] === 'send') return typeof options.to === 'string' && /^bot:./i.test(options.to) && only('to', 'type', 'text', 'json');
+   if (words[0] === 'reply') return only('id', 'text', 'json');
+   return words.join(' ') === 'bot list' && only('json');
 }
 
 // The command's words with their quotes taken off. VI: Các từ của lệnh, đã bỏ dấu nháy.
@@ -355,8 +401,7 @@ export function lookGuard(toolName: string, input: Record<string, unknown>): tru
    if (READ_TOOLS.has(toolName)) return true;
    if (toolName !== 'Bash') return LOOK_REFUSAL;
    const command = String(input.command ?? '').trim();
-   const bare = unquoted(command);
-   if (/[;&|<>`\n]|\$\(/.test(bare)) return LOOK_REFUSAL;
+   if (runsMore(command)) return LOOK_REFUSAL;
    if (!READ_COMMANDS.some((pattern) => pattern.test(command))) return LOOK_REFUSAL;
    const [program, ...args] = wordsOf(command);
    if (program === 'git' && !gitReads(args)) return LOOK_REFUSAL;
@@ -522,9 +567,12 @@ export class Bots {
          '- Later or recurring work: `flowie automations create --name "<name>" --prompt "<what to do>" (--every hourly|daily|weekdays|weekly [--time HH:MM] [--day 0-6] | --cron "<min hour day month weekday>" | --once --at <ISO time>) [--runs-in new|home]`; `flowie automations list`, `flowie automations remove <id>`, `flowie automations run <id>`',
          "- Forget a line of memory: `flowie bot memory forget --fact '<its words>'`",
          '- Change how Flowie Desktop looks (theme colours, fonts, terminal colours) when your owner asks: see `flowie skills get theme`.',
+         '- Every other command (projects, plans and quota, worktrees, mail): `flowie skills get flowie-cli`.',
          ...(this.host.orchestration()
             ? [
                  '- Code work: `flowie worker start --agent <claude|codex|antigravity> --task "<task>" [--item <n>]`; see `flowie skills get orchestration`.',
+                 '- Another bot knows or does something better: `flowie bot list`, then `flowie send --to bot:<name> --type question|handoff --text "<everything it needs to know>"`, and end your turn; its answer wakes you. `--type status` only leaves a note.',
+                 '- When another bot asks you: `flowie reply --id <request id> --text "<answer>"`. Answer only what was asked; no thanks or greetings back and forth. Bots may pass work on 5 times in a row, then Flowie stops them.',
                  '- Pass `--item <n>` when the worker does the work of one of your items: your owner sees it on the item, and when it finishes.',
               ]
             : []),
@@ -578,7 +626,18 @@ export class Bots {
       // A bot's chats always run with the bot's mode; with none set that is Ask, the mode a new chat starts in, so
       // clearing Full access never leaves a chat privileged. VI: Chat của bot luôn chạy với chế độ của bot; không đặt thì
       // VI: là Ask, chế độ chat mới bắt đầu, nên bỏ Full access không bao giờ để chat còn đặc quyền.
-      return { append, permissionMode: bot.permissionMode ?? 'default' };
+      return { append, permissionMode: bot.permissionMode ?? 'default', ...(this.host.orchestration() ? { allow: mailAllowed } : {}) };
+   }
+
+   // The bots as they are kept, for mail between them. VI: Các bot đúng như được lưu, cho thư giữa chúng.
+   kept(): Bot[] {
+      return this.store.bots;
+   }
+
+   // Opens a bot's chat that is not open, for mail that comes to it. VI: Mở chat của bot chưa mở, cho thư gửi tới nó.
+   async openFor(chatId: string) {
+      const found = this.chatOf(chatId);
+      if (found && !found.chat.ended && !this.host.stateOf(chatId)) await this.openChat(found.bot, chatId);
    }
 
    // ---- What the app shows. VI: Những gì app hiện.
@@ -817,6 +876,7 @@ export class Bots {
          }
          throw cause;
       }
+      if (bot.active === false && before.active !== false) this.host.botGone?.(bot.id, 'paused');
       this.host.emit('ai:bots:changed');
       // Every open chat of the bot switches to the bot's mode now (Ask when none is set); one that cannot is reported.
       // Chats not open take it when they open (rulesOf). VI: Mọi chat đang mở của bot chuyển sang chế độ của bot ngay
@@ -867,6 +927,7 @@ export class Bots {
    // The folder stays on disk; only Flowie forgets the bot. VI: Thư mục vẫn ở trên đĩa; chỉ Flowie quên bot.
    remove(botId: string) {
       const bot = this.bot(botId);
+      this.host.botGone?.(bot.id, 'removed');
       for (const { chatId } of bot.chats) this.host.closeChat(chatId);
       this.store.bots = this.store.bots.filter(({ id }) => id !== bot.id);
       this.store.items = this.store.items.filter(({ botId: owner }) => owner !== bot.id);
@@ -1219,6 +1280,7 @@ export class Bots {
          runsIn: options.runsIn === 'home' || options.runsIn === 'chat' ? 'home' : 'new',
          enabled: options.enabled !== false,
          createdAt: Date.now(),
+         chain: this.host.chainOf?.(fromChatId),
          runs: [],
       };
       automation.nextRunAt = nextRun(schedule, Date.now());
@@ -1248,8 +1310,11 @@ export class Bots {
       }
    }
 
-   updateAutomation(automationId: string, change: Record<string, unknown>) {
+   updateAutomation(automationId: string, change: Record<string, unknown>, fromChatId?: string) {
       const automation = this.automation(automationId);
+      // Whoever changes it last says what it counts from; the owner, in the app, from nothing.
+      // VI: Ai đổi sau cùng quyết định nó đếm từ đâu; owner, trong app, thì từ đầu.
+      automation.chain = this.host.chainOf?.(fromChatId);
       if (change.name !== undefined) automation.name = clip(change.name, 120) || automation.name;
       if (change.prompt !== undefined) automation.prompt = clip(change.prompt, 20_000) || automation.prompt;
       if (change.runsIn === 'home' || change.runsIn === 'new') automation.runsIn = change.runsIn;
@@ -1282,8 +1347,9 @@ export class Bots {
 
    // A run is a new chat named after the automation, or a message in the Home Chat.
    // VI: Một lượt chạy là chat mới mang tên automation, hoặc tin nhắn trong Home Chat.
-   async runAutomation(automationId: string, trigger: AutomationRun['trigger'] = 'manual') {
+   async runAutomation(automationId: string, trigger: AutomationRun['trigger'] = 'manual', fromChatId?: string) {
       const automation = this.automation(automationId);
+      const chain = this.host.chainOf?.(fromChatId) ?? automation.chain;
       const bot = this.bot(automation.botId);
       const run: AutomationRun = { id: randomUUID(), at: Date.now(), trigger, status: 'started' };
       automation.runs = [run, ...automation.runs].slice(0, 20);
@@ -1303,7 +1369,7 @@ export class Bots {
                : '';
          await this.host.notify(
             chat.chatId,
-            { kind: 'bot', id: randomUUID(), event: 'automation', text: automation.name, at: run.at },
+            { kind: 'bot', id: randomUUID(), event: 'automation', text: automation.name, at: run.at, chain },
             automation.prompt + once
          );
       } catch (cause) {
@@ -1600,7 +1666,7 @@ export class Bots {
       };
       switch (command) {
          case 'bot.list':
-            return this.store.bots.map(({ id, name, folder, agent }) => ({ id, name, folder, agent, home: join(this.root, folder) }));
+            return this.store.bots.map(({ id, name, folder, agent, active }) => ({ id, name, folder, agent, active: active !== false, home: join(this.root, folder) }));
          case 'bot.chats':
             return need().chats.filter(({ ended }) => options.all === true || !ended);
          case 'bot.new-chat': {
@@ -1717,12 +1783,12 @@ export class Bots {
          case 'automations.create':
             return this.createAutomation(need().id, options, callerChatId);
          case 'automations.edit':
-            return this.updateAutomation(String(options.id ?? ''), options);
+            return this.updateAutomation(String(options.id ?? ''), options, callerChatId);
          case 'automations.remove':
             this.removeAutomation(String(options.id ?? ''));
             return { removed: options.id };
          case 'automations.run':
-            return this.runAutomation(String(options.id ?? ''));
+            return this.runAutomation(String(options.id ?? ''), 'manual', callerChatId);
          case 'automations.runs':
             return this.automation(String(options.id ?? '')).runs;
          default:

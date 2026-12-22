@@ -9,14 +9,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { signedInServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
-import { stopDaemon } from './stop-daemon.mjs';
+import { endApp } from './stop-daemon.mjs';
 import { until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
@@ -35,6 +35,9 @@ async function launch() {
          FLOWIE_CODEX_PATH: FAKE_CODEX,
          FLOWIE_CLAUDE_PATH: FAKE_CLAUDE,
          FAKE_CODEX_LOG: join(home, 'codex.log'),
+         // The person's own default, and a project config that sets another. VI: Mặc định của người dùng, và config dự án đặt model khác.
+         FAKE_CODEX_MODEL: 'gpt-mini',
+         FAKE_CODEX_PROJECT_MODEL: 'gpt-fake',
          FAKE_CLAUDE_LOG: join(home, 'claude.log'),
          // Agent detection and the forked terminal find the stand-ins first.
          // VI: Việc dò agent và terminal fork gặp bản giả trước.
@@ -137,21 +140,7 @@ before(async () => {
    folder = join(home, 'workspaces', 'acme-web', 'Say-hello');
 });
 
-after(async () => {
-   stopDaemon(profile);
-   // On Windows a killed Electron leaves its agents running and holding the folder; the tree goes too.
-   // VI: Trên Windows, Electron bị kill để lại agent đang chạy giữ thư mục; dừng cả cây tiến trình.
-   if (process.platform === 'win32' && running?.pid && running.exitCode === null) {
-      try {
-         execFileSync('taskkill', ['/PID', String(running.pid), '/T', '/F'], { stdio: 'ignore' });
-      } catch {}
-   }
-   running?.kill('SIGKILL');
-   server.closeAllConnections();
-   server.close();
-   await new Promise((resolve) => setTimeout(resolve, 500));
-   await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-});
+after(() => endApp({ profile, running, server, folder: home }));
 
 test('Create worktree with Codex opens a chat that streams the answer from a new thread', async () => {
    await launch();
@@ -183,7 +172,10 @@ test('Create worktree with Codex opens a chat that streams the answer from a new
       .getByRole('button', { name: /Default/ })
       .last()
       .click();
-   await pane.getByRole('button', { name: 'GPT Mini' }).waitFor();
+   await pane.getByRole('button', { name: 'GPT Mini', exact: true }).waitFor();
+   // The composer and the menu both name the model Default stands for: the one this thread runs, not the list's.
+   // VI: Ô soạn và menu đều nêu model mà Default chỉ: model thread này đang chạy, không phải model của danh sách.
+   assert.equal(await pane.getByRole('button', { name: /^Default · GPT Fake/ }).count(), 2);
    await pane.keyboard.press('Escape');
 });
 
@@ -275,7 +267,7 @@ test('Full access and another model apply to the next turn; Stop ends a turn at 
       .getByRole('button', { name: /Default/ })
       .last()
       .click();
-   await pane.getByRole('button', { name: 'GPT Mini' }).click();
+   await pane.getByRole('button', { name: 'GPT Mini', exact: true }).click();
    await send('which settings');
    await chat()
       .getByText(/Echo: which settings \| model gpt-mini \| mode never\/dangerFullAccess/)
@@ -335,7 +327,8 @@ test('a Claude chat moves to Codex with the conversation so far', async () => {
       .getByRole('button', { name: /Default/ })
       .last()
       .click();
-   await pane.getByRole('button', { name: 'GPT Fake' }).click();
+   await pane.getByRole('button', { name: 'Default · GPT Mini', exact: true }).waitFor();
+   await pane.getByRole('button', { name: 'GPT Fake', exact: true }).click();
    await pane.getByText('Switches to Codex for your next message').waitFor();
    await send('what did I say');
    // Only the shown worktree's chat is visible, though both are open.

@@ -709,17 +709,19 @@ function Item({ record, root }: { record: ChatRecord; root?: string }) {
 }
 
 // Orca's orchestration cards: "Started worker" (opens the worker), "Update from worker" (its words
-// shown), "Task from coordinator" (the task, folded).
+// shown), "Task from coordinator" (the task, folded), and mail between bots ("Question from Ann").
 // VI: Thẻ điều phối của Orca: "Started worker" (mở worker), "Update from worker" (hiện lời của worker),
-// VI: "Task from coordinator" (task, gấp lại).
+// VI: "Task from coordinator" (task, gấp lại), và thư giữa các bot ("Question from Ann").
 function OrchestrationCard({ record }: { record: Extract<ChatRecord, { kind: 'orchestration' }> }) {
    const [open, setOpen] = useState(record.event === 'update');
    const label =
       record.event === 'started'
          ? 'Started worker'
-         : record.event === 'update'
-           ? 'Update from worker'
-           : 'Task from coordinator';
+         : record.mail
+           ? { question: 'Question from', handoff: 'Work from', reply: 'Answer from', unanswered: 'No answer from' }[record.mail]
+           : record.event === 'update'
+             ? 'Update from worker'
+             : 'Task from coordinator';
    const title = record.event === 'task' ? record.text.split('\n')[0].slice(0, 80) : record.worker;
    const go = () => {
       if (!record.chatId) return;
@@ -735,8 +737,12 @@ function OrchestrationCard({ record }: { record: Extract<ChatRecord, { kind: 'or
       >
          <div className="flex items-center gap-2 text-[13.5px]">
             <AgentLogo agent={record.agent} />
-            <span className="text-muted-foreground">{label}</span>
-            <b className="min-w-0 truncate font-semibold">{title}</b>
+            {/* In one line of text, so a narrow chat wraps a bot's name and never cuts it. VI: Nằm chung một dòng chữ, nên chat hẹp cho tên bot xuống dòng chứ không cắt. */}
+            <span className="min-w-0 text-muted-foreground">
+               {label}
+               {record.mail && <b className="break-words font-semibold text-foreground"> {title}</b>}
+            </span>
+            {!record.mail && <b className="min-w-0 truncate font-semibold">{title}</b>}
             {record.chatId && (
                <IconButton label={`Open ${record.worker}`} className="size-5" onClick={go}>
                   <ArrowUpRight />

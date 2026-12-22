@@ -19,7 +19,7 @@ import type { ChatChange, Engine, Room } from './chat';
 import { Problem } from './git';
 import { Connection } from './jsonrpc';
 import { ownChild, stopTree } from './process-tree';
-import type { ChatAnswer, ChatModel, ChatPermissionMode, ChatRecord } from './types';
+import { defaultLabel, type ChatAnswer, type ChatModel, type ChatPermissionMode, type ChatRecord } from './types';
 
 type Json = Record<string, unknown>;
 type Tool = Extract<ChatRecord, { kind: 'tool' }>;
@@ -70,8 +70,9 @@ const hello = () => ({
 
 // agy's `configOptions` as the chat's model list: "Default" first, then each `model` choice, each carrying the
 // `thought_level` choices as its efforts. No options gives an empty list.
+// In a session nobody has changed yet, its current model is what "Default" stands for.
 // VI: `configOptions` của agy thành danh sách model của chat: "Default" đầu tiên, rồi từng lựa chọn `model`, mỗi model
-// VI: mang các lựa chọn `thought_level` làm effort. Không có option thì trả danh sách rỗng.
+// VI: mang các lựa chọn `thought_level` làm effort. Trong phiên chưa ai đổi gì, model hiện tại là model "Default" chỉ. Không có option thì trả danh sách rỗng.
 export function antigravityModels(options: Json[]): ChatModel[] {
    if (!options.length) return [];
    // OpenCode names its effort option `effort` in the `thought_level` category. VI: OpenCode đặt tên option effort là `effort`, thuộc nhóm `thought_level`.
@@ -81,9 +82,11 @@ export function antigravityModels(options: Json[]): ChatModel[] {
          label: str(choice.name) || str(choice.value),
          description: str(choice.description) || undefined,
       }));
+   const set = str(options.find((option) => option.id === 'model' || option.category === 'model')?.currentValue);
+   const current = choices('model').find(({ value }) => value === set);
    const efforts = choices('thought_level').map(({ value }) => value);
    return [
-      { value: 'default', label: 'Default', efforts: efforts.length ? efforts : undefined },
+      { value: 'default', label: defaultLabel(current?.label), efforts: efforts.length ? efforts : undefined },
       ...choices('model').map((model) => ({ ...model, efforts: efforts.length ? efforts : undefined })),
    ];
 }
@@ -383,6 +386,7 @@ export class AntigravityEngine implements Engine {
          this.takesImages = obj(capabilities.promptCapabilities).image === true;
          const sessions = obj(capabilities.sessionCapabilities);
          const { session } = room;
+         const fresh = !(session.started && session.id);
          let reply: Json;
          try {
             if (session.started && session.id) {
@@ -410,7 +414,7 @@ export class AntigravityEngine implements Engine {
                `${name} could not open a session: ${(cause as Error).message}\nIf it is not signed in, run \`${signIn}\` in a terminal to sign in, then try again.`
             );
          }
-         this.readSettings(reply);
+         this.readSettings(reply, fresh);
          session.id = this.sessionId;
          session.started = true;
          room.save();
@@ -420,7 +424,7 @@ export class AntigravityEngine implements Engine {
    }
 
    // agy lists its models, thinking levels and modes as config options. VI: agy liệt kê model, mức suy nghĩ và mode dạng config option.
-   private readSettings(reply: Json) {
+   private readSettings(reply: Json, fresh: boolean) {
       this.dialect.account?.(reply);
       const options = Array.isArray(reply.configOptions) ? (reply.configOptions as Json[]) : [];
       if (!options.length) return;
@@ -430,11 +434,27 @@ export class AntigravityEngine implements Engine {
       this.efforts = new Set(((effort?.options ?? []) as Json[]).map((choice) => str(choice.value)));
       for (const option of options) this.applied.set(str(option.id), str(option.currentValue));
       const models = antigravityModels(options);
+      // A resumed session's current model may be one picked in it. VI: Model hiện tại của phiên resume có thể là model đã chọn trong đó.
+      if (!fresh && this.room.state.models[0]) models[0] = { ...models[0], label: this.room.state.models[0].label };
       if (models.length > 1) this.room.models(models);
+      this.sayRuns();
    }
 
    // Sends the settings the person picked that agy does not have yet. VI: Gửi thiết lập người dùng chọn mà agy chưa có.
    private async apply() {
+      await this.applySettings();
+      this.sayRuns();
+   }
+
+   private sayRuns() {
+      const { state } = this.room;
+      const runs = state.model === 'default' ? this.applied.get('model') || undefined : state.runs;
+      if (runs === state.runs) return;
+      state.runs = runs;
+      this.room.publish();
+   }
+
+   private async applySettings() {
       const { state } = this.room;
       const wanted: [string, string | undefined][] = [
          ['model', state.model !== 'default' ? state.model : undefined],
@@ -563,7 +583,7 @@ export class AntigravityEngine implements Engine {
             this.applied.set('mode', str(update.currentModeId));
             return;
          case 'config_option_update':
-            this.readSettings(update);
+            this.readSettings(update, false);
             return;
          default:
             return;

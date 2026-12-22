@@ -59,7 +59,7 @@ const PERMISSIONS: { value: ChatPermissionMode | ''; vi: string; en: string }[] 
 const permissionOf = (mode?: string) => PERMISSIONS.find(({ value }) => value === (mode ?? '')) ?? { vi: String(mode), en: String(mode) };
 // What a bot can run, as its preamble lists it, and the guides it can read. VI: Những gì bot chạy được, như phần mở đầu liệt kê, và các hướng dẫn nó đọc được.
 const TOOLS = ['flowie bot item', 'flowie automations', 'flowie bot memory forget', 'flowie theme', 'flowie worker'];
-const SKILLS = ['orchestration', 'theme'];
+const SKILLS = ['orchestration', 'theme', 'flowie-cli'];
 
 type Page = { name: 'main' } | { name: 'agent' } | { name: 'look' } | { name: 'tidy' } | { name: 'memory' } | { name: 'doc'; file: string } | { name: 'tools' } | { name: 'skills' };
 

@@ -110,12 +110,17 @@ function setup(modes = {}, pace = {}, seed) {
       notify: async (chatId, card, text, done, mails) => {
          if (failNotify || !open.has(chatId)) throw new Error('This chat is not open.');
          notified.push(chatId);
-         said.push({ chatId, text, mails });
+         said.push({ chatId, text, mails, card });
+         // As the chat adds the card's record when the agent gets it (daemon.ts). VI: Như chat thêm bản ghi của thẻ khi agent nhận (daemon.ts).
+         if (!hooks.queue?.has(chatId)) run.recordAdded(chatId, card);
          hooks.onNotify?.(chatId);
          if (hooks.queue?.has(chatId)) hooks.outcomes.push(done);
          else done?.(true);
       },
       note() {},
+      bots: () => hooks.bots ?? [],
+      openBot: async (chatId) => void ((hooks.bots ?? []).some((bot) => bot.homeChatId === chatId) && open.add(chatId)),
+      tellOwner: (chatId, bot, words) => (hooks.told ??= []).push({ chatId, bot: bot.name, ...words }),
       closeChat: (chatId) => {
          open.delete(chatId);
          closed.push(chatId);
@@ -1122,4 +1127,279 @@ test('a request that ends without an answer is reported with why, also after a r
    await until('told after the restart', async () => next.said.length === 1);
    assert.match(next.said[0].text, /Flowie restarted.*\(restarted\)/);
    assert.doesNotMatch(next.said[0].text, /permission to use Bash/, 'the request is gone, so its mail is too');
+});
+
+// ---- Mail between bots (DTD-1872). VI: Thư giữa các bot (DTD-1872).
+
+// Bots with a Home Chat each, named after it: `ann` lives in the chat `ann-home`. `turn` runs one turn of a chat: it
+// starts, `what` happens, and it ends with `reply` as the last words.
+// VI: Các bot, mỗi bot một Home Chat đặt theo tên: `ann` ở chat `ann-home`. `turn` chạy một lượt của chat: bắt đầu, `what` xảy
+// VI: ra, rồi xong với `reply` là lời cuối.
+const named = (...names) =>
+   names.map((name) => ({ id: `id-${name}`, name, folder: name.toLowerCase(), homeChatId: `${name.toLowerCase()}-home`, chats: [{ chatId: `${name.toLowerCase()}-home`, kind: 'home' }] }));
+function bots(names = ['Ann', 'Ben', 'Cy'], pace = {}, seed) {
+   const one = setup({}, { quiet: 20, wake: 40, ...pace }, seed);
+   one.hooks.bots = named(...names);
+   for (const { homeChatId } of one.hooks.bots) one.open.add(homeChatId);
+   const at = (name) => ({ chatId: `${name}-home` });
+   const state = (chatId, status, more) => one.run.chatChanged(chatId, { status, ...more });
+   const turn = async (name, what = async () => {}, reply = '') => {
+      const { chatId } = at(name);
+      state(chatId, 'working');
+      const result = await what();
+      one.turns[chatId] = { reply, failed: false };
+      state(chatId, 'idle');
+      return result;
+   };
+   const owner = (name) => one.run.recordAdded(`${name}-home`, { kind: 'user', id: `u${Math.random()}`, text: 'hi', at: 1 });
+   const send = (name, to, words, type = 'question') => one.run.run('send', { to: `bot:${to}`, type, text: words }, at(name));
+   const reply = (name, id, words) => one.run.run('reply', { id, text: words }, at(name));
+   const heard = (name) => one.said.filter(({ chatId }) => chatId === `${name}-home`);
+   const saved = () => JSON.parse(readFileSync(one.file, 'utf8'));
+   return { ...one, at, state, turn, owner, send, reply, heard, saved };
+}
+const rest = () => sleep(80);
+
+test('a bot asks another in its Home Chat, and the answer comes back once to the chat that asked', async () => {
+   const one = bots();
+   one.hooks.bots[0].chats.push({ chatId: 'ann-side', kind: 'chat' });
+   one.open.add('ann-side');
+   const { request } = await one.run.run('send', { to: 'bot:ben', type: 'question', text: 'Is dev up?' }, { chatId: 'ann-side' });
+   assert.equal(one.heard('ben').length, 1);
+   const [asked] = one.heard('ben');
+   assert.match(asked.text, /^Question from bot Ann:\n\nIs dev up\?/);
+   assert.ok(asked.text.includes(`flowie reply --id ${request} --text`));
+   assert.equal(asked.card.mail, 'question');
+   await one.turn('ben', () => one.reply('ben', request, 'Yes, since 9.'), 'Answered.');
+   await rest();
+   const back = one.said.filter(({ chatId }) => chatId === 'ann-side');
+   assert.equal(back.length, 1);
+   assert.match(back[0].text, /^Answer from bot Ben:\n\nYes, since 9\.[\s\S]*You asked: Is dev up\?/);
+   assert.equal(one.heard('ann').length, 0);
+   assert.equal(one.saved().asked[0].status, 'answered');
+   await assert.rejects(one.reply('ben', request, 'Again'), /already answered/);
+});
+
+test('a status between bots is kept and wakes nobody', async () => {
+   const one = bots();
+   await one.send('ann', 'Ben', 'Deployed.', 'status');
+   assert.equal(one.said.length, 0);
+   assert.match((await one.run.run('check', {}, one.at('ben')))[0].text, /^Deployed\.$/);
+});
+
+test('what bots may not send is refused in a sentence that says what to do', async () => {
+   const one = bots();
+   await assert.rejects(one.send('ann', 'Zed', 'x'), /no bot named Zed\. The other bots: Ben, Cy\./);
+   await assert.rejects(one.send('ann', 'Ann', 'x'), /its own chat/);
+   await assert.rejects(one.send('ann', 'Ben', 'x', 'done'), /question, handoff or status/);
+   one.hooks.bots[1].active = false;
+   await assert.rejects(one.send('ann', 'Ben', 'x'), /Ben is paused; ask your owner/);
+   one.hooks.bots[1].active = true;
+   one.hooks.bots[2].name = 'Ben';
+   await assert.rejects(one.send('ann', 'Ben', 'x'), /2 bots are named Ben; give the id/);
+   await one.send('ann', 'id-Cy', 'x');
+   assert.equal(one.heard('cy').length, 1);
+   await assert.rejects(one.run.run('send', { to: 'bot:Ben', text: 'x' }, LEAD), /Only a bot, or a worker a bot started/);
+   for (const kind of ['look', 'tidy']) {
+      one.hooks.bots[0].chats.push({ chatId: kind, kind });
+      await assert.rejects(one.run.run('send', { to: 'bot:id-Cy', text: 'x' }, { chatId: kind }), /do not write to other bots/);
+   }
+   await assert.rejects(one.reply('ann', 'm-nothing', 'x'), /No such request/);
+   one.hooks.settings = { enabled: false };
+   await assert.rejects(one.send('ann', 'id-Cy', 'y'));
+   assert.equal(one.said.length, 1, 'nothing refused was delivered');
+});
+
+test('the same words again in the same turn are the same request', async () => {
+   const one = bots();
+   await one.turn('ann', async () => {
+      const first = await one.send('ann', 'Ben', 'Is dev up?');
+      assert.equal((await one.send('ann', 'Ben', 'Is dev up?')).request, first.request);
+      assert.notEqual((await one.send('ann', 'Ben', 'Is test up?')).request, first.request);
+   });
+   assert.equal(one.heard('ben').length, 2);
+});
+
+test("a worker's question counts for its bot and is answered to the worker, and it may not hand work off", async () => {
+   const one = bots();
+   const { worker } = await one.run.run('worker.start', { agent: 'claude', task: 'Build', name: 'w' }, one.at('ann'));
+   const { chatId } = one.opened.at(-1);
+   await assert.rejects(one.run.run('send', { to: 'bot:Ben', type: 'handoff', text: 'x' }, { chatId }), /ask your coordinator/);
+   await assert.rejects(one.run.run('send', { to: 'bot:Ann', text: 'x' }, { chatId }), /--to coordinator/);
+   const { request } = await one.run.run('send', { to: 'bot:Ben', text: 'Which port?' }, { chatId });
+   assert.match(one.heard('ben')[0].text, /^Question from bot Ann \(worker w\):/);
+   await one.reply('ben', request, '8080');
+   assert.match(one.said.filter((said) => said.chatId === chatId).at(-1).text, /8080/, worker);
+});
+
+test('two bots asking each other stop after five requests, and the owner is told once', async () => {
+   const one = bots();
+   one.owner('ann');
+   // Each asks back instead of answering. VI: Mỗi bên hỏi lại thay vì trả lời.
+   for (let at = 0; at < 5; at += 1) await one.send(...(at % 2 ? ['ben', 'Ann'] : ['ann', 'Ben']), `ping ${at}`);
+   assert.deepEqual(one.saved().asked.map(({ hops }) => hops), [1, 2, 3, 4, 5]);
+   assert.equal(new Set(one.saved().asked.map(({ root }) => root)).size, 1);
+   await assert.rejects(one.send('ben', 'Ann', 'ping 5'), /passed this on 5 times.*tell your owner/);
+   await assert.rejects(one.send('ben', 'Cy', 'help'), /5 times/);
+   assert.equal(one.hooks.told.length, 1);
+   assert.equal(one.hooks.told[0].bot, 'Ben');
+   // The count is Flowie's own and outlives a restart. VI: Số đếm là của Flowie và còn sau khi mở lại.
+   const next = bots(undefined, {}, one.saved());
+   await assert.rejects(next.send('ben', 'Cy', 'help'), /5 times/);
+   next.owner('ben');
+   await next.send('ben', 'Cy', 'help');
+   assert.equal(next.saved().asked.at(-1).hops, 1);
+});
+
+test('an answer does not count, but what it leads to goes on from there', async () => {
+   const one = bots();
+   one.owner('ann');
+   const { request } = await one.send('ann', 'Ben', 'one');
+   const inner = await one.send('ben', 'Cy', 'two');
+   await one.reply('cy', inner.request, 'ok');
+   await one.reply('ben', request, 'ok');
+   await one.send('ann', 'Cy', 'three');
+   assert.deepEqual(one.saved().asked.map(({ hops }) => hops), [1, 2, 3]);
+});
+
+test('an automation made in a chain goes on with it, and one of its owner starts afresh', async () => {
+   const one = bots();
+   await one.send('ann', 'Ben', 'one');
+   const chain = one.run.chainOf('ben-home');
+   assert.equal(chain.hops, 1);
+   one.run.recordAdded('ben-auto', { kind: 'bot', id: 'c1', event: 'automation', text: '', at: 1, chain });
+   assert.equal(one.run.chainOf('ben-auto').hops, 1);
+   one.run.recordAdded('ben-home', { kind: 'bot', id: 'c2', event: 'check', text: '', at: 1 });
+   assert.equal(one.run.chainOf('ben-home').hops, 1);
+   one.run.recordAdded('ben-home', { kind: 'bot', id: 'c3', event: 'automation', text: '', at: 1 });
+   assert.equal(one.run.chainOf('ben-home'), undefined);
+});
+
+test('a request that gets no answer is reported once with the last words, and a late answer still arrives', async () => {
+   const one = bots();
+   const { request } = await one.send('ann', 'Ben', 'Is dev up?');
+   await one.turn('ben', undefined, 'I am not sure.');
+   await rest();
+   assert.equal(one.heard('ann').length, 1);
+   assert.match(one.heard('ann')[0].text, /^No answer from bot Ben:[\s\S]*its turn ended[\s\S]*I am not sure\./);
+   await one.turn('ben');
+   await rest();
+   assert.equal(one.heard('ann').length, 1, 'told once');
+   await one.reply('ben', request, 'It is up.');
+   assert.match(one.heard('ann')[1].text, /It is up\./);
+});
+
+test('a failed turn, a pause and a removal each tell the asker why', async () => {
+   const one = bots();
+   await one.send('ann', 'Ben', 'one');
+   one.state('ben-home', 'working');
+   one.turns['ben-home'] = { reply: '', failed: true, error: 'usage limit' };
+   one.state('ben-home', 'failed');
+   await rest();
+   assert.match(one.heard('ann')[0].text, /its turn failed \(usage limit\)/);
+   await one.send('ann', 'Cy', 'two');
+   one.run.botGone('id-Cy', 'paused');
+   await rest();
+   assert.match(one.heard('ann')[1].text, /its owner paused it/);
+   await one.send('ann', 'Cy', 'three');
+   one.run.botGone('id-Cy', 'removed');
+   await rest();
+   assert.match(one.heard('ann')[2].text, /its owner removed it/);
+   await one.send('ann', 'Cy', 'four');
+   one.run.botGone('id-Ann', 'removed');
+   one.hooks.bots.shift();
+   await assert.rejects(one.reply('cy', one.saved().asked.at(-1).id, 'x'), /is gone/);
+   assert.equal(one.heard('ann').length, 3, 'a removed asker hears nothing');
+});
+
+test('a bot that waits on another bot, a worker or background work is not called silent', async () => {
+   const one = bots();
+   const { request } = await one.send('ann', 'Ben', 'one');
+   const inner = await one.turn('ben', () => one.send('ben', 'Cy', 'two'));
+   one.state('cy-home', 'working');
+   await rest();
+   assert.equal(one.heard('ann').length, 0);
+   // Cy ends without a word: Ben hears it, says nothing either, and then Ann hears of Ben.
+   // VI: Cy dừng không nói gì: Ben được báo, cũng im, rồi Ann được báo về Ben.
+   one.state('cy-home', 'idle');
+   await rest();
+   assert.match(one.heard('ben').at(-1).text, /^No answer from bot Cy/);
+   assert.equal(one.saved().asked.find(({ id }) => id === inner.request).status, 'unanswered');
+   await one.turn('ben');
+   await rest();
+   assert.equal(one.heard('ann').length, 1);
+   assert.equal(one.saved().asked.find(({ id }) => id === request).status, 'unanswered');
+
+   await one.send('ann', 'Cy', 'three');
+   one.state('cy-home', 'working');
+   one.state('cy-home', 'idle', { background: [{ id: 'b', description: 'tests' }] });
+   await rest();
+   assert.equal(one.heard('ann').length, 1, 'background work is waited for');
+   one.state('cy-home', 'idle');
+   await rest();
+   assert.equal(one.heard('ann').length, 2);
+
+   await one.send('ann', 'Ben', 'four');
+   await one.turn('ben', () => one.run.run('worker.start', { agent: 'claude', task: 'Build', name: 'w' }, one.at('ben')));
+   const { chatId } = one.opened.at(-1);
+   one.state(chatId, 'working');
+   await rest();
+   assert.equal(one.heard('ann').length, 2, 'a worker at work is waited for');
+   one.run.chatClosed(chatId);
+   await rest();
+   assert.equal(one.heard('ann').length, 3);
+});
+
+test('bots that only wait for each other are told, not left waiting', async () => {
+   const one = bots();
+   await one.turn('ann', () => one.send('ann', 'Ben', 'one'));
+   await one.turn('ben', () => one.send('ben', 'Ann', 'which one?'));
+   await one.turn('ann');
+   await rest();
+   assert.match(one.heard('ben').at(-1).text, /^No answer from bot Ann/);
+});
+
+test('a request Stop drops from the queue is not lost, and is not delivered after it was given up', async () => {
+   const one = bots();
+   one.state('ben-home', 'working');
+   one.hooks.queue = new Set(['ben-home']);
+   await one.send('ann', 'Ben', 'one');
+   await rest();
+   assert.equal(one.heard('ann').length, 0);
+   one.hooks.outcomes.shift()(false);
+   one.hooks.queue = undefined;
+   one.state('ben-home', 'idle');
+   await rest();
+   const given = one.heard('ben').length;
+   if (given === 1) assert.match(one.heard('ann')[0].text, /did not answer/);
+   await one.turn('ben');
+   await one.turn('ben');
+   await rest();
+   assert.equal(one.heard('ann').length, 1);
+   assert.equal(one.heard('ben').length, given);
+});
+
+test('a restart delivers a request that was waiting, and gives up one whose turn it cut off, once each', async () => {
+   const one = bots();
+   one.hooks.queue = new Set(['ben-home']);
+   const waiting = await one.send('ann', 'Ben', 'not seen yet');
+   one.hooks.queue = undefined;
+   await one.send('ann', 'Cy', 'was at it');
+   const next = bots(undefined, {}, one.saved());
+   next.open.clear();
+   next.open.add('ann-home');
+   next.run.restored();
+   await rest();
+   assert.equal(next.heard('ben').length, 1);
+   assert.match(next.heard('ben')[0].text, /not seen yet/);
+   assert.ok(next.heard('ben')[0].text.includes(`flowie reply --id ${waiting.request}`));
+   assert.equal(next.run.chainOf('ben-home').hops, 1);
+   assert.equal(next.heard('ann').length, 1);
+   assert.match(next.heard('ann')[0].text, /Cy did not answer: Flowie restarted/);
+   await next.turn('ben', () => next.reply('ben', waiting.request, 'seen'));
+   assert.match(next.heard('ann')[1].text, /seen/);
+   const last = bots(undefined, {}, next.saved());
+   last.run.restored();
+   await rest();
+   assert.equal(last.said.length, 0, 'nothing is repeated');
 });

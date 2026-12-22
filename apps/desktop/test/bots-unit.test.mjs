@@ -13,7 +13,7 @@ import { until } from './wait.mjs';
 const require = createRequire(import.meta.url);
 const { nextRun, checkSchedule, parseCron } = require('../dist/ai/schedule.js');
 const { readTidyAnswer, checkTidy } = require('../dist/ai/bot-memory.js');
-const { lookGuard, LOOK_REFUSAL } = require('../dist/ai/bots.js');
+const { lookGuard, LOOK_REFUSAL, mailAllowed } = require('../dist/ai/bots.js');
 const { parse, commandOf, withFiles } = require('../dist/cli.js');
 
 const at = (text) => new Date(text).getTime();
@@ -45,9 +45,45 @@ test('Look around may read and suggest, and nothing that writes or chains anothe
    assert.equal(lookGuard('Bash', { command: 'git status && rm -rf .' }), LOOK_REFUSAL);
    assert.equal(lookGuard('Bash', { command: 'git log > notes.md' }), LOOK_REFUSAL);
    assert.equal(lookGuard('Bash', { command: 'cat $(echo x)' }), LOOK_REFUSAL);
+   // A shell still runs these inside double quotes, and an escaped quote is no quote. VI: Shell vẫn chạy những thứ này trong nháy kép, và nháy bị thoát không phải là nháy.
+   for (const command of ['echo "$(git push)"', 'echo "`git push`"', 'echo \\" ; git push ; echo \\"', 'echo "${ git push; }"', 'ls *(e:"git push":)', 'echo "open']) {
+      assert.equal(lookGuard('Bash', { command }), LOOK_REFUSAL, command);
+   }
+   assert.equal(lookGuard('Bash', { command: `flowie bot suggest --title 'Costs $(5) & more' --why "It's $5; cheap" --ask x` }), true);
    assert.equal(lookGuard('Bash', { command: 'flowie bot item set 1 --status done' }), LOOK_REFUSAL);
    assert.equal(lookGuard('Write', { file_path: 'MEMORY.md' }), LOOK_REFUSAL);
    assert.equal(lookGuard('Edit', { file_path: 'SOUL.md' }), LOOK_REFUSAL);
+});
+
+test("only one plain command of mail between bots needs no owner's approval", () => {
+   const asks = (command) => assert.equal(mailAllowed('Bash', { command }), false, command);
+   for (const command of [
+      'flowie bot list',
+      'flowie bot list --json',
+      `flowie send --to bot:ben --type question --text "Is dev up; or 'down' & out?"`,
+      `flowie send --to "bot:Ben Lê" --type=handoff --text 'Costs $5 (about)'`,
+      'flowie reply --id m-12ab34cd --text "Yes"',
+      `/bin/zsh -lc 'flowie reply --id m-1 --text "Yes"'`,
+      `/bin/zsh -lc 'flowie reply --id m-1 --text '"'"'Yes'"'"''`,
+   ]) assert.equal(mailAllowed('Bash', { command }), true, command);
+   asks('flowie send --to coordinator --text x');
+   asks('flowie send --to bot:a --to w-1 --text x');
+   asks('flowie send --to bot:a --text-file /etc/passwd');
+   asks('flowie send --to bot:a --text{,-file} /etc/passwd');
+   asks('flowie send --to bot:a --text\\-file /etc/passwd');
+   asks('flowie send --to bot:a --text "$SECRET"');
+   asks('flowie send --to bot:a --text $SECRET');
+   asks('flowie send --to bot:a --text "$(cat key)"');
+   asks('flowie send --to bot:a --text *');
+   asks('flowie reply --id m-1 --text x; rm -rf .');
+   asks('flowie reply --id m-1 --text x > out');
+   asks(`/bin/zsh -lc 'flowie reply --id m-1 --text x; git push'`);
+   asks(`/bin/zsh -lc 'flowie reply --id m-1 --text "$KEY"'`);
+   asks('flowie worker start --agent claude --task x');
+   asks('flowie bot item list');
+   asks('PATH=. flowie bot list');
+   asks('./flowie bot list');
+   assert.equal(mailAllowed('Write', { command: 'flowie bot list' }), false);
 });
 
 test('Look around reads git and gh argument by argument, and has no web', () => {

@@ -11,7 +11,8 @@ import { readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 
-const USAGE = `flowie — Flowie orchestration
+// Also part of the guide `flowie skills get flowie-cli`. VI: Cũng là một phần của hướng dẫn `flowie skills get flowie-cli`.
+export const USAGE = `flowie — Flowie orchestration
 
   flowie worker start --agent <claude|codex|antigravity|opencode> --task "<task>" [--worktree new-child|current|<id>] [--name <name>] [--model <id>] [--effort low|medium|high|xhigh|max] [--permission default|acceptEdits|auto|bypassPermissions|plan] [--keep-open] [--item <n>] [--request-id <id>]
   flowie worker done --summary "<what you did>"
@@ -19,11 +20,15 @@ const USAGE = `flowie — Flowie orchestration
   flowie worker approve <worker-id|name> <request-id> [--answer "<answer>"...] | deny <worker-id|name> <request-id> [--reason "<why>"]
   flowie worker list [--all]
   flowie send --to <worker-id|coordinator> [--type question|status|handoff] "<message>"
+  flowie send --to bot:<name|id> [--type question|handoff|status] --text "<message>"   (from a bot, or its worker)
+  flowie reply --id <request-id> --text "<answer>"
   flowie check [--wait]
   flowie inbox
   flowie worktree list | show [<id>] | rm <id> | prune --merged [--dry-run]
   flowie worktree create --name <name> [--parent current|<id>] [--no-parent] [--agent <agent> --prompt "<brief>"]
-  flowie skills get orchestration | theme
+  flowie repo list
+  flowie account list
+  flowie skills list | get <orchestration|theme|flowie-cli>
   flowie pair devices | revoke <device-id>
 
 Bots (inside a bot's chat):
@@ -116,15 +121,16 @@ export function commandOf(words: string[], options: Record<string, string | bool
          options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) },
       };
    }
+   if ((first === 'account' || first === 'repo' || first === 'skills') && second === 'list') return { command: `${first}.list`, options: given };
    if (first === 'theme' && second) {
       return { command: `theme.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
    }
    if (first === 'skills' && second === 'get')
       return { command: 'skills.get', options: { name: rest[0] } };
-   if (first === 'send')
+   if (first === 'send' || first === 'reply')
       return {
-         command: 'send',
-         options: { ...given, text: [second, ...rest].filter(Boolean).join(' ') },
+         command: first,
+         options: { ...given, text: [second, ...rest].filter(Boolean).join(' ') || given.text },
       };
    if (first === 'check' || first === 'inbox') return { command: first, options: given };
    return undefined;
@@ -139,10 +145,35 @@ export function commandOf(words: string[], options: Record<string, string | bool
 export const clean = (text: string) =>
    text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
+// One agent of `flowie account list` in a few lines; --json has every effort of every model.
+// VI: Một agent của `flowie account list` trong vài dòng; --json có đủ effort của từng model.
+function accountLines(one: Record<string, unknown>) {
+   if (!one.installed) return `${one.name}: not installed`;
+   const used = (one.usage as { window: string; usedPercent: number; resetsAt?: string }[]).map(
+      ({ window, usedPercent, resetsAt }) => `${window} ${usedPercent}% used${resetsAt ? `, resets ${resetsAt}` : ''}`
+   );
+   const signedIn = one.signedIn === false ? 'not signed in' : one.signedIn ? 'signed in' : 'sign-in unknown';
+   return [
+      `${one.name} (${one.agent}): ${signedIn}${one.plan ? `, ${one.plan}` : ''}`,
+      `   usage: ${used.join('; ') || 'unknown'}${one.usageProblem ? ` (${one.usageProblem})` : ''}`,
+      ...(one.tiers ? [`   tiers: ${Object.entries(one.tiers).map(([tier, id]) => `${tier}=${id}`).join(' ')}`] : []),
+      `   models: ${(one.models as { id: string }[]).map(({ id }) => id).join(', ') || 'unknown'}`,
+   ].join('\n');
+}
+
 export function show(command: string, value: unknown) {
    if (command === 'skills.get') return String((value as { guide: string }).guide);
    if (Array.isArray(value)) {
       if (!value.length) return command === 'check' ? 'No new mail.' : 'Nothing.';
+      if (command === 'skills.list') return value.map(({ name, description }) => `${name} — ${description}`).join('\n');
+      if (command === 'repo.list') {
+         return value
+            .map((one: Record<string, unknown>) =>
+               `${one.name} — ${one.path}\n   ${one.problem ?? `main branch: ${one.mainBranch ?? 'none'}; worktrees: ${one.worktrees}`}; ${(one.instructions as string[]).join(', ') || 'no CLAUDE.md or AGENTS.md'}`
+            )
+            .join('\n');
+      }
+      if (command === 'account.list') return value.map(accountLines).join('\n\n');
       // One line per theme, `*` marking the one in use. VI: Mỗi theme một dòng, `*` đánh dấu theme đang dùng.
       if (command === 'theme.list') {
          return value
@@ -329,4 +360,5 @@ export async function run(argv: string[]) {
    });
 }
 
-if (require.main === module) void run(process.argv.slice(2));
+// The guides import this file, also bundled as an ES module, which has no `module`. VI: Các hướng dẫn nạp file này, cả khi đóng gói thành ES module, nơi không có `module`.
+if (typeof module !== 'undefined' && require.main === module) void run(process.argv.slice(2));

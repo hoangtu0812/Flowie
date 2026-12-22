@@ -243,6 +243,10 @@ createInterface({ input: process.stdin }).on('line', (line) => {
          return;
       case 'model/list':
          return reply({ data: MODELS, nextCursor: null });
+      // The person's config.toml, and a project's own on top of it, which only its threads run.
+      // VI: config.toml của người dùng, và của riêng dự án đè lên, thứ chỉ thread của dự án đó chạy.
+      case 'config/read':
+         return reply({ config: { model: process.env.FAKE_CODEX_MODEL ?? null }, origins: {} });
       case 'account/rateLimits/read': {
          // 21% of the 5 hours, resetting in 2h 48m; 59% of the week, resetting in 4d 6h.
          // VI: 21% của 5 giờ, làm mới sau 2h 48m; 59% của tuần, làm mới sau 4d 6h.
@@ -271,7 +275,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
             resumed: method === 'thread/resume',
          };
          threads.set(thread.id, thread);
-         return reply({ thread: { id: thread.id }, model: params.model ?? 'gpt-fake', cwd });
+         return reply({ thread: { id: thread.id }, model: params.model ?? process.env.FAKE_CODEX_PROJECT_MODEL ?? process.env.FAKE_CODEX_MODEL ?? 'gpt-fake', cwd });
       }
       case 'turn/start': {
          const thread = threads.get(params.threadId);

@@ -6,6 +6,12 @@ import type { ChatPermissionMode, ChatState } from './types';
 // The agents a bot can run, as in chat.ts. VI: Các agent bot có thể chạy, như trong chat.ts.
 type ChatAgent = 'claude' | 'codex' | 'antigravity';
 
+// How far a request between bots has come from the owner's message: the first request, and how many times bots passed
+// work on since. Counted by Flowie, never told by an agent.
+// VI: Một yêu cầu giữa các bot đã đi bao xa kể từ tin của owner: yêu cầu đầu tiên, và các bot đã chuyển việc bao nhiêu lần.
+// VI: Do Flowie đếm, không bao giờ lấy từ lời của agent.
+export type Chain = { root: string; hops: number };
+
 export type LookEvery = 'every-4h' | 'every-2h' | 'twice-daily' | 'mornings';
 export type BotChatKind = 'home' | 'chat' | 'automation' | 'look' | 'tidy';
 export type BotChat = { chatId: string; title: string; kind: BotChatKind; createdAt: number; ended?: boolean };
@@ -107,6 +113,10 @@ export type Automation = {
    nextRunAt?: number;
    lastRunAt?: number;
    createdAt: number;
+   // Made in a turn another bot's request opened: its runs go on with that chain, so waiting a minute is no way around
+   // the limit. VI: Được tạo trong lượt do yêu cầu của bot khác mở: các lần chạy tiếp tục chuỗi đó, để chờ một phút không
+   // VI: phải là cách né giới hạn.
+   chain?: Chain;
    runs: AutomationRun[];
 };
 

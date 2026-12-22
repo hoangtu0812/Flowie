@@ -5,6 +5,8 @@
 // VI: các nhóm tab xếp thành cây chia khung; tab terminal chạy một pty, và agent chạy trong terminal.
 // VI: Dùng chung cho tiến trình chính và giao diện, nên chỉ chứa dữ liệu thuần.
 
+import type { Chain } from './bot-types';
+
 export type Repo = {
    id: string;
    path: string;
@@ -204,6 +206,9 @@ export type Settings = {
    // Whether the theme's effects (snow, rain, frosted composer) are drawn; missing counts as on (DTD-1795).
    // VI: Có vẽ hiệu ứng của theme (tuyết, mưa, khung nhập kính mờ) không; thiếu tính là bật (DTD-1795).
    effects?: boolean;
+   // Hosts whose links open without asking, added from that question (main.ts); not set from the UI.
+   // VI: Các host có liên kết được mở không cần hỏi, thêm từ chính câu hỏi đó (main.ts); UI không đặt nó.
+   linkHosts?: string[];
 };
 
 export type NoticeSettings = {
@@ -308,6 +313,8 @@ export type ChatPermissionMode = 'default' | 'acceptEdits' | 'auto' | 'plan' | '
 // VI: Mức effort theo tên agent đặt: low…max của Claude, hoặc mức mà từng model Codex liệt kê.
 export type ChatEffort = string;
 export type ChatModel = { value: string; label: string; description?: string; efforts?: string[] };
+// "Default" with the model it stands for, when known. VI: "Default" kèm model mà nó chỉ, khi đã biết.
+export const defaultLabel = (model?: string) => (model ? `Default · ${model}` : 'Default');
 export type ChatStatus = 'idle' | 'starting' | 'working' | 'waiting' | 'failed';
 
 export type ChatRecord =
@@ -369,6 +376,8 @@ export type ChatRecord =
         // What a started worker was told to run with, when it was. VI: Model và effort được chọn cho worker, nếu có chọn.
         model?: string;
         effort?: ChatEffort;
+        // Mail between bots, and of what kind; `worker` then names the other bot. VI: Thư giữa các bot, và loại gì; khi đó `worker` là tên bot kia.
+        mail?: 'question' | 'handoff' | 'reply' | 'unanswered';
      }
    // A bot's note in its chat: it was created, an automation or Look around started this run, or its
    // owner answered an item. VI: Ghi chú của bot trong chat: bot vừa được tạo, automation hay Look around mở
@@ -379,6 +388,8 @@ export type ChatRecord =
         event: 'created' | 'automation' | 'look' | 'tidy' | 'answer' | 'check';
         text: string;
         at: number;
+        // The chain of bot requests an automation was made in. VI: Chuỗi yêu cầu giữa bot mà automation được tạo trong đó.
+        chain?: Chain;
      };
 
 export type ChatState = {
@@ -389,6 +400,10 @@ export type ChatState = {
    model: string;
    permissionMode: ChatPermissionMode;
    effort: ChatEffort;
+   // The model the agent says its session runs while "Default" is picked: a project's own config can set another than
+   // the one the list names. VI: Model agent báo phiên đang chạy khi chọn "Default": config riêng của dự án có thể đặt
+   // VI: model khác với model danh sách nêu.
+   runs?: string;
    turnStartedAt?: number;
    models: ChatModel[];
    // Another agent picked in the model menu, which takes over with the next message.

@@ -163,7 +163,7 @@ function Link({ node, children }: ExtraProps & { children?: ReactNode }) {
          onAuxClick={(event) => event.preventDefault()}
          onClick={(event) => {
             event.preventDefault();
-            if (web) api.app.openLink(web.href, lang);
+            if (web) api.app.openLink(web.href);
             else if (scope) {
                const bounds = event.currentTarget.getBoundingClientRect();
                void api.files.openChatFile(scope, target, lang, bounds.left, bounds.bottom).then((tab) => {

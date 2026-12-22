@@ -19,6 +19,36 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Fixed
+
+- A bot's Look around refuses commands that hide another command inside double quotes, behind an escaped quote or in parentheses; it could run them before although it may only read (DTD-1872, #556)
+  VI: Look around của bot từ chối lệnh giấu lệnh khác trong nháy kép, sau dấu nháy bị thoát hay trong ngoặc tròn; trước đây chúng chạy được dù Look around chỉ được đọc
+
+- The model menu says which model Default stands for with Codex and Antigravity, and a chat shows the one it really runs, also when a project's own Codex settings choose another (DTD-1811, #556)
+  VI: Menu model nêu rõ Default là model nào với Codex và Antigravity, và chat hiện đúng model đang chạy, kể cả khi cài đặt Codex riêng của dự án chọn model khác
+
+- The desktop tests no longer leave Electron, session daemons or agents running when a run is stopped, killed or times out: each test file has its own temp folder, and whatever still uses it is ended with the file. The clean-up shared by 31 test files has a time limit and names the step that overran, so a Windows run no longer hangs for five minutes with no reason given (DTD-1779, DTD-1804, #556)
+  VI: Test desktop không còn để sót Electron, daemon phiên hay agent khi lượt chạy bị dừng, bị kill hoặc quá giờ: mỗi file test có thư mục tạm riêng, và thứ gì còn dùng thư mục đó sẽ bị dừng cùng file. Phần dọn dẹp dùng chung của 31 file test có giới hạn thời gian và nêu tên bước bị quá giờ, nên lượt chạy Windows không còn treo năm phút mà không rõ lý do
+
+### Changed
+
+- Cleaning up merged worktrees shows which one it is at and whether it is checking or deleting, and Cancel stops it before git starts on the next deletion; what was not reached is kept. Waiting for a terminal to exit leaves no timer or listener behind (DTD-1801, #556)
+  VI: Dọn các worktree đã merge hiện đang làm tới cái nào, đang kiểm tra hay đang xóa, và Huỷ dừng trước khi git bắt đầu lần xóa kế tiếp; những cái chưa tới lượt được giữ. Chờ terminal thoát không để sót bộ đếm giờ hay listener
+
+- Links in AI Workspace chats, bots, documents and terminals open at once only for Flowie, GitHub, Azure DevOps, the agents' install pages and this computer; any other site is asked about first with its whole address, and can be remembered. Plain HTTP to another site always asks, and other kinds of address are never opened (DTD-1800, #556)
+  VI: Liên kết trong chat, bot, tài liệu và terminal của AI Workspace chỉ mở ngay với Flowie, GitHub, Azure DevOps, trang cài agent và chính máy này; trang khác được hỏi trước kèm địa chỉ đầy đủ, và có thể chọn nhớ. HTTP không mã hóa tới trang khác luôn hỏi, các loại địa chỉ khác không bao giờ được mở
+
+### Added
+
+- Bots ask each other for help: `flowie send --to bot:<name>` opens a turn in the other bot's Home Chat and `flowie reply` brings the answer back to the chat that asked, on a card that names the bot, without asking the owner and each with its own permissions. Bots pass work on at most 5 times in a row after the owner's message, then the owner is told; a request nobody answers is reported once, also after a restart (DTD-1872, #556)
+  VI: Các bot nhờ nhau được: `flowie send --to bot:<tên>` mở một lượt trong Home Chat của bot kia và `flowie reply` mang câu trả lời về đúng chat đã hỏi, trên thẻ ghi tên bot, không cần owner duyệt và mỗi bot dùng quyền của chính nó. Các bot chuyển việc cho nhau tối đa 5 lần liên tiếp kể từ tin của owner, quá thì báo owner; yêu cầu không ai trả lời được báo đúng một lần, kể cả sau khi mở lại
+
+- `flowie repo list` shows the projects in Flowie with their folder, main branch, number of worktrees and whether they have CLAUDE.md or AGENTS.md; `flowie skills get flowie-cli` explains every command and always holds what `flowie --help` says; `flowie skills list` names the guides (DTD-1815, #556)
+  VI: `flowie repo list` hiện các dự án trong Flowie kèm thư mục, nhánh chính, số worktree và có CLAUDE.md hay AGENTS.md không; `flowie skills get flowie-cli` giải thích mọi lệnh và luôn chứa đúng nội dung `flowie --help`; `flowie skills list` liệt kê các hướng dẫn
+
+- `flowie account list` tells a bot which agents this computer has, the plan each is signed in on, its models and efforts, how much of the plan is used and when it resets, and a model for each of four tiers (cheap, good, strong, strongest), which ~/.flowie/model-tiers.json can change. No email, token or key is printed (DTD-1813, #556)
+  VI: `flowie account list` cho bot biết máy có agent nào, mỗi agent đăng nhập gói gì, có model và effort nào, đã dùng bao nhiêu phần gói và khi nào hồi, cùng model cho mỗi bậc trong bốn bậc (rẻ, khá, mạnh, mạnh nhất), đổi được bằng ~/.flowie/model-tiers.json. Không in email, token hay khóa
+
 ## [0.28.0] — 2026-12-22 18:23 +07
 
 ### Added

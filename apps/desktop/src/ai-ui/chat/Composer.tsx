@@ -22,7 +22,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChatAttachment } from '../../ai/types';
 import { AttachmentChip } from './Attachment';
-import type { AgentId, ChatModel, ChatPermissionMode, ChatState, Tab } from '../../ai/types';
+import { defaultLabel, type AgentId, type ChatModel, type ChatPermissionMode, type ChatState, type Tab } from '../../ai/types';
 import { api } from '../api';
 import { AGENT_NAMES, showFailure, showProblem, useApp, useSay, worktreeById } from '../store';
 import { AgentLogo, cn, MenuItem, MenuLabel, Popover } from '../ui';
@@ -214,7 +214,10 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
          ? state.models
          : (state.others.find(({ agent }) => agent === next)?.models ?? []);
    const picked = models.find(({ value }) => value === state.model);
-   const modelLabel = picked?.label ?? state.model;
+   // While "Default" is picked, the agent's own word on what runs wins over the list's. VI: Khi chọn "Default", lời của chính agent về model đang chạy được ưu tiên hơn danh sách.
+   const runs = !state.switchTo && state.model === 'default' && state.agent !== 'claude' && state.runs;
+   const running = runs ? defaultLabel(models.find(({ value }) => value === runs)?.label ?? runs) : undefined;
+   const modelLabel = running ?? picked?.label ?? state.model;
    const efforts = picked?.efforts ?? models[0]?.efforts ?? CLAUDE_EFFORTS;
    const sections = [{ agent: state.agent, models: state.models }, ...state.others];
 
@@ -436,7 +439,7 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
                            >
                               <AgentLogo agent={agent} />
                               <span className="flex min-w-0 flex-col">
-                                 {label}
+                                 {agent === state.agent && value === 'default' ? (running ?? label) : label}
                                  {description && (
                                     <span className="truncate text-xs text-muted-foreground">
                                        {description}

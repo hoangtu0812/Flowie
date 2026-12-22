@@ -20,11 +20,14 @@
 // VI: của test hỏng (mặc định apps/desktop/test-evidence). GITHUB_STEP_SUMMARY: nếu có, phần tóm tắt cũng được
 // VI: ghi thêm vào file đó. FLOWIE_TEST_RERUN=0: không chạy lại file hỏng, để đo file hỏng bao nhiêu lần tự nó.
 import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { join, relative } from 'node:path';
 import { finished } from 'node:stream/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { run } from 'node:test';
 import { spec } from 'node:test/reporters';
+import { psTable, withoutModulePath } from '../test/stop-daemon.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const tests = join(root, 'test');
@@ -45,7 +48,7 @@ async function pass(list, concurrency) {
       timeout: 300_000,
       // Only the test processes get the evidence module: Electron, which the tests start, must not.
       // VI: Chỉ tiến trình test nhận module bằng chứng: Electron, do test mở, thì không.
-      execArgv: ['--import', pathToFileURL(join(tests, 'evidence.mjs')).href, '--import', pathToFileURL(join(tests, 'hang-watch.mjs')).href],
+      execArgv: ['sweep.mjs', 'evidence.mjs', 'hang-watch.mjs'].flatMap((name) => ['--import', pathToFileURL(join(tests, name)).href]),
    });
    stream.on('test:fail', (event) => {
       // A failure that names no file cannot be re-run on its own, so it counts against every file in the pass.
@@ -62,7 +65,28 @@ async function pass(list, concurrency) {
    return failed;
 }
 
+function electronsHere() {
+   try {
+      const electron = createRequire(import.meta.url)('electron');
+      if (process.platform !== 'win32') return psTable().filter(([, , , , command]) => command.startsWith(electron)).map(([pid]) => pid);
+      return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+         `Get-Process electron -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '${electron.replaceAll("'", "''")}' } | ForEach-Object { $_.Id }`],
+      { encoding: 'utf8', windowsHide: true, timeout: 20_000, env: withoutModulePath }).split(/\s+/).filter(Boolean);
+   } catch {
+      // Electron is not installed here, or cannot be asked about. VI: Electron chưa cài ở đây, hoặc không hỏi được.
+      return [];
+   }
+}
+
 const name = (file) => relative(root, file).replaceAll('\\', '/');
+// Said, not ended: they may belong to another run going on in this checkout. A sweep cannot have missed them, but a run
+// from before it, a test started without this script or a development app can leave some, and they slow every file down.
+// VI: Chỉ nói, không dừng: chúng có thể thuộc một lượt chạy khác đang diễn ra ở bản checkout này. Việc dọn không thể bỏ sót
+// VI: chúng, nhưng lượt chạy trước khi có việc dọn, test chạy không qua script này hay app đang phát triển có thể để lại, và
+// VI: chúng làm mọi file chậm đi.
+const running = electronsHere();
+if (running.length) console.log(`::notice::${running.length} Electron processes of this checkout already run (pids ${running.slice(0, 20).join(', ')}). If no other run is going on, end them: they slow the tests down.`);
+
 const started = Date.now();
 rmSync(evidence, { recursive: true, force: true });
 const first = await pass(files, CONCURRENCY);

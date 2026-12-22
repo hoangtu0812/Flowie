@@ -92,6 +92,9 @@ export type ChatRules = {
    // true allows, a string refuses with that reason, undefined asks the person.
    // VI: true là cho phép, chuỗi là từ chối với lý do đó, undefined là hỏi người dùng.
    guard?: (toolName: string, input: Record<string, unknown>) => true | string | undefined;
+   // Requests allowed without asking, beside what the chat's own mode allows; anything else goes its usual way.
+   // VI: Các yêu cầu được cho phép mà không hỏi, ngoài những gì chế độ của chat cho phép; mọi thứ khác đi như thường.
+   allow?: (toolName: string, input: Record<string, unknown>) => boolean;
    ownSettingsOnly?: boolean;
    noTools?: boolean;
    permissionMode?: ChatPermissionMode;
@@ -162,7 +165,7 @@ const MOST_SENT = 200;
 
 type Saved = Pick<
    ChatState,
-   'chatId' | 'worktreeId' | 'agent' | 'model' | 'permissionMode' | 'effort'
+   'chatId' | 'worktreeId' | 'agent' | 'model' | 'runs' | 'permissionMode' | 'effort'
 > & {
    sessionId?: string;
    started: boolean;
@@ -230,6 +233,7 @@ export class Chats {
                agent: runs,
                status: 'idle',
                model: typeof saved.model === 'string' ? saved.model : 'default',
+               runs: typeof saved.runs === 'string' ? saved.runs : undefined,
                permissionMode:
                   saved.permissionMode && MODES.has(saved.permissionMode)
                      ? saved.permissionMode
@@ -285,7 +289,7 @@ export class Chats {
       if (forced && MODES.has(forced)) chat.state.permissionMode = forced;
       this.refresh(chat);
       void this.askModels('claude', async () => homedir());
-      void this.askModels('codex', () => this.cwdOf(chat.state.worktreeId));
+      void this.askModels('codex', async () => homedir());
       void this.askModels('antigravity', async () => homedir());
       void this.askModels('opencode', async () => homedir());
       return { ...chat.state, records: chat.records };
@@ -633,6 +637,7 @@ export class Chats {
       state.agent = to;
       state.background = undefined;
       state.models = known.get(to) ?? [];
+      state.runs = undefined;
       state.commands = [];
       chat.session.id = undefined;
       chat.session.started = false;
@@ -760,6 +765,7 @@ export class Chats {
             state.agent = target;
             state.switchTo = undefined;
             state.models = known.get(target) ?? [];
+            state.runs = undefined;
             chat.session.id = undefined;
             chat.session.started = false;
          } else {
@@ -946,7 +952,9 @@ export class Chats {
       // A request the chat's rules decide is answered at once, whatever the engine.
       // VI: Yêu cầu mà luật của chat quyết định thì được trả lời ngay, bất kể engine nào.
       if (record.kind === 'approval' && record.state === 'pending') {
-         const decided = this.rulesOf(chat.state).guard?.(record.toolName, record.input as Record<string, unknown>);
+         const { guard, allow } = this.rulesOf(chat.state);
+         const input = record.input as Record<string, unknown>;
+         const decided = guard ? guard(record.toolName, input) : allow?.(record.toolName, input) || undefined;
          if (decided !== undefined) {
             setImmediate(() => {
                try {
@@ -1007,7 +1015,7 @@ export class Chats {
    // Written whole through a temporary file, so a crash never leaves half a journal.
    // VI: Ghi trọn qua file tạm nên app sập không để lại journal dở dang.
    private flush(chat: Chat) {
-      const { chatId, worktreeId, agent, model, permissionMode, effort } = chat.state;
+      const { chatId, worktreeId, agent, model, runs, permissionMode, effort } = chat.state;
       clearTimeout(this.saveTimers.get(chatId));
       this.saveTimers.delete(chatId);
       const saved: Saved = {
@@ -1015,6 +1023,7 @@ export class Chats {
          worktreeId,
          agent,
          model,
+         runs,
          permissionMode,
          effort,
          sessionId: chat.session.id,

@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises';
 import { signedInServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -21,7 +21,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { createRequire } from 'node:module';
-import { stopDaemon } from './stop-daemon.mjs';
+import { endApp } from './stop-daemon.mjs';
 import { freePort } from './free-port.mjs';
 import { callDaemon, until } from './wait.mjs';
 
@@ -135,21 +135,7 @@ before(async () => {
    folder = join(home, 'workspaces', 'acme-web', 'Say-hello');
 });
 
-after(async () => {
-   stopDaemon(profile);
-   // On Windows a killed Electron leaves its agents running and holding the folder; the tree goes too.
-   // VI: Trên Windows, Electron bị kill để lại agent đang chạy giữ thư mục; dừng cả cây tiến trình.
-   if (process.platform === 'win32' && running?.pid && running.exitCode === null) {
-      try {
-         execFileSync('taskkill', ['/PID', String(running.pid), '/T', '/F'], { stdio: 'ignore' });
-      } catch {}
-   }
-   running?.kill('SIGKILL');
-   server.closeAllConnections();
-   server.close();
-   await new Promise((resolve) => setTimeout(resolve, 500));
-   await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-});
+after(() => endApp({ profile, running, server, folder: home }));
 
 // Calls the daemon as the app does, to turn mobile on and make pairing codes.
 // VI: Gọi daemon như app, để bật mobile và tạo mã ghép đôi.
@@ -757,6 +743,35 @@ test("Settings open inside the bot's column: agent, permissions, Active, soul wi
    assert.equal(await homeColumn().getByRole('tab', { name: 'Connectors' }).getAttribute('aria-selected'), 'true');
    await homeColumn().getByRole('tab', { name: /^Home/ }).click();
    await homeColumn().locator('[data-bot-items]').waitFor();
+});
+
+test('a bot in Ask mode asks a Full access bot without an approval, hears the answer in its own chat, and is told when none comes (DTD-1872)', async () => {
+   const ann = await daemonCall('bots.create', { name: 'Ann', agent: 'claude' });
+   const ben = await daemonCall('bots.create', { name: 'Ben', agent: 'claude', permissionMode: 'bypassPermissions' });
+   await pane.locator('[data-bot-row="Ann"]').click();
+   await pane.locator('[data-bot="Ann"]').waitFor();
+   const between = async () => (await readFile(join(home, 'fake.log'), 'utf8')).split('\n').filter((line) => line.startsWith('between'));
+   await send('ask Ben: Is dev up?');
+   await shownChat().getByText('Ben is heard: Dev runs since 9.').waitFor();
+   const card = shownChat().locator('[data-orchestration=update]', { hasText: 'Answer from' });
+   await card.getByText('Dev runs since 9.').waitFor();
+   if (process.env.FLOWIE_SHOTS) await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'dtd-1872-answer.png') });
+   assert.equal(await shownChat().locator('[data-approval]:visible button').count(), 0);
+   // The two agents write the log at the same time. VI: Hai agent ghi log cùng lúc.
+   assert.deepEqual((await between()).sort(), ['between ask default allow', 'between asked bypassPermissions']);
+   await send('ask Ben: Please keep quiet');
+   await shownChat().getByText(/Ben is heard: Ben did not answer: its turn ended\./).waitFor();
+   await shownChat().locator('[data-orchestration=update]', { hasText: 'No answer from' }).waitFor();
+   const modes = await daemonCall('bots.list');
+   assert.deepEqual([ann, ben].map(({ id }) => modes.find((one) => one.id === id).permissionMode ?? 'default'), ['default', 'bypassPermissions']);
+   // Ben's chat shows who asked. VI: Chat của Ben hiện ai đã hỏi.
+   await pane.locator('[data-bot-row="Ben"]').click();
+   await pane.locator('[data-bot="Ben"]').waitFor();
+   await shownChat().locator('[data-orchestration=update]', { hasText: 'Question from' }).first().getByText('Ann').first().waitFor();
+   assert.equal(await shownChat().locator('[data-orchestration=update]').count(), 2);
+   for (const { id } of [ann, ben]) await daemonCall('bots.remove', id);
+   await pane.locator('[data-bot-row="Nunu"]').click();
+   await pane.locator('[data-bot="Nunu"]').waitFor();
 });
 
 test('Tidy memory writes a checked MEMORY.md and a topic file, and Undo puts it back', async () => {

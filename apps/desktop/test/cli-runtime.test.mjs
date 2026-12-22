@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises';
 import { signedInServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { connect as pipeConnect } from 'node:net';
-import { stopDaemon } from './stop-daemon.mjs';
+import { endApp } from './stop-daemon.mjs';
 import { freePort } from './free-port.mjs';
 import { appKeyOf } from './app-key.mjs';
 import { until } from './wait.mjs';
@@ -129,21 +129,7 @@ before(async () => {
    folder = join(home, 'workspaces', 'acme-web', 'Say-hello');
 });
 
-after(async () => {
-   stopDaemon(profile);
-   // On Windows a killed Electron leaves its agents running and holding the folder; the tree goes too.
-   // VI: Trên Windows, Electron bị kill để lại agent đang chạy giữ thư mục; dừng cả cây tiến trình.
-   if (process.platform === 'win32' && running?.pid && running.exitCode === null) {
-      try {
-         execFileSync('taskkill', ['/PID', String(running.pid), '/T', '/F'], { stdio: 'ignore' });
-      } catch {}
-   }
-   running?.kill('SIGKILL');
-   server.closeAllConnections();
-   server.close();
-   await new Promise((resolve) => setTimeout(resolve, 500));
-   await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-});
+after(() => endApp({ profile, running, server, folder: home }));
 
 
 const shim = () => join(profile, 'bin', process.platform === 'win32' ? 'flowie.cmd' : 'flowie');
@@ -178,6 +164,10 @@ test('without Node, the flowie shim runs Flowie itself and its commands answer',
    });
    assert.ok(Array.isArray(worktrees));
    assert.ok(worktrees.some((one) => /acme-web/.test(JSON.stringify(one))));
+   const [project] = JSON.parse(flowie(['repo', 'list', '--json']));
+   assert.deepEqual([project.name, project.mainBranch, project.instructions, typeof project.worktrees], ['acme-web', 'main', [], 'number']);
+   // Electron starts with an empty line on Windows. VI: Electron in một dòng trống khi khởi động trên Windows.
+   assert.match(flowie(['skills', 'list']).trimStart(), /^orchestration — .+\ntheme — .+\nflowie-cli — /);
    // Usage prints and says how to pass awkward text. VI: Hướng dẫn in ra và nói cách đưa chữ khó.
    assert.throws(() => flowie(['nonsense']), (error) => /--<option>-file/.test(String(error.stdout)));
    // A hook from an unknown place ends at once with nothing printed; Electron itself starts with an empty

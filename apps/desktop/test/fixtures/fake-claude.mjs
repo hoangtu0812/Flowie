@@ -327,6 +327,21 @@ async function turn(prompt) {
       // What a template or an import adds to the first message. VI: Phần template hay import thêm vào tin nhắn đầu.
       log(`bot-first ${JSON.stringify(prompt.split('\n\n').slice(1))}`);
       await say('Hi! What should I start on?');
+   } else if (/^ask Ben:/.test(prompt)) {
+      // Mail between bots (DTD-1872): asking runs a command, as a real agent does, so it goes through the chat's rules.
+      // VI: Thư giữa các bot (DTD-1872): hỏi là chạy một lệnh, như agent thật, nên đi qua luật của chat.
+      const asked = prompt.slice('ask Ben:'.length).trim();
+      const answer = await useTool('Bash', { command: `flowie send --to bot:Ben --type question --text "${asked}"` });
+      if (answer.behavior === 'allow') flowie('send', '--to', 'bot:Ben', '--type', 'question', '--text', asked);
+      log(`between ask ${mode} ${answer.behavior}`);
+      await say('Asked Ben.');
+   } else if (/^Question from bot Ann:/.test(prompt)) {
+      log(`between asked ${mode}`);
+      const quiet = /keep quiet/.test(prompt);
+      if (!quiet) flowie('reply', '--id', /flowie reply --id (\S+)/.exec(prompt)[1], '--text', 'Dev runs since 9.');
+      await say(quiet ? 'I would rather not say.' : 'Answered Ann.');
+   } else if (/^(Answer|No answer) from bot Ben:/.test(prompt)) {
+      await say(`Ben is heard: ${prompt.split('\n')[2]}`);
    } else if (/^track the deploy/.test(prompt)) {
       flowie('bot', 'item', 'add', '--title', 'Deploy dev to 90.53', '--done-means', 'Dev runs on 90.53');
       flowie('bot', 'item', 'set', '1', '--status', 'needs-you', '--ask', 'Deploy now?', '--option', 'Yes', '--option', 'Later', '--recommended', '1');

@@ -18,7 +18,7 @@ import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
-import { stopDaemon } from './stop-daemon.mjs';
+import { endApp } from './stop-daemon.mjs';
 import { until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
@@ -154,21 +154,7 @@ before(async () => {
    folder = join(home, 'workspaces', 'acme-web', 'Say-hello');
 });
 
-after(async () => {
-   stopDaemon(profile);
-   // On Windows a killed Electron leaves its agents running and holding the folder; the tree goes too.
-   // VI: Trên Windows, Electron bị kill để lại agent đang chạy giữ thư mục; dừng cả cây tiến trình.
-   if (process.platform === 'win32' && running?.pid && running.exitCode === null) {
-      try {
-         execFileSync('taskkill', ['/PID', String(running.pid), '/T', '/F'], { stdio: 'ignore' });
-      } catch {}
-   }
-   running?.kill('SIGKILL');
-   server.closeAllConnections();
-   server.close();
-   await new Promise((resolve) => setTimeout(resolve, 500));
-   await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-});
+after(() => endApp({ profile, running, server, folder: home }));
 
 const coordinator = () => pane.locator('[data-chat]:visible').first();
 // Read while the daemon may be writing it; a half-written read counts as nothing yet.
@@ -300,7 +286,8 @@ test('a worker waiting for approval opens from "1 running", and worker stop ends
 test("a worker's request nobody answers reaches the coordinator, which approves it only once the person allows that", async () => {
    await send('start a held worker named asked-part');
    await showLead('Held asked-part started.');
-   await coordinator().locator('[data-orchestration=update]', { hasText: 'permission to use Write' }).waitFor();
+   // The worker's tab may come to the front late, over the coordinator's. VI: Tab của worker có thể lên trước muộn, che tab coordinator.
+   await showLead(/permission to use Write/);
    await showLead(/Approve: .*Only the person can approve this/);
    const asked = () => saved().then(({ workers }) => workers.find(({ name }) => name === 'asked-part'));
    assert.equal((await asked()).asked.length, 1, 'still open');
