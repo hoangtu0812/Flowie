@@ -880,7 +880,12 @@ export class Chats {
          chat.engine = undefined;
          this.took(chat, false);
          this.release(chat);
-         this.flush(chat);
+         try {
+            this.flush(chat);
+         } catch (cause) {
+            // The other chats' agents still have to stop. VI: Agent của các chat khác vẫn phải được dừng.
+            console.error('[chat] not saved:', cause);
+         }
       }
    }
 

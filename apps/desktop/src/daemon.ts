@@ -145,10 +145,14 @@ export function runDaemon(home: string) {
    void claim(home)
       .then((claimed) => claimed && (windows || clearSocket(pipe)))
       .then((free) => (free ? serve(home, appKey, pipe) : Promise.reject(new Error('Another session daemon serves this profile.'))))
-      .catch((cause: unknown) => {
-         console.error('[daemon] not started:', cause);
-         app.exit(1);
-      });
+      .catch(notStarted);
+}
+
+// A daemon that could not start must end: it would go on holding the profile without listening.
+// VI: Daemon không khởi động được phải kết thúc: nếu không nó vẫn chiếm profile mà không nghe.
+function notStarted(cause: unknown) {
+   console.error('[daemon] not started:', cause);
+   app.exit(1);
 }
 
 function serve(home: string, appKey: string, pipe: string) {
@@ -994,8 +998,8 @@ function serve(home: string, appKey: string, pipe: string) {
 
    // Stops every terminal and chat, then ends. VI: Dừng mọi terminal và chat, rồi kết thúc.
    async function quit() {
-      chats.closeAll();
-      await Promise.all(ptys.list().map(({ id }) => ptys.kill(id, false)));
+      // What cannot be saved or stopped does not keep the daemon (`leave`). VI: Gì không lưu hay dừng được cũng không giữ daemon lại (`leave`).
+      await Promise.allSettled([(async () => chats.closeAll())(), ...ptys.list().map(({ id }) => ptys.kill(id, false))]);
       everyone({ type: 'bye' });
       for (const client of clients) client.socket.end();
       leave();
@@ -1085,10 +1089,15 @@ function serve(home: string, appKey: string, pipe: string) {
       shuttingDown = true;
       clearTimeout(leaving);
       server.close();
-      bots.flush();
-      ptys.flush();
-      mobile?.close();
-      chats.closeAll();
+      // A step that fails, as on a full disk, never keeps the daemon: it no longer listens but would still hold the profile.
+      // VI: Bước nào lỗi, như khi đầy đĩa, cũng không giữ daemon lại: nó không còn nghe nhưng vẫn sẽ chiếm profile.
+      for (const step of [() => bots.flush(), () => ptys.flush(), () => mobile?.close(), () => chats.closeAll()]) {
+         try {
+            step();
+         } catch (cause) {
+            console.error('[daemon] while leaving:', cause);
+         }
+      }
       try {
          const file = JSON.parse(readFileSync(daemonFile(home), 'utf8')) as DaemonFile;
          if (file.pid === process.pid) rmSync(daemonFile(home), { force: true });
@@ -1099,7 +1108,13 @@ function serve(home: string, appKey: string, pipe: string) {
       // SIGKILL, and a taskkill still walking a tree on Windows gets up to 1.5 s more, before the exit.
       // VI: Cây của các agent đã nhận SIGTERM (taskkill trên Windows) từ closeAll và có 200 ms để kết thúc; gì còn chờ thì
       // VI: nhận SIGKILL, và taskkill còn đang duyệt cây trên Windows có thêm tối đa 1,5 giây, trước khi thoát.
-      setTimeout(() => void endTreesNow().then(() => app.exit(0)), 200);
+      setTimeout(async () => {
+         try {
+            await endTreesNow();
+         } finally {
+            app.exit(0);
+         }
+      }, 200);
    }
 
    const server = createServer((socket) => {
@@ -1212,11 +1227,15 @@ function serve(home: string, appKey: string, pipe: string) {
       app.setAppUserModelId(app.isPackaged ? 'io.flowie.desktop' : 'io.flowie.desktop.dev');
       notices.needs(needs());
       orchestration.restored();
-      server.on('error', (cause) => {
-         console.error('[daemon] cannot listen:', cause);
-         app.exit(1);
-      });
+      server.on('error', notStarted);
       server.listen(pipe, () => {
+         try {
+            announce();
+         } catch (cause) {
+            notStarted(cause);
+         }
+      });
+      function announce() {
          if (!windows) chmodSync(pipe, 0o600);
          const file: DaemonFile = {
             pid: process.pid,
@@ -1227,6 +1246,6 @@ function serve(home: string, appKey: string, pipe: string) {
          };
          writeWhole(daemonFile(home), JSON.stringify(file), { mode: 0o600, flush: true });
          stayOrLeave();
-      });
-   });
+      }
+   }).catch(notStarted);
 }
