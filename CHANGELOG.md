@@ -37,6 +37,9 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- `flowie repo list` shows the projects in Flowie with their folder, main branch, number of worktrees and whether they have CLAUDE.md or AGENTS.md; `flowie skills get flowie-cli` explains every command and always holds what `flowie --help` says; `flowie skills list` names the guides (DTD-1815, #556)
+  VI: `flowie repo list` hiện các dự án trong Flowie kèm thư mục, nhánh chính, số worktree và có CLAUDE.md hay AGENTS.md không; `flowie skills get flowie-cli` giải thích mọi lệnh và luôn chứa đúng nội dung `flowie --help`; `flowie skills list` liệt kê các hướng dẫn
+
 - `flowie account list` tells a bot which agents this computer has, the plan each is signed in on, its models and efforts, how much of the plan is used and when it resets, and a model for each of four tiers (cheap, good, strong, strongest), which ~/.flowie/model-tiers.json can change. No email, token or key is printed (DTD-1813, #556)
   VI: `flowie account list` cho bot biết máy có agent nào, mỗi agent đăng nhập gói gì, có model và effort nào, đã dùng bao nhiêu phần gói và khi nào hồi, cùng model cho mỗi bậc trong bốn bậc (rẻ, khá, mạnh, mạnh nhất), đổi được bằng ~/.flowie/model-tiers.json. Không in email, token hay khóa
 

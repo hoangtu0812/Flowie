@@ -15,7 +15,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { Problem } from './git';
-import { ORCHESTRATION_GUIDE, THEME_GUIDE, workerPreamble } from './orchestration-guide';
+import { GUIDES, workerPreamble } from './orchestration-guide';
 import type { ChatChange } from './chat';
 import type { AgentId, CancelReason, ChatAnswer, ChatModel, ChatPermissionMode, ChatRecord, ChatState, Settings } from './types';
 
@@ -38,7 +38,7 @@ const MOST_TEXT = 2_000_000;
 const LONGEST = 20_000;
 // What a caller nobody can tell apart may still run: it changes nothing and reads no one's mail.
 // VI: Những gì người gọi không xác định được vẫn chạy được: không thay đổi gì và không đọc thư của ai.
-const ANYONE = new Set(['skills.get', 'worktree.list', 'worktree.show', 'worker.list']);
+const ANYONE = new Set(['skills.get', 'skills.list', 'worktree.list', 'worktree.show', 'worker.list']);
 
 // Who runs a command: the chat or terminal it came from, and its worktree.
 // VI: Ai chạy lệnh: chat hay terminal mà lệnh đến từ đó, và worktree của nó.
@@ -489,12 +489,14 @@ export class Orchestration {
 
    private async dispatch(command: string, options: Record<string, unknown>, caller: Caller) {
       switch (command) {
-         case 'skills.get':
-            if (text(options.name) === 'theme') return { guide: THEME_GUIDE };
-            if (text(options.name) !== 'orchestration') {
-               throw new Problem('Không có skill này.', 'There is no such skill.');
-            }
-            return { guide: ORCHESTRATION_GUIDE };
+         case 'skills.list':
+            return Object.entries(GUIDES).map(([name, guide]) => ({ name, description: /^description: (.*)$/m.exec(guide)?.[1] }));
+         case 'skills.get': {
+            const name = text(options.name);
+            if (Object.hasOwn(GUIDES, name)) return { guide: GUIDES[name] };
+            const names = Object.keys(GUIDES).join(', ');
+            throw new Problem(`Không có skill này. Chọn: ${names}.`, `There is no such skill. Choose from: ${names}.`);
+         }
          case 'worktree.list':
             return this.host.ask('worktree.list', []);
          case 'worktree.show':

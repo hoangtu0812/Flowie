@@ -522,6 +522,7 @@ export class Bots {
          '- Later or recurring work: `flowie automations create --name "<name>" --prompt "<what to do>" (--every hourly|daily|weekdays|weekly [--time HH:MM] [--day 0-6] | --cron "<min hour day month weekday>" | --once --at <ISO time>) [--runs-in new|home]`; `flowie automations list`, `flowie automations remove <id>`, `flowie automations run <id>`',
          "- Forget a line of memory: `flowie bot memory forget --fact '<its words>'`",
          '- Change how Flowie Desktop looks (theme colours, fonts, terminal colours) when your owner asks: see `flowie skills get theme`.',
+         '- Every other command (projects, plans and quota, worktrees, mail): `flowie skills get flowie-cli`.',
          ...(this.host.orchestration()
             ? [
                  '- Code work: `flowie worker start --agent <claude|codex|antigravity> --task "<task>" [--item <n>]`; see `flowie skills get orchestration`.',

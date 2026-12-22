@@ -11,7 +11,8 @@ import { readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 
-const USAGE = `flowie — Flowie orchestration
+// Also part of the guide `flowie skills get flowie-cli`. VI: Cũng là một phần của hướng dẫn `flowie skills get flowie-cli`.
+export const USAGE = `flowie — Flowie orchestration
 
   flowie worker start --agent <claude|codex|antigravity|opencode> --task "<task>" [--worktree new-child|current|<id>] [--name <name>] [--model <id>] [--effort low|medium|high|xhigh|max] [--permission default|acceptEdits|auto|bypassPermissions|plan] [--keep-open] [--item <n>] [--request-id <id>]
   flowie worker done --summary "<what you did>"
@@ -23,8 +24,9 @@ const USAGE = `flowie — Flowie orchestration
   flowie inbox
   flowie worktree list | show [<id>] | rm <id> | prune --merged [--dry-run]
   flowie worktree create --name <name> [--parent current|<id>] [--no-parent] [--agent <agent> --prompt "<brief>"]
+  flowie repo list
   flowie account list
-  flowie skills get orchestration | theme
+  flowie skills list | get <orchestration|theme|flowie-cli>
   flowie pair devices | revoke <device-id>
 
 Bots (inside a bot's chat):
@@ -117,7 +119,7 @@ export function commandOf(words: string[], options: Record<string, string | bool
          options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) },
       };
    }
-   if (first === 'account' && second === 'list') return { command: 'account.list', options: given };
+   if ((first === 'account' || first === 'repo' || first === 'skills') && second === 'list') return { command: `${first}.list`, options: given };
    if (first === 'theme' && second) {
       return { command: `theme.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
    }
@@ -161,6 +163,14 @@ export function show(command: string, value: unknown) {
    if (command === 'skills.get') return String((value as { guide: string }).guide);
    if (Array.isArray(value)) {
       if (!value.length) return command === 'check' ? 'No new mail.' : 'Nothing.';
+      if (command === 'skills.list') return value.map(({ name, description }) => `${name} — ${description}`).join('\n');
+      if (command === 'repo.list') {
+         return value
+            .map((one: Record<string, unknown>) =>
+               `${one.name} — ${one.path}\n   ${one.problem ?? `main branch: ${one.mainBranch ?? 'none'}; worktrees: ${one.worktrees}`}; ${(one.instructions as string[]).join(', ') || 'no CLAUDE.md or AGENTS.md'}`
+            )
+            .join('\n');
+      }
       if (command === 'account.list') return value.map(accountLines).join('\n\n');
       // One line per theme, `*` marking the one in use. VI: Mỗi theme một dòng, `*` đánh dấu theme đang dùng.
       if (command === 'theme.list') {
@@ -348,4 +358,5 @@ export async function run(argv: string[]) {
    });
 }
 
-if (require.main === module) void run(process.argv.slice(2));
+// The guides import this file, also bundled as an ES module, which has no `module`. VI: Các hướng dẫn nạp file này, cả khi đóng gói thành ES module, nơi không có `module`.
+if (typeof module !== 'undefined' && require.main === module) void run(process.argv.slice(2));
