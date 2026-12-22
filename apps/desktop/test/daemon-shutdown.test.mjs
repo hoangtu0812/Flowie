@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -178,4 +178,25 @@ test('a daemon that is leaving takes no more work on its old pipe', async () => 
    await assert.rejects(late.call('chat.open', randomUUID(), 'work', 'codex', home));
    late.socket.destroy();
    await until('the daemon gone', () => daemon.exitCode !== null || daemon.signalCode !== null, 15_000);
+});
+
+// One that stays without listening keeps daemon.lock, and no app gets a daemon until a person ends it.
+// VI: Daemon ở lại mà không nghe vẫn giữ daemon.lock, và không app nào có daemon cho tới khi có người kết thúc nó.
+test('a daemon that cannot start, or cannot write as it leaves, still ends', async () => {
+   const key = randomBytes(32).toString('hex');
+   const file = join(home, 'daemon.json');
+   mkdirSync(join(file, 'in-the-way'), { recursive: true });
+   daemon = start(key);
+   await until('the daemon that cannot write daemon.json gone', () => over(daemon), 15_000);
+   assert.equal(daemon.exitCode, 1);
+   rmSync(file, { recursive: true });
+
+   daemon = start(key);
+   await until('daemon.json', () => existsSync(file));
+   const app = link(JSON.parse(readFileSync(file, 'utf8')).pipe, key);
+   await app.welcomed;
+   mkdirSync(join(home, 'bots.json.tmp'));
+   void app.call('quit').catch(() => {});
+   await until('the daemon that cannot write bots.json gone', () => over(daemon), 15_000);
+   assert.equal(existsSync(file), false);
 });
