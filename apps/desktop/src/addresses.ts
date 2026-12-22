@@ -21,6 +21,32 @@ export function opensOutside(url: string) {
    return URL.canParse(url) && ['https:', 'http:', 'mailto:'].includes(new URL(url).protocol);
 }
 
+// Sites the work itself links to, and the pages Settings names for installing an agent. VI: Các trang mà công việc hay dẫn tới, và trang cài agent mà Settings nêu.
+const KNOWN_HOSTS = new Set([
+   'github.com',
+   'gist.github.com',
+   'dev.azure.com',
+   'docs.anthropic.com',
+   'developers.openai.com',
+   'antigravity.google',
+   'opencode.ai',
+]);
+
+/**
+ * What a link written by an agent, a bot, a file or a terminal program may do. Such text can carry instructions from
+ * outside, and an address can carry data out, so only a known host opens at once; any other is asked about first.
+ * `keep` says whether the person may let the host open from then on: never over plain HTTP, which others can change.
+ * VI: Link do agent, bot, file hay chương trình trong terminal viết ra được làm gì. Chữ đó có thể mang lệnh từ bên ngoài, và
+ * VI: một địa chỉ có thể mang dữ liệu ra, nên chỉ host đã biết mới mở ngay; host khác phải hỏi trước. `keep` cho biết người
+ * VI: dùng có được cho host đó mở luôn về sau không: không bao giờ với HTTP thường, thứ người khác sửa được.
+ */
+export function linkRule(url: URL, flowie: URL, remembered: string[]): 'open' | 'refuse' | { keep: boolean } {
+   if (url.origin === flowie.origin) return 'open';
+   if (url.protocol === 'http:') return ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) ? 'open' : { keep: false };
+   if (url.protocol !== 'https:') return 'refuse';
+   return KNOWN_HOSTS.has(url.host) || remembered.includes(url.host) ? 'open' : { keep: true };
+}
+
 /**
  * The page a `flowie://workspace/issue/DTD-1` link asks for, or nothing when it is not a Flowie page.
  * Anyone can write such a link, so it must start with a plain path segment, which rules out other

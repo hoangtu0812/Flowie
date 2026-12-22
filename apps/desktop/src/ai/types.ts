@@ -204,6 +204,9 @@ export type Settings = {
    // Whether the theme's effects (snow, rain, frosted composer) are drawn; missing counts as on (DTD-1795).
    // VI: Có vẽ hiệu ứng của theme (tuyết, mưa, khung nhập kính mờ) không; thiếu tính là bật (DTD-1795).
    effects?: boolean;
+   // Hosts whose links open without asking, added from that question (main.ts); not set from the UI.
+   // VI: Các host có liên kết được mở không cần hỏi, thêm từ chính câu hỏi đó (main.ts); UI không đặt nó.
+   linkHosts?: string[];
 };
 
 export type NoticeSettings = {

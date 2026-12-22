@@ -24,6 +24,11 @@ pull request and commit references, which are for us.
 - The desktop tests no longer leave Electron, session daemons or agents running when a run is stopped, killed or times out: each test file has its own temp folder, and whatever still uses it is ended with the file. The clean-up shared by 31 test files has a time limit and names the step that overran, so a Windows run no longer hangs for five minutes with no reason given (DTD-1779, DTD-1804, #556)
   VI: Test desktop không còn để sót Electron, daemon phiên hay agent khi lượt chạy bị dừng, bị kill hoặc quá giờ: mỗi file test có thư mục tạm riêng, và thứ gì còn dùng thư mục đó sẽ bị dừng cùng file. Phần dọn dẹp dùng chung của 31 file test có giới hạn thời gian và nêu tên bước bị quá giờ, nên lượt chạy Windows không còn treo năm phút mà không rõ lý do
 
+### Changed
+
+- Links in AI Workspace chats, bots, documents and terminals open at once only for Flowie, GitHub, Azure DevOps, the agents' install pages and this computer; any other site is asked about first with its whole address, and can be remembered. Plain HTTP to another site always asks, and other kinds of address are never opened (DTD-1800, #556)
+  VI: Liên kết trong chat, bot, tài liệu và terminal của AI Workspace chỉ mở ngay với Flowie, GitHub, Azure DevOps, trang cài agent và chính máy này; trang khác được hỏi trước kèm địa chỉ đầy đủ, và có thể chọn nhớ. HTTP không mã hóa tới trang khác luôn hỏi, các loại địa chỉ khác không bao giờ được mở
+
 ## [0.28.0] — 2026-12-22 18:23 +07
 
 ### Added
