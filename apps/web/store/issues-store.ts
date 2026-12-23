@@ -700,7 +700,14 @@ export const useIssuesStore = create<IssuesState>((set, get) => ({
                loading: false,
                issues: [],
                issuesByStatus: {},
-               error: reason instanceof Error ? reason.message : 'Could not load issue.',
+               // A missing issue is an answer, not a failure to retry; the page explains it.
+               // VI: Issue không tồn tại là câu trả lời, không phải lỗi để thử lại; trang tự giải thích.
+               error:
+                  reason instanceof ApiRequestError && reason.status === 404
+                     ? undefined
+                     : reason instanceof Error
+                       ? reason.message
+                       : 'Could not load issue.',
             });
       }
    },

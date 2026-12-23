@@ -21,6 +21,9 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- The page for an unknown address and the one for a missing issue follow your language and theme and lead back (DTD-1899, #563)
+  VI: Trang báo sai địa chỉ và trang không tìm thấy công việc theo ngôn ngữ, giao diện của bạn và có nút quay lại (DTD-1899, #563)
+
 - The browser tab names the page in your language, also when Settings or Cycles is opened directly (DTD-1898, #563)
   VI: Tab trình duyệt hiện đúng tên trang theo ngôn ngữ của bạn, kể cả khi mở thẳng Thiết lập hoặc Chu kỳ (DTD-1898, #563)
 

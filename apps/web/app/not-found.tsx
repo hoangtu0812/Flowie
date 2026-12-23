@@ -1,17 +1,23 @@
-import Link from 'next/link';
-import { VStack } from '@astryxdesign/core/Layout';
-import { Heading, Text } from '@astryxdesign/core/Text';
-import { DesignSurface } from '@/components/common/design-surface';
+'use client';
+
+import { PreferenceSync } from '@/features/identity/preference-sync';
+import { messages } from '@/features/shared/messages.vi';
+import { RecoveryScreen } from '@/features/shared/recovery-screen';
+import { useMessages } from '@/features/shared/use-messages';
+
+/**
+ * Replaces the whole workspace shell, so it loads the account's language and theme itself.
+ * VI: Thay cả khung workspace, nên tự tải ngôn ngữ và theme của tài khoản.
+ */
 export default function NotFound() {
+   const tx = useMessages(messages);
    return (
-      <DesignSurface>
-         <VStack as="main" minHeight="100svh" justify="center" align="center" gap={4} padding={6}>
-            <Heading level={1}>Page not found</Heading>
-            <Text>
-               The requested page is unavailable. Check the link or return to your workspace.
-            </Text>
-            <Link href="/">Go to Flowie home</Link>
-         </VStack>
-      </DesignSurface>
+      <main className="h-svh">
+         <PreferenceSync />
+         <RecoveryScreen
+            title={tx('Page not found')}
+            message={tx('Check the address, or go back to your workspace.')}
+         />
+      </main>
    );
 }
