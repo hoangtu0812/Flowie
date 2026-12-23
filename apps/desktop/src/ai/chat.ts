@@ -1067,7 +1067,9 @@ export class Chats {
    // VI: Chữ đang chạy đổi nhiều lần mỗi giây; pane chỉ được báo tối đa 50 ms một lần cho mỗi bản ghi.
    private changed(chat: Chat, record: ChatRecord) {
       this.stamp(record);
-      const key = `${chat.state.chatId}:${record.id}`;
+      // Claude's permission request shares its tool call's id: by id alone one update would swallow the other.
+      // VI: Yêu cầu cấp quyền của Claude dùng chung id với lệnh gọi tool: chỉ theo id thì cập nhật này nuốt cập nhật kia.
+      const key = `${chat.state.chatId}:${record.kind}:${record.id}`;
       if (!this.sendTimers.has(key)) {
          this.sendTimers.set(
             key,
