@@ -789,7 +789,7 @@ function OrchestrationCard({ record }: { record: Extract<ChatRecord, { kind: 'or
                {open ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
             </button>
          </div>
-         {record.event === 'started' && record.chatId && <WorkerNow chatId={record.chatId} />}
+         {record.event === 'started' && record.chatId && <WorkerNow chatId={record.chatId} waitsFor={record.waitsFor} />}
          {open && (
             <div className="text-[13.5px] whitespace-pre-wrap select-text">{record.text}</div>
          )}
@@ -809,7 +809,7 @@ const openTab = (tab: Tab) => {
 };
 
 // What a started worker is doing now, live, under its card. VI: Worker đã mở đang làm gì, trực tiếp, dưới thẻ của nó.
-function WorkerNow({ chatId }: { chatId: string }) {
+function WorkerNow({ chatId, waitsFor }: { chatId: string; waitsFor?: string[] }) {
    const { status } = useWorker(chatId);
    const working = status?.state === 'working';
    useTicking(working);
@@ -824,7 +824,9 @@ function WorkerNow({ chatId }: { chatId: string }) {
              ? 'Failed'
              : status.state === 'done'
                ? 'Done'
-               : 'Idle';
+               : waitsFor
+                 ? `Waits for ${waitsFor.join(', ')}`
+                 : 'Idle';
    return (
       <div className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-muted-foreground" data-worker-now={status.state}>
          <StatusGlyph state={status.state} />

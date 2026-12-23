@@ -401,6 +401,8 @@ export type ChatRecord =
         // What a started worker was told to run with, when it was. VI: Model và effort được chọn cho worker, nếu có chọn.
         model?: string;
         effort?: ChatEffort;
+        // The workers it starts after, by name. VI: Tên các worker mà nó bắt đầu sau.
+        waitsFor?: string[];
         // Mail between bots, and of what kind; `worker` then names the other bot. VI: Thư giữa các bot, và loại gì; khi đó `worker` là tên bot kia.
         mail?: 'question' | 'handoff' | 'reply' | 'unanswered';
         // That mail's request, whose state the card shows, and the other bot. VI: Yêu cầu của thư đó, để thẻ hiện trạng thái, và bot kia.

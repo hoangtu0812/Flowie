@@ -14,7 +14,7 @@ import { join } from 'node:path';
 // Also part of the guide `flowie skills get flowie-cli`. VI: Cũng là một phần của hướng dẫn `flowie skills get flowie-cli`.
 export const USAGE = `flowie — Flowie orchestration
 
-  flowie worker start --agent <claude|codex|antigravity|opencode> --task "<task>" [--worktree new-child|current|<id>] [--name <name>] [--model <id>] [--effort low|medium|high|xhigh|max] [--permission default|acceptEdits|auto|bypassPermissions|plan] [--keep-open] [--item <n>] [--request-id <id>]
+  flowie worker start --agent <claude|codex|antigravity|opencode> --task "<task>" [--worktree new-child|current|<id>] [--name <name>] [--model <id>] [--effort low|medium|high|xhigh|max] [--permission default|acceptEdits|auto|bypassPermissions|plan] [--after <worker-id|name>]... [--join] [--no-mcp] [--keep-open] [--item <n>] [--request-id <id>]
   flowie worker done --summary "<what you did>"
   flowie worker stop <worker-id|name>
   flowie worker approve <worker-id|name> <request-id> [--answer "<answer>"...] | deny <worker-id|name> <request-id> [--reason "<why>"]
@@ -62,7 +62,7 @@ export function parse(argv: string[]) {
             ? value
             : [...(Array.isArray(before) ? before : [before]), value];
    };
-   const flags = new Set(['keep-open', 'no-parent', 'wait', 'json', 'all', 'help', 'once', 'apply', 'merged', 'dry-run', 'offer']);
+   const flags = new Set(['keep-open', 'no-parent', 'wait', 'json', 'all', 'help', 'once', 'apply', 'merged', 'dry-run', 'offer', 'join', 'no-mcp']);
    for (let at = 0; at < argv.length; at += 1) {
       const word = argv[at];
       if (!word.startsWith('--')) {

@@ -19,6 +19,13 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- In Flowie Desktop, a worker can start after others with `flowie worker start --after`, and `--join` brings the reports of several workers as one message, so the coordinating agent is woken less often (DTD-1969)
+  VI: Trong Flowie Desktop, worker có thể bắt đầu sau worker khác bằng `flowie worker start --after`, và `--join` gộp báo cáo của nhiều worker thành một tin, nên agent điều phối ít bị đánh thức hơn (DTD-1969)
+- `flowie worker start --no-mcp` runs a Claude Code worker without your MCP servers; its first request was 15% smaller in our measurement (DTD-1827)
+  VI: `flowie worker start --no-mcp` chạy worker Claude Code không nạp MCP server của bạn; yêu cầu đầu tiên nhỏ hơn 15% trong lần đo của chúng tôi (DTD-1827)
+
 ### Fixed
 
 - A tool that finishes right after you allow it no longer stays "running" in the chat, on the phone and in Flowie Desktop, until the chat is opened again (DTD-1965)

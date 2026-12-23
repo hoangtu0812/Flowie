@@ -440,6 +440,7 @@ test('a worker waiting on background tests is still woken after the app closes',
    await card.locator('[data-worker-now=working]', { hasText: 'In background: tests of bg-late' }).waitFor();
    const started = (await readFile(join(home, 'claude.log'), 'utf8')).split('\n').filter((line) => line.startsWith('argv '));
    assert.ok(started.some((line) => /"--model[=",]+sonnet"/.test(line) && /"--effort[=",]+low"/.test(line)), 'Claude Code was started with both');
+   assert.deepEqual([started.some((line) => line.includes('--strict-mcp-config') && line.includes('sonnet')), started.some((line) => !line.includes('--strict-mcp-config'))], [true, true], 'only --no-mcp workers leave the MCP servers out');
    await quitKeeping();
    await until(
       'done while the app is closed',

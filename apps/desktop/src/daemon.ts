@@ -34,7 +34,7 @@ import { app, nativeImage, Notification, safeStorage } from 'electron';
 import { Notices, NOTICES, type NoticeSettings, type Place } from './ai/notices';
 import { Attachments } from './ai/attachments';
 import { CallerTokens } from './ai/caller-token';
-import { Chats, type ChatChange } from './ai/chat';
+import { Chats, type ChatChange, type ChatRules } from './ai/chat';
 import { defaultBaseRef, git, listWorktrees, Problem } from './ai/git';
 import { briefText, filesFor, taskIdIn, taskIdOfBranch, type TaskFacts } from './ai/task-brief';
 import { Orchestration } from './ai/orchestration';
@@ -368,7 +368,7 @@ function serve(home: string, appKey: string, pipe: string) {
       },
       ({ chatId, worktreeId }) =>
          flowieEnv({ FLOWIE_CHAT_ID: chatId, FLOWIE_WORKTREE_ID: worktreeId, FLOWIE_CALLER_TOKEN: callers.of(`chat:${chatId}`) }),
-      (state) => ({ allow: readsGuide, ...bots?.rulesOf(state) }),
+      (state): ChatRules => ({ allow: readsGuide, noMcp: orchestration.workers().some(({ chatId, noMcp }) => noMcp && chatId === state.chatId), ...bots?.rulesOf(state) }),
       // The task a new chat's first message names, or else its worktree's branch; the app answers what it can
       // read of it, nothing while it has no connection to Flowie, and a bot's chats get none (DTD-1823).
       // VI: Task mà tin đầu của chat mới nhắc tới, nếu không thì theo nhánh của worktree; app trả lời phần nó

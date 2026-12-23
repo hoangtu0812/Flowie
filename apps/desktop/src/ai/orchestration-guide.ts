@@ -38,6 +38,14 @@ reading in your own worktree stay with you.
   more or less thinking; without them the agent's defaults count. Each agent has its own: a wrong one is refused
   with the choices. Work that needs a given model can so go to a
   worker the user can see, instead of a subagent inside your own chat.
+- Add \`--join\` to each of several workers when you can only go on once all are done: their done reports then
+  come as one message after the last, instead of one turn of yours each. Questions, failures and stops still
+  come at once.
+- Work that needs another worker's result starts with \`--after <worker-id|name>\` (repeat it for several): start
+  it now, and Flowie gives it its task, with their summaries, when they are done. It does not see their files:
+  in its task, say which branch to start from. Start the whole chain with \`--join\` and you are woken once.
+- Add \`--no-mcp\` (Claude Code only) when the task needs none of the user's MCP servers, such as Flowie tasks,
+  mail or documents: plain code, tests and reading. The worker starts faster and each of its requests is smaller.
 - A worker runs with your chat's permission mode (Full access gives Full access). Pass
   \`--permission default|acceptEdits|auto|bypassPermissions|plan\` to narrow it; it is never wider than yours.
   In Plan, your workers only plan too: each stops and waits for its plan to be approved.
@@ -95,6 +103,8 @@ Flowie also writes for a worker that goes quiet, so you never wait on one that s
   answer. Allowing for the whole session and approving a plan always take the user.
 - \`[approval_cancelled]\`: that request ended without an answer; the mail says why.
 - \`[failed]\`: its agent failed (the process died, a usage limit). Send it a message to retry, or stop it.
+- \`[blocked]\`: it waits (\`--after\`) for a worker that ended without saying it was done. Start it with a
+  message, or stop it.
 - \`[stalled]\`: its turn has shown nothing new for a long time. It may be running a long command; stop
   it only if it is clearly stuck.
 
