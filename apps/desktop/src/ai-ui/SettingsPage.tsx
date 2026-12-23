@@ -223,12 +223,15 @@ const plain = (text: string) =>
       .replace(/đ/g, 'd');
 
 const matches = (section: (typeof SECTIONS)[number], query: string) => {
-   const words = plain(query).split(/\s+/).filter(Boolean);
+   // Each word is looked for at the start of a word, or "hiệu ứng" would match "nhiều" and "dùng".
+   // VI: Mỗi từ được tìm ở đầu một từ, nếu không "hiệu ứng" sẽ khớp với "nhiều" và "dùng".
+   const split = (value: string) => plain(value).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+   const words = split(query);
    const labels = [section.title, section.about, ...Object.values(TEXT[section.id])];
    // Agent names come from the catalog, not from TEXT. VI: Tên agent lấy từ danh mục, không nằm trong TEXT.
    const names = section.id === 'agents' ? Object.values(AGENT_NAMES) : [];
-   const text = plain([...labels.flatMap(({ vi, en }) => [vi, en]), ...names].join(' '));
-   return words.every((word) => text.includes(word));
+   const text = split([...labels.flatMap(({ vi, en }) => [vi, en]), ...names].join(' '));
+   return words.every((word) => text.some((one) => one.startsWith(word)));
 };
 
 export function SettingsPage() {

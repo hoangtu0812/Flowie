@@ -324,7 +324,7 @@ test('a Claude chat moves to Codex with the conversation so far', async () => {
       .getByText(/Echo: hello claude/)
       .waitFor();
    await pane
-      .getByRole('button', { name: /Default/ })
+      .getByRole('button', { name: /Sonnet/ })
       .last()
       .click();
    await pane.getByRole('button', { name: 'Default · GPT Mini', exact: true }).waitFor();

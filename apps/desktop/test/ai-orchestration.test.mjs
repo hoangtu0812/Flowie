@@ -332,6 +332,8 @@ test('Settings › Orchestration checks the real skill, and a How to use it card
    assert.equal(await pane.locator('[data-chat]:visible [data-working-for], [data-chat]:visible [data-turn-head]').count(), 0);
    await pane.getByRole('button', { name: 'Close tab' }).last().click();
    await until('the chat closed', async () => (await pane.locator('[data-chat]').count()) === chats);
+   // The coordinator's chat is in front again. VI: Chat của agent điều phối lại hiện ra.
+   await input().waitFor();
 });
 
 test('removing the worktree of a worker waiting for approval ends it, and no row stays waiting', async () => {

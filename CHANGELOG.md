@@ -21,6 +21,9 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: the Settings search looks for words from their start, so "hiệu ứng" finds only Appearance (DTD-1794, #559)
+  VI: Flowie Desktop: ô tìm trong Settings so từ đầu mỗi từ, nên "hiệu ứng" chỉ ra Giao diện (DTD-1794, #559)
+
 - Flowie Desktop: in a narrow window the status bar stays on one line: it keeps each agent's percentage, then only the most used agent (DTD-1661, #559)
   VI: Flowie Desktop: cửa sổ hẹp thì thanh dưới vẫn nằm trên một dòng: giữ phần trăm của từng agent, rồi chỉ còn agent dùng nhiều nhất (DTD-1661, #559)
 

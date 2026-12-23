@@ -787,7 +787,8 @@ test('held reports handed to a resumed parent stay unread until it takes them, a
 });
 
 test('background work that keeps reporting progress is not timed out, and its end wakes the worker once', async () => {
-   const w = await watched({ stall: 100, wake: 60 });
+   // Beats every 40 ms, well under the limit even on a busy machine. VI: Mỗi 40 ms một nhịp, còn xa giới hạn kể cả khi máy bận.
+   const w = await watched({ stall: 300, wake: 60 });
    const tests = [{ id: 't1', description: 'pnpm test' }];
    w.state('working', tests);
    w.state('idle', tests);

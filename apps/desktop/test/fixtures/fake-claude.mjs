@@ -559,7 +559,9 @@ async function turn(prompt) {
    } else if (/You are a dispatched worker[\s\S]*hold for approval/.test(prompt)) {
       // A worker that stops at a permission request and waits. VI: Worker dừng ở một lần xin quyền và chờ.
       const answer = await useTool('Write', { file_path: 'held.md', content: 'held' });
-      await say(answer.behavior === 'allow' ? 'Held write done.' : 'Held write refused.');
+      // Not the word "write": the coordinator is told this, and would ask to write a file itself.
+      // VI: Tránh chữ "write": coordinator được báo câu này và sẽ tự xin ghi file.
+      await say(answer.behavior === 'allow' ? 'Held file made.' : 'Held file refused.');
    } else if (/You are a dispatched worker/.test(prompt)) {
       const out = flowie('worker', 'done', '--summary', 'API part done on its branch.');
       await say(`Worker finished. ${out.trim()}`);
