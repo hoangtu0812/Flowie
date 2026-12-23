@@ -24,7 +24,7 @@ import type { ChatAttachment } from '../../ai/types';
 import { AttachmentChip } from './Attachment';
 import { defaultLabel, type AgentId, type ChatModel, type ChatPermissionMode, type ChatState, type Tab } from '../../ai/types';
 import { api } from '../api';
-import { AGENT_NAMES, showFailure, showProblem, useApp, useSay, worktreeById } from '../store';
+import { AGENT_NAMES, drafts, showFailure, showProblem, useApp, useSay, worktreeById } from '../store';
 import { AgentLogo, cn, MenuItem, MenuLabel, Popover } from '../ui';
 import { SantaHat } from '@flowie/themes/seasonal';
 import { FrostDecoration, frostStyle, useFrost, useThemeEffects } from '../effects';
@@ -107,7 +107,8 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
    const say = useSay();
    const frost = useFrost();
    const hat = useThemeEffects().seasonal?.hat;
-   const [text, setText] = useState('');
+   const [text, setText] = useState(() => drafts.get(chatId) ?? '');
+   useEffect(() => void drafts.delete(chatId), [chatId]);
    // Files waiting to go with the next message, with their thumbnails. VI: File chờ gửi cùng tin nhắn tới, kèm ảnh thu nhỏ.
    const [attached, setAttached] = useState<{ file: ChatAttachment; preview: string }[]>([]);
    const picker = useRef<HTMLInputElement>(null);

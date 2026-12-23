@@ -128,6 +128,24 @@ export async function detectAgents(): Promise<AgentInfo[]> {
    );
 }
 
+// Whether an agent of this profile can read the orchestration guide: runs `flowie skills get orchestration` the way a
+// chat's agent does, with the shim in the profile's bin folder and the daemon that serves it.
+// VI: Agent của profile này có đọc được hướng dẫn điều phối không: chạy `flowie skills get orchestration` đúng cách agent
+// VI: của chat chạy, với shim trong thư mục bin của profile và daemon đang phục vụ nó.
+export async function skillRuns(home: string) {
+   const PATH = [join(home, 'bin'), await pathOfPerson()].filter(Boolean).join(delimiter);
+   return run('flowie', ['skills', 'get', 'orchestration'], {
+      timeout: 20_000,
+      windowsHide: true,
+      shell: windows,
+      cwd: dirname(process.execPath),
+      env: { ...process.env, PATH, FLOWIE_HOME: home, NoDefaultCurrentDirectoryInExePath: '1' },
+   }).then(
+      ({ stdout }) => stdout.includes('# Flowie orchestration'),
+      () => false
+   );
+}
+
 // A plan as people say it. VI: Tên gói theo cách người dùng gọi.
 const title = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 export const planName = (brand: string, plan?: string) =>

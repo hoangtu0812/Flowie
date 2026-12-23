@@ -409,6 +409,9 @@ export async function newTab(
    return tab;
 }
 
+// Words a new chat opens with in its box, not sent, by chat. VI: Chữ điền sẵn trong ô nhập của chat mới, chưa gửi, theo chat.
+export const drafts = new Map<string, string>();
+
 // A native chat tab, after Orca's agent-session tabs. The first request waits as the tab's pending
 // startup until the chat has opened, so a restart in between does not lose it.
 // VI: Tab chat native, theo tab agent-session của Orca. Yêu cầu đầu tiên nằm trong pending startup của tab
@@ -421,7 +424,8 @@ export function newChatTab(
       groupId,
       chatId = crypto.randomUUID(),
       label,
-   }: { agent?: AgentId; prompt?: string; groupId?: string; chatId?: string; label?: string } = {}
+      draft,
+   }: { agent?: AgentId; prompt?: string; groupId?: string; chatId?: string; label?: string; draft?: string } = {}
 ) {
    const group = groupId ?? get().activeGroupIdByWorktree[worktreeId] ?? ensureGroup(worktreeId);
    const tab: Tab = {
@@ -435,6 +439,7 @@ export function newChatTab(
       chatId,
       createdAt: Date.now(),
    };
+   if (draft) drafts.set(chatId, draft);
    set((state) => {
       const current = state.groupsByWorktree[worktreeId]?.find(({ id }) => id === group);
       if (!current) return {};

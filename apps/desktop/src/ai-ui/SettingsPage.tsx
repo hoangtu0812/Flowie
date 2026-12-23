@@ -33,16 +33,16 @@ import {
    refresh,
    saveSettings,
    setNoticeSettings,
-   setOrchestrationSettings,
    setUsageSettings,
    showProblem,
    useApp,
    useSay,
 } from './store';
+import { OrchestrationSettings, ORCHESTRATION_TEXT } from './SettingsOrchestration';
+import { withCode, type Words } from './settings-ui';
 import { AgentLogo, Button, cn, IconButton } from './ui';
 import { EffectsLayer, FrostDecoration, frostStyle, useFrost, useThemeEffects } from './effects';
 
-type Words = { vi: string; en: string };
 type SectionId = 'general' | 'agents' | 'orchestration' | 'appearance' | 'notifications' | 'usage';
 
 // Every fixed label of every section, in both languages: the sections show these and search looks through these,
@@ -118,17 +118,8 @@ const TEXT = {
       used: { vi: 'Đã dùng', en: 'Used' },
       left: { vi: 'Còn lại', en: 'Left' },
    },
-   orchestration: {
-      letAgentsCoordinateWorkers: { vi: 'Cho agent điều phối worker', en: 'Let agents coordinate workers' },
-      agentsUseFlowieWorktree: { vi: 'Agent dùng lệnh `flowie worktree create`, `flowie worker start` để tạo worktree con và giao việc cho agent khác.', en: 'Agents use `flowie worktree create` and `flowie worker start` to make child worktrees and hand work to other agents.' },
-      closeSettledWorkers: { vi: 'Tự đóng worker đã xong', en: 'Close settled workers' },
-      closesAWorkerS: { vi: 'Đóng chat của worker 2 phút sau khi xong, trừ khi chọn Keep open.', en: 'Closes a worker’s chat 2 minutes after it is done, unless it was started with Keep open.' },
-      letTheCoordinatorAnswer: { vi: 'Cho agent điều phối duyệt quyền của worker', en: 'Let the coordinator answer its workers’ permission requests' },
-      youStillSeeAllow: { vi: 'Bạn vẫn thấy Allow/Deny; ai trả lời trước thì tính. Cho phép cả phiên và duyệt kế hoạch luôn cần bạn.', en: 'You still see Allow/Deny; whoever answers first counts. Allowing for the session and approving a plan always need you.' },
-      workerNestingDepth: { vi: 'Số tầng worker lồng nhau', en: 'Worker nesting depth' },
-      whetherWorkersMayHand: { vi: 'Worker có được giao tiếp việc cho worker khác không.', en: 'Whether workers may hand work to workers of their own.' },
-      depth: { vi: 'Số tầng', en: 'Depth' },
-   },
+   orchestration: ORCHESTRATION_TEXT,
+
    notifications: {
       anAgentNeedsYou: { vi: 'Agent cần bạn', en: 'An agent needs you' },
       permissionRequestsPlansTo: { vi: 'Xin quyền, kế hoạch chờ duyệt, câu hỏi của agent hay của bot.', en: 'Permission requests, plans to review, questions from agents or bots.' },
@@ -942,111 +933,11 @@ function UsageSettings() {
    );
 }
 
-// Orca's orchestration settings, after prototype v3. VI: Cài đặt điều phối của Orca, theo prototype v3.
-function OrchestrationSettings() {
-   const say = useSay();
-   const current = useApp((state) => state.settings?.orchestration) ?? {
-      enabled: true,
-      depth: 2,
-      autoClose: true,
-      coordinatorApproves: false,
-   };
-   const change = (value: Parameters<typeof setOrchestrationSettings>[0]) =>
-      void setOrchestrationSettings(value).catch(showProblem);
-   const rows: {
-      key: 'enabled' | 'autoClose' | 'coordinatorApproves';
-      title: { vi: string; en: string };
-      detail: { vi: string; en: string };
-   }[] = [
-      {
-         key: 'enabled',
-         title: TEXT.orchestration.letAgentsCoordinateWorkers,
-         detail: TEXT.orchestration.agentsUseFlowieWorktree,
-      },
-      {
-         key: 'autoClose',
-         title: TEXT.orchestration.closeSettledWorkers,
-         detail: TEXT.orchestration.closesAWorkerS,
-      },
-      {
-         key: 'coordinatorApproves',
-         title: TEXT.orchestration.letTheCoordinatorAnswer,
-         detail: TEXT.orchestration.youStillSeeAllow,
-      },
-   ];
-   return (
-      <>
-         {rows.map(({ key, title, detail }) => (
-            <div
-               key={key}
-               className="flex items-center gap-3 rounded-[10px] border border-border px-3.5 py-3"
-            >
-               <div className="min-w-0 flex-1">
-                  <b>{say(title)}</b>
-                  <div className="text-[12.5px] text-muted-foreground">{withCode(say(detail))}</div>
-               </div>
-               <button
-                  type="button"
-                  role="switch"
-                  aria-checked={current[key]}
-                  aria-label={say(title)}
-                  onClick={() => change({ [key]: !current[key] })}
-                  className={cn(
-                     'relative h-5 w-[34px] shrink-0 rounded-full transition-colors',
-                     current[key] ? 'bg-primary' : 'bg-foreground/15'
-                  )}
-               >
-                  <span
-                     className={cn(
-                        'absolute top-[3px] size-[14px] rounded-full bg-background transition-all',
-                        current[key] ? 'left-[17px]' : 'left-[3px]'
-                     )}
-                  />
-               </button>
-            </div>
-         ))}
-         <div className="flex items-center gap-3 rounded-[10px] border border-border px-3.5 py-3">
-            <div className="min-w-0 flex-1">
-               <b>{say(TEXT.orchestration.workerNestingDepth)}</b>
-               <div className="text-[12.5px] text-muted-foreground">
-                  {say(TEXT.orchestration.whetherWorkersMayHand)}
-               </div>
-            </div>
-            <select
-               aria-label={say(TEXT.orchestration.depth)}
-               value={current.depth}
-               onChange={(event) => change({ depth: Number(event.target.value) })}
-               className="h-7 rounded-md border border-border bg-background px-1.5 text-xs"
-            >
-               {[1, 2, 3].map((depth) => (
-                  <option key={depth} value={depth}>
-                     {depth}
-                  </option>
-               ))}
-            </select>
-         </div>
-      </>
-   );
-}
-
-// Words in `backticks` shown as code, as prototype v3 writes commands. VI: Chữ trong `dấu huyền` hiện thành mã, như prototype v3 ghi lệnh.
 // The effects a theme row names, such as " · snow · frost". VI: Hiệu ứng một dòng theme nêu, như " · snow · frost".
 const effectNames = (effects?: ThemeEffects) =>
    [effects?.background, effects?.composer]
       .map((effect) => typeof effect === 'object' ? effect.kind : effect)
       .map((name) => (name && name !== 'none' ? ` · ${name}` : '')).join('');
-
-function withCode(text: string) {
-   return text.split(/`([^`]+)`/).map((part, index) =>
-      index % 2 ? (
-         <code key={index} className="font-mono text-[12px] text-foreground/85">
-            {part}
-         </code>
-      ) : (
-         part
-      )
-   );
-}
 
 // Which notifications the computer shows while Flowie is not in front, and the quiet hours.
 // VI: Những thông báo máy tính hiện khi Flowie không ở phía trước, và giờ yên lặng.

@@ -55,6 +55,9 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop: Settings › Orchestration checks that agents can run the orchestration skill, shows which agents have it, and has five cards that open a chat with a sample request to edit and send (DTD-1798, #559)
+  VI: Flowie Desktop: Settings › Điều phối kiểm tra agent có chạy được kỹ năng điều phối không, cho biết agent nào dùng được, và có năm thẻ mở chat với yêu cầu mẫu để bạn sửa rồi gửi (DTD-1798, #559)
+
 - Flowie Desktop: a Steward bot template: it surveys your bots, projects and AI plans, offers the bots you need, hands out work by model and quota, checks the results and reports weekly (DTD-1817, #557)
   VI: Flowie Desktop: mẫu bot Quản gia: khảo sát bot, dự án và gói AI của bạn, đề xuất bot cần có, chia việc theo model và quota, kiểm kết quả và báo cáo hằng tuần (DTD-1817, #557)
 

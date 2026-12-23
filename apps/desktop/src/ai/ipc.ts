@@ -11,7 +11,7 @@ import { Attachments } from './attachments';
 import { app as electronApp } from 'electron';
 import { join as nodeJoin } from 'node:path';
 import { hostname } from 'node:os';
-import { detectAgents, inspectAgent, startupCommand } from './agents';
+import { detectAgents, inspectAgent, skillRuns, startupCommand } from './agents';
 import { defaultBaseRef, Problem } from './git';
 import { homeFiles, phoneRead, viewedBotHome } from '../mobile/phone';
 import {
@@ -323,6 +323,7 @@ export function answerPane(
    );
 
    handle('agents:detect', detectAgents);
+   handle('agents:skill-runs', () => skillRuns(electronApp.getPath('userData')));
    handle('agents:inspect', (agent: AgentId) => {
       if (!AGENT_IDS.has(agent)) {
          throw new Problem('Agent không hợp lệ.', 'This agent is not valid.');

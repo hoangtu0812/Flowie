@@ -312,6 +312,28 @@ test("a worker's request nobody answers reaches the coordinator, which approves 
    await rm(join(worktreeId.slice(worktreeId.indexOf('::') + 2), 'held.md'));
 });
 
+test('Settings › Orchestration checks the real skill, and a How to use it card opens a chat with a request to edit, not sent', async () => {
+   await pane.getByRole('button', { name: 'Settings menu' }).click();
+   await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: 'Settings', exact: true }).click();
+   await pane.locator('[data-settings-section="orchestration"]').click();
+   const page = pane.locator('[data-settings-page="orchestration"]');
+   await page.locator('[data-skill="ready"]').waitFor();
+   await page.locator('[data-coverage="claude"]').getByText('Ready').waitFor();
+   await page.getByRole('button', { name: 'Check again' }).click();
+   await page.locator('[data-skill="ready"]').waitFor();
+   if (process.env.FLOWIE_SHOTS) await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'settings-orchestration.png') });
+   assert.equal(await page.locator('[data-how-to]').count(), 5);
+   const chats = await pane.locator('[data-chat]').count();
+   await page.getByRole('button', { name: /Run a phased workflow/ }).click();
+   await page.waitFor({ state: 'detached' });
+   await until('the new chat', async () => (await pane.locator('[data-chat]').count()) === chats + 1);
+   const box = pane.locator('[data-chat]:visible [data-chat-input]').last();
+   assert.match(await box.inputValue(), /^Do \[the goal\] in phases.*flowie skills get orchestration/s);
+   assert.equal(await pane.locator('[data-chat]:visible [data-working-for], [data-chat]:visible [data-turn-head]').count(), 0);
+   await pane.getByRole('button', { name: 'Close tab' }).last().click();
+   await until('the chat closed', async () => (await pane.locator('[data-chat]').count()) === chats);
+});
+
 test('removing the worktree of a worker waiting for approval ends it, and no row stays waiting', async () => {
    await send('start a held worker in a child');
    await showLead('Held held-child started.');

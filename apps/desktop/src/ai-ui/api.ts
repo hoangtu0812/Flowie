@@ -98,6 +98,7 @@ export const api = {
    },
    agents: {
       detect: () => call<AgentInfo[]>('agents:detect'),
+      skillRuns: () => call<boolean>('agents:skill-runs'),
       inspect: (agent: AgentId) => call<AgentAccount>('agents:inspect', agent),
       startupCommand: (agent: AgentId, prompt?: string) =>
          call<string>('agents:startup-command', agent, prompt),
