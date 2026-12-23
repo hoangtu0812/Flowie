@@ -38,6 +38,9 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Flowie Desktop 0.32.19 is published: bots ask each other for help, share notes and offer new bots, with a Steward template to run the team (#556, #557), through Check for updates. (#558)
+  VI: Flowie Desktop 0.32.19 được phát hành: bot nhờ nhau làm việc, dùng ghi chú chung và đề xuất bot mới, kèm mẫu bot Quản gia để điều phối (#556, #557), cập nhật qua Check for updates. (#558)
+
 - Flowie Desktop: agents read Flowie's own guides, and bots list bots, projects, plans, workers and schedules, without asking for approval; a new bot writes to you in the language of the app (DTD-1817, #557)
   VI: Flowie Desktop: agent đọc hướng dẫn của Flowie, và bot xem danh sách bot, dự án, gói AI, worker, lịch chạy mà không cần bạn duyệt; bot mới viết cho bạn bằng ngôn ngữ của app (DTD-1817, #557)
 
