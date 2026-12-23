@@ -1,5 +1,6 @@
 'use client';
 
+import { useInstantDayFormatter } from '@/features/shared/account-time';
 import {
    AlertDialog,
    AlertDialogAction,
@@ -44,6 +45,7 @@ const emptyDraft: Draft = { name: '', title: '', description: '', issueDescripti
  * VI: Cài đặt mẫu issue, nạp từ bản ghi FastAPI đã lưu.
  */
 export default function IssueTemplatesSettings() {
+   const instantDay = useInstantDayFormatter();
    const [workspaceId, setWorkspaceId] = useState<string>();
    const [templates, setTemplates] = useState<Template[]>([]);
    const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -175,7 +177,7 @@ export default function IssueTemplatesSettings() {
                      key={template.id}
                      icon={<FileText className="size-4" />}
                      title={template.name}
-                     description={`Updated by ${template.createdBy.name} ${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(template.updatedAt))}`}
+                     description={`Updated by ${template.createdBy.name} ${instantDay(template.updatedAt)}`}
                      onClick={() => showEdit(template)}
                   />
                ))}

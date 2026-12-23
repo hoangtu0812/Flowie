@@ -1,5 +1,6 @@
 'use client';
 
+import { DateInput } from '@/components/common/date-input';
 import {
    AlertDialog,
    AlertDialogAction,
@@ -198,7 +199,6 @@ export function IssueActionDialog() {
 
    const needsIssueSelect = kind === 'duplicate' || kind === 'convert-comment';
    const needsTeamSelect = kind === 'move';
-   const inputType = kind === 'due-date' ? 'date' : kind === 'reminder' ? 'datetime-local' : 'text';
 
    return (
       <>
@@ -263,13 +263,22 @@ export function IssueActionDialog() {
                                 ? 'Due date'
                                 : 'Title'}
                         </Label>
-                        <Input
-                           id="issue-action-value"
-                           type={inputType}
-                           value={value}
-                           onChange={(event) => setValue(event.target.value)}
-                           autoFocus
-                        />
+                        {kind === 'due-date' ? (
+                           <DateInput
+                              id="issue-action-value"
+                              value={value}
+                              onChange={setValue}
+                              autoFocus
+                           />
+                        ) : (
+                           <Input
+                              id="issue-action-value"
+                              type={kind === 'reminder' ? 'datetime-local' : 'text'}
+                              value={value}
+                              onChange={(event) => setValue(event.target.value)}
+                              autoFocus
+                           />
+                        )}
                         {(kind === 'reminder' || kind === 'due-date') && (
                            <p className="text-xs text-muted-foreground">
                               Leave empty to clear the current value.

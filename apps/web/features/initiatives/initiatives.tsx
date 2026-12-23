@@ -1,5 +1,6 @@
 'use client';
 
+import { useDayFormatter } from '@/features/shared/account-time';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { LoadingState } from '@/components/common/loading-state';
 import { RecoveryScreen } from '@/features/shared/recovery-screen';
@@ -278,6 +279,7 @@ function InitiativeRow({
    members: LiveWorkspaceMember[];
    onUpdated: () => void;
 }) {
+   const formatDay = useDayFormatter();
    const { displayProperties } = useInitiativesDisplayStore();
    const projects = getInitiativeProjects(initiative);
    const completed = countCompletedProjects(initiative);
@@ -327,7 +329,7 @@ function InitiativeRow({
          )}
          {displayProperties.target && (
             <span className="hidden md:block w-20 shrink-0 text-xs text-muted-foreground">
-               {initiative.target ?? '—'}
+               {formatDay(initiative.targetDate)}
             </span>
          )}
          {displayProperties.projects && (
@@ -402,7 +404,7 @@ export default function Initiatives() {
       }
       if (ordering === 'name') list.sort((a, b) => a.name.localeCompare(b.name));
       else if (ordering === 'target')
-         list.sort((a, b) => (a.target ?? '').localeCompare(b.target ?? ''));
+         list.sort((a, b) => (a.targetDate ?? '').localeCompare(b.targetDate ?? ''));
       return list;
    }, [allInitiatives, tab, filters, ordering]);
 

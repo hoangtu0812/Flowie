@@ -1,11 +1,11 @@
 'use client';
 
+import { useInstantDayFormatter } from '@/features/shared/account-time';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import type { WorkspaceTeam } from './team-types';
 import { useTeamsDisplayStore } from '@/store/teams-display-store';
 import { Box, Check, Play } from 'lucide-react';
-import { format, parseISO } from 'date-fns';
 import { useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -15,14 +15,8 @@ interface TeamLineProps {
    onJoin?: (teamId: string) => Promise<void>;
 }
 
-const dateLabel = (value: string) => {
-   const date = parseISO(value);
-   return date.getFullYear() === new Date().getFullYear()
-      ? format(date, 'MMM d')
-      : format(date, 'MMM yyyy');
-};
-
 export default function TeamLine({ team, onJoin }: TeamLineProps) {
+   const instantDay = useInstantDayFormatter();
    const { displayProperties } = useTeamsDisplayStore();
    const owner = team.members.find((member) => member.role === 'LEAD') ?? team.members[0];
    const [joining, setJoining] = useState(false);
@@ -134,13 +128,13 @@ export default function TeamLine({ team, onJoin }: TeamLineProps) {
 
          {displayProperties.created && (
             <div className="hidden xl:block w-[90px] shrink-0 text-xs text-muted-foreground">
-               {dateLabel(team.createdAt)}
+               {instantDay(team.createdAt)}
             </div>
          )}
 
          {displayProperties.updated && (
             <div className="hidden xl:block w-[90px] shrink-0 text-xs text-muted-foreground">
-               {dateLabel(team.updatedAt)}
+               {instantDay(team.updatedAt)}
             </div>
          )}
       </div>

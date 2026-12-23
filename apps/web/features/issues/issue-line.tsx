@@ -1,8 +1,8 @@
 'use client';
 
+import { useInstantDayFormatter } from '@/features/shared/account-time';
 import { Issue } from '@/types/issues';
 import { useIssuesStore } from '@/store/issues-store';
-import { format } from 'date-fns';
 import Link from 'next/link';
 import { useParams, usePathname } from 'next/navigation';
 import { isProjectPath, issueHref } from '@/lib/issue-route';
@@ -50,6 +50,7 @@ export function IssueLine({
    const { orgId } = useParams<{ orgId: string }>();
    const pathname = usePathname();
    const columns = useIssueColumns();
+   const instantDay = useInstantDayFormatter();
    const { visible: displayProperties, order, widths } = columns;
    const { cycles } = useIssuesStore();
    const cycle =
@@ -97,9 +98,7 @@ export function IssueLine({
             );
          case 'created':
             return (
-               <span className="text-xs text-muted-foreground">
-                  {format(new Date(issue.createdAt), 'MMM dd')}
-               </span>
+               <span className="text-xs text-muted-foreground">{instantDay(issue.createdAt)}</span>
             );
          case 'dueDate':
             return <IssueDateCell issueId={issue.id} value={issue.dueDate} kind="due" accent />;

@@ -1,5 +1,6 @@
 'use client';
 
+import { useDayFormatter } from '@/features/shared/account-time';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { health as healthOptions } from '@/lib/project-presentations';
@@ -15,6 +16,7 @@ interface HealthPopoverProps {
 }
 
 export function HealthPopover({ project, onHealthChange }: HealthPopoverProps) {
+   const formatDay = useDayFormatter();
    const getHealthIcon = (healthId: string) => {
       switch (healthId) {
          case 'on-track':
@@ -84,7 +86,7 @@ export function HealthPopover({ project, onHealthChange }: HealthPopoverProps) {
                      <span className="text-xs text-muted-foreground">{project.lead.name}</span>
                      <span className="text-xs text-muted-foreground">·</span>
                      <span className="text-xs text-muted-foreground">
-                        {new Date(project.startDate).toLocaleDateString()}
+                        {formatDay(project.startDate)}
                      </span>
                   </div>
                </div>

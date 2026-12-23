@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dayIn, isOverdue } from '../features/issues/due-date';
+import { isOverdue } from '../features/issues/due-date';
+import { dayIn } from '../features/shared/date-format';
 import { mergeHits } from '../features/issues/search';
 
 test('an issue is overdue from the day after its due date, unless it is finished', () => {

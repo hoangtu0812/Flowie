@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatDate, reportWeekStart } from '../features/shared/date-format';
+import { formatDate, formatDay, parseDay, reportWeekStart } from '../features/shared/date-format';
 import { messageText } from '../features/shared/messages';
 import { initialAssignee } from '../features/issues/create-defaults';
 test('account formatting separates date-only values from instants across timezones', () => {
@@ -15,9 +15,25 @@ test('account formatting separates date-only values from instants across timezon
    );
    assert.equal(
       formatDate('2026-10-15T00:30:00Z', 'vi-VN', 'Asia/Ho_Chi_Minh'),
-      '07:30 15 thg 10, 2026'
+      '15/10/2026 07:30'
    );
    assert.equal(formatDate('invalid', 'en-US', 'UTC'), '—');
+});
+test('a calendar day reads the same everywhere and a typed day comes back unchanged', () => {
+   assert.equal(formatDay('2026-12-04T00:00:00', 'vi-VN'), '04/12/2026');
+   assert.equal(formatDay('2026-12-04', 'en-US'), 'Dec 4, 2026');
+   assert.equal(formatDay('2026-12-04', 'vi-VN', true), '04/12');
+   assert.equal(formatDay('2026-12-04', 'en-US', true), 'Dec 4');
+   assert.equal(formatDay(null, 'vi-VN'), '—');
+   for (const locale of ['vi-VN', 'en-US'])
+      for (const day of ['2026-01-31', '2026-09-04', '2028-02-29'])
+         assert.equal(parseDay(formatDay(day, locale), locale), day);
+   assert.equal(parseDay('4/12/2026', 'vi-VN'), '2026-12-04');
+   assert.equal(parseDay('4/12/2026', 'en-US'), '2026-04-12');
+   assert.equal(parseDay('04122026', 'vi-VN'), '2026-12-04');
+   assert.equal(parseDay('2026-12-04', 'vi-VN'), '2026-12-04');
+   for (const text of ['', '4/12', '4/12/20', '31/02/2026', '15/13/2026', 'abc', '01/01/0026'])
+      assert.equal(parseDay(text, 'vi-VN'), undefined);
 });
 test('UI interpolation preserves user text without recursively translating it', () => {
    const text = { 'Archived {title}': 'Đã lưu trữ {title}' };

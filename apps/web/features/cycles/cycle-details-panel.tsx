@@ -1,5 +1,6 @@
 'use client';
 
+import { useDayFormatter } from '@/features/shared/account-time';
 import {
    PanelFilterTarget,
    usePanelFilter,
@@ -8,7 +9,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
-import { Cycle, cycleStatusLabel, formatCycleDateRange } from '@/types/cycles';
+import { Cycle, cycleStatusLabel } from '@/types/cycles';
 import { Issue } from '@/types/issues';
 import { useRightPanelStore } from '@/store/right-panel-store';
 import { Plus, User, X } from 'lucide-react';
@@ -110,6 +111,7 @@ function BreakdownList({ rows, isActive, toggle }: BreakdownListProps) {
  * compact burn-up chart and breakdowns by assignee / label / priority / project.
  */
 export function CycleDetailsPanel({ cycle, issues }: CycleDetailsPanelProps) {
+   const formatDay = useDayFormatter();
    const { closePanel } = useRightPanelStore();
    const { isActive, toggle } = usePanelFilter();
 
@@ -228,7 +230,7 @@ export function CycleDetailsPanel({ cycle, issues }: CycleDetailsPanelProps) {
                      {cycleStatusLabel[cycle.status]}
                   </span>
                   <span className="text-xs px-2 py-1 rounded-md bg-accent text-muted-foreground">
-                     {formatCycleDateRange(cycle)}
+                     {formatDay(cycle.startDate)} → {formatDay(cycle.endDate)}
                   </span>
                </div>
                <Button variant="ghost" size="icon" className="size-7" onClick={closePanel}>

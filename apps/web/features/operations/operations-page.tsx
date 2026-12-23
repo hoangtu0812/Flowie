@@ -1,4 +1,5 @@
 'use client';
+import { useDateFormatter } from '@/features/shared/account-time';
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { Text } from '@astryxdesign/core/Text';
@@ -26,6 +27,7 @@ type Operations = {
    clientErrors: { category: string; route_kind: string; count: number }[];
 };
 export default function OperationsPage() {
+   const formatDate = useDateFormatter();
    const { orgId } = useParams<{ orgId: string }>();
    const [version, setVersion] = useState(0);
    const [result, setResult] = useState<{ scope: string; data?: Operations; error?: string }>();
@@ -114,7 +116,7 @@ export default function OperationsPage() {
                                  />
                               </span>
                               <span className="text-xs text-muted-foreground">
-                                 {`Seen ${new Date(job.lastSeenAt).toLocaleString()} · Progress ${job.lastProgressAt ? new Date(job.lastProgressAt).toLocaleString() : 'not yet recorded'} · ${job.failures} failures${job.lastErrorCode ? ' · ' + job.lastErrorCode : ''}`}
+                                 {`Seen ${formatDate(job.lastSeenAt)} · Progress ${job.lastProgressAt ? formatDate(job.lastProgressAt) : 'not yet recorded'} · ${job.failures} failures${job.lastErrorCode ? ' · ' + job.lastErrorCode : ''}`}
                               </span>
                            </li>
                         ))}

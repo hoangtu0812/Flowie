@@ -1,4 +1,5 @@
 'use client';
+import { useDateFormatter } from '@/features/shared/account-time';
 import { useLocale } from '@/features/shared/use-locale';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -26,7 +27,8 @@ export function NotificationPreview({
    notification?: InboxItem;
    onMarkAsRead?: (id: string) => unknown;
 }) {
-   const { t, tag } = useLocale();
+   const formatDate = useDateFormatter();
+   const { t } = useLocale();
    const { orgId } = useParams<{ orgId: string }>();
    const { loadIssue, issues, error } = useIssuesStore();
    const snooze = useNotificationsStore((state) => state.snooze);
@@ -110,8 +112,7 @@ export function NotificationPreview({
                   {actionError && <Text role="alert">{actionError}</Text>}
                   {notification.snoozedUntil && (
                      <Text>
-                        {t('snoozedUntil')}{' '}
-                        {new Date(notification.snoozedUntil).toLocaleString(tag)}
+                        {t('snoozedUntil')} {formatDate(notification.snoozedUntil)}
                      </Text>
                   )}
                   <div className="mx-4 mt-4 flex gap-3 rounded-lg bg-muted/40 p-3">

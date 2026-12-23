@@ -1,4 +1,6 @@
 'use client';
+import { useDayFormatter, useInstantDayFormatter } from '@/features/shared/account-time';
+import { DateInput } from '@/components/common/date-input';
 import { useMessages } from '@/features/shared/use-messages';
 import { messages } from '@/features/issues/messages.vi';
 
@@ -35,7 +37,6 @@ import {
    UserPen,
    UserRound,
 } from 'lucide-react';
-import { format } from 'date-fns';
 import { useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { AssigneeUser } from '../assignee-user';
@@ -55,11 +56,6 @@ interface IssuePropertiesPanelProps {
    reviews?: CodeReview[];
 }
 
-const formatDay = (value: string | undefined) => {
-   const date = value ? new Date(value) : undefined;
-   return date && !Number.isNaN(date.getTime()) ? format(date, 'dd/MM/yyyy') : '—';
-};
-
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
    return (
       <div>
@@ -77,6 +73,8 @@ function Section({ title, children }: { title: string; children: React.ReactNode
  */
 export function IssuePropertiesPanel({ issue, reviews }: IssuePropertiesPanelProps) {
    const tx = useMessages(messages);
+   const formatDay = useDayFormatter();
+   const instantDay = useInstantDayFormatter();
    const router = useRouter();
    const route = useParams<{ orgId: string }>();
 
@@ -337,12 +335,9 @@ export function IssuePropertiesPanel({ issue, reviews }: IssuePropertiesPanelPro
                   </PopoverTrigger>
                   <PopoverContent align="start" className="w-64 space-y-2">
                      <p className="text-sm font-medium">{tx('Due date')}</p>
-                     <Input
-                        type="date"
+                     <DateInput
                         value={issue.dueDate?.slice(0, 10) ?? ''}
-                        onChange={(event) =>
-                           void updateIssueDueDate(issue.id, event.target.value || undefined)
-                        }
+                        onChange={(day) => void updateIssueDueDate(issue.id, day || undefined)}
                      />
                      <p className="text-xs text-muted-foreground">
                         {tx('Clear the field to remove the due date.')}
@@ -368,7 +363,7 @@ export function IssuePropertiesPanel({ issue, reviews }: IssuePropertiesPanelPro
                   <span className="w-20 shrink-0 text-xs text-muted-foreground">
                      {tx('Created')}
                   </span>
-                  <span className="min-w-0 flex-1 truncate">{formatDay(issue.createdAt)}</span>
+                  <span className="min-w-0 flex-1 truncate">{instantDay(issue.createdAt)}</span>
                </div>
                <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -414,19 +409,11 @@ export function IssuePropertiesPanel({ issue, reviews }: IssuePropertiesPanelPro
                <div className="grid grid-cols-2 gap-3">
                   <label className="space-y-1.5 text-sm font-medium">
                      {tx('Start date')}
-                     <Input
-                        type="date"
-                        value={startDate}
-                        onChange={(event) => setStartDate(event.target.value)}
-                     />
+                     <DateInput value={startDate} onChange={setStartDate} />
                   </label>
                   <label className="space-y-1.5 text-sm font-medium">
                      {tx('Target end date')}
-                     <Input
-                        type="date"
-                        value={targetDate}
-                        onChange={(event) => setTargetDate(event.target.value)}
-                     />
+                     <DateInput value={targetDate} onChange={setTargetDate} />
                   </label>
                </div>
                <DialogFooter>

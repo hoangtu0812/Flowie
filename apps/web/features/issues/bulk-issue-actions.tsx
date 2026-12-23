@@ -1,4 +1,5 @@
 'use client';
+import { useDateFormatter } from '@/features/shared/account-time';
 import { useEnumLabel } from '@/features/shared/enum-labels';
 import { useMessages } from '@/features/shared/use-messages';
 import { messages } from '@/features/issues/messages.vi';
@@ -80,6 +81,7 @@ function BulkEditor({
    open,
    onOpenChange: setOpen,
 }: { workspace: string; query: string } & BulkIssueActionsProps) {
+   const formatDate = useDateFormatter();
    const tx = useMessages(messages);
    const enumLabel = useEnumLabel();
 
@@ -450,7 +452,7 @@ function BulkEditor({
                      value={operation?.id ?? ''}
                      options={recent.map((row) => ({
                         value: row.id,
-                        label: `${row.state} · ${new Date(row.createdAt).toLocaleString()}`,
+                        label: `${row.state} · ${formatDate(row.createdAt)}`,
                      }))}
                      onChange={(id) => void act('reload', id)}
                      isDisabled={busy}

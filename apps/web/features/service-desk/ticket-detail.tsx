@@ -1,5 +1,6 @@
 'use client';
 
+import { useDateFormatter } from '@/features/shared/account-time';
 import { ChevronLeft, Paperclip, X } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -21,8 +22,6 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { useMessages } from '@/features/shared/use-messages';
 import { uploadAttachment, type Attachment } from '@/lib/attachments';
-import { parseInstant } from '@/lib/time';
-import { useUiPreferencesStore } from '@/store/ui-preferences-store';
 import { messages } from './messages.vi';
 import { TicketActionDialog, type TicketDialogAction } from './ticket-action-dialog';
 import { fileSize, MAX_FILE_BYTES, pastedFiles } from './ticket-files';
@@ -88,7 +87,6 @@ export function TicketDetail({
    onArchived: () => void;
 }) {
    const tx = useMessages(messages);
-   const locale = useUiPreferencesStore((state) => state.locale);
    const { orgId } = useParams<{ orgId: string }>();
    const [thread, setThread] = useState<TicketMessage[]>([]);
    const [files, setFiles] = useState<Attachment[]>([]);
@@ -186,7 +184,7 @@ export function TicketDetail({
       setPending(undefined);
    };
 
-   const when = (value: string) => parseInstant(value).toLocaleString(locale);
+   const when = useDateFormatter();
    const converted = canHandle && ticket.convertedIssue;
    const editable = ticket.status === 'open';
    const closed = ['done', 'canceled', 'declined'].includes(ticket.ticketStatus);

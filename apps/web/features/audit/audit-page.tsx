@@ -1,4 +1,5 @@
 'use client';
+import { useDateFormatter } from '@/features/shared/account-time';
 import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { Button } from '@astryxdesign/core/Button';
@@ -110,6 +111,7 @@ export default function AuditPage() {
 }
 
 function AuditCenter({ workspace }: { workspace: string }) {
+   const formatDate = useDateFormatter();
    const active = useRef(true);
    useEffect(() => {
       active.current = true;
@@ -263,7 +265,7 @@ function AuditCenter({ workspace }: { workspace: string }) {
                            className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 px-4 py-2"
                         >
                            <span className="text-sm font-medium">{row.action}</span>
-                           <span className="text-xs text-muted-foreground">{`${new Date(row.createdAt).toLocaleString()} · ${row.source} · ${row.actor?.name ?? 'System'} · ${row.entityType} ${row.entityId ?? ''}${row.metadata.fields?.length ? ' · ' + row.metadata.fields.join(', ') : ''}`}</span>
+                           <span className="text-xs text-muted-foreground">{`${formatDate(row.createdAt)} · ${row.source} · ${row.actor?.name ?? 'System'} · ${row.entityType} ${row.entityId ?? ''}${row.metadata.fields?.length ? ' · ' + row.metadata.fields.join(', ') : ''}`}</span>
                         </li>
                      ))}
                   </ul>

@@ -1,3 +1,4 @@
+import { formatDay } from '../features/shared/date-format';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { openFilterSection } from './filter-menu';
@@ -255,8 +256,11 @@ test('the create form keeps and saves dates and effort, and picks the only team'
    await page.keyboard.press('Escape');
    await expect(dialog).toBeHidden();
    await open();
+   // A typed day comes back in the account's own format. VI: Ngày đã gõ hiện lại theo định dạng của tài khoản.
    for (const [label, value] of Object.entries(values))
-      await expect(dialog.getByLabel(label, { exact: true })).toHaveValue(value);
+      await expect(dialog.getByLabel(label, { exact: true })).toHaveValue(
+         label.endsWith('date') ? formatDay(value, 'en-US') : value
+      );
 
    const saved = page.waitForResponse(
       (response) =>

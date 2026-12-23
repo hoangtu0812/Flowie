@@ -1,5 +1,7 @@
 'use client';
 
+import { useDayFormatter } from '@/features/shared/account-time';
+import { DateInput } from '@/components/common/date-input';
 import { Button } from '@/components/ui/button';
 import {
    Dialog,
@@ -8,13 +10,9 @@ import {
    DialogHeader,
    DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { format, parseISO } from 'date-fns';
 import { Calendar } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
-
-const formatDay = (iso?: string | null) => (iso ? format(parseISO(iso), 'MMM do') : '—');
 
 export function ProjectDateDialog({
    value,
@@ -27,6 +25,7 @@ export function ProjectDateDialog({
    fallback: string;
    onSave: (value: string | null) => Promise<unknown>;
 }) {
+   const formatDay = useDayFormatter();
    const [open, setOpen] = useState(false);
    const [draft, setDraft] = useState(value?.slice(0, 10) ?? '');
    const [saving, setSaving] = useState(false);
@@ -58,7 +57,7 @@ export function ProjectDateDialog({
             <DialogHeader>
                <DialogTitle>{title}</DialogTitle>
             </DialogHeader>
-            <Input type="date" value={draft} onChange={(event) => setDraft(event.target.value)} />
+            <DateInput value={draft} onChange={setDraft} />
             <DialogFooter>
                <Button variant="outline" onClick={() => setOpen(false)}>
                   Cancel

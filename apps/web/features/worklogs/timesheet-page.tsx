@@ -1,5 +1,6 @@
 'use client';
 
+import { useDayFormatter } from '@/features/shared/account-time';
 import { useEffect, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
@@ -33,6 +34,7 @@ const api = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
  * VI: dự án hơn một trang.
  */
 export function TimesheetPage() {
+   const formatDay = useDayFormatter();
    const tx = useMessages(messages);
    const locale = useUiPreferencesStore((state) => state.locale);
    const [workspaceId, setWorkspaceId] = useState('');
@@ -98,11 +100,9 @@ export function TimesheetPage() {
    };
 
    const dayLabel = (day: string) =>
-      new Date(`${day}T00:00:00`).toLocaleDateString(locale, {
-         weekday: 'short',
-         day: '2-digit',
-         month: '2-digit',
-      });
+      `${new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' }).format(
+         new Date(`${day}T00:00:00Z`)
+      )} ${formatDay(day, true)}`;
    const hours = (value: number) => (value ? String(value) : '');
 
    return (
@@ -125,7 +125,7 @@ export function TimesheetPage() {
                   onClick={() => setWeekStart(mondayOf(weekStart, -1))}
                />
                <Text type="label" className="tabular-nums">
-                  {tx('Week of {date}', { date: weekStart })}
+                  {tx('Week of {date}', { date: formatDay(weekStart) })}
                </Text>
                <Button
                   label={tx('Next week')}

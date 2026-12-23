@@ -1,5 +1,6 @@
 'use client';
 
+import { useDateFormatter } from '@/features/shared/account-time';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { Plus, Trash2, Zap } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -97,6 +98,7 @@ export function TeamAutomationRules({
    workspaceId: string;
    teamId: string;
 }) {
+   const formatDate = useDateFormatter();
    const [rules, setRules] = useState<Rule[]>([]);
    const [runs, setRuns] = useState<Run[]>([]);
    const [canManage, setCanManage] = useState(false);
@@ -251,9 +253,7 @@ export function TeamAutomationRules({
                      className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2 text-xs"
                      data-testid="automation-run"
                   >
-                     <span className="text-muted-foreground">
-                        {new Date(run.createdAt).toLocaleString()}
-                     </span>
+                     <span className="text-muted-foreground">{formatDate(run.createdAt)}</span>
                      <span className="font-medium">{run.ruleName}</span>
                      <span>{run.issue.identifier}</span>
                      <span

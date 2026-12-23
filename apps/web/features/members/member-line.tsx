@@ -1,5 +1,6 @@
 'use client';
 
+import { useInstantDayFormatter } from '@/features/shared/account-time';
 import { parseInstant } from '@/lib/time';
 
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -14,7 +15,7 @@ import { Button } from '@/components/ui/button';
 import { type InvitableRole, useMembersData } from '@/features/members/members-data';
 import { cn } from '@/lib/utils';
 import type { User } from '@/types/users';
-import { format, formatDistanceToNowStrict, isValid } from 'date-fns';
+import { formatDistanceToNowStrict, isValid } from 'date-fns';
 import { MoreHorizontal, SquareUser } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -31,14 +32,6 @@ const displayNameOf = (user: User) =>
       .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
       .join(' ');
 
-/** Linear-style joined date: current year → "Mar 17", otherwise "Oct 2023". */
-const joinedLabel = (iso: string) => {
-   const date = parseInstant(iso);
-   return date.getFullYear() === new Date().getFullYear()
-      ? format(date, 'MMM d')
-      : format(date, 'MMM yyyy');
-};
-
 const lastSeenLabel = (lastSeenAt?: string | null) => {
    if (!lastSeenAt) return 'Never';
    const date = parseInstant(lastSeenAt);
@@ -46,6 +39,7 @@ const lastSeenLabel = (lastSeenAt?: string | null) => {
 };
 
 export default function MemberLine({ user }: MemberLineProps) {
+   const instantDay = useInstantDayFormatter();
    const { orgId } = useParams<{ orgId: string }>();
    const { canChangeRole, canRemove, changeMemberRole, removeMember } = useMembersData();
    const isApplication = user.role === 'Application';
@@ -116,7 +110,7 @@ export default function MemberLine({ user }: MemberLineProps) {
 
          {/* Joined */}
          <div className="hidden lg:block w-[100px] shrink-0 text-xs text-muted-foreground">
-            {joinedLabel(user.joinedDate)}
+            {instantDay(user.joinedDate)}
          </div>
 
          {/* Teams */}

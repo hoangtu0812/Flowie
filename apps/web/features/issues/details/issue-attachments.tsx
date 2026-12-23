@@ -1,5 +1,6 @@
 'use client';
 
+import { useInstantDayFormatter } from '@/features/shared/account-time';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
    Download,
@@ -35,7 +36,6 @@ import { useLocale } from '@/features/shared/use-locale';
 import type { useIssueAttachments } from '@/features/issues/use-issue-attachments';
 import { attachmentPreviewUrl, isEmbeddableImage, type Attachment } from '@/lib/attachments';
 import { attachmentPreviewKind } from '@/lib/attachment-url';
-import { parseInstant } from '@/lib/time';
 import { authenticatedFetch } from '@/lib/workspaces';
 
 const api = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
@@ -129,13 +129,14 @@ export function IssueAttachments({
    workspaceId?: string;
    state: ReturnType<typeof useIssueAttachments>;
 }) {
-   const { t, tag } = useLocale();
+   const { t } = useLocale();
+   const instantDay = useInstantDayFormatter();
    const picker = useRef<HTMLInputElement>(null);
    const [creating, setCreating] = useState(false);
    const [viewing, setViewing] = useState<Attachment>();
    const [view, setView] = useAttachmentView();
    const date = (attachment: Attachment) =>
-      attachment.createdAt && parseInstant(attachment.createdAt).toLocaleDateString(tag);
+      attachment.createdAt && instantDay(attachment.createdAt);
    const remove = (attachment: Attachment) => {
       if (window.confirm(t('deleteAttachmentConfirm').replace('{name}', attachment.filename)))
          void state.remove(attachment);

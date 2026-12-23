@@ -1,5 +1,6 @@
 'use client';
 
+import { useDateFormatter } from '@/features/shared/account-time';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -200,6 +201,7 @@ export function OutgoingWebhooksDialog({
    onOpenChange: (open: boolean) => void;
    onChanged?: (webhooks: OutgoingWebhook[]) => void;
 }) {
+   const formatDate = useDateFormatter();
    const [webhooks, setWebhooks] = useState<OutgoingWebhook[]>([]);
    const [events, setEvents] = useState<string[]>([]);
    const [draft, setDraft] = useState<Draft>();
@@ -369,7 +371,7 @@ export function OutgoingWebhooksDialog({
                                     {item.durationMs !== null && ` · ${item.durationMs} ms`} · attempt {item.attempts}
                                  </span>
                                  <span className="text-muted-foreground">
-                                    {new Date(item.createdAt).toLocaleString()}
+                                    {formatDate(item.createdAt)}
                                  </span>
                               </li>
                            ))}

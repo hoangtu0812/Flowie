@@ -1,5 +1,6 @@
 'use client';
 
+import { DateInput } from '@/components/common/date-input';
 import { useMessages } from '@/features/shared/use-messages';
 import { messages } from '@/features/issues/messages.vi';
 import {
@@ -703,14 +704,13 @@ export function CreateNewIssue() {
                                  className="flex-col items-start gap-1 text-xs font-normal text-muted-foreground"
                               >
                                  {tx(label)}
-                                 <Input
-                                    type="date"
-                                    className="h-8 px-2 text-xs text-foreground md:text-xs"
+                                 <DateInput
+                                    compact
                                     value={addIssueForm[field]}
-                                    onChange={(event) =>
+                                    onChange={(day) =>
                                        setAddIssueForm({
                                           ...addIssueForm,
-                                          [field]: event.target.value,
+                                          [field]: day,
                                        })
                                     }
                                  />

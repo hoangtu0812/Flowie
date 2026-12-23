@@ -1,5 +1,7 @@
 'use client';
 
+import { useDayFormatter } from '@/features/shared/account-time';
+import { DateInput } from '@/components/common/date-input';
 import { IconPicker } from '@/components/common/icon-picker';
 import { LoadingState } from '@/components/common/loading-state';
 import { ContentBlocks } from '@/features/issues/details/content-blocks';
@@ -14,7 +16,6 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
-import { format, parseISO } from 'date-fns';
 import { ArrowRight, Check, ChevronDown, FileText, PenLine, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -37,11 +38,11 @@ interface ProjectOverviewProps {
    projectId: string;
 }
 
-const formatDay = (iso?: string) => (iso ? format(parseISO(iso), 'MMM do') : '—');
 type InlinePropertyEditor = 'status' | 'priority' | 'lead' | 'dates' | 'team';
 
 /** Project "Overview" tab: description column + properties side panel. */
 export default function ProjectOverview({ projectId }: ProjectOverviewProps) {
+   const formatDay = useDayFormatter();
    void projectId;
    const {
       project: liveProject,
@@ -734,22 +735,20 @@ export default function ProjectOverview({ projectId }: ProjectOverviewProps) {
                         <label className="text-sm font-medium" htmlFor="project-start-date">
                            Start date
                         </label>
-                        <Input
+                        <DateInput
                            id="project-start-date"
-                           type="date"
                            value={propertyStartDate}
-                           onChange={(event) => setPropertyStartDate(event.target.value)}
+                           onChange={setPropertyStartDate}
                         />
                      </div>
                      <div className="space-y-1.5">
                         <label className="text-sm font-medium" htmlFor="project-target-date">
                            Target date
                         </label>
-                        <Input
+                        <DateInput
                            id="project-target-date"
-                           type="date"
                            value={propertyTargetDate}
-                           onChange={(event) => setPropertyTargetDate(event.target.value)}
+                           onChange={setPropertyTargetDate}
                         />
                      </div>
                   </div>

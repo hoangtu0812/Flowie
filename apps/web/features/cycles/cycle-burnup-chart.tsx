@@ -1,7 +1,7 @@
 'use client';
 
+import { useDayFormatter } from '@/features/shared/account-time';
 import { Cycle } from '@/types/cycles';
-import { format, parseISO } from 'date-fns';
 import {
    Area,
    CartesianGrid,
@@ -32,6 +32,7 @@ interface CycleBurnupChartProps {
  * indigo completed area and a dashed ideal line.
  */
 export function CycleBurnupChart({ cycle, height = 210, compact = false }: CycleBurnupChartProps) {
+   const formatDay = useDayFormatter();
    const data = cycle.burnup ?? [];
 
    if (data.length === 0) {
@@ -62,7 +63,7 @@ export function CycleBurnupChart({ cycle, height = 210, compact = false }: Cycle
             <XAxis
                dataKey="date"
                ticks={compact ? [first, last] : [first, middle, last]}
-               tickFormatter={(value: string) => format(parseISO(value), 'MMM d')}
+               tickFormatter={(value: string) => formatDay(value, true)}
                tick={{ fontSize: 11, fill: 'currentColor', opacity: 0.6 }}
                axisLine={false}
                tickLine={false}
@@ -77,7 +78,7 @@ export function CycleBurnupChart({ cycle, height = 210, compact = false }: Cycle
                   fontSize: 12,
                   color: 'var(--popover-foreground)',
                }}
-               labelFormatter={(value) => format(parseISO(String(value)), 'MMM d')}
+               labelFormatter={(value) => formatDay(String(value))}
             />
             <Line
                type="monotone"

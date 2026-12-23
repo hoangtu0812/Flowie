@@ -1,5 +1,6 @@
 'use client';
 
+import { useDateFormatter } from '@/features/shared/account-time';
 import { useEffect, useState } from 'react';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { List, ListItem } from '@astryxdesign/core/List';
@@ -13,8 +14,6 @@ import { EmptyPreview } from '@/features/documents/doc-preview';
 import { DocumentView } from '@/features/documents/document-page';
 import { useMessages } from '@/features/shared/use-messages';
 import { useIsMobile } from '@/hooks/use-mobile';
-import { parseInstant } from '@/lib/time';
-import { useUiPreferencesStore } from '@/store/ui-preferences-store';
 import { messages } from './messages.vi';
 import { useApprovalsStore, type Approvals, type HandledApproval } from './approvals-store';
 
@@ -36,14 +35,13 @@ const EMPTY_MESSAGES = {
  */
 export function ApprovalsPage() {
    const tx = useMessages(messages);
-   const locale = useUiPreferencesStore((state) => state.locale);
    const isMobile = useIsMobile();
    const { approvals, error, load } = useApprovalsStore();
    const [tab, setTab] = useState<ApprovalTab>('waiting');
    const [selected, setSelected] = useState<string>();
    useEffect(() => void load(), [load]);
 
-   const when = (value: string) => parseInstant(value).toLocaleString(locale);
+   const when = useDateFormatter();
    const handledLabel = (item: HandledApproval) => {
       if (item.release) return tx('Approved v{release}', { release: item.release });
       if (item.decision === 'APPROVED') return tx('Agreed');

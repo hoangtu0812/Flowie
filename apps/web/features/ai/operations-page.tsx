@@ -1,4 +1,5 @@
 'use client';
+import { useDateFormatter } from '@/features/shared/account-time';
 import { useEffect, useState } from 'react';
 import { Text } from '@astryxdesign/core/Text';
 import { DesignSurface } from '@/components/common/design-surface';
@@ -27,6 +28,7 @@ type Overview = {
 };
 const api = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
 export function OperationsPage() {
+   const formatDate = useDateFormatter();
    const { orgId } = useParams<{ orgId: string }>();
    const [data, setData] = useState<Overview>(),
       [error, setError] = useState<string>(),
@@ -87,7 +89,7 @@ export function OperationsPage() {
                            rows={data.recentProviderErrors.map((item, index) => ({
                               key: String(index),
                               name: `${item.feature} · ${item.outcome}`,
-                              detail: `${item.statusCode === null ? '' : `HTTP ${item.statusCode} · `}${item.model} · ${new Date(item.createdAt).toLocaleString()}`,
+                              detail: `${item.statusCode === null ? '' : `HTTP ${item.statusCode} · `}${item.model} · ${formatDate(item.createdAt)}`,
                            }))}
                         />
                      </SettingsSection>

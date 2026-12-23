@@ -1,5 +1,7 @@
 'use client';
 
+import { useDayFormatter, type DayFormatter } from '@/features/shared/account-time';
+import { DateInput } from '@/components/common/date-input';
 import { CapacityRing } from '@/features/cycles/capacity-ring';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -22,7 +24,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { PanelFilterTarget, usePanelFilter } from '@/features/issues/use-panel-filter';
 import { priorities } from '@/lib/priority-presentations';
 import { cn } from '@/lib/utils';
-import { format, parseISO } from 'date-fns';
 import { ProjectProgressChart } from './project-progress-chart';
 import {
    projectStatusPresentation,
@@ -46,8 +47,6 @@ interface ProjectPropertiesPanelProps {
 }
 
 const isCompleted = (issue: ProjectDetailUiIssue) => issue.status.category === 'completed';
-
-const formatDay = (iso?: string) => (iso ? format(parseISO(iso), 'MMM do') : '—');
 
 interface BreakdownRow {
    key: string;
@@ -146,7 +145,7 @@ type Editor =
    | 'milestone'
    | null;
 
-function customFieldText(field: LiveProjectCustomField) {
+function customFieldText(field: LiveProjectCustomField, formatDay: DayFormatter) {
    if (field.value === null || field.value === undefined || field.value === '') return 'Set value';
    if (Array.isArray(field.value)) return field.value.join(', ') || 'Set value';
    if (field.type === 'BOOLEAN') return field.value ? 'Yes' : 'No';
@@ -159,6 +158,7 @@ function customFieldText(field: LiveProjectCustomField) {
  * progress breakdowns and a compact activity feed.
  */
 export function ProjectPropertiesPanel({ project, detail, issues }: ProjectPropertiesPanelProps) {
+   const formatDay = useDayFormatter();
    const panelFilter = usePanelFilter();
    const { orgId } = useParams<{ orgId: string }>();
    const {
@@ -516,7 +516,7 @@ export function ProjectPropertiesPanel({ project, detail, issues }: ProjectPrope
                            onClick={() => openCustomField(field)}
                            className="inline-flex max-w-44 truncate text-muted-foreground hover:text-foreground transition-colors"
                         >
-                           {customFieldText(field)}
+                           {customFieldText(field, formatDay)}
                         </button>
                      </PropertyRow>
                   ))}
@@ -845,22 +845,20 @@ export function ProjectPropertiesPanel({ project, detail, issues }: ProjectPrope
                         <label className="text-sm font-medium" htmlFor="project-start-date">
                            Start date
                         </label>
-                        <Input
+                        <DateInput
                            id="project-start-date"
-                           type="date"
                            value={startDate}
-                           onChange={(event) => setStartDate(event.target.value)}
+                           onChange={setStartDate}
                         />
                      </div>
                      <div className="space-y-1.5">
                         <label className="text-sm font-medium" htmlFor="project-target-date">
                            Target date
                         </label>
-                        <Input
+                        <DateInput
                            id="project-target-date"
-                           type="date"
                            value={targetDate}
-                           onChange={(event) => setTargetDate(event.target.value)}
+                           onChange={setTargetDate}
                         />
                      </div>
                   </div>
@@ -941,16 +939,22 @@ export function ProjectPropertiesPanel({ project, detail, issues }: ProjectPrope
                            {selectedCustomField.description}
                         </p>
                      )}
-                     {['TEXT', 'URL', 'DATE', 'NUMBER'].includes(selectedCustomField.type) && (
+                     {selectedCustomField.type === 'DATE' && (
+                        <DateInput
+                           aria-label={selectedCustomField.name}
+                           value={typeof customValue === 'string' ? customValue.slice(0, 10) : ''}
+                           onChange={setCustomValue}
+                           autoFocus
+                        />
+                     )}
+                     {['TEXT', 'URL', 'NUMBER'].includes(selectedCustomField.type) && (
                         <Input
                            type={
-                              selectedCustomField.type === 'DATE'
-                                 ? 'date'
-                                 : selectedCustomField.type === 'NUMBER'
-                                   ? 'number'
-                                   : selectedCustomField.type === 'URL'
-                                     ? 'url'
-                                     : 'text'
+                              selectedCustomField.type === 'NUMBER'
+                                 ? 'number'
+                                 : selectedCustomField.type === 'URL'
+                                   ? 'url'
+                                   : 'text'
                            }
                            value={
                               typeof customValue === 'string' || typeof customValue === 'number'
@@ -1055,11 +1059,10 @@ export function ProjectPropertiesPanel({ project, detail, issues }: ProjectPrope
                         <label className="text-sm font-medium" htmlFor="project-milestone-date">
                            Target date
                         </label>
-                        <Input
+                        <DateInput
                            id="project-milestone-date"
-                           type="date"
                            value={milestoneDate}
-                           onChange={(event) => setMilestoneDate(event.target.value)}
+                           onChange={setMilestoneDate}
                         />
                      </div>
                   </div>

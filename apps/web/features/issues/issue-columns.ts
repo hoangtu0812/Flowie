@@ -96,13 +96,13 @@ const DEFAULT_WIDTHS: Record<IssueColumnWidthKey, number> = {
    subProjects: 140,
    milestone: 120,
    project: 120,
-   startDate: 82,
-   targetDate: 82,
+   startDate: 100,
+   targetDate: 100,
    estimatedEffort: 112,
    actualEffort: 112,
    cycle: 90,
-   created: 80,
-   dueDate: 90,
+   created: 100,
+   dueDate: 100,
    assignee: 70,
 };
 

@@ -1,5 +1,6 @@
 'use client';
 
+import { useDateFormatter } from '@/features/shared/account-time';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Input } from '@/components/ui/input';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -16,12 +17,9 @@ type ProjectUpdate = {
 };
 
 const api = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
-const formatDate = (value: string) =>
-   new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
-      new Date(value)
-   );
 
 export default function ProjectUpdatesSettings() {
+   const formatDate = useDateFormatter();
    const [updates, setUpdates] = useState<ProjectUpdate[]>([]);
    const [query, setQuery] = useState('');
    const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');

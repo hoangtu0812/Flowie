@@ -1,5 +1,6 @@
 'use client';
 
+import { useDateFormatter } from '@/features/shared/account-time';
 import { loadCurrentWorkspaceTeams } from '@/features/teams/team-types';
 import { authenticatedFetch } from '@/lib/workspaces';
 import { Badge } from '@/components/ui/badge';
@@ -24,6 +25,7 @@ type PulseItem = {
 
 /** Original read-only Pulse shell backed by accessible workspace activity and project updates. */
 export default function PulseSettings() {
+   const formatDate = useDateFormatter();
    const params = useParams<{ orgId: string }>();
    const router = useRouter();
    const [items, setItems] = useState<PulseItem[]>([]);
@@ -135,7 +137,7 @@ export default function PulseSettings() {
                               </Badge>
                            )}
                            <span className="text-xs text-muted-foreground">
-                              {new Date(item.createdAt).toLocaleString()}
+                              {formatDate(item.createdAt)}
                            </span>
                         </span>
                      </button>

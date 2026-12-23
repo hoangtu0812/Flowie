@@ -1,5 +1,6 @@
 'use client';
 
+import { useInstantDayFormatter } from '@/features/shared/account-time';
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -18,6 +19,7 @@ import { useLiveViews } from './use-live-views';
 const TABS = ['issues', 'projects'] as const;
 
 export default function Views({ teamId }: { teamId?: string }) {
+   const instantDay = useInstantDayFormatter();
    const tx = useMessages(messages);
    const { orgId } = useParams<{ orgId: string }>();
    const {
@@ -148,14 +150,10 @@ export default function Views({ teamId }: { teamId?: string }) {
                               </Text>
                            </VStack>
                            {displayProperties.created && (
-                              <Text type="supporting">
-                                 {new Date(view.createdAt).toLocaleDateString()}
-                              </Text>
+                              <Text type="supporting">{instantDay(view.createdAt)}</Text>
                            )}
                            {displayProperties.updated && (
-                              <Text type="supporting">
-                                 {new Date(view.updatedAt).toLocaleDateString()}
-                              </Text>
+                              <Text type="supporting">{instantDay(view.updatedAt)}</Text>
                            )}
                            {displayProperties.owner && (
                               <Text type="supporting">{view.createdBy.name}</Text>

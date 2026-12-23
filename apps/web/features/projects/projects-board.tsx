@@ -1,10 +1,10 @@
 'use client';
 
+import { useDayFormatter } from '@/features/shared/account-time';
 import { CapacityRing } from '@/features/cycles/capacity-ring';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import type { Project } from '@/types/projects';
 import { useProjectsDisplayStore } from '@/store/projects-display-store';
-import { format, parseISO } from 'date-fns';
 import { Calendar } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -12,6 +12,7 @@ import { ProjectGroup } from './projects';
 import { projectPath } from '@/lib/project-route';
 
 function ProjectCard({ project }: { project: Project }) {
+   const formatDay = useDayFormatter();
    const { orgId } = useParams<{ orgId: string }>();
    const { displayProperties } = useProjectsDisplayStore();
 
@@ -70,7 +71,7 @@ function ProjectCard({ project }: { project: Project }) {
             {displayProperties.targetDate && project.targetDate && (
                <span className="inline-flex items-center gap-1">
                   <Calendar className="size-3" />
-                  {format(parseISO(project.targetDate), 'MMM d')}
+                  {formatDay(project.targetDate)}
                </span>
             )}
             {displayProperties.lead && (

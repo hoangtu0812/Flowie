@@ -1,5 +1,7 @@
 'use client';
 
+import { useDayFormatter } from '@/features/shared/account-time';
+import { DateInput } from '@/components/common/date-input';
 import { Button } from '@/components/ui/button';
 import { LoadingState } from '@/components/common/loading-state';
 import {
@@ -15,7 +17,6 @@ import { Textarea } from '@/components/ui/textarea';
 import { loadJoinedWorkspaceTeams, type WorkspaceTeam } from '@/features/teams/team-types';
 import { authenticatedFetch } from '@/lib/workspaces';
 import { type Cycle } from '@/types/cycles';
-import { format, parseISO } from 'date-fns';
 import { Plus } from 'lucide-react';
 import { useParams } from 'next/navigation';
 import { Fragment, useCallback, useEffect, useState } from 'react';
@@ -74,6 +75,7 @@ const toCycle = (cycle: ApiCycle, team: WorkspaceTeam): Cycle => {
  * VI: Dòng thời gian cycle lấy dữ liệu từ bản ghi FastAPI native.
  */
 export default function Cycles() {
+   const formatDay = useDayFormatter();
    const { teamId } = useParams<{ teamId: string }>();
    const [team, setTeam] = useState<WorkspaceTeam>();
    const [cycles, setCycles] = useState<Cycle[]>([]);
@@ -178,9 +180,7 @@ export default function Cycles() {
                      <div className="absolute right-[20.5px] top-0 bottom-0 w-px bg-border" />
                      <div className="flex items-center gap-2 h-12">
                         <span className="text-[11px] leading-tight text-muted-foreground text-right">
-                           {format(parseISO(cycle.startDate), 'MMM')}
-                           <br />
-                           {format(parseISO(cycle.startDate), 'd')}
+                           {formatDay(cycle.startDate, true)}
                         </span>
                         <span
                            className={
@@ -261,24 +261,18 @@ export default function Cycles() {
                   <div className="grid grid-cols-2 gap-3">
                      <div className="space-y-2">
                         <Label htmlFor="cycle-start">Start date</Label>
-                        <Input
+                        <DateInput
                            id="cycle-start"
-                           type="date"
                            value={draft.startDate}
-                           onChange={(event) =>
-                              setDraft((value) => ({ ...value, startDate: event.target.value }))
-                           }
+                           onChange={(day) => setDraft((value) => ({ ...value, startDate: day }))}
                         />
                      </div>
                      <div className="space-y-2">
                         <Label htmlFor="cycle-end">End date</Label>
-                        <Input
+                        <DateInput
                            id="cycle-end"
-                           type="date"
                            value={draft.endDate}
-                           onChange={(event) =>
-                              setDraft((value) => ({ ...value, endDate: event.target.value }))
-                           }
+                           onChange={(day) => setDraft((value) => ({ ...value, endDate: day }))}
                         />
                      </div>
                   </div>

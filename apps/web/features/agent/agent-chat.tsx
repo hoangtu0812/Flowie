@@ -1,5 +1,6 @@
 'use client';
 
+import { useDayFormatter } from '@/features/shared/account-time';
 import { CopyButton } from '@/components/common/copy-button';
 import { MarkdownPreview } from '@/components/common/markdown/markdown-preview';
 import { Button } from '@/components/ui/button';
@@ -363,6 +364,7 @@ function DraftPlan({
    accepting: boolean;
    onAccept: () => void;
 }) {
+   const formatDay = useDayFormatter();
    const proposal = message.proposal;
    if (
       !proposal ||
@@ -461,7 +463,7 @@ function DraftPlan({
                            <>
                               {teamNames[issue.teamId] ?? 'Workspace team'} · {issue.priority}{' '}
                               priority · {issue.projectIdentifier ?? 'No project'} · due{' '}
-                              {issue.dueDate ?? 'not set'}
+                              {issue.dueDate ? formatDay(issue.dueDate) : 'not set'}
                            </>
                         }
                      />

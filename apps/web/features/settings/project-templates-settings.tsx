@@ -1,5 +1,6 @@
 'use client';
 
+import { useInstantDayFormatter } from '@/features/shared/account-time';
 import { Button } from '@/components/ui/button';
 import {
    AlertDialog,
@@ -40,11 +41,9 @@ const EMPTY_DRAFT: TemplateDraft = { name: '', description: '', type: 'GENERAL' 
 const PROJECT_TYPES = ['GENERAL', 'PRODUCT', 'MARKETING', 'OPERATIONS', 'EVENT', 'CLIENT'];
 const api = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
 
-const formatDate = (value: string) =>
-   new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(value));
-
 /** Original settings page layout, backed by persisted workspace project templates. */
 export default function ProjectTemplatesSettings() {
+   const instantDay = useInstantDayFormatter();
    const [workspaceId, setWorkspaceId] = useState<string>();
    const [templates, setTemplates] = useState<Template[]>([]);
    const [query, setQuery] = useState('');
@@ -210,7 +209,7 @@ export default function ProjectTemplatesSettings() {
                            </div>
                         </div>
                         <div className="hidden sm:block text-xs text-muted-foreground">
-                           Updated {formatDate(template.updatedAt)}
+                           Updated {instantDay(template.updatedAt)}
                         </div>
                      </button>
                   ))}

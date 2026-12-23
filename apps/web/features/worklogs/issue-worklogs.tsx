@@ -1,5 +1,7 @@
 'use client';
 
+import { useDayFormatter } from '@/features/shared/account-time';
+import { DateInput } from '@/components/common/date-input';
 import { useEffect, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Text } from '@astryxdesign/core/Text';
@@ -31,6 +33,7 @@ const emptyDraft = () => ({ workDate: localDay(), hours: '', note: '' });
  */
 export function IssueWorklogs({ issueId }: { issueId: string }) {
    const tx = useMessages(messages);
+   const formatDay = useDayFormatter();
    const workspaceId = useIssuesStore((state) => state.workspaceId) ?? '';
    const updateIssue = useIssuesStore((state) => state.updateIssue);
    const [state, setState] = useState<IssueWorklogs>();
@@ -112,13 +115,13 @@ export function IssueWorklogs({ issueId }: { issueId: string }) {
          >
             <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                {tx('Work date')}
-               <Input
-                  type="date"
+               <DateInput
                   required
                   max={localDay()}
                   value={draft.workDate}
-                  onChange={(event) => setDraft({ ...draft, workDate: event.target.value })}
-                  className="h-8 w-40"
+                  onChange={(day) => setDraft({ ...draft, workDate: day })}
+                  compact
+                  className="w-40"
                />
             </label>
             <label className="flex flex-col gap-1 text-xs text-muted-foreground">
@@ -175,7 +178,7 @@ export function IssueWorklogs({ issueId }: { issueId: string }) {
                {state.items.map((entry) => (
                   <li key={entry.id} className="flex items-center gap-3 px-3 py-1.5 text-sm">
                      <span className="w-24 shrink-0 tabular-nums text-muted-foreground">
-                        {entry.workDate}
+                        {formatDay(entry.workDate)}
                      </span>
                      <span className="w-32 shrink-0 truncate">{entry.user.name}</span>
                      <span className="w-16 shrink-0 tabular-nums">

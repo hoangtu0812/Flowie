@@ -50,6 +50,9 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Dates look the same everywhere: 23/12/2026 in Vietnamese and Dec 23, 2026 in English, in lists, boards, the issue and project pages, charts and reports. Every date field follows that format instead of the browser's, accepts typing or a calendar, and refuses a day that does not exist. A project target date set from the list is no longer saved one day early (DTD-1894, #563)
+  VI: Ngày hiện giống nhau ở mọi nơi: tiếng Việt là 23/12/2026, tiếng Anh là Dec 23, 2026, trong danh sách, board, trang task và dự án, biểu đồ và báo cáo. Mọi ô nhập ngày theo định dạng đó thay cho định dạng của trình duyệt, gõ tay hoặc chọn trong lịch, và từ chối ngày không tồn tại. Ngày kết thúc dự án đặt từ danh sách không còn bị lưu lùi một ngày (DTD-1894, #563)
+
 - Board cards show the due date, red once overdue, instead of an unlabelled created date (DTD-1889, #563)
   VI: Thẻ board hiện hạn xử lý, màu đỏ khi quá hạn, thay cho ngày tạo không có nhãn (DTD-1889, #563)
 

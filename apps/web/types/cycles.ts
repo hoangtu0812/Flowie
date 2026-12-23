@@ -1,5 +1,3 @@
-import { format, parseISO } from 'date-fns';
-
 export type CycleStatus = 'planned' | 'upcoming' | 'current' | 'completed';
 
 export interface CycleBurnupPoint {
@@ -29,10 +27,6 @@ export interface Cycle {
    completed: number;
    successRate?: number;
    burnup?: CycleBurnupPoint[];
-}
-
-export function formatCycleDateRange(cycle: Cycle): string {
-   return `${format(parseISO(cycle.startDate), 'MMM d')} → ${format(parseISO(cycle.endDate), 'MMM d')}`;
 }
 
 export const cycleStatusLabel: Record<CycleStatus, string> = {

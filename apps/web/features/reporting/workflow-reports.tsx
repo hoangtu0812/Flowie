@@ -1,4 +1,5 @@
 'use client';
+import { formatDate, formatDay } from '@/features/shared/date-format';
 import { useMessages } from '@/features/shared/use-messages';
 import { messages } from '@/features/reporting/messages.vi';
 
@@ -124,12 +125,10 @@ function Dashboard({
                <>
                   <Text type="supporting">
                      {tx('Snapshot {value0} · {value1} · {value2} to {value3}', {
-                        value0: new Date(report.data.asOf).toLocaleString(accountTime.locale, {
-                           timeZone: query.timezone,
-                        }),
+                        value0: formatDate(report.data.asOf, accountTime.locale, query.timezone),
                         value1: query.timezone,
-                        value2: query.fromDate,
-                        value3: query.toDate,
+                        value2: formatDay(query.fromDate, accountTime.locale),
+                        value3: formatDay(query.toDate, accountTime.locale),
                      })}
                   </Text>
                   <ReportMetrics data={report.data} />

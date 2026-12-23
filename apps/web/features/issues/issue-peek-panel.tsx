@@ -1,10 +1,11 @@
 'use client';
 
+import { useDayFormatter } from '@/features/shared/account-time';
+import { DateInput } from '@/components/common/date-input';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { authenticatedFetch, loadCurrentWorkspace } from '@/lib/workspaces';
-import { format, parseISO } from 'date-fns';
 import {
    CalendarDays,
    CalendarRange,
@@ -160,6 +161,7 @@ export function IssuePeekPanel({
    /** Fired after a successful save so the timeline can redraw the bar. */
    onChanged?: () => void;
 }) {
+   const formatDay = useDayFormatter();
    const { orgId } = useParams<{ orgId: string }>();
    const pathname = usePathname();
    const [issue, setIssue] = useState<PeekIssue>();
@@ -209,7 +211,7 @@ export function IssuePeekPanel({
    }, [onClose]);
 
    if (!issue) return null;
-   const due = issue.dueDate ? format(parseISO(issue.dueDate), 'MMM d, yyyy') : 'No due date';
+   const due = issue.dueDate ? formatDay(issue.dueDate) : 'No due date';
 
    const patch = async (
       body: Record<string, unknown>,
@@ -294,9 +296,6 @@ export function IssuePeekPanel({
          setOpenEditor(open ? key : null);
       },
    });
-
-   const shortDate = (value: string | null | undefined) =>
-      value ? format(parseISO(value), 'MMM d') : '—';
 
    const saveSchedule = () =>
       void patch({ startDate: startDate || null, targetDate: targetDate || null }, (current) => ({
@@ -401,11 +400,7 @@ export function IssuePeekPanel({
                {...editorProps('due')}
             >
                <div className="p-1 space-y-2" onClick={(event) => event.stopPropagation()}>
-                  <Input
-                     type="date"
-                     defaultValue={issue.dueDate?.slice(0, 10) ?? ''}
-                     onChange={(event) => setDueDate(event.target.value)}
-                  />
+                  <DateInput value={issue.dueDate?.slice(0, 10) ?? ''} onChange={setDueDate} />
                   <p className="px-1 text-xs text-muted-foreground">
                      Pick a date to save, or clear the field to remove it.
                   </p>
@@ -414,28 +409,18 @@ export function IssuePeekPanel({
             <EditableProperty
                icon={<CalendarRange className="size-4" />}
                label="Schedule"
-               display={`${shortDate(issue.startDate)} → ${shortDate(issue.targetDate)}`}
+               display={`${formatDay(issue.startDate)} → ${formatDay(issue.targetDate)}`}
                title="Change start and end dates"
                {...editorProps('schedule')}
             >
                <div className="p-1 space-y-2" onClick={(event) => event.stopPropagation()}>
                   <label className="block text-xs font-medium text-muted-foreground">
                      Start date
-                     <Input
-                        type="date"
-                        className="mt-1"
-                        value={startDate}
-                        onChange={(event) => setStartDate(event.target.value)}
-                     />
+                     <DateInput className="mt-1" value={startDate} onChange={setStartDate} />
                   </label>
                   <label className="block text-xs font-medium text-muted-foreground">
                      End date
-                     <Input
-                        type="date"
-                        className="mt-1"
-                        value={targetDate}
-                        onChange={(event) => setTargetDate(event.target.value)}
-                     />
+                     <DateInput className="mt-1" value={targetDate} onChange={setTargetDate} />
                   </label>
                   <button
                      type="button"

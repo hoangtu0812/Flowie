@@ -2,11 +2,11 @@
 
 import { Issue } from '@/types/issues';
 import { useIssueColumns } from './issue-columns';
-import { format, parseISO } from 'date-fns';
 import { CalendarClock } from 'lucide-react';
-import { useAccountTime } from '@/features/shared/account-time';
+import { useAccountTime, useDayFormatter } from '@/features/shared/account-time';
+import { dayIn } from '@/features/shared/date-format';
 import { cn } from '@/lib/utils';
-import { dayIn, isOverdue } from './due-date';
+import { isOverdue } from './due-date';
 import Link from 'next/link';
 import { useParams, usePathname } from 'next/navigation';
 import { isProjectPath, issueHref } from '@/lib/issue-route';
@@ -32,9 +32,10 @@ type IssueGridProps = {
 /** Due date on a card, red once overdue; nothing without one. VI: Hạn xử lý trên thẻ, đỏ khi quá hạn; không có hạn thì không hiện. */
 function CardDueDate({ issue }: IssueGridProps) {
    const { timezone } = useAccountTime();
+   const formatDay = useDayFormatter();
    if (!issue.dueDate) return <span />;
    const overdue = isOverdue(issue, dayIn(timezone));
-   const label = `${overdue ? 'Overdue' : 'Due date'}: ${format(parseISO(issue.dueDate.slice(0, 10)), 'MMM d, yyyy')}`;
+   const label = `${overdue ? 'Overdue' : 'Due date'}: ${formatDay(issue.dueDate)}`;
    return (
       <span
          title={label}
@@ -45,7 +46,7 @@ function CardDueDate({ issue }: IssueGridProps) {
       >
          <CalendarClock className="size-3.5" aria-hidden="true" />
          <span className="sr-only">{overdue ? 'Overdue' : 'Due date'}</span>
-         {format(parseISO(issue.dueDate.slice(0, 10)), 'MMM dd')}
+         {formatDay(issue.dueDate)}
       </span>
    );
 }

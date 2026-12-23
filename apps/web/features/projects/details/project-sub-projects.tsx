@@ -1,5 +1,6 @@
 'use client';
 
+import { DateInput } from '@/components/common/date-input';
 import {
    AlertDialog,
    AlertDialogAction,
@@ -197,20 +198,14 @@ export function ProjectSubProjects() {
                      {(['startDate', 'endDate'] as const).map((field) => {
                         const saved = label[field]?.slice(0, 10) ?? '';
                         return (
-                           <Input
+                           <DateInput
                               key={field}
-                              type="date"
                               aria-label={`${field === 'startDate' ? 'Start' : 'End'} date of ${label.name}`}
                               title={field === 'startDate' ? 'Start date' : 'End date'}
-                              defaultValue={saved}
-                              className="h-7 w-36 text-xs"
-                              onBlur={(event) => {
-                                 const input = event.target;
-                                 if (input.value === saved) return;
-                                 void update(label, { [field]: input.value || null }).then((ok) => {
-                                    if (!ok) input.value = saved;
-                                 });
-                              }}
+                              value={saved}
+                              compact
+                              className="h-7 w-36"
+                              onChange={(day) => void update(label, { [field]: day || null })}
                            />
                         );
                      })}

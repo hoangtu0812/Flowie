@@ -1,14 +1,12 @@
 'use client';
 
+import { useDayFormatter } from '@/features/shared/account-time';
+import { DateInput } from '@/components/common/date-input';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 import { useIssuesStore } from '@/store/issues-store';
-import { format } from 'date-fns';
 import { useState } from 'react';
-
-const formatCellDate = (value: string | undefined) =>
-   value ? format(new Date(value), 'MMM dd') : '—';
 
 function stopCellEvent(event: React.SyntheticEvent) {
    event.stopPropagation();
@@ -34,6 +32,7 @@ export function IssueDateCell({
     */
    onSave?: (value: string | undefined) => Promise<boolean>;
 }) {
+   const formatDay = useDayFormatter();
    const [open, setOpen] = useState(false);
    const [saving, setSaving] = useState(false);
    const { getIssueById, updateIssueSchedule, updateIssueDueDate } = useIssuesStore();
@@ -72,7 +71,7 @@ export function IssueDateCell({
                   accent && value ? 'text-orange-400' : 'text-muted-foreground'
                )}
             >
-               <span className="truncate">{saving ? 'Saving…' : formatCellDate(value)}</span>
+               <span className="truncate">{saving ? 'Saving…' : formatDay(value)}</span>
             </button>
          </PopoverTrigger>
          <PopoverContent
@@ -82,10 +81,9 @@ export function IssueDateCell({
             onMouseDown={stopCellEvent}
          >
             <p className="text-sm font-medium">{title}</p>
-            <Input
-               type="date"
-               defaultValue={value?.slice(0, 10) ?? ''}
-               onChange={(event) => void save(event.target.value || undefined)}
+            <DateInput
+               value={value?.slice(0, 10) ?? ''}
+               onChange={(day) => void save(day || undefined)}
             />
             <p className="text-xs text-muted-foreground">
                Pick a date to save, or clear the field to remove it.

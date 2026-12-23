@@ -1,12 +1,12 @@
 'use client';
 
+import { useDayFormatter } from '@/features/shared/account-time';
+import { DateInput } from '@/components/common/date-input';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { priorities } from '@/lib/priority-presentations';
 import { toProjectDetailUi, toProjectUi } from './details/project-detail-ui-adapter';
 import { useLiveProject } from './details/use-live-project';
-import { format, parseISO } from 'date-fns';
 import {
    ArrowRight,
    Calendar,
@@ -35,8 +35,6 @@ interface ProjectPeekPanelProps {
    /** Fired after a successful save so the timeline can move the bar. */
    onChanged?: () => void;
 }
-
-const formatDay = (iso?: string) => (iso ? format(parseISO(iso), 'MMM do') : '—');
 
 function PropertyRow({ label, children }: { label: string; children: React.ReactNode }) {
    return (
@@ -113,6 +111,7 @@ function Card({ children, className }: { children: React.ReactNode; className?: 
  * progress cards stacked over the right side of the timeline.
  */
 export function ProjectPeekPanel({ projectId, onClose, onChanged }: ProjectPeekPanelProps) {
+   const formatDay = useDayFormatter();
    const { orgId } = useParams<{ orgId: string }>();
    const {
       project: liveProject,
@@ -415,20 +414,14 @@ export function ProjectPeekPanel({ projectId, onClose, onChanged }: ProjectPeekP
                      <div className="p-1 space-y-2" onClick={(event) => event.stopPropagation()}>
                         <label className="block text-xs font-medium text-muted-foreground">
                            Start date
-                           <Input
-                              type="date"
-                              className="mt-1"
-                              value={startDate}
-                              onChange={(event) => setStartDate(event.target.value)}
-                           />
+                           <DateInput className="mt-1" value={startDate} onChange={setStartDate} />
                         </label>
                         <label className="block text-xs font-medium text-muted-foreground">
                            Target date
-                           <Input
-                              type="date"
+                           <DateInput
                               className="mt-1"
                               value={targetDate}
-                              onChange={(event) => setTargetDate(event.target.value)}
+                              onChange={setTargetDate}
                            />
                         </label>
                         <button
