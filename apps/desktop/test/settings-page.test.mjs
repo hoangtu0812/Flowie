@@ -103,7 +103,7 @@ test('Settings opens on General beside a column of sections, and the worktree si
    await updates.getByText(/^Flowie v\d+\.\d+\.\d+$/).waitFor();
    assert.equal(await updates.getByRole('button', { name: 'Check' }).isDisabled(), true);
    const nav = await settings().locator('[data-settings-section]').allInnerTexts();
-   assert.deepEqual(nav, ['General', 'Agents', 'Orchestration', 'Appearance', 'Notifications', 'Usage']);
+   assert.deepEqual(nav, ['General', 'Agents', 'Bots', 'Orchestration', 'Appearance', 'Notifications', 'Usage']);
    for (const group of ['Agents', 'App']) await settings().locator('nav').getByText(group, { exact: true }).first().waitFor();
    assert.equal(await fits(), true);
 });
@@ -146,14 +146,14 @@ test('search finds sections by title, description or setting, in Vietnamese or E
       ['quiet hours', ['Notifications']],
       ['giờ yên lặng', ['Notifications']],
       ['giao dien', ['Appearance']],
-      ['worker', ['Orchestration']],
+      ['worker', ['Bots', 'Orchestration']],
       ['cập nhật', ['General']],
       ['MCP', ['Agents']],
    ]) {
       await search().fill(query);
       assert.deepEqual(await listed(), expected, query);
    }
-   await search().fill('nothing like this');
+   await search().fill('zebra crossing');
    assert.deepEqual(await listed(), []);
    await settings().getByText('No settings match.').waitFor();
 
@@ -163,7 +163,7 @@ test('search finds sections by title, description or setting, in Vietnamese or E
    await section('notifications').click();
    await settings().locator('[data-settings-page="notifications"]').waitFor();
    assert.equal(await search().inputValue(), '');
-   assert.equal((await listed()).length, 6);
+   assert.equal((await listed()).length, 7);
    await search().fill('theme');
    await search().press('Enter');
    await settings().locator('[data-settings-page="appearance"]').waitFor();
@@ -233,13 +233,13 @@ for (const [width, height] of SIZES) {
 const labelsFind = async () => {
    const plain = (text) => text.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D');
    // The labels a person reads on the section shown: names, headings and the names of switches, lists and fields.
-   // Theme names and the version are data, not labels. VI: Các nhãn người dùng đọc trong mục đang hiện: tên, tiêu đề và
-   // VI: tên của công tắc, danh sách, ô nhập. Tên theme và số phiên bản là dữ liệu, không phải nhãn.
+   // Theme names, the bots, notes and connectors, and the version are data, not labels. VI: Các nhãn người dùng đọc trong mục đang hiện: tên, tiêu đề và
+   // VI: tên của công tắc, danh sách, ô nhập. Tên theme, bot, ghi chú, kết nối và số phiên bản là dữ liệu, không phải nhãn.
    const labels = () =>
       pane.evaluate(() => {
          const page = document.querySelector('[data-settings-page]');
          const named = [...page.querySelectorAll('[role="switch"][aria-label], select[aria-label], input[aria-label]')];
-         const shown = [...page.querySelectorAll('b, h2')].filter((one) => !one.closest('[data-theme-row], [data-updates]'));
+         const shown = [...page.querySelectorAll('b, h2')].filter((one) => !one.closest('[data-theme-row], [data-updates], [data-setting-rows]'));
          return [...new Set([...shown.map((one) => one.innerText.trim()), ...named.map((one) => one.getAttribute('aria-label'))])].filter(Boolean);
       });
    const language = (lang) =>
@@ -251,7 +251,7 @@ const labelsFind = async () => {
       for (const lang of ['en', 'vi']) {
          await language(lang);
          await openSettings();
-         for (const id of ['general', 'agents', 'orchestration', 'appearance', 'notifications', 'usage']) {
+         for (const id of ['general', 'agents', 'bots', 'orchestration', 'appearance', 'notifications', 'usage']) {
             await section(id).click();
             await settings().locator(`[data-settings-page="${id}"]`).waitFor();
             if (id === 'appearance') await settings().locator('[data-theme-default]').waitFor();
@@ -296,7 +296,7 @@ test('in a 760×600 window both columns stay on screen and every section can be 
    await until('the pane narrows', () => pane.evaluate(() => innerWidth <= 760));
    await openSettings();
    assert.equal(await fits(), true);
-   for (const id of ['general', 'agents', 'orchestration', 'appearance', 'notifications', 'usage']) {
+   for (const id of ['general', 'agents', 'bots', 'orchestration', 'appearance', 'notifications', 'usage']) {
       await section(id).click();
       await settings().locator(`[data-settings-page="${id}"]`).waitFor();
       assert.equal(await fits(), true, id);

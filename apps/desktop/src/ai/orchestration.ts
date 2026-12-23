@@ -57,6 +57,8 @@ export type Worker = {
    task: string;
    status: 'running' | 'settled' | 'ended' | 'destroyed';
    keepOpen: boolean;
+   // Its worktree was made for it (new-child), so a cleanup may take it. VI: Worktree được tạo cho nó (new-child), nên việc dọn được xóa.
+   ownWorktree?: boolean;
    summary?: string;
    // The bot item it works on (`--item <n>`), only for a worker a bot's chat started; the item's detail shows it
    // as a chip. VI: Item của bot mà worker làm (`--item <n>`), chỉ với worker do chat của bot mở; chi tiết item
@@ -205,6 +207,8 @@ export interface OrchestrationHost {
    // The worktree a verified chat or terminal works in. VI: Worktree mà chat hay terminal đã xác thực đang làm trong đó.
    placeOf?(caller: Caller): string | undefined;
    settings(): Settings['orchestration'];
+   // When the person last used a worktree. VI: Lần cuối người dùng dùng worktree.
+   usedAt?(worktreeId: string): number | undefined;
    // The project attached to the bot a "bot::<folder>" worktree id stands for, when there is one.
    // VI: Dự án gắn với bot mà worktree id "bot::<thư mục>" đại diện, nếu có.
    projectOf?(worktreeId: string): string | undefined;
@@ -229,6 +233,9 @@ const questionsOf = ({ toolName, input }: Approval) =>
            question: String(question ?? ''),
            options: (Array.isArray(options) ? options : []).map(({ label }) => String(label ?? '')),
         }));
+// How long a bot's worktree without a commit stays after its last use. VI: Worktree của bot chưa có commit được giữ bao lâu sau lần dùng cuối.
+const UNUSED_MS = 7 * 24 * 60 * 60_000;
+
 const keyOf = ({ chatId, ptyId }: Caller) =>
    chatId ? `chat:${chatId}` : ptyId ? `pty:${ptyId}` : 'cli';
 
@@ -461,6 +468,32 @@ export class Orchestration {
       const chosen = merged.filter(idle);
       const skipped = merged.filter((place) => !idle(place));
       if (options.dryRun === true) return { wouldRemove: chosen, skipped };
+      return { ...(await this.removeMerged(chosen, idle)), skipped };
+   }
+
+   // Settings › Bots › Delete finished bot workspaces (DTD-1797), run on a clock: the worktrees made for bots' workers
+   // that pass the same merged rule as the prune, with no worker unfinished and no chat or terminal open there. One
+   // just as clean that never had work of its own goes once unused for a week.
+   // VI: Settings › Bot › Xóa workspace bot đã xong (DTD-1797), chạy theo đồng hồ: các worktree tạo cho worker của bot mà
+   // VI: qua đúng quy tắc đã merge của lệnh prune, không còn worker dở dang và không có chat hay terminal nào mở ở đó.
+   // VI: Worktree sạch như vậy nhưng chưa từng có việc riêng thì bị xóa khi không dùng đủ một tuần.
+   async cleanUpBots(now = Date.now()) {
+      const chats = new Set((this.host.bots?.() ?? []).flatMap((bot) => bot.chats.map(({ chatId }) => `chat:${chatId}`)));
+      const workersIn = (id: string) => this.saved.workers.filter(({ worktreeId }) => worktreeId === id);
+      const made = ({ id }: Place) => workersIn(id).some(({ ownWorktree, coordinator }) => ownWorktree && chats.has(coordinator));
+      const free = ({ id }: Place) => {
+         const live = this.host.liveIn?.(id) ?? { chats: [], ptys: [] };
+         return !this.host.busyIn?.(id) && !live.chats.length && !live.ptys.length && !workersIn(id).some(({ status }) => status === 'running');
+      };
+      const usedAt = ({ id }: Place) => Math.max(...workersIn(id).map(({ startedAt, doneAt }) => doneAt ?? startedAt), this.host.usedAt?.(id) ?? 0);
+      const old = (place: Place) => free(place) && now - usedAt(place) > UNUSED_MS;
+      const mine = async (unused: boolean) => ((await this.host.ask('worktree.merged', [unused])) as Place[]).filter(made);
+      const merged = await this.removeMerged((await mine(false)).filter(free), free);
+      const unused = await this.removeMerged((await mine(true)).filter((place) => old(place) && !merged.failed.some(({ id }) => id === place.id)), old, true);
+      return { removed: [...merged.removed, ...unused.removed], failed: [...merged.failed, ...unused.failed] };
+   }
+
+   private async removeMerged(chosen: Place[], idle: (place: Place) => boolean, unused = false) {
       const removed: Place[] = [];
       const failed: (Place & { error: string })[] = [];
       for (const place of chosen) {
@@ -477,7 +510,7 @@ export class Orchestration {
             },
          });
          try {
-            await this.host.ask('worktree.remove', [place.id, ticket, true]);
+            await this.host.ask('worktree.remove', [place.id, ticket, true, ...(unused ? [true] : [])]);
             removed.push(place);
          } catch (error) {
             failed.push({ ...place, error: (error as Error).message });
@@ -485,7 +518,7 @@ export class Orchestration {
             this.removing.delete(ticket);
          }
       }
-      return { removed, failed, skipped };
+      return { removed, failed };
    }
 
    private removable(worktreeId: string, caller: Caller) {
@@ -670,6 +703,7 @@ export class Orchestration {
          task,
          status: 'running',
          keepOpen: options.keepOpen === true,
+         ...(where === 'new-child' ? { ownWorktree: true } : {}),
          ...(item ? { item } : {}),
          ...picked,
          startedAt: Date.now(),

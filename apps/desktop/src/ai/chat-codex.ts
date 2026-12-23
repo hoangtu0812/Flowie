@@ -172,6 +172,11 @@ export function onCodexRateLimits(listen: (snapshot: Json) => void) {
 
 export const listCodexModels = (cwd: string) => askCodex(cwd, codexModels);
 
+const inputOf = (text: string, attachments: ChatAttachment[]) => [
+   { type: 'text', text: text + filesNote(attachments.filter((one) => !isImage(one))), text_elements: [] },
+   ...attachments.filter(isImage).map(({ path }) => ({ type: 'localImage', path })),
+];
+
 export class CodexEngine implements Engine {
    private child?: ChildProcessWithoutNullStreams;
    private connection?: Connection;
@@ -188,6 +193,18 @@ export class CodexEngine implements Engine {
    private readonly pending = new Map<string, Pending>();
 
    constructor(private readonly room: Room) {}
+
+   // Codex takes it into the turn it names, or refuses when that turn has ended. VI: Codex nhận vào đúng lượt được nêu, hoặc từ chối khi lượt đó đã xong.
+   async steer(text: string, id: string, attachments: ChatAttachment[] = []) {
+      if (!this.connection || !this.turnId) return false;
+      await this.connection.request('turn/steer', {
+         threadId: this.threadId,
+         clientUserMessageId: id,
+         expectedTurnId: this.turnId,
+         input: inputOf(text, attachments),
+      });
+      return true;
+   }
 
    async send(text: string, id: string, attachments: ChatAttachment[] = []) {
       await (this.starting ??= this.start().catch((cause: unknown) => {
@@ -207,10 +224,7 @@ export class CodexEngine implements Engine {
       const reply = await connection.request('turn/start', {
          threadId: this.threadId,
          clientUserMessageId: id,
-         input: [
-            { type: 'text', text: text + filesNote(attachments.filter((one) => !isImage(one))), text_elements: [] },
-            ...attachments.filter(isImage).map(({ path }) => ({ type: 'localImage', path })),
-         ],
+         input: inputOf(text, attachments),
          approvalPolicy: policy.approvalPolicy,
          sandboxPolicy: policy.sandboxPolicy,
          ...(state.model !== 'default' ? { model: state.model } : {}),

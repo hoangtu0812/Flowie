@@ -173,6 +173,7 @@ export type WorkspaceSession = {
 };
 
 import type { UpdatePolicy } from '../update-policy';
+import type { BotsSettings } from './bot-types';
 
 export type Settings = {
    workspaceDir: string;
@@ -194,6 +195,8 @@ export type Settings = {
       autoClose: boolean;
       coordinatorApproves: boolean;
    };
+   // Settings › Bots; missing in files from before it existed. VI: Settings › Bot; không có trong file từ trước khi có trang này.
+   bots?: BotsSettings;
    // Which notifications the computer shows, and the quiet hours ("HH:MM", empty for none).
    // VI: Máy tính hiện những thông báo nào, và giờ yên lặng ("HH:MM", rỗng nếu không có).
    notifications?: NoticeSettings;

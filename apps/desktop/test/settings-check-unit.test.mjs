@@ -52,6 +52,10 @@ test('only known settings, given whole, with their exact types', async () => {
    // Theme effects (DTD-1795): on or off, nothing else. VI: Hiệu ứng theme (DTD-1795): bật hoặc tắt, không gì khác.
    assert.deepEqual(await checkSettingsChange({ effects: false }, current), { effects: false });
    await refused(checkSettingsChange({ effects: 'off' }, current), /Theme effects/);
+   // Settings › Bots (DTD-1797): every key, each on or off. VI: Settings › Bot (DTD-1797): đủ khóa, mỗi khóa bật hoặc tắt.
+   const bots = { enabled: true, askAgent: false, queue: true, cleanup: false };
+   assert.deepEqual(await checkSettingsChange({ bots }, current), { bots });
+   for (const bad of [null, {}, { ...bots, queue: 'yes' }, { ...bots, more: true }]) await refused(checkSettingsChange({ bots: bad }, current), /Bot settings/);
 });
 
 test('update settings: Off, Check or Install, and a delay of 0, 1, 3 or 7 days, with nothing else', async () => {

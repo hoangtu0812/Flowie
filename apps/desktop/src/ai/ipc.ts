@@ -537,6 +537,12 @@ export function answerPane(
       const { filePaths } = await dialog.showOpenDialog(window(), { properties: ['openDirectory'] });
       return filePaths[0];
    });
+   // owner.md of the shared notes, in the person's own editor; the page never names the file.
+   // VI: owner.md của ghi chú chung, trong trình soạn thảo của người dùng; trang không bao giờ nêu file.
+   handle('notes:open-owner', async () => {
+      const file = String(await bots.call('notes.ownerFile', []));
+      if (await shell.openPath(file)) shell.showItemInFolder(file);
+   });
    handle('mobile:status', () => mobile.status());
    handle('mobile:enable', (on) => mobile.enable(on === true));
    handle('mobile:offer', (tailscale) => mobile.offer(tailscale === true ? true : tailscale === false ? false : undefined));

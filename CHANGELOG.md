@@ -55,6 +55,9 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop: Settings › Bots turns bots on or off, asks before a bot's agent changes, lets a working bot read your message at its next step instead of after its turn, deletes finished bot workspaces, and shows the bots and the notes they share (DTD-1797, #559)
+  VI: Flowie Desktop: Settings › Bot bật tắt bot, hỏi trước khi đổi agent của bot, cho bot đang làm đọc tin của bạn ở bước kế tiếp thay vì chờ hết lượt, xóa workspace bot đã xong, và hiện các bot cùng ghi chú chúng dùng chung (DTD-1797, #559)
+
 - Flowie Desktop: Settings › Orchestration checks that agents can run the orchestration skill, shows which agents have it, and has five cards that open a chat with a sample request to edit and send (DTD-1798, #559)
   VI: Flowie Desktop: Settings › Điều phối kiểm tra agent có chạy được kỹ năng điều phối không, cho biết agent nào dùng được, và có năm thẻ mở chat với yêu cầu mẫu để bạn sửa rồi gửi (DTD-1798, #559)
 

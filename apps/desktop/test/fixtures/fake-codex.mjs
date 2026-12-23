@@ -211,6 +211,15 @@ async function turn(thread, turnId, params) {
       return end();
    }
 
+   // Waits for a message steered into this turn, up to 5 s (DTD-1797). VI: Chờ tin được đưa vào lượt này, tối đa 5 giây (DTD-1797).
+   if (/work in steps/.test(last)) {
+      await say('Step one.');
+      const told = await Promise.race([new Promise((resolve) => (thread.steered = { turnId, resolve })), sleep(5000)]);
+      thread.steered = undefined;
+      await say(`Step two, told: ${told ?? 'nothing'}.`);
+      return end();
+   }
+
    if (/\bslow\b/.test(last)) {
       const words = Array.from({ length: 60 }, (_, index) => `word${index}`).join(' ');
       await say(words, 150);
@@ -287,6 +296,12 @@ createInterface({ input: process.stdin }).on('line', (line) => {
          reply({ turn: { id: turnId, status: 'inProgress', items: [] } });
          void turn(thread, turnId, params);
          return;
+      }
+      case 'turn/steer': {
+         const steered = threads.get(params.threadId)?.steered;
+         if (steered?.turnId !== params.expectedTurnId) return write({ id, error: { code: -32600, message: 'no active turn to steer' } });
+         steered.resolve(params.input[0].text);
+         return reply({ turnId: steered.turnId });
       }
       case 'turn/interrupt': {
          const thread = threads.get(params.threadId);

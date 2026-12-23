@@ -128,6 +128,14 @@ export class ClaudeEngine implements Engine {
 
    constructor(private readonly room: Room) {}
 
+   // Claude Code reads a message that comes during a turn between two steps; one too late opens the next turn (`resumed`).
+   // VI: Claude Code đọc tin tới giữa lượt vào lúc giữa hai bước; tin tới quá muộn thì mở lượt kế tiếp (`resumed`).
+   async steer(text: string, id: string, attachments: ChatAttachment[] = []) {
+      if (!this.query) return false;
+      await this.send(text, id, attachments);
+      return true;
+   }
+
    async send(text: string, id: string, attachments: ChatAttachment[] = []) {
       if (!this.query) await this.start();
       const images = attachments.filter(isImage);

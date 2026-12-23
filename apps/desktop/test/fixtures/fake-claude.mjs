@@ -237,6 +237,7 @@ async function ranCommand(command, ms, failed = false) {
 // VI: Tín hiệu mức của Claude Code cho việc nền: mọi tác vụ còn sống, sau mỗi lần đổi.
 const background = (tasks) => out({ type: 'system', subtype: 'background_tasks_changed', tasks, ...base() });
 
+let midTurn;
 async function turn(prompt) {
    interrupted = false;
    const started = Date.now();
@@ -508,6 +509,11 @@ async function turn(prompt) {
          child();
          log('subagent frames sent');
       };
+   } else if (/work in steps/.test(prompt)) {
+      await say('Step one.');
+      const told = await Promise.race([new Promise((resolve) => (midTurn = resolve)), wait(5000)]);
+      midTurn = undefined;
+      await say(`Step two, told: ${told ?? 'nothing'}.`);
    } else if (/^report progress/.test(prompt)) {
       // A long tool that prints nothing and only sends heartbeats. VI: Tool chạy lâu không in gì, chỉ gửi nhịp.
       for (let beat = 1; beat <= 3; beat += 1) {
@@ -689,6 +695,12 @@ for await (const line of createInterface({ input: process.stdin })) {
       }
       // Says nothing and ignores Stop. VI: Không nói gì và bỏ qua Stop.
       if (/^hang forever/.test(text)) continue;
+      // Read by the turn that works in steps, as Claude Code reads a message between two tools (DTD-1797).
+      // VI: Được lượt đang làm từng bước đọc, như Claude Code đọc tin giữa hai tool (DTD-1797).
+      if (midTurn) {
+         midTurn(text);
+         continue;
+      }
       turns = turns.then(() => turn(text));
    }
 }

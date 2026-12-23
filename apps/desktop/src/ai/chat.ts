@@ -136,6 +136,9 @@ export interface Room {
 export interface Engine {
    // Starts the agent when it is not running, then sends the message. VI: Mở agent nếu chưa chạy rồi gửi tin.
    send(text: string, id: string, attachments?: ChatAttachment[]): Promise<void>;
+   // Gives a message to the turn that runs now, read at the agent's next step; false when it cannot take it.
+   // VI: Đưa tin vào lượt đang chạy, agent đọc ở bước kế tiếp; false khi không nhận được.
+   steer?(text: string, id: string, attachments?: ChatAttachment[]): Promise<boolean>;
    answer(approvalId: string, answer: ChatAnswer): void;
    stop(): Promise<void>;
    configure(change: ChatChange): Promise<void>;
@@ -193,7 +196,10 @@ export class Chats {
       private readonly envOf: (state: ChatState) => Record<string, string> = () => ({}),
       private readonly rulesOf: (state: ChatState) => ChatRules = () => ({}),
       // The brief of the Flowie task the first message names, if any (DTD-1823). VI: Tóm tắt task Flowie mà tin đầu nhắc tới (DTD-1823).
-      private readonly briefOf?: (state: ChatState, text: string) => Promise<ChatBrief | undefined>
+      private readonly briefOf?: (state: ChatState, text: string) => Promise<ChatBrief | undefined>,
+      // Whether a chat's working agent reads what is sent at once instead of after its turn (DTD-1797).
+      // VI: Agent đang làm của chat có đọc tin ngay thay vì sau lượt không (DTD-1797).
+      private readonly steers: (state: ChatState) => boolean = () => false
    ) {
       mkdirSync(folder, { recursive: true });
    }
@@ -434,6 +440,14 @@ export class Chats {
    async message(chatId: string, text: string, attachments: ChatAttachment[] = []) {
       const chat = this.chat(chatId);
       if (!text.trim() && !attachments.length) return;
+      if (chat.state.status === 'working' && !chat.state.queued.length && !chat.state.switchTo && this.steers(chat.state)) {
+         const id = randomUUID();
+         // Refused, as when the turn just ended: sent the usual way. VI: Bị từ chối, như khi lượt vừa xong: gửi theo cách thường.
+         if (await chat.engine?.steer?.(text, id, attachments).catch(() => false)) {
+            this.add(chat, { kind: 'user', id, text, at: Date.now(), ...(attachments.length ? { attachments } : {}) });
+            return;
+         }
+      }
       if (chat.state.status === 'idle' || chat.state.status === 'failed') {
          await this.deliver(chat, text, undefined, attachments);
       } else {

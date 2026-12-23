@@ -66,6 +66,8 @@ type State = WorkspaceSession & {
    // A bot's column on its page (DTD-1793), open at any screen width since it holds what needs the owner.
    // VI: Cột của bot trên trang bot (DTD-1793), mở ở mọi độ rộng màn hình vì nó chứa những gì cần chủ.
    botHomeOpen: boolean;
+   // The bot's own Settings show in its column. VI: Settings riêng của bot đang hiện trong cột của nó.
+   botSettings: boolean;
    create: { open: boolean; repoId?: string; parentWorktreeId?: string };
    removing?: string;
    // Worktrees merged into their project's default branch with nothing to lose and no worker running, and the
@@ -185,6 +187,7 @@ export const useApp = create<State>(() => ({
    // VI: gập sẵn; Ctrl+L hoặc nút trên thanh tiêu đề mở nó.
    rightOpen: screen.availWidth >= 1280,
    botHomeOpen: true,
+   botSettings: false,
    create: { open: false },
 }));
 

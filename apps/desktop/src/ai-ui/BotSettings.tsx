@@ -30,7 +30,7 @@ import { boundRepo, type BotView, type LookEvery } from '../ai/bot-types';
 import type { AgentId, ChatModel, ChatPermissionMode } from '../ai/types';
 import { BotTile } from './BotTile';
 import { api } from './api';
-import { refreshBots } from './bot-store';
+import { maySwitch, refreshBots } from './bot-store';
 import { repoLabel } from './bot-items';
 import { linkOf } from './NewBot';
 import { AGENT_NAMES, openContentTab, showProblem, useApp, useSay } from './store';
@@ -335,7 +335,7 @@ function AgentPage({ bot, update }: { bot: BotView; update: (change: Record<stri
          <Group title="Agent">
             <div className="flex flex-col p-1">
                {(['claude', 'codex', 'antigravity'] as AgentId[]).map((agent) => (
-                  <button key={agent} type="button" className={choice(bot.agent === agent)} onClick={() => update({ agent, model: '', effort: '' })}>
+                  <button key={agent} type="button" className={choice(bot.agent === agent)} onClick={() => agent !== bot.agent && maySwitch(bot, agent) && update({ agent, model: '', effort: '' })}>
                      <AgentLogo agent={agent} />
                      <span className="flex-1">{AGENT_NAMES[agent]}</span>
                      {bot.agent === agent && <Check className="size-3.5" />}

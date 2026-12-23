@@ -18,6 +18,7 @@ import {
    RefreshCw,
    Search,
    Smartphone,
+   Users,
    Workflow,
    X,
 } from 'lucide-react';
@@ -38,12 +39,13 @@ import {
    useApp,
    useSay,
 } from './store';
+import { BotsSettingsPage, BOTS_TEXT } from './SettingsBots';
 import { OrchestrationSettings, ORCHESTRATION_TEXT } from './SettingsOrchestration';
 import { withCode, type Words } from './settings-ui';
 import { AgentLogo, Button, cn, IconButton } from './ui';
 import { EffectsLayer, FrostDecoration, frostStyle, useFrost, useThemeEffects } from './effects';
 
-type SectionId = 'general' | 'agents' | 'orchestration' | 'appearance' | 'notifications' | 'usage';
+type SectionId = 'general' | 'agents' | 'bots' | 'orchestration' | 'appearance' | 'notifications' | 'usage';
 
 // Every fixed label of every section, in both languages: the sections show these and search looks through these,
 // so whatever a person reads on a section, in either language, finds it.
@@ -118,6 +120,7 @@ const TEXT = {
       used: { vi: 'Đã dùng', en: 'Used' },
       left: { vi: 'Còn lại', en: 'Left' },
    },
+   bots: BOTS_TEXT,
    orchestration: ORCHESTRATION_TEXT,
 
    notifications: {
@@ -162,6 +165,14 @@ const SECTIONS: {
          en: 'Agents on this computer: version, sign-in, plan, Flowie MCP and the default agent.',
       },
       page: () => <AgentSettings />,
+   },
+   {
+      id: 'bots',
+      group: { vi: 'Agent', en: 'Agents' },
+      icon: <Users />,
+      title: { vi: 'Bot', en: 'Bots' },
+      about: { vi: 'Đồng đội AI có tên, trí nhớ và lịch riêng.', en: 'AI teammates with a name, a memory and a schedule of their own.' },
+      page: () => <BotsSettingsPage />,
    },
    {
       id: 'orchestration',

@@ -11,6 +11,7 @@ import { existsSync } from 'node:fs';
 import { lstat, mkdir, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { BOTS_DEFAULTS } from './bot-types';
 import { Problem } from './git';
 import type { Settings } from './types';
 import { UPDATE_BEHAVIORS, UPDATE_DELAYS } from '../update-policy';
@@ -26,6 +27,7 @@ const KNOWN = new Set<string>([
    'orchestration',
    'notifications',
    'effects',
+   'bots',
 ]);
 const PREFIXES = new Set(['git-username', 'custom', 'none']);
 // A branch prefix becomes the first part of `<prefix>/<name>`: letters, digits, dot, dash and underscore, starting with a
@@ -177,6 +179,13 @@ export async function checkSettingsChange(change: unknown, current: Settings): P
    if ('updates' in given) out.updates = checkUpdates(given.updates);
    if ('effects' in given && typeof given.effects !== 'boolean') {
       refuse('Hiệu ứng theme phải là bật hoặc tắt.', 'Theme effects must be on or off.');
+   }
+   if ('bots' in given) {
+      const bots = given.bots as Record<string, unknown> | null;
+      const keys = Object.keys(BOTS_DEFAULTS).sort().join();
+      if (!bots || typeof bots !== 'object' || Object.keys(bots).sort().join() !== keys || Object.values(bots).some((one) => typeof one !== 'boolean')) {
+         refuse('Cài đặt bot phải là bật hoặc tắt.', 'Bot settings must be on or off.');
+      }
    }
    const prefix = out.branchPrefix ?? current.branchPrefix;
    const custom = out.branchPrefixCustom ?? current.branchPrefixCustom;

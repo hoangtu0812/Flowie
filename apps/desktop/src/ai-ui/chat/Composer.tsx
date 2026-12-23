@@ -24,6 +24,7 @@ import type { ChatAttachment } from '../../ai/types';
 import { AttachmentChip } from './Attachment';
 import { defaultLabel, type AgentId, type ChatModel, type ChatPermissionMode, type ChatState, type Tab } from '../../ai/types';
 import { api } from '../api';
+import { maySwitch, refreshBots, useBots } from '../bot-store';
 import { AGENT_NAMES, drafts, showFailure, showProblem, useApp, useSay, worktreeById } from '../store';
 import { AgentLogo, cn, MenuItem, MenuLabel, Popover } from '../ui';
 import { SantaHat } from '@flowie/themes/seasonal';
@@ -198,6 +199,18 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
       const files = attached.map(({ file }) => file);
       setAttached([]);
       api.chat.send(chatId, message, files).catch(showProblem);
+   };
+
+   // In a bot's Home Chat another agent becomes the bot's own, after asking (DTD-1797). VI: Trong Home Chat của bot, agent khác thành agent của chính bot, sau khi hỏi (DTD-1797).
+   const bot = useBots(({ all }) => all.find(({ homeChatId }) => homeChatId === chatId));
+   const pickModel = (agent: AgentId, model: string) => {
+      if (agent === state.agent) return configure(state.switchTo ? { agent, model } : { model });
+      if (bot && agent !== bot.agent && agent !== 'opencode') {
+         setMenu(null);
+         if (!maySwitch(bot, agent)) return;
+         void api.bots.update(bot.id, { agent, model: model === 'default' ? '' : model, effort: '' }).then(refreshBots, showProblem);
+      }
+      configure({ agent, model });
    };
 
    const configure = (change: Parameters<typeof api.chat.configure>[1]) => {
@@ -430,13 +443,7 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
                         {list.map(({ value, label, description }) => (
                            <MenuItem
                               key={`${agent}:${value}`}
-                              onClick={() =>
-                                 configure(
-                                    agent === state.agent && !state.switchTo
-                                       ? { model: value }
-                                       : { agent, model: value }
-                                 )
-                              }
+                              onClick={() => pickModel(agent, value)}
                            >
                               <AgentLogo agent={agent} />
                               <span className="flex min-w-0 flex-col">

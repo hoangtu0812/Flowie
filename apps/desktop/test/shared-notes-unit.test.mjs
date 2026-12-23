@@ -92,3 +92,16 @@ test('reading the notes needs no approval and is open to Look around; adding is 
    const { words, options } = parse(['notes', 'add', 'lessons/x', '--text', 'hi']);
    assert.deepEqual(commandOf(words, options), { command: 'notes.add', options: { text: 'hi', id: 'lessons/x' } });
 });
+
+test('Settings lists the notes with who wrote last, and deletes only a topic', () => {
+   const listed = bots.shared.list();
+   const one = listed.find(({ topic }) => topic === 'lessons/pnpm-install');
+   assert.equal(one.title, 'Install once per lockfile');
+   assert.equal(one.by, 'Ben');
+   assert.match(one.day, /^\d{4}-\d\d-\d\d$/);
+   for (const topic of ['owner', '../bots', 'INDEX', 'lessons/none']) assert.throws(() => bots.shared.remove(topic), en(/no such note/), topic);
+   for (const { topic } of listed) bots.shared.remove(topic);
+   assert.deepEqual(bots.shared.list(), []);
+   assert.match(readFileSync(bots.shared.ownerFile(), 'utf8'), /hunter2/, 'the owner’s file stays as it was');
+   assert.doesNotMatch(existsSync(join(root, 'INDEX.md')) ? readFileSync(join(root, 'INDEX.md'), 'utf8') : '', /lessons|errors/);
+});
