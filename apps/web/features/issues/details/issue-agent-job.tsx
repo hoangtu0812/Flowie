@@ -169,6 +169,7 @@ export function IssueAgentJob({
    assigneeId,
    workspaceId: workspaceOverride,
    pullRequestUrl,
+   onActive,
 }: {
    issueId: string;
    assigneeId?: string;
@@ -178,6 +179,9 @@ export function IssueAgentJob({
    /** Only follow-ups on this pull request, without the hand-off button. */
    /** VI: Chỉ các việc tiếp tục trên pull request này, không có nút giao task. */
    pullRequestUrl?: string;
+   /** Tells the caller whether there is a job to follow, a result to read or a task to hand over. */
+   /** VI: Báo cho nơi gọi biết có job đang chạy, kết quả cần đọc hoặc task giao được hay không. */
+   onActive?: (active: boolean) => void;
 }) {
    const tx = useMessages(messages);
    const storeWorkspaceId = useIssuesStore((state) => state.workspaceId);
@@ -218,6 +222,13 @@ export function IssueAgentJob({
    }, [issueId, refresh, tx]);
 
    const open = readiness?.openJob;
+   const active = Boolean(
+      open ||
+      readiness?.canQueue ||
+      readiness?.lastJob?.status === 'FAILED' ||
+      (readiness?.lastJob?.status === 'SUCCEEDED' && readiness.lastJob.prUrl)
+   );
+   useEffect(() => onActive?.(active), [active, onActive]);
    // When a job ends the server has commented and moved the task: reload both.
    // VI: Khi job kết thúc server đã comment và chuyển trạng thái task: tải lại cả hai.
    const openId = open?.id;

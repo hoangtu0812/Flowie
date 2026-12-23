@@ -34,7 +34,7 @@ type IssueTab = (typeof TABS)[number];
 
 /**
  * Issue detail body: title and properties, then three tabs so a long task stays readable.
- * Overview holds the description, details, sub-issues and comments; Activity the change
+ * Overview holds the description, sub-issues, documents, pull requests, folded SLA and time log, then comments; Activity the change
  * history; Attachments the files and linked Docs documents. Activity, attachment and linked
  * document state live here, so a hidden tab keeps the comment draft and the attachment count,
  * and a link made in Attachments shows at once in Overview's related documents. The page keeps the tab in `?tab=` to share
@@ -161,22 +161,8 @@ export function IssueContent({
                         <IssueDescription issue={issue} />
                         <BugDetails key={issue.id} issue={issue} />
                      </fieldset>
-                     <IssueTicketLink workspaceId={workspaceId} issueId={issue.id} orgId={orgId} />
-                     <IssuePullRequests reviews={reviews} orgId={orgId} />
-                     <IssuePrototype
-                        workspaceId={workspaceId}
-                        issueId={issue.id}
-                        projectId={issue.project?.id}
-                        orgId={orgId}
-                        statusKey={issue.status?.id}
-                     />
-                     <IssueDocuments
-                        state={documents}
-                        projectId={issue.project?.id}
-                        inPlace={!compact}
-                     />
-                     <IssueSlaPanel issue={issue} />
                      <IssueReactions issueId={issue.id} />
+                     <IssueTicketLink workspaceId={workspaceId} issueId={issue.id} orgId={orgId} />
                      <fieldset disabled={viewOnly} className="contents">
                         <IssueSubIssues
                            issue={issue}
@@ -186,7 +172,23 @@ export function IssueContent({
                            orgId={orgId}
                         />
                      </fieldset>
-                     <IssueWorklogs issueId={issue.id} />
+                     <IssueDocuments
+                        state={documents}
+                        projectId={issue.project?.id}
+                        inPlace={!compact}
+                     />
+                     <IssuePullRequests reviews={reviews} orgId={orgId} />
+                     <IssuePrototype
+                        workspaceId={workspaceId}
+                        issueId={issue.id}
+                        projectId={issue.project?.id}
+                        orgId={orgId}
+                        statusKey={issue.status?.id}
+                     />
+                     <div>
+                        <IssueSlaPanel issue={issue} />
+                        <IssueWorklogs issueId={issue.id} />
+                     </div>
                      <CommentsSection issueId={issue.id} state={activity} />
                   </TabsContent>
                   <TabsContent value="activity">

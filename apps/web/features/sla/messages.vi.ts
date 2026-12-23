@@ -132,5 +132,8 @@ export const messages = {
    'No SLA clock is attached. Older tasks have no reconstructed SLA history.':
       'Chưa gắn đồng hồ SLA. Không dựng lại lịch sử SLA cho công việc cũ.',
    'Could not save SLA.': 'Không thể lưu SLA.',
+   'Deadline {value0}': 'Hạn {value0}',
+   'No SLA': 'Không có SLA',
+   'SLA processing stopped': 'Xử lý SLA đã dừng',
    'Team policy': 'Chính sách của đội',
 } as const;

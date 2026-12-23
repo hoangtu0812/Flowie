@@ -1,5 +1,6 @@
 'use client';
 import { useDayFormatter, useInstantDayFormatter } from '@/features/shared/account-time';
+import { FoldSection } from '@/components/common/fold-section';
 import { DateInput } from '@/components/common/date-input';
 import { useMessages } from '@/features/shared/use-messages';
 import { messages } from '@/features/issues/messages.vi';
@@ -97,6 +98,7 @@ export function IssuePropertiesPanel({ issue, reviews }: IssuePropertiesPanelPro
       updateIssueMilestone,
       moveIssue,
    } = useIssuesStore();
+   const [aiActive, setAiActive] = useState(false);
    const [scheduleOpen, setScheduleOpen] = useState(false);
    const [startDate, setStartDate] = useState('');
    const [targetDate, setTargetDate] = useState('');
@@ -316,7 +318,7 @@ export function IssuePropertiesPanel({ issue, reviews }: IssuePropertiesPanelPro
                   <span className="w-20 shrink-0 text-xs text-muted-foreground">
                      {tx('Schedule')}
                   </span>
-                  <span className="min-w-0 flex-1 truncate text-sm">{scheduleLabel}</span>
+                  <span className="min-w-0 flex-1 text-sm">{scheduleLabel}</span>
                </button>
                <Popover>
                   <PopoverTrigger asChild>
@@ -353,7 +355,7 @@ export function IssuePropertiesPanel({ issue, reviews }: IssuePropertiesPanelPro
                   <span className="w-20 shrink-0 text-xs text-muted-foreground">
                      {tx('Effort')}
                   </span>
-                  <span className="min-w-0 flex-1 truncate text-sm">
+                  <span className="min-w-0 flex-1 text-sm">
                      {tx('Est')} {issue.estimatedEffort ?? '—'} {tx('· Act')}{' '}
                      {issue.actualEffort ?? '—'} {tx('mandays')}
                   </span>
@@ -685,14 +687,18 @@ export function IssuePropertiesPanel({ issue, reviews }: IssuePropertiesPanelPro
 
          <IssueRelations issueId={issue.id} />
 
-         <Section title={tx('AI')}>
-            <IssueAgentJob issueId={issue.id} assigneeId={issue.assignee?.id} />
-         </Section>
+         <FoldSection title={tx('AI')} defaultOpen={aiActive}>
+            <IssueAgentJob
+               issueId={issue.id}
+               assigneeId={issue.assignee?.id}
+               onActive={setAiActive}
+            />
+         </FoldSection>
 
          {reviews && (
-            <Section title={tx('Diffs')}>
+            <FoldSection title={tx('Diffs')} defaultOpen={reviews.length > 0}>
                <IssueDiffs reviews={reviews} identifier={issue.identifier} />
-            </Section>
+            </FoldSection>
          )}
       </div>
    );

@@ -50,6 +50,9 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- The issue page puts sub-issues and documents right after the description, folds SLA and the time log into one line each, folds AI and Diffs when there is nothing to do, shows schedule and effort in full, and no longer jumps while documents load (DTD-1892, #563)
+  VI: Trang công việc đưa sub-issue và tài liệu lên ngay sau mô tả, thu gọn SLA và Chấm công thành mỗi mục một dòng, thu gọn AI và Diffs khi không có gì cần làm, hiện đủ lịch và effort, và không còn bị nhảy khi tải tài liệu (DTD-1892, #563)
+
 - The dashboard shows Done / Created as two numbers instead of a completion rate that went over 100%, and the status legend no longer covers its chart (DTD-1895, #563)
   VI: Dashboard hiện Hoàn tất / Tạo mới bằng hai con số thay cho tỷ lệ hoàn tất vượt 100%, và chú thích trạng thái không còn đè lên biểu đồ (DTD-1895, #563)
 
