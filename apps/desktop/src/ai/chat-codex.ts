@@ -18,7 +18,7 @@ import { ownChild, stopTree } from './process-tree';
 import type { ChatChange, ChatRules, Engine, Room } from './chat';
 import { ORCHESTRATION_HINT, THEME_HINT } from './orchestration-guide';
 import { Problem } from './git';
-import { defaultLabel, type ChatAnswer, type ChatModel, type ChatPermissionMode, type ChatRecord } from './types';
+import { defaultLabel, tokensOf, type ChatAnswer, type ChatModel, type ChatPermissionMode, type ChatRecord, type TokenUse } from './types';
 
 const MOST_RESULT = 20_000;
 
@@ -27,6 +27,19 @@ type Item = Json & { id: string; type: string };
 type Tool = Extract<ChatRecord, { kind: 'tool' }>;
 
 const str = (value: unknown) => (typeof value === 'string' ? value : '');
+const num = (value: unknown) => (typeof value === 'number' ? value : 0);
+// Codex counts what came from the cache inside its input. VI: Codex tính cả phần lấy từ cache vào số đầu vào.
+const codexUse = (count: Json): TokenUse => {
+   const cacheRead = num(count.cachedInputTokens);
+   const cacheWrite = num(count.cacheWriteInputTokens);
+   return { input: Math.max(0, num(count.inputTokens) - cacheRead - cacheWrite), cacheRead, cacheWrite, output: num(count.outputTokens) };
+};
+const less = (a: TokenUse, b: TokenUse): TokenUse => ({
+   input: Math.max(0, a.input - b.input),
+   cacheRead: Math.max(0, a.cacheRead - b.cacheRead),
+   cacheWrite: Math.max(0, a.cacheWrite - b.cacheWrite),
+   output: Math.max(0, a.output - b.output),
+});
 
 // The four permission modes in Codex's terms, as Orca maps them: who is asked, and what the sandbox
 // lets commands touch. Plan mode reads only, and asks Codex to plan through its collaboration mode.
@@ -184,6 +197,9 @@ export class CodexEngine implements Engine {
    private threadId?: string;
    private turnId?: string;
    private turnStartedAt = 0;
+   // The thread's token count, now and when this turn began. VI: Bộ đếm token của thread, lúc này và lúc lượt này bắt đầu.
+   private counted?: TokenUse;
+   private before?: TokenUse;
    // The model Codex reports for the thread, needed when no model is picked. VI: Model Codex báo cho thread.
    private threadModel = '';
    private cwd = '';
@@ -302,6 +318,8 @@ export class CodexEngine implements Engine {
             sandbox: policy.sandbox,
             ...(state.model !== 'default' ? { model: state.model } : {}),
          };
+         this.counted = undefined;
+         this.before = undefined;
          // A thread Codex has saved is resumed, so the chat goes on where it stopped.
          // VI: Thread Codex đã lưu thì được resume, nên chat tiếp tục từ chỗ đã dừng.
          const reply =
@@ -423,6 +441,17 @@ export class CodexEngine implements Engine {
       }
       if (params.threadId !== undefined && params.threadId !== this.threadId) return;
       switch (method) {
+         case 'thread/tokenUsage/updated': {
+            const { total, last } = (params.tokenUsage ?? {}) as { total?: Json; last?: Json };
+            if (!total || !last) return;
+            const count = codexUse(total);
+            // The count is the whole thread's, so a turn is what it grew by. It also comes when a thread is resumed, before any turn.
+            // VI: Bộ đếm là của cả thread, nên một lượt là phần tăng thêm. Nó cũng tới khi thread được resume, trước mọi lượt.
+            if (this.turnId && str(params.turnId) === this.turnId) this.before ??= less(count, codexUse(last));
+            else this.before = count;
+            this.counted = count;
+            return;
+         }
          case 'turn/started':
             this.turnId = str((params.turn as Json | undefined)?.id) || this.turnId;
             if (room.state.status === 'starting') room.status('working');
@@ -476,6 +505,8 @@ export class CodexEngine implements Engine {
             const turn = (params.turn ?? {}) as Json;
             const status = str(turn.status);
             const error = (turn.error ?? null) as Json | null;
+            const use = this.counted && this.before ? less(this.counted, this.before) : undefined;
+            this.before = this.counted;
             this.turnId = undefined;
             for (const [id, pending] of this.pending) {
                if (pending.kind === 'plan') continue;
@@ -487,6 +518,7 @@ export class CodexEngine implements Engine {
                   typeof turn.durationMs === 'number'
                      ? turn.durationMs
                      : Date.now() - this.turnStartedAt,
+               ...(use && tokensOf(use) ? { use } : {}),
                isError: status !== 'completed',
                error:
                   status === 'interrupted'

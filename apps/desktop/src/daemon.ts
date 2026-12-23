@@ -741,6 +741,7 @@ function serve(home: string, appKey: string, pipe: string) {
       'chat.stop': (chatId) => chats.stop(chatId),
       'chat.configure': (chatId, change) => chats.configure(chatId, change),
       'chat.forkCommand': (chatId) => chats.forkCommand(chatId),
+      'chat.spentIn': (chatId) => chats.spentIn(String(chatId)),
       // A worker's tab closed by hand ends the worker too, so mail opens it again instead of failing.
       // VI: Tab của worker bị đóng tay thì worker cũng kết thúc, để thư mở lại nó thay vì lỗi.
       'chat.close': (chatId) => {

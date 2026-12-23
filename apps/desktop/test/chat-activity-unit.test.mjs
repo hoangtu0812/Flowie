@@ -1,5 +1,5 @@
-// What the chat works out from its records without the app: the agent's to-do list (DTD-1820).
-// VI: Những gì chat suy ra từ các bản ghi mà không cần app: danh sách việc của agent (DTD-1820).
+// What the chat works out without the app: the agent's to-do list (DTD-1820), and how tokens and cost are written (DTD-1829).
+// VI: Những gì chat suy ra mà không cần app: danh sách việc của agent (DTD-1820), và cách ghi token cùng chi phí (DTD-1829).
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -9,12 +9,12 @@ import { after, before, test } from 'node:test';
 import { build } from 'esbuild';
 
 let folder;
-let planOf;
+let planOf, short, money;
 before(async () => {
    folder = await mkdtemp(join(tmpdir(), 'flowie-chat-activity-unit-'));
    const file = join(folder, 'activity.mjs');
    await build({ entryPoints: ['src/ai-ui/chat/activity.ts'], bundle: true, format: 'esm', outfile: file, logLevel: 'silent' });
-   ({ planOf } = await import(pathToFileURL(file).href));
+   ({ planOf, short, money } = await import(pathToFileURL(file).href));
 });
 after(() => rm(folder, { recursive: true, force: true }));
 
@@ -47,4 +47,10 @@ test('a list goes once it is finished or left behind, not when the turn was stop
    assert.deepEqual(shown([...made, stopped, user]), ['todo a']);
    assert.deepEqual(shown([...made, end, user, end]), []);
    assert.deepEqual(shown([...made, end, { kind: 'switch' }]), []);
+});
+
+test('tokens and cost are written short, with the decimals of the language', () => {
+   assert.deepEqual([0, 940, 1000, 6240, 99_960, 186_000, 999_499, 999_500, 1_240_000].map((count) => short(count, 'en')), ['0', '940', '1k', '6.2k', '100k', '186k', '999k', '1M', '1.2M']);
+   assert.equal(short(6240, 'vi'), '6,2k');
+   assert.deepEqual([0, 0.004, 0.42, 12.5].map((usd) => money(usd, 'en')), ['$0.00', '<$0.01', '$0.42', '$12.50']);
 });

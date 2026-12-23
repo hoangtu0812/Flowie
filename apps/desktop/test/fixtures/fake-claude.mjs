@@ -253,6 +253,9 @@ async function todo(name, input, content) {
 // VI: Tín hiệu mức của Claude Code cho việc nền: mọi tác vụ còn sống, sau mỗi lần đổi.
 const background = (tasks) => out({ type: 'system', subtype: 'background_tasks_changed', tasks, ...base() });
 
+// The tokens and cost of the whole process so far, as Claude Code reports them beside each turn's own `usage`.
+// VI: Token và chi phí của cả tiến trình tới giờ, như Claude Code báo cạnh `usage` của riêng từng lượt.
+let ended = 0;
 let midTurn;
 async function turn(prompt) {
    interrupted = false;
@@ -673,9 +676,9 @@ async function turn(prompt) {
       is_error: interrupted,
       num_turns: 1,
       result: '',
-      total_cost_usd: 0.0012,
-      usage: { input_tokens: 1, output_tokens: 1 },
-      modelUsage: {},
+      total_cost_usd: 0.02 * (ended += 1),
+      usage: { input_tokens: 10, cache_read_input_tokens: 900, cache_creation_input_tokens: 90, output_tokens: 50 },
+      modelUsage: { [model]: { inputTokens: 10 * ended, cacheReadInputTokens: 900 * ended, cacheCreationInputTokens: 90 * ended, outputTokens: 50 * ended } },
       permission_denials: [],
       ...(interrupted ? { errors: ['Interrupted by the user.'] } : {}),
    });

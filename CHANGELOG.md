@@ -133,6 +133,9 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop shows the tokens each chat turn used under its answer, with Claude's estimated cost; a click shows the parts and the totals of the chat and its worktree (DTD-1829, #563)
+  VI: Flowie Desktop hiện số token mỗi lượt chat đã dùng dưới câu trả lời, kèm chi phí ước tính của Claude; bấm vào để xem từng phần và tổng của cả chat, cả worktree (DTD-1829, #563)
+
 - Flowie Desktop pins the agent's to-do list above the message box and updates it as the agent works, and turns Claude Code's to-do tools back on for chats (DTD-1820, #563)
   VI: Flowie Desktop ghim danh sách việc của agent trên ô nhập và cập nhật khi agent làm, đồng thời bật lại công cụ danh sách việc của Claude Code cho chat (DTD-1820, #563)
 

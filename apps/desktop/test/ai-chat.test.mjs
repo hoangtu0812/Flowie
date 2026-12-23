@@ -228,6 +228,32 @@ test("the agent's to-do list stays pinned above the message box and follows its 
    await chat().getByText('Echo: something else').waitFor();
 });
 
+test('each turn says what it used, not what the whole session did, with the totals a click away', async () => {
+   const lines = () => chat().locator('[data-turn-use] > button').allInnerTexts();
+   const all = await lines();
+   assert.ok(all.length > 2, `${all.length} turns`);
+   assert.deepEqual([...new Set(all)], ['1k in · 90% cache · 50 out · ~$0.02']);
+   // Another chat of the same worktree, closed again, so its count is read from its journal.
+   // VI: Một chat khác của cùng worktree, đã đóng lại, nên số của nó được đọc từ journal.
+   const { worktreeId } = await callDaemon(profile, app, 'chat.open', await chat().getAttribute('data-chat'), 'known', 'claude');
+   const other = randomUUID();
+   await callDaemon(profile, app, 'chat.open', other, worktreeId, 'claude', folder);
+   await callDaemon(profile, app, 'chat.message', other, 'hello');
+   await until('the other chat answered', async () => (await callDaemon(profile, app, 'chat.open', other, worktreeId, 'claude', folder)).spent?.turns === 1);
+   await callDaemon(profile, app, 'chat.close', other);
+   await chat().locator('[data-turn-use] > button').last().click();
+   const detail = chat().locator('[data-turn-use-detail]');
+   await detail.getByText('This worktree (chats: 2)').waitFor();
+   const words = (await detail.innerText()).replace(/\s+/g, ' ');
+   assert.match(words, /New input 10 Read from cache 900 Written to cache 90 Output 50 Estimated cost \$0\.02/);
+   const tokens = (turns) => `${((1050 * turns) / 1000).toLocaleString('en', { maximumFractionDigits: 1 })}k · $${(0.02 * turns).toFixed(2)}`;
+   assert.ok(words.includes(`This chat (turns: ${all.length}) ${tokens(all.length)}`), words);
+   assert.ok(words.includes(`This worktree (chats: 2) ${tokens(all.length + 1)}`), words);
+   await shot('turn-use');
+   await pane.keyboard.press('Escape');
+   await detail.waitFor({ state: 'detached' });
+});
+
 test('links with broken percent-encoding draw as plain text and the chat keeps working', async () => {
    await send('say bad links');
    await chat().getByText('Still here.').waitFor();
@@ -361,6 +387,20 @@ test('after a restart the chat shows its history and resumes the same session', 
       .waitFor();
    const log = await readFile(join(home, 'fake.log'), 'utf8');
    assert.match(log, /--resume=/);
+   // The count of the resumed session started over, and the turn still shows its own use. VI: Bộ đếm của phiên được resume bắt đầu lại, và lượt vẫn hiện đúng phần của nó.
+   await until('what the resumed turn used', async () => (await chat().locator('[data-turn-use] > button').last().innerText()) === '1k in · 90% cache · 50 out · ~$0.02');
+   // A session taken over from a terminal: what it cost before is unknown, so its first turn shows tokens only.
+   // VI: Phiên nhận lại từ terminal: không biết trước đó đã tốn bao nhiêu, nên lượt đầu chỉ có token.
+   const taken = randomUUID();
+   const { worktreeId } = await callDaemon(profile, app, 'chat.open', await chat().getAttribute('data-chat'), 'known', 'claude');
+   await callDaemon(profile, app, 'chat.adopt', taken, worktreeId, 'claude', randomUUID(), [], 'Taken over.');
+   for (const turn of [1, 2]) {
+      await callDaemon(profile, app, 'chat.message', taken, `turn ${turn}`);
+      await until(`turn ${turn}`, async () => {
+         const { spent } = await callDaemon(profile, app, 'chat.open', taken, worktreeId, 'claude');
+         return spent?.turns === turn && spent.tokens === 1050 * turn && spent.priced === turn - 1;
+      });
+   }
    assert.ok(existsSync(join(profile, 'ai-chats')));
    // Quitting ends each chat's agent, so none is left holding the worktree.
    // VI: Thoát app dừng agent của từng chat nên không còn tiến trình nào giữ worktree.

@@ -112,7 +112,7 @@ async function prompt(session, params) {
          if (delay) await sleep(delay);
       }
    };
-   const done = () => ({ stopReason: session.cancelled ? 'cancelled' : 'end_turn' });
+   const done = () => ({ stopReason: session.cancelled ? 'cancelled' : 'end_turn', usage: { inputTokens: 200, cachedReadTokens: 800, outputTokens: 100, totalTokens: 1100 } });
 
    if (/\brun\b/.test(last)) {
       update({

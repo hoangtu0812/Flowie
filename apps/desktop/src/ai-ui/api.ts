@@ -18,6 +18,7 @@ import type {
    OpenedChat,
    ChatOrder,
    ChatState,
+   Spent,
    CreateWorktreeRequest,
    RemoveCheck,
    Repo,
@@ -279,6 +280,7 @@ export const api = {
          }
       ) => call<void>('chat:configure', chatId, change),
       fork: (chatId: string) => call<{ agent: AgentId; command: string }>('chat:fork', chatId),
+      spent: (chatId: string) => call<Spent & { chats: number }>('chat:spent', chatId),
       close: (chatId: string) => call<void>('chat:close', chatId),
       onRecord: (listen: (chatId: string, record: ChatRecord, order?: ChatOrder) => void) =>
          ipcRenderer.on('ai:chat:record', (_event, chatId, record, order) => listen(chatId, record, order)),

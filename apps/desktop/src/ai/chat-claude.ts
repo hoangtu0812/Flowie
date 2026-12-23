@@ -19,7 +19,7 @@ import { pathOfPerson, withFlowie } from './agents';
 import type { ChatChange, Engine, Room } from './chat';
 import { ORCHESTRATION_HINT, THEME_HINT, TODO_HINT } from './orchestration-guide';
 import { Problem } from './git';
-import type { ChatAnswer, ChatModel, ChatRecord } from './types';
+import { tokensOf, type ChatAnswer, type ChatModel, type ChatRecord, type TokenUse } from './types';
 
 const MOST_RESULT = 20_000;
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -122,6 +122,8 @@ export class ClaudeEngine implements Engine {
    private inbox?: Inbox;
    private readonly pending = new Map<string, Pending>();
    private cacheMs?: number;
+   // A session from before its count was kept: what it had used by then is not known. VI: Phiên có từ trước khi bộ đếm được giữ: không biết nó đã dùng bao nhiêu.
+   private uncounted = false;
    // Streamed blocks of the current message, by their index. VI: Khối đang chạy của tin nhắn, theo chỉ số.
    private readonly streaming = new Map<number, string>();
    private stderr = '';
@@ -181,6 +183,7 @@ export class ClaudeEngine implements Engine {
          .filter(Boolean)
          .join('\n\n');
       session.id ??= randomUUID();
+      this.uncounted = session.started && !session.counted;
       this.inbox = inbox;
       this.stderr = '';
       this.streaming.clear();
@@ -401,7 +404,7 @@ export class ClaudeEngine implements Engine {
             room.state.cacheUntil = this.cacheMs && Date.now() + this.cacheMs;
             room.ended({
                ms: message.duration_ms,
-               costUsd: message.total_cost_usd,
+               ...this.used(message),
                isError: message.is_error,
                error: failed ? message.errors?.join('\n') || undefined : undefined,
             });
@@ -410,6 +413,47 @@ export class ClaudeEngine implements Engine {
          default:
             return;
       }
+   }
+
+   // Claude Code counts the tokens and cost of a whole session, subagents included, so a turn is what the count grew
+   // by. The count starts over after /clear or when a session ended without saving it; it then grew by less than the
+   // main agent alone reports for the turn.
+   // VI: Claude Code đếm token và chi phí của cả phiên, gồm cả subagent, nên một lượt là phần bộ đếm tăng thêm. Bộ đếm bắt
+   // VI: đầu lại sau /clear hoặc khi phiên kết thúc mà chưa kịp lưu; khi đó nó tăng ít hơn số mà riêng agent chính báo cho lượt.
+   private used(message: Extract<SDKMessage, { type: 'result' }>): { use?: TokenUse; costUsd?: number } {
+      const { session } = this.room;
+      const own: TokenUse = {
+         input: message.usage?.input_tokens ?? 0,
+         cacheRead: message.usage?.cache_read_input_tokens ?? 0,
+         cacheWrite: message.usage?.cache_creation_input_tokens ?? 0,
+         output: message.usage?.output_tokens ?? 0,
+      };
+      const count = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, costUsd: message.total_cost_usd ?? 0 };
+      for (const model of Object.values(message.modelUsage ?? {})) {
+         count.input += model.inputTokens;
+         count.cacheRead += model.cacheReadInputTokens;
+         count.cacheWrite += model.cacheCreationInputTokens;
+         count.output += model.outputTokens;
+      }
+      // A turn that failed to start carries zeros. VI: Lượt không khởi động được mang toàn số 0.
+      if (!tokensOf(count)) return {};
+      const before = session.counted;
+      session.counted = count;
+      if (this.uncounted) {
+         this.uncounted = false;
+         return tokensOf(own) ? { use: own } : {};
+      }
+      if (!before || tokensOf(count) - tokensOf(before) < tokensOf(own)) {
+         const { costUsd, ...use } = count;
+         return { use, costUsd };
+      }
+      const use: TokenUse = {
+         input: count.input - before.input,
+         cacheRead: count.cacheRead - before.cacheRead,
+         cacheWrite: count.cacheWrite - before.cacheWrite,
+         output: count.output - before.output,
+      };
+      return tokensOf(use) ? { use, costUsd: count.costUsd - before.costUsd } : {};
    }
 
    // How long the prompt cache of this chat lasts after a turn: an hour or five minutes, whichever Claude Code asked for.

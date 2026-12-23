@@ -143,3 +143,15 @@ export function took(ms: number) {
    const seconds = Math.max(0, Math.round(ms / 1000));
    return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
+
+// "940", "6.2k", "186k", "1.2M", with the decimals of the person's language. VI: "940", "6,2k", "186k", "1,2M", số lẻ viết theo ngôn ngữ người dùng.
+export function short(count: number, lang: string) {
+   const [value, unit] = count >= 999_500 ? [count / 1_000_000, 'M'] : count >= 1000 ? [count / 1000, 'k'] : [count, ''];
+   return value.toLocaleString(lang, { maximumFractionDigits: unit && value < 100 ? 1 : 0 }) + unit;
+}
+
+// A cost in dollars; one too small to show in cents says so. VI: Chi phí theo đô la; số quá nhỏ để ghi bằng cent thì ghi rõ như vậy.
+export function money(usd: number, lang: string) {
+   const words = (value: number) => '$' + value.toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+   return usd > 0 && usd < 0.01 ? '<' + words(0.01) : words(usd);
+}

@@ -14,7 +14,7 @@ import { writeWhole } from './ai/whole-file';
 import type { ChatChange } from './ai/chat';
 import { Problem } from './ai/git';
 import type { SpawnOptions } from './ai/pty';
-import type { AgentId, ChatAnswer, ChatAttachment, ChatOrder, ChatSnapshot, MobileStatus, AgentStatus, OpenedChat } from './ai/types';
+import type { AgentId, ChatAnswer, ChatAttachment, ChatOrder, ChatSnapshot, MobileStatus, AgentStatus, OpenedChat, Spent } from './ai/types';
 import { daemonFile, gone, holderOf, PROTOCOL, type DaemonFile, type DaemonState } from './daemon-file';
 
 type Message = Record<string, unknown> & { type: string };
@@ -493,6 +493,7 @@ export function chatsOf(daemon: Daemon) {
          daemon.call<ChatSnapshot>('chat.adopt', chatId, worktreeId, agent, sessionId ?? null, records, note),
       forkCommand: (chatId: string) =>
          daemon.call<{ agent: AgentId; command: string }>('chat.forkCommand', chatId),
+      spentIn: (chatId: string) => daemon.call<Spent & { chats: number }>('chat.spentIn', chatId),
       close: (chatId: string) => daemon.call('chat.close', chatId),
       working: () => daemon.state.working,
    };
