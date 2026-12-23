@@ -342,8 +342,6 @@ interface IssuesState {
    deleteIssue: (id: string) => void;
 
    // Filters
-   filterByStatus: (statusId: string) => Issue[];
-   filterByPriority: (priorityId: string) => Issue[];
    filterByAssignee: (userId: string | null) => Issue[];
    filterByLabel: (labelId: string) => Issue[];
    filterByProject: (projectId: string) => Issue[];
@@ -748,14 +746,6 @@ export const useIssuesStore = create<IssuesState>((set, get) => ({
    },
 
    // Filters
-   filterByStatus: (statusId: string) => {
-      return get().issues.filter((issue) => issue.status.id === statusId);
-   },
-
-   filterByPriority: (priorityId: string) => {
-      return get().issues.filter((issue) => issue.priority.id === priorityId);
-   },
-
    filterByAssignee: (userId: string | null) => {
       if (userId === null) {
          return get().issues.filter((issue) => issue.assignee === null);

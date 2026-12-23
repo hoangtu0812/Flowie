@@ -91,6 +91,9 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- The create form takes start, end and due dates and effort, and picks your team when you have only one (DTD-1890, #563)
+  VI: Form tạo công việc có ngày bắt đầu, ngày kết thúc, hạn xử lý, công sức, và tự chọn nhóm nếu bạn chỉ có một nhóm (DTD-1890, #563)
+
 - Flowie Desktop: give an item to another bot from the item's page; its comments, status and open questions go along and the bot starts on it (DTD-1873, #561)
   VI: Flowie Desktop: giao item cho bot khác ngay trong trang của item; bình luận, trạng thái và câu hỏi đang chờ đi theo, bot nhận bắt đầu làm ngay (DTD-1873, #561)
 

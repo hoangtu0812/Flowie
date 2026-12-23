@@ -162,6 +162,8 @@ export const messages = {
    'No cycles for this team': 'Đội này chưa có chu kỳ',
    'Set issue dates': 'Đặt ngày thực hiện',
    'Start date': 'Ngày bắt đầu',
+   'End date': 'Ngày kết thúc',
+   'Effort (man-days)': 'Công sức (ngày công)',
    'Target end date': 'Ngày kết thúc dự kiến',
    'Cancel': 'Hủy',
    'Saving…': 'Đang lưu…',

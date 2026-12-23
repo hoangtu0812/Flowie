@@ -89,7 +89,17 @@ type CreateIssueForm = {
    priority: Priority;
    labels: LabelInterface[];
    project: ProjectOption | undefined;
+   startDate: string;
+   targetDate: string;
+   dueDate: string;
+   estimatedEffort: string;
 };
+
+const DATE_FIELDS = [
+   ['startDate', 'Start date'],
+   ['targetDate', 'End date'],
+   ['dueDate', 'Due date'],
+] as const;
 
 type IssueContext = {
    currentUserId: string;
@@ -115,8 +125,13 @@ export function CreateNewIssue() {
    const initializedAssignee = useRef(false);
    const [createMore, setCreateMore] = useState<boolean>(false);
    const { isOpen, defaultStatus, openModal, closeModal } = useCreateIssueStore();
-   const { issues, retryIssues } = useIssuesStore();
-   const params = useParams<{ teamId?: string | string[]; projectId?: string | string[] }>();
+   const { retryIssues } = useIssuesStore();
+   const params = useParams<{
+      teamId?: string | string[];
+      projectId?: string | string[];
+      view?: string[];
+   }>();
+   const noTeamPage = params.view?.[0] === 'no-team';
    const teamIdentifier = Array.isArray(params.teamId) ? params.teamId[0] : params.teamId;
    const projectIdFromRoute = Array.isArray(params.projectId)
       ? params.projectId[0]
@@ -154,6 +169,10 @@ export function CreateNewIssue() {
          priority: priorities.find((p) => p.id === 'no-priority')!,
          labels: [],
          project: undefined,
+         startDate: '',
+         targetDate: '',
+         dueDate: '',
+         estimatedEffort: '',
       };
    }, [defaultStatus]);
 
@@ -210,6 +229,10 @@ export function CreateNewIssue() {
             const project = allOptions.projects.find((item) => item.id === projectIdFromRoute);
             team = writableTeams.find((item) => item.id === project?.teamId);
          }
+         // With a single team there is nothing to choose; project and "No team" pages keep theirs.
+         // VI: Chỉ có một team thì không cần chọn; trang dự án và trang "No team" giữ lựa chọn của trang.
+         if (!team && !projectIdFromRoute && !noTeamPage && writableTeams.length === 1)
+            team = writableTeams[0];
          const options = await loadOptions(workspace.id, team?.id);
          setContext({
             currentUserId: actor.id,
@@ -238,7 +261,7 @@ export function CreateNewIssue() {
          setContext(undefined);
          toast.error(error instanceof Error ? error.message : tx('Workspace is not ready yet.'));
       }
-   }, [isOpen, loadOptions, teamIdentifier, projectIdFromRoute, autoAssignSelf, tx]);
+   }, [isOpen, loadOptions, teamIdentifier, projectIdFromRoute, noTeamPage, autoAssignSelf, tx]);
 
    /** Members, projects, labels and parent selection are team-scoped; a successful switch resets them.
     * VI: Thành viên, dự án, nhãn và lựa chọn cha theo team; đổi team thành công đặt lại các trường này. */
@@ -318,16 +341,6 @@ export function CreateNewIssue() {
             liveStatuses[0],
       }));
    }, [liveStatuses, defaultStatus, context?.team]);
-   const statusCounts = useMemo(
-      () =>
-         Object.fromEntries(
-            liveStatuses.map((presentation) => [
-               presentation.id,
-               issues.filter((issue) => issue.status.id === presentation.id).length,
-            ])
-         ),
-      [issues, liveStatuses]
-   );
 
    const createIssue = async () => {
       if (!addIssueForm.title) {
@@ -368,6 +381,12 @@ export function CreateNewIssue() {
                   assigneeId: addIssueForm.assignee?.id,
                   projectId: addIssueForm.project?.id,
                   labelIds: addIssueForm.labels.map((label) => label.id),
+                  startDate: addIssueForm.startDate || undefined,
+                  targetDate: addIssueForm.targetDate || undefined,
+                  dueDate: addIssueForm.dueDate || undefined,
+                  estimatedEffort: addIssueForm.estimatedEffort
+                     ? Number(addIssueForm.estimatedEffort)
+                     : undefined,
                }),
             });
             if (!response.ok) {
@@ -643,7 +662,6 @@ export function CreateNewIssue() {
                            <StatusSelector
                               status={addIssueForm.status}
                               options={liveStatuses}
-                              counts={statusCounts}
                               onChange={(newStatus) =>
                                  setAddIssueForm({ ...addIssueForm, status: newStatus })
                               }
@@ -678,6 +696,43 @@ export function CreateNewIssue() {
                               }
                            />
                         </HStack>
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                           {DATE_FIELDS.map(([field, label]) => (
+                              <Label
+                                 key={field}
+                                 className="flex-col items-start gap-1 text-xs font-normal text-muted-foreground"
+                              >
+                                 {tx(label)}
+                                 <Input
+                                    type="date"
+                                    className="h-8 px-2 text-xs text-foreground md:text-xs"
+                                    value={addIssueForm[field]}
+                                    onChange={(event) =>
+                                       setAddIssueForm({
+                                          ...addIssueForm,
+                                          [field]: event.target.value,
+                                       })
+                                    }
+                                 />
+                              </Label>
+                           ))}
+                           <Label className="flex-col items-start gap-1 text-xs font-normal text-muted-foreground">
+                              {tx('Effort (man-days)')}
+                              <Input
+                                 type="number"
+                                 min="0"
+                                 step="0.25"
+                                 className="h-8 px-2 text-xs text-foreground md:text-xs"
+                                 value={addIssueForm.estimatedEffort}
+                                 onChange={(event) =>
+                                    setAddIssueForm({
+                                       ...addIssueForm,
+                                       estimatedEffort: event.target.value,
+                                    })
+                                 }
+                              />
+                           </Label>
+                        </div>
                      </VStack>
                   </>
                )}
