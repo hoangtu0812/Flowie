@@ -1059,8 +1059,10 @@ function serve(home: string, appKey: string, pipe: string) {
          images: true,
          machine: machine || undefined,
          doing: doing(),
+         // Workers are kept for ever and this goes out with every change, so of those closed only the newest are sent.
+         // VI: Worker được giữ mãi mà phần này được gửi ở mỗi thay đổi, nên trong số đã đóng chỉ gửi những worker mới nhất.
          workers: Object.fromEntries(
-            orchestration.workers().map((worker) => {
+            orchestration.workers().filter(({ chatId }, at, { length }) => at >= length - 20 || chats.stateOf(chatId)).map((worker) => {
                const { chatId, coordinator, coordinatorName } = worker;
                const waits = orchestration.leftOf(worker).map(({ name }) => name);
                const from = coordinator.startsWith('chat:') ? chats.stateOf(coordinator.slice(5)) : undefined;

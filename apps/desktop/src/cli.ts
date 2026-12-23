@@ -184,9 +184,16 @@ function workerLines(one: Listed, all: Listed[]) {
    ].join('\n');
 }
 
-// How many letters already read `flowie inbox` still prints; unread ones always are.
-// VI: `flowie inbox` còn in bao nhiêu thư đã đọc; thư chưa đọc thì luôn in.
-const MOST_READ = 10;
+// How many old entries a list still prints: letters already read, workers no longer running. Unread mail and running
+// workers always are.
+// VI: Một danh sách còn in bao nhiêu mục cũ: thư đã đọc, worker không còn chạy. Thư chưa đọc và worker đang chạy thì luôn in.
+const MOST_OLD = 10;
+// The entries without the oldest of the old ones, and how many those were. VI: Các mục, bỏ những mục cũ nhất trong số mục cũ, và số mục đã bỏ.
+function recent(all: Listed[], old: (one: Listed) => boolean) {
+   const passed = all.filter(old);
+   const hidden = new Set(passed.slice(0, Math.max(0, passed.length - MOST_OLD)));
+   return { shown: all.filter((one) => !hidden.has(one)), hidden: hidden.size };
+}
 
 export function show(command: string, value: unknown): string {
    if (command.startsWith('notes.')) return String(value);
@@ -201,7 +208,10 @@ export function show(command: string, value: unknown): string {
             )
             .join('\n');
       }
-      if (command === 'worker.list') return value.map((one) => workerLines(one, value)).join('\n');
+      if (command === 'worker.list') {
+         const { shown, hidden } = recent(value, ({ status }) => status !== 'running');
+         return `${hidden ? `${hidden} older workers, no longer running: --json has them.\n` : ''}${shown.map((one) => workerLines(one, value)).join('\n')}`;
+      }
       if (command === 'worktree.list') {
          const names = new Map(value.map(({ id, name }) => [id, name]));
          return value
@@ -213,11 +223,8 @@ export function show(command: string, value: unknown): string {
             .join('\n');
       }
       if (command === 'inbox') {
-         const old = value.filter(({ read }) => read);
-         const hidden = new Set(old.slice(0, Math.max(0, old.length - MOST_READ)));
-         if (hidden.size) {
-            return `${hidden.size} older messages, already read: --json has them.\n\n${show('check', value.filter((one) => !hidden.has(one)))}`;
-         }
+         const { shown, hidden } = recent(value, ({ read }) => read === true);
+         if (hidden) return `${hidden} older messages, already read: --json has them.\n\n${show('check', shown)}`;
       }
       if (command === 'account.list') return value.map(accountLines).join('\n\n');
       // One line per theme, `*` marking the one in use. VI: Mỗi theme một dòng, `*` đánh dấu theme đang dùng.

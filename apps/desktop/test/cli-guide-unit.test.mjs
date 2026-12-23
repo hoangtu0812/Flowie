@@ -62,6 +62,10 @@ test('the lists agents read are short: no whole briefs, no path twice, no old ma
    assert.match(listed, /^w-2 sql \(claude sonnet\): waits for api, item #3$/m);
    assert.match(listed, /^w-3 fix \(claude\): running, on more work$/m);
 
+   const many = show('worker.list', [...workers, ...Array.from({ length: 30 }, (_, at) => ({ ...base, id: `w-old-${at}`, name: `old${at}`, task: 'x', summary: 'x', status: 'ended' }))]);
+   assert.match(many, /^21 older workers, no longer running/);
+   assert.ok(many.includes('w-2 sql') && many.includes('w-old-29') && !many.includes('w-old-5 '), 'running workers always show');
+
    const trees = [
       { id: 'acme::C:/w/main', name: 'acme', path: 'C:/w/main', branch: 'main' },
       { id: 'acme::C:/w/api', name: 'api', path: 'C:/w/api', branch: 'me/api', parentWorktreeId: 'acme::C:/w/main' },

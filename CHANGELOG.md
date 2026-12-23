@@ -51,8 +51,8 @@ pull request and commit references, which are for us.
   VI: Agent nối qua MCP phải đọc ít hơn ở mỗi task: `get_feature_docs` chỉ liệt kê tên và id các tính năng của dự án (`features` nay là object, không còn là danh sách), câu trả lời dạng chữ giữ nguyên chữ tiếng Việt thay vì mã escape, và định nghĩa công cụ bỏ các title tự sinh. Cần build lại và khởi động lại `api`, rồi kết nối lại các client MCP; không có migration (DTD-1972)
 - A worker is told all it needs in its first message and no longer reads the coordinator's guide before it starts (DTD-1973)
   VI: Worker nhận đủ điều nó cần ngay trong tin đầu tiên và không còn đọc hướng dẫn của coordinator trước khi làm (DTD-1973)
-- `flowie worker list`, `flowie worktree list` and `flowie inbox` print a few short lines instead of whole records, so agents that coordinate read about a quarter as much; `--json` still has everything (DTD-1971)
-  VI: `flowie worker list`, `flowie worktree list` và `flowie inbox` in vài dòng ngắn thay vì cả bản ghi, nên agent điều phối chỉ phải đọc khoảng một phần tư; `--json` vẫn có đủ (DTD-1971)
+- `flowie worker list`, `flowie worktree list` and `flowie inbox` print a few short lines instead of whole records and leave out all but the newest finished workers and read mail, so agents that coordinate read far less; `--json` still has everything (DTD-1971)
+  VI: `flowie worker list`, `flowie worktree list` và `flowie inbox` in vài dòng ngắn thay vì cả bản ghi và chỉ giữ các worker đã xong, thư đã đọc mới nhất, nên agent điều phối phải đọc ít hơn nhiều; `--json` vẫn có đủ (DTD-1971)
 - Flowie AI for Android 0.8.0 and Flowie Desktop 0.32.22 are released with the redesigned phone app; the running step on the phone needs Desktop 0.32.22 (DTD-1965)
   VI: Phát hành Flowie AI cho Android 0.8.0 và Flowie Desktop 0.32.22 cùng app điện thoại làm lại; bước đang chạy trên điện thoại cần Desktop 0.32.22 (DTD-1965)
 
