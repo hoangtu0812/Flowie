@@ -227,6 +227,21 @@ const windows = {
 
 const mac = {
    app: '/Applications/Flowie.app/Contents/MacOS/Flowie',
+   // AI Workspace seals its key with the Keychain item "Flowie Safe Storage". Without a signing certificate macOS takes
+   // every build for another app and asks the person before it may read an item an earlier build made (here also the
+   // tests run from source); the app waits for the answer, and nobody clicks on this computer. So a new build starts
+   // with no item and makes its own.
+   // VI: AI Workspace niêm khoá của nó bằng mục Keychain "Flowie Safe Storage". Không có chứng chỉ ký, macOS coi mỗi bản
+   // VI: build là một app khác và hỏi người dùng trước khi cho đọc mục do bản trước tạo (ở đây gồm cả test chạy từ mã
+   // VI: nguồn); app chờ câu trả lời, mà máy này không ai bấm. Nên bản build mới bắt đầu khi chưa có mục nào và tự tạo.
+   forgetKey() {
+      try {
+         run('security', 'delete-generic-password', '-s', 'Flowie Safe Storage');
+      } catch (error) {
+         // 44: there is no such item. VI: 44: không có mục này.
+         if (error.status !== 44) throw error;
+      }
+   },
    resources: () => '/Applications/Flowie.app/Contents/Resources',
    install(folder = RELEASE) {
       // macOS may open a link in any copy of the app it has seen, such as the unpacked build.
@@ -252,6 +267,7 @@ const mac = {
       } finally {
          run('hdiutil', 'detach', disk);
       }
+      mac.forgetKey();
       mac.check();
    },
    check: () => run('codesign', '--verify', '--deep', '--strict', '/Applications/Flowie.app'),
@@ -324,6 +340,7 @@ async function update() {
       await system.check();
       server.close();
       assert.ok(existsSync(join(DATA, 'kept.txt')), 'the update deleted the data');
+      system.forgetKey?.();
       start();
       await until('the updated Flowie opens', shows('ai.html'));
       await quit();
