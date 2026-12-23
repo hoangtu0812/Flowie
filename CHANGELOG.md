@@ -36,9 +36,9 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- A tool that finishes right after you allow it no longer stays "running" in the chat, on the phone and in Flowie Desktop, until the chat is opened again (DTD-1965)
+- A tool that finishes right after you allow it no longer stays "running" in the chat, on the phone and in Flowie Desktop, until the chat is opened again (DTD-1965) (#566)
   VI: Tool chạy xong ngay sau khi được cho phép không còn hiện "đang chạy" trong chat, trên điện thoại và Flowie Desktop, cho tới khi mở lại chat (DTD-1965)
-- The phone's Usage tab shows long limit names in full, so two limits no longer read the same, and says "Updated just now" (DTD-1965)
+- The phone's Usage tab shows long limit names in full, so two limits no longer read the same, and says "Updated just now" (DTD-1965) (#566)
   VI: Tab Usage trên điện thoại hiện đủ tên giới hạn dài, nên hai giới hạn không còn đọc giống nhau, và ghi "Updated just now" (DTD-1965)
 - Flowie Desktop is usable in a narrow window, such as over Remote Desktop from a phone: the sidebars and a bot's column open over the chat instead of squeezing it away (DTD-1970)
   VI: Flowie Desktop dùng được trong cửa sổ hẹp, ví dụ khi mở qua Remote Desktop từ điện thoại: các sidebar và cột của bot mở nổi trên khung chat thay vì ép mất khung chat (DTD-1970)
@@ -55,7 +55,7 @@ pull request and commit references, which are for us.
   VI: Worker nhận đủ điều nó cần ngay trong tin đầu tiên và không còn đọc hướng dẫn của coordinator trước khi làm (DTD-1973)
 - `flowie worker list`, `flowie worktree list`, `flowie automations list` and `flowie inbox` print a few short lines instead of whole records and leave out all but the newest finished workers and read mail, and name only the workers a waiting one still waits for, so agents that coordinate read far less; `--json` still has everything (DTD-1971)
   VI: `flowie worker list`, `flowie worktree list`, `flowie automations list` và `flowie inbox` in vài dòng ngắn thay vì cả bản ghi và chỉ giữ các worker đã xong, thư đã đọc mới nhất, và chỉ nêu những worker mà worker đang chờ còn phải chờ, nên agent điều phối phải đọc ít hơn nhiều; `--json` vẫn có đủ (DTD-1971)
-- Flowie AI for Android 0.8.0 and Flowie Desktop 0.32.22 are released with the redesigned phone app; the running step on the phone needs Desktop 0.32.22 (DTD-1965)
+- Flowie AI for Android 0.8.0 and Flowie Desktop 0.32.22 are released with the redesigned phone app; the running step on the phone needs Desktop 0.32.22 (DTD-1965) (#566)
   VI: Phát hành Flowie AI cho Android 0.8.0 và Flowie Desktop 0.32.22 cùng app điện thoại làm lại; bước đang chạy trên điện thoại cần Desktop 0.32.22 (DTD-1965)
 
 - Flowie AI on the phone is redesigned after Orca's app: screens slide and go back with a swipe, requests are answered from a sheet on any screen, Feed shows what needs you and what each agent is doing, one tab drawer serves bots and worktrees, the message box is one line at rest, and answers can be copied. It also checks GitHub for a newer version (DTD-1965, #565)
