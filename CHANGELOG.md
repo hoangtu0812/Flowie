@@ -91,6 +91,9 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Issue filters for overdue, due today, due this week, no due date, a date range, creator and reporter (DTD-1891, #563)
+  VI: Bộ lọc công việc có thêm quá hạn, đến hạn hôm nay, trong tuần này, chưa có hạn, khoảng ngày, người tạo và người báo cáo (DTD-1891, #563)
+
 - The create form takes start, end and due dates and effort, and picks your team when you have only one (DTD-1890, #563)
   VI: Form tạo công việc có ngày bắt đầu, ngày kết thúc, hạn xử lý, công sức, và tự chọn nhóm nếu bạn chỉ có một nhóm (DTD-1890, #563)
 

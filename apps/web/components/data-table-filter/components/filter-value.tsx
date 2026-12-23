@@ -19,8 +19,7 @@ import {
 import { Slider } from '@/components/ui/slider'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
-import { isEqual } from 'date-fns'
-import { format } from 'date-fns'
+import { format, isEqual, parseISO } from 'date-fns'
 import { Ellipsis } from 'lucide-react'
 import {
   cloneElement,
@@ -282,6 +281,10 @@ function formatDateRange(start: Date, end: Date) {
   return `${format(start, 'MMM d, yyyy')} - ${format(end, 'MMM d, yyyy')}`
 }
 
+// Filters kept in the URL hold days as `yyyy-MM-dd`. VI: Bộ lọc trong URL giữ ngày dạng `yyyy-MM-dd`.
+const asDate = (value: Date | string) =>
+  typeof value === 'string' ? parseISO(value) : value
+
 export function FilterValueDateDisplay<TData>({
   filter,
   column,
@@ -293,12 +296,15 @@ export function FilterValueDateDisplay<TData>({
   if (filter.values.length === 1) {
     const value = filter.values[0]
 
-    const formattedDateStr = format(value, 'MMM d, yyyy')
+    const formattedDateStr = format(asDate(value), 'MMM d, yyyy')
 
     return <span>{formattedDateStr}</span>
   }
 
-  const formattedRangeStr = formatDateRange(filter.values[0], filter.values[1])
+  const formattedRangeStr = formatDateRange(
+    asDate(filter.values[0]),
+    asDate(filter.values[1]),
+  )
 
   return <span>{formattedRangeStr}</span>
 }
@@ -633,8 +639,8 @@ export function FilterValueDateController<TData>({
   actions,
 }: FilterValueControllerProps<TData, 'date'>) {
   const [date, setDate] = useState<DateRange | undefined>({
-    from: filter?.values[0] ?? new Date(),
-    to: filter?.values[1] ?? undefined,
+    from: filter?.values[0] && asDate(filter.values[0]),
+    to: filter?.values[1] && asDate(filter.values[1]),
   })
 
   function changeDateRange(value: DateRange | undefined) {

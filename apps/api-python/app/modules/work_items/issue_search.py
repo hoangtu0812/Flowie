@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import unicodedata
+from datetime import date
 
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,6 +24,8 @@ OPTION_COLUMNS = {
     "priority": "CASE WHEN i.priority='NONE' THEN 'no-priority' ELSE lower(i.priority::text) END",
     "issueType": "i.issue_type::text",
     "severity": "COALESCE(i.severity::text,'NONE')",
+    "creator": "i.creator_id",
+    "reporter": "COALESCE(i.reporter_id,i.creator_id)",
     "milestone": "COALESCE(i.milestone_id,'no-milestone')",
     "cycle": "COALESCE((SELECT cycle_id FROM issue_cycles ic WHERE ic.issue_id=i.id ORDER BY created_at,cycle_id LIMIT 1),'no-cycle')",
 }
@@ -30,6 +33,38 @@ OPTION_COLUMNS = {
 # VI: Bảng liên kết lọc theo "có bất kỳ / tất cả / không có id nào"; cả hai đặt khoá label là label_id.
 MULTI_OPTION_TABLES = {"labels": "issue_labels", "subProjects": "issue_sub_project_labels"}
 FINISHED = "(s.category::text IN ('COMPLETED','CANCELED'))"
+
+
+# Today and the first day of this week for the person asking, from their time settings; an account
+# without a time zone uses Vietnam's.
+# VI: Hôm nay và ngày đầu tuần này của người đang xem, theo cài đặt thời gian của họ; tài khoản chưa
+# VI: đặt múi giờ thì dùng giờ Việt Nam.
+def preference(key: str) -> str:
+    return f"(SELECT p.preferences->>'{key}' FROM user_ui_preferences p WHERE p.user_id=:user)"
+
+
+TODAY = f"(now() AT TIME ZONE COALESCE({preference('timezone')},'Asia/Ho_Chi_Minh'))::date"
+WEEK = f"({TODAY}-(EXTRACT(DOW FROM {TODAY})::int-COALESCE({preference('weekStart')}::int,1)+7)%7)"
+DUE = "i.due_date::date"
+# A due date is overdue from the day after it, and only while the issue is not finished.
+# VI: Quá hạn tính từ ngày sau hạn, và chỉ khi issue chưa xong.
+DUE_PRESETS = {
+    "overdue": f"({DUE}<{TODAY} AND NOT {FINISHED})",
+    "today": f"{DUE}={TODAY}",
+    "this-week": f"{DUE} BETWEEN {WEEK} AND {WEEK}+6",
+    "none": f"{DUE} IS NULL",
+}
+# "from" and "to" are the chosen days, the same one for a single day.
+# VI: "from" và "to" là các ngày đã chọn, trùng nhau khi chỉ chọn một ngày.
+DUE_COMPARISONS = {
+    "is": "BETWEEN {from} AND {to}",
+    "is between": "BETWEEN {from} AND {to}",
+    "is before": "<{from}",
+    "is on or after": ">={from}",
+    "is after": ">{to}",
+    "is on or before": "<={to}",
+}
+NEGATED = {"is not": "is", "is not between": "is between"}
 VIETNAMESE = "đàáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ"
 NORMALIZED = "".join(
     "d" if char == "đ" else unicodedata.normalize("NFD", char)[0] for char in VIETNAMESE
@@ -46,7 +81,8 @@ class IssueFilter(BaseModel):
 
 
 def filter_sql(raw: str | None) -> tuple[list[str], dict]:
-    clauses, params = [], {}
+    clauses: list[str] = []
+    params: dict = {}
     try:
         parsed = json.loads(raw) if raw else []
         if not isinstance(parsed, list) or len(parsed) > 20:
@@ -61,7 +97,35 @@ def filter_sql(raw: str | None) -> tuple[list[str], dict]:
             raise ApiError(400, "Filter values are too long.", "Bad Request")
         key = f"filter_{index}"
         params[key] = item.values
-        if item.type == "option" and item.columnId in OPTION_COLUMNS:
+        if item.type == "option" and item.columnId == "due":
+            if item.operator not in {"is", "is any of", "is not", "is none of"}:
+                raise ApiError(400, "Unsupported issue filter operator.", "Bad Request")
+            if set(item.values) - DUE_PRESETS.keys():
+                raise ApiError(400, "Unsupported due date filter.", "Bad Request")
+            del params[key]
+            comparison = " OR ".join(DUE_PRESETS[value] for value in item.values)
+            comparison = f"COALESCE({comparison},false)"
+            if item.operator in {"is not", "is none of"}:
+                comparison = f"NOT {comparison}"
+            clauses.append(comparison)
+        elif item.type == "date" and item.columnId == "dueDate":
+            operator = NEGATED.get(item.operator, item.operator)
+            try:
+                days = [date.fromisoformat(value) for value in item.values]
+            except ValueError as error:
+                raise ApiError(400, "Invalid filter date.", "Bad Request") from error
+            if operator not in DUE_COMPARISONS or len(days) > 2:
+                raise ApiError(400, "Unsupported issue filter operator.", "Bad Request")
+            del params[key]
+            params[f"{key}_from"], params[f"{key}_to"] = min(days), max(days)
+            comparison = DUE_COMPARISONS[operator].format(
+                **{"from": f":{key}_from", "to": f":{key}_to"}
+            )
+            comparison = f"COALESCE({DUE} {comparison},false)"
+            # As with the other filters, "is not" keeps issues without a due date.
+            # VI: Như các bộ lọc khác, "is not" giữ cả issue không có hạn.
+            clauses.append(f"NOT {comparison}" if operator != item.operator else comparison)
+        elif item.type == "option" and item.columnId in OPTION_COLUMNS:
             if item.operator not in {"is", "is any of", "is not", "is none of"}:
                 raise ApiError(400, "Unsupported issue filter operator.", "Bad Request")
             expression = OPTION_COLUMNS[item.columnId]
