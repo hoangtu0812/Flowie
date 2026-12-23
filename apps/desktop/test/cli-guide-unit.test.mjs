@@ -53,14 +53,23 @@ test('the lists agents read are short: no whole briefs, no path twice, no old ma
    const base = { agent: 'claude', worktreeId: 'acme::C:/w/api', chatId: 'c', coordinator: 'chat:lead', status: 'running' };
    const workers = [
       { ...base, id: 'w-1', name: 'api', task: `Goal: build it\n${'x'.repeat(5000)}`, status: 'ended', summary: 'Built on branch api.' },
-      { ...base, id: 'w-2', name: 'sql', model: 'sonnet', task: 'Do the SQL', after: ['w-1'], item: 3 },
+      { ...base, id: 'w-2', name: 'sql', model: 'sonnet', task: 'Do the SQL', after: ['w-1', 'w-3'], item: 3 },
       { ...base, id: 'w-3', name: 'fix', task: 'Fix', summary: 'Fixed', again: true },
    ];
    const listed = show('worker.list', workers);
    assert.ok(listed.length < 900, `${listed.length} letters`);
    assert.match(listed, /^w-1 api \(claude\): done\n   worktree: acme::C:\/w\/api\n   task: Goal: build it x+… \(--json has it all\)\n   report: Built on branch api\.$/m);
-   assert.match(listed, /^w-2 sql \(claude sonnet\): waits for api, item #3$/m);
+   assert.match(listed, /^w-2 sql \(claude sonnet\): waits for fix, item #3$/m);
    assert.match(listed, /^w-3 fix \(claude\): running, on more work$/m);
+
+   const chain = (first, second) =>
+      show('worker.list', [
+         { ...base, id: 'w-7', name: 'build', task: 'x', ...first },
+         { ...base, id: 'w-8', name: 'schema', task: 'x', status: 'settled', summary: 'Done.' },
+         { ...base, id: 'w-9', name: 'next', task: 'x', status: 'running', after: ['w-7', 'w-8'], ...second },
+      ]);
+   assert.match(chain({ status: 'running' }), /w-9 next .*: waits for build\n/, 'not for one that is done');
+   assert.match(chain({ status: 'running' }, { status: 'ended' }), /w-9 next .*: ended\n/);
 
    const many = show('worker.list', [...workers, ...Array.from({ length: 30 }, (_, at) => ({ ...base, id: `w-old-${at}`, name: `old${at}`, task: 'x', summary: 'x', status: 'ended' }))]);
    assert.match(many, /^21 older workers, no longer running/);

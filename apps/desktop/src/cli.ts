@@ -174,8 +174,10 @@ const short = (text: unknown, most: number) => {
 
 type Listed = Record<string, unknown>;
 function workerLines(one: Listed, all: Listed[]) {
-   const waits = (one.after as string[] | undefined)?.map((id) => String(all.find((other) => other.id === id)?.name ?? id));
-   const state = waits?.length ? `waits for ${waits.join(', ')}` : one.again ? `${one.status}, on more work` : one.summary === undefined ? one.status : 'done';
+   // Only those not done yet, as the app shows it. VI: Chỉ những worker chưa xong, như app hiện.
+   const after = one.status === 'running' ? ((one.after as string[] | undefined) ?? []) : [];
+   const waits = all.filter(({ id, summary, again }) => after.includes(String(id)) && (summary === undefined || again)).map(({ name }) => name);
+   const state = waits.length ? `waits for ${waits.join(', ')}` : one.again ? `${one.status}, on more work` : one.summary === undefined ? one.status : 'done';
    return [
       `${one.id} ${one.name} (${one.agent}${one.model ? ` ${one.model}` : ''}): ${state}${one.item ? `, item #${one.item}` : ''}`,
       `   worktree: ${one.worktreeId}`,
