@@ -39,4 +39,28 @@ test('browser tab titles follow the screen and its object', async ({ page }) => 
 
    await page.goBack();
    await expect(page).toHaveTitle(projectTitle);
+
+   // Opened directly, a page keeps its own title once everything has loaded (DTD-1898).
+   // VI: Mở thẳng, trang vẫn giữ đúng title của mình sau khi tải xong (DTD-1898).
+   for (const [path, title] of [
+      ['settings/profile', /^Profile - Account settings \| Flowie$/],
+      ['team/GEN/cycles', /^.+ - Cycles \| Flowie$/],
+      [`project/${fixture.projectId}/ui-map`, /^(?!Project - ).+ - UI Map \| Flowie$/],
+   ] as const) {
+      const html = await (await page.request.get(`/${fixture.slug}/${path}`)).text();
+      expect(html.match(/<title>(.*?)<\/title>/)?.[1]).not.toBe('Flowie');
+      await page.goto(`/${fixture.slug}/${path}`);
+      await page.waitForLoadState('networkidle');
+      await expect(page).toHaveTitle(title);
+      expect(await page.locator('head > title').count()).toBe(1);
+   }
+
+   await page.route('**/users/me/ui-preferences', async (route) => {
+      if (route.request().method() !== 'GET') return route.fulfill({ json: { data: {} } });
+      const body = await (await route.fetch()).json();
+      body.data.values.locale = 'vi';
+      await route.fulfill({ json: body });
+   });
+   await page.goto(`/${fixture.slug}/team/GEN/cycles`);
+   await expect(page).toHaveTitle(/ - Chu kỳ \| Flowie$/);
 });

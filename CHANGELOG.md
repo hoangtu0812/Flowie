@@ -21,6 +21,9 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- The browser tab names the page in your language, also when Settings or Cycles is opened directly (DTD-1898, #563)
+  VI: Tab trình duyệt hiện đúng tên trang theo ngôn ngữ của bạn, kể cả khi mở thẳng Thiết lập hoặc Chu kỳ (DTD-1898, #563)
+
 - Long labels end with an ellipsis and show their full name on hover instead of a scrollbar inside the label (DTD-1897, #563)
   VI: Nhãn dài được rút gọn bằng dấu … và hiện tên đầy đủ khi rê chuột, thay vì có thanh cuộn trong nhãn (DTD-1897, #563)
 

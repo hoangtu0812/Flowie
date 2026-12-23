@@ -6,6 +6,8 @@ import { documentTitle, pageTitle } from '@/lib/page-title';
 import { workspaceKey } from '@/lib/workspace-route';
 import { loadCurrentWorkspace } from '@/lib/workspaces';
 import { useIssuesStore } from '@/store/issues-store';
+import { useMessages } from '@/features/shared/use-messages';
+import { messages } from '@/features/shared/page-titles.vi';
 
 type PageEntity = { path: string; name: string };
 
@@ -49,14 +51,16 @@ const workspaceNames = new Map<string, Promise<string | undefined>>();
 /**
  * Keeps the browser tab title in step with the page (`lib/page-title`). The workspace name is
  * cached per workspace key and refreshed after workspace edits. Team names come from loaded
- * teams, so only pages showing one object need `usePageEntity`. The title is plain text set
- * through document.title.
+ * teams, so only pages showing one object need `usePageEntity`. This `<title>` is the only one:
+ * route metadata must not set a title, or Next puts its own back after this one (DTD-1898).
  * VI: Giữ title tab trình duyệt khớp với trang (`lib/page-title`). Tên workspace được cache theo
  * VI: khoá và cập nhật lại sau khi sửa. Tên team lấy từ danh sách đã tải, nên chỉ trang hiển thị
- * VI: một đối tượng mới cần `usePageEntity`. Title là văn bản thuần đặt qua document.title.
+ * VI: một đối tượng mới cần `usePageEntity`. Chỉ có một `<title>` này: metadata của route không
+ * VI: được đặt title, nếu không Next sẽ ghi đè lại title của nó (DTD-1898).
  */
 export function DocumentTitle() {
    const pathname = usePathname() ?? '/';
+   const tx = useMessages(messages);
    const entity = useSyncExternalStore(
       subscribe,
       () => current,
@@ -109,14 +113,15 @@ export function DocumentTitle() {
       ? teams.find((item) => item.identifier === teamKey || item.id === teamKey)?.name
       : undefined;
    const title = documentTitle(
-      pageTitle(pathname, {
-         workspace: workspace?.key === key ? workspace?.name : undefined,
-         entity: entity?.path === pathname ? entity.name : team,
-      })
+      pageTitle(
+         pathname,
+         {
+            workspace: workspace?.key === key ? workspace?.name : undefined,
+            entity: entity?.path === pathname ? entity.name : team,
+         },
+         tx
+      )
    );
 
-   useEffect(() => {
-      document.title = title;
-   }, [title]);
-   return null;
+   return <title>{title}</title>;
 }
