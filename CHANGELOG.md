@@ -50,6 +50,9 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- On an issue page, the whole status or priority entry opens its menu, and the menus no longer show misleading counts (DTD-1887, #563)
+  VI: Ở trang chi tiết, bấm vào cả icon lẫn tên trạng thái hoặc độ ưu tiên đều mở menu; menu không còn số đếm sai (DTD-1887, #563)
+
 - Issue lists open on the work to do: grouped or sub-grouped by status, only Todo, In Progress, Technical Review, Backlog and Blocked start open, and open issues load before Done, Shipped, Canceled and Duplicate. A status not loaded yet still shows its real total and loads when opened (DTD-1878, #563)
   VI: Danh sách issue mở ra là thấy việc cần làm: khi nhóm hoặc nhóm phụ theo status, chỉ Todo, In Progress, Technical Review, Backlog và Blocked mở sẵn, và issue chưa xong được tải trước Done, Shipped, Canceled, Duplicate. Status chưa tải vẫn hiện tổng thật và tự tải khi mở (DTD-1878, #563)
 

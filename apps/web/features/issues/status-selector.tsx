@@ -17,18 +17,20 @@ import { useEffect, useId, useState } from 'react';
 
 interface StatusSelectorProps {
    status: Status;
+   /** Shows the name next to the icon, inside the same button. VI: Hiện tên cạnh icon, trong cùng một nút. */
+   showName?: boolean;
    issueId: string;
 }
 
 const presentationIdFor = (candidate: Status) =>
    allStatus.find((item) => item.name.toLowerCase() === candidate.name.toLowerCase())?.id ?? '';
 
-export function StatusSelector({ status, issueId }: StatusSelectorProps) {
+export function StatusSelector({ status, issueId, showName = false }: StatusSelectorProps) {
    const id = useId();
    const [open, setOpen] = useState<boolean>(false);
    const [value, setValue] = useState<string>(presentationIdFor(status));
 
-   const { updateIssueStatus, filterByStatus, statuses } = useIssuesStore();
+   const { updateIssueStatus } = useIssuesStore();
 
    useEffect(() => {
       setValue(presentationIdFor(status));
@@ -54,13 +56,18 @@ export function StatusSelector({ status, issueId }: StatusSelectorProps) {
                <Button
                   aria-label={`Status: ${status.name}`}
                   id={id}
-                  className="size-7 flex items-center justify-center"
-                  size="icon"
+                  className={
+                     showName
+                        ? 'h-7 justify-start gap-2.5 px-1.5 font-normal'
+                        : 'size-7 flex items-center justify-center'
+                  }
+                  size={showName ? 'sm' : 'icon'}
                   variant="ghost"
                   role="combobox"
                   aria-expanded={open}
                >
                   <status.icon />
+                  {showName && status.name}
                </Button>
             </PopoverTrigger>
             <PopoverContent
@@ -84,17 +91,6 @@ export function StatusSelector({ status, issueId }: StatusSelectorProps) {
                                  {item.name}
                               </div>
                               {value === item.id && <CheckIcon size={16} className="ml-auto" />}
-                              <span className="text-muted-foreground text-xs">
-                                 {
-                                    filterByStatus(
-                                       statuses.find(
-                                          (candidate) =>
-                                             candidate.name.toLowerCase() ===
-                                             item.name.toLowerCase()
-                                       )?.id ?? item.id
-                                    ).length
-                                 }
-                              </span>
                            </CommandItem>
                         ))}
                      </CommandGroup>
