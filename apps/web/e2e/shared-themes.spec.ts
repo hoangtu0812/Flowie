@@ -9,6 +9,39 @@ const fixture = JSON.parse(readFileSync('.e2e-fixture.json', 'utf8')) as {
    password: string;
 };
 
+// Christmas is the default only through 6 January 2027 (DTD-1902).
+// VI: Giáng sinh chỉ là mặc định đến hết ngày 06/01/2027 (DTD-1902).
+test.beforeEach(({ page }) => page.clock.setFixedTime(new Date(2026, 11, 24, 9)));
+
+test('after 6 January 2027 only accounts that chose Christmas keep it', async ({ page }) => {
+   await page.goto('/auth/login');
+   await page.getByLabel('Email', { exact: true }).fill(fixture.email);
+   await page.getByLabel('Password', { exact: true }).fill(fixture.password);
+   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+   await expect(page).toHaveURL(new RegExp(`/${fixture.slug}/`));
+   await page.goto(`/${fixture.slug}/settings/preferences`);
+   const root = page.locator('html');
+   const theme = (name: string) => page.getByRole('button', { name: `Flowie theme: ${name}` });
+   await expect(root).toHaveAttribute('data-app-theme', 'flowie-christmas');
+   // Turning a decoration off is not choosing the theme. VI: Tắt trang trí không phải là chọn theme.
+   await page.getByRole('switch', { name: 'Gift boxes' }).click();
+
+   await page.clock.setFixedTime(new Date(2027, 0, 6, 23, 59));
+   await page.reload();
+   await expect(root).toHaveAttribute('data-app-theme', 'flowie-christmas');
+
+   await page.clock.setFixedTime(new Date(2027, 0, 7, 0, 0));
+   await page.reload();
+   await expect(theme('Use web appearance')).toBeVisible();
+   await expect(root).not.toHaveAttribute('data-app-theme', 'flowie-christmas');
+
+   await theme('Use web appearance').click();
+   await page.getByRole('menuitem', { name: /Christmas/ }).click();
+   await expect(root).toHaveAttribute('data-app-theme', 'flowie-christmas');
+   await page.reload();
+   await expect(root).toHaveAttribute('data-app-theme', 'flowie-christmas');
+});
+
 test('a shared theme applies to the workspace and remembers the effects setting', async ({
    page,
 }) => {

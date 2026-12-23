@@ -21,6 +21,9 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Settings → Preferences no longer jumps while it loads, which could push an open theme menu off the screen (DTD-1902, #563)
+  VI: Thiết lập → Tùy chọn không còn nhảy trang khi đang tải, vốn có thể đẩy menu chọn theme đang mở ra ngoài màn hình (DTD-1902, #563)
+
 - The page for an unknown address and the one for a missing issue follow your language and theme and lead back (DTD-1899, #563)
   VI: Trang báo sai địa chỉ và trang không tìm thấy công việc theo ngôn ngữ, giao diện của bạn và có nút quay lại (DTD-1899, #563)
 
@@ -58,6 +61,9 @@ pull request and commit references, which are for us.
   VI: Test desktop không còn để sót Electron, daemon phiên hay agent khi lượt chạy bị dừng, bị kill hoặc quá giờ: mỗi file test có thư mục tạm riêng, và thứ gì còn dùng thư mục đó sẽ bị dừng cùng file. Phần dọn dẹp dùng chung của 31 file test có giới hạn thời gian và nêu tên bước bị quá giờ, nên lượt chạy Windows không còn treo năm phút mà không rõ lý do
 
 ### Changed
+
+- The Christmas theme stops being the default after 6 January 2027; accounts that chose it keep it (DTD-1902, #563)
+  VI: Theme Giáng sinh thôi làm mặc định sau ngày 06/01/2027; ai đã tự chọn thì vẫn giữ (DTD-1902, #563)
 
 - Choose the account time zone from a list you can search by city or GMT offset (DTD-1900, #563)
   VI: Chọn múi giờ tài khoản từ danh sách, tìm được theo thành phố hoặc độ lệch GMT (DTD-1900, #563)
