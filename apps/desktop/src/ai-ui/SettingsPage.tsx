@@ -13,6 +13,7 @@ import {
    CalendarClock,
    ChevronRight,
    Gauge,
+   Globe,
    House,
    Palette,
    RefreshCw,
@@ -42,7 +43,7 @@ import {
 import { AgentSettingsPage, AGENTS_TEXT } from './SettingsAgents';
 import { BotsSettingsPage, BOTS_TEXT } from './SettingsBots';
 import { OrchestrationSettings, ORCHESTRATION_TEXT } from './SettingsOrchestration';
-import { withCode, type Words } from './settings-ui';
+import { Heading, withCode, type Words } from './settings-ui';
 import { AgentLogo, Button, cn, IconButton } from './ui';
 import { EffectsLayer, FrostDecoration, frostStyle, useFrost, useThemeEffects } from './effects';
 
@@ -85,6 +86,10 @@ const TEXT = {
       worktreesFromOtherTools: { vi: 'Worktree từ công cụ khác', en: 'Worktrees from other tools' },
       noneHidden: { vi: 'Không có worktree nào đang ẩn.', en: 'None hidden.' },
       showThem: { vi: 'Hiện lại', en: 'Show them' },
+      links: { vi: 'Liên kết luôn mở không hỏi', en: 'Links that open without asking' },
+      linksAbout: { vi: 'Các trang bạn đã chọn "Luôn mở" khi app hỏi. Bỏ một trang thì lần sau app hỏi lại.', en: 'Sites you chose to always open when the app asked. Remove one and the app asks again.' },
+      noLinks: { vi: 'Chưa có trang nào; app hỏi trước khi mở trang lạ.', en: 'None yet; the app asks before it opens an unknown site.' },
+      remove: { vi: 'Bỏ', en: 'Remove' },
    },
    agents: AGENTS_TEXT,
    appearance: {
@@ -357,7 +362,10 @@ function GeneralSettings() {
    const [problem, setProblem] = useState<Words>();
    const [hidden, setHidden] = useState(0);
    const [custom, setCustom] = useState<string>();
+   const hosts = settings?.linkHosts ?? [];
    useEffect(() => void api.app.about().then(setAbout), []);
+   // The app's own question adds hosts meanwhile. VI: Câu hỏi của app có thể thêm host trong lúc đó.
+   useEffect(() => void api.settings.get().then((now) => useApp.setState({ settings: now }), () => {}), []);
    useEffect(() => void api.settings.hiddenCount().then(setHidden, () => {}), []);
    const policy = settings?.updates ?? { behavior: 'install' as const, delayDays: 0 as const };
    const prefix = settings?.branchPrefix ?? 'git-username';
@@ -590,6 +598,20 @@ function GeneralSettings() {
             <p role="alert" className="m-0 text-[12.5px] text-destructive">
                {say(problem)}
             </p>
+         )}
+         <Heading title={say(TEXT.general.links)} about={say(hosts.length ? TEXT.general.linksAbout : TEXT.general.noLinks)} />
+         {hosts.length > 0 && (
+            <div className={card} data-setting-rows>
+               {hosts.map((host) => (
+                  <div key={host} className={row} data-link-host={host}>
+                     <Globe className="size-4 shrink-0 text-muted-foreground" />
+                     <b className="min-w-0 flex-1 truncate">{host}</b>
+                     <IconButton label={`${say(TEXT.general.remove)} ${host}`} onClick={() => save(saveSettings({ linkHosts: hosts.filter((one) => one !== host) }))}>
+                        <X />
+                     </IconButton>
+                  </div>
+               ))}
+            </div>
          )}
       </>
    );

@@ -30,6 +30,7 @@ const KNOWN = new Set<string>([
    'effects',
    'bots',
    'agents',
+   'linkHosts',
 ]);
 const PREFIXES = new Set(['git-username', 'custom', 'none']);
 // A branch prefix becomes the first part of `<prefix>/<name>`: letters, digits, dot, dash and underscore, starting with a
@@ -210,6 +211,11 @@ export async function checkSettingsChange(change: unknown, current: Settings): P
    if ('updates' in given) out.updates = checkUpdates(given.updates);
    if ('effects' in given && typeof given.effects !== 'boolean') {
       refuse('Hiệu ứng theme phải là bật hoặc tắt.', 'Theme effects must be on or off.');
+   }
+   // Hosts are added only by the app's own question (main.ts); here they can only be taken away.
+   // VI: Host chỉ được thêm từ chính câu hỏi của app (main.ts); ở đây chỉ bỏ đi được.
+   if ('linkHosts' in given && !(Array.isArray(given.linkHosts) && given.linkHosts.every((host) => current.linkHosts?.includes(host as string)))) {
+      refuse('Danh sách trang luôn mở chỉ bớt đi được.', 'Sites that always open can only be removed here.');
    }
    if ('agents' in given) checkAgents(given.agents);
    if ('bots' in given) {

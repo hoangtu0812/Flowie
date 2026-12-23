@@ -49,7 +49,12 @@ export function summary(usage: ProviderUsage, left: boolean, now = Date.now()) {
       .join(' · ');
 }
 
-export function UsageBar() {
+// The status bar's room: all of it; each agent's logo, bar and percent; or only the most used agent and how many more.
+// VI: Chỗ trên thanh dưới: đủ cả; mỗi agent còn logo, thanh và phần trăm; hoặc chỉ agent dùng nhiều nhất và số còn lại.
+export type Room = 0 | 1 | 2;
+const sessionOf = (one: ProviderUsage) => one.windows.find(({ key }) => key === 'session') ?? one.windows[0];
+
+export function UsageBar({ room = 0 }: { room?: Room }) {
    const say = useSay();
    const usage = useApp((state) => state.usage);
    const left = useApp((state) => state.settings?.usage?.show === 'left');
@@ -64,17 +69,20 @@ export function UsageBar() {
          .catch(() => {})
          .finally(() => setBusy(false));
    };
+   const most = [...usage].sort((a, b) => (sessionOf(b)?.usedPercent ?? -1) - (sessionOf(a)?.usedPercent ?? -1));
+   const shownAgents = room === 2 ? most.slice(0, 1) : usage;
    const read = Math.max(...usage.map(({ checkedAt }) => checkedAt));
    return (
-      <span className="relative flex items-center gap-3" data-usage>
-         {usage.map((one) => {
-            const session = one.windows.find(({ key }) => key === 'session') ?? one.windows[0];
+      <span className="relative flex shrink-0 items-center gap-3 whitespace-nowrap" data-usage>
+         {shownAgents.map((one) => {
+            const session = sessionOf(one);
             const stale = one.checkedAt > 0 && Date.now() - one.checkedAt > STALE;
             return (
                <button
                   key={one.agent}
                   type="button"
                   data-usage-agent={one.agent}
+                  title={room ? `${AGENT_NAMES[one.agent]} · ${summary(one, left)}` : undefined}
                   onClick={() => setOpen(!open)}
                   className={cn(
                      'flex h-[18px] items-center gap-1.5 rounded px-1 hover:bg-foreground/8',
@@ -90,10 +98,17 @@ export function UsageBar() {
                         />
                      </span>
                   )}
-                  <span className="font-mono text-[11px]">{summary(one, left)}</span>
+                  {(!room || session) && (
+                     <span className="font-mono text-[11px]">{room ? `${shown(session, left)}%` : summary(one, left)}</span>
+                  )}
                </button>
             );
          })}
+         {usage.length > shownAgents.length && (
+            <button type="button" data-usage-more onClick={() => setOpen(!open)} className="h-[18px] rounded px-1 font-mono text-[11px] hover:bg-foreground/8">
+               +{usage.length - shownAgents.length}
+            </button>
+         )}
          <button
             type="button"
             aria-label={say({ vi: 'Làm mới usage', en: 'Refresh usage' })}
@@ -111,7 +126,7 @@ export function UsageBar() {
          <Popover
             open={open}
             onClose={() => setOpen(false)}
-            className="bottom-6 left-0 max-h-[calc(100vh-3rem)] w-80 overflow-y-auto"
+            className="bottom-6 left-0 whitespace-normal max-h-[calc(100vh-3rem)] w-80 overflow-y-auto"
          >
             <div className="flex flex-col gap-1 p-1" data-usage-panel>
                <div className="flex items-center gap-2 px-2 pt-1 text-[12.5px]">

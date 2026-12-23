@@ -21,6 +21,9 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: in a narrow window the status bar stays on one line: it keeps each agent's percentage, then only the most used agent (DTD-1661, #559)
+  VI: Flowie Desktop: cửa sổ hẹp thì thanh dưới vẫn nằm trên một dòng: giữ phần trăm của từng agent, rồi chỉ còn agent dùng nhiều nhất (DTD-1661, #559)
+
 - Flowie Desktop: `flowie automations edit <id> --enabled true` turns a schedule on; it said nothing and left it off (DTD-1817, #557)
   VI: Flowie Desktop: `flowie automations edit <id> --enabled true` bật được lịch chạy; trước đây lệnh không báo gì và lịch vẫn tắt (DTD-1817, #557)
 
@@ -57,6 +60,9 @@ pull request and commit references, which are for us.
   VI: Liên kết trong chat, bot, tài liệu và terminal của AI Workspace chỉ mở ngay với Flowie, GitHub, Azure DevOps, trang cài agent và chính máy này; trang khác được hỏi trước kèm địa chỉ đầy đủ, và có thể chọn nhớ. HTTP không mã hóa tới trang khác luôn hỏi, các loại địa chỉ khác không bao giờ được mở
 
 ### Added
+
+- Flowie Desktop: Settings › General lists the sites whose links open without asking, and lets you remove one (DTD-1794, #559)
+  VI: Flowie Desktop: Settings › Chung liệt kê các trang có liên kết mở không cần hỏi, và cho bỏ từng trang (DTD-1794, #559)
 
 - Flowie Desktop: Settings › Agents chooses whether agents open as a chat or in a terminal, the starting permissions, model and effort of each, and which agents the menus show; it finds and installs newer agent CLIs, keeps the computer awake while agents work, can delete chats with their worktree, and can show how long Claude's prompt cache lasts (DTD-1796, #559)
   VI: Flowie Desktop: Settings › Agent chọn agent mở bằng chat hay terminal, quyền, model và effort ban đầu của từng agent, và agent nào hiện trong menu; tìm và cài bản CLI mới, giữ máy thức khi agent làm việc, xóa được chat cùng worktree, và hiện được thời gian còn lại của prompt cache Claude (DTD-1796, #559)

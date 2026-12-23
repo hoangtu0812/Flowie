@@ -254,6 +254,32 @@ test('in a short window the usage panel stays on screen and scrolls to every age
    await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().forEach((window) => window.setSize(1280, 900)));
 });
 
+// The bar shortens in steps instead of wrapping onto a line below the window's edge (DTD-1661).
+// VI: Thanh rút gọn từng bước thay vì xuống dòng ra dưới mép cửa sổ (DTD-1661).
+test('in a narrow window the bar keeps to one line: percents only, then the most used agent and how many more', async () => {
+   const size = (width) => app.evaluate(({ BaseWindow }, width) => BaseWindow.getAllWindows().forEach((window) => (window.setMinimumSize(300, 300), window.setSize(width, 640))), width);
+   const footer = pane.locator('footer[data-room]');
+   const fits = () => footer.evaluate((bar) => bar.scrollWidth <= bar.clientWidth && [...bar.querySelectorAll('span, button')].every((one) => one.closest('[data-usage-panel]') || one.getBoundingClientRect().bottom <= innerHeight + 1));
+   const shot = async (name) => process.env.FLOWIE_SHOTS && pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, `usage-${name}.png`) });
+   for (const [width, room] of [[944, '1'], [760, '1'], [460, '2']]) {
+      await size(width);
+      await until(`room ${room} at ${width}`, async () => (await footer.getAttribute('data-room')) === room);
+      assert.ok(await fits(), `the bar fits at ${width}`);
+      await shot(width);
+      if (room === '1') {
+         assert.equal((await cluster('claude').innerText()).trim(), '42%');
+         assert.equal(await footer.getByText(/keeps running/).count(), 0);
+      }
+   }
+   assert.equal(await cluster('codex').count(), 0);
+   await footer.getByText('+2').click();
+   await pane.locator('[data-usage-details="codex"]').waitFor();
+   await pane.keyboard.press('Escape');
+   await size(1280);
+   await until('all of it again', async () => (await footer.getAttribute('data-room')) === '0');
+   await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().forEach((window) => window.setSize(1280, 900)));
+});
+
 test("an agent's details list every window, the plan and when they were read", async () => {
    await cluster('claude').click();
    const details = pane.locator('[data-usage-details="claude"]');

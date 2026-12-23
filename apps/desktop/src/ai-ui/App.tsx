@@ -14,7 +14,7 @@ import {
    Activity,
    X,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { RemoveCheck } from '../ai/types';
 import { ActivityPage } from './Activity';
@@ -27,7 +27,7 @@ import { AutomationsPage } from './AutomationsPage';
 import { BotPage } from './BotPage';
 import { NewBotFlow } from './NewBot';
 import { SettingsPage } from './SettingsPage';
-import { UsageBar } from './UsageBar';
+import { UsageBar, type Room } from './UsageBar';
 import { useBots } from './bot-store';
 import { Sidebar } from './Sidebar';
 import {
@@ -237,6 +237,7 @@ function RightSidebar({ worktreeId }: { worktreeId: string }) {
 // VI: đúng như Activity đếm.
 function StatusBar() {
    const say = useSay();
+   const lang = useApp((state) => state.lang);
    const statuses = useApp((state) => state.agentStatus);
    const terminals = useApp((state) => Object.keys(state.ptyIdByTabId).length);
    // The tabs come whole and the chat ids are worked out here, so the selector stays stable.
@@ -257,9 +258,26 @@ function StatusBar() {
       Object.values(statuses).filter(({ state }) => state === 'blocked' || state === 'waiting').length +
       botNeeds;
    const update = useApp((state) => state.update);
+   const usage = useApp((state) => state.usage);
+   const showLeft = useApp((state) => state.settings?.usage?.show);
+   // What does not fit is shortened a step at a time, measured again whenever the width or what is shown changes.
+   // VI: Không đủ chỗ thì rút gọn từng bước, đo lại mỗi khi độ rộng hay nội dung đổi.
+   const bar = useRef<HTMLElement>(null);
+   const [width, setWidth] = useState(innerWidth);
+   const showing = JSON.stringify([width, usage, showLeft, update, sessions, needs, lang]);
+   const [fit, setFit] = useState<{ showing: string; room: Room }>({ showing, room: 0 });
+   const room = fit.showing === showing ? fit.room : 0;
+   useEffect(() => {
+      const resized = () => setWidth(innerWidth);
+      addEventListener('resize', resized);
+      return () => removeEventListener('resize', resized);
+   }, []);
+   useLayoutEffect(() => {
+      if (room < 2 && bar.current && bar.current.scrollWidth > bar.current.clientWidth) setFit({ showing, room: (room + 1) as Room });
+   }, [showing, room]);
    return (
-      <footer className="flex h-6 shrink-0 items-center gap-4 px-3.5 text-xs text-muted-foreground">
-         <UsageBar />
+      <footer ref={bar} data-room={room} className="flex h-6 shrink-0 items-center gap-4 px-3.5 text-xs whitespace-nowrap text-muted-foreground *:shrink-0">
+         <UsageBar room={room} />
          <span className="flex-1" />
          {/* A new Flowie downloading, then the restart that installs it; the taskbar button shows the download too.
          VI: Bản Flowie mới đang tải, rồi nút khởi động lại để cài; nút taskbar cũng hiện tiến trình tải. */}
@@ -302,10 +320,9 @@ function StatusBar() {
          )}
          <span className="flex items-center gap-1.5" data-sessions={sessions}>
             <Activity className="size-[13px]" />
-            {say({
-               vi: `${sessions} phiên chạy · vẫn chạy khi đóng app`,
-               en: `${sessions} running · keeps running when the app closes`,
-            })}
+            {room
+               ? say({ vi: `${sessions} phiên chạy`, en: `${sessions} running` })
+               : say({ vi: `${sessions} phiên chạy · vẫn chạy khi đóng app`, en: `${sessions} running · keeps running when the app closes` })}
          </span>
          {!!needs && (
             <button
