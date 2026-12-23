@@ -62,8 +62,8 @@ pull request and commit references, which are for us.
   VI: Làm lại Flowie AI trên điện thoại theo app của Orca: màn hình trượt và vuốt để quay lại, trả lời yêu cầu bằng một bảng ở mọi màn, Feed cho thấy việc cần bạn và từng agent đang làm gì, một ngăn kéo tab chung cho bot và worktree, ô nhập một hàng khi nghỉ, và sao chép được câu trả lời. App cũng kiểm tra phiên bản mới trên GitHub (DTD-1965, #565)
 - The Desktop README gives the commands that make a new worktree ready to test in about half a minute (DTD-1824) (#567)
   VI: README của Desktop ghi các lệnh để worktree mới chạy được test sau khoảng nửa phút (DTD-1824)
-- The Desktop tests open the app at one window size on every screen and wait longer to delete their folders on Windows, so a small or busy computer no longer fails them (DTD-1970) (#567)
-  VI: Test của Desktop mở app ở cùng một cỡ cửa sổ trên mọi màn hình và chờ lâu hơn khi xoá thư mục trên Windows, nên máy màn hình nhỏ hoặc đang bận không còn làm hỏng test (DTD-1970)
+- The Desktop tests open the app at one window size on every screen and wait longer to delete their folders on Windows, so a small or busy computer, or one without a coding agent, no longer fails them (DTD-1970) (#567)
+  VI: Test của Desktop mở app ở cùng một cỡ cửa sổ trên mọi màn hình và chờ lâu hơn khi xoá thư mục trên Windows, nên máy màn hình nhỏ, đang bận hoặc chưa cài coding agent không còn làm hỏng test (DTD-1970)
 
 ## [0.29.0] — 2026-12-23 22:12 +07
 
