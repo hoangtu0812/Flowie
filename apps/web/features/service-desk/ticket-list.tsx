@@ -1,5 +1,6 @@
 'use client';
 
+import { useDateFormatter } from '@/features/shared/account-time';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { Text } from '@astryxdesign/core/Text';
 import {
@@ -10,8 +11,6 @@ import {
    SelectValue,
 } from '@/components/ui/select';
 import { useMessages } from '@/features/shared/use-messages';
-import { parseInstant } from '@/lib/time';
-import { useUiPreferencesStore } from '@/store/ui-preferences-store';
 import { messages } from './messages.vi';
 import type { Ticket } from './service-desk-api';
 import { statusLabel } from './ticket-detail';
@@ -62,8 +61,8 @@ export function TicketList({
    unread?: Set<string>;
    onSelect: (ticketId: string) => void;
 }) {
+   const formatDate = useDateFormatter();
    const tx = useMessages(messages);
-   const locale = useUiPreferencesStore((state) => state.locale);
    if (rows.length === 0) return null;
    return (
       <List hasDividers>
@@ -90,7 +89,7 @@ export function TicketList({
                         row.project?.name ?? row.team.name,
                         row.createdBy.name,
                         row.assignee && tx('Assigned to {name}', { name: row.assignee.name }),
-                        parseInstant(row.updatedAt).toLocaleString(locale),
+                        formatDate(row.updatedAt),
                      ]
                         .filter(Boolean)
                         .join(' · ')}

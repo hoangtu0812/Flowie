@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import unicodedata
+from datetime import date
 
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,12 +24,47 @@ OPTION_COLUMNS = {
     "priority": "CASE WHEN i.priority='NONE' THEN 'no-priority' ELSE lower(i.priority::text) END",
     "issueType": "i.issue_type::text",
     "severity": "COALESCE(i.severity::text,'NONE')",
+    "creator": "i.creator_id",
+    "reporter": "COALESCE(i.reporter_id,i.creator_id)",
     "milestone": "COALESCE(i.milestone_id,'no-milestone')",
     "cycle": "COALESCE((SELECT cycle_id FROM issue_cycles ic WHERE ic.issue_id=i.id ORDER BY created_at,cycle_id LIMIT 1),'no-cycle')",
 }
 # Link tables filtered by "has any / all / none of these ids"; both key the label as label_id.
 # VI: Bảng liên kết lọc theo "có bất kỳ / tất cả / không có id nào"; cả hai đặt khoá label là label_id.
 MULTI_OPTION_TABLES = {"labels": "issue_labels", "subProjects": "issue_sub_project_labels"}
+FINISHED = "(s.category::text IN ('COMPLETED','CANCELED'))"
+
+
+# Today and the first day of this week for the person asking, from their time settings; an account
+# without a time zone uses Vietnam's.
+# VI: Hôm nay và ngày đầu tuần này của người đang xem, theo cài đặt thời gian của họ; tài khoản chưa
+# VI: đặt múi giờ thì dùng giờ Việt Nam.
+def preference(key: str) -> str:
+    return f"(SELECT p.preferences->>'{key}' FROM user_ui_preferences p WHERE p.user_id=:user)"
+
+
+TODAY = f"(now() AT TIME ZONE COALESCE({preference('timezone')},'Asia/Ho_Chi_Minh'))::date"
+WEEK = f"({TODAY}-(EXTRACT(DOW FROM {TODAY})::int-COALESCE({preference('weekStart')}::int,1)+7)%7)"
+DUE = "i.due_date::date"
+# A due date is overdue from the day after it, and only while the issue is not finished.
+# VI: Quá hạn tính từ ngày sau hạn, và chỉ khi issue chưa xong.
+DUE_PRESETS = {
+    "overdue": f"({DUE}<{TODAY} AND NOT {FINISHED})",
+    "today": f"{DUE}={TODAY}",
+    "this-week": f"{DUE} BETWEEN {WEEK} AND {WEEK}+6",
+    "none": f"{DUE} IS NULL",
+}
+# "from" and "to" are the chosen days, the same one for a single day.
+# VI: "from" và "to" là các ngày đã chọn, trùng nhau khi chỉ chọn một ngày.
+DUE_COMPARISONS = {
+    "is": "BETWEEN {from} AND {to}",
+    "is between": "BETWEEN {from} AND {to}",
+    "is before": "<{from}",
+    "is on or after": ">={from}",
+    "is after": ">{to}",
+    "is on or before": "<={to}",
+}
+NEGATED = {"is not": "is", "is not between": "is between"}
 VIETNAMESE = "đàáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ"
 NORMALIZED = "".join(
     "d" if char == "đ" else unicodedata.normalize("NFD", char)[0] for char in VIETNAMESE
@@ -45,7 +81,8 @@ class IssueFilter(BaseModel):
 
 
 def filter_sql(raw: str | None) -> tuple[list[str], dict]:
-    clauses, params = [], {}
+    clauses: list[str] = []
+    params: dict = {}
     try:
         parsed = json.loads(raw) if raw else []
         if not isinstance(parsed, list) or len(parsed) > 20:
@@ -60,7 +97,35 @@ def filter_sql(raw: str | None) -> tuple[list[str], dict]:
             raise ApiError(400, "Filter values are too long.", "Bad Request")
         key = f"filter_{index}"
         params[key] = item.values
-        if item.type == "option" and item.columnId in OPTION_COLUMNS:
+        if item.type == "option" and item.columnId == "due":
+            if item.operator not in {"is", "is any of", "is not", "is none of"}:
+                raise ApiError(400, "Unsupported issue filter operator.", "Bad Request")
+            if set(item.values) - DUE_PRESETS.keys():
+                raise ApiError(400, "Unsupported due date filter.", "Bad Request")
+            del params[key]
+            comparison = " OR ".join(DUE_PRESETS[value] for value in item.values)
+            comparison = f"COALESCE({comparison},false)"
+            if item.operator in {"is not", "is none of"}:
+                comparison = f"NOT {comparison}"
+            clauses.append(comparison)
+        elif item.type == "date" and item.columnId == "dueDate":
+            operator = NEGATED.get(item.operator, item.operator)
+            try:
+                days = [date.fromisoformat(value) for value in item.values]
+            except ValueError as error:
+                raise ApiError(400, "Invalid filter date.", "Bad Request") from error
+            if operator not in DUE_COMPARISONS or len(days) > 2:
+                raise ApiError(400, "Unsupported issue filter operator.", "Bad Request")
+            del params[key]
+            params[f"{key}_from"], params[f"{key}_to"] = min(days), max(days)
+            comparison = DUE_COMPARISONS[operator].format(
+                **{"from": f":{key}_from", "to": f":{key}_to"}
+            )
+            comparison = f"COALESCE({DUE} {comparison},false)"
+            # As with the other filters, "is not" keeps issues without a due date.
+            # VI: Như các bộ lọc khác, "is not" giữ cả issue không có hạn.
+            clauses.append(f"NOT {comparison}" if operator != item.operator else comparison)
+        elif item.type == "option" and item.columnId in OPTION_COLUMNS:
             if item.operator not in {"is", "is any of", "is not", "is none of"}:
                 raise ApiError(400, "Unsupported issue filter operator.", "Bad Request")
             expression = OPTION_COLUMNS[item.columnId]
@@ -141,6 +206,8 @@ def issue_scope(workspace: str, user: str, options: dict) -> tuple[str, dict]:
             raise ApiError(400, "Invalid workflow categories.", "Bad Request")
         clauses.append("s.category::text=ANY(CAST(:categories AS text[]))")
         params["categories"] = categories
+    if options.get("finished") == "hide":
+        clauses.append(f"NOT {FINISHED}")
     scope = options.get("scope")
     scopes = {
         "assigned": "i.assignee_id=:user",
@@ -181,7 +248,20 @@ async def search_page(
         raise ApiError(
             400, "Column sort cannot be combined with manual ordering.", "Bad Request"
         )
-    total = (await db.execute(search_page_select_sql(sql), params)).scalar_one()
+    status_totals = {
+        status: count
+        for status, count in (await db.execute(search_page_select_sql(sql), params))
+    }
+    total = sum(status_totals.values())
+    # finished="last" puts completed and canceled issues after every open one, so they never take
+    # an open issue's place on the first page.
+    # VI: finished="last" xếp issue đã xong hoặc đã huỷ sau mọi issue chưa xong, để chúng không
+    # VI: chiếm chỗ của issue chưa xong ở trang đầu.
+    finished_last = options.get("finished") == "last"
+    finished = FINISHED if finished_last else "false"
+    # Only the web list asks for `finished`, and only it needs the totals of its status groups.
+    # VI: Chỉ danh sách trên web gửi `finished`, và chỉ nó cần tổng của từng nhóm status.
+    totals = {"statusTotals": status_totals} if options.get("finished") else {}
     codec = CursorCodec(
         secret,
         f"{user}:{workspace}",
@@ -189,15 +269,18 @@ async def search_page(
         {key: value for key, value in options.items() if key != "cursor"},
     )
     if sorts:
-        return await sorted_page(
-            db, workspace, user, sql, params, sorts, codec, options, total
+        page = await sorted_page(
+            db, workspace, user, sql, params, sorts, codec, options, total, finished
         )
+        page["meta"].update(totals)
+        return page
     cursor_clause = ""
     if options.get("cursor"):
         if manual:
             from .manual_order import decode_rank_cursor
 
-            identifier, rank = decode_rank_cursor(codec, options["cursor"])
+            marker, rank = decode_rank_cursor(codec, options["cursor"])
+            identifier, _, after_finished = marker.partition(":")
             params.update(cursor_id=identifier, cursor_rank=rank)
             exists = (
                 await db.execute(
@@ -211,16 +294,28 @@ async def search_page(
                     "The order changed. Reload the list before loading more.",
                     "Conflict",
                 )
-            cursor_clause = " AND (i.manual_order,i.id)>(:cursor_rank,:cursor_id)"
+            cursor_clause = "(i.manual_order,i.id)>(:cursor_rank,:cursor_id)"
         else:
-            timestamp, identifier = codec.decode(options["cursor"])
-            cursor_clause = " AND (i.created_at,i.id)<(:cursor_time,:cursor_id)"
+            timestamp, marker = codec.decode(options["cursor"])
+            identifier, _, after_finished = marker.partition(":")
+            cursor_clause = "(i.created_at,i.id)<(:cursor_time,:cursor_id)"
             params.update(cursor_time=timestamp, cursor_id=identifier)
+        # The cursor says whether the last row was already finished; until then every finished
+        # issue is still ahead.
+        # VI: Cursor cho biết dòng cuối đã thuộc phần đã xong chưa; nếu chưa thì mọi issue đã xong
+        # VI: vẫn còn ở phía sau.
+        if finished_last:
+            cursor_clause = (
+                f"({finished} AND {cursor_clause})"
+                if after_finished
+                else f"({finished} OR {cursor_clause})"
+            )
+        cursor_clause = f" AND {cursor_clause}"
     limit = options.get("limit", 100)
     rows = (
         (
             await db.execute(
-                search_page_select_sql_3(sql, cursor_clause, manual),
+                search_page_select_sql_3(sql, cursor_clause, manual, finished),
                 {**params, "limit": limit + 1},
             )
         )
@@ -230,16 +325,22 @@ async def search_page(
     page = rows[:limit]
     from .manual_order import encode_rank_cursor
 
-    next_cursor = (
-        (
-            encode_rank_cursor(codec, page[-1])
+    next_cursor = None
+    if len(rows) > limit:
+        last = dict(page[-1])
+        if last["finished"]:
+            last["id"] += ":finished"
+        next_cursor = (
+            encode_rank_cursor(codec, last)
             if manual
-            else codec.encode(page[-1]["created_at"], page[-1]["id"])
+            else codec.encode(last["created_at"], last["id"])
         )
-        if len(rows) > limit
-        else None
-    )
     return {
         "data": await _issue_rows(db, [row["id"] for row in page], workspace, user),
-        "meta": {"total": total, "limit": limit, "nextCursor": next_cursor},
+        "meta": {
+            "total": total,
+            "limit": limit,
+            "nextCursor": next_cursor,
+            **totals,
+        },
     }

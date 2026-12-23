@@ -1,5 +1,6 @@
 'use client';
 
+import { useDayFormatter } from '@/features/shared/account-time';
 import { Button } from '@/components/ui/button';
 import {
    Dialog,
@@ -35,6 +36,7 @@ type Proposal = {
 
 /** Drafts project issue dates with the workspace AI provider before a user applies them. */
 export function AiScheduleDialog() {
+   const formatDay = useDayFormatter();
    const { workspaceId, project, reload } = useLiveProjectData();
    const [open, setOpen] = useState(false);
    const [proposal, setProposal] = useState<Proposal>();
@@ -157,8 +159,8 @@ export function AiScheduleDialog() {
                                  <span className="font-medium truncate">{schedule.title}</span>
                               </div>
                               <p className="text-xs text-muted-foreground">
-                                 {schedule.startDate} → {schedule.targetDate} · Due{' '}
-                                 {schedule.dueDate}
+                                 {formatDay(schedule.startDate)} → {formatDay(schedule.targetDate)}{' '}
+                                 · Due {formatDay(schedule.dueDate)}
                               </p>
                               <p className="text-xs text-muted-foreground">{schedule.rationale}</p>
                            </div>

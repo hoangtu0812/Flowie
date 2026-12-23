@@ -1,4 +1,6 @@
 'use client';
+import { useInstantDayFormatter } from '@/features/shared/account-time';
+import { DateInput } from '@/components/common/date-input';
 import { portfolioFetch } from '@/features/projects/portfolio-fetch';
 
 import { loadCurrentWorkspaceTeams } from '@/features/teams/team-types';
@@ -79,6 +81,7 @@ const label = (value: string) =>
       .join(' ');
 
 export default function WorkspaceFeatureSettings({ feature }: { feature: Feature }) {
+   const instantDay = useInstantDayFormatter();
    const { orgId } = useParams<{ orgId: string }>();
    const section = config[feature];
    const [workspaceId, setWorkspaceId] = useState<string>();
@@ -307,7 +310,7 @@ export default function WorkspaceFeatureSettings({ feature }: { feature: Feature
                            <p className="truncate text-sm font-medium">{document.title}</p>
                            <p className="text-xs text-muted-foreground">
                               {document.team ? document.team.name : 'Workspace document'} · Updated{' '}
-                              {new Date(document.updatedAt).toLocaleDateString()}
+                              {instantDay(document.updatedAt)}
                            </p>
                         </div>
                         <Avatar className="size-6">
@@ -422,10 +425,9 @@ export default function WorkspaceFeatureSettings({ feature }: { feature: Feature
                            </Select>
                         </div>
                         <div className="grid grid-cols-2 gap-2">
-                           <Input
-                              type="date"
+                           <DateInput
                               value={targetDate}
-                              onChange={(event) => setTargetDate(event.target.value)}
+                              onChange={setTargetDate}
                               aria-label="Initiative target date"
                            />
                            <Select value={ownerId} onValueChange={setOwnerId}>

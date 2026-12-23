@@ -1,5 +1,6 @@
 'use client';
 
+import { useDateFormatter } from '@/features/shared/account-time';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import Link from 'next/link';
@@ -33,9 +34,7 @@ import { messages } from '@/features/documents/messages.vi';
 import { attachmentPreviewUrl } from '@/lib/attachments';
 import type { DocStatus, TreeFile } from '@/lib/document-tree';
 import { issueHref } from '@/lib/issue-route';
-import { parseInstant } from '@/lib/time';
 import { authenticatedFetch } from '@/lib/workspaces';
-import { useUiPreferencesStore } from '@/store/ui-preferences-store';
 import {
    loadDocumentIssues,
    loadRelease,
@@ -116,13 +115,12 @@ export function DocumentPreview({
    onDelete?: () => void;
 }) {
    const tx = useMessages(messages);
-   const locale = useUiPreferencesStore((state) => state.locale);
    const { review, run, loading, failed, retry } = useDocumentReview(document, onReviewChanged);
    const [releases, setReleases] = useState<DocumentRelease[]>([]);
    const [selected, setSelected] = useState('current');
    const [shown, setShown] = useState<DocumentRelease>();
    const [releaseError, setReleaseError] = useState(false);
-   const when = (value: string) => parseInstant(value).toLocaleString(locale);
+   const when = useDateFormatter();
 
    // A different document, or a new approval, starts again from the current text.
    // VI: Đổi tài liệu, hoặc có lần duyệt mới, thì quay lại nội dung hiện tại.

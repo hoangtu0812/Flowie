@@ -10,7 +10,6 @@ import {
    CommandList,
 } from '@/components/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { useIssuesStore } from '@/store/issues-store';
 import { status as allStatus, Status } from '@/lib/status-presentations';
 import { CheckIcon } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
@@ -18,21 +17,13 @@ import { useEffect, useId, useState } from 'react';
 interface StatusSelectorProps {
    status: Status;
    onChange: (status: Status) => void;
-   counts?: Record<string, number>;
    options?: Status[];
 }
 
-export function StatusSelector({
-   status,
-   onChange,
-   counts,
-   options = allStatus,
-}: StatusSelectorProps) {
+export function StatusSelector({ status, onChange, options = allStatus }: StatusSelectorProps) {
    const id = useId();
    const [open, setOpen] = useState<boolean>(false);
    const [value, setValue] = useState<string>(status.id);
-
-   const { filterByStatus } = useIssuesStore();
 
    useEffect(() => {
       setValue(status.id);
@@ -92,9 +83,6 @@ export function StatusSelector({
                                  {item.name}
                               </div>
                               {value === item.id && <CheckIcon size={16} className="ml-auto" />}
-                              <span className="text-muted-foreground text-xs">
-                                 {counts?.[item.id] ?? filterByStatus(item.id).length}
-                              </span>
                            </CommandItem>
                         ))}
                      </CommandGroup>

@@ -675,7 +675,7 @@ ENFORCE_START_GATE_SELECT_ISSUE_STATUSES = text(
 
 
 def search_page_select_sql(sql) -> TextClause:
-    return text("SELECT COUNT(*) " + sql)
+    return text("SELECT i.status_id,COUNT(*) " + sql + " GROUP BY i.status_id")
 
 
 def search_page_select_sql_2(sql) -> TextClause:
@@ -686,15 +686,16 @@ def search_page_select_sql_2(sql) -> TextClause:
     )
 
 
-def search_page_select_sql_3(sql, cursor_clause, manual) -> TextClause:
+def search_page_select_sql_3(sql, cursor_clause, manual, finished) -> TextClause:
     return text(
-        "SELECT i.id,i.created_at,i.manual_order "
+        f"SELECT i.id,i.created_at,i.manual_order,{finished} AS finished "
         + sql
         + cursor_clause
+        + " ORDER BY finished,"
         + (
-            " ORDER BY i.manual_order,i.id LIMIT :limit"
+            "i.manual_order,i.id LIMIT :limit"
             if manual
-            else " ORDER BY i.created_at DESC,i.id DESC LIMIT :limit"
+            else "i.created_at DESC,i.id DESC LIMIT :limit"
         )
     )
 

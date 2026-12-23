@@ -1,5 +1,6 @@
+import { useEffect, useState } from 'react';
 import remarkMath from 'remark-math';
-import rehypeKatex from 'rehype-katex';
+import type rehypeKatex from 'rehype-katex';
 
 /**
  * TeX math (`$\rightarrow$`, `$$…$$`) for react-markdown, rendered by KaTeX as native MathML
@@ -14,7 +15,32 @@ import rehypeKatex from 'rehype-katex';
  * VI: thị đoạn giữa thành công thức, trừ khi viết `\$`.
  */
 export const remarkMathPlugin = remarkMath;
-export const rehypeMathPlugin: [typeof rehypeKatex, { output: 'mathml' }] = [
-   rehypeKatex,
-   { output: 'mathml' },
-];
+
+export const MATH_OPTIONS = { output: 'mathml' } as const;
+type MathPlugin = [typeof rehypeKatex, typeof MATH_OPTIONS];
+let loaded: MathPlugin | undefined;
+
+/**
+ * KaTeX for `source`, downloaded the first time a text contains a `$`. The TeX source shows until
+ * then, and stays when the download fails.
+ * VI: KaTeX cho `source`, chỉ tải khi lần đầu gặp văn bản có `$`. Trong lúc chờ hiện nguyên mã TeX,
+ * VI: và giữ nguyên như vậy nếu tải lỗi.
+ */
+export function useRehypeMath(source: string): MathPlugin | undefined {
+   const needed = source.includes('$');
+   const [plugin, setPlugin] = useState(loaded);
+   useEffect(() => {
+      if (!needed || plugin) return;
+      let active = true;
+      import('rehype-katex')
+         .then((module) => {
+            loaded = [module.default, MATH_OPTIONS];
+            if (active) setPlugin(loaded);
+         })
+         .catch(() => undefined);
+      return () => {
+         active = false;
+      };
+   }, [needed, plugin]);
+   return needed ? plugin : undefined;
+}

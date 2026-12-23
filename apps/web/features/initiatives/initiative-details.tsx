@@ -1,5 +1,7 @@
 'use client';
 
+import { useDayFormatter, useInstantDayFormatter } from '@/features/shared/account-time';
+import { DateInput } from '@/components/common/date-input';
 import ProjectsTimeline from '@/features/projects/projects-timeline';
 import { RecoveryScreen } from '@/features/shared/recovery-screen';
 import { InitiativeActivity } from '@/features/initiatives/activity/initiative-activity';
@@ -62,28 +64,6 @@ import { usePageEntity } from '@/features/shared/document-title';
 const TABS = ['overview', 'activity', 'projects'] as const;
 const api = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
 
-const formatTarget = (iso: string): string => {
-   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
-   if (!match) return '—';
-   const month = Number(match[2]);
-   const day = Number(match[3]);
-   const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-   ];
-   return Number.isFinite(month) && Number.isFinite(day) ? `${months[month - 1]} ${day}` : '—';
-};
-
 /* ------------------------------ projects table ---------------------------- */
 
 const GROUP_ORDER: {
@@ -108,6 +88,7 @@ function ProjectsSection({
    initiative: Initiative;
    onLinkProject: () => void;
 }) {
+   const formatDay = useDayFormatter();
    const { orgId } = useParams<{ orgId: string }>();
    const projects = getInitiativeProjects(initiative);
    const groups = GROUP_ORDER.map((group) => ({
@@ -172,7 +153,7 @@ function ProjectsSection({
                         {project.targetDate ? (
                            <>
                               <CalendarRange className="size-3.5" />
-                              {formatTarget(project.targetDate)}
+                              {formatDay(project.targetDate)}
                            </>
                         ) : (
                            '—'
@@ -226,6 +207,8 @@ function Overview({
    labels: LiveWorkspaceLabel[];
    members: LiveWorkspaceMember[];
 }) {
+   const formatDay = useDayFormatter();
+   const instantDay = useInstantDayFormatter();
    const [, setTab] = useQueryState('tab', parseAsStringLiteral(TABS).withDefault('overview'));
    const completed = countCompletedProjects(initiative);
    const total = getInitiativeProjects(initiative).length;
@@ -443,7 +426,9 @@ function Overview({
                         onClick={() => openAction('target-date')}
                      >
                         <CalendarRange className="size-4" />
-                        {initiative.target ?? 'Add target date'}
+                        {initiative.targetDate
+                           ? formatDay(initiative.targetDate)
+                           : 'Add target date'}
                      </button>
                      <button
                         type="button"
@@ -565,7 +550,9 @@ function Overview({
                         onClick={() => openAction('target-date')}
                      >
                         <CalendarRange className="size-4" />
-                        {initiative.target ?? 'Add target date'}
+                        {initiative.targetDate
+                           ? formatDay(initiative.targetDate)
+                           : 'Add target date'}
                      </button>
                   </PropertyRow>
                   <PropertyRow label="Labels">
@@ -607,7 +594,7 @@ function Overview({
                            <span className="flex flex-col gap-0.5">
                               <span>
                                  {update.author.name} posted an update ·{' '}
-                                 {formatTarget(update.createdAt)}
+                                 {instantDay(update.createdAt)}
                               </span>
                               <span className="text-foreground line-clamp-2">{update.body}</span>
                            </span>
@@ -862,11 +849,10 @@ function Overview({
                      <label className="text-sm font-medium" htmlFor="initiative-target-date">
                         Target date
                      </label>
-                     <Input
+                     <DateInput
                         id="initiative-target-date"
-                        type="date"
                         value={targetDate}
-                        onChange={(event) => setTargetDate(event.target.value)}
+                        onChange={setTargetDate}
                         autoFocus
                      />
                      <p className="text-xs text-muted-foreground">

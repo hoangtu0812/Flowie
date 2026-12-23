@@ -47,9 +47,13 @@ from .commands import (
     CREATE_UPDATE_INSERT_PROJECT_UPDATES,
     CREATE_UPDATE_UPDATE_PROJECTS,
     DELETE_CUSTOM_FIELD_DELETE_PROJECT_CUSTOM_FIELDS,
+    DELETE_PROJECT_DELETE_DOCUMENT_FOLDERS,
+    DELETE_PROJECT_DELETE_PROJECTS,
+    DELETE_PROJECT_INSERT_AUDIT_LOGS,
     DELETE_PROJECT_LABEL_DELETE_PROJECT_LABELS,
     DELETE_PROJECT_STATUS_DELETE_PROJECT_STATUSES,
     DELETE_PROJECT_TEMPLATE_DELETE_PROJECT_TEMPLATES,
+    DELETE_PROJECT_UPDATE_ISSUE_TEMPLATES,
     ENSURE_DEFAULT_PROJECT_STATUSES_INSERT_PROJECT_STATUSES,
     FAVORITE_INSERT_PROJECT_FAVORITES,
     REMOVE_MILESTONE_DELETE_PROJECT_MILESTONES,
@@ -85,6 +89,9 @@ from .queries import (
     CREATE_PROJECT_TEMPLATE_SELECT_PROJECT_TEMPLATES,
     DELETE_CUSTOM_FIELD_SELECT_PROJECT_CUSTOM_FIELDS,
     DELETE_PROJECT_LABEL_SELECT_PROJECT_LABELS,
+    DELETE_PROJECT_SELECT_CONTENT,
+    DELETE_PROJECT_SELECT_PROJECTS,
+    DELETE_PROJECT_SELECT_WORKSPACES,
     DELETE_PROJECT_STATUS_SELECT_PROJECT_STATUSES,
     DELETE_PROJECT_STATUS_SELECT_PROJECTS,
     DELETE_PROJECT_TEMPLATE_SELECT_PROJECT_TEMPLATES,
@@ -774,7 +781,7 @@ async def _project(db: AsyncSession, project_id: str, workspace_id: str, user_id
     issues = await db.execute(PROJECT_SELECT_ISSUES_2, {'project_id': project_id,'user_id':user_id})
     issue_records=issues.mappings().all()
     return {
-        'id': row['id'], 'manualOrder': str(row['manual_order']), 'workspaceId': row['workspace_id'], 'teamId': row['team_id'], 'name': row['name'], 'icon': row['icon'], 'identifier': row['identifier'], 'slug': row['slug'], 'serviceDeskEnabled': row['service_desk_enabled'], 'description': row['description'], 'type': row['type'], 'status': row['status'], 'priority': row['priority'], 'health': row['health'], 'leadId': row['lead_id'], 'startDate': row['start_date'], 'targetDate': row['target_date'], 'archivedAt': row['archived_at'], 'createdAt': row['created_at'], 'updatedAt': row['updated_at'],
+        'id': row['id'], 'manualOrder': str(row['manual_order']), 'workspaceId': row['workspace_id'], 'teamId': row['team_id'], 'name': row['name'], 'icon': row['icon'], 'identifier': row['identifier'], 'slug': row['slug'], 'serviceDeskEnabled': row['service_desk_enabled'], 'description': row['description'], 'type': row['type'], 'status': row['status'], 'priority': row['priority'], 'health': row['health'], 'leadId': row['lead_id'], 'startDate': row['start_date'], 'targetDate': row['target_date'], 'archivedAt': row['archived_at'], 'createdAt': row['created_at'], 'updatedAt': row['updated_at'], 'canDelete': row['can_delete'],
         'team': team,
         'lead': {'id': row['lead_id_value'], 'name': row['lead_name'], 'avatarUrl': row['lead_avatar_url']} if row['lead_id_value'] else None,
         '_count': {'issues': len(issue_records)}, 'labelLinks': [{'label': {'id': label['id'], 'workspaceId': label['workspace_id'], 'name': label['name'], 'color': label['color'], 'description': label['description'], 'createdAt': label['created_at'], 'updatedAt': label['updated_at']}} for label in labels.mappings().all()],
@@ -960,6 +967,32 @@ async def archive_project(project_id: str, workspaceId: str = Query(min_length=1
     result=await operation(db,workspaceId,user,project_id)
     await db.commit()
     return {'data':result}
+
+
+@router.delete('/{project_id}/permanently')
+async def delete_project(project_id: str, workspaceId: str = Query(min_length=1), user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, dict[str, str]]:
+    """Deletes an empty project for good; only the owner of a personal workspace may. Other workspaces
+    have the recoverable archive, and content is never deleted along with its project.
+    VI: Xoá vĩnh viễn một dự án trống; chỉ chủ của workspace cá nhân được làm. Workspace khác có lưu trữ
+    VI: khôi phục được, và nội dung không bao giờ bị xoá theo dự án.
+    """
+    await workspace_access(db, workspaceId, user['id'])
+    await db.execute(DELETE_PROJECT_SELECT_WORKSPACES, {'workspace_id': workspaceId})
+    scope = {'project_id': project_id, 'workspace_id': workspaceId}
+    row = (await db.execute(DELETE_PROJECT_SELECT_PROJECTS, {**scope, 'user_id': user['id']})).mappings().first()
+    if not row: raise ApiError(404, 'Project not found.', 'Not Found')
+    if not row['can_delete']: raise ApiError(403, 'Only the owner of a personal workspace, one without other members or invitations, can delete a project.', 'Forbidden')
+    if row['team_id']: await team_writer(db, workspaceId, row['team_id'], user['id'])
+    content = (await db.execute(DELETE_PROJECT_SELECT_CONTENT, scope)).mappings().one()
+    names = (('issues', 'issue', 'issues'), ('documents', 'document', 'documents'), ('ui_map', 'UI Map item', 'UI Map items'))
+    left = [f'{content[key]} {one if content[key] == 1 else many}' for key, one, many in names if content[key]]
+    if left: raise ApiError(409, f"This project still has {', '.join(left)}, archived ones included. Only an empty project can be deleted.", 'Conflict')
+    await db.execute(DELETE_PROJECT_DELETE_DOCUMENT_FOLDERS, scope)
+    await db.execute(DELETE_PROJECT_UPDATE_ISSUE_TEMPLATES, scope)
+    await db.execute(DELETE_PROJECT_DELETE_PROJECTS, scope)
+    await db.execute(DELETE_PROJECT_INSERT_AUDIT_LOGS, {**scope, 'id': cuid(), 'actor_id': user['id'], 'metadata': json.dumps({'source': 'web', 'name': row['name'], 'identifier': row['identifier']}), 'now': utcnow()})
+    await db.commit()
+    return {'data': {'id': project_id}}
 
 
 @router.get('/{project_id}/activity')
@@ -1434,6 +1467,11 @@ async def public_update_project(project_suffix: str, payload: UpdateProjectInput
 @public_router.delete('/c{project_suffix}')
 async def public_archive_project(project_suffix: str, workspaceId: str = Query(min_length=1), user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, dict[str, Any]]:
     return await archive_project(_public_project_id(project_suffix), workspaceId, user, db)
+
+
+@public_router.delete('/c{project_suffix}/permanently')
+async def public_delete_project(project_suffix: str, workspaceId: str = Query(min_length=1), user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, dict[str, str]]:
+    return await delete_project(_public_project_id(project_suffix), workspaceId, user, db)
 
 
 @public_router.patch('/c{project_suffix}/members')

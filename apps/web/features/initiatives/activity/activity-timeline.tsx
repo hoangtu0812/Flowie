@@ -1,11 +1,11 @@
 'use client';
 
+import { useInstantDayFormatter } from '@/features/shared/account-time';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { InlineText } from '@/features/issues/details/content-blocks';
 import { useAccountTime, useDateFormatter } from '@/features/shared/account-time';
 import { useMessages } from '@/features/shared/use-messages';
-import { parseInstant } from '@/lib/time';
 import { groupActivityByMonth } from './group-activity';
 import { HealthBadge } from './health-badge';
 import { messages } from './messages.vi';
@@ -31,11 +31,7 @@ export function ActivityTimeline({
    const { locale, timezone } = useAccountTime();
    const tx = useMessages(messages);
    const fullDate = useDateFormatter();
-   const shortDate = new Intl.DateTimeFormat(locale, {
-      month: 'short',
-      day: 'numeric',
-      timeZone: timezone,
-   });
+   const instantDay = useInstantDayFormatter();
    return (
       <VStack gap={8}>
          {groupActivityByMonth(items, locale, timezone).map((group) => (
@@ -45,7 +41,6 @@ export function ActivityTimeline({
                   const update = 'body' in row;
                   const person = update ? row.author : row.actor;
                   const name = person?.name ?? tx('System');
-                  const instant = parseInstant(row.createdAt);
                   return (
                      <VStack
                         as="article"
@@ -66,7 +61,7 @@ export function ActivityTimeline({
                               dateTime={row.createdAt}
                               title={fullDate(row.createdAt)}
                            >
-                              {Number.isFinite(instant.getTime()) ? shortDate.format(instant) : '—'}
+                              {instantDay(row.createdAt)}
                            </time>
                            {update && (
                               <HStack className="ml-auto">

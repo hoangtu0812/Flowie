@@ -115,6 +115,13 @@ test('business SLA revision, pause, override, reopen, history and mobile recover
       await page.waitForLoadState('networkidle');
       await page.goto(`/${fixture.slug}/issue/${issue!.identifier}`);
       const panel = page.getByRole('region', { name: 'Issue SLA', exact: true });
+      // The section starts folded with its state and deadline on one line.
+      // VI: Mục này thu gọn lúc đầu, một dòng gồm trạng thái và hạn.
+      const unfold = () => panel.getByRole('button', { name: /^Service level/ }).click();
+      await expect(
+         panel.getByRole('button', { name: /^Service level .+ · Deadline / })
+      ).toBeVisible();
+      await unfold();
       await expect(
          panel.getByText(name + ' · Revision 1 · Cycle 1', { exact: true })
       ).toBeVisible();
@@ -136,6 +143,7 @@ test('business SLA revision, pause, override, reopen, history and mobile recover
          expect(result.ok()).toBeTruthy();
          await page.waitForLoadState('networkidle');
          await page.reload();
+         await unfold();
       };
       await changeStatus('Paused');
       await expect(panel.getByText('PAUSED', { exact: true })).toBeVisible();
@@ -147,6 +155,7 @@ test('business SLA revision, pause, override, reopen, history and mobile recover
       expect(manual.ok()).toBeTruthy();
       await page.waitForLoadState('networkidle');
       await page.reload();
+      await unfold();
       await expect(panel.getByText('Manual deadline', { exact: true })).toBeVisible();
       await panel.getByRole('button', { name: 'Use current SLA policy', exact: true }).click();
       await panel.getByRole('button', { name: 'Confirm current SLA', exact: true }).click();
@@ -190,6 +199,7 @@ test('business SLA revision, pause, override, reopen, history and mobile recover
          } else await route.continue();
       });
       await page.reload();
+      await unfold();
       await panel.getByRole('button', { name: 'Reload SLA', exact: true }).click();
       await expect(
          panel.getByText(name + ' · Revision 2 · Cycle 4', { exact: true })

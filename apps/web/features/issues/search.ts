@@ -13,3 +13,13 @@ export function searchIssueCollection<T extends SearchableIssue>(
       ? issues.filter((issue) => normalize(`${issue.identifier} ${issue.title}`).includes(needle))
       : [];
 }
+
+type IssueHit = { id: string; identifier: string; title: string };
+
+/** Issues of several lists without repeats, the one whose identifier was typed first.
+ * VI: Issue từ nhiều danh sách, không trùng, issue đúng mã vừa gõ đứng đầu. */
+export function mergeHits(query: string, ...lists: IssueHit[][]): IssueHit[] {
+   const unique = [...new Map(lists.flat().map((hit) => [hit.id, hit])).values()];
+   const exact = (hit: IssueHit) => hit.identifier.toLowerCase() === query.toLowerCase();
+   return [...unique.filter(exact), ...unique.filter((hit) => !exact(hit))];
+}

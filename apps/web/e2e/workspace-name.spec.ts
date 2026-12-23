@@ -142,5 +142,7 @@ for (const role of ['MEMBER', 'ADMIN_VIEWER']) {
       );
       await expect(page.getByRole('button', { name: 'Save name', exact: true })).toHaveCount(0);
       await expect(page.getByText(name, { exact: true }).last()).toBeVisible();
+      // A membership request may still be running. VI: Có thể còn yêu cầu membership đang chạy.
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
    });
 }

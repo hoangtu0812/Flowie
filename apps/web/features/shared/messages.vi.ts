@@ -6,4 +6,7 @@ export const messages = {
    'Reference:': 'Mã tham chiếu:',
    'Try again': 'Thử lại',
    'Return home': 'Về trang chủ',
+   'Page not found': 'Không tìm thấy trang',
+   'Check the address, or go back to your workspace.':
+      'Kiểm tra lại địa chỉ, hoặc quay về workspace của bạn.',
 } as const;

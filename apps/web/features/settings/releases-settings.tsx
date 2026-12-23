@@ -1,4 +1,6 @@
 'use client';
+import { useDayFormatter } from '@/features/shared/account-time';
+import { DateInput } from '@/components/common/date-input';
 import { portfolioFetch } from '@/features/projects/portfolio-fetch';
 
 import { loadCurrentWorkspaceTeams } from '@/features/teams/team-types';
@@ -52,6 +54,7 @@ function errorMessage(payload: unknown, fallback: string) {
 
 /** The original Releases settings shell, now backed by persisted workspace releases. */
 export default function ReleasesSettings() {
+   const formatDay = useDayFormatter();
    const [workspaceId, setWorkspaceId] = useState<string>();
    const [releases, setReleases] = useState<Release[]>([]);
    const [projects, setProjects] = useState<Project[]>([]);
@@ -260,7 +263,7 @@ export default function ReleasesSettings() {
                         {release.targetDate && (
                            <span className="hidden items-center gap-1 text-xs text-muted-foreground sm:flex">
                               <CalendarDays className="size-3.5" />
-                              {new Date(release.targetDate).toLocaleDateString()}
+                              {formatDay(release.targetDate)}
                            </span>
                         )}
                         <Badge variant="outline" className="px-2 py-0.5 font-normal">
@@ -311,10 +314,9 @@ export default function ReleasesSettings() {
                            </option>
                         ))}
                      </select>
-                     <Input
-                        type="date"
+                     <DateInput
                         value={targetDate}
-                        onChange={(event) => setTargetDate(event.target.value)}
+                        onChange={setTargetDate}
                         aria-label="Target date"
                      />
                   </div>

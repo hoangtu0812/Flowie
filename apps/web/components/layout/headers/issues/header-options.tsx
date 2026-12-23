@@ -16,9 +16,9 @@ export default function HeaderOptions() {
    const { openPanel, togglePanel } = useRightPanelStore();
 
    return (
-      <div className="w-full flex justify-between items-center border-b py-1.5 px-6 h-10">
+      <div className="w-full flex justify-between items-center gap-2 border-b py-1.5 px-6 max-sm:px-4 h-10">
          <IssueListCount />
-         <div className="flex items-center gap-1">
+         <div className="flex shrink-0 items-center gap-1">
             <IssueFilterTrigger />
             <Button
                size="xs"

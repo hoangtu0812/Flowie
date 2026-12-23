@@ -1,5 +1,6 @@
 'use client';
 
+import { useDayFormatter, type DayFormatter } from '@/features/shared/account-time';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import {
@@ -30,7 +31,6 @@ import { IssuePeekPanel } from '@/features/issues/issue-peek-panel';
 import { compareMilestones, NO_MILESTONE } from '@/features/issues/milestone-groups';
 import { groupBySubProject } from '@/features/issues/sub-project-groups';
 import type { ProjectDetailUiIssue } from './project-detail-ui-adapter';
-import { format, parseISO } from 'date-fns';
 import { Check, ChevronDown, ChevronRight, FolderTree, Milestone } from 'lucide-react';
 import { type ReactNode, useMemo, useState } from 'react';
 
@@ -73,13 +73,14 @@ type TimelineGroup = {
 
 /** Bar of a dated sub project group; an end date alone draws a one-day bar. VI: Thanh của nhóm sub project có ngày; chỉ có ngày kết thúc thì vẽ thanh một ngày. */
 function GroupScheduleRow({ group, monthWidth }: { group: TimelineGroup; monthWidth: number }) {
+   const formatDay = useDayFormatter();
    const end = group.endDate?.slice(0, 10) ?? null;
    const start = group.startDate?.slice(0, 10) ?? end;
    if (!start) return null;
    const { left, width } = barGeometry(start, end, monthWidth);
    const range = [start, end]
       .filter((day, index, days): day is string => Boolean(day) && days.indexOf(day) === index)
-      .map((day) => format(parseISO(day), 'MMM d'))
+      .map((day) => formatDay(day, true))
       .join(' – ');
    return (
       <div className="relative h-6 flex items-center">
@@ -97,10 +98,10 @@ function GroupScheduleRow({ group, monthWidth }: { group: TimelineGroup; monthWi
    );
 }
 
-function rangeLabel(issue: ProjectDetailUiIssue): string {
+function rangeLabel(issue: ProjectDetailUiIssue, formatDay: DayFormatter): string {
    const { start, end } = issueSpan(issue);
-   const startLabel = format(parseISO(start), 'MMM d');
-   return end && end !== start ? `${startLabel} – ${format(parseISO(end), 'MMM d')}` : startLabel;
+   const startLabel = formatDay(start, true);
+   return end && end !== start ? `${startLabel} – ${formatDay(end, true)}` : startLabel;
 }
 
 /**
@@ -160,6 +161,7 @@ export function ProjectIssuesTimeline({
     * VI: Tải lại dự án sau khi lưu trong panel hoặc kéo thả để thanh timeline đổi ngay. */
    onIssueChanged?: () => void;
 }) {
+   const formatDay = useDayFormatter();
    const [query, setQuery] = useQueryStates(timelineParams, {
       history: 'replace',
       throttleMs: 300,
@@ -279,7 +281,7 @@ export function ProjectIssuesTimeline({
                   color={item.status.color}
                   dashed={!end}
                   title={item.title}
-                  label={`${item.identifier} · ${item.title} — ${rangeLabel(item)}`}
+                  label={`${item.identifier} · ${item.title} — ${rangeLabel(item, formatDay)}`}
                   onClick={() =>
                      setPeekIssueId((current) => (current === item.id ? null : item.id))
                   }
@@ -386,7 +388,7 @@ export function ProjectIssuesTimeline({
                   >
                      {datedMilestones.map((milestone) => {
                         const day = milestone.targetDate!.slice(0, 10);
-                        const label = `${milestone.title} — ${format(parseISO(day), 'MMM d')}`;
+                        const label = `${milestone.title} — ${formatDay(day, true)}`;
                         return (
                            <div
                               key={milestone.id}

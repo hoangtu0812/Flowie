@@ -10,7 +10,6 @@ import {
    CommandList,
 } from '@/components/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { useIssuesStore } from '@/store/issues-store';
 import { priorities, Priority } from '@/lib/priority-presentations';
 import { CheckIcon } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
@@ -24,8 +23,6 @@ export function PrioritySelector({ priority, onChange }: PrioritySelectorProps) 
    const id = useId();
    const [open, setOpen] = useState<boolean>(false);
    const [value, setValue] = useState<string>(priority.id);
-
-   const { filterByPriority } = useIssuesStore();
 
    useEffect(() => {
       setValue(priority.id);
@@ -87,9 +84,6 @@ export function PrioritySelector({ priority, onChange }: PrioritySelectorProps) 
                                  {item.name}
                               </div>
                               {value === item.id && <CheckIcon size={16} className="ml-auto" />}
-                              <span className="text-muted-foreground text-xs">
-                                 {filterByPriority(item.id).length}
-                              </span>
                            </CommandItem>
                         ))}
                      </CommandGroup>

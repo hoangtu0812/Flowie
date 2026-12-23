@@ -22,10 +22,7 @@ const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000';
 export const viewport: Viewport = { width: 'device-width', initialScale: 1 };
 
 export const metadata: Metadata = {
-   title: {
-      template: '%s | Flowie',
-      default: 'Flowie',
-   },
+   // No title here: DocumentTitle renders it. VI: Không đặt title ở đây: DocumentTitle lo việc đó.
    description:
       'Open-source project management and team collaboration platform for work of every kind.',
    icons: {
@@ -35,6 +32,7 @@ export const metadata: Metadata = {
    },
    openGraph: {
       type: 'website',
+      title: 'Flowie',
       locale: 'en_US',
       url: siteUrl,
       siteName: 'Flowie',

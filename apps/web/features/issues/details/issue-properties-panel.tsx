@@ -1,4 +1,7 @@
 'use client';
+import { useDayFormatter, useInstantDayFormatter } from '@/features/shared/account-time';
+import { FoldSection } from '@/components/common/fold-section';
+import { DateInput } from '@/components/common/date-input';
 import { useMessages } from '@/features/shared/use-messages';
 import { messages } from '@/features/issues/messages.vi';
 
@@ -35,7 +38,6 @@ import {
    UserPen,
    UserRound,
 } from 'lucide-react';
-import { format } from 'date-fns';
 import { useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { AssigneeUser } from '../assignee-user';
@@ -55,17 +57,44 @@ interface IssuePropertiesPanelProps {
    reviews?: CodeReview[];
 }
 
-const formatDay = (value: string | undefined) => {
-   const date = value ? new Date(value) : undefined;
-   return date && !Number.isNaN(date.getTime()) ? format(date, 'dd/MM/yyyy') : '—';
-};
-
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
    return (
       <div>
          <h3 className="text-xs font-medium text-muted-foreground mb-2">{title}</h3>
          {children}
       </div>
+   );
+}
+
+/** Due date row with its editor, also shown under the title on a phone. */
+/** VI: Dòng hạn xử lý kèm ô sửa, cũng hiện dưới tiêu đề trên điện thoại. */
+export function IssueDueDate({ issue }: { issue: Issue }) {
+   const tx = useMessages(messages);
+   const formatDay = useDayFormatter();
+   const updateIssueDueDate = useIssuesStore((state) => state.updateIssueDueDate);
+   return (
+      <Popover>
+         <PopoverTrigger asChild>
+            <button
+               type="button"
+               className="flex items-center gap-2 mt-0.5 -ml-1 px-1 py-0.5 rounded-md text-left hover:bg-accent/50 transition-colors"
+            >
+               <CalendarDays className="size-4 text-muted-foreground shrink-0" />
+               <span className="w-20 shrink-0 text-xs text-muted-foreground">{tx('Due date')}</span>
+               <span className="min-w-0 flex-1 truncate text-sm">{formatDay(issue.dueDate)}</span>
+            </button>
+         </PopoverTrigger>
+         <PopoverContent align="start" className="w-64 space-y-2">
+            <p className="text-sm font-medium">{tx('Due date')}</p>
+            <DateInput
+               value={issue.dueDate?.slice(0, 10) ?? ''}
+               onChange={(day) => void updateIssueDueDate(issue.id, day || undefined)}
+            />
+            <p className="text-xs text-muted-foreground">
+               {tx('Clear the field to remove the due date.')}
+            </p>
+         </PopoverContent>
+      </Popover>
    );
 }
 
@@ -77,6 +106,8 @@ function Section({ title, children }: { title: string; children: React.ReactNode
  */
 export function IssuePropertiesPanel({ issue, reviews }: IssuePropertiesPanelProps) {
    const tx = useMessages(messages);
+   const formatDay = useDayFormatter();
+   const instantDay = useInstantDayFormatter();
    const router = useRouter();
    const route = useParams<{ orgId: string }>();
 
@@ -91,7 +122,6 @@ export function IssuePropertiesPanel({ issue, reviews }: IssuePropertiesPanelPro
       setIssueCycle,
       updateIssueSchedule,
       updateIssueEffort,
-      updateIssueDueDate,
       updateIssueProject,
       updateIssueBug,
       updateIssueReporter,
@@ -99,6 +129,7 @@ export function IssuePropertiesPanel({ issue, reviews }: IssuePropertiesPanelPro
       updateIssueMilestone,
       moveIssue,
    } = useIssuesStore();
+   const [aiActive, setAiActive] = useState(false);
    const [scheduleOpen, setScheduleOpen] = useState(false);
    const [startDate, setStartDate] = useState('');
    const [targetDate, setTargetDate] = useState('');
@@ -271,13 +302,11 @@ export function IssuePropertiesPanel({ issue, reviews }: IssuePropertiesPanelPro
       <div className="flex flex-col gap-7">
          <Section title={tx('Properties')}>
             <div className="flex flex-col gap-1.5">
-               <div className="flex items-center gap-1.5 -ml-1.5">
-                  <StatusSelector status={issue.status} issueId={issue.id} />
-                  <span className="text-sm">{issue.status.name}</span>
+               <div className="-ml-1.5">
+                  <StatusSelector status={issue.status} issueId={issue.id} showName />
                </div>
-               <div className="flex items-center gap-1.5 -ml-1.5">
-                  <PrioritySelector priority={issue.priority} issueId={issue.id} />
-                  <span className="text-sm">{issue.priority.name}</span>
+               <div className="-ml-1.5">
+                  <PrioritySelector priority={issue.priority} issueId={issue.id} showName />
                </div>
                <div className="mt-0.5">
                   <AssigneeUser
@@ -320,37 +349,9 @@ export function IssuePropertiesPanel({ issue, reviews }: IssuePropertiesPanelPro
                   <span className="w-20 shrink-0 text-xs text-muted-foreground">
                      {tx('Schedule')}
                   </span>
-                  <span className="min-w-0 flex-1 truncate text-sm">{scheduleLabel}</span>
+                  <span className="min-w-0 flex-1 text-sm">{scheduleLabel}</span>
                </button>
-               <Popover>
-                  <PopoverTrigger asChild>
-                     <button
-                        type="button"
-                        className="flex items-center gap-2 mt-0.5 -ml-1 px-1 py-0.5 rounded-md text-left hover:bg-accent/50 transition-colors"
-                     >
-                        <CalendarDays className="size-4 text-muted-foreground shrink-0" />
-                        <span className="w-20 shrink-0 text-xs text-muted-foreground">
-                           {tx('Due date')}
-                        </span>
-                        <span className="min-w-0 flex-1 truncate text-sm">
-                           {formatDay(issue.dueDate)}
-                        </span>
-                     </button>
-                  </PopoverTrigger>
-                  <PopoverContent align="start" className="w-64 space-y-2">
-                     <p className="text-sm font-medium">{tx('Due date')}</p>
-                     <Input
-                        type="date"
-                        value={issue.dueDate?.slice(0, 10) ?? ''}
-                        onChange={(event) =>
-                           void updateIssueDueDate(issue.id, event.target.value || undefined)
-                        }
-                     />
-                     <p className="text-xs text-muted-foreground">
-                        {tx('Clear the field to remove the due date.')}
-                     </p>
-                  </PopoverContent>
-               </Popover>
+               <IssueDueDate issue={issue} />
                <button
                   type="button"
                   onClick={openEffort}
@@ -360,7 +361,7 @@ export function IssuePropertiesPanel({ issue, reviews }: IssuePropertiesPanelPro
                   <span className="w-20 shrink-0 text-xs text-muted-foreground">
                      {tx('Effort')}
                   </span>
-                  <span className="min-w-0 flex-1 truncate text-sm">
+                  <span className="min-w-0 flex-1 text-sm">
                      {tx('Est')} {issue.estimatedEffort ?? '—'} {tx('· Act')}{' '}
                      {issue.actualEffort ?? '—'} {tx('mandays')}
                   </span>
@@ -370,7 +371,7 @@ export function IssuePropertiesPanel({ issue, reviews }: IssuePropertiesPanelPro
                   <span className="w-20 shrink-0 text-xs text-muted-foreground">
                      {tx('Created')}
                   </span>
-                  <span className="min-w-0 flex-1 truncate">{formatDay(issue.createdAt)}</span>
+                  <span className="min-w-0 flex-1 truncate">{instantDay(issue.createdAt)}</span>
                </div>
                <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -416,19 +417,11 @@ export function IssuePropertiesPanel({ issue, reviews }: IssuePropertiesPanelPro
                <div className="grid grid-cols-2 gap-3">
                   <label className="space-y-1.5 text-sm font-medium">
                      {tx('Start date')}
-                     <Input
-                        type="date"
-                        value={startDate}
-                        onChange={(event) => setStartDate(event.target.value)}
-                     />
+                     <DateInput value={startDate} onChange={setStartDate} />
                   </label>
                   <label className="space-y-1.5 text-sm font-medium">
                      {tx('Target end date')}
-                     <Input
-                        type="date"
-                        value={targetDate}
-                        onChange={(event) => setTargetDate(event.target.value)}
-                     />
+                     <DateInput value={targetDate} onChange={setTargetDate} />
                   </label>
                </div>
                <DialogFooter>
@@ -700,14 +693,18 @@ export function IssuePropertiesPanel({ issue, reviews }: IssuePropertiesPanelPro
 
          <IssueRelations issueId={issue.id} />
 
-         <Section title={tx('AI')}>
-            <IssueAgentJob issueId={issue.id} assigneeId={issue.assignee?.id} />
-         </Section>
+         <FoldSection title={tx('AI')} defaultOpen={aiActive}>
+            <IssueAgentJob
+               issueId={issue.id}
+               assigneeId={issue.assignee?.id}
+               onActive={setAiActive}
+            />
+         </FoldSection>
 
          {reviews && (
-            <Section title={tx('Diffs')}>
+            <FoldSection title={tx('Diffs')} defaultOpen={reviews.length > 0}>
                <IssueDiffs reviews={reviews} identifier={issue.identifier} />
-            </Section>
+            </FoldSection>
          )}
       </div>
    );

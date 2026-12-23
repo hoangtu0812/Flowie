@@ -191,6 +191,8 @@ test("a command waits for permission; Allow picks OpenCode's once option", async
       await opencodeLog(),
       /"approval":"bash","outcome":\{"outcome":"selected","optionId":"once"\}/
    );
+   // What the turn used, from the answer to `session/prompt` (DTD-1829). VI: Lượt đã dùng bao nhiêu, từ câu trả lời của `session/prompt` (DTD-1829).
+   assert.equal(await chat().locator('[data-turn-use] > button').last().innerText(), '1k in · 80% cache · 100 out');
 });
 
 test('a file write shows its diff; Allow for this session writes it, Deny with words sends them next', async () => {

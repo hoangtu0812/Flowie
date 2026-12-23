@@ -1,5 +1,6 @@
 'use client';
 
+import { useInstantDayFormatter } from '@/features/shared/account-time';
 import {
    Dialog,
    DialogContent,
@@ -52,9 +53,6 @@ const EMPTY_GROUP: GroupDraft = { name: '', description: '' };
 const formatCount = (count: number) =>
    count >= 1000 ? `${(count / 1000).toFixed(1)}K` : String(count);
 
-const formatDate = (value: string | null) =>
-   value ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(value)) : '';
-
 async function errorMessage(response: Response, fallback: string) {
    const payload = (await response.json().catch(() => null)) as {
       message?: string | string[];
@@ -67,6 +65,7 @@ async function errorMessage(response: Response, fallback: string) {
  * VI: Cài đặt nhãn workspace, lưu qua API Python cho phạm vi issue và project.
  */
 export default function IssueLabelsSettings({ scope = 'issue' }: { scope?: 'issue' | 'project' }) {
+   const instantDay = useInstantDayFormatter();
    const isProject = scope === 'project';
    const kind = isProject ? 'project' : 'issue';
    const labelPath = isProject ? 'projects/labels' : 'labels';
@@ -320,11 +319,11 @@ export default function IssueLabelsSettings({ scope = 'issue' }: { scope?: 'issu
                      </div>
                      {!isProject && (
                         <div className="hidden sm:block w-[110px] text-xs text-muted-foreground">
-                           {formatDate(label.lastApplied ?? null)}
+                           {label.lastApplied && instantDay(label.lastApplied)}
                         </div>
                      )}
                      <div className="w-[80px] text-xs text-muted-foreground">
-                        {formatDate(label.createdAt)}
+                        {instantDay(label.createdAt)}
                      </div>
                   </button>
                ))}

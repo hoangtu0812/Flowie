@@ -252,7 +252,7 @@ export function IssuesListHeader() {
          gap={0}
          paddingInline={6}
          height={32}
-         className="group/header bg-container text-xs text-muted-foreground border-b sticky top-0 z-20"
+         className="group/header bg-container text-xs text-muted-foreground border-b sticky top-0 z-20 max-sm:hidden!"
       >
          <HStack className="relative h-full min-w-0" style={{ flex: `1 0 ${widths.title}px` }}>
             <SortLabel column="title" label={tx('Title')} />

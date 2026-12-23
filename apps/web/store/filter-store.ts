@@ -1,6 +1,7 @@
 'use client';
 
 import type { FilterModel, FiltersState } from '@/components/data-table-filter/core/types';
+import { format } from 'date-fns';
 import { createParser, useQueryState } from 'nuqs';
 import { createContext, useCallback, useContext } from 'react';
 
@@ -59,7 +60,18 @@ export function useFilterStore(): FilterState {
       (action) => {
          void setFiltersState((previous) => {
             const next = typeof action === 'function' ? action(previous) : action;
-            return next;
+            // A picked day stays that day in the URL and the API query, whatever the time zone.
+            // VI: Ngày đã chọn giữ nguyên trong URL và truy vấn API, bất kể múi giờ.
+            return next.map((filter) =>
+               filter.type === 'date'
+                  ? {
+                       ...filter,
+                       values: filter.values.map((value: unknown) =>
+                          value instanceof Date ? format(value, 'yyyy-MM-dd') : value
+                       ),
+                    }
+                  : filter
+            ) as FiltersState;
          });
       },
       [setFiltersState]

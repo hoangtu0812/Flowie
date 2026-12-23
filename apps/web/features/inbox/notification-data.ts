@@ -2,6 +2,10 @@ import type { Issue } from '@/types/issues';
 import type { User } from '@/types/users';
 import { CircleDot } from 'lucide-react';
 import { parseInstant } from '@/lib/time';
+import { resolvedTimezone } from '@/features/shared/account-time';
+import { dayIn, formatDay } from '@/features/shared/date-format';
+import { localeTag } from '@/features/shared/locale';
+import { useUiPreferencesStore } from '@/store/ui-preferences-store';
 
 export type NotificationType =
    | 'comment'
@@ -64,7 +68,8 @@ export function readableTime(value: string): string {
    if (minutes < 60) return `${minutes}m`;
    if (minutes < 24 * 60) return `${Math.floor(minutes / 60)}h`;
    if (minutes < 24 * 60 * 7) return `${Math.floor(minutes / (24 * 60))}d`;
-   return timestamp.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+   const { locale, timezone } = useUiPreferencesStore.getState();
+   return formatDay(dayIn(resolvedTimezone(timezone), timestamp), localeTag(locale), true);
 }
 
 export function contentFor(notification: NativeNotification): string {

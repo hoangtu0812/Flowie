@@ -9,6 +9,7 @@ import { priorities } from '@/lib/priority-presentations';
 import { Status } from '@/lib/status-presentations';
 import { useDisplaySettingsStore, type GroupingKey } from '@/store/display-settings-store';
 import { useFilterStore } from '@/store/filter-store';
+import { useIssuesStore } from '@/store/issues-store';
 import { Box, ChevronDown, FolderTree, Milestone, User, X } from 'lucide-react';
 import { FC, useMemo, useState } from 'react';
 import { DndProvider } from 'react-dnd';
@@ -155,6 +156,11 @@ export const GroupedIssuesView: FC<GroupedIssuesViewProps> = ({
    useDisplayUrl();
    const { filters } = useFilterStore();
    const hasActiveFilters = filters.length > 0;
+   const unloaded = useIssuesStore((state) => state.unloaded);
+   // A status whose issues are all on a later page still has to show, with its real count.
+   // VI: Status có mọi issue nằm ở trang sau vẫn phải hiện, kèm tổng thật.
+   const hasIssues = (entry: GroupEntry) =>
+      entry.issues.length > 0 || Boolean(entry.group.status && unloaded[entry.group.status.id]);
 
    const groups = useMemo<GroupEntry[]>(() => {
       const hideDone = (list: Issue[]) =>
@@ -341,11 +347,9 @@ export const GroupedIssuesView: FC<GroupedIssuesViewProps> = ({
    if (isViewTypeGrid) {
       // With filters on, columns fully emptied by them move to "Hidden columns".
       const boardGroups = hasActiveFilters
-         ? groups.filter((entry) => entry.issues.length > 0)
-         : groups.filter((entry) => showEmptyGroups || entry.issues.length > 0);
-      const hiddenGroups = hasActiveFilters
-         ? groups.filter((entry) => entry.issues.length === 0)
-         : [];
+         ? groups.filter(hasIssues)
+         : groups.filter((entry) => showEmptyGroups || hasIssues(entry));
+      const hiddenGroups = hasActiveFilters ? groups.filter((entry) => !hasIssues(entry)) : [];
 
       return (
          <DndProvider backend={HTML5Backend}>
@@ -389,13 +393,16 @@ export const GroupedIssuesView: FC<GroupedIssuesViewProps> = ({
    }
 
    /* -------------------------------- List ------------------------------- */
-   const listGroups = groups.filter((entry) => showEmptyGroups || entry.issues.length > 0);
+   const listGroups = groups.filter((entry) => showEmptyGroups || hasIssues(entry));
 
    return (
       <DndProvider backend={HTML5Backend}>
          <CustomDragLayer />
          <div className="h-full overflow-auto">
-            <div className="min-h-full" style={{ minWidth: issueListMinWidth(columns) }}>
+            <div
+               className="min-h-full max-sm:min-w-0!"
+               style={{ minWidth: issueListMinWidth(columns) }}
+            >
                <IssuesListHeader />
                {loading && <LoadingState label="Loading issues…" className="min-h-40" />}
                {!loading && listGroups.length === 0 && !showFooter && (

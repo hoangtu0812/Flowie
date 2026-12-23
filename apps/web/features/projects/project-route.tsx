@@ -1,34 +1,45 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
+import { useEffect, useState, type ComponentType } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import ProjectActivity from '@/features/projects/details/project-activity';
-import ProjectIssues from '@/features/projects/details/project-issues';
-import ProjectOverview from '@/features/projects/details/project-overview';
-import ProjectTimeline from '@/features/projects/details/project-timeline';
-import ProjectUiMap from '@/features/projects/details/project-ui-map';
 import {
    LiveProjectProvider,
    useLiveProjectData,
 } from '@/features/projects/details/use-live-project';
 import { usePageEntity } from '@/features/shared/document-title';
 import Header from '@/components/layout/headers/project/header';
+import { LoadingState } from '@/components/common/loading-state';
 import MainLayout from '@/components/layout/main-layout';
-import { ProjectDocs } from '@/features/documents/project-docs';
 import { responseData } from '@/lib/http';
 import { canonicalProjectPath } from '@/lib/project-route';
 import { authenticatedFetch, loadCurrentWorkspace } from '@/lib/workspaces';
 
 const api = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
 
-const VIEWS = {
-   overview: ProjectOverview,
-   activity: ProjectActivity,
-   issues: ProjectIssues,
-   timeline: ProjectTimeline,
-   docs: ProjectDocs,
-   'ui-map': ProjectUiMap,
-} as const;
+type View = ComponentType<{ projectId: string }>;
+
+// Each tab downloads its own code (DTD-1901). VI: Mỗi tab chỉ tải phần code của mình (DTD-1901).
+const load = {
+   'overview': () => import('@/features/projects/details/project-overview'),
+   'activity': () => import('@/features/projects/details/project-activity'),
+   'issues': () => import('@/features/projects/details/project-issues'),
+   'timeline': () => import('@/features/projects/details/project-timeline'),
+   'docs': () =>
+      import('@/features/documents/project-docs').then((module) => ({
+         default: module.ProjectDocs as View,
+      })),
+   'ui-map': () => import('@/features/projects/details/project-ui-map'),
+};
+const loading = () => <LoadingState />;
+const VIEWS: Record<keyof typeof load, View> = {
+   'overview': dynamic(load.overview, { ssr: false, loading }),
+   'activity': dynamic(load.activity, { ssr: false, loading }),
+   'issues': dynamic(load.issues, { ssr: false, loading }),
+   'timeline': dynamic(load.timeline, { ssr: false, loading }),
+   'docs': dynamic(load.docs, { ssr: false, loading }),
+   'ui-map': dynamic(load['ui-map'], { ssr: false, loading }),
+};
 
 type Resolved = { id: string; slug: string };
 
@@ -72,6 +83,10 @@ export function ProjectRoute({
       resolvedKeys.get(projectKey)
    );
 
+   // Fetches the tab while the project address is still being resolved.
+   // VI: Tải tab ngay trong lúc còn phân giải địa chỉ dự án.
+   useEffect(() => void load[view]().catch(() => undefined), [view]);
+
    useEffect(() => {
       const known = resolvedKeys.get(projectKey);
       if (known) {
@@ -108,7 +123,10 @@ export function ProjectRoute({
       if (target) router.replace(target);
    }, [resolved, pathname, router]);
 
-   if (resolved === undefined) return null;
+   // Waits for the slug address, which mounts the page anew and would close a menu opened before it.
+   // VI: Chờ địa chỉ theo slug, vì địa chỉ đó dựng lại trang và sẽ đóng menu vừa mở trước đó.
+   if (resolved === undefined || (resolved && canonicalProjectPath(pathname, resolved.slug)))
+      return null;
    const projectId = resolved?.id ?? projectKey;
    const View = VIEWS[view];
    return (

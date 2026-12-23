@@ -16,6 +16,10 @@ import { IssueLine } from './issue-line';
 import { ReorderRow, ReorderProvider } from '@/features/manual-order/reorder-row';
 import { moveInList } from '@/features/manual-order/order';
 import { useDisplaySettingsStore } from '@/store/display-settings-store';
+import { useFilterStore } from '@/store/filter-store';
+import { useMessages } from '@/features/shared/use-messages';
+import { messages } from './messages.vi';
+import { startsOpen } from './status-groups';
 
 /**
  * Generic descriptor of an issue group. Groups are usually statuses but the
@@ -36,10 +40,11 @@ interface GroupIssuesProps {
    issues: Issue[];
    /** Second-level groups shown under small headers in the List view; no reordering then. */
    subGroups?: { group: IssueGroupDescriptor; issues: Issue[] }[];
+   /** Loaded issues of the group; those still on the server are added here. */
    count: number;
 }
 
-export function GroupIssues({ group, issues, subGroups, count }: GroupIssuesProps) {
+export function GroupIssues({ group, issues, subGroups, count: loadedCount }: GroupIssuesProps) {
    const manual = useDisplaySettingsStore(
       (state) => state.ordering === 'manual' && !state.columnSorts?.length
    );
@@ -48,20 +53,35 @@ export function GroupIssues({ group, issues, subGroups, count }: GroupIssuesProp
    );
    const [orderedIssues, setOrderedIssues] = useState(issues);
    useEffect(() => setOrderedIssues(issues), [issues]);
-   const { workspaceId, retryIssues } = useIssuesStore();
+   const { workspaceId, retryIssues, loadStatus } = useIssuesStore();
+   const statusId = group.status?.id;
+   const unloaded = useIssuesStore((state) => (statusId && state.unloaded[statusId]) || 0);
+   const count = loadedCount + unloaded;
+   const { filters } = useFilterStore();
    const { viewType } = useViewStore();
    const isViewTypeGrid = viewType === 'grid';
    const { openModal } = useCreateIssueStore();
    // List groups collapse from their header row; the state is per mounted group
-   // (keyed by group id upstream), starts expanded and is not persisted.
+   // (keyed by group id upstream), starts as `startsOpen` says and is not persisted.
    // VI: Nhóm ở chế độ List thu gọn từ dòng tiêu đề; state gắn với từng nhóm đang
-   // hiển thị (key theo id nhóm ở component cha), mặc định mở và không được lưu lại.
-   const [collapsed, setCollapsed] = useState(false);
-   // Sub-groups folded by the person, by sub-group id; each folds on its own, inside its group.
-   // VI: Các sub-group người dùng đã thu gọn, theo id; mỗi sub-group thu gọn riêng, bên trong group của nó.
-   const [foldedSubs, setFoldedSubs] = useState<ReadonlySet<string>>(new Set());
+   // hiển thị (key theo id nhóm ở component cha), mặc định theo `startsOpen` và không được lưu lại.
+   const [collapsed, setCollapsed] = useState(() => !startsOpen(group.status, filters));
+   // Sub-groups the person switched from their default, by id, so one that only appears after
+   // loading more still gets its own default.
+   // VI: Các sub-group người dùng đã đổi so với mặc định, theo id; nhờ vậy sub-group chỉ xuất hiện
+   // VI: sau khi tải thêm vẫn nhận đúng mặc định của nó.
+   const [toggledSubs, setToggledSubs] = useState<ReadonlySet<string>>(new Set());
+   const isSubOpen = (sub: IssueGroupDescriptor) =>
+      startsOpen(sub.status, filters) !== toggledSubs.has(sub.id);
+   // An open group (on the Board: a column that would start open) with nothing loaded yet fetches
+   // its own first page. VI: Nhóm đang mở (ở Board: cột thuộc diện mở sẵn) mà chưa tải issue nào
+   // thì tự tải trang đầu của nó.
+   const needsFirstPage = !collapsed && loadedCount === 0 && unloaded > 0;
+   useEffect(() => {
+      if (needsFirstPage && statusId) void loadStatus(statusId);
+   }, [needsFirstPage, statusId, loadStatus]);
    const toggleSub = (id: string) =>
-      setFoldedSubs((current) => {
+      setToggledSubs((current) => {
          const next = new Set(current);
          if (next.has(id)) next.delete(id);
          else next.add(id);
@@ -88,7 +108,7 @@ export function GroupIssues({ group, issues, subGroups, count }: GroupIssuesProp
             className={cn(
                'sticky z-10 bg-container w-full',
                // The list has a column header of its own to stay clear of.
-               isViewTypeGrid ? 'top-0 rounded-t-md h-[50px]' : 'top-8 h-10'
+               isViewTypeGrid ? 'top-0 rounded-t-md h-[50px]' : 'top-8 max-sm:top-0 h-10'
             )}
          >
             <div
@@ -146,7 +166,7 @@ export function GroupIssues({ group, issues, subGroups, count }: GroupIssuesProp
                      <div key={sub.group.id}>
                         <button
                            type="button"
-                           aria-expanded={!foldedSubs.has(sub.group.id)}
+                           aria-expanded={isSubOpen(sub.group)}
                            aria-label={`${sub.group.name}, ${sub.issues.length} ${sub.issues.length === 1 ? 'issue' : 'issues'}`}
                            onClick={() => toggleSub(sub.group.id)}
                            className="flex w-full items-center gap-2 pl-6 pr-6 h-8 bg-muted/30 text-xs text-left hover:bg-muted/50"
@@ -154,14 +174,14 @@ export function GroupIssues({ group, issues, subGroups, count }: GroupIssuesProp
                            <ChevronDown
                               className={cn(
                                  'size-3 text-muted-foreground transition-transform',
-                                 foldedSubs.has(sub.group.id) && '-rotate-90'
+                                 !isSubOpen(sub.group) && '-rotate-90'
                               )}
                            />
                            {sub.group.icon}
                            <span className="font-medium">{sub.group.name}</span>
                            <span className="text-muted-foreground">{sub.issues.length}</span>
                         </button>
-                        {!foldedSubs.has(sub.group.id) &&
+                        {isSubOpen(sub.group) &&
                            sub.issues.map((issue) => (
                               <IssueLine
                                  key={issue.id}
@@ -208,6 +228,30 @@ export function GroupIssues({ group, issues, subGroups, count }: GroupIssuesProp
          ) : (
             <IssueGridList issues={issues} status={group.status} />
          )}
+         {statusId && unloaded > 0 && (isViewTypeGrid || !collapsed) && (
+            <LoadRest statusId={statusId} name={group.name} count={unloaded} />
+         )}
+      </div>
+   );
+}
+
+/** Loads the rest of one status without paging through the whole list. VI: Tải phần còn lại của một status mà không phải tải hết danh sách. */
+function LoadRest({ statusId, name, count }: { statusId: string; name: string; count: number }) {
+   const tx = useMessages(messages);
+   const loadStatus = useIssuesStore((state) => state.loadStatus);
+   const loading = useIssuesStore((state) => state.loadingStatuses.includes(statusId));
+   return (
+      <div className="shrink-0 px-6 py-1.5">
+         <Button
+            size="xs"
+            variant="ghost"
+            disabled={loading}
+            onClick={() => void loadStatus(statusId)}
+         >
+            {loading
+               ? tx('Loading more issues…')
+               : tx('Load more in {status} ({count} left)', { status: name, count })}
+         </Button>
       </div>
    );
 }

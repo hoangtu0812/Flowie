@@ -11,6 +11,7 @@
 import { writeWhole } from './whole-file';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { readdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { CLAUDE_MODELS, ClaudeEngine, listClaudeModels } from './chat-claude';
@@ -34,10 +35,14 @@ import type {
    ChatState,
    ChatStatus,
    Mention,
+   Spent,
+   TokenUse,
 } from './types';
+import { tokensOf } from './types';
 
 // Kept per chat on disk and in memory. VI: Giới hạn lưu cho mỗi chat trên đĩa và trong bộ nhớ.
 const MOST_RECORDS = 3000;
+const NOTHING: Spent = { turns: 0, tokens: 0, priced: 0, costUsd: 0 };
 const MODES = new Set<ChatPermissionMode>(['default', 'acceptEdits', 'auto', 'plan', 'bypassPermissions']);
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -101,7 +106,9 @@ export type ChatRules = {
    permissionMode?: ChatPermissionMode;
 };
 
-export type TurnEnd = { ms: number; isError: boolean; error?: string; costUsd?: number };
+export type TurnEnd = { ms: number; isError: boolean; error?: string; use?: TokenUse; costUsd?: number };
+// The running count an agent keeps for its whole session. VI: Bộ đếm cộng dồn agent giữ cho cả phiên.
+export type Session = { id?: string; started: boolean; counted?: TokenUse & { costUsd: number } };
 
 // What an engine may do to its chat. VI: Những gì một engine được làm với chat của nó.
 export interface Room {
@@ -109,7 +116,7 @@ export interface Room {
    readonly records: ChatRecord[];
    // The agent's own session: its id, and whether the agent has written it so it can be resumed.
    // VI: Phiên riêng của agent: id của nó, và agent đã ghi phiên chưa để có thể resume.
-   readonly session: { id?: string; started: boolean };
+   readonly session: Session;
    cwd(): Promise<string>;
    // Variables the agent's process gets, such as the Flowie CLI. VI: Biến môi trường tiến trình agent nhận, như CLI Flowie.
    env(): Record<string, string>;
@@ -149,7 +156,7 @@ export interface Engine {
 type Chat = {
    state: ChatState;
    records: ChatRecord[];
-   session: { id?: string; started: boolean };
+   session: Session;
    engine?: Engine;
    room: Room;
    stopTimer?: NodeJS.Timeout;
@@ -173,6 +180,8 @@ type Saved = Pick<
 > & {
    sessionId?: string;
    started: boolean;
+   counted?: Session['counted'];
+   spent?: Spent;
    carry?: boolean;
    // Messages still waiting, with the card one shows as. VI: Các tin còn đang chờ, kèm thẻ mà tin đó hiện ra.
    queued?: (ChatState['queued'][number] & { card?: ChatRecord })[];
@@ -260,6 +269,7 @@ export class Chats {
                canFork: false,
                commands: [],
                queued: [],
+               spent: saved.spent,
             },
             records,
             // A journal from before agents could change used the chat id as Claude's session id.
@@ -272,6 +282,7 @@ export class Chats {
                        ? chatId
                        : undefined,
                started: saved.started === true,
+               counted: saved.counted,
             },
             carry: saved.carry === true,
             sent: Array.isArray(saved.sent) ? saved.sent : [],
@@ -666,6 +677,7 @@ export class Chats {
       state.commands = [];
       chat.session.id = undefined;
       chat.session.started = false;
+      chat.session.counted = undefined;
       chat.carry = chat.records.some((record) => record.kind === 'user');
       this.add(chat, { kind: 'switch', id: randomUUID(), from, to, at: Date.now() });
    }
@@ -682,6 +694,15 @@ export class Chats {
       // VI: nói gì; lượt kết thúc lỗi trước khi agent hiện gì (chạm giới hạn usage, Stop) là chưa nhận.
       this.took(chat, !end.isError);
       this.add(chat, { kind: 'turn', id: randomUUID(), ...end, at: Date.now() });
+      if (end.use) {
+         const { turns, tokens, priced, costUsd } = chat.state.spent ?? NOTHING;
+         chat.state.spent = {
+            turns: turns + 1,
+            tokens: tokens + tokensOf(end.use),
+            priced: priced + (end.costUsd === undefined ? 0 : 1),
+            costUsd: costUsd + (end.costUsd ?? 0),
+         };
+      }
       chat.state.status = 'idle';
       chat.state.turnStartedAt = undefined;
       this.publish(chat);
@@ -795,6 +816,7 @@ export class Chats {
             state.runs = undefined;
             chat.session.id = undefined;
             chat.session.started = false;
+            chat.session.counted = undefined;
          } else {
             state.switchTo = target;
          }
@@ -893,6 +915,31 @@ export class Chats {
       for (const chat of [...this.all.values()]) {
          if (chat.state.worktreeId === worktreeId) this.close(chat.state.chatId);
       }
+   }
+
+   // What every chat of this chat's worktree used, open or saved (DTD-1829). VI: Mọi chat của worktree chứa chat này đã dùng bao nhiêu, đang mở hay đã lưu (DTD-1829).
+   async spentIn(chatId: string): Promise<Spent & { chats: number }> {
+      const { worktreeId } = this.chat(chatId).state;
+      const all = [...this.all.values()].filter(({ state }) => state.worktreeId === worktreeId).map(({ state }) => state.spent);
+      for (const name of await readdir(this.folder)) {
+         if (!name.endsWith('.json') || this.all.has(name.slice(0, -5))) continue;
+         try {
+            const saved = JSON.parse(await readFile(join(this.folder, name), 'utf8')) as Saved;
+            if (saved.worktreeId === worktreeId) all.push(saved.spent);
+         } catch {
+            // Unreadable or just removed: not counted. VI: Không đọc được hoặc vừa bị xoá: không tính.
+         }
+      }
+      const sum = { ...NOTHING, chats: 0 };
+      for (const spent of all) {
+         if (!spent) continue;
+         sum.chats += 1;
+         sum.turns += spent.turns;
+         sum.tokens += spent.tokens;
+         sum.priced += spent.priced;
+         sum.costUsd += spent.costUsd;
+      }
+      return sum;
    }
 
    // Deletes the saved chats of a worktree that is gone, and names them (Settings › Agents, DTD-1796).
@@ -1073,6 +1120,8 @@ export class Chats {
          effort,
          sessionId: chat.session.id,
          started: chat.session.started,
+         counted: chat.session.counted,
+         spent: chat.state.spent,
          carry: chat.carry,
          queued: chat.state.queued
             .filter(({ id }) => !this.outcomes.has(id))

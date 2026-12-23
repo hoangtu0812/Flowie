@@ -13,6 +13,8 @@ export function useIssueQuery(teamReference?: string, input: IssueQuery = {}, en
    const { isSearchOpen, searchQuery } = useSearchStore();
    const columnSorts = useDisplaySettingsStore((state) => state.columnSorts);
    const ordering = useDisplaySettingsStore((state) => state.ordering);
+   const grouping = useDisplaySettingsStore((state) => state.grouping);
+   const completedIssues = useDisplaySettingsStore((state) => state.completedIssues);
    const includeSubIssues = useDisplaySettingsStore((state) => state.showSubIssues);
    const loadIssues = useIssuesStore((state) => state.loadIssues);
    const loading = useIssuesStore((state) => state.loading);
@@ -23,6 +25,15 @@ export function useIssueQuery(teamReference?: string, input: IssueQuery = {}, en
          ? { sort: columnSorts }
          : ordering === 'manual'
            ? { ordering: 'manual' as const }
+           : {}),
+      // Open issues come first so finished ones never fill the first page. A column sort keeps its
+      // own order across statuses, unless the list is split by status anyway.
+      // VI: Issue chưa xong đi trước để issue đã xong không chiếm trang đầu. Sort theo cột giữ
+      // VI: nguyên thứ tự giữa các status, trừ khi danh sách vốn đã chia theo status.
+      ...(completedIssues === 'none'
+         ? { finished: 'hide' as const }
+         : !columnSorts?.length || grouping === 'status'
+           ? { finished: 'last' as const }
            : {}),
       ...input,
       filters: [...(input.filters ?? []), ...filters],

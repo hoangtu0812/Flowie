@@ -30,6 +30,7 @@ const WORKSPACE_PAGES: Record<string, string> = {
    'news': 'News',
    'reviews': 'Assigned reviews',
    'reviews/created': 'Created reviews',
+   'reviews/all': 'All reviews',
    'approvals': 'Approvals',
    'timesheet': 'Timesheet',
    'service-desk': 'Service Desk',
@@ -83,11 +84,12 @@ const SETTINGS: Record<string, string> = {
 };
 
 const PROJECT_TABS: Record<string, string> = {
-   overview: 'Overview',
-   issues: 'Issue',
-   timeline: 'Timeline',
-   docs: 'Docs',
-   activity: 'Activity',
+   'overview': 'Overview',
+   'issues': 'Issue',
+   'timeline': 'Timeline',
+   'docs': 'Docs',
+   'activity': 'Activity',
+   'ui-map': 'UI Map',
 };
 
 const TEAM_TABS: Record<string, string> = {
@@ -120,6 +122,7 @@ const PUBLIC_PAGES: Record<string, string> = {
    'invitations': 'Workspace invitations',
    'servicedesk': 'Service Desk',
    'admin': 'Admin',
+   'pair-machine': 'Developer machines',
 };
 
 const join = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(' - ');
@@ -130,51 +133,67 @@ const join = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(' 
  * path once its own data has loaded, so a slow request of the previous page never names the new
  * one, and nothing private appears before access was checked; until then a generic label is used.
  * Filters, views and query strings never change the title. Undefined for unknown paths, which keep
- * the default "Flowie".
+ * the default "Flowie". `translate` turns the fixed labels into the account's language; object names
+ * pass through untouched.
  * VI: Title của trang tại `pathname` (path của router, không gồm base path), chưa có hậu tố
  * VI: "| Flowie". Tên đối tượng chỉ lấy từ `context.entity`, do trang đặt cho đúng path này khi dữ
  * VI: liệu của chính nó đã tải, nên request chậm của trang trước không đặt tên cho trang mới, và
  * VI: không có gì riêng tư hiện ra trước khi kiểm tra quyền; trước đó dùng nhãn chung. Bộ lọc, kiểu
  * VI: hiển thị và query không làm đổi title. Path lạ trả undefined để giữ mặc định "Flowie".
+ * VI: `translate` đổi nhãn cố định sang ngôn ngữ tài khoản; tên đối tượng giữ nguyên.
  */
-export function pageTitle(pathname: string, context: PageTitleContext = {}): string | undefined {
+export function pageTitle(
+   pathname: string,
+   context: PageTitleContext = {},
+   translate: (label: string) => string = (label) => label
+): string | undefined {
    const segments = pathname.split('/').filter(Boolean).map(decodeSegment);
    const route = segments.join('/');
-   if (route in PUBLIC_PAGES) return PUBLIC_PAGES[route];
-   if (segments[0] === 'servicedesk') return PUBLIC_PAGES.servicedesk;
+   if (route in PUBLIC_PAGES) return translate(PUBLIC_PAGES[route]);
+   if (segments[0] === 'servicedesk') return translate(PUBLIC_PAGES.servicedesk);
    const [, section, key, ...rest] = segments;
    const tail = [key, ...rest].filter(Boolean).join('/');
    const { workspace, entity } = context;
-   if (section === undefined) return join(WORKSPACE_PAGES[''], workspace);
-   if (section === 'issue' && key) return entity ? `${key} | Issue: ${entity}` : `${key} | Issue`;
+   if (section === undefined) return join(translate(WORKSPACE_PAGES['']), workspace);
+   if (section === 'issue' && key) {
+      const label = `${key} | ${translate('Issue')}`;
+      return entity ? `${label}: ${entity}` : label;
+   }
    if (section === 'project' && key) {
       const tab = PROJECT_TABS[rest.join('/')];
-      return tab ? join(entity ?? 'Project', tab) : undefined;
+      return tab ? join(entity ?? translate('Project'), translate(tab)) : undefined;
    }
    if (section === 'team' && key) {
       const tab = TEAM_TABS[rest.join('/')];
-      return tab ? join(entity ?? key, tab) : undefined;
+      return tab ? join(entity ?? key, translate(tab)) : undefined;
    }
-   if (section === 'initiative' && key) return join(entity, 'Initiative');
-   if (section === 'view' && key) return join(entity, 'View');
-   if (section === 'documents' && key) return join(entity, 'Document');
-   if (section === 'profiles' && key) return join(entity, 'Profile', workspace);
+   if (section === 'initiative' && key) return join(entity, translate('Initiative'));
+   if (section === 'view' && key) return join(entity, translate('View'));
+   if (section === 'documents' && key) return join(entity, translate('Document'));
+   if (section === 'profiles' && key) return join(entity, translate('Profile'), workspace);
    if (section === 'review' && key) {
       const tab = REVIEW_TABS[rest.join('/')];
-      return tab ? join(entity ?? 'Review', tab) : undefined;
+      return tab ? join(entity ?? translate('Review'), translate(tab)) : undefined;
    }
    if (section === 'settings') {
-      if (tail in ACCOUNT_SETTINGS) return join(ACCOUNT_SETTINGS[tail], 'Account settings');
+      if (tail in ACCOUNT_SETTINGS)
+         return join(translate(ACCOUNT_SETTINGS[tail]), translate('Account settings'));
       if (tail in WORKSPACE_SETTINGS)
-         return join(WORKSPACE_SETTINGS[tail], 'Workspace settings', workspace);
-      if (tail in SETTINGS) return join(SETTINGS[tail], 'Settings', workspace);
-      if (key === 'teams' && rest.length === 1) return join(entity ?? 'Team', 'Team settings');
+         return join(
+            translate(WORKSPACE_SETTINGS[tail]),
+            translate('Workspace settings'),
+            workspace
+         );
+      if (tail in SETTINGS)
+         return join(translate(SETTINGS[tail]), translate('Settings'), workspace);
+      if (key === 'teams' && rest.length === 1)
+         return join(entity ?? translate('Team'), translate('Team settings'));
       return undefined;
    }
    const page = WORKSPACE_PAGES[[section, key, ...rest].filter(Boolean).join('/')];
-   if (page) return join(page, workspace);
+   if (page) return join(translate(page), workspace);
    // Other issue list views keep the list's title. VI: Các kiểu xem danh sách issue khác giữ title của danh sách.
-   if (section === 'issues') return join(WORKSPACE_PAGES.issues, workspace);
+   if (section === 'issues') return join(translate(WORKSPACE_PAGES.issues), workspace);
    return undefined;
 }
 

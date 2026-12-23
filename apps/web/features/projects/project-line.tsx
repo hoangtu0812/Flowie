@@ -86,10 +86,8 @@ export default function ProjectLine({ project }: ProjectLineProps) {
          {displayProperties.targetDate && (
             <div className="hidden xl:block w-[110px] shrink-0">
                <DatePicker
-                  date={project.targetDate ? new Date(project.targetDate) : undefined}
-                  onDateChange={(date) =>
-                     persistUpdate({ targetDate: date?.toISOString() ?? null })
-                  }
+                  date={project.targetDate}
+                  onDateChange={(targetDate) => persistUpdate({ targetDate })}
                />
             </div>
          )}

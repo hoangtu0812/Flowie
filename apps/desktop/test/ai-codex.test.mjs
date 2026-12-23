@@ -283,6 +283,11 @@ test('Full access and another model apply to the next turn; Stop ends a turn at 
       0
    );
    assert.match(await readFile(join(home, 'codex.log'), 'utf8'), /"method":"turn\/interrupt"/);
+   // Every turn, the stopped one too, says what it used itself, not what the thread did (DTD-1829); Codex reports no cost.
+   // VI: Mọi lượt, cả lượt bị dừng, nói đúng phần nó dùng chứ không phải cả thread (DTD-1829); Codex không báo chi phí.
+   const used = await chat().locator('[data-turn-use] > button').allInnerTexts();
+   assert.equal(used.length, await chat().locator('[data-turn-actions]').count());
+   assert.deepEqual([...new Set(used)], ['2k in · 80% cache · 200 out']);
 });
 
 test('Continue in terminal forks the Codex thread in a terminal tab', async () => {
@@ -315,6 +320,7 @@ test('after a restart the Codex chat resumes the same thread', async () => {
       .getByText(/Echo: after restart \| model gpt-mini .* resumed/)
       .waitFor();
    assert.match(await readFile(join(home, 'codex.log'), 'utf8'), /"method":"thread\/resume"/);
+   await until('what the resumed turn used', async () => (await chat().locator('[data-turn-use] > button').last().innerText()) === '2k in · 80% cache · 200 out');
 });
 
 test('a Claude chat moves to Codex with the conversation so far', async () => {

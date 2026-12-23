@@ -1,5 +1,6 @@
 'use client';
 
+import { useDayFormatter } from '@/features/shared/account-time';
 import { Button } from '@/components/ui/button';
 import {
    DropdownMenu,
@@ -8,7 +9,6 @@ import {
    DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
-import { format, parseISO } from 'date-fns';
 import { Check, ChevronDown } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -58,13 +58,14 @@ export function TimelineFrame({
 }) {
    const [zoom, setZoom] = useState<TimelineZoom>(defaultZoom);
    const [todayIso, setTodayIso] = useState<string | null>(null);
+   const formatDay = useDayFormatter();
    const scrollRef = useRef<HTMLDivElement>(null);
 
    const monthWidth = monthWidthOf(zoom);
    const totalWidth = totalWidthOf(monthWidth);
    const scaleDates = zoom === 'year' ? BIWEEKLY_DATES : WEEKLY_DATES;
    const todayOffset = todayIso ? offsetFor(todayIso, monthWidth) : null;
-   const todayLabel = todayIso ? format(parseISO(todayIso), 'MMM d').toUpperCase() : null;
+   const todayLabel = todayIso ? formatDay(todayIso, true).toUpperCase() : null;
 
    const anchorOf = (element: HTMLElement) => Math.max(element.clientWidth / 3, 300);
    const reportView = (nextZoom: TimelineZoom) => {

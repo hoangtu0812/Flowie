@@ -21,6 +21,30 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- On macOS, Flowie Desktop opens its window right after an update, without waiting for the Keychain question about "Flowie Safe Storage". While the question is open a short note explains it; if you refuse, Flowie still works and your paired phones are kept. Its key is never written to disk unprotected (DTD-1881, #563)
+  VI: Trên macOS, Flowie Desktop mở cửa sổ ngay sau khi cập nhật, không chờ câu hỏi Keychain về "Flowie Safe Storage". Khi câu hỏi đang mở, có một dòng giải thích ngắn; nếu bạn từ chối, Flowie vẫn dùng được và danh sách điện thoại đã ghép vẫn còn. Khoá của app không bao giờ được ghi ra đĩa ở dạng không bảo vệ (DTD-1881, #563)
+
+- A menu opened as soon as a project page appears stays open, and Add webhook waits for its list of events (DTD-1901, #563)
+  VI: Menu mở ngay khi trang dự án vừa hiện không còn bị đóng, và nút Add webhook chờ tải xong danh sách sự kiện (DTD-1901, #563)
+
+- Settings → Preferences no longer jumps while it loads, which could push an open theme menu off the screen (DTD-1902, #563)
+  VI: Thiết lập → Tùy chọn không còn nhảy trang khi đang tải, vốn có thể đẩy menu chọn theme đang mở ra ngoài màn hình (DTD-1902, #563)
+
+- The page for an unknown address and the one for a missing issue follow your language and theme and lead back (DTD-1899, #563)
+  VI: Trang báo sai địa chỉ và trang không tìm thấy công việc theo ngôn ngữ, giao diện của bạn và có nút quay lại (DTD-1899, #563)
+
+- The browser tab names the page in your language, also when Settings or Cycles is opened directly (DTD-1898, #563)
+  VI: Tab trình duyệt hiện đúng tên trang theo ngôn ngữ của bạn, kể cả khi mở thẳng Thiết lập hoặc Chu kỳ (DTD-1898, #563)
+
+- Long labels end with an ellipsis and show their full name on hover instead of a scrollbar inside the label (DTD-1897, #563)
+  VI: Nhãn dài được rút gọn bằng dấu … và hiện tên đầy đủ khi rê chuột, thay vì có thanh cuộn trong nhãn (DTD-1897, #563)
+
+- Flowie Desktop: after picking a bot or file from the @ menu, letters typed right away stay in order (DTD-1873, #563)
+  VI: Flowie Desktop: sau khi chọn bot hoặc file từ menu @, chữ gõ tiếp ngay không còn bị đảo thứ tự (DTD-1873, #563)
+
+- Display → Completed issues = None now leaves finished issues out on the server, so counts, exports and bulk changes match the list, and the progress panel on a project's Issues tab counts the whole project instead of the loaded page (DTD-1878, #563)
+  VI: Display → Completed issues = None giờ bỏ issue đã xong ngay ở server, nên số đếm, xuất file và sửa hàng loạt khớp với danh sách; panel tiến độ ở tab Issues của dự án tính trên toàn dự án thay vì phần đã tải (DTD-1878, #563)
+
 - Flowie Desktop: the Settings search looks for words from their start, so "hiệu ứng" finds only Appearance (DTD-1794, #559)
   VI: Flowie Desktop: ô tìm trong Settings so từ đầu mỗi từ, nên "hiệu ứng" chỉ ra Giao diện (DTD-1794, #559)
 
@@ -43,6 +67,42 @@ pull request and commit references, which are for us.
   VI: Test desktop không còn để sót Electron, daemon phiên hay agent khi lượt chạy bị dừng, bị kill hoặc quá giờ: mỗi file test có thư mục tạm riêng, và thứ gì còn dùng thư mục đó sẽ bị dừng cùng file. Phần dọn dẹp dùng chung của 31 file test có giới hạn thời gian và nêu tên bước bị quá giờ, nên lượt chạy Windows không còn treo năm phút mà không rõ lý do
 
 ### Changed
+
+- Workspace settings, projects, the inbox and issue pages download much less code before they open (DTD-1901, #563)
+  VI: Thiết lập workspace, dự án, hộp thư và trang công việc tải ít mã hơn nhiều trước khi mở (DTD-1901, #563)
+
+- The Christmas theme stops being the default after 6 January 2027; accounts that chose it keep it (DTD-1902, #563)
+  VI: Theme Giáng sinh thôi làm mặc định sau ngày 06/01/2027; ai đã tự chọn thì vẫn giữ (DTD-1902, #563)
+
+- Choose the account time zone from a list you can search by city or GMT offset (DTD-1900, #563)
+  VI: Chọn múi giờ tài khoản từ danh sách, tìm được theo thành phố hoặc độ lệch GMT (DTD-1900, #563)
+
+- On a phone the issue list shows two lines per issue without sideways scrolling, My issues and project tabs scroll on one line with the toolbar in full, and the issue page shows status, assignee and due date right under the title, editable (DTD-1896, #563)
+  VI: Trên điện thoại, danh sách công việc hiện hai dòng cho mỗi việc và không phải cuộn ngang, các tab của Việc của tôi và dự án cuộn trên một dòng với thanh công cụ hiện đủ, trang công việc hiện trạng thái, người thực hiện và hạn ngay dưới tiêu đề và sửa được (DTD-1896, #563)
+
+- The issue page puts sub-issues and documents right after the description, folds SLA and the time log into one line each, folds AI and Diffs when there is nothing to do, shows schedule and effort in full, and no longer jumps while documents load (DTD-1892, #563)
+  VI: Trang công việc đưa sub-issue và tài liệu lên ngay sau mô tả, thu gọn SLA và Chấm công thành mỗi mục một dòng, thu gọn AI và Diffs khi không có gì cần làm, hiện đủ lịch và effort, và không còn bị nhảy khi tải tài liệu (DTD-1892, #563)
+
+- The dashboard shows Done / Created as two numbers instead of a completion rate that went over 100%, and the status legend no longer covers its chart (DTD-1895, #563)
+  VI: Dashboard hiện Hoàn tất / Tạo mới bằng hai con số thay cho tỷ lệ hoàn tất vượt 100%, và chú thích trạng thái không còn đè lên biểu đồ (DTD-1895, #563)
+
+- Creating an issue shows its identifier and title with an Open button, and a missing title is marked on the title field instead of a passing message (DTD-1893, #563)
+  VI: Tạo công việc xong hiện mã và tiêu đề kèm nút Mở; thiếu tiêu đề thì báo ngay tại ô tiêu đề thay cho thông báo thoáng qua (DTD-1893, #563)
+
+- Dates look the same everywhere: 23/12/2026 in Vietnamese and Dec 23, 2026 in English, in lists, boards, the issue and project pages, charts and reports. Every date field follows that format instead of the browser's, accepts typing or a calendar, and refuses a day that does not exist. A project target date set from the list is no longer saved one day early (DTD-1894, #563)
+  VI: Ngày hiện giống nhau ở mọi nơi: tiếng Việt là 23/12/2026, tiếng Anh là Dec 23, 2026, trong danh sách, board, trang task và dự án, biểu đồ và báo cáo. Mọi ô nhập ngày theo định dạng đó thay cho định dạng của trình duyệt, gõ tay hoặc chọn trong lịch, và từ chối ngày không tồn tại. Ngày kết thúc dự án đặt từ danh sách không còn bị lưu lùi một ngày (DTD-1894, #563)
+
+- Board cards show the due date, red once overdue, instead of an unlabelled created date (DTD-1889, #563)
+  VI: Thẻ board hiện hạn xử lý, màu đỏ khi quá hạn, thay cho ngày tạo không có nhãn (DTD-1889, #563)
+
+- Ctrl+K finds any issue you may see, by identifier or title, on every page (DTD-1888, #563)
+  VI: Ctrl+K tìm được mọi công việc bạn được xem, theo mã hoặc tên, ở mọi trang (DTD-1888, #563)
+
+- On an issue page, the whole status or priority entry opens its menu, and the menus no longer show misleading counts (DTD-1887, #563)
+  VI: Ở trang chi tiết, bấm vào cả icon lẫn tên trạng thái hoặc độ ưu tiên đều mở menu; menu không còn số đếm sai (DTD-1887, #563)
+
+- Issue lists open on the work to do: grouped or sub-grouped by status, only Todo, In Progress, Technical Review, Backlog and Blocked start open, and open issues load before Done, Shipped, Canceled and Duplicate. A status not loaded yet still shows its real total and loads when opened (DTD-1878, #563)
+  VI: Danh sách issue mở ra là thấy việc cần làm: khi nhóm hoặc nhóm phụ theo status, chỉ Todo, In Progress, Technical Review, Backlog và Blocked mở sẵn, và issue chưa xong được tải trước Done, Shipped, Canceled, Duplicate. Status chưa tải vẫn hiện tổng thật và tự tải khi mở (DTD-1878, #563)
 
 - Flowie Desktop 0.32.21 is published: chats show what bots ask each other, @bot asks another bot, and an item can be given to another bot (#561), through Check for updates. (#562)
   VI: Flowie Desktop 0.32.21 được phát hành: chat hiện việc các bot nhờ nhau, @bot để hỏi bot khác, và giao được item cho bot khác (#561), cập nhật qua Check for updates. (#562)
@@ -72,6 +132,21 @@ pull request and commit references, which are for us.
   VI: Liên kết trong chat, bot, tài liệu và terminal của AI Workspace chỉ mở ngay với Flowie, GitHub, Azure DevOps, trang cài agent và chính máy này; trang khác được hỏi trước kèm địa chỉ đầy đủ, và có thể chọn nhớ. HTTP không mã hóa tới trang khác luôn hỏi, các loại địa chỉ khác không bao giờ được mở
 
 ### Added
+
+- Flowie Desktop shows the tokens each chat turn used under its answer, with Claude's estimated cost; a click shows the parts and the totals of the chat and its worktree (DTD-1829, #563)
+  VI: Flowie Desktop hiện số token mỗi lượt chat đã dùng dưới câu trả lời, kèm chi phí ước tính của Claude; bấm vào để xem từng phần và tổng của cả chat, cả worktree (DTD-1829, #563)
+
+- Flowie Desktop pins the agent's to-do list above the message box and updates it as the agent works, and turns Claude Code's to-do tools back on for chats (DTD-1820, #563)
+  VI: Flowie Desktop ghim danh sách việc của agent trên ô nhập và cập nhật khi agent làm, đồng thời bật lại công cụ danh sách việc của Claude Code cho chat (DTD-1820, #563)
+
+- The owner of a personal workspace (one with no other members or invitations) can delete a project from its "…" menu. Only an empty project can be deleted, for good; one that still has issues, documents or a UI Map is refused with what remains. Workspaces with more people have no such action (DTD-1905, #563)
+  VI: Chủ của workspace cá nhân (không có thành viên hay lời mời nào khác) xóa được dự án từ menu "…" của dự án. Chỉ xóa được dự án trống và là xóa vĩnh viễn; dự án còn công việc, tài liệu hoặc UI Map sẽ bị từ chối kèm số mục còn lại. Workspace có nhiều người không có thao tác này (DTD-1905, #563)
+
+- Issue filters for overdue, due today, due this week, no due date, a date range, creator and reporter (DTD-1891, #563)
+  VI: Bộ lọc công việc có thêm quá hạn, đến hạn hôm nay, trong tuần này, chưa có hạn, khoảng ngày, người tạo và người báo cáo (DTD-1891, #563)
+
+- The create form takes start, end and due dates and effort, and picks your team when you have only one (DTD-1890, #563)
+  VI: Form tạo công việc có ngày bắt đầu, ngày kết thúc, hạn xử lý, công sức, và tự chọn nhóm nếu bạn chỉ có một nhóm (DTD-1890, #563)
 
 - Flowie Desktop: give an item to another bot from the item's page; its comments, status and open questions go along and the bot starts on it (DTD-1873, #561)
   VI: Flowie Desktop: giao item cho bot khác ngay trong trang của item; bình luận, trạng thái và câu hỏi đang chờ đi theo, bot nhận bắt đầu làm ngay (DTD-1873, #561)

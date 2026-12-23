@@ -199,6 +199,8 @@ export const messages = {
    'Could not load this version.': 'Không tải được phiên bản này.',
    'Published to SharePoint': 'Đã phát hành lên SharePoint',
    'Publishing failed: {value0}': 'Phát hành lỗi: {value0}',
+   'Show all {count}': 'Xem cả {count}',
+   'Show less': 'Thu gọn',
    'This task has no FDS/TDS yet.': 'Task này chưa có FDS/TDS.',
    'Open Docs': 'Mở Docs',
    'File uploaded.': 'Đã tải file lên.',

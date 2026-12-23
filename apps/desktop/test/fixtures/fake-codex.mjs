@@ -93,7 +93,13 @@ async function turn(thread, turnId, params) {
          completedAtMs: Date.now(),
       });
    };
-   const end = (status = thread.interrupted ? 'interrupted' : 'completed') =>
+   // The count grows with each of the turn's two requests, and is the whole thread's. VI: Bộ đếm tăng theo hai lần gọi của lượt, và là của cả thread.
+   const count = (times) => ({ inputTokens: 1000 * times, cachedInputTokens: 800 * times, cacheWriteInputTokens: 0, outputTokens: 100 * times, reasoningOutputTokens: 0, totalTokens: 1100 * times });
+   const end = (status = thread.interrupted ? 'interrupted' : 'completed') => {
+      for (let request = 0; request < 2; request += 1) {
+         thread.requests = (thread.requests ?? 7) + 1;
+         write({ method: 'thread/tokenUsage/updated', params: { threadId: thread.id, turnId, tokenUsage: { total: count(thread.requests), last: count(1), modelContextWindow: null } } });
+      }
       write({
          method: 'turn/completed',
          params: {
@@ -101,6 +107,7 @@ async function turn(thread, turnId, params) {
             turn: { id: turnId, status, error: null, durationMs: 1200, items: [] },
          },
       });
+   };
 
    emit('turn/started', { turn: { id: turnId, status: 'inProgress', items: [] } });
    const model = params.model ?? params.collaborationMode?.settings?.model ?? 'gpt-fake';

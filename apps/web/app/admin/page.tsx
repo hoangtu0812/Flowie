@@ -1,5 +1,6 @@
 'use client';
 
+import { formatDay } from '@/features/shared/date-format';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -105,9 +106,7 @@ function lockedReason(user: User): string | undefined {
 }
 
 function formatDate(value: string | null): string {
-   return value
-      ? new Intl.DateTimeFormat('en', { dateStyle: 'medium' }).format(new Date(value))
-      : 'Never';
+   return value ? formatDay(value, 'en-US') : 'Never';
 }
 
 function countLabel(count: number, singular: string): string {

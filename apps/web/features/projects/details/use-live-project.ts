@@ -32,6 +32,8 @@ export type LiveProject = {
    startDate: string | null;
    targetDate: string | null;
    createdAt: string;
+   // Whether this person may delete projects here, as the API decides. VI: Người này có được xoá dự án ở đây không, do API quyết định.
+   canDelete?: boolean;
    team: { id: string; name: string; identifier: string; icon: string | null } | null;
    lead: { id: string; name: string; avatarUrl: string | null } | null;
    _count: { issues: number };

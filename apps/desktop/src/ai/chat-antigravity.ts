@@ -19,13 +19,25 @@ import type { ChatChange, Engine, Room } from './chat';
 import { Problem } from './git';
 import { Connection } from './jsonrpc';
 import { ownChild, stopTree } from './process-tree';
-import { defaultLabel, type ChatAnswer, type ChatModel, type ChatPermissionMode, type ChatRecord } from './types';
+import { defaultLabel, type ChatAnswer, type ChatModel, type ChatPermissionMode, type ChatRecord, type TokenUse } from './types';
 
 type Json = Record<string, unknown>;
 type Tool = Extract<ChatRecord, { kind: 'tool' }>;
 type Option = { optionId: string; kind: string };
 
 const MOST_RESULT = 20_000;
+const num = (value: unknown) => (typeof value === 'number' ? value : 0);
+// What the prompt's answer says the turn used, for agents that say it. The protocol leaves open whether the input counts
+// what came from the cache; the total tells. VI: Câu trả lời của prompt cho biết lượt đã dùng bao nhiêu, với agent có báo.
+// VI: Giao thức không quy định số đầu vào có gồm phần từ cache không; con số tổng cho biết điều đó.
+export function acpUse(usage: Json): TokenUse | undefined {
+   const [total, input, output] = [num(usage.totalTokens), num(usage.inputTokens), num(usage.outputTokens)];
+   const [cacheRead, cacheWrite] = [num(usage.cachedReadTokens), num(usage.cachedWriteTokens)];
+   if (!input && !output) return undefined;
+   const cached = cacheRead + cacheWrite;
+   const fresh = input >= cached && total < input + output + cached ? input - cached : input;
+   return { input: fresh, cacheRead, cacheWrite, output: Math.max(output, total - fresh - cached) };
+}
 const str = (value: unknown) => (typeof value === 'string' ? value : '');
 const obj = (value: unknown) =>
    value && typeof value === 'object' && !Array.isArray(value) ? (value as Json) : {};
@@ -330,7 +342,7 @@ export class AntigravityEngine implements Engine {
             0
          )
          .then(
-            (reply) => this.finish(str(reply.stopReason) || 'end_turn'),
+            (reply) => this.finish(str(reply.stopReason) || 'end_turn', undefined, acpUse(obj(reply.usage))),
             (error: Error) => {
                if (connection === this.connection) this.finish('error', error.message);
             }
@@ -483,7 +495,7 @@ export class AntigravityEngine implements Engine {
       }
    }
 
-   private finish(stopReason: string, error?: string) {
+   private finish(stopReason: string, error?: string, use?: TokenUse) {
       if (!this.prompting) return;
       this.prompting = false;
       for (const [id, pending] of this.pending) {
@@ -496,6 +508,7 @@ export class AntigravityEngine implements Engine {
       this.room.ended({
          ms: Date.now() - this.turnStartedAt,
          isError: stopReason !== 'end_turn',
+         ...(use ? { use } : {}),
          error:
             stopReason === 'cancelled'
                ? 'Interrupted by the user.'

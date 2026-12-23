@@ -1,11 +1,11 @@
 'use client';
 
+import { useDayFormatter, type DayFormatter } from '@/features/shared/account-time';
 import { TimelineFrame } from '@/components/common/timeline/timeline-frame';
 import { TimelineIssueBar } from '@/components/common/timeline/timeline-issue-bar';
 import { barGeometry, dayWidthOf } from '@/components/common/timeline/timeline-scale';
 import { issueSpan, type ScheduledIssue } from '@/lib/issue-span';
 import { cn } from '@/lib/utils';
-import { format, parseISO } from 'date-fns';
 import { ChevronRight, TriangleAlert } from 'lucide-react';
 
 /** An issue drawn on the sub-issue timeline. VI: Một issue vẽ trên timeline sub-issue. */
@@ -32,10 +32,10 @@ const ROW_HEIGHT = 32;
 const FRAME_CHROME = 130;
 const MAX_HEIGHT = 480;
 
-const rangeLabel = (issue: ScheduledIssue) => {
+const rangeLabel = (issue: ScheduledIssue, formatDay: DayFormatter) => {
    const { start, end } = issueSpan(issue);
-   const startLabel = format(parseISO(start), 'MMM d');
-   return end && end !== start ? `${startLabel} – ${format(parseISO(end), 'MMM d')}` : startLabel;
+   const startLabel = formatDay(start, true);
+   return end && end !== start ? `${startLabel} – ${formatDay(end, true)}` : startLabel;
 };
 
 /**
@@ -65,6 +65,7 @@ export function IssueSubIssuesTimeline({
    onOpen: (issue: TimelineSubIssue) => void;
    onReschedule?: (issue: TimelineSubIssue, start: string, end: string | null) => Promise<boolean>;
 }) {
+   const formatDay = useDayFormatter();
    const focus = rows[0] ? issueSpan(rows[0].issue).start : undefined;
    return (
       <div style={{ height: Math.min(rows.length * ROW_HEIGHT + FRAME_CHROME, MAX_HEIGHT) }}>
@@ -86,7 +87,7 @@ export function IssueSubIssuesTimeline({
                               color={issue.status.color}
                               dashed={!end}
                               title={issue.title}
-                              label={`${issue.identifier} · ${issue.title} — ${rangeLabel(issue)}${outside ? ` — outside ${parentIdentifier}'s dates` : ''}`}
+                              label={`${issue.identifier} · ${issue.title} — ${rangeLabel(issue, formatDay)}${outside ? ` — outside ${parentIdentifier}'s dates` : ''}`}
                               warning={outside}
                               onClick={() => onOpen(issue)}
                               schedule={

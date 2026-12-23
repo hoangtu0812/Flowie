@@ -1,4 +1,5 @@
 'use client';
+import dynamic from 'next/dynamic';
 import { useState } from 'react';
 import { parseAsString, parseAsStringLiteral, useQueryState } from 'nuqs';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
@@ -8,7 +9,7 @@ import { BugDetails } from './bug-details';
 import { IssueDocuments } from '@/features/documents/issue-documents';
 import { IssueDocumentLinks } from '@/features/documents/issue-document-links';
 import { useIssueDocuments } from '@/features/documents/use-issue-documents';
-import { DocumentView } from '@/features/documents/document-page';
+import { LoadingState } from '@/components/common/loading-state';
 import { ActivityEvents, CommentsSection } from '@/features/issues/details/activity-feed';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useLocale } from '@/features/shared/use-locale';
@@ -29,12 +30,17 @@ import { IssueWorklogs } from '@/features/worklogs/issue-worklogs';
 import { useTeamViewOnly } from '@/features/teams/use-team-view-only';
 import { IssuePullRequests, useIssueReviews } from '@/features/issues/details/issue-pull-requests';
 
+const DocumentView = dynamic(
+   () => import('@/features/documents/document-page').then((module) => module.DocumentView),
+   { ssr: false, loading: () => <LoadingState /> }
+);
+
 const TABS = ['overview', 'activity', 'attachments'] as const;
 type IssueTab = (typeof TABS)[number];
 
 /**
  * Issue detail body: title and properties, then three tabs so a long task stays readable.
- * Overview holds the description, details, sub-issues and comments; Activity the change
+ * Overview holds the description, sub-issues, documents, pull requests, folded SLA and time log, then comments; Activity the change
  * history; Attachments the files and linked Docs documents. Activity, attachment and linked
  * document state live here, so a hidden tab keeps the comment draft and the attachment count,
  * and a link made in Attachments shows at once in Overview's related documents. The page keeps the tab in `?tab=` to share
@@ -161,22 +167,8 @@ export function IssueContent({
                         <IssueDescription issue={issue} />
                         <BugDetails key={issue.id} issue={issue} />
                      </fieldset>
-                     <IssueTicketLink workspaceId={workspaceId} issueId={issue.id} orgId={orgId} />
-                     <IssuePullRequests reviews={reviews} orgId={orgId} />
-                     <IssuePrototype
-                        workspaceId={workspaceId}
-                        issueId={issue.id}
-                        projectId={issue.project?.id}
-                        orgId={orgId}
-                        statusKey={issue.status?.id}
-                     />
-                     <IssueDocuments
-                        state={documents}
-                        projectId={issue.project?.id}
-                        inPlace={!compact}
-                     />
-                     <IssueSlaPanel issue={issue} />
                      <IssueReactions issueId={issue.id} />
+                     <IssueTicketLink workspaceId={workspaceId} issueId={issue.id} orgId={orgId} />
                      <fieldset disabled={viewOnly} className="contents">
                         <IssueSubIssues
                            issue={issue}
@@ -186,7 +178,23 @@ export function IssueContent({
                            orgId={orgId}
                         />
                      </fieldset>
-                     <IssueWorklogs issueId={issue.id} />
+                     <IssueDocuments
+                        state={documents}
+                        projectId={issue.project?.id}
+                        inPlace={!compact}
+                     />
+                     <IssuePullRequests reviews={reviews} orgId={orgId} />
+                     <IssuePrototype
+                        workspaceId={workspaceId}
+                        issueId={issue.id}
+                        projectId={issue.project?.id}
+                        orgId={orgId}
+                        statusKey={issue.status?.id}
+                     />
+                     <div>
+                        <IssueSlaPanel issue={issue} />
+                        <IssueWorklogs issueId={issue.id} />
+                     </div>
                      <CommentsSection issueId={issue.id} state={activity} />
                   </TabsContent>
                   <TabsContent value="activity">

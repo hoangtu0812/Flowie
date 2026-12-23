@@ -1,4 +1,5 @@
 'use client';
+import { useDayFormatter } from '@/features/shared/account-time';
 import type { ReactNode } from 'react';
 import { Card } from '@astryxdesign/core/Card';
 import { VStack } from '@astryxdesign/core/Layout';
@@ -37,10 +38,15 @@ export function ChartTooltip({
    label?: string | number;
    payload?: readonly { name?: string | number; value?: string | number }[];
 }) {
+   const formatDay = useDayFormatter();
    if (!active) return null;
    return (
       <VStack padding={3} gap={1} className="bg-surface rounded-lg shadow-md">
-         {label !== undefined && <Text weight="semibold">{label}</Text>}
+         {label !== undefined && (
+            <Text weight="semibold">
+               {/^\d{4}-\d{2}-\d{2}$/.test(String(label)) ? formatDay(String(label)) : label}
+            </Text>
+         )}
          {payload?.map((row, index) => (
             <Text key={index}>
                {row.name}: {row.value}

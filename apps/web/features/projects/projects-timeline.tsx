@@ -1,5 +1,6 @@
 'use client';
 
+import { useDayFormatter, type DayFormatter } from '@/features/shared/account-time';
 import { CapacityRing } from '@/features/cycles/capacity-ring';
 import { IssuePeekPanel } from '@/features/issues/issue-peek-panel';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -28,7 +29,6 @@ import {
    ZOOM_LEVELS,
    type TimelineZoom,
 } from '@/components/common/timeline/timeline-scale';
-import { format, parseISO } from 'date-fns';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, Plus } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -49,10 +49,10 @@ const barBounds = (project: Project, monthWidth: number) => {
    return { left, right };
 };
 
-const dateRangeLabel = (project: Project) => {
-   const startLabel = format(parseISO(project.startDate), 'MMM d');
+const dateRangeLabel = (project: Project, formatDay: DayFormatter) => {
+   const startLabel = formatDay(project.startDate, true);
    if (!project.targetDate || project.targetDate === project.startDate) return startLabel;
-   return `${startLabel} - ${format(parseISO(project.targetDate), 'MMM d')}`;
+   return `${startLabel} - ${formatDay(project.targetDate, true)}`;
 };
 
 interface Viewport {
@@ -99,10 +99,11 @@ function IssueRow({
    expanded?: boolean;
    onToggle?: () => void;
 }) {
+   const formatDay = useDayFormatter();
    const { start, end } = issueSpan(issue);
    const left = offsetFor(start, monthWidth);
    const width = end ? Math.max(offsetFor(end, monthWidth) - left, 20) : 120;
-   const label = `${format(parseISO(start), 'MMM d')}${end ? ` - ${format(parseISO(end), 'MMM d')}` : ''}`;
+   const label = `${formatDay(start, true)}${end ? ` - ${formatDay(end, true)}` : ''}`;
 
    return (
       <div className="relative h-8 flex items-center">
@@ -230,6 +231,7 @@ function OutOfViewIndicator({
    monthWidth: number;
    onJump: (contentX: number) => void;
 }) {
+   const formatDay = useDayFormatter();
    const { left, right } = barBounds(project, monthWidth);
    const visibleLeft = viewport.left + listOffset;
    const visibleRight = viewport.left + viewport.width;
@@ -237,7 +239,7 @@ function OutOfViewIndicator({
    if (right >= visibleLeft + 4 && left <= visibleRight - 4) return null;
 
    const isPast = right < visibleLeft + 4;
-   const label = dateRangeLabel(project);
+   const label = dateRangeLabel(project, formatDay);
 
    return (
       <button
@@ -267,6 +269,7 @@ function TimelineBar({
    selected: boolean;
    onSelect: (projectId: string) => void;
 }) {
+   const formatDay = useDayFormatter();
    const left = offsetFor(project.startDate, monthWidth);
    const right = offsetFor(project.targetDate ?? project.startDate, monthWidth);
    const width = Math.max(right - left, 130);
@@ -277,8 +280,8 @@ function TimelineBar({
          <button
             type="button"
             onClick={() => onSelect(project.id)}
-            title={`${project.name} · ${completion}% complete · ${dateRangeLabel(project)}`}
-            aria-label={`${project.name} · ${completion}% complete · ${dateRangeLabel(project)}`}
+            title={`${project.name} · ${completion}% complete · ${dateRangeLabel(project, formatDay)}`}
+            aria-label={`${project.name} · ${completion}% complete · ${dateRangeLabel(project, formatDay)}`}
             className={cn(
                'absolute top-1 h-7 overflow-hidden rounded-md border border-border/70 bg-container shadow-xs transition-colors hover:border-muted-foreground/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                selected && 'border-primary ring-1 ring-primary'
@@ -309,6 +312,7 @@ function TimelineBar({
  * (Year / Quarter / Month / Week, with Y/Q/M/W shortcuts) changes the zoom.
  */
 export default function ProjectsTimeline({ groups, onProjectChanged }: ProjectsTimelineProps) {
+   const formatDay = useDayFormatter();
    const { showProjectList, showWeekNumbers, displayProperties } = useProjectsDisplayStore();
    const [todayIso, setTodayIso] = useState<string | null>(null);
    const [viewport, setViewport] = useState<Viewport | null>(null);
@@ -327,7 +331,7 @@ export default function ProjectsTimeline({ groups, onProjectChanged }: ProjectsT
    const totalWidth = totalWidthOf(monthWidth);
    const listOffset = showProjectList ? LIST_WIDTH : 0;
    const todayOffset = todayIso !== null ? offsetFor(todayIso, monthWidth) : null;
-   const todayLabel = todayIso !== null ? format(parseISO(todayIso), 'MMM d').toUpperCase() : null;
+   const todayLabel = todayIso !== null ? formatDay(todayIso, true).toUpperCase() : null;
    /** The line would sit on the sticky project list → hide it (the pill stays on the scale). */
    const todayOverlapsList =
       viewport !== null && todayOffset !== null && todayOffset < viewport.left + listOffset + 28;

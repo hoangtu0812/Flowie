@@ -49,7 +49,6 @@ export type Initiative = Omit<LiveInitiative, 'status' | 'priority' | 'health'> 
    status: InitiativeStatus;
    priority: UiPriority;
    health: UiHealth;
-   target?: string;
    projects: InitiativeProject[];
 };
 
@@ -127,11 +126,6 @@ export const adaptInitiative = (initiative: LiveInitiative): Initiative => ({
    status: initiativeStatus(initiative.status),
    priority: priorityView(initiative.priority),
    health: healthView(initiative.health),
-   target: initiative.targetDate
-      ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(
-           new Date(initiative.targetDate)
-        )
-      : undefined,
    projects: initiative.projectLinks.map((link) => projectView(link.project)),
 });
 

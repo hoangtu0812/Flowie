@@ -1,3 +1,4 @@
+import { formatDay } from '../features/shared/date-format';
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 const fixture = JSON.parse(readFileSync('.e2e-fixture.json', 'utf8')) as {
@@ -93,7 +94,7 @@ test('workflow reports use captured events, scoped filters, day drilldown and mo
       await page.getByRole('button', { name: 'Show daily values', exact: true }).click();
       const day = page
          .getByRole('listitem')
-         .filter({ has: page.getByText(today, { exact: true }) });
+         .filter({ has: page.getByText(formatDay(today, 'en'), { exact: true }) });
       await day.click();
       await expect(page.getByRole('heading', { name: /^Activity · / })).toBeVisible();
       await expect(page.getByText('4 of 4 day events loaded', { exact: true })).toBeVisible();

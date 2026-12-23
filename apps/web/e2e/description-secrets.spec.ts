@@ -110,7 +110,8 @@ test('description secrets are written inline and as blocks, then unlocked and lo
       await lock.click();
       await expect(masks).toHaveCount(3);
       await expect(unlock).toBeVisible();
-      expect(await stored()).not.toMatch(/inline-pass|a %7C|line one/);
+      // The page hides them first, then tells the server. VI: Trang ẩn trước rồi mới báo máy chủ.
+      await expect.poll(stored).not.toMatch(/inline-pass|a %7C|line one/);
       await unlock.click();
       await expect(texts).toHaveCount(3);
       await expect(dialog).toHaveCount(0);

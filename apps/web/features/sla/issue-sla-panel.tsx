@@ -6,9 +6,10 @@ import { messages } from '@/features/sla/messages.vi';
 
 import { useEffect, useRef, useState } from 'react';
 import { History, ListRestart, RefreshCw, RotateCw } from 'lucide-react';
+import { FoldSection } from '@/components/common/fold-section';
 import { Button } from '@astryxdesign/core/Button';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
-import { Heading, Text } from '@astryxdesign/core/Text';
+import { Text } from '@astryxdesign/core/Text';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { Token } from '@astryxdesign/core/Token';
 import type { Issue } from '@/types/issues';
@@ -128,13 +129,34 @@ function ClockPanel({ workspace, issue }: { workspace: string; issue: Issue }) {
       }
    };
    const current = data?.current;
+   const state =
+      data &&
+      (data.coverage === 'MANUAL'
+         ? tx('Manual deadline')
+         : current?.breachedAt
+           ? tx('Breached')
+           : enumLabel(current?.state ?? data.coverage));
+   const failed = Boolean(data?.job?.failedAt);
+   const urgent = failed || Boolean(current?.breachedAt) || (!data && Boolean(error));
+   const summary = !data
+      ? error
+         ? tx('SLA unavailable.')
+         : tx('Loading SLA…')
+      : failed
+        ? tx('SLA processing stopped')
+        : current && data.coverage !== 'MANUAL'
+          ? `${state} · ${tx('Deadline {value0}', { value0: dateLabel(current.dueAt) })}`
+          : data.coverage === 'UNMANAGED'
+            ? tx('No SLA')
+            : state;
    return (
-      <VStack as="section" gap={3} width="100%" aria-label={tx('Issue SLA')}>
-         <HStack gap={2} vAlign="center" hAlign="between">
-            <Heading level={4} accessibilityLevel={2}>
-               {tx('Service level')}
-            </Heading>
-            {data && (
+      <FoldSection
+         title={tx('Service level')}
+         label={tx('Issue SLA')}
+         summary={summary}
+         urgent={urgent}
+         actions={
+            data && (
                <HStack gap={0.5}>
                   <Button
                      label={tx('Refresh SLA')}
@@ -170,191 +192,188 @@ function ClockPanel({ workspace, issue }: { workspace: string; issue: Issue }) {
                      isDisabled={busy}
                   />
                </HStack>
-            )}
-         </HStack>
-         {data ? (
-            <>
-               <HStack gap={2} wrap="wrap">
-                  <Token
-                     label={
-                        data.coverage === 'MANUAL'
-                           ? tx('Manual deadline')
-                           : current?.breachedAt
-                             ? tx('Breached')
-                             : enumLabel(current?.state ?? data.coverage)
-                     }
-                     color={
-                        current?.breachedAt
-                           ? 'red'
-                           : current?.state === 'COMPLETED'
-                             ? 'green'
-                             : 'default'
-                     }
-                  />
-                  {current && (
+            )
+         }
+      >
+         <VStack gap={3} width="100%">
+            {data ? (
+               <>
+                  <HStack gap={2} wrap="wrap">
+                     <Token
+                        label={state ?? ''}
+                        color={
+                           current?.breachedAt
+                              ? 'red'
+                              : current?.state === 'COMPLETED'
+                                ? 'green'
+                                : 'default'
+                        }
+                     />
+                     {current && (
+                        <Text>
+                           {tx('{value0} · Revision {value1} · Cycle {value2}', {
+                              value0: current.policyName,
+                              value1: current.policyVersion,
+                              value2: current.cycle,
+                           })}
+                        </Text>
+                     )}
+                  </HStack>
+                  {current ? (
+                     <>
+                        <Text>
+                           {tx('{value0} working minutes remaining · Deadline {value1}', {
+                              value0: Math.ceil(current.remainingSeconds / 60),
+                              value1: dateLabel(current.dueAt),
+                           })}
+                        </Text>
+                        <Text>
+                           {current.calendar
+                              ? `Working timezone: ${current.calendar.timezone}`
+                              : tx('Calendar: 24 hours, every day')}
+                        </Text>
+                        {current.escalationCode && (
+                           <Text>
+                              {tx('Escalation: {value0}', {
+                                 value0: current.escalationCode.toLowerCase().replaceAll('_', ' '),
+                              })}
+                           </Text>
+                        )}
+                        {Object.entries(current.alertResults).map(([kind, result]) => (
+                           <Text key={kind}>
+                              {tx('{value0}: {value1} · {value2} authorized recipients', {
+                                 value0: kind,
+                                 value1: result.outcome.toLowerCase().replaceAll('_', ' '),
+                                 value2: result.recipients,
+                              })}
+                           </Text>
+                        ))}
+                     </>
+                  ) : (
                      <Text>
-                        {tx('{value0} · Revision {value1} · Cycle {value2}', {
-                           value0: current.policyName,
-                           value1: current.policyVersion,
-                           value2: current.cycle,
-                        })}
+                        {data.coverage === 'MANUAL'
+                           ? tx('A manually chosen deadline disables SLA automation.')
+                           : data.coverage === 'RESTRICTED'
+                             ? tx('Earlier policy details are outside your current access.')
+                             : tx(
+                                  'No SLA clock is attached. Older tasks have no reconstructed SLA history.'
+                               )}
                      </Text>
                   )}
-               </HStack>
-               {current ? (
-                  <>
-                     <Text>
-                        {tx('{value0} working minutes remaining · Deadline {value1}', {
-                           value0: Math.ceil(current.remainingSeconds / 60),
-                           value1: dateLabel(current.dueAt),
-                        })}
-                     </Text>
-                     <Text>
-                        {current.calendar
-                           ? `Working timezone: ${current.calendar.timezone}`
-                           : tx('Calendar: 24 hours, every day')}
-                     </Text>
-                     {current.escalationCode && (
-                        <Text>
-                           {tx('Escalation: {value0}', {
-                              value0: current.escalationCode.toLowerCase().replaceAll('_', ' '),
-                           })}
-                        </Text>
-                     )}
-                     {Object.entries(current.alertResults).map(([kind, result]) => (
-                        <Text key={kind}>
-                           {tx('{value0}: {value1} · {value2} authorized recipients', {
-                              value0: kind,
-                              value1: result.outcome.toLowerCase().replaceAll('_', ' '),
-                              value2: result.recipients,
-                           })}
-                        </Text>
-                     ))}
-                  </>
-               ) : (
-                  <Text>
-                     {data.coverage === 'MANUAL'
-                        ? tx('A manually chosen deadline disables SLA automation.')
-                        : data.coverage === 'RESTRICTED'
-                          ? tx('Earlier policy details are outside your current access.')
-                          : tx(
-                               'No SLA clock is attached. Older tasks have no reconstructed SLA history.'
-                            )}
-                  </Text>
-               )}
-               {data.pending && (
-                  <Text role="status">
-                     {tx(
-                        'Recent changes are awaiting SLA processing. Refresh to check the updated clock.'
-                     )}
-                  </Text>
-               )}
-               {data.job?.failedAt && (
-                  <>
-                     <Text role="alert">
-                        {tx('SLA processing stopped after repeated failures. Last error:')}{' '}
-                        {data.job.errorCode}
-                        {tx('. A retry keeps the existing clock.')}
-                     </Text>
-                     <Button
-                        label={tx('Retry SLA processing')}
-                        icon={<RotateCw className="size-4" />}
-                        size="sm"
-                        onClick={() => void command('retry')}
-                        isDisabled={busy}
-                     />
-                  </>
-               )}
-               {confirm && (
-                  <>
-                     <Text>
+                  {data.pending && (
+                     <Text role="status">
                         {tx(
-                           'Apply the currently matching policy and start a new clock now? This replaces the manual deadline or active cycle and preserves earlier cycles in history.'
+                           'Recent changes are awaiting SLA processing. Refresh to check the updated clock.'
                         )}
                      </Text>
-                     <HStack gap={2} wrap="wrap">
+                  )}
+                  {data.job?.failedAt && (
+                     <>
+                        <Text role="alert">
+                           {tx('SLA processing stopped after repeated failures. Last error:')}{' '}
+                           {data.job.errorCode}
+                           {tx('. A retry keeps the existing clock.')}
+                        </Text>
                         <Button
-                           label={tx('Confirm current SLA')}
-                           variant="primary"
+                           label={tx('Retry SLA processing')}
+                           icon={<RotateCw className="size-4" />}
                            size="sm"
-                           onClick={() => void command('apply')}
-                           isLoading={busy}
-                        />
-                        <Button
-                           label={tx('Keep existing SLA')}
-                           variant="ghost"
-                           size="sm"
-                           onClick={() => setConfirm(false)}
+                           onClick={() => void command('retry')}
                            isDisabled={busy}
                         />
-                     </HStack>
-                  </>
-               )}
-               {history && (
-                  <>
-                     <List hasDividers>
-                        {data.history.map((row) => (
-                           <ListItem
-                              key={row.cycle}
-                              label={tx('Cycle {value0} · {value1}', {
-                                 value0: row.cycle,
-                                 value1: row.policyName,
-                              })}
-                              description={
-                                 <VStack gap={1}>
-                                    <Text>
-                                       {tx(
-                                          '{value0} · Policy revision {value1} · Started {value2} · Closed {value3}',
-                                          {
-                                             value0: enumLabel(row.state),
-                                             value1: row.policyVersion,
-                                             value2: dateLabel(row.startedAt),
-                                             value3: dateLabel(row.closedAt),
-                                          }
-                                       )}
-                                    </Text>
-                                    <Text>
-                                       {tx('Deadline {value0} · Breached {value1}', {
-                                          value0: dateLabel(row.dueAt),
-                                          value1: dateLabel(row.breachedAt),
-                                       })}
-                                    </Text>
-                                 </VStack>
-                              }
+                     </>
+                  )}
+                  {confirm && (
+                     <>
+                        <Text>
+                           {tx(
+                              'Apply the currently matching policy and start a new clock now? This replaces the manual deadline or active cycle and preserves earlier cycles in history.'
+                           )}
+                        </Text>
+                        <HStack gap={2} wrap="wrap">
+                           <Button
+                              label={tx('Confirm current SLA')}
+                              variant="primary"
+                              size="sm"
+                              onClick={() => void command('apply')}
+                              isLoading={busy}
                            />
-                        ))}
-                     </List>
-                     <Text>
-                        {tx('{value0} of {value1} accessible SLA cycles', {
-                           value0: data.history.length,
-                           value1: page?.total ?? 0,
-                        })}
-                     </Text>
-                     {page?.nextBefore && (
-                        <Button
-                           label={tx('Load more SLA cycles')}
-                           onClick={() => void load(page.nextBefore ?? undefined)}
-                           isDisabled={busy}
-                        />
-                     )}
-                  </>
-               )}
-            </>
-         ) : (
-            <Text>{error ? tx('SLA unavailable.') : tx('Loading SLA…')}</Text>
-         )}
-         {error && (
-            <>
-               <Text role="alert">{error}</Text>
-               <Button
-                  label={tx('Reload SLA')}
-                  icon={<RotateCw className="size-4" />}
-                  size="sm"
-                  onClick={() => setRefresh((value) => value + 1)}
-                  isDisabled={busy}
-               />
-            </>
-         )}
-      </VStack>
+                           <Button
+                              label={tx('Keep existing SLA')}
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setConfirm(false)}
+                              isDisabled={busy}
+                           />
+                        </HStack>
+                     </>
+                  )}
+                  {history && (
+                     <>
+                        <List hasDividers>
+                           {data.history.map((row) => (
+                              <ListItem
+                                 key={row.cycle}
+                                 label={tx('Cycle {value0} · {value1}', {
+                                    value0: row.cycle,
+                                    value1: row.policyName,
+                                 })}
+                                 description={
+                                    <VStack gap={1}>
+                                       <Text>
+                                          {tx(
+                                             '{value0} · Policy revision {value1} · Started {value2} · Closed {value3}',
+                                             {
+                                                value0: enumLabel(row.state),
+                                                value1: row.policyVersion,
+                                                value2: dateLabel(row.startedAt),
+                                                value3: dateLabel(row.closedAt),
+                                             }
+                                          )}
+                                       </Text>
+                                       <Text>
+                                          {tx('Deadline {value0} · Breached {value1}', {
+                                             value0: dateLabel(row.dueAt),
+                                             value1: dateLabel(row.breachedAt),
+                                          })}
+                                       </Text>
+                                    </VStack>
+                                 }
+                              />
+                           ))}
+                        </List>
+                        <Text>
+                           {tx('{value0} of {value1} accessible SLA cycles', {
+                              value0: data.history.length,
+                              value1: page?.total ?? 0,
+                           })}
+                        </Text>
+                        {page?.nextBefore && (
+                           <Button
+                              label={tx('Load more SLA cycles')}
+                              onClick={() => void load(page.nextBefore ?? undefined)}
+                              isDisabled={busy}
+                           />
+                        )}
+                     </>
+                  )}
+               </>
+            ) : (
+               <Text>{error ? tx('SLA unavailable.') : tx('Loading SLA…')}</Text>
+            )}
+            {error && (
+               <>
+                  <Text role="alert">{error}</Text>
+                  <Button
+                     label={tx('Reload SLA')}
+                     icon={<RotateCw className="size-4" />}
+                     size="sm"
+                     onClick={() => setRefresh((value) => value + 1)}
+                     isDisabled={busy}
+                  />
+               </>
+            )}
+         </VStack>
+      </FoldSection>
    );
 }

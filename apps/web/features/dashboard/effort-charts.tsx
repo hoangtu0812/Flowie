@@ -1,4 +1,5 @@
 'use client';
+import { useDayFormatter } from '@/features/shared/account-time';
 import { Grid } from '@astryxdesign/core/Grid';
 import { VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@astryxdesign/core/Text';
@@ -17,7 +18,6 @@ import {
    YAxis,
 } from 'recharts';
 import { useMessages } from '@/features/shared/use-messages';
-import { useAccountTime } from '@/features/shared/account-time';
 import { ChartPanel, ChartTooltip } from './chart-panel';
 import { effortSeries } from './effort-series';
 import { messages } from './messages.vi';
@@ -33,13 +33,8 @@ export function EffortCharts({
    onProject: (id: string) => void;
 }) {
    const tx = useMessages(messages),
-      { token } = useTheme(),
-      account = useAccountTime();
-   const shortDate = new Intl.DateTimeFormat(account.locale, {
-      month: 'short',
-      day: 'numeric',
-      timeZone: 'UTC',
-   });
+      { token } = useTheme();
+   const formatDay = useDayFormatter();
    const colors = [
       token('--color-data-categorical-blue'),
       token('--color-data-categorical-green'),
@@ -69,9 +64,7 @@ export function EffortCharts({
                      />
                      <XAxis
                         dataKey="day"
-                        tickFormatter={(day) =>
-                           shortDate.format(new Date(String(day) + 'T00:00:00Z'))
-                        }
+                        tickFormatter={(day) => formatDay(String(day), true)}
                         minTickGap={28}
                         tickLine={false}
                         axisLine={false}

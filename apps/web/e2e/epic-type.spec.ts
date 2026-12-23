@@ -26,7 +26,7 @@ test('Epic is independent of workflow and can be changed and filtered', async ({
    await page.getByLabel('Password', { exact: true }).fill(fixture.password);
    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
    await expect(page).toHaveURL(new RegExp(`/${fixture.slug}/`));
-   await page.goto(`/${fixture.slug}/issues`);
+   await page.goto(`/${fixture.slug}/issues/no-team`);
    await page.getByRole('button', { name: 'Create issue', exact: true }).first().click();
    const dialog = page.getByRole('dialog', { name: 'Create issue', exact: true });
    await dialog.getByRole('button', { name: 'Epic', exact: true }).click();

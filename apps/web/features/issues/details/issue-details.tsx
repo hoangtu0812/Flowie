@@ -6,12 +6,10 @@ import { IssueContent } from '@/features/issues/issue-content';
 import { LoadingState } from '@/components/common/loading-state';
 import { QueryState } from '@/components/common/query-state';
 import { DesignSurface } from '@/components/common/design-surface';
-import { VStack } from '@astryxdesign/core/Layout';
-import { Heading, Text } from '@astryxdesign/core/Text';
 import { useIssuesStore } from '@/store/issues-store';
-import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { RecoveryScreen } from '@/features/shared/recovery-screen';
 import { usePageEntity } from '@/features/shared/document-title';
 
 /**
@@ -58,15 +56,12 @@ export default function IssueDetails() {
    if (!issue) {
       if (loading || initialLoad) return <LoadingState label={tx('Loading issue…')} />;
       return (
-         <DesignSurface>
-            <VStack gap={3} padding={6}>
-               <Heading level={1}>{tx('Issue unavailable')}</Heading>
-               <Text>
-                  {tx('Issue')} {issueId} {tx('was not found or is outside your access.')}
-               </Text>
-               <Link href={listHref.current}>{tx('Back to issues')}</Link>
-            </VStack>
-         </DesignSurface>
+         <RecoveryScreen
+            title={tx('Issue unavailable')}
+            message={`${tx('Issue')} ${issueId} ${tx('was not found or is outside your access.')}`}
+            home={listHref.current}
+            homeLabel={tx('Back to issues')}
+         />
       );
    }
 

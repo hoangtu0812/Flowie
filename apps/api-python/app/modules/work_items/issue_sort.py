@@ -51,13 +51,16 @@ def parse_sort(raw):
         raise ApiError(400, "Invalid issue column sort.", "Bad Request") from None
 
 
-async def sorted_page(db, workspace, user, sql, params, sorts, codec, options, total):
+async def sorted_page(
+    db, workspace, user, sql, params, sorts, codec, options, total, finished="false"
+):
     # Only fixed expressions and validated direction tokens enter SQL; values stay bound parameters.
     # Ordinals cover the authorized scope, with deterministic ties and nulls last in both directions.
     # VI: Chỉ biểu thức cố định và hướng đã kiểm tra được ghép SQL; giá trị vẫn là tham số bind.
     # VI: Số thứ tự bao phủ scope được cấp quyền, có tie-break ổn định và null cuối ở cả hai hướng.
     order = (
-        ",".join(
+        f"{finished},"
+        + ",".join(
             f"{SORT_COLUMNS[item['key']]} {item['direction'].upper()} NULLS LAST"
             for item in sorts
         )

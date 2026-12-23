@@ -40,7 +40,9 @@ createServer((socket) => {
          rest = rest.slice(end + 1);
          log({ method: message.method ?? message.type, args: message.args });
          if (mute) continue;
-         if (message.type === 'hello')
+         // `strict`: as the real one, it lets nobody in without a key. VI: `strict`: như daemon thật, không khoá thì không cho vào.
+         if (message.type === 'hello' && as.strict && !message.token) socket.destroy();
+         else if (message.type === 'hello')
             write({ type: 'welcome', version: as.version, protocol: as.protocol, state: as.state });
          else if (message.method === 'burst') {
             for (const line of message.args) socket.write(`${line}\n`);

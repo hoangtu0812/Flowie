@@ -1,4 +1,5 @@
 'use client';
+import { useDayFormatter, useInstantDayFormatter } from '@/features/shared/account-time';
 import { usePagedResource } from '@/features/shared/use-paged-resource';
 import { ResourcePagination } from '@/features/shared/resource-pagination';
 import type { LiveProjectUpdate } from './use-live-project';
@@ -48,6 +49,7 @@ function HealthBadge({ health }: { health: ProjectUpdateHealth }) {
 }
 
 function UpdateCard({ update }: { update: ProjectUpdate }) {
+   const instantDay = useInstantDayFormatter();
    return (
       <div className="border rounded-lg p-4">
          <div className="flex items-center gap-2 text-sm">
@@ -56,9 +58,7 @@ function UpdateCard({ update }: { update: ProjectUpdate }) {
                <AvatarFallback>{update.author.name[0]}</AvatarFallback>
             </Avatar>
             <span className="font-medium">{update.author.name}</span>
-            <span className="text-xs text-muted-foreground">
-               {format(parseISO(update.date), 'MMM d')}
-            </span>
+            <span className="text-xs text-muted-foreground">{instantDay(update.date)}</span>
             <span className="ml-auto">
                <HealthBadge health={update.health} />
             </span>
@@ -72,6 +72,7 @@ function UpdateCard({ update }: { update: ProjectUpdate }) {
 
 /** Project "Activity" tab: update composer + monthly timeline. */
 export default function ProjectActivity({ projectId }: ProjectActivityProps) {
+   const formatDay = useDayFormatter();
    void projectId;
    const {
       workspaceId,
@@ -259,9 +260,7 @@ export default function ProjectActivity({ projectId }: ProjectActivityProps) {
                            <span>
                               set to{' '}
                               <span className="text-foreground">
-                                 {project.targetDate
-                                    ? format(parseISO(project.targetDate), 'MMM do')
-                                    : '—'}
+                                 {formatDay(project.targetDate)}
                               </span>
                            </span>
                         </div>

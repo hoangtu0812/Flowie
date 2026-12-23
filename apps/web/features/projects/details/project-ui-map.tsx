@@ -1,5 +1,6 @@
 'use client';
 
+import { useDateFormatter } from '@/features/shared/account-time';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LayoutGrid, Maximize2, MessageSquare, Minus, Play, Plus, Route } from 'lucide-react';
 import { toast } from 'sonner';
@@ -726,6 +727,7 @@ function Player({
    playing: Playing | null;
    playStep: (next: Playing | null) => void;
 }) {
+   const formatDate = useDateFormatter();
    const frame = useRef<HTMLIFrameElement>(null);
    const [revisions, setRevisions] = useState<Revision[]>();
    const [spec, setSpec] = useState<Spec>();
@@ -1051,7 +1053,7 @@ function Player({
                                  )}
                                  <div className="mt-1 text-xs text-muted-foreground">
                                     {revision.actorName ?? 'Unknown'} ·{' '}
-                                    {new Date(revision.createdAt).toLocaleString()}
+                                    {formatDate(revision.createdAt)}
                                  </div>
                               </button>
                               {revision.status === 'PROPOSED' ? (

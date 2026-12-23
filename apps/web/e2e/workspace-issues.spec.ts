@@ -17,6 +17,9 @@ test('workspace issues support unassigned backlog, bug views and direct details'
    await page.waitForLoadState('networkidle');
    await page.getByRole('link', { name: 'All issues', exact: true }).click();
    await expect(page).toHaveURL(new RegExp(`/${fixture.slug}/issues$`));
+   // Elsewhere the only team is preselected; this page is for issues without one.
+   // VI: Ở nơi khác team duy nhất được chọn sẵn; trang này dành cho issue không thuộc team nào.
+   await page.goto(`/${fixture.slug}/issues/no-team`);
    await page.getByRole('button', { name: 'Create issue', exact: true }).first().click();
    const dialog = page.getByRole('dialog', { name: 'Create issue', exact: true });
    await expect(dialog.getByRole('button', { name: /No team/ })).toBeEnabled();

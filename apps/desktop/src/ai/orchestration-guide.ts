@@ -145,6 +145,13 @@ export function workerPreamble(workerId: string, coordinator: string, task: stri
 export const THEME_HINT =
    'When the user asks to change how Flowie Desktop looks (theme, colours, fonts, terminal colours, falling snow or rain, a frosted chat box), run `flowie skills get theme` and follow it.';
 
+// Claude Code keeps its to-do tools out of chats run through its SDK unless asked for them (chat-claude.ts), and then
+// loads them only when wanted, so the agent is told that the chat shows the list (DTD-1820).
+// VI: Claude Code không đưa công cụ danh sách việc vào chat chạy qua SDK trừ khi được yêu cầu (chat-claude.ts), và sau đó chỉ
+// VI: nạp khi cần, nên agent được dặn rằng chat có hiện danh sách này (DTD-1820).
+export const TODO_HINT =
+   'The chat pins your to-do list where the user follows your progress. When a request takes three or more steps (several files, or change then test), your first action is to load the to-do tools with ToolSearch `select:TaskCreate,TaskUpdate` and create one task per step, short and in the language of the user. Mark a task in_progress when you start it and completed as soon as it is done. Do not repeat the list in your answer. Questions and single-step changes need no list.';
+
 const THEME_GUIDE = `---
 name: theme
 description: Create, apply and reset AI Workspace themes in Flowie Desktop with the flowie CLI.

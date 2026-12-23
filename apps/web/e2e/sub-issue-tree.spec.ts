@@ -80,7 +80,7 @@ test('the sub-issue tree shows nested levels with progress, dates and a draggabl
 
       const leafRow = rows.filter({ hasText: leaf.title });
       await leafRow.getByTitle('Edit end date').click();
-      await page.getByRole('dialog').locator('input[type="date"]').fill('2030-01-15');
+      await page.getByRole('dialog').getByRole('textbox').fill('2030-01-15');
       await expect(leafRow).toContainText('Jan 15');
       await page.reload();
       await expect(rows.filter({ hasText: leaf.title })).toContainText('Jan 15');

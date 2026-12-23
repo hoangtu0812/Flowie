@@ -44,6 +44,7 @@ export function MobilePage() {
                        en: 'See what agents are doing, answer what needs you, chat and type into terminals away from your desk. Everything is end-to-end encrypted.',
                     })}
             </p>
+            {status?.paused && <p role="alert" className="m-0 text-[13px] text-destructive">{say(status.paused)}</p>}
             {devices.map((device) => (
                <div key={device.id} data-device={device.name} className="flex items-center gap-3 rounded-xl border border-border bg-background px-3.5 py-3">
                   <span className="inline-flex size-8 items-center justify-center rounded-lg border border-border">

@@ -13,6 +13,8 @@ import type { User } from '@/types/users';
 import type { IssueCycle } from '@/store/issues-store';
 import {
    BarChart3,
+   CalendarClock,
+   CalendarRange,
    CircleCheck,
    CircleDashed,
    CircleUserRound,
@@ -21,6 +23,8 @@ import {
    Milestone,
    RefreshCcw,
    Tag,
+   UserPen,
+   UserRound,
 } from 'lucide-react';
 
 /* -------------------------------------------------------------------------- */
@@ -58,13 +62,8 @@ const statusTypeOptions: ColumnOption[] = STATUS_TYPES.map((item) => ({
 // thành viên, nhãn, dự án và cycle thật của phạm vi (`GET /issues/options`,
 // lưu trong issues store) để giá trị khớp id mà accessor đọc từ task đã tải và
 // id mà API dùng để lọc. Id dữ liệu mẫu sẽ không khớp task nào.
-const assigneeOptions = (members: User[]): ColumnOption[] => [
-   {
-      value: 'unassigned',
-      label: 'Unassigned',
-      icon: <CircleUserRound className="size-4 text-muted-foreground" />,
-   },
-   ...members.map((user) => ({
+const memberOptions = (members: User[]): ColumnOption[] =>
+   members.map((user) => ({
       value: user.id,
       label: user.name,
       icon: (
@@ -73,8 +72,26 @@ const assigneeOptions = (members: User[]): ColumnOption[] => [
             <AvatarFallback>{user.name[0]}</AvatarFallback>
          </Avatar>
       ),
-   })),
+   }));
+
+const assigneeOptions = (members: User[]): ColumnOption[] => [
+   {
+      value: 'unassigned',
+      label: 'Unassigned',
+      icon: <CircleUserRound className="size-4 text-muted-foreground" />,
+   },
+   ...memberOptions(members),
 ];
+
+const dueOptions: ColumnOption[] = [
+   { value: 'overdue', label: 'Overdue' },
+   { value: 'today', label: 'Due today' },
+   { value: 'this-week', label: 'Due this week' },
+   { value: 'none', label: 'No due date' },
+].map((option) => ({
+   ...option,
+   icon: <CalendarClock className="size-4 text-muted-foreground" />,
+}));
 
 const priorityOptions: ColumnOption[] = priorities.map((priority) => ({
    value: priority.id,
@@ -273,6 +290,37 @@ export const createIssueFilterColumns = ({
          .build(),
       dtf
          .option()
+         .id('due')
+         .accessor((issue: Issue) => issue.dueDate ?? 'none')
+         .displayName('Due date')
+         .icon(CalendarClock)
+         .options(dueOptions)
+         .build(),
+      dtf
+         .date()
+         .id('dueDate')
+         .accessor((issue: Issue) => new Date(issue.dueDate ?? ''))
+         .displayName('Due date range')
+         .icon(CalendarRange)
+         .build(),
+      dtf
+         .option()
+         .id('creator')
+         .accessor((issue: Issue) => issue.creatorId ?? '')
+         .displayName('Creator')
+         .icon(UserRound)
+         .options(memberOptions(members))
+         .build(),
+      dtf
+         .option()
+         .id('reporter')
+         .accessor((issue: Issue) => issue.reporter?.id ?? issue.creatorId ?? '')
+         .displayName('Reporter')
+         .icon(UserPen)
+         .options(memberOptions(members))
+         .build(),
+      dtf
+         .option()
          .id('issueType')
          .accessor((issue: Issue) => issue.issueType ?? 'TASK')
          .displayName('Issue type')
@@ -320,7 +368,9 @@ export function applyIssueFilters(issues: Issue[], filters: FiltersState): Issue
    return issues.filter((issue) =>
       filters.every((filter) => {
          const column = columnById.get(filter.columnId);
-         if (!column) return true;
+         // Only the server knows the account's today, and one issue can match several due choices.
+         // VI: Chỉ máy chủ biết hôm nay của tài khoản, và một issue có thể khớp nhiều lựa chọn hạn.
+         if (!column || column.id === 'due') return true;
 
          const value = column.accessor(issue);
          switch (filter.type) {

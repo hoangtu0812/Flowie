@@ -2,6 +2,8 @@ import type { ColumnSort } from './column-sorting';
 export type IssueQuery = {
    sort?: ColumnSort[];
    ordering?: 'manual';
+   /** Completed and canceled issues: after every open one, or left out. VI: Issue đã xong/huỷ: xếp sau mọi issue chưa xong, hoặc bỏ ra. */
+   finished?: 'last' | 'hide';
    noTeam?: boolean;
    noProject?: boolean;
    issueType?: 'TASK' | 'BUG' | 'EPIC';
@@ -15,7 +17,13 @@ export type IssueQuery = {
    filters?: unknown[];
    includeSubIssues?: boolean;
 };
-export type PageMetadata = { total: number; limit: number; nextCursor: string | null };
+export type PageMetadata = {
+   total: number;
+   limit: number;
+   nextCursor: string | null;
+   /** Every matching issue by status id; sent when the query has `finished`. */
+   statusTotals?: Record<string, number>;
+};
 export function issueQueryParams(input: IssueQuery): URLSearchParams {
    const params = new URLSearchParams();
    for (const [key, value] of Object.entries(input)) {

@@ -3,13 +3,18 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import Markdown from 'react-markdown';
-import { rehypeMathPlugin, remarkMathPlugin } from '../lib/markdown-math';
+import rehypeKatex from 'rehype-katex';
+import { MATH_OPTIONS, remarkMathPlugin } from '../lib/markdown-math';
 
 const render = (content: string) =>
    renderToStaticMarkup(
       createElement(
          Markdown,
-         { skipHtml: true, remarkPlugins: [remarkMathPlugin], rehypePlugins: [rehypeMathPlugin] },
+         {
+            skipHtml: true,
+            remarkPlugins: [remarkMathPlugin],
+            rehypePlugins: [[rehypeKatex, MATH_OPTIONS]],
+         },
          content
       )
    );

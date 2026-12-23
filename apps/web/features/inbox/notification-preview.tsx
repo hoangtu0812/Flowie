@@ -1,5 +1,7 @@
 'use client';
+import { useDateFormatter } from '@/features/shared/account-time';
 import { useLocale } from '@/features/shared/use-locale';
+import dynamic from 'next/dynamic';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -14,10 +16,16 @@ import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { DesignSurface } from '@/components/common/design-surface';
 import { QueryState } from '@/components/common/query-state';
 import { LoadingState } from '@/components/common/loading-state';
-import { IssueContent } from '@/features/issues/issue-content';
 import { useIssuesStore } from '@/store/issues-store';
 import { useNotificationsStore } from '@/store/notifications-store';
 import type { InboxItem } from '@/store/notifications-store';
+
+// The inbox list shows before the whole issue page is downloaded (DTD-1901).
+// VI: Danh sách hộp thư hiện trước khi tải xong cả trang công việc (DTD-1901).
+const IssueContent = dynamic(
+   () => import('@/features/issues/issue-content').then((module) => module.IssueContent),
+   { ssr: false, loading: () => <LoadingState /> }
+);
 
 export function NotificationPreview({
    notification,
@@ -26,7 +34,8 @@ export function NotificationPreview({
    notification?: InboxItem;
    onMarkAsRead?: (id: string) => unknown;
 }) {
-   const { t, tag } = useLocale();
+   const formatDate = useDateFormatter();
+   const { t } = useLocale();
    const { orgId } = useParams<{ orgId: string }>();
    const { loadIssue, issues, error } = useIssuesStore();
    const snooze = useNotificationsStore((state) => state.snooze);
@@ -110,8 +119,7 @@ export function NotificationPreview({
                   {actionError && <Text role="alert">{actionError}</Text>}
                   {notification.snoozedUntil && (
                      <Text>
-                        {t('snoozedUntil')}{' '}
-                        {new Date(notification.snoozedUntil).toLocaleString(tag)}
+                        {t('snoozedUntil')} {formatDate(notification.snoozedUntil)}
                      </Text>
                   )}
                   <div className="mx-4 mt-4 flex gap-3 rounded-lg bg-muted/40 p-3">

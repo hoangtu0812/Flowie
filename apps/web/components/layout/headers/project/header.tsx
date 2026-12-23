@@ -3,6 +3,7 @@ import { useMessages } from '@/features/shared/use-messages';
 import { messages } from '@/features/navigation/messages.vi';
 
 import { AiScheduleDialog } from '@/features/projects/details/ai-schedule-dialog';
+import { DeleteProjectDialog } from '@/features/projects/details/delete-project-dialog';
 import { ProjectSettingsDialog } from '@/features/projects/details/project-settings-dialog';
 import { projectIcon } from '@/features/projects/project-icon';
 import { IssueListActions } from '@/features/issues/issue-list-actions';
@@ -15,6 +16,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { useLiveProjectData } from '@/features/projects/details/use-live-project';
+import { useActiveTabInView } from '@/hooks/use-active-tab-in-view';
 import { cn } from '@/lib/utils';
 import { useRightPanelStore } from '@/store/right-panel-store';
 import { DisplayOptions } from '../display-options';
@@ -26,6 +28,7 @@ import {
    PanelRight,
    Settings,
    Star,
+   Trash2,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, usePathname } from 'next/navigation';
@@ -49,8 +52,10 @@ function ProjectTabs({ projectId }: { projectId: string }) {
    const { orgId, projectId: key } = useParams<{ orgId: string; projectId?: string }>();
    const pathname = usePathname();
 
+   const tabsRef = useActiveTabInView(pathname);
+
    return (
-      <div className="flex items-center gap-1 min-w-0 overflow-x-auto">
+      <div ref={tabsRef} className="flex items-center gap-1 min-w-0 overflow-x-auto">
          {PROJECT_TABS.map((tab) => {
             const href = `/${orgId}/project/${key ?? projectId}/${tab.segment}`;
             const isActive = pathname === href;
@@ -116,6 +121,7 @@ export default function Header({ projectId }: { projectId: string }) {
    const { project, toggleFavorite } = useLiveProjectData();
    const favorited = Boolean(project?.favorites.length);
    const [settingsOpen, setSettingsOpen] = useState(false);
+   const [deleteOpen, setDeleteOpen] = useState(false);
    const ProjectIcon = projectIcon(project?.icon);
 
    const onToggleFavorite = async () => {
@@ -196,12 +202,21 @@ export default function Header({ projectId }: { projectId: string }) {
                      <DropdownMenuItem disabled={!project} onSelect={() => setSettingsOpen(true)}>
                         <Settings className="size-4" /> {tx('Project settings')}
                      </DropdownMenuItem>
+                     {project?.canDelete && (
+                        <DropdownMenuItem
+                           variant="destructive"
+                           onSelect={() => setDeleteOpen(true)}
+                        >
+                           <Trash2 className="size-4" /> {tx('Delete project')}
+                        </DropdownMenuItem>
+                     )}
                   </DropdownMenuContent>
                </DropdownMenu>
                <ProjectSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+               <DeleteProjectDialog open={deleteOpen} onOpenChange={setDeleteOpen} />
             </div>
          </div>
-         <div className="w-full flex justify-between items-center border-b py-1.5 px-6 h-10">
+         <div className="w-full flex justify-between items-center gap-2 border-b py-1.5 px-6 max-sm:px-4 h-10">
             <ProjectTabs projectId={projectId} />
             <PanelToggles />
          </div>

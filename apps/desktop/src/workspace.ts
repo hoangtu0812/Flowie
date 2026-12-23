@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { app, dialog, Menu, nativeTheme, session, WebContentsView, type BaseWindow, type WebContents } from 'electron';
 import { answerPane } from './ai/ipc';
@@ -90,6 +91,22 @@ function tellInWindow(notice: UpdateNotice) {
    return true;
 }
 
+// macOS asks before Flowie may use its Keychain item, again after every update until the app is signed (DTD-1628).
+// The person sees why while the question is open, and what is missing if they say no.
+// VI: macOS hỏi trước khi Flowie được dùng mục Keychain của mình, và hỏi lại sau mỗi bản cập nhật cho tới khi app được ký
+// VI: (DTD-1628). Người dùng thấy lý do khi câu hỏi đang mở, và thấy thiếu gì nếu họ từ chối.
+const KEYCHAIN = {
+   asking: {
+      vi: 'Hệ thống đang hỏi quyền dùng “Flowie Safe Storage”: đó là khoá Flowie dùng để nối với terminal, chat và điện thoại của bạn. Chọn Always Allow để không bị hỏi lại với phiên bản này.',
+      en: 'The system is asking to use “Flowie Safe Storage”: the key Flowie uses to reach your terminals, chats and phones. Choose Always Allow so this version does not ask again.',
+   },
+   refused: {
+      vi: 'Flowie không được dùng “Flowie Safe Storage”. Bạn vẫn làm việc bình thường, nhưng các phiên không thể chạy tiếp sau khi thoát Flowie, và kết nối điện thoại có thể tạm ngắt. Mở lại Flowie để được hỏi lại.',
+      en: 'Flowie may not use “Flowie Safe Storage”. You can go on working, but sessions cannot keep running after you quit Flowie, and phone access may be paused. Open Flowie again to be asked again.',
+   },
+};
+let keychain: (typeof KEYCHAIN)['asking'] | undefined;
+
 const settingsStore = () => (store ??= new Store(join(app.getPath('userData'), 'ai-workspace.json')));
 
 // The update settings for the background check (updates.ts), read from ai-workspace.json without starting the rest of
@@ -118,7 +135,11 @@ function model() {
          const ordered = channel === 'ai:chat:record' || channel === 'ai:chat:state' ? [...values, order] : values;
          if (pane && !pane.webContents.isDestroyed()) pane.webContents.send(channel, ...ordered);
       },
-      (method, args) => answerDaemon(method, args)
+      (method, args) => answerDaemon(method, args),
+      (state) => {
+         keychain = state === 'done' ? undefined : KEYCHAIN[state];
+         liveContents(pane)?.send('app:keychain', keychain);
+      }
    );
    // The daemon learns at once whether a Flowie window is in front. VI: Daemon biết ngay cửa sổ Flowie có ở phía trước không.
    if (window && process.env.FLOWIE_NOTIFY_FOCUS !== 'test') {
@@ -302,7 +323,8 @@ export function mayQuit(): 'quit' | 'stop' | 'stay' {
       // would hold it forever; the new app starts the daemon again (DTD-1818).
       // VI: Bộ cài macOS chờ tới khi không còn bản Flowie nào chạy, daemon giữ lại cho điện thoại hay bot hẹn giờ sẽ
       // VI: giữ nó mãi; app mới sẽ mở lại daemon (DTD-1818).
-      if (isRestarting()) return 'stop';
+      // Nor is one kept that the next start could not reach. VI: Daemon mà lần mở sau không tới được cũng không giữ lại.
+      if (isRestarting() || daemon.unsaved) return 'stop';
       keeping = true;
       return 'quit';
    }
@@ -315,6 +337,18 @@ export function mayQuit(): 'quit' | 'stop' | 'stay' {
 Cập nhật sẽ dừng các phiên này. / Updating stops them.`,
          buttons: ['Dừng hết và khởi động lại / Stop all and restart', 'Ở lại / Stay'],
          defaultId: 0,
+         cancelId: 1,
+      });
+      return choice === 0 ? 'stop' : 'stay';
+   }
+   if (daemon.unsaved) {
+      const choice = dialog.showMessageBoxSync({
+         type: 'question',
+         message: 'Thoát Flowie? / Quit Flowie?',
+         detail: `${detail}
+Flowie không được dùng “Flowie Safe Storage” nên không giữ được các phiên này. / Flowie may not use “Flowie Safe Storage”, so it cannot keep them running.`,
+         buttons: ['Dừng hết và thoát / Stop all and quit', 'Ở lại / Stay'],
+         defaultId: 1,
          cancelId: 1,
       });
       return choice === 0 ? 'stop' : 'stay';
@@ -342,6 +376,15 @@ Cập nhật sẽ dừng các phiên này. / Updating stops them.`,
 export function leaveDaemon() {
    if (keeping) daemon?.disconnect();
    keeping = false;
+}
+
+// The process ends only after the Keychain call does, so with the question still on the screen Flowie would stay, out
+// of sight, and keep the next one from opening. It gets three seconds to end by itself.
+// VI: Tiến trình chỉ kết thúc sau khi lời gọi Keychain xong, nên nếu câu hỏi còn trên màn hình thì Flowie sẽ nằm lại mà không
+// VI: ai thấy, và chặn lần mở sau. Nó có ba giây để tự kết thúc.
+export function endWhileAsked() {
+   if (process.platform !== 'darwin' || !daemon?.asking) return;
+   spawn('/bin/sh', ['-c', `sleep 3; kill -9 ${process.pid}`], { detached: true, stdio: 'ignore' }).unref();
 }
 
 // Stops every terminal and chat and the daemon, then closes the pipe so a slow daemon cannot hold the exit.
@@ -404,6 +447,7 @@ function createPane() {
    contents.on('did-finish-load', () => {
       sendPresentation();
       contents.send('app:update', updateStatus());
+      contents.send('app:keychain', keychain);
       // A reloaded pane, also after a renderer crash, starts as hidden until told. VI: Pane vừa tải lại, kể cả sau khi renderer sập, coi như ẩn cho tới khi được báo.
       tellShown();
    });

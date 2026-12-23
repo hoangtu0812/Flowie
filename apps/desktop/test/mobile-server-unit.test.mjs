@@ -10,14 +10,19 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { freePort } from './free-port.mjs';
 
+// Its own port, not the one the person's own Flowie may hold. VI: Cổng riêng, không phải cổng mà Flowie của người dùng có thể đang giữ.
+process.env.FLOWIE_MOBILE_PORT = String(await freePort());
 const require = createRequire(import.meta.url);
 const { MobileServer } = require('../dist/mobile/server.js');
 const P = require('../dist/mobile/protocol.js');
 let home;
 
 // A pretend keychain: "sealed:" before the text. VI: Kho khoá giả: thêm "sealed:" trước chữ.
-const keys = { seal: (text) => `sealed:${text}`, open: (sealed) => sealed.replace(/^sealed:/, '') };
+const keys = { seal: async (text) => `sealed:${text}`, open: async (sealed) => sealed.replace(/^sealed:/, '') };
+const refuse = () => Promise.reject(new Error('safeStorage.decryptStringAsync is temporarily unavailable.'));
+const savedFile = async () => JSON.parse(await readFile(join(home, 'mobile.json'), 'utf8'));
 
 before(async () => {
    home = await mkdtemp(join(tmpdir(), 'flowie-mobile-unit-'));
@@ -28,7 +33,7 @@ test('a key kept plain by an older version is sealed, and stays the same key', a
    const pair = P.newKeyPair();
    const plain = { enabled: false, secret: P.toBase64(pair.secret), public: P.toBase64(pair.public), devices: [{ id: 'a', name: 'Phone', key: 'k', pairedAt: 1 }] };
    await writeFile(join(home, 'mobile.json'), JSON.stringify(plain));
-   new MobileServer(home, { call: async () => null }, keys);
+   await new MobileServer(home, { call: async () => null }, keys).unlock();
    const saved = JSON.parse(await readFile(join(home, 'mobile.json'), 'utf8'));
    assert.equal(saved.secret, undefined);
    assert.equal(saved.sealed, `sealed:${plain.secret}`);
@@ -36,7 +41,45 @@ test('a key kept plain by an older version is sealed, and stays the same key', a
    assert.equal(saved.devices.length, 1);
    // Read back, it opens to the same key. VI: Đọc lại thì mở ra đúng khoá cũ.
    const again = new MobileServer(home, { call: async () => null }, keys);
+   await again.unlock();
    assert.equal(again.secret, plain.secret);
+});
+
+// The Keychain may ask the person, and they may say no (DTD-1881). VI: Keychain có thể hỏi người dùng, và họ có thể từ chối (DTD-1881).
+test('a refused keychain pauses the phones and keeps the key and every device', async () => {
+   const pair = P.newKeyPair();
+   const paired = { enabled: true, sealed: `sealed:${P.toBase64(pair.secret)}`, public: P.toBase64(pair.public), devices: [{ id: 'a', name: 'Phone', key: 'k', pairedAt: 1 }, { id: 'b', name: 'Old', key: 'l', pairedAt: 1 }] };
+   await writeFile(join(home, 'mobile.json'), JSON.stringify(paired));
+   const server = new MobileServer(home, { call: async () => null }, { seal: refuse, open: refuse });
+   assert.equal(server.status().paused, undefined, 'nothing is wrong while the question is open');
+   await assert.rejects(server.offer(), /phone access is paused/);
+   assert.match(server.status().paused.en, /paired phones are kept/);
+   assert.equal(server.server, undefined, 'the port stays closed');
+   assert.deepEqual(await savedFile(), paired);
+   // A lost phone can still be revoked. VI: Vẫn thu hồi được điện thoại bị mất.
+   assert.deepEqual(server.revoke('b').devices.map(({ id }) => id), ['a']);
+   assert.deepEqual(await savedFile(), { ...paired, devices: [paired.devices[0]] });
+   // Allowed at the next start, the same phone goes on. VI: Lần mở sau được cho phép thì vẫn điện thoại đó dùng tiếp.
+   const next = new MobileServer(home, { call: async () => null }, keys);
+   await next.unlock();
+   assert.equal(next.secret, P.toBase64(pair.secret));
+   assert.equal((await next.enable(false)).devices.length, 1);
+});
+
+test('the keychain is not asked while phones are off, and a key lost for good is replaced', async () => {
+   let asked = 0;
+   const counting = { seal: (text) => ((asked += 1), keys.seal(text)), open: () => ((asked += 1), Promise.resolve(undefined)) };
+   const old = { enabled: false, sealed: 'broken', public: 'p', devices: [{ id: 'a', name: 'Phone', key: 'k', pairedAt: 1 }] };
+   await writeFile(join(home, 'mobile.json'), JSON.stringify(old));
+   const server = new MobileServer(home, { call: async () => null }, counting);
+   assert.equal(server.status().devices.length, 1);
+   assert.equal(asked, 0);
+   assert.deepEqual(await savedFile(), old);
+   await server.unlock();
+   const saved = await savedFile();
+   assert.deepEqual(saved.devices, []);
+   assert.match(saved.sealed, /^sealed:/);
+   assert.notEqual(saved.public, 'p');
 });
 
 test('a slow phone skips streams, gets small events, and is told to read again once caught up', () => {

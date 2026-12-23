@@ -108,6 +108,8 @@ export function describeTool(name: string, input: Input, root?: string): ToolSum
          };
       }
       case 'TodoWrite':
+      case 'TaskCreate':
+      case 'TaskUpdate':
       case 'UpdatePlan':
          return { icon: ListChecks, verb: 'Updated the to-do list', target: '' };
       case 'ExitPlanMode':

@@ -1,4 +1,5 @@
 'use client';
+import { useDayFormatter } from '@/features/shared/account-time';
 import { useMessages } from '@/features/shared/use-messages';
 import { messages } from '@/features/reporting/messages.vi';
 
@@ -43,6 +44,7 @@ function TrendTooltip({
    );
 }
 export function ReportTrend({ rows, onDay }: { rows: DailyPoint[]; onDay: (day: string) => void }) {
+   const formatDay = useDayFormatter();
    const tx = useMessages(messages);
 
    const { token } = useTheme();
@@ -119,7 +121,7 @@ export function ReportTrend({ rows, onDay }: { rows: DailyPoint[]; onDay: (day: 
                {rows.map((row) => (
                   <ListItem
                      key={row.day}
-                     label={row.day}
+                     label={formatDay(row.day)}
                      description={
                         <Text>
                            {tx(

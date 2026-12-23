@@ -59,6 +59,8 @@ import { motionOf, turnMood } from '../bot-mood';
 import { isQuiet, runsBehind, type BotPicture } from '../../ai/bot-types';
 import { Composer } from './Composer';
 import { splitMentions } from './mentions';
+import { Plan } from './Plan';
+import { TurnUse } from './Use';
 import { AskedCard, GivenCard, ReceivedCard, WaitingFor } from './RequestCard';
 import { typedOf } from '../../ai/command-block';
 import { activeWallpaperOpacity } from '../../ai/theme-format';
@@ -88,7 +90,7 @@ export function chatTitle(text: string) {
 }
 
 export { took } from './activity';
-import { groupWork, stepsSummary, took, type WorkItem } from './activity';
+import { groupWork, planOf, stepsSummary, took, type WorkItem } from './activity';
 
 // Records grouped into turns: a message from the person, what the agent did, and how the turn ended.
 // VI: Bản ghi gom thành lượt: tin nhắn của người dùng, những gì agent làm, và lượt kết thúc ra sao.
@@ -216,6 +218,7 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
    const records = chat?.records;
    const state = chat?.state;
    const turns = records ? turnsOf(records) : [];
+   const plan = records ? planOf(records) : [];
    const approval = records
       ?.slice()
       .reverse()
@@ -323,6 +326,7 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
                   >
                      <TurnView
                         turn={turn}
+                        chatId={chatId}
                         live={index === turns.length - 1 && working}
                         startedAt={state?.turnStartedAt}
                         root={root}
@@ -369,6 +373,7 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
                   ))}
             </div>
          )}
+         {!!plan.length && <Plan steps={plan} working={working} asking={!!approval} />}
          {chat &&
             state &&
             (approval ? (
@@ -393,6 +398,7 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
 
 function TurnView({
    turn,
+   chatId,
    live,
    startedAt,
    root,
@@ -403,6 +409,7 @@ function TurnView({
    behind,
 }: {
    turn: Turn;
+   chatId: string;
    live: boolean;
    startedAt?: number;
    root?: string;
@@ -503,7 +510,7 @@ function TurnView({
          {end?.isError && end.error && (
             <div className="text-[13px] text-muted-foreground">{end.error}</div>
          )}
-         {end && !end.isError && <TurnActions turn={turn} />}
+         {end && (!end.isError || end.use) && <TurnActions turn={turn} chatId={chatId} bot={!!bot} />}
       </>
    );
 }
@@ -598,30 +605,35 @@ function WorkPiece({ item, root }: { item: WorkItem; root?: string }) {
    );
 }
 
-// Under a finished answer, as in Orca: Copy and when it was said. VI: Dưới câu trả lời đã xong, như Orca: Copy và giờ nói.
-function TurnActions({ turn }: { turn: Turn }) {
+// Under a finished answer, as in Orca: Copy and when it was said, then what the turn used; a stopped or failed turn keeps the last two.
+// VI: Dưới câu trả lời đã xong, như Orca: Copy và giờ nói, rồi lượt đã dùng bao nhiêu; lượt bị dừng hoặc lỗi giữ hai mục sau.
+function TurnActions({ turn, chatId, bot }: { turn: Turn; chatId: string; bot: boolean }) {
    const [copied, setCopied] = useState(false);
    const answer = turn.work
       .filter((record) => record.kind === 'text' && !record.parent)
       .map((record) => (record.kind === 'text' ? record.text : ''))
       .join('\n\n');
-   if (!answer || !turn.end) return null;
+   // A turn that ended with nothing to say ([quiet]) shows nothing. VI: Lượt kết thúc mà không nói gì ([quiet]) thì không hiện gì.
+   if (!turn.end || (!answer && !turn.end.isError)) return null;
    return (
-      <div className="-mt-1.5 flex items-center gap-1 text-2xs text-muted-foreground" data-turn-actions>
-         <button
-            type="button"
-            title={copied ? 'Copied' : 'Copy'}
-            aria-label="Copy"
-            onClick={() => {
-               void navigator.clipboard.writeText(answer);
-               setCopied(true);
-               setTimeout(() => setCopied(false), 1500);
-            }}
-            className="inline-flex size-6 items-center justify-center rounded-md hover:bg-foreground/6"
-         >
-            {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-         </button>
+      <div className="-mt-1.5 flex flex-wrap items-center gap-1 text-2xs text-muted-foreground" data-turn-actions>
+         {answer && !turn.end.isError && (
+            <button
+               type="button"
+               title={copied ? 'Copied' : 'Copy'}
+               aria-label="Copy"
+               onClick={() => {
+                  void navigator.clipboard.writeText(answer);
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 1500);
+               }}
+               className="inline-flex size-6 items-center justify-center rounded-md hover:bg-foreground/6"
+            >
+               {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+            </button>
+         )}
          <span>{new Date(turn.end.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
+         <TurnUse end={turn.end} chatId={chatId} bot={bot} />
       </div>
    );
 }

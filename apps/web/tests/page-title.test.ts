@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
 import { documentTitle, pageTitle } from '../lib/page-title';
+import { messages } from '../features/shared/page-titles.vi';
 
 const ws = { workspace: 'BSR DTD' };
 
@@ -55,4 +57,24 @@ test('public pages, details and unknown paths', () => {
    assert.equal(pageTitle('/bsr/profiles/u1', { entity: 'An', ...ws }), 'An - Profile - BSR DTD');
    assert.equal(pageTitle('/bsr/unknown-page'), undefined);
    assert.equal(documentTitle(undefined), 'Flowie');
+});
+
+test('every page has a title, and every label in it is translated', () => {
+   const pages = (readdirSync('app', { recursive: true }) as string[])
+      .filter((file) => /(^|\/)page\.tsx$/.test(file) && !file.startsWith('preview/'))
+      .map((file) => `/${file.replace(/\/?page\.tsx$/, '')}`)
+      .map((path) => path.replace(/\/\[\[\.\.\..+?\]\]/, '').replace(/\[.+?\]/g, 'x1'));
+   assert.ok(pages.length > 80);
+   for (const path of pages)
+      assert.ok(
+         pageTitle(path, {}, (label) => {
+            assert.ok(label in messages, `${path}: ${label}`);
+            return messages[label];
+         }),
+         path
+      );
+   assert.equal(
+      pageTitle('/bsr/settings/audit', ws, (label) => messages[label]),
+      'Nhật ký kiểm tra - Thiết lập workspace - BSR DTD'
+   );
 });

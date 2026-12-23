@@ -1,6 +1,6 @@
 'use client';
 
-import { format, parseISO } from 'date-fns';
+import { useDayFormatter } from '@/features/shared/account-time';
 import { Area, ComposedChart, Line, ResponsiveContainer, XAxis } from 'recharts';
 
 interface ProjectProgressChartProps {
@@ -40,6 +40,7 @@ export function ProjectProgressChart({
    started,
    completed,
 }: ProjectProgressChartProps) {
+   const formatDay = useDayFormatter();
    const data = buildPoints(scope, started, completed);
 
    return (
@@ -80,8 +81,8 @@ export function ProjectProgressChart({
             </ComposedChart>
          </ResponsiveContainer>
          <div className="flex justify-between text-[11px] text-muted-foreground mt-0.5">
-            <span>{format(parseISO(startDate), 'MMM d')}</span>
-            <span>{format(parseISO(endDate), 'MMM d')}</span>
+            <span>{formatDay(startDate)}</span>
+            <span>{formatDay(endDate)}</span>
          </div>
       </div>
    );

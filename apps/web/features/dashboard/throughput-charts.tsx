@@ -1,4 +1,5 @@
 'use client';
+import { useDayFormatter } from '@/features/shared/account-time';
 import { useState } from 'react';
 import { Grid } from '@astryxdesign/core/Grid';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
@@ -20,7 +21,6 @@ import {
    YAxis,
 } from 'recharts';
 import { useMessages } from '@/features/shared/use-messages';
-import { useAccountTime } from '@/features/shared/account-time';
 import { messages } from './messages.vi';
 import { ChartPanel, ChartTooltip } from './chart-panel';
 import type { DashboardReport } from './types';
@@ -35,13 +35,8 @@ export function ThroughputCharts({
    onStatus: (id: string, name: string) => void;
 }) {
    const tx = useMessages(messages),
-      { token } = useTheme(),
-      account = useAccountTime();
-   const shortDate = new Intl.DateTimeFormat(account.locale, {
-      month: 'short',
-      day: 'numeric',
-      timeZone: 'UTC',
-   });
+      { token } = useTheme();
+   const formatDay = useDayFormatter();
    const [day, setDay] = useState('');
    const statuses = data.statuses.filter(
       (row) => !['COMPLETED', 'CANCELED'].includes(row.category)
@@ -74,9 +69,7 @@ export function ThroughputCharts({
                      />
                      <XAxis
                         dataKey="day"
-                        tickFormatter={(value) =>
-                           shortDate.format(new Date(String(value) + 'T00:00:00Z'))
-                        }
+                        tickFormatter={(value) => formatDay(String(value), true)}
                         minTickGap={28}
                         tickLine={false}
                         axisLine={false}
@@ -114,7 +107,7 @@ export function ThroughputCharts({
                   label={tx('Activity day')}
                   isLabelHidden
                   value={day || data.trend.at(-1)?.day || ''}
-                  options={data.trend.map((row) => ({ value: row.day, label: row.day }))}
+                  options={data.trend.map((row) => ({ value: row.day, label: formatDay(row.day) }))}
                   onChange={setDay}
                   size="sm"
                />
@@ -136,48 +129,45 @@ export function ThroughputCharts({
             <VStack
                as="figure"
                aria-label={tx('Open work by status')}
-               className="h-72 min-w-0 px-2"
+               className="min-w-0 px-2 pb-3"
             >
                {statuses.length ? (
-                  <ResponsiveContainer width="100%" height="100%">
-                     <PieChart>
-                        <Pie
-                           isAnimationActive={false}
-                           data={statuses}
-                           dataKey="count"
-                           nameKey="name"
-                           innerRadius={58}
-                           outerRadius={90}
-                           paddingAngle={3}
-                           onClick={(row) => onStatus(row.id, row.name)}
-                        >
-                           {statuses.map((row) => (
-                              <Cell key={row.id} fill={row.color || blue} />
-                           ))}
-                        </Pie>
-                        <Tooltip content={<ChartTooltip />} />
-                        <Legend
-                           iconType="circle"
-                           content={
-                              <HStack gap={1} wrap="wrap" justify="center" align="center">
-                                 {statuses.map((row) => (
-                                    <HStack key={row.id} gap={1} align="center">
-                                       <svg width={8} height={8} aria-hidden="true">
-                                          <circle cx={4} cy={4} r={4} fill={row.color || blue} />
-                                       </svg>
-                                       <Button
-                                          size="sm"
-                                          variant="ghost"
-                                          label={`${row.name} (${row.count})`}
-                                          onClick={() => onStatus(row.id, row.name)}
-                                       />
-                                    </HStack>
-                                 ))}
-                              </HStack>
-                           }
-                        />
-                     </PieChart>
-                  </ResponsiveContainer>
+                  <>
+                     <ResponsiveContainer width="100%" height={208}>
+                        <PieChart>
+                           <Pie
+                              isAnimationActive={false}
+                              data={statuses}
+                              dataKey="count"
+                              nameKey="name"
+                              innerRadius={58}
+                              outerRadius={90}
+                              paddingAngle={3}
+                              onClick={(row) => onStatus(row.id, row.name)}
+                           >
+                              {statuses.map((row) => (
+                                 <Cell key={row.id} fill={row.color || blue} />
+                              ))}
+                           </Pie>
+                           <Tooltip content={<ChartTooltip />} />
+                        </PieChart>
+                     </ResponsiveContainer>
+                     <HStack gap={1} wrap="wrap" justify="center" align="center">
+                        {statuses.map((row) => (
+                           <HStack key={row.id} gap={1} align="center">
+                              <svg width={8} height={8} aria-hidden="true">
+                                 <circle cx={4} cy={4} r={4} fill={row.color || blue} />
+                              </svg>
+                              <Button
+                                 size="sm"
+                                 variant="ghost"
+                                 label={`${row.name} (${row.count})`}
+                                 onClick={() => onStatus(row.id, row.name)}
+                              />
+                           </HStack>
+                        ))}
+                     </HStack>
+                  </>
                ) : (
                   <Text color="secondary">{tx('No open issues in this scope.')}</Text>
                )}

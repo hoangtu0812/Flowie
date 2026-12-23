@@ -45,9 +45,8 @@ const HIGH_WATER = 2 * 1024 * 1024;
 const LOW_WATER = 256 * 1024;
 
 export type Device = { id: string; name: string; key: string; pairedAt: number; lastSeen?: number };
-// `sealed` is the desktop's private key sealed with safeStorage; `secret` is the plain key, kept only
-// where nothing can seal it. VI: `sealed` là khoá riêng của desktop đã niêm bằng safeStorage; `secret` là khoá dạng rõ,
-// VI: chỉ giữ ở nơi không niêm được.
+// `sealed` is the desktop's private key sealed with safeStorage; `secret` is the plain key an older version
+// wrote. VI: `sealed` là khoá riêng của desktop đã niêm bằng safeStorage; `secret` là khoá dạng rõ do bản cũ ghi.
 type Saved = { enabled: boolean; secret?: string; sealed?: string; public: string; devices: Device[] };
 // What a phone looks at: only those terminals and chats send it their stream. A phone that never said
 // (an older app) gets everything, as before. VI: Điện thoại đang xem gì: chỉ các terminal và chat đó gửi luồng dữ liệu
@@ -59,9 +58,11 @@ type Session = {
    watch?: Set<string>;
    dropped: Set<string>;
 };
-// Seals the private key with the system's keychain (Electron's safeStorage in the daemon).
-// VI: Niêm khoá riêng bằng kho khoá của hệ thống (safeStorage của Electron trong daemon).
-export type KeySeal = { seal(text: string): string | undefined; open(sealed: string): string };
+// Seals the private key with the system's keychain (Electron's safeStorage in the daemon). Both reject when the
+// person does not allow it; `open` gives undefined for a key that can never be opened again.
+// VI: Niêm khoá riêng bằng kho khoá của hệ thống (safeStorage của Electron trong daemon). Cả hai báo lỗi khi người dùng
+// VI: không cho phép; `open` trả undefined khi khoá không bao giờ mở lại được nữa.
+export type KeySeal = { seal(text: string): Promise<string>; open(sealed: string): Promise<string | undefined> };
 
 // The methods a phone may call: the app's own for chats and terminals, plus the phone's own (mobile.*: overview,
 // usage, files of an open worktree or bot home, a bot's new chat, and creating or switching an automation,
@@ -137,39 +138,74 @@ export class MobileServer {
    private readonly tickets = new Map<string, number>();
    private readonly tries = new Map<string, number[]>();
    private unfinished = 0;
-   private secret: string;
+   private secret = '';
+   private unlocking?: Promise<void>;
+   private paused?: Problem;
+   // The keychain has not answered yet. VI: Kho khoá chưa trả lời.
+   asking = false;
 
    constructor(
       private readonly home: string,
       private readonly host: MobileHost,
-      private readonly keys: KeySeal = { seal: () => undefined, open: (sealed) => sealed }
+      private readonly keys: KeySeal
    ) {
-      const file = join(home, 'mobile.json');
-      let secret: string | undefined;
+      this.saved = { enabled: false, public: '', devices: [] };
       try {
-         this.saved = JSON.parse(readFileSync(file, 'utf8')) as Saved;
-         secret = this.saved.sealed ? keys.open(this.saved.sealed) : this.saved.secret;
-         if (fromBase64(secret ?? '').length !== 32) throw new Error('no key');
+         this.saved = { ...this.saved, ...(JSON.parse(readFileSync(join(home, 'mobile.json'), 'utf8')) as Saved) };
       } catch {
-         const pair = newKeyPair();
-         secret = toBase64(pair.secret);
-         this.saved = { enabled: false, public: toBase64(pair.public), devices: [] };
+         // Never turned on, or not readable. VI: Chưa từng bật, hoặc không đọc được.
       }
-      this.secret = secret!;
-      // A key kept plain by an older version is sealed now; paired phones go on working.
-      // VI: Khoá do bản cũ giữ dạng rõ được niêm ngay; điện thoại đã ghép đôi vẫn dùng tiếp được.
-      this.save();
-      if (this.saved.enabled) this.open();
+      // The keychain is asked only for a phone's sake, and never waited for: the daemon goes on meanwhile. A key kept
+      // plain by an older version is sealed now.
+      // VI: Chỉ hỏi kho khoá khi có điện thoại cần, và không bao giờ đứng chờ: daemon vẫn chạy tiếp. Khoá do bản cũ giữ dạng
+      // VI: rõ được niêm ngay.
+      if (this.saved.enabled || this.saved.secret) {
+         void this.unlock().then(() => this.saved.enabled && this.open(), () => {});
+      }
    }
 
-   // The desktop's private key is sealed when the system can; the file is the person's alone.
-   // VI: Khoá riêng của desktop được niêm khi hệ thống làm được; file chỉ của người dùng.
+   private unlock() {
+      if (this.unlocking) return this.unlocking;
+      this.asking = true;
+      this.unlocking = this.readSecret().finally(() => (this.asking = false)).then(
+         () => void (this.paused = undefined),
+         (cause: unknown) => {
+            this.unlocking = undefined;
+            this.paused = new Problem(
+               'Hệ thống chưa cho Flowie dùng khoá của mình (Flowie Safe Storage) nên kết nối điện thoại đang tạm ngắt. Các điện thoại đã ghép vẫn còn. Thoát Flowie, chọn dừng hết, rồi mở lại và chọn cho phép.',
+               'The system did not let Flowie use its key (Flowie Safe Storage), so phone access is paused. Your paired phones are kept. Quit Flowie, stop all, then open it again and choose to allow it.'
+            );
+            this.audit(undefined, 'paused', { error: String((cause as Error)?.message ?? cause) });
+            throw this.paused;
+         }
+      );
+      return this.unlocking;
+   }
+
+   // A refusal leaves the file as it is, so nothing is lost; only a key that can never be opened again is replaced,
+   // and then the phones, which know the old one, must pair again.
+   // VI: Bị từ chối thì file giữ nguyên nên không mất gì; chỉ khoá không bao giờ mở lại được mới bị thay, và khi đó điện
+   // VI: thoại, vốn chỉ biết khoá cũ, phải ghép lại.
+   private async readSecret() {
+      const { sealed, secret } = this.saved;
+      const own = sealed ? await this.keys.open(sealed) : secret;
+      if (own && fromBase64(own).length === 32) {
+         this.secret = own;
+         if (sealed) return;
+         const now = await this.keys.seal(own);
+         this.saved = { ...this.saved, sealed: now, secret: undefined };
+         return this.save();
+      }
+      const pair = newKeyPair();
+      const made = toBase64(pair.secret);
+      this.saved = { enabled: false, sealed: await this.keys.seal(made), public: toBase64(pair.public), devices: [] };
+      this.secret = made;
+      this.save();
+   }
+
+   // The file is the person's alone. VI: File chỉ của người dùng.
    private save() {
       const file = join(this.home, 'mobile.json');
-      const sealed = this.keys.seal(this.secret);
-      this.saved = sealed
-         ? { ...this.saved, sealed, secret: undefined }
-         : { ...this.saved, secret: this.secret, sealed: undefined };
       writeWhole(file, JSON.stringify(this.saved));
       try {
          chmodSync(file, 0o600);
@@ -190,6 +226,7 @@ export class MobileServer {
    status() {
       return {
          enabled: this.saved.enabled,
+         paused: this.saved.enabled && this.paused ? { vi: this.paused.vi, en: this.paused.en } : undefined,
          port: MOBILE_PORT,
          endpoints: endpoints(),
          devices: this.saved.devices.map(({ key: _key, ...device }) => ({
@@ -202,6 +239,7 @@ export class MobileServer {
    // Answers once the port is listening, so a code is never shown for a closed port.
    // VI: Trả lời khi cổng đã lắng nghe, để không bao giờ hiện mã cho một cổng đang đóng.
    async enable(on: boolean) {
+      if (on) await this.unlock();
       this.saved.enabled = on;
       this.save();
       if (on) this.open();
@@ -228,6 +266,7 @@ export class MobileServer {
    // A one-time pairing code for the QR, ending after ten minutes. VI: Mã ghép đôi dùng một lần cho QR, hết hạn sau mười phút.
    // The app may ask for a shorter life (tests do), never a longer one. VI: App có thể xin thời hạn ngắn hơn (test làm vậy), không bao giờ dài hơn.
    async offer(tailscale?: boolean, lifetime = PAIRING_LIFETIME) {
+      await this.unlock();
       if (!this.saved.enabled) await this.enable(true);
       // A port that failed earlier is tried again. VI: Cổng lỗi trước đó được thử lại.
       if (this.failure) this.shut();
@@ -314,6 +353,8 @@ export class MobileServer {
       this.failure = undefined;
       this.listening = new Promise((resolve) => {
          server.once('listening', () => resolve());
+         // Turned off again before it listened. VI: Bị tắt lại trước khi kịp nghe.
+         server.once('close', () => resolve());
          server.once('error', (error: NodeJS.ErrnoException) => {
             this.failure = error.code ?? error.message;
             resolve();

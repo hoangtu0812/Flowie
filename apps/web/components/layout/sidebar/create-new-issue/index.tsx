@@ -1,5 +1,6 @@
 'use client';
 
+import { DateInput } from '@/components/common/date-input';
 import { useMessages } from '@/features/shared/use-messages';
 import { messages } from '@/features/issues/messages.vi';
 import {
@@ -40,13 +41,14 @@ import { presentationFor, status, Status } from '@/lib/status-presentations';
 import { useIssuesStore } from '@/store/issues-store';
 import { useCreateIssueStore } from '@/store/create-issue-store';
 import { toast } from 'sonner';
+import { cn } from '@/lib/utils';
 import { StatusSelector } from './status-selector';
 import { PrioritySelector } from './priority-selector';
 import { AssigneeSelector } from './assignee-selector';
 import { ProjectOption, ProjectSelector } from './project-selector';
 import { LabelSelector } from './label-selector';
 import { DialogTitle } from '@radix-ui/react-dialog';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Box, ChevronDown, CornerLeftUp, Loader2, X } from 'lucide-react';
 import { LabelInterface } from '@/types/labels';
@@ -89,7 +91,17 @@ type CreateIssueForm = {
    priority: Priority;
    labels: LabelInterface[];
    project: ProjectOption | undefined;
+   startDate: string;
+   targetDate: string;
+   dueDate: string;
+   estimatedEffort: string;
 };
+
+const DATE_FIELDS = [
+   ['startDate', 'Start date'],
+   ['targetDate', 'End date'],
+   ['dueDate', 'Due date'],
+] as const;
 
 type IssueContext = {
    currentUserId: string;
@@ -115,8 +127,15 @@ export function CreateNewIssue() {
    const initializedAssignee = useRef(false);
    const [createMore, setCreateMore] = useState<boolean>(false);
    const { isOpen, defaultStatus, openModal, closeModal } = useCreateIssueStore();
-   const { issues, retryIssues } = useIssuesStore();
-   const params = useParams<{ teamId?: string | string[]; projectId?: string | string[] }>();
+   const { retryIssues } = useIssuesStore();
+   const router = useRouter();
+   const params = useParams<{
+      orgId?: string;
+      teamId?: string | string[];
+      projectId?: string | string[];
+      view?: string[];
+   }>();
+   const noTeamPage = params.view?.[0] === 'no-team';
    const teamIdentifier = Array.isArray(params.teamId) ? params.teamId[0] : params.teamId;
    const projectIdFromRoute = Array.isArray(params.projectId)
       ? params.projectId[0]
@@ -130,6 +149,8 @@ export function CreateNewIssue() {
    >(undefined);
    const [createdIssue, setCreatedIssue] = useState<{ id: string; identifier: string }>();
    const [submitError, setSubmitError] = useState<string>();
+   const [titleMissing, setTitleMissing] = useState(false);
+   const titleRef = useRef<HTMLInputElement>(null);
    const [draftImages, setDraftImages] = useState<DraftIssueImage[]>([]);
    const imagesRef = useRef(draftImages);
    imagesRef.current = draftImages;
@@ -154,6 +175,10 @@ export function CreateNewIssue() {
          priority: priorities.find((p) => p.id === 'no-priority')!,
          labels: [],
          project: undefined,
+         startDate: '',
+         targetDate: '',
+         dueDate: '',
+         estimatedEffort: '',
       };
    }, [defaultStatus]);
 
@@ -164,7 +189,9 @@ export function CreateNewIssue() {
          setAddIssueForm((form) => (form.title || form.description ? form : createDefaultData()));
    }, [createDefaultData]);
    useEffect(() => {
-      if (!isOpen) initializedAssignee.current = false;
+      if (isOpen) return;
+      initializedAssignee.current = false;
+      setTitleMissing(false);
    }, [isOpen]);
 
    const loadOptions = useCallback(
@@ -210,6 +237,10 @@ export function CreateNewIssue() {
             const project = allOptions.projects.find((item) => item.id === projectIdFromRoute);
             team = writableTeams.find((item) => item.id === project?.teamId);
          }
+         // With a single team there is nothing to choose; project and "No team" pages keep theirs.
+         // VI: Chỉ có một team thì không cần chọn; trang dự án và trang "No team" giữ lựa chọn của trang.
+         if (!team && !projectIdFromRoute && !noTeamPage && writableTeams.length === 1)
+            team = writableTeams[0];
          const options = await loadOptions(workspace.id, team?.id);
          setContext({
             currentUserId: actor.id,
@@ -238,7 +269,7 @@ export function CreateNewIssue() {
          setContext(undefined);
          toast.error(error instanceof Error ? error.message : tx('Workspace is not ready yet.'));
       }
-   }, [isOpen, loadOptions, teamIdentifier, projectIdFromRoute, autoAssignSelf, tx]);
+   }, [isOpen, loadOptions, teamIdentifier, projectIdFromRoute, noTeamPage, autoAssignSelf, tx]);
 
    /** Members, projects, labels and parent selection are team-scoped; a successful switch resets them.
     * VI: Thành viên, dự án, nhãn và lựa chọn cha theo team; đổi team thành công đặt lại các trường này. */
@@ -318,20 +349,12 @@ export function CreateNewIssue() {
             liveStatuses[0],
       }));
    }, [liveStatuses, defaultStatus, context?.team]);
-   const statusCounts = useMemo(
-      () =>
-         Object.fromEntries(
-            liveStatuses.map((presentation) => [
-               presentation.id,
-               issues.filter((issue) => issue.status.id === presentation.id).length,
-            ])
-         ),
-      [issues, liveStatuses]
-   );
 
    const createIssue = async () => {
-      if (!addIssueForm.title) {
-         toast.error(tx('Title is required'));
+      const title = addIssueForm.title.trim();
+      if (!title) {
+         setTitleMissing(true);
+         titleRef.current?.focus();
          return;
       }
       if (!context) {
@@ -358,7 +381,7 @@ export function CreateNewIssue() {
                   ...bug,
                   workspaceId: context.workspaceId,
                   teamId: context.team?.id ?? null,
-                  title: addIssueForm.title.trim(),
+                  title,
                   description:
                      draftDescriptionForServer(addIssueForm.description, imagesRef.current) ||
                      undefined,
@@ -368,6 +391,12 @@ export function CreateNewIssue() {
                   assigneeId: addIssueForm.assignee?.id,
                   projectId: addIssueForm.project?.id,
                   labelIds: addIssueForm.labels.map((label) => label.id),
+                  startDate: addIssueForm.startDate || undefined,
+                  targetDate: addIssueForm.targetDate || undefined,
+                  dueDate: addIssueForm.dueDate || undefined,
+                  estimatedEffort: addIssueForm.estimatedEffort
+                     ? Number(addIssueForm.estimatedEffort)
+                     : undefined,
                }),
             });
             if (!response.ok) {
@@ -416,7 +445,15 @@ export function CreateNewIssue() {
          }
          await retryIssues();
          window.dispatchEvent(new Event('flowie:sub-issues-changed'));
-         toast.success(tx('Issue created'));
+         toast.success(tx('Issue created'), {
+            description: `${saved.identifier} · ${title}`,
+            duration: 8000,
+            action: {
+               label: tx('Open issue'),
+               onClick: () =>
+                  router.push(`/${params.orgId ?? saved.workspaceId}/issue/${saved.identifier}`),
+            },
+         });
          for (const image of imagesRef.current) URL.revokeObjectURL(image.url);
          imagesRef.current = [];
          setDraftImages([]);
@@ -557,15 +594,31 @@ export function CreateNewIssue() {
                      </DesignSurface>
                      <VStack gap={2}>
                         <Input
-                           className="border-none w-full rounded-none shadow-none outline-none text-xl md:text-xl font-semibold px-0 h-auto py-1 focus-visible:ring-0 placeholder:text-muted-foreground/70"
+                           ref={titleRef}
+                           className={cn(
+                              'border-0 w-full rounded-none shadow-none outline-none text-xl md:text-xl font-semibold px-0 h-auto py-1 focus-visible:ring-0 placeholder:text-muted-foreground/70',
+                              titleMissing && 'border-b border-destructive'
+                           )}
+                           aria-invalid={titleMissing || undefined}
+                           aria-describedby={titleMissing ? 'create-issue-title-error' : undefined}
                            aria-label={tx('Issue title')}
                            placeholder={tx('Issue title')}
                            value={addIssueForm.title}
                            disabled={locked}
-                           onChange={(e) =>
-                              setAddIssueForm({ ...addIssueForm, title: e.target.value })
-                           }
+                           onChange={(e) => {
+                              setTitleMissing(false);
+                              setAddIssueForm({ ...addIssueForm, title: e.target.value });
+                           }}
                         />
+                        {titleMissing && (
+                           <p
+                              id="create-issue-title-error"
+                              role="alert"
+                              className="text-xs text-destructive"
+                           >
+                              {tx('Title is required')}
+                           </p>
+                        )}
 
                         <DesignSurface>
                            <DescriptionEditor
@@ -643,7 +696,6 @@ export function CreateNewIssue() {
                            <StatusSelector
                               status={addIssueForm.status}
                               options={liveStatuses}
-                              counts={statusCounts}
                               onChange={(newStatus) =>
                                  setAddIssueForm({ ...addIssueForm, status: newStatus })
                               }
@@ -678,6 +730,42 @@ export function CreateNewIssue() {
                               }
                            />
                         </HStack>
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                           {DATE_FIELDS.map(([field, label]) => (
+                              <Label
+                                 key={field}
+                                 className="flex-col items-start gap-1 text-xs font-normal text-muted-foreground"
+                              >
+                                 {tx(label)}
+                                 <DateInput
+                                    compact
+                                    value={addIssueForm[field]}
+                                    onChange={(day) =>
+                                       setAddIssueForm({
+                                          ...addIssueForm,
+                                          [field]: day,
+                                       })
+                                    }
+                                 />
+                              </Label>
+                           ))}
+                           <Label className="flex-col items-start gap-1 text-xs font-normal text-muted-foreground">
+                              {tx('Effort (man-days)')}
+                              <Input
+                                 type="number"
+                                 min="0"
+                                 step="0.25"
+                                 className="h-8 px-2 text-xs text-foreground md:text-xs"
+                                 value={addIssueForm.estimatedEffort}
+                                 onChange={(event) =>
+                                    setAddIssueForm({
+                                       ...addIssueForm,
+                                       estimatedEffort: event.target.value,
+                                    })
+                                 }
+                              />
+                           </Label>
+                        </div>
                      </VStack>
                   </>
                )}

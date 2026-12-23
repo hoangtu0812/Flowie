@@ -7,6 +7,7 @@ import { HStack } from '@astryxdesign/core/Layout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { SidebarTrigger } from '@/components/ui/sidebar';
+import { useActiveTabInView } from '@/hooks/use-active-tab-in-view';
 import { cn } from '@/lib/utils';
 import { useSearchStore } from '@/store/search-store';
 import { SearchIcon } from 'lucide-react';
@@ -25,12 +26,7 @@ function IssueViewTabs() {
    const tx = useMessages(messages);
    const { orgId, teamId } = useParams<{ orgId: string; teamId: string }>();
    const pathname = usePathname();
-   const tabsRef = useRef<HTMLDivElement>(null);
-   useEffect(() => {
-      tabsRef.current
-         ?.querySelector('[aria-current="page"]')
-         ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-   }, [pathname]);
+   const tabsRef = useActiveTabInView(pathname);
 
    return (
       <HStack ref={tabsRef} gap={1} align="center" className="min-w-0 overflow-x-auto">

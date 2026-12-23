@@ -290,7 +290,7 @@ export const lookSchedule = (look: Bot['look']): Schedule => ({
 // VI: flowie, git và gh, và `flowie bot suggest`. Lệnh nối thêm lệnh khác hay ghi ra file bị từ chối dù bắt đầu bằng
 // VI: gì, và git, gh được xét từng tham số (chỉ liệt kê nhánh và remote, không --output, `gh api` chỉ một GET, không
 // VI: host khác). Không có tải hay tìm trên web: URL hay câu tìm kiếm có thể mang những gì đã đọc ra khỏi máy.
-const READ_TOOLS = new Set(['Read', 'Glob', 'Grep', 'LS', 'TodoWrite']);
+const READ_TOOLS = new Set(['Read', 'Glob', 'Grep', 'LS', 'TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskGet', 'TaskList']);
 const READ_COMMANDS = [
    /^flowie bot (suggest|list|chats)\b/,
    /^flowie bot item (list|show)\b/,

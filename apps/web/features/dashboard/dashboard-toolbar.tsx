@@ -1,11 +1,12 @@
 'use client';
+import { useDayFormatter } from '@/features/shared/account-time';
+import { DateInput } from '@/components/common/date-input';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Selector } from '@astryxdesign/core/Selector';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@astryxdesign/core/Text';
-import { Input } from '@/components/ui/input';
 import { usePagedResource } from '@/features/shared/use-paged-resource';
 import { ResourcePagination } from '@/features/shared/resource-pagination';
 import { useMessages } from '@/features/shared/use-messages';
@@ -27,6 +28,7 @@ export function DashboardToolbar({
    actions: ReactNode;
 }) {
    const tx = useMessages(messages);
+   const formatDay = useDayFormatter();
    const [draft, setDraft] = useState(value),
       [error, setError] = useState('');
    const projects = usePagedResource<{ id: string; name: string }>(
@@ -82,23 +84,21 @@ export function DashboardToolbar({
                </VStack>
                <VStack as="label" gap={1} className="min-w-0 flex-1 sm:flex-none sm:w-36">
                   <Text type="supporting">{tx('From')}</Text>
-                  <Input
-                     type="date"
+                  <DateInput
                      value={draft.fromDate}
                      max={draft.toDate}
-                     className="h-8 w-full min-w-0"
-                     onChange={(event) => setDraft({ ...draft, fromDate: event.target.value })}
+                     compact
+                     onChange={(day) => setDraft({ ...draft, fromDate: day })}
                   />
                </VStack>
                <VStack as="label" gap={1} className="min-w-0 flex-1 sm:flex-none sm:w-36">
                   <Text type="supporting">{tx('To')}</Text>
-                  <Input
-                     type="date"
+                  <DateInput
                      value={draft.toDate}
                      min={draft.fromDate}
                      max={localToday(value.timezone)}
-                     className="h-8 w-full min-w-0"
-                     onChange={(event) => setDraft({ ...draft, toDate: event.target.value })}
+                     compact
+                     onChange={(day) => setDraft({ ...draft, toDate: day })}
                   />
                </VStack>
                <HStack gap={2} align="center" className="w-full sm:w-auto">
@@ -149,7 +149,7 @@ export function DashboardToolbar({
                   />
                ))}
                <Text color="secondary" className="px-2 text-xs">
-                  {value.fromDate} – {value.toDate} · {value.timezone}
+                  {formatDay(value.fromDate)} – {formatDay(value.toDate)} · {value.timezone}
                </Text>
             </HStack>
             {/* Applies at once like the period buttons; unchecked drops issues that have a parent from every block.

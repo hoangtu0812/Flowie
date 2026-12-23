@@ -495,6 +495,7 @@ export function answerPane(
       })
    );
    handle('chat:fork', (chatId) => chats.forkCommand(text(chatId, 64)));
+   handle('chat:spent', (chatId) => chats.spentIn(text(chatId, 64)));
    // Phones: the daemon pairs them; the pane only asks. VI: Điện thoại: daemon ghép đôi; pane chỉ hỏi.
    handle('bots:call', (method, ...args) => bots.call(text(method, 64), args));
    // Agent session history (session-history.ts), read in a worker so the window never waits on it.

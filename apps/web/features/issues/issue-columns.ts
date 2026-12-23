@@ -86,8 +86,9 @@ export const ISSUE_COLUMN: Record<IssueColumnKey, string> = {
    actualEffort: 'hidden xl:flex items-center shrink-0 pl-2 overflow-hidden',
    cycle: 'hidden xl:flex items-center shrink-0 pl-2 overflow-hidden',
    created: 'hidden sm:flex items-center shrink-0 pl-2 overflow-hidden',
-   dueDate: 'hidden sm:flex items-center shrink-0 pl-2 overflow-hidden',
-   assignee: 'flex items-center shrink-0 pl-2 overflow-hidden',
+   dueDate: 'flex items-center shrink-0 pl-2 overflow-hidden',
+   assignee:
+      'flex items-center shrink-0 pl-2 overflow-hidden max-sm:order-last max-sm:ml-auto max-sm:w-auto!',
 };
 
 const DEFAULT_WIDTHS: Record<IssueColumnWidthKey, number> = {
@@ -96,13 +97,13 @@ const DEFAULT_WIDTHS: Record<IssueColumnWidthKey, number> = {
    subProjects: 140,
    milestone: 120,
    project: 120,
-   startDate: 82,
-   targetDate: 82,
+   startDate: 100,
+   targetDate: 100,
    estimatedEffort: 112,
    actualEffort: 112,
    cycle: 90,
-   created: 80,
-   dueDate: 90,
+   created: 100,
+   dueDate: 100,
    assignee: 70,
 };
 

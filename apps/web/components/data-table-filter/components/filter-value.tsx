@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
+import { useDayFormatter } from '@/features/shared/account-time'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   Command,
@@ -19,8 +20,7 @@ import {
 import { Slider } from '@/components/ui/slider'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
-import { isEqual } from 'date-fns'
-import { format } from 'date-fns'
+import { format, isEqual, parseISO } from 'date-fns'
 import { Ellipsis } from 'lucide-react'
 import {
   cloneElement,
@@ -267,20 +267,9 @@ export function FilterValueMultiOptionDisplay<TData>({
   )
 }
 
-function formatDateRange(start: Date, end: Date) {
-  const sameMonth = start.getMonth() === end.getMonth()
-  const sameYear = start.getFullYear() === end.getFullYear()
-
-  if (sameMonth && sameYear) {
-    return `${format(start, 'MMM d')} - ${format(end, 'd, yyyy')}`
-  }
-
-  if (sameYear) {
-    return `${format(start, 'MMM d')} - ${format(end, 'MMM d, yyyy')}`
-  }
-
-  return `${format(start, 'MMM d, yyyy')} - ${format(end, 'MMM d, yyyy')}`
-}
+// Filters kept in the URL hold days as `yyyy-MM-dd`. VI: Bộ lọc trong URL giữ ngày dạng `yyyy-MM-dd`.
+const asDate = (value: Date | string) =>
+  typeof value === 'string' ? parseISO(value) : value
 
 export function FilterValueDateDisplay<TData>({
   filter,
@@ -288,19 +277,16 @@ export function FilterValueDateDisplay<TData>({
   actions,
   locale = 'en',
 }: FilterValueDisplayProps<TData, 'date'>) {
+  const formatDay = useDayFormatter()
   if (!filter) return null
   if (filter.values.length === 0) return <Ellipsis className="size-4" />
-  if (filter.values.length === 1) {
-    const value = filter.values[0]
-
-    const formattedDateStr = format(value, 'MMM d, yyyy')
-
-    return <span>{formattedDateStr}</span>
-  }
-
-  const formattedRangeStr = formatDateRange(filter.values[0], filter.values[1])
-
-  return <span>{formattedRangeStr}</span>
+  return (
+    <span>
+      {filter.values
+        .map((value) => formatDay(format(asDate(value), 'yyyy-MM-dd')))
+        .join(' - ')}
+    </span>
+  )
 }
 
 export function FilterValueTextDisplay<TData>({
@@ -633,8 +619,8 @@ export function FilterValueDateController<TData>({
   actions,
 }: FilterValueControllerProps<TData, 'date'>) {
   const [date, setDate] = useState<DateRange | undefined>({
-    from: filter?.values[0] ?? new Date(),
-    to: filter?.values[1] ?? undefined,
+    from: filter?.values[0] && asDate(filter.values[0]),
+    to: filter?.values[1] && asDate(filter.values[1]),
   })
 
   function changeDateRange(value: DateRange | undefined) {

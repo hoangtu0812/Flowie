@@ -23,6 +23,13 @@ let files;
 let Daemon;
 let profile;
 let made = 0;
+// A pretend Keychain, which answers at once unless a test makes it wait or refuse.
+// VI: Keychain giả, trả lời ngay trừ khi test bắt nó chờ hoặc từ chối.
+let allowed = () => Promise.resolve();
+globalThis.keychain = {
+   encryptStringAsync: async (text) => (await allowed(), Buffer.from(`sealed:${text}`)),
+   decryptStringAsync: async (raw) => (await allowed(), { result: raw.toString().slice(7) }),
+};
 const pids = new Set();
 
 before(async () => {
@@ -33,7 +40,7 @@ before(async () => {
    writeFileSync(
       electron,
       `exports.app = { getPath: () => globalThis.profile, getVersion: () => '1.0.0', getAppPath: () => ${JSON.stringify(FAKE)}, isPackaged: false };
-       exports.safeStorage = { isEncryptionAvailable: () => false };`
+       exports.safeStorage = globalThis.keychain;`
    );
    const bundle = async (entry) => {
       const outfile = join(folder, `${entry}.cjs`);
@@ -65,6 +72,7 @@ function fresh(as = {}) {
    profile = join(folder, String(++made));
    mkdirSync(profile);
    globalThis.profile = profile;
+   allowed = () => Promise.resolve();
    play(as);
    return profile;
 }
@@ -86,12 +94,16 @@ const heard = () => {
 };
 function link() {
    const events = [];
-   const daemon = new Daemon((channel, values, order) =>
-      events.push([channel, values, order?.seq])
+   const asked = [];
+   const daemon = new Daemon(
+      (channel, values, order) => events.push([channel, values, order?.seq]),
+      undefined,
+      (state) => asked.push(state)
    );
    return {
       daemon,
       events,
+      asked,
       resyncs: () =>
          events.filter(([channel]) => channel === 'ai:resync').map(([, [relinked]]) => relinked),
    };
@@ -270,5 +282,79 @@ test('a running daemon that does not answer is not doubled', async () => {
    await once(child, 'exit');
    await daemon.ready();
    assert.equal(heard().filter(({ started }) => started).length, 1);
+   await daemon.quit();
+});
+
+// macOS asks before Flowie may use the Keychain, again after every update; nothing may wait for the answer (DTD-1881).
+// VI: macOS hỏi trước khi Flowie được dùng Keychain, và hỏi lại sau mỗi bản cập nhật; không gì được đứng chờ câu trả lời (DTD-1881).
+test('a new daemon works while the Keychain question is open, and its key is kept once it is allowed', async () => {
+   fresh({ strict: true });
+   const question = Promise.withResolvers();
+   allowed = () => question.promise;
+   const { daemon, asked } = link();
+   assert.equal(await daemon.call('slow', 1200), 'done');
+   assert.deepEqual(asked, ['asking']);
+   assert.equal(daemon.unsaved, true);
+   assert.equal(existsSync(join(profile, 'daemon-key')), false);
+   question.resolve();
+   await until('the key on disk', async () => existsSync(join(profile, 'daemon-key')));
+   assert.equal(daemon.unsaved, false);
+   assert.deepEqual(asked, ['asking', 'done']);
+   assert.match(readFileSync(join(profile, 'daemon-key'), 'utf8'), /^sealed:[0-9a-f]{64}$/);
+   await daemon.quit();
+});
+
+test('a refused Keychain leaves the app working and never writes the key plain', async () => {
+   fresh({ strict: true });
+   allowed = () => Promise.reject(new Error('Error while encrypting the text'));
+   const { daemon, asked } = link();
+   await daemon.call('burst');
+   assert.deepEqual(asked, ['refused']);
+   assert.equal(daemon.unsaved, true);
+   assert.equal(existsSync(join(profile, 'daemon-key')), false);
+   // A broken pipe is linked again with the key in memory. VI: Pipe đứt thì nối lại bằng khoá trong bộ nhớ.
+   await assert.rejects(daemon.call('drop'), /stopped/);
+   await daemon.call('burst');
+   assert.equal(heard().filter(({ started }) => started).length, 1);
+   await daemon.quit();
+});
+
+test('the next start waits as long as it takes for the key of a running daemon, and says so when refused', async () => {
+   fresh({ strict: true });
+   const first = link().daemon;
+   await first.ready();
+   await until('the key on disk', async () => existsSync(join(profile, 'daemon-key')));
+   first.disconnect();
+
+   allowed = () => Promise.reject(new Error('is temporarily unavailable'));
+   await assert.rejects(link().daemon.ready(), /did not let Flowie read its key/);
+
+   // Longer than the three seconds a daemon has to say hello. VI: Lâu hơn ba giây mà daemon có để chào.
+   allowed = () => sleep(3500);
+   const { daemon, asked } = link();
+   await daemon.ready();
+   assert.deepEqual(asked, ['asking', 'done']);
+   assert.equal(heard().filter(({ started }) => started).length, 1, 'the same daemon');
+   await daemon.quit();
+});
+
+test('an answer that comes after the old daemon left does not replace the key of the new one', async () => {
+   fresh({ strict: true });
+   const first = link().daemon;
+   await first.ready();
+   await until('the key on disk', async () => existsSync(join(profile, 'daemon-key')));
+   const old = readFileSync(join(profile, 'daemon-key'), 'utf8');
+   first.disconnect();
+   const question = Promise.withResolvers();
+   allowed = () => question.promise;
+   const { daemon, asked } = link();
+   const ready = daemon.ready();
+   await until('the question', async () => asked.includes('asking'));
+   process.kill(JSON.parse(readFileSync(join(profile, 'daemon.json'), 'utf8')).pid, 'SIGKILL');
+   await ready;
+   question.resolve();
+   await until('the new key on disk', async () => !daemon.unsaved);
+   assert.notEqual(readFileSync(join(profile, 'daemon-key'), 'utf8'), old);
+   assert.equal(readFileSync(join(profile, 'daemon-key'), 'utf8'), `sealed:${daemon.key}`);
    await daemon.quit();
 });

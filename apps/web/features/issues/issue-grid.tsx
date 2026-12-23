@@ -2,7 +2,11 @@
 
 import { Issue } from '@/types/issues';
 import { useIssueColumns } from './issue-columns';
-import { format } from 'date-fns';
+import { CalendarClock } from 'lucide-react';
+import { useAccountTime, useDayFormatter } from '@/features/shared/account-time';
+import { dayIn } from '@/features/shared/date-format';
+import { cn } from '@/lib/utils';
+import { isOverdue } from './due-date';
 import Link from 'next/link';
 import { useParams, usePathname } from 'next/navigation';
 import { isProjectPath, issueHref } from '@/lib/issue-route';
@@ -24,6 +28,28 @@ export const IssueDragType = 'ISSUE';
 type IssueGridProps = {
    issue: Issue;
 };
+
+/** Due date on a card, red once overdue; nothing without one. VI: Hạn xử lý trên thẻ, đỏ khi quá hạn; không có hạn thì không hiện. */
+function CardDueDate({ issue }: IssueGridProps) {
+   const { timezone } = useAccountTime();
+   const formatDay = useDayFormatter();
+   if (!issue.dueDate) return <span />;
+   const overdue = isOverdue(issue, dayIn(timezone));
+   const label = `${overdue ? 'Overdue' : 'Due date'}: ${formatDay(issue.dueDate)}`;
+   return (
+      <span
+         title={label}
+         className={cn(
+            'flex items-center gap-1 text-xs',
+            overdue ? 'text-red-500' : 'text-muted-foreground'
+         )}
+      >
+         <CalendarClock className="size-3.5" aria-hidden="true" />
+         <span className="sr-only">{overdue ? 'Overdue' : 'Due date'}</span>
+         {formatDay(issue.dueDate)}
+      </span>
+   );
+}
 
 // Custom DragLayer component to render the drag preview
 function IssueDragPreview({ issue }: { issue: Issue }) {
@@ -47,9 +73,7 @@ function IssueDragPreview({ issue }: { issue: Issue }) {
          </div>
 
          <div className="flex items-center justify-between mt-auto pt-2">
-            <span className="text-xs text-muted-foreground">
-               {format(new Date(issue.createdAt), 'MMM dd')}
-            </span>
+            <CardDueDate issue={issue} />
             <AssigneeUser user={issue.assignee} issueId={issue.id} teamId={issue.teamId} />
          </div>
       </div>
@@ -155,13 +179,7 @@ export function IssueGrid({ issue }: IssueGridProps) {
                   )}
                </div>
                <div className="flex items-center justify-between mt-auto pt-2">
-                  {displayProperties.created ? (
-                     <span className="text-xs text-muted-foreground">
-                        {format(new Date(issue.createdAt), 'MMM dd')}
-                     </span>
-                  ) : (
-                     <span />
-                  )}
+                  {displayProperties.dueDate ? <CardDueDate issue={issue} /> : <span />}
                   {displayProperties.assignee && (
                      <AssigneeUser user={issue.assignee} issueId={issue.id} teamId={issue.teamId} />
                   )}

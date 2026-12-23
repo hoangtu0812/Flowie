@@ -17,15 +17,17 @@ import { useEffect, useId, useState } from 'react';
 
 interface PrioritySelectorProps {
    priority: Priority;
+   /** Shows the name next to the icon, inside the same button. VI: Hiện tên cạnh icon, trong cùng một nút. */
+   showName?: boolean;
    issueId?: string;
 }
 
-export function PrioritySelector({ priority, issueId }: PrioritySelectorProps) {
+export function PrioritySelector({ priority, issueId, showName = false }: PrioritySelectorProps) {
    const id = useId();
    const [open, setOpen] = useState<boolean>(false);
    const [value, setValue] = useState<string>(priority.id);
 
-   const { filterByPriority, updateIssuePriority } = useIssuesStore();
+   const { updateIssuePriority } = useIssuesStore();
 
    useEffect(() => {
       setValue(priority.id);
@@ -51,8 +53,12 @@ export function PrioritySelector({ priority, issueId }: PrioritySelectorProps) {
                <Button
                   aria-label={`Priority: ${priority.name}`}
                   id={id}
-                  className="size-7 flex items-center justify-center"
-                  size="icon"
+                  className={
+                     showName
+                        ? 'h-7 justify-start gap-2.5 px-1.5 font-normal'
+                        : 'size-7 flex items-center justify-center'
+                  }
+                  size={showName ? 'sm' : 'icon'}
                   variant="ghost"
                   role="combobox"
                   aria-expanded={open}
@@ -65,6 +71,7 @@ export function PrioritySelector({ priority, issueId }: PrioritySelectorProps) {
                      }
                      return null;
                   })()}
+                  {showName && priority.name}
                </Button>
             </PopoverTrigger>
             <PopoverContent
@@ -88,9 +95,6 @@ export function PrioritySelector({ priority, issueId }: PrioritySelectorProps) {
                                  {item.name}
                               </div>
                               {value === item.id && <CheckIcon size={16} className="ml-auto" />}
-                              <span className="text-muted-foreground text-xs">
-                                 {filterByPriority(item.id).length}
-                              </span>
                            </CommandItem>
                         ))}
                      </CommandGroup>

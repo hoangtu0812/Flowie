@@ -330,6 +330,14 @@ export type ChatStatus = 'idle' | 'starting' | 'working' | 'waiting' | 'failed';
 
 export type Mention = { id: string; name: string };
 
+// The tokens a turn used (DTD-1829): read anew, read from the prompt cache, written to it, and written by the agent.
+// VI: Token một lượt đã dùng (DTD-1829): đọc mới, đọc từ prompt cache, ghi vào cache, và agent viết ra.
+export type TokenUse = { input: number; cacheRead: number; cacheWrite: number; output: number };
+export const tokensOf = (use: TokenUse) => use.input + use.cacheRead + use.cacheWrite + use.output;
+// What many turns used together. Only some agents say what a turn costs, so `priced` counts the turns `costUsd` covers.
+// VI: Nhiều lượt cộng lại đã dùng bao nhiêu. Chỉ vài agent báo chi phí, nên `priced` đếm số lượt mà `costUsd` bao gồm.
+export type Spent = { turns: number; tokens: number; priced: number; costUsd: number };
+
 export type ChatRecord =
    // `bots` are the bots the owner mentioned with `@`, which the chat's bot is told to ask (DTD-1873).
    // VI: `bots` là các bot chủ nhắc bằng `@`, mà bot của chat được bảo đi hỏi (DTD-1873).
@@ -365,6 +373,8 @@ export type ChatRecord =
         kind: 'turn';
         id: string;
         ms: number;
+        use?: TokenUse;
+        // An estimate at API prices. VI: Ước tính theo giá API.
         costUsd?: number;
         isError: boolean;
         error?: string;
@@ -450,6 +460,8 @@ export type ChatState = {
    background?: { id: string; description: string }[];
    // When Claude's prompt cache for this chat runs out, unless a message is sent before. VI: Lúc prompt cache của Claude cho chat này hết hạn, nếu không gửi tin trước đó.
    cacheUntil?: number;
+   // What this chat's turns used together. VI: Các lượt của chat này cộng lại đã dùng bao nhiêu.
+   spent?: Spent;
 };
 
 export type ChatSnapshot = ChatState & { records: ChatRecord[] };
@@ -478,6 +490,8 @@ export type ChatAnswer = {
 // Phones paired with this computer, as the pane shows them. VI: Điện thoại đã ghép đôi với máy này, như pane hiện.
 export type MobileStatus = {
    enabled: boolean;
+   // On, but the system's keychain did not let Flowie use its key. VI: Đang bật, nhưng kho khoá của hệ thống chưa cho Flowie dùng khoá.
+   paused?: { vi: string; en: string };
    port: number;
    endpoints: { url: string; tailscale: boolean }[];
    devices: { id: string; name: string; pairedAt: number; lastSeen?: number; online: boolean }[];

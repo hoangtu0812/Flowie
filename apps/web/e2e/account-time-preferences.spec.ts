@@ -29,10 +29,21 @@ test('timezone and week start persist and optional self-assignment respects clea
       await page.waitForLoadState('networkidle');
       await page.goto(`/${fixture.slug}/settings/preferences`);
       await expect(page.getByRole('combobox', { name: 'Language', exact: true })).toBeVisible();
-      await page
-         .getByRole('textbox', { name: 'Account timezone', exact: true })
-         .fill('America/Los_Angeles');
-      await page.getByRole('button', { name: 'Apply timezone', exact: true }).click();
+      const zone = page.getByRole('combobox', { name: /^Account timezone: / });
+      await zone.click();
+      const search = page.getByPlaceholder('Search a city or GMT offset…');
+      await search.fill('nowhere');
+      await expect(page.getByText('No matching time zone.')).toBeVisible();
+      await search.fill('Hồ Chí Minh');
+      await expect(page.getByRole('option')).toHaveText(/Ho Chi Minh.*GMT\+7/);
+      await page.screenshot({
+         path: `test-results/timezone-list-${browserName}.png`,
+         animations: 'disabled',
+      });
+      await search.fill('los angeles');
+      await page.keyboard.press('Enter');
+      await expect(search).toHaveCount(0);
+      await expect(zone).toContainText('Los Angeles');
       await page.getByRole('combobox', { name: 'Week starts on', exact: true }).click();
       await page.getByRole('option', { name: 'Saturday', exact: true }).click();
       await page
@@ -49,9 +60,8 @@ test('timezone and week start persist and optional self-assignment respects clea
          .toBe(true);
       await expect(page.getByText('Account preferences saved.', { exact: true })).toBeVisible();
       await page.reload();
-      await expect(
-         page.getByRole('textbox', { name: 'Account timezone', exact: true })
-      ).toHaveValue('America/Los_Angeles');
+      await expect(zone).toContainText('Los Angeles');
+      await expect(page.getByText('America/Los_Angeles', { exact: true })).toBeVisible();
       await expect(
          page.getByRole('combobox', { name: 'Week starts on', exact: true })
       ).toContainText('Saturday');
@@ -96,9 +106,8 @@ test('timezone and week start persist and optional self-assignment respects clea
       await page.setViewportSize({ width: 390, height: 844 });
       await page.waitForLoadState('networkidle');
       await page.goto(`/${fixture.slug}/settings/preferences`);
-      await expect(
-         page.getByRole('textbox', { name: 'Account timezone', exact: true })
-      ).toHaveValue('America/Los_Angeles');
+      await expect(zone).toContainText('Los Angeles');
+      await expect(page.getByText('America/Los_Angeles', { exact: true })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
          390
       );
@@ -106,6 +115,14 @@ test('timezone and week start persist and optional self-assignment respects clea
          path: `test-results/account-time-preferences-${browserName}.png`,
          animations: 'disabled',
       });
+      // The first entry goes back to the browser's zone. VI: Mục đầu tiên quay về múi giờ trình duyệt.
+      await zone.click();
+      await page.getByRole('option', { name: /^Browser time zone/ }).click();
+      await expect
+         .poll(
+            async () => (await (await context.request.get(endpoint)).json()).data.values.timezone
+         )
+         .toBeNull();
       expect(errors).toEqual([]);
    } finally {
       const current = (await (await context.request.get(endpoint)).json()).data;

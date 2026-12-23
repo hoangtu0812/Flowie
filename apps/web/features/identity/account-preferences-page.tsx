@@ -198,11 +198,11 @@ export default function AccountPreferencesPage() {
                         />
                      </SettingsCard>
                   </SettingsSection>
+                  <SettingsSection title={tx('Theme')}>
+                     <ThemePreferences />
+                  </SettingsSection>
                </>
             )}
-            <SettingsSection title={tx('Theme')}>
-               <ThemePreferences />
-            </SettingsSection>
             <p className="text-xs text-muted-foreground">
                {tx(
                   'Display-name format, emoticon conversion and desktop deep links are not available yet.'

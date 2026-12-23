@@ -1,9 +1,12 @@
 'use client';
 
+import { useDayFormatter } from '@/features/shared/account-time';
+import { FoldSection } from '@/components/common/fold-section';
+import { DateInput } from '@/components/common/date-input';
 import { useEffect, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Text } from '@astryxdesign/core/Text';
-import { Clock3, Pencil, Trash2 } from 'lucide-react';
+import { Pencil, Trash2 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { useMessages } from '@/features/shared/use-messages';
 import { localDay } from '@/lib/week';
@@ -31,6 +34,7 @@ const emptyDraft = () => ({ workDate: localDay(), hours: '', note: '' });
  */
 export function IssueWorklogs({ issueId }: { issueId: string }) {
    const tx = useMessages(messages);
+   const formatDay = useDayFormatter();
    const workspaceId = useIssuesStore((state) => state.workspaceId) ?? '';
    const updateIssue = useIssuesStore((state) => state.updateIssue);
    const [state, setState] = useState<IssueWorklogs>();
@@ -95,126 +99,132 @@ export function IssueWorklogs({ issueId }: { issueId: string }) {
    };
 
    return (
-      <section className="flex flex-col gap-2" aria-label={tx('Time log')}>
-         <h3 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-            <Clock3 className="size-3.5" aria-hidden="true" />
-            {tx('Time log')}
-            {state && state.totalHours > 0 && (
-               <span className="tabular-nums">{tx('{hours} h', { hours: state.totalHours })}</span>
-            )}
-         </h3>
-         <form
-            className="flex flex-wrap items-end gap-2"
-            onSubmit={(event) => {
-               event.preventDefault();
-               void submit();
-            }}
-         >
-            <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-               {tx('Work date')}
-               <Input
-                  type="date"
-                  required
-                  max={localDay()}
-                  value={draft.workDate}
-                  onChange={(event) => setDraft({ ...draft, workDate: event.target.value })}
-                  className="h-8 w-40"
-               />
-            </label>
-            <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-               {tx('Hours')}
-               <Input
-                  type="number"
-                  required
-                  min={0.25}
-                  max={24}
-                  step={0.25}
-                  value={draft.hours}
-                  onChange={(event) => setDraft({ ...draft, hours: event.target.value })}
-                  className="h-8 w-24"
-               />
-            </label>
-            <label className="flex min-w-48 flex-1 flex-col gap-1 text-xs text-muted-foreground">
-               {tx('Note (optional)')}
-               <Input
-                  maxLength={1000}
-                  value={draft.note}
-                  onChange={(event) => setDraft({ ...draft, note: event.target.value })}
-                  className="h-8"
-               />
-            </label>
-            <Button
-               label={editing ? tx('Save') : tx('Log time')}
-               type="submit"
-               size="sm"
-               variant="primary"
-               isDisabled={busy || !workspaceId}
-            />
-            {editing && (
+      <FoldSection
+         title={tx('Time log')}
+         summary={
+            error
+               ? error
+               : state &&
+                 (state.totalHours > 0
+                    ? tx('{hours} h', { hours: state.totalHours })
+                    : tx('No time logged yet.'))
+         }
+         urgent={Boolean(error)}
+      >
+         <div className="flex flex-col gap-2">
+            <form
+               className="flex flex-wrap items-end gap-2"
+               onSubmit={(event) => {
+                  event.preventDefault();
+                  void submit();
+               }}
+            >
+               <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                  {tx('Work date')}
+                  <DateInput
+                     required
+                     max={localDay()}
+                     value={draft.workDate}
+                     onChange={(day) => setDraft({ ...draft, workDate: day })}
+                     compact
+                     className="w-40"
+                  />
+               </label>
+               <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                  {tx('Hours')}
+                  <Input
+                     type="number"
+                     required
+                     min={0.25}
+                     max={24}
+                     step={0.25}
+                     value={draft.hours}
+                     onChange={(event) => setDraft({ ...draft, hours: event.target.value })}
+                     className="h-8 w-24"
+                  />
+               </label>
+               <label className="flex min-w-48 flex-1 flex-col gap-1 text-xs text-muted-foreground">
+                  {tx('Note (optional)')}
+                  <Input
+                     maxLength={1000}
+                     value={draft.note}
+                     onChange={(event) => setDraft({ ...draft, note: event.target.value })}
+                     className="h-8"
+                  />
+               </label>
                <Button
-                  label={tx('Cancel')}
+                  label={editing ? tx('Save') : tx('Log time')}
+                  type="submit"
                   size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                     setEditing(undefined);
-                     setDraft(emptyDraft());
-                  }}
+                  variant="primary"
+                  isDisabled={busy || !workspaceId}
                />
+               {editing && (
+                  <Button
+                     label={tx('Cancel')}
+                     size="sm"
+                     variant="ghost"
+                     onClick={() => {
+                        setEditing(undefined);
+                        setDraft(emptyDraft());
+                     }}
+                  />
+               )}
+            </form>
+            {error && (
+               <Text type="supporting" className="text-destructive" role="alert">
+                  {error}
+               </Text>
             )}
-         </form>
-         {error && (
-            <Text type="supporting" className="text-destructive" role="alert">
-               {error}
-            </Text>
-         )}
-         {state && state.items.length === 0 && (
-            <Text type="supporting">{tx('No time logged yet.')}</Text>
-         )}
-         {state && state.items.length > 0 && (
-            <ul className="flex flex-col divide-y divide-border/60 rounded-lg border border-border/70">
-               {state.items.map((entry) => (
-                  <li key={entry.id} className="flex items-center gap-3 px-3 py-1.5 text-sm">
-                     <span className="w-24 shrink-0 tabular-nums text-muted-foreground">
-                        {entry.workDate}
-                     </span>
-                     <span className="w-32 shrink-0 truncate">{entry.user.name}</span>
-                     <span className="w-16 shrink-0 tabular-nums">
-                        {tx('{hours} h', { hours: entry.hours })}
-                     </span>
-                     <span
-                        className="min-w-0 flex-1 truncate text-muted-foreground"
-                        title={entry.note ?? undefined}
-                     >
-                        {entry.note}
-                     </span>
-                     {entry.canEdit && (
-                        <span className="flex shrink-0 gap-1">
-                           <Button
-                              label={tx('Edit worklog')}
-                              icon={<Pencil className="size-3.5" />}
-                              isIconOnly
-                              size="sm"
-                              variant="ghost"
-                              isDisabled={busy}
-                              onClick={() => edit(entry)}
-                           />
-                           <Button
-                              label={tx('Delete worklog')}
-                              icon={<Trash2 className="size-3.5" />}
-                              isIconOnly
-                              size="sm"
-                              variant="ghost"
-                              isDisabled={busy || !workspaceId}
-                              onClick={() =>
-                                 void run(() => deleteWorklog(workspaceId, issueId, entry.id))
-                              }
-                           />
+            {state && state.items.length === 0 && (
+               <Text type="supporting">{tx('No time logged yet.')}</Text>
+            )}
+            {state && state.items.length > 0 && (
+               <ul className="flex flex-col divide-y divide-border/60 rounded-lg border border-border/70">
+                  {state.items.map((entry) => (
+                     <li key={entry.id} className="flex items-center gap-3 px-3 py-1.5 text-sm">
+                        <span className="w-24 shrink-0 tabular-nums text-muted-foreground">
+                           {formatDay(entry.workDate)}
                         </span>
-                     )}
-                  </li>
-               ))}
-            </ul>
-         )}
-      </section>
+                        <span className="w-32 shrink-0 truncate">{entry.user.name}</span>
+                        <span className="w-16 shrink-0 tabular-nums">
+                           {tx('{hours} h', { hours: entry.hours })}
+                        </span>
+                        <span
+                           className="min-w-0 flex-1 truncate text-muted-foreground"
+                           title={entry.note ?? undefined}
+                        >
+                           {entry.note}
+                        </span>
+                        {entry.canEdit && (
+                           <span className="flex shrink-0 gap-1">
+                              <Button
+                                 label={tx('Edit worklog')}
+                                 icon={<Pencil className="size-3.5" />}
+                                 isIconOnly
+                                 size="sm"
+                                 variant="ghost"
+                                 isDisabled={busy}
+                                 onClick={() => edit(entry)}
+                              />
+                              <Button
+                                 label={tx('Delete worklog')}
+                                 icon={<Trash2 className="size-3.5" />}
+                                 isIconOnly
+                                 size="sm"
+                                 variant="ghost"
+                                 isDisabled={busy || !workspaceId}
+                                 onClick={() =>
+                                    void run(() => deleteWorklog(workspaceId, issueId, entry.id))
+                                 }
+                              />
+                           </span>
+                        )}
+                     </li>
+                  ))}
+               </ul>
+            )}
+         </div>
+      </FoldSection>
    );
 }
