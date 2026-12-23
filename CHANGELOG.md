@@ -44,6 +44,9 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Flowie Desktop 0.32.21 is published: chats show what bots ask each other, @bot asks another bot, and an item can be given to another bot (#561), through Check for updates. (#562)
+  VI: Flowie Desktop 0.32.21 được phát hành: chat hiện việc các bot nhờ nhau, @bot để hỏi bot khác, và giao được item cho bot khác (#561), cập nhật qua Check for updates. (#562)
+
 - Flowie Desktop 0.32.20 is published: it opens without the Flowie server or a sign-in, and has the Agents, Bots and Orchestration settings pages (#559), through Check for updates. (#560)
   VI: Flowie Desktop 0.32.20 được phát hành: mở được mà không cần server Flowie hay đăng nhập, và có các trang cài đặt Agent, Bot và Điều phối (#559), cập nhật qua Check for updates. (#560)
 
