@@ -5,6 +5,7 @@ import { openFilterSection } from './filter-menu';
 
 const fixture = JSON.parse(readFileSync('.e2e-fixture.json', 'utf8'));
 const api = 'http://localhost:4000/api/v1';
+const made: string[] = [];
 
 const day = (offset: number) => {
    const date = new Date(Date.now() + offset * 86_400_000);
@@ -22,7 +23,9 @@ async function createIssue(context: BrowserContext, data: Record<string, unknown
       data: { workspaceId: fixture.workspace_id, teamId: fixture.team_id, ...data },
    });
    expect(response.ok(), await response.text()).toBeTruthy();
-   return (await response.json()).data as { id: string; identifier: string; title: string };
+   const issue = (await response.json()).data as { id: string; identifier: string; title: string };
+   made.push(`issues/${issue.id}`);
+   return issue;
 }
 
 async function createProject(context: BrowserContext) {
@@ -35,7 +38,9 @@ async function createProject(context: BrowserContext) {
       },
    });
    expect(response.ok(), await response.text()).toBeTruthy();
-   return (await response.json()).data as { id: string; slug: string };
+   const project = (await response.json()).data as { id: string; slug: string };
+   made.push(`projects/${project.id}`);
+   return project;
 }
 
 async function statuses(context: BrowserContext): Promise<Record<string, string>> {
@@ -65,6 +70,16 @@ test.beforeEach(async ({ page }) => {
    await page.getByLabel('Password', { exact: true }).fill(fixture.password);
    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
    await expect(page).toHaveURL(new RegExp(`/${fixture.slug}/`));
+});
+
+// Other specs count the issues and projects of this workspace. VI: Spec khác đếm số issue và dự án của workspace này.
+test.afterEach(async ({ context }) => {
+   for (const path of made.splice(0).reverse()) {
+      const response = await context.request.delete(
+         `${api}/${path}?workspaceId=${fixture.workspace_id}`
+      );
+      expect(response.ok(), await response.text()).toBeTruthy();
+   }
 });
 
 test('the status and priority names on the issue page open their menus', async ({
@@ -268,6 +283,7 @@ test('the create form keeps and saves dates and effort, and picks the only team'
    );
    await dialog.getByRole('button', { name: 'Create issue', exact: true }).click();
    const { data } = await (await saved).json();
+   made.push(`issues/${data.id}`);
    expect(data.team.id).toBe(fixture.team_id);
    expect(data.startDate).toContain(day(0));
    expect(data.targetDate).toContain(day(2));
