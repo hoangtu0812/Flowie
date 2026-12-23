@@ -16,7 +16,7 @@ import { Switch } from '@/components/ui/switch';
 import { usePathname, useRouter } from 'next/navigation';
 import { type FormEvent, useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { canonicalProjectPath } from '@/lib/project-route';
+import { canonicalProjectPath, projectSlugError } from '@/lib/project-route';
 import { rememberProjectSlug } from '../project-route';
 import { ProjectSubProjects } from './project-sub-projects';
 import { useLiveProjectData } from './use-live-project';
@@ -24,20 +24,6 @@ import { useLiveProjectData } from './use-live-project';
 /** Same rule as the API: 2–120 characters after trimming. VI: Cùng quy tắc với API: 2–120 ký tự sau khi bỏ khoảng trắng. */
 export const projectNameError = (name: string) =>
    name.trim().length < 2 ? 'Project name must have at least 2 characters.' : undefined;
-
-/**
- * Same rule as the API, checked as typed so the field explains a refusal before saving; the value
- * is never rewritten. VI: Cùng quy tắc với API, kiểm tra khi gõ để ô nhập giải thích lỗi trước khi
- * VI: lưu; giá trị không bao giờ bị tự sửa.
- */
-export const projectSlugError = (slug: string) => {
-   if (!slug) return 'Slug is required.';
-   if (slug.length > 63) return 'Slug must have at most 63 characters.';
-   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))
-      return 'Use only a-z, 0-9 and single hyphens, without a hyphen at the start or end.';
-   if (/^c[a-z0-9]{24}$/.test(slug)) return 'This slug looks like a project id.';
-   return undefined;
-};
 
 /**
  * Edits the project name, icon and URL slug in one place. Saving goes through the shared live

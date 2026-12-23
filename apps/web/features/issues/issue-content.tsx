@@ -1,4 +1,5 @@
 'use client';
+import dynamic from 'next/dynamic';
 import { useState } from 'react';
 import { parseAsString, parseAsStringLiteral, useQueryState } from 'nuqs';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
@@ -8,7 +9,7 @@ import { BugDetails } from './bug-details';
 import { IssueDocuments } from '@/features/documents/issue-documents';
 import { IssueDocumentLinks } from '@/features/documents/issue-document-links';
 import { useIssueDocuments } from '@/features/documents/use-issue-documents';
-import { DocumentView } from '@/features/documents/document-page';
+import { LoadingState } from '@/components/common/loading-state';
 import { ActivityEvents, CommentsSection } from '@/features/issues/details/activity-feed';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useLocale } from '@/features/shared/use-locale';
@@ -28,6 +29,11 @@ import { IssueSlaPanel } from '@/features/sla/issue-sla-panel';
 import { IssueWorklogs } from '@/features/worklogs/issue-worklogs';
 import { useTeamViewOnly } from '@/features/teams/use-team-view-only';
 import { IssuePullRequests, useIssueReviews } from '@/features/issues/details/issue-pull-requests';
+
+const DocumentView = dynamic(
+   () => import('@/features/documents/document-page').then((module) => module.DocumentView),
+   { ssr: false, loading: () => <LoadingState /> }
+);
 
 const TABS = ['overview', 'activity', 'attachments'] as const;
 type IssueTab = (typeof TABS)[number];

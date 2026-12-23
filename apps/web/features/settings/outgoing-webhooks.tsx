@@ -399,6 +399,7 @@ export function OutgoingWebhooksDialog({
                <div>
                   <Button
                      type="button"
+                     disabled={!events.length}
                      onClick={() => setDraft({ name: '', url: '', events: [...events], enabled: true })}
                   >
                      Add webhook

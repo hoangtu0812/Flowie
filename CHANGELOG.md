@@ -21,6 +21,9 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- A menu opened as soon as a project page appears stays open, and Add webhook waits for its list of events (DTD-1901, #563)
+  VI: Menu mở ngay khi trang dự án vừa hiện không còn bị đóng, và nút Add webhook chờ tải xong danh sách sự kiện (DTD-1901, #563)
+
 - Settings → Preferences no longer jumps while it loads, which could push an open theme menu off the screen (DTD-1902, #563)
   VI: Thiết lập → Tùy chọn không còn nhảy trang khi đang tải, vốn có thể đẩy menu chọn theme đang mở ra ngoài màn hình (DTD-1902, #563)
 
@@ -61,6 +64,9 @@ pull request and commit references, which are for us.
   VI: Test desktop không còn để sót Electron, daemon phiên hay agent khi lượt chạy bị dừng, bị kill hoặc quá giờ: mỗi file test có thư mục tạm riêng, và thứ gì còn dùng thư mục đó sẽ bị dừng cùng file. Phần dọn dẹp dùng chung của 31 file test có giới hạn thời gian và nêu tên bước bị quá giờ, nên lượt chạy Windows không còn treo năm phút mà không rõ lý do
 
 ### Changed
+
+- Workspace settings, projects, the inbox and issue pages download much less code before they open (DTD-1901, #563)
+  VI: Thiết lập workspace, dự án, hộp thư và trang công việc tải ít mã hơn nhiều trước khi mở (DTD-1901, #563)
 
 - The Christmas theme stops being the default after 6 January 2027; accounts that chose it keep it (DTD-1902, #563)
   VI: Theme Giáng sinh thôi làm mặc định sau ngày 06/01/2027; ai đã tự chọn thì vẫn giữ (DTD-1902, #563)

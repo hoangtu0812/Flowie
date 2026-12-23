@@ -9,12 +9,12 @@ import { AttachmentImage } from '@/components/common/attachment-image';
 import { CopyButton } from '@/components/common/copy-button';
 import { splitMentions } from '@/features/issues/mention-text';
 import { createSlugger } from '@/lib/markdown-headings';
-import { rehypeMathPlugin, remarkMathPlugin } from '@/lib/markdown-math';
+import { remarkMathPlugin, useRehypeMath } from '@/lib/markdown-math';
 import { MermaidDiagram } from './mermaid-diagram';
 import { cn } from '@/lib/utils';
 import { documentFrontMatter } from '@/lib/document-front-matter';
 import { MarkdownContext } from './markdown-context';
-import { SecretText } from '@/features/issues/secret-block';
+import { SecretText } from '@/features/issues/secret-text';
 import { useSecretBlockState } from '@/features/issues/secret-block-context';
 import { parseInlineSecret } from '@/features/issues/issue-secrets';
 import { useMessages } from '@/features/shared/use-messages';
@@ -347,6 +347,7 @@ export function MarkdownPreview({
             : { body: content, config: undefined, error: false },
       [content, documentMedia]
    );
+   const math = useRehypeMath(parsed.body);
    const configKey = JSON.stringify(parsed.config ?? {});
    const context = useMemo(
       () => ({ documentMedia, config: documentMedia ? JSON.parse(configKey) : undefined }),
@@ -381,7 +382,7 @@ export function MarkdownPreview({
                      ? [remarkGfm, remarkMathPlugin, remarkMentions(mentions)]
                      : [remarkGfm, remarkMathPlugin]
                }
-               rehypePlugins={[rehypeMathPlugin, rehypeHeadingIds]}
+               rehypePlugins={math ? [math, rehypeHeadingIds] : [rehypeHeadingIds]}
                components={COMPONENTS[appearance]}
             >
                {parsed.body}
