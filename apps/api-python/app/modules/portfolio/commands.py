@@ -188,3 +188,18 @@ def update_project_update_projects_sql(sets) -> TextClause:
 
 
 UPDATE_PROJECT_INSERT_PROJECT_LABEL_LINKS = text('INSERT INTO project_label_links (project_id, label_id) VALUES (:project_id, :label_id)')
+
+
+# The database clears the project of a folder instead of removing the folder, and does not know the one of a template.
+# VI: Database chỉ bỏ dự án khỏi thư mục chứ không xoá thư mục, và không biết dự án của mẫu công việc.
+DELETE_PROJECT_DELETE_DOCUMENT_FOLDERS = text('DELETE FROM document_folders WHERE project_id = :project_id')
+
+
+DELETE_PROJECT_UPDATE_ISSUE_TEMPLATES = text('UPDATE issue_templates SET project_id = NULL WHERE project_id = :project_id')
+
+
+DELETE_PROJECT_DELETE_PROJECTS = text('DELETE FROM projects WHERE id = :project_id')
+
+
+DELETE_PROJECT_INSERT_AUDIT_LOGS = text('''INSERT INTO audit_logs (id, workspace_id, actor_id, action, entity_type, entity_id, metadata, created_at)
+        VALUES (:id, :workspace_id, :actor_id, 'project.deleted', 'project', :project_id, CAST(:metadata AS jsonb), :now)''')

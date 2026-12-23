@@ -133,6 +133,9 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- The owner of a personal workspace (one with no other members or invitations) can delete a project from its "…" menu. Only an empty project can be deleted, for good; one that still has issues, documents or a UI Map is refused with what remains. Workspaces with more people have no such action (DTD-1905, #563)
+  VI: Chủ của workspace cá nhân (không có thành viên hay lời mời nào khác) xóa được dự án từ menu "…" của dự án. Chỉ xóa được dự án trống và là xóa vĩnh viễn; dự án còn công việc, tài liệu hoặc UI Map sẽ bị từ chối kèm số mục còn lại. Workspace có nhiều người không có thao tác này (DTD-1905, #563)
+
 - Issue filters for overdue, due today, due this week, no due date, a date range, creator and reporter (DTD-1891, #563)
   VI: Bộ lọc công việc có thêm quá hạn, đến hạn hôm nay, trong tuần này, chưa có hạn, khoảng ngày, người tạo và người báo cáo (DTD-1891, #563)
 

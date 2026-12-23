@@ -3,6 +3,7 @@ import { useMessages } from '@/features/shared/use-messages';
 import { messages } from '@/features/navigation/messages.vi';
 
 import { AiScheduleDialog } from '@/features/projects/details/ai-schedule-dialog';
+import { DeleteProjectDialog } from '@/features/projects/details/delete-project-dialog';
 import { ProjectSettingsDialog } from '@/features/projects/details/project-settings-dialog';
 import { projectIcon } from '@/features/projects/project-icon';
 import { IssueListActions } from '@/features/issues/issue-list-actions';
@@ -27,6 +28,7 @@ import {
    PanelRight,
    Settings,
    Star,
+   Trash2,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, usePathname } from 'next/navigation';
@@ -119,6 +121,7 @@ export default function Header({ projectId }: { projectId: string }) {
    const { project, toggleFavorite } = useLiveProjectData();
    const favorited = Boolean(project?.favorites.length);
    const [settingsOpen, setSettingsOpen] = useState(false);
+   const [deleteOpen, setDeleteOpen] = useState(false);
    const ProjectIcon = projectIcon(project?.icon);
 
    const onToggleFavorite = async () => {
@@ -199,9 +202,18 @@ export default function Header({ projectId }: { projectId: string }) {
                      <DropdownMenuItem disabled={!project} onSelect={() => setSettingsOpen(true)}>
                         <Settings className="size-4" /> {tx('Project settings')}
                      </DropdownMenuItem>
+                     {project?.canDelete && (
+                        <DropdownMenuItem
+                           variant="destructive"
+                           onSelect={() => setDeleteOpen(true)}
+                        >
+                           <Trash2 className="size-4" /> {tx('Delete project')}
+                        </DropdownMenuItem>
+                     )}
                   </DropdownMenuContent>
                </DropdownMenu>
                <ProjectSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+               <DeleteProjectDialog open={deleteOpen} onOpenChange={setDeleteOpen} />
             </div>
          </div>
          <div className="w-full flex justify-between items-center gap-2 border-b py-1.5 px-6 max-sm:px-4 h-10">

@@ -181,7 +181,13 @@ MEMBERS_SELECT_PROJECT_MEMBERS = text('''SELECT pm.project_id, pm.user_id, pm.cr
 ACTIVITY_SELECT_ACTIVITIES = text('''SELECT a.*, u.id AS actor_id_value, u.name AS actor_name, u.avatar_url AS actor_avatar_url FROM activities a LEFT JOIN users u ON u.id = a.actor_id WHERE a.project_id = :project_id ORDER BY a.created_at DESC LIMIT 100''')
 
 
-PROJECT_SELECT_ISSUES = text('''SELECT p.*, t.id AS team_id_value, t.name AS team_name, t.identifier AS team_identifier, t.icon AS team_icon, u.id AS lead_id_value, u.name AS lead_name, u.avatar_url AS lead_avatar_url, (SELECT COUNT(*) FROM issues i WHERE i.project_id = p.id) AS issue_count, EXISTS(SELECT 1 FROM project_favorites f WHERE f.project_id = p.id AND f.user_id = :user_id) AS is_favorite FROM projects p LEFT JOIN teams t ON t.id = p.team_id LEFT JOIN users u ON u.id = p.lead_id WHERE p.id = :project_id AND p.workspace_id = :workspace_id AND p.archived_at IS NULL LIMIT 1''')
+# A personal workspace has one membership of any status, an invited one included, and it is the active owner's.
+# VI: Workspace cá nhân chỉ có một membership ở mọi trạng thái, kể cả lời mời, và đó là của chủ sở hữu đang hoạt động.
+PERSONAL_WORKSPACE = """((SELECT COUNT(*) FROM workspace_members m WHERE m.workspace_id = p.workspace_id) = 1
+        AND EXISTS(SELECT 1 FROM workspace_members m WHERE m.workspace_id = p.workspace_id AND m.user_id = :user_id AND m.role = 'OWNER' AND m.status = 'ACTIVE'))"""
+
+
+PROJECT_SELECT_ISSUES = text(f'''SELECT p.*, {PERSONAL_WORKSPACE} AS can_delete, t.id AS team_id_value, t.name AS team_name, t.identifier AS team_identifier, t.icon AS team_icon, u.id AS lead_id_value, u.name AS lead_name, u.avatar_url AS lead_avatar_url, (SELECT COUNT(*) FROM issues i WHERE i.project_id = p.id) AS issue_count, EXISTS(SELECT 1 FROM project_favorites f WHERE f.project_id = p.id AND f.user_id = :user_id) AS is_favorite FROM projects p LEFT JOIN teams t ON t.id = p.team_id LEFT JOIN users u ON u.id = p.lead_id WHERE p.id = :project_id AND p.workspace_id = :workspace_id AND p.archived_at IS NULL LIMIT 1''')
 
 
 PROJECT_SELECT_PROJECT_LABEL_LINKS = text('''SELECT l.* FROM project_label_links pl JOIN project_labels l ON l.id = pl.label_id WHERE pl.project_id = :project_id ORDER BY l.name''')
@@ -349,3 +355,23 @@ SUB_PROJECT_LABEL_SELECT_SUB_PROJECT_LABELS = text('SELECT * FROM sub_project_la
 # Names are compared without letter case, so "Mobile" and "mobile" cannot both exist in one project.
 # VI: Tên được so không phân biệt hoa thường, nên "Mobile" và "mobile" không cùng tồn tại trong một dự án.
 SUB_PROJECT_LABEL_NAME_TAKEN_SELECT_SUB_PROJECT_LABELS = text('SELECT 1 FROM sub_project_labels WHERE project_id = :project_id AND lower(name) = lower(:name) AND id <> :id LIMIT 1')
+
+
+# The locks hold off a new member and new content until the deletion is done.
+# VI: Khoá giữ lại thành viên mới và nội dung mới cho tới khi xoá xong.
+DELETE_PROJECT_SELECT_WORKSPACES = text('SELECT id FROM workspaces WHERE id = :workspace_id FOR UPDATE')
+
+
+DELETE_PROJECT_SELECT_PROJECTS = text(f'''SELECT p.name, p.identifier, p.team_id, {PERSONAL_WORKSPACE} AS can_delete
+        FROM projects p WHERE p.id = :project_id AND p.workspace_id = :workspace_id AND p.archived_at IS NULL FOR UPDATE OF p''')
+
+
+# Archived records count too: they would lose their project for good.
+# VI: Bản ghi đã lưu trữ cũng được tính: chúng sẽ mất dự án vĩnh viễn.
+DELETE_PROJECT_SELECT_CONTENT = text('''SELECT
+        (SELECT COUNT(*) FROM issues WHERE project_id = :project_id) AS issues,
+        (SELECT COUNT(*) FROM documents d WHERE EXISTS(SELECT 1 FROM document_links l WHERE l.document_id = d.id AND l.project_id = :project_id)
+            OR EXISTS(SELECT 1 FROM document_folders f WHERE f.id = d.folder_id AND f.project_id = :project_id)) AS documents,
+        (SELECT COUNT(*) FROM ui_screens s JOIN project_repositories r ON r.id = s.repository_id WHERE r.project_id = :project_id)
+            + (SELECT COUNT(*) FROM ui_flows w JOIN project_repositories r ON r.id = w.repository_id WHERE r.project_id = :project_id)
+            + (SELECT COUNT(*) FROM ui_kits k JOIN project_repositories r ON r.id = k.repository_id WHERE r.project_id = :project_id) AS ui_map''')

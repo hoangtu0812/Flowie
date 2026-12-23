@@ -124,4 +124,11 @@ export const messages: Readonly<Record<string, string>> = {
    'View all': 'Xem tất cả',
    'Toggle Projects': 'Thu gọn/mở rộng Dự án',
    'Toggle Cycles': 'Thu gọn/mở rộng Chu kỳ',
+   'Delete project': 'Xóa dự án',
+   'Delete project "{name}"?': 'Xóa dự án "{name}"?',
+   'Only an empty project can be deleted: one with no issues, documents or UI Map, archived ones included. Its updates, milestones and settings are deleted too. This cannot be undone.':
+      'Chỉ xóa được dự án trống: không còn công việc, tài liệu hay UI Map, kể cả mục đã lưu trữ. Bản cập nhật, cột mốc và cài đặt của dự án cũng bị xóa. Không thể hoàn tác.',
+   'Project deleted.': 'Đã xóa dự án.',
+   'Could not delete the project.': 'Không thể xóa dự án.',
+   'Deleting…': 'Đang xóa…',
 } as const;
