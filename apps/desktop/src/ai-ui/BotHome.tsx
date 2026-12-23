@@ -50,7 +50,7 @@ import { api } from './api';
 import { partitionBotItems, projectMonogram, questionsOf, repoLabel, shortSchedule, waitingOn } from './bot-items';
 import { botMood } from './bot-mood';
 import { refreshBots, showItem, useBots } from './bot-store';
-import { chatGroups, givenWorkers, itemTimeline, ranFor, type ItemEntry } from './bot-workers';
+import { chatGroups, givenWorkers, itemTimeline, ranFor, waitsFor, type ItemEntry } from './bot-workers';
 import { took } from './chat/activity';
 import { OfferRow } from './OfferCard';
 import { Explorer } from './RightPanels';
@@ -1043,7 +1043,7 @@ function ItemDetail({
                         className={cn('flex h-6 max-w-full items-center gap-1.5 rounded-md border border-border px-2 text-xs hover:bg-foreground/5', ring)}
                         onClick={() => void showWorkerChat(worker)}
                      >
-                        <StatusGlyph state={worker.status === 'running' ? 'working' : worker.status === 'destroyed' ? 'inactive' : 'done'} />
+                        <StatusGlyph state={waitsFor(worker, workers).length ? 'inactive' : worker.status === 'running' ? 'working' : worker.status === 'destroyed' ? 'inactive' : 'done'} />
                         <span className="truncate">{worker.name}</span>
                      </button>
                   ))}
@@ -1489,6 +1489,7 @@ function Chats({ bot, onChat }: { bot: BotView; onChat: (chatId: string) => void
                   {open &&
                      shown.map((worker) => {
                         const ran = ranFor(worker, now);
+                        const waits = waitsFor(worker, workers);
                         return (
                            <button
                               key={worker.id}
@@ -1498,9 +1499,9 @@ function Chats({ bot, onChat }: { bot: BotView; onChat: (chatId: string) => void
                               title={worker.task}
                               onClick={() => void showWorkerChat(worker)}
                            >
-                              <StatusGlyph state={worker.status === 'running' ? 'working' : worker.status === 'destroyed' ? 'inactive' : 'done'} />
+                              <StatusGlyph state={waitsFor(worker, workers).length ? 'inactive' : worker.status === 'running' ? 'working' : worker.status === 'destroyed' ? 'inactive' : 'done'} />
                               <span className="min-w-0 flex-1 truncate">{worker.name}</span>
-                              <span className={aside}>{ran === undefined ? '' : took(ran)}</span>
+                              <span className={cn(aside, 'max-w-[55%] truncate')}>{waits.length ? `${say({ vi: 'Chờ', en: 'Waits for' })} ${waits.join(', ')}` : ran === undefined ? '' : took(ran)}</span>
                            </button>
                         );
                      })}

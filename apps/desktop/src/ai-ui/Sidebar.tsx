@@ -37,7 +37,7 @@ import { api } from './api';
 import { needsYou, useInbox } from './inbox';
 import { refresh, selectWorktree, setListing, showProblem, showWorkerChat, toggleFolded, useApp, useSay } from './store';
 import type { Worker } from '../ai/orchestration';
-import { workersUnder } from './bot-workers';
+import { waitsFor, workersUnder } from './bot-workers';
 import { cleanTitle } from './TerminalPane';
 import { BotTile } from './BotTile';
 import { botMood } from './bot-mood';
@@ -157,13 +157,14 @@ function Fold({ id, folded, children }: { id: string; folded: boolean; children:
 // Click opens the worker's own chat.
 // VI: Worker mà chat của bot đã mở, nằm dưới chat đó: trạng thái trực tiếp, logo agent, tên và dự án của nó.
 // VI: Trạng thái là cái tab chat của worker đã báo; worker báo xong thì hiện xong. Bấm để mở chat của worker.
-function BotWorker({ worker }: { worker: Worker }) {
+function BotWorker({ worker, waits }: { worker: Worker; waits: string[] }) {
+   const say = useSay();
    const tab = useApp((state) => (state.tabsByWorktree[worker.worktreeId] ?? []).find(({ chatId }) => chatId === worker.chatId));
    const live = useApp((state) => (tab ? state.agentStatus[`${tab.id}:main`] : undefined));
    // The project is the worktree id's repo, which the sidebar knows even for a hidden worktree.
    // VI: Dự án là repo trong worktree id, sidebar biết cả khi worktree đang ẩn.
    const project = useApp((state) => state.listings.find(({ repo }) => repo.id === worker.worktreeId.split('::')[0])?.repo.displayName);
-   const state = worker.status === 'settled' ? 'done' : (live?.state ?? 'working');
+   const state = worker.status === 'settled' ? 'done' : waits.length ? 'inactive' : (live?.state ?? 'working');
    return (
       <button
          type="button"
@@ -174,7 +175,10 @@ function BotWorker({ worker }: { worker: Worker }) {
       >
          <StatusGlyph state={state} />
          <AgentLogo agent={worker.agent} />
-         <span className="min-w-0 flex-1 truncate">{worker.name}</span>
+         <span className="min-w-0 flex-1 truncate">
+            {worker.name}
+            {waits.length > 0 && <span className="text-muted-foreground"> · {say({ vi: 'Chờ', en: 'Waits for' })} {waits.join(', ')}</span>}
+         </span>
          {project && <span className="max-w-[40%] shrink-0 truncate rounded bg-foreground/6 px-1.5 text-2xs text-muted-foreground">{project}</span>}
       </button>
    );
@@ -313,7 +317,7 @@ function Bots() {
                                  </button>
                               )}
                            </div>
-                           {!folded && kids.map((worker) => <BotWorker key={worker.id} worker={worker} />)}
+                           {!folded && kids.map((worker) => <BotWorker key={worker.id} worker={worker} waits={waitsFor(worker, workers)} />)}
                         </div>
                      );
                   })}
