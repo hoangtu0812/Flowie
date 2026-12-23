@@ -3,7 +3,7 @@
 // VI: Tin gửi khi agent đang làm, khi tin của chat không phải chờ (Settings › Bot, DTD-1797): Claude Code và Codex đọc nó
 // VI: ngay trong lượt đang chạy, một lần; chat có tin phải chờ thì giữ nó cho lượt sau.
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -47,7 +47,7 @@ after(async () => {
    if (bundled) await rm(bundled, { force: true });
 });
 
-const run = async (agent, steers) => {
+const run = async (agent, steers, words = 'also the docs', bots = []) => {
    const chats = new Chats(join(folder, 'journals'), () => {}, async () => folder, undefined, undefined, undefined, () => steers);
    open.push(chats);
    const id = randomUUID();
@@ -56,7 +56,7 @@ const run = async (agent, steers) => {
    const says = (text) => records().some((one) => one.kind === 'text' && one.text.includes(text));
    await chats.message(id, 'work in steps');
    await until('the first step', () => says('Step one.'));
-   await chats.message(id, 'also the docs');
+   await chats.message(id, words, [], bots);
    return { chats, id, records, says };
 };
 
@@ -79,4 +79,19 @@ test('a chat whose messages wait keeps it for the next turn', async () => {
    assert.deepEqual(chats.stateOf(id).queued.map(({ text }) => text), ['also the docs']);
    await until('both turns', () => records().filter(({ kind }) => kind === 'turn').length === 2);
    assert.ok(says('Step two, told: nothing.'));
+});
+
+// Bots its owner mentioned (DTD-1873) go along, by id, whichever way the message reaches the agent.
+// VI: Các bot chủ nhắc (DTD-1873) đi cùng tin, theo id, dù tin tới agent bằng đường nào.
+test('a mentioned bot reaches the agent in the running turn and through the queue', async () => {
+   const ben = [{ id: 'b-1', name: 'Bến Thành' }];
+   const steered = await run('claude', true, 'ask @Bến Thành', ben);
+   const sent = steered.records().filter(({ kind }) => kind === 'user').at(-1);
+   assert.deepEqual([sent.bots, sent.text], [ben, 'ask @Bến Thành'], 'the owner sees only their own words');
+   await until('the note in the running turn', () => steered.says('--to bot:b-1'));
+
+   const waits = await run('claude', false, 'ask @Bến Thành', ben);
+   assert.deepEqual(waits.chats.stateOf(waits.id).queued.at(-1).bots, ben);
+   await until('the queued message', () => waits.records().some(({ kind, bots }) => kind === 'user' && bots?.[0].id === 'b-1'));
+   await until('the note in its own turn', () => readFileSync(process.env.FAKE_CLAUDE_LOG, 'utf8').includes('mentioned Bến Thành b-1'));
 });

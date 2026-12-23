@@ -53,6 +53,7 @@ function setup(modes = {}, pace = {}, seed) {
    const open = new Set(['lead', 'other-lead']);
    const notified = [];
    const said = [];
+   const noted = [];
    const turns = {};
    const changes = { count: 0 };
    const live = {};
@@ -117,7 +118,7 @@ function setup(modes = {}, pace = {}, seed) {
          if (hooks.queue?.has(chatId)) hooks.outcomes.push(done);
          else done?.(true);
       },
-      note() {},
+      note: (chatId, card) => noted.push({ chatId, card }),
       bots: () => hooks.bots ?? [],
       openBot: async (chatId) => void ((hooks.bots ?? []).some((bot) => bot.homeChatId === chatId) && open.add(chatId)),
       tellOwner: (chatId, bot, words) => (hooks.told ??= []).push({ chatId, bot: bot.name, ...words }),
@@ -139,7 +140,7 @@ function setup(modes = {}, pace = {}, seed) {
    const file = join(folder, `orchestration-${Math.random().toString(36).slice(2)}.json`);
    if (seed) writeFileSync(file, JSON.stringify(seed));
    run = new orchestration.Orchestration(file, host, 60_000, pace);
-   return { file, run, opened, closed, emitted, asked, open, notified, said, turns, changes, live, removed, hooks, requests, answers, failing: (on) => (failNotify = on) };
+   return { file, run, opened, closed, emitted, asked, open, notified, said, noted, turns, changes, live, removed, hooks, requests, answers, failing: (on) => (failNotify = on) };
 }
 
 test('a worker takes its coordinator chat mode, plan included, and --permission may narrow it', async () => {
@@ -1403,4 +1404,52 @@ test('a restart delivers a request that was waiting, and gives up one whose turn
    last.run.restored();
    await rest();
    assert.equal(last.said.length, 0, 'nothing is repeated');
+});
+
+test('each request has a card in both chats and a state the app can read, with why nobody answered (DTD-1873)', async () => {
+   const one = bots();
+   const state = (id) => one.run.requests().find((request) => request.id === id);
+   const cards = () => one.noted.filter(({ chatId }) => chatId === 'ann-home').map(({ card }) => card);
+   const first = await one.send('ann', 'Ben', 'Is dev up?');
+   assert.deepEqual(cards()[0].asked, { type: 'question', bot: 'id-Ben', name: 'Ben', text: 'Is dev up?', request: first.request });
+   assert.deepEqual([cards()[0].kind, cards()[0].event, cards()[0].text], ['bot', 'asked', 'Asked Ben: Is dev up?']);
+   const received = one.heard('ben')[0].card;
+   assert.deepEqual([received.mail, received.request, received.bot], ['question', first.request, 'id-Ann']);
+   assert.deepEqual([state(first.request).status, state(first.request).chat, state(first.request).toChat], ['open', 'ann-home', 'ben-home']);
+   assert.equal(state(first.request).text, undefined, 'the words stay on the card');
+   assert.ok(one.emitted.some(({ channel }) => channel === 'ai:bots:changed'));
+
+   // The turn ends without an answer, which then comes late. VI: Lượt dừng mà không trả lời, rồi câu trả lời tới muộn.
+   await one.turn('ben');
+   await rest();
+   assert.deepEqual([state(first.request).status, state(first.request).reason], ['unanswered', 'ended']);
+   await one.reply('ben', first.request, 'Yes.');
+   assert.deepEqual([state(first.request).status, state(first.request).reason], ['answered', undefined]);
+   const answer = one.heard('ann').at(-1).card;
+   assert.deepEqual([answer.mail, answer.request, answer.bot], ['reply', first.request, 'id-Ben']);
+
+   // Handing over reads as such; the same words sent again make no second card, a status note none at all.
+   // VI: Giao việc thì ghi đúng như vậy; gửi lại cùng lời không tạo thẻ thứ hai, thư status không tạo thẻ nào.
+   const work = await one.send('ann', 'Cy', 'Take it', 'handoff');
+   await one.send('ann', 'Cy', 'Take it', 'handoff');
+   await one.send('ann', 'Cy', 'fyi', 'status');
+   assert.equal(cards().length, 2);
+   assert.equal(cards()[1].text, 'Handed work to Cy: Take it');
+   one.run.botGone('id-Cy', 'paused');
+   assert.deepEqual([state(work.request).status, state(work.request).reason], ['unanswered', 'paused']);
+
+   // Refused: the asking chat shows why, the other bot hears nothing and no request is kept.
+   // VI: Bị từ chối: chat đi hỏi hiện lý do, bot kia không nghe gì và không giữ yêu cầu nào.
+   one.hooks.bots[1].active = false;
+   const heard = one.heard('ben').length;
+   const kept = one.run.requests().length;
+   await assert.rejects(one.send('ann', 'Ben', 'again?'), /Ben is paused/);
+   assert.deepEqual(cards().at(-1).asked, { type: 'question', bot: 'id-Ben', name: 'Ben', text: 'again?', refused: 'paused' });
+   one.run.recordAdded('ann-home', { kind: 'bot', id: 'x', event: 'automation', text: '', at: 1, chain: { root: 'm-1', hops: 5 } });
+   await assert.rejects(one.send('ann', 'Cy', 'a sixth'), /passed this on 5 times/);
+   assert.equal(cards().at(-1).asked.refused, 'hops');
+   assert.deepEqual([one.heard('ben').length, one.run.requests().length], [heard, kept]);
+   // An item given by the owner is the owner's own word, so the count starts again. VI: Item do owner giao là lời của chính owner, nên đếm lại từ đầu.
+   one.run.recordAdded('ann-home', { kind: 'bot', id: 'y', event: 'given', text: '', at: 1 });
+   assert.equal(one.run.chainOf('ann-home'), undefined);
 });

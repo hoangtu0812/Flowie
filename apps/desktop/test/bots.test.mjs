@@ -824,6 +824,158 @@ test('a bot in Ask mode asks a Full access bot without an approval, hears the an
    await pane.locator('[data-bot="Nunu"]').waitFor();
 });
 
+test('cards in both chats, @bot in the message box, and an item given to another bot, in Vietnamese and English (DTD-1873)', async () => {
+   const shot = async (name) => process.env.FLOWIE_SHOTS && pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, `dtd-1873-${name}.png`) });
+   const speak = (lang) =>
+      app.evaluate(({ webContents }, chosen) => webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).send('app:theme', { scheme: 'dark', lang: chosen }), lang);
+   const show = async (name) => {
+      await pane.locator(`[data-bot-row="${name}"]`).click();
+      await pane.locator(`[data-bot="${name}"]`).waitFor();
+   };
+   const view = async (id) => (await daemonCall('bots.list')).find((one) => one.id === id);
+   const log = async () => readFile(join(home, 'fake.log'), 'utf8');
+   const ann = await daemonCall('bots.create', { name: 'Ann', agent: 'claude', permissionMode: 'bypassPermissions' });
+   const pr = await daemonCall('bots.create', { name: 'Soát PR', agent: 'claude', permissionMode: 'bypassPermissions' });
+   const off = await daemonCall('bots.create', { name: 'Nghỉ', agent: 'claude' });
+   await daemonCall('bots.update', off.id, { active: false });
+   // A file named as the bot. VI: Một file trùng tên bot.
+   await writeFile(join((await view(ann.id)).home, 'Soát PR'), 'not a bot\n');
+   await show('Ann');
+
+   // Found without accents, bots above files; a paused one cannot be picked and Ann is not offered to herself.
+   // VI: Tìm không cần dấu, bot nằm trên file; bot tạm dừng không chọn được và Ann không được gợi ý chính mình.
+   const offered = (kind) => shownChat().locator(`[data-suggest="${kind}"]`);
+   await input().fill('Ask @');
+   await offered('bot').filter({ hasText: 'Soát PR' }).waitFor();
+   assert.equal(await offered('bot').filter({ hasText: 'Nghỉ' }).isDisabled(), true);
+   assert.equal(await offered('bot').filter({ hasText: 'Ann' }).count(), 0);
+   await input().fill('Ask @soat p');
+   await until('only the bot', async () => (await offered('bot').count()) === 1);
+   await input().fill('Ask @soát');
+   await offered('file').filter({ hasText: 'Soát PR' }).waitFor();
+   await shot('at-menu');
+   // The file is only a file. VI: File chỉ là file.
+   await input().press('ArrowDown');
+   await input().press('Enter');
+   assert.equal(await input().inputValue(), 'Ask @Soát PR ');
+   assert.equal(await shownChat().locator('[data-will-ask]').count(), 0);
+   await input().fill('Ask @soat');
+   await input().press('Enter');
+   assert.equal(await input().inputValue(), 'Ask @Soát PR ');
+   const chip = shownChat().locator('[data-will-ask]');
+   await chip.getByText('Will ask Soát PR').waitFor();
+   await input().fill('Ask @Soát');
+   await chip.waitFor({ state: 'detached' });
+   await input().fill('Ask @soat');
+   await input().press('Enter');
+   await chip.waitFor();
+   await input().pressSequentially('to hold on and look');
+   await shot('at-chip');
+   await input().press('Enter');
+   await chip.waitFor({ state: 'detached' });
+   await shownChat().locator('[data-mention="Soát PR"]').waitFor();
+   assert.ok((await log()).includes(`mentioned Soát PR ${pr.id}`) || (await until('the mention', async () => (await log()).includes(`mentioned Soát PR ${pr.id}`)), true));
+
+   // Waiting, in both chats and above the box. VI: Đang chờ, ở cả hai chat và phía trên ô nhập.
+   const sent = shownChat().locator('[data-request-card="asked"]');
+   await sent.getByText('Waiting for an answer').waitFor();
+   assert.match(await sent.innerText(), /Asked Soát PR/);
+   const waiting = shownChat().locator('[data-waiting-for]');
+   await waiting.getByText('Soát PR').waitFor();
+   await waiting.getByRole('button').click();
+   await shot('waiting');
+   await speak('vi');
+   await sent.getByText('Đang chờ trả lời · ').waitFor();
+   assert.match(await sent.innerText(), /Đã hỏi Soát PR/);
+   assert.match(await waiting.innerText(), /^Đang chờ/);
+   await shot('waiting-vi');
+   await sent.getByRole('button', { name: 'Mở chat của Soát PR' }).click();
+   await pane.locator('[data-bot="Soát PR"]').waitFor();
+   const received = shownChat().locator('[data-request-card="question"]');
+   await received.getByText('Chưa trả lời').waitFor();
+   assert.match(await received.innerText(), /Câu hỏi từ Ann/);
+   await writeFile(join(home, 'fake.log.go'), '');
+   await received.getByText(/Đã trả lời lúc/).waitFor();
+   await speak('en');
+   await received.getByText(/Answered at/).waitFor();
+   await shot('received');
+   await received.getByRole('button', { name: "Open Ann's chat" }).click();
+   await pane.locator('[data-bot="Ann"]').waitFor();
+   await sent.getByText(/Answered at/).waitFor();
+   await shownChat().locator('[data-request-card="reply"]').getByText('Dev runs since 9.').waitFor();
+   await waiting.waitFor({ state: 'detached' });
+
+   // No answer, then refused. VI: Không có trả lời, rồi bị từ chối.
+   const mention = async (words) => {
+      await input().fill('@soat');
+      await offered('bot').first().waitFor();
+      await input().press('Enter');
+      await input().pressSequentially(words);
+      await input().press('Enter');
+   };
+   await mention('keep quiet');
+   await shownChat().locator('[data-request-state="unanswered"]').getByText('No answer · Soát PR ended its turn without answering').waitFor();
+   await shownChat().locator('[data-request-card="unanswered"]').waitFor();
+   await input().fill('@soat');
+   await offered('bot').first().waitFor();
+   await input().press('Enter');
+   await daemonCall('bots.update', pr.id, { active: false });
+   await input().pressSequentially('one more');
+   await input().press('Enter');
+   const refused = shownChat().locator('[data-request-state="refused"]');
+   await refused.getByText('Not sent · Soát PR is paused').waitFor();
+   await speak('vi');
+   await refused.getByText('Không gửi được · Soát PR đang tạm dừng').waitFor();
+   await shot('refused-vi');
+   await speak('en');
+   await daemonCall('bots.update', pr.id, { active: true });
+
+   // Giving an item: the menu, the dialog, the card, and a way between both items. VI: Giao item: menu, hộp thoại, thẻ, và đường qua lại giữa hai item.
+   const options = { title: 'Fix the lost rights', status: 'in-progress', bot: ann.id };
+   const { number } = await daemonCall('orch.run', 'bot.item.add', options, {});
+   await daemonCall('orch.run', 'bot.item.set', { bot: ann.id, id: number, comment: 'It is in access.py.' }, {});
+   await homeColumn().locator(`[data-item="${number}"]`).click();
+   const holder = homeColumn().locator('[data-item-holder]');
+   await holder.getByRole('button', { name: 'Ann' }).click();
+   assert.equal(await holder.getByRole('button', { name: 'Nghỉ' }).isDisabled(), true);
+   await shot('give-menu');
+   await holder.getByRole('button', { name: 'Soát PR' }).click();
+   const dialog = pane.locator('[data-give-item]');
+   await dialog.getByText(`Give #${number} to Soát PR`).waitFor();
+   // Escape closes the dialog and leaves the item open. VI: Escape đóng hộp thoại và vẫn để item mở.
+   await pane.keyboard.press('Escape');
+   await dialog.waitFor({ state: 'detached' });
+   await holder.getByRole('button', { name: 'Ann' }).click();
+   await holder.getByRole('button', { name: 'Soát PR' }).click();
+   await speak('vi');
+   await dialog.getByText(`Giao #${number} cho Soát PR`).waitFor();
+   await dialog.getByRole('textbox').fill('Thêm test nhé.');
+   await shot('give-dialog-vi');
+   await dialog.getByRole('button', { name: 'Giao item' }).click();
+   await pane.locator('[data-bot="Soát PR"]').waitFor();
+   const given = shownChat().locator('[data-given]');
+   await given.getByText('Thêm test nhé.').waitFor();
+   assert.match(await given.innerText(), /Bạn giao item #1 từ Ann/);
+   await shownChat().getByText('On item #1.').waitFor();
+   const detail = homeColumn().locator('[data-item-detail="1"]');
+   await detail.getByText('Giao từ Ann sang Soát PR: Thêm test nhé.').waitFor();
+   await detail.getByText('Taking it from here.').waitFor();
+   const authors = await detail.locator('[data-item-comment]').allInnerTexts();
+   assert.match(authors[0], /^Ann[\s\S]*It is in access\.py\./);
+   assert.match(authors.at(-1), /^Soát PR[\s\S]*Taking it/);
+   await shot('given-vi');
+   await speak('en');
+   assert.equal((await view(pr.id)).items[0].status, 'working');
+   await holder.getByRole('button', { name: `#${number} of Ann` }).click();
+   await homeColumn().locator(`[data-item-detail="${number}"]`).getByText('Given', { exact: true }).waitFor();
+   assert.equal(await homeColumn().locator('[data-item-reply]').count(), 0);
+   await homeColumn().locator('[data-item-back]').click();
+   await homeColumn().locator('[data-item-given="Soát PR #1"]').click();
+   await detail.waitFor();
+   for (const { id } of [ann, pr, off]) await daemonCall('bots.remove', id);
+   await show('Nunu');
+});
+
 test('Settings › Bots: messages reach a working bot, agent changes ask, notes open and go, and off hides the bots (DTD-1797)', async () => {
    const page = pane.locator('[data-settings-page="bots"]');
    const open = async () => {

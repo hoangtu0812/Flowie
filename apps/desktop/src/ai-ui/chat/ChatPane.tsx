@@ -58,6 +58,8 @@ import { EffectsLayer, useThemeEffects } from '../effects';
 import { motionOf, turnMood } from '../bot-mood';
 import { isQuiet, runsBehind, type BotPicture } from '../../ai/bot-types';
 import { Composer } from './Composer';
+import { splitMentions } from './mentions';
+import { AskedCard, GivenCard, ReceivedCard, WaitingFor } from './RequestCard';
 import { typedOf } from '../../ai/command-block';
 import { activeWallpaperOpacity } from '../../ai/theme-format';
 import { Markdown, OpenFile, RunCommand } from './Markdown';
@@ -380,6 +382,7 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
             ) : (
                <>
                   <RunningWorkers records={records ?? []} />
+                  <WaitingFor chatId={chatId} />
                   <Composer chatId={chatId} state={state} tab={tab} />
                </>
             ))}
@@ -454,7 +457,17 @@ function TurnView({
                )}
                {!!user.text && (
                   <div className="rounded-[14px] bg-foreground/8 px-[13px] py-[7px] whitespace-pre-wrap select-text">
-                     {user.text}
+                     {user.bots?.length
+                        ? splitMentions(user.text, user.bots).map(({ text, name }, index) =>
+                             name ? (
+                                <span key={index} className="font-medium text-unread" data-mention={name}>
+                                   {text}
+                                </span>
+                             ) : (
+                                text
+                             )
+                          )
+                        : user.text}
                   </div>
                )}
             </div>
@@ -668,9 +681,11 @@ function Item({ record, root }: { record: ChatRecord; root?: string }) {
          );
       }
       case 'orchestration':
-         return <OrchestrationCard record={record} />;
+         return record.mail ? <ReceivedCard record={record} /> : <OrchestrationCard record={record} />;
       case 'bot':
          if (record.event === 'offer' && record.offer) return <OfferCard id={record.offer} fallback={record.text} />;
+         if (record.asked) return <AskedCard asked={record.asked} at={record.at} />;
+         if (record.given) return <GivenCard given={record.given} at={record.at} />;
          return (
             <div className="flex items-center gap-2 text-[13px] text-muted-foreground" data-bot-note={record.event}>
                <Sparkles className="size-[15px]" />
@@ -712,19 +727,17 @@ function Item({ record, root }: { record: ChatRecord; root?: string }) {
 }
 
 // Orca's orchestration cards: "Started worker" (opens the worker), "Update from worker" (its words
-// shown), "Task from coordinator" (the task, folded), and mail between bots ("Question from Ann").
+// shown) and "Task from coordinator" (the task, folded). Mail between bots has its own (RequestCard.tsx).
 // VI: Thẻ điều phối của Orca: "Started worker" (mở worker), "Update from worker" (hiện lời của worker),
-// VI: "Task from coordinator" (task, gấp lại), và thư giữa các bot ("Question from Ann").
+// VI: và "Task from coordinator" (task, gấp lại). Thư giữa các bot có thẻ riêng (RequestCard.tsx).
 function OrchestrationCard({ record }: { record: Extract<ChatRecord, { kind: 'orchestration' }> }) {
    const [open, setOpen] = useState(record.event === 'update');
    const label =
       record.event === 'started'
          ? 'Started worker'
-         : record.mail
-           ? { question: 'Question from', handoff: 'Work from', reply: 'Answer from', unanswered: 'No answer from' }[record.mail]
-           : record.event === 'update'
-             ? 'Update from worker'
-             : 'Task from coordinator';
+         : record.event === 'update'
+           ? 'Update from worker'
+           : 'Task from coordinator';
    const title = record.event === 'task' ? record.text.split('\n')[0].slice(0, 80) : record.worker;
    const go = () => {
       if (!record.chatId) return;
@@ -740,12 +753,8 @@ function OrchestrationCard({ record }: { record: Extract<ChatRecord, { kind: 'or
       >
          <div className="flex items-center gap-2 text-[13.5px]">
             <AgentLogo agent={record.agent} />
-            {/* In one line of text, so a narrow chat wraps a bot's name and never cuts it. VI: Nằm chung một dòng chữ, nên chat hẹp cho tên bot xuống dòng chứ không cắt. */}
-            <span className="min-w-0 text-muted-foreground">
-               {label}
-               {record.mail && <b className="break-words font-semibold text-foreground"> {title}</b>}
-            </span>
-            {!record.mail && <b className="min-w-0 truncate font-semibold">{title}</b>}
+            <span className="shrink-0 text-muted-foreground">{label}</span>
+            <b className="min-w-0 truncate font-semibold">{title}</b>
             {record.chatId && (
                <IconButton label={`Open ${record.worker}`} className="size-5" onClick={go}>
                   <ArrowUpRight />

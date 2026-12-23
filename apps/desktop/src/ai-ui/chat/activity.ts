@@ -18,10 +18,10 @@ export const isCommand = (name: string) => /^(Bash|PowerShell|shell|local_shell|
 const topLevel = (record: ChatRecord) => !('parent' in record && record.parent);
 const isStep = (record: ChatRecord) => topLevel(record) && (record.kind === 'tool' || record.kind === 'thinking');
 // A started worker keeps its own card, with its live state, and a task given to a worker stays in view as
-// what it was asked to do, and an offered bot waits on its card; only workers' updates and bot notes fold together.
-// VI: Worker vừa mở giữ thẻ riêng, kèm trạng thái trực tiếp, và task giao cho worker luôn hiện như việc nó được giao, và bot được đề xuất chờ trên thẻ của nó; chỉ
+// what it was asked to do, an offered bot waits on its card, and what bots ask each other shows where it stands; only workers' updates and bot notes fold together.
+// VI: Worker vừa mở giữ thẻ riêng, kèm trạng thái trực tiếp, và task giao cho worker luôn hiện như việc nó được giao, bot được đề xuất chờ trên thẻ của nó, và việc các bot nhờ nhau hiện đang tới đâu; chỉ
 // VI: cập nhật của worker và ghi chú của bot được gộp lại với nhau.
-const isUpdate = (record: ChatRecord) => (record.kind === 'orchestration' && record.event === 'update') || (record.kind === 'bot' && record.event !== 'offer');
+const isUpdate = (record: ChatRecord) => (record.kind === 'orchestration' && record.event === 'update' && !record.mail) || (record.kind === 'bot' && !['offer', 'asked', 'given'].includes(record.event));
 
 // Records grouped as Orca shows a turn: runs of two or more tool steps, and of two or more updates.
 // VI: Bản ghi gom như Orca hiện một lượt: chuỗi từ hai bước tool trở lên, và từ hai cập nhật trở lên.

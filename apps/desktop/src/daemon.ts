@@ -452,7 +452,9 @@ function serve(home: string, appKey: string, pipe: string) {
    }
    const lastReply = (records: ChatRecord[]) => {
       let start = records.length;
-      while (start > 0 && !['user', 'bot', 'orchestration'].includes(records[start - 1].kind)) start -= 1;
+      // What the bot asked another in the middle of a turn opens none. VI: Việc bot nhờ bot khác ở giữa lượt không mở lượt nào.
+      const opens = (record: ChatRecord) => ['user', 'bot', 'orchestration'].includes(record.kind) && !(record.kind === 'bot' && record.event === 'asked');
+      while (start > 0 && !opens(records[start - 1])) start -= 1;
       const after = records.slice(start);
       const turn = after.filter((record) => record.kind === 'turn').at(-1);
       const said = after.flatMap((record) => (record.kind === 'text' && !record.parent ? [record.text] : []));
@@ -731,9 +733,9 @@ function serve(home: string, appKey: string, pipe: string) {
          // VI: Chép ngay lúc này, đúng như tại số này, không phải như lúc câu trả lời được ghi.
          return { ...structuredClone(openTab(chatId, worktreeId, agent)), order: { epoch, seq: made } };
       },
-      'chat.message': (chatId, text, attachments) =>
+      'chat.message': (chatId, text, attachments, mentions) =>
          notRemoving(chats.stateOf(String(chatId))?.worktreeId) ??
-         chats.message(chatId, text, Array.isArray(attachments) ? attachments : []),
+         chats.message(chatId, text, Array.isArray(attachments) ? attachments : [], bots.mentioned(String(chatId), mentions)),
       'chat.unqueue': (chatId, id, sendNow) => chats.unqueue(chatId, id, sendNow),
       'chat.answer': (chatId, approvalId, answer) => chats.answer(chatId, approvalId, answer),
       'chat.stop': (chatId) => chats.stop(chatId),
@@ -789,6 +791,7 @@ function serve(home: string, appKey: string, pipe: string) {
       'bots.comment': (botId, number, text) => bots.comment(botId, number, text),
       'bots.answerQuestions': (botId, number, answers, version) => bots.answerQuestions(botId, number, answers, version),
       'bots.setItemStatus': (botId, number, status) => bots.setItemStatus(botId, number, status),
+      'bots.giveItem': (botId, number, toBotId, note) => bots.giveItem(botId, number, toBotId, note),
       'bots.startSuggestion': (id) => bots.startSuggestion(String(id)),
       'bots.acceptOffer': (id, permissionMode) => bots.acceptOffer(id, permissionMode),
       'bots.dismissOffer': (id) => bots.dismissOffer(id),
@@ -816,6 +819,7 @@ function serve(home: string, appKey: string, pipe: string) {
          ),
       'mobile.revoke': (deviceId) => mobile!.revoke(String(deviceId)),
       'orch.workers': () => orchestration.workers(),
+      'orch.requests': () => orchestration.requests(),
       'orch.forgetWorktree': (worktreeId) => orchestration.forgetWorktree(worktreeId),
       'worktree.busy': (ids) => (Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && busyIn(id)) : []),
       state,

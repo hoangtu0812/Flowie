@@ -33,7 +33,7 @@ import type {
 
 import type { AutomationRun, AutomationView, Bot, BotChat, BotView } from '../ai/bot-types';
 import type { BotTemplate } from '../ai/bot-templates';
-import type { Worker } from '../ai/orchestration';
+import type { RequestView, Worker } from '../ai/orchestration';
 import type { SharedNote } from '../ai/shared-notes';
 import type { HistorySession } from '../ai/session-history';
 import type { ActiveTheme, Theme, ThemeEntry } from '../ai/theme-format';
@@ -136,6 +136,8 @@ export const api = {
       comment: (botId: string, number: number, text: string) => call<void>('bots:call', 'bots.comment', botId, number, text),
       setItemStatus: (botId: string, number: number, status: string) =>
          call<void>('bots:call', 'bots.setItemStatus', botId, number, status),
+      giveItem: (botId: string, number: number, toBotId: string, note?: string) =>
+         call<{ botId: string; number: number }>('bots:call', 'bots.giveItem', botId, number, toBotId, note),
       create: (options: NewBotOptions) => call<Bot>('bots:call', 'bots.create', options),
       models: (agent?: AgentId) =>
          call<{ agent: AgentId; models: ChatModel[]; effort: string }[]>('bots:call', 'bots.models', agent),
@@ -167,6 +169,7 @@ export const api = {
       openOwner: () => call<void>('notes:open-owner'),
    },
    workers: () => call<Worker[]>('bots:call', 'orch.workers'),
+   requests: () => call<RequestView[]>('bots:call', 'orch.requests'),
    // AI Workspace's themes, kept by the daemon (src/ai/themes.ts). VI: Theme của AI Workspace, do daemon giữ (src/ai/themes.ts).
    themes: {
       list: () => call<ThemeEntry[]>('bots:call', 'themes.list'),
@@ -256,8 +259,8 @@ export const api = {
    chat: {
       open: (chatId: string, worktreeId: string, agent?: AgentId) =>
          call<OpenedChat>('chat:open', chatId, worktreeId, agent),
-      send: (chatId: string, text: string, attachments?: ChatAttachment[]) =>
-         call<void>('chat:send', chatId, text, attachments ?? []),
+      send: (chatId: string, text: string, attachments?: ChatAttachment[], mentions?: string[]) =>
+         call<void>('chat:send', chatId, text, attachments ?? [], mentions ?? []),
       attach: (chatId: string, name: string, mime: string, base64: string) =>
          call<ChatAttachment>('chat:attach', chatId, name, mime, base64),
       attachmentData: (path: string, mime: string) => call<string>('chat:attachment', path, mime),

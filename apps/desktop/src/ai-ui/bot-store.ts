@@ -7,17 +7,19 @@
 import { create } from 'zustand';
 import { BOTS_DEFAULTS, type AutomationView, type BotsSettings, type BotView } from '../ai/bot-types';
 import type { AgentId } from '../ai/types';
-import type { Worker } from '../ai/orchestration';
+import type { RequestView, Worker } from '../ai/orchestration';
 import { api } from './api';
 import { activateTab, AGENT_NAMES, openActivity, saveSettings, say, selectWorktree, useApp } from './store';
 
-export const useBots = create<{ bots: BotView[]; all: BotView[]; automations: AutomationView[]; workers: Worker[]; loaded: boolean }>(() => ({
+export const useBots = create<{ bots: BotView[]; all: BotView[]; automations: AutomationView[]; workers: Worker[]; requests: RequestView[]; loaded: boolean }>(() => ({
    // `bots` is what the app shows, empty while Settings › Bots is off; `all` is every bot kept.
    // VI: `bots` là những gì app hiện, rỗng khi Settings › Bot đang tắt; `all` là mọi bot đang giữ.
    bots: [],
    all: [],
    automations: [],
    workers: [],
+   // What bots asked each other, by request; cards read their state here. VI: Những gì các bot nhờ nhau; thẻ đọc trạng thái ở đây.
+   requests: [],
    loaded: false,
 }));
 
@@ -41,10 +43,10 @@ export function refreshBots() {
    timer = setTimeout(() => {
       timer = undefined;
       // The workers listed under a bot's chat are the daemon's orchestration records. VI: Worker liệt kê dưới chat của bot là bản ghi điều phối của daemon.
-      void Promise.all([api.bots.list(), api.automations.list(), api.workers()]).then(
-         ([all, automations, workers]) => {
+      void Promise.all([api.bots.list(), api.automations.list(), api.workers(), api.requests()]).then(
+         ([all, automations, workers, requests]) => {
             const on = botsSettings().enabled;
-            useBots.setState({ bots: on ? all : [], all, automations: on ? automations : [], workers, loaded: true });
+            useBots.setState({ bots: on ? all : [], all, automations: on ? automations : [], workers, requests, loaded: true });
          },
          () => {}
       );
@@ -79,6 +81,12 @@ export function listenToBots() {
 export function showBot(botId: string, chatId?: string) {
    const bot = useBots.getState().bots.find(({ id }) => id === botId);
    useApp.setState({ view: 'bot', botId, botChatId: chatId ?? bot?.homeChatId });
+}
+
+// Opens one item of a bot, also from another bot's column (DTD-1873). VI: Mở một item của bot, kể cả từ cột của bot khác (DTD-1873).
+export function showItem({ botId, number }: { botId: string; number: number }) {
+   const bot = useBots.getState().bots.find(({ id }) => id === botId);
+   if (bot) useApp.setState({ view: 'bot', botId, botChatId: bot.homeChatId, botHomeOpen: true, botItem: { botId, number } });
 }
 
 // The letter tile a bot shows instead of a picture, coloured from its name.

@@ -883,3 +883,93 @@ test('review 6423749873: a change whose write fails is undone in memory and on d
       rmSync(dir, { recursive: true, force: true });
    }
 });
+
+test('an item is given to another bot with its status, questions and comments, and the bot is woken (DTD-1873)', async () => {
+   const { Bots } = require('../dist/ai/bots.js');
+   const dir = mkdtempSync(join(tmpdir(), 'bots-give-'));
+   let bots;
+   try {
+      const file = join(dir, 'bots.json');
+      const bot = (id, name, more) => ({ id, folder: id, name, agent: 'claude', homeChatId: `${id}-home`, chats: [{ chatId: `${id}-home`, title: 'Home', kind: 'home', createdAt: 1 }], look: {}, tidy: {}, itemsStaleDays: 7, ...more });
+      const item = (botId, number, more) => ({ botId, number, title: `Item ${number}`, status: 'working', comments: [], createdAt: 1, updatedAt: 1, ...more });
+      const questions = [{ text: 'Now?', options: ['Yes', 'No'] }];
+      writeFileSync(
+         file,
+         JSON.stringify({
+            bots: [bot('a', 'Quản gia'), bot('b', 'Soát PR'), bot('c', 'Nghỉ', { active: false })],
+            items: [
+               item('a', 7, { description: 'See notes.md', status: 'needs_you', ask: 'Now?', options: ['Yes', 'No'], questions, askedAt: 5, comments: [{ at: 1, by: 'bot', text: 'Found it.' }, { at: 2, by: 'owner', text: 'Good.' }] }),
+               item('a', 8, { status: 'done', closedAt: 3 }),
+               item('b', 11),
+            ],
+            suggestions: [], dismissed: [], automations: [],
+         })
+      );
+      const told = [];
+      const opened = [];
+      const host = {
+         openChat: (chatId) => opened.push(chatId),
+         configure: async () => {},
+         message: async () => {},
+         emit: () => {},
+         closeChat: () => {},
+         orchestration: () => true,
+         stateOf: () => undefined,
+         transcript: () => ({ text: '', last: 0 }),
+         notify: async (chatId, card, text) => void told.push({ chatId, card, text }),
+      };
+      bots = new Bots(file, host, dir);
+      for (const [args, why] of [
+         [['a', 7, 'c'], /Nghỉ is paused/],
+         [['a', 7, 'a'], /has this item already/],
+         [['a', 8, 'b'], /is closed/],
+         [['a', 9, 'b'], /no item #9/],
+         [['a', 7, 'nobody'], /no such bot/],
+         [['a', 7, 'b', 5], /must be text/],
+         [['a', 7, 'b', 'x'.repeat(4001)], /over 4000/],
+      ]) await assert.rejects(bots.giveItem(...args), why);
+      assert.deepEqual([told.length, bots.store.items.length], [0, 3], 'a refusal changes nothing');
+
+      assert.deepEqual(await bots.giveItem('a', 7, 'b', ' Add a test. '), { botId: 'b', number: 12 });
+      const at = (botId, number) => bots.store.items.find((one) => one.botId === botId && one.number === number);
+      const moved = at('b', 12);
+      assert.deepEqual([moved.status, moved.description, moved.questions, moved.askedAt, moved.chatId], ['needs_you', 'See notes.md', questions, 5, 'b-home']);
+      assert.deepEqual(moved.from, { botId: 'a', name: 'Quản gia', number: 7 });
+      assert.deepEqual(moved.comments.map(({ by, text, bot: who }) => [by, text, who?.name]), [
+         ['bot', 'Found it.', 'Quản gia'],
+         ['owner', 'Good.', undefined],
+         ['owner', 'Given from Quản gia to Soát PR: Add a test.', undefined],
+      ]);
+      const left = at('a', 7);
+      assert.deepEqual([left.status, left.questions, left.to], ['canceled', undefined, { botId: 'b', name: 'Soát PR', number: 12 }]);
+      assert.ok(left.closedAt);
+      assert.deepEqual([told.length, told[0].chatId, opened], [1, 'b-home', ['b-home']]);
+      assert.deepEqual(told[0].card.given, { number: 12, title: 'Item 7', from: { id: 'a', name: 'Quản gia' }, note: 'Add a test.' });
+      assert.match(told[0].text, /item #12 "Item 7", until now item #7 of the bot Quản gia[\s\S]*flowie bot item show 12[\s\S]*Add a test\./);
+
+      // The one left behind takes no more changes, from the owner or its old bot, and no worker. VI: Item để lại không nhận thay đổi nào nữa, từ chủ hay bot cũ, và không nhận worker.
+      for (const change of [() => bots.setItemStatus('a', 7, 'working'), () => bots.comment('a', 7, 'hi'), () => bots.giveItem('a', 7, 'b'), () => bots.run('bot.item.set', { id: 7, status: 'in-progress' }, 'a-home'), () => bots.run('bot.item.done', { id: 7 }, 'a-home')]) {
+         await assert.rejects(async () => change(), /was given to Soát PR, as its #12/);
+      }
+      assert.equal(bots.run('bot.item.show', { id: 7 }, 'a-home').to.number, 12);
+      assert.deepEqual([bots.hasItem('a-home', undefined, 7), bots.hasItem('b-home', undefined, 12)], [false, true]);
+      // The owner's answer now goes to the bot that has it. VI: Câu trả lời của chủ giờ tới bot đang giữ item.
+      await bots.answer('b', 12, 'Yes', 0, 5);
+      assert.deepEqual([told[1].chatId, at('b', 12).status], ['b-home', 'working']);
+
+      // What the @ menu says about a bot; the words a new SOUL.md starts with say nothing. VI: Menu @ nói gì về bot; câu mẫu của SOUL.md mới thì không nói gì.
+      mkdirSync(join(dir, 'a'), { recursive: true });
+      mkdirSync(join(dir, 'b'), { recursive: true });
+      writeFileSync(join(dir, 'a', 'SOUL.md'), '# Quản gia\n\nDescribe Quản gia here: what it is for, how it talks, and what it must never do.\n');
+      writeFileSync(join(dir, 'b', 'SOUL.md'), '# Soát PR\n\nReads every pull request.\nNever merges.\n');
+      assert.deepEqual(bots.list().map(({ about }) => about), ['', 'Reads every pull request.', '']);
+
+      // Mentions: known bots only, never the chat's own, and only in a bot's chat. VI: Nhắc bot: chỉ bot có thật, không phải bot của chat, và chỉ trong chat của bot.
+      assert.deepEqual(bots.mentioned('a-home', ['b', 'a', 'nobody', 5]), [{ id: 'b', name: 'Soát PR' }]);
+      assert.deepEqual(bots.mentioned('elsewhere', ['b']), []);
+      assert.deepEqual(bots.mentioned('a-home', 'b'), []);
+   } finally {
+      bots?.flush();
+      rmSync(dir, { recursive: true, force: true });
+   }
+});

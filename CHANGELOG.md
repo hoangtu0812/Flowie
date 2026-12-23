@@ -70,6 +70,15 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop: give an item to another bot from the item's page; its comments, status and open questions go along and the bot starts on it (DTD-1873, #561)
+  VI: Flowie Desktop: giao item cho bot khác ngay trong trang của item; bình luận, trạng thái và câu hỏi đang chờ đi theo, bot nhận bắt đầu làm ngay (DTD-1873, #561)
+
+- Flowie Desktop: type @ in a bot's chat to pick another bot, and the bot you are writing to asks it for you (DTD-1873, #561)
+  VI: Flowie Desktop: gõ @ trong chat của bot để chọn một bot khác, bot bạn đang nhắn sẽ đi hỏi bot đó giúp bạn (DTD-1873, #561)
+
+- Flowie Desktop: chats show what bots ask each other: a card in both chats says who asked whom, what, and whether it is waiting, answered, unanswered or not sent, and a line above the message box says whom the chat waits for (DTD-1873, #561)
+  VI: Flowie Desktop: chat hiện việc các bot nhờ nhau: thẻ ở cả hai chat cho biết ai hỏi ai, hỏi gì, đang chờ, đã trả lời, không có trả lời hay không gửi được; dòng phía trên ô nhập cho biết chat đang chờ bot nào (DTD-1873, #561)
+
 - Flowie Desktop: Settings › General lists the sites whose links open without asking, and lets you remove one (DTD-1794, #559)
   VI: Flowie Desktop: Settings › Chung liệt kê các trang có liên kết mở không cần hỏi, và cho bỏ từng trang (DTD-1794, #559)
 

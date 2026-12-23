@@ -10,6 +10,7 @@
 // VI: của bot (BotView, api.bots).
 import {
    ArrowLeft,
+   ArrowRightLeft,
    ArrowUp,
    CalendarClock,
    Check,
@@ -17,6 +18,7 @@ import {
    ChevronRight,
    ChevronUp,
    Chrome,
+   CircleAlert,
    CircleCheck,
    CircleX,
    Eye,
@@ -47,13 +49,13 @@ import { Markdown, OpenFile } from './chat/Markdown';
 import { api } from './api';
 import { partitionBotItems, projectMonogram, questionsOf, repoLabel, shortSchedule, waitingOn } from './bot-items';
 import { botMood } from './bot-mood';
-import { refreshBots, useBots } from './bot-store';
-import { chatGroups, itemTimeline, itemWorkers, ranFor, type ItemEntry } from './bot-workers';
+import { refreshBots, showItem, useBots } from './bot-store';
+import { chatGroups, givenWorkers, itemTimeline, ranFor, type ItemEntry } from './bot-workers';
 import { took } from './chat/activity';
 import { OfferRow } from './OfferCard';
 import { Explorer } from './RightPanels';
 import { showProblem, showWorkerChat, useApp, useSay } from './store';
-import { Button, cn, IconButton, MenuItem, Popover, shortTimeAgo, StatusGlyph, useTicking } from './ui';
+import { Button, cn, Dialog, IconButton, MenuItem, Popover, shortTimeAgo, StatusGlyph, useTicking } from './ui';
 
 type Item = BotView['items'][number];
 
@@ -102,6 +104,7 @@ export function BotHome({
 }) {
    const say = useSay();
    const listings = useApp((state) => state.listings);
+   const all = useBots((state) => state.bots);
    const [tab, setTab] = useState<TabId>('home');
    const [menu, setMenu] = useState(false);
    const [filter, setFilter] = useState(false);
@@ -118,6 +121,14 @@ export function BotHome({
    // The item whose detail is open, by number; read from the bot each render so it follows the bot's updates.
    // VI: Việc đang mở chi tiết, theo số; đọc lại từ bot mỗi lần vẽ để theo cập nhật của bot.
    const [detail, setDetail] = useState<number>();
+   // An item opened from another bot's column (`showItem`). VI: Item được mở từ cột của bot khác (`showItem`).
+   const opening = useApp((state) => state.botItem);
+   useEffect(() => {
+      if (opening?.botId !== bot.id) return;
+      setTab('home');
+      setDetail(opening.number);
+      useApp.setState({ botItem: undefined, botSettings: false });
+   }, [opening, bot.id]);
    // The bot's Settings, shown in the Home tab in place of the list. VI: Settings của bot, hiện trong tab Home thay cho danh sách.
    const settings = useApp((state) => state.botSettings);
    const setSettings = (botSettings: boolean) => useApp.setState({ botSettings });
@@ -310,8 +321,18 @@ export function BotHome({
                      {showClosed && !!closed.length && (
                         <Section title={say({ vi: 'Đã đóng', en: 'Closed' })}>
                            {(allClosed ? closed : closed.slice(0, CLOSED_SHOWN)).map((item) => (
-                              <button key={item.number} type="button" className={row} data-item={item.number} data-item-closed onClick={() => setDetail(item.number)}>
-                                 {item.status === 'done' ? (
+                              <button
+                                 key={item.number}
+                                 type="button"
+                                 className={row}
+                                 data-item={item.number}
+                                 data-item-closed
+                                 data-item-given={item.to && `${item.to.name} #${item.to.number}`}
+                                 onClick={() => (item.to && holderOf(all, item.to) ? showItem(item.to) : setDetail(item.number))}
+                              >
+                                 {item.to ? (
+                                    <ArrowRightLeft className="size-3.5 shrink-0 text-muted-foreground" />
+                                 ) : item.status === 'done' ? (
                                     <CircleCheck className="size-3.5 shrink-0 text-agent-done" />
                                  ) : (
                                     <CircleX className="size-3.5 shrink-0 text-muted-foreground" />
@@ -320,7 +341,13 @@ export function BotHome({
                                  <span className="min-w-0 flex-1 truncate text-muted-foreground" title={item.title}>
                                     {item.title}
                                  </span>
-                                 <span className={aside}>{shortTimeAgo(item.closedAt ?? item.updatedAt)}</span>
+                                 {item.to ? (
+                                    <span className="max-w-[45%] shrink-0 truncate text-xs text-muted-foreground">
+                                       → {item.to.name} #{item.to.number}
+                                    </span>
+                                 ) : (
+                                    <span className={aside}>{shortTimeAgo(item.closedAt ?? item.updatedAt)}</span>
+                                 )}
                               </button>
                            ))}
                            {!allClosed && closed.length > CLOSED_SHOWN && (
@@ -677,6 +704,148 @@ const MOVES = ['planned', 'working', 'waiting', 'done', 'canceled'] as const;
 // "Dec 17, 11:47 AM", as Orca writes an item's times. VI: "Dec 17, 11:47 AM", như Orca ghi thời gian của item.
 const when = (at: number) => new Date(at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
+// The bot that has an item given to or from another, while both are still there. VI: Bot đang giữ item được giao đi hay
+// VI: nhận về, khi cả hai còn đó.
+const holderOf = (bots: BotView[], place: { botId: string; number: number }) =>
+   bots.find(({ id, items }) => id === place.botId && items.some(({ number }) => number === place.number));
+
+// Who has the item, and giving it to another bot (DTD-1873): a menu of the other bots, then a dialog for the owner's
+// words. An item that came from another bot, or went to one, links to it there.
+// VI: Ai đang giữ item, và giao nó cho bot khác (DTD-1873): menu các bot khác, rồi hộp thoại cho lời của chủ. Item tới từ bot
+// VI: khác, hay đã sang bot khác, có link tới item ở đó.
+function Holder({ bot, item, running, once, busy }: { bot: BotView; item: Item; running: string[]; once: (request: () => Promise<void>, done?: () => void) => void; busy: boolean }) {
+   const say = useSay();
+   const bots = useBots((state) => state.bots);
+   const [menu, setMenu] = useState(false);
+   const [target, setTarget] = useState<BotView>();
+   const [note, setNote] = useState('');
+   const closed = item.status === 'done' || item.status === 'canceled';
+   const others = bots.filter(({ id }) => id !== bot.id);
+   const holder = (one: BotView) => (
+      <>
+         <BotTile name={one.name} picture={one.picture} url={one.pictureUrl} size="size-4" />
+         <span className="min-w-0 truncate">{one.name}</span>
+      </>
+   );
+   const link = (place: NonNullable<Item['from']>, words: string) =>
+      holderOf(bots, place) ? (
+         <button type="button" className={cn('min-w-0 truncate rounded-md text-left underline-offset-2 hover:underline', ring)} onClick={() => showItem(place)}>
+            {words}
+         </button>
+      ) : (
+         <span className="min-w-0 truncate">{words}</span>
+      );
+   const close = () => setTarget(undefined);
+   const to = item.to;
+   return (
+      <>
+         <dl className="m-0 grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-x-2.5 gap-y-1" data-item-holder>
+            <dt className="text-muted-foreground">{say({ vi: 'Phụ trách', en: 'Assignee' })}</dt>
+            <dd className="relative m-0 flex min-w-0">
+               {to ? (
+                  link(to, `${to.name} #${to.number}`)
+               ) : closed || !others.length ? (
+                  <span className="flex min-w-0 items-center gap-1.5">{holder(bot)}</span>
+               ) : (
+                  <button
+                     type="button"
+                     aria-haspopup="menu"
+                     aria-expanded={menu}
+                     className={cn('-ml-1 flex h-6 max-w-full items-center gap-1.5 rounded-md px-1 hover:bg-foreground/5', ring)}
+                     onClick={() => setMenu(!menu)}
+                  >
+                     {holder(bot)}
+                     <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+                  </button>
+               )}
+               <Popover open={menu} onClose={() => setMenu(false)} className="top-7 left-0 max-h-64 w-56 overflow-y-auto">
+                  {[bot, ...others].map((one) => {
+                     const off = one.active === false && one.id !== bot.id;
+                     return (
+                        <MenuItem
+                           key={one.id}
+                           disabled={off}
+                           onClick={() => {
+                              setMenu(false);
+                              if (one.id === bot.id) return;
+                              setNote('');
+                              setTarget(one);
+                           }}
+                        >
+                           {holder(one)}
+                           {one.id === bot.id && <Check className="ml-auto" />}
+                           {off && <span className="ml-auto shrink-0 text-xs text-muted-foreground">{say({ vi: 'Đang tạm dừng', en: 'Paused' })}</span>}
+                        </MenuItem>
+                     );
+                  })}
+               </Popover>
+            </dd>
+            {item.from && (
+               <>
+                  <dt className="text-muted-foreground">{say({ vi: 'Trước đây', en: 'Before' })}</dt>
+                  <dd className="m-0 flex min-w-0">{link(item.from, say({ vi: `#${item.from.number} của ${item.from.name}`, en: `#${item.from.number} of ${item.from.name}` }))}</dd>
+               </>
+            )}
+         </dl>
+         <Dialog open={!!target} onClose={close} width="w-[460px] max-w-[92vw]">
+            {target && (
+               <form
+                  className="flex flex-col gap-3 text-[13px]"
+                  data-give-item
+                  // Escape closes this dialog only, not the item behind it. VI: Escape chỉ đóng hộp thoại này, không đóng item phía sau.
+                  onKeyDown={(event) => {
+                     if (event.key !== 'Escape') return;
+                     event.stopPropagation();
+                     close();
+                  }}
+                  onSubmit={(event) => {
+                     event.preventDefault();
+                     once(() => api.bots.giveItem(bot.id, item.number, target.id, note.trim() || undefined).then((place) => (close(), refreshBots(), showItem(place))));
+                  }}
+               >
+                  <h2 className="m-0 text-base font-semibold break-words">{say({ vi: `Giao #${item.number} cho ${target.name}`, en: `Give #${item.number} to ${target.name}` })}</h2>
+                  <div className="break-words text-muted-foreground">{item.title}</div>
+                  <label className="flex flex-col gap-1">
+                     <span className="text-xs font-semibold text-muted-foreground">{say({ vi: 'Lời bàn giao (có thể bỏ trống)', en: 'Hand-over note (optional)' })}</span>
+                     <textarea
+                        autoFocus
+                        rows={4}
+                        maxLength={4000}
+                        value={note}
+                        onChange={(event) => setNote(event.target.value)}
+                        className="resize-none rounded-lg border border-border bg-foreground/3 px-2.5 py-2 text-[13px]"
+                     />
+                  </label>
+                  {!!running.length && (
+                     <div className="flex items-start gap-1.5 text-agent-question" data-give-running>
+                        <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+                        <span className="min-w-0 break-words">
+                           {say({
+                              vi: `Worker ${running.join(', ')} còn đang chạy cho item này. Nó vẫn chạy tiếp và báo về ${bot.name}.`,
+                              en: `The worker ${running.join(', ')} still runs for this item. It goes on and reports to ${bot.name}.`,
+                           })}
+                        </span>
+                     </div>
+                  )}
+                  <div className="text-muted-foreground">
+                     {say({
+                        vi: `${target.name} nhận item kèm mọi bình luận và bắt đầu làm ngay.`,
+                        en: `${target.name} gets the item with every comment and starts on it now.`,
+                     })}
+                  </div>
+                  <div className="flex justify-end gap-2">
+                     <Button onClick={close}>{say({ vi: 'Hủy', en: 'Cancel' })}</Button>
+                     <Button primary type="submit" disabled={busy}>
+                        {say({ vi: 'Giao item', en: 'Give item' })}
+                     </Button>
+                  </div>
+               </form>
+            )}
+         </Dialog>
+      </>
+   );
+}
+
 // One item in full, in the Home tab in place of the list, after Orca: "← Home", "#n" and the title, a status menu
 // that moves the item at once, when it was made, a chip for each worker started on it, the description, what counts
 // as done, what it waits for, then the timeline as cards (the bot's and the owner's notes, and "Worker finished"
@@ -701,6 +870,7 @@ function ItemDetail({
 }) {
    const say = useSay();
    const workers = useBots((state) => state.workers);
+   const bots = useBots((state) => state.bots);
    const [menu, setMenu] = useState(false);
    const [expanded, setExpanded] = useState<Record<number, boolean>>({});
    // The open questions and what the owner has picked for each, kept here so the card and the reply box share them;
@@ -796,7 +966,8 @@ function ItemDetail({
    // Focus starts on "← Home", so the keyboard is in the detail and Escape reaches it.
    // VI: Focus bắt đầu ở "← Home", để bàn phím ở trong chi tiết và Escape tới được.
    useEffect(() => back.current?.focus(), [item.number]);
-   const linked = itemWorkers(workers, bot.chats.map(({ chatId }) => chatId), item.number);
+   const linked = givenWorkers(workers, bots, bot.id, item);
+   const running = linked.filter(({ status }) => status === 'running').map(({ name }) => name);
    const timeline = itemTimeline(item.comments, linked);
    const move = (status: (typeof MOVES)[number]) => {
       setMenu(false);
@@ -839,13 +1010,14 @@ function ItemDetail({
                      type="button"
                      aria-haspopup="menu"
                      aria-expanded={menu}
+                     disabled={!!item.to}
                      data-item-status={item.status}
                      className={cn('-ml-1 flex h-6 items-center gap-1.5 rounded-md px-1 hover:bg-foreground/5', ring)}
                      onClick={() => setMenu(!menu)}
                   >
                      <span className={cn('size-2 rounded-full', STATUS_DOT[item.status])} />
-                     {say(ITEM_STATUS[item.status])}
-                     <ChevronDown className="size-3.5 text-muted-foreground" />
+                     {item.to ? say({ vi: 'Đã giao', en: 'Given' }) : say(ITEM_STATUS[item.status])}
+                     {!item.to && <ChevronDown className="size-3.5 text-muted-foreground" />}
                   </button>
                   <Popover open={menu} onClose={() => setMenu(false)} className="top-7 left-0">
                      {MOVES.map((status) => (
@@ -859,6 +1031,7 @@ function ItemDetail({
                <span className={aside}>{when(item.createdAt)}</span>
                {item.stale && <span className={aside}>{say({ vi: 'nằm im', en: 'stale' })}</span>}
             </div>
+            <Holder bot={bot} item={item} running={running} once={once} busy={sending} />
             {!!linked.length && (
                <div className="flex flex-wrap gap-1.5">
                   {linked.map((worker) => (
@@ -901,7 +1074,7 @@ function ItemDetail({
                   onSend={send}
                />
             )}
-            <ReplyBox
+            {!item.to && <ReplyBox
                question={replying ? questions[current] : undefined}
                current={current}
                count={questions.length}
@@ -911,7 +1084,7 @@ function ItemDetail({
                onStop={() => setReplying(false)}
                busy={sending}
                onSubmit={reply}
-            />
+            />}
          </div>
       </OpenFile.Provider>
    );
@@ -1156,18 +1329,22 @@ const LONG_LINES = 5;
 // VI: Một thẻ trong dòng thời gian của item: ai viết kèm ảnh và lúc nào, rồi nội dung, gập lại khi dài.
 function Entry({ bot, entry, open, onOpen }: { bot: BotView; entry: ItemEntry; open: boolean; onOpen: () => void }) {
    const say = useSay();
+   // A note of the bot that had the item before keeps that bot's name. VI: Ghi chú của bot giữ item trước đó vẫn mang tên bot ấy.
+   const by = useBots((state) => (entry.bot ? state.bots.find(({ id }) => id === entry.bot!.id) : bot));
+   const name = entry.bot?.name ?? bot.name;
+   const { given } = entry;
    const long = entry.text.length > LONG_TEXT || entry.text.split('\n').length > LONG_LINES;
    return (
       <div className="rounded-lg border border-border p-3" data-item-comment data-item-entry={entry.worker ? 'worker' : entry.by}>
          <div className="mb-1 flex items-center gap-2">
             {entry.by === 'bot' ? (
-               <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-5" />
+               <BotTile name={name} picture={by?.picture} url={by?.pictureUrl} size="size-5" />
             ) : (
                <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-foreground/10 text-[10px] font-semibold">
                   {say({ vi: 'B', en: 'Y' })}
                </span>
             )}
-            <span className="min-w-0 flex-1 truncate font-medium">{entry.by === 'bot' ? bot.name : say({ vi: 'Bạn', en: 'You' })}</span>
+            <span className="min-w-0 flex-1 truncate font-medium">{entry.by === 'bot' ? name : say({ vi: 'Bạn', en: 'You' })}</span>
             <span className={aside}>{when(entry.at)}</span>
          </div>
          {entry.worker && (
@@ -1177,7 +1354,13 @@ function Entry({ bot, entry, open, onOpen }: { bot: BotView; entry: ItemEntry; o
          )}
          {entry.text && (
             <div className={cn(entry.worker && 'text-muted-foreground', long && !open && 'max-h-[6.5rem] overflow-hidden')}>
-               <Markdown text={entry.text} />
+               <Markdown
+                  text={
+                     given
+                        ? say({ vi: `Giao từ ${given.from} sang ${given.to}`, en: `Given from ${given.from} to ${given.to}` }) + (given.note ? `: ${given.note}` : '.')
+                        : entry.text
+                  }
+               />
             </div>
          )}
          {long && (

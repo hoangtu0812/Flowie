@@ -16,7 +16,7 @@ import { isChatAgent, type ChatAgent, type ChatRules } from './chat';
 import { Problem } from './git';
 import { parse } from '../cli';
 import { checkSchedule, describeSchedule, nextRun, ScheduleProblem, type Schedule } from './schedule';
-import type { ChatPermissionMode, ChatRecord, ChatState } from './types';
+import type { ChatPermissionMode, ChatRecord, ChatState, Mention } from './types';
 import { BOT_TEMPLATES } from './bot-templates';
 import type {
    Automation,
@@ -27,6 +27,7 @@ import type {
    BotOffer,
    BotPicture,
    Chain,
+   ItemComment,
    ItemQuestion,
    ItemStatus,
    LookEvery,
@@ -551,7 +552,7 @@ export class Bots {
       const found = this.chatOf(chatId);
       if (!found) return false;
       if (worktreeId?.startsWith(BOT_PREFIX) && worktreeId !== BOT_PREFIX + found.bot.folder) return false;
-      return this.store.items.some((item) => item.botId === found.bot.id && item.number === number);
+      return this.store.items.some((item) => item.botId === found.bot.id && item.number === number && !this.movedTo(item));
    }
 
    // Whether anything is scheduled, so the daemon stays. VI: Có gì đang hẹn giờ không, để daemon ở lại.
@@ -741,6 +742,7 @@ export class Bots {
             ...bot,
             home: this.homeOf(bot),
             pictureUrl: this.pictureUrl(bot),
+            about: this.readHome(bot, 'SOUL.md').split('\n').map((line) => line.trim()).find((line) => line && !line.startsWith('#') && !/^Describe .+ here: what it is for/.test(line))?.slice(0, 120) ?? '',
             working: states.filter((state) => state && ((state.status !== 'idle' && state.status !== 'failed') || runsBehind(state))).length,
             waiting: states.filter((state) => state?.status === 'waiting').length,
             needsYou: items.filter(({ status }) => status === 'needs_you').length + offers.filter(({ status }) => status === 'open').length,
@@ -1077,7 +1079,7 @@ export class Bots {
    // VI: từ chối, nên câu trả lời lặp hay trễ không bao giờ thành tin thứ hai hay ghi chú.
    async answer(botId: unknown, number: unknown, text: unknown, question?: unknown, version?: unknown) {
       const bot = this.bot(readId(botId));
-      const item = this.item(bot, readNumber(number));
+      const item = this.ownItem(bot, readNumber(number));
       const words = readText(text);
       const seen = readVersion(version);
       const questions = this.openQuestions(item, seen);
@@ -1119,7 +1121,7 @@ export class Bots {
    // VI: không còn câu mở nên bị từ chối.
    async answerQuestions(botId: unknown, number: unknown, outcomes: unknown, version?: unknown) {
       const bot = this.bot(readId(botId));
-      const item = this.item(bot, readNumber(number));
+      const item = this.ownItem(bot, readNumber(number));
       const seen = readVersion(version);
       if (seen === undefined) throw refused('The version of the questions is missing.');
       const questions = this.openQuestions(item, seen);
@@ -1144,7 +1146,7 @@ export class Bots {
    // VI: mở của item vẫn mở.
    async comment(botId: unknown, number: unknown, text: unknown) {
       const bot = this.bot(readId(botId));
-      const item = this.item(bot, readNumber(number));
+      const item = this.ownItem(bot, readNumber(number));
       const words = readText(text, 'The comment');
       return this.deliver(bot, item, {
          comment: words,
@@ -1247,7 +1249,7 @@ export class Bots {
    // VI: rời trạng thái đó thì bỏ câu hỏi; đóng thì ghi closedAt, mở lại thì xoá. Việc đổi được giữ thành ghi chú của
    // VI: chủ, là cách bot biết khi đọc item.
    setItemStatus(botId: unknown, number: unknown, status: unknown) {
-      const item = this.item(this.bot(readId(botId)), readNumber(number));
+      const item = this.ownItem(this.bot(readId(botId)), readNumber(number));
       const next = (['planned', 'working', 'waiting', 'done', 'canceled'] as const).find((one) => one === status);
       if (!next) throw new Problem('Trạng thái không hợp lệ.', 'Status is planned, working, waiting, done or canceled.');
       if (next === item.status) return item;
@@ -1461,6 +1463,81 @@ export class Bots {
       const item = this.store.items.find((one) => one.botId === bot.id && one.number === number);
       if (!item) throw new Problem(`Không có item #${number}.`, `There is no item #${number}.`);
       return item;
+   }
+
+   // Where an item went when its owner gave it to another bot, as long as it is still there (DTD-1873).
+   // VI: Item đã đi đâu khi chủ giao nó cho bot khác, chừng nào nó còn ở đó (DTD-1873).
+   private movedTo({ to }: BotItem) {
+      return to && this.store.items.find((one) => one.botId === to.botId && one.number === to.number) && to;
+   }
+
+   // An item this bot still has, for anything that changes it. VI: Item bot này vẫn giữ, cho mọi việc làm nó thay đổi.
+   private ownItem(bot: Bot, number: number) {
+      const item = this.item(bot, number);
+      const to = this.movedTo(item);
+      if (to) throw new Problem(`Item #${number} đã được giao cho ${to.name} (#${to.number}).`, `Item #${number} was given to ${to.name}, as its #${to.number}. It is theirs now.`);
+      return item;
+   }
+
+   private nextNumber(bot: Bot) {
+      return Math.max(0, ...this.store.items.filter(({ botId }) => botId === bot.id).map(({ number }) => number)) + 1;
+   }
+
+   // The bots an owner mentioned in one of this bot's chats, by id, as the app sent them. VI: Các bot chủ nhắc trong một chat của bot này, theo id, như app gửi.
+   mentioned(chatId: string, ids: unknown): Mention[] {
+      const self = this.chatOf(chatId)?.bot;
+      if (!self || !Array.isArray(ids)) return [];
+      return this.store.bots.filter(({ id }) => id !== self.id && ids.includes(id)).map(({ id, name }) => ({ id, name }));
+   }
+
+   // The owner gives an open item to another bot (DTD-1873). It goes on there under that bot's next number with its
+   // status, questions and comments; the one left behind closes and points at it. The bot is woken in its Home Chat.
+   // VI: Chủ giao một item đang mở cho bot khác (DTD-1873). Nó tiếp tục ở đó dưới số kế tiếp của bot ấy, giữ trạng thái, câu
+   // VI: hỏi và ghi chú; item để lại thì đóng và trỏ tới nó. Bot nhận được đánh thức trong Home Chat.
+   async giveItem(botId: unknown, number: unknown, toBotId: unknown, note?: unknown) {
+      const bot = this.bot(readId(botId));
+      const target = this.bot(readId(toBotId));
+      const item = this.ownItem(bot, readNumber(number));
+      const words = note === undefined || note === null || note === '' ? undefined : readText(note, 'The note');
+      if (target.id === bot.id) throw new Problem('Item này đã là của bot đó.', 'That bot has this item already.');
+      if (!OPEN_STATUSES.includes(item.status)) throw new Problem('Item đã đóng; hãy mở lại rồi giao.', 'This item is closed; open it again, then give it.');
+      if (paused(target)) throw new Problem(`${target.name} đang tạm dừng; hãy bật lại rồi giao.`, `${target.name} is paused; turn it on, then give it.`);
+      const now = Date.now();
+      const said = (text: string): ItemComment => ({ at: now, by: 'owner', text, given: { from: bot.name, to: target.name, note: words } });
+      const moved: BotItem = {
+         ...structuredClone(item),
+         botId: target.id,
+         number: this.nextNumber(target),
+         chatId: target.homeChatId,
+         updatedAt: now,
+         from: { botId: bot.id, name: bot.name, number: item.number },
+         comments: item.comments.map((one) => (one.by === 'bot' && !one.bot ? { ...one, bot: { id: bot.id, name: bot.name } } : one)),
+      };
+      moved.comments.push(said(`Given from ${bot.name} to ${target.name}${words ? `: ${words}` : '.'}`));
+      this.store.items.push(moved);
+      this.clearAsk(item);
+      item.status = 'canceled';
+      item.updatedAt = item.closedAt = now;
+      item.to = { botId: target.id, name: target.name, number: moved.number };
+      item.comments.push(said(`Given to ${target.name}, as its #${moved.number}.`));
+      this.save();
+      this.openChat(target, target.homeChatId);
+      await this.host.notify(
+         target.homeChatId,
+         {
+            kind: 'bot',
+            id: randomUUID(),
+            event: 'given',
+            text: `Item #${moved.number} from ${bot.name}: ${item.title}`,
+            at: now,
+            given: { number: moved.number, title: item.title, from: { id: bot.id, name: bot.name }, note: words },
+         },
+         [
+            `[Flowie: your owner gave you item #${moved.number} "${item.title}", until now item #${item.number} of the bot ${bot.name}. It is yours: read it with \`flowie bot item show ${moved.number}\`, then go on with it now. Its status and comments came along; files they name without a full path are in ${this.homeOf(bot)}.]`,
+            ...(words ? [`Your owner's words for the hand-over:\n<<<\n${words}\n>>>`] : []),
+         ].join('\n')
+      );
+      return { botId: target.id, number: moved.number };
    }
 
    private statusOf(value: unknown): ItemStatus | undefined {
@@ -1900,7 +1977,7 @@ export class Bots {
             if (!title) throw new Problem('Item cần tiêu đề.', 'An item needs --title.');
             const item: BotItem = {
                botId: self.id,
-               number: Math.max(0, ...this.store.items.filter(({ botId }) => botId === self.id).map(({ number: n }) => n)) + 1,
+               number: this.nextNumber(self),
                title,
                description: clip(options.description, 20_000) || undefined,
                doneMeans: clip(options.doneMeans, 2000) || undefined,
@@ -1915,7 +1992,7 @@ export class Bots {
             return item;
          }
          case 'bot.item.set': {
-            const item = this.item(need(), number());
+            const item = this.ownItem(need(), number());
             // Everything is checked first, so a refused command leaves the item exactly as it was.
             // VI: Mọi thứ được kiểm tra trước, để lệnh bị từ chối để item y nguyên.
             const status = options.status ? this.statusOf(options.status) : undefined;
@@ -1959,7 +2036,7 @@ export class Bots {
             return item;
          }
          case 'bot.item.comment': {
-            const item = this.item(need(), number());
+            const item = this.ownItem(need(), number());
             item.comments.push({ at: Date.now(), by: 'bot', text: clip(options.text, 20_000) });
             item.updatedAt = Date.now();
             this.save();
@@ -1967,7 +2044,7 @@ export class Bots {
          }
          case 'bot.item.done':
          case 'bot.item.cancel': {
-            const item = this.item(need(), number());
+            const item = this.ownItem(need(), number());
             if (command === 'bot.item.cancel' && !clip(options.reason, 400)) {
                throw new Problem('Cần lý do huỷ.', 'Cancel takes --reason.');
             }

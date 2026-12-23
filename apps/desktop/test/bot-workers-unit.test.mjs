@@ -273,3 +273,16 @@ test('worker start --item links the worker to an item of the calling bot and ref
    }
    assert.deepEqual(run.workers().map(({ task, item }) => [task, item]), [['review', 4], ['plain', undefined]]);
 });
+
+test('an item given from bot to bot keeps the workers of every bot that had it (DTD-1873)', () => {
+   const worker = (id, chat, item) => ({ id, coordinator: `chat:${chat}`, item, status: 'running', startedAt: Number(id.slice(1)) });
+   const workers = [worker('w1', 'a', 7), worker('w2', 'b', 2), worker('w3', 'c', 1), worker('w4', 'b', 7)];
+   const all = [
+      { id: 'A', chats: [{ chatId: 'a' }], items: [{ number: 7 }] },
+      { id: 'B', chats: [{ chatId: 'b' }], items: [{ number: 2, from: { botId: 'A', number: 7 } }] },
+      { id: 'C', chats: [{ chatId: 'c' }], items: [{ number: 1, from: { botId: 'B', number: 2 } }] },
+   ];
+   const ids = (list) => bots.givenWorkers(workers, list, 'C', all[2].items[0]).map(({ id }) => id);
+   assert.deepEqual(ids(all), ['w1', 'w2', 'w3']);
+   assert.deepEqual(ids([all[0], all[2]]), ['w3'], 'a bot that was removed takes its part with it');
+});

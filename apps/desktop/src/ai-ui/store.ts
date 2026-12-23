@@ -94,6 +94,8 @@ type State = WorkspaceSession & {
    listing: { sort: 'default' | 'recent' | 'name'; hideMain: boolean; folded: string[] };
    chatView: ChatLook;
    host?: string;
+   // The item a bot's column opens next (`showItem`). VI: Item mà cột của bot sẽ mở tiếp (`showItem`).
+   botItem?: { botId: string; number: number };
    // The bot shown, its open chat, and the New bot dialog.
    // VI: Bot đang hiện, chat đang mở của nó, và hộp thoại Bot mới.
    botId?: string;

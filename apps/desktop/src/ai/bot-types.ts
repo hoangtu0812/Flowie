@@ -66,6 +66,9 @@ export const OPEN_STATUSES: ItemStatus[] = ['planned', 'working', 'waiting', 'ne
 // VI: Một câu hỏi của item Cần bạn, dạng chữ thường với tối đa sáu lựa chọn (lựa chọn gợi ý đếm từ 1). Câu trả lời hay
 // VI: lượt bỏ qua của chủ được giữ ở đây khi các câu khác của cùng item còn đang mở.
 export type ItemQuestion = { text: string; options?: string[]; recommended?: number; answer?: string; skipped?: boolean };
+// `bot` is who wrote it, once the item has moved to another bot. VI: `bot` là bot đã viết, khi item đã chuyển sang bot khác.
+export type ItemComment = { at: number; by: 'bot' | 'owner'; text: string; bot?: { id: string; name: string }; given?: { from: string; to: string; note?: string } };
+export type ItemPlace = { botId: string; name: string; number: number };
 export type BotItem = {
    botId: string;
    number: number;
@@ -86,8 +89,15 @@ export type BotItem = {
    // VI: để câu trả lời cho bộ câu đã bị thay bị từ chối.
    askedAt?: number;
    note?: string;
-   comments: { at: number; by: 'bot' | 'owner'; text: string }[];
+   // `given` is the owner giving the item to another bot. VI: `given` là lúc chủ giao item cho bot khác.
+   comments: ItemComment[];
    chatId?: string;
+   // Given by the owner from another bot, or to one (DTD-1873): numbers count per bot, so the item goes on under the
+   // other bot's next number and this one stays behind, closed, pointing at it.
+   // VI: Được chủ giao từ bot khác, hoặc cho bot khác (DTD-1873): số đếm riêng theo bot, nên item tiếp tục dưới số kế tiếp
+   // VI: của bot kia, còn item này ở lại, đã đóng, và trỏ tới nó.
+   from?: ItemPlace;
+   to?: ItemPlace;
    createdAt: number;
    updatedAt: number;
    closedAt?: number;
@@ -176,6 +186,8 @@ export type BotView = Bot & {
    home: string;
    // The bot's own image as a data URL, when it has one. VI: Ảnh riêng của bot dạng data URL, nếu có.
    pictureUrl?: string;
+   // The first line of its SOUL.md, for lists that offer bots. VI: Dòng đầu trong SOUL.md, cho các danh sách gợi ý bot.
+   about: string;
    working: number;
    waiting: number;
    needsYou: number;
