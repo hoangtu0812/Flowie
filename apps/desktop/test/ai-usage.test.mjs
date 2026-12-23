@@ -212,6 +212,8 @@ const cluster = (agent) => pane.locator(`[data-usage-agent="${agent}"]`);
 
 test("the status bar shows each agent's 5-hour and weekly use with when they reset", async () => {
    await launch();
+   // Wide enough for all of it: the screens of the Windows CI machines are not. VI: Đủ rộng cho mọi thứ: màn hình của máy CI Windows thì không.
+   await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().forEach((window) => window.setSize(1280, 900)));
    await pane.getByText('acme-web', { exact: true }).first().waitFor();
    await cluster('claude').getByText('42% 2h 48m · 59% 4d 6h').waitFor();
    await cluster('codex').getByText('21% 2h 48m · 59% 4d 6h').waitFor();

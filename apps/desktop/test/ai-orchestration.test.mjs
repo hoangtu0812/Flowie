@@ -431,6 +431,8 @@ test('a worker waiting on background tests is still woken after the app closes',
    // VI: Lượt của nó đã kết thúc với test vẫn chạy khi app đóng. Không còn gì khác chạy, nên nếu không tính việc đang
    // VI: chờ, daemon sẽ thoát sau vài giây chờ và mang theo cả test.
    await until('the turn ended', async () => (await turns()) >= 1);
+   // The worker's tab may have come to the front since. VI: Tab của worker có thể đã lên trước từ lúc đó.
+   await showLead('Background bg-late started.');
    // The coordinator's card says what it runs with, and that it is still at work. VI: Thẻ của coordinator cho biết nó chạy bằng gì, và nó vẫn đang làm.
    const card = coordinator().locator('[data-orchestration=started]', { hasText: 'bg-late' });
    assert.equal(await card.locator('[data-worker-model]').innerText(), 'sonnet · low');
