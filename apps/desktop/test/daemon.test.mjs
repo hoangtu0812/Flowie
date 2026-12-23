@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises';
-import { signedInServer } from './flowie-server.mjs';
+import { flowieServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { connect } from 'node:net';
 import { delimiter, join } from 'node:path';
@@ -23,7 +23,7 @@ import { daemonInfo, scrollUntil, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
-const server = signedInServer();
+const server = flowieServer();
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
 let FLOWIE, home, profile, bin, folder, app, pane, running;
 

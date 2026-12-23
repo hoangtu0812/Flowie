@@ -1,10 +1,10 @@
 # Flowie Desktop
 
-Flowie Desktop opens AI Workspace. Sign in with your Flowie account when prompted. Project management
-opens in your system browser.
+Flowie Desktop opens AI Workspace, with no sign-in and no connection to the Flowie server: agents use
+Flowie through its MCP server. Project management opens in your system browser.
 
-VI: Flowie Desktop mở AI Workspace. Đăng nhập bằng tài khoản Flowie khi được yêu cầu. Phần quản trị
-dự án mở bằng trình duyệt hệ thống.
+VI: Flowie Desktop mở AI Workspace, không đăng nhập và không kết nối server Flowie: agent dùng Flowie
+qua MCP server của nó. Phần quản trị dự án mở bằng trình duyệt hệ thống.
 
 ## Run / Chạy
 
@@ -16,9 +16,9 @@ VI: Cần Node 22.12 trở lên. Lần chạy đầu tải file chạy của Ele
 pnpm --filter @flowie/desktop dev
 ```
 
-Development runs can use another Flowie server that serves the web and API under the same base path. Installed copies use the configured production server.
+Development runs can point the links the app opens in the browser at another Flowie server. Installed copies use the configured production address.
 
-VI: Bản phát triển có thể dùng máy chủ Flowie khác nếu web và API dùng chung đường dẫn gốc. Bản đã cài dùng máy chủ production đã cấu hình.
+VI: Bản phát triển có thể trỏ các link app mở trong trình duyệt sang máy chủ Flowie khác. Bản đã cài dùng địa chỉ production đã cấu hình.
 
 ```bash
 FLOWIE_DESKTOP_URL=https://flowie.example/flowie pnpm --filter @flowie/desktop dev

@@ -16,7 +16,8 @@ import { UPDATE_DEFAULTS, type UpdatePolicy } from './update-policy';
 
 let window: BaseWindow;
 let pane: WebContentsView | undefined;
-let locale: 'en' | 'vi' = 'vi';
+// Tests run the copy from source in English. VI: Test chạy bản từ mã nguồn bằng tiếng Anh.
+const locale: 'en' | 'vi' = !app.isPackaged && process.env.FLOWIE_DESKTOP_LANG === 'en' ? 'en' : 'vi';
 let store: Store | undefined;
 let workspaces: Workspaces | undefined;
 let daemon: Daemon | undefined;
@@ -39,7 +40,6 @@ export function lockPane(contents: WebContents) {
 let openLink: (url: string, language: 'en' | 'vi') => void = () => {};
 let openPage: (page: unknown) => void = () => {};
 let showWindow: () => void = () => {};
-let readTask: (id: string) => Promise<unknown> = async () => undefined;
 let pendingPlace: unknown;
 
 export function attachWorkspace(
@@ -48,11 +48,9 @@ export function attachWorkspace(
       openLink: (url: string, language: 'en' | 'vi') => void;
       openPage: (page: unknown) => void;
       show: () => void;
-      readTask?: (id: string) => Promise<unknown>;
    }
 ) {
    ({ openLink, openPage, show: showWindow } = actions);
-   if (actions.readTask) readTask = actions.readTask;
    window = mainWindow;
    window.on('resize', layOut);
    window.contentView.on('bounds-changed', layOut);
@@ -167,8 +165,9 @@ async function answerDaemon(method: string, args: unknown[]) {
       parentWorktreeId: worktree.parentWorktreeId,
    });
    const changed = () => pane?.webContents.send('app:worktrees-changed');
-   // A Flowie task for a chat's brief (DTD-1823), read with the person's sign-in. VI: Task Flowie cho tóm tắt của chat (DTD-1823).
-   if (method === 'task.read') return typeof args[0] === 'string' ? readTask(args[0]) : undefined;
+   // The task for a chat's brief (DTD-1823): none while the app has no connection to Flowie; the agent reads it through MCP.
+   // VI: Task cho tóm tắt của chat (DTD-1823): không có khi app chưa kết nối Flowie; agent tự đọc qua MCP.
+   if (method === 'task.read') return undefined;
    if (method === 'worktree.list') return (await all()).map(place);
    if (method === 'worktree.merged') return (await listed.merged(args[0] === true)).map(place);
    if (method === 'worktree.show') {
@@ -276,12 +275,6 @@ export function openPlace(place: unknown) {
    const send = () => liveContents(pane)?.send('app:open-place', place);
    if (contents.isLoading() || !contents.getURL()) contents.once('did-finish-load', send);
    else send();
-}
-
-export function useAccountLocale(value: unknown) {
-   if (value !== 'en' && value !== 'vi') return;
-   locale = value;
-   sendPresentation();
 }
 
 function sendPresentation() {

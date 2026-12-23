@@ -12,7 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
-import { signedInServer } from './flowie-server.mjs';
+import { flowieServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -24,7 +24,7 @@ import { until } from './wait.mjs';
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE_CODEX = join(APP, 'test', 'fixtures', 'fake-codex.mjs');
 const FAKE_CLAUDE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
-const server = signedInServer();
+const server = flowieServer();
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
 let FLOWIE, home, profile, bin, folder, app, pane, running;
 
@@ -39,6 +39,7 @@ async function launch() {
       env: {
          ...outside(),
          FLOWIE_DESKTOP_URL: FLOWIE,
+         FLOWIE_DESKTOP_LANG: 'en',
          FLOWIE_CODEX_PATH: FAKE_CODEX,
          FLOWIE_CLAUDE_PATH: FAKE_CLAUDE,
          FAKE_CODEX_LOG: join(home, 'codex.log'),

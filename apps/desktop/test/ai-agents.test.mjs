@@ -12,7 +12,7 @@ import { once } from 'node:events';
 import { readdirSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { chmod, mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
-import { signedInServer } from './flowie-server.mjs';
+import { flowieServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -25,7 +25,7 @@ const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE_CODEX = join(APP, 'test', 'fixtures', 'fake-codex.mjs');
 const FAKE_CLAUDE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
 const FAKE_AGY = join(APP, 'test', 'fixtures', 'fake-agy.mjs');
-const server = signedInServer();
+const server = flowieServer();
 // The npm registry, with a newer Claude Code. VI: npm registry, có bản Claude Code mới hơn.
 const registry = createServer((request, answer) => answer.end(JSON.stringify(request.url.includes('claude-code') ? { latest: '9.9.10', stable: '9.9.10' } : { latest: '0.0.0' })));
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();

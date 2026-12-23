@@ -368,10 +368,10 @@ function serve(home: string, appKey: string, pipe: string) {
       ({ chatId, worktreeId }) =>
          flowieEnv({ FLOWIE_CHAT_ID: chatId, FLOWIE_WORKTREE_ID: worktreeId, FLOWIE_CALLER_TOKEN: callers.of(`chat:${chatId}`) }),
       (state) => ({ allow: readsGuide, ...bots?.rulesOf(state) }),
-      // The task a new chat's first message names, or else its worktree's branch; the app reads it with the
-      // person's sign-in, and a bot's chats get none (DTD-1823).
-      // VI: Task mà tin đầu của chat mới nhắc tới, nếu không thì theo nhánh của worktree; app đọc nó bằng phiên đăng
-      // VI: nhập của người dùng, và chat của bot không có (DTD-1823).
+      // The task a new chat's first message names, or else its worktree's branch; the app answers what it can
+      // read of it, nothing while it has no connection to Flowie, and a bot's chats get none (DTD-1823).
+      // VI: Task mà tin đầu của chat mới nhắc tới, nếu không thì theo nhánh của worktree; app trả lời phần nó
+      // VI: đọc được, không có gì khi chưa kết nối Flowie, và chat của bot không có (DTD-1823).
       async ({ worktreeId }, text) => {
          const cwd = folders.get(worktreeId);
          if (!cwd || worktreeId.startsWith('bot::')) return undefined;

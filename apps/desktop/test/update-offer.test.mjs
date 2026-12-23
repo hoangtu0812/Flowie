@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
-import { signedInServer } from './flowie-server.mjs';
+import { flowieServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -19,7 +19,7 @@ import { endApp } from './stop-daemon.mjs';
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const UPDATER = join(APP, 'node_modules', 'electron-updater');
 const DAY = 24 * 60 * 60 * 1000;
-const server = signedInServer();
+const server = flowieServer();
 let home, profile, app, running;
 
 // The next answers of the update server, and what was downloaded. VI: Các câu trả lời kế tiếp của server cập nhật, và những gì đã tải.

@@ -1,15 +1,16 @@
 import { join } from 'node:path';
 import { app, BaseWindow, dialog, Menu, nativeTheme, screen, session, shell, Tray } from 'electron';
 import { linkedPage, linkRule, opensOutside } from './addresses';
-import { desktopSession, sessionRequest } from './desktop-session';
 import { cancelRestart, checkNow, versionItems, watchUpdates } from './updates';
 import { chatWebUrl } from './ai/chat-links';
 import {
-   attachWorkspace, isPane, keepLinkHost, leaveDaemon, linkHosts, lockPane, mayQuit, openPlace, openWorkspace, stopDaemon, updatePolicy, useAccountLocale,
+   attachWorkspace, isPane, keepLinkHost, leaveDaemon, linkHosts, lockPane, mayQuit, openPlace, openWorkspace, stopDaemon, updatePolicy,
 } from './workspace';
 
-// The installed app uses the trusted Flowie server for sign-in, browser links and session checks.
-// VI: Bản đã cài dùng máy chủ Flowie tin cậy để đăng nhập, mở link trình duyệt và kiểm tra phiên.
+// Only the address of the links the app opens in the browser. The app itself never connects to this server: agents reach
+// Flowie through its MCP server.
+// VI: Chỉ là địa chỉ của các link app mở trong trình duyệt. Bản thân app không bao giờ kết nối tới server này: agent dùng
+// VI: Flowie qua MCP server của nó.
 const FLOWIE = new URL(
    (!app.isPackaged && process.env.FLOWIE_DESKTOP_URL) || 'https://poc-dtd.bsr.com.vn/flowie'
 );
@@ -132,74 +133,20 @@ async function openFromPane(link: string, language: 'en' | 'vi') {
    openOutside(url.href);
 }
 
-const FLOWIE_PAGES: Record<string, string> = {
-   account: 'settings/profile',
-   feedback: 'inbox?create=issue',
-   guide: 'inbox?help=guide',
-   'whats-new': 'inbox?help=updates',
+// The app holds no Flowie sign-in, so it cannot know the workspace: account, feedback and guide open Flowie's home page
+// in the browser, which has its own sign-in.
+// VI: App không giữ phiên đăng nhập Flowie nên không biết workspace: tài khoản, góp ý và hướng dẫn mở trang chủ Flowie
+// VI: trong trình duyệt, nơi có phiên đăng nhập riêng.
+const MENU_PAGES: Record<string, string> = {
+   account: FLOWIE.href,
+   feedback: FLOWIE.href,
+   guide: FLOWIE.href,
+   'whats-new': 'https://github.com/hoangtu0812/Flowie/blob/main/CHANGELOG.md',
+   github: 'https://github.com/hoangtu0812/Flowie',
 };
 
-const request = sessionRequest(FLOWIE);
-
-// The account's workspace: the one it prefers, or else its first. VI: Workspace của tài khoản: cái được ưu tiên, nếu không thì cái đầu.
-async function accountWorkspace() {
-   const [memberships, preferences] = await Promise.all([
-      request('/workspaces/me').then((result) => result.ok ? result.json() : undefined).catch(() => undefined),
-      request('/users/me/ui-preferences').then((result) => result.ok ? result.json() : undefined).catch(() => undefined),
-   ]);
-   const workspaces: { workspace?: { id: string; slug: string } }[] =
-      Array.isArray(memberships?.data) ? memberships.data : [];
-   const preferred = preferences?.data?.values?.defaultWorkspaceId;
-   return workspaces.find(({ workspace }) => workspace?.id === preferred)?.workspace ?? workspaces[0]?.workspace;
-}
-
-async function openMenuPage(name: unknown) {
-   if (name === 'github') return openOutside('https://github.com/hoangtu0812/Flowie');
-   if (typeof name !== 'string' || !Object.hasOwn(FLOWIE_PAGES, name)) return;
-   // Resolve the workspace from the account, independently of the browser's own session.
-   // VI: Xác định workspace từ tài khoản, độc lập với phiên riêng của trình duyệt.
-   const workspace = await accountWorkspace();
-   const page = workspace && linkedPage(`flowie://${workspace.slug}/${FLOWIE_PAGES[name]}`, FLOWIE);
-   openOutside(page || FLOWIE.href);
-}
-
-// A task for a chat's brief (DTD-1823): itself, its three latest comments and its documents, read with the
-// person's sign-in; anything missing or refused is no task.
-// VI: Task cho tóm tắt của chat (DTD-1823): bản thân task, ba comment mới nhất và tài liệu, đọc bằng phiên đăng nhập
-// VI: của người dùng; thiếu hay bị từ chối thì coi như không có task.
-async function readTask(id: string) {
-   if (!/^[A-Z][A-Z0-9]{1,9}-\d{1,6}$/.test(id)) return undefined;
-   const workspace = await accountWorkspace();
-   if (!workspace) return undefined;
-   const json = (path: string) => request(path).then((result) => (result.ok ? result.json() : undefined)).catch(() => undefined);
-   const query = `workspaceId=${encodeURIComponent(workspace.id)}`;
-   const issue = (await json(`/issues/lookup/${encodeURIComponent(id)}?${query}`))?.data;
-   if (!issue?.id) return undefined;
-   const issueQuery = `${query}&issueId=${encodeURIComponent(issue.id)}`;
-   const [comments, documents] = await Promise.all([
-      json(`/comments?${issueQuery}&limit=3`),
-      json(`/documents/issue-links?${issueQuery}`),
-   ]);
-   const text = (value: unknown) => (typeof value === 'string' ? value : '');
-   return {
-      identifier: text(issue.identifier) || id,
-      title: text(issue.title),
-      status: text(issue.status?.name) || undefined,
-      priority: text(issue.priority) || undefined,
-      parent: text(issue.parent?.identifier) || undefined,
-      description: text(issue.description) || undefined,
-      comments: (Array.isArray(comments?.data) ? comments.data : [])
-         .filter((comment: { deletedAt?: unknown; content?: unknown }) => !comment.deletedAt && text(comment.content))
-         .reverse()
-         .map((comment: { author?: { name?: unknown }; createdAt?: unknown; content?: unknown }) => ({
-            author: text(comment.author?.name) || 'someone',
-            at: text(comment.createdAt),
-            text: text(comment.content),
-         })),
-      documents: (Array.isArray(documents?.data) ? documents.data : [])
-         .map((document: { id?: unknown; title?: unknown }) => ({ id: text(document.id), title: text(document.title) }))
-         .filter(({ id, title }: { id: string; title: string }) => id && title),
-   };
+function openMenuPage(name: unknown) {
+   if (typeof name === 'string' && Object.hasOwn(MENU_PAGES, name)) openOutside(MENU_PAGES[name]);
 }
 
 function openMainWindow() {
@@ -210,8 +157,7 @@ function openMainWindow() {
       width: Math.min(1280, width - 80),
       height: Math.min(800, height - 80),
       title: 'Flowie',
-      // Shown once AI Workspace or the sign-in view has drawn, so the session check shows no empty window.
-      // VI: Chỉ hiện khi AI Workspace hoặc view đăng nhập đã vẽ, để lúc kiểm tra phiên không hiện cửa sổ trống.
+      // Shown once AI Workspace has drawn. VI: Chỉ hiện khi AI Workspace đã vẽ.
       show: false,
       ...(windows ? { icon: join(__dirname, '../icons/icon.ico') } : {}),
       titleBarStyle: mac ? 'hiddenInset' : 'hidden',
@@ -230,9 +176,8 @@ function openMainWindow() {
    }
    attachWorkspace(window, {
       openLink: (url, language) => void openFromPane(url, language).catch(console.error),
-      openPage: (page) => void openMenuPage(page),
+      openPage: openMenuPage,
       show: showMainWindow,
-      readTask,
    });
 
    window.on('close', (event) => {
@@ -241,20 +186,14 @@ function openMainWindow() {
       hideMainWindow(window);
    });
    window.on('closed', () => (mainWindow = undefined));
-   // A slow server must not leave the app invisible. Only the first showing: later, show() would restore a window the
+   // A slow start must not leave the app invisible. Only the first showing: later, show() would restore a window the
    // person minimised or hid, and isVisible() does not tell a minimised window apart on Windows.
-   // VI: Server chậm không được làm app vô hình. Chỉ cho lần hiện đầu: về sau show() sẽ mở lại cửa sổ người dùng đã thu
+   // VI: Mở chậm không được làm app vô hình. Chỉ cho lần hiện đầu: về sau show() sẽ mở lại cửa sổ người dùng đã thu
    // VI: nhỏ hay ẩn, và isVisible() không phân biệt được cửa sổ thu nhỏ trên Windows.
    const fallback = setTimeout(() => window.isDestroyed() || window.isVisible() || window.show(), 5000).unref();
    window.once('show', () => clearTimeout(fallback));
 
-   void desktopSession(FLOWIE, window, () => {
-      openWorkspace();
-      void request('/users/me/ui-preferences')
-         .then((result) => result.ok ? result.json() : undefined)
-         .then((result) => useAccountLocale(result?.data?.values?.locale))
-         .catch(() => {});
-   }, openLink)();
+   openWorkspace();
 }
 
 function buildMenu() {

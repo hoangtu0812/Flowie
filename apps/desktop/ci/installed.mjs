@@ -62,10 +62,8 @@ async function until(what, check, seconds = 60) {
    assert.fail(`not reached: ${what}`);
 }
 
-// The page address is readable from outside only when the app is started with a debugging port. The
-// server may be unreachable from CI; then the error page carries the address instead.
-// VI: Chỉ đọc được địa chỉ trang từ bên ngoài khi app mở với cổng gỡ lỗi. CI có thể không tới được
-// VI: server; khi đó trang báo lỗi mang địa chỉ này.
+// The page address is readable from outside only when the app is started with a debugging port.
+// VI: Chỉ đọc được địa chỉ trang từ bên ngoài khi app mở với cổng gỡ lỗi.
 const shows = (path) => async () => {
    const pages = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
    return pages.some(({ url }) => decodeURIComponent(url).includes(path));
@@ -327,7 +325,7 @@ async function update() {
       server.close();
       assert.ok(existsSync(join(DATA, 'kept.txt')), 'the update deleted the data');
       start();
-      await until('the updated Flowie opens', shows('poc-dtd.bsr.com.vn/flowie'));
+      await until('the updated Flowie opens', shows('ai.html'));
       await quit();
    } finally {
       server.close();
@@ -350,10 +348,10 @@ await stopped();
 // Neither switch may work on an installed copy: both would run code from outside the package.
 // VI: Hai cách này không được có tác dụng trên bản đã cài: cả hai đều chạy mã từ ngoài gói.
 start('--inspect=9334', '--', 'flowie://check/issue/CHECK-2');
-await until('the real server', shows('poc-dtd.bsr.com.vn/flowie'));
+await until('AI Workspace opens without a server', shows('ai.html'));
 await assert.rejects(fetch('http://127.0.0.1:9334/json'), 'the Node debugger is open');
-// Web links open outside Electron. The desktop stays on its sign-in or retry screen in CI.
-// VI: Link web mở ngoài Electron. Desktop ở lại màn hình đăng nhập hoặc thử lại trong CI.
+// Web links open outside Electron. The desktop stays on AI Workspace.
+// VI: Link web mở ngoài Electron. Desktop ở lại AI Workspace.
 system.open('flowie://check/issue/CHECK-3');
 await pause(3);
 assert.equal(await shows('/issue/CHECK-2')(), false);

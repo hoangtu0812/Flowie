@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtemp, readFile } from 'node:fs/promises';
-import { signedInServer } from './flowie-server.mjs';
+import { flowieServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, afterEach, before, test } from 'node:test';
@@ -11,7 +11,7 @@ import { endApp } from './stop-daemon.mjs';
 import { callDaemon, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
-const server = signedInServer();
+const server = flowieServer();
 let FLOWIE, profile, app, pane, running;
 
 const gear = () => pane.getByRole('button', { name: 'Settings menu' });
@@ -163,10 +163,10 @@ test('Flowie pages and GitHub open in the system browser', async () => {
    });
    const pages = [
       ['GitHub', 'https://github.com/hoangtu0812/Flowie'],
-      ['Flowie account', `${FLOWIE}/acme/settings/profile`],
-      ['Docs', `${FLOWIE}/acme/inbox?help=guide`],
-      ['Send Feedback', `${FLOWIE}/acme/inbox?create=issue`],
-      ['Changelog', `${FLOWIE}/acme/inbox?help=updates`],
+      ['Flowie account', FLOWIE],
+      ['Docs', FLOWIE],
+      ['Send Feedback', FLOWIE],
+      ['Changelog', 'https://github.com/hoangtu0812/Flowie/blob/main/CHANGELOG.md'],
    ];
    for (const [index, [name, url]] of pages.entries()) {
       await pick(name);

@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtemp } from 'node:fs/promises';
-import { signedInServer } from './flowie-server.mjs';
+import { flowieServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, afterEach, before, test } from 'node:test';
@@ -17,7 +17,7 @@ import { endApp } from './stop-daemon.mjs';
 import { until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
-const server = signedInServer();
+const server = flowieServer();
 let FLOWIE, profile, home, app, pane, running;
 
 // The sizes of a CI machine's window and of a narrow one. VI: Kích thước cửa sổ trên máy CI và cửa sổ hẹp.

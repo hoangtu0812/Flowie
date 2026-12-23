@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { chmod, mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
-import { signedInServer } from './flowie-server.mjs';
+import { flowieServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -27,9 +27,8 @@ const FAKE_CODEX = join(APP, 'test', 'fixtures', 'fake-codex.mjs');
 const FAKE_CLAUDE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
 const FAKE_AGY = join(APP, 'test', 'fixtures', 'fake-agy.mjs');
 let usageCalls = 0;
-// A signed-in Flowie account and a mock usage endpoint for Claude Code.
-// VI: Tài khoản Flowie đã đăng nhập và endpoint usage giả lập của Claude Code.
-const server = signedInServer((request, response) => {
+// A mock usage endpoint for Claude Code. VI: Endpoint usage giả lập của Claude Code.
+const server = flowieServer((request, response) => {
    if (request.url === '/usage') {
       usageCalls += 1;
       if (

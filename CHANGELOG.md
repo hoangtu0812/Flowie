@@ -44,6 +44,9 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Flowie Desktop opens straight into AI Workspace, with no sign-in and no connection to the Flowie server, so it also works when the server cannot be reached; agents use Flowie through its MCP server. Until the app has a new way to connect: a chat's first message no longer brings the brief of the task it names, the app shows Vietnamese, and Account, Send Feedback and Docs in the gear menu open Flowie's home page in the browser (Changelog opens on GitHub) (DTD-1877, #559)
+  VI: Flowie Desktop mở thẳng vào AI Workspace, không đăng nhập và không kết nối server Flowie, nên vẫn dùng được khi không tới được server; agent dùng Flowie qua MCP server của nó. Cho tới khi app có cách kết nối mới: tin đầu của chat không còn kèm tóm tắt task được nhắc, app hiện tiếng Việt, và Tài khoản, Gửi góp ý, Hướng dẫn trong menu bánh răng mở trang chủ Flowie trên trình duyệt (Có gì mới mở changelog trên GitHub) (DTD-1877, #559)
+
 - Flowie Desktop: new Claude Code chats start on Sonnet with medium effort, to use fewer tokens; older chats keep their choice, and Settings › Agents changes the default (DTD-1826, #559)
   VI: Flowie Desktop: chat Claude Code mới bắt đầu với Sonnet, effort medium để tốn ít token hơn; chat cũ giữ lựa chọn của nó, và đổi mặc định ở Settings › Agent (DTD-1826, #559)
 
