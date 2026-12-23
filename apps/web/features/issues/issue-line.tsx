@@ -112,14 +112,17 @@ export function IssueLine({
          <ContextMenuTrigger asChild>
             <motion.div
                {...(layoutId && { layoutId: `issue-line-${issue.identifier}` })}
-               className="flex items-center justify-start h-11 px-6 hover:bg-sidebar/50"
+               className="flex items-center justify-start h-11 px-6 hover:bg-sidebar/50 max-sm:h-auto max-sm:min-w-0! max-sm:flex-wrap max-sm:gap-y-0.5 max-sm:py-1.5"
                style={{ minWidth: issueListMinWidth(columns) }}
             >
                {/* The title column: prefix controls and title share one block whose
                    minimum width is the account's title width, matching the header.
                    VI: Cột Title: các control đầu dòng và tiêu đề nằm chung một khối có
                    độ rộng tối thiểu bằng độ rộng Title của tài khoản, khớp với header. */}
-               <div className="flex items-center min-w-0" style={{ flex: `1 0 ${widths.title}px` }}>
+               <div
+                  className="flex items-center min-w-0 max-sm:basis-full! max-sm:shrink!"
+                  style={{ flex: `1 0 ${widths.title}px` }}
+               >
                   <div className="flex items-center gap-0.5">
                      {displayProperties.priority && (
                         <PrioritySelector priority={issue.priority} issueId={issue.id} />
@@ -134,7 +137,9 @@ export function IssueLine({
                      )}
                      <IssueParentIndicator parent={issue.parent} />
                      {displayProperties.status && (
-                        <StatusSelector status={issue.status} issueId={issue.id} />
+                        <div className="max-sm:hidden">
+                           <StatusSelector status={issue.status} issueId={issue.id} />
+                        </div>
                      )}
                   </div>
                   <HStack gap={2} className="flex-1 min-w-0 mr-1 ml-0.5">
@@ -157,6 +162,15 @@ export function IssueLine({
                      />
                   </HStack>
                </div>
+               {/* Second line on a phone: status with its name, then the due date and assignee
+                   columns; the other columns stay hidden.
+                   VI: Dòng thứ hai trên điện thoại: trạng thái kèm tên, rồi hai cột hạn và người
+                   thực hiện; các cột khác vẫn ẩn. */}
+               {displayProperties.status && (
+                  <div className="-ml-1.5 min-w-0 sm:hidden">
+                     <StatusSelector status={issue.status} issueId={issue.id} showName />
+                  </div>
+               )}
                {/* Columns in the account's order and widths: they carry the labels
                    printed by IssuesListHeader, so every cell renders even when empty.
                    VI: Các cột theo thứ tự và độ rộng của tài khoản: chúng mang nhãn do

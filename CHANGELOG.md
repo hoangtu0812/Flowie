@@ -50,6 +50,9 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- On a phone the issue list shows two lines per issue without sideways scrolling, My issues and project tabs scroll on one line with the toolbar in full, and the issue page shows status, assignee and due date right under the title, editable (DTD-1896, #563)
+  VI: Trên điện thoại, danh sách công việc hiện hai dòng cho mỗi việc và không phải cuộn ngang, các tab của Việc của tôi và dự án cuộn trên một dòng với thanh công cụ hiện đủ, trang công việc hiện trạng thái, người thực hiện và hạn ngay dưới tiêu đề và sửa được (DTD-1896, #563)
+
 - The issue page puts sub-issues and documents right after the description, folds SLA and the time log into one line each, folds AI and Diffs when there is nothing to do, shows schedule and effort in full, and no longer jumps while documents load (DTD-1892, #563)
   VI: Trang công việc đưa sub-issue và tài liệu lên ngay sau mô tả, thu gọn SLA và Chấm công thành mỗi mục một dòng, thu gọn AI và Diffs khi không có gì cần làm, hiện đủ lịch và effort, và không còn bị nhảy khi tải tài liệu (DTD-1892, #563)
 

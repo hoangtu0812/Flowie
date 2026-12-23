@@ -86,8 +86,9 @@ export const ISSUE_COLUMN: Record<IssueColumnKey, string> = {
    actualEffort: 'hidden xl:flex items-center shrink-0 pl-2 overflow-hidden',
    cycle: 'hidden xl:flex items-center shrink-0 pl-2 overflow-hidden',
    created: 'hidden sm:flex items-center shrink-0 pl-2 overflow-hidden',
-   dueDate: 'hidden sm:flex items-center shrink-0 pl-2 overflow-hidden',
-   assignee: 'flex items-center shrink-0 pl-2 overflow-hidden',
+   dueDate: 'flex items-center shrink-0 pl-2 overflow-hidden',
+   assignee:
+      'flex items-center shrink-0 pl-2 overflow-hidden max-sm:order-last max-sm:ml-auto max-sm:w-auto!',
 };
 
 const DEFAULT_WIDTHS: Record<IssueColumnWidthKey, number> = {

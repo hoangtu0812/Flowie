@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { useLiveProjectData } from '@/features/projects/details/use-live-project';
+import { useActiveTabInView } from '@/hooks/use-active-tab-in-view';
 import { cn } from '@/lib/utils';
 import { useRightPanelStore } from '@/store/right-panel-store';
 import { DisplayOptions } from '../display-options';
@@ -49,8 +50,10 @@ function ProjectTabs({ projectId }: { projectId: string }) {
    const { orgId, projectId: key } = useParams<{ orgId: string; projectId?: string }>();
    const pathname = usePathname();
 
+   const tabsRef = useActiveTabInView(pathname);
+
    return (
-      <div className="flex items-center gap-1 min-w-0 overflow-x-auto">
+      <div ref={tabsRef} className="flex items-center gap-1 min-w-0 overflow-x-auto">
          {PROJECT_TABS.map((tab) => {
             const href = `/${orgId}/project/${key ?? projectId}/${tab.segment}`;
             const isActive = pathname === href;
@@ -201,7 +204,7 @@ export default function Header({ projectId }: { projectId: string }) {
                <ProjectSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
             </div>
          </div>
-         <div className="w-full flex justify-between items-center border-b py-1.5 px-6 h-10">
+         <div className="w-full flex justify-between items-center gap-2 border-b py-1.5 px-6 max-sm:px-4 h-10">
             <ProjectTabs projectId={projectId} />
             <PanelToggles />
          </div>

@@ -12,7 +12,11 @@ export function IssueParentIndicator({ parent }: { parent: Issue['parent'] }) {
    const [open, setOpen] = useState(false);
    const label = parent ? `Parent: ${parent.identifier} - ${parent.title}` : '';
    return (
-      <HStack width={16} className="shrink-0" justify="center">
+      <HStack
+         width={16}
+         className={parent ? 'shrink-0' : 'shrink-0 max-sm:hidden!'}
+         justify="center"
+      >
          {parent && (
             <DesignSurface>
                <Tooltip

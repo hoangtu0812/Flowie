@@ -13,6 +13,7 @@ import { IssueFilterTrigger } from '@/features/issues/issue-filter-trigger';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { SidebarTrigger } from '@/components/ui/sidebar';
+import { useActiveTabInView } from '@/hooks/use-active-tab-in-view';
 import { cn } from '@/lib/utils';
 import { useIssuesStore } from '@/store/issues-store';
 import { useRightPanelStore } from '@/store/right-panel-store';
@@ -99,6 +100,7 @@ function HeaderOptions() {
    const tx = useMessages(messages);
 
    const [tab, setTab] = useMyIssuesTab();
+   const tabsRef = useActiveTabInView(tab);
    const { issues } = useIssuesStore();
    const currentUserId = useCurrentUserId();
    const { openPanel, togglePanel } = useRightPanelStore();
@@ -106,16 +108,17 @@ function HeaderOptions() {
    const count = scopeMyIssues(issues, tab, currentUserId).length;
 
    return (
-      <div className="w-full flex justify-between items-center border-b py-1.5 px-6 h-10">
-         <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1">
+      <div className="w-full flex justify-between items-center gap-2 border-b py-1.5 px-6 max-sm:px-4 h-10">
+         <div className="flex min-w-0 items-center gap-3">
+            <div ref={tabsRef} className="flex min-w-0 items-center gap-1 overflow-x-auto">
                {MY_ISSUES_TAB_ITEMS.map((item) => (
                   <button
                      key={item.value}
                      type="button"
+                     aria-current={tab === item.value ? 'page' : undefined}
                      onClick={() => void setTab(item.value === 'assigned' ? null : item.value)}
                      className={cn(
-                        'px-2.5 h-7 inline-flex items-center rounded-full border text-xs font-medium transition-colors',
+                        'shrink-0 px-2.5 h-7 inline-flex items-center rounded-full border text-xs font-medium transition-colors',
                         tab === item.value
                            ? 'bg-accent text-foreground border-border'
                            : 'border-transparent text-muted-foreground hover:text-foreground hover:bg-accent/50'
@@ -125,11 +128,11 @@ function HeaderOptions() {
                   </button>
                ))}
             </div>
-            <span className="text-sm text-muted-foreground hidden sm:inline">
+            <span className="text-sm text-muted-foreground hidden shrink-0 sm:inline">
                {count} {count === 1 ? tx('issue') : tx('issues')}
             </span>
          </div>
-         <div className="flex items-center gap-1">
+         <div className="flex shrink-0 items-center gap-1">
             <IssueFilterTrigger />
             <Button
                size="xs"

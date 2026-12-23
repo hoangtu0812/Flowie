@@ -399,7 +399,10 @@ export const GroupedIssuesView: FC<GroupedIssuesViewProps> = ({
       <DndProvider backend={HTML5Backend}>
          <CustomDragLayer />
          <div className="h-full overflow-auto">
-            <div className="min-h-full" style={{ minWidth: issueListMinWidth(columns) }}>
+            <div
+               className="min-h-full max-sm:min-w-0!"
+               style={{ minWidth: issueListMinWidth(columns) }}
+            >
                <IssuesListHeader />
                {loading && <LoadingState label="Loading issues…" className="min-h-40" />}
                {!loading && listGroups.length === 0 && !showFooter && (

@@ -66,6 +66,38 @@ function Section({ title, children }: { title: string; children: React.ReactNode
    );
 }
 
+/** Due date row with its editor, also shown under the title on a phone. */
+/** VI: Dòng hạn xử lý kèm ô sửa, cũng hiện dưới tiêu đề trên điện thoại. */
+export function IssueDueDate({ issue }: { issue: Issue }) {
+   const tx = useMessages(messages);
+   const formatDay = useDayFormatter();
+   const updateIssueDueDate = useIssuesStore((state) => state.updateIssueDueDate);
+   return (
+      <Popover>
+         <PopoverTrigger asChild>
+            <button
+               type="button"
+               className="flex items-center gap-2 mt-0.5 -ml-1 px-1 py-0.5 rounded-md text-left hover:bg-accent/50 transition-colors"
+            >
+               <CalendarDays className="size-4 text-muted-foreground shrink-0" />
+               <span className="w-20 shrink-0 text-xs text-muted-foreground">{tx('Due date')}</span>
+               <span className="min-w-0 flex-1 truncate text-sm">{formatDay(issue.dueDate)}</span>
+            </button>
+         </PopoverTrigger>
+         <PopoverContent align="start" className="w-64 space-y-2">
+            <p className="text-sm font-medium">{tx('Due date')}</p>
+            <DateInput
+               value={issue.dueDate?.slice(0, 10) ?? ''}
+               onChange={(day) => void updateIssueDueDate(issue.id, day || undefined)}
+            />
+            <p className="text-xs text-muted-foreground">
+               {tx('Clear the field to remove the due date.')}
+            </p>
+         </PopoverContent>
+      </Popover>
+   );
+}
+
 /**
  * Right sidebar of the issue page: editable properties (status, priority,
  * assignee), cycle, labels, project, relations and linked PRs.
@@ -90,7 +122,6 @@ export function IssuePropertiesPanel({ issue, reviews }: IssuePropertiesPanelPro
       setIssueCycle,
       updateIssueSchedule,
       updateIssueEffort,
-      updateIssueDueDate,
       updateIssueProject,
       updateIssueBug,
       updateIssueReporter,
@@ -320,32 +351,7 @@ export function IssuePropertiesPanel({ issue, reviews }: IssuePropertiesPanelPro
                   </span>
                   <span className="min-w-0 flex-1 text-sm">{scheduleLabel}</span>
                </button>
-               <Popover>
-                  <PopoverTrigger asChild>
-                     <button
-                        type="button"
-                        className="flex items-center gap-2 mt-0.5 -ml-1 px-1 py-0.5 rounded-md text-left hover:bg-accent/50 transition-colors"
-                     >
-                        <CalendarDays className="size-4 text-muted-foreground shrink-0" />
-                        <span className="w-20 shrink-0 text-xs text-muted-foreground">
-                           {tx('Due date')}
-                        </span>
-                        <span className="min-w-0 flex-1 truncate text-sm">
-                           {formatDay(issue.dueDate)}
-                        </span>
-                     </button>
-                  </PopoverTrigger>
-                  <PopoverContent align="start" className="w-64 space-y-2">
-                     <p className="text-sm font-medium">{tx('Due date')}</p>
-                     <DateInput
-                        value={issue.dueDate?.slice(0, 10) ?? ''}
-                        onChange={(day) => void updateIssueDueDate(issue.id, day || undefined)}
-                     />
-                     <p className="text-xs text-muted-foreground">
-                        {tx('Clear the field to remove the due date.')}
-                     </p>
-                  </PopoverContent>
-               </Popover>
+               <IssueDueDate issue={issue} />
                <button
                   type="button"
                   onClick={openEffort}

@@ -140,11 +140,11 @@ function __FilterSelector<TData>({
       <PopoverTrigger asChild>
         <Button
           variant="outline"
-          className={cn('h-7', hasFilters && 'w-fit !px-2')}
+          className={cn('h-7 max-sm:!px-2', hasFilters && 'w-fit !px-2')}
           aria-label={t('filter', locale)}
         >
           <FilterIcon className="size-4" />
-          {!hasFilters && <span>{t('filter', locale)}</span>}
+          {!hasFilters && <span className="max-sm:hidden">{t('filter', locale)}</span>}
         </Button>
       </PopoverTrigger>
       <PopoverContent

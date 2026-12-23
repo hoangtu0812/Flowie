@@ -108,7 +108,7 @@ export function GroupIssues({ group, issues, subGroups, count: loadedCount }: Gr
             className={cn(
                'sticky z-10 bg-container w-full',
                // The list has a column header of its own to stay clear of.
-               isViewTypeGrid ? 'top-0 rounded-t-md h-[50px]' : 'top-8 h-10'
+               isViewTypeGrid ? 'top-0 rounded-t-md h-[50px]' : 'top-8 max-sm:top-0 h-10'
             )}
          >
             <div
