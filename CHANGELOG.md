@@ -50,6 +50,9 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Creating an issue shows its identifier and title with an Open button, and a missing title is marked on the title field instead of a passing message (DTD-1893, #563)
+  VI: Tạo công việc xong hiện mã và tiêu đề kèm nút Mở; thiếu tiêu đề thì báo ngay tại ô tiêu đề thay cho thông báo thoáng qua (DTD-1893, #563)
+
 - Dates look the same everywhere: 23/12/2026 in Vietnamese and Dec 23, 2026 in English, in lists, boards, the issue and project pages, charts and reports. Every date field follows that format instead of the browser's, accepts typing or a calendar, and refuses a day that does not exist. A project target date set from the list is no longer saved one day early (DTD-1894, #563)
   VI: Ngày hiện giống nhau ở mọi nơi: tiếng Việt là 23/12/2026, tiếng Anh là Dec 23, 2026, trong danh sách, board, trang task và dự án, biểu đồ và báo cáo. Mọi ô nhập ngày theo định dạng đó thay cho định dạng của trình duyệt, gõ tay hoặc chọn trong lịch, và từ chối ngày không tồn tại. Ngày kết thúc dự án đặt từ danh sách không còn bị lưu lùi một ngày (DTD-1894, #563)
 

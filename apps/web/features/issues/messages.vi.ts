@@ -122,6 +122,7 @@ export const messages = {
    'Workspace is not ready yet.': 'Workspace chưa sẵn sàng.',
    'A valid status is required.': 'Cần chọn trạng thái hợp lệ.',
    'Issue created': 'Đã tạo công việc',
+   'Open issue': 'Mở',
    'Issue title': 'Tên công việc',
    'Issue description': 'Mô tả công việc',
    'Add description...': 'Thêm mô tả...',

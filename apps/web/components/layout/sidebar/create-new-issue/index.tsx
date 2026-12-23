@@ -41,13 +41,14 @@ import { presentationFor, status, Status } from '@/lib/status-presentations';
 import { useIssuesStore } from '@/store/issues-store';
 import { useCreateIssueStore } from '@/store/create-issue-store';
 import { toast } from 'sonner';
+import { cn } from '@/lib/utils';
 import { StatusSelector } from './status-selector';
 import { PrioritySelector } from './priority-selector';
 import { AssigneeSelector } from './assignee-selector';
 import { ProjectOption, ProjectSelector } from './project-selector';
 import { LabelSelector } from './label-selector';
 import { DialogTitle } from '@radix-ui/react-dialog';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Box, ChevronDown, CornerLeftUp, Loader2, X } from 'lucide-react';
 import { LabelInterface } from '@/types/labels';
@@ -127,7 +128,9 @@ export function CreateNewIssue() {
    const [createMore, setCreateMore] = useState<boolean>(false);
    const { isOpen, defaultStatus, openModal, closeModal } = useCreateIssueStore();
    const { retryIssues } = useIssuesStore();
+   const router = useRouter();
    const params = useParams<{
+      orgId?: string;
       teamId?: string | string[];
       projectId?: string | string[];
       view?: string[];
@@ -146,6 +149,8 @@ export function CreateNewIssue() {
    >(undefined);
    const [createdIssue, setCreatedIssue] = useState<{ id: string; identifier: string }>();
    const [submitError, setSubmitError] = useState<string>();
+   const [titleMissing, setTitleMissing] = useState(false);
+   const titleRef = useRef<HTMLInputElement>(null);
    const [draftImages, setDraftImages] = useState<DraftIssueImage[]>([]);
    const imagesRef = useRef(draftImages);
    imagesRef.current = draftImages;
@@ -184,7 +189,9 @@ export function CreateNewIssue() {
          setAddIssueForm((form) => (form.title || form.description ? form : createDefaultData()));
    }, [createDefaultData]);
    useEffect(() => {
-      if (!isOpen) initializedAssignee.current = false;
+      if (isOpen) return;
+      initializedAssignee.current = false;
+      setTitleMissing(false);
    }, [isOpen]);
 
    const loadOptions = useCallback(
@@ -344,8 +351,10 @@ export function CreateNewIssue() {
    }, [liveStatuses, defaultStatus, context?.team]);
 
    const createIssue = async () => {
-      if (!addIssueForm.title) {
-         toast.error(tx('Title is required'));
+      const title = addIssueForm.title.trim();
+      if (!title) {
+         setTitleMissing(true);
+         titleRef.current?.focus();
          return;
       }
       if (!context) {
@@ -372,7 +381,7 @@ export function CreateNewIssue() {
                   ...bug,
                   workspaceId: context.workspaceId,
                   teamId: context.team?.id ?? null,
-                  title: addIssueForm.title.trim(),
+                  title,
                   description:
                      draftDescriptionForServer(addIssueForm.description, imagesRef.current) ||
                      undefined,
@@ -436,7 +445,15 @@ export function CreateNewIssue() {
          }
          await retryIssues();
          window.dispatchEvent(new Event('flowie:sub-issues-changed'));
-         toast.success(tx('Issue created'));
+         toast.success(tx('Issue created'), {
+            description: `${saved.identifier} · ${title}`,
+            duration: 8000,
+            action: {
+               label: tx('Open issue'),
+               onClick: () =>
+                  router.push(`/${params.orgId ?? saved.workspaceId}/issue/${saved.identifier}`),
+            },
+         });
          for (const image of imagesRef.current) URL.revokeObjectURL(image.url);
          imagesRef.current = [];
          setDraftImages([]);
@@ -577,15 +594,31 @@ export function CreateNewIssue() {
                      </DesignSurface>
                      <VStack gap={2}>
                         <Input
-                           className="border-none w-full rounded-none shadow-none outline-none text-xl md:text-xl font-semibold px-0 h-auto py-1 focus-visible:ring-0 placeholder:text-muted-foreground/70"
+                           ref={titleRef}
+                           className={cn(
+                              'border-0 w-full rounded-none shadow-none outline-none text-xl md:text-xl font-semibold px-0 h-auto py-1 focus-visible:ring-0 placeholder:text-muted-foreground/70',
+                              titleMissing && 'border-b border-destructive'
+                           )}
+                           aria-invalid={titleMissing || undefined}
+                           aria-describedby={titleMissing ? 'create-issue-title-error' : undefined}
                            aria-label={tx('Issue title')}
                            placeholder={tx('Issue title')}
                            value={addIssueForm.title}
                            disabled={locked}
-                           onChange={(e) =>
-                              setAddIssueForm({ ...addIssueForm, title: e.target.value })
-                           }
+                           onChange={(e) => {
+                              setTitleMissing(false);
+                              setAddIssueForm({ ...addIssueForm, title: e.target.value });
+                           }}
                         />
+                        {titleMissing && (
+                           <p
+                              id="create-issue-title-error"
+                              role="alert"
+                              className="text-xs text-destructive"
+                           >
+                              {tx('Title is required')}
+                           </p>
+                        )}
 
                         <DesignSurface>
                            <DescriptionEditor
