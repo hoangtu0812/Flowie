@@ -19,172 +19,174 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+## [0.29.0] — 2026-12-23 22:12 +07
+
 ### Fixed
 
-- On macOS, Flowie Desktop opens its window right after an update, without waiting for the Keychain question about "Flowie Safe Storage". While the question is open a short note explains it; if you refuse, Flowie still works and your paired phones are kept. Its key is never written to disk unprotected (DTD-1881, #563)
-  VI: Trên macOS, Flowie Desktop mở cửa sổ ngay sau khi cập nhật, không chờ câu hỏi Keychain về "Flowie Safe Storage". Khi câu hỏi đang mở, có một dòng giải thích ngắn; nếu bạn từ chối, Flowie vẫn dùng được và danh sách điện thoại đã ghép vẫn còn. Khoá của app không bao giờ được ghi ra đĩa ở dạng không bảo vệ (DTD-1881, #563)
+- On macOS, Flowie Desktop opens its window right after an update, without waiting for the Keychain question about "Flowie Safe Storage". While the question is open a short note explains it; if you refuse, Flowie still works and your paired phones are kept. Its key is never written to disk unprotected (DTD-1881, #563, 7901f56)
+  VI: Trên macOS, Flowie Desktop mở cửa sổ ngay sau khi cập nhật, không chờ câu hỏi Keychain về "Flowie Safe Storage". Khi câu hỏi đang mở, có một dòng giải thích ngắn; nếu bạn từ chối, Flowie vẫn dùng được và danh sách điện thoại đã ghép vẫn còn. Khoá của app không bao giờ được ghi ra đĩa ở dạng không bảo vệ (DTD-1881, #563, 7901f56)
 
-- A menu opened as soon as a project page appears stays open, and Add webhook waits for its list of events (DTD-1901, #563)
-  VI: Menu mở ngay khi trang dự án vừa hiện không còn bị đóng, và nút Add webhook chờ tải xong danh sách sự kiện (DTD-1901, #563)
+- A menu opened as soon as a project page appears stays open, and Add webhook waits for its list of events (DTD-1901, #563, 7901f56)
+  VI: Menu mở ngay khi trang dự án vừa hiện không còn bị đóng, và nút Add webhook chờ tải xong danh sách sự kiện (DTD-1901, #563, 7901f56)
 
-- Settings → Preferences no longer jumps while it loads, which could push an open theme menu off the screen (DTD-1902, #563)
-  VI: Thiết lập → Tùy chọn không còn nhảy trang khi đang tải, vốn có thể đẩy menu chọn theme đang mở ra ngoài màn hình (DTD-1902, #563)
+- Settings → Preferences no longer jumps while it loads, which could push an open theme menu off the screen (DTD-1902, #563, 7901f56)
+  VI: Thiết lập → Tùy chọn không còn nhảy trang khi đang tải, vốn có thể đẩy menu chọn theme đang mở ra ngoài màn hình (DTD-1902, #563, 7901f56)
 
-- The page for an unknown address and the one for a missing issue follow your language and theme and lead back (DTD-1899, #563)
-  VI: Trang báo sai địa chỉ và trang không tìm thấy công việc theo ngôn ngữ, giao diện của bạn và có nút quay lại (DTD-1899, #563)
+- The page for an unknown address and the one for a missing issue follow your language and theme and lead back (DTD-1899, #563, 7901f56)
+  VI: Trang báo sai địa chỉ và trang không tìm thấy công việc theo ngôn ngữ, giao diện của bạn và có nút quay lại (DTD-1899, #563, 7901f56)
 
-- The browser tab names the page in your language, also when Settings or Cycles is opened directly (DTD-1898, #563)
-  VI: Tab trình duyệt hiện đúng tên trang theo ngôn ngữ của bạn, kể cả khi mở thẳng Thiết lập hoặc Chu kỳ (DTD-1898, #563)
+- The browser tab names the page in your language, also when Settings or Cycles is opened directly (DTD-1898, #563, 7901f56)
+  VI: Tab trình duyệt hiện đúng tên trang theo ngôn ngữ của bạn, kể cả khi mở thẳng Thiết lập hoặc Chu kỳ (DTD-1898, #563, 7901f56)
 
-- Long labels end with an ellipsis and show their full name on hover instead of a scrollbar inside the label (DTD-1897, #563)
-  VI: Nhãn dài được rút gọn bằng dấu … và hiện tên đầy đủ khi rê chuột, thay vì có thanh cuộn trong nhãn (DTD-1897, #563)
+- Long labels end with an ellipsis and show their full name on hover instead of a scrollbar inside the label (DTD-1897, #563, 7901f56)
+  VI: Nhãn dài được rút gọn bằng dấu … và hiện tên đầy đủ khi rê chuột, thay vì có thanh cuộn trong nhãn (DTD-1897, #563, 7901f56)
 
-- Flowie Desktop: after picking a bot or file from the @ menu, letters typed right away stay in order (DTD-1873, #563)
-  VI: Flowie Desktop: sau khi chọn bot hoặc file từ menu @, chữ gõ tiếp ngay không còn bị đảo thứ tự (DTD-1873, #563)
+- Flowie Desktop: after picking a bot or file from the @ menu, letters typed right away stay in order (DTD-1873, #563, 7901f56)
+  VI: Flowie Desktop: sau khi chọn bot hoặc file từ menu @, chữ gõ tiếp ngay không còn bị đảo thứ tự (DTD-1873, #563, 7901f56)
 
-- Display → Completed issues = None now leaves finished issues out on the server, so counts, exports and bulk changes match the list, and the progress panel on a project's Issues tab counts the whole project instead of the loaded page (DTD-1878, #563)
-  VI: Display → Completed issues = None giờ bỏ issue đã xong ngay ở server, nên số đếm, xuất file và sửa hàng loạt khớp với danh sách; panel tiến độ ở tab Issues của dự án tính trên toàn dự án thay vì phần đã tải (DTD-1878, #563)
+- Display → Completed issues = None now leaves finished issues out on the server, so counts, exports and bulk changes match the list, and the progress panel on a project's Issues tab counts the whole project instead of the loaded page (DTD-1878, #563, 7901f56)
+  VI: Display → Completed issues = None giờ bỏ issue đã xong ngay ở server, nên số đếm, xuất file và sửa hàng loạt khớp với danh sách; panel tiến độ ở tab Issues của dự án tính trên toàn dự án thay vì phần đã tải (DTD-1878, #563, 7901f56)
 
-- Flowie Desktop: the Settings search looks for words from their start, so "hiệu ứng" finds only Appearance (DTD-1794, #559)
-  VI: Flowie Desktop: ô tìm trong Settings so từ đầu mỗi từ, nên "hiệu ứng" chỉ ra Giao diện (DTD-1794, #559)
+- Flowie Desktop: the Settings search looks for words from their start, so "hiệu ứng" finds only Appearance (DTD-1794, #559, e2421c2)
+  VI: Flowie Desktop: ô tìm trong Settings so từ đầu mỗi từ, nên "hiệu ứng" chỉ ra Giao diện (DTD-1794, #559, e2421c2)
 
-- Flowie Desktop: in a narrow window the status bar stays on one line: it keeps each agent's percentage, then only the most used agent (DTD-1661, #559)
-  VI: Flowie Desktop: cửa sổ hẹp thì thanh dưới vẫn nằm trên một dòng: giữ phần trăm của từng agent, rồi chỉ còn agent dùng nhiều nhất (DTD-1661, #559)
+- Flowie Desktop: in a narrow window the status bar stays on one line: it keeps each agent's percentage, then only the most used agent (DTD-1661, #559, e2421c2)
+  VI: Flowie Desktop: cửa sổ hẹp thì thanh dưới vẫn nằm trên một dòng: giữ phần trăm của từng agent, rồi chỉ còn agent dùng nhiều nhất (DTD-1661, #559, e2421c2)
 
-- Flowie Desktop: `flowie automations edit <id> --enabled true` turns a schedule on; it said nothing and left it off (DTD-1817, #557)
-  VI: Flowie Desktop: `flowie automations edit <id> --enabled true` bật được lịch chạy; trước đây lệnh không báo gì và lịch vẫn tắt (DTD-1817, #557)
+- Flowie Desktop: `flowie automations edit <id> --enabled true` turns a schedule on; it said nothing and left it off (DTD-1817, #557, 2e2a715)
+  VI: Flowie Desktop: `flowie automations edit <id> --enabled true` bật được lịch chạy; trước đây lệnh không báo gì và lịch vẫn tắt (DTD-1817, #557, 2e2a715)
 
-- Flowie Desktop: a bot is told where the project you chose for it is, instead of searching the computer for it (DTD-1814, #557)
-  VI: Flowie Desktop: bot được cho biết dự án bạn chọn cho nó nằm ở đâu, thay vì phải đi tìm khắp máy (DTD-1814, #557)
+- Flowie Desktop: a bot is told where the project you chose for it is, instead of searching the computer for it (DTD-1814, #557, 2e2a715)
+  VI: Flowie Desktop: bot được cho biết dự án bạn chọn cho nó nằm ở đâu, thay vì phải đi tìm khắp máy (DTD-1814, #557, 2e2a715)
 
-- A bot's Look around refuses commands that hide another command inside double quotes, behind an escaped quote or in parentheses; it could run them before although it may only read (DTD-1872, #556)
+- A bot's Look around refuses commands that hide another command inside double quotes, behind an escaped quote or in parentheses; it could run them before although it may only read (DTD-1872, #556, bbc0fee)
   VI: Look around của bot từ chối lệnh giấu lệnh khác trong nháy kép, sau dấu nháy bị thoát hay trong ngoặc tròn; trước đây chúng chạy được dù Look around chỉ được đọc
 
-- The model menu says which model Default stands for with Codex and Antigravity, and a chat shows the one it really runs, also when a project's own Codex settings choose another (DTD-1811, #556)
+- The model menu says which model Default stands for with Codex and Antigravity, and a chat shows the one it really runs, also when a project's own Codex settings choose another (DTD-1811, #556, bbc0fee)
   VI: Menu model nêu rõ Default là model nào với Codex và Antigravity, và chat hiện đúng model đang chạy, kể cả khi cài đặt Codex riêng của dự án chọn model khác
 
-- The desktop tests no longer leave Electron, session daemons or agents running when a run is stopped, killed or times out: each test file has its own temp folder, and whatever still uses it is ended with the file. The clean-up shared by 31 test files has a time limit and names the step that overran, so a Windows run no longer hangs for five minutes with no reason given (DTD-1779, DTD-1804, #556)
+- The desktop tests no longer leave Electron, session daemons or agents running when a run is stopped, killed or times out: each test file has its own temp folder, and whatever still uses it is ended with the file. The clean-up shared by 31 test files has a time limit and names the step that overran, so a Windows run no longer hangs for five minutes with no reason given (DTD-1779, DTD-1804, #556, bbc0fee)
   VI: Test desktop không còn để sót Electron, daemon phiên hay agent khi lượt chạy bị dừng, bị kill hoặc quá giờ: mỗi file test có thư mục tạm riêng, và thứ gì còn dùng thư mục đó sẽ bị dừng cùng file. Phần dọn dẹp dùng chung của 31 file test có giới hạn thời gian và nêu tên bước bị quá giờ, nên lượt chạy Windows không còn treo năm phút mà không rõ lý do
 
 ### Changed
 
-- Workspace settings, projects, the inbox and issue pages download much less code before they open (DTD-1901, #563)
-  VI: Thiết lập workspace, dự án, hộp thư và trang công việc tải ít mã hơn nhiều trước khi mở (DTD-1901, #563)
+- Workspace settings, projects, the inbox and issue pages download much less code before they open (DTD-1901, #563, 7901f56)
+  VI: Thiết lập workspace, dự án, hộp thư và trang công việc tải ít mã hơn nhiều trước khi mở (DTD-1901, #563, 7901f56)
 
-- The Christmas theme stops being the default after 6 January 2027; accounts that chose it keep it (DTD-1902, #563)
-  VI: Theme Giáng sinh thôi làm mặc định sau ngày 06/01/2027; ai đã tự chọn thì vẫn giữ (DTD-1902, #563)
+- The Christmas theme stops being the default after 6 January 2027; accounts that chose it keep it (DTD-1902, #563, 7901f56)
+  VI: Theme Giáng sinh thôi làm mặc định sau ngày 06/01/2027; ai đã tự chọn thì vẫn giữ (DTD-1902, #563, 7901f56)
 
-- Choose the account time zone from a list you can search by city or GMT offset (DTD-1900, #563)
-  VI: Chọn múi giờ tài khoản từ danh sách, tìm được theo thành phố hoặc độ lệch GMT (DTD-1900, #563)
+- Choose the account time zone from a list you can search by city or GMT offset (DTD-1900, #563, 7901f56)
+  VI: Chọn múi giờ tài khoản từ danh sách, tìm được theo thành phố hoặc độ lệch GMT (DTD-1900, #563, 7901f56)
 
-- On a phone the issue list shows two lines per issue without sideways scrolling, My issues and project tabs scroll on one line with the toolbar in full, and the issue page shows status, assignee and due date right under the title, editable (DTD-1896, #563)
-  VI: Trên điện thoại, danh sách công việc hiện hai dòng cho mỗi việc và không phải cuộn ngang, các tab của Việc của tôi và dự án cuộn trên một dòng với thanh công cụ hiện đủ, trang công việc hiện trạng thái, người thực hiện và hạn ngay dưới tiêu đề và sửa được (DTD-1896, #563)
+- On a phone the issue list shows two lines per issue without sideways scrolling, My issues and project tabs scroll on one line with the toolbar in full, and the issue page shows status, assignee and due date right under the title, editable (DTD-1896, #563, 7901f56)
+  VI: Trên điện thoại, danh sách công việc hiện hai dòng cho mỗi việc và không phải cuộn ngang, các tab của Việc của tôi và dự án cuộn trên một dòng với thanh công cụ hiện đủ, trang công việc hiện trạng thái, người thực hiện và hạn ngay dưới tiêu đề và sửa được (DTD-1896, #563, 7901f56)
 
-- The issue page puts sub-issues and documents right after the description, folds SLA and the time log into one line each, folds AI and Diffs when there is nothing to do, shows schedule and effort in full, and no longer jumps while documents load (DTD-1892, #563)
-  VI: Trang công việc đưa sub-issue và tài liệu lên ngay sau mô tả, thu gọn SLA và Chấm công thành mỗi mục một dòng, thu gọn AI và Diffs khi không có gì cần làm, hiện đủ lịch và effort, và không còn bị nhảy khi tải tài liệu (DTD-1892, #563)
+- The issue page puts sub-issues and documents right after the description, folds SLA and the time log into one line each, folds AI and Diffs when there is nothing to do, shows schedule and effort in full, and no longer jumps while documents load (DTD-1892, #563, 7901f56)
+  VI: Trang công việc đưa sub-issue và tài liệu lên ngay sau mô tả, thu gọn SLA và Chấm công thành mỗi mục một dòng, thu gọn AI và Diffs khi không có gì cần làm, hiện đủ lịch và effort, và không còn bị nhảy khi tải tài liệu (DTD-1892, #563, 7901f56)
 
-- The dashboard shows Done / Created as two numbers instead of a completion rate that went over 100%, and the status legend no longer covers its chart (DTD-1895, #563)
-  VI: Dashboard hiện Hoàn tất / Tạo mới bằng hai con số thay cho tỷ lệ hoàn tất vượt 100%, và chú thích trạng thái không còn đè lên biểu đồ (DTD-1895, #563)
+- The dashboard shows Done / Created as two numbers instead of a completion rate that went over 100%, and the status legend no longer covers its chart (DTD-1895, #563, 7901f56)
+  VI: Dashboard hiện Hoàn tất / Tạo mới bằng hai con số thay cho tỷ lệ hoàn tất vượt 100%, và chú thích trạng thái không còn đè lên biểu đồ (DTD-1895, #563, 7901f56)
 
-- Creating an issue shows its identifier and title with an Open button, and a missing title is marked on the title field instead of a passing message (DTD-1893, #563)
-  VI: Tạo công việc xong hiện mã và tiêu đề kèm nút Mở; thiếu tiêu đề thì báo ngay tại ô tiêu đề thay cho thông báo thoáng qua (DTD-1893, #563)
+- Creating an issue shows its identifier and title with an Open button, and a missing title is marked on the title field instead of a passing message (DTD-1893, #563, 7901f56)
+  VI: Tạo công việc xong hiện mã và tiêu đề kèm nút Mở; thiếu tiêu đề thì báo ngay tại ô tiêu đề thay cho thông báo thoáng qua (DTD-1893, #563, 7901f56)
 
-- Dates look the same everywhere: 23/12/2026 in Vietnamese and Dec 23, 2026 in English, in lists, boards, the issue and project pages, charts and reports. Every date field follows that format instead of the browser's, accepts typing or a calendar, and refuses a day that does not exist. A project target date set from the list is no longer saved one day early (DTD-1894, #563)
-  VI: Ngày hiện giống nhau ở mọi nơi: tiếng Việt là 23/12/2026, tiếng Anh là Dec 23, 2026, trong danh sách, board, trang task và dự án, biểu đồ và báo cáo. Mọi ô nhập ngày theo định dạng đó thay cho định dạng của trình duyệt, gõ tay hoặc chọn trong lịch, và từ chối ngày không tồn tại. Ngày kết thúc dự án đặt từ danh sách không còn bị lưu lùi một ngày (DTD-1894, #563)
+- Dates look the same everywhere: 23/12/2026 in Vietnamese and Dec 23, 2026 in English, in lists, boards, the issue and project pages, charts and reports. Every date field follows that format instead of the browser's, accepts typing or a calendar, and refuses a day that does not exist. A project target date set from the list is no longer saved one day early (DTD-1894, #563, 7901f56)
+  VI: Ngày hiện giống nhau ở mọi nơi: tiếng Việt là 23/12/2026, tiếng Anh là Dec 23, 2026, trong danh sách, board, trang task và dự án, biểu đồ và báo cáo. Mọi ô nhập ngày theo định dạng đó thay cho định dạng của trình duyệt, gõ tay hoặc chọn trong lịch, và từ chối ngày không tồn tại. Ngày kết thúc dự án đặt từ danh sách không còn bị lưu lùi một ngày (DTD-1894, #563, 7901f56)
 
-- Board cards show the due date, red once overdue, instead of an unlabelled created date (DTD-1889, #563)
-  VI: Thẻ board hiện hạn xử lý, màu đỏ khi quá hạn, thay cho ngày tạo không có nhãn (DTD-1889, #563)
+- Board cards show the due date, red once overdue, instead of an unlabelled created date (DTD-1889, #563, 7901f56)
+  VI: Thẻ board hiện hạn xử lý, màu đỏ khi quá hạn, thay cho ngày tạo không có nhãn (DTD-1889, #563, 7901f56)
 
-- Ctrl+K finds any issue you may see, by identifier or title, on every page (DTD-1888, #563)
-  VI: Ctrl+K tìm được mọi công việc bạn được xem, theo mã hoặc tên, ở mọi trang (DTD-1888, #563)
+- Ctrl+K finds any issue you may see, by identifier or title, on every page (DTD-1888, #563, 7901f56)
+  VI: Ctrl+K tìm được mọi công việc bạn được xem, theo mã hoặc tên, ở mọi trang (DTD-1888, #563, 7901f56)
 
-- On an issue page, the whole status or priority entry opens its menu, and the menus no longer show misleading counts (DTD-1887, #563)
-  VI: Ở trang chi tiết, bấm vào cả icon lẫn tên trạng thái hoặc độ ưu tiên đều mở menu; menu không còn số đếm sai (DTD-1887, #563)
+- On an issue page, the whole status or priority entry opens its menu, and the menus no longer show misleading counts (DTD-1887, #563, 7901f56)
+  VI: Ở trang chi tiết, bấm vào cả icon lẫn tên trạng thái hoặc độ ưu tiên đều mở menu; menu không còn số đếm sai (DTD-1887, #563, 7901f56)
 
-- Issue lists open on the work to do: grouped or sub-grouped by status, only Todo, In Progress, Technical Review, Backlog and Blocked start open, and open issues load before Done, Shipped, Canceled and Duplicate. A status not loaded yet still shows its real total and loads when opened (DTD-1878, #563)
-  VI: Danh sách issue mở ra là thấy việc cần làm: khi nhóm hoặc nhóm phụ theo status, chỉ Todo, In Progress, Technical Review, Backlog và Blocked mở sẵn, và issue chưa xong được tải trước Done, Shipped, Canceled, Duplicate. Status chưa tải vẫn hiện tổng thật và tự tải khi mở (DTD-1878, #563)
+- Issue lists open on the work to do: grouped or sub-grouped by status, only Todo, In Progress, Technical Review, Backlog and Blocked start open, and open issues load before Done, Shipped, Canceled and Duplicate. A status not loaded yet still shows its real total and loads when opened (DTD-1878, #563, 7901f56)
+  VI: Danh sách issue mở ra là thấy việc cần làm: khi nhóm hoặc nhóm phụ theo status, chỉ Todo, In Progress, Technical Review, Backlog và Blocked mở sẵn, và issue chưa xong được tải trước Done, Shipped, Canceled, Duplicate. Status chưa tải vẫn hiện tổng thật và tự tải khi mở (DTD-1878, #563, 7901f56)
 
-- Flowie Desktop 0.32.21 is published: chats show what bots ask each other, @bot asks another bot, and an item can be given to another bot (#561), through Check for updates. (#562)
-  VI: Flowie Desktop 0.32.21 được phát hành: chat hiện việc các bot nhờ nhau, @bot để hỏi bot khác, và giao được item cho bot khác (#561), cập nhật qua Check for updates. (#562)
+- Flowie Desktop 0.32.21 is published: chats show what bots ask each other, @bot asks another bot, an item can be given to another bot (#561), the agent's to-do list is pinned above the message box and each turn shows its tokens (#563), through Check for updates. (#562, 0cbf4e1)
+  VI: Flowie Desktop 0.32.21 được phát hành: chat hiện việc các bot nhờ nhau, @bot để hỏi bot khác, giao được item cho bot khác (#561), danh sách việc của agent được ghim trên ô nhập và mỗi lượt hiện số token (#563), cập nhật qua Check for updates. (#562, 0cbf4e1)
 
-- Flowie Desktop 0.32.20 is published: it opens without the Flowie server or a sign-in, and has the Agents, Bots and Orchestration settings pages (#559), through Check for updates. (#560)
-  VI: Flowie Desktop 0.32.20 được phát hành: mở được mà không cần server Flowie hay đăng nhập, và có các trang cài đặt Agent, Bot và Điều phối (#559), cập nhật qua Check for updates. (#560)
+- Flowie Desktop 0.32.20 is published: it opens without the Flowie server or a sign-in, and has the Agents, Bots and Orchestration settings pages (#559), through Check for updates. (#560, c27c457)
+  VI: Flowie Desktop 0.32.20 được phát hành: mở được mà không cần server Flowie hay đăng nhập, và có các trang cài đặt Agent, Bot và Điều phối (#559), cập nhật qua Check for updates. (#560, c27c457)
 
-- Flowie Desktop opens straight into AI Workspace, with no sign-in and no connection to the Flowie server, so it also works when the server cannot be reached; agents use Flowie through its MCP server. Until the app has a new way to connect: a chat's first message no longer brings the brief of the task it names, the app shows Vietnamese, and Account, Send Feedback and Docs in the gear menu open Flowie's home page in the browser (Changelog opens on GitHub) (DTD-1877, #559)
-  VI: Flowie Desktop mở thẳng vào AI Workspace, không đăng nhập và không kết nối server Flowie, nên vẫn dùng được khi không tới được server; agent dùng Flowie qua MCP server của nó. Cho tới khi app có cách kết nối mới: tin đầu của chat không còn kèm tóm tắt task được nhắc, app hiện tiếng Việt, và Tài khoản, Gửi góp ý, Hướng dẫn trong menu bánh răng mở trang chủ Flowie trên trình duyệt (Có gì mới mở changelog trên GitHub) (DTD-1877, #559)
+- Flowie Desktop opens straight into AI Workspace, with no sign-in and no connection to the Flowie server, so it also works when the server cannot be reached; agents use Flowie through its MCP server. Until the app has a new way to connect: a chat's first message no longer brings the brief of the task it names, the app shows Vietnamese, and Account, Send Feedback and Docs in the gear menu open Flowie's home page in the browser (Changelog opens on GitHub) (DTD-1877, #559, e2421c2)
+  VI: Flowie Desktop mở thẳng vào AI Workspace, không đăng nhập và không kết nối server Flowie, nên vẫn dùng được khi không tới được server; agent dùng Flowie qua MCP server của nó. Cho tới khi app có cách kết nối mới: tin đầu của chat không còn kèm tóm tắt task được nhắc, app hiện tiếng Việt, và Tài khoản, Gửi góp ý, Hướng dẫn trong menu bánh răng mở trang chủ Flowie trên trình duyệt (Có gì mới mở changelog trên GitHub) (DTD-1877, #559, e2421c2)
 
-- Flowie Desktop: new Claude Code chats start on Sonnet with medium effort, to use fewer tokens; older chats keep their choice, and Settings › Agents changes the default (DTD-1826, #559)
-  VI: Flowie Desktop: chat Claude Code mới bắt đầu với Sonnet, effort medium để tốn ít token hơn; chat cũ giữ lựa chọn của nó, và đổi mặc định ở Settings › Agent (DTD-1826, #559)
+- Flowie Desktop: new Claude Code chats start on Sonnet with medium effort, to use fewer tokens; older chats keep their choice, and Settings › Agents changes the default (DTD-1826, #559, e2421c2)
+  VI: Flowie Desktop: chat Claude Code mới bắt đầu với Sonnet, effort medium để tốn ít token hơn; chat cũ giữ lựa chọn của nó, và đổi mặc định ở Settings › Agent (DTD-1826, #559, e2421c2)
 
-- Flowie Desktop 0.32.19 is published: bots ask each other for help, share notes and offer new bots, with a Steward template to run the team (#556, #557), through Check for updates. (#558)
-  VI: Flowie Desktop 0.32.19 được phát hành: bot nhờ nhau làm việc, dùng ghi chú chung và đề xuất bot mới, kèm mẫu bot Quản gia để điều phối (#556, #557), cập nhật qua Check for updates. (#558)
+- Flowie Desktop 0.32.19 is published: bots ask each other for help, share notes and offer new bots, with a Steward template to run the team (#556, #557), through Check for updates. (#558, 08624aa)
+  VI: Flowie Desktop 0.32.19 được phát hành: bot nhờ nhau làm việc, dùng ghi chú chung và đề xuất bot mới, kèm mẫu bot Quản gia để điều phối (#556, #557), cập nhật qua Check for updates. (#558, 08624aa)
 
-- Flowie Desktop: agents read Flowie's own guides, and bots list bots, projects, plans, workers and schedules, without asking for approval; a new bot writes to you in the language of the app (DTD-1817, #557)
-  VI: Flowie Desktop: agent đọc hướng dẫn của Flowie, và bot xem danh sách bot, dự án, gói AI, worker, lịch chạy mà không cần bạn duyệt; bot mới viết cho bạn bằng ngôn ngữ của app (DTD-1817, #557)
+- Flowie Desktop: agents read Flowie's own guides, and bots list bots, projects, plans, workers and schedules, without asking for approval; a new bot writes to you in the language of the app (DTD-1817, #557, 2e2a715)
+  VI: Flowie Desktop: agent đọc hướng dẫn của Flowie, và bot xem danh sách bot, dự án, gói AI, worker, lịch chạy mà không cần bạn duyệt; bot mới viết cho bạn bằng ngôn ngữ của app (DTD-1817, #557, 2e2a715)
 
-- Flowie Desktop: agents that start a worker are asked to write a brief (goal, files, what is known, when it is done), and a worker starts from the files its brief names instead of exploring the repository again. In a trial with Claude Sonnet this took about half the tokens (DTD-1830, #557)
+- Flowie Desktop: agents that start a worker are asked to write a brief (goal, files, what is known, when it is done), and a worker starts from the files its brief names instead of exploring the repository again. In a trial with Claude Sonnet this took about half the tokens (DTD-1830, #557, 2e2a715)
   VI: Flowie Desktop: agent giao việc cho worker được dặn viết bản tóm tắt (mục tiêu, file, điều đã biết, khi nào xong), và worker bắt đầu từ các file được nêu thay vì khám phá lại cả repo. Đo thử với Claude Sonnet, cách này tốn khoảng một nửa số token
 
-- Cleaning up merged worktrees shows which one it is at and whether it is checking or deleting, and Cancel stops it before git starts on the next deletion; what was not reached is kept. Waiting for a terminal to exit leaves no timer or listener behind (DTD-1801, #556)
+- Cleaning up merged worktrees shows which one it is at and whether it is checking or deleting, and Cancel stops it before git starts on the next deletion; what was not reached is kept. Waiting for a terminal to exit leaves no timer or listener behind (DTD-1801, #556, bbc0fee)
   VI: Dọn các worktree đã merge hiện đang làm tới cái nào, đang kiểm tra hay đang xóa, và Huỷ dừng trước khi git bắt đầu lần xóa kế tiếp; những cái chưa tới lượt được giữ. Chờ terminal thoát không để sót bộ đếm giờ hay listener
 
-- Links in AI Workspace chats, bots, documents and terminals open at once only for Flowie, GitHub, Azure DevOps, the agents' install pages and this computer; any other site is asked about first with its whole address, and can be remembered. Plain HTTP to another site always asks, and other kinds of address are never opened (DTD-1800, #556)
+- Links in AI Workspace chats, bots, documents and terminals open at once only for Flowie, GitHub, Azure DevOps, the agents' install pages and this computer; any other site is asked about first with its whole address, and can be remembered. Plain HTTP to another site always asks, and other kinds of address are never opened (DTD-1800, #556, bbc0fee)
   VI: Liên kết trong chat, bot, tài liệu và terminal của AI Workspace chỉ mở ngay với Flowie, GitHub, Azure DevOps, trang cài agent và chính máy này; trang khác được hỏi trước kèm địa chỉ đầy đủ, và có thể chọn nhớ. HTTP không mã hóa tới trang khác luôn hỏi, các loại địa chỉ khác không bao giờ được mở
 
 ### Added
 
-- Flowie Desktop shows the tokens each chat turn used under its answer, with Claude's estimated cost; a click shows the parts and the totals of the chat and its worktree (DTD-1829, #563)
-  VI: Flowie Desktop hiện số token mỗi lượt chat đã dùng dưới câu trả lời, kèm chi phí ước tính của Claude; bấm vào để xem từng phần và tổng của cả chat, cả worktree (DTD-1829, #563)
+- Flowie Desktop shows the tokens each chat turn used under its answer, with Claude's estimated cost; a click shows the parts and the totals of the chat and its worktree (DTD-1829, #563, 7901f56)
+  VI: Flowie Desktop hiện số token mỗi lượt chat đã dùng dưới câu trả lời, kèm chi phí ước tính của Claude; bấm vào để xem từng phần và tổng của cả chat, cả worktree (DTD-1829, #563, 7901f56)
 
-- Flowie Desktop pins the agent's to-do list above the message box and updates it as the agent works, and turns Claude Code's to-do tools back on for chats (DTD-1820, #563)
-  VI: Flowie Desktop ghim danh sách việc của agent trên ô nhập và cập nhật khi agent làm, đồng thời bật lại công cụ danh sách việc của Claude Code cho chat (DTD-1820, #563)
+- Flowie Desktop pins the agent's to-do list above the message box and updates it as the agent works, and turns Claude Code's to-do tools back on for chats (DTD-1820, #563, 7901f56)
+  VI: Flowie Desktop ghim danh sách việc của agent trên ô nhập và cập nhật khi agent làm, đồng thời bật lại công cụ danh sách việc của Claude Code cho chat (DTD-1820, #563, 7901f56)
 
-- The owner of a personal workspace (one with no other members or invitations) can delete a project from its "…" menu. Only an empty project can be deleted, for good; one that still has issues, documents or a UI Map is refused with what remains. Workspaces with more people have no such action (DTD-1905, #563)
-  VI: Chủ của workspace cá nhân (không có thành viên hay lời mời nào khác) xóa được dự án từ menu "…" của dự án. Chỉ xóa được dự án trống và là xóa vĩnh viễn; dự án còn công việc, tài liệu hoặc UI Map sẽ bị từ chối kèm số mục còn lại. Workspace có nhiều người không có thao tác này (DTD-1905, #563)
+- The owner of a personal workspace (one with no other members or invitations) can delete a project from its "…" menu. Only an empty project can be deleted, for good; one that still has issues, documents or a UI Map is refused with what remains. Workspaces with more people have no such action (DTD-1905, #563, 7901f56)
+  VI: Chủ của workspace cá nhân (không có thành viên hay lời mời nào khác) xóa được dự án từ menu "…" của dự án. Chỉ xóa được dự án trống và là xóa vĩnh viễn; dự án còn công việc, tài liệu hoặc UI Map sẽ bị từ chối kèm số mục còn lại. Workspace có nhiều người không có thao tác này (DTD-1905, #563, 7901f56)
 
-- Issue filters for overdue, due today, due this week, no due date, a date range, creator and reporter (DTD-1891, #563)
-  VI: Bộ lọc công việc có thêm quá hạn, đến hạn hôm nay, trong tuần này, chưa có hạn, khoảng ngày, người tạo và người báo cáo (DTD-1891, #563)
+- Issue filters for overdue, due today, due this week, no due date, a date range, creator and reporter (DTD-1891, #563, 7901f56)
+  VI: Bộ lọc công việc có thêm quá hạn, đến hạn hôm nay, trong tuần này, chưa có hạn, khoảng ngày, người tạo và người báo cáo (DTD-1891, #563, 7901f56)
 
-- The create form takes start, end and due dates and effort, and picks your team when you have only one (DTD-1890, #563)
-  VI: Form tạo công việc có ngày bắt đầu, ngày kết thúc, hạn xử lý, công sức, và tự chọn nhóm nếu bạn chỉ có một nhóm (DTD-1890, #563)
+- The create form takes start, end and due dates and effort, and picks your team when you have only one (DTD-1890, #563, 7901f56)
+  VI: Form tạo công việc có ngày bắt đầu, ngày kết thúc, hạn xử lý, công sức, và tự chọn nhóm nếu bạn chỉ có một nhóm (DTD-1890, #563, 7901f56)
 
-- Flowie Desktop: give an item to another bot from the item's page; its comments, status and open questions go along and the bot starts on it (DTD-1873, #561)
-  VI: Flowie Desktop: giao item cho bot khác ngay trong trang của item; bình luận, trạng thái và câu hỏi đang chờ đi theo, bot nhận bắt đầu làm ngay (DTD-1873, #561)
+- Flowie Desktop: give an item to another bot from the item's page; its comments, status and open questions go along and the bot starts on it (DTD-1873, #561, efde1fa)
+  VI: Flowie Desktop: giao item cho bot khác ngay trong trang của item; bình luận, trạng thái và câu hỏi đang chờ đi theo, bot nhận bắt đầu làm ngay (DTD-1873, #561, efde1fa)
 
-- Flowie Desktop: type @ in a bot's chat to pick another bot, and the bot you are writing to asks it for you (DTD-1873, #561)
-  VI: Flowie Desktop: gõ @ trong chat của bot để chọn một bot khác, bot bạn đang nhắn sẽ đi hỏi bot đó giúp bạn (DTD-1873, #561)
+- Flowie Desktop: type @ in a bot's chat to pick another bot, and the bot you are writing to asks it for you (DTD-1873, #561, efde1fa)
+  VI: Flowie Desktop: gõ @ trong chat của bot để chọn một bot khác, bot bạn đang nhắn sẽ đi hỏi bot đó giúp bạn (DTD-1873, #561, efde1fa)
 
-- Flowie Desktop: chats show what bots ask each other: a card in both chats says who asked whom, what, and whether it is waiting, answered, unanswered or not sent, and a line above the message box says whom the chat waits for (DTD-1873, #561)
-  VI: Flowie Desktop: chat hiện việc các bot nhờ nhau: thẻ ở cả hai chat cho biết ai hỏi ai, hỏi gì, đang chờ, đã trả lời, không có trả lời hay không gửi được; dòng phía trên ô nhập cho biết chat đang chờ bot nào (DTD-1873, #561)
+- Flowie Desktop: chats show what bots ask each other: a card in both chats says who asked whom, what, and whether it is waiting, answered, unanswered or not sent, and a line above the message box says whom the chat waits for (DTD-1873, #561, efde1fa)
+  VI: Flowie Desktop: chat hiện việc các bot nhờ nhau: thẻ ở cả hai chat cho biết ai hỏi ai, hỏi gì, đang chờ, đã trả lời, không có trả lời hay không gửi được; dòng phía trên ô nhập cho biết chat đang chờ bot nào (DTD-1873, #561, efde1fa)
 
-- Flowie Desktop: Settings › General lists the sites whose links open without asking, and lets you remove one (DTD-1794, #559)
-  VI: Flowie Desktop: Settings › Chung liệt kê các trang có liên kết mở không cần hỏi, và cho bỏ từng trang (DTD-1794, #559)
+- Flowie Desktop: Settings › General lists the sites whose links open without asking, and lets you remove one (DTD-1794, #559, e2421c2)
+  VI: Flowie Desktop: Settings › Chung liệt kê các trang có liên kết mở không cần hỏi, và cho bỏ từng trang (DTD-1794, #559, e2421c2)
 
-- Flowie Desktop: Settings › Agents chooses whether agents open as a chat or in a terminal, the starting permissions, model and effort of each, and which agents the menus show; it finds and installs newer agent CLIs, keeps the computer awake while agents work, can delete chats with their worktree, and can show how long Claude's prompt cache lasts (DTD-1796, #559)
-  VI: Flowie Desktop: Settings › Agent chọn agent mở bằng chat hay terminal, quyền, model và effort ban đầu của từng agent, và agent nào hiện trong menu; tìm và cài bản CLI mới, giữ máy thức khi agent làm việc, xóa được chat cùng worktree, và hiện được thời gian còn lại của prompt cache Claude (DTD-1796, #559)
+- Flowie Desktop: Settings › Agents chooses whether agents open as a chat or in a terminal, the starting permissions, model and effort of each, and which agents the menus show; it finds and installs newer agent CLIs, keeps the computer awake while agents work, can delete chats with their worktree, and can show how long Claude's prompt cache lasts (DTD-1796, #559, e2421c2)
+  VI: Flowie Desktop: Settings › Agent chọn agent mở bằng chat hay terminal, quyền, model và effort ban đầu của từng agent, và agent nào hiện trong menu; tìm và cài bản CLI mới, giữ máy thức khi agent làm việc, xóa được chat cùng worktree, và hiện được thời gian còn lại của prompt cache Claude (DTD-1796, #559, e2421c2)
 
-- Flowie Desktop: Settings › Bots turns bots on or off, asks before a bot's agent changes, lets a working bot read your message at its next step instead of after its turn, deletes finished bot workspaces, and shows the bots and the notes they share (DTD-1797, #559)
-  VI: Flowie Desktop: Settings › Bot bật tắt bot, hỏi trước khi đổi agent của bot, cho bot đang làm đọc tin của bạn ở bước kế tiếp thay vì chờ hết lượt, xóa workspace bot đã xong, và hiện các bot cùng ghi chú chúng dùng chung (DTD-1797, #559)
+- Flowie Desktop: Settings › Bots turns bots on or off, asks before a bot's agent changes, lets a working bot read your message at its next step instead of after its turn, deletes finished bot workspaces, and shows the bots and the notes they share (DTD-1797, #559, e2421c2)
+  VI: Flowie Desktop: Settings › Bot bật tắt bot, hỏi trước khi đổi agent của bot, cho bot đang làm đọc tin của bạn ở bước kế tiếp thay vì chờ hết lượt, xóa workspace bot đã xong, và hiện các bot cùng ghi chú chúng dùng chung (DTD-1797, #559, e2421c2)
 
-- Flowie Desktop: Settings › Orchestration checks that agents can run the orchestration skill, shows which agents have it, and has five cards that open a chat with a sample request to edit and send (DTD-1798, #559)
-  VI: Flowie Desktop: Settings › Điều phối kiểm tra agent có chạy được kỹ năng điều phối không, cho biết agent nào dùng được, và có năm thẻ mở chat với yêu cầu mẫu để bạn sửa rồi gửi (DTD-1798, #559)
+- Flowie Desktop: Settings › Orchestration checks that agents can run the orchestration skill, shows which agents have it, and has five cards that open a chat with a sample request to edit and send (DTD-1798, #559, e2421c2)
+  VI: Flowie Desktop: Settings › Điều phối kiểm tra agent có chạy được kỹ năng điều phối không, cho biết agent nào dùng được, và có năm thẻ mở chat với yêu cầu mẫu để bạn sửa rồi gửi (DTD-1798, #559, e2421c2)
 
-- Flowie Desktop: a Steward bot template: it surveys your bots, projects and AI plans, offers the bots you need, hands out work by model and quota, checks the results and reports weekly (DTD-1817, #557)
-  VI: Flowie Desktop: mẫu bot Quản gia: khảo sát bot, dự án và gói AI của bạn, đề xuất bot cần có, chia việc theo model và quota, kiểm kết quả và báo cáo hằng tuần (DTD-1817, #557)
+- Flowie Desktop: a Steward bot template: it surveys your bots, projects and AI plans, offers the bots you need, hands out work by model and quota, checks the results and reports weekly (DTD-1817, #557, 2e2a715)
+  VI: Flowie Desktop: mẫu bot Quản gia: khảo sát bot, dự án và gói AI của bạn, đề xuất bot cần có, chia việc theo model và quota, kiểm kết quả và báo cáo hằng tuần (DTD-1817, #557, 2e2a715)
 
-- Flowie Desktop: a bot can offer you a new bot with `flowie bot create --offer`: a card in its chat and in the Home column shows what the bot does, does not do and hands over, with its agent, permissions and project. Nothing is made until you approve; you can edit it first, or decline it (DTD-1814, #557)
-  VI: Flowie Desktop: bot đề xuất được bot mới cho bạn bằng `flowie bot create --offer`: thẻ trong chat và ở cột Home ghi bot đó làm gì, không làm gì, chuyển việc cho ai, cùng agent, quyền và dự án. Chưa duyệt thì chưa tạo gì; bạn có thể sửa trước, hoặc bỏ (DTD-1814, #557)
+- Flowie Desktop: a bot can offer you a new bot with `flowie bot create --offer`: a card in its chat and in the Home column shows what the bot does, does not do and hands over, with its agent, permissions and project. Nothing is made until you approve; you can edit it first, or decline it (DTD-1814, #557, 2e2a715)
+  VI: Flowie Desktop: bot đề xuất được bot mới cho bạn bằng `flowie bot create --offer`: thẻ trong chat và ở cột Home ghi bot đó làm gì, không làm gì, chuyển việc cho ai, cùng agent, quyền và dự án. Chưa duyệt thì chưa tạo gì; bạn có thể sửa trước, hoặc bỏ (DTD-1814, #557, 2e2a715)
 
-- Flowie Desktop bots share notes: `flowie notes index`, `read` and `add` keep checked lessons and errors already met in `~/.flowie/shared-notes`, beside `owner.md`, which only the owner writes. Every bot sees the index in its instructions; a turn adds at most 2 notes, and text that looks like a secret is refused (DTD-1816, #557)
+- Flowie Desktop bots share notes: `flowie notes index`, `read` and `add` keep checked lessons and errors already met in `~/.flowie/shared-notes`, beside `owner.md`, which only the owner writes. Every bot sees the index in its instructions; a turn adds at most 2 notes, and text that looks like a secret is refused (DTD-1816, #557, 2e2a715)
   VI: Các bot trong Flowie Desktop dùng chung ghi chú: `flowie notes index`, `read` và `add` giữ bài học đã kiểm chứng và lỗi đã gặp trong `~/.flowie/shared-notes`, cạnh `owner.md` chỉ chủ bot viết. Bot nào cũng thấy mục lục trong lời dặn; mỗi lượt thêm nhiều nhất 2 ghi chú, và chữ giống bí mật bị từ chối
 
-- Bots ask each other for help: `flowie send --to bot:<name>` opens a turn in the other bot's Home Chat and `flowie reply` brings the answer back to the chat that asked, on a card that names the bot, without asking the owner and each with its own permissions. Bots pass work on at most 5 times in a row after the owner's message, then the owner is told; a request nobody answers is reported once, also after a restart (DTD-1872, #556)
+- Bots ask each other for help: `flowie send --to bot:<name>` opens a turn in the other bot's Home Chat and `flowie reply` brings the answer back to the chat that asked, on a card that names the bot, without asking the owner and each with its own permissions. Bots pass work on at most 5 times in a row after the owner's message, then the owner is told; a request nobody answers is reported once, also after a restart (DTD-1872, #556, bbc0fee)
   VI: Các bot nhờ nhau được: `flowie send --to bot:<tên>` mở một lượt trong Home Chat của bot kia và `flowie reply` mang câu trả lời về đúng chat đã hỏi, trên thẻ ghi tên bot, không cần owner duyệt và mỗi bot dùng quyền của chính nó. Các bot chuyển việc cho nhau tối đa 5 lần liên tiếp kể từ tin của owner, quá thì báo owner; yêu cầu không ai trả lời được báo đúng một lần, kể cả sau khi mở lại
 
-- `flowie repo list` shows the projects in Flowie with their folder, main branch, number of worktrees and whether they have CLAUDE.md or AGENTS.md; `flowie skills get flowie-cli` explains every command and always holds what `flowie --help` says; `flowie skills list` names the guides (DTD-1815, #556)
+- `flowie repo list` shows the projects in Flowie with their folder, main branch, number of worktrees and whether they have CLAUDE.md or AGENTS.md; `flowie skills get flowie-cli` explains every command and always holds what `flowie --help` says; `flowie skills list` names the guides (DTD-1815, #556, bbc0fee)
   VI: `flowie repo list` hiện các dự án trong Flowie kèm thư mục, nhánh chính, số worktree và có CLAUDE.md hay AGENTS.md không; `flowie skills get flowie-cli` giải thích mọi lệnh và luôn chứa đúng nội dung `flowie --help`; `flowie skills list` liệt kê các hướng dẫn
 
-- `flowie account list` tells a bot which agents this computer has, the plan each is signed in on, its models and efforts, how much of the plan is used and when it resets, and a model for each of four tiers (cheap, good, strong, strongest), which ~/.flowie/model-tiers.json can change. No email, token or key is printed (DTD-1813, #556)
+- `flowie account list` tells a bot which agents this computer has, the plan each is signed in on, its models and efforts, how much of the plan is used and when it resets, and a model for each of four tiers (cheap, good, strong, strongest), which ~/.flowie/model-tiers.json can change. No email, token or key is printed (DTD-1813, #556, bbc0fee)
   VI: `flowie account list` cho bot biết máy có agent nào, mỗi agent đăng nhập gói gì, có model và effort nào, đã dùng bao nhiêu phần gói và khi nào hồi, cùng model cho mỗi bậc trong bốn bậc (rẻ, khá, mạnh, mạnh nhất), đổi được bằng ~/.flowie/model-tiers.json. Không in email, token hay khóa
 
 ## [0.28.0] — 2026-12-22 18:23 +07
