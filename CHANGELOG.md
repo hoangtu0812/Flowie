@@ -21,6 +21,12 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: `flowie automations edit <id> --enabled true` turns a schedule on; it said nothing and left it off (DTD-1817, #557)
+  VI: Flowie Desktop: `flowie automations edit <id> --enabled true` bật được lịch chạy; trước đây lệnh không báo gì và lịch vẫn tắt (DTD-1817, #557)
+
+- Flowie Desktop: a bot is told where the project you chose for it is, instead of searching the computer for it (DTD-1814, #557)
+  VI: Flowie Desktop: bot được cho biết dự án bạn chọn cho nó nằm ở đâu, thay vì phải đi tìm khắp máy (DTD-1814, #557)
+
 - A bot's Look around refuses commands that hide another command inside double quotes, behind an escaped quote or in parentheses; it could run them before although it may only read (DTD-1872, #556)
   VI: Look around của bot từ chối lệnh giấu lệnh khác trong nháy kép, sau dấu nháy bị thoát hay trong ngoặc tròn; trước đây chúng chạy được dù Look around chỉ được đọc
 
@@ -32,6 +38,12 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Flowie Desktop: agents read Flowie's own guides, and bots list bots, projects, plans, workers and schedules, without asking for approval; a new bot writes to you in the language of the app (DTD-1817, #557)
+  VI: Flowie Desktop: agent đọc hướng dẫn của Flowie, và bot xem danh sách bot, dự án, gói AI, worker, lịch chạy mà không cần bạn duyệt; bot mới viết cho bạn bằng ngôn ngữ của app (DTD-1817, #557)
+
+- Flowie Desktop: agents that start a worker are asked to write a brief (goal, files, what is known, when it is done), and a worker starts from the files its brief names instead of exploring the repository again. In a trial with Claude Sonnet this took about half the tokens (DTD-1830, #557)
+  VI: Flowie Desktop: agent giao việc cho worker được dặn viết bản tóm tắt (mục tiêu, file, điều đã biết, khi nào xong), và worker bắt đầu từ các file được nêu thay vì khám phá lại cả repo. Đo thử với Claude Sonnet, cách này tốn khoảng một nửa số token
+
 - Cleaning up merged worktrees shows which one it is at and whether it is checking or deleting, and Cancel stops it before git starts on the next deletion; what was not reached is kept. Waiting for a terminal to exit leaves no timer or listener behind (DTD-1801, #556)
   VI: Dọn các worktree đã merge hiện đang làm tới cái nào, đang kiểm tra hay đang xóa, và Huỷ dừng trước khi git bắt đầu lần xóa kế tiếp; những cái chưa tới lượt được giữ. Chờ terminal thoát không để sót bộ đếm giờ hay listener
 
@@ -39,6 +51,15 @@ pull request and commit references, which are for us.
   VI: Liên kết trong chat, bot, tài liệu và terminal của AI Workspace chỉ mở ngay với Flowie, GitHub, Azure DevOps, trang cài agent và chính máy này; trang khác được hỏi trước kèm địa chỉ đầy đủ, và có thể chọn nhớ. HTTP không mã hóa tới trang khác luôn hỏi, các loại địa chỉ khác không bao giờ được mở
 
 ### Added
+
+- Flowie Desktop: a Steward bot template: it surveys your bots, projects and AI plans, offers the bots you need, hands out work by model and quota, checks the results and reports weekly (DTD-1817, #557)
+  VI: Flowie Desktop: mẫu bot Quản gia: khảo sát bot, dự án và gói AI của bạn, đề xuất bot cần có, chia việc theo model và quota, kiểm kết quả và báo cáo hằng tuần (DTD-1817, #557)
+
+- Flowie Desktop: a bot can offer you a new bot with `flowie bot create --offer`: a card in its chat and in the Home column shows what the bot does, does not do and hands over, with its agent, permissions and project. Nothing is made until you approve; you can edit it first, or decline it (DTD-1814, #557)
+  VI: Flowie Desktop: bot đề xuất được bot mới cho bạn bằng `flowie bot create --offer`: thẻ trong chat và ở cột Home ghi bot đó làm gì, không làm gì, chuyển việc cho ai, cùng agent, quyền và dự án. Chưa duyệt thì chưa tạo gì; bạn có thể sửa trước, hoặc bỏ (DTD-1814, #557)
+
+- Flowie Desktop bots share notes: `flowie notes index`, `read` and `add` keep checked lessons and errors already met in `~/.flowie/shared-notes`, beside `owner.md`, which only the owner writes. Every bot sees the index in its instructions; a turn adds at most 2 notes, and text that looks like a secret is refused (DTD-1816, #557)
+  VI: Các bot trong Flowie Desktop dùng chung ghi chú: `flowie notes index`, `read` và `add` giữ bài học đã kiểm chứng và lỗi đã gặp trong `~/.flowie/shared-notes`, cạnh `owner.md` chỉ chủ bot viết. Bot nào cũng thấy mục lục trong lời dặn; mỗi lượt thêm nhiều nhất 2 ghi chú, và chữ giống bí mật bị từ chối
 
 - Bots ask each other for help: `flowie send --to bot:<name>` opens a turn in the other bot's Home Chat and `flowie reply` brings the answer back to the chat that asked, on a card that names the bot, without asking the owner and each with its own permissions. Bots pass work on at most 5 times in a row after the owner's message, then the owner is told; a request nobody answers is reported once, also after a restart (DTD-1872, #556)
   VI: Các bot nhờ nhau được: `flowie send --to bot:<tên>` mở một lượt trong Home Chat của bot kia và `flowie reply` mang câu trả lời về đúng chat đã hỏi, trên thẻ ghi tên bot, không cần owner duyệt và mỗi bot dùng quyền của chính nó. Các bot chuyển việc cho nhau tối đa 5 lần liên tiếp kể từ tin của owner, quá thì báo owner; yêu cầu không ai trả lời được báo đúng một lần, kể cả sau khi mở lại

@@ -94,6 +94,31 @@ export type Suggestion = {
    runChatId: string;
    createdAt: number;
 };
+// A new bot another bot proposed (DTD-1814). Only the owner makes it, from its card. VI: Bot mới do bot khác đề xuất (DTD-1814). Chỉ chủ tạo nó, từ thẻ.
+export type BotOffer = {
+   id: string;
+   botId: string;
+   // The chat that is told what the owner chose. VI: Chat được báo chủ đã chọn gì.
+   chatId: string;
+   status: 'open' | 'created' | 'dismissed';
+   name: string;
+   purpose: string;
+   does: string;
+   doesNot: string;
+   handsOver?: string;
+   agent: ChatAgent;
+   model?: string;
+   effort?: string;
+   permissionMode: 'default' | 'bypassPermissions';
+   project?: string;
+   picture: BotPicture;
+   createdAt: number;
+   decidedAt?: number;
+   madeBotId?: string;
+};
+// Its SOUL.md, also what the New bot dialog shows to edit. VI: SOUL.md của nó, cũng là phần hộp New bot hiện để sửa.
+export const identityOf = ({ purpose, does, doesNot, handsOver }: BotOffer) =>
+   [purpose, `## What I do\n\n${does}`, `## What I do not do\n\n${doesNot}`, ...(handsOver ? [`## Who I hand over to\n\n${handsOver}`] : [])].join('\n\n');
 export type AutomationRun = {
    id: string;
    at: number;
@@ -149,6 +174,7 @@ export type BotView = Bot & {
    lastActivityAt: number;
    items: (BotItem & { stale: boolean })[];
    suggestions: Suggestion[];
+   offers: BotOffer[];
    automations: (Automation & { describe: { vi: string; en: string } })[];
    lookNextAt?: number;
    memoryChanges: {

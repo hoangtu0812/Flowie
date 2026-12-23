@@ -67,6 +67,8 @@ export type NewBotOptions = {
    image?: string;
    template?: string;
    importFrom?: { app: string; path: string };
+   offer?: string;
+   lang?: 'vi' | 'en';
 };
 
 export const api = {
@@ -139,6 +141,8 @@ export const api = {
          call<void>('bots:call', 'bots.answer', botId, number, text, question, version),
       startSuggestion: (id: string) =>
          call<{ chatId: string }>('bots:call', 'bots.startSuggestion', id),
+      acceptOffer: (id: string, permissionMode: ChatPermissionMode) => call<Bot>('bots:call', 'bots.acceptOffer', id, permissionMode),
+      dismissOffer: (id: string) => call<void>('bots:call', 'bots.dismissOffer', id),
       dismissSuggestion: (id: string) => call<void>('bots:call', 'bots.dismissSuggestion', id),
       lookNow: (botId: string) => call<string>('bots:call', 'bots.lookNow', botId),
       tidyNow: (botId: string) => call<string>('bots:call', 'bots.tidyNow', botId),

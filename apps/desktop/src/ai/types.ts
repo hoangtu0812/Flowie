@@ -385,9 +385,11 @@ export type ChatRecord =
    | {
         kind: 'bot';
         id: string;
-        event: 'created' | 'automation' | 'look' | 'tidy' | 'answer' | 'check';
+        event: 'created' | 'automation' | 'look' | 'tidy' | 'answer' | 'check' | 'offer';
         text: string;
         at: number;
+        // The proposed bot an offer card shows. VI: Bot được đề xuất mà thẻ đề xuất hiện.
+        offer?: string;
         // The chain of bot requests an automation was made in. VI: Chuỗi yêu cầu giữa bot mà automation được tạo trong đó.
         chain?: Chain;
      };

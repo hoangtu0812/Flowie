@@ -58,7 +58,7 @@ import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
 import { accountOf, readTiers } from './ai/accounts';
 import { phoneCreateAutomation, phoneFiles, phoneNewChat, phoneRead, phoneSetAutomation } from './mobile/phone';
-import { Bots } from './ai/bots';
+import { Bots, readsGuide } from './ai/bots';
 import { ThemeStore, themesRoot } from './ai/themes';
 import { detectAgents } from './ai/agents';
 import { isQuiet, runsBehind } from './ai/bot-types';
@@ -339,7 +339,7 @@ function serve(home: string, appKey: string, pipe: string) {
       },
       ({ chatId, worktreeId }) =>
          flowieEnv({ FLOWIE_CHAT_ID: chatId, FLOWIE_WORKTREE_ID: worktreeId, FLOWIE_CALLER_TOKEN: callers.of(`chat:${chatId}`) }),
-      (state) => bots?.rulesOf(state) ?? {},
+      (state) => ({ allow: readsGuide, ...bots?.rulesOf(state) }),
       // The task a new chat's first message names, or else its worktree's branch; the app reads it with the
       // person's sign-in, and a bot's chats get none (DTD-1823).
       // VI: Task mà tin đầu của chat mới nhắc tới, nếu không thì theo nhánh của worktree; app đọc nó bằng phiên đăng
@@ -478,6 +478,9 @@ function serve(home: string, appKey: string, pipe: string) {
       orchestration: () => orchestrationSettings().enabled,
       chainOf: (chatId) => orchestration.chainOf(chatId),
       botGone: (botId, why) => orchestration.botGone(botId, why),
+      note: (chatId, card) => chats.note(chatId, card),
+      repos: () => savedWorkspace().repos ?? [],
+      pickedModel: (options, agent) => orchestration.pickedModel(options, agent),
    });
    // The bots' clock. VI: Đồng hồ của bot.
    setInterval(() => void bots.tick(), Number(process.env.FLOWIE_BOT_TICK_MS) || 30_000).unref();
@@ -703,8 +706,8 @@ function serve(home: string, appKey: string, pipe: string) {
          if (command === 'hook') {
             return agents.hook(caller.ptyId, String(options?.agent ?? ''), (options?.payload ?? {}) as Record<string, unknown>);
          }
-         // `flowie bot …` and `flowie automations …` belong to the bots. VI: `flowie bot …` và `flowie automations …` thuộc về bot.
-         if (/^(bot|automations)\./.test(String(command))) {
+         // `flowie bot …`, `flowie automations …` and `flowie notes …` belong to the bots. VI: `flowie bot …`, `flowie automations …` và `flowie notes …` thuộc về bot.
+         if (/^(bot|automations|notes)\./.test(String(command))) {
             return bots.run(String(command), options ?? {}, caller.chatId);
          }
          if (/^theme\./.test(String(command))) return themes.run(String(command), options ?? {});
@@ -737,6 +740,8 @@ function serve(home: string, appKey: string, pipe: string) {
       'bots.answerQuestions': (botId, number, answers, version) => bots.answerQuestions(botId, number, answers, version),
       'bots.setItemStatus': (botId, number, status) => bots.setItemStatus(botId, number, status),
       'bots.startSuggestion': (id) => bots.startSuggestion(String(id)),
+      'bots.acceptOffer': (id, permissionMode) => bots.acceptOffer(id, permissionMode),
+      'bots.dismissOffer': (id) => bots.dismissOffer(id),
       'bots.dismissSuggestion': (id) => bots.dismissSuggestion(String(id)),
       'bots.lookNow': (botId) => bots.lookNow(String(botId)),
       'bots.tidyNow': (botId) => bots.tidyNow(String(botId)),

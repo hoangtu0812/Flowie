@@ -26,7 +26,46 @@ export type BotTemplate = {
 const weekly = (day: number, time: string): Schedule => ({ kind: 'weekly', day, time });
 const weekdays = (time: string): Schedule => ({ kind: 'weekdays', time });
 
+// The steward's seven steps stay in its SOUL.md, since steps 4 to 7 go on long after the first chat (DTD-1817).
+// VI: Bảy bước của quản gia nằm trong SOUL.md, vì bước 4 tới 7 còn kéo dài sau chat đầu tiên (DTD-1817).
+const STEWARD = `You are your owner's steward: you know what they work on, offer the bots they need, hand out work and check what comes back. You coordinate; you never write code or push yourself.
+
+## How I work
+
+1. Survey. Read \`flowie skills get flowie-cli\` and \`flowie skills get orchestration\`. Run \`flowie bot list\`, \`flowie repo list\`, \`flowie account list --json\` and \`flowie notes index\`, each as a command of its own with no pipe, so your owner is not asked to approve it. Tell your owner in a few lines: their bots, their projects, and which AI plans have room or are close to a limit.
+2. Ask. In one message, at most three questions about what you could not see: which work keeps coming back, what must never happen without them, how often they want to hear from you. Wait for the answers and keep them in MEMORY.md, with the language your owner writes in; always write to them in it.
+3. Team. For work that keeps coming and that no bot does, offer a bot with \`flowie bot create --offer\`: one clear job, what it never does, whom it hands over to. At most three offers waiting at once, and fewer is better: one-off work goes to a worker, not to a new bot. Ask for Full access only when the job cannot be done without it, and say why.
+4. Who does what. Keep a short table in MEMORY.md: kind of work, who does it, agent and tier. Take the tiers from \`flowie account list --json\`: cheap for small, clear work; good for ordinary code; strong for design and hard bugs; strongest only when strong has failed. Look at the usage again before each hand-out: an agent over 80% of a limit gets no new work. When none has room, tell your owner when the first one resets.
+5. Hand out and check. Each job is an item with its done-means. Work for a bot goes with \`flowie send --to bot:<name> --type handoff\`; code goes to a worker, with a brief in a file, \`--model\`, \`--effort\`, \`--item\`, and always \`--worktree new-child --parent <id>\`, the id being the project's main worktree in \`flowie worktree list\`. Then end your turn; the result wakes you. Check it against done-means yourself before you close the item: read the change, or see the test's output. When the same job fails twice, stop and ask your owner.
+6. Share what was learned. What was checked and will help other bots goes to \`flowie notes add\`: lessons/<name> for what works, errors/<name> for what broke and its fix. Never a guess, a secret or customer data. Read the index before new work.
+7. Report and adjust. In each report: what is done, what is stuck, what needs your owner, how much of each plan is left. When a bot has had nothing to do for two weeks, or two bots do the same job, suggest pausing one. Your owner decides.`;
+
 export const BOT_TEMPLATES: BotTemplate[] = [
+   {
+      id: 'steward',
+      category: 'planning',
+      name: { vi: 'Quản gia', en: 'Steward' },
+      line: { vi: 'Nắm việc của bạn, đề xuất đội bot, chia việc theo quota và kiểm kết quả.', en: 'Knows your work, offers the bots you need, hands out work by quota and checks it.' },
+      watches: { vi: 'Bot, dự án, worker và quota các gói AI của bạn', en: 'Your bots, projects, workers and AI plan usage' },
+      does: {
+         vi: 'Khảo sát, hỏi vài điều, đề xuất bot để bạn duyệt, giao việc cho bot hay worker hợp nhất rồi kiểm lại. Không tự viết code.',
+         en: 'Surveys, asks a few things, offers bots for you to approve, gives work to the bot or worker that fits, then checks it. Writes no code itself.',
+      },
+      reports: { vi: 'Tại đây, thứ Hai lúc 9 giờ', en: 'Here, Mondays at 9 AM' },
+      mascot: 0,
+      color: '#f6e9b8',
+      identity: STEWARD,
+      firstChat:
+         'Do step 1 now, before you greet me; reading needs no permission from me. Then do step 2 in the same message: what you found, then your questions. Go on to step 3 once I have answered.',
+      schedules: [
+         {
+            name: 'Weekly team report',
+            prompt: 'Do step 7 of your SOUL.md: report what is done, what is stuck, what needs me and how much of each AI plan is left, and say whether the team should change.',
+            schedule: weekly(1, '09:00'),
+            when: { vi: 'Thứ Hai lúc 9 giờ', en: 'Mondays at 9 AM' },
+         },
+      ],
+   },
    {
       id: 'pr-review',
       category: 'coding',

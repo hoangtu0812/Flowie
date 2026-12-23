@@ -342,6 +342,14 @@ async function turn(prompt) {
       await say(quiet ? 'I would rather not say.' : 'Answered Ann.');
    } else if (/^(Answer|No answer) from bot Ben:/.test(prompt)) {
       await say(`Ben is heard: ${prompt.split('\n')[2]}`);
+   } else if (/^offer a bot:/.test(prompt)) {
+      // A new bot for the owner to decide on (DTD-1814). VI: Bot mới để chủ quyết định (DTD-1814).
+      const name = prompt.slice('offer a bot:'.length).trim();
+      const full = /^Runner/.test(name) ? ['--permission', 'bypassPermissions', '--model', 'sonnet', '--effort', 'low'] : [];
+      flowie('bot', 'create', '--offer', '--name', name, '--purpose', 'Keeps the tests of acme-web green.', '--does', 'Runs the tests every night and says which ones broke, with the commit that did it.', '--does-not', 'Never changes code and never pushes.', '--hands-over', 'Nunu, when a test has failed twice.', '--project', 'acme-web', ...full);
+      await say(`Offered ${name}.`);
+   } else if (/^Flowie: Your owner (approved|declined)/.test(prompt)) {
+      await say(`Heard: ${/approved|declined/.exec(prompt)[0]}.`);
    } else if (/^track the deploy/.test(prompt)) {
       flowie('bot', 'item', 'add', '--title', 'Deploy dev to 90.53', '--done-means', 'Dev runs on 90.53');
       flowie('bot', 'item', 'set', '1', '--status', 'needs-you', '--ask', 'Deploy now?', '--option', 'Yes', '--option', 'Later', '--recommended', '1');
