@@ -184,6 +184,16 @@ function workerLines(one: Listed, all: Listed[]) {
    ].join('\n');
 }
 
+// One automation without its past runs, which `flowie automations runs <id>` prints. VI: Một automation, không kèm các lần đã chạy; `flowie automations runs <id>` in chúng.
+function automationLines(one: Listed) {
+   const next = !one.enabled ? 'off' : one.nextRunAt ? `next ${new Date(Number(one.nextRunAt)).toISOString()}` : 'no next run';
+   const last = (one.runs as { at: number; status: string; error?: string }[] | undefined)?.[0];
+   return [
+      `${one.id} ${one.name} (${one.botName || 'no bot'}): ${(one.describe as { en: string }).en}; ${next}${last ? `; last ${last.status} ${new Date(last.at).toISOString()}${last.error ? `, ${short(last.error, 120)}` : ''}` : ''}`,
+      `   prompt: ${short(one.prompt, 120)}`,
+   ].join('\n');
+}
+
 // How many old entries a list still prints: letters already read, workers no longer running. Unread mail and running
 // workers always are.
 // VI: Một danh sách còn in bao nhiêu mục cũ: thư đã đọc, worker không còn chạy. Thư chưa đọc và worker đang chạy thì luôn in.
@@ -212,6 +222,7 @@ export function show(command: string, value: unknown): string {
          const { shown, hidden } = recent(value, ({ status }) => status !== 'running');
          return `${hidden ? `${hidden} older workers, no longer running: --json has them.\n` : ''}${shown.map((one) => workerLines(one, value)).join('\n')}`;
       }
+      if (command === 'automations.list') return value.map(automationLines).join('\n');
       if (command === 'worktree.list') {
          const names = new Map(value.map(({ id, name }) => [id, name]));
          return value

@@ -72,6 +72,12 @@ test('the lists agents read are short: no whole briefs, no path twice, no old ma
    ];
    assert.equal(show('worktree.list', trees), 'acme (main)\n   acme::C:/w/main\napi (me/api, under acme)\n   acme::C:/w/api');
 
+   const automation = { id: 'a-1', botId: 'b', botName: 'Nunu', name: 'Morning', prompt: `Look at the pull requests. ${'x'.repeat(900)}`, describe: { en: 'every day at 09:00' }, enabled: true, nextRunAt: 86_400_000, runs: Array.from({ length: 20 }, () => ({ id: 'r', at: 0, status: 'failed', error: 'no bot' })) };
+   assert.match(
+      show('automations.list', [automation, { ...automation, id: 'a-2', enabled: false, runs: [] }]),
+      /^a-1 Morning \(Nunu\): every day at 09:00; next 1970-01-02T00:00:00.000Z; last failed 1970-01-01T00:00:00.000Z, no bot\n   prompt: Look at .{1,120}… \(--json has it all\)\na-2 Morning \(Nunu\): every day at 09:00; off\n/
+   );
+
    const mail = Array.from({ length: 30 }, (_, at) => ({ id: `m-${at}`, type: 'status', from: 'w-1', fromName: 'api', text: `mail ${at}.`, read: at !== 2 }));
    const inbox = show('inbox', mail);
    assert.match(inbox, /^19 older messages, already read/);
