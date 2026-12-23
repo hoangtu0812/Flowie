@@ -7,11 +7,13 @@
 import { create } from 'zustand';
 import { chatFeed, upsert, type ChatView } from './chat-feed';
 import type { NewBotState } from './NewBot';
+import { agentsOf, type AgentsSettings } from '../ai/agent-settings';
 import type { ActiveTheme } from '../ai/theme-format';
 import type {
    AgentId,
    AgentInfo,
    AgentStatus,
+   AgentVersions,
    ChatRecord,
    ChatState,
    LayoutNode,
@@ -45,6 +47,7 @@ type State = WorkspaceSession & {
    link: number;
    listings: RepoListing[];
    agents: AgentInfo[];
+   agentVersions: AgentVersions;
    settings?: Settings;
    usage: ProviderUsage[];
    agentStatus: Record<string, AgentStatus>;
@@ -170,6 +173,7 @@ export const useApp = create<State>(() => ({
    listings: [],
    merged: [],
    agents: [],
+   agentVersions: {},
    agentStatus: {},
    usage: [],
    view: 'workspace',
@@ -240,7 +244,11 @@ export async function load() {
    set({ loaded: true });
    void checkMerged();
    setInterval(() => void checkMerged(), 5 * 60_000);
-   void api.agents.detect().then((agents) => set({ agents }), showProblem);
+   void detectAgents();
+   const versions = () => void api.agents.versions().then((agentVersions) => set({ agentVersions }), () => {});
+   versions();
+   api.agents.onVersions(versions);
+   api.agents.onChanged(() => void detectAgents());
    void api.settings.get().then((settings) => set({ settings }), showProblem);
    // The first usage read can end before the reply to `usage:get` arrives (an expired sign-in ends at once,
    // with no network call), and Electron does not order an invoke reply against a separate send. Once a
@@ -332,11 +340,32 @@ export async function setDefaultAgent(agent: AgentId) {
    set((state) => ({ settings: state.settings && { ...state.settings, defaultAgent: agent } }));
 }
 
+export const detectAgents = () => api.agents.detect().then((agents) => set({ agents }), showProblem);
+
+// Settings › Agents (DTD-1796). VI: Settings › Agent (DTD-1796).
+export const agentSettings = () => agentsOf(get().settings);
+export const setAgentSettings = (change: Partial<AgentsSettings>) => saveSettings({ agents: { ...agentSettings(), ...change } });
+// The agents menus offer: those not turned off. VI: Các agent mà menu đưa ra: những agent không bị tắt.
+export const isOff = (state: Pick<State, 'settings'>, agent: AgentId) => !!agentsOf(state.settings).each[agent]?.off;
+export const usableAgents = (state: Pick<State, 'agents' | 'settings'>) => state.agents.filter(({ id }) => !isOff(state, id));
+export function useUsableAgents() {
+   const agents = useApp((state) => state.agents);
+   const settings = useApp((state) => state.settings);
+   return usableAgents({ agents, settings });
+}
+export const opensIn = (agent: AgentId) => agentSettings().each[agent]?.opens ?? agentSettings().opens;
+
+// Opens an agent as Settings › Agents says: a chat, or its own terminal. VI: Mở agent theo Settings › Agent: chat, hoặc terminal của chính nó.
+export async function openAgent(worktreeId: string, options: { agent: AgentId; prompt?: string; groupId?: string }, way = opensIn(options.agent)) {
+   if (way === 'terminal') await newTab(worktreeId, options);
+   else newChatTab(worktreeId, options);
+}
+
 // The default agent when it is installed, otherwise the first installed one.
 // VI: Agent mặc định nếu đã cài, không thì agent đầu tiên đã cài.
 export function preferredAgent(): AgentId | undefined {
-   const { agents, settings } = get();
-   const installed = agents.filter(({ installed }) => installed);
+   const { settings } = get();
+   const installed = usableAgents(get()).filter(({ installed }) => installed);
    return (
       installed.find(({ id }) => id === settings?.defaultAgent)?.id ?? installed[0]?.id ?? undefined
    );

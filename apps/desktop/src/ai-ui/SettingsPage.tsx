@@ -39,6 +39,7 @@ import {
    useApp,
    useSay,
 } from './store';
+import { AgentSettingsPage, AGENTS_TEXT } from './SettingsAgents';
 import { BotsSettingsPage, BOTS_TEXT } from './SettingsBots';
 import { OrchestrationSettings, ORCHESTRATION_TEXT } from './SettingsOrchestration';
 import { withCode, type Words } from './settings-ui';
@@ -85,16 +86,7 @@ const TEXT = {
       noneHidden: { vi: 'Không có worktree nào đang ẩn.', en: 'None hidden.' },
       showThem: { vi: 'Hiện lại', en: 'Show them' },
    },
-   agents: {
-      checking: { vi: 'Đang kiểm tra…', en: 'Checking…' },
-      signInKnownOnce: { vi: 'Đăng nhập: biết khi mở chat', en: 'Sign-in: known once a chat runs' },
-      signedIn: { vi: 'Đã đăng nhập', en: 'Signed in' },
-      flowieMcpSetUp: { vi: 'Flowie MCP đã cài', en: 'Flowie MCP set up' },
-      flowieMcpNotSet: { vi: 'Chưa cài Flowie MCP', en: 'Flowie MCP not set up' },
-      notInstalled: { vi: 'Chưa cài', en: 'Not installed' },
-      howToInstall: { vi: 'Hướng dẫn cài', en: 'How to install' },
-      makeDefault: { vi: 'Đặt mặc định', en: 'Make default' },
-   },
+   agents: AGENTS_TEXT,
    appearance: {
       inUse: { vi: 'Đang dùng', en: 'In use' },
       defaultFollowFlowie: { vi: 'Mặc định — theo Flowie', en: 'Default — follow Flowie' },
@@ -161,10 +153,10 @@ const SECTIONS: {
       icon: <Bot />,
       title: { vi: 'Agent', en: 'Agents' },
       about: {
-         vi: 'Agent trên máy này: phiên bản, đăng nhập, gói, Flowie MCP và agent mặc định.',
-         en: 'Agents on this computer: version, sign-in, plan, Flowie MCP and the default agent.',
+         vi: 'Agent trên máy này: cách mở, quyền, phiên bản và lịch sử chat.',
+         en: 'Agents on this computer: how they open, permissions, versions and chat history.',
       },
-      page: () => <AgentSettings />,
+      page: () => <AgentSettingsPage />,
    },
    {
       id: 'bots',
@@ -599,113 +591,6 @@ function GeneralSettings() {
                {say(problem)}
             </p>
          )}
-      </>
-   );
-}
-
-// Settings › Agents, after prototype v3 and Orca's agent settings: one row per agent in the catalog with its version,
-// whether it is signed in and on which plan, whether Flowie's MCP server is set up, and the Default tag; an agent not
-// installed is dimmed with how to install it.
-// VI: Settings › Agents, theo prototype v3 và phần cài đặt agent của Orca: mỗi agent trong danh mục một dòng với phiên
-// VI: bản, đã đăng nhập chưa và gói gì, MCP server của Flowie đã cài chưa, và nhãn Default; agent chưa cài thì mờ kèm
-// VI: cách cài.
-function AgentSettings() {
-   const say = useSay();
-   const agents = useApp((state) => state.agents);
-   const defaultAgent = useApp((state) => state.settings?.defaultAgent);
-   const [accounts, setAccounts] = useState<Partial<Record<AgentId, AgentAccount>>>({});
-
-   // Each installed agent is asked about its account once the section opens; slow agents fill in later.
-   // VI: Mỗi agent đã cài được hỏi về tài khoản khi mục mở; agent chậm thì điền sau.
-   useEffect(() => {
-      for (const { id, installed } of agents) {
-         if (!installed) continue;
-         void api.agents.inspect(id).then(
-            (account) => setAccounts((before) => ({ ...before, [id]: account })),
-            () => {}
-         );
-      }
-   }, [agents]);
-
-   return (
-      <>
-         {agents.map(({ id, name, installed, version, install }) => {
-            const account = accounts[id];
-            const parts = !installed
-               ? []
-               : !account
-                 ? [say(TEXT.agents.checking)]
-                 : [
-                      account.signedIn === null
-                         ? say(TEXT.agents.signInKnownOnce)
-                         : account.signedIn
-                           ? say(TEXT.agents.signedIn)
-                           : say({
-                                vi: `Chưa đăng nhập — chạy \`${id === 'antigravity' ? 'agy' : id}\` để đăng nhập`,
-                                en: `Not signed in — run \`${id === 'antigravity' ? 'agy' : id}\` to sign in`,
-                             }),
-                      ...(account.plan ? [account.plan] : []),
-                      account.mcp
-                         ? say(TEXT.agents.flowieMcpSetUp)
-                         : say(TEXT.agents.flowieMcpNotSet),
-                   ];
-            return (
-               <div
-                  key={id}
-                  data-agent={id}
-                  className={cn(
-                     'group/agent flex items-center gap-3 rounded-[10px] border border-border px-3.5 py-3',
-                     !installed && 'opacity-60'
-                  )}
-               >
-                  <AgentLogo agent={id} className="size-[22px]" />
-                  <div className="min-w-0 flex-1">
-                     <b>{name}</b>{' '}
-                     {version && (
-                        <span className="font-mono text-xs text-muted-foreground">
-                           v{version}
-                        </span>
-                     )}
-                     <div className="text-[12.5px] text-muted-foreground">
-                        {installed ? (
-                           parts.join(' · ')
-                        ) : (
-                           <>
-                              {say(TEXT.agents.notInstalled)} ·{' '}
-                              <button
-                                 type="button"
-                                 className="underline"
-                                 onClick={() => void api.app.openLink(install.url)}
-                              >
-                                 {say(TEXT.agents.howToInstall)}
-                              </button>
-                              {install.command && (
-                                 <>
-                                    {' · '}
-                                    <code className="font-mono">{install.command}</code>
-                                 </>
-                              )}
-                           </>
-                        )}
-                     </div>
-                  </div>
-                  {defaultAgent === id ? (
-                     <span className="rounded-md bg-foreground/9 px-2 py-0.5 text-xs">
-                        Default
-                     </span>
-                  ) : (
-                     installed && (
-                        <Button
-                           className="h-7 opacity-0 group-hover/agent:opacity-100 focus:opacity-100"
-                           onClick={() => void setDefaultAgent(id).catch(showProblem)}
-                        >
-                           {say(TEXT.agents.makeDefault)}
-                        </Button>
-                     )
-                  )}
-               </div>
-            );
-         })}
       </>
    );
 }

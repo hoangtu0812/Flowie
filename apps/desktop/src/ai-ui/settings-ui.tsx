@@ -10,11 +10,14 @@ export const CARD = 'flex flex-col divide-y divide-border rounded-[10px] border 
 export const ROW = 'flex flex-wrap items-center gap-x-3 gap-y-2 px-3.5 py-3';
 export const FIELD = 'h-7 rounded-md border border-border bg-background px-1.5 text-xs';
 
-export function Heading({ title, about, children }: { title: string; about?: string; children?: ReactNode }) {
+export function Heading({ title, count, about, children }: { title: string; count?: number; about?: string; children?: ReactNode }) {
    return (
       <div className="mt-4 flex items-center gap-2">
          <div className="min-w-0 flex-1">
-            <h2 className="m-0 text-[15px] font-semibold">{title}</h2>
+            <div className="flex items-center gap-2">
+               <h2 className="m-0 text-[15px] font-semibold">{title}</h2>
+               {count !== undefined && <span className="rounded-full bg-foreground/8 px-1.5 text-2xs text-muted-foreground">{count}</span>}
+            </div>
             {about && <p className="m-0 text-[12.5px] text-muted-foreground">{about}</p>}
          </div>
          {children}
@@ -51,6 +54,26 @@ export function Switch({ on, label, disabled, onChange }: { on: boolean; label: 
       >
          <span className={cn('absolute top-[3px] size-[14px] rounded-full bg-background transition-all', on ? 'left-[17px]' : 'left-[3px]')} />
       </button>
+   );
+}
+
+// One choice of a few, side by side. VI: Chọn một trong vài giá trị, đặt cạnh nhau.
+export function Segments<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { value: T; label: string }[]; onChange: (value: T) => void }) {
+   return (
+      <div role="radiogroup" aria-label={label} className="flex shrink-0 rounded-md border border-border p-0.5">
+         {options.map((one) => (
+            <button
+               key={one.value}
+               type="button"
+               role="radio"
+               aria-checked={value === one.value}
+               onClick={() => onChange(one.value)}
+               className={cn('h-6 rounded px-2 text-xs', value === one.value ? 'bg-foreground/12' : 'text-muted-foreground hover:text-foreground')}
+            >
+               {one.label}
+            </button>
+         ))}
+      </div>
    );
 }
 

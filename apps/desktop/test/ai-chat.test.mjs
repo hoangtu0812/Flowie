@@ -191,7 +191,7 @@ test('Create worktree with Claude opens a chat that streams the answer to the fi
    await pane.getByRole('dialog').waitFor({ state: 'detached' });
    await chat().getByText('Say hello', { exact: true }).waitFor();
    await chat()
-      .getByText(/Echo: Say hello \| model default \| mode default/)
+      .getByText(/Echo: Say hello \| model sonnet \| mode default/)
       .waitFor();
    await chat()
       .getByText(/^Worked for|Echo/)
@@ -233,7 +233,7 @@ test('links with broken percent-encoding draw as plain text and the chat keeps w
 
 test('the model and plan mode change while chatting; approving the plan leaves plan mode', async () => {
    await pane
-      .getByRole('button', { name: /Default \(fake\)|Default/ })
+      .getByRole('button', { name: /^Sonnet/ })
       .last()
       .click();
    await pane.getByRole('button', { name: /^Opus/ }).click();

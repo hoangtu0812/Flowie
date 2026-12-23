@@ -6,7 +6,7 @@
 // VI: được. Nội dung prompt quyết định cách chạy.
 import { execFileSync, execSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -94,8 +94,14 @@ if (argv.includes('--settings') && !argv.includes('--input-format')) {
    createInterface({ input: process.stdin }).on('line', turn);
    await new Promise(() => {});
 }
+// `claude update` leaves the next version in this file. VI: `claude update` để lại phiên bản kế tiếp trong file này.
+const versionFile = process.env.FAKE_CLAUDE_VERSION_FILE;
+if (argv.join(' ') === 'update') {
+   if (versionFile) writeFileSync(versionFile, '9.9.10');
+   process.exit(0);
+}
 if (argv.includes('--version')) {
-   process.stdout.write('9.9.9 (Claude Code, fake)\n');
+   process.stdout.write(`${versionFile && existsSync(versionFile) ? readFileSync(versionFile, 'utf8') : '9.9.9'} (Claude Code, fake)\n`);
    process.exit(0);
 }
 // Flags come as `--name=value` or as `--name value`. VI: Cờ có dạng `--name=value` hoặc `--name value`.
@@ -153,7 +159,8 @@ async function say(text, slow = 0) {
    out({
       type: 'assistant',
       ...base(),
-      message: { id, role: 'assistant', model, content: [{ type: 'text', text: sent }] },
+      // As a subscription's Claude Code asks for its prompt cache: an hour. VI: Như Claude Code của gói thuê bao yêu cầu prompt cache: một giờ.
+      message: { id, role: 'assistant', model, content: [{ type: 'text', text: sent }], usage: { cache_creation: { ephemeral_1h_input_tokens: 10, ephemeral_5m_input_tokens: 0 } } },
    });
 }
 

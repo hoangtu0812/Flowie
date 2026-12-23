@@ -19,13 +19,14 @@ import {
    type LucideIcon,
    Paperclip,
 } from 'lucide-react';
+import { agentsOf } from '../../ai/agent-settings';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChatAttachment } from '../../ai/types';
 import { AttachmentChip } from './Attachment';
 import { defaultLabel, type AgentId, type ChatModel, type ChatPermissionMode, type ChatState, type Tab } from '../../ai/types';
 import { api } from '../api';
 import { maySwitch, refreshBots, useBots } from '../bot-store';
-import { AGENT_NAMES, drafts, showFailure, showProblem, useApp, useSay, worktreeById } from '../store';
+import { AGENT_NAMES, drafts, showFailure, showProblem, useApp, useSay, worktreeById, isOff } from '../store';
 import { AgentLogo, cn, MenuItem, MenuLabel, Popover } from '../ui';
 import { SantaHat } from '@flowie/themes/seasonal';
 import { FrostDecoration, frostStyle, useFrost, useThemeEffects } from '../effects';
@@ -86,10 +87,10 @@ const CODEX_MODES: Partial<typeof MODES> = {
       en: 'Works freely in the worktree; asks to go outside it',
    },
 };
-const modesOf = (agent: AgentId) => (agent === 'codex' ? { ...MODES, ...CODEX_MODES } : MODES);
+export const modesOf = (agent: AgentId) => (agent === 'codex' ? { ...MODES, ...CODEX_MODES } : MODES);
 
 const EFFORT_LABELS: Record<string, string> = { medium: 'Med', xhigh: 'XHigh' };
-const effortLabel = (effort: string) =>
+export const effortLabel = (effort: string) =>
    EFFORT_LABELS[effort] ?? effort.charAt(0).toUpperCase() + effort.slice(1);
 const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
@@ -102,6 +103,29 @@ function tokenAt(text: string, caret: number) {
    const [, , sign, word] = match;
    if (sign === '/' && before.trim() !== `/${word}`) return undefined;
    return { sign, word, start: caret - word.length - 1 };
+}
+
+// How long until Claude reads this chat anew (Settings › Agents). VI: Còn bao lâu nữa Claude phải đọc lại chat này từ đầu (Settings › Agent).
+function CacheTimer({ until: at }: { until: number }) {
+   const say = useSay();
+   const [now, setNow] = useState(Date.now());
+   useEffect(() => {
+      const timer = setInterval(() => setNow(Date.now()), 15_000);
+      return () => clearInterval(timer);
+   }, []);
+   const left = Math.ceil((at - Math.max(now, Date.now())) / 60_000);
+   return (
+      <span
+         data-cache-timer
+         className="text-[11.5px] text-muted-foreground"
+         title={say({
+            vi: 'Gửi tin trước lúc này thì Claude dùng lại phần đã đọc; sau đó phải đọc lại cả cuộc trò chuyện, tốn nhiều token hơn.',
+            en: 'A message sent before then reuses what Claude has read; later it reads the whole conversation again, which costs more tokens.',
+         })}
+      >
+         {left > 0 ? `cache ${left}m` : say({ vi: 'cache đã hết', en: 'cache ended' })}
+      </span>
+   );
 }
 
 export function Composer({ chatId, state, tab }: { chatId: string; state: ChatState; tab: Tab }) {
@@ -233,7 +257,8 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
    const running = runs ? defaultLabel(models.find(({ value }) => value === runs)?.label ?? runs) : undefined;
    const modelLabel = running ?? picked?.label ?? state.model;
    const efforts = picked?.efforts ?? models[0]?.efforts ?? CLAUDE_EFFORTS;
-   const sections = [{ agent: state.agent, models: state.models }, ...state.others];
+   const settings = useApp((app) => app.settings);
+   const sections = [{ agent: state.agent, models: state.models }, ...state.others.filter(({ agent }) => agent === next || !isOff({ settings }, agent))];
 
 
    return (
@@ -413,6 +438,7 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
                </Popover>
             </div>
             <span className="ml-auto" />
+            {state.cacheUntil && !working && agentsOf(settings).cacheTimer && <CacheTimer until={state.cacheUntil} />}
             <div className="relative">
                <button
                   type="button"

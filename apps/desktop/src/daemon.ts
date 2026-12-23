@@ -61,6 +61,7 @@ import { phoneCreateAutomation, phoneFiles, phoneNewChat, phoneRead, phoneSetAut
 import { Bots, readsGuide } from './ai/bots';
 import { ThemeStore, themesRoot } from './ai/themes';
 import { detectAgents } from './ai/agents';
+import { AGENTS_DEFAULTS, agentsOf, chatStart } from './ai/agent-settings';
 import { BOTS_DEFAULTS, isQuiet, runsBehind, type BotsSettings } from './ai/bot-types';
 import { BOT_TEMPLATES } from './ai/bot-templates';
 import type { ChatRecord } from './ai/types';
@@ -190,6 +191,16 @@ function serve(home: string, appKey: string, pipe: string) {
       }
       return lastSettings;
    };
+   // Settings › Agents, read the same way. VI: Settings › Agent, đọc cùng cách.
+   let lastAgents = AGENTS_DEFAULTS;
+   const agentsSettings = () => {
+      try {
+         lastAgents = agentsOf((JSON.parse(readFileSync(join(home, 'ai-workspace.json'), 'utf8')) as { settings?: Pick<Settings, 'agents'> }).settings);
+      } catch {
+         // Kept as it was. VI: Giữ như cũ.
+      }
+      return lastAgents;
+   };
    // Settings › Bots, read the same way. VI: Settings › Bot, đọc cùng cách.
    let lastBots = BOTS_DEFAULTS;
    const botsSettings = (): BotsSettings => {
@@ -287,7 +298,8 @@ function serve(home: string, appKey: string, pipe: string) {
       const workers = new Set(orchestration.workers().map(({ chatId }) => chatId));
       return chats.working() + chats.openIds().filter((chatId) => !workers.has(chatId) && runsBehind(chats.stateOf(chatId))).length;
    };
-   const state = (): DaemonState => ({ ptys: ptys.list(), working: working() });
+   let inTerminals = 0;
+   const state = (): DaemonState => ({ ptys: ptys.list(), working: working(), inTerminals });
    const changed = () => {
       everyone({ type: 'state', state: state() });
       stayOrLeave();
@@ -298,6 +310,11 @@ function serve(home: string, appKey: string, pipe: string) {
       (status) => {
          event('ai:agent:status', status);
          checkNeeds();
+         const now = agents.list().filter(({ state }) => state === 'working').length;
+         if (now !== inTerminals) {
+            inTerminals = now;
+            changed();
+         }
       },
       (ptyId, text) => ptys.write(ptyId, text)
    );
@@ -312,7 +329,7 @@ function serve(home: string, appKey: string, pipe: string) {
          output: (id, text) => agents.output(id, text),
          ended: (id) => callers.revoke(`pty:${id}`),
          sessionOf: (id) => agents.sessionOf(id),
-         prepare: (command) => withHooks(command, hookFiles),
+         prepare: (command) => (agentsSettings().hooks ? withHooks(command, hookFiles) : command),
          resume: resumeCommand,
       },
       join(home, 'terminal-history')
@@ -366,7 +383,9 @@ function serve(home: string, appKey: string, pipe: string) {
          const note = `Flowie added the brief of ${facts.identifier}${files.length ? ` with ${files.length} likely files` : ''}.`;
          return { text: briefText(facts, files), note };
       },
-      ({ worktreeId }) => worktreeId.startsWith('bot::') && !botsSettings().queue
+      ({ worktreeId }) => worktreeId.startsWith('bot::') && !botsSettings().queue,
+      // A bot has its own model and permissions. VI: Bot có model và quyền riêng.
+      (agent, worktreeId) => (worktreeId.startsWith('bot::') ? {} : chatStart(agentsSettings(), agent))
    );
    // Agents a crashed or killed daemon left running are reported in this daemon's log, and this daemon's agents are
    // written down for the next one (process-tree.ts). Ending any other way than leave() still stops the agents this
@@ -684,6 +703,11 @@ function serve(home: string, appKey: string, pipe: string) {
             removing.delete(id);
             throw error;
          }
+      },
+      // After a worktree was removed, when Settings › Agents deletes its chats too. VI: Sau khi xóa worktree, khi Settings › Agent xóa cả chat của nó.
+      'chat.forgetWorktree': (worktreeId) => {
+         if (typeof worktreeId !== 'string' || !worktreeId || worktreeId.startsWith('bot::') || !agentsSettings().deleteChats) return;
+         for (const chatId of chats.forgetWorktree(worktreeId)) rmSync(join(home, 'ai-attachments', chatId), { recursive: true, force: true });
       },
       'worktree.release': (worktreeId) => void removing.delete(String(worktreeId)),
       'pty.killWorktree': async (worktreeId, ticket) => {

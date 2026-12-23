@@ -38,6 +38,9 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Flowie Desktop: new Claude Code chats start on Sonnet with medium effort, to use fewer tokens; older chats keep their choice, and Settings › Agents changes the default (DTD-1826, #559)
+  VI: Flowie Desktop: chat Claude Code mới bắt đầu với Sonnet, effort medium để tốn ít token hơn; chat cũ giữ lựa chọn của nó, và đổi mặc định ở Settings › Agent (DTD-1826, #559)
+
 - Flowie Desktop 0.32.19 is published: bots ask each other for help, share notes and offer new bots, with a Steward template to run the team (#556, #557), through Check for updates. (#558)
   VI: Flowie Desktop 0.32.19 được phát hành: bot nhờ nhau làm việc, dùng ghi chú chung và đề xuất bot mới, kèm mẫu bot Quản gia để điều phối (#556, #557), cập nhật qua Check for updates. (#558)
 
@@ -54,6 +57,9 @@ pull request and commit references, which are for us.
   VI: Liên kết trong chat, bot, tài liệu và terminal của AI Workspace chỉ mở ngay với Flowie, GitHub, Azure DevOps, trang cài agent và chính máy này; trang khác được hỏi trước kèm địa chỉ đầy đủ, và có thể chọn nhớ. HTTP không mã hóa tới trang khác luôn hỏi, các loại địa chỉ khác không bao giờ được mở
 
 ### Added
+
+- Flowie Desktop: Settings › Agents chooses whether agents open as a chat or in a terminal, the starting permissions, model and effort of each, and which agents the menus show; it finds and installs newer agent CLIs, keeps the computer awake while agents work, can delete chats with their worktree, and can show how long Claude's prompt cache lasts (DTD-1796, #559)
+  VI: Flowie Desktop: Settings › Agent chọn agent mở bằng chat hay terminal, quyền, model và effort ban đầu của từng agent, và agent nào hiện trong menu; tìm và cài bản CLI mới, giữ máy thức khi agent làm việc, xóa được chat cùng worktree, và hiện được thời gian còn lại của prompt cache Claude (DTD-1796, #559)
 
 - Flowie Desktop: Settings › Bots turns bots on or off, asks before a bot's agent changes, lets a working bot read your message at its next step instead of after its turn, deletes finished bot workspaces, and shows the bots and the notes they share (DTD-1797, #559)
   VI: Flowie Desktop: Settings › Bot bật tắt bot, hỏi trước khi đổi agent của bot, cho bot đang làm đọc tin của bạn ở bước kế tiếp thay vì chờ hết lượt, xóa workspace bot đã xong, và hiện các bot cùng ghi chú chúng dùng chung (DTD-1797, #559)

@@ -11,6 +11,7 @@ import { existsSync } from 'node:fs';
 import { lstat, mkdir, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { AGENTS_DEFAULTS, AWAKE, CLI_UPDATES, OPENS, START_PERMISSIONS } from './agent-settings';
 import { BOTS_DEFAULTS } from './bot-types';
 import { Problem } from './git';
 import type { Settings } from './types';
@@ -28,6 +29,7 @@ const KNOWN = new Set<string>([
    'notifications',
    'effects',
    'bots',
+   'agents',
 ]);
 const PREFIXES = new Set(['git-username', 'custom', 'none']);
 // A branch prefix becomes the first part of `<prefix>/<name>`: letters, digits, dot, dash and underscore, starting with a
@@ -158,6 +160,35 @@ function checkUpdates(value: unknown) {
    return policy as unknown as NonNullable<Settings['updates']>;
 }
 
+const AGENTS = new Set(['claude', 'codex', 'antigravity', 'opencode']);
+const oneOf = (list: readonly string[], value: unknown) => list.includes(value as string);
+
+// Settings › Agents, whole: every key, each with a value it may take. Full access is refused as a starting permission.
+// VI: Settings › Agent, trọn vẹn: đủ mọi khóa, mỗi khóa mang giá trị được phép. Full access không được làm quyền ban đầu.
+function checkAgents(value: unknown) {
+   const given = value as Record<string, unknown> | null;
+   const choice = (one: unknown) =>
+      !!one && typeof one === 'object' && !Array.isArray(one) &&
+      Object.entries(one).every(([key, set]) =>
+         key === 'off' ? typeof set === 'boolean'
+         : key === 'opens' ? oneOf(OPENS, set)
+         : key === 'permission' ? oneOf(START_PERMISSIONS, set)
+         : key === 'model' ? typeof set === 'string' && !!set && set.length <= 200
+         : key === 'effort' ? typeof set === 'string' && /^[a-z]{1,20}$/.test(set)
+         : false
+      );
+   const each = given?.each;
+   if (
+      !given || typeof given !== 'object' ||
+      Object.keys(given).sort().join() !== Object.keys(AGENTS_DEFAULTS).sort().join() ||
+      !oneOf(OPENS, given.opens) || !oneOf(START_PERMISSIONS, given.permission) || !oneOf(CLI_UPDATES, given.updates) || !oneOf(AWAKE, given.awake) ||
+      [given.deleteChats, given.screen, given.hooks, given.nameTabs, given.cacheTimer].some((one) => typeof one !== 'boolean') ||
+      !each || typeof each !== 'object' || Object.entries(each).some(([id, one]) => !AGENTS.has(id) || !choice(one))
+   ) {
+      refuse('Cài đặt agent không hợp lệ.', 'These agent settings are not valid.');
+   }
+}
+
 // Checks a change against the settings it lands on and gives back what may be saved.
 // VI: Kiểm tra một thay đổi so với cài đặt nó sẽ đè lên, và trả lại phần được phép lưu.
 export async function checkSettingsChange(change: unknown, current: Settings): Promise<Partial<Settings>> {
@@ -180,6 +211,7 @@ export async function checkSettingsChange(change: unknown, current: Settings): P
    if ('effects' in given && typeof given.effects !== 'boolean') {
       refuse('Hiệu ứng theme phải là bật hoặc tắt.', 'Theme effects must be on or off.');
    }
+   if ('agents' in given) checkAgents(given.agents);
    if ('bots' in given) {
       const bots = given.bots as Record<string, unknown> | null;
       const keys = Object.keys(BOTS_DEFAULTS).sort().join();

@@ -94,6 +94,9 @@ export function originRepo(
 export class Workspaces {
    private readonly defaults = new Map<string, { at: number; base?: { ref: string; commit: string } }>();
 
+   // Told after a worktree was removed. VI: Được báo sau khi một worktree bị xóa.
+   removed?: (id: string) => Promise<unknown>;
+
    constructor(private readonly store: Store) {}
 
    repos() {
@@ -606,6 +609,8 @@ export class Workspaces {
          const retired = (state.retiredWorktreeNamesByRepo[repo.id] ??= []);
          retired.push(basename(path));
       });
+      // The worktree is gone either way. VI: Worktree đằng nào cũng đã xóa.
+      await this.removed?.(id).catch((cause) => console.error('[worktree]', cause));
       return { branchKept: branchKept ? found!.branch : undefined };
    }
 }

@@ -44,6 +44,7 @@ import {
    useApp,
    useSay,
    worktreeById,
+   useUsableAgents,
 } from './store';
 import { AgentLogo, Button, cn, Dialog, IconButton, MenuItem, MenuLabel, StatusGlyph } from './ui';
 import { Workbench } from './Workbench';
@@ -141,7 +142,7 @@ export function App() {
 // No worktree chosen: Orca's landing. VI: Chưa chọn worktree: màn mở đầu của Orca.
 function Landing({ empty }: { empty: boolean }) {
    const say = useSay();
-   const agents = useApp((state) => state.agents);
+   const agents = useUsableAgents();
    const add = () => void api.repos.pick().then((repo) => repo && refresh(), showProblem);
    return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">

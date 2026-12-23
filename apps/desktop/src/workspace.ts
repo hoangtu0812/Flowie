@@ -6,6 +6,8 @@ import { Store } from './ai/store';
 import { boundRepo } from './ai/bot-types';
 import { originRepo, Workspaces } from './ai/workspaces';
 import { Problem } from './ai/git';
+import { AgentCare } from './agent-care';
+import { agentsOf } from './ai/agent-settings';
 import { botsOf, chatsOf, Daemon, mobileOf, reserveWorktree, terminalsOf } from './daemon-link';
 import { liveContents } from './live';
 import type { UpdateNotice } from './ai/types';
@@ -103,6 +105,8 @@ export const linkHosts = () => settingsStore().get().settings.linkHosts ?? [];
 export const keepLinkHost = (host: string) =>
    settingsStore().update(({ settings }) => void (settings.linkHosts = [...new Set([...linkHosts(), host])]));
 
+let care: AgentCare | undefined;
+
 function model() {
    store = settingsStore();
    workspaces ??= new Workspaces(store);
@@ -123,6 +127,13 @@ function model() {
       void daemon.call('app.focus', window.isFocused()).catch(() => {});
    }
    const settings = store;
+   // The setting is read by the daemon, which holds the chats. VI: Daemon, nơi giữ các chat, đọc cài đặt này.
+   workspaces.removed = (id) => daemon!.call('chat.forgetWorktree', id);
+   care ??= new AgentCare(
+      () => agentsOf(settings.get().settings),
+      () => !!daemon && daemon.state.working + (daemon.state.inTerminals ?? 0) > 0,
+      (what) => liveContents(pane)?.send(`ai:agents:${what}`)
+   );
    usage ??= new Usage(
       (all) => {
          if (pane && !pane.webContents.isDestroyed()) pane.webContents.send('ai:usage', all);
@@ -137,6 +148,7 @@ function model() {
       mobile: mobileOf(daemon),
       bots: botsOf(daemon),
       usage,
+      care,
    };
 }
 

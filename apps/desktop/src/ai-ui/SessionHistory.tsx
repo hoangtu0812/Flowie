@@ -24,7 +24,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { HistorySession } from '../ai/session-history';
 import type { AgentId, Worktree } from '../ai/types';
 import { api } from './api';
-import { AGENT_NAMES, newChatTab, newTab, selectWorktree, showProblem, useApp, useSay } from './store';
+import { AGENT_NAMES, isOff, newChatTab, newTab, selectWorktree, showProblem, useApp, useSay } from './store';
 import { AgentLogo, cn, IconButton, MenuItem, Popover, shortTimeAgo } from './ui';
 
 type Session = HistorySession & { search: string };
@@ -195,6 +195,7 @@ function SessionRow({
 }) {
    const say = useSay();
    const agents = useApp((state) => state.agents);
+   const settings = useApp((state) => state.settings);
    const [handing, setHanding] = useState(false);
    const [copied, setCopied] = useState(false);
    const name = AGENT_NAMES[session.agent];
@@ -281,7 +282,7 @@ function SessionRow({
                      </button>
                      <Popover open={handing} onClose={() => setHanding(false)} className="top-9 left-0 w-52">
                         {(['claude', 'codex', 'antigravity'] as const)
-                           .filter((one) => one !== session.agent && agents.find(({ id }) => id === one)?.installed !== false)
+                           .filter((one) => one !== session.agent && !isOff({ settings }, one) && agents.find(({ id }) => id === one)?.installed !== false)
                            .map((one) => (
                               <MenuItem key={one} onClick={() => (setHanding(false), toChat(one))}>
                                  <AgentLogo agent={one} />

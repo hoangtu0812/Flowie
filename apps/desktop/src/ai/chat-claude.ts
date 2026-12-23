@@ -121,6 +121,7 @@ export class ClaudeEngine implements Engine {
    private query?: Query;
    private inbox?: Inbox;
    private readonly pending = new Map<string, Pending>();
+   private cacheMs?: number;
    // Streamed blocks of the current message, by their index. VI: Khối đang chạy của tin nhắn, theo chỉ số.
    private readonly streaming = new Map<number, string>();
    private stderr = '';
@@ -339,6 +340,7 @@ export class ClaudeEngine implements Engine {
             return;
          }
          case 'assistant':
+            if (!parent) this.cached(message.message.usage?.cache_creation);
             for (const block of message.message.content) {
                if (block.type === 'text' || block.type === 'thinking') {
                   const text = block.type === 'text' ? block.text : block.thinking;
@@ -396,6 +398,7 @@ export class ClaudeEngine implements Engine {
          case 'result': {
             this.streaming.clear();
             const failed = message.subtype !== 'success';
+            room.state.cacheUntil = this.cacheMs && Date.now() + this.cacheMs;
             room.ended({
                ms: message.duration_ms,
                costUsd: message.total_cost_usd,
@@ -407,6 +410,13 @@ export class ClaudeEngine implements Engine {
          default:
             return;
       }
+   }
+
+   // How long the prompt cache of this chat lasts after a turn: an hour or five minutes, whichever Claude Code asked for.
+   // VI: Prompt cache của chat này còn bao lâu sau một lượt: một giờ hay năm phút, tùy Claude Code đã yêu cầu.
+   private cached(made?: { ephemeral_1h_input_tokens?: number; ephemeral_5m_input_tokens?: number } | null) {
+      if (made?.ephemeral_1h_input_tokens) this.cacheMs = 60 * 60_000;
+      else if (made?.ephemeral_5m_input_tokens) this.cacheMs = 5 * 60_000;
    }
 
    // Claude Code opens a turn by itself when background work it left running ends. Without this the chat stays

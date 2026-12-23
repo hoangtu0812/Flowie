@@ -147,7 +147,7 @@ test('search finds sections by title, description or setting, in Vietnamese or E
       ['giờ yên lặng', ['Notifications']],
       ['giao dien', ['Appearance']],
       ['worker', ['Bots', 'Orchestration']],
-      ['cập nhật', ['General']],
+      ['cập nhật', ['General', 'Agents']],
       ['MCP', ['Agents']],
    ]) {
       await search().fill(query);

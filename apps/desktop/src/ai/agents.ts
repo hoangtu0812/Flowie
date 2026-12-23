@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
+import { Problem } from './git';
 import type { AgentAccount, AgentId, AgentInfo } from './types';
 
 export type AgentSpec = {
@@ -25,6 +26,10 @@ export type AgentSpec = {
    // Arguments that print whether Flowie's MCP server is set up. VI: Tham số in ra MCP server Flowie đã cài chưa.
    mcpCheck: string[];
    install: { url: string; command?: string };
+   // Its npm package, which names the newest version, and the arguments of its own update command.
+   // VI: Gói npm của nó, nơi ghi phiên bản mới nhất, và tham số lệnh cập nhật của chính nó.
+   npm?: string;
+   update: string[];
 };
 
 export const AGENT_CATALOG: Record<AgentId, AgentSpec> = {
@@ -39,6 +44,8 @@ export const AGENT_CATALOG: Record<AgentId, AgentSpec> = {
          url: 'https://docs.anthropic.com/en/docs/claude-code/setup',
          command: 'npm install -g @anthropic-ai/claude-code',
       },
+      npm: '@anthropic-ai/claude-code',
+      update: ['update'],
    },
    codex: {
       name: 'Codex',
@@ -51,6 +58,8 @@ export const AGENT_CATALOG: Record<AgentId, AgentSpec> = {
          url: 'https://developers.openai.com/codex/cli',
          command: 'npm install -g @openai/codex',
       },
+      npm: '@openai/codex',
+      update: ['update'],
    },
    antigravity: {
       name: 'Antigravity',
@@ -60,6 +69,7 @@ export const AGENT_CATALOG: Record<AgentId, AgentSpec> = {
       addDir: '--add-dir',
       mcpCheck: ['mcp', 'list'],
       install: { url: 'https://antigravity.google/download' },
+      update: ['update'],
    },
    // A plain argument would be the folder OpenCode opens. VI: Tham số thường sẽ là thư mục OpenCode mở.
    opencode: {
@@ -69,6 +79,8 @@ export const AGENT_CATALOG: Record<AgentId, AgentSpec> = {
       chat: 'acp',
       mcpCheck: ['mcp', 'list'],
       install: { url: 'https://opencode.ai/docs/', command: 'npm install -g opencode-ai' },
+      npm: 'opencode-ai',
+      update: ['upgrade'],
    },
 };
 
@@ -122,10 +134,20 @@ export async function detectAgents(): Promise<AgentInfo[]> {
          // VI: Lệnh không có thì thất bại; lời báo lỗi không được coi là phiên bản.
          const { ok, stdout } = await ask(id, ['--version']);
          const version = ok ? /\d+\.\d+(\.\d+)?/.exec(stdout)?.[0] : undefined;
-         const { name, chat, install } = AGENT_CATALOG[id];
-         return { id, name, chat, install, installed: ok && !!stdout, version };
+         const { name, chat, install, command, update } = AGENT_CATALOG[id];
+         return { id, name, chat, install, update: [command, ...update].join(' '), installed: ok && !!stdout, version };
       })
    );
+}
+
+// Runs the agent's own update command; what it printed last explains a failure.
+// VI: Chạy lệnh cập nhật của chính agent; dòng cuối nó in ra giải thích khi lỗi.
+export async function updateAgent(id: AgentId) {
+   const { ok, stdout } = await ask(id, AGENT_CATALOG[id].update, 5 * 60_000);
+   if (!ok) {
+      const why = stdout.split('\n').filter(Boolean).at(-1)?.slice(0, 300) ?? '';
+      throw new Problem(`Không cập nhật được ${AGENT_CATALOG[id].name}. ${why}`, `${AGENT_CATALOG[id].name} could not be updated. ${why}`);
+   }
 }
 
 // Whether an agent of this profile can read the orchestration guide: runs `flowie skills get orchestration` the way a
