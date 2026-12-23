@@ -6,7 +6,7 @@
 // VI: chúng. `flowie notes add` là cách duy nhất bot ghi vào đây: tên được kiểm, có giới hạn, không có bí mật.
 import { lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { looksSecret } from './bot-memory';
+import { HIDDEN, looksSecret } from './bot-memory';
 import { Problem } from './git';
 import { writeWhole } from './whole-file';
 
@@ -18,7 +18,6 @@ const MOST_TITLE = 120;
 const MOST_FILE = 32_000;
 const MOST_TOPICS = 200;
 export const NOTES_PER_TURN = 2;
-const HIDDEN = '[hidden: looks like a secret]';
 
 const hideSecrets = (text: string) =>
    text

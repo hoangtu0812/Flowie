@@ -46,6 +46,8 @@ pull request and commit references, which are for us.
   VI: Ghép lại một máy tính trên điện thoại sẽ thay dòng cũ thay vì thêm dòng thứ hai (DTD-1802)
 - On a busy computer Flowie Desktop waits longer for its session daemon instead of leaving the chat closed, and a chat that could not open has a Try again button (DTD-1974) (#567)
   VI: Khi máy bận, Flowie Desktop chờ daemon phiên lâu hơn thay vì để chat không mở được, và chat không mở được có nút Thử lại (DTD-1974)
+- A bot's memory is never written through a link to a file outside the bot's folder, and a line that looks like a secret is no longer kept in the memory history or archive after it is forgotten; lines archived by earlier versions stay in the bot's `memory/archive.md`, so remove those by hand (DTD-1975)
+  VI: Trí nhớ của bot không bao giờ bị ghi qua liên kết ra file ngoài thư mục của bot, và dòng giống bí mật không còn được giữ trong lịch sử hay file lưu trữ sau khi đã quên; dòng mà bản cũ đã lưu trữ vẫn nằm trong `memory/archive.md` của bot, hãy tự xoá (DTD-1975)
 
 ### Changed
 

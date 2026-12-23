@@ -8,7 +8,7 @@
 // VI: không có tool, viết MEMORY.md mới; file này kiểm câu trả lời theo các giới hạn cố định trước khi ghi gì,
 // VI: và giữ mọi thay đổi để người dùng hoàn tác được.
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeWhole } from './whole-file';
 
@@ -30,6 +30,21 @@ const SECRET =
 const TOPIC = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 export const looksSecret = (line: string) => SECRET.test(line);
+export const HIDDEN = '[hidden: looks like a secret]';
+const hide = (lines: string[]) => lines.map((line) => (looksSecret(line) ? HIDDEN : line));
+const hidden = (change: MemoryChange): MemoryChange => ({ ...change, added: hide(change.added), removed: hide(change.removed) });
+
+// Called before a change writes anything: `memory` must be a real folder, or its files would land where a link points.
+// VI: Gọi trước khi một thay đổi ghi gì: `memory` phải là thư mục thật, nếu không file của nó sẽ nằm ở nơi liên kết trỏ tới.
+function realFolder(home: string) {
+   const folder = join(home, 'memory');
+   mkdirSync(folder, { recursive: true });
+   if (!lstatSync(folder).isDirectory()) throw new Error('The memory folder is a link, so nothing was written.');
+}
+function append(home: string, topic: string, lines: string[]) {
+   const file = join(home, 'memory', `${topic}.md`);
+   writeWhole(file, `${existsSync(file) ? readFileSync(file, 'utf8') : ''}${lines.join('\n')}\n`);
+}
 
 export type MemoryChange = {
    id: string;
@@ -100,7 +115,9 @@ export class BotMemory {
 
    constructor(private readonly historyFile: string) {
       try {
-         this.history = JSON.parse(readFileSync(historyFile, 'utf8')) as MemoryChange[];
+         // Older versions kept secrets here; the next change writes the file without them.
+         // VI: Bản cũ từng giữ bí mật ở đây; thay đổi kế tiếp ghi lại file không còn chúng.
+         this.history = (JSON.parse(readFileSync(historyFile, 'utf8')) as MemoryChange[]).map(hidden);
       } catch {
          this.history = [];
       }
@@ -132,14 +149,11 @@ export class BotMemory {
       const removed = old.filter((line) => line.trim() && !lines.includes(line));
       const added = lines.filter((line) => line.trim() && !old.includes(line));
       if (!removed.length && !added.length) return undefined;
+      realFolder(home);
       writeWhole(file, `${lines.join('\n').trimEnd()}\n`);
       if (removed.length) {
-         mkdirSync(join(home, 'memory'), { recursive: true });
          const stamp = new Date().toISOString().slice(0, 10);
-         appendFileSync(
-            join(home, 'memory', 'archive.md'),
-            removed.map((line) => `${line}  (archived ${stamp}, ${by})`).join('\n') + '\n'
-         );
+         append(home, 'archive', hide(removed).map((line) => `${line}  (archived ${stamp}, ${by})`));
       }
       const change: MemoryChange = {
          id: randomUUID(),
@@ -151,17 +165,16 @@ export class BotMemory {
          removed,
          undoable: ![...added, ...removed].some(looksSecret),
       };
-      this.keep(change);
+      this.keep(hidden(change));
       return change;
    }
 
    // Applies a checked tidy-up: the new MEMORY.md, and filed lines appended to their topic files.
    // VI: Áp dụng lượt dọn đã kiểm: MEMORY.md mới, và các dòng chuyển chỗ được nối vào file chủ đề.
    applyTidy(botId: string, home: string, answer: Extract<TidyAnswer, { unchanged: false }>) {
+      realFolder(home);
       for (const [topic, lines] of Object.entries(answer.topics)) {
-         if (!lines.length) continue;
-         mkdirSync(join(home, 'memory'), { recursive: true });
-         appendFileSync(join(home, 'memory', `${topic}.md`), `${lines.join('\n')}\n`);
+         if (lines.length) append(home, topic, lines);
       }
       return this.write(botId, home, answer.memory, 'tidy-up');
    }

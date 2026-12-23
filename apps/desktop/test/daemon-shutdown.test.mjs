@@ -196,7 +196,8 @@ test('a daemon that cannot start, or cannot write as it leaves, still ends', asy
    await until('daemon.json', () => existsSync(file));
    const app = link(JSON.parse(readFileSync(file, 'utf8')).pipe, key);
    await app.welcomed;
-   mkdirSync(join(home, 'bots.json.tmp'));
+   rmSync(join(home, 'bots.json'), { force: true });
+   mkdirSync(join(home, 'bots.json', 'in-the-way'), { recursive: true });
    void app.call('quit').catch(() => {});
    await until('the daemon that cannot write bots.json gone', () => over(daemon), 15_000);
    assert.equal(existsSync(file), false);
