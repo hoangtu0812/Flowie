@@ -64,6 +64,8 @@ pull request and commit references, which are for us.
   VI: README của Desktop ghi các lệnh để worktree mới chạy được test sau khoảng nửa phút (DTD-1824)
 - The Desktop tests open the app at one window size on every screen and wait longer to delete their folders on Windows, so a small or busy computer no longer fails them (DTD-1970) (#567)
   VI: Test của Desktop mở app ở cùng một cỡ cửa sổ trên mọi màn hình và chờ lâu hơn khi xoá thư mục trên Windows, nên máy màn hình nhỏ hoặc đang bận không còn làm hỏng test (DTD-1970)
+- `AGENTS.md` states the deployment and release rules once instead of twice, so every agent session reads less; no rule changed (DTD-1828)
+  VI: `AGENTS.md` ghi các quy tắc triển khai và phát hành một lần thay vì hai, nên mỗi phiên agent đọc ít hơn; không quy tắc nào đổi (DTD-1828)
 
 ## [0.29.0] — 2026-12-23 22:12 +07
 
