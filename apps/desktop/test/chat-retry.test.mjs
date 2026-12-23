@@ -5,9 +5,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
@@ -16,6 +16,7 @@ import { endApp } from './stop-daemon.mjs';
 import { until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
+const FAKE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
 const server = flowieServer();
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' });
 let home, profile, app, pane, running;
@@ -26,7 +27,8 @@ before(async () => {
    home = await realpath(await mkdtemp(join(tmpdir(), 'flowie-retry-')));
    profile = join(home, 'profile');
    const repo = join(home, 'acme-web');
-   for (const dir of [profile, repo, join(home, 'workspaces')]) await mkdir(dir, { recursive: true });
+   const bin = join(home, 'bin');
+   for (const dir of [profile, repo, bin, join(home, 'workspaces')]) await mkdir(dir, { recursive: true });
    git(repo, 'init', '-q', '-b', 'main');
    git(repo, '-c', 'user.name=T', '-c', 'user.email=t@e.com', 'commit', '-q', '--allow-empty', '-m', 'first');
    await writeFile(
@@ -37,6 +39,11 @@ before(async () => {
          settings: { workspaceDir: join(home, 'workspaces') },
       })
    );
+   // `claude --version` finds the stand-in, so the test needs no agent on the computer.
+   // VI: `claude --version` gặp bản giả, nên test không cần máy có sẵn agent.
+   await writeFile(join(bin, 'claude.cmd'), `@node "${FAKE}" %*\r\n`);
+   await writeFile(join(bin, 'claude'), `#!/bin/sh\nexec node "${FAKE}" "$@"\n`);
+   await chmod(join(bin, 'claude'), 0o755);
    app = await _electron.launch({
       args: [APP, `--user-data-dir=${profile}`],
       env: {
@@ -45,7 +52,8 @@ before(async () => {
          FLOWIE_DESKTOP_URL: `http://127.0.0.1:${server.address().port}/flowie`,
          FLOWIE_DESKTOP_LANG: 'en',
          FLOWIE_BOTS_DIR: join(home, 'bots'),
-         FLOWIE_CLAUDE_PATH: join(APP, 'test', 'fixtures', 'fake-claude.mjs'),
+         FLOWIE_CLAUDE_PATH: FAKE,
+         PATH: `${bin}${delimiter}${process.env.PATH}`,
          FAKE_CLAUDE_LOG: join(home, 'fake.log'),
       },
    });
