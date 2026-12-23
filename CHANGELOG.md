@@ -21,6 +21,9 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: after picking a bot or file from the @ menu, letters typed right away stay in order (DTD-1873, #563)
+  VI: Flowie Desktop: sau khi chọn bot hoặc file từ menu @, chữ gõ tiếp ngay không còn bị đảo thứ tự (DTD-1873, #563)
+
 - Display → Completed issues = None now leaves finished issues out on the server, so counts, exports and bulk changes match the list, and the progress panel on a project's Issues tab counts the whole project instead of the loaded page (DTD-1878, #563)
   VI: Display → Completed issues = None giờ bỏ issue đã xong ngay ở server, nên số đếm, xuất file và sửa hàng loạt khớp với danh sách; panel tiến độ ở tab Issues của dự án tính trên toàn dự án thay vì phần đã tải (DTD-1878, #563)
 

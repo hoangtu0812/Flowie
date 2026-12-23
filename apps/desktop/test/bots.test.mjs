@@ -847,7 +847,8 @@ test('cards in both chats, @bot in the message box, and an item given to another
    const offered = (kind) => shownChat().locator(`[data-suggest="${kind}"]`);
    await input().fill('Ask @');
    await offered('bot').filter({ hasText: 'Soát PR' }).waitFor();
-   assert.equal(await offered('bot').filter({ hasText: 'Nghỉ' }).isDisabled(), true);
+   // The page gathers bot changes for a moment before it draws them. VI: Trang gom các thay đổi về bot một lúc rồi mới vẽ.
+   await until('the paused bot cannot be picked', () => offered('bot').filter({ hasText: 'Nghỉ' }).isDisabled());
    assert.equal(await offered('bot').filter({ hasText: 'Ann' }).count(), 0);
    await input().fill('Ask @soat p');
    await until('only the bot', async () => (await offered('bot').count()) === 1);
@@ -870,6 +871,7 @@ test('cards in both chats, @bot in the message box, and an item given to another
    await input().press('Enter');
    await chip.waitFor();
    await input().pressSequentially('to hold on and look');
+   assert.equal(await input().inputValue(), 'Ask @Soát PR to hold on and look');
    await shot('at-chip');
    await input().press('Enter');
    await chip.waitFor({ state: 'detached' });
@@ -911,6 +913,7 @@ test('cards in both chats, @bot in the message box, and an item given to another
       await offered('bot').first().waitFor();
       await input().press('Enter');
       await input().pressSequentially(words);
+      assert.equal(await input().inputValue(), `@Soát PR ${words}`);
       await input().press('Enter');
    };
    await mention('keep quiet');

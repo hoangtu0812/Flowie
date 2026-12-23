@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { agentsOf } from '../../ai/agent-settings';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { ChatAttachment, Mention } from '../../ai/types';
 import { AttachmentChip } from './Attachment';
 import { defaultLabel, type AgentId, type ChatModel, type ChatPermissionMode, type ChatState, type Tab } from '../../ai/types';
@@ -236,10 +237,14 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
    const complete = ({ insert, bot }: (typeof suggestions)[number]) => {
       if (!token) return;
       const next = text.slice(0, token.start) + insert + text.slice(caret);
-      write(next, bot ? [...asking.filter(({ id }) => id !== bot.id), { id: bot.id, name: bot.name }] : asking);
       const at = token.start + insert.length;
-      setCaret(at);
-      requestAnimationFrame(() => box.current?.setSelectionRange(at, at));
+      // Drawn and placed at once: moved a frame later, the caret would jump back under the next letters typed.
+      // VI: Vẽ và đặt con trỏ ngay: nếu dời sang khung hình sau, con trỏ nhảy ngược khi người dùng đã gõ tiếp.
+      flushSync(() => {
+         write(next, bot ? [...asking.filter(({ id }) => id !== bot.id), { id: bot.id, name: bot.name }] : asking);
+         setCaret(at);
+      });
+      box.current?.setSelectionRange(at, at);
    };
 
    const send = () => {
