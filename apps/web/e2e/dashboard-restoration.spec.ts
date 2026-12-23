@@ -34,7 +34,7 @@ test('original dashboard composition keeps complete scoped data and advanced rep
    await expect(
       page.getByRole('heading', { name: 'Workspace dashboard', exact: true })
    ).toBeVisible();
-   for (const name of ['Created', 'Done', 'Completion rate', 'Open now', 'Overdue']) {
+   for (const name of ['Created', 'Done', 'Done / Created', 'Open now', 'Overdue']) {
       await expect(page.getByRole('group', { name, exact: true })).toBeVisible();
    }
    await expect(
@@ -44,6 +44,13 @@ test('original dashboard composition keeps complete scoped data and advanced rep
    ).toBeVisible();
    const throughput = page.getByRole('figure', { name: 'Issue throughput', exact: true });
    const status = page.getByRole('figure', { name: 'Open work by status', exact: true });
+   // The legend sits below the pie at any width. VI: Chú thích nằm dưới biểu đồ tròn ở mọi độ rộng.
+   const legendBelowPie = async () => {
+      const pie = (await status.locator('.recharts-surface').first().boundingBox())!;
+      for (const item of await status.getByRole('button').all())
+         expect((await item.boundingBox())!.y).toBeGreaterThanOrEqual(pie.y + pie.height - 1);
+   };
+   await legendBelowPie();
    const left = (await throughput.boundingBox())!,
       right = (await status.boundingBox())!;
    await page.screenshot({
@@ -126,6 +133,7 @@ test('original dashboard composition keeps complete scoped data and advanced rep
       .getByRole('heading', { name: 'Workspace dashboard', exact: true })
       .scrollIntoViewIfNeeded();
    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+   await legendBelowPie();
    await page.screenshot({
       path: `test-results/dashboard-mobile-${browserName}.png`,
       animations: 'disabled',

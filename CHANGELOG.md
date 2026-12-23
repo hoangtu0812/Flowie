@@ -50,6 +50,9 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- The dashboard shows Done / Created as two numbers instead of a completion rate that went over 100%, and the status legend no longer covers its chart (DTD-1895, #563)
+  VI: Dashboard hiện Hoàn tất / Tạo mới bằng hai con số thay cho tỷ lệ hoàn tất vượt 100%, và chú thích trạng thái không còn đè lên biểu đồ (DTD-1895, #563)
+
 - Creating an issue shows its identifier and title with an Open button, and a missing title is marked on the title field instead of a passing message (DTD-1893, #563)
   VI: Tạo công việc xong hiện mã và tiêu đề kèm nút Mở; thiếu tiêu đề thì báo ngay tại ô tiêu đề thay cho thông báo thoáng qua (DTD-1893, #563)
 

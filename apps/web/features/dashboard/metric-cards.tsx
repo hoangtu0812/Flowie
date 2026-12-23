@@ -28,9 +28,9 @@ export function MetricCards({ data }: { data: DashboardReport }) {
          icon: CheckCircle2,
       },
       {
-         label: tx('Completion rate'),
-         value: created ? `${Math.round((done / created) * 100)}%` : '—',
-         hint: tx('Done divided by created'),
+         label: tx('Done / Created'),
+         value: `${done} / ${created}`,
+         hint: tx('Issues finished here may have been created earlier'),
          icon: CircleDot,
       },
       {
