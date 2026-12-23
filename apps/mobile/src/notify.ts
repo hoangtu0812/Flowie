@@ -9,8 +9,7 @@
 import * as Notifications from 'expo-notifications';
 import { AppState } from 'react-native';
 import { needKey, type NeedItem } from './protocol';
-import { getState, navigate, watchNews } from './store';
-import { openPlace } from './screens';
+import { getState, navigate, openPlace, watchNews } from './store';
 import { AGENT_NAMES } from './ui';
 
 const keyOf = needKey;

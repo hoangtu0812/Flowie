@@ -6,7 +6,7 @@
 // VI: worktree nào tính là đang chạy, việc chờ trong bot, và chat mở ở đâu.
 // It also lists a computer's worktrees by the Workspace options (`arrange`).
 // VI: Nó cũng liệt kê worktree của một máy theo Workspace options (`arrange`).
-import type { BotSummary, OverviewTab, OverviewWorktree } from './protocol';
+import type { BotSummary, HomeView, NeedItem, OverviewTab, OverviewWorktree } from './protocol';
 
 // A live terminal whose agent the daemon follows shows that agent's state.
 // VI: Terminal còn sống có agent được daemon theo dõi thì hiện trạng thái của agent.
@@ -186,4 +186,121 @@ export function newestOnly() {
       );
    };
    return Object.assign(ask, { drop: () => void ++latest });
+}
+
+export const AGENT_NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' };
+// A chat with no name of its own is labelled with its agent's, which tells nothing in a list beside the agent's mark.
+// VI: Chat chưa có tên riêng thì mang tên agent, không nói thêm được gì trong danh sách đã có sẵn dấu của agent.
+export const tabTitle = ({ label }: Pick<OverviewTab, 'label'>) => (label && !Object.values(AGENT_NAMES).includes(label) ? label : undefined);
+
+// The last part of a path, on either system. VI: Phần cuối của đường dẫn, trên cả hai hệ điều hành.
+export const base = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
+const str = (value: unknown) => (typeof value === 'string' ? value : '');
+
+// Claude runs commands with PowerShell on Windows. VI: Trên Windows, Claude chạy lệnh bằng PowerShell.
+export const isCommand = (tool: string) => tool === 'Bash' || tool === 'PowerShell';
+
+// How a tool reads: its verb while it runs and once done, and what it acted on.
+// VI: Cách đọc một tool: động từ khi đang chạy và khi xong, và nó tác động lên gì.
+export function toolLine(name: string, input: { [key: string]: unknown }): [string, string, string] {
+   switch (name) {
+      case 'Read':
+         return ['Reading', 'Read', base(str(input.file_path))];
+      case 'Edit':
+      case 'MultiEdit':
+      case 'NotebookEdit':
+         return ['Editing', 'Edited', base(str(input.file_path ?? input.notebook_path))];
+      case 'Write':
+         return ['Writing', 'Wrote', base(str(input.file_path))];
+      case 'Bash':
+      case 'PowerShell':
+         return ['Running', 'Ran', str(input.command)];
+      case 'Grep':
+         return ['Searching', 'Searched', str(input.pattern)];
+      case 'Glob':
+         return ['Listing', 'Listed', str(input.pattern)];
+      case 'WebFetch':
+         return ['Fetching', 'Fetched', str(input.url)];
+      case 'WebSearch':
+         return ['Searching the web for', 'Searched the web for', str(input.query)];
+      case 'TodoWrite':
+      case 'TaskCreate':
+      case 'TaskUpdate':
+         return ['Updating the to-do list', 'Updated the to-do list', ''];
+      case 'Patch':
+         return ['Editing', 'Edited', ''];
+      case 'AskUserQuestion':
+         return ['Asking you', 'Asked you', ''];
+      case 'ExitPlanMode':
+         return ['Proposing a plan', 'Proposed a plan', ''];
+      default:
+         return [name, name, ''];
+   }
+}
+
+// The step a computer says a chat is at (`HomeView.doing`), in the same words. VI: Bước mà máy tính báo một chat đang làm (`HomeView.doing`), cùng cách viết đó.
+export function doingLine(step?: { tool: string; target: string }) {
+   if (!step) return '';
+   const { tool, target } = step;
+   const [verb, , what] = toolLine(tool, { file_path: target, command: target, pattern: target, url: target, query: target });
+   return what ? `${verb} ${what}` : verb;
+}
+
+// A run of finished tools in one line: "Read 3 files, ran 1 command". VI: Một chuỗi tool đã xong trên một dòng: "Read 3 files, ran 1 command".
+const STEP_WORDS: { [name: string]: [string, string] } = {
+   Read: ['read', 'file'],
+   Edit: ['edited', 'file'],
+   MultiEdit: ['edited', 'file'],
+   NotebookEdit: ['edited', 'file'],
+   Write: ['edited', 'file'],
+   Patch: ['edited', 'file'],
+   Bash: ['ran', 'command'],
+   PowerShell: ['ran', 'command'],
+   WebFetch: ['read', 'web page'],
+   Grep: ['made', 'search'],
+   Glob: ['made', 'search'],
+   WebSearch: ['made', 'search'],
+};
+export function stepsLabel(tools: { name: string; input: { [key: string]: unknown } }[]) {
+   const groups = new Map<string, Set<string>>();
+   tools.forEach(({ name, input }, index) => {
+      const words = STEP_WORDS[name] ?? ['used', 'tool'];
+      const key = words.join('|');
+      // The same file touched twice is one file. VI: Cùng một file chạm hai lần chỉ là một file.
+      const path = words[1] === 'file' ? str(input.file_path ?? input.notebook_path) : '';
+      groups.set(key, (groups.get(key) ?? new Set()).add(path || `#${index}`));
+   });
+   const label = [...groups]
+      .map(([key, those]) => {
+         const [verb, thing] = key.split('|');
+         return `${verb} ${those.size} ${thing}${those.size === 1 ? '' : thing === 'search' ? 'es' : 's'}`;
+      })
+      .join(', ');
+   return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+const isEdit = (tool: string) => ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Patch'].includes(tool);
+// The question a permission asks, on its card and its sheet. VI: Câu hỏi của một yêu cầu cấp quyền, trên thẻ và trên bảng.
+export function askTitle(tool: string, target: string) {
+   if (isCommand(tool)) return 'Run this command?';
+   if (tool === 'ExitPlanMode') return 'Start this plan?';
+   if (isEdit(tool)) return `Edit ${base(target) || 'file'}?`;
+   return `Use ${tool}?`;
+}
+
+// What a request asks, in one line of a list, and who asks: the chat's own name when the computer lists it.
+// VI: Một yêu cầu hỏi gì, trên một dòng của danh sách, và ai hỏi: tên của chat khi máy tính có liệt kê nó.
+export function needLine(need: NeedItem, view?: Pick<HomeView, 'worktrees' | 'bots'>): { title: string; text: string } {
+   if (need.kind === 'bot') return { title: need.bot, text: need.ask };
+   if (need.kind === 'terminal') return { title: need.worktree, text: need.detail ? `Terminal · ${need.detail}` : 'Terminal agent needs approval' };
+   const tab = view?.worktrees.flatMap(({ tabs }) => tabs).find(({ chatId }) => chatId === need.chatId);
+   const title =
+      (tab && tabTitle(tab)) ||
+      view?.bots.flatMap(({ sessions }) => sessions ?? []).find(({ chatId }) => chatId === need.chatId)?.title ||
+      need.worktree;
+   if (need.tool === 'AskUserQuestion') return { title, text: 'Has a question' };
+   if (need.tool === 'ExitPlanMode') return { title, text: 'Review its plan' };
+   if (isCommand(need.tool)) return { title, text: `Run: ${need.detail}` };
+   if (isEdit(need.tool)) return { title, text: `Edit ${base(need.detail)}` };
+   return { title, text: `Use ${need.tool}` };
 }

@@ -61,6 +61,10 @@ try {
       'CircleHelp',
       'GitPullRequest',
       'FolderGit2',
+      'Copy',
+      'Pencil',
+      'TextCursorInput',
+      'ArrowDownToLine',
    ]) {
       await draw(renderToStaticMarkup(React.createElement(lucide[name], { strokeWidth: 1.8 })), name);
    }

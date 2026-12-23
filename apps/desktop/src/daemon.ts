@@ -51,6 +51,7 @@ import type {
    ResultItem,
 } from './mobile/protocol';
 import { chatMood, type BotMood } from './ai-ui/bot-mood';
+import { runningStep } from './ai-ui/chat/activity';
 import { mobileBots } from './mobile/bot-summary';
 import { PhoneImages, withoutPaths } from './mobile/images';
 import { machineName, WorktreePulls } from './mobile/machine';
@@ -1038,12 +1039,23 @@ function serve(home: string, appKey: string, pipe: string) {
          )
       );
    };
+   // The step running now in each open chat, for the phone's Working rows. VI: Bước đang chạy trong từng chat đang mở, cho các dòng Working của điện thoại.
+   const doing = () =>
+      Object.fromEntries(
+         chats.openIds().flatMap((chatId) => {
+            const step = chats.stateOf(chatId)?.status === 'working' ? runningStep(chats.recordsOf(chatId)) : undefined;
+            if (!step) return [];
+            const { command, file_path, notebook_path, pattern, url, query } = step.input as Record<string, unknown>;
+            return [[chatId, { tool: step.name, target: String(file_path ?? notebook_path ?? command ?? pattern ?? url ?? query ?? '').slice(0, 200) }]];
+         })
+      );
    const homeView = (heldPictures?: unknown): HomeView => {
       const worktrees = overview();
       pulls.update(worktrees.map(({ id }) => ({ id, path: id.slice(id.indexOf('::') + 2) })));
       return {
          images: true,
          machine: machine || undefined,
+         doing: doing(),
          host: hostname(),
          worktrees,
          needs: needs(),

@@ -8,7 +8,7 @@ import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { Alert, Linking } from 'react-native';
 import type { PhoneAttachment } from './protocol';
-import { call, changeDraft, getState, type DraftImage } from './store';
+import { call, changeDraft, getState, type DraftImage, toast } from './store';
 
 export const MOST_IMAGES = 5;
 // Enough to read a full page or a screenshot; the agents' models scale larger images down themselves.
@@ -102,7 +102,7 @@ export async function addImages(hostId: string, chatId: string, from: 'library' 
          });
       }
    } catch (cause) {
-      return Alert.alert(from === 'camera' ? 'Could not take a photo' : 'Could not open the photo library', (cause as Error).message);
+      return toast(`${from === 'camera' ? 'Could not take a photo' : 'Could not open the photo library'}: ${(cause as Error).message}`);
    }
    // An old Android picker ignores the limit. VI: Bộ chọn ảnh của Android cũ bỏ qua giới hạn.
    const picked = (result.assets ?? []).slice(0, room).map(({ uri, fileName }, index): DraftImage => ({

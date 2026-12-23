@@ -319,6 +319,14 @@ test('the phone home lists what needs you, answered from the phone, and Activity
    assert.equal(need.worktree, 'Say-hello');
    await paired.call('chat.answer', need.chatId, need.approvalId, { decision: 'allow' });
    await until('answered', async () => !(await paired.call('mobile.home')).needs.length);
+   // While a command runs the phone's rows can say so; nothing is left once the turn ends.
+   // VI: Khi một lệnh đang chạy thì các dòng trên điện thoại nói được điều đó; hết lượt thì không còn gì.
+   const doing = async () => (await paired.call('mobile.home')).doing;
+   await until('the first turn’s end', async () => !(await doing())[paired.chat.chatId]);
+   await paired.call('chat.message', paired.chat.chatId, 'run the checks');
+   await until('the step', async () => (await doing())[paired.chat.chatId]?.target === 'npm run build');
+   assert.match((await doing())[paired.chat.chatId].tool, /^(Bash|PowerShell)$/);
+   await until('no step', async () => !(await doing())[paired.chat.chatId]);
    await until('the result event', () => paired.events.some(({ channel }) => channel === 'mobile:result'));
 });
 

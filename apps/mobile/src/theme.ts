@@ -6,13 +6,14 @@ import { Platform, useColorScheme } from 'react-native';
 import { useStore } from './store';
 
 const light = {
-   bg: '#f9f9fa',
+   bg: '#f4f4f6',
+   // Behind a chat, as Orca's: plain, so words stand out. VI: Nền của chat như Orca: trơn, để chữ nổi rõ.
+   page: '#ffffff',
    card: '#ffffff',
    text: '#09090b',
    muted: '#60606b',
    border: '#e4e4e7',
-   subtle: '#f1f2f4',
-   wash: '#fff4e6',
+   subtle: '#ebebef',
    primary: '#18181b',
    onPrimary: '#fafafa',
    destructive: '#b42318',
@@ -24,12 +25,12 @@ const light = {
 };
 const dark: typeof light = {
    bg: '#0b0b0c',
-   card: '#141416',
+   page: '#0b0b0c',
+   card: '#17171a',
    text: '#ececee',
    muted: '#adadb8',
    border: '#26262b',
    subtle: '#242428',
-   wash: '#302217',
    primary: '#ececee',
    onPrimary: '#0b0b0c',
    destructive: '#b42318',

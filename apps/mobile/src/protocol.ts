@@ -227,12 +227,15 @@ export type BotSession = {
 // VI: `chat.message(chatId, text, refs)` gửi tối đa năm ảnh.
 export type PhoneAttachment = { name: string; mime: string; size: number; ref?: string };
 // What `mobile.home` returns. `images` says the desktop takes images from a phone; `machine` is the computer's
-// model and system ("HP ZBook … · Windows"). An older desktop leaves both out.
+// model and system ("HP ZBook … · Windows"); `doing` is the step running now in each chat at work, by chat id. An
+// older desktop leaves them out.
 // VI: Kết quả của `mobile.home`. `images` cho biết desktop nhận ảnh từ điện thoại; `machine` là model và hệ điều
-// VI: hành của máy ("HP ZBook … · Windows"). Desktop cũ hơn không có hai trường này.
+// VI: hành của máy ("HP ZBook … · Windows"); `doing` là bước đang chạy trong từng chat đang làm việc, theo id chat.
+// VI: Desktop cũ hơn không có các trường này.
 export type HomeView = {
    images?: boolean;
    machine?: string;
+   doing?: { [chatId: string]: { tool: string; target: string } };
    host: string;
    worktrees: OverviewWorktree[];
    needs: NeedItem[];
