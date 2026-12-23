@@ -41,6 +41,8 @@ import {
 } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { mergeHits } from '@/features/issues/search';
+import { useIssueHits } from '@/features/search/use-issue-hits';
 import { useModifierKey } from '@/features/shared/use-modifier-key';
 import { toast } from 'sonner';
 import { withBasePath } from '@/lib/base-path';
@@ -60,6 +62,8 @@ export const openCommandPalette = () => window.dispatchEvent(new Event(OPEN_EVEN
 // Typed matches stay short so the palette remains a launcher; /search covers full results.
 // VI: Kết quả khi gõ được giới hạn để palette vẫn gọn; /search trả đầy đủ kết quả.
 const MATCH_LIMIT = 8;
+
+const ISSUE_VALUE = 'issue:';
 
 type PaletteRoute =
    | 'root'
@@ -143,7 +147,9 @@ export function CommandPalette() {
 
    const issue = contextCleared ? undefined : contextIssue;
 
+   const [selected, setSelected] = useState('');
    const reset = useCallback(() => {
+      setSelected('');
       setRoute('root');
       setQuery('');
       setContextCleared(false);
@@ -194,19 +200,34 @@ export function CommandPalette() {
    }, [open, orgId]);
 
    const needle = query.trim().toLowerCase();
+   // Loaded issues show at once; the server adds the rest of the workspace.
+   // VI: Issue đã tải hiện ngay; máy chủ bổ sung phần còn lại của workspace.
+   const { hits, searching, failed } = useIssueHits(
+      open && route === 'root' ? query : '',
+      MATCH_LIMIT
+   );
    const issueMatches = useMemo(
       () =>
          needle
-            ? issues
-                 .filter(
+            ? mergeHits(
+                 needle,
+                 issues.filter(
                     (item) =>
                        item.identifier.toLowerCase().includes(needle) ||
                        item.title.toLowerCase().includes(needle)
-                 )
-                 .slice(0, MATCH_LIMIT)
+                 ),
+                 hits
+              ).slice(0, MATCH_LIMIT)
             : [],
-      [issues, needle]
+      [issues, needle, hits]
    );
+   // The issue whose identifier was typed is selected, so Enter opens it.
+   // VI: Issue đúng mã vừa gõ được chọn sẵn để Enter mở ngay.
+   const exactId =
+      issueMatches[0]?.identifier.toLowerCase() === needle ? issueMatches[0].id : undefined;
+   useEffect(() => {
+      if (exactId) setSelected(`${ISSUE_VALUE}${exactId}`);
+   }, [exactId]);
    const projectMatches = useMemo(
       () =>
          needle
@@ -297,7 +318,11 @@ export function CommandPalette() {
          >
             <DialogTitle className="sr-only">Command menu</DialogTitle>
             <DialogDescription className="sr-only">Type a command or search</DialogDescription>
-            <Command className="[&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group]]:px-2 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-2.5">
+            <Command
+               value={selected}
+               onValueChange={setSelected}
+               className="[&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group]]:px-2 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-2.5"
+            >
                {issue && (
                   <div className="flex items-center gap-1.5 px-3 pt-3 pb-1">
                      <span className="inline-flex items-center gap-1.5 max-w-full rounded-md bg-muted/70 border border-border/60 px-2 py-1 text-xs">
@@ -334,7 +359,10 @@ export function CommandPalette() {
                         {issueMatches.map((match) => (
                            <CommandItem
                               key={match.id}
-                              value={`issue ${match.identifier} ${match.title}`}
+                              value={`${ISSUE_VALUE}${match.id}`}
+                              // Already matched, some without accents: the typed text keeps every one, in this order.
+                              // VI: Đã khớp sẵn, có kết quả tìm không dấu: chữ vừa gõ giữ lại tất cả, đúng thứ tự này.
+                              keywords={[query]}
                               onSelect={() => go(`/issue/${match.identifier}`)}
                            >
                               <CircleDot className="text-muted-foreground" />
@@ -346,6 +374,18 @@ export function CommandPalette() {
                         ))}
                      </CommandGroup>
                   )}
+
+                  {route === 'root' &&
+                     needle &&
+                     (searching || failed || issueMatches.length === 0) && (
+                        <p role="status" className="px-4 py-2 text-sm text-muted-foreground">
+                           {searching
+                              ? 'Searching issues…'
+                              : failed
+                                ? 'Could not search issues.'
+                                : 'No matching issues.'}
+                        </p>
+                     )}
 
                   {route === 'root' && projectMatches.length > 0 && (
                      <CommandGroup heading="Projects">

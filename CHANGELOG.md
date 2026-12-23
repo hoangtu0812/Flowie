@@ -50,6 +50,9 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Ctrl+K finds any issue you may see, by identifier or title, on every page (DTD-1888, #563)
+  VI: Ctrl+K tìm được mọi công việc bạn được xem, theo mã hoặc tên, ở mọi trang (DTD-1888, #563)
+
 - On an issue page, the whole status or priority entry opens its menu, and the menus no longer show misleading counts (DTD-1887, #563)
   VI: Ở trang chi tiết, bấm vào cả icon lẫn tên trạng thái hoặc độ ưu tiên đều mở menu; menu không còn số đếm sai (DTD-1887, #563)
 
