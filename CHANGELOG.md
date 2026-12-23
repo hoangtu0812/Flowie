@@ -59,6 +59,9 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Choose the account time zone from a list you can search by city or GMT offset (DTD-1900, #563)
+  VI: Chọn múi giờ tài khoản từ danh sách, tìm được theo thành phố hoặc độ lệch GMT (DTD-1900, #563)
+
 - On a phone the issue list shows two lines per issue without sideways scrolling, My issues and project tabs scroll on one line with the toolbar in full, and the issue page shows status, assignee and due date right under the title, editable (DTD-1896, #563)
   VI: Trên điện thoại, danh sách công việc hiện hai dòng cho mỗi việc và không phải cuộn ngang, các tab của Việc của tôi và dự án cuộn trên một dòng với thanh công cụ hiện đủ, trang công việc hiện trạng thái, người thực hiện và hạn ngay dưới tiêu đề và sửa được (DTD-1896, #563)
 
