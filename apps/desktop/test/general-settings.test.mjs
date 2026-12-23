@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import { signedInServer } from './flowie-server.mjs';
+import { flowieServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, afterEach, before, test } from 'node:test';
@@ -21,7 +21,7 @@ import { endApp } from './stop-daemon.mjs';
 import { until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
-const server = signedInServer();
+const server = flowieServer();
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
 let FLOWIE, home, profile, repository, outside, app, pane, running;
 
@@ -75,7 +75,7 @@ before(async () => {
                hiddenWorktreePaths: [outside],
             },
          ],
-         settings: { workspaceDir: join(home, 'workspaces') },
+         settings: { workspaceDir: join(home, 'workspaces'), linkHosts: ['docs.test', 'wiki.test'] },
       })
    );
    // No agent CLI, as on the CI machines: on Windows an empty home and a PATH with only the system and git. macOS keeps
@@ -287,6 +287,18 @@ test('worktrees from other tools kept hidden are counted and shown again', async
       const [repo] = JSON.parse(await readFile(join(profile, 'ai-workspace.json'), 'utf8')).repos;
       return !repo.hiddenWorktreePaths;
    });
+});
+
+test('a site that opens without asking can be taken off the list (DTD-1794)', async () => {
+   await openGeneral();
+   await general().getByRole('heading', { name: 'Links that open without asking' }).waitFor();
+   await general().getByRole('button', { name: 'Remove docs.test' }).click();
+   await general().locator('[data-link-host="docs.test"]').waitFor({ state: 'detached' });
+   await until('the list saved', async () => (await saved()).linkHosts?.join() === 'wiki.test');
+   if (process.env.FLOWIE_SHOTS) {
+      await general().getByText('wiki.test').scrollIntoViewIfNeeded();
+      await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'settings-links.png') });
+   }
 });
 
 test('in a 760×600 window General stays on screen and still saves', async () => {

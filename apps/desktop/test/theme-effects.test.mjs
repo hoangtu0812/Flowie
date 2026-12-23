@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { chmod, mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
-import { signedInServer } from './flowie-server.mjs';
+import { flowieServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -26,7 +26,7 @@ import { readJson, until } from './wait.mjs';
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
 const SHOTS = process.env.FLOWIE_THEME_SHOTS;
-const server = signedInServer();
+const server = flowieServer();
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
 let FLOWIE, home, profile, themes, bin, app, pane, running;
 
@@ -138,6 +138,7 @@ async function launch() {
       env: {
          ...outside(),
          FLOWIE_DESKTOP_URL: FLOWIE,
+         FLOWIE_DESKTOP_LANG: 'en',
          FLOWIE_THEMES_DIR: themes,
          FLOWIE_CLAUDE_PATH: FAKE,
          ...(process.platform === 'win32' ? { HOME: home } : {}),

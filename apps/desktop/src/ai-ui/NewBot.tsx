@@ -37,7 +37,7 @@ import type { AgentId, ChatModel, ChatPermissionMode } from '../ai/types';
 import { api } from './api';
 import { refreshBots, showBot } from './bot-store';
 import { BotPictureView, MASCOT_NAMES, PICTURE_COLORS } from './mascots';
-import { AGENT_NAMES, showFailure, showProblem, useApp, useSay } from './store';
+import { AGENT_NAMES, showFailure, showProblem, useApp, useSay, isOff } from './store';
 import { AgentLogo, cn, Dialog, MenuItem, Popover } from './ui';
 
 const MASCOT_COUNT = MASCOT_NAMES.length;
@@ -551,7 +551,8 @@ function AgentPicker({
       }, () => {});
       return () => void (open = false);
    }, []);
-   const usable = (id: AgentId) => installed.find((one) => one.id === id)?.installed !== false;
+   const settings = useApp((app) => app.settings);
+   const usable = (id: AgentId) => installed.find((one) => one.id === id)?.installed !== false && !isOff({ settings }, id);
    const all = lists.filter(({ agent: id }) => usable(id));
    const found = query.trim()
       ? all.flatMap(({ agent: id, models }) =>

@@ -8,7 +8,6 @@ directories:
 files:
    - dist
    - icons
-   - offline.html
    - ai.html
    # Of node-pty, only the program for this system is needed: the rest is source code, debug symbols
    # and a console that Windows already has.

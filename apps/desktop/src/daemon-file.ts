@@ -31,6 +31,8 @@ export const daemonFile = (home: string) => join(home, 'daemon.json');
 export type DaemonState = {
    ptys: { id: string; worktreeId: string; paneKey: string; alive: boolean }[];
    working: number;
+   // Agents working in terminals; absent from an older daemon. VI: Agent đang làm trong terminal; daemon cũ không có.
+   inTerminals?: number;
 };
 
 type Lock = { pid: number; at: number; nonce: string };

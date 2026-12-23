@@ -6,6 +6,15 @@ import type { ChatPermissionMode, ChatState } from './types';
 // The agents a bot can run, as in chat.ts. VI: Các agent bot có thể chạy, như trong chat.ts.
 type ChatAgent = 'claude' | 'codex' | 'antigravity';
 
+// Settings › Bots (DTD-1797): off hides the bots and stops what they do by themselves, keeping everything; ask before
+// a bot's agent changes; hold what the person sends a working bot until its turn ends, or let it read that at its next
+// step; and remove the worktrees made for a bot's workers once their work is merged.
+// VI: Settings › Bot (DTD-1797): tắt thì ẩn các bot và dừng những việc chúng tự làm, giữ nguyên mọi thứ; hỏi trước khi đổi
+// VI: agent của bot; giữ tin người dùng gửi cho bot đang làm tới hết lượt, hay để bot đọc ở bước kế tiếp; và xóa các
+// VI: worktree tạo cho worker của bot khi việc đã merge.
+export type BotsSettings = { enabled: boolean; askAgent: boolean; queue: boolean; cleanup: boolean };
+export const BOTS_DEFAULTS: BotsSettings = { enabled: true, askAgent: true, queue: true, cleanup: false };
+
 // How far a request between bots has come from the owner's message: the first request, and how many times bots passed
 // work on since. Counted by Flowie, never told by an agent.
 // VI: Một yêu cầu giữa các bot đã đi bao xa kể từ tin của owner: yêu cầu đầu tiên, và các bot đã chuyển việc bao nhiêu lần.

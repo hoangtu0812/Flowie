@@ -1,20 +1,3 @@
-// Pages Microsoft shows while signing in, including the one that enrols a second factor. Anything
-// else from Microsoft (help, password reset) opens in the system browser.
-// VI: Các trang Microsoft hiện ra trong lúc đăng nhập, gồm cả trang đăng ký xác thực hai lớp. Trang
-// VI: khác của Microsoft (trợ giúp, đặt lại mật khẩu) mở bằng trình duyệt hệ thống.
-const SIGN_IN_HOSTS = new Set([
-   'login.microsoftonline.com',
-   'login.microsoft.com',
-   'mysignins.microsoft.com',
-   'account.activedirectory.windowsazure.com',
-]);
-
-export function isSignInPage(url: string) {
-   if (!URL.canParse(url)) return false;
-   const { protocol, host } = new URL(url);
-   return protocol === 'https:' && SIGN_IN_HOSTS.has(host);
-}
-
 // Other schemes can start programs on the computer, so they are never handed to the system.
 // VI: Các scheme khác có thể khởi chạy chương trình trên máy nên không bao giờ giao cho hệ thống.
 export function opensOutside(url: string) {

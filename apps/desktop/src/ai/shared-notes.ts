@@ -4,13 +4,14 @@
 // VI: Ghi chú mọi bot trên máy này dùng chung (DTD-1816), cạnh các bot trong ~/.flowie/shared-notes: owner.md (chủ thích
 // VI: gì; chỉ chủ viết, bằng trình soạn thảo bất kỳ), lessons/<tên>.md và errors/<tên>.md, và INDEX.md do Flowie viết từ
 // VI: chúng. `flowie notes add` là cách duy nhất bot ghi vào đây: tên được kiểm, có giới hạn, không có bí mật.
-import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { looksSecret } from './bot-memory';
 import { Problem } from './git';
 import { writeWhole } from './whole-file';
 
 const KINDS = ['lessons', 'errors'];
+export type SharedNote = { topic: string; title: string; day?: string; by?: string };
 const TOPIC = /^(lessons|errors)\/[a-z0-9]+(-[a-z0-9]+)*$/;
 const MOST_NAME = 60;
 const MOST_TITLE = 120;
@@ -70,6 +71,36 @@ export class SharedNotes {
       return index;
    }
 
+   // The topics for Settings › Bots: title, who wrote last and when. VI: Các chủ đề cho Settings › Bot: tiêu đề, ai ghi lần cuối và khi nào.
+   list(): SharedNote[] {
+      return this.topics().flatMap((topic) => {
+         const text = this.text(topic);
+         if (text === undefined) return [];
+         const title = text.split(/\r?\n/).find((line) => line.trim())?.replace(/^#+\s*/, '').trim().slice(0, MOST_TITLE) || topic;
+         const last = [...text.matchAll(/^## (\d{4}-\d{2}-\d{2}) (.*)$/gm)].at(-1);
+         return [{ topic, title: hideSecrets(title), day: last?.[1], by: last?.[2].trim() }];
+      });
+   }
+
+   // Deletes one topic, at the owner's word only. VI: Xóa một chủ đề, chỉ theo lời của chủ.
+   remove(topic: string) {
+      if (!TOPIC.test(topic) || this.text(topic) === undefined) throw new Problem('Không có ghi chú này.', 'There is no such note.');
+      unlinkSync(join(this.root, `${topic}.md`));
+      if (!this.index()) rmSync(join(this.root, 'INDEX.md'), { force: true });
+   }
+
+   // The owner's own file, made empty when it is not there. VI: File của chính chủ, tạo rỗng khi chưa có.
+   ownerFile() {
+      mkdirSync(this.root, { recursive: true });
+      const file = join(this.root, 'owner.md');
+      try {
+         writeFileSync(file, '', { flag: 'wx' });
+      } catch {
+         // It is there. VI: Đã có.
+      }
+      return file;
+   }
+
    read(topic: string) {
       const text = topic === 'owner' || TOPIC.test(topic) ? this.text(topic) : undefined;
       if (text === undefined) throw new Problem('Không có ghi chú này.', 'There is no such note; see `flowie notes index`.');
@@ -107,11 +138,7 @@ export class SharedNotes {
          throw new Problem('Chủ đề này đã đầy.', 'This topic is full; use another name.');
       }
       for (const kind of KINDS) mkdirSync(join(this.root, kind), { recursive: true });
-      try {
-         writeFileSync(join(this.root, 'owner.md'), '', { flag: 'wx' });
-      } catch {
-         // The owner's file is there. VI: File của chủ đã có.
-      }
+      this.ownerFile();
       writeWhole(join(this.root, `${topic}.md`), next);
       this.written.set(by.chatId, { turn: by.turn, count: count + 1 });
       this.index();

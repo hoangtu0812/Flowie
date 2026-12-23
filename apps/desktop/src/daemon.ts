@@ -61,7 +61,8 @@ import { phoneCreateAutomation, phoneFiles, phoneNewChat, phoneRead, phoneSetAut
 import { Bots, readsGuide } from './ai/bots';
 import { ThemeStore, themesRoot } from './ai/themes';
 import { detectAgents } from './ai/agents';
-import { isQuiet, runsBehind } from './ai/bot-types';
+import { AGENTS_DEFAULTS, agentsOf, chatStart } from './ai/agent-settings';
+import { BOTS_DEFAULTS, isQuiet, runsBehind, type BotsSettings } from './ai/bot-types';
 import { BOT_TEMPLATES } from './ai/bot-templates';
 import type { ChatRecord } from './ai/types';
 import { writeWhole } from './ai/whole-file';
@@ -190,6 +191,27 @@ function serve(home: string, appKey: string, pipe: string) {
       }
       return lastSettings;
    };
+   // Settings › Agents, read the same way. VI: Settings › Agent, đọc cùng cách.
+   let lastAgents = AGENTS_DEFAULTS;
+   const agentsSettings = () => {
+      try {
+         lastAgents = agentsOf((JSON.parse(readFileSync(join(home, 'ai-workspace.json'), 'utf8')) as { settings?: Pick<Settings, 'agents'> }).settings);
+      } catch {
+         // Kept as it was. VI: Giữ như cũ.
+      }
+      return lastAgents;
+   };
+   // Settings › Bots, read the same way. VI: Settings › Bot, đọc cùng cách.
+   let lastBots = BOTS_DEFAULTS;
+   const botsSettings = (): BotsSettings => {
+      try {
+         const saved = JSON.parse(readFileSync(join(home, 'ai-workspace.json'), 'utf8')) as { settings?: { bots?: Partial<BotsSettings> } };
+         lastBots = { ...BOTS_DEFAULTS, ...saved.settings?.bots };
+      } catch {
+         // Kept as it was. VI: Giữ như cũ.
+      }
+      return lastBots;
+   };
    // Who a `flowie` command comes from is only believed with the token this daemon gave that chat or
    // terminal in FLOWIE_CALLER_TOKEN: the CLI token in daemon.json is the same for every agent, and
    // FLOWIE_CHAT_ID is only an environment variable, so without it an agent could name another chat
@@ -276,7 +298,8 @@ function serve(home: string, appKey: string, pipe: string) {
       const workers = new Set(orchestration.workers().map(({ chatId }) => chatId));
       return chats.working() + chats.openIds().filter((chatId) => !workers.has(chatId) && runsBehind(chats.stateOf(chatId))).length;
    };
-   const state = (): DaemonState => ({ ptys: ptys.list(), working: working() });
+   let inTerminals = 0;
+   const state = (): DaemonState => ({ ptys: ptys.list(), working: working(), inTerminals });
    const changed = () => {
       everyone({ type: 'state', state: state() });
       stayOrLeave();
@@ -287,6 +310,11 @@ function serve(home: string, appKey: string, pipe: string) {
       (status) => {
          event('ai:agent:status', status);
          checkNeeds();
+         const now = agents.list().filter(({ state }) => state === 'working').length;
+         if (now !== inTerminals) {
+            inTerminals = now;
+            changed();
+         }
       },
       (ptyId, text) => ptys.write(ptyId, text)
    );
@@ -301,7 +329,7 @@ function serve(home: string, appKey: string, pipe: string) {
          output: (id, text) => agents.output(id, text),
          ended: (id) => callers.revoke(`pty:${id}`),
          sessionOf: (id) => agents.sessionOf(id),
-         prepare: (command) => withHooks(command, hookFiles),
+         prepare: (command) => (agentsSettings().hooks ? withHooks(command, hookFiles) : command),
          resume: resumeCommand,
       },
       join(home, 'terminal-history')
@@ -340,10 +368,10 @@ function serve(home: string, appKey: string, pipe: string) {
       ({ chatId, worktreeId }) =>
          flowieEnv({ FLOWIE_CHAT_ID: chatId, FLOWIE_WORKTREE_ID: worktreeId, FLOWIE_CALLER_TOKEN: callers.of(`chat:${chatId}`) }),
       (state) => ({ allow: readsGuide, ...bots?.rulesOf(state) }),
-      // The task a new chat's first message names, or else its worktree's branch; the app reads it with the
-      // person's sign-in, and a bot's chats get none (DTD-1823).
-      // VI: Task mà tin đầu của chat mới nhắc tới, nếu không thì theo nhánh của worktree; app đọc nó bằng phiên đăng
-      // VI: nhập của người dùng, và chat của bot không có (DTD-1823).
+      // The task a new chat's first message names, or else its worktree's branch; the app answers what it can
+      // read of it, nothing while it has no connection to Flowie, and a bot's chats get none (DTD-1823).
+      // VI: Task mà tin đầu của chat mới nhắc tới, nếu không thì theo nhánh của worktree; app trả lời phần nó
+      // VI: đọc được, không có gì khi chưa kết nối Flowie, và chat của bot không có (DTD-1823).
       async ({ worktreeId }, text) => {
          const cwd = folders.get(worktreeId);
          if (!cwd || worktreeId.startsWith('bot::')) return undefined;
@@ -354,7 +382,10 @@ function serve(home: string, appKey: string, pipe: string) {
          const files = await filesFor(cwd, facts);
          const note = `Flowie added the brief of ${facts.identifier}${files.length ? ` with ${files.length} likely files` : ''}.`;
          return { text: briefText(facts, files), note };
-      }
+      },
+      ({ worktreeId }) => worktreeId.startsWith('bot::') && !botsSettings().queue,
+      // A bot has its own model and permissions. VI: Bot có model và quyền riêng.
+      (agent, worktreeId) => (worktreeId.startsWith('bot::') ? {} : chatStart(agentsSettings(), agent))
    );
    // Agents a crashed or killed daemon left running are reported in this daemon's log, and this daemon's agents are
    // written down for the next one (process-tree.ts). Ending any other way than leave() still stops the agents this
@@ -476,6 +507,7 @@ function serve(home: string, appKey: string, pipe: string) {
       configure: (chatId, change) => chats.configure(chatId, change),
       emit: event,
       orchestration: () => orchestrationSettings().enabled,
+      enabled: () => botsSettings().enabled,
       chainOf: (chatId) => orchestration.chainOf(chatId),
       botGone: (botId, why) => orchestration.botGone(botId, why),
       note: (chatId, card) => chats.note(chatId, card),
@@ -484,6 +516,12 @@ function serve(home: string, appKey: string, pipe: string) {
    });
    // The bots' clock. VI: Đồng hồ của bot.
    setInterval(() => void bots.tick(), Number(process.env.FLOWIE_BOT_TICK_MS) || 30_000).unref();
+
+   // Deletes finished bot workspaces when Settings says so; the app owns worktrees, so nothing happens while it is closed.
+   // VI: Xóa workspace bot đã xong khi Settings bật; app giữ worktree nên app đóng thì không làm gì.
+   setInterval(() => {
+      if (botsSettings().cleanup) void orchestration.cleanUpBots().catch(() => {});
+   }, Number(process.env.FLOWIE_BOT_CLEANUP_MS) || 30 * 60_000).unref();
 
    // AI Workspace's theme (DTD-1783): changed by `flowie theme …`, Settings or a hand edit; the pane reads the
    // theme in use again on each event, so a wallpaper is never sent to phones with it.
@@ -539,9 +577,11 @@ function serve(home: string, appKey: string, pipe: string) {
       ask,
       emit: event,
       settings: orchestrationSettings,
+      usedAt: (worktreeId) => savedWorkspace().worktreeMeta?.[worktreeId]?.lastActivityAt,
       projectOf: (worktreeId) => bots.projectOf(worktreeId),
       hasItem: (chatId, worktreeId, number) => bots.hasItem(chatId, worktreeId, number),
-      bots: () => bots.kept(),
+      // Bots switched off in Settings are paused, whatever each one says. VI: Bot bị tắt trong Settings đều là đang tạm dừng, dù từng bot ghi gì.
+      bots: () => (botsSettings().enabled ? bots.kept() : bots.kept().map((bot) => ({ ...bot, active: false }))),
       openBot: (chatId) => bots.openFor(chatId),
       tellOwner: (chatId, bot, said) => {
          notices.stopped(bot, said.vi);
@@ -664,6 +704,11 @@ function serve(home: string, appKey: string, pipe: string) {
             throw error;
          }
       },
+      // After a worktree was removed, when Settings › Agents deletes its chats too. VI: Sau khi xóa worktree, khi Settings › Agent xóa cả chat của nó.
+      'chat.forgetWorktree': (worktreeId) => {
+         if (typeof worktreeId !== 'string' || !worktreeId || worktreeId.startsWith('bot::') || !agentsSettings().deleteChats) return;
+         for (const chatId of chats.forgetWorktree(worktreeId)) rmSync(join(home, 'ai-attachments', chatId), { recursive: true, force: true });
+      },
       'worktree.release': (worktreeId) => void removing.delete(String(worktreeId)),
       'pty.killWorktree': async (worktreeId, ticket) => {
          if (typeof worktreeId !== 'string' || !worktreeId) {
@@ -724,6 +769,11 @@ function serve(home: string, appKey: string, pipe: string) {
       // What a notification's click does, for the app and for tests. VI: Việc cú bấm thông báo làm, cho app và cho test.
       'notify.open': (place) => openPlace((place ?? {}) as Place),
       'bots.list': () => bots.list(),
+      // The shared notes, for Settings › Bots. VI: Ghi chú chung, cho Settings › Bot.
+      'notes.list': () => bots.shared.list(),
+      'notes.read': (topic) => bots.shared.read(String(topic)),
+      'notes.remove': (topic) => bots.shared.remove(String(topic)),
+      'notes.ownerFile': () => bots.shared.ownerFile(),
       'bots.create': (options) => bots.create(options ?? {}),
       // What the New bot dialog offers. VI: Những gì hộp thoại New bot đưa ra.
       'bots.models': (agent) => chats.models(agent),
@@ -915,7 +965,7 @@ function serve(home: string, appKey: string, pipe: string) {
             at: status.stateStartedAt,
          });
       }
-      for (const bot of bots.list()) {
+      for (const bot of botsSettings().enabled ? bots.list() : []) {
          for (const item of bot.items) {
             if (item.status !== 'needs_you') continue;
             found.push({
@@ -992,7 +1042,7 @@ function serve(home: string, appKey: string, pipe: string) {
          host: hostname(),
          worktrees,
          needs: needs(),
-         bots: mobileBots(bots.list(), heldPictures, moodOf, orchestration.workers()),
+         bots: mobileBots(botsSettings().enabled ? bots.list() : [], heldPictures, moodOf, orchestration.workers()),
          sessions: ptys.list().filter(({ alive }) => alive).length + working(),
       };
    };

@@ -78,6 +78,8 @@ export type BotsHost = {
    configure(chatId: string, change: { model?: string; effort?: string; permissionMode?: ChatPermissionMode }): Promise<unknown>;
    emit(channel: string, ...values: unknown[]): void;
    orchestration(): boolean;
+   // Whether bots are on in Settings; none is on. VI: Bot có đang bật trong Settings không; không có là bật.
+   enabled?(): boolean;
    // The chain of bot requests a chat's turn belongs to, and word that a bot was paused or removed (orchestration.ts).
    // VI: Chuỗi yêu cầu giữa bot mà lượt của chat thuộc về, và báo rằng một bot bị tạm dừng hay xoá (orchestration.ts).
    chainOf?(chatId?: string): Chain | undefined;
@@ -500,6 +502,11 @@ export class Bots {
    flush() {
       clearTimeout(this.saveTimer);
       writeWhole(this.file, JSON.stringify(this.store));
+   }
+
+   // The shared notes, for Settings. VI: Ghi chú chung, cho Settings.
+   get shared() {
+      return this.notes;
    }
 
    homeOf(bot: Bot) {
@@ -1760,7 +1767,7 @@ export class Bots {
    // ---- The clock, every half minute. VI: Đồng hồ, mỗi nửa phút.
 
    async tick(now = Date.now()) {
-      if (this.ticking) return;
+      if (this.ticking || this.host.enabled?.() === false) return;
       this.ticking = true;
       try {
          for (const automation of [...this.store.automations]) {

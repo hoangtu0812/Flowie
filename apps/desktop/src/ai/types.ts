@@ -87,7 +87,12 @@ export type AgentInfo = {
    version?: string;
    chat: 'claude-sdk' | 'codex-app-server' | 'acp';
    install: { url: string; command?: string };
+   // Its own update command, as typed. VI: Lệnh cập nhật của chính nó, như khi gõ.
+   update: string;
 };
+
+// The newest version of each agent's CLI that could be read. VI: Phiên bản CLI mới nhất đọc được của từng agent.
+export type AgentVersions = Partial<Record<AgentId, string>>;
 
 // What an agent says about its account. `signedIn: null` means it cannot tell until it runs.
 // VI: Điều agent cho biết về tài khoản của nó. `signedIn: null` nghĩa là chưa biết cho tới khi agent chạy.
@@ -173,6 +178,8 @@ export type WorkspaceSession = {
 };
 
 import type { UpdatePolicy } from '../update-policy';
+import type { BotsSettings } from './bot-types';
+import type { AgentsSettings } from './agent-settings';
 
 export type Settings = {
    workspaceDir: string;
@@ -194,6 +201,10 @@ export type Settings = {
       autoClose: boolean;
       coordinatorApproves: boolean;
    };
+   // Settings › Bots; missing in files from before it existed. VI: Settings › Bot; không có trong file từ trước khi có trang này.
+   bots?: BotsSettings;
+   // Settings › Agents; missing in files from before it existed. VI: Settings › Agent; không có trong file từ trước khi có trang này.
+   agents?: AgentsSettings;
    // Which notifications the computer shows, and the quiet hours ("HH:MM", empty for none).
    // VI: Máy tính hiện những thông báo nào, và giờ yên lặng ("HH:MM", rỗng nếu không có).
    notifications?: NoticeSettings;
@@ -206,8 +217,8 @@ export type Settings = {
    // Whether the theme's effects (snow, rain, frosted composer) are drawn; missing counts as on (DTD-1795).
    // VI: Có vẽ hiệu ứng của theme (tuyết, mưa, khung nhập kính mờ) không; thiếu tính là bật (DTD-1795).
    effects?: boolean;
-   // Hosts whose links open without asking, added from that question (main.ts); not set from the UI.
-   // VI: Các host có liên kết được mở không cần hỏi, thêm từ chính câu hỏi đó (main.ts); UI không đặt nó.
+   // Hosts whose links open without asking, added from that question (main.ts); Settings › General only removes them.
+   // VI: Các host có liên kết được mở không cần hỏi, thêm từ chính câu hỏi đó (main.ts); Settings › Chung chỉ bỏ đi được.
    linkHosts?: string[];
 };
 
@@ -425,6 +436,8 @@ export type ChatState = {
    // VI: Việc nền agent để chạy (một lượt test, một subagent), theo danh sách Claude Code báo; không có với agent
    // VI: không báo. Điều phối (orchestration.ts) coi worker rảnh mà còn việc ở đây là đang chờ.
    background?: { id: string; description: string }[];
+   // When Claude's prompt cache for this chat runs out, unless a message is sent before. VI: Lúc prompt cache của Claude cho chat này hết hạn, nếu không gửi tin trước đó.
+   cacheUntil?: number;
 };
 
 export type ChatSnapshot = ChatState & { records: ChatRecord[] };

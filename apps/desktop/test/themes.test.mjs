@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
-import { signedInServer } from './flowie-server.mjs';
+import { flowieServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -22,7 +22,7 @@ import { readJson, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const SHOTS = process.env.FLOWIE_THEME_SHOTS;
-const server = signedInServer();
+const server = flowieServer();
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
 let FLOWIE, home, profile, themes, app, pane, running;
 
@@ -32,7 +32,7 @@ const outside = () => Object.fromEntries(Object.entries(process.env).filter(([ke
 async function launch() {
    app = await _electron.launch({
       args: [APP, `--user-data-dir=${profile}`],
-      env: { ...outside(), FLOWIE_DESKTOP_URL: FLOWIE, FLOWIE_THEMES_DIR: themes },
+      env: { ...outside(), FLOWIE_DESKTOP_URL: FLOWIE, FLOWIE_DESKTOP_LANG: 'en', FLOWIE_THEMES_DIR: themes },
    });
    running = app.process();
    pane = await app.firstWindow();

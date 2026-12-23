@@ -66,6 +66,7 @@ export function Sidebar() {
    const listings = useApp((state) => state.listings);
    const host = useApp((state) => state.host);
    const folded = useApp((state) => state.listing.folded.includes('projects'));
+   const botsOn = useApp((state) => state.settings?.bots?.enabled !== false);
    useEffect(() => {
       if (!host) void api.app.host().then((name) => useApp.setState({ host: name }), () => {});
    }, []);
@@ -84,7 +85,7 @@ export function Sidebar() {
                <kbd className="font-mono text-2xs">Ctrl K</kbd>
             </NavRow>
          </nav>
-         <Bots />
+         {botsOn && <Bots />}
          <div className="mt-2.5 mr-2 ml-2 flex h-7 items-center pl-2.5 text-xs text-muted-foreground">
             <Fold id="projects" folded={folded}>
                Projects

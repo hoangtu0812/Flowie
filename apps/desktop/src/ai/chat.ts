@@ -10,7 +10,7 @@
 // VI: chuyển một chat từ agent này sang agent khác.
 import { writeWhole } from './whole-file';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { CLAUDE_MODELS, ClaudeEngine, listClaudeModels } from './chat-claude';
@@ -46,7 +46,7 @@ const CHAT_AGENTS: ChatAgent[] = ['claude', 'codex', 'antigravity', 'opencode'];
 export const isChatAgent = (agent: unknown): agent is ChatAgent => CHAT_AGENTS.includes(agent as ChatAgent);
 
 const DEFAULT_EFFORT: Record<ChatAgent, string> = {
-   claude: 'high',
+   claude: 'medium',
    codex: 'medium',
    antigravity: 'high',
    opencode: 'medium',
@@ -136,6 +136,9 @@ export interface Room {
 export interface Engine {
    // Starts the agent when it is not running, then sends the message. VI: Mở agent nếu chưa chạy rồi gửi tin.
    send(text: string, id: string, attachments?: ChatAttachment[]): Promise<void>;
+   // Gives a message to the turn that runs now, read at the agent's next step; false when it cannot take it.
+   // VI: Đưa tin vào lượt đang chạy, agent đọc ở bước kế tiếp; false khi không nhận được.
+   steer?(text: string, id: string, attachments?: ChatAttachment[]): Promise<boolean>;
    answer(approvalId: string, answer: ChatAnswer): void;
    stop(): Promise<void>;
    configure(change: ChatChange): Promise<void>;
@@ -193,7 +196,13 @@ export class Chats {
       private readonly envOf: (state: ChatState) => Record<string, string> = () => ({}),
       private readonly rulesOf: (state: ChatState) => ChatRules = () => ({}),
       // The brief of the Flowie task the first message names, if any (DTD-1823). VI: Tóm tắt task Flowie mà tin đầu nhắc tới (DTD-1823).
-      private readonly briefOf?: (state: ChatState, text: string) => Promise<ChatBrief | undefined>
+      private readonly briefOf?: (state: ChatState, text: string) => Promise<ChatBrief | undefined>,
+      // Whether a chat's working agent reads what is sent at once instead of after its turn (DTD-1797).
+      // VI: Agent đang làm của chat có đọc tin ngay thay vì sau lượt không (DTD-1797).
+      private readonly steers: (state: ChatState) => boolean = () => false,
+      // What a new chat starts with (Settings › Agents, DTD-1796); a chat that was saved keeps its own.
+      // VI: Chat mới bắt đầu với gì (Settings › Agent, DTD-1796); chat đã lưu giữ lựa chọn của nó.
+      private readonly startOf: (agent: ChatAgent, worktreeId: string) => { model?: string; effort?: string; permissionMode?: ChatPermissionMode } = () => ({})
    ) {
       mkdirSync(folder, { recursive: true });
    }
@@ -226,19 +235,20 @@ export class Chats {
          }
          const runs = isChatAgent(saved.agent) ? saved.agent : agent;
          const records = Array.isArray(saved.records) ? saved.records : [];
+         const start = Array.isArray(saved.records) ? {} : this.startOf(runs, worktreeId);
          chat = {
             state: {
                chatId,
                worktreeId: saved.worktreeId ?? worktreeId,
                agent: runs,
                status: 'idle',
-               model: typeof saved.model === 'string' ? saved.model : 'default',
+               model: typeof saved.model === 'string' ? saved.model : (start.model ?? 'default'),
                runs: typeof saved.runs === 'string' ? saved.runs : undefined,
                permissionMode:
                   saved.permissionMode && MODES.has(saved.permissionMode)
                      ? saved.permissionMode
-                     : 'default',
-               effort: typeof saved.effort === 'string' ? saved.effort : DEFAULT_EFFORT[runs],
+                     : (start.permissionMode ?? 'default'),
+               effort: typeof saved.effort === 'string' ? saved.effort : (start.effort ?? DEFAULT_EFFORT[runs]),
                models: known.get(runs) ?? [],
                others: [],
                canFork: false,
@@ -434,6 +444,14 @@ export class Chats {
    async message(chatId: string, text: string, attachments: ChatAttachment[] = []) {
       const chat = this.chat(chatId);
       if (!text.trim() && !attachments.length) return;
+      if (chat.state.status === 'working' && !chat.state.queued.length && !chat.state.switchTo && this.steers(chat.state)) {
+         const id = randomUUID();
+         // Refused, as when the turn just ended: sent the usual way. VI: Bị từ chối, như khi lượt vừa xong: gửi theo cách thường.
+         if (await chat.engine?.steer?.(text, id, attachments).catch(() => false)) {
+            this.add(chat, { kind: 'user', id, text, at: Date.now(), ...(attachments.length ? { attachments } : {}) });
+            return;
+         }
+      }
       if (chat.state.status === 'idle' || chat.state.status === 'failed') {
          await this.deliver(chat, text, undefined, attachments);
       } else {
@@ -753,6 +771,8 @@ export class Chats {
    async configure(chatId: string, change: ChatChange) {
       const chat = this.chat(chatId);
       const { state } = chat;
+      // Another model or agent reads the conversation anew. VI: Model hay agent khác đọc lại cuộc trò chuyện từ đầu.
+      if (change.agent !== undefined || (change.model && change.model !== state.model)) state.cacheUntil = undefined;
       if (change.agent !== undefined && isChatAgent(change.agent)) {
          const target = change.agent;
          if (target === state.agent) {
@@ -866,6 +886,24 @@ export class Chats {
       for (const chat of [...this.all.values()]) {
          if (chat.state.worktreeId === worktreeId) this.close(chat.state.chatId);
       }
+   }
+
+   // Deletes the saved chats of a worktree that is gone, and names them (Settings › Agents, DTD-1796).
+   // VI: Xóa các chat đã lưu của một worktree không còn, và trả về tên chúng (Settings › Agent, DTD-1796).
+   forgetWorktree(worktreeId: string) {
+      this.closeWorktree(worktreeId);
+      return readdirSync(this.folder).flatMap((name) => {
+         const chatId = name.replace(/\.json$/, '');
+         if (!ID.test(chatId)) return [];
+         try {
+            if ((JSON.parse(readFileSync(join(this.folder, name), 'utf8')) as Saved).worktreeId !== worktreeId) return [];
+            rmSync(join(this.folder, name), { force: true });
+            return [chatId];
+         } catch {
+            // Unreadable, so not known to be this worktree's: kept. VI: Không đọc được nên không biết có phải của worktree này: giữ lại.
+            return [];
+         }
+      });
    }
 
    // Chats in the middle of a turn, which quitting would cut off. VI: Chat đang giữa lượt, thoát sẽ cắt ngang.

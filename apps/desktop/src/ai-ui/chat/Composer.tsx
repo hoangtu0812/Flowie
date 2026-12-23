@@ -19,12 +19,14 @@ import {
    type LucideIcon,
    Paperclip,
 } from 'lucide-react';
+import { agentsOf } from '../../ai/agent-settings';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChatAttachment } from '../../ai/types';
 import { AttachmentChip } from './Attachment';
 import { defaultLabel, type AgentId, type ChatModel, type ChatPermissionMode, type ChatState, type Tab } from '../../ai/types';
 import { api } from '../api';
-import { AGENT_NAMES, showFailure, showProblem, useApp, useSay, worktreeById } from '../store';
+import { maySwitch, refreshBots, useBots } from '../bot-store';
+import { AGENT_NAMES, drafts, showFailure, showProblem, useApp, useSay, worktreeById, isOff } from '../store';
 import { AgentLogo, cn, MenuItem, MenuLabel, Popover } from '../ui';
 import { SantaHat } from '@flowie/themes/seasonal';
 import { FrostDecoration, frostStyle, useFrost, useThemeEffects } from '../effects';
@@ -85,10 +87,10 @@ const CODEX_MODES: Partial<typeof MODES> = {
       en: 'Works freely in the worktree; asks to go outside it',
    },
 };
-const modesOf = (agent: AgentId) => (agent === 'codex' ? { ...MODES, ...CODEX_MODES } : MODES);
+export const modesOf = (agent: AgentId) => (agent === 'codex' ? { ...MODES, ...CODEX_MODES } : MODES);
 
 const EFFORT_LABELS: Record<string, string> = { medium: 'Med', xhigh: 'XHigh' };
-const effortLabel = (effort: string) =>
+export const effortLabel = (effort: string) =>
    EFFORT_LABELS[effort] ?? effort.charAt(0).toUpperCase() + effort.slice(1);
 const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
@@ -103,11 +105,35 @@ function tokenAt(text: string, caret: number) {
    return { sign, word, start: caret - word.length - 1 };
 }
 
+// How long until Claude reads this chat anew (Settings › Agents). VI: Còn bao lâu nữa Claude phải đọc lại chat này từ đầu (Settings › Agent).
+function CacheTimer({ until: at }: { until: number }) {
+   const say = useSay();
+   const [now, setNow] = useState(Date.now());
+   useEffect(() => {
+      const timer = setInterval(() => setNow(Date.now()), 15_000);
+      return () => clearInterval(timer);
+   }, []);
+   const left = Math.ceil((at - Math.max(now, Date.now())) / 60_000);
+   return (
+      <span
+         data-cache-timer
+         className="text-[11.5px] text-muted-foreground"
+         title={say({
+            vi: 'Gửi tin trước lúc này thì Claude dùng lại phần đã đọc; sau đó phải đọc lại cả cuộc trò chuyện, tốn nhiều token hơn.',
+            en: 'A message sent before then reuses what Claude has read; later it reads the whole conversation again, which costs more tokens.',
+         })}
+      >
+         {left > 0 ? `cache ${left}m` : say({ vi: 'cache đã hết', en: 'cache ended' })}
+      </span>
+   );
+}
+
 export function Composer({ chatId, state, tab }: { chatId: string; state: ChatState; tab: Tab }) {
    const say = useSay();
    const frost = useFrost();
    const hat = useThemeEffects().seasonal?.hat;
-   const [text, setText] = useState('');
+   const [text, setText] = useState(() => drafts.get(chatId) ?? '');
+   useEffect(() => void drafts.delete(chatId), [chatId]);
    // Files waiting to go with the next message, with their thumbnails. VI: File chờ gửi cùng tin nhắn tới, kèm ảnh thu nhỏ.
    const [attached, setAttached] = useState<{ file: ChatAttachment; preview: string }[]>([]);
    const picker = useRef<HTMLInputElement>(null);
@@ -199,6 +225,18 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
       api.chat.send(chatId, message, files).catch(showProblem);
    };
 
+   // In a bot's Home Chat another agent becomes the bot's own, after asking (DTD-1797). VI: Trong Home Chat của bot, agent khác thành agent của chính bot, sau khi hỏi (DTD-1797).
+   const bot = useBots(({ all }) => all.find(({ homeChatId }) => homeChatId === chatId));
+   const pickModel = (agent: AgentId, model: string) => {
+      if (agent === state.agent) return configure(state.switchTo ? { agent, model } : { model });
+      if (bot && agent !== bot.agent && agent !== 'opencode') {
+         setMenu(null);
+         if (!maySwitch(bot, agent)) return;
+         void api.bots.update(bot.id, { agent, model: model === 'default' ? '' : model, effort: '' }).then(refreshBots, showProblem);
+      }
+      configure({ agent, model });
+   };
+
    const configure = (change: Parameters<typeof api.chat.configure>[1]) => {
       setMenu(null);
       api.chat.configure(chatId, change).catch(showProblem);
@@ -219,7 +257,8 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
    const running = runs ? defaultLabel(models.find(({ value }) => value === runs)?.label ?? runs) : undefined;
    const modelLabel = running ?? picked?.label ?? state.model;
    const efforts = picked?.efforts ?? models[0]?.efforts ?? CLAUDE_EFFORTS;
-   const sections = [{ agent: state.agent, models: state.models }, ...state.others];
+   const settings = useApp((app) => app.settings);
+   const sections = [{ agent: state.agent, models: state.models }, ...state.others.filter(({ agent }) => agent === next || !isOff({ settings }, agent))];
 
 
    return (
@@ -399,6 +438,7 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
                </Popover>
             </div>
             <span className="ml-auto" />
+            {state.cacheUntil && !working && agentsOf(settings).cacheTimer && <CacheTimer until={state.cacheUntil} />}
             <div className="relative">
                <button
                   type="button"
@@ -429,13 +469,7 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
                         {list.map(({ value, label, description }) => (
                            <MenuItem
                               key={`${agent}:${value}`}
-                              onClick={() =>
-                                 configure(
-                                    agent === state.agent && !state.switchTo
-                                       ? { model: value }
-                                       : { agent, model: value }
-                                 )
-                              }
+                              onClick={() => pickModel(agent, value)}
                            >
                               <AgentLogo agent={agent} />
                               <span className="flex min-w-0 flex-col">

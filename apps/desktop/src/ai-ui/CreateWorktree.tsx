@@ -11,7 +11,8 @@ import { api, RequestFailed } from './api';
 import {
    allWorktrees,
    AGENT_NAMES,
-   newChatTab,
+   openAgent,
+   useUsableAgents,
    preferredAgent,
    newTab,
    refresh,
@@ -27,7 +28,7 @@ export function CreateWorktree() {
    const say = useSay();
    const create = useApp((state) => state.create);
    const listings = useApp((state) => state.listings);
-   const agents = useApp((state) => state.agents);
+   const agents = useUsableAgents();
    const gitRepos = listings.filter(({ repo }) => repo.kind === 'git').map(({ repo }) => repo);
    const [repoId, setRepoId] = useState('');
    const [from, setFrom] = useState<From>('smart');
@@ -80,7 +81,7 @@ export function CreateWorktree() {
          });
          await refresh();
          selectWorktree(worktree.id);
-         if (agent) newChatTab(worktree.id, { agent, prompt: sentence || undefined });
+         if (agent) await openAgent(worktree.id, { agent, prompt: sentence || undefined });
          else await newTab(worktree.id, { prompt: sentence || undefined });
          if (more) setText('');
          else close();

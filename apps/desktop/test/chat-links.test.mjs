@@ -7,14 +7,14 @@ import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { _electron } from '@playwright/test';
-import { signedInServer } from './flowie-server.mjs';
+import { flowieServer } from './flowie-server.mjs';
 import { freePort } from './free-port.mjs';
 import { endApp } from './stop-daemon.mjs';
 import { until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const windows = process.platform === 'win32';
-const server = signedInServer();
+const server = flowieServer();
 const worktreeChat = '10000000-0000-4000-8000-000000000001';
 const botChat = '10000000-0000-4000-8000-000000000002';
 const inline = (path) => '\x60' + path + '\x60';

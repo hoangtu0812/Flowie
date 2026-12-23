@@ -5,17 +5,35 @@
 // VI: thay đổi, và khi chat nào bắt đầu hay kết thúc lượt, vì dòng của bot ở sidebar hiện việc của các chat;
 // VI: tối đa 300 ms một lần.
 import { create } from 'zustand';
-import type { AutomationView, BotView } from '../ai/bot-types';
+import { BOTS_DEFAULTS, type AutomationView, type BotsSettings, type BotView } from '../ai/bot-types';
+import type { AgentId } from '../ai/types';
 import type { Worker } from '../ai/orchestration';
 import { api } from './api';
-import { activateTab, selectWorktree, useApp, openActivity } from './store';
+import { activateTab, AGENT_NAMES, openActivity, saveSettings, say, selectWorktree, useApp } from './store';
 
-export const useBots = create<{ bots: BotView[]; automations: AutomationView[]; workers: Worker[]; loaded: boolean }>(() => ({
+export const useBots = create<{ bots: BotView[]; all: BotView[]; automations: AutomationView[]; workers: Worker[]; loaded: boolean }>(() => ({
+   // `bots` is what the app shows, empty while Settings › Bots is off; `all` is every bot kept.
+   // VI: `bots` là những gì app hiện, rỗng khi Settings › Bot đang tắt; `all` là mọi bot đang giữ.
    bots: [],
+   all: [],
    automations: [],
    workers: [],
    loaded: false,
 }));
+
+export const botsSettings = () => ({ ...BOTS_DEFAULTS, ...useApp.getState().settings?.bots });
+export const setBotsSettings = (change: Partial<BotsSettings>) => saveSettings({ bots: { ...botsSettings(), ...change } });
+
+// Whether a bot may change to another agent: asks first unless Settings › Bots says not to.
+// VI: Bot có được đổi sang agent khác không: hỏi trước, trừ khi Settings › Bot tắt việc hỏi.
+export const maySwitch = (bot: BotView, agent: AgentId) =>
+   !botsSettings().askAgent ||
+   confirm(
+      say({
+         vi: `Đổi agent của ${bot.name} từ ${AGENT_NAMES[bot.agent]} sang ${AGENT_NAMES[agent]}? Các chat và lịch sau này của bot chạy bằng ${AGENT_NAMES[agent]}.`,
+         en: `Switch ${bot.name} from ${AGENT_NAMES[bot.agent]} to ${AGENT_NAMES[agent]}? Its later chats and schedules run on ${AGENT_NAMES[agent]}.`,
+      })
+   );
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 export function refreshBots() {
@@ -24,7 +42,10 @@ export function refreshBots() {
       timer = undefined;
       // The workers listed under a bot's chat are the daemon's orchestration records. VI: Worker liệt kê dưới chat của bot là bản ghi điều phối của daemon.
       void Promise.all([api.bots.list(), api.automations.list(), api.workers()]).then(
-         ([bots, automations, workers]) => useBots.setState({ bots, automations, workers, loaded: true }),
+         ([all, automations, workers]) => {
+            const on = botsSettings().enabled;
+            useBots.setState({ bots: on ? all : [], all, automations: on ? automations : [], workers, loaded: true });
+         },
          () => {}
       );
    }, 300);
@@ -34,6 +55,8 @@ export function listenToBots() {
    api.bots.onChanged(refreshBots);
    api.chat.onState(refreshBots);
    refreshBots();
+   // Turned on or off in Settings, or read for the first time. VI: Bật hay tắt trong Settings, hoặc đọc được lần đầu.
+   useApp.subscribe(({ settings }, before) => settings?.bots?.enabled !== before.settings?.bots?.enabled && refreshBots());
    // Tells the main process which bot the page shows as the state changes, before React draws the page, so the
    // Files tab's first request already finds its bot.
    // VI: Báo tiến trình chính bot nào đang hiện ngay khi state đổi, trước khi React vẽ trang, để yêu cầu đầu tiên
@@ -91,7 +114,8 @@ export function openPlace(place: unknown) {
    // A bot made since the list was read: read it again. VI: Bot mới tạo sau lần đọc danh sách: đọc lại.
    if (botId || worktreeId?.startsWith('bot::')) {
       void api.bots.list().then((bots) => {
-         useBots.setState({ bots, loaded: true });
+         if (!botsSettings().enabled) return;
+         useBots.setState({ bots, all: bots, loaded: true });
          const found = bots.find(({ id, folder }) => id === botId || `bot::${folder}` === worktreeId);
          if (found) showBot(found.id, chatId);
       }, () => {});

@@ -6,7 +6,7 @@
 // VI: được. Nội dung prompt quyết định cách chạy.
 import { execFileSync, execSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -94,8 +94,14 @@ if (argv.includes('--settings') && !argv.includes('--input-format')) {
    createInterface({ input: process.stdin }).on('line', turn);
    await new Promise(() => {});
 }
+// `claude update` leaves the next version in this file. VI: `claude update` để lại phiên bản kế tiếp trong file này.
+const versionFile = process.env.FAKE_CLAUDE_VERSION_FILE;
+if (argv.join(' ') === 'update') {
+   if (versionFile) writeFileSync(versionFile, '9.9.10');
+   process.exit(0);
+}
 if (argv.includes('--version')) {
-   process.stdout.write('9.9.9 (Claude Code, fake)\n');
+   process.stdout.write(`${versionFile && existsSync(versionFile) ? readFileSync(versionFile, 'utf8') : '9.9.9'} (Claude Code, fake)\n`);
    process.exit(0);
 }
 // Flags come as `--name=value` or as `--name value`. VI: Cờ có dạng `--name=value` hoặc `--name value`.
@@ -153,7 +159,8 @@ async function say(text, slow = 0) {
    out({
       type: 'assistant',
       ...base(),
-      message: { id, role: 'assistant', model, content: [{ type: 'text', text: sent }] },
+      // As a subscription's Claude Code asks for its prompt cache: an hour. VI: Như Claude Code của gói thuê bao yêu cầu prompt cache: một giờ.
+      message: { id, role: 'assistant', model, content: [{ type: 'text', text: sent }], usage: { cache_creation: { ephemeral_1h_input_tokens: 10, ephemeral_5m_input_tokens: 0 } } },
    });
 }
 
@@ -237,6 +244,7 @@ async function ranCommand(command, ms, failed = false) {
 // VI: Tín hiệu mức của Claude Code cho việc nền: mọi tác vụ còn sống, sau mỗi lần đổi.
 const background = (tasks) => out({ type: 'system', subtype: 'background_tasks_changed', tasks, ...base() });
 
+let midTurn;
 async function turn(prompt) {
    interrupted = false;
    const started = Date.now();
@@ -508,6 +516,11 @@ async function turn(prompt) {
          child();
          log('subagent frames sent');
       };
+   } else if (/work in steps/.test(prompt)) {
+      await say('Step one.');
+      const told = await Promise.race([new Promise((resolve) => (midTurn = resolve)), wait(5000)]);
+      midTurn = undefined;
+      await say(`Step two, told: ${told ?? 'nothing'}.`);
    } else if (/^report progress/.test(prompt)) {
       // A long tool that prints nothing and only sends heartbeats. VI: Tool chạy lâu không in gì, chỉ gửi nhịp.
       for (let beat = 1; beat <= 3; beat += 1) {
@@ -546,7 +559,9 @@ async function turn(prompt) {
    } else if (/You are a dispatched worker[\s\S]*hold for approval/.test(prompt)) {
       // A worker that stops at a permission request and waits. VI: Worker dừng ở một lần xin quyền và chờ.
       const answer = await useTool('Write', { file_path: 'held.md', content: 'held' });
-      await say(answer.behavior === 'allow' ? 'Held write done.' : 'Held write refused.');
+      // Not the word "write": the coordinator is told this, and would ask to write a file itself.
+      // VI: Tránh chữ "write": coordinator được báo câu này và sẽ tự xin ghi file.
+      await say(answer.behavior === 'allow' ? 'Held file made.' : 'Held file refused.');
    } else if (/You are a dispatched worker/.test(prompt)) {
       const out = flowie('worker', 'done', '--summary', 'API part done on its branch.');
       await say(`Worker finished. ${out.trim()}`);
@@ -689,6 +704,12 @@ for await (const line of createInterface({ input: process.stdin })) {
       }
       // Says nothing and ignores Stop. VI: Không nói gì và bỏ qua Stop.
       if (/^hang forever/.test(text)) continue;
+      // Read by the turn that works in steps, as Claude Code reads a message between two tools (DTD-1797).
+      // VI: Được lượt đang làm từng bước đọc, như Claude Code đọc tin giữa hai tool (DTD-1797).
+      if (midTurn) {
+         midTurn(text);
+         continue;
+      }
       turns = turns.then(() => turn(text));
    }
 }

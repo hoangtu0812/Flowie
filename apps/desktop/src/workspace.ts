@@ -6,6 +6,8 @@ import { Store } from './ai/store';
 import { boundRepo } from './ai/bot-types';
 import { originRepo, Workspaces } from './ai/workspaces';
 import { Problem } from './ai/git';
+import { AgentCare } from './agent-care';
+import { agentsOf } from './ai/agent-settings';
 import { botsOf, chatsOf, Daemon, mobileOf, reserveWorktree, terminalsOf } from './daemon-link';
 import { liveContents } from './live';
 import type { UpdateNotice } from './ai/types';
@@ -14,7 +16,8 @@ import { UPDATE_DEFAULTS, type UpdatePolicy } from './update-policy';
 
 let window: BaseWindow;
 let pane: WebContentsView | undefined;
-let locale: 'en' | 'vi' = 'vi';
+// Tests run the copy from source in English. VI: Test chạy bản từ mã nguồn bằng tiếng Anh.
+const locale: 'en' | 'vi' = !app.isPackaged && process.env.FLOWIE_DESKTOP_LANG === 'en' ? 'en' : 'vi';
 let store: Store | undefined;
 let workspaces: Workspaces | undefined;
 let daemon: Daemon | undefined;
@@ -37,7 +40,6 @@ export function lockPane(contents: WebContents) {
 let openLink: (url: string, language: 'en' | 'vi') => void = () => {};
 let openPage: (page: unknown) => void = () => {};
 let showWindow: () => void = () => {};
-let readTask: (id: string) => Promise<unknown> = async () => undefined;
 let pendingPlace: unknown;
 
 export function attachWorkspace(
@@ -46,11 +48,9 @@ export function attachWorkspace(
       openLink: (url: string, language: 'en' | 'vi') => void;
       openPage: (page: unknown) => void;
       show: () => void;
-      readTask?: (id: string) => Promise<unknown>;
    }
 ) {
    ({ openLink, openPage, show: showWindow } = actions);
-   if (actions.readTask) readTask = actions.readTask;
    window = mainWindow;
    window.on('resize', layOut);
    window.contentView.on('bounds-changed', layOut);
@@ -103,6 +103,8 @@ export const linkHosts = () => settingsStore().get().settings.linkHosts ?? [];
 export const keepLinkHost = (host: string) =>
    settingsStore().update(({ settings }) => void (settings.linkHosts = [...new Set([...linkHosts(), host])]));
 
+let care: AgentCare | undefined;
+
 function model() {
    store = settingsStore();
    workspaces ??= new Workspaces(store);
@@ -123,6 +125,13 @@ function model() {
       void daemon.call('app.focus', window.isFocused()).catch(() => {});
    }
    const settings = store;
+   // The setting is read by the daemon, which holds the chats. VI: Daemon, nơi giữ các chat, đọc cài đặt này.
+   workspaces.removed = (id) => daemon!.call('chat.forgetWorktree', id);
+   care ??= new AgentCare(
+      () => agentsOf(settings.get().settings),
+      () => !!daemon && daemon.state.working + (daemon.state.inTerminals ?? 0) > 0,
+      (what) => liveContents(pane)?.send(`ai:agents:${what}`)
+   );
    usage ??= new Usage(
       (all) => {
          if (pane && !pane.webContents.isDestroyed()) pane.webContents.send('ai:usage', all);
@@ -137,6 +146,7 @@ function model() {
       mobile: mobileOf(daemon),
       bots: botsOf(daemon),
       usage,
+      care,
    };
 }
 
@@ -155,10 +165,11 @@ async function answerDaemon(method: string, args: unknown[]) {
       parentWorktreeId: worktree.parentWorktreeId,
    });
    const changed = () => pane?.webContents.send('app:worktrees-changed');
-   // A Flowie task for a chat's brief (DTD-1823), read with the person's sign-in. VI: Task Flowie cho tóm tắt của chat (DTD-1823).
-   if (method === 'task.read') return typeof args[0] === 'string' ? readTask(args[0]) : undefined;
+   // The task for a chat's brief (DTD-1823): none while the app has no connection to Flowie; the agent reads it through MCP.
+   // VI: Task cho tóm tắt của chat (DTD-1823): không có khi app chưa kết nối Flowie; agent tự đọc qua MCP.
+   if (method === 'task.read') return undefined;
    if (method === 'worktree.list') return (await all()).map(place);
-   if (method === 'worktree.merged') return (await listed.merged()).map(place);
+   if (method === 'worktree.merged') return (await listed.merged(args[0] === true)).map(place);
    if (method === 'worktree.show') {
       const found = (await all()).find(({ id }) => id === args[0]);
       if (!found) throw new Problem('Không có worktree này.', 'There is no such worktree.');
@@ -203,6 +214,7 @@ async function answerDaemon(method: string, args: unknown[]) {
    if (method === 'worktree.remove') {
       const id = String(args[0] ?? '');
       const merged = args[2] === true;
+      const unused = args[3] === true;
       // Only a worktree listed under exactly this id, the one orchestration checked, before anything stops.
       // VI: Chỉ worktree được liệt kê đúng id này, id mà điều phối đã kiểm tra, trước khi dừng bất cứ gì.
       if (!(await all()).some((one) => one.id === id)) {
@@ -210,7 +222,7 @@ async function answerDaemon(method: string, args: unknown[]) {
       }
       // A prune of merged worktrees checks git before anything stops, and again under the reservation.
       // VI: Lần dọn worktree đã merge kiểm tra git trước khi dừng bất cứ gì, và lại lần nữa khi đã giữ chỗ.
-      if (merged && !(await listed.isMerged(id))) {
+      if (merged && !(await listed.isMerged(id, true, unused))) {
          throw new Problem('Worktree này không còn ở trạng thái đã merge.', 'This worktree is no longer merged and clean.');
       }
       // The ticket of the `flowie worktree rm|prune` that asked, checked again by the daemon as it reserves.
@@ -218,7 +230,7 @@ async function answerDaemon(method: string, args: unknown[]) {
       const ticket = typeof args[1] === 'string' ? args[1] : undefined;
       await reserveWorktree(daemon!, id, merged, ticket);
       try {
-         const removed = await listed.remove(id, false, { merged });
+         const removed = await listed.remove(id, false, { merged, unused });
          await daemon!.call('orch.forgetWorktree', id).catch(() => {});
          changed();
          return removed;
@@ -263,12 +275,6 @@ export function openPlace(place: unknown) {
    const send = () => liveContents(pane)?.send('app:open-place', place);
    if (contents.isLoading() || !contents.getURL()) contents.once('did-finish-load', send);
    else send();
-}
-
-export function useAccountLocale(value: unknown) {
-   if (value !== 'en' && value !== 'vi') return;
-   locale = value;
-   sendPresentation();
 }
 
 function sendPresentation() {

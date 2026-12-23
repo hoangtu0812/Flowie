@@ -13,11 +13,13 @@ import {
    CalendarClock,
    ChevronRight,
    Gauge,
+   Globe,
    House,
    Palette,
    RefreshCw,
    Search,
    Smartphone,
+   Users,
    Workflow,
    X,
 } from 'lucide-react';
@@ -33,17 +35,19 @@ import {
    refresh,
    saveSettings,
    setNoticeSettings,
-   setOrchestrationSettings,
    setUsageSettings,
    showProblem,
    useApp,
    useSay,
 } from './store';
+import { AgentSettingsPage, AGENTS_TEXT } from './SettingsAgents';
+import { BotsSettingsPage, BOTS_TEXT } from './SettingsBots';
+import { OrchestrationSettings, ORCHESTRATION_TEXT } from './SettingsOrchestration';
+import { Heading, withCode, type Words } from './settings-ui';
 import { AgentLogo, Button, cn, IconButton } from './ui';
 import { EffectsLayer, FrostDecoration, frostStyle, useFrost, useThemeEffects } from './effects';
 
-type Words = { vi: string; en: string };
-type SectionId = 'general' | 'agents' | 'orchestration' | 'appearance' | 'notifications' | 'usage';
+type SectionId = 'general' | 'agents' | 'bots' | 'orchestration' | 'appearance' | 'notifications' | 'usage';
 
 // Every fixed label of every section, in both languages: the sections show these and search looks through these,
 // so whatever a person reads on a section, in either language, finds it.
@@ -82,17 +86,12 @@ const TEXT = {
       worktreesFromOtherTools: { vi: 'Worktree từ công cụ khác', en: 'Worktrees from other tools' },
       noneHidden: { vi: 'Không có worktree nào đang ẩn.', en: 'None hidden.' },
       showThem: { vi: 'Hiện lại', en: 'Show them' },
+      links: { vi: 'Liên kết luôn mở không hỏi', en: 'Links that open without asking' },
+      linksAbout: { vi: 'Các trang bạn đã chọn "Luôn mở" khi app hỏi. Bỏ một trang thì lần sau app hỏi lại.', en: 'Sites you chose to always open when the app asked. Remove one and the app asks again.' },
+      noLinks: { vi: 'Chưa có trang nào; app hỏi trước khi mở trang lạ.', en: 'None yet; the app asks before it opens an unknown site.' },
+      remove: { vi: 'Bỏ', en: 'Remove' },
    },
-   agents: {
-      checking: { vi: 'Đang kiểm tra…', en: 'Checking…' },
-      signInKnownOnce: { vi: 'Đăng nhập: biết khi mở chat', en: 'Sign-in: known once a chat runs' },
-      signedIn: { vi: 'Đã đăng nhập', en: 'Signed in' },
-      flowieMcpSetUp: { vi: 'Flowie MCP đã cài', en: 'Flowie MCP set up' },
-      flowieMcpNotSet: { vi: 'Chưa cài Flowie MCP', en: 'Flowie MCP not set up' },
-      notInstalled: { vi: 'Chưa cài', en: 'Not installed' },
-      howToInstall: { vi: 'Hướng dẫn cài', en: 'How to install' },
-      makeDefault: { vi: 'Đặt mặc định', en: 'Make default' },
-   },
+   agents: AGENTS_TEXT,
    appearance: {
       inUse: { vi: 'Đang dùng', en: 'In use' },
       defaultFollowFlowie: { vi: 'Mặc định — theo Flowie', en: 'Default — follow Flowie' },
@@ -118,17 +117,9 @@ const TEXT = {
       used: { vi: 'Đã dùng', en: 'Used' },
       left: { vi: 'Còn lại', en: 'Left' },
    },
-   orchestration: {
-      letAgentsCoordinateWorkers: { vi: 'Cho agent điều phối worker', en: 'Let agents coordinate workers' },
-      agentsUseFlowieWorktree: { vi: 'Agent dùng lệnh `flowie worktree create`, `flowie worker start` để tạo worktree con và giao việc cho agent khác.', en: 'Agents use `flowie worktree create` and `flowie worker start` to make child worktrees and hand work to other agents.' },
-      closeSettledWorkers: { vi: 'Tự đóng worker đã xong', en: 'Close settled workers' },
-      closesAWorkerS: { vi: 'Đóng chat của worker 2 phút sau khi xong, trừ khi chọn Keep open.', en: 'Closes a worker’s chat 2 minutes after it is done, unless it was started with Keep open.' },
-      letTheCoordinatorAnswer: { vi: 'Cho agent điều phối duyệt quyền của worker', en: 'Let the coordinator answer its workers’ permission requests' },
-      youStillSeeAllow: { vi: 'Bạn vẫn thấy Allow/Deny; ai trả lời trước thì tính. Cho phép cả phiên và duyệt kế hoạch luôn cần bạn.', en: 'You still see Allow/Deny; whoever answers first counts. Allowing for the session and approving a plan always need you.' },
-      workerNestingDepth: { vi: 'Số tầng worker lồng nhau', en: 'Worker nesting depth' },
-      whetherWorkersMayHand: { vi: 'Worker có được giao tiếp việc cho worker khác không.', en: 'Whether workers may hand work to workers of their own.' },
-      depth: { vi: 'Số tầng', en: 'Depth' },
-   },
+   bots: BOTS_TEXT,
+   orchestration: ORCHESTRATION_TEXT,
+
    notifications: {
       anAgentNeedsYou: { vi: 'Agent cần bạn', en: 'An agent needs you' },
       permissionRequestsPlansTo: { vi: 'Xin quyền, kế hoạch chờ duyệt, câu hỏi của agent hay của bot.', en: 'Permission requests, plans to review, questions from agents or bots.' },
@@ -167,10 +158,18 @@ const SECTIONS: {
       icon: <Bot />,
       title: { vi: 'Agent', en: 'Agents' },
       about: {
-         vi: 'Agent trên máy này: phiên bản, đăng nhập, gói, Flowie MCP và agent mặc định.',
-         en: 'Agents on this computer: version, sign-in, plan, Flowie MCP and the default agent.',
+         vi: 'Agent trên máy này: cách mở, quyền, phiên bản và lịch sử chat.',
+         en: 'Agents on this computer: how they open, permissions, versions and chat history.',
       },
-      page: () => <AgentSettings />,
+      page: () => <AgentSettingsPage />,
+   },
+   {
+      id: 'bots',
+      group: { vi: 'Agent', en: 'Agents' },
+      icon: <Users />,
+      title: { vi: 'Bot', en: 'Bots' },
+      about: { vi: 'Đồng đội AI có tên, trí nhớ và lịch riêng.', en: 'AI teammates with a name, a memory and a schedule of their own.' },
+      page: () => <BotsSettingsPage />,
    },
    {
       id: 'orchestration',
@@ -224,12 +223,15 @@ const plain = (text: string) =>
       .replace(/đ/g, 'd');
 
 const matches = (section: (typeof SECTIONS)[number], query: string) => {
-   const words = plain(query).split(/\s+/).filter(Boolean);
+   // Each word is looked for at the start of a word, or "hiệu ứng" would match "nhiều" and "dùng".
+   // VI: Mỗi từ được tìm ở đầu một từ, nếu không "hiệu ứng" sẽ khớp với "nhiều" và "dùng".
+   const split = (value: string) => plain(value).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+   const words = split(query);
    const labels = [section.title, section.about, ...Object.values(TEXT[section.id])];
    // Agent names come from the catalog, not from TEXT. VI: Tên agent lấy từ danh mục, không nằm trong TEXT.
    const names = section.id === 'agents' ? Object.values(AGENT_NAMES) : [];
-   const text = plain([...labels.flatMap(({ vi, en }) => [vi, en]), ...names].join(' '));
-   return words.every((word) => text.includes(word));
+   const text = split([...labels.flatMap(({ vi, en }) => [vi, en]), ...names].join(' '));
+   return words.every((word) => text.some((one) => one.startsWith(word)));
 };
 
 export function SettingsPage() {
@@ -363,7 +365,10 @@ function GeneralSettings() {
    const [problem, setProblem] = useState<Words>();
    const [hidden, setHidden] = useState(0);
    const [custom, setCustom] = useState<string>();
+   const hosts = settings?.linkHosts ?? [];
    useEffect(() => void api.app.about().then(setAbout), []);
+   // The app's own question adds hosts meanwhile. VI: Câu hỏi của app có thể thêm host trong lúc đó.
+   useEffect(() => void api.settings.get().then((now) => useApp.setState({ settings: now }), () => {}), []);
    useEffect(() => void api.settings.hiddenCount().then(setHidden, () => {}), []);
    const policy = settings?.updates ?? { behavior: 'install' as const, delayDays: 0 as const };
    const prefix = settings?.branchPrefix ?? 'git-username';
@@ -597,113 +602,20 @@ function GeneralSettings() {
                {say(problem)}
             </p>
          )}
-      </>
-   );
-}
-
-// Settings › Agents, after prototype v3 and Orca's agent settings: one row per agent in the catalog with its version,
-// whether it is signed in and on which plan, whether Flowie's MCP server is set up, and the Default tag; an agent not
-// installed is dimmed with how to install it.
-// VI: Settings › Agents, theo prototype v3 và phần cài đặt agent của Orca: mỗi agent trong danh mục một dòng với phiên
-// VI: bản, đã đăng nhập chưa và gói gì, MCP server của Flowie đã cài chưa, và nhãn Default; agent chưa cài thì mờ kèm
-// VI: cách cài.
-function AgentSettings() {
-   const say = useSay();
-   const agents = useApp((state) => state.agents);
-   const defaultAgent = useApp((state) => state.settings?.defaultAgent);
-   const [accounts, setAccounts] = useState<Partial<Record<AgentId, AgentAccount>>>({});
-
-   // Each installed agent is asked about its account once the section opens; slow agents fill in later.
-   // VI: Mỗi agent đã cài được hỏi về tài khoản khi mục mở; agent chậm thì điền sau.
-   useEffect(() => {
-      for (const { id, installed } of agents) {
-         if (!installed) continue;
-         void api.agents.inspect(id).then(
-            (account) => setAccounts((before) => ({ ...before, [id]: account })),
-            () => {}
-         );
-      }
-   }, [agents]);
-
-   return (
-      <>
-         {agents.map(({ id, name, installed, version, install }) => {
-            const account = accounts[id];
-            const parts = !installed
-               ? []
-               : !account
-                 ? [say(TEXT.agents.checking)]
-                 : [
-                      account.signedIn === null
-                         ? say(TEXT.agents.signInKnownOnce)
-                         : account.signedIn
-                           ? say(TEXT.agents.signedIn)
-                           : say({
-                                vi: `Chưa đăng nhập — chạy \`${id === 'antigravity' ? 'agy' : id}\` để đăng nhập`,
-                                en: `Not signed in — run \`${id === 'antigravity' ? 'agy' : id}\` to sign in`,
-                             }),
-                      ...(account.plan ? [account.plan] : []),
-                      account.mcp
-                         ? say(TEXT.agents.flowieMcpSetUp)
-                         : say(TEXT.agents.flowieMcpNotSet),
-                   ];
-            return (
-               <div
-                  key={id}
-                  data-agent={id}
-                  className={cn(
-                     'group/agent flex items-center gap-3 rounded-[10px] border border-border px-3.5 py-3',
-                     !installed && 'opacity-60'
-                  )}
-               >
-                  <AgentLogo agent={id} className="size-[22px]" />
-                  <div className="min-w-0 flex-1">
-                     <b>{name}</b>{' '}
-                     {version && (
-                        <span className="font-mono text-xs text-muted-foreground">
-                           v{version}
-                        </span>
-                     )}
-                     <div className="text-[12.5px] text-muted-foreground">
-                        {installed ? (
-                           parts.join(' · ')
-                        ) : (
-                           <>
-                              {say(TEXT.agents.notInstalled)} ·{' '}
-                              <button
-                                 type="button"
-                                 className="underline"
-                                 onClick={() => void api.app.openLink(install.url)}
-                              >
-                                 {say(TEXT.agents.howToInstall)}
-                              </button>
-                              {install.command && (
-                                 <>
-                                    {' · '}
-                                    <code className="font-mono">{install.command}</code>
-                                 </>
-                              )}
-                           </>
-                        )}
-                     </div>
+         <Heading title={say(TEXT.general.links)} about={say(hosts.length ? TEXT.general.linksAbout : TEXT.general.noLinks)} />
+         {hosts.length > 0 && (
+            <div className={card} data-setting-rows>
+               {hosts.map((host) => (
+                  <div key={host} className={row} data-link-host={host}>
+                     <Globe className="size-4 shrink-0 text-muted-foreground" />
+                     <b className="min-w-0 flex-1 truncate">{host}</b>
+                     <IconButton label={`${say(TEXT.general.remove)} ${host}`} onClick={() => save(saveSettings({ linkHosts: hosts.filter((one) => one !== host) }))}>
+                        <X />
+                     </IconButton>
                   </div>
-                  {defaultAgent === id ? (
-                     <span className="rounded-md bg-foreground/9 px-2 py-0.5 text-xs">
-                        Default
-                     </span>
-                  ) : (
-                     installed && (
-                        <Button
-                           className="h-7 opacity-0 group-hover/agent:opacity-100 focus:opacity-100"
-                           onClick={() => void setDefaultAgent(id).catch(showProblem)}
-                        >
-                           {say(TEXT.agents.makeDefault)}
-                        </Button>
-                     )
-                  )}
-               </div>
-            );
-         })}
+               ))}
+            </div>
+         )}
       </>
    );
 }
@@ -942,111 +854,11 @@ function UsageSettings() {
    );
 }
 
-// Orca's orchestration settings, after prototype v3. VI: Cài đặt điều phối của Orca, theo prototype v3.
-function OrchestrationSettings() {
-   const say = useSay();
-   const current = useApp((state) => state.settings?.orchestration) ?? {
-      enabled: true,
-      depth: 2,
-      autoClose: true,
-      coordinatorApproves: false,
-   };
-   const change = (value: Parameters<typeof setOrchestrationSettings>[0]) =>
-      void setOrchestrationSettings(value).catch(showProblem);
-   const rows: {
-      key: 'enabled' | 'autoClose' | 'coordinatorApproves';
-      title: { vi: string; en: string };
-      detail: { vi: string; en: string };
-   }[] = [
-      {
-         key: 'enabled',
-         title: TEXT.orchestration.letAgentsCoordinateWorkers,
-         detail: TEXT.orchestration.agentsUseFlowieWorktree,
-      },
-      {
-         key: 'autoClose',
-         title: TEXT.orchestration.closeSettledWorkers,
-         detail: TEXT.orchestration.closesAWorkerS,
-      },
-      {
-         key: 'coordinatorApproves',
-         title: TEXT.orchestration.letTheCoordinatorAnswer,
-         detail: TEXT.orchestration.youStillSeeAllow,
-      },
-   ];
-   return (
-      <>
-         {rows.map(({ key, title, detail }) => (
-            <div
-               key={key}
-               className="flex items-center gap-3 rounded-[10px] border border-border px-3.5 py-3"
-            >
-               <div className="min-w-0 flex-1">
-                  <b>{say(title)}</b>
-                  <div className="text-[12.5px] text-muted-foreground">{withCode(say(detail))}</div>
-               </div>
-               <button
-                  type="button"
-                  role="switch"
-                  aria-checked={current[key]}
-                  aria-label={say(title)}
-                  onClick={() => change({ [key]: !current[key] })}
-                  className={cn(
-                     'relative h-5 w-[34px] shrink-0 rounded-full transition-colors',
-                     current[key] ? 'bg-primary' : 'bg-foreground/15'
-                  )}
-               >
-                  <span
-                     className={cn(
-                        'absolute top-[3px] size-[14px] rounded-full bg-background transition-all',
-                        current[key] ? 'left-[17px]' : 'left-[3px]'
-                     )}
-                  />
-               </button>
-            </div>
-         ))}
-         <div className="flex items-center gap-3 rounded-[10px] border border-border px-3.5 py-3">
-            <div className="min-w-0 flex-1">
-               <b>{say(TEXT.orchestration.workerNestingDepth)}</b>
-               <div className="text-[12.5px] text-muted-foreground">
-                  {say(TEXT.orchestration.whetherWorkersMayHand)}
-               </div>
-            </div>
-            <select
-               aria-label={say(TEXT.orchestration.depth)}
-               value={current.depth}
-               onChange={(event) => change({ depth: Number(event.target.value) })}
-               className="h-7 rounded-md border border-border bg-background px-1.5 text-xs"
-            >
-               {[1, 2, 3].map((depth) => (
-                  <option key={depth} value={depth}>
-                     {depth}
-                  </option>
-               ))}
-            </select>
-         </div>
-      </>
-   );
-}
-
-// Words in `backticks` shown as code, as prototype v3 writes commands. VI: Chữ trong `dấu huyền` hiện thành mã, như prototype v3 ghi lệnh.
 // The effects a theme row names, such as " · snow · frost". VI: Hiệu ứng một dòng theme nêu, như " · snow · frost".
 const effectNames = (effects?: ThemeEffects) =>
    [effects?.background, effects?.composer]
       .map((effect) => typeof effect === 'object' ? effect.kind : effect)
       .map((name) => (name && name !== 'none' ? ` · ${name}` : '')).join('');
-
-function withCode(text: string) {
-   return text.split(/`([^`]+)`/).map((part, index) =>
-      index % 2 ? (
-         <code key={index} className="font-mono text-[12px] text-foreground/85">
-            {part}
-         </code>
-      ) : (
-         part
-      )
-   );
-}
 
 // Which notifications the computer shows while Flowie is not in front, and the quiet hours.
 // VI: Những thông báo máy tính hiện khi Flowie không ở phía trước, và giờ yên lặng.

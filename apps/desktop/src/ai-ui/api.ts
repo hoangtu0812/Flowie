@@ -9,6 +9,7 @@ import type {
    MobileStatus,
    ProviderUsage,
    AgentInfo,
+   AgentVersions,
    ChatAnswer,
    ChatAttachment,
    ChatEffort,
@@ -33,6 +34,7 @@ import type {
 import type { AutomationRun, AutomationView, Bot, BotChat, BotView } from '../ai/bot-types';
 import type { BotTemplate } from '../ai/bot-templates';
 import type { Worker } from '../ai/orchestration';
+import type { SharedNote } from '../ai/shared-notes';
 import type { HistorySession } from '../ai/session-history';
 import type { ActiveTheme, Theme, ThemeEntry } from '../ai/theme-format';
 import type { ChatFile } from '../ai/chat-links';
@@ -98,7 +100,15 @@ export const api = {
    },
    agents: {
       detect: () => call<AgentInfo[]>('agents:detect'),
+      skillRuns: () => call<boolean>('agents:skill-runs'),
       inspect: (agent: AgentId) => call<AgentAccount>('agents:inspect', agent),
+      versions: () => call<AgentVersions>('agents:versions'),
+      checkVersions: () => call<AgentVersions>('agents:check-versions'),
+      update: (agent: AgentId) => call<void>('agents:update', agent),
+      onVersions: (listen: () => void) => ipcRenderer.on('ai:agents:versions', () => listen()),
+      onChanged: (listen: () => void) => ipcRenderer.on('ai:agents:agents', () => listen()),
+      chatSize: () => call<number>('chats:size'),
+      openChatFolder: () => call<void>('chats:folder'),
       startupCommand: (agent: AgentId, prompt?: string) =>
          call<string>('agents:startup-command', agent, prompt),
    },
@@ -148,6 +158,13 @@ export const api = {
       tidyNow: (botId: string) => call<string>('bots:call', 'bots.tidyNow', botId),
       undoMemory: (botId: string, changeId: string) => call<void>('bots:call', 'bots.undoMemory', botId, changeId),
       onChanged: (listen: () => void) => ipcRenderer.on('ai:bots:changed', () => listen()),
+   },
+   // Notes every bot shares (src/ai/shared-notes.ts). VI: Ghi chú mọi bot dùng chung (src/ai/shared-notes.ts).
+   notes: {
+      list: () => call<SharedNote[]>('bots:call', 'notes.list'),
+      read: (topic: string) => call<string>('bots:call', 'notes.read', topic),
+      remove: (topic: string) => call<void>('bots:call', 'notes.remove', topic),
+      openOwner: () => call<void>('notes:open-owner'),
    },
    workers: () => call<Worker[]>('bots:call', 'orch.workers'),
    // AI Workspace's themes, kept by the daemon (src/ai/themes.ts). VI: Theme của AI Workspace, do daemon giữ (src/ai/themes.ts).

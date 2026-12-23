@@ -482,6 +482,11 @@ export const BOT_METHODS = new Set([
    'automations.update',
    'automations.remove',
    'automations.run',
+   // The bots' shared notes, for Settings › Bots. VI: Ghi chú chung của bot, cho Settings › Bot.
+   'notes.list',
+   'notes.read',
+   'notes.remove',
+   'notes.ownerFile',
    // AI Workspace's themes, for Settings › Appearance. VI: Theme của AI Workspace, cho Settings › Giao diện.
    'themes.list',
    'themes.active',

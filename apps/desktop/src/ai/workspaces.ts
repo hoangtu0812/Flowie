@@ -94,6 +94,9 @@ export function originRepo(
 export class Workspaces {
    private readonly defaults = new Map<string, { at: number; base?: { ref: string; commit: string } }>();
 
+   // Told after a worktree was removed. VI: Được báo sau khi một worktree bị xóa.
+   removed?: (id: string) => Promise<unknown>;
+
    constructor(private readonly store: Store) {}
 
    repos() {
@@ -469,7 +472,7 @@ export class Workspaces {
    // VI:   amend, reset) bị mất;
    // VI: - không có gì `keptContent` sẽ làm mất.
    // VI: Chính git kiểm tra lại file đã đổi, chưa theo dõi và khoá khi nó xoá.
-   private async isMergedWorktree(repo: Repo, worktree: Worktree, fresh: boolean) {
+   private async isMergedWorktree(repo: Repo, worktree: Worktree, fresh: boolean, unused = false) {
       if (worktree.isMainWorktree || worktree.discovered || worktree.locked || worktree.prunable) return false;
       if (!worktree.flowieCreatedAt || !worktree.flowieMark) return false;
       try {
@@ -478,7 +481,7 @@ export class Workspaces {
          const admin = await strictGit(worktree.path, 'rev-parse', '--absolute-git-dir');
          if ((await readFile(join(admin, 'flowie-mark'), 'utf8').catch(() => '')) !== worktree.flowieMark) return false;
          const base = await this.originDefault(repo, fresh);
-         if (!base || !(await mergedHead(worktree.path, base.commit, worktree.branch))) return false;
+         if (!base || !(await mergedHead(worktree.path, base.commit, worktree.branch, unused))) return false;
          if (!(await reflogInside(worktree.path, base.commit, worktree.branch))) return false;
          return !(await keptContent(worktree.path)).length;
       } catch {
@@ -502,11 +505,13 @@ export class Workspaces {
       return key(await realpath(path)) === key(join(await realpath(root), ...steps));
    }
 
-   async merged(): Promise<Worktree[]> {
+   // `unused` also counts a clean worktree that never had work of its own (DTD-1797).
+   // VI: `unused` tính cả worktree sạch chưa từng có việc riêng (DTD-1797).
+   async merged(unused = false): Promise<Worktree[]> {
       const listings = await this.list();
       const found = await Promise.all(
          listings.map(async ({ repo, worktrees }) => {
-            const merged = await Promise.all(worktrees.map((one) => this.isMergedWorktree(repo, one, false)));
+            const merged = await Promise.all(worktrees.map((one) => this.isMergedWorktree(repo, one, false, unused)));
             return worktrees.filter((_, at) => merged[at]);
          })
       );
@@ -515,10 +520,10 @@ export class Workspaces {
 
    // Checked with a fresh fetch, before a cleanup stops anything and again right before git removes it.
    // VI: Kiểm tra với lần fetch mới, trước khi dọn dừng bất cứ gì và lại ngay trước khi git xoá.
-   async isMerged(id: string, fresh = true) {
+   async isMerged(id: string, fresh = true, unused = false) {
       const listing = (await this.list()).find(({ worktrees }) => worktrees.some((one) => one.id === id));
       const worktree = listing?.worktrees.find((one) => one.id === id);
-      return !!listing && !!worktree && this.isMergedWorktree(listing.repo, worktree, fresh);
+      return !!listing && !!worktree && this.isMergedWorktree(listing.repo, worktree, fresh, unused);
    }
 
    // Removes a worktree with `git worktree remove` (git.ts `removeWorktree`): git checks changed and untracked
@@ -540,7 +545,7 @@ export class Workspaces {
    // VI: quét, rồi git chạy ngay. Giữa lần kiểm tra cuối và git vẫn có thể lọt một thay đổi; khoảng ngắn đó được chấp nhận
    // VI: (TDS). Nếu git vẫn lỗi, lỗi nói file nào còn lại và git còn liệt kê worktree không; không đăng ký lại gì. Nhánh
    // VI: chưa merge được giữ lại và báo ra.
-   async remove(id: string, force: boolean, { merged = false, beforeGit }: { merged?: boolean; beforeGit?: () => void } = {}) {
+   async remove(id: string, force: boolean, { merged = false, unused = false, beforeGit }: { merged?: boolean; unused?: boolean; beforeGit?: () => void } = {}) {
       const { repo, path, found } = await this.find(id);
       if (found?.isMainWorktree) {
          throw new Problem(
@@ -553,7 +558,7 @@ export class Workspaces {
             'Worktree này không còn đã merge và sạch; không xoá.',
             'This worktree is no longer merged and clean; it was not deleted.'
          );
-      if (merged && !(await this.isMerged(id))) throw notMerged();
+      if (merged && !(await this.isMerged(id, true, unused))) throw notMerged();
       if (found) {
          // A terminal stopped just before may take a moment to let go of the folder, so a busy answer is asked
          // again a few times, a second apart, before it refuses; the refusal itself is never relaxed.
@@ -581,7 +586,7 @@ export class Workspaces {
                `Did not delete ${path}: ${what} is in use. Close the program using it and delete again; the worktree is intact.`
             );
          }
-         if (merged && !(await this.isMerged(id, false))) throw notMerged();
+         if (merged && !(await this.isMerged(id, false, unused))) throw notMerged();
          // The last point a cleanup can still be stopped at: it throws. VI: Điểm cuối còn dừng được việc dọn: nó ném lỗi.
          beforeGit?.();
          try {
@@ -604,6 +609,8 @@ export class Workspaces {
          const retired = (state.retiredWorktreeNamesByRepo[repo.id] ??= []);
          retired.push(basename(path));
       });
+      // The worktree is gone either way. VI: Worktree đằng nào cũng đã xóa.
+      await this.removed?.(id).catch((cause) => console.error('[worktree]', cause));
       return { branchKept: branchKept ? found!.branch : undefined };
    }
 }

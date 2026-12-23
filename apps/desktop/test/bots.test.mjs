@@ -14,7 +14,7 @@ import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises';
-import { signedInServer } from './flowie-server.mjs';
+import { flowieServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -28,7 +28,7 @@ import { callDaemon, until } from './wait.mjs';
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 let PORT;
 const FAKE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
-const server = signedInServer();
+const server = flowieServer();
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
 let FLOWIE, home, profile, bin, folder, app, pane, running;
 
@@ -820,6 +820,62 @@ test('a bot in Ask mode asks a Full access bot without an approval, hears the an
    await shownChat().locator('[data-orchestration=update]', { hasText: 'Question from' }).first().getByText('Ann').first().waitFor();
    assert.equal(await shownChat().locator('[data-orchestration=update]').count(), 2);
    for (const { id } of [ann, ben]) await daemonCall('bots.remove', id);
+   await pane.locator('[data-bot-row="Nunu"]').click();
+   await pane.locator('[data-bot="Nunu"]').waitFor();
+});
+
+test('Settings › Bots: messages reach a working bot, agent changes ask, notes open and go, and off hides the bots (DTD-1797)', async () => {
+   const page = pane.locator('[data-settings-page="bots"]');
+   const open = async () => {
+      await pane.getByRole('button', { name: 'Settings menu' }).click();
+      await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: 'Settings', exact: true }).click();
+      await pane.locator('[data-settings-section="bots"]').click();
+      await page.waitFor();
+   };
+   const notes = join(home, 'shared-notes');
+   await mkdir(join(notes, 'lessons'), { recursive: true });
+   await writeFile(join(notes, 'lessons', 'one-file.md'), '# Test one file first\n\n## 2026-12-21 Nunu\n\nThen the suite.\npassword: hunter2hunter2\n');
+   await open();
+   await page.locator('[data-bot-entry="Nunu"]').getByText('Claude Code · On').waitFor();
+   if (process.env.FLOWIE_SHOTS) await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'settings-bots.png') });
+   const note = page.locator('[data-note="lessons/one-file"]');
+   await note.getByText('Lesson · Nunu 21/12').waitFor();
+   await note.getByRole('button', { name: 'View' }).click();
+   await note.getByText('[hidden: looks like a secret]').waitFor();
+   pane.once('dialog', (dialog) => dialog.accept());
+   await note.getByRole('button', { name: 'Delete' }).click();
+   await note.waitFor({ state: 'detached' });
+   assert.equal(existsSync(join(notes, 'lessons', 'one-file.md')), false);
+
+   // Not queued: the bot reads it in the turn that runs. VI: Không xếp hàng: bot đọc ngay trong lượt đang chạy.
+   await page.getByRole('switch', { name: 'Queue messages while a bot works' }).click();
+   await until('the setting saved', async () => JSON.parse(await readFile(join(profile, 'ai-workspace.json'), 'utf8')).settings.bots?.queue === false);
+   await page.locator('[data-bot-entry="Nunu"]').click();
+   await homeColumn().locator('[data-bot-settings="main"]').waitFor();
+   await send('please work in steps');
+   await shownChat().getByText('Step one.').waitFor();
+   await send('also the docs');
+   await shownChat().getByText('Step two, told: also the docs.').waitFor();
+
+   // Another agent asks first; no keeps it. VI: Agent khác thì hỏi trước; từ chối thì giữ nguyên.
+   const nunu = async () => (await daemonCall('bots.list')).find(({ name }) => name === 'Nunu');
+   let asked;
+   pane.once('dialog', (dialog) => ((asked = dialog.message()), dialog.dismiss()));
+   await homeColumn().locator('[data-setting="Agent"]').click();
+   await homeColumn().locator('[data-agent-settings]').getByRole('button', { name: 'Codex' }).click();
+   await until('the question', () => asked);
+   assert.match(asked, /^Switch Nunu from Claude Code to Codex\?/);
+   assert.equal((await nunu()).agent, 'claude');
+
+   await open();
+   const enable = page.getByRole('switch', { name: 'Enable bots' });
+   await enable.click();
+   await pane.locator('[data-bots]').waitFor({ state: 'detached' });
+   assert.equal(await page.locator('[data-bot-entry="Nunu"]').isDisabled(), true);
+   assert.ok(await nunu(), 'the bot is kept');
+   await enable.click();
+   await page.getByRole('switch', { name: 'Queue messages while a bot works' }).click();
+   await pane.locator('[data-settings]').getByRole('button', { name: 'Close' }).click();
    await pane.locator('[data-bot-row="Nunu"]').click();
    await pane.locator('[data-bot="Nunu"]').waitFor();
 });

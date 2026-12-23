@@ -9,9 +9,10 @@ import { commitMessage } from './commit-message';
 import { createPullRequest, pullRequestOf } from './hosting';
 import { Attachments } from './attachments';
 import { app as electronApp } from 'electron';
+import { readdir, stat } from 'node:fs/promises';
 import { join as nodeJoin } from 'node:path';
 import { hostname } from 'node:os';
-import { detectAgents, inspectAgent, startupCommand } from './agents';
+import { detectAgents, inspectAgent, skillRuns, startupCommand } from './agents';
 import { defaultBaseRef, Problem } from './git';
 import { homeFiles, phoneRead, viewedBotHome } from '../mobile/phone';
 import {
@@ -32,6 +33,7 @@ import type { Usage } from './usage';
 import type { PaneBots, PaneChats, PaneMobile, Terminals } from '../daemon-link';
 import type { BotView } from './bot-types';
 import type { Store } from './store';
+import type { AgentCare } from '../agent-care';
 import type {
    AgentId,
    ChatAnswer,
@@ -54,6 +56,12 @@ async function attempt<T>(act: () => Promise<T> | T): Promise<{ value?: T; error
    }
 }
 
+async function sizeOf(folder: string) {
+   const files = await readdir(folder, { recursive: true, withFileTypes: true }).catch(() => []);
+   const sizes = await Promise.all(files.map((file) => (file.isFile() ? stat(nodeJoin(file.parentPath, file.name)).then(({ size }) => size, () => 0) : 0)));
+   return sizes.reduce((a, b) => a + b, 0);
+}
+
 const text = (value: unknown, most = 400) =>
    typeof value === 'string' ? value.slice(0, most) : '';
 
@@ -68,6 +76,7 @@ export function answerPane(
       usage,
       mobile,
       bots,
+      care,
    }: {
       workspaces: Workspaces;
       store: Store;
@@ -76,6 +85,7 @@ export function answerPane(
       usage: Usage;
       mobile: PaneMobile;
       bots: PaneBots;
+      care: AgentCare;
    }
 ) {
    const { ipc } = contents;
@@ -323,6 +333,21 @@ export function answerPane(
    );
 
    handle('agents:detect', detectAgents);
+   // Newer CLI versions and updating one (agent-care.ts). VI: Bản CLI mới và việc cập nhật (agent-care.ts).
+   handle('agents:versions', () => care.versions);
+   handle('agents:check-versions', () => care.check());
+   handle('agents:update', (agent: AgentId) => {
+      if (!AGENT_IDS.has(agent)) throw new Problem('Agent không hợp lệ.', 'This agent is not valid.');
+      return care.update(agent);
+   });
+   // The saved chats and their attachments: how many bytes, and their folder. VI: Các chat đã lưu cùng file đính kèm: bao nhiêu byte, và thư mục của chúng.
+   const chatFolder = nodeJoin(electronApp.getPath('userData'), 'ai-chats');
+   handle('chats:size', async () => (await Promise.all([chatFolder, nodeJoin(electronApp.getPath('userData'), 'ai-attachments')].map(sizeOf))).reduce((a, b) => a + b));
+   handle('chats:folder', async () => {
+      const failure = await shell.openPath(chatFolder);
+      if (failure) throw new Error(failure);
+   });
+   handle('agents:skill-runs', () => skillRuns(electronApp.getPath('userData')));
    handle('agents:inspect', (agent: AgentId) => {
       if (!AGENT_IDS.has(agent)) {
          throw new Problem('Agent không hợp lệ.', 'This agent is not valid.');
@@ -374,6 +399,7 @@ export function answerPane(
       store.flush();
       // A provider turned on is read at once; one turned off leaves the bar. VI: Bật thì đọc ngay; tắt thì rời thanh.
       if (change.usage) void usage.refresh();
+      if (change.agents) care.stayAwake();
    });
 
    // A terminal starts in the folder of a worktree the app lists, never in a folder the pane names.
@@ -535,6 +561,12 @@ export function answerPane(
    handle('bots:pick-folder', async () => {
       const { filePaths } = await dialog.showOpenDialog(window(), { properties: ['openDirectory'] });
       return filePaths[0];
+   });
+   // owner.md of the shared notes, in the person's own editor; the page never names the file.
+   // VI: owner.md của ghi chú chung, trong trình soạn thảo của người dùng; trang không bao giờ nêu file.
+   handle('notes:open-owner', async () => {
+      const file = String(await bots.call('notes.ownerFile', []));
+      if (await shell.openPath(file)) shell.showItemInFolder(file);
    });
    handle('mobile:status', () => mobile.status());
    handle('mobile:enable', (on) => mobile.enable(on === true));

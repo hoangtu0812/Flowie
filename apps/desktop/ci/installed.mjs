@@ -62,10 +62,8 @@ async function until(what, check, seconds = 60) {
    assert.fail(`not reached: ${what}`);
 }
 
-// The page address is readable from outside only when the app is started with a debugging port. The
-// server may be unreachable from CI; then the error page carries the address instead.
-// VI: Chỉ đọc được địa chỉ trang từ bên ngoài khi app mở với cổng gỡ lỗi. CI có thể không tới được
-// VI: server; khi đó trang báo lỗi mang địa chỉ này.
+// The page address is readable from outside only when the app is started with a debugging port.
+// VI: Chỉ đọc được địa chỉ trang từ bên ngoài khi app mở với cổng gỡ lỗi.
 const shows = (path) => async () => {
    const pages = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
    return pages.some(({ url }) => decodeURIComponent(url).includes(path));
@@ -229,6 +227,21 @@ const windows = {
 
 const mac = {
    app: '/Applications/Flowie.app/Contents/MacOS/Flowie',
+   // AI Workspace seals its key with the Keychain item "Flowie Safe Storage". Without a signing certificate macOS takes
+   // every build for another app and asks the person before it may read an item an earlier build made (here also the
+   // tests run from source); the app waits for the answer, and nobody clicks on this computer. So a new build starts
+   // with no item and makes its own.
+   // VI: AI Workspace niêm khoá của nó bằng mục Keychain "Flowie Safe Storage". Không có chứng chỉ ký, macOS coi mỗi bản
+   // VI: build là một app khác và hỏi người dùng trước khi cho đọc mục do bản trước tạo (ở đây gồm cả test chạy từ mã
+   // VI: nguồn); app chờ câu trả lời, mà máy này không ai bấm. Nên bản build mới bắt đầu khi chưa có mục nào và tự tạo.
+   forgetKey() {
+      try {
+         run('security', 'delete-generic-password', '-s', 'Flowie Safe Storage');
+      } catch (error) {
+         // 44: there is no such item. VI: 44: không có mục này.
+         if (error.status !== 44) throw error;
+      }
+   },
    resources: () => '/Applications/Flowie.app/Contents/Resources',
    install(folder = RELEASE) {
       // macOS may open a link in any copy of the app it has seen, such as the unpacked build.
@@ -254,6 +267,7 @@ const mac = {
       } finally {
          run('hdiutil', 'detach', disk);
       }
+      mac.forgetKey();
       mac.check();
    },
    check: () => run('codesign', '--verify', '--deep', '--strict', '/Applications/Flowie.app'),
@@ -326,8 +340,9 @@ async function update() {
       await system.check();
       server.close();
       assert.ok(existsSync(join(DATA, 'kept.txt')), 'the update deleted the data');
+      system.forgetKey?.();
       start();
-      await until('the updated Flowie opens', shows('poc-dtd.bsr.com.vn/flowie'));
+      await until('the updated Flowie opens', shows('ai.html'));
       await quit();
    } finally {
       server.close();
@@ -350,10 +365,10 @@ await stopped();
 // Neither switch may work on an installed copy: both would run code from outside the package.
 // VI: Hai cách này không được có tác dụng trên bản đã cài: cả hai đều chạy mã từ ngoài gói.
 start('--inspect=9334', '--', 'flowie://check/issue/CHECK-2');
-await until('the real server', shows('poc-dtd.bsr.com.vn/flowie'));
+await until('AI Workspace opens without a server', shows('ai.html'));
 await assert.rejects(fetch('http://127.0.0.1:9334/json'), 'the Node debugger is open');
-// Web links open outside Electron. The desktop stays on its sign-in or retry screen in CI.
-// VI: Link web mở ngoài Electron. Desktop ở lại màn hình đăng nhập hoặc thử lại trong CI.
+// Web links open outside Electron. The desktop stays on AI Workspace.
+// VI: Link web mở ngoài Electron. Desktop ở lại AI Workspace.
 system.open('flowie://check/issue/CHECK-3');
 await pause(3);
 assert.equal(await shows('/issue/CHECK-2')(), false);

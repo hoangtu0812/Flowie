@@ -7,11 +7,13 @@
 import { create } from 'zustand';
 import { chatFeed, upsert, type ChatView } from './chat-feed';
 import type { NewBotState } from './NewBot';
+import { agentsOf, type AgentsSettings } from '../ai/agent-settings';
 import type { ActiveTheme } from '../ai/theme-format';
 import type {
    AgentId,
    AgentInfo,
    AgentStatus,
+   AgentVersions,
    ChatRecord,
    ChatState,
    LayoutNode,
@@ -45,6 +47,7 @@ type State = WorkspaceSession & {
    link: number;
    listings: RepoListing[];
    agents: AgentInfo[];
+   agentVersions: AgentVersions;
    settings?: Settings;
    usage: ProviderUsage[];
    agentStatus: Record<string, AgentStatus>;
@@ -66,6 +69,8 @@ type State = WorkspaceSession & {
    // A bot's column on its page (DTD-1793), open at any screen width since it holds what needs the owner.
    // VI: Cột của bot trên trang bot (DTD-1793), mở ở mọi độ rộng màn hình vì nó chứa những gì cần chủ.
    botHomeOpen: boolean;
+   // The bot's own Settings show in its column. VI: Settings riêng của bot đang hiện trong cột của nó.
+   botSettings: boolean;
    create: { open: boolean; repoId?: string; parentWorktreeId?: string };
    removing?: string;
    // Worktrees merged into their project's default branch with nothing to lose and no worker running, and the
@@ -168,6 +173,7 @@ export const useApp = create<State>(() => ({
    listings: [],
    merged: [],
    agents: [],
+   agentVersions: {},
    agentStatus: {},
    usage: [],
    view: 'workspace',
@@ -185,6 +191,7 @@ export const useApp = create<State>(() => ({
    // VI: gập sẵn; Ctrl+L hoặc nút trên thanh tiêu đề mở nó.
    rightOpen: screen.availWidth >= 1280,
    botHomeOpen: true,
+   botSettings: false,
    create: { open: false },
 }));
 
@@ -237,7 +244,11 @@ export async function load() {
    set({ loaded: true });
    void checkMerged();
    setInterval(() => void checkMerged(), 5 * 60_000);
-   void api.agents.detect().then((agents) => set({ agents }), showProblem);
+   void detectAgents();
+   const versions = () => void api.agents.versions().then((agentVersions) => set({ agentVersions }), () => {});
+   versions();
+   api.agents.onVersions(versions);
+   api.agents.onChanged(() => void detectAgents());
    void api.settings.get().then((settings) => set({ settings }), showProblem);
    // The first usage read can end before the reply to `usage:get` arrives (an expired sign-in ends at once,
    // with no network call), and Electron does not order an invoke reply against a separate send. Once a
@@ -329,11 +340,32 @@ export async function setDefaultAgent(agent: AgentId) {
    set((state) => ({ settings: state.settings && { ...state.settings, defaultAgent: agent } }));
 }
 
+export const detectAgents = () => api.agents.detect().then((agents) => set({ agents }), showProblem);
+
+// Settings › Agents (DTD-1796). VI: Settings › Agent (DTD-1796).
+export const agentSettings = () => agentsOf(get().settings);
+export const setAgentSettings = (change: Partial<AgentsSettings>) => saveSettings({ agents: { ...agentSettings(), ...change } });
+// The agents menus offer: those not turned off. VI: Các agent mà menu đưa ra: những agent không bị tắt.
+export const isOff = (state: Pick<State, 'settings'>, agent: AgentId) => !!agentsOf(state.settings).each[agent]?.off;
+export const usableAgents = (state: Pick<State, 'agents' | 'settings'>) => state.agents.filter(({ id }) => !isOff(state, id));
+export function useUsableAgents() {
+   const agents = useApp((state) => state.agents);
+   const settings = useApp((state) => state.settings);
+   return usableAgents({ agents, settings });
+}
+export const opensIn = (agent: AgentId) => agentSettings().each[agent]?.opens ?? agentSettings().opens;
+
+// Opens an agent as Settings › Agents says: a chat, or its own terminal. VI: Mở agent theo Settings › Agent: chat, hoặc terminal của chính nó.
+export async function openAgent(worktreeId: string, options: { agent: AgentId; prompt?: string; groupId?: string }, way = opensIn(options.agent)) {
+   if (way === 'terminal') await newTab(worktreeId, options);
+   else newChatTab(worktreeId, options);
+}
+
 // The default agent when it is installed, otherwise the first installed one.
 // VI: Agent mặc định nếu đã cài, không thì agent đầu tiên đã cài.
 export function preferredAgent(): AgentId | undefined {
-   const { agents, settings } = get();
-   const installed = agents.filter(({ installed }) => installed);
+   const { settings } = get();
+   const installed = usableAgents(get()).filter(({ installed }) => installed);
    return (
       installed.find(({ id }) => id === settings?.defaultAgent)?.id ?? installed[0]?.id ?? undefined
    );
@@ -409,6 +441,9 @@ export async function newTab(
    return tab;
 }
 
+// Words a new chat opens with in its box, not sent, by chat. VI: Chữ điền sẵn trong ô nhập của chat mới, chưa gửi, theo chat.
+export const drafts = new Map<string, string>();
+
 // A native chat tab, after Orca's agent-session tabs. The first request waits as the tab's pending
 // startup until the chat has opened, so a restart in between does not lose it.
 // VI: Tab chat native, theo tab agent-session của Orca. Yêu cầu đầu tiên nằm trong pending startup của tab
@@ -421,7 +456,8 @@ export function newChatTab(
       groupId,
       chatId = crypto.randomUUID(),
       label,
-   }: { agent?: AgentId; prompt?: string; groupId?: string; chatId?: string; label?: string } = {}
+      draft,
+   }: { agent?: AgentId; prompt?: string; groupId?: string; chatId?: string; label?: string; draft?: string } = {}
 ) {
    const group = groupId ?? get().activeGroupIdByWorktree[worktreeId] ?? ensureGroup(worktreeId);
    const tab: Tab = {
@@ -435,6 +471,7 @@ export function newChatTab(
       chatId,
       createdAt: Date.now(),
    };
+   if (draft) drafts.set(chatId, draft);
    set((state) => {
       const current = state.groupsByWorktree[worktreeId]?.find(({ id }) => id === group);
       if (!current) return {};

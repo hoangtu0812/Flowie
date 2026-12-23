@@ -119,7 +119,9 @@ export function BotHome({
    // VI: Việc đang mở chi tiết, theo số; đọc lại từ bot mỗi lần vẽ để theo cập nhật của bot.
    const [detail, setDetail] = useState<number>();
    // The bot's Settings, shown in the Home tab in place of the list. VI: Settings của bot, hiện trong tab Home thay cho danh sách.
-   const [settings, setSettings] = useState(false);
+   const settings = useApp((state) => state.botSettings);
+   const setSettings = (botSettings: boolean) => useApp.setState({ botSettings });
+   useEffect(() => () => useApp.setState({ botSettings: false }), []);
    const shownItem = bot.items.find(({ number }) => number === detail);
    const { needsYou, open, closed } = partitionBotItems(bot.items);
    const waiting = needsYou.map(({ number }) => number).join();

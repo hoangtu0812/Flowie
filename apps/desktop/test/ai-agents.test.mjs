@@ -9,8 +9,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
+import { readdirSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { chmod, mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
-import { signedInServer } from './flowie-server.mjs';
+import { flowieServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -23,7 +25,9 @@ const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE_CODEX = join(APP, 'test', 'fixtures', 'fake-codex.mjs');
 const FAKE_CLAUDE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
 const FAKE_AGY = join(APP, 'test', 'fixtures', 'fake-agy.mjs');
-const server = signedInServer();
+const server = flowieServer();
+// The npm registry, with a newer Claude Code. VI: npm registry, có bản Claude Code mới hơn.
+const registry = createServer((request, answer) => answer.end(JSON.stringify(request.url.includes('claude-code') ? { latest: '9.9.10', stable: '9.9.10' } : { latest: '0.0.0' })));
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
 let FLOWIE, home, profile, bin, folder, app, pane, running;
 
@@ -40,6 +44,8 @@ async function launch() {
          CODEX_HOME: join(home, 'codex-home'),
          FAKE_CODEX_LOG: join(home, 'codex.log'),
          FAKE_CLAUDE_LOG: join(home, 'claude.log'),
+         FAKE_CLAUDE_VERSION_FILE: join(home, 'claude-version'),
+         FLOWIE_NPM_REGISTRY: `http://127.0.0.1:${registry.address().port}`,
          // Agent detection and the forked terminal find the stand-ins first.
          // VI: Việc dò agent và terminal fork gặp bản giả trước.
          PATH: `${bin}${delimiter}${process.env.PATH}`,
@@ -84,6 +90,8 @@ async function createWorktree(name, agent) {
 before(async () => {
    server.listen(0, '127.0.0.1');
    await once(server, 'listening');
+   registry.listen(0, '127.0.0.1');
+   await once(registry, 'listening');
    FLOWIE = `http://127.0.0.1:${server.address().port}/flowie`;
    home = await realpath(await mkdtemp(join(tmpdir(), 'flowie-agents-')));
    bin = join(home, 'bin');
@@ -151,8 +159,12 @@ before(async () => {
    );
 });
 
-after(() => endApp({ profile, running, server, folder: home }));
+after(async () => {
+   registry.close();
+   await endApp({ profile, running, server, folder: home });
+});
 
+const page = () => pane.locator('[data-settings-page="agents"]');
 const row = (id) => pane.locator(`[data-settings] [data-agent="${id}"]`);
 
 test('Settings lists each agent with what it reports about its version, sign-in, plan and MCP', async () => {
@@ -171,8 +183,7 @@ test('Settings lists each agent with what it reports about its version, sign-in,
 });
 
 test('making Codex the default moves the tag, is saved, and is what Create worktree offers', async () => {
-   await row('codex').hover();
-   await row('codex').getByRole('button', { name: 'Make default' }).click();
+   await page().getByRole('combobox', { name: 'Default agent' }).selectOption('codex');
    await row('codex').getByText('Default', { exact: true }).waitFor();
    assert.equal(await row('claude').getByText('Default', { exact: true }).count(), 0);
    await until('the saved setting', async () => (await readJson(join(profile, 'ai-workspace.json')))?.settings?.defaultAgent === 'codex');
@@ -180,5 +191,72 @@ test('making Codex the default moves the tag, is saved, and is what Create workt
    await pane.getByRole('dialog').waitFor();
    await until('Codex offered', async () => (await pane.locator('[role=dialog] select').nth(1).inputValue()) === 'codex');
    await pane.keyboard.press('Escape');
+});
+
+const saved = async () => (await readJson(join(profile, 'ai-workspace.json')))?.settings?.agents;
+const shot = async (name) => process.env.FLOWIE_SHOTS && pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, `settings-agents-${name}.png`) });
+const openPage = async () => {
+   await pane.getByRole('button', { name: 'Settings menu' }).click();
+   await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: 'Settings', exact: true }).click();
+   await pane.locator('[data-settings-section="agents"]').click();
+   await row('claude').getByText(/^Signed in/).waitFor();
+};
+const closePage = () => pane.locator('[data-settings]').getByRole('button', { name: 'Close' }).click();
+
+test('a newer Claude Code is found and installed with its own update command (DTD-1796)', async () => {
+   if (!(await page().count())) await openPage();
+   // Update runs whatever `claude` the app found, so only the stand-in may be there: never the CLI of the person's own.
+   // VI: Update chạy đúng `claude` mà app tìm thấy, nên chỉ được là bản giả: không bao giờ là CLI thật của người dùng.
+   assert.match(await row('claude').innerText(), /v9\.9\.9/, 'the stand-in claude is not first on PATH');
+   await shot('top');
+   await row('claude').getByRole('button', { name: 'Details Claude Code' }).click();
+   await row('claude').getByRole('button', { name: 'Check for a new version' }).click();
+   await row('claude').getByText('Version 9.9.10 is out').waitFor();
+   assert.equal(await row('codex').locator('[data-agent-newer]').count(), 0);
+   assert.equal(await row('claude').getByRole('combobox', { name: 'Model Claude Code' }).inputValue(), 'sonnet');
+   assert.equal(await row('claude').getByRole('combobox', { name: 'Effort Claude Code' }).inputValue(), 'medium');
+   await shot('details');
+   await row('claude').getByRole('button', { name: 'Update', exact: true }).click();
+   await row('claude').getByText('v9.9.10').waitFor();
+   await row('claude').locator('[data-agent-newer]').waitFor({ state: 'detached' });
+});
+
+test('new chats start as Settings says, an agent can open in its terminal, and one turned off leaves the menus (DTD-1796, DTD-1826)', async () => {
+   assert.deepEqual(await page().getByRole('combobox', { name: 'Default permissions' }).locator('option').allInnerTexts(), ['Ask for approval', 'Accept edits', 'Auto', 'Plan mode']);
+   await page().getByRole('combobox', { name: 'Default permissions' }).selectOption('acceptEdits');
+   await until('the permission is saved', async () => (await saved())?.permission === 'acceptEdits');
+   await row('codex').getByRole('combobox', { name: 'Open as Codex' }).selectOption('terminal');
+   await until('the way is saved', async () => (await saved())?.each.codex?.opens === 'terminal');
+   await row('antigravity').getByRole('switch', { name: 'Use Antigravity' }).click();
+   await until('the switch is saved', async () => (await saved())?.each.antigravity?.off === true);
+   for (const name of ['Prompt cache timer', 'Delete chats with their workspace']) await page().getByRole('switch', { name }).click();
+   await until('the switches are saved', async () => (await saved())?.deleteChats && (await saved())?.cacheTimer);
+   await page().getByRole('switch', { name: 'Prompt cache timer' }).scrollIntoViewIfNeeded();
+   await shot('bottom');
+   await closePage();
+
+   await createWorktree('Say hello', 'claude');
+   await send('which start');
+   await chat().getByText(/Echo: which start \| model sonnet \| mode acceptEdits \| effort medium/).waitFor();
+   assert.match(await chat().locator('[data-cache-timer]').innerText(), /^cache (59|60)m$/);
+   await shot('cache');
+
+   await pane.getByRole('button', { name: 'New tab' }).first().click();
+   assert.equal(await pane.getByRole('button', { name: 'New Antigravity agent' }).count(), 0);
+   await pane.getByRole('button', { name: 'Codex in a chat' }).waitFor();
+   await pane.getByRole('button', { name: /^New Codex agent/ }).click();
+   await pane.locator('[data-tab-kind="terminal"]').getByText('Codex').waitFor();
+});
+
+test('a deleted worktree takes its saved chats along when Settings says so (DTD-1796)', async () => {
+   const journals = () => readdirSync(join(profile, 'ai-chats')).filter((name) => name.endsWith('.json'));
+   await until('the chat is saved', () => journals().length === 1);
+   await pane.locator('[data-tab-kind="terminal"]').getByRole('button', { name: 'Close tab' }).click();
+   const card = pane.locator('[data-current]', { hasText: /Say.hello/ });
+   await card.hover();
+   await card.getByRole('button', { name: 'Worktree actions' }).click();
+   await pane.getByRole('button', { name: 'Delete worktree…' }).click();
+   await pane.getByRole('button', { name: 'Delete', exact: true }).click();
+   await until('the chat is gone', () => !journals().length, 30_000);
    await quit();
 });
