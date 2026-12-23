@@ -114,10 +114,14 @@ export type BotRequest = Chain & {
    toChat: string;
    text: string;
    status: 'open' | 'answered' | 'unanswered';
+   // Why nobody answered, when the owner can be told in a few words. VI: Vì sao không ai trả lời, khi nói được với owner bằng vài chữ.
+   reason?: 'ended' | 'failed' | 'paused' | 'removed';
    turn?: number;
    at: number;
    closedAt?: number;
 };
+// A request as the app shows it on its cards. VI: Một yêu cầu như app hiện trên các thẻ của nó.
+export type RequestView = Pick<BotRequest, 'id' | 'type' | 'chat' | 'bot' | 'to' | 'toName' | 'toChat' | 'status' | 'reason' | 'at' | 'closedAt'>;
 
 type Saved = { workers: Worker[]; mail: Mail[]; requests: Record<string, unknown>; asked: BotRequest[]; chains: Record<string, Chain> };
 
@@ -309,6 +313,10 @@ export class Orchestration {
 
    workers() {
       return this.saved.workers;
+   }
+
+   requests(): RequestView[] {
+      return this.saved.asked.map(({ id, type, chat, bot, to, toName, toChat, status, reason, at, closedAt }) => ({ id, type, chat, bot, to, toName, toChat, status, reason, at, closedAt }));
    }
 
    private workerOf(caller: Caller) {
@@ -1066,7 +1074,7 @@ export class Orchestration {
       const brought = this.opening.get(record.id);
       this.opening.delete(record.id);
       if (brought) return this.received(chatId, brought, true);
-      if (record.kind !== 'user' && !(record.kind === 'bot' && (record.event === 'answer' || record.event === 'automation'))) return;
+      if (record.kind !== 'user' && !(record.kind === 'bot' && ['answer', 'given', 'automation'].includes(record.event))) return;
       const chain = record.kind === 'bot' ? record.chain : undefined;
       // The owner writing in a worker's tab says nothing to its bot. VI: Owner viết trong tab của worker không phải là nói với bot của nó.
       if (this.workerOf({ chatId }) || (!chain && !this.saved.chains[chatId])) return;
@@ -1125,7 +1133,23 @@ export class Orchestration {
             'A worker cannot hand work to a bot; ask your coordinator to (flowie send --to coordinator).'
          );
       }
+      // The card in the chat that asks (DTD-1873); a chat that is not open has nobody to show it to.
+      // VI: Thẻ trong chat đi hỏi (DTD-1873); chat không mở thì không có ai để hiện.
+      const asker = caller.chatId;
+      const card = (more: { request?: string; refused?: 'paused' | 'hops' }) => {
+         if (type === 'status' || !this.host.chatAgent(asker)) return;
+         const verb = more.refused ? 'Tried to ask' : type === 'handoff' ? 'Handed work to' : 'Asked';
+         this.host.note(asker, {
+            kind: 'bot',
+            id: randomUUID(),
+            event: 'asked',
+            text: `${verb} ${target.name}: ${body}`,
+            at: Date.now(),
+            asked: { type, bot: target.id, name: target.name, text: body, ...more },
+         });
+      };
       if (target.active === false) {
+         card({ refused: 'paused' });
          throw new Problem(`${target.name} đang tạm dừng; hãy nhờ owner bật lại nó.`, `${target.name} is paused; ask your owner to turn it on.`);
       }
       const fromName = worker ? `${self.bot.name} (worker ${worker.name})` : self.bot.name;
@@ -1146,6 +1170,7 @@ export class Orchestration {
                en: `Bots passed work on ${MOST_HOPS} times in a row, so Flowie stopped them; ${self.bot.name} was about to ask ${target.name}. Write to ${self.bot.name} to let it go on.`,
             });
          }
+         card({ refused: 'hops' });
          throw new Problem(
             `Các bot đã chuyển việc cho nhau ${MOST_HOPS} lần kể từ tin của owner; hãy dừng và báo owner điều bạn cần.`,
             `Bots have passed this on ${MOST_HOPS} times since your owner's message; stop here and tell your owner what you need.`
@@ -1162,8 +1187,11 @@ export class Orchestration {
          this.saved.asked = this.saved.asked.filter((one) => one.id !== id);
          this.saved.mail = this.saved.mail.filter((mail) => mail.id !== id);
          this.save();
+         this.requestsChanged();
          throw cause;
       }
+      card({ request: id });
+      this.requestsChanged();
       return { request: id, to: target.name, note: 'End your turn when you have nothing else to do; the answer wakes you.' };
    }
 
@@ -1188,8 +1216,13 @@ export class Orchestration {
       return { replied: id, to: request.name };
    }
 
-   private close(request: BotRequest, status: 'answered' | 'unanswered') {
+   private requestsChanged() {
+      this.host.emit('ai:bots:changed');
+   }
+
+   private close(request: BotRequest, status: 'answered' | 'unanswered', reason?: BotRequest['reason']) {
       request.status = status;
+      request.reason = reason;
       request.closedAt = Date.now();
       request.text = request.text.slice(0, 500);
       // A request that is over is never handed over again. VI: Yêu cầu đã xong thì không bao giờ được chuyển lại.
@@ -1198,6 +1231,7 @@ export class Orchestration {
       let extra = this.saved.asked.length - MOST_ASKED;
       this.saved.asked = this.saved.asked.filter((one) => one.status === 'open' || extra-- <= 0);
       this.save();
+      this.requestsChanged();
    }
 
    // Brings an answer, or word that there is none, to the chat that asked: a worker that is no longer at work gives way
@@ -1266,13 +1300,13 @@ export class Orchestration {
       if (!left.length || this.turning.has(chatId) || this.awaits(chatId)) return;
       const turn = this.host.turnOf?.(chatId) ?? { reply: '', failed: false };
       const said = turn.reply.trim().slice(-2000);
-      this.unanswered(left, why ?? (turn.failed ? `its turn failed${turn.error ? ` (${turn.error.slice(0, 500)})` : ''}` : 'its turn ended'), said);
+      this.unanswered(left, why ?? (turn.failed ? `its turn failed${turn.error ? ` (${turn.error.slice(0, 500)})` : ''}` : 'its turn ended'), said, why ? undefined : turn.failed ? 'failed' : 'ended');
    }
 
-   private unanswered(requests: BotRequest[], why: string, said = '') {
+   private unanswered(requests: BotRequest[], why: string, said = '', reason?: BotRequest['reason']) {
       for (const request of requests) {
          const chain = higher(request, this.chainOf(request.toChat));
-         this.close(request, 'unanswered');
+         this.close(request, 'unanswered', reason);
          void this.tell(
             request,
             'unanswered',
@@ -1286,7 +1320,13 @@ export class Orchestration {
    botGone(botId: string, why: 'paused' | 'removed') {
       const open = this.saved.asked.filter(({ status }) => status === 'open');
       if (why === 'removed') for (const request of open) if (request.bot === botId) this.close(request, 'unanswered');
-      this.unanswered(open.filter(({ status, to }) => status === 'open' && to === botId), why === 'paused' ? 'its owner paused it' : 'its owner removed it');
+      this.unanswered(open.filter(({ status, to }) => status === 'open' && to === botId), why === 'paused' ? 'its owner paused it' : 'its owner removed it', '', why);
+   }
+
+   // The bot a mail between bots comes from. VI: Bot đã gửi một thư giữa các bot.
+   private otherBot({ request, type }: Mail) {
+      const found = this.saved.asked.find(({ id }) => id === request);
+      return type === 'reply' || type === 'unanswered' ? found?.to : found?.bot;
    }
 
    // Mail between bots as its reader sees it, with how to answer. VI: Thư giữa các bot như người nhận thấy, kèm cách trả lời.
@@ -1484,7 +1524,7 @@ export class Orchestration {
             agent: sender?.agent ?? this.host.chatAgent(mail.from.slice(5)) ?? this.host.chatAgent(chatId) ?? 'claude',
             text: mail.text,
             at: mail.at,
-            ...(between ? { mail: mail.type as 'question' } : {}),
+            ...(between ? { mail: mail.type as 'question', request: mail.request, bot: this.otherBot(mail) } : {}),
          },
          signed
       );

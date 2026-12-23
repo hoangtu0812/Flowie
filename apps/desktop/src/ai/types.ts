@@ -328,8 +328,12 @@ export type ChatModel = { value: string; label: string; description?: string; ef
 export const defaultLabel = (model?: string) => (model ? `Default · ${model}` : 'Default');
 export type ChatStatus = 'idle' | 'starting' | 'working' | 'waiting' | 'failed';
 
+export type Mention = { id: string; name: string };
+
 export type ChatRecord =
-   | { kind: 'user'; id: string; text: string; at: number; attachments?: ChatAttachment[] }
+   // `bots` are the bots the owner mentioned with `@`, which the chat's bot is told to ask (DTD-1873).
+   // VI: `bots` là các bot chủ nhắc bằng `@`, mà bot của chat được bảo đi hỏi (DTD-1873).
+   | { kind: 'user'; id: string; text: string; at: number; attachments?: ChatAttachment[]; bots?: Mention[] }
    | { kind: 'text'; id: string; text: string; parent?: string; done?: boolean }
    // A step's start and end, stamped by the chat (chat.ts), for "Thought for 2s" and a command's time.
    // VI: Lúc bắt đầu và kết thúc của một bước, do chat ghi (chat.ts), cho "Thought for 2s" và thời gian chạy lệnh.
@@ -389,6 +393,9 @@ export type ChatRecord =
         effort?: ChatEffort;
         // Mail between bots, and of what kind; `worker` then names the other bot. VI: Thư giữa các bot, và loại gì; khi đó `worker` là tên bot kia.
         mail?: 'question' | 'handoff' | 'reply' | 'unanswered';
+        // That mail's request, whose state the card shows, and the other bot. VI: Yêu cầu của thư đó, để thẻ hiện trạng thái, và bot kia.
+        request?: string;
+        bot?: string;
      }
    // A bot's note in its chat: it was created, an automation or Look around started this run, or its
    // owner answered an item. VI: Ghi chú của bot trong chat: bot vừa được tạo, automation hay Look around mở
@@ -396,11 +403,16 @@ export type ChatRecord =
    | {
         kind: 'bot';
         id: string;
-        event: 'created' | 'automation' | 'look' | 'tidy' | 'answer' | 'check' | 'offer';
+        event: 'created' | 'automation' | 'look' | 'tidy' | 'answer' | 'check' | 'offer' | 'asked' | 'given';
         text: string;
         at: number;
         // The proposed bot an offer card shows. VI: Bot được đề xuất mà thẻ đề xuất hiện.
         offer?: string;
+        // What this bot asked another (`asked`): the request, whose state the card shows, or why it was not sent.
+        // VI: Điều bot này nhờ bot khác (`asked`): yêu cầu, để thẻ hiện trạng thái, hoặc vì sao chưa gửi được.
+        asked?: { request?: string; type: 'question' | 'handoff'; bot: string; name: string; text: string; refused?: 'paused' | 'hops' };
+        // The item its owner gave it from another bot (`given`). VI: Item chủ giao cho nó từ bot khác (`given`).
+        given?: { number: number; title: string; from: Mention; note?: string };
         // The chain of bot requests an automation was made in. VI: Chuỗi yêu cầu giữa bot mà automation được tạo trong đó.
         chain?: Chain;
      };
@@ -430,7 +442,7 @@ export type ChatState = {
    commands: string[];
    // `quiet` items come from orchestration and show as cards, not in the queue.
    // VI: Mục `quiet` đến từ điều phối và hiện thành thẻ, không nằm trong hàng đợi.
-   queued: { id: string; text: string; quiet?: boolean; attachments?: ChatAttachment[] }[];
+   queued: { id: string; text: string; quiet?: boolean; attachments?: ChatAttachment[]; bots?: Mention[] }[];
    // Background work the agent left running (a test run, a subagent), as Claude Code lists it; absent for
    // agents that do not say. Orchestration (orchestration.ts) treats a worker idle with work here as waiting.
    // VI: Việc nền agent để chạy (một lượt test, một subagent), theo danh sách Claude Code báo; không có với agent

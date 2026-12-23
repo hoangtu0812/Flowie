@@ -335,6 +335,22 @@ async function turn(prompt) {
       // What a template or an import adds to the first message. VI: Phần template hay import thêm vào tin nhắn đầu.
       log(`bot-first ${JSON.stringify(prompt.split('\n\n').slice(1))}`);
       await say('Hi! What should I start on?');
+   } else if (/\[Flowie: "@/.test(prompt)) {
+      // Bots its owner mentioned (DTD-1873): asks each by the id it was given. VI: Các bot chủ nhắc (DTD-1873): hỏi từng bot theo id được cho.
+      for (const [, name, id] of prompt.matchAll(/"@(.+?)" is another bot.*?--to bot:(\S+)/g)) {
+         log(`mentioned ${name} ${id}`);
+         try {
+            flowie('send', '--to', `bot:${id}`, '--type', 'question', '--text', prompt.split('\n')[0]);
+            await say(`Asked ${name}.`);
+         } catch {
+            await say(`Could not ask ${name}.`);
+         }
+      }
+   } else if (/^\[Flowie: your owner gave you item/.test(prompt)) {
+      log(`given ${JSON.stringify(prompt)}`);
+      const number = /item #(\d+)/.exec(prompt)[1];
+      flowie('bot', 'item', 'set', number, '--comment', 'Taking it from here.');
+      await say(`On item #${number}.`);
    } else if (/^ask Ben:/.test(prompt)) {
       // Mail between bots (DTD-1872): asking runs a command, as a real agent does, so it goes through the chat's rules.
       // VI: Thư giữa các bot (DTD-1872): hỏi là chạy một lệnh, như agent thật, nên đi qua luật của chat.
@@ -345,6 +361,8 @@ async function turn(prompt) {
       await say('Asked Ben.');
    } else if (/^Question from bot Ann:/.test(prompt)) {
       log(`between asked ${mode}`);
+      // Until the test lets it answer. VI: Tới khi test cho trả lời.
+      while (/hold on/.test(prompt) && !existsSync(`${process.env.FAKE_CLAUDE_LOG}.go`)) await wait(50);
       const quiet = /keep quiet/.test(prompt);
       if (!quiet) flowie('reply', '--id', /flowie reply --id (\S+)/.exec(prompt)[1], '--text', 'Dev runs since 9.');
       await say(quiet ? 'I would rather not say.' : 'Answered Ann.');

@@ -4,6 +4,9 @@
 // VI: Ô nhập của Orca: Enter để gửi, Shift+Enter xuống dòng; `/` gợi ý lệnh của agent và `@` gợi ý file
 // VI: trong worktree. Bên dưới: chế độ quyền (kèm Plan), model và effort, và nút Gửi, thành Stop khi agent
 // VI: đang làm. Tin nhắn gửi lúc agent đang làm được xếp hàng.
+// In a bot's chat `@` offers the other bots above the files (DTD-1873); a picked one shows as a chip and this chat's bot
+// is told to ask it. VI: Trong chat của bot, `@` gợi ý các bot khác phía trên file (DTD-1873); bot đã chọn hiện thành nhãn và
+// VI: bot của chat này được bảo đi hỏi nó.
 import {
    ArrowUp,
    Check,
@@ -20,12 +23,14 @@ import {
    Paperclip,
 } from 'lucide-react';
 import { agentsOf } from '../../ai/agent-settings';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ChatAttachment } from '../../ai/types';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import type { ChatAttachment, Mention } from '../../ai/types';
 import { AttachmentChip } from './Attachment';
 import { defaultLabel, type AgentId, type ChatModel, type ChatPermissionMode, type ChatState, type Tab } from '../../ai/types';
 import { api } from '../api';
 import { maySwitch, refreshBots, useBots } from '../bot-store';
+import { BotTile } from '../BotTile';
+import { plain, splitMentions, stillNamed } from './mentions';
 import { AGENT_NAMES, drafts, showFailure, showProblem, useApp, useSay, worktreeById, isOff } from '../store';
 import { AgentLogo, cn, MenuItem, MenuLabel, Popover } from '../ui';
 import { SantaHat } from '@flowie/themes/seasonal';
@@ -96,8 +101,15 @@ const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 // The word being typed at the caret when it starts with `/` (at the start) or `@`.
 // VI: Từ đang gõ tại con trỏ khi nó bắt đầu bằng `/` (ở đầu) hoặc `@`.
-function tokenAt(text: string, caret: number) {
+// With `picked` (a bot's chat) a name after `@` may hold spaces, and one already picked is not looked up again.
+// VI: Khi có `picked` (chat của bot), tên sau `@` được có khoảng trắng, và tên đã chọn thì không tìm lại.
+function tokenAt(text: string, caret: number, picked?: Mention[]) {
    const before = text.slice(0, caret);
+   const named = picked && /(^|\s)@([^@\n]{0,60})$/.exec(before);
+   if (named) {
+      const start = caret - named[2].length - 1;
+      return splitMentions(before.slice(start), picked)[0]?.name ? undefined : { sign: '@', word: named[2], start };
+   }
    const match = /(^|\s)([/@])([^\s]*)$/.exec(before);
    if (!match) return undefined;
    const [, , sign, word] = match;
@@ -174,7 +186,13 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
    const [files, setFiles] = useState<string[]>();
    const box = useRef<HTMLTextAreaElement>(null);
    const working = state.status !== 'idle' && state.status !== 'failed';
-   const token = tokenAt(text, caret);
+   const settings = useApp((app) => app.settings);
+   const bots = useBots((state) => state.bots);
+   const own = tab.worktreeId.startsWith('bot::') ? bots.find(({ folder }) => `bot::${folder}` === tab.worktreeId) : undefined;
+   const others = useMemo(() => (own && settings?.orchestration.enabled ? bots.filter(({ id }) => id !== own.id) : []), [bots, own?.id, settings?.orchestration.enabled]);
+   // The bots picked with `@`, kept by id for as long as the text names them. VI: Các bot đã chọn bằng `@`, giữ theo id chừng nào chữ còn nhắc.
+   const [asking, setAsking] = useState<Mention[]>([]);
+   const token = tokenAt(text, caret, others.length ? asking : undefined);
 
    useEffect(() => {
       if (token?.sign === '@' && !files) {
@@ -182,7 +200,7 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
       }
    }, [token?.sign, files, state.worktreeId]);
 
-   const suggestions = useMemo(() => {
+   const suggestions = useMemo((): { label: string; insert: string; bot?: (typeof others)[number] }[] => {
       if (!token) return [];
       const word = token.word.toLowerCase();
       if (token.sign === '/') {
@@ -191,11 +209,16 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
             .slice(0, 12)
             .map((command) => ({ label: `/${command}`, insert: `/${command} ` }));
       }
-      return (files ?? [])
-         .filter((file) => file.toLowerCase().includes(word))
-         .slice(0, 12)
-         .map((file) => ({ label: file, insert: `@${file} ` }));
-   }, [token?.sign, token?.word, state.commands, files]);
+      return [
+         ...others.filter(({ name }) => plain(name).includes(plain(word))).map((bot) => ({ label: bot.name, insert: `@${bot.name} `, bot })),
+         ...(files ?? [])
+            .filter((file) => file.toLowerCase().includes(word))
+            .slice(0, 12)
+            .map((file) => ({ label: file, insert: `@${file} ` })),
+      ];
+   }, [token?.sign, token?.word, state.commands, files, others]);
+   // A paused bot is shown but cannot be picked. VI: Bot đang tạm dừng vẫn hiện nhưng không chọn được.
+   const options = suggestions.filter(({ bot }) => bot?.active !== false);
 
    useEffect(() => setPick(0), [token?.sign, token?.word]);
 
@@ -206,10 +229,14 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
       area.style.height = `${Math.min(area.scrollHeight, 220)}px`;
    }, [text]);
 
-   const complete = (insert: string) => {
+   const write = (next: string, picked = asking) => {
+      setText(next);
+      setAsking(stillNamed(next, picked));
+   };
+   const complete = ({ insert, bot }: (typeof suggestions)[number]) => {
       if (!token) return;
       const next = text.slice(0, token.start) + insert + text.slice(caret);
-      setText(next);
+      write(next, bot ? [...asking.filter(({ id }) => id !== bot.id), { id: bot.id, name: bot.name }] : asking);
       const at = token.start + insert.length;
       setCaret(at);
       requestAnimationFrame(() => box.current?.setSelectionRange(at, at));
@@ -218,11 +245,11 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
    const send = () => {
       const message = text.trim();
       if (!message && !attached.length) return;
-      setText('');
+      write('');
       setCaret(0);
       const files = attached.map(({ file }) => file);
       setAttached([]);
-      api.chat.send(chatId, message, files).catch(showProblem);
+      api.chat.send(chatId, message, files, asking.map(({ id }) => id)).catch(showProblem);
    };
 
    // In a bot's Home Chat another agent becomes the bot's own, after asking (DTD-1797). VI: Trong Home Chat của bot, agent khác thành agent của chính bot, sau khi hỏi (DTD-1797).
@@ -257,7 +284,6 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
    const running = runs ? defaultLabel(models.find(({ value }) => value === runs)?.label ?? runs) : undefined;
    const modelLabel = running ?? picked?.label ?? state.model;
    const efforts = picked?.efforts ?? models[0]?.efforts ?? CLAUDE_EFFORTS;
-   const settings = useApp((app) => app.settings);
    const sections = [{ agent: state.agent, models: state.models }, ...state.others.filter(({ agent }) => agent === next || !isOff({ settings }, agent))];
 
 
@@ -290,22 +316,52 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
          )}
          {!!suggestions.length && (
             <div className="absolute right-0 bottom-full left-0 z-30 mb-1.5 max-h-64 overflow-auto rounded-lg border border-border bg-popover p-1 shadow-floating backdrop-blur-xl">
-               {suggestions.map(({ label, insert }, index) => (
-                  <button
-                     key={label}
-                     type="button"
-                     onMouseDown={(event) => {
-                        event.preventDefault();
-                        complete(insert);
-                     }}
-                     className={cn(
-                        'block w-full truncate rounded-md px-2 py-1 text-left font-mono text-[12.5px]',
-                        index === pick ? 'bg-foreground/10' : 'hover:bg-foreground/6'
-                     )}
-                  >
-                     {label}
-                  </button>
-               ))}
+               {suggestions.map((one, index) => {
+                  const { label, bot } = one;
+                  const at = options.indexOf(one);
+                  const heading = others.length > 0 && token?.sign === '@' && (index === 0 || !bot !== !suggestions[index - 1].bot);
+                  return (
+                     <Fragment key={bot?.id ?? label}>
+                        {heading && <MenuLabel>{bot ? 'Bot' : 'File'}</MenuLabel>}
+                        <button
+                           type="button"
+                           disabled={at < 0}
+                           ref={at === pick ? (node) => node?.scrollIntoView({ block: 'nearest' }) : undefined}
+                           data-suggest={bot ? 'bot' : token?.sign === '@' ? 'file' : 'command'}
+                           onMouseDown={(event) => {
+                              event.preventDefault();
+                              complete(one);
+                           }}
+                           className={cn(
+                              'w-full rounded-md px-2 py-1 text-left',
+                              bot ? 'flex items-center gap-2 text-[13px]' : 'block truncate font-mono text-[12.5px]',
+                              at < 0 ? 'opacity-55' : at === pick ? 'bg-foreground/10' : 'hover:bg-foreground/6'
+                           )}
+                        >
+                           {bot && <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} />}
+                           {bot ? <span className="max-w-[60%] shrink-0 truncate">{label}</span> : label}
+                           {bot && (
+                              <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground">
+                                 {at < 0 ? say({ vi: 'Đang tạm dừng', en: 'Paused' }) : bot.about}
+                              </span>
+                           )}
+                        </button>
+                     </Fragment>
+                  );
+               })}
+            </div>
+         )}
+         {!!asking.length && (
+            <div className="flex flex-wrap gap-1.5 pb-1.5" data-will-ask>
+               {asking.map(({ id, name }) => {
+                  const bot = bots.find((one) => one.id === id);
+                  return (
+                     <span key={id} className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border py-0.5 pr-2.5 pl-1 text-xs">
+                        <BotTile name={name} picture={bot?.picture} url={bot?.pictureUrl} size="size-4" />
+                        <span className="truncate">{say({ vi: `Sẽ hỏi ${name}`, en: `Will ask ${name}` })}</span>
+                     </span>
+                  );
+               })}
             </div>
          )}
          {!!attached.length && (
@@ -351,21 +407,22 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
                void attach(files);
             }}
             onChange={(event) => {
-               setText(event.target.value);
+               write(event.target.value);
                setCaret(event.target.selectionStart);
             }}
             onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
             onKeyDown={(event) => {
-               if (suggestions.length) {
+               // Not while an input method is still composing a word. VI: Không khi bộ gõ còn đang ghép chữ.
+               if (options.length && !event.nativeEvent.isComposing) {
                   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                      event.preventDefault();
                      const step = event.key === 'ArrowDown' ? 1 : -1;
-                     setPick((pick + step + suggestions.length) % suggestions.length);
+                     setPick((pick + step + options.length) % options.length);
                      return;
                   }
                   if (event.key === 'Enter' || event.key === 'Tab') {
                      event.preventDefault();
-                     complete(suggestions[pick].insert);
+                     complete(options[pick] ?? options[0]);
                      return;
                   }
                }
@@ -374,10 +431,11 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
                   send();
                }
             }}
-            placeholder={say({
-               vi: 'Hỏi gì cũng được, @ để nhắc file, / cho lệnh',
-               en: 'Ask anything, @ to mention files, / for commands',
-            })}
+            placeholder={
+               others.length
+                  ? say({ vi: 'Hỏi gì cũng được, @ để nhắc bot hoặc file, / cho lệnh', en: 'Ask anything, @ to mention bots or files, / for commands' })
+                  : say({ vi: 'Hỏi gì cũng được, @ để nhắc file, / cho lệnh', en: 'Ask anything, @ to mention files, / for commands' })
+            }
             className="block min-h-10 w-full resize-none border-0 bg-transparent text-[14px] outline-none placeholder:text-muted-foreground"
          />
          <div className="flex items-center gap-1 pt-1">

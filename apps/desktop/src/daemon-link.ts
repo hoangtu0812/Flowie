@@ -421,8 +421,8 @@ export function chatsOf(daemon: Daemon) {
    return {
       open: (chatId: string, worktreeId: string, agent: AgentId, folder?: string) =>
          daemon.call<OpenedChat>('chat.open', chatId, worktreeId, agent, folder),
-      message: (chatId: string, text: string, attachments: ChatAttachment[] = []) =>
-         daemon.call('chat.message', chatId, text, attachments),
+      message: (chatId: string, text: string, attachments: ChatAttachment[] = [], mentions: string[] = []) =>
+         daemon.call('chat.message', chatId, text, attachments, mentions),
       unqueue: (chatId: string, id: string, sendNow: boolean) =>
          daemon.call('chat.unqueue', chatId, id, sendNow),
       answer: (chatId: string, approvalId: string, answer: ChatAnswer) =>
@@ -470,6 +470,7 @@ export const BOT_METHODS = new Set([
    'bots.setItemStatus',
    'bots.answerQuestions',
    'bots.comment',
+   'bots.giveItem',
    'bots.startSuggestion',
    'bots.acceptOffer',
    'bots.dismissOffer',
@@ -496,6 +497,8 @@ export const BOT_METHODS = new Set([
    'themes.remove',
    // The workers the CLI started, for the sidebar under the chat that started them. VI: Các worker CLI đã mở, hiện ở sidebar dưới chat đã mở chúng.
    'orch.workers',
+   // What bots asked each other, for the cards in their chats. VI: Những gì các bot nhờ nhau, cho các thẻ trong chat của chúng.
+   'orch.requests',
 ]);
 export function botsOf(daemon: Daemon) {
    return {

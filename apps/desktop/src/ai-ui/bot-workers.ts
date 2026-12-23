@@ -4,6 +4,7 @@
 // VI: Worker nào sidebar liệt kê dưới chat của bot, lấy từ bản ghi điều phối mà daemon đã giữ (không dựng
 // VI: nguồn trạng thái thứ hai): những worker chat đó đã mở bằng `flowie worker start`, khi còn đang làm
 // VI: hoặc vừa báo xong.
+import type { ItemComment } from '../ai/bot-types';
 import type { Worker } from '../ai/orchestration';
 
 export const workersUnder = (workers: Worker[], chatId: string) =>
@@ -51,13 +52,24 @@ export const itemWorkers = (workers: Worker[], chatIds: string[], number: number
       .filter(({ item, coordinator }) => item === number && chatIds.some((chatId) => coordinator === `chat:${chatId}`))
       .sort((one, other) => one.startedAt - other.startedAt);
 
-export type ItemEntry = { at: number; by: 'bot' | 'owner'; text: string; worker?: Worker };
+// The same for an item its owner gave from bot to bot: the workers of each earlier owner's item come along, as long as
+// that bot is still there. VI: Như trên cho item chủ đã giao từ bot này sang bot khác: worker của item ở từng bot trước
+// VI: cũng đi theo, chừng nào bot đó còn.
+type Holder = { id: string; chats: { chatId: string }[]; items: (Placed & { number: number })[] };
+type Placed = { from?: { botId: string; number: number } };
+export function givenWorkers(workers: Worker[], bots: Holder[], botId: string, item: Placed & { number: number }): Worker[] {
+   const own = itemWorkers(workers, bots.find(({ id }) => id === botId)?.chats.map(({ chatId }) => chatId) ?? [], item.number);
+   const before = item.from && bots.find(({ id }) => id === item.from!.botId)?.items.find(({ number }) => number === item.from!.number);
+   return before ? [...givenWorkers(workers, bots, item.from!.botId, before), ...own] : own;
+}
+
+export type ItemEntry = ItemComment & { worker?: Worker };
 
 // An item's timeline: its comments, and a "Worker finished" entry at the doneAt of each of its workers that has
 // stopped, in time order (a comment and a finish at the same moment keep the comment first).
 // VI: Dòng thời gian của item: các ghi chú, và một mục "Worker finished" ở doneAt của mỗi worker của nó đã dừng, theo
 // VI: thời gian (ghi chú và lúc xong cùng thời điểm thì ghi chú đứng trước).
-export function itemTimeline(comments: { at: number; by: 'bot' | 'owner'; text: string }[], workers: Worker[]): ItemEntry[] {
+export function itemTimeline(comments: ItemComment[], workers: Worker[]): ItemEntry[] {
    const finished = workers
       .filter(({ status, doneAt }) => status !== 'running' && doneAt !== undefined)
       .map((worker) => ({ at: worker.doneAt!, by: 'bot' as const, text: worker.summary ?? '', worker }));

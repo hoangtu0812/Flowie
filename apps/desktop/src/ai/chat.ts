@@ -33,6 +33,7 @@ import type {
    ChatSnapshot,
    ChatState,
    ChatStatus,
+   Mention,
 } from './types';
 
 // Kept per chat on disk and in memory. VI: Giới hạn lưu cho mỗi chat trên đĩa và trong bộ nhớ.
@@ -178,6 +179,11 @@ type Saved = Pick<
    sent?: string[];
    records: ChatRecord[];
 };
+
+// What the agent is told beside the words of a message that mentions bots (DTD-1873); ids, as names may repeat.
+// VI: Điều agent được dặn thêm cạnh lời của tin có nhắc bot (DTD-1873); dùng id, vì tên có thể trùng.
+const mentionNote = (bots: Mention[] = []) =>
+   bots.map(({ id, name }) => `\n\n[Flowie: "@${name}" is another bot your owner wants you to ask. Run \`flowie send --to bot:${id} --type question --text "<everything it needs to know>"\` (--type handoff to give it the work), then end your turn; its answer wakes you.]`).join('');
 
 export class Chats {
    private readonly all = new Map<string, Chat>();
@@ -441,21 +447,21 @@ export class Chats {
 
    // A message sent while the agent works waits in the queue, as in Orca, and goes after the turn.
    // VI: Tin nhắn gửi lúc agent đang làm nằm trong hàng đợi, như Orca, và được gửi sau lượt hiện tại.
-   async message(chatId: string, text: string, attachments: ChatAttachment[] = []) {
+   async message(chatId: string, text: string, attachments: ChatAttachment[] = [], bots: Mention[] = []) {
       const chat = this.chat(chatId);
       if (!text.trim() && !attachments.length) return;
       if (chat.state.status === 'working' && !chat.state.queued.length && !chat.state.switchTo && this.steers(chat.state)) {
          const id = randomUUID();
          // Refused, as when the turn just ended: sent the usual way. VI: Bị từ chối, như khi lượt vừa xong: gửi theo cách thường.
-         if (await chat.engine?.steer?.(text, id, attachments).catch(() => false)) {
-            this.add(chat, { kind: 'user', id, text, at: Date.now(), ...(attachments.length ? { attachments } : {}) });
+         if (await chat.engine?.steer?.(text + mentionNote(bots), id, attachments).catch(() => false)) {
+            this.add(chat, { kind: 'user', id, text, at: Date.now(), ...(attachments.length ? { attachments } : {}), ...(bots.length ? { bots } : {}) });
             return;
          }
       }
       if (chat.state.status === 'idle' || chat.state.status === 'failed') {
-         await this.deliver(chat, text, undefined, attachments);
+         await this.deliver(chat, text, undefined, attachments, undefined, undefined, bots);
       } else {
-         chat.state.queued.push({ id: randomUUID(), text, ...(attachments.length ? { attachments } : {}) });
+         chat.state.queued.push({ id: randomUUID(), text, ...(attachments.length ? { attachments } : {}), ...(bots.length ? { bots } : {}) });
          this.publish(chat);
          this.save(chat);
       }
@@ -572,8 +578,8 @@ export class Chats {
       const waiting = this.outcomes.get(id);
       this.cards.delete(id);
       this.outcomes.delete(id);
-      if (free) await this.deliver(chat, item.text, card, item.attachments, waiting?.done, waiting?.mails);
-      else await this.message(chatId, item.text, item.attachments);
+      if (free) await this.deliver(chat, item.text, card, item.attachments, waiting?.done, waiting?.mails, item.bots);
+      else await this.message(chatId, item.text, item.attachments, item.bots);
    }
 
    private async deliver(
@@ -582,7 +588,8 @@ export class Chats {
       card?: ChatRecord,
       attachments: ChatAttachment[] = [],
       done?: (delivered: boolean) => void,
-      mails: string[] = []
+      mails: string[] = [],
+      bots: Mention[] = []
    ) {
       // A turn that never showed whether it took its message has not. VI: Lượt chưa từng cho thấy đã nhận tin là chưa nhận.
       this.took(chat, false);
@@ -590,7 +597,7 @@ export class Chats {
       const id = randomUUID();
       this.add(
          chat,
-         card ?? { kind: 'user', id, text, at: Date.now(), ...(attachments.length ? { attachments } : {}) }
+         card ?? { kind: 'user', id, text, at: Date.now(), ...(attachments.length ? { attachments } : {}), ...(bots.length ? { bots } : {}) }
       );
       chat.state.status = chat.engine ? 'working' : 'starting';
       chat.state.turnStartedAt = Date.now();
@@ -598,7 +605,7 @@ export class Chats {
       this.publish(chat);
       // The first message to a new agent brings the conversation so far, as Orca's handoff does.
       // VI: Tin nhắn đầu tiên tới agent mới mang theo cuộc trò chuyện trước đó, như handoff của Orca.
-      let prompt = chat.carry ? carryOver(chat.records.slice(0, -1), text) : text;
+      let prompt = (chat.carry ? carryOver(chat.records.slice(0, -1), text) : text) + mentionNote(bots);
       // A new chat's first message brings the brief of the task it names, when Flowie can read it in time.
       // VI: Tin đầu của chat mới mang theo tóm tắt task nó nhắc tới, khi Flowie đọc được kịp lúc.
       if (this.briefOf && !chat.carry && !chat.session.started && chat.records.filter(({ kind }) => kind === 'user').length === 1) {
@@ -687,7 +694,7 @@ export class Chats {
          const waiting = this.outcomes.get(next.id);
          this.cards.delete(next.id);
          this.outcomes.delete(next.id);
-         void this.deliver(chat, next.text, card, next.attachments, waiting?.done, waiting?.mails);
+         void this.deliver(chat, next.text, card, next.attachments, waiting?.done, waiting?.mails, next.bots);
       }
    }
 
