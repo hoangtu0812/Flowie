@@ -820,6 +820,9 @@ test('a bot in Ask mode asks a Full access bot without an approval, hears the an
    await shownChat().locator('[data-orchestration=update]', { hasText: 'Question from' }).first().getByText('Ann').first().waitFor();
    assert.equal(await shownChat().locator('[data-orchestration=update]').count(), 2);
    for (const { id } of [ann, ben]) await daemonCall('bots.remove', id);
+   // The next test makes another Ann; a click on this one's row, still drawn for a moment, would open a bot that is gone.
+   // VI: Test sau tạo một Ann khác; bấm vào dòng của Ann này khi nó còn hiện trong chốc lát sẽ mở một bot không còn nữa.
+   await pane.locator('[data-bot-row="Ann"]').waitFor({ state: 'detached' });
    await pane.locator('[data-bot-row="Nunu"]').click();
    await pane.locator('[data-bot="Nunu"]').waitFor();
 });
