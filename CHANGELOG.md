@@ -21,6 +21,9 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Long labels end with an ellipsis and show their full name on hover instead of a scrollbar inside the label (DTD-1897, #563)
+  VI: Nhãn dài được rút gọn bằng dấu … và hiện tên đầy đủ khi rê chuột, thay vì có thanh cuộn trong nhãn (DTD-1897, #563)
+
 - Flowie Desktop: after picking a bot or file from the @ menu, letters typed right away stay in order (DTD-1873, #563)
   VI: Flowie Desktop: sau khi chọn bot hoặc file từ menu @, chữ gõ tiếp ngay không còn bị đảo thứ tự (DTD-1873, #563)
 
