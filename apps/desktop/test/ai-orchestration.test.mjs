@@ -210,6 +210,18 @@ test('each worker reports done and wakes the coordinator with its update', async
    assert.equal(mail.filter(({ type }) => type === 'done').length, 2);
    // Both workers rest, so they fold into one row. VI: Cả hai worker đang nghỉ nên gộp thành một dòng.
    await pane.getByText('2 idle').waitFor();
+   // Activity leaves the workers' results to the coordinator, though the app keeps them for the worktree cards.
+   // VI: Activity để agent điều phối báo kết quả của worker, dù app vẫn giữ chúng cho thẻ worktree.
+   const kept = await until('the results of all three', async () => {
+      const results = await pane.evaluate(() => JSON.parse(localStorage.getItem('flowie.ai.inbox') ?? '[]'));
+      return new Set(results.map(({ worktreeId }) => worktreeId)).size === 3 && results;
+   });
+   const own = kept.filter(({ worktreeId }) => worktreeId.endsWith('Lead-the-work'));
+   assert.equal(own.length, 1);
+   await pane.getByRole('button', { name: /^Activity/ }).first().click();
+   await until('only the coordinator listed', async () => (await pane.locator('[data-activity] [data-unread]').count()) === 1);
+   assert.doesNotMatch(await pane.locator('[data-activity]').innerText(), /api-part|sql-part/);
+   await pane.getByRole('button', { name: 'Workspaces', exact: true }).click();
 });
 
 test('a worker chat shows its task from the coordinator, and settled workers close by themselves', async () => {
