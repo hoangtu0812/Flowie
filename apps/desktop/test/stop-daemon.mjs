@@ -29,7 +29,7 @@ export async function endApp({ profile, running, server, folder }) {
    server.closeAllConnections();
    server.close();
    await new Promise((done) => setTimeout(done, 500));
-   if (folder) await within('deleting the test folder', 30_000, rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+   if (folder) await within('deleting the test folder', 30_000, rm(folder, { recursive: true, force: true, maxRetries: 15, retryDelay: 200 }));
 }
 
 // On Windows a killed Electron leaves its agents running and holding the folder; the tree goes too.
