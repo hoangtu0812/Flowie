@@ -171,6 +171,8 @@ test('automations from the phone keep their prompt on the computer and change on
    assert.throws(() => phoneSetAutomation(bots, made.id, { prompt: 'other' }), /true or false/);
    assert.equal(bots.allAutomations()[0].prompt, 'SECRET-PROMPT');
    // The audit log keeps a prompt's length, not its words. VI: Nhật ký audit giữ độ dài của prompt, không giữ nội dung.
+   // Answers to several questions are cut like any other text. VI: Câu trả lời cho nhiều câu hỏi bị cắt như mọi chữ khác.
+   assert.equal(audited([{ answer: 'x'.repeat(4000) }, { skip: true }])[0].answer.length, 200);
    const logged = JSON.stringify(['b1', { name: 'Morning', prompt: 'SECRET-PROMPT', every: 'daily' }].map(audited));
    assert.ok(!logged.includes('SECRET-PROMPT'));
    assert.match(logged, /13 chars/);

@@ -21,7 +21,7 @@ import { expo } from '../app.json';
 export type Route =
    | { name: 'hosts'; tab?: 'feed' | 'bots' | 'agents' | 'usage' | 'automations' }
    | { name: 'botPage'; hostId: string; botId: string }
-   | { name: 'pair' }
+   | { name: 'pair'; code?: string }
    | { name: 'host'; hostId: string }
    | { name: 'session'; hostId: string; worktreeId: string; tabId?: string; draft?: string }
    | { name: 'terminal'; hostId: string; ptyId: string; title: string }
@@ -243,6 +243,12 @@ export async function pair(code: string): Promise<{ hostId?: string; problem?: s
    set((now) => ({ hosts: [...now.hosts, made.pairing] }));
    const outcome = await connect(made.pairing, made.ticket);
    if (outcome === 'welcome') {
+      // Paired again, a computer takes the place of its earlier pairing and keeps the name given here.
+      // VI: Ghép lại thì máy thay cho lần ghép trước của chính nó và giữ tên đã đặt ở đây.
+      const before = state.hosts.filter(({ id, desktopKey }) => id !== made.pairing.id && desktopKey === made.pairing.desktopKey);
+      const label = before.find((one) => one.label)?.label;
+      if (label) set((now) => ({ hosts: now.hosts.map((one) => (one.id === made.pairing.id ? { ...one, label } : one)) }));
+      for (const { id } of before) await forget(id);
       await saveHosts();
       return { hostId: made.pairing.id };
    }

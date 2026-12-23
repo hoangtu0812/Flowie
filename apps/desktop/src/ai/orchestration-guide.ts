@@ -46,6 +46,10 @@ reading in your own worktree stay with you.
   in its task, say which branch to start from. Start the whole chain with \`--join\` and you are woken once.
 - Add \`--no-mcp\` (Claude Code only) when the task needs none of the user's MCP servers, such as Flowie tasks,
   mail or documents: plain code, tests and reading. The worker starts faster and each of its requests is smaller.
+- More work on what a worker already did (a fix, review comments, the next step on its branch) goes back to that
+  worker, also after it said done and its tab closed: \`flowie send --to <worker-id> --type handoff "<what to do>"\`.
+  It carries on with everything it read, for a fraction of the tokens a new worker needs. Start a new one for work
+  on other files, for a second opinion, or when the old one went wrong.
 - A worker runs with your chat's permission mode (Full access gives Full access). Pass
   \`--permission default|acceptEdits|auto|bypassPermissions|plan\` to narrow it; it is never wider than yours.
   In Plan, your workers only plan too: each stops and waits for its plan to be approved.

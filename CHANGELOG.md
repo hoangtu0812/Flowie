@@ -25,6 +25,14 @@ pull request and commit references, which are for us.
   VI: Trong Flowie Desktop, worker có thể bắt đầu sau worker khác bằng `flowie worker start --after`, và `--join` gộp báo cáo của nhiều worker thành một tin, nên agent điều phối ít bị đánh thức hơn (DTD-1969)
 - `flowie worker start --no-mcp` runs a Claude Code worker without your MCP servers; its first request was 15% smaller in our measurement (DTD-1827)
   VI: `flowie worker start --no-mcp` chạy worker Claude Code không nạp MCP server của bạn; yêu cầu đầu tiên nhỏ hơn 15% trong lần đo của chúng tôi (DTD-1827)
+- In Flowie Desktop, follow-up work goes back to the worker that did the first part: it carries on with what it already read, and used about 80% fewer new tokens in our measurement (DTD-1825)
+  VI: Trong Flowie Desktop, việc tiếp theo được giao lại cho worker đã làm phần đầu: nó tiếp tục với những gì đã đọc, và dùng ít hơn khoảng 80% token mới trong lần đo của chúng tôi (DTD-1825)
+- On the phone, a bot's item with several questions is answered whole: choose or skip each one, then send them all at once; it needs this version of Flowie Desktop (DTD-1802)
+  VI: Trên điện thoại, item nhiều câu hỏi của bot được trả lời trọn vẹn: chọn hoặc bỏ qua từng câu rồi gửi tất cả một lần; cần bản Flowie Desktop này (DTD-1802)
+- On the phone, a worker's chat names the chat that gave it the work, one tap away, and shows which workers it still waits for (DTD-1802)
+  VI: Trên điện thoại, chat của worker ghi chat đã giao việc, chạm một lần là tới, và hiện các worker nó còn chờ (DTD-1802)
+- Scanning the pairing QR code with the phone's own camera opens Flowie AI with the code filled in (DTD-1802)
+  VI: Quét mã QR ghép đôi bằng camera của điện thoại sẽ mở Flowie AI với mã đã điền sẵn (DTD-1802)
 
 ### Fixed
 
@@ -32,6 +40,8 @@ pull request and commit references, which are for us.
   VI: Tool chạy xong ngay sau khi được cho phép không còn hiện "đang chạy" trong chat, trên điện thoại và Flowie Desktop, cho tới khi mở lại chat (DTD-1965)
 - The phone's Usage tab shows long limit names in full, so two limits no longer read the same, and says "Updated just now" (DTD-1965)
   VI: Tab Usage trên điện thoại hiện đủ tên giới hạn dài, nên hai giới hạn không còn đọc giống nhau, và ghi "Updated just now" (DTD-1965)
+- Pairing a computer again on the phone replaces its earlier entry instead of adding a second one (DTD-1802)
+  VI: Ghép lại một máy tính trên điện thoại sẽ thay dòng cũ thay vì thêm dòng thứ hai (DTD-1802)
 
 ### Changed
 

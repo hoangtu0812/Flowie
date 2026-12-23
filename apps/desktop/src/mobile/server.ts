@@ -79,6 +79,7 @@ const ALLOWED = new Set([
    'mobile.files',
    'mobile.readFile',
    'bots.answer',
+   'bots.answerQuestions',
    'mobile.newChat',
    'mobile.createAutomation',
    'mobile.setAutomation',
@@ -103,7 +104,8 @@ const ALLOWED = new Set([
 // VI: automation) chỉ ghi độ dài, để nhật ký không bao giờ chứa nội dung lịch sẽ yêu cầu.
 export function audited(arg: unknown): unknown {
    if (typeof arg === 'string') return arg.slice(0, 200);
-   if (!arg || typeof arg !== 'object' || Array.isArray(arg)) return arg;
+   if (Array.isArray(arg)) return arg.map(audited);
+   if (!arg || typeof arg !== 'object') return arg;
    return Object.fromEntries(
       Object.entries(arg).map(([key, value]) => [key, key === 'prompt' ? `${String(value ?? '').length} chars` : audited(value)])
    );

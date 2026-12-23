@@ -1518,6 +1518,26 @@ test('a worker whose wait can never end is reported once, and a message starts i
    assert.equal(run.workers().find(({ id }) => id === next.id).after, undefined);
 });
 
+test('a hand-off gives a finished worker more work, which --after waits for, and a new worker beside it says so (DTD-1825)', async () => {
+   const { run, notified } = setupOpen();
+   const start = startOf(run);
+   const one = await start('one');
+   await doneBy(run, one, 'first part');
+   const { worker, note } = await run.run('worker.start', { task: 'same place', worktree: one.worktreeId }, lead);
+   assert.match(note, new RegExp(`${one.id}\\) already finished work`));
+   assert.equal((await run.run('worker.start', { task: 'other agent', agent: 'codex', worktree: one.worktreeId }, lead)).note, undefined);
+   await doneBy(run, worker, 'x');
+   // Words alone change nothing; a hand-off is work again until the next done. VI: Chỉ nhắn thì không đổi gì; hand-off là việc mới tới lần xong kế tiếp.
+   await run.run('send', { to: one.id, type: 'status', text: 'thanks' }, lead);
+   assert.equal((await start('a', { after: one.id })).waitsFor, undefined);
+   await run.run('send', { to: one.id, type: 'handoff', text: 'now the tests' }, lead);
+   const next = await start('b', { after: one.id });
+   assert.deepEqual(next.waitsFor, ['one']);
+   assert.equal(notified.includes(chatOf(run, next)), false);
+   await doneBy(run, one, 'tests too');
+   await until('the next one has its task', () => notified.includes(chatOf(run, next)));
+});
+
 test('--join: three workers wake their coordinator once, with every report, and a question still comes at once', async () => {
    const { run, said } = setupOpen();
    const start = startOf(run);

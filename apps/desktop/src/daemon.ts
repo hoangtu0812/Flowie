@@ -989,6 +989,9 @@ function serve(home: string, appKey: string, pipe: string) {
                question: Math.max(0, (item.questions ?? []).findIndex(({ answer, skipped }) => answer === undefined && !skipped)),
                questions: Math.max(1, item.questions?.length ?? 0),
                version: item.askedAt ?? 0,
+               ...((item.questions?.length ?? 0) > 1
+                  ? { asks: item.questions!.map(({ text, options, recommended }) => ({ text, options: (options ?? []).map((option) => option.split('|')[0].trim()), recommended })) }
+                  : {}),
                at: item.updatedAt,
             });
          }
@@ -1056,6 +1059,14 @@ function serve(home: string, appKey: string, pipe: string) {
          images: true,
          machine: machine || undefined,
          doing: doing(),
+         workers: Object.fromEntries(
+            orchestration.workers().map((worker) => {
+               const { chatId, coordinator, coordinatorName } = worker;
+               const waits = orchestration.leftOf(worker).map(({ name }) => name);
+               const from = coordinator.startsWith('chat:') ? chats.stateOf(coordinator.slice(5)) : undefined;
+               return [chatId, { coordinator: coordinatorName, chatId: from?.chatId, worktreeId: from?.worktreeId, ...(waits.length ? { waitsFor: waits } : {}) }];
+            })
+         ),
          host: hostname(),
          worktrees,
          needs: needs(),

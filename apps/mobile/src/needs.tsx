@@ -1,13 +1,13 @@
 // What needs the person: a line in a list, and one sheet that answers it from any screen, without leaving the list.
 // VI: Những gì cần người dùng: một dòng trong danh sách, và một bảng để trả lời ngay từ mọi màn mà không rời danh sách.
 import { useEffect, useState } from 'react';
-import { Text, TextInput, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import { BotPicture } from './bot-picture';
 import { askTitle, needLine } from './places';
 import { CLOSED, needKey, type NeedItem } from './protocol';
 import { ask, call, hostName, navigate, openPlace, refresh, stopAsking, toast, useStore } from './store';
 import { MONO, useColors } from './theme';
-import { AGENT_NAMES, AgentIcon, ago, Button, IconButton, LineRow, Sheet } from './ui';
+import { AGENT_NAMES, AgentIcon, ago, Button, Icon, IconButton, LineRow, Sheet } from './ui';
 
 // `place` names the computer when a list holds several; `open` goes to the chat where the sheet is not wanted.
 // VI: `place` ghi tên máy khi danh sách có nhiều máy; `open` đi tới chat ở nơi không cần bảng.
@@ -49,7 +49,7 @@ function Answer({ hostId, computer, need }: { hostId: string; computer: string; 
    const { colors } = useColors();
    const [busy, setBusy] = useState(false);
    const [text, setText] = useState('');
-   const more = need.kind === 'bot' && (need.question ?? 0) + 1 < (need.questions ?? 1);
+   const more = need.kind === 'bot' && !need.asks && (need.question ?? 0) + 1 < (need.questions ?? 1);
    const act = (said: string, ...args: [method: string, ...rest: unknown[]]) => {
       setBusy(true);
       void call(hostId, ...args).then(
@@ -119,6 +119,15 @@ function Answer({ hostId, computer, need }: { hostId: string; computer: string; 
          </View>
       );
    }
+   if (need.asks) {
+      return (
+         <View style={body}>
+            {about(`#${need.number} ${need.title} · ${computer}`)}
+            <Questions number={need.number} asks={need.asks} busy={busy} send={(picks) => act('Sent', 'bots.answerQuestions', need.botId, need.number, picks, need.version)} />
+            <Button variant="ghost" label="Open bot" onPress={() => leave(() => navigate({ name: 'botPage', hostId, botId: need.botId }))} />
+         </View>
+      );
+   }
    const reply = (words: string) => act('Sent', 'bots.answer', need.botId, need.number, words, need.question, need.version);
    return (
       <View style={body}>
@@ -143,6 +152,103 @@ function Answer({ hostId, computer, need }: { hostId: string; computer: string; 
             <IconButton name="ArrowUp" label="Send answer" round primary={!!text.trim()} disabled={busy || !text.trim()} onPress={() => reply(text.trim())} />
          </View>
          <Button variant="ghost" label="Open bot" onPress={() => leave(() => navigate({ name: 'botPage', hostId, botId: need.botId }))} />
+      </View>
+   );
+}
+
+type Pick = { answer: string } | { skip: true };
+
+// An item's questions after Desktop's card (QuestionCard in BotHome.tsx): one open at a time, the others a line with
+// what was chosen, each answered or skipped, and one Send for all of them.
+// VI: Các câu hỏi của một item theo thẻ của Desktop (QuestionCard trong BotHome.tsx): mỗi lúc mở một câu, các câu khác là
+// VI: một dòng kèm lựa chọn, mỗi câu được trả lời hoặc bỏ qua, và một nút Send cho tất cả.
+export function Questions({ number, asks, busy, send }: { number: number; asks: { text: string; options: string[]; recommended?: number }[]; busy: boolean; send: (picks: Pick[]) => void }) {
+   const { colors } = useColors();
+   const [picks, setPicks] = useState<(Pick | undefined)[]>(() => asks.map(() => undefined));
+   const [at, setAt] = useState(0);
+   const [text, setText] = useState('');
+   const go = (index: number) => {
+      const pick = picks[index];
+      setAt(index);
+      setText(pick && 'answer' in pick && !asks[index].options.includes(pick.answer) ? pick.answer : '');
+   };
+   const choose = (pick: Pick) => {
+      const now = picks.map((one, index) => (index === at ? pick : one));
+      setPicks(now);
+      setText('');
+      // On to the next question without an answer; -1 closes them all. VI: Sang câu kế chưa trả lời; -1 là đóng hết.
+      setAt([...asks.keys()].find((index) => index > at && !now[index]) ?? now.findIndex((one) => !one));
+   };
+   const answered = picks.filter(Boolean).length;
+   return (
+      <View style={{ gap: 10 }}>
+         {asks.map((ask, index) => {
+            const pick = picks[index];
+            const said = !pick ? '' : 'skip' in pick ? 'Skipped' : pick.answer;
+            if (index !== at) {
+               return (
+                  <Pressable
+                     key={index}
+                     accessibilityRole="button"
+                     accessibilityLabel={`Question ${index + 1}: ${ask.text} ${said || 'Not answered'}`}
+                     onPress={() => go(index)}
+                     style={({ pressed }) => ({ flexDirection: 'row', gap: 10, minHeight: 44, alignItems: 'center', opacity: pressed ? 0.6 : 1 })}
+                  >
+                     <View style={{ width: 20, alignItems: 'center' }}>
+                        {pick ? <Icon name="Check" size={18} color={colors.link} /> : <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: colors.muted }} />}
+                     </View>
+                     <View style={{ flex: 1 }}>
+                        <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 15, lineHeight: 20 }}>
+                           {ask.text}
+                        </Text>
+                        {!!said && (
+                           <Text numberOfLines={2} style={{ color: colors.text, fontSize: 15, lineHeight: 20 }}>
+                              {said}
+                           </Text>
+                        )}
+                     </View>
+                  </Pressable>
+               );
+            }
+            return (
+               <View key={index} style={{ gap: 8 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+                     <Text style={{ flex: 1, paddingTop: 10, color: colors.text, fontSize: 17, lineHeight: 24, fontWeight: '600' }}>{ask.text}</Text>
+                     <Button variant="ghost" label="Skip" accessibilityLabel={`Skip question ${index + 1}`} disabled={busy} onPress={() => choose({ skip: true })} />
+                  </View>
+                  {ask.options.map((option, place) => (
+                     <Button
+                        key={option}
+                        wide
+                        radio
+                        variant={pick && 'answer' in pick && pick.answer === option ? 'primary' : 'secondary'}
+                        selected={!!pick && 'answer' in pick && pick.answer === option}
+                        label={ask.recommended === place + 1 ? `${option} · Recommended` : option}
+                        disabled={busy}
+                        onPress={() => choose({ answer: option })}
+                     />
+                  ))}
+                  <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 4, padding: 4, borderRadius: 26, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
+                     <TextInput
+                        accessibilityLabel={`Answer #${number}, question ${index + 1}`}
+                        value={text}
+                        onChangeText={setText}
+                        placeholder={ask.options.length ? 'Another answer…' : 'Answer…'}
+                        placeholderTextColor={colors.muted}
+                        multiline
+                        style={{ flex: 1, minHeight: 44, maxHeight: 120, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, lineHeight: 22, color: colors.text }}
+                     />
+                     <IconButton name="Check" label="Use this answer" round disabled={busy || !text.trim()} onPress={() => choose({ answer: text.trim() })} />
+                  </View>
+               </View>
+            );
+         })}
+         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Text style={{ flex: 1, color: colors.muted, fontSize: 15 }}>
+               {answered} of {asks.length} answered
+            </Text>
+            <Button variant="primary" label="Send" disabled={busy || answered < asks.length} onPress={() => send(picks as Pick[])} />
+         </View>
       </View>
    );
 }

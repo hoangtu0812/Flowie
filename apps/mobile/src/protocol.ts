@@ -115,6 +115,10 @@ export type NeedItem =
         question?: number;
         questions?: number;
         version?: number;
+        // All of them when the item asks more than one, decided together by `bots.answerQuestions`; an older Desktop
+        // leaves it out and they are answered one by one. VI: Tất cả các câu khi item hỏi nhiều hơn một, quyết định cùng
+        // VI: lúc bằng `bots.answerQuestions`; Desktop cũ không gửi thì trả lời từng câu.
+        asks?: { text: string; options: string[]; recommended?: number }[];
         at: number;
      };
 // A turn that ended, for Activity's Earlier. VI: Lượt đã kết thúc, cho mục Earlier của Activity.
@@ -236,6 +240,11 @@ export type HomeView = {
    images?: boolean;
    machine?: string;
    doing?: { [chatId: string]: { tool: string; target: string } };
+   // Who gave each worker's chat its work, by the worker's chat: the ids only while that chat is open, and the workers
+   // it still waits for before it starts. An older desktop sends none.
+   // VI: Ai giao việc cho chat của từng worker, theo chat của worker: chỉ có id khi chat đó còn mở, và các worker nó
+   // VI: còn chờ trước khi bắt đầu. Desktop cũ không gửi.
+   workers?: Record<string, { coordinator: string; chatId?: string; worktreeId?: string; waitsFor?: string[] }>;
    host: string;
    worktrees: OverviewWorktree[];
    needs: NeedItem[];

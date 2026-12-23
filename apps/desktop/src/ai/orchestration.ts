@@ -60,6 +60,8 @@ export type Worker = {
    // Its worktree was made for it (new-child), so a cleanup may take it. VI: Worktree được tạo cho nó (new-child), nên việc dọn được xóa.
    ownWorktree?: boolean;
    summary?: string;
+   // Given more work with a hand-off after it said done, until it says done again. VI: Được giao thêm việc bằng hand-off sau khi báo xong, tới khi báo xong lần nữa.
+   again?: boolean;
    // The bot item it works on (`--item <n>`), only for a worker a bot's chat started; the item's detail shows it
    // as a chip. VI: Item của bot mà worker làm (`--item <n>`), chỉ với worker do chat của bot mở; chi tiết item
    // VI: hiện nó thành một chip.
@@ -80,8 +82,8 @@ export type Worker = {
    asked?: string[];
 };
 type Approval = Extract<ChatRecord, { kind: 'approval' }>;
-// Said done once; mail may have put it back to work since. VI: Đã báo xong một lần; sau đó thư có thể cho nó làm tiếp.
-const finished = ({ summary }: Worker) => summary !== undefined;
+// Said done, with no new work handed to it since. VI: Đã báo xong, và từ đó chưa được giao thêm việc.
+const finished = ({ summary, again }: Worker) => summary !== undefined && !again;
 
 export type Mail = {
    id: string;
@@ -712,6 +714,10 @@ export class Orchestration {
                  where === 'current' ? caller.worktreeId : where,
               ])
       ) as Place;
+      // A finished worker of the same coordinator and agent here still holds what it read (DTD-1825). VI: Worker đã xong của cùng coordinator và agent ở đây vẫn giữ những gì nó đã đọc (DTD-1825).
+      const known = this.saved.workers.findLast(
+         (one) => one.worktreeId === place.id && one.agent === agent && one.coordinator === keyOf(caller) && finished(one) && one.status !== 'destroyed'
+      );
       const id = `w-${randomUUID().slice(0, 8)}`;
       const chatId = randomUUID();
       const coordinatorName = this.nameOf(caller);
@@ -761,6 +767,9 @@ export class Orchestration {
       else for (const one of left) if (one.status === 'ended' || one.status === 'destroyed') await this.blocked(one);
       return {
          worker: { id, name: worker.name, agent, worktreeId: place.id, worktree: place.name, ...picked, ...(left.length ? { waitsFor: left.map(({ name }) => name) } : {}) },
+         ...(known
+            ? { note: `${known.name} (${known.id}) already finished work in this worktree and remembers what it read. For the next follow-up, \`flowie send --to ${known.id} --type handoff\` costs far less than a new worker.` }
+            : {}),
       };
    }
 
@@ -784,7 +793,7 @@ export class Orchestration {
    }
 
    // The workers this one still waits for. VI: Các worker mà worker này còn chờ.
-   private leftOf(worker: Worker) {
+   leftOf(worker: Worker) {
       return this.saved.workers.filter((one) => worker.after?.includes(one.id) && !finished(one));
    }
 
@@ -907,6 +916,7 @@ export class Orchestration {
       worker.status = 'settled';
       this.unwatch(worker.chatId);
       worker.summary = text(options.summary, 8000) || 'Done.';
+      worker.again = undefined;
       worker.doneAt = Date.now();
       this.save();
       this.startNext(worker);
@@ -1495,7 +1505,17 @@ export class Orchestration {
       // VI: của worker cho `flowie check`, nên không bao giờ khởi động một lượt với quyền của worker (kể cả worker Full
       // VI: access) theo lời người khác.
       const worker = this.pick(to, caller);
-      return this.post(caller, `chat:${worker.chatId}`, type, body, { wake: worker.coordinator === keyOf(caller) });
+      const mine = worker.coordinator === keyOf(caller);
+      // Set before the mail wakes it, so --after and --join wait for this work too; a refused mail gave none.
+      // VI: Đặt trước khi thư đánh thức nó, để --after và --join cũng chờ việc này; thư bị từ chối thì không giao gì.
+      const more = mine && type === 'handoff' && finished(worker);
+      if (more) worker.again = true;
+      try {
+         return await this.post(caller, `chat:${worker.chatId}`, type, body, { wake: mine });
+      } catch (error) {
+         if (more) worker.again = undefined;
+         throw error;
+      }
    }
 
    // Keeps the mail and, unless it is only kept, wakes whoever it is for: now (`wake`), or with their next turn

@@ -8,7 +8,7 @@ import { Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-nat
 import { BotPicture, MOODS, type Mood } from './bot-picture';
 import { CLOSED, needKey, type NeedItem } from './protocol';
 import { newestOnly } from './places';
-import { NeedRow } from './needs';
+import { NeedRow, Questions } from './needs';
 import { Markdown } from './markdown';
 import { back, call, hostName, isOld, navigate, openPlace, refresh, toast, useStore } from './store';
 import { AutomationRow, NewAutomationSheet, startChat } from './tabs';
@@ -59,9 +59,10 @@ function Question({ hostId, need }: { hostId: string; need: Extract<NeedItem, { 
    const { colors } = useColors();
    const [text, setText] = useState('');
    const [busy, setBusy] = useState(false);
-   const answer = (words: string) => {
+   const answer = (words: string) => send('bots.answer', words, need.question, need.version);
+   const send = (method: string, ...rest: unknown[]) => {
       setBusy(true);
-      void call(hostId, 'bots.answer', need.botId, need.number, words, need.question, need.version)
+      void call(hostId, method, need.botId, need.number, ...rest)
          .then(
             () => {
                setText('');
@@ -82,42 +83,48 @@ function Question({ hostId, need }: { hostId: string; need: Extract<NeedItem, { 
                   <Text style={{ color: colors.muted }}>#{need.number} </Text>
                   {need.title}
                </Text>
-               <View style={{ flexDirection: 'row', gap: 10 }}>
-                  <Text style={{ flex: 1, fontSize: 15, lineHeight: 20, color: colors.text }}>
-                     {(need.questions ?? 1) > 1 ? `${(need.question ?? 0) + 1}/${need.questions} · ` : ''}
-                     {need.ask}
-                  </Text>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'center' }}>
-                     <Dot color={colors.text} size={6} />
-                     <Text style={{ color: colors.muted, fontSize: 14 }}>{ago(need.at)}</Text>
-                  </View>
-               </View>
-               {!!need.options.length && (
-                  <View style={{ gap: 8, paddingTop: 4 }}>
-                     {need.options.map((option, index) => (
-                        <Button
-                           key={option}
-                           wide
-                           variant={need.recommended === index + 1 ? 'primary' : 'secondary'}
-                           label={option}
-                           disabled={busy}
-                           onPress={() => answer(option)}
+               {need.asks ? (
+                  <Questions key={need.version} number={need.number} asks={need.asks} busy={busy} send={(picks) => send('bots.answerQuestions', picks, need.version)} />
+               ) : (
+                  <>
+                     <View style={{ flexDirection: 'row', gap: 10 }}>
+                        <Text style={{ flex: 1, fontSize: 15, lineHeight: 20, color: colors.text }}>
+                           {(need.questions ?? 1) > 1 ? `${(need.question ?? 0) + 1}/${need.questions} · ` : ''}
+                           {need.ask}
+                        </Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'center' }}>
+                           <Dot color={colors.text} size={6} />
+                           <Text style={{ color: colors.muted, fontSize: 14 }}>{ago(need.at)}</Text>
+                        </View>
+                     </View>
+                     {!!need.options.length && (
+                        <View style={{ gap: 8, paddingTop: 4 }}>
+                           {need.options.map((option, index) => (
+                              <Button
+                                 key={option}
+                                 wide
+                                 variant={need.recommended === index + 1 ? 'primary' : 'secondary'}
+                                 label={option}
+                                 disabled={busy}
+                                 onPress={() => answer(option)}
+                              />
+                           ))}
+                        </View>
+                     )}
+                     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                        <TextInput
+                           accessibilityLabel={`Answer #${need.number}`}
+                           value={text}
+                           onChangeText={setText}
+                           placeholder="Answer…"
+                           placeholderTextColor={colors.muted}
+                           multiline
+                           style={{ flex: 1, fontSize: 16, fontWeight: '500', color: colors.text, paddingVertical: 8 }}
                         />
-                     ))}
-                  </View>
+                        {!!text.trim() && <IconButton name="ArrowUp" label="Send answer" primary round disabled={busy} onPress={() => answer(text.trim())} />}
+                     </View>
+                  </>
                )}
-               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <TextInput
-                     accessibilityLabel={`Answer #${need.number}`}
-                     value={text}
-                     onChangeText={setText}
-                     placeholder="Answer…"
-                     placeholderTextColor={colors.muted}
-                     multiline
-                     style={{ flex: 1, fontSize: 16, fontWeight: '500', color: colors.text, paddingVertical: 8 }}
-                  />
-                  {!!text.trim() && <IconButton name="ArrowUp" label="Send answer" primary round disabled={busy} onPress={() => answer(text.trim())} />}
-               </View>
             </View>
          </View>
       </Group>

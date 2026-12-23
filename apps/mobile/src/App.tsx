@@ -6,20 +6,21 @@
 // VI: báo, và việc tìm phiên bản mới hơn.
 import { StatusBar } from 'expo-status-bar';
 import { memo, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, AppState, BackHandler, Keyboard, PanResponder, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Animated, AppState, BackHandler, Keyboard, Linking, PanResponder, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { BotPage } from './bot-page';
 import { NeedSheet } from './needs';
 import { startNotifications } from './notify';
 import { glide, Toast } from './overlay';
 import { Bot, Host, Hosts, Pair, Session, Settings, TerminalScreen } from './screens';
-import { back, checkUpdate, load, useStore, type Route } from './store';
+import { pairingFrom } from './link';
+import { back, checkUpdate, load, navigate, useStore, type Route } from './store';
 import { useColors } from './theme';
 
 const Shown = memo(function Shown({ route }: { route: Route }) {
    switch (route.name) {
       case 'pair':
-         return <Pair />;
+         return <Pair code={route.code} />;
       case 'host':
          return <Host hostId={route.hostId} />;
       case 'session':
@@ -125,9 +126,24 @@ export function App() {
       void startNotifications();
       const handler = BackHandler.addEventListener('hardwareBackPress', back);
       const front = AppState.addEventListener('change', (now) => now === 'active' && void checkUpdate());
+      // The phone's own camera opens the app with the QR code's link. It only fills the code in: a link from anywhere
+      // else must not pair a computer by itself. The link the app started with is dropped once it has expired, because
+      // Android gives it again when the app comes back from the recent apps.
+      // VI: Camera của điện thoại mở app bằng link trong mã QR. Link chỉ điền sẵn mã: link từ nơi khác không được tự ghép
+      // VI: máy tính. Link lúc mở app bị bỏ khi đã hết hạn, vì Android đưa lại link đó khi mở app từ danh sách gần đây.
+      const paired = (url: string) => void (url.startsWith('flowie://pair') && navigate({ name: 'pair', code: url }));
+      const linked = Linking.addEventListener('url', ({ url }) => paired(url));
+      void Linking.getInitialURL().then((url) => {
+         try {
+            if (url && pairingFrom(url)) paired(url);
+         } catch {
+            // Expired or not a pairing link. VI: Hết hạn hoặc không phải link ghép đôi.
+         }
+      });
       return () => {
          handler.remove();
          front.remove();
+         linked.remove();
       };
    }, []);
    return (
