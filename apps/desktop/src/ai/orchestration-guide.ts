@@ -8,7 +8,7 @@
 import { USAGE } from '../cli';
 
 export const ORCHESTRATION_HINT =
-   'This Flowie workspace can run work in other agents and worktrees with the `flowie` CLI. Before you split, parallelize or hand off work to another agent (for example "have Codex do the SQL part"), or when a prompt calls you a dispatched worker, run `flowie skills get orchestration` and follow it.';
+   'This Flowie workspace can run work in other agents and worktrees with the `flowie` CLI. Before you split, parallelize or hand off work to another agent (for example "have Codex do the SQL part"), run `flowie skills get orchestration` and follow it.';
 
 const ORCHESTRATION_GUIDE = `---
 name: orchestration
@@ -136,14 +136,17 @@ the primary worktree, your own, any a worker runs in and any holding someone els
 \`--dry-run\` only lists them. Anything in doubt is kept.
 `;
 
-// The first message a worker gets. VI: Tin nhắn đầu tiên một worker nhận.
+// The first message a worker gets. It holds all a worker needs, so none spends a turn on the guide, which is for those who start workers.
+// VI: Tin nhắn đầu tiên một worker nhận. Nó đủ mọi điều worker cần, để không worker nào tốn một lượt đọc hướng dẫn, vốn dành cho bên
+// VI: mở worker.
 export function workerPreamble(workerId: string, coordinator: string, task: string) {
    return [
       `You are a dispatched worker in Flowie (worker id ${workerId}), started by ${coordinator}.`,
       'Do the task below in your current worktree. Start from the files and facts it names and read further only when they are not enough.',
       'To ask your coordinator: `flowie send --to coordinator --type question "<question>"`, then end your turn; the answer wakes you.',
       'When you are done: `flowie worker done --summary "<what you did, branch, PR>"`.',
-      'For the full guide: `flowie skills get orchestration`.',
+      'Ending your turn without either tells your coordinator you stopped; work you leave running in the background is waited for, and wakes you when it ends.',
+      'That is all you need of Flowie here; read `flowie skills get orchestration` only before you start a worker of your own.',
       '',
       'Task:',
       task,

@@ -8,7 +8,7 @@ import { test } from 'node:test';
 
 const require = createRequire(import.meta.url);
 const { USAGE, commandOf, show } = require('../dist/cli.js');
-const { GUIDES } = require('../dist/ai/orchestration-guide.js');
+const { GUIDES, ORCHESTRATION_HINT, workerPreamble } = require('../dist/ai/orchestration-guide.js');
 
 // "flowie worktree list | show [<id>] | rm <id>" is three commands. VI: "flowie worktree list | show [<id>] | rm <id>" là ba lệnh.
 const commands = USAGE.split('\n')
@@ -40,6 +40,13 @@ test('every guide has a name and a description, and --help names them all', () =
       assert.match(USAGE, new RegExp(`skills list \\| get <.*${name}`));
    }
    assert.match(show('skills.list', [{ name: 'theme', description: 'x' }]), /^theme — x$/);
+});
+
+test('a worker is told all it needs at once and is not sent to the coordinator’s guide (DTD-1973)', () => {
+   const told = workerPreamble('w-1', 'Lead', 'Fix it');
+   for (const needed of ['w-1', 'flowie send --to coordinator --type question', 'flowie worker done --summary', 'running in the background', 'Task:\nFix it']) assert.ok(told.includes(needed), needed);
+   assert.match(told, /only before you start a worker of your own/);
+   assert.ok(!/dispatched worker/.test(ORCHESTRATION_HINT), 'the hint every chat carries does not send workers to the guide');
 });
 
 test('the lists agents read are short: no whole briefs, no path twice, no old mail (DTD-1971)', () => {
