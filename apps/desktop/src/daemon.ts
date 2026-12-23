@@ -1181,7 +1181,8 @@ function serve(home: string, appKey: string, pipe: string) {
       if (shuttingDown) return;
       // With mobile on, the daemon stays for the phone; with anything scheduled, for the bots.
       // VI: Bật mobile thì daemon ở lại cho điện thoại; có gì hẹn giờ thì ở lại cho bot.
-      if (mobile?.status().enabled || bots.scheduled()) return;
+      const phones = mobile?.status();
+      if ((phones?.enabled && !phones.paused) || bots.scheduled()) return;
       const busy = ptys.list().some(({ alive }) => alive) || working() > 0 || orchestration.pending();
       if (!busy && !watchers().length) leaving = setTimeout(leave, LINGER);
    }
@@ -1218,6 +1219,9 @@ function serve(home: string, appKey: string, pipe: string) {
          try {
             await endTreesNow();
          } finally {
+            // Electron ends only after the Keychain call does, and nobody may be there to answer it. All is written by now.
+            // VI: Electron chỉ kết thúc sau khi lời gọi Keychain xong, mà có thể không ai trả lời. Tới đây mọi thứ đã được ghi.
+            if (mobile?.asking) process.kill(process.pid, 'SIGKILL');
             app.exit(0);
          }
       }, 200);
@@ -1321,8 +1325,19 @@ function serve(home: string, appKey: string, pipe: string) {
       },
    }, {
       // The private key is sealed with the system's keychain. VI: Khoá riêng được niêm bằng kho khoá của hệ thống.
-      seal: (text) => (safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(text).toString('base64') : undefined),
-      open: (sealed) => safeStorage.decryptString(Buffer.from(sealed, 'base64')),
+      // Async, as in daemon-link.ts: the others would hold the daemon while macOS asks the person.
+      // VI: Dùng hàm async, như daemon-link.ts: các hàm kia sẽ giữ cả daemon trong lúc macOS hỏi người dùng.
+      seal: async (text) => (await safeStorage.encryptStringAsync(text)).toString('base64'),
+      // Electron words a refusal as "temporarily unavailable"; only this other message means the key itself is lost.
+      // VI: Electron báo "temporarily unavailable" khi bị từ chối; chỉ thông điệp khác này mới là khoá đã hỏng hẳn.
+      open: async (sealed) => {
+         try {
+            return (await safeStorage.decryptStringAsync(Buffer.from(sealed, 'base64'))).result;
+         } catch (cause) {
+            if (/^Error while decrypting/.test((cause as Error).message)) return undefined;
+            throw cause;
+         }
+      },
    });
 
    void app.whenReady().then(() => {

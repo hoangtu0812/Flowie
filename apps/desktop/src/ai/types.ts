@@ -478,6 +478,8 @@ export type ChatAnswer = {
 // Phones paired with this computer, as the pane shows them. VI: Điện thoại đã ghép đôi với máy này, như pane hiện.
 export type MobileStatus = {
    enabled: boolean;
+   // On, but the system's keychain did not let Flowie use its key. VI: Đang bật, nhưng kho khoá của hệ thống chưa cho Flowie dùng khoá.
+   paused?: { vi: string; en: string };
    port: number;
    endpoints: { url: string; tailscale: boolean }[];
    devices: { id: string; name: string; pairedAt: number; lastSeen?: number; online: boolean }[];

@@ -21,6 +21,9 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- On macOS, Flowie Desktop opens its window right after an update, without waiting for the Keychain question about "Flowie Safe Storage". While the question is open a short note explains it; if you refuse, Flowie still works and your paired phones are kept. Its key is never written to disk unprotected (DTD-1881, #563)
+  VI: Trên macOS, Flowie Desktop mở cửa sổ ngay sau khi cập nhật, không chờ câu hỏi Keychain về "Flowie Safe Storage". Khi câu hỏi đang mở, có một dòng giải thích ngắn; nếu bạn từ chối, Flowie vẫn dùng được và danh sách điện thoại đã ghép vẫn còn. Khoá của app không bao giờ được ghi ra đĩa ở dạng không bảo vệ (DTD-1881, #563)
+
 - A menu opened as soon as a project page appears stays open, and Add webhook waits for its list of events (DTD-1901, #563)
   VI: Menu mở ngay khi trang dự án vừa hiện không còn bị đóng, và nút Add webhook chờ tải xong danh sách sự kiện (DTD-1901, #563)
 

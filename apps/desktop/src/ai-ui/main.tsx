@@ -40,6 +40,13 @@ api.app.on('app:update-notice', (notice: UpdateNotice) => {
    const line = (lang: 'vi' | 'en') => (detail ? `${title[lang]}\n${detail[lang]}` : title[lang]);
    showFailure({ vi: line('vi'), en: line('en') });
 });
+// Shown while the system asks, and gone with the question. VI: Hiện khi hệ thống đang hỏi, và mất cùng câu hỏi.
+let keychain: { vi: string; en: string } | undefined;
+api.app.on('app:keychain', (notice?: { vi: string; en: string }) => {
+   if (notice) showFailure(notice);
+   else if (keychain && useApp.getState().problem === keychain) useApp.setState({ problem: undefined });
+   keychain = notice;
+});
 listenToChats();
 listenToBots();
 let pendingPlace: unknown;

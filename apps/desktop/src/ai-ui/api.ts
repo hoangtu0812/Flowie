@@ -305,6 +305,7 @@ export const api = {
             | 'app:theme'
             | 'app:update'
             | 'app:update-notice'
+            | 'app:keychain'
             | 'app:shown'
             | 'app:open-place'
             | 'app:worktrees-changed'

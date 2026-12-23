@@ -43,31 +43,17 @@ function readFile(): DaemonFile | undefined {
 }
 
 // The app's key to the daemon, kept sealed with safeStorage (DPAPI on Windows, the Keychain on macOS)
-// outside daemon.json, which agents can read; plain, as "plain:<key>", only where sealing is missing.
+// outside daemon.json, which agents can read. Only an older version wrote it plain, as "plain:<key>".
+// Always the async calls: on macOS the Keychain may first ask the person, and the others hold the whole
+// app, window included, until the answer (DTD-1881).
 // VI: Khoá của app với daemon, giữ dạng niêm bằng safeStorage (DPAPI trên Windows, Keychain trên macOS) ngoài
-// VI: daemon.json, file agent đọc được; chỉ để dạng rõ "plain:<khoá>" ở nơi không niêm được.
+// VI: daemon.json, file agent đọc được. Chỉ bản cũ mới ghi dạng rõ "plain:<khoá>". Luôn dùng các hàm async: trên macOS,
+// VI: Keychain có thể hỏi người dùng trước, và các hàm kia giữ cả app, kể cả cửa sổ, tới khi có câu trả lời (DTD-1881).
 const keyFile = () => join(home(), 'daemon-key');
+// The Keychain answers at once unless it asks the person. VI: Keychain trả lời ngay, trừ khi nó đang hỏi người dùng.
+const ASKING = 1000;
 
-function readKey() {
-   try {
-      const raw = readFileSync(keyFile());
-      const text = raw.toString('utf8');
-      return text.startsWith('plain:') ? text.slice(6) : safeStorage.decryptString(raw);
-   } catch {
-      return undefined;
-   }
-}
-
-function newKey() {
-   const key = randomBytes(32).toString('hex');
-   writeWhole(
-      keyFile(),
-      safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(key) : `plain:${key}`
-   );
-   return key;
-}
-
-function startDaemon() {
+function startDaemon(key: string) {
    const flags = [`--flowie-daemon=${home()}`, `--user-data-dir=${join(home(), 'daemon')}`];
    // FLOWIE_DAEMON_LOG names a file for the daemon's stdout and stderr: the test runner sets it so a failed test
    // has the daemon's own output to read. Unset, as in every installed copy, the daemon prints nowhere.
@@ -81,7 +67,7 @@ function startDaemon() {
       detached: true,
       stdio: ['ignore', output, output],
       windowsHide: true,
-      env: { ...process.env, FLOWIE_DAEMON_KEY: newKey() },
+      env: { ...process.env, FLOWIE_DAEMON_KEY: key },
    }).unref();
    // The daemon has its own copy of the file now. VI: Daemon đã có bản của riêng nó.
    if (typeof output === 'number') closeSync(output);
@@ -101,6 +87,15 @@ export class Daemon {
    private heardAt = 0;
    private askedAt?: number;
    private pulse?: NodeJS.Timeout;
+   // The key of the daemon this app started or linked to. VI: Khoá của daemon mà app này đã mở hoặc đã kết nối.
+   private key?: string;
+   // The key could not be read, so the daemon that runs cannot be reached. VI: Không đọc được khoá nên không tới được daemon đang chạy.
+   private refused = false;
+   // The key is not on disk (yet), so the next start of the app could not reach this daemon.
+   // VI: Khoá chưa có trên đĩa, nên lần mở app sau sẽ không tới được daemon này.
+   unsaved = false;
+   // The Keychain has not answered yet. VI: Keychain chưa trả lời.
+   asking = false;
    state: DaemonState = { ptys: [], working: 0 };
 
    constructor(
@@ -108,8 +103,61 @@ export class Daemon {
       // Answers the daemon's questions about worktrees, which the app owns.
       // VI: Trả lời câu hỏi của daemon về worktree, thứ do app quản lý.
       private readonly onAsk: (method: string, args: unknown[]) => Promise<unknown> = () =>
-         Promise.reject(new Error('Not answered here.'))
+         Promise.reject(new Error('Not answered here.')),
+      private readonly onKeychain: (state: 'asking' | 'refused' | 'done') => void = () => {}
    ) {}
+
+   private async keychain<T>(work: Promise<T>) {
+      const slow = setTimeout(() => this.onKeychain('asking'), ASKING);
+      this.asking = true;
+      try {
+         const value = await work;
+         this.onKeychain('done');
+         return value;
+      } catch (cause) {
+         this.onKeychain('refused');
+         throw cause;
+      } finally {
+         clearTimeout(slow);
+         this.asking = false;
+      }
+   }
+
+   private async readKey() {
+      if (this.key) return this.key;
+      this.refused = false;
+      try {
+         const raw = readFileSync(keyFile());
+         const text = raw.toString('utf8');
+         const key = text.startsWith('plain:')
+            ? text.slice(6)
+            : (await this.keychain(safeStorage.decryptStringAsync(raw))).result;
+         // A late answer does not replace the key of a daemon started meanwhile. VI: Câu trả lời muộn không thay khoá của daemon mở trong lúc chờ.
+         this.key ??= key;
+      } catch (cause) {
+         this.refused = !this.key && (cause as NodeJS.ErrnoException).code !== 'ENOENT';
+      }
+      return this.key;
+   }
+
+   // The daemon gets its key at once; sealing it waits for nobody. A key the person does not let Flowie seal
+   // stays in memory and is never written plain, where agents could read it.
+   // VI: Daemon nhận khoá ngay; việc niêm không bắt ai chờ. Khoá mà người dùng không cho niêm thì chỉ ở trong bộ nhớ, không
+   // VI: bao giờ ghi dạng rõ vì agent đọc được.
+   private start() {
+      const key = randomBytes(32).toString('hex');
+      this.key = key;
+      this.refused = false;
+      this.unsaved = true;
+      startDaemon(key);
+      void this.keychain(safeStorage.encryptStringAsync(key))
+         .then((sealed) => {
+            if (this.key !== key) return;
+            writeWhole(keyFile(), sealed);
+            this.unsaved = false;
+         })
+         .catch((cause: unknown) => console.error('[daemon-link] key not kept:', cause));
+   }
 
    // Says hello to the daemon in daemon.json; false when nobody answers or the token is refused.
    // VI: Chào daemon ghi trong daemon.json; false khi không ai trả lời hoặc token bị từ chối.
@@ -119,14 +167,19 @@ export class Daemon {
             const socket = connect(file.pipe);
             let welcomed = false;
             let rest = '';
-            const timer = setTimeout(() => socket.destroy(), 3000);
+            let timer = setTimeout(() => socket.destroy(), 3000);
             socket.setEncoding('utf8');
             // A daemon from before the app had its own key knew one token for all.
             // VI: Daemon từ trước khi app có khoá riêng chỉ biết một token cho tất cả.
-            const token = (file.protocol ?? 1) < 2 ? file.token : readKey();
-            socket.on('connect', () =>
-               socket.write(`${JSON.stringify({ type: 'hello', token: token ?? '', role: 'app' })}\n`)
-            );
+            // The key is read only for a daemon that is there, and the person may take their time to allow it.
+            // VI: Khoá chỉ được đọc khi có daemon ở đó, và người dùng có thể mất một lúc mới cho phép.
+            socket.on('connect', async () => {
+               clearTimeout(timer);
+               const token = (file.protocol ?? 1) < 2 ? file.token : await this.readKey();
+               if (socket.destroyed) return;
+               timer = setTimeout(() => socket.destroy(), 3000);
+               socket.write(`${JSON.stringify({ type: 'hello', token: token ?? '', role: 'app' })}\n`);
+            });
             socket.on('error', () => socket.destroy());
             socket.on('close', () => {
                clearTimeout(timer);
@@ -276,12 +329,18 @@ export class Daemon {
             this.state = found.state;
             return;
          }
+         if (this.refused) {
+            throw new Problem(
+               'Hệ thống chưa cho Flowie đọc khoá của mình (Flowie Safe Storage) nên chưa nối lại được với các phiên đang chạy. Thoát Flowie rồi mở lại và chọn cho phép.',
+               'The system did not let Flowie read its key (Flowie Safe Storage), so it cannot reach the sessions that still run. Quit Flowie, open it again and choose to allow it.'
+            );
+         }
          throw new Problem(
             `Daemon phiên cũ (tiến trình ${holder}) còn chạy nhưng không trả lời. Đợi một chút rồi thử lại; nếu vẫn vậy, hãy kết thúc tiến trình đó hoặc khởi động lại máy.`,
             `The old session daemon (process ${holder}) still runs but does not answer. Wait a moment and try again; if it stays so, end that process or restart the computer.`
          );
       }
-      startDaemon();
+      this.start();
       for (let turn = 0; turn < 150; turn += 1) {
          await new Promise((resolve) => setTimeout(resolve, 100));
          const file = readFile();
