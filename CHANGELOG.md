@@ -40,8 +40,8 @@ pull request and commit references, which are for us.
   VI: Tool chạy xong ngay sau khi được cho phép không còn hiện "đang chạy" trong chat, trên điện thoại và Flowie Desktop, cho tới khi mở lại chat (DTD-1965)
 - The phone's Usage tab shows long limit names in full, so two limits no longer read the same, and says "Updated just now" (DTD-1965)
   VI: Tab Usage trên điện thoại hiện đủ tên giới hạn dài, nên hai giới hạn không còn đọc giống nhau, và ghi "Updated just now" (DTD-1965)
-- Flowie Desktop is usable in a narrow window, such as over Remote Desktop from a phone: the sidebars open over the chat instead of squeezing it away (DTD-1970)
-  VI: Flowie Desktop dùng được trong cửa sổ hẹp, ví dụ khi mở qua Remote Desktop từ điện thoại: các sidebar mở nổi trên khung chat thay vì ép mất khung chat (DTD-1970)
+- Flowie Desktop is usable in a narrow window, such as over Remote Desktop from a phone: the sidebars and a bot's column open over the chat instead of squeezing it away (DTD-1970)
+  VI: Flowie Desktop dùng được trong cửa sổ hẹp, ví dụ khi mở qua Remote Desktop từ điện thoại: các sidebar và cột của bot mở nổi trên khung chat thay vì ép mất khung chat (DTD-1970)
 - Pairing a computer again on the phone replaces its earlier entry instead of adding a second one (DTD-1802)
   VI: Ghép lại một máy tính trên điện thoại sẽ thay dòng cũ thay vì thêm dòng thứ hai (DTD-1802)
 

@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { flowieServer } from './flowie-server.mjs';
 import { endApp } from './stop-daemon.mjs';
-import { until } from './wait.mjs';
+import { callDaemon, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const SHOTS = process.env.FLOWIE_NARROW_SHOTS;
@@ -45,7 +45,7 @@ before(async () => {
    );
    app = await _electron.launch({
       args: [APP, `--user-data-dir=${profile}`],
-      env: { ...process.env, FLOWIE_DESKTOP_URL: `http://127.0.0.1:${server.address().port}/flowie`, FLOWIE_DESKTOP_LANG: 'en', FLOWIE_BOTS_DIR: join(home, 'bots') },
+      env: { ...process.env, FLOWIE_DESKTOP_URL: `http://127.0.0.1:${server.address().port}/flowie`, FLOWIE_DESKTOP_LANG: 'en', FLOWIE_BOTS_DIR: join(home, 'bots'), FLOWIE_CLAUDE_PATH: join(APP, 'test', 'fixtures', 'fake-claude.mjs'), FAKE_CLAUDE_LOG: join(home, 'fake.log') },
    });
    running = app.process();
    pane = await app.firstWindow();
@@ -79,6 +79,23 @@ test('the right sidebar floats, and opening one side closes the other', async ()
    // A click beside the drawer closes it. VI: Bấm ra ngoài ngăn kéo thì nó đóng.
    await drawer().click({ position: { x: 400, y: 300 } });
    await until('the drawer closed', async () => (await drawer().count()) === 0);
+});
+
+test('a bot opens on its chat, and its column is a drawer as well', async () => {
+   await callDaemon(profile, app, 'bots.create', { name: 'Nunu', agent: 'claude' });
+   await pane.keyboard.press('Control+b');
+   await drawer().getByText('Nunu', { exact: true }).first().click();
+   await until('the drawer closed', async () => (await drawer().count()) === 0);
+   const box = pane.locator('main [contenteditable=true], main textarea').first();
+   await box.waitFor();
+   assert.ok((await box.boundingBox()).width > 300, 'the chat has the room');
+   await shot('bot');
+   await pane.keyboard.press('Control+l');
+   await pane.locator('[data-bot-home]').waitFor();
+   await shot('bot-column');
+   await pane.keyboard.press('Control+b');
+   await until('one at a time', async () => (await pane.locator('[data-bot-home]').count()) === 0);
+   await pane.keyboard.press('Control+b');
 });
 
 test('in a wide window again, the sidebar stands beside the middle', async () => {
