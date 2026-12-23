@@ -166,6 +166,9 @@ function openMainWindow() {
          : { titleBarOverlay: { color: '#f5f5f5', symbolColor: '#3a3a3a', height: 36 } }),
    });
    mainWindow = window;
+   // The tests get one size on every screen: a small one (Remote Desktop from a phone) would give them the narrow layout.
+   // VI: Test có cùng một cỡ trên mọi màn hình: màn hình nhỏ (Remote Desktop từ điện thoại) sẽ cho chúng bố cục hẹp.
+   if (process.env.FLOWIE_WINDOW_SIZE === 'test') window.setSize(1280, 800);
    if (!mac) {
       const matchSystemCaption = () => window.setTitleBarOverlay(nativeTheme.shouldUseDarkColors
          ? { color: '#2a2a2a', symbolColor: '#e5e5e5' }

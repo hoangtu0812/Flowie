@@ -97,12 +97,15 @@ async def read_feature_docs(
 ) -> dict[str, Any]:
     """FDS/TDS linked to an issue (with outline) and the feature folders of its project.
 
-    `features` lists every `module / feature` folder with its FDS/TDS (without content) so
-    the agent can pick the right place; `warning` is set when the issue has no FDS/TDS yet.
+    `features` maps every `module / feature` folder to the ids of its FDS and TDS, so the agent
+    can pick the right place and open one with get_document. It holds nothing more: agents call
+    this for every task, and a project has dozens of folders. `warning` is set when the issue
+    has no FDS/TDS yet.
     Documents outside the connection's scope are left out, like every other read.
     VI: FDS/TDS liên kết với issue (kèm mục lục) và các thư mục tính năng của dự án. `features`
-    VI: liệt kê mọi thư mục `module / tính năng` cùng FDS/TDS của nó (không kèm nội dung) để
-    VI: agent chọn đúng chỗ; `warning` có giá trị khi issue chưa có FDS/TDS. Tài liệu ngoài
+    VI: ghi mỗi thư mục `module / tính năng` kèm id của FDS và TDS trong đó, để agent chọn đúng
+    VI: chỗ và mở bằng get_document. Không ghi gì thêm: agent gọi lệnh này ở mọi task, mà một dự
+    VI: án có hàng chục thư mục. `warning` có giá trị khi issue chưa có FDS/TDS. Tài liệu ngoài
     VI: phạm vi của kết nối bị loại ra như mọi thao tác đọc khác.
     """
     issue = await policy.issue(issue_id)
@@ -113,7 +116,7 @@ async def read_feature_docs(
             params,
         )
     ).mappings().all()
-    features: list[dict[str, Any]] = []
+    features: dict[str, dict[str, str]] = {}
     if issue["project_id"]:
         folders = (
             await db.execute(
@@ -127,15 +130,12 @@ async def read_feature_docs(
                 {**params, "folders": [folder["id"] for folder in folders]},
             )
         ).mappings().all()
-        features = [
-            {
-                "folderId": folder["id"],
-                "module": folder["module"],
-                "feature": folder["name"],
-                "documents": [_summary(d) for d in docs if d["folder_id"] == folder["id"]],
-            }
-            for folder in folders
-        ]
+        by_folder: dict[str, dict[str, str]] = {folder["id"]: {} for folder in folders}
+        for doc in docs:
+            # The oldest of a type, which is the one upsert_feature_doc writes to.
+            # VI: Tài liệu cũ nhất của mỗi loại, đúng cái mà upsert_feature_doc ghi vào.
+            by_folder[doc["folder_id"]].setdefault(doc["doc_type"], doc["id"])
+        features = {f"{folder['module']} / {folder['name']}": by_folder[folder["id"]] for folder in folders}
     return {
         "issueId": issue["id"],
         "identifier": issue["identifier"],

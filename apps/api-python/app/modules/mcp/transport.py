@@ -126,6 +126,30 @@ class ConnectionAuthMiddleware:
             principal_context.reset(context_token)
 
 
+def _text(result) -> str:
+    """The JSON a client's model reads: compact, and with Vietnamese letters as they are; escaped
+    (`\\u1ed9`), each would cost several tokens.
+    VI: JSON mà model phía client đọc: gọn, và giữ nguyên chữ tiếng Việt; nếu escape (`\\u1ed9`),
+    VI: mỗi chữ tốn vài token.
+    """
+    return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+
+
+def _without_titles(schema):
+    """A tool's schema without the titles pydantic makes from the names of fields ("Actualeffort"):
+    they say nothing, and agents carry every tool's schema through a whole session. A field that is
+    itself called `title` has an object there, not a string, and stays.
+    VI: Schema của công cụ, bỏ các title pydantic tự sinh từ tên trường ("Actualeffort"): chúng không
+    VI: nói thêm gì, mà agent mang schema của mọi công cụ suốt phiên. Trường tên là `title` thì giá trị
+    VI: là object chứ không phải chuỗi, nên được giữ.
+    """
+    if isinstance(schema, dict):
+        return {k: _without_titles(v) for k, v in schema.items() if k != "title" or not isinstance(v, str)}
+    if isinstance(schema, list):
+        return [_without_titles(v) for v in schema]
+    return schema
+
+
 def build_server(host_app):
     settings = host_app.state.settings
 
@@ -136,7 +160,7 @@ def build_server(host_app):
                 Tool(
                     name=tool.name,
                     description=tool.description,
-                    input_schema=tool.model.model_json_schema(),
+                    input_schema=_without_titles(tool.model.model_json_schema()),
                     annotations=ToolAnnotations(
                         read_only_hint=not tool.write,
                         destructive_hint=False,
@@ -162,7 +186,7 @@ def build_server(host_app):
             # VI: Kết quả ảnh được gửi dạng nội dung ảnh MCP để model phía client nhìn được;
             # VI: các trường còn lại giữ dạng metadata JSON có cấu trúc.
             image = result.pop("imageBase64", None) if isinstance(result, dict) else None
-            content: list[ContentBlock] = [TextContent(type="text", text=json.dumps(result))]
+            content: list[ContentBlock] = [TextContent(type="text", text=_text(result))]
             if image:
                 content.insert(
                     0, ImageContent(type="image", data=image, mime_type=result["mimeType"])
@@ -185,7 +209,7 @@ def build_server(host_app):
                 "statusCode": 500,
             }
         return CallToolResult(
-            content=[TextContent(type="text", text=json.dumps(result))],
+            content=[TextContent(type="text", text=_text(result))],
             structured_content=result,
             is_error=True,
         )

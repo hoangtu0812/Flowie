@@ -163,7 +163,32 @@ function accountLines(one: Record<string, unknown>) {
    ].join('\n');
 }
 
-export function show(command: string, value: unknown) {
+// Agents read these lists again and again, and every word stays in their context: a worker's whole brief, a long
+// report or old mail is cut here, and --json still has all of it.
+// VI: Agent đọc các danh sách này nhiều lần, và mọi chữ nằm lại trong ngữ cảnh của nó: đề bài dài của worker, báo cáo dài
+// VI: hay thư cũ được cắt ở đây, còn --json vẫn có đủ.
+const short = (text: unknown, most: number) => {
+   const line = String(text ?? '').replace(/\s+/g, ' ').trim();
+   return line.length > most ? `${line.slice(0, most)}… (--json has it all)` : line;
+};
+
+type Listed = Record<string, unknown>;
+function workerLines(one: Listed, all: Listed[]) {
+   const waits = (one.after as string[] | undefined)?.map((id) => String(all.find((other) => other.id === id)?.name ?? id));
+   const state = waits?.length ? `waits for ${waits.join(', ')}` : one.again ? `${one.status}, on more work` : one.summary === undefined ? one.status : 'done';
+   return [
+      `${one.id} ${one.name} (${one.agent}${one.model ? ` ${one.model}` : ''}): ${state}${one.item ? `, item #${one.item}` : ''}`,
+      `   worktree: ${one.worktreeId}`,
+      `   task: ${short(one.task, 120)}`,
+      ...(one.summary === undefined ? [] : [`   report: ${short(one.summary, 300)}`]),
+   ].join('\n');
+}
+
+// How many letters already read `flowie inbox` still prints; unread ones always are.
+// VI: `flowie inbox` còn in bao nhiêu thư đã đọc; thư chưa đọc thì luôn in.
+const MOST_READ = 10;
+
+export function show(command: string, value: unknown): string {
    if (command.startsWith('notes.')) return String(value);
    if (command === 'skills.get') return String((value as { guide: string }).guide);
    if (Array.isArray(value)) {
@@ -175,6 +200,24 @@ export function show(command: string, value: unknown) {
                `${one.name} — ${one.path}\n   ${one.problem ?? `main branch: ${one.mainBranch ?? 'none'}; worktrees: ${one.worktrees}`}; ${(one.instructions as string[]).join(', ') || 'no CLAUDE.md or AGENTS.md'}`
             )
             .join('\n');
+      }
+      if (command === 'worker.list') return value.map((one) => workerLines(one, value)).join('\n');
+      if (command === 'worktree.list') {
+         const names = new Map(value.map(({ id, name }) => [id, name]));
+         return value
+            .map((one: Listed) => {
+               // The id holds the path. VI: Id đã chứa đường dẫn.
+               const parent = one.parentWorktreeId ? `, under ${names.get(one.parentWorktreeId) ?? one.parentWorktreeId}` : '';
+               return `${one.name} (${one.branch ?? 'no branch'}${parent})\n   ${one.id}${String(one.id).endsWith(String(one.path)) ? '' : `\n   ${one.path}`}`;
+            })
+            .join('\n');
+      }
+      if (command === 'inbox') {
+         const old = value.filter(({ read }) => read);
+         const hidden = new Set(old.slice(0, Math.max(0, old.length - MOST_READ)));
+         if (hidden.size) {
+            return `${hidden.size} older messages, already read: --json has them.\n\n${show('check', value.filter((one) => !hidden.has(one)))}`;
+         }
       }
       if (command === 'account.list') return value.map(accountLines).join('\n\n');
       // One line per theme, `*` marking the one in use. VI: Mỗi theme một dòng, `*` đánh dấu theme đang dùng.

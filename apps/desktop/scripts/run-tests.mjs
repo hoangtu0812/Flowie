@@ -33,6 +33,8 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const tests = join(root, 'test');
 const evidence = process.env.FLOWIE_TEST_EVIDENCE ?? join(root, 'test-evidence');
 process.env.FLOWIE_TEST_EVIDENCE = evidence;
+// Every app the tests start opens at 1280×800 (src/main.ts). VI: Mọi app do test mở đều ở cỡ 1280×800 (src/main.ts).
+process.env.FLOWIE_WINDOW_SIZE = 'test';
 const CONCURRENCY = Number(process.env.FLOWIE_TEST_CONCURRENCY ?? 3);
 const files = process.argv.length > 2
    ? process.argv.slice(2)

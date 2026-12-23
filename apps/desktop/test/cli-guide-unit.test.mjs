@@ -41,3 +41,29 @@ test('every guide has a name and a description, and --help names them all', () =
    }
    assert.match(show('skills.list', [{ name: 'theme', description: 'x' }]), /^theme — x$/);
 });
+
+test('the lists agents read are short: no whole briefs, no path twice, no old mail (DTD-1971)', () => {
+   const base = { agent: 'claude', worktreeId: 'acme::C:/w/api', chatId: 'c', coordinator: 'chat:lead', status: 'running' };
+   const workers = [
+      { ...base, id: 'w-1', name: 'api', task: `Goal: build it\n${'x'.repeat(5000)}`, status: 'ended', summary: 'Built on branch api.' },
+      { ...base, id: 'w-2', name: 'sql', model: 'sonnet', task: 'Do the SQL', after: ['w-1'], item: 3 },
+      { ...base, id: 'w-3', name: 'fix', task: 'Fix', summary: 'Fixed', again: true },
+   ];
+   const listed = show('worker.list', workers);
+   assert.ok(listed.length < 900, `${listed.length} letters`);
+   assert.match(listed, /^w-1 api \(claude\): done\n   worktree: acme::C:\/w\/api\n   task: Goal: build it x+… \(--json has it all\)\n   report: Built on branch api\.$/m);
+   assert.match(listed, /^w-2 sql \(claude sonnet\): waits for api, item #3$/m);
+   assert.match(listed, /^w-3 fix \(claude\): running, on more work$/m);
+
+   const trees = [
+      { id: 'acme::C:/w/main', name: 'acme', path: 'C:/w/main', branch: 'main' },
+      { id: 'acme::C:/w/api', name: 'api', path: 'C:/w/api', branch: 'me/api', parentWorktreeId: 'acme::C:/w/main' },
+   ];
+   assert.equal(show('worktree.list', trees), 'acme (main)\n   acme::C:/w/main\napi (me/api, under acme)\n   acme::C:/w/api');
+
+   const mail = Array.from({ length: 30 }, (_, at) => ({ id: `m-${at}`, type: 'status', from: 'w-1', fromName: 'api', text: `mail ${at}.`, read: at !== 2 }));
+   const inbox = show('inbox', mail);
+   assert.match(inbox, /^19 older messages, already read/);
+   assert.ok(inbox.includes('mail 2.') && inbox.includes('mail 29.') && !inbox.includes('mail 5.'), 'unread mail always shows');
+   assert.ok(!show('inbox', mail.slice(-5)).includes('older'));
+});

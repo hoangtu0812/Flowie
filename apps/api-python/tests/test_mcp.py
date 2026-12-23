@@ -1421,10 +1421,9 @@ class McpIntegrationTests(unittest.IsolatedAsyncioTestCase):
         [missing] = (await self.call("get_feature_docs", issueId=self.issue["id"], section="Nope"))["linked"]
         self.assertIn("not found", missing["sectionError"])
         self.assertNotIn("content", missing)
-        self.assertEqual(
-            [(f["module"], f["feature"], len(f["documents"])) for f in after["features"]],
-            [("Documents", "Tree", 1)],
-        )
+        # Only names and ids: every task pays for this list (DTD-1972).
+        # VI: Chỉ tên và id: task nào cũng trả token cho danh sách này (DTD-1972).
+        self.assertEqual(after["features"], {"Documents / Tree": {"FDS": created["id"]}})
         with self.assertRaises(ApiError) as error:
             await self.call(
                 "upsert_feature_doc",
@@ -1674,6 +1673,9 @@ class McpIntegrationTests(unittest.IsolatedAsyncioTestCase):
                         )
                         tools = await session.list_tools()
                         self.assertIn("get_issue", [tool.name for tool in tools.tools])
+                        for tool in tools.tools:
+                            for name, field in tool.input_schema.get("properties", {}).items():
+                                self.assertNotIn("title", field, f"{tool.name}.{name}")
                         result = await session.call_tool(
                             "get_issue", {"issueId": self.issue["id"]}
                         )

@@ -80,7 +80,9 @@ export const groupOf = (state: string): Group =>
 export function agentChats(hostId: string, view: HomeView, said: Map<string, { text: string; at: number; failed: boolean }>): AgentChat[] {
    const found = new Map<string, AgentChat>();
    const add = (chat: Omit<AgentChat, 'key' | 'hostId'>) => {
-      if (!found.has(chat.chatId)) found.set(chat.chatId, { ...chat, key: `${hostId}:${chat.chatId}`, hostId, doing: doingLine(view.doing?.[chat.chatId]), text: chat.text ?? said.get(chat.chatId)?.text, at: said.get(chat.chatId)?.at ?? chat.at });
+      // A worker with no task yet says whom it waits for. VI: Worker chưa có việc thì nói nó đang chờ ai.
+      const waits = view.workers?.[chat.chatId]?.waitsFor;
+      if (!found.has(chat.chatId)) found.set(chat.chatId, { ...chat, key: `${hostId}:${chat.chatId}`, hostId, doing: doingLine(view.doing?.[chat.chatId]), text: waits ? `Waits for ${waits.join(', ')}` : chat.text ?? said.get(chat.chatId)?.text, at: said.get(chat.chatId)?.at ?? chat.at });
    };
    for (const bot of view.bots) {
       add({ worktreeId: 'bot::' + bot.folder, chatId: bot.homeChatId, title: bot.name, state: botMood(bot), at: bot.lastActivityAt, text: bot.lastText || undefined, bot, source: 'Home' });
