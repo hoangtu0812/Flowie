@@ -198,12 +198,14 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
       [tab.worktreeId, tab.groupId]
    );
 
-   useEffect(() => {
+   const open = () => {
+      setFailed('');
       openChat(chatId, tab.worktreeId, tab.launchAgent).catch((cause) => {
          setFailed(String((cause as Error).message ?? cause));
          showProblem(cause);
       });
-   }, [chatId, tab.worktreeId]);
+   };
+   useEffect(open, [chatId, tab.worktreeId]);
 
    // The first request from Create worktree or the launch card goes once the chat is open.
    // VI: Yêu cầu đầu tiên từ Create worktree hay launch card được gửi khi chat đã mở.
@@ -307,7 +309,12 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
          >
             <div className="mx-auto flex max-w-[var(--chat-width)] flex-col gap-3.5 leading-[1.6]" style={{ fontSize: view.size }}>
                {!chat && !failed && <p className="text-muted-foreground">…</p>}
-               {failed && <p className="text-destructive">{failed}</p>}
+               {failed && (
+                  <div className="flex flex-wrap items-center gap-3">
+                     <p className="text-destructive">{failed}</p>
+                     <Button onClick={open}>{say({ vi: 'Thử lại', en: 'Try again' })}</Button>
+                  </div>
+               )}
                {chat && !records?.length && (
                   <div className="mt-[18vh] flex flex-col items-center gap-2 text-center text-muted-foreground">
                      <span className="text-[15px] font-medium text-foreground">{name}</span>

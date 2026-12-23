@@ -44,6 +44,8 @@ pull request and commit references, which are for us.
   VI: Flowie Desktop dùng được trong cửa sổ hẹp, ví dụ khi mở qua Remote Desktop từ điện thoại: các sidebar và cột của bot mở nổi trên khung chat thay vì ép mất khung chat (DTD-1970)
 - Pairing a computer again on the phone replaces its earlier entry instead of adding a second one (DTD-1802)
   VI: Ghép lại một máy tính trên điện thoại sẽ thay dòng cũ thay vì thêm dòng thứ hai (DTD-1802)
+- On a busy computer Flowie Desktop waits longer for its session daemon instead of leaving the chat closed, and a chat that could not open has a Try again button (DTD-1974)
+  VI: Khi máy bận, Flowie Desktop chờ daemon phiên lâu hơn thay vì để chat không mở được, và chat không mở được có nút Thử lại (DTD-1974)
 
 ### Changed
 

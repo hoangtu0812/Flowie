@@ -28,7 +28,7 @@ if (!as.lockless)
       join(home, 'daemon.lock'),
       JSON.stringify({ pid: process.pid, at: Date.now(), nonce: String(process.pid) })
    );
-createServer((socket) => {
+const server = createServer((socket) => {
    let rest = '';
    const write = (message) => socket.write(`${JSON.stringify(message)}\n`);
    socket.setEncoding('utf8');
@@ -62,7 +62,9 @@ createServer((socket) => {
          else write({ type: 'error', id: message.id, error: { message: 'Unknown method.' } });
       }
    });
-}).listen(pipe, () =>
+});
+// `lateMs`: as on a busy computer, it takes this long before it listens. VI: `lateMs`: như trên máy bận, chừng này lâu nó mới nghe.
+setTimeout(() => server.listen(pipe, () =>
    writeFileSync(
       join(home, 'daemon.json'),
       JSON.stringify({
@@ -73,4 +75,4 @@ createServer((socket) => {
          protocol: as.protocol,
       })
    )
-);
+), as.lateMs ?? 0);
