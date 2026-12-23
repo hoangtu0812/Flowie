@@ -21,6 +21,9 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Display → Completed issues = None now leaves finished issues out on the server, so counts, exports and bulk changes match the list, and the progress panel on a project's Issues tab counts the whole project instead of the loaded page (DTD-1878, #563)
+  VI: Display → Completed issues = None giờ bỏ issue đã xong ngay ở server, nên số đếm, xuất file và sửa hàng loạt khớp với danh sách; panel tiến độ ở tab Issues của dự án tính trên toàn dự án thay vì phần đã tải (DTD-1878, #563)
+
 - Flowie Desktop: the Settings search looks for words from their start, so "hiệu ứng" finds only Appearance (DTD-1794, #559)
   VI: Flowie Desktop: ô tìm trong Settings so từ đầu mỗi từ, nên "hiệu ứng" chỉ ra Giao diện (DTD-1794, #559)
 
@@ -43,6 +46,9 @@ pull request and commit references, which are for us.
   VI: Test desktop không còn để sót Electron, daemon phiên hay agent khi lượt chạy bị dừng, bị kill hoặc quá giờ: mỗi file test có thư mục tạm riêng, và thứ gì còn dùng thư mục đó sẽ bị dừng cùng file. Phần dọn dẹp dùng chung của 31 file test có giới hạn thời gian và nêu tên bước bị quá giờ, nên lượt chạy Windows không còn treo năm phút mà không rõ lý do
 
 ### Changed
+
+- Issue lists open on the work to do: grouped or sub-grouped by status, only Todo, In Progress, Technical Review, Backlog and Blocked start open, and open issues load before Done, Shipped, Canceled and Duplicate. A status not loaded yet still shows its real total and loads when opened (DTD-1878, #563)
+  VI: Danh sách issue mở ra là thấy việc cần làm: khi nhóm hoặc nhóm phụ theo status, chỉ Todo, In Progress, Technical Review, Backlog và Blocked mở sẵn, và issue chưa xong được tải trước Done, Shipped, Canceled, Duplicate. Status chưa tải vẫn hiện tổng thật và tự tải khi mở (DTD-1878, #563)
 
 - Flowie Desktop 0.32.21 is published: chats show what bots ask each other, @bot asks another bot, and an item can be given to another bot (#561), through Check for updates. (#562)
   VI: Flowie Desktop 0.32.21 được phát hành: chat hiện việc các bot nhờ nhau, @bot để hỏi bot khác, và giao được item cho bot khác (#561), cập nhật qua Check for updates. (#562)

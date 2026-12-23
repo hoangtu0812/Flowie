@@ -220,6 +220,7 @@ async def list_issues(
     segmentBy: Literal['status','priority','assignee','project'] = 'priority',
     ordering: Literal['manual'] | None = None,
     sort: Annotated[str | None, Query(max_length=2000)] = None,
+    finished: Literal['last', 'hide'] | None = None,
 ) -> dict:
     from ...core.config import Settings
     from .issue_search import search_page
@@ -240,6 +241,10 @@ async def list_issues(
     if insights:
         from .issue_insights import issue_insights
         return {'data':await issue_insights(db,workspaceId,user['id'],options,sliceBy,segmentBy)}
+    # Set after insights: reports keep counting every matching issue.
+    # VI: Đặt sau insights: báo cáo vẫn đếm mọi issue khớp điều kiện.
+    if finished:
+        options['finished'] = finished
     return await search_page(db, workspaceId, user['id'], settings.auth_jwt_secret, options)
 
 

@@ -15,13 +15,22 @@ export function bulkQuery(encoded: string): Record<string, unknown> {
       // list can still be exported or bulk-changed.
       // VI: Sort và ordering chỉ đổi thứ tự dòng, không đổi công việc nào khớp, nên danh sách
       // VI: đang sort vẫn xuất hoặc sửa hàng loạt được.
-      if (['workspaceId', 'limit', 'cursor', 'sort', 'ordering'].includes(key)) continue;
+      if (['workspaceId', 'limit', 'cursor', 'sort', 'ordering', 'finished'].includes(key))
+         continue;
       if (allowed.has(key)) result[key] = value;
       else if (key === 'categories') result[key] = value.split(',');
       else if (key === 'filters') result[key] = JSON.parse(value);
       else if (['includeSubIssues', 'noTeam', 'noProject'].includes(key))
          result[key] = value === 'true';
       else throw new Error(`This list filter cannot be used for bulk changes: ${key}`);
+   }
+   // A list that hides finished issues must not export or change them either.
+   // VI: Danh sách đang ẩn công việc đã xong thì cũng không được xuất hoặc sửa chúng.
+   if (new URLSearchParams(encoded).get('finished') === 'hide') {
+      const open = ['triage', 'backlog', 'unstarted', 'started'];
+      const shown = (result.categories as string[] | undefined) ?? open;
+      result.categories = shown.filter((category) => open.includes(category));
+      if (!(result.categories as string[]).length) throw new Error('No issues to show.');
    }
    return result;
 }

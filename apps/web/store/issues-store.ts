@@ -5,6 +5,7 @@ import {
    type IssueQuery,
    type PageMetadata,
 } from '@/features/issues/issue-query';
+import { unloadedByStatus } from '@/features/issues/status-groups';
 import type { BugFields } from '@/features/issues/bug-fields';
 import { groupIssuesByStatus, Issue, IssueMilestone } from '@/types/issues';
 import { LabelInterface, SubProjectLabel } from '@/types/labels';
@@ -323,6 +324,12 @@ interface IssuesState {
    pageError?: string;
    loadingMore: boolean;
    loadMore: () => Promise<void>;
+   /** Matching issues not loaded yet, by status id. VI: Số issue khớp chưa tải, theo id status. */
+   unloaded: Record<string, number>;
+   statusCursors: Record<string, string | null>;
+   loadingStatuses: string[];
+   /** Loads the next page of one status. VI: Tải trang tiếp theo của một status. */
+   loadStatus: (statusId: string) => Promise<void>;
    loadIssue: (reference: string) => Promise<void>;
    loadIssues: (teamIdentifier?: string, options?: IssueQuery) => Promise<void>;
 
@@ -418,6 +425,27 @@ interface IssuesState {
    getIssueById: (id: string) => Issue | undefined;
 }
 
+/** A failed next page keeps the list, unless access to it was lost. VI: Tải trang sau lỗi thì giữ danh sách, trừ khi đã mất quyền. */
+function pageFailure(reason: unknown): Partial<IssuesState> {
+   const message = reason instanceof Error ? reason.message : 'Could not load more issues.';
+   if (!(reason instanceof ApiRequestError && [401, 403].includes(reason.status)))
+      return { pageError: message };
+   return {
+      issues: [],
+      issuesByStatus: {},
+      page: undefined,
+      unloaded: {},
+      statuses: [],
+      members: [],
+      projects: [],
+      teams: [],
+      cycles: [],
+      labels: [],
+      releases: [],
+      error: message,
+   };
+}
+
 export const useIssuesStore = create<IssuesState>((set, get) => ({
    // Initial state
    issues: [],
@@ -441,12 +469,16 @@ export const useIssuesStore = create<IssuesState>((set, get) => ({
          : state.loadIssues(state.lastTeamReference, state.lastQuery);
    },
    loadingMore: false,
+   unloaded: {},
+   statusCursors: {},
+   loadingStatuses: [],
    loadIssues: async (teamIdentifier?: string, queryOptions: IssueQuery = {}) => {
       const epoch = ++issueLoadEpoch;
       set({
          lastQuery: queryOptions,
          lastTeamReference: teamIdentifier,
          detailReference: undefined,
+         loadingStatuses: [],
       });
       const queryScope = `${workspaceSlugFromLocation() ?? ''}/${teamIdentifier ?? '*'}/${JSON.stringify(queryOptions)}`;
       const scope = `${get().accountId ?? ''}/${queryScope}`;
@@ -467,6 +499,8 @@ export const useIssuesStore = create<IssuesState>((set, get) => ({
          pageQuery: undefined,
          pageError: undefined,
          loadingMore: false,
+         unloaded: {},
+         statusCursors: {},
       };
       set({
          ...(get().loadScope === scope ? {} : empty),
@@ -509,6 +543,8 @@ export const useIssuesStore = create<IssuesState>((set, get) => ({
             page: issuesPayload.meta,
             pageQuery: query.toString(),
             pageError: undefined,
+            unloaded: unloadedByStatus(issuesPayload.meta?.statusTotals, issues),
+            statusCursors: {},
             issues,
             statuses: options.statuses.map(asStatus),
             members: options.members.map(asMember),
@@ -555,29 +591,55 @@ export const useIssuesStore = create<IssuesState>((set, get) => ({
             issues,
             issuesByStatus: groupIssuesByStatus(issues),
             page: payload.meta,
+            unloaded: unloadedByStatus(payload.meta?.statusTotals, issues),
             loadingMore: false,
          });
       } catch (reason) {
-         if (epoch === issueLoadEpoch) {
-            const message =
-               reason instanceof Error ? reason.message : 'Could not load more issues.';
-            if (reason instanceof ApiRequestError && [401, 403].includes(reason.status))
-               set({
-                  issues: [],
-                  issuesByStatus: {},
-                  page: undefined,
-                  statuses: [],
-                  members: [],
-                  projects: [],
-                  teams: [],
-                  cycles: [],
-                  labels: [],
-                  releases: [],
-                  error: message,
-                  loadingMore: false,
-               });
-            else set({ loadingMore: false, pageError: message });
-         }
+         if (epoch === issueLoadEpoch) set({ loadingMore: false, ...pageFailure(reason) });
+      }
+   },
+   loadStatus: async (statusId) => {
+      const { loading, pageQuery, unloaded, loadingStatuses, statusCursors } = get();
+      if (loading || !pageQuery || !unloaded[statusId] || loadingStatuses.includes(statusId))
+         return;
+      const epoch = issueLoadEpoch;
+      set({ loadingStatuses: [...loadingStatuses, statusId], pageError: undefined });
+      const done = () => ({
+         loadingStatuses: get().loadingStatuses.filter((id) => id !== statusId),
+      });
+      try {
+         const query = new URLSearchParams(pageQuery);
+         const filters = JSON.parse(query.get('filters') ?? '[]') as unknown[];
+         const only = { columnId: 'status', type: 'option', operator: 'is', values: [statusId] };
+         query.set('filters', JSON.stringify([...filters, only]));
+         const cursor = statusCursors[statusId];
+         if (cursor) query.set('cursor', cursor);
+         const { data, meta } = await responseEnvelope<NativeIssue[], PageMetadata>(
+            await authenticatedFetch(`${api}/issues?${query}`)
+         );
+         if (epoch !== issueLoadEpoch) return;
+         const state = get();
+         const existing = new Map(state.issues.map((issue) => [issue.id, issue]));
+         data.map(asIssue).forEach((issue) => existing.set(issue.id, issue));
+         const issues = [...existing.values()];
+         const nextCursor = meta?.nextCursor ?? null;
+         const next = { ...state.unloaded };
+         delete next[statusId];
+         if (nextCursor) Object.assign(next, unloadedByStatus({ [statusId]: meta!.total }, issues));
+         set({
+            ...done(),
+            issues,
+            issuesByStatus: groupIssuesByStatus(issues),
+            unloaded: next,
+            statusCursors: { ...state.statusCursors, [statusId]: nextCursor },
+            // Every group is complete, so the list has no next page left to offer.
+            // VI: Mọi nhóm đã đủ nên danh sách không còn trang tiếp theo.
+            ...(state.page && !Object.keys(next).length
+               ? { page: { ...state.page, nextCursor: null } }
+               : {}),
+         });
+      } catch (reason) {
+         if (epoch === issueLoadEpoch) set({ ...done(), ...pageFailure(reason) });
       }
    },
    loadIssue: async (reference) => {
@@ -589,6 +651,8 @@ export const useIssuesStore = create<IssuesState>((set, get) => ({
          page: undefined,
          pageQuery: undefined,
          loadingMore: false,
+         unloaded: {},
+         loadingStatuses: [],
       });
       try {
          const [workspace, account] = await Promise.all([

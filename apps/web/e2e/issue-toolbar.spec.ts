@@ -120,7 +120,9 @@ test('partial lists paginate at the bottom and remove the footer after the last 
       const url = new URL(response.url());
       return url.pathname === '/api/v1/issues' && !url.searchParams.has('cursor') && response.ok();
    });
-   await page.goto(`/${fixture.slug}/team/GEN/all`);
+   // Without status groups: an open status group with nothing loaded fetches its own page.
+   // VI: Không nhóm theo status, vì nhóm status đang mở mà chưa có issue nào sẽ tự tải thêm.
+   await page.goto(`/${fixture.slug}/team/GEN/all?group=none`);
    const initial = await (await firstPage).json();
    const footer = page.getByRole('contentinfo');
    await expect(footer).toContainText(/1 of \d+ issues loaded/);

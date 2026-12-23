@@ -29,6 +29,7 @@ OPTION_COLUMNS = {
 # Link tables filtered by "has any / all / none of these ids"; both key the label as label_id.
 # VI: Bảng liên kết lọc theo "có bất kỳ / tất cả / không có id nào"; cả hai đặt khoá label là label_id.
 MULTI_OPTION_TABLES = {"labels": "issue_labels", "subProjects": "issue_sub_project_labels"}
+FINISHED = "(s.category::text IN ('COMPLETED','CANCELED'))"
 VIETNAMESE = "đàáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ"
 NORMALIZED = "".join(
     "d" if char == "đ" else unicodedata.normalize("NFD", char)[0] for char in VIETNAMESE
@@ -141,6 +142,8 @@ def issue_scope(workspace: str, user: str, options: dict) -> tuple[str, dict]:
             raise ApiError(400, "Invalid workflow categories.", "Bad Request")
         clauses.append("s.category::text=ANY(CAST(:categories AS text[]))")
         params["categories"] = categories
+    if options.get("finished") == "hide":
+        clauses.append(f"NOT {FINISHED}")
     scope = options.get("scope")
     scopes = {
         "assigned": "i.assignee_id=:user",
@@ -181,7 +184,20 @@ async def search_page(
         raise ApiError(
             400, "Column sort cannot be combined with manual ordering.", "Bad Request"
         )
-    total = (await db.execute(search_page_select_sql(sql), params)).scalar_one()
+    status_totals = {
+        status: count
+        for status, count in (await db.execute(search_page_select_sql(sql), params))
+    }
+    total = sum(status_totals.values())
+    # finished="last" puts completed and canceled issues after every open one, so they never take
+    # an open issue's place on the first page.
+    # VI: finished="last" xếp issue đã xong hoặc đã huỷ sau mọi issue chưa xong, để chúng không
+    # VI: chiếm chỗ của issue chưa xong ở trang đầu.
+    finished_last = options.get("finished") == "last"
+    finished = FINISHED if finished_last else "false"
+    # Only the web list asks for `finished`, and only it needs the totals of its status groups.
+    # VI: Chỉ danh sách trên web gửi `finished`, và chỉ nó cần tổng của từng nhóm status.
+    totals = {"statusTotals": status_totals} if options.get("finished") else {}
     codec = CursorCodec(
         secret,
         f"{user}:{workspace}",
@@ -189,15 +205,18 @@ async def search_page(
         {key: value for key, value in options.items() if key != "cursor"},
     )
     if sorts:
-        return await sorted_page(
-            db, workspace, user, sql, params, sorts, codec, options, total
+        page = await sorted_page(
+            db, workspace, user, sql, params, sorts, codec, options, total, finished
         )
+        page["meta"].update(totals)
+        return page
     cursor_clause = ""
     if options.get("cursor"):
         if manual:
             from .manual_order import decode_rank_cursor
 
-            identifier, rank = decode_rank_cursor(codec, options["cursor"])
+            marker, rank = decode_rank_cursor(codec, options["cursor"])
+            identifier, _, after_finished = marker.partition(":")
             params.update(cursor_id=identifier, cursor_rank=rank)
             exists = (
                 await db.execute(
@@ -211,16 +230,28 @@ async def search_page(
                     "The order changed. Reload the list before loading more.",
                     "Conflict",
                 )
-            cursor_clause = " AND (i.manual_order,i.id)>(:cursor_rank,:cursor_id)"
+            cursor_clause = "(i.manual_order,i.id)>(:cursor_rank,:cursor_id)"
         else:
-            timestamp, identifier = codec.decode(options["cursor"])
-            cursor_clause = " AND (i.created_at,i.id)<(:cursor_time,:cursor_id)"
+            timestamp, marker = codec.decode(options["cursor"])
+            identifier, _, after_finished = marker.partition(":")
+            cursor_clause = "(i.created_at,i.id)<(:cursor_time,:cursor_id)"
             params.update(cursor_time=timestamp, cursor_id=identifier)
+        # The cursor says whether the last row was already finished; until then every finished
+        # issue is still ahead.
+        # VI: Cursor cho biết dòng cuối đã thuộc phần đã xong chưa; nếu chưa thì mọi issue đã xong
+        # VI: vẫn còn ở phía sau.
+        if finished_last:
+            cursor_clause = (
+                f"({finished} AND {cursor_clause})"
+                if after_finished
+                else f"({finished} OR {cursor_clause})"
+            )
+        cursor_clause = f" AND {cursor_clause}"
     limit = options.get("limit", 100)
     rows = (
         (
             await db.execute(
-                search_page_select_sql_3(sql, cursor_clause, manual),
+                search_page_select_sql_3(sql, cursor_clause, manual, finished),
                 {**params, "limit": limit + 1},
             )
         )
@@ -230,16 +261,22 @@ async def search_page(
     page = rows[:limit]
     from .manual_order import encode_rank_cursor
 
-    next_cursor = (
-        (
-            encode_rank_cursor(codec, page[-1])
+    next_cursor = None
+    if len(rows) > limit:
+        last = dict(page[-1])
+        if last["finished"]:
+            last["id"] += ":finished"
+        next_cursor = (
+            encode_rank_cursor(codec, last)
             if manual
-            else codec.encode(page[-1]["created_at"], page[-1]["id"])
+            else codec.encode(last["created_at"], last["id"])
         )
-        if len(rows) > limit
-        else None
-    )
     return {
         "data": await _issue_rows(db, [row["id"] for row in page], workspace, user),
-        "meta": {"total": total, "limit": limit, "nextCursor": next_cursor},
+        "meta": {
+            "total": total,
+            "limit": limit,
+            "nextCursor": next_cursor,
+            **totals,
+        },
     }

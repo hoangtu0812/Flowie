@@ -12,8 +12,6 @@ interface ProjectSidePanelProps {
    project: ProjectDetailUiProject;
    detail: ProjectDetail;
    issues: ProjectDetailUiIssue[];
-   /** Issues shown by the insights panel (e.g. after filters); defaults to `issues`. */
-   insightsIssues?: ProjectDetailUiIssue[];
 }
 
 /**

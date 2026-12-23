@@ -42,6 +42,7 @@ export const messages = {
    '{loaded} of {total} issues loaded': 'Đã tải {loaded} / {total} công việc',
    '{total} issues': '{total} công việc',
    'Load more issues': 'Tải thêm công việc',
+   'Load more in {status} ({count} left)': 'Tải thêm trong {status} (còn {count})',
    'Retry more issues': 'Thử tải thêm công việc',
    'Loading more issues…': 'Đang tải thêm công việc…',
 

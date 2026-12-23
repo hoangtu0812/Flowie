@@ -11,7 +11,7 @@ import { useDisplaySettingsStore } from '@/store/display-settings-store';
 import { useViewStore } from '@/store/view-store';
 import { useIssuesStore } from '@/store/issues-store';
 import { useMemo } from 'react';
-import { toProjectDetailUi, toProjectUi } from './project-detail-ui-adapter';
+import { toIssueUi, toProjectDetailUi, toProjectUi } from './project-detail-ui-adapter';
 import { ProjectSidePanel } from './project-side-panel';
 import { useLiveProjectData } from './use-live-project';
 
@@ -29,6 +29,7 @@ export default function ProjectIssues({ projectId }: ProjectIssuesProps) {
    const queryState = useIssueQuery(undefined, { projectId });
    const queryIssues = useIssuesStore((state) => state.issues);
    const queryError = useIssuesStore((state) => state.error);
+   const statuses = useIssuesStore((state) => state.statuses);
    const {
       project: liveProject,
       issues: liveIssues,
@@ -53,6 +54,12 @@ export default function ProjectIssues({ projectId }: ProjectIssuesProps) {
       () => (liveProject ? toProjectDetailUi(liveProject, milestones, updates, activities) : null),
       [activities, liveProject, milestones, updates]
    );
+   // The panel counts progress over the whole project; the list below may be one page of it.
+   // VI: Panel tính tiến độ trên toàn dự án; danh sách bên dưới có thể chỉ là một trang.
+   const panelIssues = useMemo(
+      () => (project ? liveIssues.map((issue) => toIssueUi(issue, project)) : []),
+      [liveIssues, project]
+   );
    const issues = useMemo(
       () =>
          project
@@ -67,10 +74,6 @@ export default function ProjectIssues({ projectId }: ProjectIssuesProps) {
    // Filters (filter bar + click-to-filter from the insights panel) apply
    // on top of the project scope.
    const displayedIssues = useMemo(() => applyIssueFilters(issues, filters), [issues, filters]);
-   const statuses = useMemo(
-      () => Array.from(new Map(issues.map((issue) => [issue.status.id, issue.status])).values()),
-      [issues]
-   );
 
    if (loading) return <LoadingState label="Loading project…" />;
    if (error || !project || !detail)
@@ -91,12 +94,7 @@ export default function ProjectIssues({ projectId }: ProjectIssuesProps) {
                   onRetry={queryState.retry}
                />
             </div>
-            <ProjectSidePanel
-               project={project}
-               detail={detail}
-               issues={issues}
-               insightsIssues={displayedIssues}
-            />
+            <ProjectSidePanel project={project} detail={detail} issues={panelIssues} />
          </div>
       </div>
    );
