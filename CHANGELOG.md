@@ -50,6 +50,9 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Board cards show the due date, red once overdue, instead of an unlabelled created date (DTD-1889, #563)
+  VI: Thẻ board hiện hạn xử lý, màu đỏ khi quá hạn, thay cho ngày tạo không có nhãn (DTD-1889, #563)
+
 - Ctrl+K finds any issue you may see, by identifier or title, on every page (DTD-1888, #563)
   VI: Ctrl+K tìm được mọi công việc bạn được xem, theo mã hoặc tên, ở mọi trang (DTD-1888, #563)
 
