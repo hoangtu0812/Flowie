@@ -319,6 +319,8 @@ test('the phone home lists what needs you, answered from the phone, and Activity
    assert.equal(need.worktree, 'Say-hello');
    await paired.call('chat.answer', need.chatId, need.approvalId, { decision: 'allow' });
    await until('answered', async () => !(await paired.call('mobile.home')).needs.length);
+   // The tool's end reaches the phone although its request shares the id. VI: Kết quả tool tới được điện thoại dù yêu cầu quyền trùng id.
+   await until('the tool’s end', () => paired.events.some(({ channel, values }) => channel === 'ai:chat:record' && values[1]?.kind === 'tool' && values[1].name === 'Write' && values[1].done));
    // While a command runs the phone's rows can say so; nothing is left once the turn ends.
    // VI: Khi một lệnh đang chạy thì các dòng trên điện thoại nói được điều đó; hết lượt thì không còn gì.
    const doing = async () => (await paired.call('mobile.home')).doing;

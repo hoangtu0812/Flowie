@@ -19,7 +19,17 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Fixed
+
+- A tool that finishes right after you allow it no longer stays "running" in the chat, on the phone and in Flowie Desktop, until the chat is opened again (DTD-1965) (#566)
+  VI: Tool chạy xong ngay sau khi được cho phép không còn hiện "đang chạy" trong chat, trên điện thoại và Flowie Desktop, cho tới khi mở lại chat (DTD-1965)
+- The phone's Usage tab shows long limit names in full, so two limits no longer read the same, and says "Updated just now" (DTD-1965) (#566)
+  VI: Tab Usage trên điện thoại hiện đủ tên giới hạn dài, nên hai giới hạn không còn đọc giống nhau, và ghi "Updated just now" (DTD-1965)
+
 ### Changed
+
+- Flowie AI for Android 0.8.0 and Flowie Desktop 0.32.22 are released with the redesigned phone app; the running step on the phone needs Desktop 0.32.22 (DTD-1965) (#566)
+  VI: Phát hành Flowie AI cho Android 0.8.0 và Flowie Desktop 0.32.22 cùng app điện thoại làm lại; bước đang chạy trên điện thoại cần Desktop 0.32.22 (DTD-1965)
 
 - Flowie AI on the phone is redesigned after Orca's app: screens slide and go back with a swipe, requests are answered from a sheet on any screen, Feed shows what needs you and what each agent is doing, one tab drawer serves bots and worktrees, the message box is one line at rest, and answers can be copied. It also checks GitHub for a newer version (DTD-1965, #565)
   VI: Làm lại Flowie AI trên điện thoại theo app của Orca: màn hình trượt và vuốt để quay lại, trả lời yêu cầu bằng một bảng ở mọi màn, Feed cho thấy việc cần bạn và từng agent đang làm gì, một ngăn kéo tab chung cho bot và worktree, ô nhập một hàng khi nghỉ, và sao chép được câu trả lời. App cũng kiểm tra phiên bản mới trên GitHub (DTD-1965, #565)

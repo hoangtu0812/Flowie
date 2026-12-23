@@ -329,7 +329,7 @@ export function UsageTab() {
                            <Heading
                               title={AGENT_TITLES[one.agent] ?? one.agent}
                               right={
-                                 <Text style={{ color: colors.muted, fontSize: 14 }}>{one.checkedAt ? `Updated ${ago(one.checkedAt)} ago` : 'Not checked'}</Text>
+                                 <Text style={{ color: colors.muted, fontSize: 14 }}>{!one.checkedAt ? 'Not checked' : ago(one.checkedAt) === 'now' ? 'Updated just now' : `Updated ${ago(one.checkedAt)} ago`}</Text>
                               }
                            />
                            <Group>
@@ -350,18 +350,27 @@ export function UsageTab() {
                                        </View>
                                     )}
                                  </View>
-                                 {one.windows.map((window) => (
-                                    <View key={window.key} style={{ gap: 4 }}>
-                                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                                          <Text numberOfLines={1} style={{ width: 64, color: colors.text, fontSize: 15 }}>
-                                             {shortWindow(window.label)}
-                                          </Text>
-                                          <Meter percent={window.usedPercent} />
-                                          <Text style={{ width: 48, textAlign: 'right', color: colors.text, fontSize: 15 }}>{Math.round(window.usedPercent)}%</Text>
+                                 {one.windows.map((window) => {
+                                    const label = shortWindow(window.label);
+                                    // A name too long for the column goes above its bar, so two windows never read the same.
+                                    // VI: Tên dài hơn cột thì đặt trên thanh, để hai cửa sổ không bao giờ đọc giống nhau.
+                                    const long = label.length > 7;
+                                    return (
+                                       <View key={window.key} style={{ gap: 4 }}>
+                                          {long && <Text style={{ color: colors.text, fontSize: 15 }}>{label}</Text>}
+                                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                                             {!long && (
+                                                <Text numberOfLines={1} style={{ width: 64, color: colors.text, fontSize: 15 }}>
+                                                   {label}
+                                                </Text>
+                                             )}
+                                             <Meter percent={window.usedPercent} />
+                                             <Text style={{ width: 48, textAlign: 'right', color: colors.text, fontSize: 15 }}>{Math.round(window.usedPercent)}%</Text>
+                                          </View>
+                                          {!!window.resetsAt && <Text style={{ marginLeft: long ? 0 : 76, color: colors.muted, fontSize: 13 }}>Resets in {until(window.resetsAt)}</Text>}
                                        </View>
-                                       {!!window.resetsAt && <Text style={{ marginLeft: 76, color: colors.muted, fontSize: 13 }}>Resets in {until(window.resetsAt)}</Text>}
-                                    </View>
-                                 ))}
+                                    );
+                                 })}
                                  {!one.windows.length && !one.problem && <Text style={{ color: colors.muted, fontSize: 13 }}>Reading usage…</Text>}
                               </View>
                            </Group>
