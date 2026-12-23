@@ -17,7 +17,7 @@ import type {
 import { findClaude } from './agent-path';
 import { pathOfPerson, withFlowie } from './agents';
 import type { ChatChange, Engine, Room } from './chat';
-import { ORCHESTRATION_HINT, THEME_HINT } from './orchestration-guide';
+import { ORCHESTRATION_HINT, THEME_HINT, TODO_HINT } from './orchestration-guide';
 import { Problem } from './git';
 import type { ChatAnswer, ChatModel, ChatRecord } from './types';
 
@@ -167,7 +167,7 @@ export class ClaudeEngine implements Engine {
       // VI: Bị đóng khi đang khởi động (worker bị dừng, worktree bị xoá): sau đó không được khởi động gì nữa.
       if (this.closed) throw new Error('Closed.');
       const env = withFlowie(
-         { ...process.env, PATH, CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1' },
+         { ...process.env, PATH, CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1', CLAUDE_CODE_ENABLE_TODO_TOOLS: '1' },
          room.env()
       );
       // A Flowie started from inside Claude Code must not make the agent think it is nested.
@@ -177,7 +177,7 @@ export class ClaudeEngine implements Engine {
       const inbox = new Inbox();
       const { session, state } = room;
       const rules = room.rules();
-      const append = [env.FLOWIE_ORCHESTRATION === '1' ? ORCHESTRATION_HINT : '', THEME_HINT, rules.append ?? '']
+      const append = [env.FLOWIE_ORCHESTRATION === '1' ? ORCHESTRATION_HINT : '', THEME_HINT, rules.noTools ? '' : TODO_HINT, rules.append ?? '']
          .filter(Boolean)
          .join('\n\n');
       session.id ??= randomUUID();

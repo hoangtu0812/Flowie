@@ -59,6 +59,7 @@ import { motionOf, turnMood } from '../bot-mood';
 import { isQuiet, runsBehind, type BotPicture } from '../../ai/bot-types';
 import { Composer } from './Composer';
 import { splitMentions } from './mentions';
+import { Plan } from './Plan';
 import { AskedCard, GivenCard, ReceivedCard, WaitingFor } from './RequestCard';
 import { typedOf } from '../../ai/command-block';
 import { activeWallpaperOpacity } from '../../ai/theme-format';
@@ -88,7 +89,7 @@ export function chatTitle(text: string) {
 }
 
 export { took } from './activity';
-import { groupWork, stepsSummary, took, type WorkItem } from './activity';
+import { groupWork, planOf, stepsSummary, took, type WorkItem } from './activity';
 
 // Records grouped into turns: a message from the person, what the agent did, and how the turn ended.
 // VI: Bản ghi gom thành lượt: tin nhắn của người dùng, những gì agent làm, và lượt kết thúc ra sao.
@@ -216,6 +217,7 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
    const records = chat?.records;
    const state = chat?.state;
    const turns = records ? turnsOf(records) : [];
+   const plan = records ? planOf(records) : [];
    const approval = records
       ?.slice()
       .reverse()
@@ -369,6 +371,7 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
                   ))}
             </div>
          )}
+         {!!plan.length && <Plan steps={plan} working={working} asking={!!approval} />}
          {chat &&
             state &&
             (approval ? (

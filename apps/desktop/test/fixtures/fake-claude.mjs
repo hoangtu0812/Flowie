@@ -240,6 +240,15 @@ async function ranCommand(command, ms, failed = false) {
    out({ type: 'user', ...base(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error: failed, content: failed ? 'exit 1' : 'ok' }] } });
 }
 
+// A to-do list as Claude Code 2.1.356 keeps it: only when Flowie turned its tools on, and each task's number comes back
+// in the answer. VI: Danh sách việc như Claude Code 2.1.356 giữ: chỉ khi Flowie đã bật công cụ, và số của mỗi việc nằm trong câu trả lời.
+async function todo(name, input, content) {
+   if (process.env.CLAUDE_CODE_ENABLE_TODO_TOOLS !== '1') throw new Error('The to-do tools are off.');
+   const id = `toolu_${randomUUID().replaceAll('-', '')}`;
+   out({ type: 'assistant', ...base(), message: { id: `msg_${randomUUID()}`, role: 'assistant', model, content: [{ type: 'tool_use', id, name, input }] } });
+   out({ type: 'user', ...base(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content }] } });
+}
+
 // Claude Code's level signal for background work: every live task, after each change.
 // VI: Tín hiệu mức của Claude Code cho việc nền: mọi tác vụ còn sống, sau mỗi lần đổi.
 const background = (tasks) => out({ type: 'system', subtype: 'background_tasks_changed', tasks, ...base() });
@@ -322,6 +331,16 @@ async function turn(prompt) {
       await ranCommand('npm test', 300, true);
       await ranCommand('npm run build', 4000);
       await say('Checks done.');
+   } else if (/^work through a list/.test(prompt)) {
+      const steps = ['Read the code', 'Write the note', 'Run the tests'];
+      for (const [index, subject] of steps.entries()) await todo('TaskCreate', { subject, description: subject }, `Task #${index + 1} created successfully: ${subject}`);
+      await todo('TaskUpdate', { taskId: '1', status: 'in_progress' }, 'Updated task #1 status');
+      await wait(1500);
+      await todo('TaskUpdate', { taskId: '1', status: 'completed' }, 'Updated task #1 status');
+      await todo('TaskUpdate', { taskId: '2', status: 'in_progress' }, 'Updated task #2 status');
+      await useTool('Write', { file_path: 'note.md', content: 'noted' });
+      for (const taskId of ['2', '3']) await todo('TaskUpdate', { taskId, status: 'completed' }, `Updated task #${taskId} status`);
+      await say('The list is done.');
    } else if (/^say nothing/.test(prompt)) {
       await say('[quiet]');
    } else if (/^say bad links/.test(prompt)) {

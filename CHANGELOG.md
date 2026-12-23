@@ -133,6 +133,9 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop pins the agent's to-do list above the message box and updates it as the agent works, and turns Claude Code's to-do tools back on for chats (DTD-1820, #563)
+  VI: Flowie Desktop ghim danh sách việc của agent trên ô nhập và cập nhật khi agent làm, đồng thời bật lại công cụ danh sách việc của Claude Code cho chat (DTD-1820, #563)
+
 - The owner of a personal workspace (one with no other members or invitations) can delete a project from its "…" menu. Only an empty project can be deleted, for good; one that still has issues, documents or a UI Map is refused with what remains. Workspaces with more people have no such action (DTD-1905, #563)
   VI: Chủ của workspace cá nhân (không có thành viên hay lời mời nào khác) xóa được dự án từ menu "…" của dự án. Chỉ xóa được dự án trống và là xóa vĩnh viễn; dự án còn công việc, tài liệu hoặc UI Map sẽ bị từ chối kèm số mục còn lại. Workspace có nhiều người không có thao tác này (DTD-1905, #563)
 

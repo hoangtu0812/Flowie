@@ -82,6 +82,8 @@ function toolLine(name: string, input: Record2): [string, string, string] {
       case 'WebSearch':
          return ['Searching the web for', 'Searched the web for', str(input.query)];
       case 'TodoWrite':
+      case 'TaskCreate':
+      case 'TaskUpdate':
          return ['Updating the to-do list', 'Updated the to-do list', ''];
       case 'Patch':
          return ['Editing', 'Edited', ''];

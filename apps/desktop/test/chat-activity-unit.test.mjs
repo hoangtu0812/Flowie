@@ -1,0 +1,50 @@
+// What the chat works out from its records without the app: the agent's to-do list (DTD-1820).
+// VI: Những gì chat suy ra từ các bản ghi mà không cần app: danh sách việc của agent (DTD-1820).
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { after, before, test } from 'node:test';
+import { build } from 'esbuild';
+
+let folder;
+let planOf;
+before(async () => {
+   folder = await mkdtemp(join(tmpdir(), 'flowie-chat-activity-unit-'));
+   const file = join(folder, 'activity.mjs');
+   await build({ entryPoints: ['src/ai-ui/chat/activity.ts'], bundle: true, format: 'esm', outfile: file, logLevel: 'silent' });
+   ({ planOf } = await import(pathToFileURL(file).href));
+});
+after(() => rm(folder, { recursive: true, force: true }));
+
+const user = { kind: 'user', text: 'go' };
+const end = { kind: 'turn', isError: false };
+const tool = (name, input, more = {}) => ({ kind: 'tool', name, input, done: true, ...more });
+const create = (id, subject) => tool('TaskCreate', { subject }, { result: `Task #${id} created successfully: ${subject}` });
+const update = (taskId, input) => tool('TaskUpdate', { taskId, ...input });
+const shown = (records) => planOf(records).map(({ text, status }) => `${status} ${text}`);
+
+test("Claude Code's tasks, one change at a time", () => {
+   const records = [user, create(1, 'a'), create(2, 'b'), create(3, 'c'), update('1', { status: 'completed' }), update('2', { status: 'in_progress', subject: 'b2' }), update('3', { status: 'deleted' })];
+   assert.deepEqual(shown(records), ['done a', 'now b2']);
+   // Still being made, refused, or a subagent's own list. VI: Còn đang tạo, bị từ chối, hoặc danh sách riêng của subagent.
+   const other = [tool('TaskCreate', { subject: 'x' }), { ...update('1', { status: 'pending' }), isError: true }, { ...create(4, 'y'), parent: 't' }];
+   assert.deepEqual(shown([...records, ...other]), ['done a', 'now b2']);
+});
+
+test('a whole list, as older Claude Code and the other agents send it', () => {
+   assert.deepEqual(shown([user, tool('TodoWrite', { todos: [{ content: 'a', status: 'in_progress' }] })]), ['now a']);
+   const plan = tool('UpdatePlan', { plan: [{ step: 'a', status: 'completed' }, { step: 'b', status: 'inProgress' }] });
+   assert.deepEqual(shown([user, plan]), ['done a', 'now b']);
+});
+
+test('a list goes once it is finished or left behind, not when the turn was stopped', () => {
+   const made = [user, create(1, 'a')];
+   const stopped = { kind: 'turn', isError: true };
+   assert.deepEqual(shown([...made, update('1', { status: 'completed' }), end]), ['done a']);
+   assert.deepEqual(shown([...made, update('1', { status: 'completed' }), end, user]), []);
+   assert.deepEqual(shown([...made, stopped, user]), ['todo a']);
+   assert.deepEqual(shown([...made, end, user, end]), []);
+   assert.deepEqual(shown([...made, end, { kind: 'switch' }]), []);
+});

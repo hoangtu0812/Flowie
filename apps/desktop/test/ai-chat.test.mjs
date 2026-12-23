@@ -68,6 +68,9 @@ async function send(text) {
    await input().press('Enter');
 }
 
+// A picture for the pull request, when FLOWIE_SHOTS names a folder. VI: Ảnh cho pull request, khi FLOWIE_SHOTS chỉ một thư mục.
+const shot = async (name) => process.env.FLOWIE_SHOTS && pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, `${name}.png`) });
+
 before(async () => {
    server.listen(0, '127.0.0.1');
    await once(server, 'listening');
@@ -198,6 +201,31 @@ test('Deny with words tells the agent what to do instead', async () => {
    await pane.getByPlaceholder(/Or tell Claude/).fill('put it in docs/ instead');
    await pane.getByPlaceholder(/Or tell Claude/).press('Enter');
    await chat().getByText('Not written: put it in docs/ instead').waitFor();
+});
+
+test("the agent's to-do list stays pinned above the message box and follows its work", async () => {
+   const plan = chat().locator('[data-plan]');
+   const steps = () => plan.locator('[data-step]').evaluateAll((all) => all.map((one) => `${one.dataset.step} ${one.textContent}`));
+   await send('work through a list');
+   await until('the first step under way', async () => (await steps()).join('|') === 'now Read the code|todo Write the note|todo Run the tests');
+   assert.equal(await plan.locator('[data-plan-count]').innerText(), '0/3');
+   await shot('plan-working');
+   // Asking for a permission folds it to one line that names the step; the title opens it again.
+   // VI: Xin quyền thì gấp còn một dòng có tên bước; bấm tiêu đề để mở lại.
+   await chat().locator('[data-plan="asking"]').waitFor();
+   assert.deepEqual(await steps(), []);
+   assert.match(await plan.innerText(), /Write the note\s+1\/3/);
+   await shot('plan-asking');
+   await plan.getByRole('button').click();
+   assert.deepEqual(await steps(), ['done Read the code', 'now Write the note', 'todo Run the tests']);
+   await pane.getByRole('button', { name: 'Deny' }).click();
+   await chat().getByText('The list is done.').waitFor();
+   await chat().locator('[data-plan="finished"]').waitFor();
+   assert.deepEqual(await steps(), []);
+   assert.match(await plan.innerText(), /Plan finished\s+3\/3/);
+   await send('something else');
+   await plan.waitFor({ state: 'detached' });
+   await chat().getByText('Echo: something else').waitFor();
 });
 
 test('links with broken percent-encoding draw as plain text and the chat keeps working', async () => {
