@@ -2,6 +2,8 @@
 // code, quotes, and inline bold, italics, code and links. Anything else shows as plain text.
 // VI: Markdown mà agent viết, vẽ bằng thành phần gốc: tiêu đề, đoạn văn, danh sách gạch đầu dòng và đánh số, bảng, khối
 // VI: mã, trích dẫn, cùng chữ đậm, nghiêng, mã và liên kết trong dòng. Phần còn lại hiện như chữ thường.
+// `selectable` lets words be selected in place; in a chat a long press opens the message's sheet instead.
+// VI: `selectable` cho chọn chữ ngay tại chỗ; trong chat thì nhấn giữ mở bảng của tin nhắn.
 import { Linking, ScrollView, Text, View } from 'react-native';
 import { tableHeader, tableRow } from './table';
 import { MONO, useColors } from './theme';
@@ -74,15 +76,15 @@ export function blocksOf(source: string): Block[] {
    return blocks;
 }
 
-function Inline({ text, color }: { text: string; color: string }) {
+function Inline({ text, color, selectable }: { text: string; color: string; selectable?: boolean }) {
    const { colors } = useColors();
    const parts = text.split(/(`[^`]+`|\*\*[^*]+\*\*|\*[^*\s][^*]*\*|\[[^\]]+\]\([^)]+\))/g);
    return (
-      <Text style={{ color, fontSize: 14.5, lineHeight: 21 }} selectable>
+      <Text style={{ color, fontSize: 16, lineHeight: 24 }} selectable={selectable}>
          {parts.map((part, index) => {
             if (/^`[^`]+`$/.test(part)) {
                return (
-                  <Text key={index} style={{ fontFamily: MONO, fontSize: 13, backgroundColor: colors.subtle }}>
+                  <Text key={index} style={{ fontFamily: MONO, fontSize: 14, backgroundColor: colors.subtle }}>
                      {part.slice(1, -1)}
                   </Text>
                );
@@ -115,15 +117,15 @@ function Inline({ text, color }: { text: string; color: string }) {
    );
 }
 
-export function Markdown({ text }: { text: string }) {
+export function Markdown({ text, selectable }: { text: string; selectable?: boolean }) {
    const { colors } = useColors();
    return (
-      <View style={{ gap: 8 }}>
+      <View style={{ gap: 10 }}>
          {blocksOf(text).map((block, index) => {
             switch (block.kind) {
                case 'heading':
                   return (
-                     <Text key={index} style={{ color: colors.text, fontWeight: '700', fontSize: block.level <= 2 ? 17 : 15 }}>
+                     <Text key={index} style={{ color: colors.text, fontWeight: '700', fontSize: block.level <= 2 ? 20 : 17, lineHeight: block.level <= 2 ? 26 : 24 }}>
                         {block.text}
                      </Text>
                   );
@@ -132,11 +134,11 @@ export function Markdown({ text }: { text: string }) {
                      <View key={index} style={{ gap: 4 }}>
                         {block.items.map((item, at) => (
                            <View key={at} style={{ flexDirection: 'row', gap: 8, paddingRight: 8 }}>
-                              <Text style={{ color: colors.muted, fontSize: 14.5, lineHeight: 21, minWidth: 14 }}>
+                              <Text style={{ color: colors.muted, fontSize: 16, lineHeight: 24, minWidth: 14 }}>
                                  {block.ordered ? `${at + 1}.` : '•'}
                               </Text>
                               <View style={{ flex: 1 }}>
-                                 <Inline text={item} color={colors.text} />
+                                 <Inline text={item} color={colors.text} selectable={selectable} />
                               </View>
                            </View>
                         ))}
@@ -144,7 +146,7 @@ export function Markdown({ text }: { text: string }) {
                   );
                case 'table': {
                   const widths = block.rows[0].map((_, column) =>
-                     block.rows.reduce((width, row) => Math.max(width, Math.min(210, 24 + row[column].length * 8)), 82)
+                     block.rows.reduce((width, row) => Math.max(width, Math.min(230, 24 + row[column].length * 9)), 88)
                   );
                   return (
                      <ScrollView key={index} horizontal showsHorizontalScrollIndicator={false}>
@@ -153,7 +155,7 @@ export function Markdown({ text }: { text: string }) {
                               <View key={r} style={{ flexDirection: 'row', backgroundColor: r ? colors.card : colors.subtle, borderTopWidth: r ? 1 : 0, borderColor: colors.border }}>
                                  {row.map((cell, c) => (
                                     <View key={c} style={{ width: widths[c], padding: 8, borderLeftWidth: c ? 1 : 0, borderColor: colors.border }}>
-                                       <Inline text={cell} color={colors.text} />
+                                       <Inline text={cell} color={colors.text} selectable={selectable} />
                                     </View>
                                  ))}
                               </View>
@@ -164,8 +166,8 @@ export function Markdown({ text }: { text: string }) {
                }
                case 'code':
                   return (
-                     <ScrollView key={index} horizontal showsHorizontalScrollIndicator={false} style={{ backgroundColor: colors.subtle, borderRadius: 8 }} contentContainerStyle={{ padding: 10 }}>
-                        <Text style={{ fontFamily: MONO, fontSize: 12.5, color: colors.text }} selectable>
+                     <ScrollView key={index} horizontal showsHorizontalScrollIndicator={false} style={{ backgroundColor: colors.subtle, borderRadius: 12 }} contentContainerStyle={{ padding: 12 }}>
+                        <Text style={{ fontFamily: MONO, fontSize: 13, lineHeight: 19, color: colors.text }} selectable={selectable}>
                            {block.text}
                         </Text>
                      </ScrollView>
@@ -173,11 +175,11 @@ export function Markdown({ text }: { text: string }) {
                case 'quote':
                   return (
                      <View key={index} style={{ borderLeftWidth: 3, borderColor: colors.border, paddingLeft: 10 }}>
-                        <Inline text={block.text} color={colors.muted} />
+                        <Inline text={block.text} color={colors.muted} selectable={selectable} />
                      </View>
                   );
                default:
-                  return <Inline key={index} text={block.text} color={colors.text} />;
+                  return <Inline key={index} text={block.text} color={colors.text} selectable={selectable} />;
             }
          })}
       </View>

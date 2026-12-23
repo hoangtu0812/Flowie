@@ -165,7 +165,8 @@ const subscribe = (one: () => void) => {
    told.add(one);
    return () => void told.delete(one);
 };
-export const useMayMove = () => useSyncExternalStore(subscribe, () => front && !calm);
+export const mayMove = () => front && !calm;
+export const useMayMove = () => useSyncExternalStore(subscribe, mayMove);
 
 // A value that runs 0 to 1 in `ms`: again and again for 'live', a single time for 'once', even if the app
 // was away meanwhile. At 1 a 'once' move is back at rest.

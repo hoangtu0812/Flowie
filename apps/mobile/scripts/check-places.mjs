@@ -2,7 +2,7 @@
 // where a chat opens. VI: Kiểm tra src/places.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): chấm
 // worktree, số đang chạy và chat mở ở đâu.
 import assert from 'node:assert/strict';
-import { arrange, chatPlace, chatState, mergeChanges, newestOnly, tokenAt, toolChanges, isActive, treeState, WORKSPACE_OPTIONS } from '../src/places.ts';
+import { arrange, askTitle, chatPlace, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toolChanges, isActive, treeState, WORKSPACE_OPTIONS } from '../src/places.ts';
 
 const tree = (...tabs) => ({ id: 'r::w', name: 'w', repo: 'r', tabs: tabs.map((tab, i) => ({ id: 't' + i, label: '', ...tab })) });
 const live = (agentState) => ({ kind: 'terminal', ptyId: 'p', status: 'running', agentState });
@@ -95,4 +95,23 @@ ask.drop();
 late('@stale');
 await new Promise((done) => setTimeout(done, 0));
 assert.deepEqual(used, ['@notes']);
+// What a chat does now, what it did, and what a request asks. VI: Chat đang làm gì, đã làm gì, và một yêu cầu hỏi gì.
+assert.equal(doingLine({ tool: 'Edit', target: 'C:\\work\\daemon.ts' }), 'Editing daemon.ts');
+assert.equal(doingLine({ tool: 'Bash', target: 'npm test' }), 'Running npm test');
+assert.equal(doingLine({ tool: 'PowerShell', target: 'dir' }), 'Running dir');
+assert.equal(doingLine({ tool: 'mcp__x', target: '' }), 'mcp__x');
+assert.equal(doingLine(undefined), '');
+const step = (name, input = {}) => ({ name, input });
+assert.equal(stepsLabel([step('Read', { file_path: 'a' }), step('Read', { file_path: 'a' }), step('Read', { file_path: 'b' }), step('Bash')]), 'Read 2 files, ran 1 command');
+assert.equal(stepsLabel([step('Grep'), step('Glob'), step('mcp__x')]), 'Made 2 searches, used 1 tool');
+const approval = (tool, detail) => ({ kind: 'approval', chatId: 'c', worktree: 'w', tool, detail });
+const listed = { bots: [], worktrees: [tree({ kind: 'chat', chatId: 'c', label: 'Fix search', status: 'waiting' })] };
+assert.deepEqual(needLine(approval('Bash', 'ls'), listed), { title: 'Fix search', text: 'Run: ls' });
+const unnamed = { bots: [], worktrees: [tree({ kind: 'chat', chatId: 'c', label: 'Claude Code', status: 'waiting' })] };
+assert.equal(needLine(approval('Bash', 'ls'), unnamed).title, 'w');
+assert.equal(askTitle('Write', '/a/b.ts'), 'Edit b.ts?');
+assert.equal(askTitle('mcp__x', ''), 'Use mcp__x?');
+assert.deepEqual(needLine(approval('Edit', '/a/b.ts')), { title: 'w', text: 'Edit b.ts' });
+assert.deepEqual(needLine({ kind: 'bot', bot: 'Nunu', ask: 'Go?' }), { title: 'Nunu', text: 'Go?' });
+
 console.log('ok: places');

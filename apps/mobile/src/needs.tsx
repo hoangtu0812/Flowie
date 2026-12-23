@@ -1,0 +1,148 @@
+// What needs the person: a line in a list, and one sheet that answers it from any screen, without leaving the list.
+// VI: Những gì cần người dùng: một dòng trong danh sách, và một bảng để trả lời ngay từ mọi màn mà không rời danh sách.
+import { useEffect, useState } from 'react';
+import { Text, TextInput, View } from 'react-native';
+import { BotPicture } from './bot-picture';
+import { askTitle, needLine } from './places';
+import { CLOSED, needKey, type NeedItem } from './protocol';
+import { ask, call, hostName, navigate, openPlace, refresh, stopAsking, toast, useStore } from './store';
+import { MONO, useColors } from './theme';
+import { AGENT_NAMES, AgentIcon, ago, Button, IconButton, LineRow, Sheet } from './ui';
+
+// `place` names the computer when a list holds several; `open` goes to the chat where the sheet is not wanted.
+// VI: `place` ghi tên máy khi danh sách có nhiều máy; `open` đi tới chat ở nơi không cần bảng.
+export function NeedRow({ hostId, need, place, open }: { hostId: string; need: NeedItem; place?: string; open?: () => void }) {
+   const view = useStore((state) => state.homes[hostId]);
+   const { title, text } = needLine(need, view);
+   const bot = need.kind === 'bot' ? view?.bots.find(({ id }) => id === need.botId) : undefined;
+   return (
+      <LineRow
+         lead={bot ? <BotPicture bot={bot} size={32} /> : <AgentIcon agent={need.kind === 'bot' ? undefined : need.agent} size={22} />}
+         title={title}
+         text={place ? `${place} · ${text}` : text}
+         age={ago(need.at)}
+         onPress={open ?? (() => ask(hostId, need))}
+      />
+   );
+}
+
+// The sheet closes by itself when the request is answered anywhere else.
+// VI: Bảng tự đóng khi yêu cầu đã được trả lời ở nơi khác.
+export function NeedSheet() {
+   const asking = useStore((state) => state.asking);
+   const view = useStore((state) => (asking ? state.homes[asking.hostId] : undefined));
+   const host = useStore((state) => state.hosts.find(({ id }) => id === asking?.hostId));
+   const need = asking && view?.needs.find((one) => needKey(one) === asking.key);
+   useEffect(() => {
+      if (asking && !need) stopAsking();
+   }, [asking, need]);
+   return (
+      <Sheet title={need ? needLine(need, view).title : ''} open={!!need} close={stopAsking}>
+         {asking && need && (
+            <Answer key={asking.key + (need.kind === 'bot' ? `:${need.question}:${need.version}` : '')} hostId={asking.hostId} computer={hostName(host)} need={need} />
+         )}
+      </Sheet>
+   );
+}
+
+function Answer({ hostId, computer, need }: { hostId: string; computer: string; need: NeedItem }) {
+   const { colors } = useColors();
+   const [busy, setBusy] = useState(false);
+   const [text, setText] = useState('');
+   const more = need.kind === 'bot' && (need.question ?? 0) + 1 < (need.questions ?? 1);
+   const act = (said: string, ...args: [method: string, ...rest: unknown[]]) => {
+      setBusy(true);
+      void call(hostId, ...args).then(
+         () => {
+            refresh(hostId, 0);
+            // An item with another question stays open for it. VI: Item còn câu hỏi khác thì ở lại để trả lời tiếp.
+            if (!more) stopAsking();
+            toast(said);
+         },
+         (cause: Error) => {
+            setBusy(false);
+            stopAsking();
+            // A request answered elsewhere leaves the list on the next refresh. VI: Yêu cầu đã trả lời nơi khác rời danh sách ở lần làm mới sau.
+            if (cause.message === CLOSED) refresh(hostId, 0);
+            else toast(`Could not send: ${cause.message}`);
+         }
+      );
+   };
+   const leave = (go: () => void) => {
+      stopAsking();
+      go();
+   };
+   const heading = { color: colors.text, fontSize: 17, lineHeight: 22, fontWeight: '600' } as const;
+   const about = (words: string) => <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20 }}>{words}</Text>;
+   const code = (words: string) =>
+      !!words && (
+         <Text style={{ fontFamily: MONO, fontSize: 13, lineHeight: 19, color: colors.text, backgroundColor: colors.subtle, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 }}>
+            {words}
+         </Text>
+      );
+   const body = { gap: 10, paddingHorizontal: 16 };
+   if (need.kind === 'terminal') {
+      return (
+         <View style={body}>
+            {about(`${AGENT_NAMES[need.agent] ?? need.agent} · Terminal · ${computer}`)}
+            <Text style={heading}>Terminal agent needs approval</Text>
+            {code(need.detail)}
+            <Button wide variant="primary" label="Open terminal" onPress={() => leave(() => navigate({ name: 'terminal', hostId, ptyId: need.ptyId, title: need.worktree }))} />
+         </View>
+      );
+   }
+   if (need.kind === 'approval') {
+      // A plan and an agent's questions are read and answered in the chat. VI: Kế hoạch và câu hỏi của agent được đọc và trả lời trong chat.
+      const inChat = need.tool === 'AskUserQuestion' || need.tool === 'ExitPlanMode';
+      const answer = (decision: 'allow' | 'allow-session' | 'deny') =>
+         act(decision === 'deny' ? 'Denied' : 'Allowed', 'chat.answer', need.chatId, need.approvalId, { decision });
+      const open = () => leave(() => openPlace(hostId, need.worktreeId, need.chatId));
+      return (
+         <View style={body}>
+            {about(`${AGENT_NAMES[need.agent] ?? need.agent} · ${need.worktree} · ${computer}`)}
+            <Text style={heading}>
+               {need.tool === 'AskUserQuestion' ? 'Agent question' : need.tool === 'ExitPlanMode' ? 'Review plan' : askTitle(need.tool, need.detail)}
+            </Text>
+            {code(need.detail)}
+            {inChat ? (
+               <Button wide variant="primary" label="Open chat" onPress={open} />
+            ) : (
+               <>
+                  <Button wide variant="primary" label="Allow" disabled={busy} onPress={() => answer('allow')} />
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                     <Button wide variant="secondary" label="Allow for session" disabled={busy} onPress={() => answer('allow-session')} style={{ flex: 1 }} />
+                     <Button wide variant="secondary" label="Deny" disabled={busy} onPress={() => answer('deny')} style={{ flex: 1 }} />
+                  </View>
+                  <Button variant="ghost" label="Open chat" onPress={open} />
+               </>
+            )}
+         </View>
+      );
+   }
+   const reply = (words: string) => act('Sent', 'bots.answer', need.botId, need.number, words, need.question, need.version);
+   return (
+      <View style={body}>
+         {about(`#${need.number} ${need.title} · ${computer}`)}
+         <Text style={{ color: colors.text, fontSize: 16, lineHeight: 24 }}>
+            {(need.questions ?? 1) > 1 ? `${(need.question ?? 0) + 1}/${need.questions} · ` : ''}
+            {need.ask}
+         </Text>
+         {need.options.map((option, index) => (
+            <Button key={option} wide variant={need.recommended === index + 1 ? 'primary' : 'secondary'} label={option} disabled={busy} onPress={() => reply(option)} />
+         ))}
+         <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 4, padding: 4, borderRadius: 26, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
+            <TextInput
+               accessibilityLabel={`Answer #${need.number}`}
+               value={text}
+               onChangeText={setText}
+               placeholder={need.options.length ? 'Another answer…' : 'Answer…'}
+               placeholderTextColor={colors.muted}
+               multiline
+               style={{ flex: 1, minHeight: 44, maxHeight: 120, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, lineHeight: 22, color: colors.text }}
+            />
+            <IconButton name="ArrowUp" label="Send answer" round primary={!!text.trim()} disabled={busy || !text.trim()} onPress={() => reply(text.trim())} />
+         </View>
+         <Button variant="ghost" label="Open bot" onPress={() => leave(() => navigate({ name: 'botPage', hostId, botId: need.botId }))} />
+      </View>
+   );
+}

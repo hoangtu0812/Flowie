@@ -2,15 +2,15 @@
 // (each agent's plan), Automations (every bot's schedules), and the sheets their + buttons open.
 // VI: Các tab của app sau Feed và Bots của Orca: Agents (mọi chat của mọi máy online, theo trạng thái), Usage (gói của
 // VI: từng agent), Automations (lịch của mọi bot), và các bảng mà nút + của chúng mở.
-import { useEffect, useState } from 'react';
-import { Alert, FlatList, Pressable, RefreshControl, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import { useEffect, useState, type ReactNode } from 'react';
+import { FlatList, Pressable, RefreshControl, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { BotPicture, botMood, MOODS } from './bot-picture';
-import { chatState } from './places';
-import { needKey, type BotSummary, type HomeView, type NeedItem } from './protocol';
-import { NeedCard, openPlace } from './screens';
-import { call, hostName, isOld, navigate, refresh, useStore } from './store';
+import { NeedRow } from './needs';
+import { chatState, doingLine, tabTitle } from './places';
+import { needKey, type BotSummary, type HomeView, type NeedItem, type ResultItem } from './protocol';
+import { call, hostName, isOld, navigate, openPlace, refresh, toast, useStore } from './store';
 import { STATE, useColors } from './theme';
-import { AgentIcon, ago, Button, Chip, Dot, Empty, Fab, Group, Heading, Icon, IconButton, Meter, Segments, Sheet, SheetRow, stateColor } from './ui';
+import { AgentIcon, ago, Button, Chip, Dot, Empty, Fab, Group, Heading, Icon, IconButton, LineRow, Meter, Segments, Sheet, SheetRow, Skeleton, stateColor } from './ui';
 
 type Online = { hostId: string; name: string; view: HomeView };
 
@@ -44,7 +44,7 @@ function Computers({ online }: { online: Online[] }) {
 // ---- Agents. VI: Agents.
 
 // One chat as the Agents tab lists it. VI: Một chat như tab Agents liệt kê.
-type AgentChat = {
+export type AgentChat = {
    key: string;
    hostId: string;
    worktreeId: string;
@@ -53,13 +53,16 @@ type AgentChat = {
    state: string;
    at?: number;
    text?: string;
+   // The step running now. VI: Bước đang chạy.
+   doing?: string;
    agent?: string;
    bot?: BotSummary;
    source: string;
+   place?: string;
 };
 
 // The groups of the Agents tab, most urgent first. VI: Các nhóm của tab Agents, cấp bách nhất trước.
-const GROUPS = [
+export const GROUPS = [
    ['waiting', 'Needs you'],
    ['working', 'Working'],
    ['failed', 'Failed'],
@@ -67,7 +70,7 @@ const GROUPS = [
    ['idle', 'Idle'],
 ] as const;
 type Group = (typeof GROUPS)[number][0];
-const groupOf = (state: string): Group =>
+export const groupOf = (state: string): Group =>
    state === 'waiting' ? 'waiting' : ['working', 'thinking', 'starting', 'running'].includes(state) ? 'working' : state === 'failed' ? 'failed' : state === 'done' ? 'done' : 'idle';
 
 // Every chat of a computer: worktree chats, each bot's Home Chat, its other chats and its workers; one row per
@@ -77,83 +80,94 @@ const groupOf = (state: string): Group =>
 export function agentChats(hostId: string, view: HomeView, said: Map<string, { text: string; at: number; failed: boolean }>): AgentChat[] {
    const found = new Map<string, AgentChat>();
    const add = (chat: Omit<AgentChat, 'key' | 'hostId'>) => {
-      if (!found.has(chat.chatId)) found.set(chat.chatId, { ...chat, key: `${hostId}:${chat.chatId}`, hostId, text: chat.text ?? said.get(chat.chatId)?.text, at: said.get(chat.chatId)?.at ?? chat.at });
+      if (!found.has(chat.chatId)) found.set(chat.chatId, { ...chat, key: `${hostId}:${chat.chatId}`, hostId, doing: doingLine(view.doing?.[chat.chatId]), text: chat.text ?? said.get(chat.chatId)?.text, at: said.get(chat.chatId)?.at ?? chat.at });
    };
    for (const bot of view.bots) {
-      add({ worktreeId: 'bot::' + bot.folder, chatId: bot.homeChatId, title: 'Home', state: botMood(bot), at: bot.lastActivityAt, text: bot.lastText || undefined, bot, source: bot.name });
+      add({ worktreeId: 'bot::' + bot.folder, chatId: bot.homeChatId, title: bot.name, state: botMood(bot), at: bot.lastActivityAt, text: bot.lastText || undefined, bot, source: 'Home' });
       for (const session of bot.sessions ?? []) {
-         add({ worktreeId: session.worktreeId, chatId: session.chatId, title: session.title || 'Chat', state: session.state, at: session.at, agent: session.agent, source: session.worker ? `${bot.name} · worker` : bot.name, bot: session.worker ? undefined : bot });
+         add({ worktreeId: session.worktreeId, chatId: session.chatId, title: session.title || 'Chat', state: session.state, at: session.at, agent: session.agent, source: bot.name });
       }
    }
    for (const tree of view.worktrees) {
       for (const tab of tree.tabs) {
          if (tab.kind !== 'chat' || !tab.chatId) continue;
          const last = said.get(tab.chatId);
-         add({ worktreeId: tree.id, chatId: tab.chatId, title: tab.label || tree.name, state: chatState(tab.status, last), at: tree.at, agent: tab.agent, source: tree.branch || tree.name });
+         add({ worktreeId: tree.id, chatId: tab.chatId, title: tabTitle(tab) ?? (tree.branch || tree.name), state: chatState(tab.status, last), at: tree.at, agent: tab.agent, source: tabTitle(tab) ? tree.branch || tree.name : tree.repo });
       }
    }
    return [...found.values()];
 }
 
-export function Agents({ newChat }: { newChat: () => void }) {
-   const { colors } = useColors();
+// What each chat of a computer last said, from the turns Activity keeps. VI: Câu cuối của từng chat trên một máy, từ các lượt Activity giữ.
+export function lastWords(earlier: ResultItem[] = []) {
+   return new Map([...earlier].reverse().map(({ chatId, text, at, failed }) => [chatId, { text, at, failed }]));
+}
+
+// Every chat of every computer online, newest first, and the requests waiting there; the computer's name comes first
+// when there are two. A chat whose request is listed is not listed again as waiting.
+// VI: Mọi chat của mọi máy online, mới nhất trước, và các yêu cầu đang chờ ở đó; có hai máy thì ghi tên máy trước. Chat đã
+// VI: có yêu cầu trong danh sách thì không liệt kê lại ở mục chờ.
+export function useEverything() {
    const online = useOnline();
    const activity = useStore((state) => state.activity);
+   const many = online.length > 1;
+   const needs = online.flatMap(({ hostId, name, view }) => view.needs.map((need) => ({ hostId, need, place: many ? name : undefined })));
+   const asking = new Set(needs.map(({ hostId, need }) => `${hostId}:${need.kind === 'terminal' ? need.ptyId : need.chatId}`));
+   const chats = online
+      .flatMap(({ hostId, name, view }) =>
+         agentChats(hostId, view, lastWords(activity[hostId]?.earlier)).map((chat) => (many ? { ...chat, place: name } : chat))
+      )
+      .filter((chat) => groupOf(chat.state) !== 'waiting' || !asking.has(chat.key))
+      .sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+   return { online, needs, chats };
+}
+
+export function Agents({ newChat }: { newChat: () => void }) {
+   const { colors } = useColors();
+   const { online, needs: waiting, chats } = useEverything();
    const [query, setQuery] = useState('');
    const [only, setOnly] = useState<Group | 'all'>('all');
    const [filtering, setFiltering] = useState(false);
-   const many = online.length > 1;
    const words = query.trim().toLowerCase();
-   const chats = online.flatMap(({ hostId, name, view }) => {
-      const said = new Map<string, { text: string; at: number; failed: boolean }>();
-      for (const result of [...(activity[hostId]?.earlier ?? [])].reverse()) said.set(result.chatId, { text: result.text, at: result.at, failed: result.failed });
-      return agentChats(hostId, view, said).map((chat) => (many ? { ...chat, source: `${chat.source} · ${name}` } : chat));
-   });
    const shown = chats
       .filter((chat) => only === 'all' || groupOf(chat.state) === only)
-      .filter((chat) => !words || [chat.title, chat.text ?? '', chat.source].some((one) => one.toLowerCase().includes(words)))
-      .sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
-   // Permission requests and terminal agents are answered here, as Activity's To do did; a bot's questions
-   // are on its page.
-   // VI: Yêu cầu cấp quyền và agent terminal được trả lời tại đây, như To do của Activity trước đây; câu hỏi của bot
-   // VI: nằm trên trang của bot.
-   const needs = words || (only !== 'all' && only !== 'waiting') ? [] : online.flatMap(({ hostId, name, view }) =>
-      view.needs.filter((need) => need.kind !== 'bot').map((need) => ({ hostId, need, place: many ? name : undefined }))
+      .filter((chat) => !words || [chat.title, chat.text ?? '', chat.doing ?? '', chat.source].some((one) => one.toLowerCase().includes(words)));
+   const needs = words || (only !== 'all' && only !== 'waiting') ? [] : waiting;
+   type Row = { key: string } & (
+      | { kind: 'title'; title: string; count: number; attention?: boolean }
+      | { kind: 'need'; hostId: string; need: NeedItem; place?: string }
+      | { kind: 'chat'; chat: AgentChat }
    );
-   type Row = { key: string } & ({ kind: 'need'; hostId: string; need: NeedItem; place?: string } | { kind: 'group'; group: Group; chats: AgentChat[] });
-   const rows: Row[] = needs.map(({ hostId, need, place }) => ({ kind: 'need', key: `need:${hostId}:${needKey(need)}`, hostId, need, place }));
-   for (const [group] of GROUPS) {
+   const rows: Row[] = [];
+   for (const [group, title] of GROUPS) {
       const these = shown.filter((chat) => groupOf(chat.state) === group);
-      if (these.length) rows.push({ kind: 'group', key: 'group:' + group, group, chats: these });
+      const asked = group === 'waiting' ? needs : [];
+      if (!these.length && !asked.length) continue;
+      rows.push({ kind: 'title', key: 'title:' + group, title, count: these.length + asked.length, attention: group === 'waiting' });
+      for (const one of asked) rows.push({ kind: 'need', key: `need:${one.hostId}:${needKey(one.need)}`, ...one });
+      for (const chat of these) rows.push({ kind: 'chat', key: chat.key, chat });
    }
    const reload = () => online.forEach(({ hostId }) => refresh(hostId, 0));
    return (
       <View style={{ flex: 1 }}>
          <FlatList
             data={rows}
-            contentContainerStyle={{ padding: 16, paddingTop: 4, gap: 10 }}
+            contentContainerStyle={{ paddingBottom: 16 }}
             keyboardShouldPersistTaps="handled"
             refreshControl={<RefreshControl refreshing={false} onRefresh={reload} />}
             renderItem={({ item }) =>
-               item.kind === 'need' ? (
-                  <NeedCard hostId={item.hostId} need={item.need} place={item.place} />
+               item.kind === 'title' ? (
+                  <Heading list title={item.title} count={item.count} attention={item.attention} />
+               ) : item.kind === 'need' ? (
+                  <NeedRow hostId={item.hostId} need={item.need} place={item.place} />
                ) : (
-                  <View style={{ gap: 6 }}>
-                     <Heading title={GROUPS.find(([key]) => key === item.group)![1]} count={item.chats.length} />
-                     <Group>
-                        {item.chats.map((chat, index) => (
-                           <AgentRow key={chat.key} chat={chat} first={!index} />
-                        ))}
-                     </Group>
-                  </View>
+                  <AgentRow chat={item.chat} />
                )
             }
             ListEmptyComponent={
-               !online.length ? (
-                  <Empty title="No computer online">Open Flowie on your computer, or pair one from the Feed.</Empty>
-               ) : (
+               <Nothing online={online}>
                   <Empty title={words || only !== 'all' ? 'No matching agents' : 'No agents yet'} />
-               )
+               </Nothing>
             }
          />
          <SearchBar value={query} onChange={setQuery} placeholder="Search agents" filter={() => setFiltering(true)} filtered={only !== 'all'} add={newChat} addLabel="New chat" />
@@ -175,41 +189,29 @@ export function Agents({ newChat }: { newChat: () => void }) {
    );
 }
 
-// A chat in the Agents tab: its dot, title, time, last words and where it runs.
-// VI: Một chat trong tab Agents: chấm, tiêu đề, thời gian, câu cuối và nơi nó chạy.
-function AgentRow({ chat, first }: { chat: AgentChat; first: boolean }) {
-   const { colors } = useColors();
+// What an empty tab says: a computer is being reached or read, none is online, or `children`.
+// VI: Tab trống thì nói gì: đang kết nối hoặc đang đọc một máy, không máy nào online, hoặc `children`.
+export function Nothing({ online, children }: { online: Online[]; children: ReactNode }) {
+   const coming = useStore((state) => state.hosts.some(({ id }) => state.status[id] === 'connecting' || (state.status[id] === 'online' && !state.homes[id])));
+   if (!online.length && coming) return <Skeleton />;
+   if (!online.length) return <Empty title="No computer online">Open Flowie on your computer, or pair one from the Feed.</Empty>;
+   return children;
+}
+
+// A chat in a list: who, then what it does now or last said. VI: Một chat trong danh sách: là ai, rồi đang làm gì hoặc vừa nói gì.
+export function AgentRow({ chat, current, onPress }: { chat: AgentChat; current?: boolean; onPress?: () => void }) {
+   const group = groupOf(chat.state);
+   const text = group === 'working' ? `${chat.doing || 'Working'} · ${chat.source}` : chat.text || chat.source;
    return (
-      <Pressable
-         android_ripple={{ color: colors.border }}
-         accessibilityRole="button"
-         onPress={() => openPlace(chat.hostId, chat.worktreeId, chat.chatId)}
-         style={{ flexDirection: 'row', gap: 14, paddingLeft: 16 }}
-      >
-         <View style={{ paddingTop: 21 }}>
-            <Dot color={stateColor(chat.state)} size={10} />
-         </View>
-         {/* The line between rows starts at the text, as Orca's. VI: Đường kẻ giữa các dòng bắt đầu từ phần chữ, như Orca. */}
-         <View style={{ flex: 1, gap: 3, paddingVertical: 14, paddingRight: 16, borderTopWidth: first ? 0 : 1, borderColor: colors.border }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-               <Text numberOfLines={1} style={{ flex: 1, color: colors.text, fontSize: 17, fontWeight: '600' }}>
-                  {chat.title}
-               </Text>
-               <Text style={{ color: colors.muted, fontSize: 14 }}>{ago(chat.at)}</Text>
-            </View>
-            {!!chat.text && (
-               <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 15 }}>
-                  {chat.text}
-               </Text>
-            )}
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-               {chat.bot ? <BotPicture bot={chat.bot} size={18} /> : <AgentIcon agent={chat.agent} size={16} />}
-               <Text numberOfLines={1} style={{ flex: 1, color: colors.muted, fontSize: 14 }}>
-                  {chat.source}
-               </Text>
-            </View>
-         </View>
-      </Pressable>
+      <LineRow
+         lead={chat.bot ? <BotPicture bot={chat.bot} size={32} /> : <AgentIcon agent={chat.agent} size={22} />}
+         title={chat.title}
+         text={chat.place ? `${chat.place} · ${text}` : text}
+         dot={group === 'working' || group === 'failed' ? stateColor(chat.state) : undefined}
+         age={ago(chat.at)}
+         current={current}
+         onPress={onPress ?? (() => openPlace(chat.hostId, chat.worktreeId, chat.chatId))}
+      />
    );
 }
 
@@ -234,22 +236,22 @@ export function SearchBar({
 }) {
    const { colors } = useColors();
    return (
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 10 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 8 }}>
          <Pressable
             accessibilityRole="button"
             accessibilityLabel={filtered ? 'Options, some hidden' : 'Options'}
             onPress={filter}
             style={({ pressed }) => ({
-               width: 56,
-               height: 56,
-               borderRadius: 28,
+               width: 44,
+               height: 44,
+               borderRadius: 22,
                alignItems: 'center',
                justifyContent: 'center',
                backgroundColor: filtered ? colors.primary : colors.subtle,
                opacity: pressed ? 0.7 : 1,
             })}
          >
-            <Icon name="SlidersHorizontal" size={24} color={filtered ? colors.onPrimary : colors.text} />
+            <Icon name="SlidersHorizontal" size={22} color={filtered ? colors.onPrimary : colors.text} />
          </Pressable>
          <View
             style={{
@@ -257,11 +259,9 @@ export function SearchBar({
                flexDirection: 'row',
                alignItems: 'center',
                gap: 8,
-               height: 56,
-               paddingLeft: 18,
-               borderRadius: 28,
-               borderWidth: 1,
-               borderColor: colors.border,
+               height: 44,
+               paddingLeft: 14,
+               borderRadius: 22,
                backgroundColor: colors.subtle,
             }}
          >
@@ -273,11 +273,11 @@ export function SearchBar({
                placeholder={placeholder}
                placeholderTextColor={colors.muted}
                autoCorrect={false}
-               style={{ flex: 1, fontSize: 17, color: colors.text, paddingVertical: 8 }}
+               style={{ flex: 1, fontSize: 16, color: colors.text, paddingVertical: 6 }}
             />
             {!!value && <IconButton name="X" label="Clear search" onPress={() => onChange('')} />}
          </View>
-         <Fab accessibilityLabel={addLabel} onPress={add} />
+         <IconButton name="Plus" label={addLabel} round primary onPress={add} />
       </View>
    );
 }
@@ -311,7 +311,7 @@ export function UsageTab() {
    const usage = useStore((state) => state.usage);
    return (
       <ScrollView contentContainerStyle={{ padding: 16, paddingTop: 0, gap: 10 }}>
-         {!online.length && <Empty title="No computer online">Open Flowie on your computer, or pair one from the Feed.</Empty>}
+         {!online.length && <Nothing online={online}>{null}</Nothing>}
          {online.map(({ hostId, name }) => {
             const list = usage[hostId];
             return (
@@ -320,7 +320,7 @@ export function UsageTab() {
                   {list === 'old' ? (
                      <Empty title="Update Flowie Desktop">This computer's Flowie Desktop is too old to show usage on the phone.</Empty>
                   ) : !list ? (
-                     <Empty title="Loading…" />
+                     <Skeleton rows={2} />
                   ) : !list.length ? (
                      <Empty title="No agents to show">Turn on usage for an agent in Flowie Desktop's Usage settings.</Empty>
                   ) : (
@@ -438,7 +438,7 @@ export function AutomationRow({
       void call(hostId, 'mobile.setAutomation', automation.id, on)
          .then(
             () => refresh(hostId, 0),
-            (cause: Error) => Alert.alert('Could not change the automation', isOld(cause) ? 'Update Flowie Desktop on this computer.' : cause.message)
+            (cause: Error) => toast(isOld(cause) ? 'Update Flowie Desktop on this computer to change automations.' : `Could not change the automation: ${cause.message}`)
          )
          .finally(() => setBusy(false));
    };
@@ -486,7 +486,7 @@ export function NewChatSheet({ open, close, hostId }: { open: boolean; close: ()
                <SheetRow
                   key={`${host}:${bot.id}`}
                   icon={<BotPicture bot={bot} size={32} />}
-                  label={`New chat with ${bot.name}`}
+                  label={bot.name}
                   about={many ? name : MOODS[botMood(bot)][0]}
                   onPress={() => start(host, bot)}
                />
@@ -506,7 +506,7 @@ export async function startChat(hostId: string, bot: BotSummary) {
       refresh(hostId, 0);
       navigate({ name: 'session', hostId, worktreeId: 'bot::' + bot.folder, tabId: chat.chatId });
    } catch (cause) {
-      Alert.alert('Could not start a chat', isOld(cause) ? 'Update Flowie Desktop on this computer to start chats from the phone.' : (cause as Error).message);
+      toast(isOld(cause) ? 'Update Flowie Desktop on this computer to start chats from the phone.' : `Could not start a chat: ${(cause as Error).message}`);
    }
 }
 
@@ -531,6 +531,7 @@ export function NewAutomationSheet({ open, close, hostId, botId }: { open: boole
    const [every, setEvery] = useState<(typeof EVERY)[number][0]>('daily');
    const [time, setTime] = useState('09:00');
    const [busy, setBusy] = useState(false);
+   const [problem, setProblem] = useState('');
    useEffect(() => {
       if (open) setChosen(botId ? `${hostId}:${botId}` : bots[0] && `${bots[0].host}:${bots[0].bot.id}`);
    }, [open]);
@@ -538,6 +539,7 @@ export function NewAutomationSheet({ open, close, hostId, botId }: { open: boole
    const ready = !!target && !!name.trim() && !!prompt.trim() && (every === 'hourly' || /^([01]?\d|2[0-3]):[0-5]\d$/.test(time));
    const save = () => {
       if (!target) return;
+      setProblem('');
       setBusy(true);
       void call(target.host, 'mobile.createAutomation', target.bot.id, { name: name.trim(), prompt: prompt.trim(), every, time })
          .then(
@@ -547,7 +549,7 @@ export function NewAutomationSheet({ open, close, hostId, botId }: { open: boole
                setPrompt('');
                close();
             },
-            (cause: Error) => Alert.alert('Could not create the automation', isOld(cause) ? 'Update Flowie Desktop on this computer.' : cause.message)
+            (cause: Error) => setProblem(isOld(cause) ? 'Update Flowie Desktop on this computer to create automations.' : `Could not create the automation: ${cause.message}`)
          )
          .finally(() => setBusy(false));
    };
@@ -558,8 +560,10 @@ export function NewAutomationSheet({ open, close, hostId, botId }: { open: boole
          open={open}
          close={close}
          footer={
-            <View style={{ padding: 16 }}>
-               <Button variant="primary" label="Create" busy={busy} disabled={!ready} onPress={save} />
+            <View style={{ padding: 16, paddingBottom: 4, gap: 8 }}>
+               {/* An open panel covers the message at the top. VI: Bảng đang mở che dòng thông báo ở trên. */}
+               {!!problem && <Text accessibilityLiveRegion="polite" style={{ color: colors.error, fontSize: 15 }}>{problem}</Text>}
+               <Button wide variant="primary" label="Create" busy={busy} disabled={!ready} onPress={save} />
             </View>
          }
       >

@@ -4,17 +4,16 @@
 // VI: Trang của một bot như điện thoại Orca vẽ: tên và agent trên header, rồi Items (việc cần bạn, trả lời ngay trong
 // VI: thẻ, các item đang mở và đã đóng, automation và gợi ý) và Chats (Home Chat, các chat và worker khác, và chat mới).
 import { useEffect, useState, type ReactNode } from 'react';
-import { Alert, Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { BotPicture, MOODS, type Mood } from './bot-picture';
 import { CLOSED, needKey, type NeedItem } from './protocol';
 import { newestOnly } from './places';
-import { NeedCard } from './screens';
+import { NeedRow } from './needs';
 import { Markdown } from './markdown';
-import { back, call, hostName, isOld, navigate, refresh, useStore } from './store';
-import { MONO } from './theme';
+import { back, call, hostName, isOld, navigate, openPlace, refresh, toast, useStore } from './store';
 import { AutomationRow, NewAutomationSheet, startChat } from './tabs';
-import { STATE, useColors } from './theme';
-import { AGENT_NAMES, AgentIcon, ago, Badge, Button, Dot, Empty, Group, Heading, Icon, IconButton, Screen, Sheet } from './ui';
+import { MONO, STATE, useColors } from './theme';
+import { AGENT_NAMES, AgentIcon, ago, Badge, Button, Dot, Empty, Group, Heading, Icon, IconButton, Screen, Sheet, Skeleton } from './ui';
 
 // Only a web address opens from a suggestion, so a bot's link can never start another app or a file.
 // VI: Chỉ địa chỉ web mới mở từ gợi ý, để link của bot không bao giờ mở app khác hay file.
@@ -25,7 +24,7 @@ const domain = (link: string) => link.replace(/^https?:\/\//i, '').split(/[/?#]/
 function Tabs<T extends string>({ tabs, chosen, choose }: { tabs: [T, string, number][]; chosen: T; choose: (tab: T) => void }) {
    const { colors } = useColors();
    return (
-      <View style={{ flexDirection: 'row', margin: 16, marginTop: 4, padding: 4, borderRadius: 18, backgroundColor: colors.card }}>
+      <View style={{ flexDirection: 'row', margin: 16, marginTop: 4, padding: 4, borderRadius: 16, backgroundColor: colors.card }}>
          {tabs.map(([key, label, count]) => (
             <Pressable
                key={key}
@@ -40,7 +39,7 @@ function Tabs<T extends string>({ tabs, chosen, choose }: { tabs: [T, string, nu
                   justifyContent: 'center',
                   gap: 8,
                   minHeight: 44,
-                  borderRadius: 14,
+                  borderRadius: 12,
                   backgroundColor: key === chosen ? colors.subtle : 'transparent',
                }}
             >
@@ -68,7 +67,7 @@ function Question({ hostId, need }: { hostId: string; need: Extract<NeedItem, { 
                setText('');
                refresh(hostId, 0);
             },
-            (cause: Error) => (cause.message === CLOSED ? refresh(hostId, 0) : Alert.alert('Could not send', cause.message))
+            (cause: Error) => (cause.message === CLOSED ? refresh(hostId, 0) : toast(`Could not send: ${cause.message}`))
          )
          .finally(() => setBusy(false));
    };
@@ -84,7 +83,7 @@ function Question({ hostId, need }: { hostId: string; need: Extract<NeedItem, { 
                   {need.title}
                </Text>
                <View style={{ flexDirection: 'row', gap: 10 }}>
-                  <Text numberOfLines={3} style={{ flex: 1, fontSize: 15, color: colors.muted }}>
+                  <Text style={{ flex: 1, fontSize: 15, lineHeight: 20, color: colors.text }}>
                      {(need.questions ?? 1) > 1 ? `${(need.question ?? 0) + 1}/${need.questions} · ` : ''}
                      {need.ask}
                   </Text>
@@ -94,12 +93,12 @@ function Question({ hostId, need }: { hostId: string; need: Extract<NeedItem, { 
                   </View>
                </View>
                {!!need.options.length && (
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  <View style={{ gap: 8, paddingTop: 4 }}>
                      {need.options.map((option, index) => (
                         <Button
                            key={option}
-                           small
-                           variant={need.recommended === index + 1 ? 'primary' : 'outline'}
+                           wide
+                           variant={need.recommended === index + 1 ? 'primary' : 'secondary'}
                            label={option}
                            disabled={busy}
                            onPress={() => answer(option)}
@@ -136,7 +135,7 @@ export function BotPage({ hostId, botId }: { hostId: string; botId: string }) {
    const [adding, setAdding] = useState(false);
    if (!bot) {
       return (
-         <Screen onBack={back} title="Bot">
+         <Screen onBack={back} center title="Bot">
             <Empty title="Bot not found" />
          </Screen>
       );
@@ -151,7 +150,7 @@ export function BotPage({ hostId, botId }: { hostId: string; botId: string }) {
    const act = (method: string, id: string) =>
       void call(hostId, method, id).then(
          () => refresh(hostId, 0),
-         (cause: Error) => Alert.alert('Could not send', cause.message)
+         (cause: Error) => toast(`Could not send: ${cause.message}`)
       );
    const toggle = (key: keyof typeof open) => setOpen({ ...open, [key]: !open[key] });
    const fold = (key: keyof typeof open) => (
@@ -176,7 +175,7 @@ export function BotPage({ hostId, botId }: { hostId: string; botId: string }) {
          center
          title={bot.name}
          subtitle={`${AGENT_NAMES[bot.agent] ?? bot.agent} · ${hostName(host)}`}
-         right={<View style={{ width: 48 }} />}
+         right={<View style={{ width: 44 }} />}
       >
          <Tabs
             tabs={[
@@ -187,13 +186,12 @@ export function BotPage({ hostId, botId }: { hostId: string; botId: string }) {
             chosen={tab}
             choose={setTab}
          />
-         <View style={{ height: 1, backgroundColor: colors.border }} />
          {tab === 'items' ? (
             <ScrollView contentContainerStyle={{ padding: 16, gap: 10 }} keyboardShouldPersistTaps="handled">
-               <Heading title="Needs you" count={waiting} right={fold('needs')} />
+               <Heading title="Needs you" attention={!!waiting} count={waiting} right={fold('needs')} />
                {open.needs && questions.map((need) => <Question key={needKey(need)} hostId={hostId} need={need} />)}
-               {open.needs && asks.map((need) => <NeedCard key={needKey(need)} hostId={hostId} need={need} />)}
-               {open.needs && !waiting && <Text style={{ color: colors.muted, paddingHorizontal: 4 }}>Nothing needs you</Text>}
+               {open.needs && !!asks.length && <Group>{asks.map((need) => <NeedRow key={needKey(need)} hostId={hostId} need={need} />)}</Group>}
+               {open.needs && !waiting && <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20, paddingHorizontal: 4 }}>Nothing needs you</Text>}
                {!!active.length && (
                   <>
                      <Heading title="In progress" count={active.length} right={fold('active')} />
@@ -284,7 +282,7 @@ export function BotPage({ hostId, botId }: { hostId: string; botId: string }) {
                            title={session.title || 'Chat'}
                            about={`${session.worker ? 'Worker · ' : ''}${MOODS[state][0]} · ${ago(session.at)}`}
                            dot={MOODS[state][1]}
-                           onPress={() => navigate({ name: 'session', hostId, worktreeId: session.worktreeId, tabId: session.chatId })}
+                           onPress={() => openPlace(hostId, session.worktreeId, session.chatId)}
                         />
                      );
                   })}
@@ -355,7 +353,7 @@ function Files({ hostId, worktreeId }: { hostId: string; worktreeId: string }) {
                      <Icon name="ChevronRight" color={colors.muted} />
                   </Pressable>
                ))}
-               {!files && <Text style={{ color: colors.muted, padding: 16 }}>Loading…</Text>}
+               {!files && <Skeleton />}
                {files && !files.length && <Text style={{ color: colors.muted, padding: 16 }}>{query.trim() ? 'No matching files' : 'No files'}</Text>}
             </Group>
          </ScrollView>
@@ -364,11 +362,11 @@ function Files({ hostId, worktreeId }: { hostId: string; worktreeId: string }) {
                {open?.problem ? (
                   <Text style={{ color: colors.error }}>{open.problem}</Text>
                ) : open?.text === undefined ? (
-                  <Text style={{ color: colors.muted }}>Loading…</Text>
+                  <Skeleton rows={3} />
                ) : /\.(md|markdown)$/i.test(open.path) ? (
-                  <Markdown text={open.text} />
+                  <Markdown selectable text={open.text} />
                ) : (
-                  <Text selectable style={{ color: colors.text, fontFamily: MONO, fontSize: 12.5 }}>
+                  <Text selectable style={{ color: colors.text, fontFamily: MONO, fontSize: 13, lineHeight: 19 }}>
                      {open.text.slice(0, 200_000)}
                   </Text>
                )}
@@ -389,10 +387,10 @@ function ChatRow({ icon, title, about, dot, onPress, first }: { icon: ReactNode;
       >
          {icon}
          <View style={{ flex: 1 }}>
-            <Text numberOfLines={1} style={{ fontSize: 16, fontWeight: '600', color: colors.text }}>
+            <Text numberOfLines={1} style={{ fontSize: 17, lineHeight: 22, fontWeight: '500', color: colors.text }}>
                {title}
             </Text>
-            {!!about && <Text style={{ fontSize: 13.5, color: colors.muted }}>{about}</Text>}
+            {!!about && <Text style={{ fontSize: 15, lineHeight: 20, color: colors.muted }}>{about}</Text>}
          </View>
          {dot && <Dot color={dot} />}
          <Icon name="ChevronRight" color={colors.muted} />

@@ -2,8 +2,7 @@
 // and efforts. Its popovers become sheets from the bottom edge.
 // VI: Chế độ quyền và model của chat, theo ô soạn của desktop: cùng icon, chữ, thứ tự và mức effort. Popover của desktop
 // VI: thành bảng mở từ cạnh dưới.
-import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useColors } from './theme';
 import { AGENT_NAMES, AgentIcon, Button, Icon, Section, Sheet, SheetRow, styles, type IconName } from './ui';
 
@@ -19,16 +18,17 @@ export type ChatOptions = {
    switchTo?: string;
    others?: { agent: string; models: ChatModel[] }[];
 };
-type Change = { agent?: string; model?: string; permissionMode?: string; effort?: string };
+export type ChatChange = { agent?: string; model?: string; permissionMode?: string; effort?: string };
 
 // The icon keeps Desktop's tone; `ink` is the same tone, dark or light enough for words.
 // VI: Icon giữ đúng màu của Desktop; `ink` là cùng màu đó nhưng đủ đậm hoặc đủ sáng để đọc chữ.
-type Mode = { icon: IconName; label: string; about: string; tone?: string; ink?: [light: string, dark: string] };
+type Mode = { icon: IconName; short: string; label: string; about: string; tone?: string; ink?: [light: string, dark: string] };
 const MODES: { [mode: string]: Mode } = {
-   default: { icon: 'ShieldQuestion', label: 'Ask for approval', about: 'Asks before editing files and running commands' },
-   acceptEdits: { icon: 'FileCheck', label: 'Accept edits', about: 'Edits files freely; still asks for other commands' },
+   default: { icon: 'ShieldQuestion', short: 'Ask', label: 'Ask for approval', about: 'Asks before editing files and running commands' },
+   acceptEdits: { icon: 'FileCheck', short: 'Edits', label: 'Accept edits', about: 'Edits files freely; still asks for other commands' },
    bypassPermissions: {
       icon: 'Shield',
+      short: 'Full',
       label: 'Full access',
       about: 'Never asks: the agent runs any command and changes any file, even when a task’s text tells it to. Use only for tasks you trust',
       tone: '#f59e0b',
@@ -36,6 +36,7 @@ const MODES: { [mode: string]: Mode } = {
    },
    plan: {
       icon: 'ListChecks',
+      short: 'Plan',
       label: 'Plan mode',
       about: 'Plans first and changes nothing yet',
       tone: '#3b82f6',
@@ -45,35 +46,99 @@ const MODES: { [mode: string]: Mode } = {
 const CODEX_MODES: typeof MODES = {
    ...MODES,
    default: { ...MODES.default, about: 'Reads only; asks before editing files or running commands' },
-   acceptEdits: { ...MODES.acceptEdits, label: 'Auto', about: 'Works freely in the worktree; asks to go outside it' },
+   acceptEdits: { ...MODES.acceptEdits, short: 'Auto', label: 'Auto', about: 'Works freely in the worktree; asks to go outside it' },
 };
 
 const EFFORT_LABELS: { [effort: string]: string } = { medium: 'Med', xhigh: 'XHigh' };
 const effortLabel = (effort: string) => EFFORT_LABELS[effort] ?? effort.charAt(0).toUpperCase() + effort.slice(1);
 const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
-export function ChatMenus({ state, configure }: { state: ChatOptions; configure: (change: Change) => void }) {
-   const { colors, dark } = useColors();
-   const [menu, setMenu] = useState<'mode' | 'model'>();
-   const close = () => setMenu(undefined);
-   const pick = (change: Change) => {
-      close();
-      configure(change);
-   };
-   // The agent the next message goes to, and its models. VI: Agent nhận tin nhắn kế tiếp, và model của nó.
+// The agent the next message goes to, its models, and what is picked. VI: Agent nhận tin nhắn kế tiếp, model của nó, và lựa chọn hiện tại.
+function choiceOf(state: ChatOptions) {
    const next = state.switchTo ?? state.agent;
    const others = state.others ?? [];
    const modes = next === 'codex' ? CODEX_MODES : MODES;
-   const mode = modes[state.permissionMode] ?? modes.default;
    const models = next === state.agent ? state.models : (others.find(({ agent }) => agent === next)?.models ?? []);
    const picked = models.find(({ value }) => value === state.model);
-   const modelLabel = picked?.label ?? state.model;
-   const efforts = picked?.efforts ?? models[0]?.efforts ?? CLAUDE_EFFORTS;
-   const chip = [
-      styles.chip,
-      styles.interactive,
-      { backgroundColor: colors.subtle, maxWidth: '100%' as const, paddingHorizontal: 9, gap: 5 },
-   ];
+   return {
+      next,
+      others,
+      modes,
+      mode: modes[state.permissionMode] ?? modes.default,
+      model: picked?.label ?? state.model,
+      efforts: picked?.efforts ?? models[0]?.efforts ?? CLAUDE_EFFORTS,
+   };
+}
+
+export type ChatMenu = 'mode' | 'model';
+
+// The model and the permission mode, in the message box's row of buttons. VI: Model và chế độ quyền, nằm trong hàng nút của ô nhập.
+export function ChatChips({ state, show }: { state: ChatOptions; show: (menu: ChatMenu) => void }) {
+   const { colors, dark } = useColors();
+   const { next, mode, model } = choiceOf(state);
+   const chip = [styles.chip, { minHeight: 36, backgroundColor: colors.subtle, gap: 5 }];
+   return (
+      <ScrollView horizontal keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, alignItems: 'center' }}>
+         <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Model: ${model}, ${AGENT_NAMES[next] ?? next}, effort ${effortLabel(state.effort)}`}
+            hitSlop={{ top: 4, bottom: 4 }}
+            android_ripple={{ color: colors.border }}
+            onPress={() => show('model')}
+            style={chip}
+         >
+            <AgentIcon agent={next} size={16} />
+            <Text style={{ fontSize: 14, fontWeight: '500', color: colors.text }}>
+               {model} <Text style={{ fontWeight: '400', color: colors.muted }}>{effortLabel(state.effort)}</Text>
+            </Text>
+         </Pressable>
+         <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Permission mode: ${mode.label}`}
+            hitSlop={{ top: 4, bottom: 4 }}
+            android_ripple={{ color: colors.border }}
+            onPress={() => show('mode')}
+            style={chip}
+         >
+            <Icon name={mode.icon} size={16} color={mode.tone ?? colors.muted} />
+            <Text style={{ fontSize: 14, fontWeight: '500', color: mode.ink?.[dark ? 1 : 0] ?? colors.muted }}>{mode.short}</Text>
+         </Pressable>
+      </ScrollView>
+   );
+}
+
+// Above the message box after another agent's model was picked. VI: Nằm trên ô nhập sau khi chọn model của agent khác.
+export function SwitchNote({ state, configure }: { state: ChatOptions; configure: (change: ChatChange) => void }) {
+   const { colors } = useColors();
+   if (!state.switchTo) return null;
+   return (
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 8 }}>
+         <AgentIcon agent={state.switchTo} size={16} />
+         <Text style={{ flex: 1, color: colors.muted, fontSize: 14, lineHeight: 19 }}>
+            Switches to {AGENT_NAMES[state.switchTo] ?? state.switchTo} for your next message
+         </Text>
+         <Button small variant="ghost" label="Undo" onPress={() => configure({ agent: state.agent })} />
+      </View>
+   );
+}
+
+export function ChatSheets({
+   state,
+   menu,
+   close,
+   configure,
+}: {
+   state: ChatOptions;
+   menu?: ChatMenu;
+   close: () => void;
+   configure: (change: ChatChange) => void;
+}) {
+   const { colors } = useColors();
+   const pick = (change: ChatChange) => {
+      close();
+      configure(change);
+   };
+   const { next, others, modes, efforts } = choiceOf(state);
    const modeRow = (value: string) => (
       <SheetRow
          key={value}
@@ -86,44 +151,7 @@ export function ChatMenus({ state, configure }: { state: ChatOptions; configure:
    );
    const line = <View style={{ height: 1, marginVertical: 6, backgroundColor: colors.border }} />;
    return (
-      <View style={{ gap: 8 }}>
-         {state.switchTo && (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 8 }}>
-               <AgentIcon agent={state.switchTo} size={16} />
-               <Text style={{ flex: 1, color: colors.muted, fontSize: 13 }}>
-                  Switches to {AGENT_NAMES[state.switchTo] ?? state.switchTo} for your next message
-               </Text>
-               <Button small variant="ghost" label="Undo" onPress={() => configure({ agent: state.agent })} />
-            </View>
-         )}
-         <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-            <Pressable
-               accessibilityRole="button"
-               accessibilityLabel={`Permission mode: ${mode.label}`}
-               android_ripple={{ color: colors.border }}
-               onPress={() => setMenu('mode')}
-               style={chip}
-            >
-               <Icon name={mode.icon} size={16} color={mode.tone ?? colors.muted} />
-               <Text style={{ flexShrink: 1, fontSize: 12.5, fontWeight: '500', color: mode.ink?.[dark ? 1 : 0] ?? colors.muted }}>
-                  {mode.label}
-               </Text>
-               <Icon name="ChevronDown" size={14} color={mode.tone ?? colors.muted} />
-            </Pressable>
-            <Pressable
-               accessibilityRole="button"
-               accessibilityLabel={`Model: ${modelLabel}, ${AGENT_NAMES[next] ?? next}, effort ${effortLabel(state.effort)}`}
-               android_ripple={{ color: colors.border }}
-               onPress={() => setMenu('model')}
-               style={chip}
-            >
-               <AgentIcon agent={next} size={16} />
-               <Text style={{ flexShrink: 1, fontSize: 12.5, color: colors.text }}>
-                  {modelLabel} <Text style={{ color: colors.muted }}>{effortLabel(state.effort)}</Text>
-               </Text>
-               <Icon name="ChevronDown" size={14} color={colors.text} />
-            </Pressable>
-         </View>
+      <>
          <Sheet title="Permission mode" open={menu === 'mode'} close={close}>
             {['default', 'acceptEdits', 'bypassPermissions'].map(modeRow)}
             {line}
@@ -157,7 +185,7 @@ export function ChatMenus({ state, configure }: { state: ChatOptions; configure:
          >
             {[{ agent: state.agent, models: state.models }, ...others].map(({ agent, models: list }) => (
                <View key={agent}>
-                  <Text style={{ color: colors.muted, fontSize: 12, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 2 }}>
+                  <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20, fontWeight: '600', paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 }}>
                      {AGENT_NAMES[agent] ?? agent}
                   </Text>
                   {list.map(({ value, label, description }) => (
@@ -173,6 +201,6 @@ export function ChatMenus({ state, configure }: { state: ChatOptions; configure:
                </View>
             ))}
          </Sheet>
-      </View>
+      </>
    );
 }

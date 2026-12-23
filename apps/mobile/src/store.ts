@@ -7,8 +7,10 @@
 import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
 import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing } from './link';
-import { WORKSPACE_OPTIONS, type WorkspaceOptions } from './places';
-import { isBotImage, type HomeView, type NeedItem, type PhoneUsage, type ResultItem } from './protocol';
+import { chatPlace, WORKSPACE_OPTIONS, type WorkspaceOptions } from './places';
+import { isBotImage, needKey, type HomeView, type NeedItem, type PhoneUsage, type ResultItem } from './protocol';
+import { findUpdate, github, isDue, isNewer, type UpdateCheck } from './updates';
+import { expo } from '../app.json';
 
 // `hosts` is the app's first screen with Orca's tabs below (Feed, Bots, Agents, Usage, Automations across every
 // computer online); `host` is one computer with its bots and projects; `botPage` is a bot's Items and Chats, `bot`
@@ -58,11 +60,18 @@ type State = {
    usage: Record<string, PhoneUsage[] | 'old' | undefined>;
    settings: Settings;
    stack: Route[];
+   // The request whose sheet is open, by its key, and the short message at the top.
+   // VI: Yêu cầu đang mở bảng, theo khoá của nó, và dòng thông báo ngắn ở trên cùng.
+   asking?: { hostId: string; key: string };
+   toast?: { text: string };
+   update: UpdateCheck;
+   checking: boolean;
 };
 
 const HOSTS_KEY = 'flowie.hosts';
 const OLD_KEY = 'flowie.pairing';
 const SETTINGS_KEY = 'flowie.settings';
+const UPDATE_KEY = 'flowie.update';
 
 let state: State = {
    drafts: {},
@@ -74,6 +83,8 @@ let state: State = {
    usage: {},
    settings: { theme: 'system', notify: { needs: true, done: true, failed: false }, workspace: WORKSPACE_OPTIONS },
    stack: [{ name: 'hosts' }],
+   update: { checkedAt: 0 },
+   checking: false,
 };
 const watchers = new Set<() => void>();
 const set = (change: Partial<State> | ((now: State) => Partial<State>)) => {
@@ -110,6 +121,20 @@ export const back = () => {
    return true;
 };
 export const home = () => set({ stack: [{ name: 'hosts' }] });
+
+// Opens where a chat lives (`chatPlace`): a bot's page for its Home Chat, else the worktree on that chat. `instead`
+// takes the open screen's place, as moving to another tab does.
+// VI: Mở nơi chứa chat (`chatPlace`): trang bot với Home Chat của bot, nếu không thì worktree ở đúng chat đó. `instead`
+// VI: thay cho màn đang mở, như khi chuyển sang tab khác.
+export function openPlace(hostId: string, worktreeId: string, chatId?: string, instead = false) {
+   const place = chatPlace(state.homes[hostId]?.bots ?? [], worktreeId, chatId);
+   (instead ? replace : navigate)('botId' in place ? { name: 'bot', hostId, botId: place.botId } : { name: 'session', hostId, ...place });
+}
+
+export const ask = (hostId: string, need: NeedItem) => set({ asking: { hostId, key: needKey(need) } });
+export const stopAsking = () => set({ asking: undefined });
+export const toast = (text: string) => set({ toast: { text } });
+export const clearToast = () => set({ toast: undefined });
 
 // ---- Computers. VI: Máy tính.
 
@@ -176,10 +201,11 @@ function connect(pairing: Pairing, ticket?: string): Promise<Outcome> {
 }
 
 export async function load() {
-   const [saved, old, settings] = await Promise.all([
+   const [saved, old, settings, update] = await Promise.all([
       SecureStore.getItemAsync(HOSTS_KEY),
       SecureStore.getItemAsync(OLD_KEY),
       SecureStore.getItemAsync(SETTINGS_KEY),
+      SecureStore.getItemAsync(UPDATE_KEY),
    ]);
    let hosts = saved ? (JSON.parse(saved) as Pairing[]) : [];
    // The single pairing of version 0.1 becomes the first computer. VI: Lần ghép đôi duy nhất của bản 0.1 thành máy đầu tiên.
@@ -189,12 +215,16 @@ export async function load() {
       await SecureStore.setItemAsync(HOSTS_KEY, JSON.stringify(hosts));
       await SecureStore.deleteItemAsync(OLD_KEY);
    }
+   const checked = update ? (JSON.parse(update) as UpdateCheck) : state.update;
    set({
       loaded: true,
       hosts,
+      // The version found last time may be the one now installed. VI: Bản tìm thấy lần trước có thể chính là bản đang cài.
+      update: checked.found && !isNewer(checked.found.version, expo.version) ? { ...checked, found: undefined } : checked,
       settings: settings ? { ...state.settings, ...(JSON.parse(settings) as Partial<Settings>) } : state.settings,
    });
    for (const host of hosts) void connect(host);
+   void checkUpdate();
 }
 
 // Pairs with a new computer; it is kept only when the computer welcomes this phone.
@@ -334,4 +364,22 @@ export async function loadUsage(hostId: string, asked = false) {
 export async function setSettings(change: Partial<Settings>) {
    set((now) => ({ settings: { ...now.settings, ...change } }));
    await SecureStore.setItemAsync(SETTINGS_KEY, JSON.stringify(state.settings));
+}
+
+// Looks for a newer app: when it is time, or now when the person asks. A failed look keeps what was found before.
+// VI: Tìm bản app mới hơn: khi đến lúc, hoặc ngay khi người dùng yêu cầu. Lần tìm bị lỗi giữ kết quả đã có trước đó.
+export async function checkUpdate(asked = false) {
+   if (state.checking || (!asked && !isDue(state.update))) return;
+   set({ checking: true });
+   const looked: Partial<UpdateCheck> = await findUpdate(expo.version, github).then(
+      (found) => ({ found, failed: false }),
+      () => ({ failed: true })
+   );
+   set((now) => ({ checking: false, update: { ...now.update, ...looked, checkedAt: Date.now() } }));
+   await SecureStore.setItemAsync(UPDATE_KEY, JSON.stringify(state.update));
+}
+
+export async function dismissUpdate() {
+   set((now) => ({ update: { ...now.update, dismissed: now.update.found?.version } }));
+   await SecureStore.setItemAsync(UPDATE_KEY, JSON.stringify(state.update));
 }
