@@ -44,6 +44,9 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Flowie Desktop 0.32.20 is published: it opens without the Flowie server or a sign-in, and has the Agents, Bots and Orchestration settings pages (#559), through Check for updates. (#560)
+  VI: Flowie Desktop 0.32.20 được phát hành: mở được mà không cần server Flowie hay đăng nhập, và có các trang cài đặt Agent, Bot và Điều phối (#559), cập nhật qua Check for updates. (#560)
+
 - Flowie Desktop opens straight into AI Workspace, with no sign-in and no connection to the Flowie server, so it also works when the server cannot be reached; agents use Flowie through its MCP server. Until the app has a new way to connect: a chat's first message no longer brings the brief of the task it names, the app shows Vietnamese, and Account, Send Feedback and Docs in the gear menu open Flowie's home page in the browser (Changelog opens on GitHub) (DTD-1877, #559)
   VI: Flowie Desktop mở thẳng vào AI Workspace, không đăng nhập và không kết nối server Flowie, nên vẫn dùng được khi không tới được server; agent dùng Flowie qua MCP server của nó. Cho tới khi app có cách kết nối mới: tin đầu của chat không còn kèm tóm tắt task được nhắc, app hiện tiếng Việt, và Tài khoản, Gửi góp ý, Hướng dẫn trong menu bánh răng mở trang chủ Flowie trên trình duyệt (Có gì mới mở changelog trên GitHub) (DTD-1877, #559)
 
