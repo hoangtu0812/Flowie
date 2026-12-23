@@ -58,6 +58,8 @@ pull request and commit references, which are for us.
 
 - Flowie AI on the phone is redesigned after Orca's app: screens slide and go back with a swipe, requests are answered from a sheet on any screen, Feed shows what needs you and what each agent is doing, one tab drawer serves bots and worktrees, the message box is one line at rest, and answers can be copied. It also checks GitHub for a newer version (DTD-1965, #565)
   VI: Làm lại Flowie AI trên điện thoại theo app của Orca: màn hình trượt và vuốt để quay lại, trả lời yêu cầu bằng một bảng ở mọi màn, Feed cho thấy việc cần bạn và từng agent đang làm gì, một ngăn kéo tab chung cho bot và worktree, ô nhập một hàng khi nghỉ, và sao chép được câu trả lời. App cũng kiểm tra phiên bản mới trên GitHub (DTD-1965, #565)
+- The Desktop README gives the commands that make a new worktree ready to test in about half a minute (DTD-1824)
+  VI: README của Desktop ghi các lệnh để worktree mới chạy được test sau khoảng nửa phút (DTD-1824)
 
 ## [0.29.0] — 2026-12-23 22:12 +07
 

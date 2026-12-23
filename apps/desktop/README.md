@@ -26,6 +26,21 @@ FLOWIE_DESKTOP_URL=https://flowie.example/flowie pnpm --filter @flowie/desktop d
 
 ## Test / Kiểm thử
 
+In a new worktree, install only what this app needs, then build. The three dots bring in the shared packages; without
+them the build fails with "Cannot find module 'react'". Run a single test file from `apps/desktop`.
+
+VI: Trong worktree mới, chỉ cài những gì app này cần rồi build. Ba dấu chấm kéo theo các gói dùng chung; thiếu chúng thì
+build lỗi "Cannot find module 'react'". Chạy riêng một file test từ thư mục `apps/desktop`.
+
+```bash
+pnpm install --frozen-lockfile --filter "@flowie/desktop..."
+cd apps/desktop
+pnpm build
+node --test test/orchestration-unit.test.mjs
+```
+
+The whole suite: / Toàn bộ test:
+
 ```bash
 pnpm --filter @flowie/desktop test
 ```
