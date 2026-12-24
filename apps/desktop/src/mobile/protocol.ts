@@ -230,6 +230,10 @@ export type BotSession = {
 // VI: trả về kiểu này; `chat.attachment(chatId, ref)` trả về ảnh thu nhỏ dạng data URL ('' khi không có), và
 // VI: `chat.message(chatId, text, refs)` gửi tối đa năm ảnh.
 export type PhoneAttachment = { name: string; mime: string; size: number; ref?: string };
+// A worktree's changes as the phone shows them (phone.ts). VI: Thay đổi của một worktree như điện thoại hiện (phone.ts).
+export type PhoneChange = { path: string; status: string; added: number; removed: number };
+export type PhoneChanges = { branch: string; staged: PhoneChange[]; unstaged: PhoneChange[]; hidden: number; more?: boolean; tree?: string };
+
 // What `mobile.home` returns. `images` says the desktop takes images from a phone; `machine` is the computer's
 // model and system ("HP ZBook … · Windows"); `doing` is the step running now in each chat at work, by chat id. An
 // older desktop leaves them out.
@@ -237,6 +241,8 @@ export type PhoneAttachment = { name: string; mime: string; size: number; ref?: 
 // VI: hành của máy ("HP ZBook … · Windows"); `doing` là bước đang chạy trong từng chat đang làm việc, theo id chat.
 // VI: Desktop cũ hơn không có các trường này.
 export type HomeView = {
+   // The computer answers `mobile.changes` and the calls beside it. VI: Máy tính trả lời `mobile.changes` và các lời gọi cùng nhóm.
+   changes?: boolean;
    images?: boolean;
    machine?: string;
    doing?: { [chatId: string]: { tool: string; target: string } };

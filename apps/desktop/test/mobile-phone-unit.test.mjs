@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { homeFiles, phoneFiles, phoneRead, viewedBotHome, phoneNewChat, phoneCreateAutomation, phoneSetAutomation } = require('../dist/mobile/phone.js');
+const { homeFiles, phoneChanges, phoneCommit, phoneDiff, phoneStage, phoneFiles, phoneRead, viewedBotHome, phoneNewChat, phoneCreateAutomation, phoneSetAutomation } = require('../dist/mobile/phone.js');
 const { audited } = require('../dist/mobile/server.js');
 const { Bots } = require('../dist/ai/bots.js');
 const { mobileBots } = require('../dist/mobile/bot-summary.js');
@@ -176,4 +176,48 @@ test('automations from the phone keep their prompt on the computer and change on
    const logged = JSON.stringify(['b1', { name: 'Morning', prompt: 'SECRET-PROMPT', every: 'daily' }].map(audited));
    assert.ok(!logged.includes('SECRET-PROMPT'));
    assert.match(logged, /13 chars/);
+});
+
+test('a phone stages and commits only what it was shown', async () => {
+   const root = join(scratch, 'changes');
+   const git = (...args) => execFileSync('git', args, { cwd: root, stdio: 'pipe' }).toString().trim();
+   mkdirSync(join(root, 'app'), { recursive: true });
+   git('init', '-q', '-b', 'main');
+   git('config', 'user.name', 'T');
+   git('config', 'user.email', 't@e.com');
+   writeFileSync(join(root, 'app', '[id].tsx'), 'one\n');
+   writeFileSync(join(root, 'app', 'i.tsx'), 'one\n');
+   git('add', '.');
+   git('commit', '-qm', 'first');
+   writeFileSync(join(root, 'app', '[id].tsx'), 'two\n');
+   writeFileSync(join(root, 'app', 'i.tsx'), 'two\n');
+   writeFileSync(join(root, '.env'), 'KEY=1\n');
+
+   const first = await phoneChanges(root);
+   assert.equal(first.branch, 'main');
+   assert.deepEqual(first.unstaged.map(({ path }) => path).sort(), ['app/[id].tsx', 'app/i.tsx']);
+   assert.match(await phoneDiff(root, 'app/i.tsx', false), /-one\n\+two/);
+   await assert.rejects(phoneDiff(root, '.env', false), /may hold secrets/);
+   await assert.rejects(phoneDiff(root, '../away/secret.txt', false), /outside the worktree/);
+
+   // Neither a folder, a secret nor a pattern goes in. VI: Thư mục, file bí mật hay mẫu tên đều không được đưa vào.
+   assert.deepEqual((await phoneStage(root, ['.', '.env', 'app', 'app/*'], true)).staged, []);
+   const seen = await phoneStage(root, ['app/[id].tsx'], true);
+   assert.deepEqual(seen.staged.map(({ path }) => path), ['app/[id].tsx']);
+
+   await phoneStage(root, ['app/i.tsx'], true);
+   await assert.rejects(phoneCommit(root, 'Two', seen.tree), /just changed/);
+   const back = await phoneStage(root, ['app/i.tsx'], false);
+   assert.equal(back.tree, seen.tree);
+   git('add', '-f', '.env');
+   const hidden = await phoneChanges(root);
+   assert.equal(hidden.hidden, 1);
+   assert.ok(!JSON.stringify(hidden).includes('.env'));
+   await assert.rejects(phoneCommit(root, 'Two', hidden.tree), /may hold secrets/);
+   git('rm', '-q', '--cached', '.env');
+   await assert.rejects(phoneCommit(root, ' ', back.tree), /Write a commit message/);
+   const after = await phoneCommit(root, 'Two', back.tree);
+   assert.deepEqual([after.staged, after.unstaged.map(({ path }) => path)], [[], ['app/i.tsx']]);
+   assert.equal(git('show', '--format=%s', '--name-only', 'HEAD'), 'Two\n\napp/[id].tsx');
+   await assert.rejects(phoneCommit(root, 'Three', after.tree), /Nothing is staged/);
 });

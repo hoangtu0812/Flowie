@@ -28,10 +28,15 @@ pull request and commit references, which are for us.
 
 ### Changed
 
-- Groundwork in Flowie Desktop, with nothing to see in the app yet: a restart to update that can wait until no agent is in the middle of a turn, and reading a failed check's log and the open review comments of a pull request, on GitHub and Azure DevOps. (DTD-2043, DTD-2044)
-  VI: Phần nền trong Flowie Desktop, chưa thấy gì trên app: khởi động lại để cập nhật có thể chờ tới khi không agent nào đang giữa lượt, và đọc log của check lỗi cùng các nhận xét review còn mở của pull request, trên GitHub và Azure DevOps. (DTD-2043, DTD-2044)
+- Groundwork in Flowie Desktop, with nothing to see in the app yet: a restart to update that can wait until no agent is in the middle of a turn, reading a failed check's log and the open review comments of a pull request, on GitHub and Azure DevOps, and letting a paired phone see a worktree's changes, stage and commit them (never push or discard, and never files that usually hold secrets). (DTD-2043, DTD-2044, DTD-2045)
+  VI: Phần nền trong Flowie Desktop, chưa thấy gì trên app: khởi động lại để cập nhật có thể chờ tới khi không agent nào đang giữa lượt, đọc log của check lỗi cùng các nhận xét review còn mở của pull request, trên GitHub và Azure DevOps, và cho điện thoại đã ghép đôi xem thay đổi của worktree, stage và commit (không bao giờ push hay huỷ thay đổi, và không bao giờ thấy file thường chứa bí mật). (DTD-2043, DTD-2044, DTD-2045)
 - Flowie Desktop stays smooth in very long chats on slower computers: an answer coming into a chat of 500 turns now draws at full speed instead of about 7 frames a second, and such a chat opens in less than half the time. (DTD-2043)
   VI: Flowie Desktop chạy mượt trong chat rất dài trên máy yếu: câu trả lời đang về trong chat 500 lượt nay hiện đủ tốc độ thay vì khoảng 7 khung hình mỗi giây, và chat như vậy mở nhanh hơn gấp đôi. (DTD-2043)
+
+### Fixed
+
+- Staging, unstaging or discarding a file in Flowie Desktop whose name has brackets, such as `[id].tsx`, no longer also touches other files the name could match, such as `i.tsx`. (DTD-2045)
+  VI: Stage, bỏ stage hoặc huỷ thay đổi một file có dấu ngoặc vuông trong tên ở Flowie Desktop, như `[id].tsx`, không còn đụng cả các file khác mà tên đó có thể khớp, như `i.tsx`. (DTD-2045)
 
 ## [0.31.0] — 2026-12-24 16:45 +07
 

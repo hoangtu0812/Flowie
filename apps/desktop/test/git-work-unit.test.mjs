@@ -54,6 +54,18 @@ test('one line of a change is staged, unstaged and discarded; the others stay', 
    assert.equal(git('show', ':a.txt'), 'one\ntwo\nthree\nFOUR\n');
 });
 
+test('a file whose name reads as a pattern takes no other file with it', async () => {
+   const { root, git, put, read, save } = repository();
+   for (const name of ['[id].tsx', 'i.tsx']) put(name, 'one\n');
+   save('first');
+   for (const name of ['[id].tsx', 'i.tsx']) put(name, 'two\n');
+   await stage(root, ['[id].tsx']);
+   assert.equal(git('diff', '--cached', '--name-only').trim(), '[id].tsx');
+   git('reset', '-q');
+   await discard(root, ['[id].tsx']);
+   assert.deepEqual([read('[id].tsx'), read('i.tsx')], ['one\n', 'two\n']);
+});
+
 test('a choice made on an older diff does nothing', async () => {
    const { root, git, put, read, save } = repository();
    put('a.txt', 'one\n');

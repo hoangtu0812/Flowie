@@ -263,6 +263,15 @@ test('the phone chats with the agent and types into the terminal through the sea
    // The Files tab reads a file of the worktree, never one outside it. VI: Tab Files đọc file của worktree, không bao giờ đọc file ngoài nó.
    assert.equal(await paired.call('mobile.readFile', paired.worktree, 'phone-notes.md'), 'x');
    await assert.rejects(paired.call('mobile.readFile', paired.worktree, '../outside.txt'), /outside the worktree/);
+   // Its changes too, with staging; a place the app never opened is refused. VI: Cả thay đổi của nó, kèm stage; nơi app chưa từng mở thì bị từ chối.
+   assert.equal((await paired.call('mobile.home')).changes, true);
+   const { staged } = await paired.call('mobile.stage', paired.worktree, ['phone-notes.md'], true);
+   assert.deepEqual(staged.map(({ path }) => path), ['phone-notes.md']);
+   assert.match(await paired.call('mobile.diff', paired.worktree, 'phone-notes.md', true), /\+x/);
+   await assert.rejects(paired.call('mobile.commit', paired.worktree, 'Notes', 'not what is staged'), /just changed/);
+   for (const method of ['mobile.changes', 'mobile.diff', 'mobile.stage', 'mobile.commit']) {
+      await assert.rejects(paired.call(method, elsewhere, 'x', true), /no such worktree/);
+   }
 });
 
 test('an image sent from the phone reaches the agent, and the phone gets a small copy without a path', async () => {

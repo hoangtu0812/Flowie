@@ -59,7 +59,7 @@ import { machineName, WorktreePulls } from './mobile/machine';
 import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
 import { accountOf, readTiers } from './ai/accounts';
-import { phoneCreateAutomation, phoneFiles, phoneNewChat, phoneRead, phoneSetAutomation } from './mobile/phone';
+import { phoneChanges, phoneCommit, phoneCreateAutomation, phoneDiff, phoneFiles, phoneNewChat, phoneRead, phoneSetAutomation, phoneStage } from './mobile/phone';
 import { Bots, readsGuide, unwrapped } from './ai/bots';
 import { BrowserGate } from './ai/browser-access';
 import { BROWSER_TOOL, browserStep, hostOf } from './ai/local-page';
@@ -1151,6 +1151,7 @@ function serve(home: string, appKey: string, pipe: string) {
       pulls.update(worktrees.map(({ id }) => ({ id, path: id.slice(id.indexOf('::') + 2) })));
       return {
          images: true,
+         changes: true,
          machine: machine || undefined,
          doing: doing(),
          // Workers are kept for ever and this goes out with every change, so of those closed only the newest are sent.
@@ -1423,6 +1424,16 @@ function serve(home: string, appKey: string, pipe: string) {
             return method === 'mobile.files'
                ? phoneFiles(root, String(args[1] ?? '').slice(0, 200))
                : phoneRead(root, String(args[1] ?? '').slice(0, 2000));
+         }
+         if (['mobile.changes', 'mobile.diff', 'mobile.stage', 'mobile.commit'].includes(method)) {
+            const worktreeId = String(args[0] ?? '');
+            notRemoving(worktreeId);
+            if (!overview().some(({ id }) => id === worktreeId)) throw new Problem('Không có worktree này.', 'There is no such worktree.');
+            const root = worktreePath(worktreeId);
+            if (method === 'mobile.changes') return phoneChanges(root);
+            if (method === 'mobile.diff') return phoneDiff(root, String(args[1] ?? '').slice(0, 2000), args[2] === true);
+            if (method === 'mobile.stage') return phoneStage(root, args[1], args[2] === true);
+            return phoneCommit(root, String(args[1] ?? '').slice(0, 20_000), args[2]);
          }
          if (method === 'mobile.newChat') return phoneNewChat(bots, args[0]);
          if (method === 'mobile.createAutomation') return phoneCreateAutomation(bots, args[0], args[1]);
