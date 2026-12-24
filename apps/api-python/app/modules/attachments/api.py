@@ -314,6 +314,11 @@ async def preview_attachment(attachment_id: str, request: Request, user: Any = D
                 'content-disposition': f'inline; filename="{safe_filename}"',
                 'x-content-type-options': 'nosniff',
                 'cache-control': 'private, max-age=3600',
+                # An <img> asks without an Origin and a fetch with one; without this the browser
+                # hands the fetch the cached <img> answer, which lacks the CORS headers.
+                # VI: <img> hỏi không kèm Origin còn fetch thì có; thiếu dòng này trình duyệt đưa
+                # VI: cho fetch bản đã lưu của <img>, vốn không có header CORS.
+                'vary': 'Origin',
             },
         )
 

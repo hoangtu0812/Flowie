@@ -5,11 +5,10 @@ VI: Các trang cổng cho người ngoài team: vào bằng link, gửi yêu c�
 
 from __future__ import annotations
 
-import json
 from datetime import timedelta
 from typing import Any
 
-from fastapi import Depends, Query, Request
+from fastapi import Depends, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,33 +22,52 @@ from ...services.notification_events import (
     create_notification_batch,
     team_recipient_ids,
 )
+from ..attachments.api import INLINE_IMAGE_MIME_TYPES
 from ..audit.write import record_change
 from ..identity.auth import current_user
 from ..identity.password_reset import limit_request
 from ..notifications.outbox import stage_notifications
 from .access import not_found, open_portal, same_origin
 from .commands import (
-    ADD_MESSAGE_INSERT_INTAKE_MESSAGES,
     JOIN_INSERT_INTAKE_PARTICIPANTS,
     NEXT_NUMBER_UPDATE_INTAKE_PORTALS,
-    SET_STATE_UPDATE_INTAKE_SUBMISSIONS,
     SUBMIT_INSERT_INTAKE_SUBMISSIONS,
 )
-from .files import UPLOAD_KEY, read_draft, record_files, stored_files
-from .present import STATUS, conversation, mine_row
+from .files import (
+    UPLOAD_KEY,
+    excerpt,
+    load_file,
+    read_draft,
+    record_files,
+    stored_files,
+)
+from .present import (
+    conversation,
+    item_fields,
+    item_files,
+    mine_row,
+    own_part,
+    results_of,
+)
 from .queries import (
     BY_CLIENT_KEY_SELECT_INTAKE_SUBMISSIONS,
     HAS_MICROSOFT_IDENTITY_SELECT_USER_IDENTITIES,
     HAS_WORK_SELECT_INTAKE_RESULTS,
+    ITEM_FILES_SELECT_INTAKE_ITEM_FILES,
     JOIN_SELECT_INTAKE_PORTALS,
     LAST_DEPARTMENT_SELECT_INTAKE_SUBMISSIONS,
     LIST_MINE_SELECT_INTAKE_SUBMISSIONS,
     LIST_PENDING_SELECT_INTAKE_SUBMISSIONS,
     LIST_PORTALS_SELECT_INTAKE_PORTALS,
+    LIST_PUBLISHED_SELECT_INTAKE_ITEMS,
     LOCK_MINE_SELECT_INTAKE_SUBMISSIONS,
+    MINE_OF_ITEM_SELECT_INTAKE_SUBMISSIONS,
     MINE_SELECT_INTAKE_SUBMISSIONS,
+    PUBLISHED_ITEM_SELECT_INTAKE_ITEMS,
     RECENT_NOTICE_SELECT_NOTIFICATIONS,
 )
+from .status import CLOSED, STATUS, request_status
+from .thread import add_event, add_message, set_state
 
 router = APIRouter(prefix="/api/v1/intake", tags=["intake"], dependencies=[Depends(same_origin)])
 PAGE = 50
@@ -108,8 +126,10 @@ async def get_portal(portal_id: str, user: Any = Depends(current_user), db: Asyn
 
 @router.get("/portals/{portal_id}/items")
 async def list_items(portal_id: str, before: int | None = Query(default=None, ge=1), user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
-    """Requests still waiting, as short rows: other people learn that one exists, not what it says.
-    VI: Các yêu cầu đang chờ, dạng dòng rút gọn: người khác biết là có, không biết nội dung.
+    """What the team published, and requests still waiting as short rows: other people learn that one
+    exists, not what it says. Later pages (`before`) carry waiting rows only.
+    VI: Các việc team đã công khai, và các yêu cầu đang chờ dạng dòng rút gọn: người khác biết là có,
+    VI: không biết nội dung. Các trang sau (`before`) chỉ có dòng đang chờ.
     """
     await open_portal(db, portal_id, user["id"])
     rows = (await db.execute(LIST_PENDING_SELECT_INTAKE_SUBMISSIONS, {"portal_id": portal_id, "user_id": user["id"], "before": before, "limit": PAGE + 1})).mappings().all()
@@ -117,7 +137,44 @@ async def list_items(portal_id: str, before: int | None = Query(default=None, ge
         {"number": row["number"], "department": row["department"], "status": STATUS[row["state"]], "createdAt": row["created_at"], "mine": row["mine"]}
         for row in rows[:PAGE]
     ]
-    return {"data": {"pending": pending, "before": pending[-1]["number"] if len(rows) > PAGE else None}}
+    items = [] if before else (await db.execute(LIST_PUBLISHED_SELECT_INTAKE_ITEMS, {"portal_id": portal_id, "user_id": user["id"]})).mappings().all()
+    return {
+        "data": {"items": [{**item_fields(row), "excerpt": excerpt(row["body"]), "mine": row["mine"]} for row in items],
+                 "pending": pending, "before": pending[-1]["number"] if len(rows) > PAGE else None}
+    }
+
+
+async def _published(db: AsyncSession, portal_id: str, number: int, user_id: str) -> Any:
+    await open_portal(db, portal_id, user_id)
+    row = (await db.execute(PUBLISHED_ITEM_SELECT_INTAKE_ITEMS, {"portal_id": portal_id, "number": number})).mappings().first()
+    if not row:
+        raise not_found()
+    return row
+
+
+@router.get("/portals/{portal_id}/items/{number}")
+async def get_item(portal_id: str, number: int, user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    row = await _published(db, portal_id, number, user["id"])
+    fields = item_fields(row)
+    mine = (await db.execute(MINE_OF_ITEM_SELECT_INTAKE_SUBMISSIONS, {"item_id": row["id"], "user_id": user["id"]})).scalars().all()
+    return {
+        "data": {**fields, "body": row["body"], "closeNote": row["close_note"] if fields["status"] == "declined" else None,
+                 "files": (await item_files(db, [row["id"]]))[row["id"]], "mine": list(mine)}
+    }
+
+
+@router.get("/portals/{portal_id}/items/{number}/files/{attachment_id}")
+async def get_item_file(portal_id: str, number: int, attachment_id: str, request: Request, user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> Response:
+    """A picture the team chose for a published item. The request it came from stays closed to others.
+    VI: Một ảnh team đã chọn cho việc công khai. Bài gửi gốc của ảnh vẫn đóng với người khác.
+    """
+    item = await _published(db, portal_id, number, user["id"])
+    files = (await db.execute(ITEM_FILES_SELECT_INTAKE_ITEM_FILES, {"item_ids": [item["id"]]})).mappings()
+    row = next((file for file in files if file["id"] == attachment_id and file["mime_type"] in INLINE_IMAGE_MIME_TYPES), None)
+    if row is None:
+        raise not_found()
+    body = await load_file(request.app.state.settings, row["object_key"])
+    return Response(body, media_type=row["mime_type"], headers={"content-disposition": f'inline; filename="{row["filename"]}"', "x-content-type-options": "nosniff", "cache-control": "private, max-age=3600"})
 
 
 @router.post("/portals/{portal_id}/submissions", status_code=201)
@@ -180,7 +237,8 @@ async def submit(portal_id: str, request: Request, user: Any = Depends(current_u
 async def list_mine(portal_id: str, user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
     await open_portal(db, portal_id, user["id"])
     rows = (await db.execute(LIST_MINE_SELECT_INTAKE_SUBMISSIONS, {"portal_id": portal_id, "user_id": user["id"]})).mappings().all()
-    return {"data": [mine_row(row) for row in rows]}
+    results = await results_of(db, [row["id"] for row in rows])
+    return {"data": [mine_row(row, results[row["id"]]) for row in rows]}
 
 
 async def _mine(db: AsyncSession, portal_id: str, number: int, user_id: str, *, lock: bool = False) -> Any:
@@ -199,25 +257,21 @@ async def _has_work(db: AsyncSession, submission_id: str) -> bool:
 async def get_mine(portal_id: str, number: int, user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
     await open_portal(db, portal_id, user["id"])
     row = await _mine(db, portal_id, number, user["id"])
+    results = (await results_of(db, [row["id"]]))[row["id"]]
     return {
-        "data": {"number": row["number"], "department": row["department"], "content": row["content"], "status": STATUS[row["state"]], "createdAt": row["created_at"],
+        "data": {"number": row["number"], "department": row["department"], "content": row["content"], "status": request_status(row["state"], results), "createdAt": row["created_at"],
+                 "parts": [own_part(item) for item in results],
                  "canWithdraw": row["state"] not in ("resolved", "withdrawn") and not await _has_work(db, row["id"]), **await conversation(db, row["id"], user["id"])}
     }
-
-
-async def _event(db: AsyncSession, submission_id: str, user_id: str, event: str, now: Any) -> None:
-    await db.execute(
-        ADD_MESSAGE_INSERT_INTAKE_MESSAGES,
-        {"id": cuid(), "submission_id": submission_id, "author_id": user_id, "kind": "event", "content": "", "data": json.dumps({"event": event}), "now": now},
-    )
 
 
 @router.post("/portals/{portal_id}/mine/{number}/messages", status_code=201)
 async def reply(portal_id: str, number: int, request: Request, user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
     """Adds to one's own request. Answering a question, or writing on a closed one, puts it back in
-    line; a paused portal still takes answers.
-    VI: Bổ sung vào bài của mình. Trả lời câu hỏi, hoặc viết vào bài đã đóng, đưa bài về hàng chờ; cổng
-    VI: ngừng nhận bài vẫn nhận câu trả lời.
+    line; while its work goes on, the words only join the conversation. A paused portal still takes
+    answers.
+    VI: Bổ sung vào bài của mình. Trả lời câu hỏi, hoặc viết vào bài đã đóng, đưa bài về hàng chờ; khi
+    VI: việc đang được làm thì chỉ thêm vào phần trao đổi. Cổng ngừng nhận bài vẫn nhận câu trả lời.
     """
     portal = dict(await open_portal(db, portal_id, user["id"]))
     submission_id = (await _mine(db, portal_id, number, user["id"]))["id"]
@@ -229,19 +283,12 @@ async def reply(portal_id: str, number: int, request: Request, user: Any = Depen
         state = (await _mine(db, portal_id, number, user["id"], lock=True))["state"]
         now = utcnow()
         await record_files(db, portal["workspace_id"], user["id"], submission_id, draft.uploads, now)
-        await db.execute(
-            ADD_MESSAGE_INSERT_INTAKE_MESSAGES,
-            {"id": cuid(), "submission_id": submission_id, "author_id": user["id"], "kind": "reply", "content": draft.text["content"],
-             "data": json.dumps({"files": [item.id for item in draft.uploads]}), "now": now},
-        )
-        reopened = state in ("resolved", "withdrawn")
+        await add_message(db, submission_id, user["id"], "reply", draft.text["content"], {"files": [item.id for item in draft.uploads]}, now)
+        reopened = request_status(state, (await results_of(db, [submission_id]))[submission_id]) in CLOSED
         if reopened:
-            await _event(db, submission_id, user["id"], "reopened", now)
+            await add_event(db, submission_id, user["id"], "reopened", now)
             await record_change(db, portal["workspace_id"], user["id"], "intake_submission.reopened", "intake_submission", submission_id)
-        await db.execute(
-            SET_STATE_UPDATE_INTAKE_SUBMISSIONS,
-            {"id": submission_id, "state": "reviewing" if state == "reviewing" else "new", "reopened_at": now if reopened else None, "now": now},
-        )
+        await set_state(db, submission_id, "new" if reopened or state == "waiting" else state, now, reopened=reopened)
         await _notify_team(db, portal, user, "intake.replied", "reopened a request" if reopened else "replied on a request", f"/intake?submission={submission_id}")
         await db.commit()
     return await get_mine(portal_id, number, user, db)
@@ -254,8 +301,8 @@ async def withdraw(portal_id: str, number: int, user: Any = Depends(current_user
     if row["state"] in ("resolved", "withdrawn") or await _has_work(db, row["id"]):
         raise ApiError(409, "This request can no longer be withdrawn.", "Conflict")
     now = utcnow()
-    await db.execute(SET_STATE_UPDATE_INTAKE_SUBMISSIONS, {"id": row["id"], "state": "withdrawn", "reopened_at": None, "now": now})
-    await _event(db, row["id"], user["id"], "withdrawn", now)
+    await set_state(db, row["id"], "withdrawn", now)
+    await add_event(db, row["id"], user["id"], "withdrawn", now)
     await record_change(db, portal["workspace_id"], user["id"], "intake_submission.withdrawn", "intake_submission", row["id"])
     await db.commit()
     return await get_mine(portal_id, number, user, db)

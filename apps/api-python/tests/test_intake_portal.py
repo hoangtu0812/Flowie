@@ -313,7 +313,7 @@ def test_a_post_keeps_its_text_and_pictures_and_only_its_sender_and_the_team_rea
         assert sent.status_code == 201, sent.text
         assert sent.json() == {"data": {"number": 1}}
         mine = (await world.ann.get(f"{base}/mine/1")).json()["data"]
-        assert set(mine) == {"number", "department", "content", "status", "createdAt", "canWithdraw", "files", "messages"}
+        assert set(mine) == {"number", "department", "content", "status", "createdAt", "canWithdraw", "parts", "files", "messages"}
         assert mine["status"] == "pending"
         ids = [part.split("/preview")[0] for part in mine["content"].split("/api/v1/attachments/")[1:]]
         assert len(ids) == 5

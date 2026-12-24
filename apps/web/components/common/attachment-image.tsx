@@ -26,14 +26,17 @@ export function AttachmentImage({
    alt,
    className,
    inlineExpansion = false,
+   isPrivate = false,
 }: {
    src: string;
    alt: string;
    className?: string;
    inlineExpansion?: boolean;
+   /** `src` is another API address that needs the session. VI: `src` là một địa chỉ API khác cần phiên đăng nhập. */
+   isPrivate?: boolean;
 }) {
    const attachmentId = attachmentIdFromUrl(src);
-   const authenticated = attachmentId !== undefined;
+   const authenticated = attachmentId !== undefined || isPrivate;
    const target = attachmentId ? attachmentPreviewUrl(attachmentId) : src;
    const [objectUrl, setObjectUrl] = useState<string>();
    const [failed, setFailed] = useState(false);

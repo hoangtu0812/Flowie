@@ -3,39 +3,50 @@
 import { ArrowLeft, Inbox, Link2, Plus } from 'lucide-react';
 import NextLink from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { Link } from '@astryxdesign/core/Link';
 import { List, ListItem } from '@astryxdesign/core/List';
+import { Selector } from '@astryxdesign/core/Selector';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { Heading, Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
 import { Token } from '@astryxdesign/core/Token';
+import { AttachmentImage } from '@/components/common/attachment-image';
 import { LoadingState } from '@/components/common/loading-state';
+import { MarkdownPreview } from '@/components/common/markdown/markdown-preview';
 import { QueryState } from '@/components/common/query-state';
+import { searchIssueCollection } from '@/features/issues/search';
 import { useDateFormatter } from '@/features/shared/account-time';
 import { usePageEntity } from '@/features/shared/document-title';
 import { useMessages } from '@/features/shared/use-messages';
 import { withBasePath } from '@/lib/base-path';
 import { ApiRequestError } from '@/lib/http';
 import {
+   itemFileUrl,
    joinPortal,
+   listItems,
    listMine,
    listMyPortals,
-   listPending,
+   loadItem,
    loadMine,
    loadPortal,
    replyMine,
    sendRequest,
    withdrawMine,
+   type OwnPart,
    type PendingRow,
    type Portal,
+   type PublicItemRow,
 } from './intake-api';
 import { messages } from './messages.vi';
-import { code, Conversation, StatusToken, useRemote } from './parts';
+import { code, Conversation, itemCode, STATUS, StatusToken, useRemote } from './parts';
 import { usePerson } from './portal-shell';
 import { PostForm } from './post-form';
 
@@ -212,7 +223,7 @@ export function PortalPage() {
    const tx = useMessages(messages);
    const formatDate = useDateFormatter();
    const { portalId, data: portal, error, reload } = usePortal();
-   const first = useRemote(useCallback(() => listPending(portalId), [portalId]));
+   const first = useRemote(useCallback(() => listItems(portalId), [portalId]));
    const [more, setMore] = useState<{ rows: PendingRow[]; before: number | null }>();
    if (!portal || !first.data)
       return (
@@ -228,39 +239,45 @@ export function PortalPage() {
    const before = more ? more.before : first.data.before;
    return (
       <PortalFrame portal={portal} tab="items">
+         {first.data.items.length > 0 && <Items portalId={portalId} items={first.data.items} />}
          {rows.length === 0 ? (
-            <EmptyState
-               headingLevel={2}
-               title={tx('Nobody has a request waiting')}
-               description={tx('Waiting requests show here without their sender or their text.')}
-            />
+            first.data.items.length === 0 && (
+               <EmptyState
+                  headingLevel={2}
+                  title={tx('Nobody has a request waiting')}
+                  description={tx('Waiting requests show here without their sender or their text.')}
+               />
+            )
          ) : (
-            <List hasDividers>
-               {rows.map((row) => (
-                  <ListItem
-                     key={row.number}
-                     label={code(row.number)}
-                     description={`${row.department} · ${formatDate(row.createdAt)}`}
-                     href={
-                        row.mine
-                           ? withBasePath(`/intake/${portalId}/mine/${row.number}`)
-                           : undefined
-                     }
-                     endContent={
-                        <HStack gap={2} className="items-center">
-                           {row.mine && <Token size="sm" label={tx('Mine')} color="green" />}
-                           <StatusToken status={row.status} />
-                        </HStack>
-                     }
-                  />
-               ))}
-            </List>
+            <VStack as="section" gap={2} aria-label={tx('Waiting for an answer')}>
+               <Heading level={2}>{tx('Waiting for an answer')}</Heading>
+               <List hasDividers>
+                  {rows.map((row) => (
+                     <ListItem
+                        key={row.number}
+                        label={code(row.number)}
+                        description={`${row.department} · ${formatDate(row.createdAt)}`}
+                        href={
+                           row.mine
+                              ? withBasePath(`/intake/${portalId}/mine/${row.number}`)
+                              : undefined
+                        }
+                        endContent={
+                           <HStack gap={2} className="items-center">
+                              {row.mine && <Token size="sm" label={tx('Mine')} color="green" />}
+                              <StatusToken status={row.status} />
+                           </HStack>
+                        }
+                     />
+                  ))}
+               </List>
+            </VStack>
          )}
          {before && (
             <Button
                label={tx('Show more')}
                clickAction={async () => {
-                  const next = await listPending(portalId, before);
+                  const next = await listItems(portalId, before);
                   setMore({
                      rows: [...(more?.rows ?? []), ...next.pending],
                      before: next.before,
@@ -269,6 +286,205 @@ export function PortalPage() {
             />
          )}
       </PortalFrame>
+   );
+}
+
+const FILTERS = ['accepted', 'in_progress', 'done', 'reviewing', 'declined'] as const;
+const kindLabel = { bug: 'Bug', request: 'Request' } as const;
+
+/** Published work, searched without accents in the browser. VI: Các việc đã công khai, tìm không dấu ngay trong trình duyệt. */
+function Items({ portalId, items }: { portalId: string; items: PublicItemRow[] }) {
+   const tx = useMessages(messages);
+   const formatDate = useDateFormatter();
+   const [query, setQuery] = useState('');
+   const [status, setStatus] = useState('all');
+   const shown = useMemo(() => {
+      const named = items
+         .filter((item) => status === 'all' || item.status === status)
+         .map((item) => ({
+            item,
+            identifier: itemCode(item.number),
+            title: `${item.title} ${item.excerpt}`,
+         }));
+      return query.trim() ? searchIssueCollection(named, query) : named;
+   }, [items, query, status]);
+   return (
+      <VStack as="section" gap={2} aria-label={tx('Known requests')} className="min-w-0">
+         <Heading level={2}>{tx('Known requests')}</Heading>
+         <Text type="supporting">
+            {tx('Look here before you send: the same request may already be on its way.')}
+         </Text>
+         <HStack gap={2} wrap="wrap">
+            <TextInput
+               label={tx('Search')}
+               isLabelHidden
+               placeholder={tx('Search')}
+               value={query}
+               onChange={setQuery}
+               hasClear
+            />
+            <Selector
+               label={tx('Status')}
+               isLabelHidden
+               value={status}
+               options={[
+                  { value: 'all', label: tx('All') },
+                  ...FILTERS.map((value) => ({ value, label: tx(STATUS[value][0]) })),
+               ]}
+               onChange={setStatus}
+            />
+         </HStack>
+         {shown.length === 0 ? (
+            <Text type="supporting">{tx('No known request matches.')}</Text>
+         ) : (
+            <List hasDividers>
+               {shown.map(({ item }) => (
+                  <ListItem
+                     key={item.number}
+                     label={`${itemCode(item.number)} · ${item.title}`}
+                     description={[
+                        tx(kindLabel[item.kind]),
+                        tx('Requests: {count}', { count: item.requests }),
+                        formatDate(item.updatedAt),
+                     ].join(' · ')}
+                     href={withBasePath(`/intake/${portalId}/items/${item.number}`)}
+                     endContent={
+                        <HStack gap={2} wrap="wrap" className="items-center justify-end">
+                           {item.mine && <Token size="sm" label={tx('Mine')} color="green" />}
+                           <StatusToken status={item.status} />
+                        </HStack>
+                     }
+                  />
+               ))}
+            </List>
+         )}
+      </VStack>
+   );
+}
+
+export function ItemPage() {
+   const tx = useMessages(messages);
+   const formatDate = useDateFormatter();
+   const { portalId, number } = useParams<{ portalId: string; number: string }>();
+   const { data, error, reload } = useRemote(
+      useCallback(() => loadItem(portalId, number), [portalId, number])
+   );
+   usePageEntity(data && `${itemCode(data.number)} ${data.title}`);
+   if (!data) return <Waiting error={error} onRetry={reload} />;
+   return (
+      <>
+         <Back href={`/intake/${portalId}`} label={tx('Requests')} />
+         <VStack gap={2} className="min-w-0">
+            <Heading level={1} className="break-words">
+               {data.title}
+            </Heading>
+            <HStack gap={2} wrap="wrap" className="items-center">
+               <StatusToken status={data.status} />
+               <Text type="supporting">
+                  {[
+                     itemCode(data.number),
+                     tx(kindLabel[data.kind]),
+                     tx('Requests: {count}', { count: data.requests }),
+                     tx('Updated {date}', { date: formatDate(data.updatedAt) }),
+                  ].join(' · ')}
+               </Text>
+            </HStack>
+         </VStack>
+         {data.duplicateOf && (
+            <Banner
+               status="info"
+               title={tx('This continues as {code}.', { code: itemCode(data.duplicateOf) })}
+               endContent={
+                  <Button
+                     size="sm"
+                     as={NextLink}
+                     href={`/intake/${portalId}/items/${data.duplicateOf}`}
+                     label={tx('Open')}
+                  />
+               }
+            />
+         )}
+         {data.closeNote && (
+            <Banner
+               status="info"
+               title={tx('Why this will not be done')}
+               description={data.closeNote}
+            />
+         )}
+         {(data.body || data.files.length > 0) && (
+            <Card>
+               <VStack gap={3} data-image-gallery className="min-w-0">
+                  {data.body && (
+                     <MarkdownPreview content={data.body} appearance="issue" attachmentsOnly />
+                  )}
+                  {data.files.map((file) => (
+                     <AttachmentImage
+                        key={file.id}
+                        src={itemFileUrl(portalId, data.number, file.id)}
+                        alt={file.filename}
+                        isPrivate
+                     />
+                  ))}
+               </VStack>
+            </Card>
+         )}
+         {data.mine.length > 0 && (
+            <HStack gap={2} wrap="wrap" className="items-center">
+               <Text>{tx('Your requests about this:')}</Text>
+               {data.mine.map((mine) => (
+                  <Link
+                     key={mine}
+                     hasUnderline
+                     as={NextLink}
+                     href={`/intake/${portalId}/mine/${mine}`}
+                  >
+                     {code(mine)}
+                  </Link>
+               ))}
+            </HStack>
+         )}
+      </>
+   );
+}
+
+/** What became of each part of one's own request. VI: Từng phần trong bài của mình đã trở thành gì. */
+function OwnParts({ portalId, parts }: { portalId: string; parts: OwnPart[] }) {
+   const tx = useMessages(messages);
+   return (
+      <VStack as="section" gap={2} aria-label={tx('Results')}>
+         <Heading level={2}>{tx('Results')}</Heading>
+         {parts.map((part, index) => (
+            <Card key={index}>
+               <VStack gap={2} className="min-w-0">
+                  <HStack gap={2} wrap="wrap" className="items-center">
+                     <Text type="label" className="min-w-0 break-words">
+                        {part.part}
+                     </Text>
+                     <StatusToken status={part.status} />
+                  </HStack>
+                  {part.duplicate && <Text>{tx('Someone reported this before.')}</Text>}
+                  {part.item &&
+                     (part.item.published ? (
+                        <Link
+                           hasUnderline
+                           as={NextLink}
+                           href={`/intake/${portalId}/items/${part.item.number}`}
+                        >
+                           {itemCode(part.item.number)} · {part.item.title}
+                        </Link>
+                     ) : (
+                        <Text type="supporting">
+                           {itemCode(part.item.number)} ·{' '}
+                           {tx('The team is still writing its public page.')}
+                        </Text>
+                     ))}
+                  {part.explanation && (
+                     <Text className="whitespace-pre-line break-words">{part.explanation}</Text>
+                  )}
+               </VStack>
+            </Card>
+         ))}
+      </VStack>
    );
 }
 
@@ -343,6 +559,10 @@ export function NewRequestPage() {
    );
 }
 
+// On these, new words join the conversation; on any other status they reopen the request.
+// VI: Ở các trạng thái này, viết thêm chỉ là bổ sung; ở trạng thái khác thì mở lại yêu cầu.
+const OPEN = new Set(['pending', 'reviewing', 'needs_info', 'accepted', 'in_progress']);
+
 export function MyRequestPage({ justSent }: { justSent: boolean }) {
    const tx = useMessages(messages);
    const formatDate = useDateFormatter();
@@ -355,7 +575,6 @@ export function MyRequestPage({ justSent }: { justSent: boolean }) {
    const [withdrawing, setWithdrawing] = useState(false);
    usePageEntity(data && code(data.number));
    if (!data) return <Waiting error={error} onRetry={reload} />;
-   const closed = data.status === 'withdrawn' || data.status === 'closed';
    return (
       <>
          <Back href={`/intake/${portalId}/mine`} label={tx('My requests')} />
@@ -384,8 +603,9 @@ export function MyRequestPage({ justSent }: { justSent: boolean }) {
                />
             )}
          </HStack>
+         {data.parts.length > 0 && <OwnParts portalId={portalId} parts={data.parts} />}
          <Conversation content={data.content} files={data.files} thread={data.messages} />
-         {closed && (
+         {!OPEN.has(data.status) && (
             <Text type="supporting">{tx('Write on this request again to reopen it.')}</Text>
          )}
          <PostForm

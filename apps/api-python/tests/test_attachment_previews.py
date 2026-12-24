@@ -73,7 +73,7 @@ def test_csv_sheet_handles_bom_quotes_and_limits():
     assert csv_sheet("b.csv", ("x\n" * (MAX_ROWS + 1)).encode())[2]
 
 
-def preview(monkeypatch, filename: str, body: bytes, headers: dict[str, str] | None = None):
+def preview(monkeypatch, filename: str, body: bytes, headers: dict[str, str] | None = None, mime_type: str = "application/octet-stream"):
     """Calls the preview route with storage and access stubbed; returns the response."""
 
     class Storage:
@@ -87,7 +87,7 @@ def preview(monkeypatch, filename: str, body: bytes, headers: dict[str, str] | N
         return None
 
     row = {"id": "a1", "workspace_id": "w", "entity_type": "issue", "entity_id": "i", "object_key": "k",
-           "filename": filename, "mime_type": "application/octet-stream"}
+           "filename": filename, "mime_type": mime_type}
     db = SimpleNamespace(execute=lambda *a, **k: _result(row))
     monkeypatch.setattr(native_attachments, "MinioStorage", Storage)
     monkeypatch.setattr(native_attachments, "_authorize_entity", allowed)
@@ -101,6 +101,11 @@ async def _result(row):
 
 
 IFRAME = {"sec-fetch-dest": "iframe"}
+
+
+def test_a_picture_is_cached_apart_for_an_image_tag_and_a_fetch(monkeypatch):
+    response = preview(monkeypatch, "a.png", b"png", mime_type="image/png")
+    assert (response.media_type, response.headers["vary"]) == ("image/png", "Origin")
 
 
 def test_html_preview_runs_only_as_an_opaque_origin(monkeypatch):

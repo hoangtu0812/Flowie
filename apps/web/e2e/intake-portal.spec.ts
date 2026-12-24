@@ -292,3 +292,122 @@ test('the portal fits a phone, speaks two languages and refuses a wrong link', a
    await expect(page.getByText('Bạn không mở được cổng này')).toBeVisible();
    expect(await page.locator('meta[name=referrer]').getAttribute('content')).toBe('no-referrer');
 });
+
+test('the team turns one request into work, a repeat and an answer, and others read only what it published', async ({
+   browser,
+}) => {
+   test.slow();
+   const sender = await join(browser, fixture.intakeSenderEmail);
+   const colleague = await join(browser, fixture.intakeColleagueEmail);
+   const stamp = `Việc ${Date.now()}`;
+   await openForm(sender);
+   await sender.getByLabel(/Phòng ban/).fill('Kế toán');
+   await editor(sender).fill(`${stamp} chi tiết riêng`);
+   await paste(editor(sender), { files: [{ name: 'image.png', type: 'image/png' }] });
+   await sendButton(sender).click();
+   const number = await sentNumber(sender);
+
+   const context = await browser.newContext();
+   contexts.push(context);
+   const team = await context.newPage();
+   await team.goto('/auth/login');
+   await team.getByLabel('Email', { exact: true }).fill(fixture.email);
+   await team.getByLabel('Password', { exact: true }).fill(fixture.password);
+   await team.getByRole('button', { name: 'Sign in', exact: true }).click();
+   await expect(team).toHaveURL(new RegExp(`/${fixture.slug}/`));
+   await team.goto(`/${fixture.slug}/intake`);
+   await team.getByRole('button', { name: new RegExp(stamp) }).click();
+   await team.getByRole('button', { name: 'Start looking' }).click();
+   await expect(team.getByText('started to look at this request')).toBeVisible();
+
+   // Ask, and get the answer. VI: Hỏi lại và nhận câu trả lời.
+   await team.getByRole('radio', { name: 'Ask a question' }).click();
+   await team.getByRole('textbox', { name: 'Message' }).fill('Anh dùng trình duyệt nào?');
+   await team.getByRole('button', { name: 'Send', exact: true }).click();
+   await expect(team.getByText('More information needed').last()).toBeVisible();
+   await sender.goto(`${portal}/mine/${number}`);
+   await expect(sender.getByText('Cần bổ sung')).toBeVisible();
+   await sender.getByRole('textbox', { name: 'Bổ sung cho yêu cầu này' }).fill('Edge');
+   await sendButton(sender).click();
+   await expect(sender.getByText('Chờ phân loại')).toBeVisible();
+   await team.reload();
+
+   // Two parts: one becomes an issue, one is closed; a missing reason stops the save.
+   // VI: Hai phần: một thành issue, một bị đóng; thiếu lý do thì không lưu được.
+   await team.getByRole('button', { name: 'Decide this request' }).click();
+   const form = team.getByRole('region', { name: 'Decide this request' });
+   await form.getByLabel(/What this part asks for/).fill(stamp);
+   await expect(form.getByLabel(/Issue title/)).toHaveValue(stamp);
+   await expect(form.getByLabel(/Public title/)).toHaveValue(stamp);
+   await form.getByLabel(/Public description/).fill('Nội dung cho mọi người');
+   await form.getByRole('checkbox').first().check();
+   await form.getByRole('button', { name: 'Add a part' }).click();
+   await form
+      .getByLabel(/What this part asks for/)
+      .last()
+      .fill('Nút Duyệt');
+   await form.getByRole('combobox', { name: 'Decision' }).last().click();
+   await team.getByRole('option', { name: 'Not a problem' }).click();
+   await form.getByRole('button', { name: 'Save decision' }).click();
+   await expect(form.getByText('Part 2: write an explanation for the sender.')).toBeVisible();
+   await form.getByLabel(/Explanation for the sender/).fill('Nút chỉ hiện với người duyệt.');
+   await form.getByRole('button', { name: 'Save decision' }).click();
+   const results = team.getByRole('region', { name: 'Results' });
+   await expect(results.getByText('Accepted')).toBeVisible();
+   await expect(results.getByText('Draft')).toBeVisible();
+   // The issue editor loaded the same picture before. VI: Trước đó editor đã tải chính ảnh này.
+   await team.reload();
+   await expect(team.locator('img[data-gallery-src^="blob:"]')).toHaveCount(1);
+
+   await sender.reload();
+   await expect(sender.getByText('Nội dung đang được biên tập.')).toBeVisible();
+   await expect(sender.getByText('Nút chỉ hiện với người duyệt.').first()).toBeVisible();
+   await colleague.goto(portal);
+   await expect(colleague.getByText(stamp)).toHaveCount(0);
+
+   await results.getByRole('button', { name: 'Publish' }).click();
+   await expect(results.getByText('Published')).toBeVisible();
+   await colleague.reload();
+   await colleague.getByPlaceholder('Tìm kiếm').fill(stamp.replace('ệ', 'e'));
+   await colleague.getByRole('link', { name: new RegExp(stamp) }).click();
+   await expect(colleague.getByRole('heading', { name: stamp })).toBeVisible();
+   await expect(colleague.getByText('Nội dung cho mọi người')).toBeVisible();
+   await expect(colleague.locator('img[data-gallery-src^="blob:"]')).toHaveCount(1);
+   await expect(colleague.getByText('chi tiết riêng')).toHaveCount(0);
+   await expect(colleague.getByText('Regression Sender')).toHaveCount(0);
+
+   // A second request that repeats the first is linked to it. VI: Yêu cầu thứ hai trùng với yêu cầu đầu được nối vào.
+   await openForm(colleague);
+   await colleague.getByLabel(/Phòng ban/).fill('Nhân sự');
+   await editor(colleague).fill(`Cũng cần ${stamp}`);
+   await sendButton(colleague).click();
+   await sentNumber(colleague);
+   await team.goto(`/${fixture.slug}/intake`);
+   await team.getByRole('button', { name: new RegExp(`Cũng cần ${stamp}`) }).click();
+   await team.getByRole('button', { name: 'Decide this request' }).click();
+   await form.getByLabel(/What this part asks for/).fill('Trùng');
+   await form.getByRole('combobox', { name: 'Decision' }).click();
+   await team.getByRole('option', { name: 'Repeats an existing issue' }).click();
+   await form.getByRole('button', { name: 'Choose the issue' }).click();
+   await team.getByRole('dialog').getByRole('textbox').fill(stamp);
+   await team
+      .getByRole('dialog')
+      .getByRole('button', { name: new RegExp(stamp) })
+      .click();
+   await form.getByRole('button', { name: 'Save decision' }).click();
+   await expect(results.getByText('Already reported')).toBeVisible();
+   await colleague.reload();
+   await expect(colleague.getByText('Đã có người báo trước.', { exact: true })).toBeVisible();
+   await expect(colleague.getByRole('link', { name: new RegExp(stamp) })).toBeVisible();
+
+   // The team edits the public page, then takes it off the portal. VI: Team sửa trang công khai rồi gỡ khỏi cổng.
+   await team.getByRole('button', { name: 'On the portal', exact: true }).click();
+   await team.getByRole('button', { name: new RegExp(`CV-.*${stamp}`) }).click();
+   await team.getByLabel(/Public title/).fill(`${stamp} mới`);
+   await team.getByRole('button', { name: 'Save', exact: true }).click();
+   await expect(team.getByRole('button', { name: new RegExp(`${stamp} mới`) })).toBeVisible();
+   await team.getByRole('button', { name: 'Hide from the portal' }).click();
+   await expect(team.getByRole('button', { name: 'Save and publish' })).toBeVisible();
+   await colleague.goto(portal);
+   await expect(colleague.getByText(stamp)).toHaveCount(0);
+});

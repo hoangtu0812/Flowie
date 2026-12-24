@@ -12,6 +12,7 @@ from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.errors import ApiError
+from ..access.team_roles import TEAM_WRITE_ROLES
 from .queries import (
     FILE_ACCESS_SELECT_INTAKE_SUBMISSIONS,
     MANAGED_PORTAL_SELECT_INTAKE_PORTALS,
@@ -48,6 +49,21 @@ def may_manage(row: Any) -> bool:
     VI: Chủ và quản trị workspace, cùng trưởng nhóm của team tiếp nhận; không bao giờ là vai trò chỉ đọc.
     """
     return row["workspace_role"] in ("OWNER", "ADMIN") or (row["team_role"] == "LEAD" and row["workspace_role"] != "ADMIN_VIEWER")
+
+
+def may_triage(row: Any) -> bool:
+    """Members of the receiving team whose role writes. An administrator outside the team only reads:
+    triage creates the team's issues.
+    VI: Thành viên team tiếp nhận có vai trò được ghi. Quản trị ở ngoài team chỉ đọc: phân loại là tạo
+    VI: issue của team.
+    """
+    return row["team_role"] in TEAM_WRITE_ROLES and row["workspace_role"] != "ADMIN_VIEWER"
+
+
+def may_publish(row: Any) -> bool:
+    # What other departments read is always released by a person.
+    # VI: Nội dung phòng ban khác đọc luôn do người thật cho đăng.
+    return may_triage(row) and row["team_role"] != "BOT"
 
 
 async def managed_portal(db: AsyncSession, workspace_id: str, portal_id: str, user_id: str) -> Any:

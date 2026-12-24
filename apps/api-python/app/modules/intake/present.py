@@ -7,25 +7,82 @@ VI: nội bộ, issue, project hay tên người khác.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .files import excerpt
-from .queries import FILES_SELECT_ATTACHMENTS, MESSAGES_SELECT_INTAKE_MESSAGES
-
-# Stored state -> status shown. Outcomes of parts join in with triage.
-# VI: Trạng thái lưu -> trạng thái hiển thị. Kết quả từng phần sẽ tham gia khi có phân loại.
-STATUS = {"new": "pending", "reviewing": "reviewing", "waiting": "needs_info", "resolved": "closed", "withdrawn": "withdrawn"}
-
-
-def mine_row(row: Any) -> dict[str, Any]:
-    return {"number": row["number"], "excerpt": excerpt(row["content"]), "status": STATUS[row["state"]], "createdAt": row["created_at"], "updatedAt": row["updated_at"]}
+from .queries import (
+    FILES_SELECT_ATTACHMENTS,
+    ITEM_FILES_SELECT_INTAKE_ITEM_FILES,
+    MESSAGES_SELECT_INTAKE_MESSAGES,
+    RESULTS_SELECT_INTAKE_RESULTS,
+)
+from .status import part_status, progress, request_status
 
 
-async def conversation(db: AsyncSession, submission_id: str, reader_id: str) -> dict[str, Any]:
-    """Files and messages of a submission; files sent with a message are listed under it.
-    VI: Tệp và tin nhắn của bài gửi; tệp gửi kèm tin nhắn được liệt kê dưới tin đó.
+async def results_of(db: AsyncSession, submission_ids: Iterable[str]) -> dict[str, list[Any]]:
+    found: dict[str, list[Any]] = {item: [] for item in submission_ids}
+    for row in (await db.execute(RESULTS_SELECT_INTAKE_RESULTS, {"submission_ids": list(found)})).mappings():
+        found[row["submission_id"]].append(row)
+    return found
+
+
+def mine_row(row: Any, results: list[Any]) -> dict[str, Any]:
+    return {"number": row["number"], "excerpt": excerpt(row["content"]), "status": request_status(row["state"], results), "createdAt": row["created_at"], "updatedAt": row["updated_at"]}
+
+
+def _public(row: Any) -> bool:
+    return row["visibility"] == "published" and row["issue_archived_at"] is None
+
+
+def own_part(row: Any) -> dict[str, Any]:
+    """A part as its sender sees it: a draft item gives only its number, and a decision that waits
+    for a person gives nothing but "under review".
+    VI: Một phần theo góc nhìn của người gửi: việc còn nháp chỉ cho biết mã, và quyết định còn chờ
+    VI: người duyệt thì chỉ hiện "đang xem xét".
+    """
+    shown = _public(row) if row["item_id"] else False
+    return {
+        "part": row["part"], "status": part_status(row), "duplicate": row["outcome"] == "duplicate" and not row["proposed"],
+        "explanation": None if row["proposed"] else (row["close_note"] if part_status(row) == "declined" and row["item_id"] else row["explanation"]),
+        "item": {"number": row["item_number"], "title": row["item_title"] if shown else None, "published": shown} if row["item_id"] and not row["proposed"] else None,
+    }
+
+
+def team_part(row: Any) -> dict[str, Any]:
+    return {
+        "position": row["position"], "part": row["part"], "outcome": row["outcome"], "proposed": row["proposed"], "status": part_status(row), "explanation": row["explanation"],
+        "item": {"id": row["item_id"], "number": row["item_number"], "title": row["item_title"], "visibility": row["visibility"], "closeNote": row["own_note"],
+                 "needsNote": needs_note(row)} if row["item_id"] else None,
+        "issue": {"id": row["issue_id"], "identifier": row["issue_identifier"], "title": row["issue_title"]} if row["item_id"] else None,
+    }
+
+
+def needs_note(row: Any) -> bool:
+    """A canceled issue whose sender still waits for a reason. VI: Issue bị huỷ mà người gửi còn chờ lý do."""
+    return row["duplicate_of"] is None and row["category"] == "CANCELED" and not (row["own_note"] or "").strip()
+
+
+def item_fields(row: Any) -> dict[str, Any]:
+    status = progress(row["category"], row["close_note"])
+    return {"number": row["number"], "title": row["title"], "kind": "bug" if row["issue_type"] == "BUG" else "request", "status": status,
+            "requests": row["requests"], "duplicateOf": row["duplicate_of"], "updatedAt": row["updated_at"]}
+
+
+async def item_files(db: AsyncSession, item_ids: Iterable[str]) -> dict[str, list[dict[str, Any]]]:
+    found: dict[str, list[dict[str, Any]]] = {item: [] for item in item_ids}
+    for row in (await db.execute(ITEM_FILES_SELECT_INTAKE_ITEM_FILES, {"item_ids": list(found)})).mappings():
+        found[row["item_id"]].append({"id": row["id"], "filename": row["filename"], "mimeType": row["mime_type"], "size": row["size"]})
+    return found
+
+
+async def conversation(db: AsyncSession, submission_id: str, reader_id: str, *, team: bool = False) -> dict[str, Any]:
+    """Files and messages of a submission; files sent with a message are listed under it. Only the
+    team is told who wrote.
+    VI: Tệp và tin nhắn của bài gửi; tệp gửi kèm tin nhắn được liệt kê dưới tin đó. Chỉ team được biết
+    VI: ai viết.
     """
     key = {"submission_id": submission_id}
     files = {
@@ -34,9 +91,11 @@ async def conversation(db: AsyncSession, submission_id: str, reader_id: str) -> 
     }
     messages = []
     for row in (await db.execute(MESSAGES_SELECT_INTAKE_MESSAGES, key)).mappings():
-        sent = [files.pop(file_id) for file_id in (row["data"] or {}).get("files", []) if file_id in files]
+        data = row["data"] or {}
+        sent = [files.pop(file_id) for file_id in data.get("files", []) if file_id in files]
         messages.append(
-            {"id": row["id"], "kind": row["kind"], "content": row["content"], "event": (row["data"] or {}).get("event"), "files": sent,
-             "author": row["author_name"], "mine": row["author_id"] == reader_id, "createdAt": row["created_at"]}
+            {"id": row["id"], "kind": row["kind"], "content": row["content"], "event": data.get("event"), "files": sent,
+             "part": data.get("part"), "outcome": data.get("outcome"), "item": data.get("item"),
+             "author": row["author_name"] if team else None, "mine": row["author_id"] == reader_id, "createdAt": row["created_at"]}
         )
     return {"files": list(files.values()), "messages": messages}
