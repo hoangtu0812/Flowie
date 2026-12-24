@@ -103,7 +103,7 @@ export function ReplyCard() {
          data-reply-card
          inert={typing}
          className={cn(
-            'fixed top-[52px] right-3.5 z-40 flex max-h-[calc(100vh-100px)] w-[380px] max-w-[calc(100vw-28px)] flex-col gap-2.5 overflow-auto rounded-xl border border-agent-question/50 bg-background px-3.5 py-3 text-[13px] shadow-floating transition-[translate,opacity] duration-200 motion-reduce:transition-none',
+            'fixed top-[52px] right-3.5 z-40 flex max-h-[calc(100vh-100px)] w-[380px] max-w-[calc(100vw-28px)] flex-col gap-2.5 overflow-auto rounded-xl border border-agent-question/50 bg-[color-mix(in_oklab,var(--agent-question)_7%,var(--background))] px-3.5 py-3 text-[13px] shadow-floating transition-[translate,opacity] duration-200 motion-reduce:transition-none',
             typing && '-translate-y-2 opacity-0'
          )}
       >
