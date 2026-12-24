@@ -1,0 +1,375 @@
+'use client';
+
+import { Archive, Link2, RefreshCw, Settings, Users } from 'lucide-react';
+import { useCallback, useState } from 'react';
+import { toast } from 'sonner';
+import { AlertDialog } from '@astryxdesign/core/AlertDialog';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import { EmptyState } from '@astryxdesign/core/EmptyState';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { List, ListItem } from '@astryxdesign/core/List';
+import { MultiSelector } from '@astryxdesign/core/MultiSelector';
+import { Selector } from '@astryxdesign/core/Selector';
+import { Heading, Text } from '@astryxdesign/core/Text';
+import { TextArea } from '@astryxdesign/core/TextArea';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { Token } from '@astryxdesign/core/Token';
+import { LoadingState } from '@/components/common/loading-state';
+import { QueryState } from '@/components/common/query-state';
+import { useDateFormatter } from '@/features/shared/account-time';
+import { useMessages } from '@/features/shared/use-messages';
+import type { ManagedPortal, manageApi, PortalState, PortalTeam } from './intake-api';
+import { messages } from './messages.vi';
+import { useRemote } from './parts';
+import { copyShareLink } from './portal-pages';
+
+type Api = ReturnType<typeof manageApi>;
+
+const STATES = {
+   open: 'Open to everyone with the link',
+   paused: 'Paused: no new requests',
+   closed: 'Closed to participants',
+} as const;
+const COLORS = { open: 'green', paused: 'orange', closed: 'gray' } as const;
+
+export function PortalList({
+   api,
+   portals,
+   teams,
+   onChanged,
+}: {
+   api: Api;
+   portals: ManagedPortal[];
+   teams: PortalTeam[];
+   onChanged: () => void;
+}) {
+   const tx = useMessages(messages);
+   const [open, setOpen] = useState<{
+      portal: ManagedPortal;
+      as: 'settings' | 'people' | 'link' | 'archive';
+   }>();
+   const [busy, setBusy] = useState(false);
+   const close = () => setOpen(undefined);
+   const act = async (work: () => Promise<unknown>) => {
+      setBusy(true);
+      try {
+         await work();
+         onChanged();
+         close();
+      } catch (caught) {
+         toast.error((caught as Error).message);
+      } finally {
+         setBusy(false);
+      }
+   };
+   return (
+      <VStack className="divide-y">
+         {portals.map((portal) => (
+            <VStack key={portal.id} as="section" gap={2} className="min-w-0 p-4">
+               <HStack gap={2} wrap="wrap" className="items-center">
+                  <Heading level={2} className="min-w-0 break-words">
+                     {portal.name}
+                  </Heading>
+                  <Token
+                     size="sm"
+                     color={COLORS[portal.status]}
+                     label={tx(STATES[portal.status])}
+                  />
+               </HStack>
+               <Text type="supporting">
+                  {[
+                     portal.team.name,
+                     tx('{count} requests, {waiting} waiting', {
+                        count: portal.submissions,
+                        waiting: portal.waiting,
+                     }),
+                     tx('{count} participants', { count: portal.participants }),
+                  ].join(' · ')}
+               </Text>
+               <Text type="supporting">
+                  {tx('Projects')}: {portal.projects.map((project) => project.name).join(', ')}
+               </Text>
+               <HStack gap={1} wrap="wrap">
+                  <Button
+                     size="sm"
+                     label={tx('Copy share link')}
+                     icon={<Link2 />}
+                     onClick={() =>
+                        copyShareLink(
+                           portal.sharePath,
+                           tx('Share link copied'),
+                           tx('Could not copy the link')
+                        )
+                     }
+                  />
+                  {portal.canManage && (
+                     <>
+                        <Button
+                           size="sm"
+                           variant="ghost"
+                           label={tx('Settings')}
+                           icon={<Settings />}
+                           onClick={() => setOpen({ portal, as: 'settings' })}
+                        />
+                        <Button
+                           size="sm"
+                           variant="ghost"
+                           label={tx('Participants')}
+                           icon={<Users />}
+                           onClick={() => setOpen({ portal, as: 'people' })}
+                        />
+                        <Button
+                           size="sm"
+                           variant="ghost"
+                           label={tx('New link')}
+                           icon={<RefreshCw />}
+                           onClick={() => setOpen({ portal, as: 'link' })}
+                        />
+                        <Button
+                           size="sm"
+                           variant="ghost"
+                           label={tx('Archive')}
+                           icon={<Archive />}
+                           onClick={() => setOpen({ portal, as: 'archive' })}
+                        />
+                     </>
+                  )}
+               </HStack>
+            </VStack>
+         ))}
+         {open?.as === 'settings' && (
+            <PortalDialog
+               api={api}
+               teams={teams}
+               portal={open.portal}
+               onClose={close}
+               onSaved={() => {
+                  onChanged();
+                  close();
+               }}
+            />
+         )}
+         {open?.as === 'people' && (
+            <ParticipantsDialog
+               api={api}
+               portal={open.portal}
+               onChanged={onChanged}
+               onClose={close}
+            />
+         )}
+         {(open?.as === 'link' || open?.as === 'archive') && (
+            <AlertDialog
+               isOpen
+               onOpenChange={close}
+               title={tx(open.as === 'link' ? 'Replace the share link?' : 'Archive this portal?')}
+               description={tx(
+                  open.as === 'link'
+                     ? 'The current link stops working. People who already joined stay in.'
+                     : 'It disappears for participants and for the team. Its requests are kept in the database.'
+               )}
+               cancelLabel={tx('Cancel')}
+               actionLabel={tx(open.as === 'link' ? 'New link' : 'Archive')}
+               isActionLoading={busy}
+               onAction={() =>
+                  act(() =>
+                     open.as === 'link'
+                        ? api.rotate(open.portal.id)
+                        : api.update(open.portal.id, { archived: true })
+                  )
+               }
+            />
+         )}
+      </VStack>
+   );
+}
+
+/** Opens a portal, or changes one; the receiving team is fixed once it exists. VI: Tạo cổng hoặc sửa cổng; team tiếp nhận cố định khi cổng đã có. */
+export function PortalDialog({
+   api,
+   teams,
+   portal,
+   onClose,
+   onSaved,
+}: {
+   api: Api;
+   teams: PortalTeam[];
+   portal?: ManagedPortal;
+   onClose: () => void;
+   onSaved: () => void;
+}) {
+   const tx = useMessages(messages);
+   const [name, setName] = useState(portal?.name ?? '');
+   const [intro, setIntro] = useState(portal?.intro ?? '');
+   const [teamId, setTeamId] = useState(portal?.team.id ?? teams[0]?.id ?? '');
+   const [projectIds, setProjectIds] = useState(portal?.projects.map((item) => item.id) ?? []);
+   const [status, setStatus] = useState<PortalState>(portal?.status ?? 'open');
+   const [saving, setSaving] = useState(false);
+   const [error, setError] = useState<string>();
+   // A project linked before may no longer be offered; it stays until it is taken out by hand.
+   // VI: Dự án đã gắn từ trước có thể không còn trong danh sách; nó ở lại tới khi được bỏ ra bằng tay.
+   const projects = new Map(
+      [
+         ...(portal?.projects ?? []),
+         ...(teams.find((team) => team.id === teamId)?.projects ?? []),
+      ].map((item) => [item.id, item])
+   );
+   const save = async () => {
+      setSaving(true);
+      setError(undefined);
+      const fields = { name: name.trim(), intro: intro.trim() || null, projectIds };
+      try {
+         if (portal) await api.update(portal.id, { ...fields, status });
+         else await api.create(teamId, fields);
+         onSaved();
+      } catch (caught) {
+         setError((caught as Error).message);
+         setSaving(false);
+      }
+   };
+   return (
+      <Dialog isOpen onOpenChange={onClose} purpose="form" width={520}>
+         <DialogHeader
+            title={tx(portal ? 'Portal settings' : 'New portal')}
+            onOpenChange={onClose}
+         />
+         <VStack gap={4} className="p-4">
+            <TextInput
+               label={tx('Name')}
+               value={name}
+               onChange={(value) => setName(value.slice(0, 120))}
+               isRequired
+            />
+            <TextArea
+               label={tx('Introduction')}
+               value={intro}
+               onChange={setIntro}
+               maxLength={2000}
+               isOptional
+            />
+            {!portal && (
+               <Selector
+                  label={tx('Receiving team')}
+                  value={teamId}
+                  options={teams.map((team) => ({ value: team.id, label: team.name }))}
+                  onChange={(value) => {
+                     setTeamId(value);
+                     setProjectIds([]);
+                  }}
+               />
+            )}
+            <MultiSelector
+               label={tx('Projects')}
+               description={tx('Requests become issues in these projects.')}
+               options={[...projects.values()].map((item) => ({
+                  value: item.id,
+                  label: item.name,
+               }))}
+               value={projectIds}
+               onChange={setProjectIds}
+               triggerDisplay="labels"
+               hasSearch={projects.size > 8}
+               isRequired
+            />
+            {portal && (
+               <Selector
+                  label={tx('Status')}
+                  value={status}
+                  options={Object.entries(STATES).map(([value, label]) => ({
+                     value,
+                     label: tx(label),
+                  }))}
+                  onChange={(value) => setStatus(value as PortalState)}
+               />
+            )}
+            {error && <Banner status="error" title={error} />}
+            <HStack gap={2} justify="end">
+               <Button label={tx('Cancel')} variant="ghost" onClick={onClose} />
+               <Button
+                  variant="primary"
+                  label={tx(portal ? 'Save' : 'Create portal')}
+                  isLoading={saving}
+                  isDisabled={name.trim().length < 2 || !projectIds.length}
+                  onClick={() => void save()}
+               />
+            </HStack>
+         </VStack>
+      </Dialog>
+   );
+}
+
+function ParticipantsDialog({
+   api,
+   portal,
+   onChanged,
+   onClose,
+}: {
+   api: Api;
+   portal: ManagedPortal;
+   onChanged: () => void;
+   onClose: () => void;
+}) {
+   const tx = useMessages(messages);
+   const formatDate = useDateFormatter();
+   const { data, error, reload } = useRemote(
+      useCallback(() => api.participants(portal.id), [api, portal.id])
+   );
+   return (
+      <Dialog isOpen onOpenChange={onClose} width={560}>
+         <DialogHeader title={tx('Participants')} subtitle={portal.name} onOpenChange={onClose} />
+         <VStack className="p-4">
+            {!data ? (
+               error ? (
+                  <QueryState message={error.message} onRetry={reload} />
+               ) : (
+                  <LoadingState />
+               )
+            ) : data.length === 0 ? (
+               <EmptyState isCompact title={tx('Nobody has joined yet')} />
+            ) : (
+               <List hasDividers>
+                  {data.map((person) => (
+                     <ListItem
+                        key={person.id}
+                        label={person.name}
+                        description={
+                           <VStack>
+                              <Text type="supporting" className="break-all">
+                                 {person.email}
+                              </Text>
+                              <Text type="supporting">
+                                 {tx('Joined {date}, {count} requests', {
+                                    date: formatDate(person.joinedAt),
+                                    count: person.submissions,
+                                 })}
+                              </Text>
+                           </VStack>
+                        }
+                        endContent={
+                           <HStack gap={2} className="items-center">
+                              {person.removed && <Token size="sm" label={tx('Removed')} />}
+                              <Button
+                                 size="sm"
+                                 variant="ghost"
+                                 label={tx(person.removed ? 'Add back' : 'Remove')}
+                                 clickAction={async () => {
+                                    try {
+                                       await api.setRemoved(portal.id, person.id, !person.removed);
+                                       reload();
+                                       onChanged();
+                                    } catch (caught) {
+                                       toast.error((caught as Error).message);
+                                    }
+                                 }}
+                              />
+                           </HStack>
+                        }
+                     />
+                  ))}
+               </List>
+            )}
+         </VStack>
+      </Dialog>
+   );
+}

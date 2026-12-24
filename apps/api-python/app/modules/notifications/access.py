@@ -39,6 +39,8 @@ def notification_scope(alias="n", *, actor=None):
                 AND (ticket.created_by={actor}
                     OR EXISTS(SELECT 1 FROM team_members tm WHERE tm.team_id=ticket.team_id AND tm.user_id={actor})
                     OR EXISTS(SELECT 1 FROM workspace_members wm WHERE wm.workspace_id={alias}.workspace_id AND wm.user_id={actor} AND wm.status='ACTIVE' AND wm.role IN ('OWNER','ADMIN')))))
+            OR ({alias}.entity_type='intake' AND EXISTS(SELECT 1 FROM intake_portals portal WHERE portal.id={alias}.entity_id AND portal.workspace_id={alias}.workspace_id
+                AND portal.archived_at IS NULL AND {team('portal')}))
             OR ({alias}.entity_type='workspace' AND {alias}.entity_id={alias}.workspace_id)
         )"""
 

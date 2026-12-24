@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="96" viewBox="0 0 480 96" role="img">
+   <rect x="2" y="2" width="476" height="92" rx="8" fill="#fef2f2" stroke="#dc2626" stroke-width="2" stroke-dasharray="6 5"/>
+   <g fill="#991b1b" font-family="system-ui, sans-serif" text-anchor="middle">
+      <text x="240" y="42" font-size="18" font-weight="600">Ảnh chưa dán được</text>
+      <text x="240" y="68" font-size="13">Picture not pasted</text>
+   </g>
+</svg>

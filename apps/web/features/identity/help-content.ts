@@ -201,6 +201,19 @@ export const helpTopics: HelpTopic[] = [
       path: '/service-desk',
    },
    {
+      id: 'intake',
+      title: ['External requests', 'Yêu cầu bên ngoài'],
+      meaning: [
+         'A request portal lets colleagues outside your team send requests through a share link, without an account in the workspace. Each person sees only their own requests; your team reads them all here.',
+         'Cổng nhận yêu cầu cho đồng nghiệp ngoài team gửi yêu cầu qua link chia sẻ mà không cần vào workspace. Mỗi người chỉ thấy bài của mình; team đọc tất cả tại đây.',
+      ],
+      steps: [
+         'A team lead or a workspace administrator opens External requests, creates a portal for a team and its projects, then copies the share link. People sign in with their company Microsoft account, write text, paste pictures and attach files. In Portals, pause or close a portal, make a new link, or remove a participant.',
+         'Trưởng nhóm hoặc quản trị workspace mở Yêu cầu bên ngoài, tạo cổng cho một team và các dự án của team, rồi chép link chia sẻ. Người gửi đăng nhập bằng tài khoản Microsoft của công ty, viết chữ, dán ảnh và đính kèm tệp. Trong tab Cổng, bạn tạm ngừng hoặc đóng cổng, tạo link mới, hoặc gỡ người tham gia.',
+      ],
+      path: '/intake',
+   },
+   {
       id: 'approvals',
       title: ['Approvals', 'Phê duyệt'],
       meaning: [

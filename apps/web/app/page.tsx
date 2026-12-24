@@ -7,6 +7,7 @@ import { loadCurrentUser } from '@/features/identity/current-user';
 import { preferredWorkspaceSlug, resolveWorkspaceRoot } from '@/lib/workspace-root';
 import { accountPreferences } from '@/features/identity/account-preferences';
 import { isRequester } from '@/features/service-desk/requester';
+import { listMyPortals } from '@/features/intake/intake-api';
 import { LoadingState } from '@/components/common/loading-state';
 import { QueryState } from '@/components/common/query-state';
 export default function Home() {
@@ -23,6 +24,12 @@ export default function Home() {
                preferredWorkspaceSlug(memberships, preferences.defaultWorkspaceId) ??
                memberships[0]?.workspace.slug;
             const home = memberships.find(({ workspace }) => workspace.slug === slug);
+            // Someone who only sends requests has no workspace to open.
+            // VI: Người chỉ gửi yêu cầu thì không có workspace nào để mở.
+            if (!user.isPlatformAdmin && !home && (await listMyPortals()).length > 0) {
+               if (active) router.replace('/intake');
+               return;
+            }
             const requester = !user.isPlatformAdmin && home && (await isRequester(home));
             if (!active) return;
             if (requester) {

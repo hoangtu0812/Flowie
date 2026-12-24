@@ -34,6 +34,7 @@ const WORKSPACE_PAGES: Record<string, string> = {
    'approvals': 'Approvals',
    'timesheet': 'Timesheet',
    'service-desk': 'Service Desk',
+   'intake': 'External requests',
 };
 
 const ACCOUNT_SETTINGS: Record<string, string> = {
@@ -151,6 +152,7 @@ export function pageTitle(
    const route = segments.join('/');
    if (route in PUBLIC_PAGES) return translate(PUBLIC_PAGES[route]);
    if (segments[0] === 'servicedesk') return translate(PUBLIC_PAGES.servicedesk);
+   if (segments[0] === 'intake') return join(context.entity, translate('Request portal'));
    const [, section, key, ...rest] = segments;
    const tail = [key, ...rest].filter(Boolean).join('/');
    const { workspace, entity } = context;

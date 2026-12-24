@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- A team can open a request portal and share its link: colleagues in other departments sign in with their Microsoft account, need no workspace, send text with pasted pictures and files, and follow only their own requests; the team reads them under "External requests" in the sidebar. Needs Microsoft sign-in on the server; rebuild `migrate`, `api` and `web`, and run `migrate` before `api` (DTD-1880)
+  VI: Team có thể mở cổng nhận yêu cầu và chia sẻ link: đồng nghiệp ở phòng ban khác đăng nhập bằng tài khoản Microsoft, không cần workspace, gửi chữ kèm ảnh dán và tệp, và chỉ theo dõi yêu cầu của mình; team đọc trong mục "Yêu cầu bên ngoài" ở sidebar. Server cần bật đăng nhập Microsoft; build lại `migrate`, `api` và `web`, chạy `migrate` trước `api` (DTD-1880)
 - In Flowie Desktop, Ctrl/⌘ Shift T or the pane menu reopens the chat, file or diff tab you closed last, and Ctrl/⌘ Shift A goes to the agent that has waited on you longest, then to the next (DTD-2013) (#573)
   VI: Trong Flowie Desktop, Ctrl/⌘ Shift T hoặc menu của khung mở lại tab chat, file hay diff vừa đóng, và Ctrl/⌘ Shift A tới agent chờ bạn lâu nhất, rồi tới agent kế (DTD-2013)
 - In Flowie Desktop, file and diff tabs colour code by the file's language (DTD-2015) (#573)
