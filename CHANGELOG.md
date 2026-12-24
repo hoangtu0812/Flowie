@@ -23,6 +23,8 @@ pull request and commit references, which are for us.
 
 - A team can open a request portal and share its link: colleagues in other departments sign in with their Microsoft account, need no workspace, send text with pasted pictures and files, and follow only their own requests; the team reads them under "External requests" in the sidebar. Needs Microsoft sign-in on the server; rebuild `migrate`, `api` and `web`, and run `migrate` before `api` (DTD-1880)
   VI: Team có thể mở cổng nhận yêu cầu và chia sẻ link: đồng nghiệp ở phòng ban khác đăng nhập bằng tài khoản Microsoft, không cần workspace, gửi chữ kèm ảnh dán và tệp, và chỉ theo dõi yêu cầu của mình; team đọc trong mục "Yêu cầu bên ngoài" ở sidebar. Server cần bật đăng nhập Microsoft; build lại `migrate`, `api` và `web`, chạy `migrate` trước `api` (DTD-1880)
+- In Flowie Desktop, put several bots in one group chat (+ › New group chat): they answer your posts under each post and call each other with @, at most 5 times a post; "Stop all" ends everything a post started, and each bot keeps its own chat and memory. It runs on this computer only, and needs Flowie's background sessions to have restarted after the update (DTD-1874) (#574)
+  VI: Trong Flowie Desktop, đưa nhiều bot vào một group chat (+ › Group chat mới): các bot trả lời ngay dưới bài của bạn và gọi nhau bằng @, tối đa 5 lần mỗi bài; "Dừng cả chuỗi" kết thúc mọi việc mà bài đó sinh ra, và mỗi bot giữ chat riêng cùng trí nhớ. Chỉ chạy trên máy này, và cần các phiên chạy nền của Flowie khởi động lại sau khi cập nhật (DTD-1874)
 - In Flowie Desktop, Ctrl/⌘ Shift T or the pane menu reopens the chat, file or diff tab you closed last, and Ctrl/⌘ Shift A goes to the agent that has waited on you longest, then to the next (DTD-2013) (#573)
   VI: Trong Flowie Desktop, Ctrl/⌘ Shift T hoặc menu của khung mở lại tab chat, file hay diff vừa đóng, và Ctrl/⌘ Shift A tới agent chờ bạn lâu nhất, rồi tới agent kế (DTD-2013)
 - In Flowie Desktop, file and diff tabs colour code by the file's language (DTD-2015) (#573)
@@ -56,6 +58,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- In Flowie Desktop, a chat message sent just as the background session stops goes back to the box with its files, instead of being lost (DTD-1874) (#574)
+  VI: Trong Flowie Desktop, tin chat gửi đúng lúc phiên chạy nền dừng thì trở lại ô nhập cùng các tệp, không còn bị mất (DTD-1874)
 - Opening an HTML attachment in a new tab, or the sign-in page, no longer turns your other Flowie tabs dark; the preview page wears your own theme, and a theme picked in one tab reaches the others with all its colours. Rebuild `web` (DTD-2019) (#570)
   VI: Mở file HTML đính kèm trong tab mới, hoặc mở trang đăng nhập, không còn làm các tab Flowie khác chuyển sang nền tối; trang xem trước dùng đúng theme của bạn, và theme chọn ở một tab tới các tab khác với đủ màu. Cần build lại `web` (DTD-2019)
 - In a Flowie Desktop window about 760 to 1070 px wide, the right sidebar no longer starts open over the chat; it opens again once there is room (DTD-1970) (#569)
@@ -87,6 +91,8 @@ pull request and commit references, which are for us.
   VI: Worker nhận đủ điều nó cần ngay trong tin đầu tiên và không còn đọc hướng dẫn của coordinator trước khi làm (DTD-1973)
 - `flowie worker list`, `flowie worktree list`, `flowie automations list` and `flowie inbox` print a few short lines instead of whole records and leave out all but the newest finished workers and read mail, and name only the workers a waiting one still waits for, so agents that coordinate read far less; `--json` still has everything (DTD-1971) (#567)
   VI: `flowie worker list`, `flowie worktree list`, `flowie automations list` và `flowie inbox` in vài dòng ngắn thay vì cả bản ghi và chỉ giữ các worker đã xong, thư đã đọc mới nhất, và chỉ nêu những worker mà worker đang chờ còn phải chờ, nên agent điều phối phải đọc ít hơn nhiều; `--json` vẫn có đủ (DTD-1971)
+- Flowie Desktop 0.32.24 is released with group chats of bots (DTD-1874) (#574)
+  VI: Phát hành Flowie Desktop 0.32.24 với group chat của các bot (DTD-1874)
 - Flowie Desktop 0.32.23 is released with richer chats, your own ACP agents, coloured file tabs and two new shortcuts (DTD-2014, DTD-2015, DTD-2013) (#571, #572, #573)
   VI: Phát hành Flowie Desktop 0.32.23 với chat hiện code, sơ đồ, công thức, agent ACP tự thêm, tab file có màu và hai phím tắt mới (DTD-2014, DTD-2015, DTD-2013)
 - Flowie AI for Android 0.8.0 and Flowie Desktop 0.32.22 are released with the redesigned phone app; the running step on the phone needs Desktop 0.32.22 (DTD-1965) (#566)

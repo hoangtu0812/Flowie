@@ -73,7 +73,7 @@ after(() => endApp({ profile, running: app?.process(), server, folder }));
 // VI: App để daemon chạy tiếp khi không chat nào đang làm, cùng với agent; ở đây cả hai đều dừng, sau khi chat đã ghi ra đĩa.
 async function restart(saved) {
    const chats = join(profile, 'ai-chats');
-   await until('the chat is saved', async () => (await Promise.all((await readdir(chats)).map((name) => readFile(join(chats, name), 'utf8')))).some((text) => text.includes(saved)));
+   await until('the chat is saved', async () => (await Promise.all((await readdir(chats)).filter((name) => name.endsWith('.json')).map((name) => readFile(join(chats, name), 'utf8')))).some((text) => text.includes(saved)));
    await app.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 1));
    const ended = once(app.process(), 'exit');
    await app.evaluate(({ app: electron }) => void setTimeout(() => electron.quit()));

@@ -33,7 +33,7 @@ import type {
    ChatModel,
 } from '../ai/types';
 
-import type { AutomationRun, AutomationView, Bot, BotChat, BotView } from '../ai/bot-types';
+import type { AutomationRun, AutomationView, Bot, BotChat, BotView, Room, RoomAnswers, RoomPost, RoomView } from '../ai/bot-types';
 import type { BotTemplate } from '../ai/bot-templates';
 import type { RequestView, Worker } from '../ai/orchestration';
 import type { SharedNote } from '../ai/shared-notes';
@@ -174,6 +174,18 @@ export const api = {
       read: (topic: string) => call<string>('bots:call', 'notes.read', topic),
       remove: (topic: string) => call<void>('bots:call', 'notes.remove', topic),
       openOwner: () => call<void>('notes:open-owner'),
+   },
+   // Group chats, run by the daemon (rooms.ts). VI: Group chat, do daemon chạy (rooms.ts).
+   rooms: {
+      list: () => call<RoomView[]>('bots:call', 'rooms.list'),
+      posts: (roomId: string, talkId: string) => call<RoomPost[]>('bots:call', 'rooms.posts', roomId, talkId),
+      create: (options: { name: string; members: string[]; answers: RoomAnswers; one?: string }) => call<Room>('bots:call', 'rooms.create', options),
+      update: (roomId: string, change: { name?: string; members?: string[]; answers?: RoomAnswers; one?: string }) => call<Room>('bots:call', 'rooms.update', roomId, change),
+      remove: (roomId: string) => call<void>('bots:call', 'rooms.remove', roomId),
+      newTalk: (roomId: string) => call<{ id: string }>('bots:call', 'rooms.newTalk', roomId),
+      closeTalk: (roomId: string, talkId: string) => call<void>('bots:call', 'rooms.closeTalk', roomId, talkId),
+      stop: (roomId: string, talkId: string, root: string) => call<void>('bots:call', 'rooms.stop', roomId, talkId, root),
+      post: (roomId: string, talkId: string, text: string, attachments: ChatAttachment[]) => call<RoomPost>('rooms:post', roomId, talkId, text, attachments),
    },
    workers: () => call<Worker[]>('bots:call', 'orch.workers'),
    requests: () => call<RequestView[]>('bots:call', 'orch.requests'),

@@ -1,7 +1,7 @@
 // What bots are, shared by the daemon (bots.ts) and the pane, with nothing that needs Node.
 // VI: Bot là gì, dùng chung cho daemon (bots.ts) và pane, không có gì cần Node.
 import type { Schedule } from './schedule';
-import type { ChatPermissionMode, ChatState } from './types';
+import type { ChatAttachment, ChatPermissionMode, ChatState } from './types';
 
 // The agents a bot can run, as in chat.ts. VI: Các agent bot có thể chạy, như trong chat.ts.
 type ChatAgent = 'claude' | 'codex' | 'antigravity';
@@ -20,9 +20,12 @@ export const BOTS_DEFAULTS: BotsSettings = { enabled: true, askAgent: true, queu
 // VI: Một yêu cầu giữa các bot đã đi bao xa kể từ tin của owner: yêu cầu đầu tiên, và các bot đã chuyển việc bao nhiêu lần.
 // VI: Do Flowie đếm, không bao giờ lấy từ lời của agent.
 export type Chain = { root: string; hops: number };
+// How many times bots may pass work on after one message of the owner. VI: Các bot được chuyển việc cho nhau bao nhiêu lần sau một tin của owner.
+export const MOST_HOPS = 5;
 
 export type LookEvery = 'every-4h' | 'every-2h' | 'twice-daily' | 'mornings';
-export type BotChatKind = 'home' | 'chat' | 'automation' | 'look' | 'tidy';
+// `room` is the bot's own session in one conversation of a group chat. VI: `room` là phiên riêng của bot trong một cuộc trò chuyện của group chat.
+export type BotChatKind = 'home' | 'chat' | 'automation' | 'look' | 'tidy' | 'room';
 export type BotChat = { chatId: string; title: string; kind: BotChatKind; createdAt: number; ended?: boolean };
 export type Bot = {
    id: string;
@@ -207,6 +210,56 @@ export type BotView = Bot & {
       undoable: boolean;
       edit?: { file: string; added: number; removed: number };
    }[];
+};
+// A group chat (DTD-1874): bots that answer the owner's posts together. Each conversation of it (`talk`) gives every
+// member a session of its own, a bot chat of kind `room`, apart from its Home Chat.
+// VI: Group chat (DTD-1874): các bot cùng trả lời bài của owner. Mỗi cuộc trò chuyện (`talk`) cho mỗi thành viên một phiên
+// VI: riêng, là chat của bot loại `room`, tách khỏi Home Chat.
+// Who answers a post: the bots it names with `@`, or the first member when it names none; one chosen bot; or every
+// member. A bot named with `@` always answers. VI: Ai trả lời một bài: bot được `@`, không `@` ai thì thành viên đầu tiên;
+// VI: một bot đã chọn; hoặc mọi thành viên. Bot được `@` thì luôn trả lời.
+export type RoomAnswers = 'mentioned' | 'one' | 'all';
+// A bot another bot passed work to, or why it was not woken. VI: Bot được bot khác chuyển việc, hoặc vì sao nó không được đánh thức.
+export type RoomWoke = { botId: string; name: string; refused?: 'paused' | 'hops' };
+export type RoomPost = {
+   id: string;
+   at: number;
+   // The owner's post it belongs to; for that post, its own id. VI: Bài gốc của owner mà nó thuộc về; với chính bài đó là id của nó.
+   root: string;
+   // The bot that wrote it, with its name then; none for the owner. VI: Bot đã viết, kèm tên lúc đó; không có là owner.
+   botId?: string;
+   name?: string;
+   text: string;
+   error?: string;
+   attachments?: ChatAttachment[];
+   woke?: RoomWoke[];
+   // On the owner's post only: how many times bots passed its work on, the bots that were at work when the owner stopped
+   // it, and those a restart of Flowie cut off. VI: Chỉ trên bài của owner: các bot đã chuyển việc bao nhiêu lần, các bot đang
+   // VI: làm khi owner dừng, và các bot bị cắt ngang khi Flowie khởi động lại.
+   hops?: number;
+   stopped?: string[];
+   cut?: string[];
+};
+export type RoomTalk = {
+   id: string;
+   title: string;
+   createdAt: number;
+   ended?: boolean;
+   // Each member's chat, by bot id. VI: Chat của từng thành viên, theo id bot.
+   chats: Record<string, string>;
+   // The last post each bot was shown. VI: Bài cuối cùng mỗi bot đã được cho xem.
+   read: Record<string, string>;
+   // Turns given or running, one entry each. VI: Các lượt đã giao hay đang chạy, mỗi lượt một mục.
+   open: { botId: string; root: string }[];
+   posts: RoomPost[];
+};
+export type Room = { id: string; name: string; members: string[]; answers: RoomAnswers; one?: string; createdAt: number; talks: RoomTalk[] };
+// A room as the app lists it, without the posts, which the open conversation reads by itself.
+// VI: Phòng như app liệt kê, không có các bài, vì cuộc đang mở tự đọc bài của nó.
+export type RoomView = Omit<Room, 'talks'> & {
+   // `busy` is each member in a turn now, with the post it works on and whether it waits for the owner.
+   // VI: `busy` là từng thành viên đang trong lượt, kèm bài nó đang làm và nó có đang chờ owner không.
+   talks: (Pick<RoomTalk, 'id' | 'title' | 'createdAt' | 'chats' | 'open'> & { busy: (RoomTalk['open'][number] & { waiting: boolean })[]; at: number; last?: { name?: string; text: string } })[];
 };
 export type AutomationView = Automation & { botName: string; describe: { vi: string; en: string } };
 
