@@ -112,8 +112,8 @@ export type LayoutNode =
         ratio?: number;
      };
 
-export type TabContent = 'terminal' | 'agent-session' | 'diff' | 'file' | 'git' | 'checks' | 'processes' | 'board';
-// The tabs opened by what they show; a Board tab's `path` is its bot's id. VI: Các tab mở theo nội dung; `path` của tab Board là id của bot.
+export type TabContent = 'terminal' | 'agent-session' | 'diff' | 'file' | 'git' | 'checks' | 'processes' | 'board' | 'browser';
+// The tabs opened by what they show; a Board tab's `path` is its bot's id, a Browser tab's its address. VI: Các tab mở theo nội dung; `path` của tab Board là id của bot, của tab Trình duyệt là địa chỉ.
 export type OpenedContent = Exclude<TabContent, 'terminal' | 'agent-session'>;
 
 export type Tab = {

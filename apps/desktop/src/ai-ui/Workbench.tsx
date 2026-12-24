@@ -6,6 +6,7 @@ import {
    Columns2,
    Ellipsis,
    GitBranch,
+   Globe,
    Plus,
    Rows2,
    SquareTerminal,
@@ -147,13 +148,13 @@ function GroupPanel({ worktreeId, groupId }: { worktreeId: string; groupId: stri
       setMenu(null);
       void (agent ? openAgent(worktreeId, { agent, groupId }, way) : newTab(worktreeId, { groupId })).catch(showProblem);
    };
-   const openGit = isGit(worktreeId)
-      ? () => {
-           setMenu(null);
-           useApp.setState((state) => ({ activeGroupIdByWorktree: { ...state.activeGroupIdByWorktree, [worktreeId]: groupId } }));
-           openContentTab(worktreeId, { contentType: 'git' });
-        }
-      : undefined;
+   const openHere = (contentType: 'git' | 'browser') => () => {
+      setMenu(null);
+      useApp.setState((state) => ({ activeGroupIdByWorktree: { ...state.activeGroupIdByWorktree, [worktreeId]: groupId } }));
+      openContentTab(worktreeId, { contentType });
+   };
+   const openGit = isGit(worktreeId) ? openHere('git') : undefined;
+   const openBrowser = openHere('browser');
    return (
       <section
          className="flex min-h-0 min-w-0 flex-1 flex-col"
@@ -188,7 +189,7 @@ function GroupPanel({ worktreeId, groupId }: { worktreeId: string; groupId: stri
                   onClose={() => setMenu(null)}
                   className="top-8 left-0 w-64"
                >
-                  <NewMenu onPick={start} onGit={openGit} />
+                  <NewMenu onPick={start} onGit={openGit} onBrowser={openBrowser} />
                </Popover>
             </div>
             <div className="relative ml-auto">
@@ -245,7 +246,7 @@ function GroupPanel({ worktreeId, groupId }: { worktreeId: string; groupId: stri
          <div className="relative min-h-0 flex-1">
             {mine.map(({ id }) => <PaneSlot key={id} id={id} />)}
             {shown && finding && <FindBox />}
-            {!mine.length && <PaneLanding onPick={start} onGit={openGit} />}
+            {!mine.length && <PaneLanding onPick={start} onGit={openGit} onBrowser={openBrowser} />}
          </div>
       </section>
    );
@@ -330,7 +331,7 @@ function TabPill({
 
 // Every agent opens as a native chat, as in Orca, or in a terminal when asked.
 // VI: Mọi agent mở thành chat native như Orca, hoặc trong terminal khi chọn.
-function NewMenu({ onPick, onGit }: { onPick: (agent?: AgentId, way?: OpensIn) => void; onGit?: () => void }) {
+function NewMenu({ onPick, onGit, onBrowser }: { onPick: (agent?: AgentId, way?: OpensIn) => void; onGit?: () => void; onBrowser: () => void }) {
    const say = useSay();
    const listed = useUsableAgents();
    const defaultAgent = useApp((state) => state.settings?.defaultAgent);
@@ -381,16 +382,20 @@ function NewMenu({ onPick, onGit }: { onPick: (agent?: AgentId, way?: OpensIn) =
                {say({ vi: 'Git: nhánh và commit', en: 'Git: branches and commits' })}
             </MenuItem>
          )}
+         <MenuItem onClick={onBrowser}>
+            <Globe />
+            {say({ vi: 'Trình duyệt', en: 'Browser' })}
+         </MenuItem>
       </>
    );
 }
 
 // Orca's empty pane: a centred card with the agents and a terminal. VI: Khung trống kiểu Orca.
-function PaneLanding({ onPick, onGit }: { onPick: (agent?: AgentId, way?: OpensIn) => void; onGit?: () => void }) {
+function PaneLanding({ onPick, onGit, onBrowser }: { onPick: (agent?: AgentId, way?: OpensIn) => void; onGit?: () => void; onBrowser: () => void }) {
    return (
       <div className="absolute inset-0 flex items-center justify-center">
          <div className="w-[380px] rounded-xl border border-border p-1.5">
-            <NewMenu onPick={onPick} onGit={onGit} />
+            <NewMenu onPick={onPick} onGit={onGit} onBrowser={onBrowser} />
          </div>
       </div>
    );

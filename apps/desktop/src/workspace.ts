@@ -10,6 +10,7 @@ import { Problem } from './ai/git';
 import { AgentCare } from './agent-care';
 import { agentsOf } from './ai/agent-settings';
 import { drawDiagram } from './diagram';
+import { answerBrowser } from './browser';
 import { allowGuests } from './guests';
 import { botsOf, chatsOf, Daemon, mobileOf, reserveWorktree, terminalsOf } from './daemon-link';
 import { liveContents } from './live';
@@ -181,6 +182,11 @@ function model() {
 // VI: Câu hỏi của daemon về worktree, đến từ CLI `flowie`: app quản lý worktree nên app tạo, liệt kê và xoá,
 // VI: rồi báo pane hiện thay đổi.
 async function answerDaemon(method: string, args: unknown[]) {
+   if (method.startsWith('browser.')) {
+      const contents = liveContents(pane);
+      if (!contents) throw new Problem('Cửa sổ Flowie đang đóng.', 'The Flowie window is closed.');
+      return answerBrowser(contents, method, args);
+   }
    const listed = workspaces!;
    const all = async () => (await listed.list()).flatMap(({ worktrees }) => worktrees);
    const place = (worktree: Awaited<ReturnType<typeof all>>[number]) => ({
@@ -415,7 +421,7 @@ function createPane() {
       webPreferences: {
          preload: join(__dirname, 'ai-pane.js'),
          session: paneSession(),
-         // PDF tabs are guest pages, held to src/guests.ts. VI: Tab PDF là trang khách, theo quy định ở src/guests.ts.
+         // PDF and browser tabs are guest pages, held to src/guests.ts. VI: Tab PDF và trình duyệt là trang khách, theo quy định ở src/guests.ts.
          webviewTag: true,
          // Terminals go on, and must be read, while the pane is hidden.
          // VI: Terminal vẫn chạy, và vẫn phải được đọc, khi pane bị ẩn.

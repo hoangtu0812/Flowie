@@ -2,7 +2,7 @@
 // two never differ.
 // VI: Một ô có thể hiện những gì (DTD-2021): danh sách ở ô trống, cũng là các lệnh đầu của bảng lệnh. Mỗi thứ một mục, để hai nơi
 // VI: không bao giờ khác nhau.
-import { Activity, FileCode2, GitBranch, Kanban, ListChecks, SquareTerminal } from 'lucide-react';
+import { Activity, FileCode2, GitBranch, Globe, Kanban, ListChecks, SquareTerminal } from 'lucide-react';
 import { useMemo, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useBots } from './bot-store';
@@ -20,7 +20,7 @@ export function useBlocks(worktreeId: string | null): Block[] {
    const lang = useApp((state) => state.lang);
    return useMemo(() => {
       if (!worktreeId) return [];
-      const open = (contentType: 'git' | 'checks' | 'processes') => () => openContentTab(worktreeId, { contentType });
+      const open = (contentType: 'git' | 'checks' | 'processes' | 'browser') => () => openContentTab(worktreeId, { contentType });
       return [
          ...agents.map((id) => ({
             id: `agent:${id}`,
@@ -37,6 +37,7 @@ export function useBlocks(worktreeId: string | null): Block[] {
                  { id: 'checks', name: 'Checks', what: say({ vi: 'Pull request và CI của nhánh.', en: 'The branch’s pull request and CI.' }), icon: <ListChecks />, run: open('checks') },
               ]
             : []),
+         { id: 'browser', name: say({ vi: 'Trình duyệt', en: 'Browser' }), what: say({ vi: 'Một trang web, như dev server ở localhost.', en: 'A web page, such as a dev server on localhost.' }), icon: <Globe />, run: open('browser') },
          { id: 'processes', name: 'Processes', what: say({ vi: 'CPU, bộ nhớ và token của agent.', en: 'CPU, memory and tokens of the agents.' }), icon: <Activity />, run: open('processes') },
          ...bots.map((bot) => ({
             id: `board:${bot.id}`,

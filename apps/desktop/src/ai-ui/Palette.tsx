@@ -67,6 +67,7 @@ function Opened() {
          checks: 'Checks',
          processes: 'Processes',
          board: 'Board',
+         browser: say({ vi: 'trình duyệt', en: 'browser' }),
       };
       const tabs = (worktreeId ? (state.tabsByWorktree[worktreeId] ?? []) : []).map((tab) => ({
          id: tab.id,

@@ -92,7 +92,7 @@ export function chatTitle(text: string) {
 }
 
 export { took } from './activity';
-import { groupWork, planOf, stepsSummary, took, type WorkItem } from './activity';
+import { groupWork, pageStep, planOf, stepsSummary, took, type WorkItem } from './activity';
 
 // Records grouped into turns: a message from the person, what the agent did, and how the turn ended.
 // VI: Bản ghi gom thành lượt: tin nhắn của người dùng, những gì agent làm, và lượt kết thúc ra sao.
@@ -684,8 +684,10 @@ function Item({ record, root }: { record: ChatRecord; root?: string }) {
       case 'tool':
          return <ToolRow tool={record} root={root} />;
       case 'approval': {
-         const { verb, target } = describeTool(record.toolName, record.input, root);
          const allowed = record.state === 'allowed';
+         // Needs no yes of its own, and its step is the row. VI: Không cần cho phép riêng, và bước của nó đã là một dòng.
+         if (allowed && pageStep({ name: record.toolName, input: record.input })) return null;
+         const { verb, target } = describeTool(record.toolName, record.input, root);
          const Icon = allowed ? ShieldCheck : ShieldX;
          return (
             <div className="flex items-center gap-2 text-[13px] text-muted-foreground">

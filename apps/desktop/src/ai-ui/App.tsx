@@ -22,6 +22,7 @@ import { ActivityPage, openNextWaiting } from './Activity';
 import { api } from './api';
 import { CreateWorktree } from './CreateWorktree';
 import { MAC, shortcutOf, type Shortcut } from './keys';
+import { BrowserStage } from './BrowserView';
 import { Palette } from './Palette';
 import { SearchPanel } from './SearchPanel';
 import { Checks, Explorer, SourceControl } from './RightPanels';
@@ -236,6 +237,7 @@ export function App() {
          </div>
          {(!developer || update.ready || update.available) && <StatusBar />}
          <CreateWorktree />
+         <BrowserStage />
          <Palette />
          <RemoveWorktree />
          <CleanUpMerged />

@@ -28,7 +28,8 @@ export const USAGE = `flowie — Flowie orchestration
   flowie worktree create --name <name> [--parent current|<id>] [--no-parent] [--agent <agent> --prompt "<brief>"]
   flowie repo list
   flowie account list
-  flowie skills list | get <orchestration|theme|flowie-cli>
+  flowie browser open <url> | read | click <n> | type <n> "<text>" | shot   (from a worktree's chat, pages on localhost only)
+  flowie skills list | get <orchestration|theme|flowie-cli|browser>
   flowie pair devices | revoke <device-id>
 
 Bots (inside a bot's chat):
@@ -127,6 +128,9 @@ export function commandOf(words: string[], options: Record<string, string | bool
    if ((first === 'theme' || first === 'notes') && second) {
       return { command: `${first}.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
    }
+   if (first === 'browser' && second) {
+      return { command: `browser.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}), ...(rest[1] === undefined ? {} : { text: rest[1] }) } };
+   }
    if (first === 'skills' && second === 'get')
       return { command: 'skills.get', options: { name: rest[0] } };
    if (first === 'send' || first === 'reply')
@@ -209,6 +213,7 @@ function recent(all: Listed[], old: (one: Listed) => boolean) {
 
 export function show(command: string, value: unknown): string {
    if (command.startsWith('notes.')) return String(value);
+   if (command.startsWith('browser.')) return (value as { text: string }).text;
    if (command === 'skills.get') return String((value as { guide: string }).guide);
    if (Array.isArray(value)) {
       if (!value.length) return command === 'check' ? 'No new mail.' : 'Nothing.';

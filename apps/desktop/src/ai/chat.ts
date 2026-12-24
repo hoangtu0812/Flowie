@@ -209,6 +209,10 @@ export class Chats {
    private readonly all = new Map<string, Chat>();
    private readonly saveTimers = new Map<string, NodeJS.Timeout>();
    private readonly sendTimers = new Map<string, NodeJS.Timeout>();
+   // Flowie's own requests still open, by id. VI: Các yêu cầu của chính Flowie còn mở, theo id.
+   private readonly own = new Map<string, (answer?: ChatAnswer) => void>();
+   // Chats whose newest request the rules are answering, which nobody waits for. VI: Các chat có yêu cầu mới nhất đang được luật trả lời, không ai phải chờ.
+   private readonly deciding = new Set<string>();
    private readonly cards = new Map<string, ChatRecord>();
    // Who waits to hear whether a queued message from orchestration reached the agent, by queue item id.
    // VI: Ai chờ biết tin từ điều phối đang xếp hàng có tới được agent không, theo id mục trong hàng đợi.
@@ -410,6 +414,7 @@ export class Chats {
          changed: (record) => this.changed(chat, record),
          find: (id) => chat.records.find((one) => one.id === id),
          status: (status) => {
+            if (status === 'waiting' && this.deciding.has(chat.state.chatId)) return;
             chat.state.status = status;
             // A turn the agent opened by itself (after its background work ended) has no deliver() to time it.
             // VI: Lượt agent tự mở (sau khi việc nền xong) không qua deliver() nên được bấm giờ ở đây.
@@ -758,9 +763,30 @@ export class Chats {
       }
    }
 
+   // A request of Flowie's own, asked in the chat like the agent's while its turn runs; undefined when nobody answered.
+   // VI: Yêu cầu của chính Flowie, hỏi trong chat như yêu cầu của agent khi lượt đang chạy; undefined khi không ai trả lời.
+   askPerson(chatId: string, request: { toolName: string; input: Record<string, unknown>; title: string }) {
+      const chat = this.chat(chatId);
+      return new Promise<ChatAnswer | undefined>((resolve) => {
+         if (chat.state.status === 'idle' || chat.state.status === 'failed') return resolve(undefined);
+         const id = `flowie-${randomUUID()}`;
+         this.own.set(id, resolve);
+         this.add(chat, { kind: 'approval', id, ...request, state: 'pending' });
+         chat.room.status('waiting');
+      });
+   }
+
    // The person's answer to a permission request. VI: Câu trả lời của người dùng cho một lần xin quyền.
    answer(chatId: string, approvalId: string, answer: ChatAnswer) {
       const chat = this.chat(chatId);
+      const own = this.own.get(approvalId);
+      if (own && chat.records.some((one) => one.id === approvalId)) {
+         this.own.delete(approvalId);
+         this.settle(chat, approvalId, answer.decision === 'deny' ? 'denied' : 'allowed', answer.message?.trim().slice(0, 4000) || undefined);
+         const open = chat.records.some((one) => one.kind === 'approval' && one.state === 'pending');
+         if (chat.state.status === 'waiting' && !open) chat.room.status('working');
+         return own(answer);
+      }
       if (!chat.engine) {
          throw new Problem('Yêu cầu này đã hết hiệu lực.', 'This request is no longer open.');
       }
@@ -782,6 +808,8 @@ export class Chats {
       record.answer = answer;
       record.reason = reason;
       this.changed(chat, record);
+      this.own.get(id)?.(undefined);
+      this.own.delete(id);
    }
 
    // Ends every request still open in a chat that can no longer take an answer. VI: Kết thúc mọi yêu cầu còn mở trong một chat không còn nhận câu trả lời được.
@@ -1029,6 +1057,7 @@ export class Chats {
    // VI: Đóng những gì agent để dở, để câu trả lời kế tiếp không ghi đè lên nó.
    private finish(chat: Chat) {
       for (const record of chat.records) {
+         if (record.kind === 'approval' && this.own.has(record.id)) this.settle(chat, record.id, 'cancelled', undefined, 'turnEnded');
          if (
             (record.kind === 'text' || record.kind === 'thinking' || record.kind === 'tool') &&
             !record.done
@@ -1077,16 +1106,19 @@ export class Chats {
       if (chat.records.length > MOST_RECORDS) {
          chat.records.splice(0, chat.records.length - MOST_RECORDS);
       }
-      this.send('ai:chat:record', chat.state.chatId, record);
       this.save(chat);
+      let decided: true | string | undefined;
       // A request the chat's rules decide is answered at once, whatever the engine.
       // VI: Yêu cầu mà luật của chat quyết định thì được trả lời ngay, bất kể engine nào.
-      if (record.kind === 'approval' && record.state === 'pending') {
+      // Flowie's own always wait for the person. VI: Yêu cầu của chính Flowie luôn chờ người dùng.
+      if (record.kind === 'approval' && record.state === 'pending' && !this.own.has(record.id)) {
          const { guard, allow } = this.rulesOf(chat.state);
          const input = record.input as Record<string, unknown>;
-         const decided = guard ? guard(record.toolName, input) : allow?.(record.toolName, input) || undefined;
+         decided = guard ? guard(record.toolName, input) : allow?.(record.toolName, input) || undefined;
          if (decided !== undefined) {
+            this.deciding.add(chat.state.chatId);
             setImmediate(() => {
+               this.deciding.delete(chat.state.chatId);
                try {
                   this.answer(
                      chat.state.chatId,
@@ -1099,6 +1131,8 @@ export class Chats {
             });
          }
       }
+      // A decided one is shown with its answer, so its card does not flash. VI: Yêu cầu đã có quyết định chỉ hiện cùng câu trả lời, để thẻ của nó không nháy lên.
+      if (decided === undefined) this.send('ai:chat:record', chat.state.chatId, record);
    }
 
    // Streaming text changes many times a second; the pane is told at most every 50 ms per record.

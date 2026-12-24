@@ -4,8 +4,9 @@
 // VI: Thẻ xin quyền của Orca, hiện thay ô nhập khi agent đang chờ: agent muốn làm gì, rồi Allow, Allow for
 // VI: this session hoặc Deny, hoặc lời bảo agent làm khác đi. Kế hoạch có Approve plan / Keep planning;
 // VI: câu hỏi từ agent có các lựa chọn của nó.
-import { ListChecks, MessageCircleQuestion, ShieldQuestion } from 'lucide-react';
+import { Camera, Globe, ListChecks, Lock, MessageCircleQuestion, MousePointer2, ShieldQuestion } from 'lucide-react';
 import { useState } from 'react';
+import { BROWSER_TOOL, hostOf } from '../../ai/local-page';
 import type { ChatAnswer, ChatRecord } from '../../ai/types';
 import { showProblem, useSay } from '../store';
 import { api } from '../api';
@@ -224,6 +225,41 @@ export function ApprovalCard({
                </Button>
                <Button disabled={busy} onClick={() => void answer('deny')}>
                   {say({ vi: 'Bỏ qua', en: 'Skip' })}
+               </Button>
+            </div>
+         </div>
+      );
+   }
+
+   // An agent asks to use a page in the browser tab (DTD-2016). VI: Agent xin dùng một trang trong tab trình duyệt (DTD-2016).
+   if (toolName === BROWSER_TOOL) {
+      const points = [
+         { icon: <Camera />, text: say({ vi: 'Đọc nội dung và chụp màn hình trang', en: 'Read the page and take screenshots of it' }) },
+         { icon: <MousePointer2 />, text: say({ vi: 'Bấm và gõ trong trang', en: 'Click and type in the page' }) },
+         { icon: <Lock />, text: say({ vi: 'Chỉ trang trên máy này, không đọc cookie hay mật khẩu đã lưu', en: 'Only pages on this computer; no cookies or saved passwords' }) },
+      ];
+      return (
+         <div className={frame} data-approval={approval.id} data-ask>
+            <div className="flex items-center gap-2 font-semibold">
+               <Globe className="size-4 shrink-0 text-agent-question" />
+               <span className="min-w-0 truncate">
+                  {say({ vi: `${agentName} muốn dùng trang ${hostOf(String(input.origin))}`, en: `${agentName} wants to use the page ${hostOf(String(input.origin))}` })}
+               </span>
+            </div>
+            <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-[13px] text-muted-foreground">
+               {points.map(({ icon, text }) => (
+                  <li key={text} className="flex items-center gap-2 [&_svg]:size-3.5 [&_svg]:shrink-0">
+                     {icon}
+                     {text}
+                  </li>
+               ))}
+            </ul>
+            <div className="flex flex-wrap gap-2">
+               <Button primary disabled={busy} onClick={() => void answer('allow')}>
+                  {say({ vi: 'Cho phép trong chat này', en: 'Allow in this chat' })}
+               </Button>
+               <Button disabled={busy} onClick={() => void answer('deny')}>
+                  {say({ vi: 'Từ chối', en: 'Deny' })}
                </Button>
             </div>
          </div>

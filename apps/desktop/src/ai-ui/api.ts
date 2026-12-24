@@ -42,6 +42,7 @@ import type {
 } from '../ai/types';
 
 import type { AutomationRun, AutomationView, Bot, BotChat, BotView, Room, RoomAnswers, RoomPost, RoomView } from '../ai/bot-types';
+import type { BrowserAccess, BrowserPage, BrowserStep } from '../ai/local-page';
 import type { BotTemplate } from '../ai/bot-templates';
 import type { RequestView, Worker } from '../ai/orchestration';
 import type { SharedNote } from '../ai/shared-notes';
@@ -304,6 +305,18 @@ export const api = {
       compare: (id: string, path: string, text: string) => call<string>('files:compare', id, path, text),
       showPdf: (id: string, path: string, guest: string) => call<void>('files:show-pdf', id, path, guest),
       openOutside: (id: string, path: string) => call<void>('files:open-outside', id, path),
+   },
+   browser: {
+      // The page a tab made is this worktree's. VI: Trang mà tab vừa tạo là của worktree này.
+      keep: (worktreeId: string, guest: string) => call<void>('browser:keep', worktreeId, guest),
+      bar: <T = void>(worktreeId: string, act: 'go' | 'back' | 'reload' | 'stop' | 'selection', address?: string) => call<T>('browser:bar', worktreeId, act, address),
+      onPage: (listen: (worktreeId: string, page: BrowserPage) => void) => ipcRenderer.on('ai:browser:page', (_event, worktreeId, page) => listen(worktreeId, page)),
+      access: () => call<BrowserAccess[]>('browser:access'),
+      stop: (chatId: string) => call<void>('browser:stop', chatId),
+      onAccess: (listen: (all: BrowserAccess[]) => void) => ipcRenderer.on('ai:browser:access', (_event, all) => listen(all)),
+      onShow: (listen: (worktreeId: string) => void) => ipcRenderer.on('ai:browser:show', (_event, id) => listen(id)),
+      onStep: (listen: (step: BrowserStep) => void) => ipcRenderer.on('ai:browser:step', (_event, step) => listen(step)),
+      onNoDownload: (listen: () => void) => ipcRenderer.on('ai:browser:no-download', () => listen()),
    },
    chat: {
       open: (chatId: string, worktreeId: string, agent?: AgentId) =>
