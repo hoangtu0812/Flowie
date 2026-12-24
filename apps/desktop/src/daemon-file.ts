@@ -33,6 +33,8 @@ export type DaemonState = {
    working: number;
    // Agents working in terminals; absent from an older daemon. VI: Agent đang làm trong terminal; daemon cũ không có.
    inTerminals?: number;
+   // Those there that wait for the person's answer in the middle of a turn. VI: Các agent ở đó đang chờ người dùng trả lời giữa lượt.
+   askingInTerminals?: number;
 };
 
 type Lock = { pid: number; at: number; nonce: string };

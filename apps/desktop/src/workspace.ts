@@ -16,7 +16,7 @@ import { allowGuests } from './guests';
 import { botsOf, chatsOf, Daemon, mobileOf, reserveWorktree, terminalsOf } from './daemon-link';
 import { liveContents } from './live';
 import type { ChatState, UpdateNotice } from './ai/types';
-import { cancelRestart, checkNow, downloadAvailable, isRestarting, relaunch, restart, showUpdatesIn, updateStatus } from './updates';
+import { cancelRestart, checkNow, downloadAvailable, isAgreed, isRestarting, keepRunning, relaunch, restart, restartWhenIdle, showUpdatesIn, updateStatus } from './updates';
 import { readCrashes, recordCrash } from './crash-log';
 import { UPDATE_DEFAULTS, type UpdatePolicy } from './update-policy';
 
@@ -354,6 +354,8 @@ export function mayQuit(): 'quit' | 'stop' | 'stay' {
    }
    const detail = `AI Workspace: ${count} terminal, ${talking} chat đang chạy / running`;
    if (isRestarting()) {
+      // A turn that began in the last moment is still asked about. VI: Lượt vừa bắt đầu ở phút chót thì vẫn hỏi.
+      if (isAgreed() && !daemon.inTurn()) return 'stop';
       const choice = dialog.showMessageBoxSync({
          type: 'question',
          message: 'Khởi động lại để cập nhật? / Restart to update?',
@@ -465,6 +467,8 @@ function createPane() {
    );
    // The status bar's Restart to update. VI: Nút Khởi động lại để cập nhật ở thanh trạng thái.
    contents.ipc.on('app:update-restart', restart);
+   contents.ipc.on('app:update-when-idle', () => restartWhenIdle(() => daemon?.inTurn() ?? 0));
+   contents.ipc.on('app:update-keep-running', keepRunning);
    // The gear menu (Chrome.tsx): the version it shows, the pages it opens by name (the pane never names an address
    // there), Check for Updates, which needs an installed copy, and Restart Flowie.
    // VI: Menu bánh răng (Chrome.tsx): phiên bản nó hiện, các trang nó mở theo tên (pane không bao giờ nêu địa chỉ ở

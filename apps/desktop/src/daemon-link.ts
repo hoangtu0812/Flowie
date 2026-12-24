@@ -429,6 +429,14 @@ export class Daemon {
       if (this.socket && !this.socket.destroyed) this.socket.write(`${JSON.stringify(message)}\n`);
    }
 
+   // Agents in the middle of a turn, for an update that waits for them. While the link is down nobody knows, so one is
+   // assumed. VI: Các agent đang giữa lượt, cho bản cập nhật chờ chúng. Khi mất kết nối thì không ai biết, nên coi như còn một.
+   inTurn() {
+      if (!this.socket) return 1;
+      const { working, inTerminals = 0, askingInTerminals = 0 } = this.state;
+      return working + inTerminals + askingInTerminals;
+   }
+
    running(worktreeId?: string) {
       return this.state.ptys.filter(
          (pty) => pty.alive && (!worktreeId || pty.worktreeId === worktreeId)

@@ -28,6 +28,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Groundwork in Flowie Desktop, with nothing to see in the app yet: a restart to update that can wait until no agent is in the middle of a turn, and reading a failed check's log and the open review comments of a pull request, on GitHub and Azure DevOps. (DTD-2043, DTD-2044)
+  VI: Phần nền trong Flowie Desktop, chưa thấy gì trên app: khởi động lại để cập nhật có thể chờ tới khi không agent nào đang giữa lượt, và đọc log của check lỗi cùng các nhận xét review còn mở của pull request, trên GitHub và Azure DevOps. (DTD-2043, DTD-2044)
 - Flowie Desktop stays smooth in very long chats on slower computers: an answer coming into a chat of 500 turns now draws at full speed instead of about 7 frames a second, and such a chat opens in less than half the time. (DTD-2043)
   VI: Flowie Desktop chạy mượt trong chat rất dài trên máy yếu: câu trả lời đang về trong chat 500 lượt nay hiện đủ tốc độ thay vì khoảng 7 khung hình mỗi giây, và chat như vậy mở nhanh hơn gấp đôi. (DTD-2043)
 

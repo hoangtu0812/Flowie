@@ -109,12 +109,15 @@ test('AI Workspace shows the download, asks in its own dialog, and restarts thro
       globalThis.asked = [];
       dialog.showMessageBoxSync = ({ message }) => (globalThis.asked.push(message), 1);
    });
+   const asked = () => app.evaluate(() => globalThis.asked);
+   await button.click();
+   await until('the button asks about the running terminal', async () => (await asked()).length === 1);
    await pane.getByRole('button', { name: 'Settings menu' }).click();
    await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: 'Restart Flowie', exact: true }).click();
-   await until('the restart asks about the running terminal', async () => (await app.evaluate(() => globalThis.asked)).includes(question));
+   await until('the restart asks about the running terminal', async () => (await asked()).length === 2);
+   assert.deepEqual(await asked(), [question, question]);
    assert.equal(running.exitCode, null);
    assert.equal((await callDaemon(profile, app, 'pty.spawn', { ...terminal, ptyId: id })).reattached, true);
-   await callDaemon(profile, app, 'pty.kill', id);
 
    const installed = join(profile, 'installed');
    // The installer is called with the daemon already gone, or the macOS installer would wait for it (DTD-1818).
@@ -128,8 +131,19 @@ test('AI Workspace shows the download, asks in its own dialog, and restarts thro
       },
       { installed, updater: UPDATER, daemon: join(profile, 'daemon.json') }
    );
+   // When agents finish: the person can take it back; else it restarts without another question, the terminal still open.
+   // VI: Khi agent xong: người dùng rút lại được; nếu không thì khởi động lại mà không hỏi thêm, terminal vẫn đang mở.
+   const tell = (channel) =>
+      app.evaluate(({ webContents }, channel) => {
+         webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).ipc.emit(channel, {});
+      }, channel);
+   await tell('app:update-when-idle');
+   await tell('app:update-keep-running');
+   await new Promise((resolve) => setTimeout(resolve, 4500));
+   assert.equal(running.exitCode, null);
    const exited = once(running, 'exit');
-   await button.click({ noWaitAfter: true }).catch(() => {});
+   await tell('app:update-when-idle');
+   assert.equal((await asked()).length, 2);
    await exited;
    assert.deepEqual(JSON.parse(await readFile(installed, 'utf8')), { args: [true, true], daemon: false });
 });

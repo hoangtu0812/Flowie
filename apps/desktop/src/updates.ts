@@ -3,6 +3,7 @@ import type { MenuItemConstructorOptions } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import type { UpdateNotice, UpdateStatus } from './ai/types';
 import { backgroundStep, UPDATE_DEFAULTS, type UpdatePolicy } from './update-policy';
+import { whenIdle } from './when-idle';
 
 const EVERY = 4 * 60 * 60 * 1000;
 const mac = process.platform === 'darwin';
@@ -28,6 +29,11 @@ let policyOf: () => UpdatePolicy = () => UPDATE_DEFAULTS;
 let notice: Notification;
 let restarting = false;
 let relaunching = false;
+// Set while the restart waits for agents to finish: ends the wait. VI: Có khi việc khởi động lại đang chờ agent xong: dừng việc chờ.
+let stopWaiting: (() => void) | undefined;
+let waits = 0;
+// The person already agreed that open terminals end with this restart. VI: Người dùng đã đồng ý các terminal đang mở kết thúc cùng lần khởi động lại này.
+let agreed = false;
 
 type Say = { vi: string; en: string };
 
@@ -44,7 +50,7 @@ export const showUpdatesIn = (window: typeof shown) => void (shown = window);
 
 export const updateStatus = (): UpdateStatus =>
    waiting
-      ? { version: waiting, ready: true }
+      ? { version: waiting, ready: true, ...(stopWaiting && { waits }) }
       : offered && downloading === undefined
         ? { version: offered.version, available: true }
         : { version: incoming, percent: downloading };
@@ -132,6 +138,7 @@ function failed(error: Error) {
 export function cancelRestart() {
    restarting = false;
    relaunching = false;
+   agreed = false;
 }
 
 export const isRestarting = () => restarting;
@@ -142,9 +149,45 @@ export const isRestarting = () => restarting;
 // VI: chưa lưu được hỏi trước và có thể dừng lại.
 export function restart() {
    if (!waiting) return;
+   keepRunning();
    restarting = true;
    app.quit();
 }
+
+// The same restart once no agent is in a turn (`busy` counts them); the agents go on meanwhile, queued messages too.
+// VI: Cũng lần khởi động lại đó, khi không còn agent nào trong lượt (`busy` đếm chúng); trong lúc chờ agent vẫn làm, cả tin
+// VI: đang xếp hàng.
+export function restartWhenIdle(busy: () => number, quiet?: number) {
+   if (!waiting || stopWaiting) return;
+   const count = () => {
+      const now = busy();
+      if (now !== waits) {
+         waits = now;
+         shown.status(updateStatus());
+      }
+      return now;
+   };
+   stopWaiting = whenIdle(
+      count,
+      () => {
+         agreed = true;
+         restart();
+      },
+      quiet
+   );
+   waits = busy();
+   shown.status(updateStatus());
+}
+
+// The person no longer wants the update to wait. VI: Người dùng không muốn bản cập nhật chờ nữa.
+export function keepRunning() {
+   if (!stopWaiting) return;
+   stopWaiting();
+   stopWaiting = undefined;
+   shown.status(updateStatus());
+}
+
+export const isAgreed = () => agreed;
 
 // Restart Flowie from the gear menu: the same quit as any other, so the person is asked about running sessions
 // and unsaved changes and Stay keeps the app; only a quit that goes through starts the app again. A downloaded

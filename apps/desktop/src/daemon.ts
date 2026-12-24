@@ -304,7 +304,8 @@ function serve(home: string, appKey: string, pipe: string) {
       return chats.working() + chats.openIds().filter((chatId) => !workers.has(chatId) && runsBehind(chats.stateOf(chatId))).length;
    };
    let inTerminals = 0;
-   const state = (): DaemonState => ({ ptys: ptys.list(), working: working(), inTerminals });
+   let askingInTerminals = 0;
+   const state = (): DaemonState => ({ ptys: ptys.list(), working: working(), inTerminals, askingInTerminals });
    const changed = () => {
       everyone({ type: 'state', state: state() });
       stayOrLeave();
@@ -315,9 +316,10 @@ function serve(home: string, appKey: string, pipe: string) {
       (status) => {
          event('ai:agent:status', status);
          checkNeeds();
-         const now = agents.list().filter(({ state }) => state === 'working').length;
-         if (now !== inTerminals) {
-            inTerminals = now;
+         const count = (...wanted: string[]) => agents.list().filter(({ state }) => wanted.includes(state)).length;
+         const [now, asking] = [count('working'), count('blocked', 'waiting')];
+         if (now !== inTerminals || asking !== askingInTerminals) {
+            [inTerminals, askingInTerminals] = [now, asking];
             changed();
          }
       },

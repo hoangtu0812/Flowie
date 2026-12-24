@@ -6,7 +6,7 @@ import { clipboard, dialog, Menu, shell, type BaseWindow, type MenuItemConstruct
 import { Worker } from 'node:worker_threads';
 import type { HistorySession } from './session-history';
 import { commitMessage } from './commit-message';
-import { createPullRequest, mergePullRequest, mergeWays, pullRequestOf, rerunFailed } from './hosting';
+import { checkFailure, createPullRequest, mergePullRequest, mergeWays, pullRequestOf, rerunFailed, reviewNotes } from './hosting';
 import { Attachments } from './attachments';
 import { app as electronApp } from 'electron';
 import { readdir, stat } from 'node:fs/promises';
@@ -303,6 +303,14 @@ export function answerPane(
    handle('git:rerun', async (id) => {
       const { worktree } = await worktreeOf(id);
       return rerunFailed(worktree.path, worktree.branch);
+   });
+   handle('git:check-failure', async (id, name) => {
+      const { worktree } = await worktreeOf(id);
+      return checkFailure(worktree.path, worktree.branch, text(name, 300));
+   });
+   handle('git:review-notes', async (id) => {
+      const { worktree } = await worktreeOf(id);
+      return reviewNotes(worktree.path, worktree.branch);
    });
    handle('git:generate', async (id) =>
       commitMessage((await worktreeOf(id)).worktree.path, store.get().settings.defaultAgent ?? 'claude')
