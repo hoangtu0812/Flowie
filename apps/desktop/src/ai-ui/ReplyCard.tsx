@@ -112,7 +112,7 @@ export function ReplyCard() {
             <b className="min-w-0 truncate font-semibold">{one.who}</b>
             <span className="flex-1" />
             {waiting.length > 1 && <span className="text-muted-foreground">1/{waiting.length}</span>}
-            <IconButton label={say({ vi: 'Để sau', en: 'Later' })} onClick={() => setLater((before) => [...before, one.key])} className="size-6">
+            <IconButton label={say({ vi: 'Ẩn thẻ', en: 'Hide card' })} onClick={() => setLater((before) => [...before, one.key])} className="size-6">
                <X />
             </IconButton>
          </div>

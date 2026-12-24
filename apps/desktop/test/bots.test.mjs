@@ -49,6 +49,10 @@ async function launch() {
    });
    running = app.process();
    pane = await app.firstWindow();
+   // The corner card of a waiting bot can lie over what a test presses in a small window: put it off, as a person would.
+   // VI: Thẻ ở góc của bot đang chờ có thể đè lên chỗ test cần bấm khi cửa sổ nhỏ: để sau, như người dùng sẽ làm.
+   const card = pane.locator('[data-reply-card]:not([inert])');
+   await pane.addLocatorHandler(card, () => card.getByRole('button', { name: 'Hide card' }).click(), { noWaitAfter: true });
    await pane.waitForURL('**/ai.html');
    await pane.waitForLoadState('domcontentloaded');
    pane.on('pageerror', (error) => console.log('[pane error]', error.message));

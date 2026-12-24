@@ -92,6 +92,9 @@ test('the tabs become tiles and go back, with the same terminal and the same hal
 });
 
 test('a tile is split, given something to show, zoomed, resized and closed', async () => {
+   // The bot's question waits in the corner card, over the controls of the tile there. VI: Câu hỏi của bot chờ trong thẻ ở góc, đè lên nút của ô ở đó.
+   await pane.locator('[data-reply-card]').getByRole('button', { name: 'Hide card' }).click();
+   await pane.locator('[data-reply-card]').waitFor({ state: 'detached' });
    await tile('agent-session').locator('textarea').click();
    assert.equal(await front().getAttribute('data-tab-kind'), 'agent-session');
    await pane.getByRole('button', { name: 'Split down' }).click();

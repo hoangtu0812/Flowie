@@ -191,7 +191,7 @@ test('an agent out of sight is answered from the corner card, which waits while 
    assert.equal(await pane.evaluate(() => document.activeElement.closest('[data-reply-card]')), null, 'the focus stays');
    await pane.keyboard.press('Escape');
    await pane.waitForFunction(() => !document.querySelector('[data-reply-card]').inert);
-   await card.getByRole('button', { name: 'Later' }).click();
+   await card.getByRole('button', { name: 'Hide card' }).click();
    await card.waitFor({ state: 'detached' });
    await pane.getByRole('button', { name: '1 needs you' }).waitFor();
    await goToActivity();
