@@ -64,6 +64,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- In a Flowie Desktop file tab, the caret is in place before the editor shows, so it no longer moves under what you type at once; the Desktop tests also pass on a small Mac screen and on Windows (DTD-2015) (#575)
+  VI: Trong tab file của Flowie Desktop, con trỏ được đặt xong trước khi ô soạn hiện ra, nên không còn nhảy khi bạn gõ ngay; test Desktop cũng chạy được trên màn hình Mac nhỏ và trên Windows (DTD-2015)
 - Opening an HTML attachment in a new tab, or the sign-in page, no longer turns your other Flowie tabs dark; the preview page wears your own theme, and a theme picked in one tab reaches the others with all its colours. Rebuild `web` (DTD-2019) (#570)
   VI: Mở file HTML đính kèm trong tab mới, hoặc mở trang đăng nhập, không còn làm các tab Flowie khác chuyển sang nền tối; trang xem trước dùng đúng theme của bạn, và theme chọn ở một tab tới các tab khác với đủ màu. Cần build lại `web` (DTD-2019)
 - In a Flowie Desktop window about 760 to 1070 px wide, the right sidebar no longer starts open over the chat; it opens again once there is room (DTD-1970) (#569)

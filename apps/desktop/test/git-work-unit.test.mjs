@@ -73,7 +73,8 @@ test('new, deleted, CRLF, other-encoding and oddly named files', async () => {
    put('latin.txt', Buffer.from('caf\xe9\nx\n', 'latin1'));
    save('first');
 
-   const odd = 'mới [1] *.txt';
+   // Windows has no file names with a star. VI: Windows không cho dấu sao trong tên file.
+   const odd = process.platform === 'win32' ? 'mới [1].txt' : 'mới [1] *.txt';
    put(odd, 'a\nb\nc\n');
    let diff = await openDiff(root, odd, false);
    await applyRows(root, odd, 'stage', diff.version, rowsOf(diff, '+b'));
@@ -235,7 +236,7 @@ test('pull only goes forward, and a pushed commit is not undone', async () => {
    one.git('remote', 'add', 'origin', join(folder, 'origin.git'));
    await assert.rejects(pull(one.root), /no remote branch/);
    one.git('push', '-q', '-u', 'origin', 'main');
-   execFileSync('git', ['clone', '-q', join(folder, 'origin.git'), join(folder, 'two')]);
+   execFileSync('git', ['clone', '-q', '-c', 'core.autocrlf=false', join(folder, 'origin.git'), join(folder, 'two')]);
    one.put('a.txt', 'two\n');
    one.save('second');
    one.git('push', '-q');

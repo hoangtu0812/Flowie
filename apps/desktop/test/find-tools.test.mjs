@@ -104,7 +104,7 @@ test('a terminal is searched, keeps its own Ctrl keys, and asks before several l
    await screen.click();
    // A shell that shows what it is given and has no bracketed paste. VI: Một shell hiện đúng những gì nhận được và không có bracketed paste.
    const got = join(work.repository, 'got.txt');
-   const typed = process.platform === 'win32' ? `more > got.txt` : `stty -echo; printf '\\033[?2004l'; echo needle one; echo needle two; exec cat > got.txt`;
+   const typed = process.platform === 'win32' ? `New-Item got.txt; while (1) { Read-Host | Add-Content got.txt }` : `stty -echo; printf '\\033[?2004l'; echo needle one; echo needle two; exec cat > got.txt`;
    await pane.keyboard.type(typed);
    await pane.keyboard.press('Enter');
    await until('it runs', () => readFile(got).then(() => true, () => false));

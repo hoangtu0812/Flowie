@@ -10,7 +10,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { endApp } from './stop-daemon.mjs';
-import { newWorktree, until } from './wait.mjs';
+import { newWorktree, openRight, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const server = flowieServer();
@@ -25,10 +25,7 @@ async function launch() {
    running = app.process();
    pane = await app.firstWindow();
    await pane.waitForURL('**/ai.html');
-   // On a screen under 1280px the right sidebar starts folded; these tests use it, so it is opened.
-   // VI: Trên màn hình hẹp hơn 1280px, sidebar phải gập sẵn; các test này dùng nó nên mở ra.
-   await pane.locator('aside').first().waitFor();
-   if (await pane.evaluate(() => screen.availWidth < 1280)) await pane.keyboard.press('Control+l');
+   await openRight(pane);
    await pane.waitForLoadState('domcontentloaded');
    await app.evaluate(({ webContents }) => {
       const view = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));

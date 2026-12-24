@@ -3,7 +3,7 @@
 // VI: Tab file (DTD-2015): code tô màu và sửa nhanh, Markdown vẽ như trong chat, ảnh, và PDF trong một trang riêng. Lưu không
 // VI: bao giờ đè lên file đã đổi trong lúc đó, ví dụ do agent.
 import { ExternalLink, Pencil, RefreshCw } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CodeLine } from '../ai/quote';
 import type { OpenedFile, Tab } from '../ai/types';
 import { api } from './api';
@@ -56,6 +56,7 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
    const edit = useEdits((edits) => edits[tab.id]);
    const body = useRef<HTMLDivElement>(null);
    const box = useRef<HTMLTextAreaElement>(null);
+   const start = useRef<{ at: number; preventScroll: boolean }>(undefined);
    const asText = svg && source;
    const text = file?.kind === 'text' ? file.text : undefined;
    const lines = useMemo(() => (text === undefined ? undefined : numbered(text)), [text]);
@@ -88,13 +89,21 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
    const begin = (line?: number) => {
       if (file?.kind !== 'text' || !file.editable || edit) return;
       setSource(true);
+      start.current = {
+         at: line === undefined ? 0 : file.text.split('\n').slice(0, line).join('\n').length + (line ? 1 : 0),
+         preventScroll: line !== undefined,
+      };
       setEdit({ tab, base: file.text, text: file.text, version: file.version });
-      const at = line === undefined ? 0 : file.text.split('\n').slice(0, line).join('\n').length + (line ? 1 : 0);
-      requestAnimationFrame(() => {
-         box.current?.focus({ preventScroll: line !== undefined });
-         box.current?.setSelectionRange(at, at);
-      });
    };
+   // The caret is placed before the box is first seen: later, it would move under what is already being typed.
+   // VI: Đặt con trỏ trước khi ô soạn hiện ra: muộn hơn thì con trỏ sẽ nhảy trong lúc người dùng đã bắt đầu gõ.
+   useLayoutEffect(() => {
+      if (!edit || !start.current) return;
+      const { at, preventScroll } = start.current;
+      start.current = undefined;
+      box.current?.focus({ preventScroll });
+      box.current?.setSelectionRange(at, at);
+   }, [edit]);
    const leave = () => {
       setCompared(undefined);
       dropEdit(tab.id);

@@ -110,3 +110,14 @@ export async function newWorktree(pane) {
       return dialog.waitFor({ timeout: 1000 }).then(() => true, () => false);
    });
 }
+
+// Opens the right sidebar, which starts folded on a screen under 1280px, for tests that use it. The key goes to the page
+// itself: a terminal in front keeps Ctrl L for the shell (DTD-2013).
+// VI: Mở sidebar phải, vốn gập sẵn trên màn hình hẹp hơn 1280px, cho các test dùng nó. Phím gửi thẳng tới trang: terminal ở
+// VI: trước giữ Ctrl L cho shell (DTD-2013).
+export async function openRight(pane) {
+   await pane.locator('aside').first().waitFor();
+   await pane.evaluate(() => {
+      if (screen.availWidth < 1280) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'l', ctrlKey: true, bubbles: true }));
+   });
+}
