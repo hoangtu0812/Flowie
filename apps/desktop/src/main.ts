@@ -173,15 +173,30 @@ function openMainWindow() {
    });
    mainWindow = window;
    if (testSize) window.setSize(1280, 800);
-   if (!mac) {
-      const matchSystemCaption = () => window.setTitleBarOverlay(nativeTheme.shouldUseDarkColors
-         ? { color: '#2a2a2a', symbolColor: '#e5e5e5' }
-         : { color: '#f5f5f5', symbolColor: '#3a3a3a' });
-      matchSystemCaption();
-      nativeTheme.on('updated', matchSystemCaption);
-      window.once('closed', () => nativeTheme.removeListener('updated', matchSystemCaption));
-   }
+   // The pane's text colour once it has drawn: the window buttons are then see-through, so its title bar is their
+   // background in every theme. Until then, and after its renderer crashed, they take the system's colours.
+   // VI: Màu chữ của pane khi đã vẽ: lúc đó nút cửa sổ trong suốt, nên thanh tiêu đề của pane là nền của chúng ở mọi
+   // VI: theme. Trước đó, và sau khi renderer sập, chúng dùng màu của hệ thống.
+   let paneText: string | undefined;
+   const paintCaption = () => {
+      if (mac || window.isDestroyed()) return;
+      window.setTitleBarOverlay(paneText
+         ? { color: '#00000000', symbolColor: paneText }
+         : nativeTheme.shouldUseDarkColors
+            ? { color: '#2a2a2a', symbolColor: '#e5e5e5' }
+            : { color: '#f5f5f5', symbolColor: '#3a3a3a' });
+   };
+   paintCaption();
+   nativeTheme.on('updated', paintCaption);
+   window.once('closed', () => nativeTheme.removeListener('updated', paintCaption));
    attachWorkspace(window, {
+      // Only a computed CSS colour is taken from the pane; undefined, after a crash, goes back to the system's.
+      // VI: Chỉ nhận từ pane một màu CSS đã tính; undefined, sau khi sập, là quay về màu hệ thống.
+      paintCaption: (colour) => {
+         if (colour !== undefined && !(typeof colour === 'string' && /^rgba?\([\d., ]+\)$/.test(colour))) return;
+         paneText = colour;
+         paintCaption();
+      },
       openLink: (url, language) => void openFromPane(url, language).catch(console.error),
       openPage: openMenuPage,
       show: showMainWindow,

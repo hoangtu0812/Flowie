@@ -24,6 +24,11 @@ pull request and commit references, which are for us.
 - Flowie Desktop has a browser tab, one per worktree ("+" › Browser, or "/" in Developer mode): open a dev server or any web page beside the chat, at phone size too, and put selected text in the chat. An agent working in the worktree's chat can check its own work there: open a page, read it, type, click and take screenshots, which show in the chat step by step with its pointer on the page. It asks you once for each localhost address in each chat, only you can allow it, "Stop" ends it at once, and it never sees a page that is not on your computer. Agents in a terminal and bots cannot use it. Needs Flowie's background sessions to have restarted after the update (DTD-2016) (#583)
   VI: Flowie Desktop có tab trình duyệt, mỗi worktree một tab ("+" › Trình duyệt, hoặc "/" trong Developer mode): mở dev server hay trang web bất kỳ ngay cạnh chat, xem được ở cỡ điện thoại, và đưa đoạn đang chọn vào chat. Agent làm việc trong chat của worktree tự kiểm tra được việc của nó ở đó: mở trang, đọc, gõ, bấm và chụp màn hình, từng bước hiện trong chat cùng con trỏ của nó trên trang. Agent hỏi bạn một lần cho mỗi địa chỉ localhost trong mỗi chat, chỉ bạn cho phép được, "Dừng" là hết ngay, và agent không bao giờ xem được trang không nằm trên máy bạn. Agent trong terminal và bot không dùng được. Cần các phiên chạy nền của Flowie khởi động lại sau khi cập nhật (DTD-2016)
 
+### Fixed
+
+- On Windows, the minimise, maximise and close buttons of Flowie Desktop match the app's title bar in every theme, in light and dark and in Developer mode, instead of showing as a block of the system's colour (DTD-2051)
+  VI: Trên Windows, các nút thu nhỏ, phóng to và đóng của Flowie Desktop khớp với thanh tiêu đề của app ở mọi theme, cả sáng, tối và Developer mode, không còn là một khối màu của hệ thống (DTD-2051)
+
 ## [0.31.0] — 2026-12-24 16:45 +07
 
 ### Added
