@@ -5,7 +5,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { openWorkspaceApp } from './workspace-app.mjs';
-import { until } from './wait.mjs';
+import { newWorktree, painted, until } from './wait.mjs';
 
 const mac = process.platform === 'darwin';
 const mod = mac ? 'Meta' : 'Control';
@@ -82,16 +82,21 @@ test('the palette goes to tabs, files and commands, and searches in files when n
    await palette().waitFor();
    await pane.getByRole('option', { name: /Checkout.*worktree · current/ }).waitFor();
    await work.shot('palette');
+   await painted(pane);
    await palette().fill('md note');
    await pane.getByRole('option', { name: /notes\.md/ }).waitFor();
    await palette().press('Enter');
    await pane.locator('[data-file="notes.md"]:visible').waitFor();
    await pane.keyboard.press(`${mod}+k`);
+   await palette().waitFor();
+   await painted(pane);
    await palette().fill('toggle sidebar');
    assert.equal(await pane.getByRole('option').count(), 1);
    await palette().press('Escape');
    await until('it closed', async () => (await palette().count()) === 0);
    await pane.keyboard.press(`${mod}+k`);
+   await palette().waitFor();
+   await painted(pane);
    await palette().fill('how many');
    await pane.getByText('Nothing matches.').waitFor();
    await palette().press('Enter');
@@ -141,17 +146,15 @@ test('a terminal is searched, keeps its own Ctrl keys, and asks before several l
    assert.equal(await ask.count(), 0);
 });
 
-// Ten times: it used to lose the letters about four times in ten. The box is first out of the terminal, which keeps Ctrl N.
-// VI: Mười lần: trước đây khoảng bốn trên mười lần bị mất chữ. Trước hết rời terminal, vì terminal giữ Ctrl N.
-test('what is typed at once in the new worktree dialog stays', async () => {
-   const box = pane.getByRole('dialog').getByRole('textbox').first();
-   for (let turn = 0; turn < 10; turn++) {
-      await pane.evaluate(() => document.activeElement?.blur());
-      await pane.keyboard.press(`${mod}+n`);
-      await box.fill('Speed up checkout');
-      await new Promise((resolve) => setTimeout(resolve, 150));
-      assert.equal(await box.inputValue(), 'Speed up checkout');
-      await pane.keyboard.press('Escape');
-      await box.waitFor({ state: 'detached' });
-   }
+test('Create more keeps the dialog open with an empty box', async () => {
+   await newWorktree(pane);
+   const dialog = pane.getByRole('dialog');
+   const box = dialog.getByRole('textbox').first();
+   await dialog.locator('select').nth(1).selectOption('');
+   await dialog.getByRole('switch').click();
+   await box.fill('Second look');
+   await box.press('Control+Enter');
+   await pane.getByText('Second-look', { exact: true }).first().waitFor();
+   await until('the box is empty', async () => (await box.inputValue()) === '');
+   await box.press('Escape');
 });

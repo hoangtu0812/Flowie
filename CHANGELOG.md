@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Fixed
+
+- Flowie Desktop for macOS: the first letters typed as *Create worktree* or the command palette opens are no longer lost. (DTD-2053) (#589)
+  VI: Flowie Desktop cho macOS: chữ gõ ngay lúc *Create worktree* hoặc bảng lệnh vừa mở không còn bị mất chữ đầu.
+
 ## [0.32.0] — 2026-12-25 01:45 +07
 
 ### Added

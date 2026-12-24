@@ -101,7 +101,8 @@ function Launcher({ open }: { open: 'tile' | 'block' | 'file' }) {
                aria-controls="palette-list"
                aria-activedescendant={at >= 0 ? `palette-${at}` : undefined}
                aria-label={hint}
-               value={query}
+               // Not controlled, as in Find: on macOS the first letters typed as the box appears could be lost otherwise.
+               // VI: Không điều khiển từ React, như ô Find: nếu không, trên macOS chữ gõ ngay lúc ô vừa hiện có thể bị mất.
                onChange={(event) => {
                   setQuery(event.target.value);
                   setPicked(0);
@@ -273,7 +274,8 @@ function Opened() {
             aria-expanded
             aria-controls="palette-list"
             aria-activedescendant={at >= 0 ? `palette-${at}` : undefined}
-            value={query}
+            // Not controlled, as in Find: on macOS the first letters typed as the box appears could be lost otherwise.
+            // VI: Không điều khiển từ React, như ô Find: nếu không, trên macOS chữ gõ ngay lúc ô vừa hiện có thể bị mất.
             onChange={(event) => {
                setQuery(event.target.value);
                setPicked(0);

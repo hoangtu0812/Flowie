@@ -5,7 +5,7 @@
 // VI: bắt buộc, Advanced (nhánh gốc, nhánh, worktree cha), Create more, và Ctrl+Enter. Smart nhận một câu:
 // VI: câu đó đặt tên worktree và thành yêu cầu đầu tiên của agent.
 import { ChevronDown, GitBranch, Monitor, Search, Sparkles, Type, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { AgentId } from '../ai/types';
 import { api, RequestFailed } from './api';
 import {
@@ -33,6 +33,7 @@ export function CreateWorktree() {
    const [repoId, setRepoId] = useState('');
    const [from, setFrom] = useState<From>('smart');
    const [text, setText] = useState('');
+   const box = useRef<HTMLInputElement>(null);
    const [agent, setAgent] = useState<AgentId | ''>('claude');
    const [advanced, setAdvanced] = useState(false);
    const [base, setBase] = useState('');
@@ -41,8 +42,8 @@ export function CreateWorktree() {
    const [busy, setBusy] = useState(false);
    const [problem, setProblem] = useState('');
 
-   // Before the dialog is painted: a later reset would wipe the letters typed right after Ctrl+N.
-   // VI: Trước khi hộp thoại được vẽ: đặt lại muộn hơn sẽ xoá mất chữ gõ ngay sau Ctrl+N.
+   // Before the dialog is painted: a later reset would drop the letters typed right after Ctrl+N.
+   // VI: Trước khi hộp thoại được vẽ: đặt lại muộn hơn sẽ bỏ mất chữ gõ ngay sau Ctrl+N.
    useLayoutEffect(() => {
       if (!create.open) return;
       setRepoId(create.repoId ?? gitRepos[0]?.id ?? '');
@@ -87,8 +88,10 @@ export function CreateWorktree() {
          selectWorktree(worktree.id);
          if (agent) await openAgent(worktree.id, { agent, prompt: sentence || undefined });
          else await newTab(worktree.id, { prompt: sentence || undefined });
-         if (more) setText('');
-         else close();
+         if (more) {
+            setText('');
+            if (box.current) box.current.value = '';
+         } else close();
       } catch (cause) {
          const failure = cause instanceof RequestFailed ? cause.failure : { detail: String(cause) };
          setProblem(
@@ -186,7 +189,9 @@ export function CreateWorktree() {
                   <input
                      autoFocus
                      className="min-w-0 flex-1 bg-transparent outline-none"
-                     value={text}
+                     ref={box}
+                     // Not controlled, as in Find: on macOS the first letters typed as the box appears could be lost otherwise.
+                     // VI: Không điều khiển từ React, như ô Find: nếu không, trên macOS chữ gõ ngay lúc ô vừa hiện có thể bị mất.
                      onChange={(event) => setText(event.target.value)}
                      placeholder={
                         from === 'smart'

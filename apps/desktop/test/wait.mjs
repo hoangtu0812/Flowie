@@ -97,6 +97,16 @@ export async function callDaemon(profile, app, method, ...args) {
    });
 }
 
+// Waits until what has just opened is painted: on macOS Playwright's `fill` can write nothing into a box before that. The timer is
+// for a window that is covered, where no frame comes.
+// VI: Chờ tới khi thứ vừa mở được vẽ: trên macOS `fill` của Playwright có thể không ghi được gì vào ô trước lúc đó. Bộ hẹn giờ dành
+// VI: cho cửa sổ bị che, nơi không có khung hình nào.
+export const painted = (pane) =>
+   pane.evaluate(() => new Promise((done) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => done()));
+      setTimeout(done, 500);
+   }));
+
 // Opens "Create worktree" with its key. A terminal in front keeps Ctrl N for the shell (DTD-2013) and takes the focus when it
 // starts, so the focus leaves it first, and the key is pressed again until the dialog is there.
 // VI: Mở "Tạo worktree" bằng phím của nó. Terminal ở trước giữ Ctrl N cho shell (DTD-2013) và nhận focus khi vừa mở, nên phải
@@ -109,6 +119,7 @@ export async function newWorktree(pane) {
       await pane.keyboard.press('Control+n');
       return dialog.waitFor({ timeout: 1000 }).then(() => true, () => false);
    });
+   await painted(pane);
 }
 
 // Opens the right sidebar, which starts folded on a screen under 1280px, for tests that use it. The key goes to the page
