@@ -26,11 +26,13 @@ from ..attachments.api import INLINE_IMAGE_MIME_TYPES
 from ..audit.write import record_change
 from ..identity.auth import current_user
 from ..identity.password_reset import limit_request
+from ..identity.reset_delivery import delivery_enabled
 from ..notifications.outbox import stage_notifications
 from .access import not_found, open_portal, same_origin
 from .commands import (
     JOIN_INSERT_INTAKE_PARTICIPANTS,
     NEXT_NUMBER_UPDATE_INTAKE_PORTALS,
+    SET_EMAIL_UPDATE_INTAKE_PARTICIPANTS,
     SUBMIT_INSERT_INTAKE_SUBMISSIONS,
 )
 from .files import (
@@ -63,6 +65,7 @@ from .queries import (
     LOCK_MINE_SELECT_INTAKE_SUBMISSIONS,
     MINE_OF_ITEM_SELECT_INTAKE_SUBMISSIONS,
     MINE_SELECT_INTAKE_SUBMISSIONS,
+    PARTICIPANT_SELECT_INTAKE_PARTICIPANTS,
     PUBLISHED_ITEM_SELECT_INTAKE_ITEMS,
     RECENT_NOTICE_SELECT_NOTIFICATIONS,
 )
@@ -115,13 +118,39 @@ async def list_portals(user: Any = Depends(current_user), db: AsyncSession = Dep
 
 
 @router.get("/portals/{portal_id}")
-async def get_portal(portal_id: str, user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+async def get_portal(portal_id: str, request: Request, user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
     portal = await open_portal(db, portal_id, user["id"])
     department = (await db.execute(LAST_DEPARTMENT_SELECT_INTAKE_SUBMISSIONS, {"user_id": user["id"]})).scalar_one_or_none()
     return {
         "data": {"id": portal["id"], "name": portal["name"], "intro": portal["intro"], "accepting": portal["status"] == "open",
-                 "sharePath": f"/intake/join/{portal['share_token']}", "department": department}
+                 "sharePath": f"/intake/join/{portal['share_token']}", "department": department,
+                 "emailEnabled": await _email_enabled(db, request, portal_id, user["id"])}
     }
+
+
+async def _email_enabled(db: AsyncSession, request: Request, portal_id: str, user_id: str) -> bool | None:
+    """None when this person gets no email here: they opened the portal as a team member, or the
+    server sends none.
+    VI: None khi người này không nhận email ở đây: họ mở cổng với tư cách thành viên team, hoặc server
+    VI: không gửi email.
+    """
+    if not delivery_enabled(request.app.state.settings):
+        return None
+    return (await db.execute(PARTICIPANT_SELECT_INTAKE_PARTICIPANTS, {"portal_id": portal_id, "user_id": user_id})).scalar_one_or_none()
+
+
+class EmailChoice(BaseModel):
+    emailEnabled: bool
+
+
+@router.patch("/portals/{portal_id}/me")
+async def set_email(portal_id: str, payload: EmailChoice, user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    await open_portal(db, portal_id, user["id"])
+    saved = (await db.execute(SET_EMAIL_UPDATE_INTAKE_PARTICIPANTS, {"portal_id": portal_id, "user_id": user["id"], "enabled": payload.emailEnabled})).first()
+    if not saved:
+        raise not_found()
+    await db.commit()
+    return {"data": {"emailEnabled": payload.emailEnabled}}
 
 
 @router.get("/portals/{portal_id}/items")

@@ -73,6 +73,7 @@ export function useRemote<T>(load: () => Promise<T>) {
 }
 
 const EVENTS = {
+   needs_reason: 'the issue was canceled; write the reason for the sender',
    proposed: 'suggested closing this request',
    withdrawn: 'withdrew this request',
    reopened: 'reopened this request',
@@ -161,7 +162,8 @@ export function Conversation({
    const formatDate = useDateFormatter();
    const author = (message: IntakeMessage) =>
       submitter
-         ? `${message.author ?? tx('The team')}${message.viaMcp ? ' (AI)' : ''}`
+         ? // A message without an author comes from Flowie itself. VI: Tin không có tác giả là của chính Flowie.
+           `${message.author ?? 'Flowie'}${message.viaMcp ? ' (AI)' : ''}`
          : tx(message.mine ? 'You' : 'The team');
    return (
       <VStack gap={4} data-image-gallery className="min-w-0">

@@ -7,6 +7,7 @@ from ...core.identifiers import cuid
 from ...services.notification_events import notification_hub
 from ...services.private_email import send_private_email
 from ..identity.reset_delivery import delivery_enabled
+from ..intake.email import MAX_AGE, intake_email
 from ..operations.heartbeats import progress
 from .commands import (
     DELIVER_ONE_UPDATE_NOTIFICATION_EMAIL_DELIVERIES,
@@ -80,12 +81,21 @@ async def deliver_one(factory, settings, send=send_private_email, notification_i
         )
         await db.commit()
     ticket = bool(target and target["entity_type"] == "ticket")
+    # Someone who sent a request to a portal is usually no member of the workspace, so the portal
+    # decides instead of the membership.
+    # VI: Người gửi yêu cầu tới cổng thường không phải thành viên workspace, nên cổng quyết định thay
+    # VI: cho tư cách thành viên.
+    intake = bool(target and target["entity_type"] == "intake-submission")
     allowed = bool(
         target
         and target["status"] == "ACTIVE"
-        and target["membership_status"] == "ACTIVE"
         and target["email_verified_at"]
-        and (ticket_email_allowed(target, now) if ticket else target["email_enabled"])
+        and (
+            target["intake_email_enabled"] and target["created_at"] >= now - MAX_AGE
+            if intake
+            else target["membership_status"] == "ACTIVE"
+            and (ticket_email_allowed(target, now) if ticket else target["email_enabled"])
+        )
     )
     error = None
     if not allowed:
@@ -93,7 +103,9 @@ async def deliver_one(factory, settings, send=send_private_email, notification_i
     else:
         message = EmailMessage()
         subject, content = (
-            ticket_email(target, settings.app_url)
+            intake_email(target, settings.app_url)
+            if intake
+            else ticket_email(target, settings.app_url)
             if ticket
             else (
                 "New Flowie notification",

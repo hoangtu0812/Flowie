@@ -1,8 +1,8 @@
 """The one place that turns stored state, results and issue progress into the status people see.
 
-Pages, and later emails and MCP, all call it, so a request never shows two different statuses.
+Pages, emails and MCP all call it, so a request never shows two different statuses.
 VI: Nơi duy nhất đổi trạng thái lưu, kết quả từng phần và tiến độ issue thành trạng thái người dùng
-VI: thấy. Trang web, và sau này email và MCP, đều gọi nó, nên một yêu cầu không bao giờ hiện hai trạng
+VI: thấy. Trang web, email và MCP đều gọi nó, nên một yêu cầu không bao giờ hiện hai trạng
 VI: thái khác nhau.
 """
 

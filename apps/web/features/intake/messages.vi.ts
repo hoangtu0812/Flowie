@@ -290,4 +290,10 @@ export const messages = {
    'Approve and send': 'Duyệt và gửi',
    'Edit or decide otherwise': 'Sửa hoặc phân loại khác',
    'suggested closing this request': 'đã đề xuất đóng yêu cầu',
+   'On the request portal': 'Trên cổng yêu cầu',
+   'From requests:': 'Từ các yêu cầu:',
+   'Open {code}': 'Mở {code}',
+   'Email me about my requests': 'Gửi email cho tôi về yêu cầu của tôi',
+   'the issue was canceled; write the reason for the sender':
+      'issue đã bị huỷ; hãy viết lý do cho người gửi',
 } as const;

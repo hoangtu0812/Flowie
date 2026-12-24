@@ -37,6 +37,8 @@ export type Portal = PortalSummary & {
    intro: string | null;
    sharePath: string;
    department: string | null;
+   /** Null when this person gets no email from the portal. VI: Null khi cổng không gửi email cho người này. */
+   emailEnabled: boolean | null;
 };
 export type PendingRow = {
    number: number;
@@ -95,6 +97,13 @@ const send = <T>(path: string, method: string, body?: unknown) =>
          : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
    }).then((response) => responseData<T>(response));
 const read = <T>(path: string) => send<T>(path, 'GET');
+/** Where the team opens the issue of a public item; null for everyone else. VI: Nơi team mở issue của một việc công khai; người khác nhận null. */
+export const issueOfItem = (portalId: string, number: string) =>
+   read<{ identifier: string; path: string } | null>(
+      `/manage/portals/${portalId}/items/${number}/issue`
+   );
+export const setPortalEmail = (portalId: string, emailEnabled: boolean) =>
+   send<unknown>(`/portals/${portalId}/me`, 'PATCH', { emailEnabled });
 const post = async <T>(path: string, form: FormData) =>
    responseData<T>(await authenticatedFetch(`${root}${path}`, { method: 'POST', body: form }));
 
@@ -197,7 +206,11 @@ export type TeamItem = PublicItem & {
    canEdit: boolean;
    canPublish: boolean;
 };
-export type TeamItemDetail = TeamItem & { pictures: IntakeFile[] };
+export type TeamItemDetail = TeamItem & {
+   pictures: IntakeFile[];
+   /** The requests behind it. VI: Các yêu cầu đứng sau việc này. */
+   submissions: { id: string; number: number }[];
+};
 export type PortalFields = {
    name: string;
    intro: string | null;
@@ -238,6 +251,7 @@ export const manageApi = (workspaceId: string) => {
             await authenticatedFetch(`${root}${at('/items', filter)}`)
          ),
       item: (id: string) => read<TeamItemDetail>(at(`/items/${id}`)),
+      itemOfIssue: (issueId: string) => read<TeamItemDetail | null>(at(`/issues/${issueId}/item`)),
       updateItem: (
          id: string,
          fields: PublicText & { closeNote: string | null; expectedVersion: number }

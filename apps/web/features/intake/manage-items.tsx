@@ -19,6 +19,7 @@ import { QueryState } from '@/components/common/query-state';
 import { useDateFormatter } from '@/features/shared/account-time';
 import { useMessages } from '@/features/shared/use-messages';
 import type { ManageApi, TeamItem, TeamItemDetail } from './intake-api';
+import { RequestLinks } from './issue-item';
 import { messages } from './messages.vi';
 import { itemCode, StatusToken, usePages, useRemote, VisibilityToken } from './parts';
 import { PublicTextFields } from './public-text';
@@ -216,8 +217,8 @@ export function ItemDetail({
                <Link as={NextLink} href={`/${orgId}/issue/${data.issue.identifier}`}>
                   {data.issue.identifier} · {data.issue.title}
                </Link>
-               <Text type="supporting">{tx('Requests: {count}', { count: data.requests })}</Text>
             </HStack>
+            <RequestLinks submissions={data.submissions} orgId={orgId} />
          </VStack>
          {data.archived && (
             <Banner

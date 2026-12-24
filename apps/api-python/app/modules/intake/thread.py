@@ -17,7 +17,7 @@ from .commands import (
 )
 
 
-async def add_message(db: AsyncSession, submission_id: str, author_id: str, kind: str, content: str, data: dict[str, Any], now: Any, *, result_id: str | None = None) -> None:
+async def add_message(db: AsyncSession, submission_id: str, author_id: str | None, kind: str, content: str, data: dict[str, Any], now: Any, *, result_id: str | None = None) -> None:
     # MCP marks its session, so words an agent wrote are always told apart from a person's.
     # VI: MCP đánh dấu session của nó, nên chữ do agent viết luôn phân biệt được với chữ của người.
     await db.execute(
@@ -26,7 +26,7 @@ async def add_message(db: AsyncSession, submission_id: str, author_id: str, kind
     )
 
 
-async def add_event(db: AsyncSession, submission_id: str, author_id: str, event: str, now: Any) -> None:
+async def add_event(db: AsyncSession, submission_id: str, author_id: str | None, event: str, now: Any) -> None:
     await add_message(db, submission_id, author_id, "event", "", {"event": event}, now)
 
 

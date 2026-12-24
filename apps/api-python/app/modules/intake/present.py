@@ -92,8 +92,10 @@ async def conversation(db: AsyncSession, submission_id: str, reader_id: str, *, 
     messages = []
     for row in (await db.execute(MESSAGES_SELECT_INTAKE_MESSAGES, key)).mappings():
         data = row["data"] or {}
-        # A sender is not told that a closing waits for approval. VI: Người gửi không được báo rằng việc đóng đang chờ duyệt.
-        if data.get("event") == "proposed" and not team:
+        # Work of the team the sender is not told about: a closing that waits for approval, a reason
+        # still to write.
+        # VI: Việc nội bộ của team, không báo cho người gửi: đề xuất đóng chờ duyệt, lý do còn phải viết.
+        if data.get("event") in ("proposed", "needs_reason") and not team:
             continue
         sent = [files.pop(file_id) for file_id in data.get("files", []) if file_id in files]
         messages.append(

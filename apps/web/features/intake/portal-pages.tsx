@@ -14,6 +14,7 @@ import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { Selector } from '@astryxdesign/core/Selector';
+import { Switch } from '@astryxdesign/core/Switch';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
@@ -29,6 +30,7 @@ import { useMessages } from '@/features/shared/use-messages';
 import { withBasePath } from '@/lib/base-path';
 import { ApiRequestError } from '@/lib/http';
 import {
+   issueOfItem,
    itemFileUrl,
    joinPortal,
    listItems,
@@ -39,6 +41,7 @@ import {
    loadPortal,
    replyMine,
    sendRequest,
+   setPortalEmail,
    withdrawMine,
    type OwnPart,
    type PendingRow,
@@ -369,6 +372,9 @@ export function ItemPage() {
    const { data, error, reload } = useRemote(
       useCallback(() => loadItem(portalId, number), [portalId, number])
    );
+   const issue = useRemote(
+      useCallback(() => issueOfItem(portalId, number), [portalId, number])
+   ).data;
    usePageEntity(data && `${itemCode(data.number)} ${data.title}`);
    if (!data) return <Waiting error={error} onRetry={reload} />;
    return (
@@ -388,6 +394,14 @@ export function ItemPage() {
                      tx('Updated {date}', { date: formatDate(data.updatedAt) }),
                   ].join(' · ')}
                </Text>
+               {issue && (
+                  <Button
+                     size="sm"
+                     as={NextLink}
+                     href={issue.path}
+                     label={tx('Open {code}', { code: issue.identifier })}
+                  />
+               )}
             </HStack>
          </VStack>
          {data.duplicateOf && (
@@ -488,6 +502,28 @@ function OwnParts({ portalId, parts }: { portalId: string; parts: OwnPart[] }) {
    );
 }
 
+/** Emails link to the page that holds this switch. VI: Email dẫn tới trang có công tắc này. */
+function EmailSwitch({ portalId, initial }: { portalId: string; initial: boolean }) {
+   const tx = useMessages(messages);
+   const [enabled, setEnabled] = useState(initial);
+   const change = async (next: boolean) => {
+      setEnabled(next);
+      try {
+         await setPortalEmail(portalId, next);
+      } catch (error) {
+         setEnabled(!next);
+         toast.error(tx((error as Error).message as keyof typeof messages));
+      }
+   };
+   return (
+      <Switch
+         label={tx('Email me about my requests')}
+         value={enabled}
+         onChange={(next) => void change(next)}
+      />
+   );
+}
+
 export function MinePage() {
    const tx = useMessages(messages);
    const formatDate = useDateFormatter();
@@ -505,6 +541,9 @@ export function MinePage() {
       );
    return (
       <PortalFrame portal={portal} tab="mine">
+         {portal.emailEnabled !== null && (
+            <EmailSwitch portalId={portalId} initial={portal.emailEnabled} />
+         )}
          {mine.data.length === 0 ? (
             <EmptyState headingLevel={2} title={tx('You have not sent a request here')} />
          ) : (

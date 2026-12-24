@@ -59,8 +59,13 @@ CHANNELS_SELECT_NOTIFICATION_PREFERENCES = text(
 
 DELIVER_ONE_SELECT_NOTIFICATIONS = text("""SELECT u.email,u.status,u.email_verified_at,w.id AS workspace_id,w.slug AS workspace_slug,p.email_enabled,
             p.ticket_email_enabled,wm.status AS membership_status,n.user_id,n.entity_type,n.entity_id,n.data,n.created_at,
-            a.created_by AS ticket_owner,a.archived_at AS ticket_archived_at
+            a.created_by AS ticket_owner,a.archived_at AS ticket_archived_at,
+            s.number AS intake_number,ip.id AS intake_portal_id,ip.name AS intake_portal,
+            (part.email_enabled AND part.removed_at IS NULL AND ip.archived_at IS NULL AND ip.status<>'closed') AS intake_email_enabled
             FROM notifications n JOIN users u ON u.id=n.user_id JOIN workspaces w ON w.id=n.workspace_id
             LEFT JOIN workspace_members wm ON wm.user_id=n.user_id AND wm.workspace_id=n.workspace_id
             LEFT JOIN notification_preferences p ON p.user_id=n.user_id AND p.workspace_id=n.workspace_id
-            LEFT JOIN asks a ON n.entity_type='ticket' AND a.id=n.entity_id WHERE n.id=:id""")
+            LEFT JOIN asks a ON n.entity_type='ticket' AND a.id=n.entity_id
+            LEFT JOIN intake_submissions s ON n.entity_type='intake-submission' AND s.id=n.entity_id AND s.submitter_id=n.user_id
+            LEFT JOIN intake_portals ip ON ip.id=s.portal_id LEFT JOIN intake_participants part ON part.portal_id=ip.id AND part.user_id=n.user_id
+            WHERE n.id=:id""")
