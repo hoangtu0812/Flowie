@@ -147,6 +147,7 @@ assert.equal(canAnswerFromNotification(wants('Bash', 'ls'), true), false);
 assert.equal(canAnswerFromNotification(wants('Bash', 'x'.repeat(400)), false), false);
 assert.equal(canAnswerFromNotification(wants('Bash', ''), false), false);
 assert.equal(canAnswerFromNotification(wants('ExitPlanMode', 'plan'), false), false);
+assert.equal(canAnswerFromNotification(wants('Write', 'notes.md'), false), false);
 assert.equal(canAnswerFromNotification({ kind: 'bot', ask: 'x' }, false), false);
 assert.deepEqual(askParts('Edit', { file_path: 'a.ts', old_string: 'x', new_string: 'y' }).map(({ kind, text }) => kind + text), ['plaina.ts', 'delx', 'addy']);
 assert.deepEqual(askParts('Bash', { command: 'ls' }, 'Lists').map(({ text }) => text), ['ls', 'Lists']);

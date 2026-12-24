@@ -15,6 +15,10 @@ const light = {
    border: '#e3e3e4',
    // A flat fill for quiet buttons, chips and fields. VI: Nền phẳng cho nút phụ, chip và ô nhập.
    subtle: '#ebebea',
+   // The part of a segment bar that is chosen, over `subtle`. VI: Phần đang chọn của thanh chọn, nằm trên `subtle`.
+   chosen: '#ffffff',
+   switchOff: '#c9c9cb',
+   switchOn: '#1b1c20',
    primary: '#1b1c20',
    onPrimary: '#fbfbfa',
    destructive: '#c4262e',
@@ -36,6 +40,9 @@ const dark: typeof light = {
    muted: '#a1a1a1',
    border: '#27272a',
    subtle: '#1d1d20',
+   chosen: '#3a3a3f',
+   switchOff: '#3a3a3f',
+   switchOn: '#8e8e93',
    primary: '#ededed',
    onPrimary: '#17171a',
    destructive: '#ff7b7f',

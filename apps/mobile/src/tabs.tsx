@@ -3,7 +3,7 @@
 // VI: Các tab của app sau Feed và Bots của Orca: Agents (mọi chat của mọi máy online, theo trạng thái), Usage (gói của
 // VI: từng agent), Automations (lịch của mọi bot), và các bảng mà nút + của chúng mở.
 import { useEffect, useState, type ReactNode } from 'react';
-import { FlatList, Pressable, ScrollView, Switch, View } from 'react-native';
+import { FlatList, Pressable, ScrollView, View } from 'react-native';
 import { BotPicture, botMood, moodWord } from './bot-picture';
 import { NeedRow } from './needs';
 import { chatState, clearedAt, doingLine, isCleared, tabTitle } from './places';
@@ -11,7 +11,7 @@ import { needKey, type BotSummary, type HomeView, type NeedItem, type ResultItem
 import { call, hostName, isOld, loadUsage, navigate, openPlace, reconnect, refresh, reload, setSettings, toast, useStore } from './store';
 import { Text, TextInput } from './text';
 import { STATE, useColors } from './theme';
-import { AgentIcon, ago, Button, Chip, Dot, Empty, Fab, Group, Heading, Icon, IconButton, LineRow, Meter, Segments, Sheet, SheetRow, Skeleton, stateColor, usePull } from './ui';
+import { AgentIcon, ago, Button, Chip, Dot, Empty, Fab, Group, Heading, Icon, IconButton, LineRow, Meter, Segments, Sheet, SheetRow, Skeleton, stateColor, Toggle, usePull } from './ui';
 import { t, w } from './words';
 
 type Online = { hostId: string; name: string; view: HomeView };
@@ -531,13 +531,11 @@ export function AutomationRow({
                {place ? ` · ${place}` : ''}
             </Text>
          </View>
-         <Switch
+         <Toggle
             accessibilityLabel={place ? `${automation.name}, ${place}` : automation.name}
             value={automation.enabled}
             disabled={busy}
             onValueChange={toggle}
-            trackColor={{ false: colors.border, true: colors.primary }}
-            thumbColor={colors.card}
          />
       </View>
    );

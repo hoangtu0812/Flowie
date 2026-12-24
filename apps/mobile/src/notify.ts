@@ -8,7 +8,7 @@
 // VI: máy tính và điện thoại.
 import * as Notifications from 'expo-notifications';
 import { AppState } from 'react-native';
-import { canAnswerFromNotification, toTell } from './places';
+import { askTitle, canAnswerFromNotification, hasOwnTitle, isCommand, toTell } from './places';
 import { CLOSED, needKey } from './protocol';
 import { call, getState, navigate, openPlace, refresh, toast, watchNews } from './store';
 import { AGENT_NAMES } from './ui';
@@ -102,7 +102,7 @@ export async function startNotifications() {
          held.set(hostId, now.held);
          for (const need of now.tell) {
             if (need.kind === 'approval') {
-               void show(t('{0} needs you · {1}', AGENT_NAMES[need.agent] ?? need.agent, need.worktree), need.detail || t('Use {0}?', need.tool), {
+               void show(t('{0} needs you · {1}', AGENT_NAMES[need.agent] ?? need.agent, need.worktree), need.detail && (isCommand(need.tool) || !hasOwnTitle(need.tool)) ? need.detail : askTitle(need.tool, need.detail), {
                   hostId,
                   worktreeId: need.worktreeId,
                   chatId: need.chatId,

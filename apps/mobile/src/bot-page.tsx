@@ -24,7 +24,7 @@ const domain = (link: string) => link.replace(/^(https?:\/\/|mailto:)/i, '').spl
 function Tabs<T extends string>({ tabs, chosen, choose }: { tabs: [T, string, number][]; chosen: T; choose: (tab: T) => void }) {
    const { colors } = useColors();
    return (
-      <View style={{ flexDirection: 'row', margin: 16, marginTop: 4, padding: 4, borderRadius: 12, backgroundColor: colors.card }}>
+      <View style={{ flexDirection: 'row', margin: 16, marginTop: 4, padding: 4, borderRadius: 12, backgroundColor: colors.subtle }}>
          {tabs.map(([key, label, count]) => (
             <Pressable
                key={key}
@@ -40,7 +40,7 @@ function Tabs<T extends string>({ tabs, chosen, choose }: { tabs: [T, string, nu
                   gap: 8,
                   minHeight: 44,
                   borderRadius: 12,
-                  backgroundColor: key === chosen ? colors.subtle : 'transparent',
+                  backgroundColor: key === chosen ? colors.chosen : 'transparent',
                }}
             >
                <Text style={{ fontSize: 16, fontWeight: '600', color: key === chosen ? colors.text : colors.muted }}>{label}</Text>

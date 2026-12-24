@@ -2,7 +2,7 @@
 // header, buttons in the kit's variants, chips, status dots, cards and section titles.
 // VI: Các khối dựng giao diện của app điện thoại, theo prototype trên UI Map (DTD-1688): màn hình kèm thanh tiêu đề,
 // VI: nút theo các kiểu của kit, chip, chấm trạng thái, thẻ và tiêu đề mục.
-import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentProps, type ComponentRef, type ReactNode } from 'react';
 import {
    ActivityIndicator,
    Animated,
@@ -14,6 +14,7 @@ import {
    RefreshControl,
    ScrollView,
    StyleSheet,
+   Switch,
    View,
    type StyleProp,
    type ViewStyle,
@@ -415,6 +416,13 @@ export function Group({ children }: { children: ReactNode }) {
    return <View style={{ backgroundColor: colors.card, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, overflow: 'hidden' }}>{children}</View>;
 }
 
+// The system's switch: a white thumb in both themes, which a thumb in the card's colour would not be seen against.
+// VI: Công tắc của hệ thống: núm trắng ở cả hai theme, vì núm cùng màu với nền thẻ sẽ không nhìn thấy.
+export function Toggle(props: Pick<ComponentProps<typeof Switch>, 'accessibilityLabel' | 'value' | 'disabled' | 'onValueChange'>) {
+   const { colors } = useColors();
+   return <Switch {...props} trackColor={{ false: colors.switchOff, true: colors.switchOn }} thumbColor="#ffffff" />;
+}
+
 export function Segments({ children }: { children: ReactNode }) {
    const { colors } = useColors();
    return (
@@ -605,7 +613,7 @@ export function Chip({
             styles.chip,
             onPress && styles.interactive,
             selected !== undefined && { flexGrow: 1, borderRadius: 8, elevation: selected ? 1 : 0 },
-            { backgroundColor: selected ? colors.card : selected === false ? 'transparent' : colors.subtle },
+            { backgroundColor: selected ? colors.chosen : selected === false ? 'transparent' : colors.subtle },
          ]}
       >
          {dot && <Dot color={dot} size={7} />}

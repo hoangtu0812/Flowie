@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { BotPicture } from './bot-picture';
-import { askTitle, isCut, needLine } from './places';
+import { askTitle, isCut, isWhole, needLine } from './places';
 import { CLOSED, needKey, type NeedItem } from './protocol';
 import { ask, call, hostName, navigate, openPlace, refresh, stopAsking, toast, useStore } from './store';
 import { Text, TextInput } from './text';
@@ -115,7 +115,11 @@ function Answer({ hostId, computer, need }: { hostId: string; computer: string; 
                {need.tool === 'AskUserQuestion' ? t('Agent question') : need.tool === 'ExitPlanMode' ? t('Review plan') : askTitle(need.tool, need.detail)}
             </Text>
             {code(need.detail)}
-            {isCut(need.detail) && <Text style={{ color: colors.attention, fontSize: 14, lineHeight: 19 }}>{t('This is only the start. Open the chat to read all of it.')}</Text>}
+            {!inChat && !isWhole(need.tool, need.detail) && (
+               <Text style={{ color: colors.attention, fontSize: 14, lineHeight: 19 }}>
+                  {isCut(need.detail) ? t('This is only the start. Open the chat to read all of it.') : t('Open the chat to see all of what it would do.')}
+               </Text>
+            )}
             {failed}
             {inChat ? (
                <Button wide variant="primary" label={t('Open chat')} onPress={open} />

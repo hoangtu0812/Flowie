@@ -296,6 +296,7 @@ export const VI: Record<string, string> = {
    'Open bot': 'Mở bot',
    'Tell {0} what to do instead…': 'Bảo {0} làm cách khác…',
    'Alternative instruction': 'Yêu cầu khác',
+   'Open the chat to see all of what it would do.': 'Mở chat để xem đầy đủ những gì agent sẽ làm.',
    'This is only the start. Open the chat to read all of it.': 'Đây mới là phần đầu. Mở chat để đọc đầy đủ.',
    '{0} more characters are not shown. Read them on the computer.': 'Còn {0} ký tự chưa hiện. Hãy đọc trên máy tính.',
    'This request was already answered or has ended.': 'Yêu cầu này đã được trả lời hoặc đã kết thúc.',
@@ -545,8 +546,8 @@ export const VI: Record<string, string> = {
    'Quiet while I use the computer': 'Im lặng khi tôi dùng máy tính',
    'Tells you 2 minutes after you leave it, if something still waits': 'Báo sau khi bạn rời máy 2 phút, nếu vẫn còn việc chờ',
    'Allow in the background': 'Cho phép chạy nền',
-   'Tap a notification to open its chat. Allow and Deny are on it while the app lock is off. Notifications require the app to be running, even in the background.':
-      'Chạm vào thông báo để mở chat. Khi tắt khoá app, thông báo có sẵn nút Cho phép và Từ chối. App phải đang chạy, kể cả chạy nền, thì mới có thông báo.',
+   'Tap a notification to open its chat. A command to run has Allow and Deny on it while the app lock is off. Notifications require the app to be running, even in the background.':
+      'Chạm vào thông báo để mở chat. Khi tắt khoá app, thông báo xin chạy lệnh có sẵn nút Cho phép và Từ chối. App phải đang chạy, kể cả chạy nền, thì mới có thông báo.',
    'Newer Android versions cut its connection seconds after you leave it: under “Allow in the background”, open Battery and choose Unrestricted.':
       'Android bản mới ngắt kết nối vài giây sau khi bạn rời app: trong “Cho phép chạy nền”, mở mục Pin và chọn Không hạn chế.',
    Appearance: 'Giao diện',

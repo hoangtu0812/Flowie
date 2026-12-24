@@ -5,7 +5,7 @@
 // VI: chính của một máy (việc cần bạn, worktree, activity, bot), chat và terminal của một worktree, bot, và cài đặt.
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, AppState, FlatList, Linking, Platform, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { Alert, AppState, FlatList, Linking, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { expo } from '../app.json';
 import { BotPicture, botMood, MOODS, moodWord, type Mood } from './bot-picture';
 import { Chat } from './chat';
@@ -69,6 +69,7 @@ import {
    Section,
    stateColor,
    usePull,
+   Toggle,
 } from './ui';
 import { language, locale, many, t, w } from './words';
 
@@ -598,13 +599,7 @@ function WorkspaceSheet({ open, close, repos }: { open: boolean; close: () => vo
    const toggle = (key: 'sleeping' | 'defaultBranch' | 'noBranch', title: string, first?: boolean) => (
       <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: 16, borderTopWidth: first ? 0 : 1, borderColor: colors.border }}>
          <Text style={{ flex: 1, fontSize: 16, color: colors.text }}>{title}</Text>
-         <Switch
-            accessibilityLabel={title}
-            value={options[key]}
-            onValueChange={(on) => change({ [key]: on })}
-            trackColor={{ false: colors.border, true: colors.primary }}
-            thumbColor={colors.card}
-         />
+         <Toggle accessibilityLabel={title} value={options[key]} onValueChange={(on) => change({ [key]: on })} />
       </View>
    );
    return (
@@ -1061,7 +1056,7 @@ function SwitchRow({ title, hint, value, onChange, first }: { title: string; hin
             <Text style={{ color: colors.text, fontSize: 16, lineHeight: 22 }}>{title}</Text>
             {!!hint && <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>{hint}</Text>}
          </View>
-         <Switch accessibilityLabel={title} value={value} onValueChange={onChange} trackColor={{ false: colors.border, true: colors.primary }} thumbColor={colors.card} />
+         <Toggle accessibilityLabel={title} value={value} onValueChange={onChange} />
       </View>
    );
 }
@@ -1177,7 +1172,7 @@ export function Settings() {
                   ))}
                   {Platform.OS === 'android' && <LinkRow label={t('Allow in the background')} onPress={() => void Linking.openSettings()} />}
                </Group>
-               <Text style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('Tap a notification to open its chat. Allow and Deny are on it while the app lock is off. Notifications require the app to be running, even in the background.')}
+               <Text style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('Tap a notification to open its chat. A command to run has Allow and Deny on it while the app lock is off. Notifications require the app to be running, even in the background.')}
                   {Platform.OS === 'android' &&
                      ' ' + t('Newer Android versions cut its connection seconds after you leave it: under “Allow in the background”, open Battery and choose Unrestricted.')}
 </Text>

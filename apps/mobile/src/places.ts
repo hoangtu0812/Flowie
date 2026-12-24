@@ -344,14 +344,15 @@ export function toTell(before: NeedItem[], after: NeedItem[], held: ReadonlySet<
 // VI: hay mở file.
 export const safeLink = (link?: string) => (link && /^(https?:\/\/|mailto:)[^\s]+$/i.test(link) ? link : undefined);
 
-// Whether Allow and Deny can stand on a request's notification: not for a question or a plan, which are read in the chat, and
-// not when its words reach DETAIL, where the computer cuts them, since nobody should allow what they cannot read whole.
-// VI: Allow và Deny có được đặt trên thông báo của một yêu cầu không: không với câu hỏi hay kế hoạch, vốn đọc trong chat, và
-// VI: không khi nội dung chạm mức DETAIL, nơi máy tính cắt bớt, vì không ai nên cho phép điều chưa đọc được trọn vẹn.
+// Nobody should allow what they cannot read whole. A request in a list or a notification is whole only for a command, whose
+// words are all of it, and only below DETAIL, where the computer cuts them; an edit comes with just the file's name. Allow
+// and Deny stand on a notification only then. VI: Không ai nên cho phép điều chưa đọc được trọn vẹn. Yêu cầu trong danh sách
+// VI: hay thông báo chỉ trọn vẹn khi là một lệnh, vì chữ của nó là toàn bộ nội dung, và chỉ khi ngắn hơn DETAIL, mức máy tính
+// VI: bắt đầu cắt bớt; yêu cầu sửa file chỉ kèm tên file. Chỉ khi đó Allow và Deny mới được đặt trên thông báo.
 export const DETAIL = 400;
 export const isCut = (detail: string) => detail.length >= DETAIL;
-export const canAnswerFromNotification = (need: NeedItem, locked: boolean) =>
-   need.kind === 'approval' && !locked && !!need.detail && !isCut(need.detail) && need.tool !== 'AskUserQuestion' && need.tool !== 'ExitPlanMode';
+export const isWhole = (tool: string, detail: string) => isCommand(tool) && !!detail && !isCut(detail);
+export const canAnswerFromNotification = (need: NeedItem, locked: boolean) => need.kind === 'approval' && !locked && isWhole(need.tool, need.detail);
 
 // All of what a permission request would do, in the parts the card shows: what is taken out, what is put in, and the rest.
 // A tool with no form of its own shows its whole input. VI: Toàn bộ việc mà một yêu cầu cấp quyền sẽ làm, theo các phần thẻ
