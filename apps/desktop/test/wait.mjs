@@ -96,3 +96,28 @@ export async function callDaemon(profile, app, method, ...args) {
       });
    });
 }
+
+// Opens "Create worktree" with its key. A terminal in front keeps Ctrl N for the shell (DTD-2013) and takes the focus when it
+// starts, so the focus leaves it first, and the key is pressed again until the dialog is there.
+// VI: Mở "Tạo worktree" bằng phím của nó. Terminal ở trước giữ Ctrl N cho shell (DTD-2013) và nhận focus khi vừa mở, nên phải
+// VI: bỏ focus trước, và bấm lại tới khi có hộp thoại.
+export async function newWorktree(pane) {
+   const dialog = pane.getByRole('dialog');
+   await until('the Create worktree dialog', async () => {
+      if (await dialog.count()) return true;
+      await pane.evaluate(() => document.activeElement?.blur());
+      await pane.keyboard.press('Control+n');
+      return dialog.waitFor({ timeout: 1000 }).then(() => true, () => false);
+   });
+}
+
+// Opens the right sidebar, which starts folded on a screen under 1280px, for tests that use it. The key goes to the page
+// itself: a terminal in front keeps Ctrl L for the shell (DTD-2013).
+// VI: Mở sidebar phải, vốn gập sẵn trên màn hình hẹp hơn 1280px, cho các test dùng nó. Phím gửi thẳng tới trang: terminal ở
+// VI: trước giữ Ctrl L cho shell (DTD-2013).
+export async function openRight(pane) {
+   await pane.locator('aside').first().waitFor();
+   await pane.evaluate(() => {
+      if (screen.availWidth < 1280) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'l', ctrlKey: true, bubbles: true }));
+   });
+}

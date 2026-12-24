@@ -10,7 +10,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { endApp } from './stop-daemon.mjs';
-import { until } from './wait.mjs';
+import { newWorktree, openRight, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const server = flowieServer();
@@ -25,10 +25,7 @@ async function launch() {
    running = app.process();
    pane = await app.firstWindow();
    await pane.waitForURL('**/ai.html');
-   // On a screen under 1280px the right sidebar starts folded; these tests use it, so it is opened.
-   // VI: Trên màn hình hẹp hơn 1280px, sidebar phải gập sẵn; các test này dùng nó nên mở ra.
-   await pane.locator('aside').first().waitFor();
-   if (await pane.evaluate(() => screen.availWidth < 1280)) await pane.keyboard.press('Control+l');
+   await openRight(pane);
    await pane.waitForLoadState('domcontentloaded');
    await app.evaluate(({ webContents }) => {
       const view = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
@@ -115,7 +112,7 @@ test('a project lists its main worktree, and found worktrees stay folded until o
 });
 
 test('Create worktree makes a branch and folder as Orca does and opens a terminal in it', async () => {
-   await pane.keyboard.press('Control+n');
+   await newWorktree(pane);
    await pane.getByRole('dialog').waitFor();
    await pane.locator('[role=dialog] select').nth(1).selectOption('');
    await pane.locator('[role=dialog] input').first().fill('Speed up checkout CI');

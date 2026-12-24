@@ -41,28 +41,58 @@ export async function ignoredGitPaths(folder: string, paths: string[]) {
    return new Set(out.split('\0').filter(Boolean));
 }
 
+// `git diff --no-index` says "they differ" with exit code 1, which is the answer here, not a failure.
+// VI: `git diff --no-index` báo "có khác nhau" bằng mã thoát 1, ở đây đó là câu trả lời chứ không phải lỗi.
+export async function gitDiffWithText(folder: string, file: string, text: string) {
+   const args = ['diff', '--no-index', '--no-color', '--ignore-cr-at-eol', '--', file, '-'];
+   return runGit(folder, args, text).catch((cause: Error) => {
+      const { code, stdout } = (cause.cause ?? {}) as { code?: unknown; stdout?: string };
+      if (code === 1 && typeof stdout === 'string') return stdout.trimEnd();
+      throw cause;
+   });
+}
+
+export const gitOptions = (extra: Record<string, string> = {}) => ({
+   // Windows looks for a program in the current folder first, and a repository must not be able
+   // to bring its own git.exe.
+   // VI: Windows tìm chương trình ở thư mục hiện tại trước, mà repository thì không được mang
+   // VI: theo git.exe của nó.
+   cwd: dirname(process.execPath),
+   windowsHide: true,
+   env: {
+      ...process.env,
+      // Nobody answers a question on a terminal here. VI: Ở đây không ai trả lời câu hỏi trên terminal.
+      GIT_TERMINAL_PROMPT: '0',
+      // Reading must not get in the way of an agent using git at the same moment.
+      // VI: Việc đọc không được cản agent đang dùng git cùng lúc.
+      GIT_OPTIONAL_LOCKS: '0',
+      ...(mac && { PATH: `${process.env.PATH}:/opt/homebrew/bin:/usr/local/bin` }),
+      ...extra,
+   },
+});
+
+// Git's output byte for byte, for patches and file contents. `fine` holds the exit codes that are an answer, not a failure.
+// VI: Kết quả của git đúng từng byte, cho bản vá và nội dung file. `fine` là các mã thoát được coi là câu trả lời, không phải lỗi.
+export async function gitBytes(folder: string, args: string[], input?: Buffer, fine = [0]): Promise<Buffer> {
+   return new Promise((done, fail) => {
+      const child = execFile(
+         'git',
+         ['-C', folder, ...args],
+         { ...gitOptions(), encoding: 'buffer', maxBuffer: 2 ** 26, timeout: 60_000 },
+         (error, stdout, stderr) => {
+            if (!error || fine.includes(error.code as number)) return done(stdout);
+            if ((error as NodeJS.ErrnoException).code === 'ENOENT') return fail(new Problem('Máy này chưa cài Git.', 'Git is not installed on this computer.'));
+            fail(new Error(stderr.toString('utf8').trim() || String(error), { cause: error }));
+         }
+      );
+      child.stdin?.on('error', () => {});
+      child.stdin?.end(input);
+   });
+}
+
 async function runGit(folder: string, args: string[], ignoreInput?: string, extra: Record<string, string> = {}) {
    try {
-      const child = run('git', ['-C', folder, ...args], {
-         // Windows looks for a program in the current folder first, and a repository must not be able
-         // to bring its own git.exe.
-         // VI: Windows tìm chương trình ở thư mục hiện tại trước, mà repository thì không được mang
-         // VI: theo git.exe của nó.
-         cwd: dirname(process.execPath),
-         maxBuffer: 2 ** 26,
-         timeout: 10 * 60_000,
-         windowsHide: true,
-         env: {
-            ...process.env,
-            // Nobody answers a question on a terminal here. VI: Ở đây không ai trả lời câu hỏi trên terminal.
-            GIT_TERMINAL_PROMPT: '0',
-            // Reading must not get in the way of an agent using git at the same moment.
-            // VI: Việc đọc không được cản agent đang dùng git cùng lúc.
-            GIT_OPTIONAL_LOCKS: '0',
-            ...(mac && { PATH: `${process.env.PATH}:/opt/homebrew/bin:/usr/local/bin` }),
-            ...extra,
-         },
-      });
+      const child = run('git', ['-C', folder, ...args], { ...gitOptions(extra), maxBuffer: 2 ** 26, timeout: 10 * 60_000 });
       if (ignoreInput !== undefined) {
          // Git can exit before consuming stdin. Its exit status is handled below.
          // VI: Git có thể thoát trước khi đọc hết stdin. Mã thoát được xử lý bên dưới.
@@ -73,7 +103,7 @@ async function runGit(folder: string, args: string[], ignoreInput?: string, extr
       return stdout.trimEnd();
    } catch (error) {
       const { code, stderr } = error as { code?: unknown; stderr?: string };
-      if (ignoreInput !== undefined && code === 1) return '';
+      if (ignoreInput !== undefined && code === 1 && args[0] === 'check-ignore') return '';
       if (code === 'ENOENT') {
          throw new Problem('Máy này chưa cài Git.', 'Git is not installed on this computer.');
       }

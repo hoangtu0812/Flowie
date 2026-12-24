@@ -21,7 +21,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { endApp } from './stop-daemon.mjs';
-import { readJson, until } from './wait.mjs';
+import { newWorktree, readJson, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
@@ -186,7 +186,7 @@ async function paneCpu(ms) {
 test('Winter draws snow behind the chat and frosts the composer without taking a click', async () => {
    await launch();
    await pane.getByText('acme-web', { exact: true }).first().waitFor();
-   await pane.keyboard.press('Control+n');
+   await newWorktree(pane);
    await pane.getByRole('dialog').waitFor();
    await pane.locator('[role=dialog] select').nth(1).selectOption('claude');
    await pane.locator('[role=dialog] input').first().fill('Say hello');
@@ -449,7 +449,7 @@ test('Christmas decorates the chat without covering the composer, and reduced mo
    await shot('DTD-1808-desktop-christmas');
    // A dialog wears the hat, and a click on the strip beside it closes the dialog like the rest of the overlay.
    // VI: Hộp thoại đội nón, và click vào dải cạnh nón đóng hộp thoại như phần còn lại của lớp phủ.
-   await pane.keyboard.press('Control+n');
+   await newWorktree(pane);
    const dialog = pane.getByRole('dialog');
    await dialog.waitFor();
    assert.equal(await pane.locator('[data-santa-hat]').count(), 2);

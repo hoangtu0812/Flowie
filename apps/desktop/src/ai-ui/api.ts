@@ -8,6 +8,7 @@ import type {
    AgentId,
    MobileStatus,
    ProviderUsage,
+   ProcessList,
    AgentInfo,
    AgentVersions,
    ChatAnswer,
@@ -28,6 +29,13 @@ import type {
    Worktree,
    WorkspaceSession,
    SourceStatus,
+   OpenedFile,
+   FileDiff,
+   LinesAction,
+   History,
+   CommitDetails,
+   FoundLines,
+   SavedFile,
    PullRequestView,
    AgentStatus,
    ChatModel,
@@ -255,10 +263,25 @@ export const api = {
       onExit: (listen: (id: string, code: number) => void) =>
          ipcRenderer.on('ai:pty:exit', (_event, id, code) => listen(id, code)),
    },
+   processes: {
+      list: () => call<ProcessList>('processes:list'),
+      end: (pid: number, startedAt: string, how: 'stop' | 'quit' | 'force') => call<void>('processes:end', pid, startedAt, how),
+   },
    git: {
       status: (id: string) => call<SourceStatus>('git:status', id),
       diff: (id: string, path: string, staged: boolean) =>
-         call<string>('git:diff', id, path, staged),
+         call<FileDiff>('git:diff', id, path, staged),
+      rows: (id: string, path: string, action: LinesAction, version: string, rows: number[]) =>
+         call<void>('git:rows', id, path, action, version, rows),
+      undo: (id: string) => call<void>('git:undo', id),
+      history: (id: string, most: number, known?: string) => call<History>('git:history', id, most, known),
+      commitDetails: (id: string, hash: string) => call<CommitDetails>('git:commit-details', id, hash),
+      commitDiff: (id: string, hash: string, path: string, from?: string) => call<string>('git:commit-diff', id, hash, path, from),
+      fetch: (id: string) => call<void>('git:fetch', id),
+      pull: (id: string) => call<void>('git:pull', id),
+      mergeWays: (id: string) => call<('merge' | 'squash' | 'rebase')[]>('git:merge-ways', id),
+      mergePullRequest: (id: string, head: string, how: string) => call<PullRequestView>('git:merge-pr', id, head, how),
+      rerunChecks: (id: string) => call<PullRequestView>('git:rerun', id),
       stage: (id: string, paths: string[]) => call<void>('git:stage', id, paths),
       unstage: (id: string, paths: string[]) => call<void>('git:unstage', id, paths),
       discard: (id: string, paths: string[]) => call<void>('git:discard', id, paths),
@@ -273,7 +296,14 @@ export const api = {
       openChatFile: (id: string, path: string, lang: 'en' | 'vi', x: number, y: number) =>
          call<ChatFile | undefined>('files:open-chat', id, path, lang, x, y),
       list: (id: string) => call<string[]>('files:list', id),
-      read: (id: string, path: string) => call<string>('files:read', id, path),
+      search: (id: string, query: string) => call<FoundLines>('files:search', id, query),
+      open: (id: string, path: string, asText = false) => call<OpenedFile>('files:open', id, path, asText),
+      save: (id: string, path: string, text: string, version: string) =>
+         call<SavedFile>('files:save', id, path, text, version),
+      // What an unsaved text changes in the file on disk. VI: Chữ chưa lưu thay đổi gì so với file trên đĩa.
+      compare: (id: string, path: string, text: string) => call<string>('files:compare', id, path, text),
+      showPdf: (id: string, path: string, guest: string) => call<void>('files:show-pdf', id, path, guest),
+      openOutside: (id: string, path: string) => call<void>('files:open-outside', id, path),
    },
    chat: {
       open: (chatId: string, worktreeId: string, agent?: AgentId) =>
@@ -322,6 +352,10 @@ export const api = {
          ipcRenderer.send('app:open-page', name),
       checkUpdates: () => ipcRenderer.send('app:update-check'),
       relaunch: () => ipcRenderer.send('app:relaunch'),
+      // Whether files hold unsaved changes, which a quit asks about first; then the person's answer: go on, or stay.
+      // VI: Có file nào còn thay đổi chưa lưu không, để lúc thoát hỏi trước; rồi câu trả lời: thoát tiếp, hoặc ở lại.
+      unsaved: (any: boolean) => ipcRenderer.send('app:unsaved', any),
+      answerUnsaved: (quit: boolean) => ipcRenderer.send('app:unsaved-answer', quit),
       downloadUpdate: () => ipcRenderer.send('app:update-download'),
       on: (
          channel:
@@ -331,6 +365,7 @@ export const api = {
             | 'app:keychain'
             | 'app:shown'
             | 'app:open-place'
+            | 'app:ask-unsaved'
             | 'app:worktrees-changed'
             | 'app:worktrees-cleaning'
             | 'ai:resync'

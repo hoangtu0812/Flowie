@@ -5,8 +5,7 @@
 import {
    Columns2,
    Ellipsis,
-   FileCode2,
-   FileDiff,
+   GitBranch,
    Plus,
    Rows2,
    SquareTerminal,
@@ -14,20 +13,20 @@ import {
    X,
    MessageSquare,
 } from 'lucide-react';
-import { agentsOf, type OpensIn } from '../ai/agent-settings';
+import type { OpensIn } from '../ai/agent-settings';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { markTabRead, useInbox } from './inbox';
 import { isCustom } from '../ai/custom-agent';
 import type { AgentId, LayoutNode, Tab, TabGroup } from '../ai/types';
-import { ChatPane } from './chat/ChatPane';
-import { CodeView } from './CodeView';
+import { FindBox } from './Find';
+import { isDirty, useEdits } from './edits';
+import { Panes, PaneSlot } from './Panes';
 import {
    activateTab,
    AGENT_NAMES,
    closeGroup,
    closeTab,
    newTab,
-   quoteInChat,
    reopenTab,
    setRatio,
    showProblem,
@@ -35,12 +34,15 @@ import {
    useApp,
    useSay,
    renameTab,
+   isGit,
    openAgent,
+   openContentTab,
    opensIn,
    useUsableAgents,
    worktreeById,
 } from './store';
-import { cleanTitle, TerminalPane } from './TerminalPane';
+import { TabIcon, useTabTitle } from './Tile';
+import { TileBoard } from './TileBoard';
 import { AgentLogo, cn, IconButton, MenuItem, MenuLabel, Popover, StatusGlyph } from './ui';
 
 const NO_TABS: Tab[] = [];
@@ -53,13 +55,22 @@ const Shown = createContext(true);
 
 export function Workbench({ worktreeId, visible }: { worktreeId: string; visible: boolean }) {
    const layout = useApp((state) => state.layoutByWorktree[worktreeId]);
+   const developer = useApp((state) => state.developer);
    if (!layout) return null;
    return (
-      <div className="absolute inset-0 flex" style={{ visibility: visible ? 'visible' : 'hidden' }}>
-         <Shown.Provider value={visible}>
-            <Node worktreeId={worktreeId} node={layout} path="" />
-         </Shown.Provider>
-      </div>
+      <>
+         {developer ? (
+            <TileBoard worktreeId={worktreeId} visible={visible} />
+         ) : (
+            <div className="absolute inset-0 flex" style={{ visibility: visible ? 'visible' : 'hidden' }}>
+               <Shown.Provider value={visible}>
+                  <Node worktreeId={worktreeId} node={layout} path="" />
+               </Shown.Provider>
+            </div>
+         )}
+         {/* After the layout, so each pane finds its place on the first draw. VI: Đặt sau bố cục, để mỗi pane có chỗ ngay từ lần vẽ đầu. */}
+         <Panes worktreeId={worktreeId} visible={visible} />
+      </>
    );
 }
 
@@ -126,6 +137,7 @@ function GroupPanel({ worktreeId, groupId }: { worktreeId: string; groupId: stri
    const focused = useApp((state) => state.activeGroupIdByWorktree[worktreeId] === groupId);
    const groupCount = useApp((state) => state.groupsByWorktree[worktreeId]?.length ?? 1);
    const canReopen = useApp((state) => state.closedTabs.some(({ worktreeId: id }) => worktreeById(id)));
+   const finding = useApp((state) => !!group?.activeTabId && state.finding?.tabId === group.activeTabId);
    const [menu, setMenu] = useState<'new' | 'pane' | null>(null);
    if (!group) return null;
    const mine = group.tabOrder
@@ -135,6 +147,13 @@ function GroupPanel({ worktreeId, groupId }: { worktreeId: string; groupId: stri
       setMenu(null);
       void (agent ? openAgent(worktreeId, { agent, groupId }, way) : newTab(worktreeId, { groupId })).catch(showProblem);
    };
+   const openGit = isGit(worktreeId)
+      ? () => {
+           setMenu(null);
+           useApp.setState((state) => ({ activeGroupIdByWorktree: { ...state.activeGroupIdByWorktree, [worktreeId]: groupId } }));
+           openContentTab(worktreeId, { contentType: 'git' });
+        }
+      : undefined;
    return (
       <section
          className="flex min-h-0 min-w-0 flex-1 flex-col"
@@ -169,7 +188,7 @@ function GroupPanel({ worktreeId, groupId }: { worktreeId: string; groupId: stri
                   onClose={() => setMenu(null)}
                   className="top-8 left-0 w-64"
                >
-                  <NewMenu onPick={start} />
+                  <NewMenu onPick={start} onGit={openGit} />
                </Popover>
             </div>
             <div className="relative ml-auto">
@@ -214,7 +233,7 @@ function GroupPanel({ worktreeId, groupId }: { worktreeId: string; groupId: stri
                      disabled={groupCount < 2}
                      onClick={() => {
                         setMenu(null);
-                        closeGroup(worktreeId, groupId);
+                        void closeGroup(worktreeId, groupId);
                      }}
                   >
                      <X />
@@ -224,29 +243,9 @@ function GroupPanel({ worktreeId, groupId }: { worktreeId: string; groupId: stri
             </div>
          </div>
          <div className="relative min-h-0 flex-1">
-            {mine.map((tab) =>
-               tab.contentType === 'terminal' ? (
-                  <TerminalPane
-                     key={tab.id}
-                     tab={tab}
-                     visible={shown && group.activeTabId === tab.id}
-                  />
-               ) : tab.contentType === 'agent-session' && tab.chatId ? (
-                  <ChatPane
-                     key={tab.id}
-                     tab={tab}
-                     visible={shown && group.activeTabId === tab.id}
-                  />
-               ) : (
-                  <CodeView
-                     key={tab.id}
-                     tab={tab}
-                     onQuote={(quote) => quoteInChat(worktreeId, quote)}
-                     visible={shown && group.activeTabId === tab.id}
-                  />
-               )
-            )}
-            {!mine.length && <PaneLanding onPick={start} />}
+            {mine.map(({ id }) => <PaneSlot key={id} id={id} />)}
+            {shown && finding && <FindBox />}
+            {!mine.length && <PaneLanding onPick={start} onGit={openGit} />}
          </div>
       </section>
    );
@@ -264,9 +263,9 @@ function TabPill({
    onClick: () => void;
 }) {
    const status = useApp((state) => state.agentStatus[`${tab.id}:main`]);
-   const named = useApp((state) => agentsOf(state.settings).nameTabs);
-   const title = tab.customLabel || (named && status && cleanTitle(status.title)) || tab.label;
+   const title = useTabTitle(tab);
    const [naming, setNaming] = useState<string>();
+   const unsaved = useEdits((edits) => isDirty(edits[tab.id]));
    const say = useSay();
    return (
       <div
@@ -281,15 +280,7 @@ function TabPill({
          )}
       >
          {(status || tab.launchAgent) && <StatusGlyph state={status?.state ?? 'idle'} />}
-         {tab.contentType === 'diff' ? (
-            <FileDiff className="size-[15px]" />
-         ) : tab.contentType === 'file' ? (
-            <FileCode2 className="size-[15px]" />
-         ) : tab.launchAgent ? (
-            <AgentLogo agent={tab.launchAgent} />
-         ) : (
-            <SquareTerminal className="size-[15px]" />
-         )}
+         <TabIcon tab={tab} />
          {naming === undefined ? (
             <span
                className="min-w-0 flex-1 truncate"
@@ -319,6 +310,9 @@ function TabPill({
                className="min-w-0 flex-1 rounded border border-border bg-background px-1 text-[12.5px] outline-none"
             />
          )}
+         {unsaved && (
+            <span data-unsaved role="img" aria-label={say({ vi: 'Chưa lưu', en: 'Unsaved' })} title={say({ vi: 'Chưa lưu', en: 'Unsaved' })} className="size-2 shrink-0 rounded-full bg-foreground" />
+         )}
          <button
             type="button"
             aria-label="Close tab"
@@ -336,7 +330,7 @@ function TabPill({
 
 // Every agent opens as a native chat, as in Orca, or in a terminal when asked.
 // VI: Mọi agent mở thành chat native như Orca, hoặc trong terminal khi chọn.
-function NewMenu({ onPick }: { onPick: (agent?: AgentId, way?: OpensIn) => void }) {
+function NewMenu({ onPick, onGit }: { onPick: (agent?: AgentId, way?: OpensIn) => void; onGit?: () => void }) {
    const say = useSay();
    const listed = useUsableAgents();
    const defaultAgent = useApp((state) => state.settings?.defaultAgent);
@@ -381,16 +375,22 @@ function NewMenu({ onPick }: { onPick: (agent?: AgentId, way?: OpensIn) => void 
             <SquareTerminal />
             {say({ vi: 'Terminal mới', en: 'New Terminal' })}
          </MenuItem>
+         {onGit && (
+            <MenuItem onClick={onGit}>
+               <GitBranch />
+               {say({ vi: 'Git: nhánh và commit', en: 'Git: branches and commits' })}
+            </MenuItem>
+         )}
       </>
    );
 }
 
 // Orca's empty pane: a centred card with the agents and a terminal. VI: Khung trống kiểu Orca.
-function PaneLanding({ onPick }: { onPick: (agent?: AgentId, way?: OpensIn) => void }) {
+function PaneLanding({ onPick, onGit }: { onPick: (agent?: AgentId, way?: OpensIn) => void; onGit?: () => void }) {
    return (
       <div className="absolute inset-0 flex items-center justify-center">
          <div className="w-[380px] rounded-xl border border-border p-1.5">
-            <NewMenu onPick={onPick} />
+            <NewMenu onPick={onPick} onGit={onGit} />
          </div>
       </div>
    );

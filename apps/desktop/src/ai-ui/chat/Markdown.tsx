@@ -23,6 +23,8 @@ import { cn } from '../ui';
 export const RunCommand = createContext<((command: string) => void) | undefined>(undefined);
 // The worktree or bot file-tab scope, resolved by main. VI: Phạm vi tab file của worktree hoặc bot, do tiến trình chính tra cứu.
 export const OpenFile = createContext<string | undefined>(undefined);
+// The folder of a Markdown file in its tab, which its own relative links start from. VI: Thư mục của file Markdown trong tab, nơi các link tương đối của nó bắt đầu.
+export const FileFolder = createContext('');
 // The Markdown being drawn, so a block can look at its own source. VI: Markdown đang vẽ, để khối nhìn được nguồn của chính nó.
 const Source = createContext('');
 
@@ -273,6 +275,7 @@ const NOBODY: string[] = [];
 
 function Link({ node, children }: ExtraProps & { children?: ReactNode }) {
    const scope = useContext(OpenFile);
+   const folder = useContext(FileFolder);
    const lang = useApp((state) => state.lang);
    const target = node?.properties.dataChatTarget;
    const web = typeof target === 'string' && chatWebUrl(target);
@@ -287,7 +290,8 @@ function Link({ node, children }: ExtraProps & { children?: ReactNode }) {
             if (web) api.app.openLink(web.href);
             else if (scope) {
                const bounds = event.currentTarget.getBoundingClientRect();
-               void api.files.openChatFile(scope, target, lang, bounds.left, bounds.bottom).then((tab) => {
+               const file = folder && !/^(?:[\\/~]|[a-z]:)/i.test(target) ? `${folder}/${target}` : target;
+               void api.files.openChatFile(scope, file, lang, bounds.left, bounds.bottom).then((tab) => {
                   if (tab) openContentTab(scope, { contentType: 'file', ...tab });
                }, showProblem);
             }

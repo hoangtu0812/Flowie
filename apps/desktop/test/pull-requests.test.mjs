@@ -18,7 +18,7 @@ import { _electron } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { endApp } from './stop-daemon.mjs';
 import { freePort } from './free-port.mjs';
-import { callDaemon, until } from './wait.mjs';
+import { callDaemon, newWorktree, openRight, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 let PORT;
@@ -58,10 +58,7 @@ async function launch() {
    running = app.process();
    pane = await app.firstWindow();
    await pane.waitForURL('**/ai.html');
-   // On a screen under 1280px the right sidebar starts folded; these tests use it, so it is opened.
-   // VI: Trên màn hình hẹp hơn 1280px, sidebar phải gập sẵn; các test này dùng nó nên mở ra.
-   await pane.locator('aside').first().waitFor();
-   if (await pane.evaluate(() => screen.availWidth < 1280)) await pane.keyboard.press('Control+l');
+   await openRight(pane);
    await pane.waitForLoadState('domcontentloaded');
    pane.on('pageerror', (error) => console.log('[pane error]', error.message));
    await app.evaluate(({ webContents }) => {
@@ -165,7 +162,7 @@ const commitBox = () => pane.getByPlaceholder(/Ctrl\+Enter/);
 test('Generate writes the commit message from the diff, and the commit lands', async () => {
    await launch();
    await pane.getByText('acme-web', { exact: true }).first().waitFor();
-   await pane.keyboard.press('Control+n');
+   await newWorktree(pane);
    await pane.getByRole('dialog').waitFor();
    await pane.locator('[role=dialog] select').nth(1).selectOption('claude');
    await pane.locator('[role=dialog] input').first().fill('Promo VAT');

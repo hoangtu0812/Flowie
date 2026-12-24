@@ -6,14 +6,14 @@
 // VI: worktree.
 import { readdir, readFile, rm, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
-import { git, Problem } from './git';
+import { git, gitDiffWithText, Problem } from './git';
 import type { Change, SourceStatus } from './types';
 
 const MOST_FILES = 2000;
-const MOST_BYTES = 1_000_000;
+export const MOST_BYTES = 1_000_000;
 
 // A file named by the interface must stay inside the worktree. VI: File giao diện nêu phải nằm trong worktree.
-function inside(root: string, file: string) {
+export function inside(root: string, file: string) {
    const full = resolve(root, file);
    const away = relative(root, full);
    if (!file || away.startsWith('..') || isAbsolute(away)) {
@@ -21,6 +21,17 @@ function inside(root: string, file: string) {
    }
    return full;
 }
+
+// What tells one content of a changed file from the next. VI: Thứ phân biệt nội dung này của file thay đổi với nội dung kế.
+const workMark = (root: string, file: string) =>
+   stat(join(root, file)).then(({ mtimeMs, size }) => `${mtimeMs}:${size}`, () => 'gone');
+// ":mode mode old new letter" then the path. VI: ":mode mode cũ mới chữ" rồi tới đường dẫn.
+const stagedMarks = async (root: string, ...files: string[]) => {
+   const raw = (await git(root, '--literal-pathspecs', 'diff', '--cached', '--raw', '--no-renames', '-z', '--', ...files).catch(() => '')).split('\0');
+   return new Map(raw.flatMap((one, index) => (one.startsWith(':') ? [[raw[index + 1], one.split(' ').slice(2, 4).join()] as const] : [])));
+};
+export const markOf = async (root: string, file: string, staged: boolean) =>
+   staged ? ((await stagedMarks(root, file)).get(file) ?? '') : workMark(root, file);
 
 function numstat(text: string) {
    const counts = new Map<string, [number, number]>();
@@ -42,9 +53,10 @@ export async function sourceStatus(root: string, base: string): Promise<SourceSt
    const entries = porcelain.split('\0').filter(Boolean);
    const staged: Change[] = [];
    const unstaged: Change[] = [];
-   const [cachedStat, workStat] = await Promise.all([
+   const [cachedStat, workStat, marks] = await Promise.all([
       git(root, 'diff', '--cached', '--numstat').catch(() => ''),
       git(root, 'diff', '--numstat').catch(() => ''),
+      stagedMarks(root),
    ]);
    const cached = numstat(cachedStat);
    const work = numstat(workStat);
@@ -60,18 +72,23 @@ export async function sourceStatus(root: string, base: string): Promise<SourceSt
       // A rename carries its old name as the next entry. VI: Đổi tên mang tên cũ ở mục kế tiếp.
       if (x === 'R' || x === 'C') index++;
       if (x === '?') {
-         unstaged.push({ path, status: '?', added: 0, removed: 0 });
+         unstaged.push({ path, status: '?', added: 0, removed: 0, mark: '' });
          continue;
       }
       if (x !== ' ') {
          const [added, removed] = cached.get(path) ?? [0, 0];
-         staged.push({ path, status: x, added, removed });
+         staged.push({ path, status: x, added, removed, mark: marks.get(path) ?? '' });
       }
       if (y !== ' ') {
          const [added, removed] = work.get(path) ?? [0, 0];
-         unstaged.push({ path, status: y, added, removed });
+         unstaged.push({ path, status: y, added, removed, mark: '' });
       }
    }
+   await Promise.all(
+      unstaged.map(async (change) => {
+         change.mark = await workMark(root, change.path);
+      })
+   );
    const branch = await git(root, 'branch', '--show-current').catch(() => '');
    const counts = await git(
       root,
@@ -112,20 +129,11 @@ export async function sourceStatus(root: string, base: string): Promise<SourceSt
    };
 }
 
-export async function fileDiff(root: string, file: string, staged: boolean) {
-   const full = inside(root, file);
-   const tracked = await git(root, 'ls-files', '--error-unmatch', '--', file).then(
-      () => true,
-      () => false
-   );
-   if (!tracked && !staged) {
-      const text = await readText(full);
-      return text
-         .split('\n')
-         .map((line) => `+${line}`)
-         .join('\n');
-   }
-   return git(root, 'diff', ...(staged ? ['--cached'] : []), '--', file);
+// What an unsaved text changes in the file on disk. VI: Chữ chưa lưu thay đổi gì so với file trên đĩa.
+export async function diffWithText(root: string, file: string, text: string) {
+   inside(root, file);
+   const there = await stat(join(root, file)).then(() => true, () => false);
+   return gitDiffWithText(root, there ? file : '/dev/null', text);
 }
 
 async function readText(full: string) {

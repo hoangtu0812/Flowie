@@ -21,6 +21,16 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop has a Developer mode (the switch in the title bar, or Ctrl/⌘ Shift D): the open tabs of a worktree become tiles over the whole window, and nothing restarts when you switch. Tiles split, resize, zoom and close with the mouse or the keyboard, "/" changes what a tile shows, and what waits on you glows. New tabs, in both modes: Processes (CPU, memory and tokens of what your agents and terminals run, with Stop, Quit and Force Quit), Checks, and a board of a bot's items (DTD-2021) (#575)
+  VI: Flowie Desktop có Developer mode (nút chuyển trên thanh tiêu đề, hoặc Ctrl/⌘ Shift D): các tab đang mở của worktree thành các ô trên cả cửa sổ, và không có gì phải khởi động lại khi chuyển. Ô chia, đổi cỡ, phóng to và đóng được bằng chuột hay bàn phím, "/" đổi nội dung của ô, và thứ đang chờ bạn thì phát sáng. Tab mới, dùng được ở cả hai chế độ: Processes (CPU, bộ nhớ và token của những gì agent và terminal đang chạy, có Stop, Quit và Force Quit), Checks, và bảng việc của bot (DTD-2021)
+- Flowie Desktop has a command palette (Ctrl/⌘ K) for worktrees, tabs, files and commands, a find box in terminal, chat, file and diff tabs (Ctrl/⌘ F), and Search in files (Ctrl/⌘ Shift F) (DTD-2013) (#575)
+  VI: Flowie Desktop có bảng lệnh (Ctrl/⌘ K) để tới worktree, tab, file và chạy lệnh, ô tìm trong tab terminal, chat, file và diff (Ctrl/⌘ F), và Tìm trong file (Ctrl/⌘ Shift F) (DTD-2013)
+- Flowie Desktop asks before pasting several lines into a terminal whose shell would run each one at once (DTD-2013) (#575)
+  VI: Flowie Desktop hỏi trước khi dán nhiều dòng vào terminal mà shell sẽ chạy ngay từng dòng (DTD-2013)
+- In Flowie Desktop, a file tab draws Markdown, pictures and PDFs, and edits text: Edit or a double click, then Ctrl/⌘ S; a file that changed on disk meanwhile is never written over, and closing or quitting asks about unsaved changes (DTD-2015) (#575)
+  VI: Trong Flowie Desktop, tab file hiện được Markdown, ảnh và PDF, và sửa được chữ: bấm Sửa hoặc bấm đúp, rồi Ctrl/⌘ S; file đã đổi trên đĩa trong lúc đó không bao giờ bị ghi đè, và khi đóng hay thoát thì được hỏi về thay đổi chưa lưu (DTD-2015)
+- Flowie Desktop has a Git tab: the graph of branches, tags and commits with a search, what each commit changed, a new worktree from any commit, and Fetch, Pull and Push. A diff can be staged, unstaged or discarded by block or by the lines picked, takes notes on its lines that go to a chat together, and files can be marked Viewed. The last commit, stage, discard or pull can be undone, and Checks can merge the pull request (always asking first) and run failed checks again (DTD-2012) (#575)
+  VI: Flowie Desktop có tab Git: sơ đồ nhánh, tag và commit kèm ô tìm, nội dung từng commit thay đổi, tạo worktree mới từ commit bất kỳ, cùng Fetch, Pull và Push. Diff có thể stage, bỏ stage hoặc huỷ theo khối hay theo dòng đang chọn, ghi chú được trên từng dòng rồi đưa cả loạt vào chat, và đánh dấu file Đã xem. Hoàn tác được lần commit, stage, huỷ hoặc pull gần nhất, và Checks merge được pull request (luôn hỏi trước) cũng như chạy lại check lỗi (DTD-2012)
 - A team can open a request portal and share its link: colleagues in other departments sign in with their Microsoft account, need no workspace, send text with pasted pictures and files, and follow only their own requests; the team reads them under "External requests" in the sidebar. Needs Microsoft sign-in on the server; rebuild `migrate`, `api` and `web`, and run `migrate` before `api` (DTD-1880) (#576)
   VI: Team có thể mở cổng nhận yêu cầu và chia sẻ link: đồng nghiệp ở phòng ban khác đăng nhập bằng tài khoản Microsoft, không cần workspace, gửi chữ kèm ảnh dán và tệp, và chỉ theo dõi yêu cầu của mình; team đọc trong mục "Yêu cầu bên ngoài" ở sidebar. Server cần bật đăng nhập Microsoft; build lại `migrate`, `api` và `web`, chạy `migrate` trước `api` (DTD-1880)
 - In Flowie Desktop, put several bots in one group chat (+ › New group chat): they answer your posts under each post and call each other with @, at most 5 times a post; "Stop all" ends everything a post started, and each bot keeps its own chat and memory. It runs on this computer only, and needs Flowie's background sessions to have restarted after the update (DTD-1874) (#574)
@@ -58,6 +68,12 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- In a Flowie Desktop file tab, pressing Edit right after a save starts from the text just saved, instead of the older one, which made the next save report a change on disk that was not there (DTD-2015) (#575)
+  VI: Trong tab file của Flowie Desktop, bấm Sửa ngay sau khi lưu thì bắt đầu từ chữ vừa lưu, thay vì bản cũ hơn khiến lần lưu sau báo file đã đổi trên đĩa dù không phải (DTD-2015)
+- The Desktop installer workflow may take 45 minutes instead of 30, since a Windows run whose steps had all passed was stopped at the limit (DTD-2021) (#575)
+  VI: Workflow tạo bộ cài Desktop được chạy tối đa 45 phút thay vì 30, vì một lượt Windows đã đạt mọi bước vẫn bị dừng khi chạm giới hạn (DTD-2021)
+- In a Flowie Desktop file tab, the caret is in place before the editor shows, so it no longer moves under what you type at once; the Desktop tests also pass on a small Mac screen and on Windows (DTD-2015) (#575)
+  VI: Trong tab file của Flowie Desktop, con trỏ được đặt xong trước khi ô soạn hiện ra, nên không còn nhảy khi bạn gõ ngay; test Desktop cũng chạy được trên màn hình Mac nhỏ và trên Windows (DTD-2015)
 - In Flowie Desktop, a chat message sent just as the background session stops goes back to the box with its files, instead of being lost (DTD-1874) (#574)
   VI: Trong Flowie Desktop, tin chat gửi đúng lúc phiên chạy nền dừng thì trở lại ô nhập cùng các tệp, không còn bị mất (DTD-1874)
 - Opening an HTML attachment in a new tab, or the sign-in page, no longer turns your other Flowie tabs dark; the preview page wears your own theme, and a theme picked in one tab reaches the others with all its colours. Rebuild `web` (DTD-2019) (#570)
@@ -83,6 +99,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Flowie Desktop 0.33.0 is released with Developer mode, the Git tab, the command palette with search, and file tabs you can edit (DTD-2012, DTD-2013, DTD-2015, DTD-2021) (#575)
+  VI: Phát hành Flowie Desktop 0.33.0 với Developer mode, tab Git, bảng lệnh cùng phần tìm kiếm, và tab file sửa được (DTD-2012, DTD-2013, DTD-2015, DTD-2021)
 - Activity, in Flowie Desktop and on the phone, no longer lists or counts what a worker finished: the agent that gave it the work reports that. A worker's request for you is still a to-do, and its worktree's card still marks an unread result (DTD-1677) (#568)
   VI: Activity trên Flowie Desktop và điện thoại không còn liệt kê hay đếm việc worker đã xong: agent đã giao việc sẽ báo điều đó. Yêu cầu worker gửi bạn vẫn là việc cần làm, và thẻ worktree của nó vẫn đánh dấu kết quả chưa đọc (DTD-1677)
 - Agents connected over MCP read less for every task: `get_feature_docs` lists the project's features by name and id only (`features` is now an object, not a list), text answers keep Vietnamese letters instead of escapes, and tool definitions drop generated titles. Rebuild and restart `api`, then reconnect the MCP clients; there is no migration (DTD-1972) (#567)

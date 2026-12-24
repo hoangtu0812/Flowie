@@ -5,6 +5,7 @@
 // VI: thẻ bo góc viền mảnh, cột phải, và thanh trạng thái; Settings và màn mở đầu chiếm thẻ khi được chọn.
 import {
    Files,
+   FileSearch,
    FolderPlus,
    GitBranch,
    History,
@@ -20,6 +21,9 @@ import type { RemoveCheck } from '../ai/types';
 import { ActivityPage, openNextWaiting } from './Activity';
 import { api } from './api';
 import { CreateWorktree } from './CreateWorktree';
+import { MAC, shortcutOf, type Shortcut } from './keys';
+import { Palette } from './Palette';
+import { SearchPanel } from './SearchPanel';
 import { Checks, Explorer, SourceControl } from './RightPanels';
 import { SessionHistory } from './SessionHistory';
 import { MobileDialog } from './MobileDialog';
@@ -31,14 +35,17 @@ import { RoomPage } from './RoomPage';
 import { SettingsPage } from './SettingsPage';
 import { UsageBar, type Room } from './UsageBar';
 import { useBots } from './bot-store';
+import { editsIn, settleEdits, UnsavedChanges } from './edits';
 import { Sidebar } from './Sidebar';
 import {
    AGENT_NAMES,
    checkMerged,
+   findInTab,
    forgetWorktree,
    newTab,
    refresh,
    reopenTab,
+   searchInFiles,
    selectWorktree,
    showProblem,
    openActivity,
@@ -52,6 +59,8 @@ import {
 import { AgentLogo, Button, cn, Dialog, IconButton, MenuItem, MenuLabel, StatusGlyph } from './ui';
 import { Workbench } from './Workbench';
 import { Rail, TitleBar } from './Chrome';
+import { moveFocus, toggleDeveloper } from './developer';
+import { DevBar } from './DevBar';
 import { MobilePage } from './MobilePage';
 import { ChatFeeds } from './chat/ChatFeeds';
 
@@ -110,12 +119,26 @@ function useDrawers(slim: boolean, rightFloats: boolean) {
    }, [slim, rightFloats]);
 }
 
+const SHORTCUTS: Record<Shortcut, () => void> = {
+   palette: () => useApp.setState((state) => ({ palette: !state.palette })),
+   find: findInTab,
+   search: () => searchInFiles(),
+   reopen: reopenTab,
+   waiting: openNextWaiting,
+   sidebar: toggleSidebar,
+   right: toggleRight,
+   developer: toggleDeveloper,
+   worktree: () => useApp.setState({ create: { open: true } }),
+};
+
 export function App() {
    const width = useWindowWidth();
-   const slim = width < SLIM;
+   const developer = useApp((state) => state.developer);
+   // Developer mode gives the tiles the whole width, with the same drawers. VI: Developer mode dành cả bề rộng cho các ô, với cùng các ngăn kéo.
+   const slim = width < SLIM || developer;
    const sidebarOpen = useApp((state) => state.sidebarOpen);
    // The rail, the sidebar and the right sidebar are 44, 268 and 340 wide. VI: Rail, sidebar và sidebar phải rộng 44, 268 và 340.
-   const rightFloats = width - 44 - (sidebarOpen && !slim ? 268 : 0) - 340 < MIDDLE;
+   const rightFloats = developer || width - 44 - (sidebarOpen && !slim ? 268 : 0) - 340 < MIDDLE;
    useDrawers(slim, rightFloats);
    const leftPanel = useApp((state) => state.leftPanel);
    const rightOpen = useApp((state) => state.rightOpen);
@@ -129,20 +152,29 @@ export function App() {
       useShallow((state) => Object.keys(state.layoutByWorktree).filter((id) => !id.startsWith('bot::')))
    );
    const loaded = useApp((state) => state.loaded);
+   const themed = useApp((state) => !!state.theme);
+   const update = useApp((state) => state.update);
    const listings = useApp((state) => state.listings);
 
    useEffect(() => {
       const keys = (event: KeyboardEvent) => {
-         const mod = event.ctrlKey || event.metaKey;
-         if (!mod) return;
-         const key = event.key.toLowerCase();
-         if (event.shiftKey && key === 't') reopenTab();
-         else if (event.shiftKey && key === 'a') openNextWaiting();
-         else if (key === 'b') toggleSidebar();
-         else if (key === 'l') toggleRight();
-         else if (key === 'n') useApp.setState({ create: { open: true } });
-         else return;
+         if (useApp.getState().developer && !document.querySelector('[role=dialog]')) {
+            // The arrows with both keys go to the tile on that side; "/" changes what the tile in front shows.
+            // VI: Mũi tên cùng cả hai phím đi tới ô ở phía đó; "/" đổi nội dung ô đang ở trước.
+            const typing = event.target instanceof Element && !!event.target.closest('input, textarea, [contenteditable=true], .xterm');
+            const both = event.altKey && (MAC ? event.metaKey : event.ctrlKey);
+            const slash = event.key === '/' && !typing && !event.ctrlKey && !event.metaKey && !event.altKey;
+            if ((both && event.key.startsWith('Arrow')) || slash) {
+               event.preventDefault();
+               event.stopPropagation();
+               return slash ? useApp.setState({ palette: 'tile' }) : moveFocus(event.key);
+            }
+         }
+         const shortcut = shortcutOf(event, event.target instanceof Element && !!event.target.closest('.xterm'));
+         if (!shortcut) return;
          event.preventDefault();
+         event.stopPropagation();
+         SHORTCUTS[shortcut]();
       };
       addEventListener('keydown', keys, true);
       return () => removeEventListener('keydown', keys, true);
@@ -151,10 +183,10 @@ export function App() {
    const worktree = worktreeById(active);
    const showWork = view === 'workspace' && worktree;
    return (
-      <div className="flex h-full flex-col">
-         <TitleBar />
+      <div className={cn('flex h-full flex-col', developer && 'dev', developer && !themed && 'dev-colours')}>
+         {developer ? <DevBar /> : <TitleBar />}
          <div className="relative flex min-h-0 flex-1">
-            <Rail />
+            {!developer && <Rail />}
             {/* Settings has its own column of sections, so the worktree sidebar steps aside, as in Orca. It stays mounted,
                 only hidden, so what was typed in it (a search) is still there after Settings.
                 VI: Settings có cột mục riêng, nên sidebar worktree tạm ẩn, như Orca. Sidebar vẫn được gắn, chỉ bị ẩn, nên
@@ -163,10 +195,11 @@ export function App() {
                <div
                   data-drawer={slim || undefined}
                   className={
-                     view === 'settings' ? 'hidden' : slim ? 'absolute inset-0 left-11 z-40 flex bg-foreground/20' : 'contents'
+                     view === 'settings' ? 'hidden' : slim ? cn('absolute inset-0 z-40 flex bg-foreground/20', !developer && 'left-11') : 'contents'
                   }
                   onClick={(event) => slim && event.target === event.currentTarget && useApp.setState({ sidebarOpen: false })}
                >
+                  {developer && <Rail />}
                   {leftPanel === 'activity' ? (
                      <aside className="relative flex w-[300px] shrink-0 flex-col bg-shell-frame">
                         <ActivityPage compact />
@@ -178,8 +211,11 @@ export function App() {
             )}
             <main
                className={cn(
-                  'relative mt-1.5 flex min-w-0 flex-1 overflow-hidden rounded-t-lg border border-b-0 border-border bg-background',
-                  !(showWork && rightOpen && !rightFloats) && 'mr-1.5',
+                  'relative flex min-w-0 flex-1',
+                  !developer && 'mt-1.5 overflow-hidden rounded-t-lg border border-b-0 border-border bg-background',
+                  developer && 'mx-2.5 mb-2.5',
+                  developer && !showWork && 'overflow-hidden rounded-xl border border-border bg-background',
+                  !developer && !(showWork && rightOpen && !rightFloats) && 'mr-1.5',
                   showWork && rightOpen && !rightFloats && 'rounded-tr-none'
                )}
             >
@@ -198,14 +234,16 @@ export function App() {
             </main>
             {showWork && rightOpen && <RightSidebar worktreeId={worktree.id} floating={rightFloats} />}
          </div>
-         <StatusBar />
+         {(!developer || update.ready || update.available) && <StatusBar />}
          <CreateWorktree />
+         <Palette />
          <RemoveWorktree />
          <CleanUpMerged />
          <MobileDialog />
          <NewBotFlow />
          <NewRoom />
          <ChatFeeds />
+         <UnsavedChanges />
          <Problem />
          <RestartToUpdate />
       </div>
@@ -263,10 +301,11 @@ function Landing({ empty }: { empty: boolean }) {
 // VI: Hàng icon của cột phải, như activity bar của Orca; các phần bên trong có ở các bước sau.
 function RightSidebar({ worktreeId, floating }: { worktreeId: string; floating: boolean }) {
    const say = useSay();
-   const [panel, setPanel] = useState<'files' | 'scm' | 'checks' | 'agents'>('scm');
+   const panel = useApp((state) => state.rightPanel);
    const worktree = worktreeById(worktreeId);
    const items = [
       ['files', <Files key="f" />, 'Explorer'],
+      ['search', <FileSearch key="s" />, say({ vi: 'Tìm trong file', en: 'Search in files' })],
       ['scm', <GitBranch key="g" />, 'Source Control'],
       ['checks', <ListChecks key="c" />, 'Checks'],
       ['agents', <History key="h" />, 'Agents'],
@@ -285,7 +324,7 @@ function RightSidebar({ worktreeId, floating }: { worktreeId: string; floating: 
                   key={key}
                   label={label}
                   active={panel === key}
-                  onClick={() => setPanel(key)}
+                  onClick={() => useApp.setState({ rightPanel: key })}
                >
                   {icon}
                </IconButton>
@@ -301,6 +340,7 @@ function RightSidebar({ worktreeId, floating }: { worktreeId: string; floating: 
          {panel === 'scm' && worktree?.branch !== undefined && (
             <SourceControl worktreeId={worktreeId} />
          )}
+         {panel === 'search' && <SearchPanel worktreeId={worktreeId} />}
          {panel === 'files' && <Explorer worktreeId={worktreeId} />}
          {panel === 'checks' && <Checks worktreeId={worktreeId} />}
          {panel === 'agents' && <SessionHistory worktreeId={worktreeId} />}
@@ -427,6 +467,7 @@ function RemoveWorktree() {
    const close = () => useApp.setState({ removing: undefined });
    const remove = async (withChildren = false) => {
       if (!removing || !check) return;
+      if (!(await settleEdits(editsIn([removing, ...(withChildren ? check.children : [])])))) return;
       setBusy(true);
       try {
          // Children go first, each keeping its own unmerged branch. VI: Worktree con xoá trước, mỗi con giữ nhánh chưa merge.
@@ -544,6 +585,7 @@ function CleanUpMerged() {
       void api.worktrees.stopPruning().catch(showProblem);
    };
    const clean = async () => {
+      if (!(await settleEdits(editsIn(chosen.map(({ id }) => id))))) return;
       setBusy(true);
       setStopping(false);
       useApp.setState({ cleanStep: undefined });

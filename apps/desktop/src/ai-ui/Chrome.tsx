@@ -31,7 +31,9 @@ import {
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { api } from './api';
 import { useBots, useResults } from './bot-store';
+import { ModeSwitch } from './DevBar';
 import { needsYou } from './inbox';
+import { hotkey, MAC } from './keys';
 import { openActivity, selectWorktree, toggleRight, toggleSidebar, useApp, useSay, worktreeById } from './store';
 import { cn, Dialog, IconButton, MenuItem, Popover } from './ui';
 
@@ -85,6 +87,7 @@ export function TitleBar() {
             <PanelLeft />
          </IconButton>
          <span className="min-w-0 flex-1 truncate text-center text-[12.5px] text-muted-foreground">{title}</span>
+         <ModeSwitch />
          {(showWork || view === 'bot' || view === 'room') && (
             <IconButton
                label={say({ vi: 'Ẩn/hiện cột phải (Ctrl+L)', en: 'Toggle right sidebar (Ctrl+L)' })}
@@ -107,16 +110,20 @@ function FlowieMark() {
    );
 }
 
+// The count Orca puts on Activity: what waits on you plus results not yet seen.
+// VI: Số Orca đặt trên Activity: việc đang chờ bạn cộng kết quả chưa xem.
+export function useNeeds() {
+   const statuses = useApp((state) => state.agentStatus);
+   const unread = useResults().filter(({ read }) => !read).length;
+   const botNeeds = useBots((state) => state.bots.reduce((sum, bot) => sum + bot.needsYou, 0));
+   return Object.values(statuses).filter(needsYou).length + unread + botNeeds;
+}
+
 export function Rail() {
    const say = useSay();
    const view = useApp((state) => state.view);
    const panel = useApp((state) => state.leftPanel);
-   const statuses = useApp((state) => state.agentStatus);
-   const unread = useResults().filter(({ read }) => !read).length;
-   // The count Orca puts on Activity: what waits on you plus results not yet seen.
-   // VI: Số Orca đặt trên Activity: việc đang chờ bạn cộng kết quả chưa xem.
-   const botNeeds = useBots((state) => state.bots.reduce((sum, bot) => sum + bot.needsYou, 0));
-   const needs = Object.values(statuses).filter(needsYou).length + unread + botNeeds;
+   const needs = useNeeds();
    const item = (label: string, icon: ReactNode, on: boolean, act: () => void, badge?: number) => (
       <span className="relative">
          <IconButton label={label} active={on} onClick={act} className="size-8">
@@ -293,12 +300,34 @@ function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () => void
       [
          { vi: 'Cửa sổ', en: 'Window' },
          [
+            ['Ctrl K', { vi: 'Bảng lệnh: tới worktree, tab, file, chạy lệnh', en: 'Command palette: worktrees, tabs, files, commands' }],
+            ['Ctrl F', { vi: 'Tìm trong tab này', en: 'Find in this tab' }],
+            ['Ctrl Shift F', { vi: 'Tìm trong file', en: 'Search in files' }],
             ['Ctrl B', { vi: 'Ẩn/hiện sidebar', en: 'Toggle the sidebar' }],
             ['Ctrl L', { vi: 'Ẩn/hiện cột phải', en: 'Toggle the right sidebar' }],
             ['Ctrl Shift T', { vi: 'Mở lại tab vừa đóng', en: 'Reopen closed tab' }],
             ['Ctrl Shift A', { vi: 'Tới agent đang chờ bạn lâu nhất', en: 'Go to the agent waiting on you longest' }],
+            ['Ctrl Shift D', { vi: 'Đổi giữa Developer và Workspace', en: 'Switch between Developer and Workspace' }],
          ],
       ],
+      [
+         { vi: 'Developer mode', en: 'Developer mode' },
+         [
+            ['/', { vi: 'Đổi nội dung ô đang chọn', en: 'Change what the tile in front shows' }],
+            [MAC ? '⌘ ⌥ ←↑→↓' : 'Ctrl Alt ←↑→↓', { vi: 'Tới ô ở phía đó', en: 'Go to the tile on that side' }],
+         ],
+      ],
+      ...(MAC
+         ? []
+         : ([
+              [
+                 { vi: 'Khi đang ở trong terminal', en: 'While in a terminal' },
+                 [
+                    ['Ctrl Shift K', { vi: 'Bảng lệnh', en: 'Command palette' }],
+                    ['Ctrl Shift F', { vi: 'Tìm trong terminal này', en: 'Find in this terminal' }],
+                 ],
+              ],
+           ] as typeof groups)),
       [
          { vi: 'Worktree', en: 'Worktrees' },
          [
@@ -332,7 +361,7 @@ function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () => void
                {keys.map(([key, label]) => (
                   <div key={key} className="flex items-center gap-2 text-[13px]">
                      <span className="flex-1">{say(label)}</span>
-                     <kbd className="font-mono text-2xs text-muted-foreground">{key}</kbd>
+                     <kbd className="font-mono text-2xs text-muted-foreground">{hotkey(key)}</kbd>
                   </div>
                ))}
             </section>

@@ -21,7 +21,7 @@ import { _electron } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { endApp } from './stop-daemon.mjs';
 import { freePort } from './free-port.mjs';
-import { callDaemon, until } from './wait.mjs';
+import { callDaemon, newWorktree, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 let PORT;
@@ -210,7 +210,7 @@ test('a phone pairs with a one-time QR ticket and sees the worktrees, chats and 
       ['Say hello', 'claude'],
       ['Shell work', ''],
    ]) {
-      await pane.keyboard.press('Control+n');
+      await newWorktree(pane);
       await pane.getByRole('dialog').waitFor();
       await pane.locator('[role=dialog] select').nth(1).selectOption(agent);
       await pane.locator('[role=dialog] input').first().fill(name);

@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { endApp } from './stop-daemon.mjs';
-import { callDaemon, until } from './wait.mjs';
+import { callDaemon, newWorktree, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
@@ -166,7 +166,7 @@ test('a first message naming a Flowie task goes out as typed, with nothing asked
 
 test('Create worktree with Claude opens a chat that streams the answer to the first request', async () => {
    await pane.getByText('acme-web', { exact: true }).first().waitFor();
-   await pane.keyboard.press('Control+n');
+   await newWorktree(pane);
    await pane.getByRole('dialog').waitFor();
    await pane.locator('[role=dialog] select').nth(1).selectOption('claude');
    await pane.locator('[role=dialog] input').first().fill('Say hello');

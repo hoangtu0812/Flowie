@@ -1,0 +1,101 @@
+// The window's top bar in Developer mode (DTD-2021), after the approved mockup: the projects, a tab for each worktree with
+// something open (a pulsing dot when an agent there waits on the person), the mode switch, and what acts on the tile in front.
+// VI: Thanh trên cùng của cửa sổ trong Developer mode (DTD-2021), theo mockup đã duyệt: các dự án, một tab cho mỗi worktree đang
+// VI: mở gì đó (chấm nhấp nháy khi agent ở đó đang chờ), nút đổi chế độ, và các thao tác lên ô đang chọn.
+import { Bell, Columns2, House, Maximize2, Minimize2, Plus, Rows2, Search, Slash } from 'lucide-react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { openNextWaiting } from './Activity';
+import { useNeeds } from './Chrome';
+import { splitTile, toggleDeveloper, zoomTile } from './developer';
+import { needsYou } from './inbox';
+import { hotkey, MAC } from './keys';
+import { glide } from './motion';
+import { selectWorktree, toggleSidebar, useApp, useSay } from './store';
+import { cn, IconButton } from './ui';
+
+export function ModeSwitch() {
+   const developer = useApp((state) => state.developer);
+   const say = useSay();
+   return (
+      <span role="group" aria-label={say({ vi: 'Kiểu giao diện', en: 'Layout' })} data-mode={developer ? 'developer' : 'workspace'} className="relative mx-1 inline-flex shrink-0 rounded-lg border border-border p-0.5 text-[12.5px] [-webkit-app-region:no-drag]">
+         <span aria-hidden className={cn('spring absolute inset-y-0.5 w-[calc(50%-2px)] rounded-md bg-foreground/11 transition-transform duration-400', !developer && 'translate-x-full')} />
+         {([['Developer', true], ['Workspace', false]] as const).map(([name, on]) => (
+            <button
+               key={name}
+               type="button"
+               aria-pressed={developer === on}
+               title={hotkey('Ctrl Shift D')}
+               onClick={() => developer !== on && toggleDeveloper()}
+               className={cn('relative w-[84px] rounded-md py-px text-center', developer === on ? 'text-foreground' : 'text-muted-foreground hover:text-foreground')}
+            >
+               {name}
+            </button>
+         ))}
+      </span>
+   );
+}
+
+export function DevBar() {
+   const say = useSay();
+   const view = useApp((state) => state.view);
+   const active = useApp((state) => state.activeWorktreeId);
+   const listings = useApp((state) => state.listings);
+   const open = useApp((state) => state.tabsByWorktree);
+   const statuses = useApp((state) => state.agentStatus);
+   const tiles = useApp((state) => (state.activeWorktreeId ? state.tiles[state.activeWorktreeId] : undefined));
+   const needs = useNeeds();
+   const waiting = new Set(Object.values(statuses).filter(needsYou).map(({ worktreeId }) => worktreeId));
+   const worktrees = listings.flatMap(({ worktrees }) => worktrees).filter(({ id }) => id === active || open[id]?.length);
+   const strip = useRef<HTMLDivElement>(null);
+   const pill = useRef(new Map<string, { x: number; y: number }>());
+   useLayoutEffect(() => {
+      strip.current!.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      pill.current = glide(strip.current!, pill.current);
+   }, [active, view, worktrees.length]);
+   const act = (label: string, icon: ReactNode, run: () => void, disabled = !tiles || view !== 'workspace') => (
+      <IconButton label={label} onClick={run} disabled={disabled} className="size-8 rounded-lg [&_svg]:size-[17px]">{icon}</IconButton>
+   );
+   return (
+      <div data-title-bar data-dev-bar className="flex h-[50px] shrink-0 items-center gap-1 [-webkit-app-region:drag]">
+         <span className={cn('shrink-0', MAC ? 'w-[84px]' : 'w-2')} />
+         <button type="button" onClick={toggleSidebar} title={say({ vi: `Dự án và worktree (${hotkey('Ctrl B')})`, en: `Projects and worktrees (${hotkey('Ctrl B')})` })} className="flex h-8 shrink-0 items-center gap-2 rounded-lg px-3 text-[14px] text-muted-foreground hover:text-foreground">
+            <House className="size-4" />
+            {say({ vi: 'Dự án', en: 'Projects' })}
+         </button>
+         <span aria-hidden className="mx-1 h-[18px] w-px shrink-0 bg-border" />
+         <div ref={strip} role="tablist" aria-label="Worktrees" className="relative flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
+            {worktrees.map((one) => {
+               const on = one.id === active && view === 'workspace';
+               return (
+                  <button
+                     key={one.id}
+                     type="button"
+                     role="tab"
+                     aria-selected={on}
+                     data-worktree-tab={one.id}
+                     onClick={() => selectWorktree(one.id)}
+                     className={cn('relative isolate flex h-8 max-w-[220px] shrink-0 items-center gap-2 rounded-[9px] px-3 text-[14px]', on ? 'text-foreground' : 'text-muted-foreground hover:text-foreground')}
+                  >
+                     {on && <span aria-hidden data-flip="pill" className="absolute inset-0 -z-10 rounded-[9px] bg-foreground/10" />}
+                     <span className="truncate">{one.displayName || one.name}</span>
+                     {waiting.has(one.id) && <span role="img" aria-label={say({ vi: 'Agent đang chờ bạn', en: 'An agent is waiting on you' })} data-waiting className="beat size-[7px] shrink-0 rounded-full bg-agent-question" />}
+                  </button>
+               );
+            })}
+         </div>
+         {act(say({ vi: 'Mở một ô', en: 'Open a block' }), <Plus />, () => useApp.setState({ palette: true }), false)}
+         <span className="min-w-4 flex-1" />
+         <ModeSwitch />
+         {act(tiles?.zoom ? say({ vi: 'Thu lại', en: 'Leave zoom' }) : say({ vi: 'Phóng to ô đang chọn', en: 'Zoom the tile in front' }), tiles?.zoom ? <Minimize2 /> : <Maximize2 />, zoomTile)}
+         {act(say({ vi: 'Chia sang phải', en: 'Split right' }), <Columns2 />, () => splitTile('horizontal'))}
+         {act(say({ vi: 'Chia xuống dưới', en: 'Split down' }), <Rows2 />, () => splitTile('vertical'))}
+         {act(say({ vi: `Bảng lệnh (${hotkey('Ctrl K')})`, en: `Command palette (${hotkey('Ctrl K')})` }), <Search />, () => useApp.setState({ palette: true }), false)}
+         {act(say({ vi: 'Đổi nội dung ô (/)', en: 'Change what the tile shows (/)' }), <Slash />, () => useApp.setState({ palette: 'tile' }))}
+         <span className="relative">
+            {act(say({ vi: `Tới agent đang chờ (${hotkey('Ctrl Shift A')})`, en: `Next agent waiting on you (${hotkey('Ctrl Shift A')})` }), <Bell />, openNextWaiting, false)}
+            {!!needs && <span data-bell-count className="pointer-events-none absolute top-0.5 right-0 min-w-3.5 rounded-full bg-agent-question px-1 text-center text-[10px] leading-3.5 font-semibold text-white">{needs}</span>}
+         </span>
+         <span className={cn('shrink-0', MAC ? 'w-2.5' : 'w-[146px]')} />
+      </div>
+   );
+}

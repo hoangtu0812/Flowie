@@ -468,17 +468,17 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
             >
                <Paperclip className="size-[14px]" />
             </button>
-            <div className="relative">
+            <div className="relative min-w-0">
                <button
                   type="button"
                   onClick={() => setMenu('mode')}
                   className={cn(
-                     'inline-flex h-[26px] items-center gap-1 rounded-md px-2 text-[12.5px] font-medium hover:bg-foreground/6',
+                     'inline-flex h-[26px] max-w-full items-center gap-1 rounded-md px-2 text-[12.5px] font-medium hover:bg-foreground/6 [&>svg]:shrink-0',
                      mode.tone ?? 'text-muted-foreground'
                   )}
                >
                   <ModeIcon className="size-[14px]" />
-                  {mode.label}
+                  <span className="truncate">{mode.label}</span>
                   <ChevronDown className="size-3" />
                </button>
                <Popover
@@ -521,14 +521,14 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
             </div>
             <span className="ml-auto" />
             {state.cacheUntil && !working && agentsOf(settings).cacheTimer && <CacheTimer until={state.cacheUntil} />}
-            <div className="relative">
+            <div className="relative min-w-0">
                <button
                   type="button"
                   onClick={() => setMenu('model')}
-                  className="inline-flex h-[26px] items-center gap-1.5 rounded-md px-2 text-[12.5px] hover:bg-foreground/6"
+                  className="inline-flex h-[26px] max-w-full items-center gap-1.5 rounded-md px-2 text-[12.5px] hover:bg-foreground/6 [&>svg]:shrink-0"
                >
                   <AgentLogo agent={next} className="size-[14px]" />
-                  {modelLabel}
+                  <span className="truncate">{modelLabel}</span>
                   {efforts.length > 0 && <span className="text-muted-foreground">{effortLabel(state.effort)}</span>}
                   <ChevronDown className="size-3" />
                </button>
@@ -600,7 +600,7 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
                   aria-label="Stop"
                   title="Stop"
                   onClick={() => api.chat.stop(chatId).catch(showProblem)}
-                  className="inline-flex size-[30px] items-center justify-center rounded-full bg-primary text-primary-foreground"
+                  className="inline-flex size-[30px] shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground"
                >
                   <Square className="size-3 fill-current" />
                </button>
@@ -611,7 +611,7 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
                   title={say({ vi: 'Gửi', en: 'Send' })}
                   disabled={!text.trim()}
                   onClick={send}
-                  className="inline-flex size-[30px] items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-40"
+                  className="inline-flex size-[30px] shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-40"
                >
                   <ArrowUp className="size-4" />
                </button>

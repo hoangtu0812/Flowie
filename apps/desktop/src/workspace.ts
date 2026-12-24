@@ -10,10 +10,11 @@ import { Problem } from './ai/git';
 import { AgentCare } from './agent-care';
 import { agentsOf } from './ai/agent-settings';
 import { drawDiagram } from './diagram';
+import { allowGuests } from './guests';
 import { botsOf, chatsOf, Daemon, mobileOf, reserveWorktree, terminalsOf } from './daemon-link';
 import { liveContents } from './live';
 import type { ChatState, UpdateNotice } from './ai/types';
-import { checkNow, downloadAvailable, isRestarting, relaunch, restart, showUpdatesIn, updateStatus } from './updates';
+import { cancelRestart, checkNow, downloadAvailable, isRestarting, relaunch, restart, showUpdatesIn, updateStatus } from './updates';
 import { UPDATE_DEFAULTS, type UpdatePolicy } from './update-policy';
 
 let window: BaseWindow;
@@ -316,6 +317,17 @@ function sendPresentation() {
 // VI: Main process dừng daemon sau khi người dùng chọn dừng các phiên.
 let keeping = false;
 
+// A file with unsaved changes: the pane asks about each and quits again, or stays (edits.ts). True means it was asked.
+// VI: File còn thay đổi chưa lưu: pane hỏi từng file rồi thoát lại, hoặc ở lại (edits.ts). True nghĩa là đã hỏi.
+let unsaved = false;
+export function askUnsaved() {
+   const contents = liveContents(pane);
+   if (!unsaved || !contents) return false;
+   showWindow();
+   contents.send('app:ask-unsaved');
+   return true;
+}
+
 export function mayQuit(): 'quit' | 'stop' | 'stay' {
    store?.flush();
    keeping = false;
@@ -403,6 +415,8 @@ function createPane() {
       webPreferences: {
          preload: join(__dirname, 'ai-pane.js'),
          session: paneSession(),
+         // PDF tabs are guest pages, held to src/guests.ts. VI: Tab PDF là trang khách, theo quy định ở src/guests.ts.
+         webviewTag: true,
          // Terminals go on, and must be read, while the pane is hidden.
          // VI: Terminal vẫn chạy, và vẫn phải được đọc, khi pane bị ẩn.
          backgroundThrottling: false,
@@ -420,6 +434,13 @@ function createPane() {
       respond(permission === 'clipboard-sanitized-write')
    );
    answerPane(contents, () => window, model());
+   allowGuests(contents, (url) => openLink(url, locale));
+   contents.ipc.on('app:unsaved', (_event, any: unknown) => (unsaved = any === true));
+   contents.ipc.on('app:unsaved-answer', (_event, quit: unknown) => {
+      if (quit !== true) return cancelRestart();
+      unsaved = false;
+      app.quit();
+   });
    // Keep native menu accelerators from consuming terminal shortcuts on Windows.
    // VI: Không để menu hệ thống nhận mất phím tắt của terminal trên Windows.
    contents.ipc.on('app:terminal-has-keys', (_event, value: boolean) => (terminalHasKeys = value));
@@ -457,6 +478,7 @@ function createPane() {
       tellShown();
    });
    contents.on('render-process-gone', (_event, { reason }) => {
+      unsaved = false;
       if (reason !== 'clean-exit') contents.reload();
    });
    nativeTheme.on('updated', sendPresentation);

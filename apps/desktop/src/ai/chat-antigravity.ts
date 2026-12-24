@@ -276,6 +276,9 @@ const ANTIGRAVITY: AcpDialect = {
 
 export class AntigravityEngine implements Engine {
    private child?: ChildProcessWithoutNullStreams;
+   get pid() {
+      return this.child?.pid;
+   }
    private connection?: Connection;
    private starting?: Promise<void>;
    private sessionId?: string;

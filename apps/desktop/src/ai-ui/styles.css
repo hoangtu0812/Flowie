@@ -25,10 +25,12 @@
    --color-pill-active: var(--tab-active);
    --color-agent-working: var(--agent-working);
    --color-agent-question: var(--agent-question);
+   --color-hot: var(--hot);
    --color-agent-done: var(--agent-done);
    --color-unread: var(--unread);
    --color-added: var(--added);
    --color-removed: var(--removed);
+   --color-find: var(--find);
    --font-sans: var(--ui-font);
    --font-mono: var(--mono-font);
    --text-2xs: 0.6875rem;
@@ -55,8 +57,28 @@
 .dark {
    --agent-working: #eab308;
    --agent-question: #ea580c;
+   --lane-0: #3b82f6;
+   --lane-1: #a855f7;
+   --lane-2: #10b981;
+   --lane-3: #f59e0b;
+   --lane-4: #ec4899;
+   --lane-5: #06b6d4;
    --agent-done: #10b981;
    --unread: #3b82f6;
+   --find: #ffe08a;
+   --find-now: #ff9f43;
+}
+.dark {
+   --find: #5c4a12;
+   --find-now: #a35b00;
+}
+
+/* What the find box found (Find.tsx). VI: Những gì ô tìm thấy (Find.tsx). */
+::highlight(find) {
+   background-color: var(--find);
+}
+::highlight(find-now) {
+   background-color: var(--find-now);
 }
 
 :root,
@@ -84,6 +106,7 @@
    --code-name: #6639ba;
    --code-type: #8a3500;
    --code-comment: #5c636b;
+   --hot: #0284c7;
    color-scheme: light;
 }
 
@@ -111,6 +134,7 @@
    --code-name: #d2a8ff;
    --code-type: #ffa657;
    --code-comment: #9da5ae;
+   --hot: #22a7e6;
    color-scheme: dark;
 }
 
@@ -435,4 +459,138 @@
    bottom: calc(-1 * var(--snow-bottom));
    height: var(--snow-bottom);
    transform: scale(-1);
+}
+
+/* Developer mode (DTD-2021), after the approved mockup. A custom theme keeps its own colours: only .dev-colours changes them.
+   VI: Developer mode (DTD-2021), theo mockup đã duyệt. Theme tự tạo giữ màu của nó: chỉ .dev-colours mới đổi màu. */
+.dev {
+   background: var(--shell-frame);
+}
+.dev * {
+   scrollbar-width: thin;
+   scrollbar-color: color-mix(in srgb, var(--foreground) 24%, transparent) transparent;
+}
+.dev-colours {
+   --shell-frame: #e9eef8;
+   --muted-foreground: #5b6472;
+   --border: rgb(15 40 90 / 0.13);
+   background: linear-gradient(200deg, #c6daf9 0, #dfe8f8 26%, #edf0f6 58%, #ebe8f5 100%);
+}
+.dark .dev-colours {
+   --background: #13171e;
+   --foreground: #d9dee7;
+   --card: #181d26;
+   --popover: rgb(20 25 33 / 0.97);
+   --muted: #1b212a;
+   --muted-foreground: #98a2b1;
+   --accent: #1b212a;
+   --border: rgb(255 255 255 / 0.1);
+   --ring: #22a7e6;
+   --shell-frame: #0d1322;
+   --sidebar-accent: rgb(255 255 255 / 0.09);
+   --agent-question: #f6a63b;
+   color: var(--foreground);
+   background: linear-gradient(200deg, #112a5c 0, #0d1530 26%, #0a0d18 58%, #0c0b1d 100%);
+}
+.dev [data-title-bar] button {
+   -webkit-app-region: no-drag;
+}
+.tile {
+   border-radius: 12px;
+   background: var(--background);
+   box-shadow: 0 0 0 1px var(--border);
+}
+.tile[data-front] {
+   z-index: 1;
+}
+/* Not clipped, so a pane's menus can reach past a small tile. VI: Không cắt, để menu của pane vượt ra ngoài được khi ô nhỏ. */
+.tile [data-pane] {
+   border-radius: 12px;
+}
+.tile [data-pane] > :last-child {
+   border-end-start-radius: inherit;
+   border-end-end-radius: inherit;
+}
+.tile [data-pane]:has(.xterm) {
+   padding: 16px 18px 12px;
+}
+.tile [data-tile-icon] {
+   width: 17px;
+   height: 17px;
+   color: var(--hot);
+}
+.tile [data-tile-name] {
+   font: 500 14.5px var(--ui-font);
+}
+.spring,
+.tile-ring {
+   transition-timing-function: var(--spring);
+}
+.tile-ring {
+   z-index: 5;
+   border-radius: 12px;
+   box-shadow: inset 0 0 0 1.5px var(--hot), 0 0 26px color-mix(in srgb, var(--hot) 36%, transparent);
+   transition-duration: 480ms;
+   transition-property: transform, width, height;
+}
+.tile-ring[data-dragging] {
+   transition: none;
+}
+@property --orbit {
+   syntax: '<angle>';
+   inherits: false;
+   initial-value: 0deg;
+}
+/* What waits for the person's answer: light that goes round its edge. VI: Thứ đang chờ người dùng trả lời: ánh sáng chạy quanh viền. */
+.dev [data-ask] {
+   position: relative;
+   border-color: transparent;
+}
+.dev [data-ask]::after {
+   content: '';
+   position: absolute;
+   inset: -1px;
+   z-index: 6;
+   padding: 1.5px;
+   border-radius: inherit;
+   pointer-events: none;
+   background: conic-gradient(from var(--orbit), var(--agent-question), color-mix(in srgb, var(--agent-question) 20%, transparent) 25%, color-mix(in srgb, var(--agent-question) 20%, transparent) 50%, #ffe0ae 75%, var(--agent-question));
+   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+   animation: orbit 2.6s linear infinite;
+}
+.dev .tile[data-ask] {
+   position: absolute;
+}
+@keyframes orbit {
+   to {
+      --orbit: 360deg;
+   }
+}
+.beat {
+   animation: beat 1.4s infinite;
+}
+@keyframes beat {
+   50% {
+      opacity: 0.35;
+      transform: scale(0.75);
+   }
+}
+.cursor-trail {
+   position: absolute;
+   z-index: 5;
+   pointer-events: none;
+   transform-origin: 0 50%;
+   border-radius: 3px;
+   background: var(--hot);
+   box-shadow: 0 0 12px color-mix(in srgb, var(--hot) 45%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+   .dev [data-ask]::after,
+   .beat {
+      animation: none;
+   }
+   .spring,
+   .tile-ring {
+      transition: none;
+   }
 }

@@ -4,7 +4,7 @@ import { linkedPage, linkRule, opensOutside } from './addresses';
 import { cancelRestart, checkNow, versionItems, watchUpdates } from './updates';
 import { chatWebUrl } from './ai/chat-links';
 import {
-   attachWorkspace, endWhileAsked, isPane, keepLinkHost, leaveDaemon, linkHosts, lockPane, mayQuit, openPlace, openWorkspace, stopDaemon, updatePolicy,
+   askUnsaved, attachWorkspace, endWhileAsked, isPane, keepLinkHost, leaveDaemon, linkHosts, lockPane, mayQuit, openPlace, openWorkspace, stopDaemon, updatePolicy,
 } from './workspace';
 
 // Only the address of the links the app opens in the browser. The app itself never connects to this server: agents reach
@@ -246,7 +246,7 @@ if (app.requestSingleInstanceLock()) {
    app.on('before-quit', (event) => {
       if (quitting) return;
       event.preventDefault();
-      if (asking) return;
+      if (asking || askUnsaved()) return;
       const answer = mayQuit();
       if (answer === 'stay') return cancelRestart();
       asking = true;

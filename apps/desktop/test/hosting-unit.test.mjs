@@ -47,7 +47,7 @@ test('Azure DevOps: push, create the pull request without a shell, and read its 
    assert.equal(view.pr.state, 'draft');
    assert.equal(view.pr.url, 'https://dev.azure.com/bsr/web/_git/web/pullrequest/42');
    assert.deepEqual(view.pr.checks, [
-      { name: 'Build', state: 'success' },
-      { name: 'Minimum reviewers', state: 'pending' },
+      { name: 'Build', state: 'success', rerun: undefined },
+      { name: 'Minimum reviewers', state: 'pending', rerun: undefined },
    ]);
 });

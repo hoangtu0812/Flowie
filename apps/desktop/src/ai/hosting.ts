@@ -19,12 +19,16 @@ const windows = process.platform === 'win32';
 
 export type Hosting = 'github' | 'azure' | 'none';
 export type CheckState = 'success' | 'failure' | 'pending' | 'skipped';
-export type Check = { name: string; state: CheckState; url?: string };
+// `rerun` is what the service needs to run it again. VI: `rerun` là thứ dịch vụ cần để chạy lại nó.
+export type Check = { name: string; state: CheckState; url?: string; rerun?: string };
 export type PullRequest = {
    number: number;
    url: string;
    title: string;
    state: 'open' | 'draft' | 'merged' | 'closed';
+   base?: string;
+   head?: string;
+   conflict?: boolean;
    checks: Check[];
 };
 import type { PullRequestView } from './types';
@@ -140,13 +144,16 @@ export async function pullRequestOf(root: string, branch: string): Promise<PullR
    try {
       if (hosting === 'github') {
          const found = JSON.parse(
-            await call('gh', root, ['pr', 'list', '--head', branch, '--state', 'all', '--limit', '1', '--json', 'number,url,title,state,isDraft,statusCheckRollup'])
+            await call('gh', root, ['pr', 'list', '--head', branch, '--state', 'all', '--limit', '1', '--json', 'number,url,title,state,isDraft,statusCheckRollup,baseRefName,headRefOid,mergeable'])
          ) as {
             number: number;
             url: string;
             title: string;
             state: string;
             isDraft: boolean;
+            baseRefName?: string;
+            headRefOid?: string;
+            mergeable?: string;
             statusCheckRollup?: { name?: string; context?: string; conclusion?: string; status?: string; state?: string; detailsUrl?: string; targetUrl?: string }[];
          }[];
          const pr = found[0];
@@ -162,18 +169,22 @@ export async function pullRequestOf(root: string, branch: string): Promise<PullR
                   name: check.name || check.context || 'check',
                   state: gitHubState(check.conclusion || check.state || (check.status === 'COMPLETED' ? 'SUCCESS' : 'PENDING')),
                   url: check.detailsUrl || check.targetUrl,
+                  rerun: /\/actions\/runs\/(\d+)/.exec(check.detailsUrl ?? '')?.[1],
                })),
+               base: pr.baseRefName,
+               head: pr.headRefOid,
+               conflict: pr.mergeable === 'CONFLICTING',
             },
          };
       }
       const found = JSON.parse(
          await call('az', root, ['repos', 'pr', 'list', '--source-branch', branch, '--status', 'all', '--top', '1', '--output', 'json'])
-      ) as { pullRequestId: number; title: string; status: string; isDraft?: boolean; repository?: { webUrl?: string } }[];
+      ) as { pullRequestId: number; title: string; status: string; isDraft?: boolean; repository?: { webUrl?: string }; targetRefName?: string; mergeStatus?: string; lastMergeSourceCommit?: { commitId?: string } }[];
       const pr = found[0];
       if (!pr) return { hosting };
       const policies = JSON.parse(
          await call('az', root, ['repos', 'pr', 'policy', 'list', '--id', String(pr.pullRequestId), '--output', 'json']).catch(() => '[]')
-      ) as { status: string; configuration?: { type?: { displayName?: string } } }[];
+      ) as { status: string; evaluationId?: string; configuration?: { type?: { displayName?: string } } }[];
       return {
          hosting,
          pr: {
@@ -184,7 +195,11 @@ export async function pullRequestOf(root: string, branch: string): Promise<PullR
             checks: policies.map((policy) => ({
                name: policy.configuration?.type?.displayName ?? 'Policy',
                state: azureState(policy.status),
+               rerun: policy.evaluationId,
             })),
+            base: pr.targetRefName?.replace(/^refs\/heads\//, ''),
+            head: pr.lastMergeSourceCommit?.commitId,
+            conflict: pr.mergeStatus === 'conflicts',
          },
       };
    } catch (cause) {
@@ -244,3 +259,45 @@ export async function createPullRequest(
    return pullRequestOf(root, branch);
 }
 
+
+export type MergeWay = 'merge' | 'squash' | 'rebase';
+
+// The ways the repository allows, the one it proposes first. Azure DevOps takes a merge or a squash through `az`.
+// VI: Các cách repository cho phép, cách nó đề nghị đứng đầu. Azure DevOps nhận merge hoặc squash qua `az`.
+export async function mergeWays(root: string): Promise<MergeWay[]> {
+   if ((await hostingOf(root)) !== 'github') return ['merge', 'squash'];
+   const repo = JSON.parse(
+      await call('gh', root, ['repo', 'view', '--json', 'mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed,viewerDefaultMergeMethod'])
+   ) as { mergeCommitAllowed: boolean; squashMergeAllowed: boolean; rebaseMergeAllowed: boolean; viewerDefaultMergeMethod?: string };
+   const ways: MergeWay[] = [...(repo.mergeCommitAllowed ? ['merge' as const] : []), ...(repo.squashMergeAllowed ? ['squash' as const] : []), ...(repo.rebaseMergeAllowed ? ['rebase' as const] : [])];
+   const first = repo.viewerDefaultMergeMethod?.toLowerCase();
+   return ways.sort((one, other) => Number(other === first) - Number(one === first));
+}
+
+// Merges the pull request the person was shown: `head` is its newest commit then, and a newer one stops the merge. The rules
+// of the repository still hold, since no bypass is ever asked for.
+// VI: Merge đúng pull request người dùng đã thấy: `head` là commit mới nhất lúc đó, có commit mới hơn thì dừng. Quy tắc của
+// VI: repository vẫn được giữ, vì không bao giờ yêu cầu bỏ qua chúng.
+export async function mergePullRequest(root: string, branch: string, head: string, how: MergeWay) {
+   const { hosting, pr, problem } = await pullRequestOf(root, branch);
+   if (problem) throw new Error(problem);
+   if (!pr || pr.state !== 'open') throw new Problem('Nhánh này không có pull request nào đang mở để merge.', 'This branch has no open pull request to merge.');
+   if (!head || pr.head !== head) {
+      throw new Problem('Pull request vừa có commit mới. Hãy xem lại rồi merge.', 'The pull request just got a new commit. Look at it again, then merge.');
+   }
+   if (hosting === 'github') await call('gh', root, ['pr', 'merge', String(pr.number), `--${how}`, '--match-head-commit', head]);
+   else await call('az', root, ['repos', 'pr', 'update', '--id', String(pr.number), '--status', 'completed', '--squash', String(how === 'squash'), '--output', 'json']);
+   return pullRequestOf(root, branch);
+}
+
+export async function rerunFailed(root: string, branch: string) {
+   const { hosting, pr, problem } = await pullRequestOf(root, branch);
+   if (problem) throw new Error(problem);
+   const runs = [...new Set((pr?.checks ?? []).filter(({ state }) => state === 'failure').flatMap(({ rerun }) => rerun ?? []))];
+   if (!pr || !runs.length) throw new Problem('Không có check lỗi nào chạy lại được từ đây.', 'No failed check can be run again from here.');
+   for (const run of runs) {
+      if (hosting === 'github') await call('gh', root, ['run', 'rerun', run, '--failed']);
+      else await call('az', root, ['repos', 'pr', 'policy', 'queue', '--id', String(pr.number), '--evaluation-id', run, '--output', 'json']);
+   }
+   return pullRequestOf(root, branch);
+}

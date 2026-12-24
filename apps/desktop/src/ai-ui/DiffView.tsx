@@ -1,0 +1,266 @@
+// A diff tab (DTD-2012): the change of a file, or what a commit did to it. Changes not committed yet are staged, taken back or
+// discarded by block or by the lines picked; notes on lines gather here until they go into a chat's box together.
+// VI: Tab diff (DTD-2012): thay đổi của một file, hoặc một commit đã làm gì với nó. Thay đổi chưa commit được stage, bỏ stage
+// VI: hay huỷ theo khối hoặc theo dòng đang chọn; ghi chú trên dòng gom ở đây tới khi cùng đưa vào ô nhập của một chat.
+import { MessageSquareShare, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { CodeLine } from '../ai/quote';
+import type { FileDiff, LinesAction, Tab } from '../ai/types';
+import { api } from './api';
+import { CodeRows, diffLines, QuoteButton, reasonOf } from './CodeView';
+import { dropNotes, isAt, isViewed, notesText, rowOf, saveNote, setViewed, useReview, type Note } from './review';
+import { chatFor, quoteInChat, showFailure, useApp, useSay } from './store';
+import { PaneBar } from './Tile';
+import { Button, IconButton } from './ui';
+
+const MOST_SENT = 50_000;
+const small = 'inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-border bg-background px-2 text-xs font-medium text-foreground hover:bg-foreground/8 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50';
+const changed = (lines: CodeLine[]) => lines.flatMap(({ kind, raw }) => ((kind === 'add' || kind === 'del') && raw !== undefined ? raw : []));
+
+export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean; onQuote: (quote: string) => void }) {
+   const say = useSay();
+   const { worktreeId, commit } = tab;
+   const path = tab.path!;
+   const staged = !!tab.staged;
+   const place = { worktreeId, path, staged, commit };
+   const [diff, setDiff] = useState<Partial<FileDiff> & { text: string }>();
+   const [problem, setProblem] = useState('');
+   const [busy, setBusy] = useState(false);
+   // The note being written, on a row. VI: Ghi chú đang viết, trên một hàng.
+   const [writing, setWriting] = useState<{ row: number; note?: Note }>();
+   const body = useRef<HTMLDivElement>(null);
+   const lines = useMemo(() => (diff ? diffLines(diff.text) : undefined), [diff?.text]);
+   const allNotes = useReview((review) => review.notes);
+   const notes = useMemo(() => allNotes.filter((note) => isAt(note, place)), [allNotes, tab.id]);
+   const viewed = useReview((review) => isViewed(review, place, diff?.mark ?? ''));
+
+   const load = useCallback(() => {
+      const read = commit ? api.git.commitDiff(worktreeId, commit, path, tab.from).then((text) => ({ text })) : api.git.diff(worktreeId, path, staged);
+      return read.then(
+         (next) => {
+            setProblem('');
+            setDiff((before) => (before?.text === next.text && before.mark === (next as FileDiff).mark ? before : next));
+         },
+         (cause) => setProblem(reasonOf(cause))
+      );
+   }, [tab.id]);
+   useEffect(() => {
+      if (!visible) return;
+      void load();
+      if (commit) return;
+      // An agent may be changing the file meanwhile. VI: Agent có thể đang sửa file trong lúc này.
+      const timer = setInterval(() => void load(), 5000);
+      return () => clearInterval(timer);
+   }, [visible, tab.id]);
+
+   const apply = async (action: LinesAction, rows: number[]) => {
+      if (busy || !diff?.version) return;
+      if (
+         action === 'discard' &&
+         !confirm(say({ vi: `Huỷ ${rows.length} dòng thay đổi của ${path}?`, en: `Discard ${rows.length} changed line${rows.length === 1 ? '' : 's'} of ${path}?` }))
+      ) return;
+      setBusy(true);
+      try {
+         await api.git.rows(worktreeId, path, action, diff.version, rows);
+         getSelection()?.removeAllRanges();
+         await load();
+      } catch (cause) {
+         await load();
+         setProblem(reasonOf(cause));
+      } finally {
+         setBusy(false);
+      }
+   };
+   const actions = (rows: number[], what: { vi: string; en: string }): ReactNode =>
+      !commit && !!rows.length && (
+         <>
+            {staged ? (
+               <button type="button" className={small} disabled={busy} onMouseDown={(event) => event.preventDefault()} onClick={() => void apply('unstage', rows)}>
+                  {say({ vi: `Bỏ stage ${what.vi}`, en: `Unstage ${what.en}` })}
+               </button>
+            ) : (
+               <>
+                  <button type="button" className={small} disabled={busy} onMouseDown={(event) => event.preventDefault()} onClick={() => void apply('stage', rows)}>
+                     {say({ vi: `Stage ${what.vi}`, en: `Stage ${what.en}` })}
+                  </button>
+                  <button type="button" className={small} disabled={busy} onMouseDown={(event) => event.preventDefault()} onClick={() => void apply('discard', rows)}>
+                     {say({ vi: `Huỷ ${what.vi}`, en: `Discard ${what.en}` })}
+                  </button>
+               </>
+            )}
+         </>
+      );
+   const hunk = (row: number) => {
+      const end = lines!.findIndex(({ kind }, index) => index > row && kind === 'hunk');
+      return actions(changed(lines!.slice(row, end < 0 ? undefined : end)), { vi: 'khối', en: 'block' });
+   };
+
+   const under = useMemo(() => {
+      const rows = new Map<number, ReactNode[]>();
+      const put = (row: number, node: ReactNode) => rows.set(row, [...(rows.get(row) ?? []), node]);
+      if (!lines) return rows;
+      for (const note of notes) {
+         if (writing?.note?.id === note.id) continue;
+         const row = rowOf(note, lines);
+         if (row >= 0) put(row, <NoteCard key={note.id} note={note} onEdit={() => setWriting({ row, note })} />);
+      }
+      if (writing) {
+         const line = lines[writing.row];
+         if (line)
+            put(
+               writing.row,
+               <NoteForm
+                  key="writing"
+                  text={writing.note?.text ?? ''}
+                  onCancel={() => setWriting(undefined)}
+                  onSave={(text) => {
+                     const around = lines.slice(Math.max(0, writing.row - 2), writing.row + 3).filter(({ kind }) => kind !== 'hunk' && kind !== 'meta');
+                     saveNote(writing.note ? { ...writing.note, text } : { id: crypto.randomUUID(), ...place, line, around, text });
+                     setWriting(undefined);
+                  }}
+               />
+            );
+      }
+      return rows;
+   }, [lines, notes, writing]);
+   const lost = lines ? notes.filter((note) => rowOf(note, lines) < 0) : [];
+   const onNote = useCallback((row: number) => setWriting({ row }), []);
+
+   return (
+      <div
+         data-pane={tab.id}
+         data-diff={path}
+         className="absolute inset-0 flex flex-col bg-background"
+         style={{ visibility: visible ? 'visible' : 'hidden' }}
+      >
+         <PaneBar>
+            <span className="min-w-24 flex-1 truncate font-mono" title={path}>
+               {path}
+               {commit ? ` · ${commit.slice(0, 9)}` : staged ? ' · staged' : ' · working tree'}
+            </span>
+            <SendNotes worktreeId={worktreeId} />
+            <QuoteButton
+               body={body}
+               tab={tab}
+               lines={lines}
+               visible={visible}
+               onQuote={onQuote}
+               onProblem={setProblem}
+               more={(rows) => actions(changed(rows), { vi: 'dòng đã chọn', en: 'selected lines' })}
+            />
+            {!commit && !!diff?.mark && !!lines?.length && (
+               <label className="flex shrink-0 items-center gap-1.5">
+                  <input type="checkbox" checked={viewed} onChange={(event) => setViewed(place, event.target.checked ? diff.mark : undefined)} />
+                  {say({ vi: 'Đã xem', en: 'Viewed' })}
+               </label>
+            )}
+            <IconButton label={say({ vi: 'Tải lại', en: 'Reload' })} onClick={() => void load()} className="size-6">
+               <RefreshCw />
+            </IconButton>
+         </PaneBar>
+         {problem && <p role="alert" className="m-0 border-b border-border px-4 py-2 text-[12.5px] text-destructive">{problem}</p>}
+         <div data-find className="min-h-0 flex-1 overflow-auto py-2 font-mono text-[12.5px] leading-5 select-text">
+            {!!lost.length && (
+               <div className="px-3 pb-2 font-sans">
+                  <p className="m-0 text-muted-foreground">{say({ vi: 'Ghi chú trên các dòng không còn trong diff:', en: 'Notes on lines that are no longer in the diff:' })}</p>
+                  {lost.map((note) => (
+                     <NoteCard key={note.id} note={note} />
+                  ))}
+               </div>
+            )}
+            {lines && !lines.length && !problem && (
+               <p className="px-4 text-muted-foreground">
+                  {say({ vi: 'Không có thay đổi.', en: 'No changes.' })}
+               </p>
+            )}
+            {lines && <CodeRows path={path} lines={lines} diff visible={visible} body={body} onNote={onNote} under={under as Map<number, ReactNode>} hunk={commit ? undefined : hunk} />}
+         </div>
+      </div>
+   );
+}
+
+const card = 'sticky left-14 my-1 mr-3 ml-14 flex w-[min(520px,calc(100cqw-80px))] flex-col gap-2 rounded-lg border border-border bg-card px-3 py-2 font-sans text-[13px] whitespace-normal select-text';
+
+function NoteCard({ note, onEdit }: { note: Note; onEdit?: () => void }) {
+   const say = useSay();
+   const number = note.line.now ?? note.line.old;
+   return (
+      <div data-note className={card}>
+         <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span className="flex-1">{say({ vi: `Ghi chú của bạn · dòng ${number}`, en: `Your note · line ${number}` })}</span>
+            {onEdit && (
+               <button type="button" className="hover:text-foreground" onClick={onEdit}>{say({ vi: 'Sửa', en: 'Edit' })}</button>
+            )}
+            <button type="button" className="hover:text-foreground" onClick={() => dropNotes([note.id])}>{say({ vi: 'Xoá', en: 'Delete' })}</button>
+         </div>
+         <p className="m-0 break-words whitespace-pre-wrap">{note.text}</p>
+      </div>
+   );
+}
+
+function NoteForm({ text: before, onSave, onCancel }: { text: string; onSave: (text: string) => void; onCancel: () => void }) {
+   const say = useSay();
+   const [text, setText] = useState(before);
+   const save = () => text.trim() && onSave(text.trim());
+   return (
+      <form
+         className={card}
+         onSubmit={(event) => {
+            event.preventDefault();
+            save();
+         }}
+      >
+         <textarea
+            autoFocus
+            rows={3}
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={(event) => {
+               if (event.key === 'Escape') onCancel();
+               else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) save();
+               else return;
+               event.preventDefault();
+            }}
+            aria-label={say({ vi: 'Ghi chú', en: 'Note' })}
+            placeholder={say({ vi: 'Nói với agent cần đổi gì ở đây', en: 'Tell the agent what to change here' })}
+            className="w-full resize-y rounded-md border border-border bg-background px-2 py-1.5 outline-none focus:border-ring"
+         />
+         <div className="flex justify-end gap-2">
+            <Button onClick={onCancel}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
+            <Button primary type="submit" disabled={!text.trim()}>{before ? say({ vi: 'Lưu', en: 'Save' }) : say({ vi: 'Thêm ghi chú', en: 'Add note' })}</Button>
+         </div>
+      </form>
+   );
+}
+
+// Every note of the worktree goes into the chat's box, for the person to read once more and send.
+// VI: Mọi ghi chú của worktree vào ô nhập của chat, để người dùng đọc lại rồi tự gửi.
+export function SendNotes({ worktreeId }: { worktreeId: string }) {
+   const say = useSay();
+   const notes = useReview((review) => review.notes);
+   const mine = notes.filter((note) => note.worktreeId === worktreeId);
+   // The chat they would go to; it follows the tabs. VI: Chat sẽ nhận ghi chú; đổi theo các tab.
+   useApp((state) => state.tabsByWorktree[worktreeId]);
+   useApp((state) => state.groupsByWorktree[worktreeId]);
+   if (!mine.length) return null;
+   const chat = chatFor(worktreeId);
+   const to = chat ? (chat.customLabel ?? chat.label) : say({ vi: 'chat mới', en: 'a new chat' });
+   return (
+      <button
+         type="button"
+         data-send-notes
+         className="inline-flex h-6 max-w-64 shrink-0 items-center gap-1 rounded-md bg-primary px-2 font-medium text-primary-foreground hover:bg-primary/90"
+         onClick={() => {
+            const text = notesText(mine);
+            if (text.length > MOST_SENT) {
+               return showFailure({ vi: 'Các ghi chú quá dài cho một tin nhắn. Hãy xoá bớt rồi gửi.', en: 'The notes are too long for one message. Delete some, then send.' });
+            }
+            quoteInChat(worktreeId, text);
+            dropNotes(mine.map(({ id }) => id));
+         }}
+      >
+         <MessageSquareShare className="size-3.5 shrink-0" />
+         <span className="truncate">{say({ vi: `Đưa ${mine.length} ghi chú vào ${to}`, en: `Send ${mine.length} note${mine.length === 1 ? '' : 's'} to ${to}` })}</span>
+      </button>
+   );
+}

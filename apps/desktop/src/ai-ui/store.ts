@@ -17,7 +17,7 @@ import type {
    AgentVersions,
    ChatRecord,
    ChatState,
-   LayoutNode,
+   OpenedContent,
    RepoListing,
    Tab,
    TabGroup,
@@ -29,7 +29,9 @@ import type {
    UpdateStatus,
 } from '../ai/types';
 import { api, RequestFailed, type Failure } from './api';
+import { settleEdits, useEdits } from './edits';
 import { forgetResults, noteStatus } from './inbox';
+import { dropLeaf, splitLeaf, withRatio, type Tiles } from './tiles';
 
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
@@ -67,6 +69,15 @@ type State = WorkspaceSession & {
    // VI: Có ai thấy pane không: sai khi pane nằm sau trang Flowie hoặc cửa sổ bị ẩn hay thu nhỏ (workspace.ts gửi mỗi
    // VI: lần tải và mỗi lần đổi); chưa biết thì coi như không ai thấy.
    shown?: boolean;
+   // 'tile' puts what is chosen in the tile in front (Developer mode). VI: 'tile' đưa thứ được chọn vào ô đang ở trước (Developer mode).
+   palette?: boolean | 'tile';
+   // Developer mode: the same tabs as tiles (developer.ts), kept on this computer. VI: Developer mode: cùng các tab, xếp thành ô (developer.ts), lưu trên máy này.
+   developer: boolean;
+   tiles: Record<string, Tiles>;
+   // The tab whose find box is open; `asked` grows each time the shortcut is pressed. VI: Tab đang mở ô tìm; `asked` tăng mỗi lần bấm phím tắt.
+   finding?: { tabId: string; asked: number };
+   rightPanel: 'files' | 'search' | 'scm' | 'checks' | 'agents';
+   fileSearch: { query: string; asked: number };
    sidebarOpen: boolean;
    rightOpen: boolean;
    // A bot's column on its page (DTD-1793), open at any screen width since it holds what needs the owner.
@@ -74,7 +85,7 @@ type State = WorkspaceSession & {
    botHomeOpen: boolean;
    // The bot's own Settings show in its column. VI: Settings riêng của bot đang hiện trong cột của nó.
    botSettings: boolean;
-   create: { open: boolean; repoId?: string; parentWorktreeId?: string };
+   create: { open: boolean; repoId?: string; parentWorktreeId?: string; baseRef?: string };
    removing?: string;
    // Worktrees merged into their project's default branch with nothing to lose and no worker running, and the
    // project whose "Clean up merged worktrees" dialog is open.
@@ -170,6 +181,24 @@ export function toggleFolded(id: string) {
    setListing({ folded: folded.includes(id) ? folded.filter((one) => one !== id) : [...folded, id] });
 }
 
+const DEVELOPER_KEY = 'flowie.developer';
+function readDeveloper(): Pick<State, 'developer' | 'tiles'> {
+   try {
+      const saved = JSON.parse(localStorage.getItem(DEVELOPER_KEY) ?? '{}') as Partial<State>;
+      const tiles = Object.entries(saved.tiles ?? {}).filter(([, one]) => typeof one?.active === 'string' && one.root);
+      return { developer: saved.developer === true, tiles: Object.fromEntries(tiles) };
+   } catch {
+      return { developer: false, tiles: {} };
+   }
+}
+export function saveDeveloper({ developer, tiles }: Pick<State, 'developer' | 'tiles'>) {
+   try {
+      localStorage.setItem(DEVELOPER_KEY, JSON.stringify({ developer, tiles }));
+   } catch {
+      // It lasts until the app closes. VI: Giữ tới khi đóng app.
+   }
+}
+
 export const useApp = create<State>(() => ({
    activeWorktreeId: null,
    tabsByWorktree: {},
@@ -192,6 +221,7 @@ export const useApp = create<State>(() => ({
    pullRequests: {},
    update: {},
    listing: readListing(),
+   ...readDeveloper(),
    chatView: readChatView(),
    lang: 'vi',
    dark: matchMedia('(prefers-color-scheme: dark)').matches,
@@ -201,6 +231,8 @@ export const useApp = create<State>(() => ({
    // VI: Trên màn hình hẹp hơn 1280px, cửa sổ không đủ chỗ cho hai sidebar và vùng giữa dùng được, nên sidebar phải
    // VI: gập sẵn; Ctrl+L hoặc nút trên thanh tiêu đề mở nó.
    rightOpen: screen.availWidth >= 1280,
+   rightPanel: 'scm',
+   fileSearch: { query: '', asked: 0 },
    botHomeOpen: true,
    botSettings: false,
    create: { open: false },
@@ -213,6 +245,22 @@ const get = useApp.getState;
 // VI: Ctrl+L và nút trên thanh tiêu đề: ở trang bot thì ẩn hiện cột của bot, nơi khác thì ẩn hiện sidebar phải.
 export const toggleRight = () =>
    set((state) => (state.view === 'bot' || state.view === 'room' ? { botHomeOpen: !state.botHomeOpen } : { rightOpen: !state.rightOpen }));
+
+// Search in files, in the right column, with `query` or what was searched last. VI: Tìm trong file, ở cột phải, với `query` hoặc chữ đã tìm lần trước.
+export function searchInFiles(query?: string) {
+   const { view, activeWorktreeId, fileSearch } = get();
+   if (view !== 'workspace' || !activeWorktreeId) return;
+   set({ rightOpen: true, rightPanel: 'search', fileSearch: { query: query ?? fileSearch.query, asked: fileSearch.asked + 1 } });
+}
+
+// Opens the find box of the tab in front, or gives it the keys again. VI: Mở ô tìm của tab đang ở trước, hoặc đưa bàn phím về lại đó.
+export function findInTab() {
+   const { view, activeWorktreeId, activeGroupIdByWorktree, groupsByWorktree, finding } = get();
+   if (view !== 'workspace' || !activeWorktreeId) return;
+   const groups = groupsByWorktree[activeWorktreeId] ?? [];
+   const tabId = (groups.find(({ id }) => id === activeGroupIdByWorktree[activeWorktreeId]) ?? groups[0])?.activeTabId;
+   if (tabId) set({ finding: { tabId, asked: (finding?.asked ?? 0) + 1 } });
+}
 
 export function showProblem(cause: unknown) {
    set({ problem: cause instanceof RequestFailed ? cause.failure : { detail: String(cause) } });
@@ -474,11 +522,14 @@ export function addToBox(chatId: string, text: string) {
 
 // Puts words in the box of the worktree's chat: the one in sight in another pane, otherwise the newest, otherwise a new one.
 // VI: Đưa chữ vào ô nhập của chat trong worktree: chat đang hiện ở khung khác, không thì chat mới nhất, không có thì mở chat mới.
-export function quoteInChat(worktreeId: string, text: string) {
+export function chatFor(worktreeId: string) {
    const { tabsByWorktree, groupsByWorktree } = get();
    const chats = (tabsByWorktree[worktreeId] ?? []).filter(({ chatId }) => chatId);
    const inSight = groupsByWorktree[worktreeId]?.map(({ activeTabId }) => activeTabId) ?? [];
-   const chat = chats.find(({ id }) => inSight.includes(id)) ?? chats.at(-1);
+   return chats.find(({ id }) => inSight.includes(id)) ?? chats.at(-1);
+}
+export function quoteInChat(worktreeId: string, text: string) {
+   const chat = chatFor(worktreeId);
    if (!chat) return void newChatTab(worktreeId, { agent: preferredAgent(), draft: text });
    activateTab(worktreeId, chat.groupId, chat.id);
    addToBox(chat.chatId!, text);
@@ -560,6 +611,7 @@ export function activateTab(worktreeId: string, groupId: string, tabId: string) 
 // `byPerson` is false when the app closes a tab itself, which "Reopen closed tab" then leaves out.
 // VI: `byPerson` là false khi chính app đóng tab; "Mở lại tab vừa đóng" khi đó bỏ qua tab này.
 export function closeTab(tab: Tab, byPerson = true) {
+   if (useEdits.getState()[tab.id]) return void settleEdits([tab.id]).then((settled) => settled && closeTab(tab, byPerson));
    // A closed terminal has ended, so there is nothing to bring back; a bot's chats are listed on its page.
    // VI: Terminal đã đóng là đã kết thúc nên không có gì để mở lại; chat của bot có danh sách ở trang của bot.
    if (byPerson && tab.contentType !== 'terminal' && !tab.worktreeId.startsWith('bot::')) {
@@ -621,7 +673,7 @@ export function reopenTab() {
    selectWorktree(worktreeId);
    // It may be open again already, from the history or the Explorer. VI: Có thể nó đã được mở lại từ lịch sử hoặc Explorer.
    const open = (get().tabsByWorktree[worktreeId] ?? []).find(
-      (one) => one.contentType === tab.contentType && one.chatId === tab.chatId && one.path === tab.path && !!one.staged === !!tab.staged
+      (one) => one.chatId === tab.chatId && sameContent(one, tab)
    );
    if (open) return activateTab(worktreeId, open.groupId, open.id);
    const groups = get().groupsByWorktree[worktreeId] ?? [];
@@ -641,18 +693,6 @@ export function splitGroup(
    direction: 'horizontal' | 'vertical'
 ) {
    const group: TabGroup = { id: uid(), worktreeId, activeTabId: null, tabOrder: [] };
-   const split = (node: LayoutNode): LayoutNode =>
-      node.type === 'leaf'
-         ? node.id === groupId
-            ? {
-                 type: 'split',
-                 direction,
-                 first: node,
-                 second: { type: 'leaf', id: group.id },
-                 ratio: 0.5,
-              }
-            : node
-         : { ...node, first: split(node.first), second: split(node.second) };
    set((state) => ({
       groupsByWorktree: {
          ...state.groupsByWorktree,
@@ -660,14 +700,15 @@ export function splitGroup(
       },
       layoutByWorktree: {
          ...state.layoutByWorktree,
-         [worktreeId]: split(state.layoutByWorktree[worktreeId] ?? { type: 'leaf', id: groupId }),
+         [worktreeId]: splitLeaf(state.layoutByWorktree[worktreeId] ?? { type: 'leaf', id: groupId }, groupId, direction, group.id),
       },
       activeGroupIdByWorktree: { ...state.activeGroupIdByWorktree, [worktreeId]: group.id },
    }));
 }
 
 // A group goes with its tabs; the last group of a worktree stays. VI: Nhóm đóng cùng các tab; nhóm cuối giữ lại.
-export function closeGroup(worktreeId: string, groupId: string) {
+export async function closeGroup(worktreeId: string, groupId: string) {
+   if (!(await settleEdits(get().tabsByWorktree[worktreeId]?.filter((one) => one.groupId === groupId).map(({ id }) => id) ?? []))) return;
    const state = get();
    const groups = state.groupsByWorktree[worktreeId] ?? [];
    if (groups.length < 2) return;
@@ -676,39 +717,22 @@ export function closeGroup(worktreeId: string, groupId: string) {
    )) {
       closeTab(tab);
    }
-   const drop = (node: LayoutNode): LayoutNode | undefined => {
-      if (node.type === 'leaf') return node.id === groupId ? undefined : node;
-      const first = drop(node.first);
-      const second = drop(node.second);
-      if (!first) return second;
-      if (!second) return first;
-      return { ...node, first, second };
-   };
    const rest = groups.filter(({ id }) => id !== groupId);
    set((now) => ({
       groupsByWorktree: { ...now.groupsByWorktree, [worktreeId]: rest },
       layoutByWorktree: {
          ...now.layoutByWorktree,
-         [worktreeId]: drop(now.layoutByWorktree[worktreeId]!) ?? { type: 'leaf', id: rest[0].id },
+         [worktreeId]: dropLeaf(now.layoutByWorktree[worktreeId]!, groupId) ?? { type: 'leaf', id: rest[0].id },
       },
       activeGroupIdByWorktree: { ...now.activeGroupIdByWorktree, [worktreeId]: rest[0].id },
    }));
 }
 
 export function setRatio(worktreeId: string, path: string, ratio: number) {
-   const update = (node: LayoutNode, at: string): LayoutNode => {
-      if (node.type === 'leaf') return node;
-      if (at === path) return { ...node, ratio: Math.min(0.85, Math.max(0.15, ratio)) };
-      return {
-         ...node,
-         first: update(node.first, `${at}0`),
-         second: update(node.second, `${at}1`),
-      };
-   };
    set((state) => ({
       layoutByWorktree: {
          ...state.layoutByWorktree,
-         [worktreeId]: update(state.layoutByWorktree[worktreeId]!, ''),
+         [worktreeId]: withRatio(state.layoutByWorktree[worktreeId]!, path, ratio),
       },
    }));
 }
@@ -745,6 +769,7 @@ export function forgetWorktree(worktreeId: string) {
          groupsByWorktree: without(state.groupsByWorktree),
          layoutByWorktree: without(state.layoutByWorktree),
          activeGroupIdByWorktree: without(state.activeGroupIdByWorktree),
+         tiles: without(state.tiles),
          activeWorktreeId: state.activeWorktreeId === worktreeId ? null : state.activeWorktreeId,
       };
    });
@@ -758,28 +783,42 @@ export function useSay() {
    return (words: { vi: string; en: string }) => words[lang];
 }
 
+// The tabs named after what they are. VI: Các tab mang tên theo chính loại của chúng.
+const NAMES: Record<OpenedContent, string> = { git: 'Git', checks: 'Checks', processes: 'Processes', board: 'Board', diff: 'Diff', file: 'File' };
+
+// The Git tab is one per worktree, whatever commit it has chosen. VI: Mỗi worktree có một tab Git, dù đang chọn commit nào.
+const sameContent = (one: Pick<Tab, 'contentType' | 'path' | 'staged' | 'commit'>, other: typeof one) =>
+   one.contentType === other.contentType && one.path === other.path && !!one.staged === !!other.staged && (one.contentType === 'git' || one.commit === other.commit);
+
+export const patchTab = (worktreeId: string, id: string, change: Partial<Tab>) =>
+   set((state) => ({
+      tabsByWorktree: {
+         ...state.tabsByWorktree,
+         [worktreeId]: (state.tabsByWorktree[worktreeId] ?? []).map((tab) => (tab.id === id ? { ...tab, ...change } : tab)),
+      },
+   }));
+
+export const isGit = (worktreeId: string) => {
+   const repoId = worktreeById(worktreeId)?.repoId;
+   return get().listings.some(({ repo }) => repo.id === repoId && repo.kind === 'git');
+};
+
 // A diff or file opens in the active group, reusing the tab already showing it, as Orca's editor tabs.
 // VI: Diff hoặc file mở ở nhóm đang dùng, dùng lại tab đang hiện nó, như tab editor của Orca.
 export function openContentTab(
    worktreeId: string,
-   { contentType, path, staged, line, column }: {
-      contentType: 'diff' | 'file'; path: string; staged?: boolean; line?: number; column?: number;
+   { contentType, path, staged, commit, from, line, column, label }: {
+      contentType: OpenedContent; path?: string; staged?: boolean; commit?: string; from?: string; line?: number; column?: number; label?: string;
    }
 ) {
    const groupId = get().activeGroupIdByWorktree[worktreeId] ?? ensureGroup(worktreeId);
    const known = (get().tabsByWorktree[worktreeId] ?? []).find(
-      (tab) => tab.contentType === contentType && tab.path === path && !!tab.staged === !!staged
+      (tab) => sameContent(tab, { contentType, path, staged, commit })
    );
    const location = line ? { line, column } : undefined;
    if (known) {
-      if (location) set((state) => ({
-         tabsByWorktree: {
-            ...state.tabsByWorktree,
-            [worktreeId]: state.tabsByWorktree[worktreeId].map((tab) =>
-               tab.id === known.id ? { ...tab, location } : tab
-            ),
-         },
-      }));
+      if (location) patchTab(worktreeId, known.id, { location });
+      if (contentType === 'git' && commit) patchTab(worktreeId, known.id, { commit });
       return activateTab(worktreeId, known.groupId, known.id);
    }
    const tab: Tab = {
@@ -787,10 +826,12 @@ export function openContentTab(
       groupId,
       worktreeId,
       contentType,
-      label: path.split('/').pop() ?? path,
+      label: label ?? (path ? path.split('/').pop()! : NAMES[contentType]),
       customLabel: null,
       path,
       staged,
+      commit,
+      from,
       location,
       createdAt: Date.now(),
    };
@@ -975,7 +1016,8 @@ export async function continueInChat(tab: Tab) {
 const outOfSettings = (view: View): View => (view === 'settings' ? 'workspace' : view);
 
 export function openActivity() {
-   set((state) => ({ leftPanel: 'activity', sidebarOpen: true, view: outOfSettings(state.view) }));
+   // Developer mode has no sidebar column, so Activity takes the page. VI: Developer mode không có cột sidebar, nên Activity chiếm cả trang.
+   set((state) => (state.developer ? { view: 'activity' } : { leftPanel: 'activity', sidebarOpen: true, view: outOfSettings(state.view) }));
 }
 
 export const toggleSidebar = () =>

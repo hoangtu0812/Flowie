@@ -44,6 +44,7 @@ import { botMood } from './bot-mood';
 import { took } from './chat/activity';
 import { NewBotMenu } from './NewBot';
 import { CheckGlyph, checksSummary } from './RightPanels';
+import { hotkey } from './keys';
 import { showBot, showRoom, useBots } from './bot-store';
 import { roomLine, RoomTiles, TalkTitle } from './RoomParts';
 import {
@@ -81,9 +82,9 @@ export function Sidebar() {
    return (
       <aside className="flex w-[268px] shrink-0 flex-col bg-shell-frame pt-1.5">
          <nav className="flex flex-col gap-0.5 px-2 pt-1">
-            <NavRow icon={<Search />} muted>
+            <NavRow icon={<Search />} muted onClick={() => useApp.setState({ palette: true })}>
                <span className="flex-1">{say({ vi: 'Tìm', en: 'Search' })}</span>
-               <kbd className="font-mono text-2xs">Ctrl K</kbd>
+               <kbd className="font-mono text-2xs">{hotkey('Ctrl K')}</kbd>
             </NavRow>
          </nav>
          {botsOn && <Bots />}

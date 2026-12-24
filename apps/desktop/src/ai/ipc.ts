@@ -6,7 +6,7 @@ import { clipboard, dialog, Menu, shell, type BaseWindow, type MenuItemConstruct
 import { Worker } from 'node:worker_threads';
 import type { HistorySession } from './session-history';
 import { commitMessage } from './commit-message';
-import { createPullRequest, pullRequestOf } from './hosting';
+import { createPullRequest, mergePullRequest, mergeWays, pullRequestOf, rerunFailed } from './hosting';
 import { Attachments } from './attachments';
 import { app as electronApp } from 'electron';
 import { readdir, stat } from 'node:fs/promises';
@@ -14,14 +14,16 @@ import { join as nodeJoin } from 'node:path';
 import { hostname } from 'node:os';
 import { detectAgents, inspectAgent, skillRuns, startupCommand } from './agents';
 import { defaultBaseRef, Problem } from './git';
+import { endProcess, listProcesses } from './processes';
 import { homeFiles, phoneRead, viewedBotHome } from '../mobile/phone';
 import {
    commit,
+   diffWithText,
    discard,
-   fileDiff,
+   inside,
    listFiles,
+   MOST_BYTES,
    push,
-   readWorktreeFile,
    sourceStatus,
    stage,
    unstage,
@@ -30,7 +32,13 @@ import { agentsOf } from './agent-settings';
 import { isChatAgent } from './chat';
 import { customInfos } from './chat-acp';
 import { inspectChatFile } from './chat-file';
+import { commitDetails, commitDiff, fetchAll, history as commitHistory, pull } from './history';
+import { applyRows, openDiff } from './patch';
+import { searchFiles } from './search';
+import { undoable, undoLast, undoOf } from './undo';
+import { openFile, realInside, saveFile } from './file-edit';
 import { checkSettingsChange } from './settings-check';
+import { showPdf } from '../guests';
 import type { Usage } from './usage';
 import type { PaneBots, PaneChats, PaneMobile, Terminals } from '../daemon-link';
 import type { BotView } from './bot-types';
@@ -41,6 +49,7 @@ import type {
    BuiltInAgent,
    ChatAnswer,
    CreateWorktreeRequest,
+   OpenedFile,
    Settings,
    WorkspaceSession,
 } from './types';
@@ -219,23 +228,54 @@ export function answerPane(
    handle('git:status', async (id) => {
       const { repo, worktree } = await worktreeOf(id);
       const base = worktree.baseRef ?? repo.worktreeBaseRef ?? (await defaultBaseRef(repo.path));
-      return sourceStatus(worktree.path, base);
+      return { ...(await sourceStatus(worktree.path, base)), undo: undoOf(worktree.path) };
    });
    handle('git:diff', async (id, file, staged) =>
-      fileDiff((await worktreeOf(id)).worktree.path, text(file, 2000), staged === true)
+      openDiff((await worktreeOf(id)).worktree.path, text(file, 2000), staged === true)
    );
-   handle('git:stage', async (id, list) =>
-      stage((await worktreeOf(id)).worktree.path, files(list))
+   // Part of a file: rows of the diff the pane shows, checked against the diff as it is now (patch.ts).
+   // VI: Một phần file: các dòng của diff pane đang hiện, đối chiếu với diff hiện tại (patch.ts).
+   handle('git:rows', async (id, file, action, version, rows) => {
+      if (action !== 'stage' && action !== 'unstage' && action !== 'discard') throw new Error('Not an action');
+      const root = (await worktreeOf(id)).worktree.path;
+      const path = text(file, 2000);
+      const picked = (Array.isArray(rows) ? rows : []).filter(Number.isInteger) as number[];
+      return undoable(root, { kind: action, what: path }, action === 'discard' ? [path] : [], () =>
+         applyRows(root, path, action, text(version, 64), picked)
+      );
+   });
+   handle('git:undo', async (id) => undoLast((await worktreeOf(id)).worktree.path));
+   handle('git:history', async (id, most, known) =>
+      commitHistory((await worktreeOf(id)).worktree.path, Math.min(20_000, Math.max(1, Number(most) || 2000)), text(known, 64) || undefined)
    );
-   handle('git:unstage', async (id, list) =>
-      unstage((await worktreeOf(id)).worktree.path, files(list))
+   handle('git:commit-details', async (id, hash) => commitDetails((await worktreeOf(id)).worktree.path, text(hash, 64)));
+   handle('git:commit-diff', async (id, hash, file, from) =>
+      commitDiff((await worktreeOf(id)).worktree.path, text(hash, 64), text(file, 2000), text(from, 2000) || undefined)
    );
-   handle('git:discard', async (id, list) =>
-      discard((await worktreeOf(id)).worktree.path, files(list))
-   );
-   handle('git:commit', async (id, message) =>
-      commit((await worktreeOf(id)).worktree.path, text(message, 20_000))
-   );
+   handle('git:fetch', async (id) => fetchAll((await worktreeOf(id)).worktree.path));
+   handle('git:pull', async (id) => {
+      const root = (await worktreeOf(id)).worktree.path;
+      return undoable(root, { kind: 'pull', what: '' }, [], () => pull(root));
+   });
+   const whole = (list: string[]) => (list.length === 1 ? list[0] : `${list.length} files`);
+   handle('git:stage', async (id, list) => {
+      const root = (await worktreeOf(id)).worktree.path;
+      return undoable(root, { kind: 'stage', what: whole(files(list)) }, [], () => stage(root, files(list)));
+   });
+   handle('git:unstage', async (id, list) => {
+      const root = (await worktreeOf(id)).worktree.path;
+      return undoable(root, { kind: 'unstage', what: whole(files(list)) }, [], () => unstage(root, files(list)));
+   });
+   handle('git:discard', async (id, list) => {
+      const root = (await worktreeOf(id)).worktree.path;
+      files(list).forEach((file) => inside(root, file));
+      return undoable(root, { kind: 'discard', what: whole(files(list)) }, files(list), () => discard(root, files(list)));
+   });
+   handle('git:commit', async (id, message) => {
+      const root = (await worktreeOf(id)).worktree.path;
+      const words = text(message, 20_000);
+      return undoable(root, { kind: 'commit', what: words.trim().split('\n')[0].slice(0, 80) }, [], () => commit(root, words));
+   });
    handle('git:push', async (id) => push((await worktreeOf(id)).worktree.path));
    // Pull requests and checks (hosting.ts), and Generate (commit-message.ts).
    // VI: Pull request và checks (hosting.ts), và Generate (commit-message.ts).
@@ -252,6 +292,16 @@ export function answerPane(
          base,
          draft: options?.draft === true,
       });
+   });
+   handle('git:merge-pr', async (id, head, how) => {
+      const { worktree } = await worktreeOf(id);
+      if (how !== 'merge' && how !== 'squash' && how !== 'rebase') throw new Error('Not a way to merge');
+      return mergePullRequest(worktree.path, worktree.branch, text(head, 64), how);
+   });
+   handle('git:merge-ways', async (id) => mergeWays((await worktreeOf(id)).worktree.path));
+   handle('git:rerun', async (id) => {
+      const { worktree } = await worktreeOf(id);
+      return rerunFailed(worktree.path, worktree.branch);
    });
    handle('git:generate', async (id) =>
       commitMessage((await worktreeOf(id)).worktree.path, store.get().settings.defaultAgent ?? 'claude')
@@ -320,6 +370,9 @@ export function answerPane(
          }
       })
    );
+   ipc.handle('files:search', (_event, id, query) =>
+      attempt(async () => searchFiles((await worktreeOf(id)).worktree.path, text(query, 1000)))
+   );
    ipc.handle('files:list', (event, id) =>
       attempt(async () =>
          text(id).startsWith('bot::')
@@ -327,13 +380,32 @@ export function answerPane(
             : listFiles((await worktreeOf(id)).worktree.path)
       )
    );
-   ipc.handle('files:read', (event, id, file) =>
-      attempt(async () =>
-         text(id).startsWith('bot::')
-            ? phoneRead(await botHome(event.sender.id, text(id)), text(file, 2000))
-            : readWorktreeFile((await worktreeOf(id)).worktree.path, text(file, 2000))
-      )
+   // A bot's file is read by the phone's rules and only shown. VI: File của bot đọc theo quy tắc của điện thoại và chỉ để xem.
+   ipc.handle('files:open', (event, id, file, asText) =>
+      attempt(async (): Promise<OpenedFile> => {
+         if (!text(id).startsWith('bot::')) return openFile((await worktreeOf(id)).worktree.path, text(file, 2000), asText === true);
+         const read = await phoneRead(await botHome(event.sender.id, text(id)), text(file, 2000));
+         return { kind: 'text', text: read, size: Buffer.byteLength(read), version: '', editable: false };
+      })
    );
+   handle('files:save', async (id, file, content, version) => {
+      if (typeof content !== 'string' || content.length > MOST_BYTES * 2) {
+         throw new Problem('File quá lớn để lưu ở đây.', 'This file is too large to save here.');
+      }
+      return saveFile((await worktreeOf(id)).worktree.path, text(file, 2000), content, text(version, 64));
+   });
+   handle('files:compare', async (id, file, content) =>
+      diffWithText((await worktreeOf(id)).worktree.path, text(file, 2000), text(content, MOST_BYTES * 2))
+   );
+   handle('files:show-pdf', async (id, file, guest) => showPdf(contents, text(guest, 64), await realInside((await worktreeOf(id)).worktree.path, text(file, 2000))));
+   // A picture or PDF in the person's own app; anything else is shown in its folder, since opening it could run it.
+   // VI: Ảnh hoặc PDF mở bằng ứng dụng của người dùng; thứ khác chỉ hiện trong thư mục, vì mở nó có thể là chạy nó.
+   handle('files:open-outside', async (id, file) => {
+      const found = await inspectChatFile((await worktreeOf(id)).worktree.path, text(file, 2000));
+      if (!found.openWithDefault) return shell.showItemInFolder(found.full);
+      const failure = await shell.openPath(found.full);
+      if (failure) throw new Error(failure);
+   });
 
    handle('agents:detect', async () => (await Promise.all([detectAgents(), customInfos(agentsOf(store.get().settings).custom)])).flat());
    // Newer CLI versions and updating one (agent-care.ts). VI: Bản CLI mới và việc cập nhật (agent-care.ts).
@@ -432,6 +504,20 @@ export function answerPane(
    });
    // The daemon's terminal agents, and "Continue in chat". VI: Agent trong terminal của daemon, và "Continue in chat".
    handle('pty:agents', () => ptys.agents());
+   // A daemon kept from an older version has no such method. VI: Daemon còn giữ từ bản cũ không có method này.
+   const sessions = () =>
+      ptys.processes().catch((cause: Error) => {
+         if (!/Unknown method/.test(cause.message)) throw cause;
+         throw new Problem(
+            'Các phiên đang chạy còn thuộc bản Flowie trước. Đóng chúng hoặc khởi động lại Flowie để xem tiến trình.',
+            'The running sessions still belong to the previous Flowie version. Close them or restart Flowie to see processes.'
+         );
+      });
+   handle('processes:list', async () => listProcesses(await sessions()));
+   handle('processes:end', async (pid, startedAt, how) => {
+      if (how !== 'stop' && how !== 'quit' && how !== 'force') throw new Problem('Yêu cầu không hợp lệ.', 'This request is not valid.');
+      await endProcess(await sessions(), Number(pid), text(startedAt, 64), how);
+   });
    handle('pty:adopt', (ptyId, chatId) => {
       if (!/^[0-9a-f-]{36}$/i.test(text(chatId, 64))) throw new Problem('Mã chat không hợp lệ.', 'This chat id is not valid.');
       return ptys.adopt(text(ptyId, 64), text(chatId, 64));

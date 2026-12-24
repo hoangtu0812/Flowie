@@ -27,7 +27,7 @@ import {
    Copy,
    Send,
 } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { isCustom } from '../../ai/custom-agent';
 import type { AgentId, AgentState, ChatRecord, ChatState, ChatStatus, Tab } from '../../ai/types';
 import { api } from '../api';
@@ -48,6 +48,7 @@ import {
    worktreeById,
    isOff,
 } from '../store';
+import { InTile, PaneBar } from '../Tile';
 import { AgentLogo, Button, cn, IconButton, MenuItem, Popover, StatusGlyph, useTicking } from '../ui';
 import { useShallow } from 'zustand/react/shallow';
 import { ApprovalCard } from './Approval';
@@ -180,6 +181,8 @@ export type ChatBot = { name: string; picture?: BotPicture; url?: string };
 export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bot?: ChatBot }) {
    const say = useSay();
    const chatId = tab.chatId!;
+   const inTile = useContext(InTile);
+   const status = useApp((state) => state.agentStatus[`${tab.id}:main`]);
    const chat = useChats((chats) => chats[chatId]);
    const pending = useApp((state) => state.pendingStartupByTabId[tab.id]);
    const root = useApp(() => worktreeById(tab.worktreeId)?.path);
@@ -255,7 +258,8 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
    useEffect(() => {
       if (!visible) return;
       const keys = (event: KeyboardEvent) => {
-         if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+         // Several chats can be in view: one press is one step. VI: Nhiều chat có thể cùng hiện: một lần bấm là một bước.
+         if (!(event.ctrlKey || event.metaKey) || event.altKey || event.defaultPrevented) return;
          const step = event.key === '=' || event.key === '+' ? 1 : event.key === '-' ? -1 : event.key === '0' ? 0 : undefined;
          if (step === undefined) return;
          event.preventDefault();
@@ -291,13 +295,16 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
             }),
          }}
          data-chat={chatId}
+         data-pane={tab.id}
       >
          <OpenFile.Provider value={tab.worktreeId}>
          <EffectsLayer effects={effects} active={visible} />
          {effects.seasonal && <SeasonalDecorations seasonal={effects.seasonal} active={visible && shown} />}
-         {chat && state && <ChatToolbar chatId={chatId} state={state} tab={tab} topInset={top} />}
+         {inTile && <PaneBar><StatusGlyph state={status?.state ?? 'idle'} /><span className="flex-1" />{chat && state && <ChatToolbar chatId={chatId} state={state} tab={tab} inBar />}</PaneBar>}
+         {!inTile && chat && state && <ChatToolbar chatId={chatId} state={state} tab={tab} topInset={top} />}
          <div
             ref={scroller}
+            data-find
             onScroll={(event) => {
                const box = event.currentTarget;
                stuck.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
@@ -306,7 +313,7 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
             // code block's Run and Copy, can scroll beneath its buttons at any window or chat width.
             // VI: Phần cuộn bắt đầu dưới thanh công cụ nổi (top-2 cộng 28px), nên không nội dung nào, như nút Chạy và
             // VI: Sao chép của khối code, cuộn xuống dưới nút của nó được, ở mọi độ rộng cửa sổ hay chat.
-            className="mt-10 min-h-0 flex-1 overflow-auto px-[22px] pt-1 pb-2.5"
+            className={cn('min-h-0 flex-1 overflow-auto px-[22px] pb-2.5', inTile ? 'pt-3' : 'mt-10 pt-1')}
          >
             <div className="mx-auto flex max-w-[var(--chat-width)] flex-col gap-3.5 leading-[1.6]" style={{ fontSize: view.size }}>
                {!chat && !failed && <p className="text-muted-foreground">…</p>}
@@ -899,8 +906,8 @@ function RunningWorkers({ records }: { records: ChatRecord[] }) {
 // conversation so far), Continue in terminal, and the text size and width.
 // VI: Góc của chat, theo Orca: Hand off to agent (tin nhắn kế tiếp tới agent khác, mang theo cuộc trò chuyện), Continue
 // VI: in terminal, và cỡ chữ cùng độ rộng.
-function ChatToolbar({ chatId, state, tab, topInset }: {
-   chatId: string; state: ChatState; tab: Tab; topInset?: number;
+function ChatToolbar({ chatId, state, tab, topInset, inBar }: {
+   chatId: string; state: ChatState; tab: Tab; topInset?: number; inBar?: boolean;
 }) {
    const say = useSay();
    const installed = useApp((app) => app.agents);
@@ -918,7 +925,7 @@ function ChatToolbar({ chatId, state, tab, topInset }: {
          .catch(showProblem);
    const shortcut = (keys: string) => <span className="ml-auto pl-3 text-[11.5px] text-muted-foreground">{keys}</span>;
    return (
-      <div className="absolute top-2 right-3 z-10 flex items-center gap-0.5" data-chat-toolbar
+      <div className={cn('z-10 flex items-center gap-0.5', !inBar && 'absolute top-2 right-3')} data-chat-toolbar
          style={topInset ? { top: `calc(var(--spacing) * 2 + ${topInset}px)` } : undefined}>
          <span className="relative">
             <IconButton label="Hand off to agent" className="size-7" onClick={() => setMenu('hand')}>
