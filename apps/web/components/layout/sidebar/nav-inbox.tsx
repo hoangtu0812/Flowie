@@ -35,6 +35,7 @@ import {
    GitPullRequestArrow,
    Inbox,
    LifeBuoy,
+   Mailbox,
    MonitorCog,
    Plus,
 } from 'lucide-react';
@@ -48,6 +49,7 @@ const inboxItems = [
    { name: 'Reviews', url: '/reviews', icon: GitPullRequestArrow },
    { name: 'Approvals', url: '/approvals', icon: ClipboardCheck },
    { name: 'Service Desk', url: '/service-desk', icon: LifeBuoy },
+   { name: 'External requests', url: '/intake', icon: Mailbox },
    { name: 'My issues', url: '/my-issues', icon: FolderKanban },
    { name: 'Agent', url: '/agent', icon: Bot },
 ];
@@ -57,6 +59,7 @@ const ITEM_KEYS: Record<string, SidebarItemKey> = {
    'Reviews': 'reviews',
    'Approvals': 'approvals',
    'Service Desk': 'service-desk',
+   'External requests': 'intake',
    'My issues': 'my-issues',
    'Agent': 'agent',
 };

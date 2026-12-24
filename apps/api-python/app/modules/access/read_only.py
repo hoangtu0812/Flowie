@@ -32,12 +32,14 @@ ADMIN_READ_ROLES = frozenset({"OWNER", "ADMIN", READ_ONLY_ROLE})
 WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 # The caller's own account, sign-in and inbox are personal, not workspace data, and joining,
 # creating or leaving a workspace changes only the caller's membership. The caller's
-# paired developer machines belong to the caller, not to a workspace.
+# paired developer machines belong to the caller, not to a workspace. A request portal is used as
+# oneself, like any other participant; managing one (`intake/manage`) is workspace data.
 # VI: Tài khoản, đăng nhập và hộp thư của chính người gọi là dữ liệu cá nhân, không phải dữ liệu
 # VI: workspace; nhận lời mời, tạo hay rời workspace chỉ đổi membership của chính người gọi.
-# VI: Máy developer đã ghép thuộc về người gọi, không thuộc workspace nào.
+# VI: Máy developer đã ghép thuộc về người gọi, không thuộc workspace nào. Cổng nhận yêu cầu được dùng
+# VI: với tư cách cá nhân như mọi người tham gia; quản lý cổng (`intake/manage`) là dữ liệu workspace.
 PERSONAL_PATHS = re.compile(
-    r"^/api/v1/(auth(/|$)|users/me(/|$)|notifications(/|$)|developer-machines(/|$)|workspaces/?$|workspaces/invitations/|workspaces/[^/]+/leave$)"
+    r"^/api/v1/(auth(/|$)|users/me(/|$)|notifications(/|$)|developer-machines(/|$)|intake/(join|portals)(/|$)|workspaces/?$|workspaces/invitations/|workspaces/[^/]+/leave$)"
 )
 WORKSPACE_PATH = re.compile(r"^/api/v1/workspaces/([^/]+)")
 

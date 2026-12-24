@@ -16,6 +16,7 @@ from app.main import create_app
 from app.modules.attachments import api as native_attachments
 from app.modules.data_exchange import api as data_exchange_api
 from app.modules.emojis import api as native_emojis
+from app.modules.intake import files as intake_files
 
 
 class FixtureStorage:
@@ -38,4 +39,5 @@ class FixtureStorage:
 native_attachments.MinioStorage = FixtureStorage
 native_emojis.MinioStorage = FixtureStorage
 data_exchange_api.MinioStorage = FixtureStorage
+intake_files.MinioStorage = FixtureStorage
 app = create_app(replace(Settings.from_environment(),auth_login_account_limit=10000,auth_login_ip_limit=10000,auth_mfa_encryption_keys=Fernet.generate_key().decode()))

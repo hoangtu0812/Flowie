@@ -1,7 +1,7 @@
 'use client';
-import { useUiPreferencesStore } from '@/store/ui-preferences-store';
+import { useActiveLocale } from './active-locale';
 import { translate, localeTag, type MessageKey } from './locale';
 export function useLocale() {
-   const locale = useUiPreferencesStore((state) => state.locale);
+   const locale = useActiveLocale();
    return { locale, tag: localeTag(locale), t: (key: MessageKey) => translate(locale, key) };
 }

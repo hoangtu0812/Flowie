@@ -1,6 +1,7 @@
 'use client';
 import { useUiPreferencesStore } from '@/store/ui-preferences-store';
 import { parseInstant } from '@/lib/time';
+import { useActiveLocale } from './active-locale';
 import { localeTag } from './locale';
 import { useCallback } from 'react';
 import { dayIn, formatDate, formatDay } from './date-format';
@@ -10,7 +11,7 @@ export function resolvedTimezone(configured: string | null) {
 export function useAccountTime() {
    const timezone = useUiPreferencesStore((state) => state.timezone),
       weekStart = useUiPreferencesStore((state) => state.weekStart),
-      locale = useUiPreferencesStore((state) => state.locale);
+      locale = useActiveLocale();
    return { timezone: resolvedTimezone(timezone), weekStart, locale: localeTag(locale) };
 }
 /** Date and time of an instant, in the account's language and time zone. VI: Ngày giờ của một thời điểm, theo ngôn ngữ và múi giờ của tài khoản. */

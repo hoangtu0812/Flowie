@@ -2,7 +2,7 @@
 
 import { defineTheme, Theme } from '@astryxdesign/core/theme';
 import { InternationalizationProvider } from '@astryxdesign/core/i18n';
-import { useUiPreferencesStore } from '@/store/ui-preferences-store';
+import { useActiveLocale } from '@/features/shared/active-locale';
 import { astryxMessages } from '@/features/shared/astryx-messages.vi';
 import { neutralTheme } from '@astryxdesign/theme-neutral/built';
 import { useTheme } from 'next-themes';
@@ -42,7 +42,7 @@ export function DesignSurface({ children, preset }: { children: ReactNode; prese
    // Keep the first client render identical to SSR before applying the browser's saved theme.
    const [mounted, setMounted] = useState(false);
    useEffect(() => setMounted(true), []);
-   const locale = useUiPreferencesStore((state) => state.locale);
+   const locale = useActiveLocale();
    return (
       <InternationalizationProvider locale={locale} messages={astryxMessages}>
          <Theme

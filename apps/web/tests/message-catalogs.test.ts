@@ -1,6 +1,7 @@
 import { messages as initiativeActivity } from '../features/initiatives/activity/messages.vi';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { messages as intake } from '../features/intake/messages.vi';
 import { messages as issues } from '../features/issues/messages.vi';
 import { messages as archive } from '../features/archive/messages.vi';
 import { messages as documents } from '../features/documents/messages.vi';
@@ -20,6 +21,7 @@ test('feature translations retain interpolation fields and valid Unicode', () =>
       [...new Set([...value.matchAll(/\{([a-zA-Z][a-zA-Z0-9_]*)\}/g)].map((row) => row[1]))].sort();
    for (const catalog of [
       initiativeActivity,
+      intake,
       issues,
       archive,
       documents,

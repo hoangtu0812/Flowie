@@ -108,7 +108,16 @@ async def _entity_team_id(db: AsyncSession, workspace_id: str, entity_type: Enti
     return row['team_id']
 
 
-async def _authorize_entity(db: AsyncSession, workspace_id: str, entity_type: EntityType, entity_id: str, user_id: str, *, writing: bool = False) -> None:
+async def _authorize_entity(db: AsyncSession, workspace_id: str, entity_type: EntityType | Literal['intake-submission'], entity_id: str, user_id: str, *, writing: bool = False) -> None:
+    # Whoever sent a request through a portal is not a workspace member, so the module decides alone.
+    # The type is absent from EntityType: the public upload and list routes never take it.
+    # VI: Người gửi yêu cầu qua cổng không phải thành viên workspace, nên module đó tự quyết. Loại này
+    # VI: không có trong EntityType: route tải lên và liệt kê chung không bao giờ nhận nó.
+    if entity_type == 'intake-submission':
+        from ..intake.access import authorize_file
+
+        await authorize_file(db, entity_id, user_id)
+        return
     await workspace_access(db, workspace_id, user_id)
     # Requesters sit outside the ticket's team, so the team rule below would lock them out of their own files.
     # VI: Người yêu cầu ở ngoài team của ticket, nên quy tắc team bên dưới sẽ chặn họ khỏi tệp của chính mình.
@@ -206,7 +215,9 @@ async def get_attachment(attachment_id: str, user: Any = Depends(current_user), 
     VI: luật quyền như tải xuống; tệp không tồn tại hay không đọc được đều trả 404.
     """
     row = (await db.execute(GET_ATTACHMENT_SELECT_ATTACHMENTS, {'attachment_id': attachment_id})).mappings().first()
-    if not row:
+    # Metadata names the workspace and the object key, which people outside the team must not see.
+    # VI: Metadata có tên workspace và khoá object, những thứ người ngoài team không được thấy.
+    if not row or row['entity_type'] == 'intake-submission':
         raise ApiError(404, 'Attachment not found.', 'Not Found')
     await _authorize_entity(db, row['workspace_id'], row['entity_type'], row['entity_id'], user['id'])
     return {'data': {**_present(row), 'uploadedByName': row['uploader_name']}}
@@ -229,6 +240,9 @@ async def delete_attachment(attachment_id: str, request: Request, user: Any = De
     if not row:
         raise ApiError(404, 'Attachment not found.', 'Not Found')
     await _authorize_entity(db, row['workspace_id'], row['entity_type'], row['entity_id'], user['id'])
+    # What was sent through a portal stays as it was sent. VI: Nội dung gửi qua cổng giữ nguyên như lúc gửi.
+    if row['entity_type'] == 'intake-submission':
+        raise ApiError(403, 'Files of a request cannot be deleted.', 'Forbidden')
     await delete_attachment_row(db, request.app.state.settings, row, user['id'])
     await db.commit()
     return {'data': {'id': attachment_id, 'deleted': True}}
@@ -268,7 +282,7 @@ async def download_attachment(attachment_id: str, request: Request, user: Any = 
     await _authorize_entity(db, row['workspace_id'], row['entity_type'], row['entity_id'], user['id'])
     body = await MinioStorage(request.app.state.settings).get(row['object_key'])
     safe_filename = row['filename'].replace('"', '')
-    return Response(body, media_type=row['mime_type'], headers={'content-disposition': f'attachment; filename="{safe_filename}"'})
+    return Response(body, media_type=row['mime_type'], headers={'content-disposition': f'attachment; filename="{safe_filename}"', 'x-content-type-options': 'nosniff'})
 
 
 @router.get('/{attachment_id}/preview')
@@ -280,6 +294,10 @@ async def preview_attachment(attachment_id: str, request: Request, user: Any = D
     if not row:
         raise ApiError(404, 'Attachment not found.', 'Not Found')
     await _authorize_entity(db, row['workspace_id'], row['entity_type'], row['entity_id'], user['id'])
+    # A file from outside the team is shown in the browser only when it is a picture.
+    # VI: Tệp từ ngoài team chỉ được hiện trong trình duyệt khi là ảnh.
+    if row['entity_type'] == 'intake-submission' and row['mime_type'] not in INLINE_IMAGE_MIME_TYPES:
+        raise ApiError(415, 'This file can only be downloaded.', 'Unsupported Media Type')
     body = await MinioStorage(request.app.state.settings).get(row['object_key'])
     filename = row['filename']
     suffix = filename.rsplit('.', 1)[-1].lower() if '.' in filename else ''

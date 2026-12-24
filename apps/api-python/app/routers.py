@@ -39,6 +39,8 @@ from .modules.identity.preferences import router as preferences_router
 from .modules.identity.security.api import router as account_security_router
 from .modules.identity.security.mfa.api import router as mfa_router
 from .modules.identity.users_api import router as users_router
+from .modules.intake.api import router as intake_router
+from .modules.intake.manage_api import router as intake_manage_router
 from .modules.integrations.api import router as integrations_router
 from .modules.integrations.webhooks_api import router as outgoing_webhooks_router
 from .modules.labels.api import router as labels_router
@@ -138,6 +140,8 @@ ROUTERS: list[APIRouter] = [
     agent_jobs_router,
     customer_requests_router,
     asks_router,
+    intake_manage_router,
+    intake_router,
     slas_router,
     reporting_router,
     account_security_router,

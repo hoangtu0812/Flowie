@@ -62,6 +62,20 @@ async def main():
             await db.execute(text("""INSERT INTO workspace_members(id,workspace_id,user_id,status,role,created_at,updated_at)
                 VALUES (:id,:workspace,:user,'ACTIVE','MEMBER',:now,:now)"""), {'id': cuid(), 'workspace': seed['workspace_id'], 'user': requester['id'], 'now': now})
             platform_users['deskRequesterEmail'] = requester['email']
+            # Company accounts outside the workspace, and a request portal they reach only by its link.
+            # VI: Tài khoản công ty ngoài workspace, và một cổng nhận yêu cầu họ chỉ vào được bằng link.
+            for key, name in [('intakeSenderEmail', 'Regression Sender'), ('intakeColleagueEmail', 'Regression Colleague')]:
+                person = {'id': cuid(), 'name': name, 'email': f'{cuid()}@example.test'}
+                platform_users[key] = person['email']
+                await db.execute(text("""INSERT INTO users(id,name,email,password_hash,status,email_verified_at,created_at,updated_at)
+                    VALUES (:id,:name,:email,:password,'ACTIVE',:now,:now,:now)"""), {**person, 'password': password_hasher.hash(password), 'now': now})
+                await db.execute(text("""INSERT INTO user_identities(id,user_id,provider,provider_account_id,tenant_id,created_at,updated_at)
+                    VALUES (:id,:user,'MICROSOFT',:account,'regression',:now,:now)"""), {'id': cuid(), 'user': person['id'], 'account': 'regression:' + person['id'], 'now': now})
+            platform_users |= {'intakePortalId': cuid(), 'intakeToken': cuid()}
+            await db.execute(text("""INSERT INTO intake_portals(id,workspace_id,team_id,name,intro,share_token,status,created_by,created_at,updated_at)
+                VALUES (:id,:workspace,:team,'Regression portal','Send us what slows you down.',:token,'open',:user,:now,:now)"""),
+                {'id': platform_users['intakePortalId'], 'token': platform_users['intakeToken'], 'workspace': seed['workspace_id'], 'team': seed['team_id'], 'user': user['id'], 'now': now})
+            await db.execute(text('INSERT INTO intake_portal_projects(portal_id,project_id) VALUES (:portal,:project)'), {'portal': platform_users['intakePortalId'], 'project': project})
             await db.commit()
             output = {**seed, **platform_users, 'legacy_slug': seed['slug'], 'slug': seed['slug'], 'userId': user['id'], 'email': user['email'], 'password': password,
                 'projectId': project, 'documentId': document['id'], 'documentTitle': document['title'],

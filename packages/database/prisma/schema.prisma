@@ -288,6 +288,13 @@ model User {
 
   outgoingWebhooks OutgoingWebhook[] @relation("OutgoingWebhookCreator")
   automationRules  AutomationRule[]  @relation("AutomationRuleActor")
+  createdIntakePortals     IntakePortal[]           @relation("IntakePortalCreator")
+  intakeParticipations     IntakeParticipant[]      @relation("IntakeParticipantUser")
+  removedIntakeParticipants IntakeParticipant[]     @relation("IntakeParticipantRemover")
+  intakeSubmissions        IntakeSubmission[]
+  intakeMessages           IntakeMessage[]
+  publishedIntakeItems     IntakeItem[]
+  decidedIntakeResults     IntakeResult[]
 
   @@index([lastSeenAt])
   @@map("users")
@@ -733,6 +740,7 @@ model Workspace {
   documentLinks           DocumentLink[]
   projectRepositories     ProjectRepository[]
   notificationOutbox      NotificationOutbox[]
+  intakePortals          IntakePortal[]
 
   @@index([organizationId])
   @@map("workspaces")
@@ -1378,6 +1386,7 @@ model Team {
   issueImports         IssueImportBatch[]
   recurringSchedules   RecurringSchedule[]
   automationRules      AutomationRule[]
+  intakePortals          IntakePortal[]
 
   @@unique([workspaceId, identifier])
   @@index([workspaceId])
@@ -1462,6 +1471,7 @@ model Project {
   members           ProjectMember[]
   slugs             ProjectSlug[]
   teamsChannel      ProjectTeamsChannel?
+  intakePortals       IntakePortalProject[]
 
   @@unique([workspaceId, identifier])
   @@unique([workspaceId, slug])
@@ -1961,6 +1971,204 @@ model AskMessage {
   @@map("ask_messages")
 }
 
+/// A shared link through which other departments send requests to one team (DTD-1880).
+/// VI: Một link chia sẻ để phòng ban khác gửi yêu cầu cho một team (DTD-1880).
+model IntakePortal {
+  id            String    @id @default(cuid())
+  workspaceId   String    @map("workspace_id")
+  teamId        String    @map("team_id")
+  name          String
+  intro         String?
+  /// Secret part of the share link; replacing it ends the old link without removing anyone.
+  /// VI: Phần bí mật của link chia sẻ; thay nó thì link cũ hết hiệu lực mà không gỡ ai.
+  shareToken    String    @unique @map("share_token")
+  /// open, paused (readable, takes no new submission) or closed (hidden from participants).
+  /// VI: open, paused (đọc được, không nhận bài mới) hoặc closed (người tham gia không thấy).
+  status        String    @default("open")
+  /// Last YC and CV numbers given out; numbers are never reused.
+  /// VI: Số YC và CV cấp gần nhất; số không bao giờ dùng lại.
+  submissionSeq Int       @default(0) @map("submission_seq")
+  itemSeq       Int       @default(0) @map("item_seq")
+  createdById   String    @map("created_by")
+  archivedAt    DateTime? @map("archived_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  workspace    Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  team         Team                  @relation(fields: [teamId], references: [id], onDelete: Restrict)
+  createdBy    User                  @relation("IntakePortalCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  projects     IntakePortalProject[]
+  participants IntakeParticipant[]
+  submissions  IntakeSubmission[]
+  items        IntakeItem[]
+
+  @@index([workspaceId, archivedAt])
+  @@index([teamId])
+  @@map("intake_portals")
+}
+
+model IntakePortalProject {
+  portalId  String @map("portal_id")
+  projectId String @map("project_id")
+
+  portal  IntakePortal @relation(fields: [portalId], references: [id], onDelete: Cascade)
+  project Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@id([portalId, projectId])
+  @@index([projectId])
+  @@map("intake_portal_projects")
+}
+
+/// An account that joined a portal through its link. Grants nothing in the workspace.
+/// VI: Tài khoản đã vào cổng qua link. Không cho quyền nào trong workspace.
+model IntakeParticipant {
+  portalId     String    @map("portal_id")
+  userId       String    @map("user_id")
+  emailEnabled Boolean   @default(true) @map("email_enabled")
+  joinedAt     DateTime  @default(now()) @map("joined_at")
+  /// Set when the team removes the person; the row stays so that the link cannot let them back in.
+  /// VI: Có giá trị khi team gỡ người này; dòng vẫn giữ để link không cho họ vào lại.
+  removedAt    DateTime? @map("removed_at")
+  removedById  String?   @map("removed_by")
+
+  portal    IntakePortal @relation(fields: [portalId], references: [id], onDelete: Cascade)
+  user      User         @relation("IntakeParticipantUser", fields: [userId], references: [id], onDelete: Cascade)
+  removedBy User?        @relation("IntakeParticipantRemover", fields: [removedById], references: [id], onDelete: SetNull)
+
+  @@id([portalId, userId])
+  @@index([userId])
+  @@map("intake_participants")
+}
+
+/// What one person sent, unchanged. Shown as YC-{number}; its files are attachments of type intake-submission.
+/// VI: Nội dung một người gửi, giữ nguyên. Hiển thị dạng YC-{number}; tệp là attachment loại intake-submission.
+model IntakeSubmission {
+  id             String    @id @default(cuid())
+  portalId       String    @map("portal_id")
+  number         Int
+  submitterId    String    @map("submitter_id")
+  department     String
+  content        String
+  /// new, reviewing, waiting, resolved or withdrawn; the status people see is worked out from it.
+  /// VI: new, reviewing, waiting, resolved hoặc withdrawn; trạng thái người dùng thấy được tính từ đây.
+  state          String    @default("new")
+  waitingSince   DateTime? @map("waiting_since")
+  reopenedAt     DateTime? @map("reopened_at")
+  notifiedStatus String?   @map("notified_status")
+  /// Key the browser makes for one post, so a retried request does not create a second one.
+  /// VI: Khoá trình duyệt tạo cho mỗi bài, để request gửi lại không tạo bài thứ hai.
+  clientKey      String    @map("client_key")
+  version        Int       @default(1)
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  portal    IntakePortal    @relation(fields: [portalId], references: [id], onDelete: Cascade)
+  submitter User            @relation(fields: [submitterId], references: [id], onDelete: Restrict)
+  messages  IntakeMessage[]
+  results   IntakeResult[]
+
+  @@unique([portalId, number])
+  @@unique([submitterId, clientKey])
+  @@map("intake_submissions")
+}
+
+/// Conversation of a submission, append-only. A null author is the system.
+/// VI: Luồng trao đổi của một bài gửi, chỉ thêm. Tác giả null là hệ thống.
+model IntakeMessage {
+  id           String   @id @default(cuid())
+  submissionId String   @map("submission_id")
+  resultId     String?  @map("result_id")
+  authorId     String?  @map("author_id")
+  viaMcp       Boolean  @default(false) @map("via_mcp")
+  /// reply, question, explanation or event. VI: reply, question, explanation hoặc event.
+  kind         String
+  content      String
+  data         Json?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  submission IntakeSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  result     IntakeResult?    @relation(fields: [resultId], references: [id], onDelete: SetNull)
+  author     User?            @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([submissionId, createdAt])
+  @@index([resultId])
+  @@map("intake_messages")
+}
+
+/// Public wording of one internal issue, shown as CV-{number}. One issue has at most one.
+/// VI: Bản công khai của một issue nội bộ, hiển thị dạng CV-{number}. Mỗi issue có tối đa một.
+model IntakeItem {
+  id            String    @id @default(cuid())
+  portalId      String    @map("portal_id")
+  number        Int
+  issueId       String    @unique @map("issue_id")
+  title         String
+  body          String
+  /// draft, published or hidden; only published is visible to participants.
+  /// VI: draft, published hoặc hidden; người tham gia chỉ thấy published.
+  visibility    String    @default("draft")
+  closeNote     String?   @map("close_note")
+  publishedById String?   @map("published_by")
+  publishedAt   DateTime? @map("published_at")
+  version       Int       @default(1)
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  portal      IntakePortal     @relation(fields: [portalId], references: [id], onDelete: Cascade)
+  issue       Issue            @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  publishedBy User?            @relation(fields: [publishedById], references: [id], onDelete: SetNull)
+  files       IntakeItemFile[]
+  results     IntakeResult[]
+
+  @@unique([portalId, number])
+  @@map("intake_items")
+}
+
+/// Files of a public item that every participant may open.
+/// VI: Các tệp của việc công khai mà mọi người tham gia được mở.
+model IntakeItemFile {
+  itemId       String @map("item_id")
+  attachmentId String @map("attachment_id")
+  position     Int
+
+  item       IntakeItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  attachment Attachment @relation(fields: [attachmentId], references: [id], onDelete: Cascade)
+
+  @@id([itemId, attachmentId])
+  @@index([attachmentId])
+  @@map("intake_item_files")
+}
+
+/// Outcome of one part of a submission. A CHECK in the migration requires an item for created and
+/// duplicate, and an explanation for every other outcome.
+/// VI: Kết quả của một phần trong bài gửi. CHECK trong migration bắt buộc có việc với created và
+/// VI: duplicate, và có lời giải thích với mọi kết quả khác.
+model IntakeResult {
+  id           String    @id @default(cuid())
+  submissionId String    @map("submission_id")
+  position     Int
+  part         String
+  outcome      String
+  itemId       String?   @map("item_id")
+  explanation  String?
+  /// True while a closing suggested by an agent waits for a person. Never sent to participants.
+  /// VI: True khi đề xuất đóng của agent còn chờ người duyệt. Không bao giờ gửi cho người tham gia.
+  proposed     Boolean   @default(false)
+  decidedById  String?   @map("decided_by")
+  decidedAt    DateTime? @map("decided_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  submission IntakeSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  item       IntakeItem?      @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  decidedBy  User?            @relation(fields: [decidedById], references: [id], onDelete: SetNull)
+  messages   IntakeMessage[]
+
+  @@unique([submissionId, position])
+  @@unique([submissionId, itemId])
+  @@index([itemId])
+  @@map("intake_results")
+}
+
 model TeamMember {
   teamId    String         @map("team_id")
   userId    String         @map("user_id")
@@ -2115,6 +2323,7 @@ model Issue {
   slaCycles         IssueSlaCycle[]
   automationEvents  AutomationEvent[]
   automationRuns    AutomationRuleRun[]
+  intakeItem        IntakeItem?
 
   @@unique([workspaceId, identifier])
   @@unique([teamId, number])
@@ -2755,6 +2964,7 @@ model Attachment {
   workspace   Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   uploadedBy  User                   @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
   publication AttachmentPublication?
+  intakeItems IntakeItemFile[]
 
   @@index([workspaceId, entityType, entityId])
   @@map("attachments")

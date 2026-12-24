@@ -36,6 +36,8 @@ export const messages: Readonly<Record<string, string>> = {
    'Multi-factor authentication': 'Xác thực nhiều bước',
    'Workspace invitations': 'Lời mời vào workspace',
    'Admin': 'Quản trị',
+   'External requests': 'Yêu cầu bên ngoài',
+   'Request portal': 'Cổng nhận yêu cầu',
    'Project': 'Dự án',
    'Initiative': 'Sáng kiến',
    'View': 'Chế độ xem',
