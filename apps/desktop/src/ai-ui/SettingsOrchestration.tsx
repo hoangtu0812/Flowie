@@ -158,7 +158,7 @@ export function OrchestrationSettings() {
             <div className={cn(ROW, 'flex-col !items-stretch')}>
                <div>
                   <b>{say(T.coverage)}</b>
-                  <div className="text-[12.5px] text-muted-foreground">{withCode(say(T.coverageAbout))}</div>
+                  <div className="text-xs text-muted-foreground">{withCode(say(T.coverageAbout))}</div>
                </div>
                <div className="flex flex-wrap gap-1.5">
                   {agents.map(({ id, name, installed }) => (
@@ -205,7 +205,7 @@ export function OrchestrationSettings() {
                   <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                   <span>
                      <b>{say(title)}</b>
-                     <span className="block text-[12.5px] text-muted-foreground">{say(about)}</span>
+                     <span className="block text-xs text-muted-foreground">{say(about)}</span>
                   </span>
                </button>
             ))}

@@ -404,7 +404,7 @@ function GeneralSettings() {
             <div className={row} data-updates>
                <div className="min-w-[180px] flex-1">
                   <b>Flowie {about ? `v${about.version}` : ''}</b>
-                  <div className="text-[12.5px] text-muted-foreground">
+                  <div className="text-xs text-muted-foreground">
                      {update.ready
                         ? say({ vi: `Flowie ${update.version} đã sẵn sàng.`, en: `Flowie ${update.version} is ready.` })
                         : update.available
@@ -441,7 +441,7 @@ function GeneralSettings() {
             <div className={row}>
                <div className="min-w-[180px] flex-1">
                   <b>{say(TEXT.general.updateBehavior)}</b>
-                  <div className="text-[12.5px] text-muted-foreground">
+                  <div className="text-xs text-muted-foreground">
                      {say(
                         policy.behavior === 'off'
                            ? TEXT.general.offAbout
@@ -472,7 +472,7 @@ function GeneralSettings() {
             <div className={row}>
                <div className="min-w-[180px] flex-1">
                   <b>{say(TEXT.general.updateDelay)}</b>
-                  <div className="text-[12.5px] text-muted-foreground">{say(TEXT.general.daysToWait)}</div>
+                  <div className="text-xs text-muted-foreground">{say(TEXT.general.daysToWait)}</div>
                </div>
                <select
                   aria-label={say(TEXT.general.updateDelay)}
@@ -509,7 +509,7 @@ function GeneralSettings() {
             <div className={row}>
                <div className="min-w-[180px] flex-1">
                   <b>{say(TEXT.general.folderPerProject)}</b>
-                  <div className="text-[12.5px] text-muted-foreground">{say(TEXT.general.folderPerProjectAbout)}</div>
+                  <div className="text-xs text-muted-foreground">{say(TEXT.general.folderPerProjectAbout)}</div>
                </div>
                <button
                   type="button"
@@ -533,7 +533,7 @@ function GeneralSettings() {
             <div className={row}>
                <div className="min-w-[180px] flex-1">
                   <b>{say(TEXT.general.branchPrefix)}</b>
-                  <div className="text-[12.5px] text-muted-foreground">{say(TEXT.general.branchPrefixAbout)}</div>
+                  <div className="text-xs text-muted-foreground">{say(TEXT.general.branchPrefixAbout)}</div>
                </div>
                <select
                   aria-label={say(TEXT.general.branchPrefix)}
@@ -577,7 +577,7 @@ function GeneralSettings() {
             <div className={row}>
                <div className="min-w-[180px] flex-1">
                   <b>{say(TEXT.general.worktreesFromOtherTools)}</b>
-                  <div className="text-[12.5px] text-muted-foreground" data-hidden-count={hidden}>
+                  <div className="text-xs text-muted-foreground" data-hidden-count={hidden}>
                      {hidden
                         ? say({ vi: `${hidden} worktree đang ẩn.`, en: `${hidden} hidden.` })
                         : say(TEXT.general.noneHidden)}
@@ -603,7 +603,7 @@ function GeneralSettings() {
             </div>
          </div>
          {problem && (
-            <p role="alert" className="m-0 text-[12.5px] text-destructive">
+            <p role="alert" className="m-0 text-[13px] text-destructive">
                {say(problem)}
             </p>
          )}
@@ -668,7 +668,7 @@ function AppearanceSettings() {
          <div className={row} data-theme-default>
             <div className="min-w-[180px] flex-1">
                <b>{say(TEXT.appearance.defaultFollowFlowie)}</b>
-               <div className="text-[12.5px] text-muted-foreground">
+               <div className="text-xs text-muted-foreground">
                   {withCode(
                      say(TEXT.appearance.lightOrDarkAs)
                   )}
@@ -704,7 +704,7 @@ function AppearanceSettings() {
             </div>
             <div className="min-w-[180px] flex-1">
                <b>{say(TEXT.appearance.themeEffects)}</b>
-               <div className="text-[12.5px] text-muted-foreground">
+               <div className="text-xs text-muted-foreground">
                   {themeEffects ? say(TEXT.appearance.snowOrRain) : say(TEXT.appearance.noEffects)}
                   {effects.composer.kind === 'frost' && !frost && <span data-frost-refused> {say(TEXT.appearance.frostOff)}</span>}
                </div>
@@ -750,7 +750,7 @@ function AppearanceSettings() {
                )}
                <div className="min-w-[140px] flex-1">
                   <b>{entry.label}</b> <span className="font-mono text-xs text-muted-foreground">{entry.id}</span>
-                  <div className="text-[12.5px] text-muted-foreground">
+                  <div className="text-xs text-muted-foreground">
                      {entry.problems ? (
                         <span className="text-destructive">{entry.problems.join(' ')}</span>
                      ) : (
@@ -824,7 +824,7 @@ function UsageSettings() {
       <div className="flex items-center gap-3 rounded-[10px] border border-border px-3.5 py-3">
          <div className="min-w-0 flex-1">
             <b>{say(TEXT.usage.showUsageInThe)}</b>
-            <div className="text-[12.5px] text-muted-foreground">
+            <div className="text-xs text-muted-foreground">
                {say(TEXT.usage.claudeCodexAndAntigravity)}
             </div>
          </div>
@@ -899,7 +899,7 @@ function NoticeSettingsRows() {
             <div key={key} className="flex items-center gap-3 rounded-[10px] border border-border px-3.5 py-3">
                <div className="min-w-0 flex-1">
                   <b>{say(title)}</b>
-                  <div className="text-[12.5px] text-muted-foreground">{say(detail)}</div>
+                  <div className="text-xs text-muted-foreground">{say(detail)}</div>
                </div>
                <button
                   type="button"
@@ -924,7 +924,7 @@ function NoticeSettingsRows() {
          <div className="flex items-center gap-3 rounded-[10px] border border-border px-3.5 py-3">
             <div className="min-w-0 flex-1">
                <b>{say(TEXT.notifications.quietHours)}</b>
-               <div className="text-[12.5px] text-muted-foreground">
+               <div className="text-xs text-muted-foreground">
                   {say(TEXT.notifications.noNotificationsInThis)}
                </div>
             </div>
@@ -944,7 +944,7 @@ function NoticeSettingsRows() {
                className="h-7 rounded-md border border-border bg-background px-1.5 text-xs"
             />
          </div>
-         <p className="m-0 text-[12.5px] text-muted-foreground">
+         <p className="m-0 text-xs text-muted-foreground">
             {say(TEXT.notifications.notificationsShowOnlyWhile)}
          </p>
       </>

@@ -8,18 +8,66 @@
 // VI: máy tính và điện thoại.
 import * as Notifications from 'expo-notifications';
 import { AppState } from 'react-native';
-import { toTell } from './places';
-import { needKey } from './protocol';
-import { getState, navigate, openPlace, watchNews } from './store';
+import { canAnswerFromNotification, toTell } from './places';
+import { CLOSED, needKey } from './protocol';
+import { call, getState, navigate, openPlace, refresh, toast, watchNews } from './store';
 import { AGENT_NAMES } from './ui';
+import { t, w } from './words';
 
-async function show(
-   title: string,
-   body: string,
-   data: { hostId: string; worktreeId?: string; chatId?: string; ptyId?: string; title?: string }
-) {
+type Place = { hostId: string; worktreeId?: string; chatId?: string; ptyId?: string; title?: string; approvalId?: string };
+
+async function show(title: string, body: string, data: Place) {
    if (AppState.currentState === 'active') return;
-   await Notifications.scheduleNotificationAsync({ content: { title, body, data }, trigger: null }).catch(() => {});
+   const categoryIdentifier = data.approvalId ? PERMISSION : undefined;
+   await Notifications.scheduleNotificationAsync({ content: { title, body, data, categoryIdentifier }, trigger: null }).catch(() => {});
+}
+
+// Allow and Deny on a permission's notification, in the app's language. Allow opens the app, so the phone must be unlocked
+// first and a computer that was let go is reached again; Deny is sent without opening it, as it can do no harm.
+// VI: Allow và Deny trên thông báo xin quyền, theo ngôn ngữ của app. Allow mở app, nên điện thoại phải được mở khoá trước và
+// VI: máy tính đã ngắt được kết nối lại; Deny được gửi mà không mở app, vì từ chối thì không gây hại.
+const PERMISSION = 'permission';
+export const nameActions = () =>
+   void Notifications.setNotificationCategoryAsync(PERMISSION, [
+      { identifier: 'allow', buttonTitle: t('Allow'), options: { opensAppToForeground: true, isAuthenticationRequired: true } },
+      { identifier: 'deny', buttonTitle: t('Deny'), options: { opensAppToForeground: false } },
+   ]).catch(() => {});
+
+const open = (data: Place) => {
+   // A terminal agent's request opens its terminal. VI: Yêu cầu của agent trong terminal mở đúng terminal đó.
+   if (data.ptyId) navigate({ name: 'terminal', hostId: data.hostId, ptyId: data.ptyId, title: data.title ?? 'Terminal' });
+   else if (data.worktreeId) openPlace(data.hostId, data.worktreeId, data.chatId);
+};
+
+// Whether the computer can be asked now, or within ten seconds as the app comes back.
+// VI: Máy tính có hỏi được ngay không, hoặc trong mười giây khi app quay lại.
+async function reached(hostId: string) {
+   for (let tries = 0; tries < 20; tries += 1) {
+      if (getState().loaded && getState().status[hostId] === 'online') return true;
+      await new Promise((done) => setTimeout(done, 500));
+   }
+   return false;
+}
+
+async function answer(data: Place, decision: 'allow' | 'deny') {
+   const online = await reached(data.hostId);
+   // The lock may have been turned on since this was shown: then only the app answers.
+   // VI: Khoá app có thể đã bật sau khi thông báo hiện: khi đó chỉ trả lời trong app.
+   if (getState().settings.lock.on) return open(data);
+   const said = (words: string, more = '') => {
+      if (AppState.currentState === 'active') toast(more ? `${words} ${more}` : words);
+      else void show(words, more, { ...data, approvalId: undefined });
+   };
+   try {
+      if (!online) throw new Error(t('Not connected.'));
+      await call(data.hostId, 'chat.answer', data.chatId, data.approvalId, { decision });
+      refresh(data.hostId, 0);
+      if (decision === 'allow') said(t('Allowed'));
+   } catch (cause) {
+      if ((cause as Error).message === CLOSED) return said(t('This request was already answered or has ended.'));
+      said(t('Your answer was not sent.'), t('Open the chat to answer it.'));
+      if (decision === 'allow') open(data);
+   }
 }
 
 // Requests that came while their computer was in use, by computer. VI: Yêu cầu đến khi máy tính đang được dùng, theo từng máy.
@@ -36,16 +84,15 @@ export async function startNotifications() {
    });
    await Notifications.requestPermissionsAsync().catch(() => undefined);
    Notifications.addNotificationResponseReceivedListener((response) => {
-      const data = response.notification.request.content.data as {
-         hostId?: string;
-         worktreeId?: string;
-         chatId?: string;
-         ptyId?: string;
-         title?: string;
-      };
-      // A terminal agent's request opens its terminal. VI: Yêu cầu của agent trong terminal mở đúng terminal đó.
-      if (data.hostId && data.ptyId) navigate({ name: 'terminal', hostId: data.hostId, ptyId: data.ptyId, title: data.title ?? 'Terminal' });
-      else if (data.hostId && data.worktreeId) openPlace(data.hostId, data.worktreeId, data.chatId);
+      const { identifier, content } = response.notification.request;
+      const data = content.data as Partial<Place>;
+      if (!data.hostId) return;
+      const { actionIdentifier: action } = response;
+      if (data.approvalId && (action === 'allow' || action === 'deny')) {
+         // Android leaves a notification up after one of its buttons is used. VI: Android vẫn giữ thông báo sau khi bấm nút của nó.
+         void Notifications.dismissNotificationAsync(identifier).catch(() => {});
+         void answer(data as Place, action);
+      } else open(data as Place);
    });
    watchNews(
       (hostId, before, after) => {
@@ -55,20 +102,21 @@ export async function startNotifications() {
          held.set(hostId, now.held);
          for (const need of now.tell) {
             if (need.kind === 'approval') {
-               void show(`${AGENT_NAMES[need.agent] ?? need.agent} needs you · ${need.worktree}`, need.detail || `Use ${need.tool}?`, {
+               void show(t('{0} needs you · {1}', AGENT_NAMES[need.agent] ?? need.agent, need.worktree), need.detail || t('Use {0}?', need.tool), {
                   hostId,
                   worktreeId: need.worktreeId,
                   chatId: need.chatId,
+                  approvalId: canAnswerFromNotification(need, getState().settings.lock.on) ? need.approvalId : undefined,
                });
             } else if (need.kind === 'terminal') {
-               void show(`${AGENT_NAMES[need.agent] ?? need.agent} needs you · ${need.worktree}`, need.detail || 'Terminal agent needs approval.', {
+               void show(t('{0} needs you · {1}', AGENT_NAMES[need.agent] ?? need.agent, need.worktree), need.detail || t('Terminal agent needs approval'), {
                   hostId,
                   ptyId: need.ptyId,
                   title: need.worktree,
                });
             } else {
                const bot = after.bots.find(({ id }) => id === need.botId);
-               void show(`${need.bot} has a question`, need.ask, {
+               void show(t('{0} has a question', need.bot), need.ask, {
                   hostId,
                   worktreeId: bot ? `bot::${bot.folder}` : '',
                   chatId: need.chatId,
@@ -83,8 +131,8 @@ export async function startNotifications() {
          if (notify.quiet && homes[hostId]?.inUse) return;
          if (result.failed ? !notify.failed : !notify.done) return;
          void show(
-            `${AGENT_NAMES[result.agent] ?? result.agent} ${result.failed ? 'failed' : 'finished'} · ${result.worktree}`,
-            result.text || (result.failed ? 'Last turn failed.' : 'Done.'),
+            t(result.failed ? w('{0} failed · {1}') : w('{0} finished · {1}'), AGENT_NAMES[result.agent] ?? result.agent, result.worktree),
+            result.text || (result.failed ? t('Last turn failed.') : t('Done')),
             { hostId, worktreeId: result.worktreeId, chatId: result.chatId }
          );
       }

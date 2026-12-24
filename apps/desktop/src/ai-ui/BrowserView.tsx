@@ -100,7 +100,7 @@ export function BrowserView({ tab, visible }: { tab: Tab; visible: boolean }) {
                         if (event.key === 'Enter') go();
                         if (event.key === 'Escape') event.currentTarget.blur();
                      }}
-                     className="min-w-0 flex-1 bg-transparent font-mono text-[12.5px] text-foreground outline-none"
+                     className="min-w-0 flex-1 bg-transparent font-mono text-[12px] text-foreground outline-none"
                   />
                </label>
             </span>
@@ -263,7 +263,7 @@ function Host({ tab, pressed }: { tab: Tab; pressed: boolean }) {
                <svg viewBox="0 0 24 24" className="size-6 fill-hot stroke-white stroke-[1.5] drop-shadow-md">
                   <path d="M5 3l14 8-6 2-3 6z" />
                </svg>
-               <em className="absolute top-4 left-5 rounded-md bg-hot px-1.5 text-[11px] font-medium whitespace-nowrap text-white not-italic">{name}</em>
+               <em className="absolute top-4 left-5 rounded-md bg-hot px-1.5 text-[11px] font-medium whitespace-nowrap text-background not-italic">{name}</em>
             </div>
          )}
          {page.picked && <NoteBox key={page.picked.id} tab={tab} picked={page.picked} />}

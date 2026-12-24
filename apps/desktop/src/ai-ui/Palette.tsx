@@ -132,10 +132,10 @@ function Launcher({ open }: { open: 'tile' | 'block' | 'file' }) {
                         onClick={() => run(block)}
                         className={cn('launch-card min-h-[97px] border-t px-1 pt-3.5 pb-3', index === at ? 'border-hot [&_svg]:text-hot' : 'border-border')}
                      >
-                        <span className="flex items-center gap-2.5 text-[14.5px] font-medium [&_svg]:size-4 [&_svg]:shrink-0">
+                        <span className="flex items-center gap-2.5 text-sm font-medium [&_svg]:size-4 [&_svg]:shrink-0">
                            {block.icon}
                            <span className="min-w-0 truncate">{typed ? block.name : block.card}</span>
-                           {block.letter && <kbd className="ml-auto shrink-0 rounded-[5px] bg-foreground/8 px-1.5 font-mono text-[10.5px] leading-[18px] font-normal text-muted-foreground">{blockKey(block.letter)}</kbd>}
+                           {block.letter && <kbd className="ml-auto shrink-0 rounded-[5px] bg-foreground/8 px-1.5 font-mono text-2xs leading-[18px] font-normal text-muted-foreground">{blockKey(block.letter)}</kbd>}
                         </span>
                         <span className="mt-1.5 line-clamp-2 text-[13px] leading-[1.5] text-muted-foreground">{block.what}</span>
                      </div>
@@ -287,7 +287,7 @@ function Opened() {
             }}
             aria-label={say({ vi: 'Bảng lệnh', en: 'Command palette' })}
             placeholder={say({ vi: 'Tới worktree, tab, file, hoặc chạy một lệnh', en: 'Go to a worktree, tab or file, or run a command' })}
-            className="h-12 w-full shrink-0 rounded-t-xl border-b border-border bg-transparent px-4 text-[14.5px] outline-none"
+            className="h-12 w-full shrink-0 rounded-t-xl border-b border-border bg-transparent px-4 text-sm outline-none"
          />
          <div ref={list} id="palette-list" role="listbox" className="h-[min(420px,60vh)] overflow-auto p-1.5">
             {lists.map(({ title, entries }, at) => (

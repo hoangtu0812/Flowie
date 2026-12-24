@@ -39,7 +39,7 @@ export function IconButton({
          onClick={onClick}
          className={cn(
             'inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground',
-            'hover:bg-foreground/8 hover:text-foreground disabled:opacity-40 [&_svg]:size-[15px]',
+            'hover:bg-foreground/8 hover:text-foreground active:scale-[0.97] disabled:opacity-40 [&_svg]:size-4 [&_svg]:stroke-[1.6]',
             active && 'bg-foreground/10 text-foreground',
             className
          )}
@@ -154,7 +154,7 @@ export function Popover({
       <div
          ref={box}
          className={cn(
-            'absolute z-40 min-w-56 rounded-lg border border-border bg-popover p-1 shadow-floating backdrop-blur-xl',
+            'pop-in absolute z-40 min-w-56 rounded-xl border border-border bg-popover p-1 shadow-floating backdrop-blur-xl',
             className
          )}
       >
@@ -183,7 +183,7 @@ export function MenuItem({
          role={role}
          disabled={disabled}
          onClick={onClick}
-         className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-foreground/8 disabled:opacity-45 disabled:hover:bg-transparent [&_svg]:size-[15px]"
+         className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] hover:bg-foreground/8 disabled:opacity-45 disabled:hover:bg-transparent [&_svg]:size-4 [&_svg]:stroke-[1.6]"
       >
          {children}
          {hint && <span className="ml-auto text-xs text-muted-foreground">{hint}</span>}
@@ -221,7 +221,7 @@ export function Dialog({
       <div
          role="dialog"
          className={cn(
-            'pointer-events-auto flex max-h-[90vh] flex-col rounded-xl border border-border bg-card shadow-floating',
+            'pop-in pointer-events-auto flex max-h-[90vh] flex-col rounded-2xl border border-border bg-card shadow-floating',
             // A bare dialog lets its pickers float outside it, as Orca's do. VI: Hộp thoại bare cho bộ chọn nổi ra ngoài, như của Orca.
             bare ? 'overflow-visible p-0' : 'gap-4 overflow-auto p-6',
             width
@@ -271,10 +271,10 @@ export function Button({
          aria-pressed={pressed}
          onClick={onClick}
          className={cn(
-            'inline-flex h-8 items-center justify-center gap-1.5 rounded-md px-3 text-[13px] font-medium disabled:opacity-50',
+            'inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-3 text-[13px] font-medium active:scale-[0.97] disabled:opacity-50',
             primary
                ? 'bg-primary text-primary-foreground hover:bg-primary/90'
-               : 'border border-border hover:bg-foreground/6',
+               : 'bg-foreground/7 hover:bg-foreground/11',
             className
          )}
       >

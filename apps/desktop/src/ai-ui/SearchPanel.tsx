@@ -47,7 +47,7 @@ export function SearchPanel({ worktreeId }: { worktreeId: string }) {
                onChange={(event) => useApp.setState({ fileSearch: { query: event.target.value, asked } })}
                aria-label={say({ vi: 'Tìm trong file', en: 'Search in files' })}
                placeholder={say({ vi: 'Tìm trong file…', en: 'Search in files…' })}
-               className="h-7 min-w-0 flex-1 rounded-md border border-border bg-transparent px-2 text-[12.5px] outline-none focus:border-ring"
+               className="h-7 min-w-0 flex-1 rounded-md border border-border bg-transparent px-2 text-[13px] outline-none focus:border-ring"
             />
             <IconButton label={say({ vi: 'Tìm lại', en: 'Search again' })} onClick={() => setAgain(again + 1)} className="size-6">
                <RefreshCw />
@@ -62,10 +62,10 @@ export function SearchPanel({ worktreeId }: { worktreeId: string }) {
                      : say({ vi: `${many} kết quả trong ${files.length} file`, en: `${many} result${many === 1 ? '' : 's'} in ${files.length} file${files.length === 1 ? '' : 's'}` })
                   : say({ vi: 'Không tìm thấy.', en: 'No results.' }))}
          </div>
-         <div className="min-h-0 flex-1 overflow-auto pb-2 text-[12.5px]">
+         <div className="min-h-0 flex-1 overflow-auto pb-2 text-[13px]">
             {files.map(([path, lines]) => (
                <section key={path} aria-label={path}>
-                  <h3 className="sticky top-0 m-0 flex items-center gap-2 bg-background px-3 py-1 text-[12.5px] font-medium" title={path}>
+                  <h3 className="sticky top-0 m-0 flex items-center gap-2 bg-background px-3 py-1 text-[13px] font-medium" title={path}>
                      <span className="min-w-0 truncate">{path}</span>
                      <span className="ml-auto rounded-full bg-foreground/10 px-1.5 text-2xs font-medium text-muted-foreground">{lines.length}</span>
                   </h3>

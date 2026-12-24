@@ -70,7 +70,7 @@ export function TurnUse({ end, chatId, bot }: { end: End; chatId: string; bot: b
             {line.filter(Boolean).join(' · ')}
          </button>
          <Popover open={!!open} onClose={() => setOpen(undefined)} className={cn('left-0 w-[300px] p-3', open === 'up' ? 'bottom-7' : 'top-7')}>
-            <div className="flex flex-col gap-2 text-[12.5px] leading-normal text-foreground" data-turn-use-detail>
+            <div className="flex flex-col gap-2 text-[13px] leading-normal text-foreground" data-turn-use-detail>
                <b className="text-xs font-semibold">{say({ vi: 'Lượt này', en: 'This turn' })}</b>
                {table(parts)}
                <div className="border-t border-border" />

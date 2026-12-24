@@ -2,10 +2,12 @@ name: mobile-manifest
 
 # Checks the Android manifest `expo prebuild` makes for the phone app: <application> must allow cleartext
 # traffic, or a release APK cannot open the ws:// pairing connection. Runs on pull requests that touch the
-# phone app, and by hand. It builds no APK and deploys nothing.
+# phone app, and by hand, after the app's type check and its own small checks (words, keys, message text). It
+# builds no APK and deploys nothing.
 # VI: Kiểm manifest Android mà `expo prebuild` tạo cho app điện thoại: <application> phải cho phép cleartext,
 # VI: nếu không APK release không mở được kết nối ghép đôi ws://. Chạy ở pull request đụng tới app điện thoại,
-# VI: và chạy tay. Không build APK và không deploy gì.
+# VI: và chạy tay, sau bước kiểm kiểu và các bài kiểm nhỏ của app (câu chữ, phím, nội dung tin nhắn). Không build
+# VI: APK và không deploy gì.
 on:
   pull_request:
     branches: [main]
@@ -35,4 +37,6 @@ jobs:
         with:
           node-version: '22'
       - run: pnpm install --frozen-lockfile
+      - run: pnpm run typecheck
+      - run: pnpm run check
       - run: pnpm run check:manifest

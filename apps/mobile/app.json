@@ -2,7 +2,7 @@
    "expo": {
       "name": "Flowie AI",
       "slug": "flowie-mobile",
-      "version": "0.10.0",
+      "version": "0.11.0",
       "icon": "./assets/icon.png",
       "scheme": "flowie",
       "orientation": "default",
@@ -19,7 +19,7 @@
          }
       },
       "android": {
-         "versionCode": 11,
+         "versionCode": 12,
          "package": "vn.com.bsr.flowie.mobile",
          "adaptiveIcon": {
             "foregroundImage": "./assets/adaptive-icon.png",
@@ -41,9 +41,9 @@
             {
                "image": "./assets/splash-icon.png",
                "imageWidth": 144,
-               "backgroundColor": "#F9F9FA",
+               "backgroundColor": "#F4F4F2",
                "dark": {
-                  "backgroundColor": "#0B0B0C"
+                  "backgroundColor": "#070709"
                }
             }
          ],
@@ -67,6 +67,59 @@
             "expo-local-authentication",
             {
                "faceIDPermission": "Flowie unlocks the app with Face ID when you turn the lock on."
+            }
+         ],
+         [
+            "expo-font",
+            {
+               "android": {
+                  "fonts": [
+                     {
+                        "fontFamily": "Geist",
+                        "fontDefinitions": [
+                           {
+                              "path": "./assets/fonts/Geist-Regular.ttf",
+                              "weight": 400
+                           },
+                           {
+                              "path": "./assets/fonts/Geist-Medium.ttf",
+                              "weight": 500
+                           },
+                           {
+                              "path": "./assets/fonts/Geist-SemiBold.ttf",
+                              "weight": 600
+                           },
+                           {
+                              "path": "./assets/fonts/Geist-Bold.ttf",
+                              "weight": 700
+                           }
+                        ]
+                     },
+                     {
+                        "fontFamily": "Ioskeley Mono Term",
+                        "fontDefinitions": [
+                           {
+                              "path": "./assets/fonts/IoskeleyMonoTerm-Regular.ttf",
+                              "weight": 400
+                           },
+                           {
+                              "path": "./assets/fonts/IoskeleyMonoTerm-Medium.ttf",
+                              "weight": 500
+                           }
+                        ]
+                     }
+                  ]
+               },
+               "ios": {
+                  "fonts": [
+                     "./assets/fonts/Geist-Regular.ttf",
+                     "./assets/fonts/Geist-Medium.ttf",
+                     "./assets/fonts/Geist-SemiBold.ttf",
+                     "./assets/fonts/Geist-Bold.ttf",
+                     "./assets/fonts/IoskeleyMonoTerm-Regular.ttf",
+                     "./assets/fonts/IoskeleyMonoTerm-Medium.ttf"
+                  ]
+               }
             }
          ]
       ]

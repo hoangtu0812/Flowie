@@ -5,9 +5,9 @@
 // VI: chính của một máy (việc cần bạn, worktree, activity, bot), chat và terminal của một worktree, bot, và cài đặt.
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, AppState, FlatList, Linking, Platform, Pressable, RefreshControl, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import { Alert, AppState, FlatList, Linking, Platform, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { expo } from '../app.json';
-import { BotPicture, botMood, MOODS, type Mood } from './bot-picture';
+import { BotPicture, botMood, MOODS, moodWord, type Mood } from './bot-picture';
 import { Chat } from './chat';
 import { TabsButton } from './drawer';
 import { asText, clearErrors, errors, shareErrors } from './errors';
@@ -29,6 +29,7 @@ import {
    pair,
    reconnect,
    refresh,
+   reload,
    rename,
    replace,
    setSettings,
@@ -37,8 +38,9 @@ import {
    type Route,
 } from './store';
 import { arrange, botRequests, isActive, treeState, WORKSPACE_OPTIONS, type WorkspaceOptions } from './places';
-import { AgentRow, Agents, AutomationsTab, groupOf, NewAutomationSheet, NewChatSheet, Nothing, SearchBar, UsageTab, useEverything, useOnline } from './tabs';
+import { AgentRow, Agents, AutomationsTab, Connection, groupOf, NewAutomationSheet, NewChatSheet, Nothing, Offline, SearchBar, UsageTab, useEverything, useOnline, usePullAll } from './tabs';
 import { Terminal } from './terminal';
+import { Text, TextInput } from './text';
 import { MONO, STATE, useColors } from './theme';
 import {
    Badge,
@@ -66,14 +68,14 @@ import {
    Skeleton,
    Section,
    stateColor,
+   usePull,
 } from './ui';
+import { language, locale, many, t, w } from './words';
 
 const statusLine = (status?: string) =>
-   status === 'online' ? 'Online' : status === 'connecting' ? 'Connecting…' : status === 'refused' ? 'Access revoked' : 'Offline';
+   status === 'online' ? t('Online') : status === 'connecting' ? t('Connecting…') : status === 'refused' ? t('Access revoked') : t('Offline');
 const statusColor = (status?: string) =>
    status === 'online' ? STATE.done : status === 'refused' ? STATE.failed : status === 'connecting' ? STATE.working : STATE.idle;
-
-const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`;
 
 type RootTab = NonNullable<Extract<Route, { name: 'hosts' }>['tab']>;
 
@@ -84,14 +86,14 @@ type RootTab = NonNullable<Extract<Route, { name: 'hosts' }>['tab']>;
 function RootTabs({ tab, bots, needs }: { tab: RootTab; bots: number; needs: number }) {
    const { colors } = useColors();
    const items: [RootTab, IconName, string, number][] = [
-      ['feed', 'LayoutList', 'Feed', 0],
-      ['bots', 'Bot', 'Bots', bots],
-      ['agents', 'SquareTerminal', 'Agents', needs],
-      ['usage', 'Gauge', 'Usage', 0],
-      ['automations', 'Zap', 'Automations', 0],
+      ['feed', 'LayoutList', t('Feed'), 0],
+      ['bots', 'Bot', t('Bots'), bots],
+      ['agents', 'SquareTerminal', t('Agents'), needs],
+      ['usage', 'Gauge', t('Usage'), 0],
+      ['automations', 'Zap', t('Automations'), 0],
    ];
    return (
-      <View style={{ flexDirection: 'row', borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
+      <View style={{ flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border, backgroundColor: colors.card }}>
          {items.map(([key, icon, label, count]) => {
             const active = key === tab;
             return (
@@ -99,18 +101,18 @@ function RootTabs({ tab, bots, needs }: { tab: RootTab; bots: number; needs: num
                   android_ripple={{ color: colors.border }}
                   key={key}
                   accessibilityRole="tab"
-                  accessibilityLabel={count ? `${label}, ${count} waiting` : label}
+                  accessibilityLabel={count ? t('{0}, {1} waiting', label, count) : label}
                   accessibilityState={{ selected: active }}
                   onPress={() => !active && replace({ name: 'hosts', tab: key })}
-                  style={{ flex: 1, alignItems: 'center', paddingTop: 10, paddingBottom: 6, gap: 3 }}
+                  style={{ flex: 1, alignItems: 'center', paddingTop: 10, paddingBottom: 6, gap: 4 }}
                >
                   <View>
-                     <Icon name={icon} size={24} color={active ? colors.text : colors.muted} />
+                     <Icon name={icon} size={22} color={active ? colors.text : colors.muted} />
                      <View style={{ position: 'absolute', top: -6, left: 16 }}>
                         <Badge count={count} />
                      </View>
                   </View>
-                  <Text numberOfLines={1} style={{ fontSize: 11, fontWeight: active ? '700' : '500', color: active ? colors.text : colors.muted }}>
+                  <Text numberOfLines={1} style={{ fontSize: 11, fontWeight: active ? '600' : '500', color: active ? colors.text : colors.muted }}>
                      {label}
                   </Text>
                </Pressable>
@@ -135,25 +137,26 @@ function UpdateCard() {
             paddingLeft: 16,
             paddingRight: 4,
             paddingVertical: 6,
-            borderRadius: 16,
+            borderRadius: 12,
             backgroundColor: colors.card,
          }}
       >
          <Icon name="ArrowDownToLine" size={20} color={colors.text} />
-         <Text style={{ flex: 1, color: colors.text, fontSize: 15, lineHeight: 20, fontWeight: '600' }}>Flowie AI {found.version} is available</Text>
-         <Button variant="secondary" label="Update" onPress={() => download(found.url)} style={{ borderRadius: 22, paddingHorizontal: 16 }} />
-         <IconButton name="X" label="Hide this update" size={18} quiet onPress={() => void dismissUpdate()} />
+         <Text style={{ flex: 1, color: colors.text, fontSize: 15, lineHeight: 20, fontWeight: '600' }}>{t('Flowie AI {0} is available', found.version)}</Text>
+         <Button variant="secondary" label={t('Update')} onPress={() => download(found.url)} style={{ borderRadius: 22, paddingHorizontal: 16 }} />
+         <IconButton name="X" label={t('Hide this update')} size={18} quiet onPress={() => void dismissUpdate()} />
       </View>
    );
 }
 
 // The browser downloads the APK and Android asks before installing it. VI: Trình duyệt tải APK và Android hỏi trước khi cài.
-const download = (url: string) => void Linking.openURL(url).catch((cause: Error) => toast(`Could not open the download: ${cause.message}`));
+const download = (url: string) => void Linking.openURL(url).catch((cause: Error) => toast(t('Could not open the download: {0}', cause.message)));
 
 // What Orca opens with: who can be asked, what waits for you, what is being worked on, and the computers.
 // VI: Màn mở đầu như Orca: có thể hỏi ai, việc gì đang chờ bạn, việc gì đang chạy, và các máy.
-function Feed({ reload, newChat }: { reload: () => void; newChat: () => void }) {
+function Feed({ newChat }: { newChat: () => void }) {
    const { colors } = useColors();
+   const pull = usePullAll();
    const hosts = useStore((state) => state.hosts);
    const status = useStore((state) => state.status);
    const homes = useStore((state) => state.homes);
@@ -163,7 +166,7 @@ function Feed({ reload, newChat }: { reload: () => void; newChat: () => void }) 
    const coming = !online.length && hosts.some(({ id }) => status[id] === 'online' || status[id] === 'connecting');
    return (
       <View style={{ flex: 1 }}>
-         <ScrollView contentContainerStyle={{ paddingBottom: 96 }} refreshControl={<RefreshControl refreshing={false} onRefresh={reload} />}>
+         <ScrollView contentContainerStyle={{ paddingBottom: 96 }} refreshControl={pull}>
             <UpdateCard />
             {!!bots.length && (
                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 8, paddingTop: 12, paddingBottom: 4 }}>
@@ -173,7 +176,7 @@ function Feed({ reload, newChat }: { reload: () => void; newChat: () => void }) 
                         <Pressable
                            key={hostId + ':' + bot.id}
                            accessibilityRole="button"
-                           accessibilityLabel={`${bot.name}${online.length > 1 ? ` on ${name}` : ''}, ${requests ? `${requests} waiting` : MOODS[botMood(bot)][0]}`}
+                           accessibilityLabel={`${bot.name}${online.length > 1 ? t(' on {0}', name) : ''}, ${requests ? t('{0} waiting', requests) : moodWord(botMood(bot))}`}
                            onPress={() => navigate({ name: 'bot', hostId, botId: bot.id })}
                            style={({ pressed }) => ({ width: 80, alignItems: 'center', gap: 6, opacity: pressed ? 0.6 : 1 })}
                         >
@@ -192,18 +195,18 @@ function Feed({ reload, newChat }: { reload: () => void; newChat: () => void }) 
                </ScrollView>
             )}
             {coming && <Skeleton rows={3} />}
-            {!!needs.length && <Heading list attention title="Needs you" count={needs.length} />}
+            {!!needs.length && <Heading list attention title={t('Needs you')} count={needs.length} />}
             {needs.map(({ hostId, need, place }) => (
                <NeedRow key={`${hostId}:${needKey(need)}`} hostId={hostId} need={need} place={place} />
             ))}
             {!!working.length && (
                <Heading
                   list
-                  title="Working"
+                  title={t('Working')}
                   count={working.length}
                   right={
-                     <Pressable accessibilityRole="button" accessibilityLabel="See all agents" hitSlop={8} onPress={() => replace({ name: 'hosts', tab: 'agents' })}>
-                        <Text style={{ color: colors.link, fontSize: 15, fontWeight: '500' }}>See all</Text>
+                     <Pressable accessibilityRole="button" accessibilityLabel={t('See all agents')} hitSlop={8} onPress={() => replace({ name: 'hosts', tab: 'agents' })}>
+                        <Text style={{ color: colors.link, fontSize: 15, fontWeight: '500' }}>{t('See all')}</Text>
                      </Pressable>
                   }
                />
@@ -211,7 +214,7 @@ function Feed({ reload, newChat }: { reload: () => void; newChat: () => void }) 
             {working.slice(0, 3).map((chat) => (
                <AgentRow key={chat.key} chat={chat} />
             ))}
-            <Heading list title="Computers" />
+            <Heading list title={t('Computers')} />
             {hosts.map((host) => {
                const view = homes[host.id];
                const on = status[host.id] === 'online';
@@ -222,8 +225,8 @@ function Feed({ reload, newChat }: { reload: () => void; newChat: () => void }) 
                      title={hostName(host)}
                      text={
                         on && view
-                           ? `${plural(view.worktrees.length, 'workspace')} · ${view.worktrees.filter(isActive).length} active`
-                           : statusLine(status[host.id]) + (!on && host.lastSeen ? ' · Last seen ' + ago(host.lastSeen) : '')
+                           ? t('{0} · {1} active', many(view.worktrees.length, 'workspace'), view.worktrees.filter(isActive).length)
+                           : statusLine(status[host.id]) + (!on && host.lastSeen ? ' · ' + t('Last seen {0} ago', ago(host.lastSeen)) : '')
                      }
                      right={<Icon name="ChevronRight" size={18} color={colors.muted} />}
                      onPress={() => navigate({ name: 'host', hostId: host.id })}
@@ -239,21 +242,20 @@ function Feed({ reload, newChat }: { reload: () => void; newChat: () => void }) 
                <View style={{ width: 32, alignItems: 'center' }}>
                   <Icon name="Plus" size={20} color={colors.link} />
                </View>
-               <Text style={{ fontSize: 17, fontWeight: '500', color: colors.link }}>Pair a computer</Text>
+               <Text style={{ fontSize: 16, fontWeight: '500', color: colors.link }}>{t('Pair a computer')}</Text>
             </Pressable>
             {!hosts.length && (
-               <Text style={{ paddingHorizontal: 16, paddingTop: 8, color: colors.muted, fontSize: 15, lineHeight: 20 }}>
-                  Open Flowie → AI Workspace → Mobile on your computer to show the QR code. End-to-end encrypted: only paired devices can connect.
-               </Text>
+               <Text style={{ paddingHorizontal: 16, paddingTop: 8, color: colors.muted, fontSize: 15, lineHeight: 20 }}>{t('Open Flowie → AI Workspace → Mobile on your computer to show the QR code. End-to-end encrypted: only paired devices can connect.')}</Text>
             )}
          </ScrollView>
-         {!!bots.length && <Fab float accessibilityLabel="New chat" onPress={newChat} />}
+         {!!bots.length && <Fab float accessibilityLabel={t('New chat')} onPress={newChat} />}
       </View>
    );
 }
 
-function Bots({ reload }: { reload: () => void }) {
+function Bots() {
    const online = useOnline();
+   const pull = usePullAll();
    const bots = online.flatMap(({ hostId, name, view }) => view.bots.map((bot) => ({ hostId, name, bot })));
    type Row = { key: string } & ({ kind: 'title'; title: string; count: number; attention: boolean } | { kind: 'bot'; hostId: string; bot: BotSummary; place?: string });
    const rows: Row[] = [];
@@ -263,7 +265,7 @@ function Bots({ reload }: { reload: () => void }) {
          return group === (mood === 'thinking' ? 'working' : mood === 'done' || mood === 'failed' ? 'idle' : mood);
       });
       if (!these.length) continue;
-      rows.push({ kind: 'title', key: 'title:' + group, title: { waiting: 'Needs you', working: 'Working', idle: 'Idle' }[group], count: these.length, attention: group === 'waiting' });
+      rows.push({ kind: 'title', key: 'title:' + group, title: { waiting: t('Needs you'), working: t('Working'), idle: t('Idle') }[group], count: these.length, attention: group === 'waiting' });
       for (const { hostId, name, bot } of these) rows.push({ kind: 'bot', key: `bot:${hostId}:${bot.id}`, hostId, bot, place: online.length > 1 ? name : undefined });
    }
    return (
@@ -280,10 +282,10 @@ function Bots({ reload }: { reload: () => void }) {
             )
          }
          contentContainerStyle={{ paddingBottom: 16 }}
-         refreshControl={<RefreshControl refreshing={false} onRefresh={reload} />}
+         refreshControl={pull}
          ListEmptyComponent={
             <Nothing online={online}>
-               <Empty title="No bots yet">Create a bot in AI Workspace on your computer.</Empty>
+               <Empty title={t('No bots yet')}>{t('Create a bot in AI Workspace on your computer.')}</Empty>
             </Nothing>
          }
       />
@@ -303,14 +305,14 @@ export function Hosts({ tab = 'feed' }: { tab?: RootTab }) {
    const { online, needs, chats } = useEverything();
    const ids = online.map(({ hostId }) => hostId);
    const front = useStore((state) => state.stack.length === 1);
-   const reload = (asked = false) => {
+   const look = (asked = false) => {
       for (const id of ids) {
          refresh(id, 0);
          if (tab === 'agents') void loadActivity(id).catch(() => {});
          if (tab === 'usage') void loadUsage(id, asked);
       }
    };
-   useEffect(() => reload(), [ids.join(' '), tab]);
+   useEffect(() => look(), [ids.join(' '), tab]);
    const watching = front && (tab === 'feed' || tab === 'agents') && chats.some((chat) => groupOf(chat.state) === 'working');
    useEffect(() => {
       if (!watching) return;
@@ -326,20 +328,20 @@ export function Hosts({ tab = 'feed' }: { tab?: RootTab }) {
          case 'automations':
             return <AutomationsTab add={() => setMaking('automation')} />;
          case 'bots':
-            return <Bots reload={reload} />;
+            return <Bots />;
          default:
-            return <Feed reload={reload} newChat={() => setMaking('chat')} />;
+            return <Feed newChat={() => setMaking('chat')} />;
       }
    };
    return (
       <Screen
          large
-         title={{ feed: 'Feed', bots: 'Bots', agents: 'Agents', usage: 'Usage', automations: 'Automations' }[tab]}
+         title={{ feed: t('Feed'), bots: t('Bots'), agents: t('Agents'), usage: t('Usage'), automations: t('Automations') }[tab]}
          right={
             tab === 'usage' ? (
-               <IconButton name="RefreshCw" label="Refresh usage" onPress={() => reload(true)} />
+               <IconButton name="RefreshCw" label={t('Refresh usage')} onPress={() => look(true)} />
             ) : (
-               <IconButton name="Settings" label="Settings" onPress={() => navigate({ name: 'settings' })} />
+               <IconButton name="Settings" label={t('Settings')} onPress={() => navigate({ name: 'settings' })} />
             )
          }
          footer={
@@ -350,6 +352,8 @@ export function Hosts({ tab = 'feed' }: { tab?: RootTab }) {
             />
          }
       >
+         {tab !== 'feed' && <Offline />}
+         <View style={styles.fill}>
          {visited.map((one) => (
             <View
                key={one}
@@ -360,6 +364,7 @@ export function Hosts({ tab = 'feed' }: { tab?: RootTab }) {
                {bodyOf(one)}
             </View>
          ))}
+         </View>
          <NewChatSheet open={making === 'chat'} close={() => setMaking(undefined)} />
          <NewAutomationSheet open={making === 'automation'} close={() => setMaking(undefined)} />
       </Screen>
@@ -370,7 +375,14 @@ export function Hosts({ tab = 'feed' }: { tab?: RootTab }) {
 
 export function Pair({ code: given = '' }: { code?: string }) {
    const { colors } = useColors();
-   const [permission, ask] = useCameraPermissions();
+   const [permission, ask, look] = useCameraPermissions();
+   // Android no longer asks once the camera was refused twice: only its settings turn it on, and coming back looks again.
+   // VI: Android không hỏi nữa khi camera đã bị từ chối hai lần: chỉ bật được trong cài đặt, và khi quay lại thì xem lại quyền.
+   const blocked = !!permission && !permission.granted && !permission.canAskAgain;
+   useEffect(() => {
+      const front = AppState.addEventListener('change', (now) => now === 'active' && void look());
+      return () => front.remove();
+   }, []);
    const [code, setCode] = useState(given);
    const [problem, setProblem] = useState('');
    const [busy, setBusy] = useState(false);
@@ -391,11 +403,11 @@ export function Pair({ code: given = '' }: { code?: string }) {
          });
    };
    return (
-      <Screen center title="Pair a computer" right={<View style={{ width: 44 }} />} onBack={back}>
+      <Screen center title={t('Pair a computer')} right={<View style={{ width: 44 }} />} onBack={back}>
          <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }} keyboardShouldPersistTaps="handled">
-            <Section>On your computer</Section>
+            <Section>{t('On your computer')}</Section>
             <Group>
-               {['Open Flowie → AI Workspace → Mobile.', 'Choose Local network or Tailscale.', 'Show the one-time QR code.'].map(
+               {[t('Open Flowie → AI Workspace → Mobile.'), t('Choose Local network or Tailscale.'), t('Show the one-time QR code.')].map(
                   (step, index) => (
                      <View
                         key={step}
@@ -422,11 +434,16 @@ export function Pair({ code: given = '' }: { code?: string }) {
                   />
                </View>
             ) : (
-               <Button wide variant="primary" label="Scan QR code" onPress={() => void ask()} />
+               <>
+                  <Button wide variant="primary" label={blocked ? t('Open settings') : t('Scan QR code')} onPress={() => void (blocked ? Linking.openSettings() : ask())} />
+                  {blocked && (
+                     <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('The camera is off for Flowie AI. Allow it in the phone’s settings to scan, or paste the code below.')}</Text>
+                  )}
+               </>
             )}
-            <Section>Or paste a pairing code</Section>
+            <Section>{t('Or paste a pairing code')}</Section>
             <TextInput
-               accessibilityLabel="Pairing code"
+               accessibilityLabel={t('Pairing code')}
                value={code}
                onChangeText={setCode}
                autoCapitalize="none"
@@ -436,7 +453,7 @@ export function Pair({ code: given = '' }: { code?: string }) {
                style={{
                   borderWidth: 1,
                   borderColor: problem ? STATE.failed : colors.border,
-                  borderRadius: 14,
+                  borderRadius: 10,
                   paddingHorizontal: 14,
                   minHeight: 48,
                   backgroundColor: colors.card,
@@ -448,52 +465,17 @@ export function Pair({ code: given = '' }: { code?: string }) {
             <Button
                wide
                variant="primary"
-               label={busy ? 'Pairing…' : 'Pair computer'}
+               label={busy ? t('Pairing…') : t('Pair computer')}
                busy={busy}
                disabled={!code.trim()}
                onPress={() => use(code)}
             />
-            <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>
-               Valid for 10 minutes. Never share this code. The computer can revoke access at any time.
-            </Text>
-            <Disclosure label="Trouble connecting?">
-               <Text style={{ color: colors.text, fontSize: 15, lineHeight: 20 }}>
-                  Use the same Wi-Fi or enable Tailscale. Allow Flowie through the firewall. Generate a fresh code if the previous one
-                  was used or expired.
-               </Text>
+            <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('Valid for 10 minutes. Never share this code. The computer can revoke access at any time.')}</Text>
+            <Disclosure label={t('Trouble connecting?')}>
+               <Text style={{ color: colors.text, fontSize: 15, lineHeight: 20 }}>{t('Use the same Wi-Fi or enable Tailscale. Allow Flowie through the firewall. Generate a fresh code if the previous one was used or expired.')}</Text>
             </Disclosure>
          </ScrollView>
       </Screen>
-   );
-}
-
-// Says that the computer cannot be reached, above everything that needs it; a tap tries again at once.
-// VI: Báo không tới được máy tính, nằm trên mọi phần cần đến máy; bấm vào thì thử lại ngay.
-function Connection({ hostId }: { hostId: string }) {
-   const { colors } = useColors();
-   const status = useStore((state) => state.status[hostId]);
-   if (status === 'online') return null;
-   return (
-      <Pressable
-         android_ripple={{ color: colors.border }}
-         accessibilityRole="button"
-         onPress={() => reconnect(hostId)}
-         style={{
-            marginHorizontal: 16,
-            marginBottom: 8,
-            paddingHorizontal: 14,
-            paddingVertical: 12,
-            borderRadius: 14,
-            backgroundColor: colors.subtle,
-            overflow: 'hidden',
-         }}
-      >
-         <Text style={{ color: colors.text, fontSize: 15, lineHeight: 20 }}>
-            {status === 'refused'
-               ? 'This computer revoked access. Pair it again.'
-               : 'Computer offline. Reconnecting automatically. Tap to retry now.'}
-         </Text>
-      </Pressable>
    );
 }
 
@@ -504,7 +486,7 @@ function Connection({ hostId }: { hostId: string }) {
 function BotLine({ hostId, bot, place }: { hostId: string; bot: BotSummary; place?: string }) {
    const mood = botMood(bot);
    const requests = botRequests(bot);
-   const text = requests ? `${requests} ${requests === 1 ? 'needs' : 'need'} you` : mood === 'working' || mood === 'thinking' ? MOODS[mood][0] : bot.lastText || MOODS[mood][0];
+   const text = requests ? t(requests === 1 ? w('{0} needs you') : w('{0} need you'), requests) : mood === 'working' || mood === 'thinking' ? moodWord(mood) : bot.lastText || moodWord(mood);
    return (
       <LineRow
          lead={<BotPicture bot={bot} size={32} />}
@@ -533,7 +515,7 @@ function HostBot({ hostId, bot }: { hostId: string; bot: BotSummary }) {
             </View>
             <Pressable
                accessibilityRole="button"
-               accessibilityLabel={`${bot.name}: ${plural(chats, 'chat')}, ${open ? 'hide' : 'show'}`}
+               accessibilityLabel={`${bot.name}: ${many(chats, 'chat')}, ${open ? t('hide') : t('show')}`}
                accessibilityState={{ expanded: open }}
                onPress={() => setOpen(!open)}
                style={({ pressed }) => ({ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}
@@ -546,13 +528,13 @@ function HostBot({ hostId, bot }: { hostId: string; bot: BotSummary }) {
                {!!bot.suggestions.length && (
                   <LineRow
                      lead={<Icon name="Lightbulb" size={20} color={colors.muted} />}
-                     title={plural(bot.suggestions.length, 'suggestion')}
+                     title={many(bot.suggestions.length, 'suggestion')}
                      onPress={() => navigate({ name: 'botPage', hostId, botId: bot.id })}
                   />
                )}
                <LineRow
                   lead={<Icon name="House" size={20} color={colors.muted} />}
-                  title="Home Chat"
+                  title={t('Home Chat')}
                   age={ago(bot.lastActivityAt)}
                   onPress={() => navigate({ name: 'bot', hostId, botId: bot.id })}
                />
@@ -571,11 +553,11 @@ function TreeRow({ hostId, tree }: { hostId: string; tree: OverviewWorktree }) {
    const state = treeState(tree);
    const chats = tree.tabs.filter(({ kind }) => kind === 'chat').length;
    const terminals = tree.tabs.length - chats;
-   const tabs = [chats && plural(chats, 'chat'), terminals && plural(terminals, 'terminal')].filter(Boolean).join(', ');
+   const tabs = [chats && many(chats, 'chat'), terminals && many(terminals, 'terminal')].filter(Boolean).join(', ');
    const parts = [
-      state === 'waiting' ? 'Needs you' : state === 'failed' ? 'Failed' : '',
+      state === 'waiting' ? t('Needs you') : state === 'failed' ? t('Failed') : '',
       tree.pr && `PR ${tree.pr.number}${tree.pr.state === 'open' ? '' : ` ${tree.pr.state}`}`,
-      tabs || 'Nothing open',
+      tabs || t('Nothing open'),
    ];
    const show = () => {
       const [only, ...more] = tree.tabs;
@@ -607,15 +589,15 @@ function WorkspaceSheet({ open, close, repos }: { open: boolean; close: () => vo
    const [choosing, setChoosing] = useState<Choice>();
    const change = (part: Partial<WorkspaceOptions>) => void setSettings({ workspace: { ...options, ...part } });
    const choices = {
-      project: [['', 'All projects'], ...repos.map((repo) => [repo, repo])],
-      groupBy: [['project', 'Project'], ['none', 'None']],
-      sortBy: [['recent', 'Recent'], ['name', 'Name']],
-      projectOrder: [['computer', 'As on the computer'], ['name', 'Name'], ['recent', 'Recent']],
+      project: [['', t('All projects')], ...repos.map((repo) => [repo, repo])],
+      groupBy: [['project', t('Project')], ['none', t('None')]],
+      sortBy: [['recent', t('Recent')], ['name', t('Name')]],
+      projectOrder: [['computer', t('As on the computer')], ['name', t('Name')], ['recent', t('Recent')]],
    } as Record<Choice, [string, string][]>;
    const label = (key: Choice) => choices[key].find(([value]) => value === options[key])?.[1] ?? options[key];
    const toggle = (key: 'sleeping' | 'defaultBranch' | 'noBranch', title: string, first?: boolean) => (
       <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: 16, borderTopWidth: first ? 0 : 1, borderColor: colors.border }}>
-         <Text style={{ flex: 1, fontSize: 17, color: colors.text }}>{title}</Text>
+         <Text style={{ flex: 1, fontSize: 16, color: colors.text }}>{title}</Text>
          <Switch
             accessibilityLabel={title}
             value={options[key]}
@@ -627,11 +609,11 @@ function WorkspaceSheet({ open, close, repos }: { open: boolean; close: () => vo
    );
    return (
       <Sheet
-         title={choosing ? { project: 'Projects', groupBy: 'Group by', sortBy: 'Sort by', projectOrder: 'Project order' }[choosing] : 'Workspace options'}
+         title={choosing ? { project: t('Projects'), groupBy: t('Group by'), sortBy: t('Sort by'), projectOrder: t('Project order') }[choosing] : t('Workspace options')}
          open={open}
          close={() => (choosing ? setChoosing(undefined) : close())}
-         left={!choosing && <Button variant="ghost" label="Reset" onPress={() => void setSettings({ workspace: WORKSPACE_OPTIONS })} />}
-         right={!choosing && <Button variant="ghost" label="Done" onPress={close} />}
+         left={!choosing && <Button variant="ghost" label={t('Reset')} onPress={() => void setSettings({ workspace: WORKSPACE_OPTIONS })} />}
+         right={!choosing && <Button variant="ghost" label={t('Done')} onPress={close} />}
       >
          {choosing ? (
             choices[choosing].map(([value, text]) => (
@@ -649,18 +631,18 @@ function WorkspaceSheet({ open, close, repos }: { open: boolean; close: () => vo
          ) : (
             <View style={{ gap: 14, paddingHorizontal: 16 }}>
                <Group>
-                  <OptionRow first label="Projects" value={label('project')} onPress={() => setChoosing('project')} />
+                  <OptionRow first label={t('Projects')} value={label('project')} onPress={() => setChoosing('project')} />
                </Group>
                <Group>
-                  <OptionRow first label="Group by" value={label('groupBy')} onPress={() => setChoosing('groupBy')} />
-                  <OptionRow label="Sort by" value={label('sortBy')} onPress={() => setChoosing('sortBy')} />
-                  <OptionRow label="Project order" value={label('projectOrder')} onPress={() => setChoosing('projectOrder')} />
+                  <OptionRow first label={t('Group by')} value={label('groupBy')} onPress={() => setChoosing('groupBy')} />
+                  <OptionRow label={t('Sort by')} value={label('sortBy')} onPress={() => setChoosing('sortBy')} />
+                  <OptionRow label={t('Project order')} value={label('projectOrder')} onPress={() => setChoosing('projectOrder')} />
                </Group>
-               <Heading title="Show" />
+               <Heading title={t('Show')} />
                <Group>
-                  {toggle('sleeping', 'Sleeping', true)}
-                  {toggle('defaultBranch', 'Default branch')}
-                  {toggle('noBranch', 'No branch')}
+                  {toggle('sleeping', t('Sleeping'), true)}
+                  {toggle('defaultBranch', t('Default branch'))}
+                  {toggle('noBranch', t('No branch'))}
                </Group>
             </View>
          )}
@@ -683,10 +665,10 @@ function HostMenu({ hostId, open, close }: { hostId?: string; open: boolean; clo
    const remove = () => {
       close();
       if (!host) return;
-      Alert.alert('Forget ' + hostName(host) + '?', 'This removes the pairing key. Scan a new code to reconnect.', [
-         { text: 'Cancel', style: 'cancel' },
+      Alert.alert(t('Forget {0}?', hostName(host)), t('This removes the pairing key. Scan a new code to reconnect.'), [
+         { text: t('Cancel'), style: 'cancel' },
          {
-            text: 'Forget',
+            text: t('Forget'),
             style: 'destructive',
             onPress: () => {
                if (inside) home();
@@ -699,35 +681,33 @@ function HostMenu({ hostId, open, close }: { hostId?: string; open: boolean; clo
       <Sheet title={host ? hostName(host) : ''} open={open && !!host} close={close}>
          {host && (
             <View style={{ gap: 10, paddingHorizontal: 16 }}>
-               <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20, textAlign: 'center' }}>
-                  {host.label ? host.name + ' · ' : ''}Paired {new Date(host.pairedAt).toLocaleDateString('en-US')}
-               </Text>
+               <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20, textAlign: 'center' }}>{(host.label ? host.name + ' · ' : '') + t('Paired {0}', new Date(host.pairedAt).toLocaleDateString(locale()))}</Text>
                {name === undefined ? (
                   <Group>
-                     <SheetRow icon={<Icon name="Pencil" color={colors.text} />} label="Rename" onPress={() => setName(hostName(host))} />
+                     <SheetRow icon={<Icon name="Pencil" color={colors.text} />} label={t('Rename')} onPress={() => setName(hostName(host))} />
                      <SheetRow
                         icon={<Icon name="RefreshCw" color={colors.text} />}
-                        label="Reconnect"
+                        label={t('Reconnect')}
                         onPress={() => {
                            close();
                            reconnect(host.id);
                         }}
                      />
-                     <SheetRow icon={<Icon name="X" color={colors.error} />} label="Forget…" ink={colors.error} onPress={remove} />
+                     <SheetRow icon={<Icon name="X" color={colors.error} />} label={t('Forget…')} ink={colors.error} onPress={remove} />
                   </Group>
                ) : (
                   <>
                      <TextInput
                         autoFocus
-                        accessibilityLabel="Computer name"
+                        accessibilityLabel={t('Computer name')}
                         value={name}
                         onChangeText={setName}
                         onSubmitEditing={save}
                         placeholder={host.name}
                         placeholderTextColor={colors.muted}
-                        style={{ minHeight: 48, paddingHorizontal: 14, borderRadius: 14, fontSize: 16, color: colors.text, backgroundColor: colors.card }}
+                        style={{ minHeight: 48, paddingHorizontal: 14, borderRadius: 10, fontSize: 16, color: colors.text, backgroundColor: colors.card }}
                      />
-                     <Button wide variant="primary" label="Save" onPress={save} />
+                     <Button wide variant="primary" label={t('Save')} onPress={save} />
                   </>
                )}
             </View>
@@ -745,6 +725,7 @@ export function Host({ hostId }: { hostId: string }) {
    const [query, setQuery] = useState('');
    const [folded, setFolded] = useState<string[]>([]);
    const [sheet, setSheet] = useState<'options' | 'chat' | 'menu'>();
+   const pull = usePull(() => Promise.resolve(reload(hostId)));
    useEffect(() => {
       if (status === 'online') refresh(hostId, 0);
    }, [status]);
@@ -775,13 +756,13 @@ export function Host({ hostId }: { hostId: string }) {
    );
    const isOpen = (id: string) => !!words || !folded.includes(id);
    const rows: Row[] = [];
-   if (needs.length) rows.push({ kind: 'title', key: 'title:needs', title: 'Needs you', count: needs.length });
+   if (needs.length) rows.push({ kind: 'title', key: 'title:needs', title: t('Needs you'), count: needs.length });
    for (const need of needs) rows.push({ kind: 'need', key: 'need:' + needKey(need), need });
-   if (bots.length) rows.push({ kind: 'title', key: 'bots', id: 'bots', title: 'Bots', count: bots.length });
+   if (bots.length) rows.push({ kind: 'title', key: 'bots', id: 'bots', title: t('Bots'), count: bots.length });
    if (isOpen('bots')) for (const bot of bots) rows.push({ kind: 'bot', key: 'bot:' + bot.id, bot });
    for (const [repo, trees] of groups) {
       const id = 'project:' + repo;
-      rows.push({ kind: 'title', key: id, id, title: repo || 'Worktrees', count: trees.length });
+      rows.push({ kind: 'title', key: id, id, title: repo || t('Worktrees'), count: trees.length });
       if (isOpen(id)) for (const tree of trees) rows.push({ kind: 'tree', key: 'tree:' + tree.id, tree });
    }
    const renderRow = ({ item }: { item: Row }) => {
@@ -820,17 +801,17 @@ export function Host({ hostId }: { hostId: string }) {
                </Text>
             </View>
          }
-         right={<IconButton name="Ellipsis" label="Computer options" onPress={() => setSheet('menu')} />}
+         right={<IconButton name="Ellipsis" label={t('Computer options')} onPress={() => setSheet('menu')} />}
          subtitle={(status === 'online' && view?.machine) || statusLine(status)}
          footer={
             <SearchBar
                value={query}
                onChange={setQuery}
-               placeholder="Search"
+               placeholder={t('Search')}
                filter={() => setSheet('options')}
                filtered={changed}
                add={() => setSheet('chat')}
-               addLabel="New chat"
+               addLabel={t('New chat')}
             />
          }
       >
@@ -840,14 +821,14 @@ export function Host({ hostId }: { hostId: string }) {
             renderItem={renderRow}
             contentContainerStyle={{ paddingBottom: 16 }}
             keyboardShouldPersistTaps="handled"
-            refreshControl={<RefreshControl refreshing={false} onRefresh={() => refresh(hostId, 0)} />}
+            refreshControl={pull}
             ListEmptyComponent={
                status !== 'online' ? undefined : !view ? (
                   <Skeleton />
                ) : words || changed ? (
-                  <Empty title="Nothing matches" />
+                  <Empty title={t('Nothing matches')} />
                ) : (
-                  <Empty title="No sessions yet">Open a worktree or create a bot in AI Workspace on your computer.</Empty>
+                  <Empty title={t('No sessions yet')}>{t('Open a worktree or create a bot in AI Workspace on your computer.')}</Empty>
                )
             }
          />
@@ -867,8 +848,8 @@ function BotSessions({ hostId, bot }: { hostId: string; bot: BotSummary }) {
          <View key={session.chatId} style={{ paddingLeft: session.worker ? 40 : 20 }}>
             <LineRow
                lead={<AgentIcon agent={session.agent} size={20} />}
-               title={session.title || 'Chat'}
-               text={MOODS[state][0]}
+               title={session.title || t('Chat')}
+               text={moodWord(state)}
                attention={state === 'waiting'}
                dot={state === 'idle' || state === 'done' ? undefined : MOODS[state][1]}
                age={ago(session.at)}
@@ -901,7 +882,7 @@ export function Session({ hostId, worktreeId, tabId, draft }: { hostId: string; 
    // VI: Chat của bot chưa có trong danh sách (vừa mở từ điện thoại) chạy bằng agent của bot.
    const owner = (bots ?? []).find(({ folder }) => worktreeId === 'bot::' + folder);
    const agent = current?.agent ?? session?.agent ?? owner?.agent;
-   const title = current?.label || session?.title || AGENT_NAMES[agent ?? ''] || 'Chat';
+   const title = current?.label || session?.title || AGENT_NAMES[agent ?? ''] || t('Chat');
    // The chat that gave a worker its work, one tap away. VI: Chat đã giao việc cho worker, chạm một lần là tới.
    const from = useStore((state) => (chatId ? state.homes[hostId]?.workers?.[chatId] : undefined));
    const fromPlace = useStore((state) => state.homes[hostId]?.worktrees.find(({ id }) => id === from?.worktreeId)?.name);
@@ -926,15 +907,15 @@ export function Session({ hostId, worktreeId, tabId, draft }: { hostId: string; 
             <Pressable
                android_ripple={{ color: colors.border }}
                accessibilityRole="button"
-               accessibilityLabel={`Worker of ${from.coordinator}`}
+               accessibilityLabel={t('Worker of {0}', from.coordinator)}
                disabled={!from.chatId}
                onPress={() => openPlace(hostId, from.worktreeId ?? '', from.chatId)}
                style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 16, borderBottomWidth: 1, borderColor: colors.border }}
             >
                <Icon name="Bot" size={16} color={colors.muted} />
                <Text numberOfLines={1} style={{ flex: 1, color: colors.muted, fontSize: 14 }}>
-                  Worker of <Text style={{ color: colors.text, fontWeight: '600' }}>{from.coordinator}</Text>
-                  {from.waitsFor ? ` · Waits for ${from.waitsFor.join(', ')}` : fromPlace ? ` · ${fromPlace}` : ''}
+                  {t('Worker of')} <Text style={{ color: colors.text, fontWeight: '600' }}>{from.coordinator}</Text>
+                  {from.waitsFor ? ` · ${t('Waits for {0}', from.waitsFor.join(', '))}` : fromPlace ? ` · ${fromPlace}` : ''}
                </Text>
                {!!from.chatId && <Icon name="ChevronRight" size={16} color={colors.muted} />}
             </Pressable>
@@ -942,7 +923,7 @@ export function Session({ hostId, worktreeId, tabId, draft }: { hostId: string; 
          {chatId ? (
             <Chat key={chatId} hostId={hostId} chatId={chatId} worktreeId={worktreeId} agent={agent} draft={draft} />
          ) : (
-            <Empty title="No chats in this worktree">Open a terminal from the tab list above.</Empty>
+            <Empty title={t('No chats in this worktree')}>{t('Open a terminal from the tab list above.')}</Empty>
          )}
       </Screen>
    );
@@ -952,7 +933,7 @@ export function TerminalScreen({ hostId, ptyId, title }: { hostId: string; ptyId
    const host = useStore((state) => state.hosts.find(({ id }) => id === hostId));
    const tree = useStore((state) => state.homes[hostId]?.worktrees.find(({ tabs }) => tabs.some((tab) => tab.ptyId === ptyId)));
    return (
-      <Screen onBack={back} center title="Terminal" right={tree ? <TabsButton hostId={hostId} tree={tree} /> : <View style={{ width: 44 }} />} subtitle={`${title} · ${hostName(host)}`}>
+      <Screen onBack={back} center title={t('Terminal')} right={tree ? <TabsButton hostId={hostId} tree={tree} /> : <View style={{ width: 44 }} />} subtitle={`${title} · ${hostName(host)}`}>
          <Connection hostId={hostId} />
          <Terminal hostId={hostId} ptyId={ptyId} />
       </Screen>
@@ -967,8 +948,8 @@ export function Bot({ hostId, botId, draft }: { hostId: string; botId: string; d
    const needs = useStore((state) => state.homes[hostId]?.needs);
    if (!bot) {
       return (
-         <Screen onBack={back} center page title="Bot">
-            <Empty title="Bot not found" />
+         <Screen onBack={back} center page title={t('Bot')}>
+            <Empty title={t('Bot not found')} />
          </Screen>
       );
    }
@@ -991,10 +972,10 @@ export function Bot({ hostId, botId, draft }: { hostId: string; botId: string; d
                </Text>
             </View>
          }
-         subtitle={`Home · ${MOODS[botMood(bot)][0]}`}
+         subtitle={t('Home · {0}', moodWord(botMood(bot)))}
          right={
             <>
-               <IconButton name="ListChecks" label={mine.length ? `Items, ${mine.length} need you` : 'Items'} count={mine.length} onPress={items} />
+               <IconButton name="ListChecks" label={mine.length ? t('Items, {0} need you', mine.length) : t('Items')} count={mine.length} onPress={items} />
                <TabsButton hostId={hostId} bot={bot} chatId={bot.homeChatId} items={items} />
             </>
          }
@@ -1022,34 +1003,34 @@ function AppUpdate() {
    const checking = useStore((state) => state.checking);
    const [notes, setNotes] = useState(false);
    const state = checking
-      ? 'Checking…'
+      ? t('Checking…')
       : found
-        ? `Version ${found.version} is available`
+        ? t('Version {0} is available', found.version)
         : failed
-          ? 'Could not check. Try again when you are online.'
+          ? t('Could not check. Try again when you are online.')
           : checkedAt
-            ? `Up to date · Checked ${ago(checkedAt) === 'now' ? 'just now' : `${ago(checkedAt)} ago`}`
-            : 'Not checked yet';
+            ? Date.now() - checkedAt < 60_000 ? t('Up to date · Checked just now') : t('Up to date · Checked {0} ago', ago(checkedAt))
+            : t('Not checked yet');
    return (
       <View style={{ gap: 8 }}>
-         <Section>App update</Section>
+         <Section>{t('App update')}</Section>
          <Group>
             <View style={{ minHeight: 60, justifyContent: 'center', paddingHorizontal: 16, paddingVertical: 8 }}>
-               <Text style={{ color: colors.text, fontSize: 17, lineHeight: 22 }}>Flowie AI {expo.version}</Text>
+               <Text style={{ color: colors.text, fontSize: 16, lineHeight: 22 }}>{`Flowie AI ${expo.version}`}</Text>
                <Text accessibilityLiveRegion="polite" style={{ color: colors.muted, fontSize: 15, lineHeight: 20 }}>
                   {state}
                </Text>
             </View>
             {found && (
                <>
-                  {!!found.notes && <OptionRow label={`What's new in ${found.version}`} onPress={() => setNotes(true)} />}
-                  <LinkRow label="Download update" onPress={() => download(found.url)} />
+                  {!!found.notes && <OptionRow label={t("What's new in {0}", found.version)} onPress={() => setNotes(true)} />}
+                  <LinkRow label={t('Download update')} onPress={() => download(found.url)} />
                </>
             )}
-            <LinkRow label="Check for updates" disabled={checking} onPress={() => void checkUpdate(true)} />
+            <LinkRow label={t('Check for updates')} disabled={checking} onPress={() => void checkUpdate(true)} />
          </Group>
          <Sheet title={`Flowie AI ${found?.version ?? ''}`} open={notes && !!found} close={() => setNotes(false)}>
-            <View style={{ paddingHorizontal: 16 }}>{found && <Markdown text={found.notes} />}</View>
+            <View style={{ paddingHorizontal: 16 }}>{found && <Markdown text={(language() === 'vi' && found.vi) || found.notes} />}</View>
          </Sheet>
       </View>
    );
@@ -1067,7 +1048,7 @@ function LinkRow({ label, onPress, disabled, first }: { label: string; onPress: 
          onPress={onPress}
          style={{ minHeight: 56, justifyContent: 'center', paddingHorizontal: 16, borderTopWidth: first ? 0 : 1, borderColor: colors.border, opacity: disabled ? 0.5 : 1 }}
       >
-         <Text style={{ color: colors.link, fontSize: 17, lineHeight: 22 }}>{label}</Text>
+         <Text style={{ color: colors.link, fontSize: 16, lineHeight: 22 }}>{label}</Text>
       </Pressable>
    );
 }
@@ -1077,7 +1058,7 @@ function SwitchRow({ title, hint, value, onChange, first }: { title: string; hin
    return (
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingHorizontal: 16, paddingVertical: 6, borderTopWidth: first ? 0 : 1, borderColor: colors.border }}>
          <View style={{ flex: 1 }}>
-            <Text style={{ color: colors.text, fontSize: 17, lineHeight: 22 }}>{title}</Text>
+            <Text style={{ color: colors.text, fontSize: 16, lineHeight: 22 }}>{title}</Text>
             {!!hint && <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>{hint}</Text>}
          </View>
          <Switch accessibilityLabel={title} value={value} onValueChange={onChange} trackColor={{ false: colors.border, true: colors.primary }} thumbColor={colors.card} />
@@ -1092,25 +1073,34 @@ function Problems() {
    const [open, setOpen] = useState(false);
    return (
       <View style={{ gap: 8 }}>
-         <Section>Problems</Section>
+         <Section>{t('Problems')}</Section>
          <Group>
-            <OptionRow first label="Recorded errors" value={String(all.length)} onPress={() => (all.length ? setOpen(true) : toast('No errors recorded.'))} />
+            <OptionRow first label={t('Recorded errors')} value={String(all.length)} onPress={() => (all.length ? setOpen(true) : toast(t('No errors recorded.')))} />
          </Group>
-         <Text style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>Kept on this phone. You choose when to share them.</Text>
-         <Sheet open={open} close={() => setOpen(false)} title="Recorded errors">
+         <Text style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('Kept on this phone. You choose when to share them.')}</Text>
+         <Sheet open={open} close={() => setOpen(false)} title={t('Recorded errors')}>
             <View style={{ gap: 12, paddingHorizontal: 16 }}>
-               <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 19 }}>This is all that is shared. Read it first: an error can quote a name or a path.</Text>
+               <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 19 }}>{t('This is all that is shared. Read it first: an error can quote a name or a path.')}</Text>
                <Text style={{ color: colors.text, fontFamily: MONO, fontSize: 11, lineHeight: 16 }}>{asText(all)}</Text>
-               <Button wide variant="primary" label="Share" onPress={() => void shareErrors(all).catch(() => {})} />
+               <Button wide variant="primary" label={t('Share')} onPress={() => void shareErrors(all).catch(() => {})} />
                <Button
                   wide
                   variant="secondary"
-                  label="Delete"
-                  onPress={() => {
-                     setOpen(false);
-                     setAll([]);
-                     void clearErrors();
-                  }}
+                  label={t('Delete')}
+                  onPress={() =>
+                     Alert.alert(t('Delete recorded errors?'), t('They cannot be brought back.'), [
+                        { text: t('Cancel'), style: 'cancel' },
+                        {
+                           text: t('Delete'),
+                           style: 'destructive',
+                           onPress: () => {
+                              setOpen(false);
+                              setAll([]);
+                              void clearErrors();
+                           },
+                        },
+                     ])
+                  }
                />
             </View>
          </Sheet>
@@ -1127,11 +1117,11 @@ export function Settings() {
    const [asking, setAsking] = useState(false);
    const [after, setAfter] = useState(false);
    return (
-      <Screen onBack={back} center title="Settings" right={<View style={{ width: 44 }} />}>
+      <Screen onBack={back} center title={t('Settings')} right={<View style={{ width: 44 }} />}>
          <ScrollView contentContainerStyle={{ padding: 16, paddingTop: 8, gap: 24 }}>
             <AppUpdate />
             <View style={{ gap: 8 }}>
-               <Section>Paired computers</Section>
+               <Section>{t('Paired computers')}</Section>
                <Group>
                   {hosts.map((host, index) => (
                      <Pressable
@@ -1146,36 +1136,34 @@ export function Settings() {
                         style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingHorizontal: 16, borderTopWidth: index ? 1 : 0, borderColor: colors.border }}
                      >
                         <Dot color={statusColor(status[host.id])} size={9} />
-                        <Text numberOfLines={1} style={{ flex: 1, color: colors.text, fontSize: 17, lineHeight: 22 }}>
+                        <Text numberOfLines={1} style={{ flex: 1, color: colors.text, fontSize: 16, lineHeight: 22 }}>
                            {hostName(host)}
                         </Text>
                         <Icon name="ChevronRight" size={18} color={colors.muted} />
                      </Pressable>
                   ))}
-                  <LinkRow first={!hosts.length} label="Pair a computer" onPress={() => navigate({ name: 'pair' })} />
+                  <LinkRow first={!hosts.length} label={t('Pair a computer')} onPress={() => navigate({ name: 'pair' })} />
                </Group>
             </View>
             <View style={{ gap: 8 }}>
-               <Section>Security</Section>
+               <Section>{t('Security')}</Section>
                <Group>
-                  <SwitchRow first title="Lock the app" hint="Fingerprint, face or the phone’s code" value={settings.lock.on} onChange={(on) => void turnLock(on)} />
-                  {settings.lock.on && <OptionRow label="Lock after" value={LOCK_AFTER.find(([minutes]) => minutes === settings.lock.after)?.[1]} onPress={() => setAfter(true)} />}
+                  <SwitchRow first title={t('Lock the app')} hint={t('Fingerprint, face or the phone’s code')} value={settings.lock.on} onChange={(on) => void turnLock(on)} />
+                  {settings.lock.on && <OptionRow label={t('Lock after')} value={t(LOCK_AFTER.find(([minutes]) => minutes === settings.lock.after)?.[1] ?? '')} onPress={() => setAfter(true)} />}
                </Group>
                {settings.lock.on && (
-                  <Text style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>
-                     Screenshots of the app are off while the lock is on. Notifications still show what an agent asks.
-                  </Text>
+                  <Text style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('Screenshots of the app are off while the lock is on. Notifications still show what an agent asks.')}</Text>
                )}
             </View>
             <View style={{ gap: 8 }}>
-               <Section>Notifications</Section>
+               <Section>{t('Notifications')}</Section>
                <Group>
                   {(
                      [
-                        ['needs', 'Agent needs you', 'Permissions, questions and plans'],
-                        ['done', 'Agent finished', ''],
-                        ['failed', 'Turn failed', ''],
-                        ['quiet', 'Quiet while I use the computer', 'Tells you 2 minutes after you leave it, if something still waits'],
+                        ['needs', t('Agent needs you'), t('Permissions, questions and plans')],
+                        ['done', t('Agent finished'), ''],
+                        ['failed', t('Turn failed'), ''],
+                        ['quiet', t('Quiet while I use the computer'), t('Tells you 2 minutes after you leave it, if something still waits')],
                      ] as const
                   ).map(([key, title, hint], index) => (
                      <SwitchRow
@@ -1187,21 +1175,21 @@ export function Settings() {
                         onChange={(on) => void setSettings({ notify: { ...settings.notify, [key]: on } })}
                      />
                   ))}
-                  {Platform.OS === 'android' && <LinkRow label="Allow in the background" onPress={() => void Linking.openSettings()} />}
+                  {Platform.OS === 'android' && <LinkRow label={t('Allow in the background')} onPress={() => void Linking.openSettings()} />}
                </Group>
-               <Text style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>
-                  Tap a notification to open its chat. Notifications require the app to be running, even in the background.
-                  {Platform.OS === 'android' && ' Newer Android versions cut its connection seconds after you leave it: under “Allow in the background”, open Battery and choose Unrestricted.'}
-               </Text>
+               <Text style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('Tap a notification to open its chat. Allow and Deny are on it while the app lock is off. Notifications require the app to be running, even in the background.')}
+                  {Platform.OS === 'android' &&
+                     ' ' + t('Newer Android versions cut its connection seconds after you leave it: under “Allow in the background”, open Battery and choose Unrestricted.')}
+</Text>
             </View>
             <View style={{ gap: 8 }}>
-               <Section>Appearance</Section>
+               <Section>{t('Appearance')}</Section>
                <Segments>
                   {(
                      [
-                        ['system', 'System'],
-                        ['light', 'Light'],
-                        ['dark', 'Dark'],
+                        ['system', t('System')],
+                        ['light', t('Light')],
+                        ['dark', t('Dark')],
                      ] as const
                   ).map(([value, label]) => (
                      <Chip key={value} selected={settings.theme === value} onPress={() => void setSettings({ theme: value })}>
@@ -1210,15 +1198,31 @@ export function Settings() {
                   ))}
                </Segments>
             </View>
+            <View style={{ gap: 8 }}>
+               <Section>{t('Language')}</Section>
+               <Segments>
+                  {(
+                     [
+                        ['en', 'English'],
+                        ['vi', 'Tiếng Việt'],
+                     ] as const
+                  ).map(([value, label]) => (
+                     <Chip key={value} selected={settings.language === value} onPress={() => void setSettings({ language: value })}>
+                        {label}
+                     </Chip>
+                  ))}
+               </Segments>
+               <Text style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('For this app only. What agents write and what the computer answers stay as they are.')}</Text>
+            </View>
             <Problems />
          </ScrollView>
          <HostMenu hostId={menu} open={asking} close={() => setAsking(false)} />
-         <Sheet open={after} close={() => setAfter(false)} title="Lock after">
+         <Sheet open={after} close={() => setAfter(false)} title={t('Lock after')}>
             {LOCK_AFTER.map(([minutes, label]) => (
                <SheetRow
                   key={minutes}
                   icon={null}
-                  label={label}
+                  label={t(label)}
                   checked={settings.lock.after === minutes}
                   onPress={() => {
                      void setSettings({ lock: { ...settings.lock, after: minutes } });

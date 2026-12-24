@@ -201,7 +201,7 @@ export const CodeRows = memo(function CodeRows({ path, lines, diff, location, vi
                         className="relative w-12 shrink-0 pr-3 text-right text-muted-foreground/60 select-none"
                      >
                         <span className="group-hover/line:invisible">{line.now ?? ''}</span>
-                        <span className="absolute inset-y-0.5 right-2 hidden w-5 items-center justify-center rounded bg-unread text-white group-hover/line:flex">
+                        <span className="absolute inset-y-0.5 right-2 hidden w-5 items-center justify-center rounded bg-hot text-background group-hover/line:flex">
                            <Plus className="size-3" />
                         </span>
                      </button>

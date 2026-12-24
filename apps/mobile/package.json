@@ -1,6 +1,6 @@
 {
    "name": "@flowie/mobile",
-   "version": "0.10.0",
+   "version": "0.11.0",
    "private": true,
    "main": "index.ts",
    "scripts": {
@@ -8,6 +8,7 @@
       "android": "expo run:android",
       "typecheck": "node scripts/build-engines.mjs && tsc --noEmit",
       "bundle": "expo export --platform android --output-dir dist",
+      "check": "node scripts/check-blocks.mjs && node scripts/check-diff.mjs && node scripts/check-keys.mjs && node scripts/check-places.mjs && node scripts/check-tables.mjs && node scripts/check-updates.mjs && node scripts/check-words.mjs",
       "check:manifest": "node scripts/check-android-manifest.mjs",
       "postinstall": "node scripts/build-engines.mjs"
    },
@@ -20,6 +21,7 @@
       "expo-camera": "58.0.14",
       "expo-clipboard": "58.0.4",
       "expo-crypto": "58.0.9",
+      "expo-font": "58.0.12",
       "expo-image-manipulator": "58.0.16",
       "expo-image-picker": "58.0.10",
       "expo-local-authentication": "58.0.3",

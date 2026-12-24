@@ -17,7 +17,7 @@ export function ModeSwitch() {
    const developer = useApp((state) => state.developer);
    const say = useSay();
    return (
-      <span role="group" aria-label={say({ vi: 'Kiểu giao diện', en: 'Layout' })} data-mode={developer ? 'developer' : 'workspace'} className="relative mx-1 inline-flex shrink-0 rounded-lg border border-border p-0.5 text-[12.5px] [-webkit-app-region:no-drag]">
+      <span role="group" aria-label={say({ vi: 'Kiểu giao diện', en: 'Layout' })} data-mode={developer ? 'developer' : 'workspace'} className="relative mx-1 inline-flex shrink-0 rounded-lg border border-border p-0.5 text-[13px] [-webkit-app-region:no-drag]">
          <span aria-hidden className={cn('spring absolute inset-y-0.5 w-[calc(50%-2px)] rounded-md bg-foreground/11 transition-transform duration-400', !developer && 'translate-x-full')} />
          {([['Developer', true], ['Workspace', false]] as const).map(([name, on]) => (
             <button
@@ -93,7 +93,7 @@ export function DevBar() {
          {act(say({ vi: 'Đổi nội dung ô (/)', en: 'Change what the tile shows (/)' }), <Slash />, () => useApp.setState({ palette: 'tile' }))}
          <span className="relative">
             {act(say({ vi: `Tới agent đang chờ (${hotkey('Ctrl Shift A')})`, en: `Next agent waiting on you (${hotkey('Ctrl Shift A')})` }), <Bell />, openNextWaiting, false)}
-            {!!needs && <span data-bell-count className="pointer-events-none absolute top-0.5 right-0 min-w-3.5 rounded-full bg-agent-question px-1 text-center text-[10px] leading-3.5 font-semibold text-white">{needs}</span>}
+            {!!needs && <span data-bell-count className="pointer-events-none absolute top-0.5 right-0 min-w-3.5 rounded-full bg-agent-question px-1 text-center text-[10px] leading-3.5 font-semibold text-background">{needs}</span>}
          </span>
          <span className={cn('shrink-0', MAC ? 'w-2.5' : 'w-[146px]')} />
       </div>

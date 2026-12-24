@@ -90,7 +90,7 @@ function MathBlock({ node, children, ...props }: ExtraProps & { children?: React
    return (
       <span className="my-2 flex items-start" data-math-block>
          <span className="min-w-0 flex-1 overflow-x-auto overflow-y-hidden py-2 text-[15px]">
-            {source ? <code className="font-mono text-[12.5px] whitespace-pre-wrap">{tex}</code> : drawing}
+            {source ? <code className="font-mono text-[12px] whitespace-pre-wrap">{tex}</code> : drawing}
          </span>
          <SourceButton source={source} onChange={setSource} />
       </span>
@@ -142,7 +142,7 @@ function CodeBlock({ node }: ExtraProps) {
                      {say({ vi: 'Không vẽ được sơ đồ này, nên hiện mã nguồn.', en: 'This diagram could not be drawn, so its source is shown.' })}
                   </p>
                )}
-               <pre className="overflow-x-auto px-3 py-2 font-mono text-[12.5px] leading-5">
+               <pre className="overflow-x-auto px-3 py-2 font-mono text-[12px] leading-5">
                   <code>{coloured}</code>
                </pre>
             </div>
@@ -320,7 +320,7 @@ const components: Components = {
    pre: CodeBlock,
    ...({ math: MathBlock } as Components),
    code: ({ children }) => (
-      <code className="rounded bg-foreground/8 px-1 py-px font-mono text-[12.5px]">{children}</code>
+      <code className="rounded bg-foreground/8 px-1 py-px font-mono text-[12px]">{children}</code>
    ),
    table: ({ children }) => (
       <div className="my-2 overflow-x-auto">

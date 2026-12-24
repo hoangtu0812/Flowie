@@ -55,7 +55,7 @@ export function TileButtons({ worktreeId, id }: { worktreeId: string; id: string
 export function PaneBar({ children, className, named = true }: { children?: ReactNode; className?: string; named?: boolean }) {
    const tab = useContext(InTile);
    return tab ? (
-      <div data-tile-bar className="@container flex h-[46px] shrink-0 items-center gap-2 border-b border-border pr-2 pl-3.5 text-[12.5px] text-muted-foreground">
+      <div data-tile-bar className="@container flex h-[46px] shrink-0 items-center gap-2 border-b border-border pr-2 pl-3.5 text-xs text-muted-foreground">
          {named && <TileTitle tab={tab} />}
          {children}
          <TileButtons worktreeId={tab.worktreeId} id={tab.id} />
@@ -88,7 +88,7 @@ function TileTitle({ tab }: { tab: Tab }) {
    return (
       <>
          <TabIcon tab={tab} className="size-[17px] text-hot" />
-         <strong className="min-w-0 truncate text-[15.5px] font-medium text-foreground">{useTabTitle(tab)}</strong>
+         <strong className="min-w-0 truncate text-sm font-medium text-foreground">{useTabTitle(tab)}</strong>
       </>
    );
 }

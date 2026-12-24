@@ -173,7 +173,7 @@ function BotWorker({ worker, waits }: { worker: Worker; waits: string[] }) {
          data-bot-worker={worker.id}
          data-state={state}
          onClick={() => void showWorkerChat(worker)}
-         className="flex w-full items-center gap-2 rounded-md py-1 pr-2.5 pl-12 text-left text-[12.5px] hover:bg-foreground/6"
+         className="flex w-full items-center gap-2 rounded-md py-1 pr-2.5 pl-12 text-left text-[13px] hover:bg-foreground/6"
       >
          <StatusGlyph state={state} />
          <AgentLogo agent={worker.agent} />
@@ -264,7 +264,7 @@ function Bots() {
                      onClick={() => showRoom(room.id)}
                      className={cn(
                         'flex w-full items-start gap-2 rounded-md px-2.5 py-1.5 text-left',
-                        view === 'room' && shownRoom === room.id ? 'bg-foreground/9' : 'hover:bg-foreground/6'
+                        view === 'room' && shownRoom === room.id ? 'bg-sidebar-accent shadow-lift' : 'hover:bg-foreground/6'
                      )}
                   >
                      <RoomTiles room={room} />
@@ -284,7 +284,7 @@ function Bots() {
                            data-room-talk={talk.id}
                            onClick={() => showRoom(room.id, talk.id)}
                            className={cn(
-                              'flex w-full items-center gap-2 rounded-md py-1 pr-2.5 pl-7 text-left text-[12.5px] hover:bg-foreground/6',
+                              'flex w-full items-center gap-2 rounded-md py-1 pr-2.5 pl-7 text-left text-[13px] hover:bg-foreground/6',
                               view === 'room' && shownTalk === talk.id && 'font-medium'
                            )}
                         >
@@ -313,7 +313,7 @@ function Bots() {
                   onClick={() => showBot(bot.id)}
                   className={cn(
                      'flex w-full items-start gap-2 rounded-md px-2.5 py-1.5 text-left',
-                     view === 'bot' && shown === bot.id ? 'bg-foreground/9' : 'hover:bg-foreground/6'
+                     view === 'bot' && shown === bot.id ? 'bg-sidebar-accent shadow-lift' : 'hover:bg-foreground/6'
                   )}
                >
                   <BotTile
@@ -347,7 +347,7 @@ function Bots() {
                                  type="button"
                                  data-bot-chat={chat.chatId}
                                  onClick={() => showBot(bot.id, chat.chatId)}
-                                 className="flex min-w-0 flex-1 items-center gap-2 py-1 pr-2.5 pl-7 text-left text-[12.5px]"
+                                 className="flex min-w-0 flex-1 items-center gap-2 py-1 pr-2.5 pl-7 text-left text-[13px]"
                               >
                                  {chat.kind === 'home' ? <House className="size-3.5 shrink-0" /> : <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />}
                                  <span className={cn('min-w-0 flex-1 truncate', chat.kind === 'home' && 'font-medium')}>
@@ -490,7 +490,7 @@ function Project({
       );
    return (
       <div className="mt-1">
-         <div className="group/project flex h-[30px] items-center gap-2 px-2.5 text-[13.5px] font-semibold">
+         <div className="group/project flex h-[30px] items-center gap-2 px-2.5 text-[13px] font-semibold">
             {githubOwner && !avatarFailed ? (
                // The owner's GitHub picture, as Orca shows it; the globe again when offline.
                // VI: Ảnh GitHub của owner, như Orca hiện; quay lại quả địa cầu khi offline.
@@ -621,11 +621,11 @@ function Card({ worktree, kids }: { worktree: Worktree; kids: Worktree[] }) {
             className={cn(
                'group/card relative my-0.5 rounded-[10px] border px-2 pt-1.5 pb-1',
                current
-                  ? 'border-border bg-foreground/9'
+                  ? 'border-transparent bg-sidebar-accent shadow-lift'
                   : 'border-transparent hover:bg-foreground/5'
             )}
          >
-            <div className="flex items-center gap-2 text-[13.5px]">
+            <div className="flex items-center gap-2 text-[13px]">
                <StatusGlyph state={state ?? (tabs?.length ? 'idle' : undefined)} />
                <span className="min-w-0 truncate">{worktree.displayName || worktree.name}</span>
                {worktree.isMainWorktree && (

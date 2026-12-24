@@ -14,6 +14,7 @@ import {
    randomBytes,
    toBase64,
 } from './protocol';
+import { t } from './words';
 
 export type Pairing = {
    id: string;
@@ -115,7 +116,7 @@ export class Link {
             if (!welcomed) return resolve(event.code === 4000 || event.code === 4001 ? 'refused' : 'unreachable');
             if (this.socket !== socket) return;
             this.socket = undefined;
-            for (const [, wait] of this.waiting) wait.fail(new Error('Disconnected.'));
+            for (const [, wait] of this.waiting) wait.fail(new Error(t('Disconnected.')));
             this.waiting.clear();
             if (event.code === 4001) this.set('refused');
             else {
@@ -170,7 +171,7 @@ export class Link {
 
    call<T = unknown>(method: string, ...args: unknown[]) {
       const { socket, channel } = this;
-      if (!socket || !channel) return Promise.reject(new Error('Not connected.'));
+      if (!socket || !channel) return Promise.reject(new Error(t('Not connected.')));
       const id = this.next++;
       return new Promise<T>((done, fail) => {
          this.waiting.set(id, { done: done as (value: unknown) => void, fail });

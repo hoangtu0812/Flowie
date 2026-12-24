@@ -151,7 +151,7 @@ export function AgentSettingsPage() {
                   <Preview way={one} />
                   <span>
                      <b>{say(T[one])}</b>
-                     <span className="block text-[12.5px] text-muted-foreground">{say(one === 'chat' ? T.chatAbout : T.terminalAbout)}</span>
+                     <span className="block text-xs text-muted-foreground">{say(one === 'chat' ? T.chatAbout : T.terminalAbout)}</span>
                   </span>
                </button>
             ))}
@@ -268,7 +268,7 @@ const megabytes = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.ceil(bytes /
 // A small drawing of each way. VI: Hình vẽ nhỏ của từng cách mở.
 function Preview({ way }: { way: OpensIn }) {
    return (
-      <span aria-hidden className="flex h-16 flex-col justify-center gap-1.5 rounded-md bg-foreground/5 px-3 font-mono text-[10.5px] text-muted-foreground">
+      <span aria-hidden className="flex h-16 flex-col justify-center gap-1.5 rounded-md bg-foreground/5 px-3 font-mono text-2xs text-muted-foreground">
          {way === 'chat' ? (
             <>
                <span className="h-3 w-1/2 self-end rounded-full bg-foreground/15" />
@@ -331,9 +331,9 @@ function AgentRow({ agent, account, list }: { agent: AgentInfo; account?: AgentA
             <div className={cn('min-w-[180px] flex-1', mine.off && 'opacity-60')}>
                <b>{name}</b> {version && <span className="font-mono text-xs text-muted-foreground">v{version}</span>}{' '}
                {isDefault && <span className="rounded-md bg-foreground/9 px-2 py-0.5 text-xs">{say(T.tag)}</span>}
-               <div className="text-[12.5px] text-muted-foreground">{withCode(parts.join(' · '))}</div>
+               <div className="text-xs text-muted-foreground">{withCode(parts.join(' · '))}</div>
                {newer && settings.updates !== 'off' && (
-                  <div className="flex items-center gap-1.5 text-[12.5px]" data-agent-newer>
+                  <div className="flex items-center gap-1.5 text-[13px]" data-agent-newer>
                      <span className="size-1.5 rounded-full bg-primary" />
                      {say({ vi: `Có bản ${latest}`, en: `Version ${latest} is out` })}
                   </div>
@@ -465,7 +465,7 @@ function CustomAgents() {
    return (
       <>
          <Heading title={say(T.custom)} count={settings.custom.length || undefined} />
-         <p className="-mt-1 mb-2 text-[12.5px] text-muted-foreground">{withCode(say(T.customAbout))}</p>
+         <p className="-mt-1 mb-2 text-xs text-muted-foreground">{withCode(say(T.customAbout))}</p>
          <div className={CARD} data-custom-agents>
             {settings.custom.map((agent) => {
                const { [agent.id]: mine = {}, ...others } = settings.each;
@@ -476,7 +476,7 @@ function CustomAgents() {
                         <b>{agent.name}</b>
                         <code className="block font-mono text-[12px] break-all text-muted-foreground">{agent.command}</code>
                         {agents.find(({ id }) => id === agent.id)?.installed === false && (
-                           <span className="text-[12.5px] text-destructive">{say(T.notFound)}</span>
+                           <span className="text-[13px] text-destructive">{say(T.notFound)}</span>
                         )}
                      </div>
                      <Switch on={!mine.off} label={`${say(T.use)} ${agent.name}`} onChange={(on) => void save({ each: on ? others : { ...others, [agent.id]: { off: true } } })} />
@@ -523,7 +523,7 @@ function CustomAgents() {
                   />
                   <Button className="h-7" onClick={() => setForm(undefined)}>{say(T.cancel)}</Button>
                   <Button primary type="submit" className="h-7" disabled={!ready}>{say(form.id ? T.save : T.add)}</Button>
-                  {taken && <span className="w-full text-[12.5px] text-destructive">{say({ vi: 'Đã có agent tên này.', en: 'There is already an agent with this name.' })}</span>}
+                  {taken && <span className="w-full text-[13px] text-destructive">{say({ vi: 'Đã có agent tên này.', en: 'There is already an agent with this name.' })}</span>}
                </form>
             ) : (
                settings.custom.length < MOST_CUSTOM && (

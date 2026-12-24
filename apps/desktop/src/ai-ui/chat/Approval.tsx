@@ -73,7 +73,7 @@ export function ApprovalCard({
                <ListChecks className="size-4 text-agent-question" />
                {say({ vi: 'Duyệt kế hoạch?', en: 'Ready to start?' })}
             </div>
-            <div className="max-h-72 overflow-auto rounded-lg border border-border bg-background px-3 py-2 text-[13.5px]">
+            <div className="max-h-72 overflow-auto rounded-lg border border-border bg-background px-3 py-2 text-[13px]">
                <Markdown text={String(input.plan ?? '')} />
             </div>
             <div className="flex flex-wrap gap-2">

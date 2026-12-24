@@ -169,7 +169,7 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
          {inTile ? (
             <PaneBar named={false}>
                <FileDiffIcon className="size-[18px] shrink-0 text-hot" />
-               <strong title={path} dir="rtl" className="min-w-0 truncate text-[15.5px] font-medium text-foreground"><bdi>{path}</bdi></strong>
+               <strong title={path} dir="rtl" className="min-w-0 truncate text-sm font-medium text-foreground"><bdi>{path}</bdi></strong>
                <span className="shrink-0 text-[13px]" title={where}>
                   {!!added && <span className="text-added">+{added}</span>} {!!removed && <span className="text-removed">−{removed}</span>}
                </span>
@@ -186,8 +186,8 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                {reload}
             </PaneBar>
          )}
-         {problem && <p role="alert" className="m-0 border-b border-border px-4 py-2 text-[12.5px] text-destructive">{problem}</p>}
-         <div data-find className={cn('min-h-0 flex-1 overflow-auto font-mono text-[12.5px] select-text', inTile ? 'py-1.5 leading-[21px] [&_[data-kind=hunk]]:bg-foreground/4' : 'py-2 leading-5', shows === 'new' && inTile && '[&_[data-kind=del]]:hidden')}>
+         {problem && <p role="alert" className="m-0 border-b border-border px-4 py-2 text-[13px] text-destructive">{problem}</p>}
+         <div data-find className={cn('min-h-0 flex-1 overflow-auto font-mono text-[12px] select-text', inTile ? 'py-1.5 leading-[21px] [&_[data-kind=hunk]]:bg-foreground/4' : 'py-2 leading-5', shows === 'new' && inTile && '[&_[data-kind=del]]:hidden')}>
             {!!lost.length && (
                <div className="px-3 pb-2 font-sans">
                   <p className="m-0 text-muted-foreground">{say({ vi: 'Ghi chú trên các dòng không còn trong diff:', en: 'Notes on lines that are no longer in the diff:' })}</p>
@@ -285,7 +285,7 @@ export function SendNotes({ worktreeId, inTile }: { worktreeId: string; inTile?:
          type="button"
          data-send-notes
          disabled={!mine.length}
-         className={cn('inline-flex items-center bg-primary font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-45', inTile ? 'h-[30px] min-w-0 gap-1.5 rounded-lg px-3 text-[13.5px]' : 'h-6 max-w-64 shrink-0 gap-1 rounded-md px-2')}
+         className={cn('inline-flex items-center bg-primary font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-45', inTile ? 'h-[30px] min-w-0 gap-1.5 rounded-lg px-3 text-[13px]' : 'h-6 max-w-64 shrink-0 gap-1 rounded-md px-2')}
          onClick={() => {
             const text = notesText(mine);
             if (text.length > MOST_SENT) {

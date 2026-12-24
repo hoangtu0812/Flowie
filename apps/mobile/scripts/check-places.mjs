@@ -2,7 +2,7 @@
 // where a chat opens. VI: Kiểm tra src/places.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): chấm
 // worktree, số đang chạy và chat mở ở đâu.
 import assert from 'node:assert/strict';
-import { arrange, askTitle, chatPlace, chatState, clearedAt, doingLine, isCleared, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, isActive, treeState, WORKSPACE_OPTIONS } from '../src/places.ts';
+import { arrange, askParts, askTitle, canAnswerFromNotification, draftsToKeep, parsed, safeLink, chatPlace, chatState, clearedAt, doingLine, isCleared, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, isActive, treeState, WORKSPACE_OPTIONS } from '../src/places.ts';
 
 const tree = (...tabs) => ({ id: 'r::w', name: 'w', repo: 'r', tabs: tabs.map((tab, i) => ({ id: 't' + i, label: '', ...tab })) });
 const live = (agentState) => ({ kind: 'terminal', ptyId: 'p', status: 'running', agentState });
@@ -137,4 +137,25 @@ const left = toTell([need('1'), need('2')], [need('2'), need('3')], quiet.held, 
 assert.deepEqual([left.tell.map(({ approvalId }) => approvalId), left.held.size], [['2', '3'], 0]);
 assert.deepEqual(toTell([need('2'), need('3')], [need('2'), need('3')], left.held, false, keyOf).tell, []);
 
+// Links, notifications, the whole of a request, drafts and damaged saved data.
+// VI: Link, thông báo, toàn bộ nội dung yêu cầu, bản nháp và dữ liệu lưu bị hỏng.
+for (const link of ['https://a.vn/x?y', 'HTTP://a.vn', 'mailto:a@b.vn']) assert.equal(safeLink(link), link);
+for (const link of ['tel:1', 'intent://x', 'file:///x', 'javascript:x', 'flowie://pair?code=1', './a.md', 'https://a b']) assert.equal(safeLink(link), undefined);
+const wants = (tool, detail) => ({ kind: 'approval', tool, detail });
+assert.equal(canAnswerFromNotification(wants('Bash', 'ls'), false), true);
+assert.equal(canAnswerFromNotification(wants('Bash', 'ls'), true), false);
+assert.equal(canAnswerFromNotification(wants('Bash', 'x'.repeat(400)), false), false);
+assert.equal(canAnswerFromNotification(wants('Bash', ''), false), false);
+assert.equal(canAnswerFromNotification(wants('ExitPlanMode', 'plan'), false), false);
+assert.equal(canAnswerFromNotification({ kind: 'bot', ask: 'x' }, false), false);
+assert.deepEqual(askParts('Edit', { file_path: 'a.ts', old_string: 'x', new_string: 'y' }).map(({ kind, text }) => kind + text), ['plaina.ts', 'delx', 'addy']);
+assert.deepEqual(askParts('Bash', { command: 'ls' }, 'Lists').map(({ text }) => text), ['ls', 'Lists']);
+assert.equal(askParts('Write', { file_path: 'a', content: 'x'.repeat(5000) })[1].text.length, 5000);
+assert.match(askParts('mcp__x', { a: 1 })[0].text, /"a": 1/);
+assert.deepEqual(askParts('mcp__x', {}), []);
+assert.deepEqual(draftsToKeep({ a: { text: 'x'.repeat(15000) }, b: { text: ' ' }, c: undefined, d: { text: 'y'.repeat(15000) }, e: { text: 'z' } }), { d: 'y'.repeat(15000), e: 'z' });
+assert.deepEqual(parsed('[1]', true), [1]);
+assert.deepEqual(parsed('{"a":1}'), { a: 1 });
+for (const bad of [null, '', '{', 'null', '"x"', '[1]']) assert.equal(parsed(bad), undefined);
+assert.equal(parsed('{}', true), undefined);
 console.log('ok: places');

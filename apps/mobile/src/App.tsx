@@ -12,7 +12,7 @@ import { BotPage } from './bot-page';
 import { Changes, Diff } from './changes';
 import { LockScreen, LockWatch } from './lock';
 import { NeedSheet } from './needs';
-import { startNotifications } from './notify';
+import { nameActions, startNotifications } from './notify';
 import { glide, Toast } from './overlay';
 import { Bot, Host, Hosts, Pair, Session, Settings, TerminalScreen } from './screens';
 import { pairingFrom } from './link';
@@ -130,6 +130,8 @@ export function App() {
    const { colors, dark } = useColors();
    const loaded = useStore((state) => state.loaded);
    const locked = useStore((state) => state.locked);
+   const language = useStore((state) => state.settings.language);
+   useEffect(nameActions, [language]);
    useEffect(() => {
       void load();
       void startNotifications();
@@ -164,7 +166,8 @@ export function App() {
                   <LockScreen />
                ) : (
                   <>
-                     <Screens />
+                     {/* Drawn anew in another language, since rows keep the words they were drawn with. VI: Vẽ lại khi đổi ngôn ngữ, vì các dòng giữ chữ đã vẽ. */}
+                     <Screens key={language} />
                      <NeedSheet />
                   </>
                )}

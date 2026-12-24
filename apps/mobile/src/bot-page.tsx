@@ -4,27 +4,27 @@
 // VI: Trang của một bot như điện thoại Orca vẽ: tên và agent trên header, rồi Items (việc cần bạn, trả lời ngay trong
 // VI: thẻ, các item đang mở và đã đóng, automation và gợi ý) và Chats (Home Chat, các chat và worker khác, và chat mới).
 import { useEffect, useState, type ReactNode } from 'react';
-import { Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { BotPicture, MOODS, type Mood } from './bot-picture';
+import { Pressable, ScrollView, View } from 'react-native';
+import { BotPicture, MOODS, moodWord, type Mood } from './bot-picture';
 import { CLOSED, needKey, type NeedItem } from './protocol';
-import { newestOnly } from './places';
+import { newestOnly, safeLink } from './places';
 import { NeedRow, Questions } from './needs';
 import { Markdown } from './markdown';
-import { back, call, hostName, isOld, navigate, openPlace, refresh, toast, useStore } from './store';
-import { AutomationRow, NewAutomationSheet, startChat } from './tabs';
+import { openLink } from './links';
+import { back, call, hostName, isOld, navigate, openPlace, refresh, reload, toast, useStore } from './store';
+import { AutomationRow, Connection, NewAutomationSheet, startChat } from './tabs';
+import { Text, TextInput } from './text';
 import { MONO, STATE, useColors } from './theme';
-import { AGENT_NAMES, AgentIcon, ago, Badge, Button, Dot, Empty, Group, Heading, Icon, IconButton, Screen, Sheet, Skeleton } from './ui';
+import { AGENT_NAMES, AgentIcon, ago, Badge, Button, Dot, Empty, Group, Heading, Icon, IconButton, Screen, Sheet, Skeleton, usePull } from './ui';
+import { locale, t } from './words';
 
-// Only a web address opens from a suggestion, so a bot's link can never start another app or a file.
-// VI: Chỉ địa chỉ web mới mở từ gợi ý, để link của bot không bao giờ mở app khác hay file.
-const webLink = (link?: string) => (link && /^https?:\/\/[^\s]+$/i.test(link) ? link : undefined);
-const domain = (link: string) => link.replace(/^https?:\/\//i, '').split(/[/?#]/)[0];
+const domain = (link: string) => link.replace(/^(https?:\/\/|mailto:)/i, '').split(/[/?#]/)[0];
 
 // Orca's segmented tabs: a white track with the chosen one on grey. VI: Tab phân đoạn của Orca: rãnh trắng, tab đang chọn nền xám.
 function Tabs<T extends string>({ tabs, chosen, choose }: { tabs: [T, string, number][]; chosen: T; choose: (tab: T) => void }) {
    const { colors } = useColors();
    return (
-      <View style={{ flexDirection: 'row', margin: 16, marginTop: 4, padding: 4, borderRadius: 16, backgroundColor: colors.card }}>
+      <View style={{ flexDirection: 'row', margin: 16, marginTop: 4, padding: 4, borderRadius: 12, backgroundColor: colors.card }}>
          {tabs.map(([key, label, count]) => (
             <Pressable
                key={key}
@@ -68,7 +68,7 @@ function Question({ hostId, need }: { hostId: string; need: Extract<NeedItem, { 
                setText('');
                refresh(hostId, 0);
             },
-            (cause: Error) => (cause.message === CLOSED ? refresh(hostId, 0) : toast(`Could not send: ${cause.message}`))
+            (cause: Error) => (cause.message === CLOSED ? refresh(hostId, 0) : toast(t('Could not send: {0}', cause.message)))
          )
          .finally(() => setBusy(false));
    };
@@ -79,7 +79,7 @@ function Question({ hostId, need }: { hostId: string; need: Extract<NeedItem, { 
                <Icon name="CircleHelp" size={24} color={STATE.needs} />
             </View>
             <View style={{ flex: 1, gap: 6 }}>
-               <Text numberOfLines={1} style={{ fontSize: 17, fontWeight: '700', color: colors.text }}>
+               <Text numberOfLines={1} style={{ fontSize: 16, fontWeight: '600', color: colors.text }}>
                   <Text style={{ color: colors.muted }}>#{need.number} </Text>
                   {need.title}
                </Text>
@@ -113,15 +113,15 @@ function Question({ hostId, need }: { hostId: string; need: Extract<NeedItem, { 
                      )}
                      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                         <TextInput
-                           accessibilityLabel={`Answer #${need.number}`}
+                           accessibilityLabel={t('Answer #{0}', need.number)}
                            value={text}
                            onChangeText={setText}
-                           placeholder="Answer…"
+                           placeholder={t('Answer…')}
                            placeholderTextColor={colors.muted}
                            multiline
                            style={{ flex: 1, fontSize: 16, fontWeight: '500', color: colors.text, paddingVertical: 8 }}
                         />
-                        {!!text.trim() && <IconButton name="ArrowUp" label="Send answer" primary round disabled={busy} onPress={() => answer(text.trim())} />}
+                        {!!text.trim() && <IconButton name="ArrowUp" label={t('Send answer')} primary round disabled={busy} onPress={() => answer(text.trim())} />}
                      </View>
                   </>
                )}
@@ -140,10 +140,11 @@ export function BotPage({ hostId, botId }: { hostId: string; botId: string }) {
    const [open, setOpen] = useState({ needs: true, active: false, closed: false });
    const [suggestion, setSuggestion] = useState<string>();
    const [adding, setAdding] = useState(false);
+   const pull = usePull(() => Promise.resolve(reload(hostId)));
    if (!bot) {
       return (
-         <Screen onBack={back} center title="Bot">
-            <Empty title="Bot not found" />
+         <Screen onBack={back} center title={t('Bot')}>
+            <Empty title={t('Bot not found')} />
          </Screen>
       );
    }
@@ -157,11 +158,11 @@ export function BotPage({ hostId, botId }: { hostId: string; botId: string }) {
    const act = (method: string, id: string) =>
       void call(hostId, method, id).then(
          () => refresh(hostId, 0),
-         (cause: Error) => toast(`Could not send: ${cause.message}`)
+         (cause: Error) => toast(t('Could not send: {0}', cause.message))
       );
    const toggle = (key: keyof typeof open) => setOpen({ ...open, [key]: !open[key] });
    const fold = (key: keyof typeof open) => (
-      <IconButton name={open[key] ? 'ChevronDown' : 'ChevronRight'} label={open[key] ? 'Hide' : 'Show'} onPress={() => toggle(key)} />
+      <IconButton name={open[key] ? 'ChevronDown' : 'ChevronRight'} label={open[key] ? t('Hide') : t('Show')} onPress={() => toggle(key)} />
    );
    const itemRow = ({ number, title, status, at }: (typeof items)[number], index: number) => (
       <View key={number} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, borderTopWidth: index ? 1 : 0, borderColor: colors.border }}>
@@ -170,12 +171,12 @@ export function BotPage({ hostId, botId }: { hostId: string; botId: string }) {
             {title}
          </Text>
          <Text style={{ color: colors.muted, fontSize: 13 }}>
-            {status === 'canceled' ? 'Canceled · ' : status === 'working' ? 'Working · ' : status === 'waiting' ? 'Waiting · ' : ''}
+            {status === 'canceled' ? t('Canceled') + ' · ' : status === 'working' ? t('Working') + ' · ' : status === 'waiting' ? t('Waiting') + ' · ' : ''}
             {ago(at)}
          </Text>
       </View>
    );
-   const looked = bot.lookedAt ? new Date(bot.lookedAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '';
+   const looked = bot.lookedAt ? new Date(bot.lookedAt).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' }) : '';
    return (
       <Screen
          onBack={back}
@@ -184,32 +185,33 @@ export function BotPage({ hostId, botId }: { hostId: string; botId: string }) {
          subtitle={`${AGENT_NAMES[bot.agent] ?? bot.agent} · ${hostName(host)}`}
          right={<View style={{ width: 44 }} />}
       >
+         <Connection hostId={hostId} />
          <Tabs
             tabs={[
-               ['items', 'Items', waiting],
-               ['chats', 'Chats', 0],
-               ['files', 'Files', 0],
+               ['items', t('Items'), waiting],
+               ['chats', t('Chats'), 0],
+               ['files', t('Files'), 0],
             ]}
             chosen={tab}
             choose={setTab}
          />
          {tab === 'items' ? (
-            <ScrollView contentContainerStyle={{ padding: 16, gap: 10 }} keyboardShouldPersistTaps="handled">
-               <Heading title="Needs you" attention={!!waiting} count={waiting} right={fold('needs')} />
+            <ScrollView refreshControl={pull} contentContainerStyle={{ padding: 16, gap: 10 }} keyboardShouldPersistTaps="handled">
+               <Heading title={t('Needs you')} attention={!!waiting} count={waiting} right={fold('needs')} />
                {open.needs && questions.map((need) => <Question key={needKey(need)} hostId={hostId} need={need} />)}
                {open.needs && !!asks.length && <Group>{asks.map((need) => <NeedRow key={needKey(need)} hostId={hostId} need={need} />)}</Group>}
-               {open.needs && !waiting && <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20, paddingHorizontal: 4 }}>Nothing needs you</Text>}
+               {open.needs && !waiting && <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20, paddingHorizontal: 4 }}>{t('Nothing needs you')}</Text>}
                {!!active.length && (
                   <>
-                     <Heading title="In progress" count={active.length} right={fold('active')} />
+                     <Heading title={t('In progress')} count={active.length} right={fold('active')} />
                      {open.active && <Group>{active.map(itemRow)}</Group>}
                   </>
                )}
-               <Heading title="Closed" count={closed.length} right={fold('closed')} />
+               <Heading title={t('Closed')} count={closed.length} right={fold('closed')} />
                {open.closed && !!closed.length && <Group>{closed.map(itemRow)}</Group>}
                {!!bot.automations && (
                   <>
-                     <Heading title="Automations" />
+                     <Heading title={t('Automations')} />
                      <Group>
                         {bot.automations.map((automation, index) => (
                            <AutomationRow key={automation.id} hostId={hostId} automation={automation} first={!index} />
@@ -221,15 +223,15 @@ export function BotPage({ hostId, botId }: { hostId: string; botId: string }) {
                            style={{ flexDirection: 'row', alignItems: 'center', gap: 16, padding: 16, borderTopWidth: bot.automations.length ? 1 : 0, borderColor: colors.border }}
                         >
                            <Icon name="Plus" color={colors.text} />
-                           <Text style={{ fontSize: 17, color: colors.text }}>New automation</Text>
+                           <Text style={{ fontSize: 16, color: colors.text }}>{t('New automation')}</Text>
                         </Pressable>
                      </Group>
                   </>
                )}
-               <Heading title="Suggestions" right={!!looked && <Text style={{ color: colors.muted, fontSize: 14, fontWeight: '600' }}>Looked {looked}</Text>} />
+               <Heading title={t('Suggestions')} right={!!looked && <Text style={{ color: colors.muted, fontSize: 14, fontWeight: '600' }}>{t('Looked {0}', looked)}</Text>} />
                <Group>
                   {bot.suggestions.map((one, index) => {
-                     const link = webLink(one.link);
+                     const link = safeLink(one.link);
                      return (
                         <Pressable
                            key={one.id}
@@ -245,7 +247,7 @@ export function BotPage({ hostId, botId }: { hostId: string; botId: string }) {
                                     {one.title}
                                  </Text>
                                  {link && (
-                                    <Pressable accessibilityRole="link" accessibilityLabel={`Open ${domain(link)}`} onPress={() => void Linking.openURL(link)} hitSlop={8}>
+                                    <Pressable accessibilityRole="link" accessibilityLabel={t('Open {0}', domain(link))} onPress={() => openLink(link)} hitSlop={8}>
                                        <Text style={{ color: colors.muted, fontSize: 14 }}>{domain(link)} ↗</Text>
                                     </Pressable>
                                  )}
@@ -257,15 +259,15 @@ export function BotPage({ hostId, botId }: { hostId: string; botId: string }) {
                               )}
                               {suggestion === one.id && (
                                  <View style={{ flexDirection: 'row', gap: 8, paddingTop: 4 }}>
-                                    <Button small variant="primary" label="Start" onPress={() => act('bots.startSuggestion', one.id)} />
-                                    <Button small label="Dismiss" onPress={() => act('bots.dismissSuggestion', one.id)} />
+                                    <Button small variant="primary" label={t('Start')} onPress={() => act('bots.startSuggestion', one.id)} />
+                                    <Button small label={t('Dismiss')} onPress={() => act('bots.dismissSuggestion', one.id)} />
                                  </View>
                               )}
                            </View>
                         </Pressable>
                      );
                   })}
-                  {!bot.suggestions.length && <Text style={{ color: colors.muted, padding: 16 }}>No suggestions</Text>}
+                  {!bot.suggestions.length && <Text style={{ color: colors.muted, padding: 16 }}>{t('No suggestions')}</Text>}
                </Group>
             </ScrollView>
          ) : tab === 'files' ? (
@@ -275,8 +277,8 @@ export function BotPage({ hostId, botId }: { hostId: string; botId: string }) {
                <Group>
                   <ChatRow
                      icon={<BotPicture bot={bot} size={32} />}
-                     title="Home Chat"
-                     about={`${MOODS[(bot.mood ?? 'idle') as Mood]?.[0] ?? ''} · ${ago(bot.lastActivityAt)}`}
+                     title={t('Home Chat')}
+                     about={`${moodWord(bot.mood ?? 'idle')} · ${ago(bot.lastActivityAt)}`}
                      onPress={() => navigate({ name: 'bot', hostId, botId })}
                      first
                   />
@@ -286,14 +288,14 @@ export function BotPage({ hostId, botId }: { hostId: string; botId: string }) {
                         <ChatRow
                            key={session.chatId}
                            icon={<AgentIcon agent={session.agent} size={24} />}
-                           title={session.title || 'Chat'}
-                           about={`${session.worker ? 'Worker · ' : ''}${MOODS[state][0]} · ${ago(session.at)}`}
+                           title={session.title || t('Chat')}
+                           about={`${session.worker ? t('Worker') + ' · ' : ''}${moodWord(state)} · ${ago(session.at)}`}
                            dot={MOODS[state][1]}
                            onPress={() => openPlace(hostId, session.worktreeId, session.chatId)}
                         />
                      );
                   })}
-                  <ChatRow icon={<Icon name="Plus" color={colors.text} />} title="New chat" onPress={() => void startChat(hostId, bot)} />
+                  <ChatRow icon={<Icon name="Plus" color={colors.text} />} title={t('New chat')} onPress={() => void startChat(hostId, bot)} />
                </Group>
             </ScrollView>
          )}
@@ -324,19 +326,19 @@ function Files({ hostId, worktreeId }: { hostId: string; worktreeId: string }) {
       setOpen({ path });
       void call<string>(hostId, 'mobile.readFile', worktreeId, path).then(
          (text) => setOpen({ path, text }),
-         (cause: Error) => setOpen({ path, problem: isOld(cause) ? 'Update Flowie Desktop on this computer to open files.' : cause.message })
+         (cause: Error) => setOpen({ path, problem: isOld(cause) ? t('Update Flowie Desktop on this computer to open files.') : cause.message })
       );
    };
-   if (files === 'old') return <Empty title="Update Flowie Desktop">This computer's Flowie Desktop is too old to list files on the phone.</Empty>;
+   if (files === 'old') return <Empty title={t('Update Flowie Desktop')}>{t("This computer's Flowie Desktop is too old to list files on the phone.")}</Empty>;
    return (
       <View style={{ flex: 1 }}>
          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, margin: 16, height: 48, paddingLeft: 16, borderRadius: 24, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
             <Icon name="Search" size={18} color={colors.muted} />
             <TextInput
-               accessibilityLabel="Search files"
+               accessibilityLabel={t('Search files')}
                value={query}
                onChangeText={setQuery}
-               placeholder="Search files"
+               placeholder={t('Search files')}
                placeholderTextColor={colors.muted}
                autoCapitalize="none"
                autoCorrect={false}
@@ -361,7 +363,7 @@ function Files({ hostId, worktreeId }: { hostId: string; worktreeId: string }) {
                   </Pressable>
                ))}
                {!files && <Skeleton />}
-               {files && !files.length && <Text style={{ color: colors.muted, padding: 16 }}>{query.trim() ? 'No matching files' : 'No files'}</Text>}
+               {files && !files.length && <Text style={{ color: colors.muted, padding: 16 }}>{query.trim() ? t('No matching files') : t('No files')}</Text>}
             </Group>
          </ScrollView>
          <Sheet title={open?.path.split('/').at(-1) ?? ''} open={!!open} close={() => setOpen(undefined)}>
@@ -394,7 +396,7 @@ function ChatRow({ icon, title, about, dot, onPress, first }: { icon: ReactNode;
       >
          {icon}
          <View style={{ flex: 1 }}>
-            <Text numberOfLines={1} style={{ fontSize: 17, lineHeight: 22, fontWeight: '500', color: colors.text }}>
+            <Text numberOfLines={1} style={{ fontSize: 16, lineHeight: 22, fontWeight: '500', color: colors.text }}>
                {title}
             </Text>
             {!!about && <Text style={{ fontSize: 15, lineHeight: 20, color: colors.muted }}>{about}</Text>}

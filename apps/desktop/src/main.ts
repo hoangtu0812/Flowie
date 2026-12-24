@@ -170,14 +170,14 @@ function openMainWindow() {
       titleBarStyle: mac ? 'hiddenInset' : 'hidden',
       ...(mac
          ? { trafficLightPosition: { x: 12, y: 11 } }
-         : { titleBarOverlay: { color: '#f5f5f5', symbolColor: '#3a3a3a', height: 36 } }),
+         : { titleBarOverlay: { color: '#ededeb', symbolColor: '#1b1c20', height: 36 } }),
    });
    mainWindow = window;
    if (testSize) window.setSize(1280, 800);
    if (!mac) {
       const matchSystemCaption = () => window.setTitleBarOverlay(nativeTheme.shouldUseDarkColors
-         ? { color: '#2a2a2a', symbolColor: '#e5e5e5' }
-         : { color: '#f5f5f5', symbolColor: '#3a3a3a' });
+         ? { color: '#070709', symbolColor: '#ededed' }
+         : { color: '#ededeb', symbolColor: '#1b1c20' });
       matchSystemCaption();
       nativeTheme.on('updated', matchSystemCaption);
       window.once('closed', () => nativeTheme.removeListener('updated', matchSystemCaption));
