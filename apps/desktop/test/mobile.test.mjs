@@ -344,6 +344,24 @@ test('the phone sees whose worker a chat is', async () => {
    const { chatId, worktreeId, coordinator, waitsFor } = await workers();
    assert.deepEqual([chatId, worktreeId, waitsFor], [paired.chat.chatId, paired.worktree, undefined]);
    assert.ok(coordinator);
+   // The coordinator reports for its workers: the phone gets the turns of the first, none of the others.
+   // VI: Agent điều phối báo thay cho worker: điện thoại nhận lượt của nó, không nhận lượt nào của worker.
+   let theirs = [];
+   await until('the worker done', async () => {
+      const { worktrees, workers } = await paired.call('mobile.home');
+      theirs = Object.keys(workers);
+      return worktrees.flatMap(({ tabs }) => tabs).find(({ label }) => label === 'api-part')?.status === 'idle';
+   });
+   await until('the coordinator told', () => paired.events.some(({ channel, values }) => channel === 'ai:chat:record' && /API part done/.test(JSON.stringify(values[1]))));
+   const { earlier } = await paired.call('mobile.activity');
+   assert.ok(earlier.some(({ chatId }) => chatId === paired.chat.chatId));
+   assert.deepEqual(earlier.filter(({ chatId }) => theirs.includes(chatId)), []);
+   assert.deepEqual(paired.events.filter(({ channel, values }) => channel === 'mobile:result' && theirs.includes(values[0].chatId)), []);
+});
+
+test("the phone gets Claude Code's guess at the next message", async () => {
+   await paired.call('chat.message', paired.chat.chatId, 'suggest next');
+   await until('the guess', () => paired.events.some(({ channel, values }) => channel === 'ai:chat:state' && values[1]?.suggestion === 'run the tests'));
 });
 
 test('a bot item with several questions tells the phone which one and which version it shows, and refuses an unbound answer', async () => {

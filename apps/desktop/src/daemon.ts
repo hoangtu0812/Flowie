@@ -368,7 +368,10 @@ function serve(home: string, appKey: string, pipe: string) {
       },
       ({ chatId, worktreeId }) =>
          flowieEnv({ FLOWIE_CHAT_ID: chatId, FLOWIE_WORKTREE_ID: worktreeId, FLOWIE_CALLER_TOKEN: callers.of(`chat:${chatId}`) }),
-      (state): ChatRules => ({ allow: readsGuide, noMcp: orchestration.workers().some(({ chatId, noMcp }) => noMcp && chatId === state.chatId), ...bots?.rulesOf(state) }),
+      (state): ChatRules => {
+         const worker = orchestration.workers().find(({ chatId }) => chatId === state.chatId);
+         return { allow: readsGuide, noMcp: worker?.noMcp === true, worker: !!worker, ...bots?.rulesOf(state) };
+      },
       // The task a new chat's first message names, or else its worktree's branch; the app answers what it can
       // read of it, nothing while it has no connection to Flowie, and a bot's chats get none (DTD-1823).
       // VI: Task mà tin đầu của chat mới nhắc tới, nếu không thì theo nhánh của worktree; app trả lời phần nó

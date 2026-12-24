@@ -106,6 +106,9 @@ export type ChatRules = {
    // The person's MCP servers stay out, which spares their share of every request (DTD-1827). VI: Bỏ MCP server của người dùng, đỡ phần token của chúng trong mọi yêu cầu (DTD-1827).
    noMcp?: boolean;
    permissionMode?: ChatPermissionMode;
+   // A worker's chat: its coordinator writes the next message, so guessing one for the person is wasted.
+   // VI: Chat của worker: agent điều phối viết tin tiếp theo, nên đoán giúp người dùng là phí.
+   worker?: boolean;
 };
 
 export type TurnEnd = { ms: number; isError: boolean; error?: string; use?: TokenUse; costUsd?: number };
@@ -1096,6 +1099,7 @@ export class Chats {
 
    private publish(chat: Chat) {
       this.refresh(chat);
+      if (chat.state.status !== 'idle') chat.state.suggestion = undefined;
       this.send('ai:chat:state', chat.state.chatId, chat.state);
    }
 

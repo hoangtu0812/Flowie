@@ -37,6 +37,10 @@ pull request and commit references, which are for us.
   VI: Trong Flowie Desktop, bạn sửa được Soul và Memory của bot ngay trong Settings của bot; nếu bot đã đổi file trong lúc đó thì không ghi đè và chữ bạn gõ vẫn còn (DTD-1803)
 - In Flowie Desktop, click a bot's picture in its Settings to change it: mascot, colour or your own image (DTD-1803) (#569)
   VI: Trong Flowie Desktop, bấm vào ảnh của bot trong Settings để đổi: mascot, màu hoặc ảnh của bạn (DTD-1803)
+- A Claude Code chat suggests your next message in the empty box: Tab writes it in Flowie Desktop, the » button does on the phone; turn it off with `promptSuggestionEnabled` in Claude Code's settings (DTD-1802) (#569)
+  VI: Chat Claude Code gợi ý tin nhắn tiếp theo trong ô nhập còn trống: nhấn Tab trên Flowie Desktop, hoặc nút » trên điện thoại, để đưa vào ô; tắt bằng `promptSuggestionEnabled` trong cài đặt của Claude Code (DTD-1802)
+- On the phone, Clear on the Agents tab hides finished chats until they do something new, and Workspace options can order the projects and hide worktrees with no branch (DTD-1802) (#569)
+  VI: Trên điện thoại, nút Clear ở tab Agents ẩn các chat đã xong cho tới khi chúng có gì mới, và Workspace options sắp xếp được project và ẩn được worktree không có nhánh (DTD-1802)
 
 ### Fixed
 

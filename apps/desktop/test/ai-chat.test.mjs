@@ -228,6 +228,22 @@ test("the agent's to-do list stays pinned above the message box and follows its 
    await chat().getByText('Echo: something else').waitFor();
 });
 
+test("Claude Code's guess at the next message waits in the empty box, Tab writes it, and a turn takes it away", async () => {
+   const box = pane.locator('[data-chat]:visible [data-chat-input]').first();
+   const shown = () => box.getAttribute('placeholder');
+   await send('suggest next');
+   await until('the guess', async () => (await shown()) === 'run the tests  (Tab)');
+   // Letters of one's own come first. VI: Chữ người dùng tự gõ được ưu tiên.
+   await box.fill('no');
+   assert.match(await shown(), /^Ask anything/);
+   await box.fill('');
+   await box.press('Tab');
+   assert.equal(await box.inputValue(), 'run the tests');
+   await box.press('Enter');
+   await chat().getByText('Echo: run the tests').waitFor();
+   await until('the guess gone', async () => /^Ask anything/.test(await shown()));
+});
+
 test('each turn says what it used, not what the whole session did, with the totals a click away', async () => {
    const lines = () => chat().locator('[data-turn-use] > button').allInnerTexts();
    const all = await lines();

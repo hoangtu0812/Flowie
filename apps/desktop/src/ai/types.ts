@@ -462,6 +462,9 @@ export type ChatState = {
    background?: { id: string; description: string }[];
    // When Claude's prompt cache for this chat runs out, unless a message is sent before. VI: Lúc prompt cache của Claude cho chat này hết hạn, nếu không gửi tin trước đó.
    cacheUntil?: number;
+   // What Claude Code guesses the person says next, offered in the empty message box until a turn starts.
+   // VI: Điều Claude Code đoán người dùng sẽ nói tiếp, gợi ý trong ô nhập còn trống cho tới khi một lượt bắt đầu.
+   suggestion?: string;
    // What this chat's turns used together. VI: Các lượt của chat này cộng lại đã dùng bao nhiêu.
    spent?: Spent;
 };

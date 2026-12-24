@@ -7,7 +7,7 @@
 import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
 import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing } from './link';
-import { chatPlace, WORKSPACE_OPTIONS, type WorkspaceOptions } from './places';
+import { chatPlace, WORKSPACE_OPTIONS, type Cleared, type WorkspaceOptions } from './places';
 import { isBotImage, needKey, type HomeView, type NeedItem, type PhoneUsage, type ResultItem } from './protocol';
 import { findUpdate, github, isDue, isNewer, type UpdateCheck } from './updates';
 import { expo } from '../app.json';
@@ -32,6 +32,8 @@ export type Settings = {
    theme: 'system' | 'light' | 'dark';
    notify: { needs: boolean; done: boolean; failed: boolean };
    workspace: WorkspaceOptions;
+   // What Clear hid on the Agents tab. VI: Những gì Clear đã ẩn ở tab Agents.
+   cleared?: Cleared;
 };
 
 // A message being written. An image is `sending` until the computer keeps it; `lost` marks one that failed
@@ -215,13 +217,15 @@ export async function load() {
       await SecureStore.setItemAsync(HOSTS_KEY, JSON.stringify(hosts));
       await SecureStore.deleteItemAsync(OLD_KEY);
    }
+   // An option added since these were saved keeps its default. VI: Tuỳ chọn có thêm sau khi lưu thì giữ mặc định.
+   const kept = settings ? (JSON.parse(settings) as Partial<Settings>) : {};
    const checked = update ? (JSON.parse(update) as UpdateCheck) : state.update;
    set({
       loaded: true,
       hosts,
       // The version found last time may be the one now installed. VI: Bản tìm thấy lần trước có thể chính là bản đang cài.
       update: checked.found && !isNewer(checked.found.version, expo.version) ? { ...checked, found: undefined } : checked,
-      settings: settings ? { ...state.settings, ...(JSON.parse(settings) as Partial<Settings>) } : state.settings,
+      settings: { ...state.settings, ...kept, workspace: { ...state.settings.workspace, ...kept.workspace } },
    });
    for (const host of hosts) void connect(host);
    void checkUpdate();

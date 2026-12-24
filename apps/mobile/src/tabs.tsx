@@ -6,9 +6,9 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { FlatList, Pressable, RefreshControl, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { BotPicture, botMood, MOODS } from './bot-picture';
 import { NeedRow } from './needs';
-import { chatState, doingLine, tabTitle } from './places';
+import { chatState, clearedAt, doingLine, isCleared, tabTitle } from './places';
 import { needKey, type BotSummary, type HomeView, type NeedItem, type ResultItem } from './protocol';
-import { call, hostName, isOld, navigate, openPlace, refresh, toast, useStore } from './store';
+import { call, hostName, isOld, navigate, openPlace, refresh, setSettings, toast, useStore } from './store';
 import { STATE, useColors } from './theme';
 import { AgentIcon, ago, Button, Chip, Dot, Empty, Fab, Group, Heading, Icon, IconButton, LineRow, Meter, Segments, Sheet, SheetRow, Skeleton, stateColor } from './ui';
 
@@ -130,8 +130,13 @@ export function Agents({ newChat }: { newChat: () => void }) {
    const [query, setQuery] = useState('');
    const [only, setOnly] = useState<Group | 'all'>('all');
    const [filtering, setFiltering] = useState(false);
+   const cleared = useStore((state) => state.settings.cleared);
    const words = query.trim().toLowerCase();
+   const isDone = (chat: AgentChat) => groupOf(chat.state) === 'done';
    const shown = chats
+      // Cleared chats still come up in a search and when only Done is shown.
+      // VI: Chat đã xoá khỏi danh sách vẫn hiện khi tìm kiếm và khi chỉ xem Done.
+      .filter((chat) => words || only === 'done' || !isDone(chat) || !isCleared(chat, cleared))
       .filter((chat) => only === 'all' || groupOf(chat.state) === only)
       .filter((chat) => !words || [chat.title, chat.text ?? '', chat.doing ?? '', chat.source].some((one) => one.toLowerCase().includes(words)));
    const needs = words || (only !== 'all' && only !== 'waiting') ? [] : waiting;
@@ -149,6 +154,10 @@ export function Agents({ newChat }: { newChat: () => void }) {
       for (const one of asked) rows.push({ kind: 'need', key: `need:${one.hostId}:${needKey(one.need)}`, ...one });
       for (const chat of these) rows.push({ kind: 'chat', key: chat.key, chat });
    }
+   const clear = () => {
+      void setSettings({ cleared: clearedAt(chats.filter(isDone), cleared) });
+      toast('Cleared. Choose Done in Options to see them again.');
+   };
    const reload = () => online.forEach(({ hostId }) => refresh(hostId, 0));
    return (
       <View style={{ flex: 1 }}>
@@ -159,7 +168,13 @@ export function Agents({ newChat }: { newChat: () => void }) {
             refreshControl={<RefreshControl refreshing={false} onRefresh={reload} />}
             renderItem={({ item }) =>
                item.kind === 'title' ? (
-                  <Heading list title={item.title} count={item.count} attention={item.attention} />
+                  <Heading
+                     list
+                     title={item.title}
+                     count={item.count}
+                     attention={item.attention}
+                     right={item.key === 'title:done' && only === 'all' && !words && <Button small variant="ghost" label="Clear" accessibilityLabel="Clear finished agents" onPress={clear} />}
+                  />
                ) : item.kind === 'need' ? (
                   <NeedRow hostId={item.hostId} need={item.need} place={item.place} />
                ) : (
