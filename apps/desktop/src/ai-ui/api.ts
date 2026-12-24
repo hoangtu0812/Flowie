@@ -42,6 +42,7 @@ import type {
 } from '../ai/types';
 
 import type { AutomationRun, AutomationView, Bot, BotChat, BotView, Room, RoomAnswers, RoomPost, RoomView } from '../ai/bot-types';
+import type { Mark, PickedPage } from '../ai/page-notes';
 import type { BrowserAccess, BrowserPage, BrowserStep } from '../ai/local-page';
 import type { BotTemplate } from '../ai/bot-templates';
 import type { RequestView, Worker } from '../ai/orchestration';
@@ -310,6 +311,8 @@ export const api = {
       // The page a tab made is this worktree's. VI: Trang mà tab vừa tạo là của worktree này.
       keep: (worktreeId: string, guest: string) => call<void>('browser:keep', worktreeId, guest),
       bar: <T = void>(worktreeId: string, act: 'go' | 'back' | 'reload' | 'stop' | 'selection', address?: string) => call<T>('browser:bar', worktreeId, act, address),
+      pick: (worktreeId: string, marks: Mark[]) => call<PickedPage | undefined>('browser:pick', worktreeId, marks),
+      marks: (worktreeId: string, marks: Mark[], stop = false) => call<void>('browser:marks', worktreeId, marks, stop),
       onPage: (listen: (worktreeId: string, page: BrowserPage) => void) => ipcRenderer.on('ai:browser:page', (_event, worktreeId, page) => listen(worktreeId, page)),
       access: () => call<BrowserAccess[]>('browser:access'),
       stop: (chatId: string) => call<void>('browser:stop', chatId),

@@ -36,6 +36,7 @@ test('in a Windows terminal Ctrl with a letter goes to the shell, and Ctrl Shift
    assert.equal(shortcutOf(press('Ctrl Shift D'), true, false), 'developer');
    assert.equal(shortcutOf(press('Ctrl Shift F'), false, false), 'search');
    assert.equal(shortcutOf(press('Ctrl Shift K'), false, false), undefined);
+   assert.deepEqual([...'yn'].map((key) => shortcutOf(press(`Ctrl Shift ${key}`), true, false)), ['allow', 'deny']);
    assert.deepEqual([...'blnkf'].map((key) => shortcutOf(press(`Ctrl ${key}`), false, false)), ['sidebar', 'right', 'worktree', 'palette', 'find']);
 });
 

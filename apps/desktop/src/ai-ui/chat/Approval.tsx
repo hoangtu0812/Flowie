@@ -29,11 +29,14 @@ export function ApprovalCard({
    approval,
    root,
    agentName = 'Claude',
+   floating,
 }: {
    chatId: string;
    approval: Approval;
    root?: string;
    agentName?: string;
+   // In the corner card, which has its own frame (ReplyCard.tsx). VI: Trong thẻ ở góc, vốn có khung riêng (ReplyCard.tsx).
+   floating?: boolean;
 }) {
    const say = useSay();
    const [note, setNote] = useState('');
@@ -57,8 +60,9 @@ export function ApprovalCard({
       }
    };
    const { toolName, input } = approval;
-   const frame =
-      'mx-auto mb-3 flex w-[calc(100%-44px)] max-w-[var(--chat-width)] flex-col gap-2.5 rounded-xl border border-agent-question/50 bg-agent-question/6 px-3.5 py-3';
+   const frame = floating
+      ? 'flex flex-col gap-2.5'
+      : 'mx-auto mb-3 flex w-[calc(100%-44px)] max-w-[var(--chat-width)] flex-col gap-2.5 rounded-xl border border-agent-question/50 bg-agent-question/6 px-3.5 py-3';
 
    if (toolName === 'ExitPlanMode') {
       return (

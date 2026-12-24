@@ -6,11 +6,33 @@ import { FileText, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ChatAttachment } from '../../ai/types';
 import { api } from '../api';
-import { showFailure, showProblem } from '../store';
+import { showFailure, showProblem, useSay } from '../store';
 
 const IMAGE = /^image\/(png|jpeg|gif|webp)$/;
 const sizeOf = (bytes: number) =>
    bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+
+// A note on an element of a page, as numbered on the page (DTD-2044). VI: Ghi chú trên phần tử của trang, đúng số trên trang (DTD-2044).
+export const NoteNumber = ({ n }: { n: number }) => (
+   <span className="inline-grid size-[18px] shrink-0 place-items-center rounded-full bg-[#0284c7] text-[11px] font-semibold text-white">{n}</span>
+);
+export function SentNotes({ notes, rest }: { notes: string[]; rest: string }) {
+   const say = useSay();
+   return (
+      <div className="flex flex-col gap-1.5" data-sent-notes>
+         {notes.map((note, index) => (
+            <div key={index} className="flex gap-1.5">
+               <NoteNumber n={index + 1} />
+               <span className="min-w-0">{note}</span>
+            </div>
+         ))}
+         <details className="text-xs text-muted-foreground">
+            <summary className="cursor-pointer">{say({ vi: 'HTML và CSS đã gửi', en: 'HTML and CSS sent' })}</summary>
+            <pre className="m-0 mt-1 max-h-72 overflow-auto font-mono whitespace-pre-wrap">{rest}</pre>
+         </details>
+      </div>
+   );
+}
 
 export function AttachmentChip({ file, onRemove, preview }: { file: ChatAttachment; onRemove?: () => void; preview?: string }) {
    const [data, setData] = useState(preview ?? '');

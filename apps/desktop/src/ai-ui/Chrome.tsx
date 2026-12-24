@@ -307,6 +307,8 @@ function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () => void
             ['Ctrl L', { vi: 'Ẩn/hiện cột phải', en: 'Toggle the right sidebar' }],
             ['Ctrl Shift T', { vi: 'Mở lại tab vừa đóng', en: 'Reopen closed tab' }],
             ['Ctrl Shift A', { vi: 'Tới agent đang chờ bạn lâu nhất', en: 'Go to the agent waiting on you longest' }],
+            ['Ctrl Shift Y', { vi: 'Cho phép yêu cầu trên thẻ ở góc', en: 'Allow the request on the corner card' }],
+            ['Ctrl Shift N', { vi: 'Từ chối yêu cầu trên thẻ ở góc', en: 'Deny the request on the corner card' }],
             ['Ctrl Shift D', { vi: 'Đổi giữa Developer và Workspace', en: 'Switch between Developer and Workspace' }],
          ],
       ],

@@ -53,7 +53,8 @@ import { AgentLogo, Button, cn, IconButton, MenuItem, Popover, StatusGlyph, useT
 import { shallow } from 'zustand/shallow';
 import { useShallow } from 'zustand/react/shallow';
 import { ApprovalCard } from './Approval';
-import { AttachmentChip } from './Attachment';
+import { splitNotes } from '../../ai/page-notes';
+import { AttachmentChip, SentNotes } from './Attachment';
 import { BotTile } from '../BotTile';
 import { OfferCard } from '../OfferCard';
 import { SeasonalDecorations, seasonalInsets } from '@flowie/themes/seasonal';
@@ -445,6 +446,7 @@ function DrawTurn({
 }) {
    const [open, setOpen] = useState(false);
    const { user, work, end } = turn;
+   const sent = user?.text ? splitNotes(user.text) : undefined;
    // A finished turn keeps its last words out; what came before folds under "Worked for".
    // VI: Lượt đã xong để lời cuối ở ngoài; phần trước đó gấp vào "Worked for".
    const isAnswer = (record: ChatRecord) =>
@@ -505,7 +507,8 @@ function DrawTurn({
                                 text
                              )
                           )
-                        : user.text}
+                        : (sent?.words ?? user.text)}
+                     {sent && <SentNotes {...sent} />}
                   </div>
                )}
             </div>

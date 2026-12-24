@@ -556,7 +556,7 @@ function NeedsYou({
 // keeps a half-written answer in the column's drafts. Used under the item's row and on its detail's card.
 // VI: Câu item Cần bạn hỏi, các lựa chọn (lựa chọn gợi ý nổi bật) và ô cho câu trả lời khác, giữ câu viết dở trong
 // VI: nháp của cột. Dùng dưới dòng của item và trên thẻ trong chi tiết của nó.
-function Answer({ bot, item, text, onText }: { bot: BotView; item: Item; text: string; onText: (text: string) => void }) {
+export function Answer({ bot, item, text, onText }: { bot: BotView; item: Item; text: string; onText: (text: string) => void }) {
    const say = useSay();
    // Bound to the question shown, once: nothing more is sent while an answer is on its way.
    // VI: Buộc vào câu đang hiện, một lần: không gửi thêm gì khi một câu trả lời đang đi.

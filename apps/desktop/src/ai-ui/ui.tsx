@@ -254,10 +254,12 @@ export function Button({
    disabled,
    type = 'button',
    className,
+   pressed,
 }: {
    children: ReactNode;
    onClick?: () => void;
    primary?: boolean;
+   pressed?: boolean;
    disabled?: boolean;
    type?: 'button' | 'submit';
    className?: string;
@@ -266,6 +268,7 @@ export function Button({
       <button
          type={type}
          disabled={disabled}
+         aria-pressed={pressed}
          onClick={onClick}
          className={cn(
             'inline-flex h-8 items-center justify-center gap-1.5 rounded-md px-3 text-[13px] font-medium disabled:opacity-50',

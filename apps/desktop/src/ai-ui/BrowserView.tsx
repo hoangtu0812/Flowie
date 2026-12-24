@@ -4,17 +4,19 @@
 // VI: Tab trình duyệt (DTD-2016), theo mockup đã duyệt: thanh của nó nằm trong pane, còn chính trang nằm đè lên chỗ trống của pane từ
 // VI: một lớp riêng. <webview> mất trang khi bị dời trong tài liệu, mà pane thì hay dời; ở đây nó không bao giờ dời, nên đổi tab, đổi
 // VI: chế độ hay đổi ô vẫn giữ trang, và agent dùng tiếp được khi trang nằm sau tab khác.
-import { ArrowLeft, Ban, Check, ExternalLink, Globe, Lock, Monitor, Quote, RotateCw, Smartphone, X } from 'lucide-react';
+import { ArrowLeft, Ban, Check, ExternalLink, Globe, Lock, MessageSquareText, Monitor, Quote, RotateCw, Smartphone, SquareMousePointer, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { hostOf, localOrigin, webAddress } from '../ai/local-page';
+import type { PickedPage } from '../ai/page-notes';
 import type { Tab } from '../ai/types';
 import { api } from './api';
-import { forgetPage, goLive, goTo, held, NO_PAGE, setPage, slots, useBrowser } from './browser';
+import { addNote, forgetPage, goLive, goTo, held, NO_PAGE, pickOn, setPage, slots, stopPicking, useBrowser, useNotes } from './browser';
 import { focusTile } from './developer';
 import { Guest } from './Guest';
 import { move } from './motion';
-import { activateTab, AGENT_NAMES, quoteInChat, showFailure, showProblem, useApp, useChats, useSay } from './store';
+import { activateTab, AGENT_NAMES, chatFor, quoteInChat, showFailure, showProblem, useApp, useChats, useSay } from './store';
 import { PaneBar } from './Tile';
+import { leaves } from './tiles';
 import { Button, cn, IconButton } from './ui';
 
 const PHONE = 390;
@@ -59,6 +61,9 @@ export function BrowserView({ tab, visible }: { tab: Tab; visible: boolean }) {
       if (!picked) return showFailure({ vi: 'Hãy chọn đoạn cần dùng trên trang trước.', en: 'Select the text you need on the page first.' });
       quoteInChat(tab.worktreeId, `${picked.slice(0, 20_000)}\n\n${url}`);
    };
+   const chat = useApp(() => chatFor(tab.worktreeId));
+   const notes = useNotes(chat?.chatId).length;
+   const chatSeen = useApp((state) => (state.developer ? !!state.tiles[tab.worktreeId] && leaves(state.tiles[tab.worktreeId].root).includes(chat?.id ?? '') : state.groupsByWorktree[tab.worktreeId]?.some(({ activeTabId }) => activeTabId === chat?.id)));
    const pills = {
       outside: { look: 'bg-foreground/8 text-muted-foreground', icon: <Ban />, text: say({ vi: 'Agent không xem được', en: 'Agents cannot see it' }) },
       asks: { look: 'bg-foreground/8 text-muted-foreground', icon: <Lock />, text: say({ vi: 'Agent phải hỏi trước', en: 'Agents ask first' }) },
@@ -102,8 +107,24 @@ export function BrowserView({ tab, visible }: { tab: Tab; visible: boolean }) {
             {pill && (
                <span data-may={may} title={pill.text} className={cn('flex h-6 shrink-0 items-center gap-1.5 rounded-md px-2 whitespace-nowrap [&_svg]:size-3.5', pill.look)}>
                   {pill.icon}
-                  <span className="@max-xl:sr-only">{pill.text}</span>
+                  <span className="@max-2xl:sr-only">{pill.text}</span>
                </span>
+            )}
+            <Button
+               primary={page.picking}
+               pressed={!!page.picking}
+               disabled={!url || !!page.failed}
+               onClick={() => (page.picking || page.picked ? stopPicking(tab) : void pickOn(tab))}
+               className="h-7 shrink-0 px-2 [&_svg]:size-3.5"
+            >
+               <SquareMousePointer />
+               <span className="@max-2xl:sr-only">{say({ vi: 'Chọn phần tử', en: 'Pick elements' })}</span>
+            </Button>
+            {!!notes && !chatSeen && chat && (
+               <Button className="h-7 shrink-0 px-2 [&_svg]:size-3.5" onClick={() => activateTab(tab.worktreeId, chat.groupId, chat.id)}>
+                  <MessageSquareText />
+                  {say({ vi: `${notes} ghi chú`, en: notes === 1 ? '1 note' : `${notes} notes` })}
+               </Button>
             )}
             <span className="flex shrink-0 items-center">
                <IconButton label={say({ vi: 'Đưa đoạn đang chọn vào chat', en: 'Put the selected text in chat' })} disabled={!url} onClick={() => void quote().catch(showProblem)} className="size-6">
@@ -245,6 +266,7 @@ function Host({ tab, pressed }: { tab: Tab; pressed: boolean }) {
                <em className="absolute top-4 left-5 rounded-md bg-hot px-1.5 text-[11px] font-medium whitespace-nowrap text-white not-italic">{name}</em>
             </div>
          )}
+         {page.picked && <NoteBox key={page.picked.id} tab={tab} picked={page.picked} />}
          <div ref={flash} aria-hidden className="pointer-events-none absolute inset-0 bg-white opacity-0" />
          {using && (
             <div role="status" data-using className="absolute bottom-3.5 left-1/2 flex max-w-[calc(100%-16px)] -translate-x-1/2 items-center gap-2.5 rounded-xl bg-background py-1.5 pr-2 pl-3.5 text-[13px] whitespace-nowrap text-foreground shadow-floating ring-1 ring-hot">
@@ -256,5 +278,55 @@ function Host({ tab, pressed }: { tab: Tab; pressed: boolean }) {
             </div>
          )}
       </div>
+   );
+}
+
+// Under the element, or above it when there is no room. VI: Nằm dưới phần tử, hoặc phía trên khi không đủ chỗ.
+const NOTE = { width: 270, height: 112 };
+function NoteBox({ tab, picked }: { tab: Tab; picked: PickedPage }) {
+   const say = useSay();
+   const [note, setNote] = useState('');
+   const [busy, setBusy] = useState(false);
+   const input = useRef<HTMLInputElement>(null);
+   useEffect(() => input.current?.focus(), []);
+   const { x, y, width: _width, height, across, down } = picked;
+   const below = y + height + 10;
+   const top = below + NOTE.height < down ? below : Math.max(8, y - NOTE.height - 26);
+   return (
+      <form
+         data-note-box
+         className="absolute flex flex-col gap-2 rounded-[10px] border border-border bg-background p-2.5 text-[13px] text-foreground shadow-floating"
+         style={{ width: NOTE.width, left: Math.max(8, Math.min(x, across - NOTE.width - 8)), top }}
+         onSubmit={(event) => {
+            event.preventDefault();
+            if (!note.trim() || busy) return;
+            setBusy(true);
+            void addNote(tab, picked, note.trim()).finally(() => setBusy(false));
+         }}
+      >
+         <code className="truncate font-mono text-xs text-muted-foreground">{picked.what}</code>
+         <input
+            ref={input}
+            value={note}
+            maxLength={1000}
+            aria-label={say({ vi: 'Ghi chú', en: 'Note' })}
+            placeholder={say({ vi: 'Cần sửa gì ở đây?', en: 'What should change here?' })}
+            onChange={(event) => setNote(event.target.value)}
+            // The Enter or Escape that ends a composed word is not for the note. VI: Phím Enter hay Escape kết thúc từ đang ghép không dành cho ghi chú.
+            onKeyDown={(event) => {
+               if (event.nativeEvent.isComposing) return event.key === 'Enter' && event.preventDefault();
+               if (event.key === 'Escape') void pickOn(tab);
+            }}
+            className="h-8 rounded-md border border-border bg-transparent px-2 outline-none focus:border-ring"
+         />
+         <div className="flex gap-2">
+            <Button primary type="submit" disabled={!note.trim() || busy} className="h-7">
+               {say({ vi: 'Thêm', en: 'Add' })}
+            </Button>
+            <Button onClick={() => void pickOn(tab)} className="h-7">
+               {say({ vi: 'Bỏ', en: 'Cancel' })}
+            </Button>
+         </div>
+      </form>
    );
 }

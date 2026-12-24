@@ -21,19 +21,22 @@ import {
    Square,
    type LucideIcon,
    Paperclip,
+   X,
 } from 'lucide-react';
 import { agentsOf } from '../../ai/agent-settings';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Mention } from '../../ai/types';
-import { AttachmentChip, useAttached } from './Attachment';
+import { AttachmentChip, NoteNumber, useAttached } from './Attachment';
 import { isCustom } from '../../ai/custom-agent';
 import { defaultLabel, type AgentId, type ChatModel, type ChatPermissionMode, type ChatState, type Tab } from '../../ai/types';
 import { api } from '../api';
 import { maySwitch, refreshBots, useBots } from '../bot-store';
 import { BotTile } from '../BotTile';
 import { plain, splitMentions, stillNamed } from './mentions';
-import { addToBox, AGENT_NAMES, boxes, drafts, showProblem, useApp, useSay, worktreeById, isOff } from '../store';
+import { addToBox, AGENT_NAMES, boxes, drafts, showFailure, showProblem, useApp, useSay, worktreeById, isOff } from '../store';
+import { MOST_NOTES, withNotes } from '../../ai/page-notes';
+import { setNotes, useNotes } from '../browser';
 import { AgentLogo, cn, MenuItem, MenuLabel, Popover } from '../ui';
 import { SantaHat } from '@flowie/themes/seasonal';
 import { FrostDecoration, frostStyle, useFrost, useThemeEffects } from '../effects';
@@ -176,6 +179,7 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
       return () => void boxes.delete(chatId);
    }, [chatId]);
    const { attached, attach, setAttached } = useAttached(chatId);
+   const notes = useNotes(chatId);
    const picker = useRef<HTMLInputElement>(null);
    const [caret, setCaret] = useState(0);
    const [menu, setMenu] = useState<'mode' | 'model' | null>(null);
@@ -245,16 +249,19 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
 
    const send = () => {
       const message = text.trim();
-      if (!message && !attached.length) return;
+      if (!message && !attached.length && !notes.length) return;
+      const files = [...attached.map(({ file }) => file), ...notes.flatMap(({ file }) => file ?? [])];
+      if (files.length > MOST_NOTES) return showFailure({ vi: `Tối đa ${MOST_NOTES} file mỗi tin nhắn, tính cả ảnh của ghi chú.`, en: `At most ${MOST_NOTES} files a message, the pictures of notes included.` });
       write('');
       setCaret(0);
-      const files = attached.map(({ file }) => file);
       setAttached([]);
-      api.chat.send(chatId, message, files, asking.map(({ id }) => id)).catch((cause) => {
+      setNotes(chatId, []);
+      api.chat.send(chatId, withNotes(message, notes), files, asking.map(({ id }) => id)).catch((cause) => {
          // Not sent, as when the daemon has just died: the words and files go back in the box.
          // VI: Chưa gửi được, như khi daemon vừa chết: chữ và file trở lại ô nhập.
          showProblem(cause);
          setAttached((since) => [...attached, ...since]);
+         setNotes(chatId, notes);
          setAsking(asking);
          if (message) addToBox(chatId, message);
       });
@@ -279,7 +286,7 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
 
    // Claude Code's guess at the next message, taken with Tab as in its terminal.
    // VI: Tin nhắn tiếp theo mà Claude Code đoán, nhận bằng Tab như trong terminal của nó.
-   const guess = !text && !attached.length && !state.switchTo ? state.suggestion : undefined;
+   const guess = !text && !attached.length && !notes.length && !state.switchTo ? state.suggestion : undefined;
 
    // The agent the next message goes to, and its models. VI: Agent nhận tin nhắn kế tiếp, và model của nó.
    const next = state.switchTo ?? state.agent;
@@ -374,6 +381,33 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
                      </span>
                   );
                })}
+            </div>
+         )}
+         {!!notes.length && (
+            <div className="flex flex-col gap-1.5 pb-1.5" data-page-notes>
+               <div className="flex flex-wrap gap-1.5">
+                  {notes.map(({ id, note, what }, index) => (
+                     <span key={id} title={what} className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border bg-background px-2 py-1 text-xs">
+                        <NoteNumber n={index + 1} />
+                        <span className="truncate">{note}</span>
+                        <button
+                           type="button"
+                           aria-label={say({ vi: `Bỏ ghi chú ${index + 1}`, en: `Remove note ${index + 1}` })}
+                           onClick={() => setNotes(chatId, notes.filter((one) => one.id !== id))}
+                           className="grid size-4 place-items-center rounded-full hover:bg-foreground/10"
+                        >
+                           <X className="size-3" />
+                        </button>
+                     </span>
+                  ))}
+               </div>
+               <details className="text-xs text-muted-foreground">
+                  <summary className="cursor-pointer">{say({ vi: 'Xem nội dung sẽ gửi', en: 'See what will be sent' })}</summary>
+                  <div className="mt-1.5 flex max-h-52 flex-col gap-1.5 overflow-auto rounded-md bg-foreground/5 p-2">
+                     <pre className="m-0 font-mono whitespace-pre-wrap select-text">{withNotes('', notes)}</pre>
+                     <div className="flex flex-wrap gap-1.5">{notes.map(({ file }) => file && <AttachmentChip key={file.path} file={file} />)}</div>
+                  </div>
+               </details>
             </div>
          )}
          {!!attached.length && (

@@ -19,6 +19,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { RemoveCheck } from '../ai/types';
 import { ActivityPage, openNextWaiting } from './Activity';
+import { answerFront, ReplyCard } from './ReplyCard';
 import { api } from './api';
 import { CreateWorktree } from './CreateWorktree';
 import { MAC, shortcutOf, type Shortcut } from './keys';
@@ -126,6 +127,8 @@ const SHORTCUTS: Record<Shortcut, () => void> = {
    search: () => searchInFiles(),
    reopen: reopenTab,
    waiting: openNextWaiting,
+   allow: () => answerFront('allow'),
+   deny: () => answerFront('deny'),
    sidebar: toggleSidebar,
    right: toggleRight,
    developer: toggleDeveloper,
@@ -175,6 +178,7 @@ export function App() {
          if (!shortcut) return;
          event.preventDefault();
          event.stopPropagation();
+         if (event.repeat && /^(?:allow|deny)$/.test(shortcut)) return;
          SHORTCUTS[shortcut]();
       };
       addEventListener('keydown', keys, true);
@@ -246,6 +250,7 @@ export function App() {
          <NewRoom />
          <ChatFeeds />
          <UnsavedChanges />
+         <ReplyCard />
          <Problem />
          <RestartToUpdate />
       </div>
