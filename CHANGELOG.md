@@ -21,14 +21,14 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- Flowie AI 0.11.0 for Android speaks Vietnamese: choose English or Tiếng Việt in Settings › Language. English is the default, and what agents write stays as it is. (DTD-2055)
-  VI: Flowie AI 0.11.0 trên Android có tiếng Việt: chọn English hoặc Tiếng Việt trong Settings › Language. Mặc định là tiếng Anh, còn nội dung agent viết được giữ nguyên. (DTD-2055)
-- The terminal in Flowie AI on the phone has a row of keys: Esc, Tab, Ctrl and Alt for the next letter, the arrows, Home, End, Page up and down, paste and copy the screen, and letters in the size you choose. Pasting several lines asks first. (DTD-2055)
-  VI: Terminal trong Flowie AI trên điện thoại có hàng phím: Esc, Tab, Ctrl và Alt cho chữ gõ tiếp theo, các mũi tên, Home, End, trang trên và dưới, dán và sao chép màn hình, cùng cỡ chữ tuỳ chọn. Dán nhiều dòng thì app hỏi lại trước. (DTD-2055)
-- Flowie AI on the phone keeps what you were writing in each chat when it closes, saves messages you use often under "+", and refreshes a list when you pull it down. (DTD-2055)
-  VI: Flowie AI trên điện thoại giữ lại nội dung bạn đang viết dở ở từng chat khi app đóng, lưu được tin nhắn hay dùng ở nút "+", và kéo danh sách xuống để tải lại. (DTD-2055)
-- In Flowie AI on the phone, a notification that an agent wants to run a command has Allow and Deny on it, while the app lock is off and the whole command fits. (DTD-2055)
-  VI: Thông báo agent xin chạy lệnh trong Flowie AI trên điện thoại có sẵn nút Cho phép và Từ chối, khi khoá app đang tắt và thông báo hiện được trọn lệnh. (DTD-2055)
+- Flowie AI 0.11.0 for Android speaks Vietnamese: choose English or Tiếng Việt in Settings › Language. English is the default, and what agents write stays as it is. (DTD-2055) (#588)
+  VI: Flowie AI 0.11.0 trên Android có tiếng Việt: chọn English hoặc Tiếng Việt trong Settings › Language. Mặc định là tiếng Anh, còn nội dung agent viết được giữ nguyên. (DTD-2055) (#588)
+- The terminal in Flowie AI on the phone has a row of keys: Esc, Tab, Ctrl and Alt for the next letter, the arrows, Home, End, Page up and down, paste and copy the screen, and letters in the size you choose. Pasting several lines asks first. (DTD-2055) (#588)
+  VI: Terminal trong Flowie AI trên điện thoại có hàng phím: Esc, Tab, Ctrl và Alt cho chữ gõ tiếp theo, các mũi tên, Home, End, trang trên và dưới, dán và sao chép màn hình, cùng cỡ chữ tuỳ chọn. Dán nhiều dòng thì app hỏi lại trước. (DTD-2055) (#588)
+- Flowie AI on the phone keeps what you were writing in each chat when it closes, saves messages you use often under "+", and refreshes a list when you pull it down. (DTD-2055) (#588)
+  VI: Flowie AI trên điện thoại giữ lại nội dung bạn đang viết dở ở từng chat khi app đóng, lưu được tin nhắn hay dùng ở nút "+", và kéo danh sách xuống để tải lại. (DTD-2055) (#588)
+- In Flowie AI on the phone, a notification that an agent wants to run a command has Allow and Deny on it, while the app lock is off and the whole command fits. (DTD-2055) (#588)
+  VI: Thông báo agent xin chạy lệnh trong Flowie AI trên điện thoại có sẵn nút Cho phép và Từ chối, khi khoá app đang tắt và thông báo hiện được trọn lệnh. (DTD-2055) (#588)
 - Flowie Desktop has a browser tab, one per worktree ("+" › Browser, or "/" in Developer mode): open a dev server or any web page beside the chat, at phone size too, and put selected text in the chat. An agent working in the worktree's chat can check its own work there: open a page, read it, type, click and take screenshots, which show in the chat step by step with its pointer on the page. It asks you once for each localhost address in each chat, only you can allow it, "Stop" ends it at once, and it never sees a page that is not on your computer. Agents in a terminal and bots cannot use it. Needs Flowie's background sessions to have restarted after the update (DTD-2016) (#583)
   VI: Flowie Desktop có tab trình duyệt, mỗi worktree một tab ("+" › Trình duyệt, hoặc "/" trong Developer mode): mở dev server hay trang web bất kỳ ngay cạnh chat, xem được ở cỡ điện thoại, và đưa đoạn đang chọn vào chat. Agent làm việc trong chat của worktree tự kiểm tra được việc của nó ở đó: mở trang, đọc, gõ, bấm và chụp màn hình, từng bước hiện trong chat cùng con trỏ của nó trên trang. Agent hỏi bạn một lần cho mỗi địa chỉ localhost trong mỗi chat, chỉ bạn cho phép được, "Dừng" là hết ngay, và agent không bao giờ xem được trang không nằm trên máy bạn. Agent trong terminal và bot không dùng được. Cần các phiên chạy nền của Flowie khởi động lại sau khi cập nhật (DTD-2016)
 - Flowie Desktop records its own errors on your computer: the window, the app and the background sessions. Settings › General shows how many there are and saves them to a file you can pass on. Nothing is sent by itself, and the file holds no chat text, keys or paths. A tab that fails to draw now says so in its place while the other tabs go on. (DTD-2043) (#584)
@@ -51,10 +51,10 @@ pull request and commit references, which are for us.
 
 ### Changed
 
-- Flowie Desktop has a quieter look: a warm neutral light theme and a near-black dark one, thinner lines, one scale of text sizes, and Ioskeley Mono Term for code and terminals beside Geist. Themes you chose yourself stay as they are. (DTD-2053)
-  VI: Flowie Desktop có giao diện dịu hơn: nền sáng trung tính ấm và nền tối gần đen, đường kẻ mảnh hơn, một thang cỡ chữ thống nhất, và phông Ioskeley Mono Term cho code và terminal bên cạnh Geist. Theme bạn đã tự chọn thì giữ nguyên. (DTD-2053)
-- Flowie AI on the phone has the same new look and typefaces as Flowie Desktop, in light and dark, with sheets that float above the page. (DTD-2054)
-  VI: Flowie AI trên điện thoại có cùng giao diện và phông chữ mới với Flowie Desktop, cả sáng và tối, với các bảng chọn nổi trên trang. (DTD-2054)
+- Flowie Desktop has a quieter look: a warm neutral light theme and a near-black dark one, thinner lines, one scale of text sizes, and Ioskeley Mono Term for code and terminals beside Geist. Themes you chose yourself stay as they are. (DTD-2053) (#588)
+  VI: Flowie Desktop có giao diện dịu hơn: nền sáng trung tính ấm và nền tối gần đen, đường kẻ mảnh hơn, một thang cỡ chữ thống nhất, và phông Ioskeley Mono Term cho code và terminal bên cạnh Geist. Theme bạn đã tự chọn thì giữ nguyên. (DTD-2053) (#588)
+- Flowie AI on the phone has the same new look and typefaces as Flowie Desktop, in light and dark, with sheets that float above the page. (DTD-2054) (#588)
+  VI: Flowie AI trên điện thoại có cùng giao diện và phông chữ mới với Flowie Desktop, cả sáng và tối, với các bảng chọn nổi trên trang. (DTD-2054) (#588)
 - Developer mode in Flowie Desktop now looks like the design that was approved. Opening it for the first time in a worktree lays out six tiles: a change, a chat, Git, a terminal, a bot's board and the processes. The Git tile draws authors as round marks on a graph with its own column, the diff tile switches between the whole change and the new file, the Checks tile shows how long each check took, and a wide file tile has the file tree beside it. (DTD-2021) (#584)
   VI: Developer mode trong Flowie Desktop nay giống thiết kế đã duyệt. Lần đầu mở ở một worktree, app xếp sẵn sáu ô: một thay đổi, chat, Git, terminal, bảng việc của bot và tiến trình. Ô Git vẽ tác giả thành dấu tròn trên sơ đồ có cột riêng, ô diff đổi được giữa toàn bộ thay đổi và file mới, ô Checks ghi mỗi check chạy bao lâu, và ô file đủ rộng thì có cây thư mục bên cạnh. (DTD-2021) (#584)
 - "/" and "+" in Developer mode open a grid of everything a tile can show, and each has a key of its own, such as ⌥⌘G (Ctrl Alt G on Windows) for Git. (DTD-2021) (#584)
@@ -71,10 +71,10 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- A long chat in Flowie Desktop opens at its end and keeps following the answer; before, it could stop following when older turns took their real height. (DTD-2053)
-  VI: Chat dài trong Flowie Desktop mở ở cuối và luôn bám theo câu trả lời; trước đây chat có thể ngừng bám khi các lượt cũ nhận chiều cao thật. (DTD-2053)
-- Flowie AI on the phone shows the whole command or change before you allow it, says so when a request is cut short, asks before turning on Full access, and opens only web and email links. (DTD-2055)
-  VI: Flowie AI trên điện thoại hiện trọn lệnh hoặc thay đổi trước khi bạn cho phép, báo rõ khi yêu cầu bị cắt bớt, hỏi lại trước khi bật toàn quyền, và chỉ mở link web và email. (DTD-2055)
+- A long chat in Flowie Desktop opens at its end and keeps following the answer; before, it could stop following when older turns took their real height. (DTD-2053) (#588)
+  VI: Chat dài trong Flowie Desktop mở ở cuối và luôn bám theo câu trả lời; trước đây chat có thể ngừng bám khi các lượt cũ nhận chiều cao thật. (DTD-2053) (#588)
+- Flowie AI on the phone shows the whole command or change before you allow it, says so when a request is cut short, asks before turning on Full access, and opens only web and email links. (DTD-2055) (#588)
+  VI: Flowie AI trên điện thoại hiện trọn lệnh hoặc thay đổi trước khi bạn cho phép, báo rõ khi yêu cầu bị cắt bớt, hỏi lại trước khi bật toàn quyền, và chỉ mở link web và email. (DTD-2055) (#588)
 - In Flowie Desktop, letters typed right after Ctrl/Cmd+F are no longer lost from the find box. (DTD-2013, #584)
   VI: Trong Flowie Desktop, chữ gõ ngay sau Ctrl/Cmd+F không còn bị mất khỏi ô tìm. (DTD-2013, #584)
 - With reduced motion on, the scrollbar of a Flowie Desktop terminal no longer fades in and out. (DTD-2021, #584)
