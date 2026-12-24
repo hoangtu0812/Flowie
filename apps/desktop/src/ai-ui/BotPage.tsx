@@ -14,7 +14,7 @@ import { CodeView } from './CodeView';
 import { api } from './api';
 import { refreshBots, useBots } from './bot-store';
 import { ChatPane } from './chat/ChatPane';
-import { activateTab, closeTab, showProblem, useApp, useSay } from './store';
+import { activateTab, addToBox, closeTab, showProblem, useApp, useSay } from './store';
 import { TerminalPane } from './TerminalPane';
 import { cn, IconButton } from './ui';
 
@@ -165,7 +165,15 @@ export function BotPage() {
                )}
                {terminals.map((tab) =>
                   tab.contentType === 'file' ? (
-                     <CodeView key={tab.id} tab={tab} visible={tab.id === terminal?.id} />
+                     <CodeView
+                        key={tab.id}
+                        tab={tab}
+                        visible={tab.id === terminal?.id}
+                        onQuote={(quote) => {
+                           pick(chatId);
+                           addToBox(chatId, quote);
+                        }}
+                     />
                   ) : (
                      <TerminalPane key={tab.id} tab={tab} visible={tab.id === terminal?.id} />
                   )

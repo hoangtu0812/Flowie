@@ -21,6 +21,10 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- In Flowie Desktop, a chat colours code by its language and draws Mermaid diagrams and TeX formulas; a button shows the source, and one that cannot be drawn shows its source instead (DTD-2014)
+  VI: Trong Flowie Desktop, chat tô màu code theo ngôn ngữ, vẽ sơ đồ Mermaid và công thức TeX; có nút xem mã nguồn, và cái nào không vẽ được thì hiện mã nguồn (DTD-2014)
+- In Flowie Desktop, select lines in a file or diff tab and press "Add to chat": their path, line numbers and text go into the chat box for you to send (DTD-2014)
+  VI: Trong Flowie Desktop, bôi chọn vài dòng trong tab file hoặc diff rồi bấm "Đưa vào chat": đường dẫn, số dòng và nội dung vào ô nhập để bạn tự gửi (DTD-2014)
 - In Flowie Desktop, a worker can start after others with `flowie worker start --after`, and `--join` brings the reports of several workers as one message, so the coordinating agent is woken less often; the sidebar and a bot's Chats tab say what a waiting worker waits for (DTD-1969) (#567)
   VI: Trong Flowie Desktop, worker có thể bắt đầu sau worker khác bằng `flowie worker start --after`, và `--join` gộp báo cáo của nhiều worker thành một tin, nên agent điều phối ít bị đánh thức hơn; sidebar và tab Chats của bot ghi rõ worker đang chờ ai (DTD-1969)
 - `flowie worker start --no-mcp` runs a Claude Code worker without your MCP servers; its first request was 15% smaller in our measurement (DTD-1827) (#567)

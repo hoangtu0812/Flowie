@@ -508,6 +508,8 @@ export type MobileStatus = {
 // VI: cài (src/updates.ts).
 // `available`: found in Check mode, not downloaded yet. VI: `available`: tìm thấy ở chế độ Check, chưa tải.
 export type UpdateStatus = { version?: string; percent?: number; ready?: boolean; available?: boolean };
+// A diagram of a chat, drawn (src/diagram.ts). VI: Một sơ đồ của chat, đã vẽ (src/diagram.ts).
+export type Diagram = { svg: string; width: number; height: number };
 // An answer about updates for the person, in both languages; `restart` asks Restart or Later.
 // VI: Câu trả lời về cập nhật cho người dùng, bằng hai ngôn ngữ; `restart` hỏi Khởi động lại hay Để sau.
 export type UpdateNotice = {

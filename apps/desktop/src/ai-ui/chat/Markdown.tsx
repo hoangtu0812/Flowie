@@ -1,12 +1,17 @@
 // Chat Markdown renders raw HTML inert and routes web and file clicks through Desktop's main process.
 // VI: Markdown trong chat không chạy HTML thô và chuyển thao tác mở web hoặc file qua tiến trình chính.
-import { Check, Copy, Play } from 'lucide-react';
-import { Component, createContext, memo, useContext, useState, type ReactNode } from 'react';
+import { Check, Code, Copy, Play, Workflow } from 'lucide-react';
+import { Component, createContext, createElement, memo, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown';
+import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
 import { chatFileOf, chatHrefFile, chatTextLinks, chatWebUrl } from '../../ai/chat-links';
+import { mathOf } from '../../ai/chat-math';
 import { commandOf, fenceOf } from '../../ai/command-block';
+import type { Diagram } from '../../ai/types';
 import { api } from '../api';
+import { highlighted } from '../highlight';
 import { openContentTab, showProblem, useApp, useSay } from '../store';
 import { cn } from '../ui';
 
@@ -26,11 +31,77 @@ const textOf = (node: unknown): string => {
    return type === 'text' ? (value ?? '') : (children ?? []).map(textOf).join('');
 };
 
+// The diagrams drawn so far, by theme and source, so a chat that is drawn again shows them at once.
+// VI: Các sơ đồ đã vẽ, theo theme và mã nguồn, để chat được vẽ lại thì hiện chúng ngay.
+const diagrams = new Map<string, Diagram | undefined>();
+const MOST_DIAGRAMS = 100;
+
+// The diagram of a Mermaid block; `failed` when it cannot be drawn and the block keeps showing its source.
+// VI: Sơ đồ của một khối Mermaid; `failed` khi không vẽ được và khối vẫn hiện mã nguồn.
+function useDiagram(code: string | undefined) {
+   const dark = useApp((state) => state.dark);
+   const key = `${dark}\n${code}`;
+   const [, redraw] = useState(0);
+   useEffect(() => {
+      if (code === undefined || diagrams.has(key)) return;
+      let shown = true;
+      void api.app
+         .diagram(code, dark)
+         .catch(() => undefined)
+         .then((diagram) => {
+            if (diagrams.size >= MOST_DIAGRAMS) diagrams.delete(diagrams.keys().next().value!);
+            diagrams.set(key, diagram);
+            if (shown) redraw((count) => count + 1);
+         });
+      return () => void (shown = false);
+   }, [key]);
+   const diagram = code === undefined ? undefined : diagrams.get(key);
+   return { diagram, failed: code !== undefined && !diagram && diagrams.has(key) };
+}
+
+const blockButton = 'inline-flex h-6 items-center justify-center gap-1 rounded-md px-1.5 text-[12px] text-muted-foreground hover:bg-foreground/8 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring';
+
+// Changes a diagram or a formula to its source and back. VI: Đổi sơ đồ hoặc công thức sang mã nguồn và ngược lại.
+function SourceButton({ source, onChange }: { source: boolean; onChange: (source: boolean) => void }) {
+   const say = useSay();
+   const label = source ? say({ vi: 'Xem bản vẽ', en: 'Show drawing' }) : say({ vi: 'Xem mã nguồn', en: 'Show source' });
+   return (
+      <button type="button" data-show-source aria-label={label} title={label} onClick={() => onChange(!source)} className={cn(blockButton, 'w-6 px-0')}>
+         {source ? <Workflow className="size-3.5" /> : <Code className="size-3.5" />}
+      </button>
+   );
+}
+
+// A formula on lines of its own, with its TeX one click away. rehype-katex leaves the TeX in the <annotation>.
+// VI: Công thức đứng riêng dòng, bấm một lần là thấy TeX. rehype-katex để TeX trong <annotation>.
+function MathBlock({ node, children, ...props }: ExtraProps & { children?: ReactNode; display?: string }) {
+   const [source, setSource] = useState(false);
+   const annotation = (one: unknown): string | undefined => {
+      const { tagName, children } = one as { tagName?: string; children?: unknown[] };
+      return tagName === 'annotation' ? textOf(one) : children?.map(annotation).find((text) => text !== undefined);
+   };
+   const tex = annotation(node);
+   // React's types know no MathML. VI: Kiểu của React không có MathML.
+   const drawing = createElement('math', props, children);
+   if (props.display !== 'block') return <span title={tex}>{drawing}</span>;
+   return (
+      <span className="my-2 flex items-start" data-math-block>
+         <span className="min-w-0 flex-1 overflow-x-auto overflow-y-hidden py-2 text-[15px]">
+            {source ? <code className="font-mono text-[12.5px] whitespace-pre-wrap">{tex}</code> : drawing}
+         </span>
+         <SourceButton source={source} onChange={setSource} />
+      </span>
+   );
+}
+
 // A fenced or indented block with its buttons: Copy on every block, Run on a shell block that passes
-// commandOf. Both act on the text drawn in the block, never on anything else.
+// commandOf. Both act on the text drawn in the block, never on anything else. A closed block is coloured by its
+// language, and a Mermaid block is drawn: while the answer is still being written both stay plain text, so they are not
+// worked out again at every word.
 // VI: Khối có rào hoặc thụt đầu dòng cùng nút của nó: Sao chép ở mọi khối, Chạy ở khối shell qua được commandOf.
-// VI: Cả hai chỉ làm việc trên chữ đang vẽ trong khối, không trên thứ gì khác.
-function CodeBlock({ node, children }: ExtraProps & { children?: React.ReactNode }) {
+// VI: Cả hai chỉ làm việc trên chữ của khối, không trên thứ gì khác. Khối đã đóng được tô màu theo ngôn ngữ, và khối Mermaid
+// VI: được vẽ: khi câu trả lời còn đang viết thì cả hai là chữ thường, nên không phải tính lại ở từng chữ.
+function CodeBlock({ node }: ExtraProps) {
    const say = useSay();
    const run = useContext(RunCommand);
    const source = useContext(Source);
@@ -43,17 +114,38 @@ function CodeBlock({ node, children }: ExtraProps & { children?: React.ReactNode
       : undefined;
    const start = node?.position?.start.offset;
    const end = node?.position?.end.offset;
-   const command =
-      run && start !== undefined && end !== undefined
-         ? commandOf({ language, code: shown, ...fenceOf(source.slice(start, end)) })
-         : undefined;
-   const button = 'inline-flex h-6 items-center justify-center gap-1 rounded-md px-1.5 text-[12px] text-muted-foreground hover:bg-foreground/8 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring';
+   const fence = start !== undefined && end !== undefined ? fenceOf(source.slice(start, end)) : undefined;
+   const command = run && fence ? commandOf({ language, code: shown, ...fence }) : undefined;
+   const coloured = useMemo(() => (fence?.closed ? highlighted(shown, language) : shown), [fence?.closed, shown, language]);
+   const { diagram, failed } = useDiagram(fence?.closed && language?.toLowerCase() === 'mermaid' ? shown : undefined);
+   const [asSource, setAsSource] = useState(false);
    return (
       <div className="my-2 flex items-start rounded-lg bg-foreground/6" data-code-block data-language={language || undefined}>
-         <pre className="min-w-0 flex-1 overflow-x-auto px-3 py-2 font-mono text-[12.5px] leading-5 [&_code]:bg-transparent [&_code]:p-0">
-            {children}
-         </pre>
+         {diagram && !asSource ? (
+            <div className="min-w-0 flex-1 px-3 py-2">
+               <img
+                  data-diagram
+                  src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(diagram.svg)}`}
+                  width={diagram.width}
+                  height={diagram.height}
+                  alt={say({ vi: 'Sơ đồ Mermaid', en: 'Mermaid diagram' })}
+                  className="h-auto max-w-full"
+               />
+            </div>
+         ) : (
+            <div className="min-w-0 flex-1">
+               {failed && (
+                  <p className="px-3 pt-2 text-[12px] text-muted-foreground">
+                     {say({ vi: 'Không vẽ được sơ đồ này, nên hiện mã nguồn.', en: 'This diagram could not be drawn, so its source is shown.' })}
+                  </p>
+               )}
+               <pre className="overflow-x-auto px-3 py-2 font-mono text-[12.5px] leading-5">
+                  <code>{coloured}</code>
+               </pre>
+            </div>
+         )}
          <div className="flex shrink-0 items-center gap-0.5 p-1">
+            {diagram && <SourceButton source={asSource} onChange={setAsSource} />}
             {command !== undefined && (
                <button
                   type="button"
@@ -61,7 +153,7 @@ function CodeBlock({ node, children }: ExtraProps & { children?: React.ReactNode
                   aria-label={say({ vi: 'Chạy lệnh trong terminal', en: 'Run in terminal' })}
                   title={say({ vi: 'Chạy lệnh trong terminal', en: 'Run in terminal' })}
                   onClick={() => run?.(command)}
-                  className={cn(button, 'font-medium text-foreground')}
+                  className={cn(blockButton, 'font-medium text-foreground')}
                >
                   <Play className="size-3" />
                   {say({ vi: 'Chạy', en: 'Run' })}
@@ -77,7 +169,7 @@ function CodeBlock({ node, children }: ExtraProps & { children?: React.ReactNode
                   setCopied(true);
                   setTimeout(() => setCopied(false), 1500);
                }}
-               className={cn(button, 'w-6 px-0')}
+               className={cn(blockButton, 'w-6 px-0')}
             >
                {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
             </button>
@@ -124,7 +216,7 @@ function chatLinks() {
                   }
                }
                node.properties = { href: '#', dataChatTarget: target };
-            } else if (node.tagName === 'code') {
+            } else if (node.tagName === 'code' && !String(node.properties?.className ?? '').includes('language-math')) {
                const value = textOf(node);
                if (chatFileOf(value) || chatWebUrl(value)) node.children = [linkNode(value, value.trim())];
             } else if (node.type === 'text' && node.value) {
@@ -141,6 +233,11 @@ function chatLinks() {
                }
                if (end) return [...children, plain(value.slice(end))];
             } else {
+               // A formula alone in its paragraph is written on one line as often as on three, and stands apart either way.
+               // VI: Công thức đứng một mình trong đoạn được viết trên một dòng cũng nhiều như trên ba dòng, và đều đứng riêng.
+               const only = node.tagName === 'p' && node.children?.length === 1 ? node.children[0] : undefined;
+               const classes = only?.properties?.className;
+               if (Array.isArray(classes) && classes.includes('math-inline')) classes.push('math-display');
                walk(node);
             }
             return [node];
@@ -193,6 +290,7 @@ const components: Components = {
       </blockquote>
    ),
    pre: CodeBlock,
+   ...({ math: MathBlock } as Components),
    code: ({ children }) => (
       <code className="rounded bg-foreground/8 px-1 py-px font-mono text-[12.5px]">{children}</code>
    ),
@@ -225,12 +323,24 @@ class PlainOnError extends Component<{ text: string; children: ReactNode }, { fa
    }
 }
 
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
+// KaTeX writes MathML, which Chromium draws without a stylesheet or fonts of KaTeX's own; TeX that is wrong shows as it was
+// written. Links and HTML inside TeX stay off (`trust`, KaTeX's default).
+// VI: KaTeX ghi MathML, Chromium vẽ được mà không cần stylesheet hay font riêng của KaTeX; TeX sai thì hiện đúng như đã viết.
+// VI: Link và HTML trong TeX vẫn bị tắt (`trust`, mặc định của KaTeX).
+const TEX = { output: 'mathml', strict: false, errorColor: 'inherit' } as const;
+
+export const Markdown = memo(function Markdown({ text: answer }: { text: string }) {
+   const { text, single } = useMemo(() => mathOf(answer), [answer]);
    return (
       <div className="min-w-0 break-words select-text">
          <PlainOnError text={text}>
             <Source.Provider value={text}>
-               <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[chatLinks]} components={components} skipHtml>
+               <ReactMarkdown
+                  remarkPlugins={[remarkGfm, [remarkMath, { singleDollarTextMath: single }]]}
+                  rehypePlugins={[chatLinks, [rehypeKatex, TEX]]}
+                  components={components}
+                  skipHtml
+               >
                   {text}
                </ReactMarkdown>
             </Source.Provider>
