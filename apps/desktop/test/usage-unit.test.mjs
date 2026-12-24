@@ -10,7 +10,7 @@ import { delimiter, join } from 'node:path';
 import { after, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { claudeCredentials } = require('../dist/ai/usage.js');
+const { claudeCredentials, Usage } = require('../dist/ai/usage.js');
 const { isQuiet } = require('../dist/ai/bot-types.js');
 
 const root = mkdtempSync(join(tmpdir(), 'flowie-usage-'));
@@ -71,6 +71,25 @@ test('only the Keychain, or only the file, or a broken Keychain item, still sign
 test('neither place has a sign-in: nothing', macOnly, async () => {
    computer({});
    assert.equal(await claudeCredentials(), undefined);
+});
+
+test("an agent's turn reads its usage again: at once when it renewed an expired sign-in, else after 5 minutes", async (t) => {
+   t.mock.timers.enable({ apis: ['Date'], now: NOW });
+   const reads = t.mock.method(globalThis, 'fetch', async () => Response.json({ five_hour: { utilization: 42, resets_at: null } }));
+   const usage = new Usage(() => {}, (agent) => agent === 'claude');
+   computer({ file: sign('old', NOW - 1000) });
+   assert.equal((await usage.refresh())[0].problem, 'expired');
+   computer({ file: sign('new', NOW + 7_200_000) });
+   t.mock.timers.tick(31_000);
+   assert.equal((await usage.refresh())[0].problem, 'expired');
+   await usage.refresh(false, 'codex');
+   assert.equal(reads.mock.callCount(), 0);
+   assert.equal((await usage.refresh(false, 'claude'))[0].windows[0].usedPercent, 42);
+   await usage.refresh(false, 'claude');
+   assert.equal(reads.mock.callCount(), 1);
+   t.mock.timers.tick(5 * 60_000);
+   await usage.refresh(false, 'claude');
+   assert.equal(reads.mock.callCount(), 2);
 });
 
 test('[quiet] alone is silence; text that only contains it is an ordinary answer', () => {

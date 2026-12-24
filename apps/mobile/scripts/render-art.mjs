@@ -22,6 +22,7 @@ try {
    for (const name of [
       'ChevronLeft',
       'ChevronRight',
+      'ChevronsRight',
       'ChevronDown',
       'Monitor',
       'Paperclip',

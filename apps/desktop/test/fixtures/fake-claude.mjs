@@ -682,8 +682,12 @@ async function turn(prompt) {
       permission_denials: [],
       ...(interrupted ? { errors: ['Interrupted by the user.'] } : {}),
    });
+   // Sent after the result, only to a client that asked for it. VI: Gửi sau kết quả, chỉ cho client đã yêu cầu.
+   if (suggests && /suggest next/.test(prompt)) out({ type: 'prompt_suggestion', suggestion: 'run the tests', ...base() });
    if (later) setTimeout(later, laterMs);
 }
+
+let suggests = false;
 
 const reply = (requestId, response = {}) =>
    out({
@@ -698,6 +702,7 @@ for await (const line of createInterface({ input: process.stdin })) {
    if (message.type === 'control_request') {
       const { subtype } = message.request;
       if (subtype === 'initialize') {
+         suggests = message.request.promptSuggestions === true;
          appended = message.request.appendSystemPrompt ?? '';
          reply(message.request_id, {
             commands: [{ name: 'review', description: 'Review the changes', argumentHint: '' }],

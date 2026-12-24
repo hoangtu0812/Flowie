@@ -34,6 +34,7 @@ const icons = {
    ChevronDown: require('./art/ChevronDown.png'),
    ChevronLeft: require('./art/ChevronLeft.png'),
    ChevronRight: require('./art/ChevronRight.png'),
+   ChevronsRight: require('./art/ChevronsRight.png'),
    FileCheck: require('./art/FileCheck.png'),
    Folder: require('./art/Folder.png'),
    GitBranch: require('./art/GitBranch.png'),
@@ -172,6 +173,7 @@ export function Composer({
    images,
    ready = !!value.trim(),
    placeholder,
+   suggestion,
    caret,
    moveCaret,
    above,
@@ -186,6 +188,9 @@ export function Composer({
    images?: ReactNode;
    ready?: boolean;
    placeholder: string;
+   // Shown in place of the placeholder in an empty box, with Orca's » to write it there and edit it.
+   // VI: Hiện thay placeholder khi ô trống, kèm nút » như Orca để đưa nó vào ô và sửa.
+   suggestion?: string;
    // Where the caret is, for @ and / suggestions, and where to put it after one is picked; `above` holds them.
    // VI: Vị trí con trỏ, cho gợi ý @ và /, và nơi đặt con trỏ sau khi chọn một gợi ý; `above` chứa các gợi ý.
    caret?: (at: number) => void;
@@ -204,6 +209,7 @@ export function Composer({
    }, []);
    const open = focused || hold || !!value || !!images;
    const side = (count: number) => (open ? 8 : count * 44 + 4);
+   const guess = !value && !images ? suggestion : undefined;
    return (
       <View
          style={{
@@ -226,13 +232,13 @@ export function Composer({
             onBlur={() => setFocused(false)}
             onSelectionChange={caret && ((event) => caret(event.nativeEvent.selection.end))}
             selection={moveCaret === undefined ? undefined : { start: moveCaret, end: moveCaret }}
-            placeholder={placeholder}
+            placeholder={guess ?? placeholder}
             placeholderTextColor={colors.muted}
             style={{
                minHeight: 44,
                maxHeight: open ? 140 : 44,
                marginLeft: side(1),
-               marginRight: side(1),
+               marginRight: side(guess ? 2 : 1),
                marginBottom: open ? 46 : 0,
                paddingVertical: 10,
                paddingHorizontal: 4,
@@ -246,6 +252,7 @@ export function Composer({
             <View pointerEvents="box-none" style={{ flex: 1 }}>
                {open && tools}
             </View>
+            {!!guess && <IconButton name="ChevronsRight" label={`Use suggestion: ${guess}`} onPress={() => onChange(guess)} />}
             {stop && <IconButton name="Square" label="Stop" round size={16} onPress={stop} />}
             {(!stop || open) && (
                <IconButton name="ArrowUp" label={stop ? 'Add to queue' : 'Send'} primary={ready} round disabled={!ready} onPress={send} />

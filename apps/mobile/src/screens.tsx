@@ -598,18 +598,20 @@ function TreeRow({ hostId, tree }: { hostId: string; tree: OverviewWorktree }) {
 // every computer; Reset puts them back.
 // VI: Workspace options của Orca: project nào, worktree nhóm và sắp xếp ra sao, và cái nào hiện. Lưu trên điện thoại
 // VI: cho mọi máy; Reset đưa về mặc định.
+type Choice = 'project' | 'groupBy' | 'sortBy' | 'projectOrder';
 function WorkspaceSheet({ open, close, repos }: { open: boolean; close: () => void; repos: string[] }) {
    const { colors } = useColors();
    const options = useStore((state) => state.settings.workspace);
-   const [choosing, setChoosing] = useState<'project' | 'groupBy' | 'sortBy'>();
+   const [choosing, setChoosing] = useState<Choice>();
    const change = (part: Partial<WorkspaceOptions>) => void setSettings({ workspace: { ...options, ...part } });
    const choices = {
       project: [['', 'All projects'], ...repos.map((repo) => [repo, repo])],
       groupBy: [['project', 'Project'], ['none', 'None']],
       sortBy: [['recent', 'Recent'], ['name', 'Name']],
-   } as Record<'project' | 'groupBy' | 'sortBy', [string, string][]>;
-   const label = (key: 'project' | 'groupBy' | 'sortBy') => choices[key].find(([value]) => value === options[key])?.[1] ?? options[key];
-   const toggle = (key: 'sleeping' | 'defaultBranch', title: string, first?: boolean) => (
+      projectOrder: [['computer', 'As on the computer'], ['name', 'Name'], ['recent', 'Recent']],
+   } as Record<Choice, [string, string][]>;
+   const label = (key: Choice) => choices[key].find(([value]) => value === options[key])?.[1] ?? options[key];
+   const toggle = (key: 'sleeping' | 'defaultBranch' | 'noBranch', title: string, first?: boolean) => (
       <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: 16, borderTopWidth: first ? 0 : 1, borderColor: colors.border }}>
          <Text style={{ flex: 1, fontSize: 17, color: colors.text }}>{title}</Text>
          <Switch
@@ -623,7 +625,7 @@ function WorkspaceSheet({ open, close, repos }: { open: boolean; close: () => vo
    );
    return (
       <Sheet
-         title={choosing ? { project: 'Projects', groupBy: 'Group by', sortBy: 'Sort by' }[choosing] : 'Workspace options'}
+         title={choosing ? { project: 'Projects', groupBy: 'Group by', sortBy: 'Sort by', projectOrder: 'Project order' }[choosing] : 'Workspace options'}
          open={open}
          close={() => (choosing ? setChoosing(undefined) : close())}
          left={!choosing && <Button variant="ghost" label="Reset" onPress={() => void setSettings({ workspace: WORKSPACE_OPTIONS })} />}
@@ -650,11 +652,13 @@ function WorkspaceSheet({ open, close, repos }: { open: boolean; close: () => vo
                <Group>
                   <OptionRow first label="Group by" value={label('groupBy')} onPress={() => setChoosing('groupBy')} />
                   <OptionRow label="Sort by" value={label('sortBy')} onPress={() => setChoosing('sortBy')} />
+                  <OptionRow label="Project order" value={label('projectOrder')} onPress={() => setChoosing('projectOrder')} />
                </Group>
                <Heading title="Show" />
                <Group>
                   {toggle('sleeping', 'Sleeping', true)}
                   {toggle('defaultBranch', 'Default branch')}
+                  {toggle('noBranch', 'No branch')}
                </Group>
             </View>
          )}

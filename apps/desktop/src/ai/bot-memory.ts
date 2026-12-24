@@ -8,8 +8,8 @@
 // VI: không có tool, viết MEMORY.md mới; file này kiểm câu trả lời theo các giới hạn cố định trước khi ghi gì,
 // VI: và giữ mọi thay đổi để người dùng hoàn tác được.
 import { randomUUID } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { readBotFile, realHome, replaceBotFile, type BotFile } from './bot-files';
 import { writeWhole } from './whole-file';
 
 export const MEMORY_HEADER = '# Memory\n\nOne line per fact, newest first. Longer notes go in memory/<topic>.md.\n';
@@ -34,16 +34,19 @@ export const HIDDEN = '[hidden: looks like a secret]';
 const hide = (lines: string[]) => lines.map((line) => (looksSecret(line) ? HIDDEN : line));
 const hidden = (change: MemoryChange): MemoryChange => ({ ...change, added: hide(change.added), removed: hide(change.removed) });
 
-// Called before a change writes anything: `memory` must be a real folder, or its files would land where a link points.
-// VI: Gọi trước khi một thay đổi ghi gì: `memory` phải là thư mục thật, nếu không file của nó sẽ nằm ở nơi liên kết trỏ tới.
-function realFolder(home: string) {
-   const folder = join(home, 'memory');
-   mkdirSync(folder, { recursive: true });
-   if (!lstatSync(folder).isDirectory()) throw new Error('The memory folder is a link, so nothing was written.');
-}
+// Adds the lines the file does not have yet, so a tidy-up done again files nothing twice.
+// VI: Thêm những dòng file chưa có, để lượt dọn làm lại không cất gì hai lần.
 function append(home: string, topic: string, lines: string[]) {
-   const file = join(home, 'memory', `${topic}.md`);
-   writeWhole(file, `${existsSync(file) ? readFileSync(file, 'utf8') : ''}${lines.join('\n')}\n`);
+   const name = `memory/${topic}.md`;
+   const { text, version } = readBotFile(home, name);
+   const had = new Set(linesOf(text));
+   const fresh = lines.filter((line) => !had.has(line));
+   if (fresh.length) replaceBotFile(home, name, `${text}${text && !text.endsWith('\n') ? '\n' : ''}${fresh.join('\n')}\n`, version);
+}
+// MEMORY.md as it is now, or a new one's header. VI: MEMORY.md hiện giờ, hoặc phần đầu của file mới.
+function memoryOf(home: string): BotFile {
+   const now = readBotFile(home, 'MEMORY.md');
+   return { text: now.text || MEMORY_HEADER, version: now.version };
 }
 
 export type MemoryChange = {
@@ -55,6 +58,9 @@ export type MemoryChange = {
    added: string[];
    removed: string[];
    undoable: boolean;
+   // The owner's own edit: the file and how many lines, never the words, so a secret taken out is gone (DTD-1803).
+   // VI: Bản sửa của chủ bot: file nào và bao nhiêu dòng, không bao giờ lưu chữ, để bí mật đã bỏ là mất hẳn (DTD-1803).
+   edit?: { file: string; added: number; removed: number };
 };
 
 export type TidyAnswer =
@@ -133,28 +139,45 @@ export class BotMemory {
       return this.history.filter((change) => change.botId === botId).reverse();
    }
 
-   // Writes MEMORY.md, keeps what left in archive.md and the change for undo.
-   // VI: Ghi MEMORY.md, giữ những gì rời đi trong archive.md và thay đổi để hoàn tác.
+   // The owner saved a file: its new version. Nothing that left goes to archive.md.
+   // VI: Chủ bot đã lưu một file: phiên bản mới của nó. Không gì bị bỏ được đưa vào archive.md.
+   edit(botId: string, home: string, file: string, text: string, expected: string) {
+      const before = readBotFile(home, file);
+      replaceBotFile(home, file, text, expected);
+      const old = linesOf(before.text);
+      const lines = linesOf(text);
+      const count = (some: string[], others: string[]) => some.filter((line) => line && !others.includes(line)).length;
+      if (before.text !== text) {
+         this.keep({
+            id: randomUUID(),
+            botId,
+            at: Date.now(),
+            by: 'owner',
+            added: [],
+            removed: [],
+            undoable: false,
+            edit: { file, added: count(lines, old), removed: count(old, lines) },
+         });
+      }
+      return readBotFile(home, file).version;
+   }
+
+   // Writes MEMORY.md over the version `now` says, keeps the change for undo and what left in archive.md.
+   // VI: Ghi MEMORY.md đè lên phiên bản `now`, giữ thay đổi để hoàn tác và những gì rời đi trong archive.md.
    private write(
       botId: string,
       home: string,
+      now: BotFile,
       next: string,
       by: MemoryChange['by'],
       of?: string
    ) {
-      const file = join(home, 'MEMORY.md');
-      const before = existsSync(file) ? readFileSync(file, 'utf8') : MEMORY_HEADER;
-      const old = linesOf(before);
+      const old = linesOf(now.text);
       const lines = linesOf(next);
       const removed = old.filter((line) => line.trim() && !lines.includes(line));
       const added = lines.filter((line) => line.trim() && !old.includes(line));
       if (!removed.length && !added.length) return undefined;
-      realFolder(home);
-      writeWhole(file, `${lines.join('\n').trimEnd()}\n`);
-      if (removed.length) {
-         const stamp = new Date().toISOString().slice(0, 10);
-         append(home, 'archive', hide(removed).map((line) => `${line}  (archived ${stamp}, ${by})`));
-      }
+      replaceBotFile(home, 'MEMORY.md', `${lines.join('\n').trimEnd()}\n`, now.version);
       const change: MemoryChange = {
          id: randomUUID(),
          botId,
@@ -166,30 +189,32 @@ export class BotMemory {
          undoable: ![...added, ...removed].some(looksSecret),
       };
       this.keep(hidden(change));
+      if (removed.length) {
+         const stamp = new Date().toISOString().slice(0, 10);
+         append(home, 'archive', hide(removed).map((line) => `${line}  (archived ${stamp}, ${by})`));
+      }
       return change;
    }
 
    // Applies a checked tidy-up: the new MEMORY.md, and filed lines appended to their topic files.
    // VI: Áp dụng lượt dọn đã kiểm: MEMORY.md mới, và các dòng chuyển chỗ được nối vào file chủ đề.
    applyTidy(botId: string, home: string, answer: Extract<TidyAnswer, { unchanged: false }>) {
-      realFolder(home);
-      for (const [topic, lines] of Object.entries(answer.topics)) {
-         if (lines.length) append(home, topic, lines);
-      }
-      return this.write(botId, home, answer.memory, 'tidy-up');
+      realHome(home);
+      const now = memoryOf(home);
+      for (const [topic, lines] of Object.entries(answer.topics)) append(home, topic, lines);
+      return this.write(botId, home, now, answer.memory, 'tidy-up');
    }
 
    // Takes one line out of MEMORY.md by its words. VI: Bỏ một dòng khỏi MEMORY.md theo nội dung.
    forget(botId: string, home: string, fact: string) {
-      const file = join(home, 'MEMORY.md');
-      const before = existsSync(file) ? readFileSync(file, 'utf8') : MEMORY_HEADER;
+      const now = memoryOf(home);
       const wanted = fact.trim().toLowerCase();
-      const lines = linesOf(before);
+      const lines = linesOf(now.text);
       const match = lines.filter((line) => DATED.test(line) && line.toLowerCase().includes(wanted));
       if (!wanted || match.length !== 1) {
          throw new Error(match.length ? 'More than one line matches; give more of its words.' : 'No line in MEMORY.md matches.');
       }
-      return this.write(botId, home, lines.filter((line) => line !== match[0]).join('\n'), 'forget');
+      return this.write(botId, home, now, lines.filter((line) => line !== match[0]).join('\n'), 'forget');
    }
 
    // Puts back what a change removed and takes out what it added. VI: Trả lại những gì thay đổi đã bỏ và bỏ những gì nó thêm.
@@ -197,12 +222,12 @@ export class BotMemory {
       const change = this.history.find((one) => one.id === changeId && one.botId === botId);
       if (!change?.undoable) throw new Error('This change cannot be undone.');
       if (this.history.some((one) => one.of === changeId)) throw new Error('This change was already undone.');
-      const file = join(home, 'MEMORY.md');
-      const lines = linesOf(existsSync(file) ? readFileSync(file, 'utf8') : MEMORY_HEADER).filter(
+      const now = memoryOf(home);
+      const lines = linesOf(now.text).filter(
          (line) => !change.added.includes(line)
       );
       const at = lines.findIndex((line) => DATED.test(line));
       lines.splice(at < 0 ? lines.length : at, 0, ...change.removed);
-      return this.write(botId, home, lines.join('\n'), 'undo', changeId);
+      return this.write(botId, home, now, lines.join('\n'), 'undo', changeId);
    }
 }

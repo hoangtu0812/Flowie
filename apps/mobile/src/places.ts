@@ -61,19 +61,21 @@ export function chatPlace(
 }
 
 // How a computer's screen lists its worktrees, as Orca's Workspace options: one project or all, grouped by
-// project or not, newest or by name, and whether sleeping worktrees (nothing open runs) and those on the
-// default branch show.
+// project or not, projects in the computer's order or by name or by their newest worktree, worktrees newest or by
+// name, and whether sleeping worktrees (nothing open runs), those on the default branch and those on no branch show.
 // VI: Cách màn của máy liệt kê worktree, như Workspace options của Orca: một project hay tất cả, nhóm theo project hay
-// VI: không, mới nhất hay theo tên, và có hiện worktree đang ngủ (không có gì đang chạy) và worktree ở nhánh mặc định không.
+// VI: không, project theo thứ tự trên máy hay theo tên hay theo worktree mới nhất, worktree mới nhất hay theo tên, và có
+// VI: hiện worktree đang ngủ (không có gì đang chạy), worktree ở nhánh mặc định và worktree không ở nhánh nào không.
 export type WorkspaceOptions = {
    project: string;
    groupBy: 'project' | 'none';
    sortBy: 'recent' | 'name';
+   projectOrder: 'computer' | 'name' | 'recent';
    sleeping: boolean;
    defaultBranch: boolean;
+   noBranch: boolean;
 };
-export const WORKSPACE_OPTIONS: WorkspaceOptions = { project: '', groupBy: 'project', sortBy: 'recent', sleeping: true, defaultBranch: true };
-
+export const WORKSPACE_OPTIONS: WorkspaceOptions = { project: '', groupBy: 'project', sortBy: 'recent', projectOrder: 'computer', sleeping: true, defaultBranch: true, noBranch: true };
 
 // shortcut: the desktop does not send each repository's default branch, so main and master stand for it; send
 // it from the desktop when a repository uses another one.
@@ -81,16 +83,17 @@ export const WORKSPACE_OPTIONS: WorkspaceOptions = { project: '', groupBy: 'proj
 // VI: có repository dùng nhánh khác.
 const DEFAULT_BRANCHES = new Set(['main', 'master']);
 
-// The worktrees the options keep, in groups: one per project in the order the computer lists them, or a single
+// The worktrees the options keep, in groups: one per project in the order chosen, or a single
 // group named '' when not grouped. Sleeping means nothing in it runs or waits (`isActive`).
-// VI: Các worktree được giữ theo tuỳ chọn, chia nhóm: mỗi project một nhóm theo thứ tự máy liệt kê, hoặc một nhóm tên ''
+// VI: Các worktree được giữ theo tuỳ chọn, chia nhóm: mỗi project một nhóm theo thứ tự đã chọn, hoặc một nhóm tên ''
 // VI: khi không nhóm. Đang ngủ là không có gì trong đó đang chạy hay đang chờ (`isActive`).
 export function arrange(trees: OverviewWorktree[], options: WorkspaceOptions): [string, OverviewWorktree[]][] {
    const kept = trees.filter(
       (tree) =>
          (!options.project || tree.repo === options.project) &&
          (options.sleeping || isActive(tree)) &&
-         (options.defaultBranch || !DEFAULT_BRANCHES.has(tree.branch ?? ''))
+         (options.defaultBranch || !DEFAULT_BRANCHES.has(tree.branch ?? '')) &&
+         (options.noBranch || !!tree.branch)
    );
    const sorted =
       options.sortBy === 'name'
@@ -99,7 +102,26 @@ export function arrange(trees: OverviewWorktree[], options: WorkspaceOptions): [
    if (options.groupBy === 'none') return sorted.length ? [['', sorted]] : [];
    const groups = new Map<string, OverviewWorktree[]>(trees.map(({ repo }) => [repo, []]));
    for (const tree of sorted) groups.get(tree.repo)!.push(tree);
-   return [...groups].filter(([, list]) => list.length);
+   const shown = [...groups].filter(([, list]) => list.length);
+   const newest = (list: OverviewWorktree[]) => Math.max(...list.map(({ at }) => at ?? 0));
+   if (options.projectOrder === 'name') shown.sort(([a], [b]) => a.localeCompare(b));
+   if (options.projectOrder === 'recent') shown.sort(([, a], [, b]) => newest(b) - newest(a));
+   return shown;
+}
+
+// Orca's Clear on the Agents tab. `clearedAt` gives, for each computer, the time of its newest finished chat now, on
+// that computer's clock; `isCleared` hides a finished chat until it says something newer. `before` keeps what was
+// cleared on computers that are offline.
+// VI: Nút Clear của Orca ở tab Agents. `clearedAt` cho biết, với từng máy, giờ của chat đã xong mới nhất lúc này, theo
+// VI: đồng hồ của máy đó; `isCleared` ẩn một chat đã xong cho tới khi nó nói điều gì mới hơn. `before` giữ những gì đã xoá
+// VI: khỏi danh sách trên các máy đang offline.
+export type Cleared = Record<string, number>;
+type Finished = { hostId: string; at?: number };
+export const isCleared = ({ hostId, at }: Finished, cleared: Cleared = {}) => hostId in cleared && (at ?? 0) <= cleared[hostId];
+export function clearedAt(finished: Finished[], before: Cleared = {}): Cleared {
+   const now = { ...before };
+   for (const { hostId, at } of finished) now[hostId] = Math.max(now[hostId] ?? 0, at ?? 0);
+   return now;
 }
 
 // The word being typed at the caret when it is a `/command` (alone at the start) or an `@file`, as Desktop's

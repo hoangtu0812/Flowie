@@ -11,7 +11,7 @@ import { AgentCare } from './agent-care';
 import { agentsOf } from './ai/agent-settings';
 import { botsOf, chatsOf, Daemon, mobileOf, reserveWorktree, terminalsOf } from './daemon-link';
 import { liveContents } from './live';
-import type { UpdateNotice } from './ai/types';
+import type { ChatState, UpdateNotice } from './ai/types';
 import { checkNow, downloadAvailable, isRestarting, relaunch, restart, showUpdatesIn, updateStatus } from './updates';
 import { UPDATE_DEFAULTS, type UpdatePolicy } from './update-policy';
 
@@ -130,6 +130,9 @@ function model() {
    daemon ??= new Daemon(
       (channel, values, order) => {
          if (channel === 'ai:notify:open') return openPlace(values[0]);
+         // A turn that ended used some of the plan. VI: Lượt vừa xong đã dùng một phần của gói.
+         const state = channel === 'ai:chat:state' ? (values[1] as ChatState | undefined) : undefined;
+         if (state && ['idle', 'failed'].includes(state.status)) void usage?.refresh(false, state.agent);
          // A chat's events carry their place, so the pane can lay them over a snapshot that was taken earlier.
          // VI: Sự kiện của chat mang vị trí của nó, để pane đặt chúng lên snapshot được chụp trước đó.
          const ordered = channel === 'ai:chat:record' || channel === 'ai:chat:state' ? [...values, order] : values;

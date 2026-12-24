@@ -368,7 +368,10 @@ function serve(home: string, appKey: string, pipe: string) {
       },
       ({ chatId, worktreeId }) =>
          flowieEnv({ FLOWIE_CHAT_ID: chatId, FLOWIE_WORKTREE_ID: worktreeId, FLOWIE_CALLER_TOKEN: callers.of(`chat:${chatId}`) }),
-      (state): ChatRules => ({ allow: readsGuide, noMcp: orchestration.workers().some(({ chatId, noMcp }) => noMcp && chatId === state.chatId), ...bots?.rulesOf(state) }),
+      (state): ChatRules => {
+         const worker = orchestration.workers().find(({ chatId }) => chatId === state.chatId);
+         return { allow: readsGuide, noMcp: worker?.noMcp === true, worker: !!worker, ...bots?.rulesOf(state) };
+      },
       // The task a new chat's first message names, or else its worktree's branch; the app answers what it can
       // read of it, nothing while it has no connection to Flowie, and a bot's chats get none (DTD-1823).
       // VI: Task mà tin đầu của chat mới nhắc tới, nếu không thì theo nhánh của worktree; app trả lời phần nó
@@ -511,6 +514,10 @@ function serve(home: string, appKey: string, pipe: string) {
       emit: event,
       orchestration: () => orchestrationSettings().enabled,
       enabled: () => botsSettings().enabled,
+      picture: (bytes) => {
+         const image = nativeImage.createFromBuffer(bytes);
+         return image.isEmpty() ? undefined : (image.getSize().width > 256 ? image.resize({ width: 256 }) : image).toPNG();
+      },
       chainOf: (chatId) => orchestration.chainOf(chatId),
       botGone: (botId, why) => orchestration.botGone(botId, why),
       note: (chatId, card) => chats.note(chatId, card),
@@ -784,6 +791,9 @@ function serve(home: string, appKey: string, pipe: string) {
       'bots.templates': () => BOT_TEMPLATES,
       'bots.importable': () => bots.importable(),
       'bots.update': (botId, change) => bots.update(botId, change),
+      'bots.setPicture': (botId, picture) => bots.setPicture(botId, picture),
+      'bots.readDoc': (botId, file) => bots.readDoc(botId, file),
+      'bots.writeDoc': (botId, file, text, version) => bots.writeDoc(botId, file, text, version),
       'bots.remove': (botId) => bots.remove(String(botId)),
       'bots.newChat': (botId, title) => bots.newChat(String(botId), 'chat', String(title ?? 'Chat')),
       'bots.closeChat': (botId, chatId) => bots.closeChat(String(botId), String(chatId)),

@@ -2,7 +2,7 @@
 // where a chat opens. VI: Kiểm tra src/places.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): chấm
 // worktree, số đang chạy và chat mở ở đâu.
 import assert from 'node:assert/strict';
-import { arrange, askTitle, chatPlace, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toolChanges, isActive, treeState, WORKSPACE_OPTIONS } from '../src/places.ts';
+import { arrange, askTitle, chatPlace, chatState, clearedAt, doingLine, isCleared, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toolChanges, isActive, treeState, WORKSPACE_OPTIONS } from '../src/places.ts';
 
 const tree = (...tabs) => ({ id: 'r::w', name: 'w', repo: 'r', tabs: tabs.map((tab, i) => ({ id: 't' + i, label: '', ...tab })) });
 const live = (agentState) => ({ kind: 'terminal', ptyId: 'p', status: 'running', agentState });
@@ -41,6 +41,19 @@ assert.deepEqual(ids(arrange(trees, WORKSPACE_OPTIONS)), [['Flowie', ['c', 'a']]
 assert.deepEqual(ids(arrange(trees, { ...WORKSPACE_OPTIONS, groupBy: 'none', sortBy: 'name' })), [['', ['c', 'b', 'a']]]);
 assert.deepEqual(ids(arrange(trees, { ...WORKSPACE_OPTIONS, sleeping: false })), [['AI', ['b']]]);
 assert.deepEqual(ids(arrange(trees, { ...WORKSPACE_OPTIONS, defaultBranch: false, project: 'Flowie' })), [['Flowie', ['c']]]);
+assert.deepEqual(ids(arrange(trees, { ...WORKSPACE_OPTIONS, projectOrder: 'name' })), [['AI', ['b']], ['Flowie', ['c', 'a']]]);
+assert.deepEqual(ids(arrange(trees, { ...WORKSPACE_OPTIONS, projectOrder: 'recent' })), [['AI', ['b']], ['Flowie', ['c', 'a']]]);
+assert.deepEqual(ids(arrange([...trees, named('d', 'Notes')], { ...WORKSPACE_OPTIONS, noBranch: false })), [['Flowie', ['c', 'a']], ['AI', ['b']]]);
+
+// Clear hides what finished until then on each computer, and nothing that finishes later or on another one.
+// VI: Clear ẩn những gì đã xong tới lúc đó trên từng máy, không ẩn cái xong sau hay ở máy khác.
+const cleared = clearedAt([{ hostId: 'h', at: 5 }, { hostId: 'h', at: 9 }, { hostId: 'h' }], { away: 3 });
+assert.deepEqual(cleared, { away: 3, h: 9 });
+assert.equal(isCleared({ hostId: 'h', at: 9 }, cleared), true);
+assert.equal(isCleared({ hostId: 'h' }, cleared), true);
+assert.equal(isCleared({ hostId: 'h', at: 10 }, cleared), false);
+assert.equal(isCleared({ hostId: 'other', at: 1 }, cleared), false);
+assert.equal(isCleared({ hostId: 'h', at: 1 }), false);
 
 // @ and / as Desktop's composer reads them. VI: @ và / như ô nhập của Desktop đọc.
 assert.deepEqual(tokenAt('@', 1), { sign: '@', word: '', start: 0 });

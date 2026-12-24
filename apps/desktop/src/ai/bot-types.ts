@@ -205,6 +205,7 @@ export type BotView = Bot & {
       added: string[];
       removed: string[];
       undoable: boolean;
+      edit?: { file: string; added: number; removed: number };
    }[];
 };
 export type AutomationView = Automation & { botName: string; describe: { vi: string; en: string } };

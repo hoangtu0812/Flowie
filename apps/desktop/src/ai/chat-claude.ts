@@ -198,6 +198,9 @@ export class ClaudeEngine implements Engine {
             pathToClaudeCodeExecutable: program,
             ...(/\.[cm]?js$/i.test(program) ? { executable: 'node' as const } : {}),
             includePartialMessages: true,
+            // Made from the turn's own prompt cache, and left out where the person turned them off in Claude Code.
+            // VI: Tạo từ chính prompt cache của lượt, và không có khi người dùng đã tắt trong Claude Code.
+            promptSuggestions: !rules.noTools && !rules.worker,
             // The orchestration hint joins Claude Code's own prompt when Flowie allows workers.
             // VI: Gợi ý điều phối được nối vào prompt của Claude Code khi Flowie cho phép worker.
             systemPrompt: { type: 'preset', preset: 'claude_code', ...(append ? { append } : {}) },
@@ -411,6 +414,13 @@ export class ClaudeEngine implements Engine {
             });
             return;
          }
+         case 'prompt_suggestion':
+            // It comes after the result; one that comes after the next message was sent is out of date.
+            // VI: Nó tới sau kết quả của lượt; tới sau khi tin kế tiếp đã gửi thì không còn đúng nữa.
+            if (room.state.status !== 'idle') return;
+            room.state.suggestion = message.suggestion.trim().slice(0, 500) || undefined;
+            room.publish();
+            return;
          default:
             return;
       }

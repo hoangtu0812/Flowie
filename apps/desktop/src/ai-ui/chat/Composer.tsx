@@ -274,6 +274,10 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
       api.chat.configure(chatId, change).catch(showProblem);
    };
 
+   // Claude Code's guess at the next message, taken with Tab as in its terminal.
+   // VI: Tin nhắn tiếp theo mà Claude Code đoán, nhận bằng Tab như trong terminal của nó.
+   const guess = !text && !attached.length && !state.switchTo ? state.suggestion : undefined;
+
    // The agent the next message goes to, and its models. VI: Agent nhận tin nhắn kế tiếp, và model của nó.
    const next = state.switchTo ?? state.agent;
    const modes = modesOf(next);
@@ -431,15 +435,23 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
                      return;
                   }
                }
+               if (guess && event.key === 'Tab' && !event.shiftKey) {
+                  event.preventDefault();
+                  write(guess);
+                  setCaret(guess.length);
+                  return;
+               }
                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                   event.preventDefault();
                   send();
                }
             }}
             placeholder={
-               others.length
-                  ? say({ vi: 'Hỏi gì cũng được, @ để nhắc bot hoặc file, / cho lệnh', en: 'Ask anything, @ to mention bots or files, / for commands' })
-                  : say({ vi: 'Hỏi gì cũng được, @ để nhắc file, / cho lệnh', en: 'Ask anything, @ to mention files, / for commands' })
+               guess
+                  ? `${guess}  (Tab)`
+                  : others.length
+                    ? say({ vi: 'Hỏi gì cũng được, @ để nhắc bot hoặc file, / cho lệnh', en: 'Ask anything, @ to mention bots or files, / for commands' })
+                    : say({ vi: 'Hỏi gì cũng được, @ để nhắc file, / cho lệnh', en: 'Ask anything, @ to mention files, / for commands' })
             }
             className="block min-h-10 w-full resize-none border-0 bg-transparent text-[14px] outline-none placeholder:text-muted-foreground"
          />

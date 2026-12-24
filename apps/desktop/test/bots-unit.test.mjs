@@ -1019,3 +1019,146 @@ test('memory is never written through a link, and a forgotten secret is gone', (
       rmSync(root, { recursive: true, force: true });
    }
 });
+
+// The owner edits a bot's files while the bot may write them too (DTD-1803).
+// VI: Chủ bot sửa file của bot trong khi bot cũng có thể đang ghi chúng (DTD-1803).
+test('a bot file is replaced whole or not at all: never through a link, over an unseen version or in place', () => {
+   const { readBotFile, replaceBotFile } = require('../dist/ai/bot-files.js');
+   const fs = require('node:fs');
+   const realRename = fs.renameSync;
+   const root = mkdtempSync(join(tmpdir(), 'bot-files-'));
+   try {
+      const home = join(root, 'home');
+      const outside = join(root, 'outside');
+      mkdirSync(outside);
+      const left = () => readdirSync(home).filter((name) => name.endsWith('.tmp'));
+      const read = (name) => readBotFile(home, name);
+      replaceBotFile(home, 'SOUL.md', 'one\n', '');
+      assert.equal(read('SOUL.md').text, 'one\n');
+      assert.deepEqual(read('MEMORY.md'), { text: '', version: '' });
+
+      for (const name of ['AGENTS.md', '../SOUL.md', 'memory/../../x.md', 'memory\\x.md', 'memory/a/b.md', 'memory/.md', 'memory/x.md:y', 'bot.json', '']) {
+         assert.throws(() => replaceBotFile(home, name, 'x'), /no such file/, name);
+      }
+
+      // Seen an older version: refused, and nothing changes. VI: Đã thấy bản cũ hơn: bị từ chối, và không gì đổi.
+      const { version } = read('SOUL.md');
+      writeFileSync(join(home, 'SOUL.md'), 'the bot wrote\n');
+      assert.throws(() => replaceBotFile(home, 'SOUL.md', 'mine\n', version), /changed since/);
+
+      // Busy, then the bot writes before the next try: refused, not replaced. VI: File bận, rồi bot ghi trước lần thử kế: bị từ chối, không thay.
+      const busy = () => Object.assign(new Error('busy'), { code: 'EPERM' });
+      let tries = 0;
+      fs.renameSync = (from, to) => {
+         tries += 1;
+         if (tries > 1) return realRename(from, to);
+         writeFileSync(join(home, 'SOUL.md'), 'the bot again\n');
+         throw busy();
+      };
+      assert.throws(() => replaceBotFile(home, 'SOUL.md', 'mine\n', read('SOUL.md').version), /changed since/);
+      assert.deepEqual([read('SOUL.md').text, tries], ['the bot again\n', 1]);
+
+      // Always busy: said so, and the old file is whole. VI: Luôn bận: báo rõ, và file cũ còn nguyên.
+      fs.renameSync = () => {
+         throw busy();
+      };
+      assert.throws(() => replaceBotFile(home, 'SOUL.md', 'mine\n', read('SOUL.md').version), /Another program is using/);
+      fs.renameSync = realRename;
+      assert.equal(read('SOUL.md').text, 'the bot again\n');
+
+      // The file is a second name of one elsewhere: only the name here changes. VI: File là tên thứ hai của file nơi khác: chỉ tên ở đây đổi.
+      writeFileSync(join(outside, 'theirs'), 'keep me');
+      rmSync(join(home, 'SOUL.md'));
+      linkSync(join(outside, 'theirs'), join(home, 'SOUL.md'));
+      replaceBotFile(home, 'SOUL.md', 'mine\n', read('SOUL.md').version);
+      assert.deepEqual([read('SOUL.md').text, readFileSync(join(outside, 'theirs'), 'utf8')], ['mine\n', 'keep me']);
+
+      // The memory folder or the whole home is a link. VI: Thư mục memory hay cả nhà của bot là liên kết.
+      rmSync(join(home, 'memory'), { recursive: true });
+      symlinkSync(outside, join(home, 'memory'), 'junction');
+      assert.throws(() => replaceBotFile(home, 'memory/x.md', 'x'), /is a link/);
+      symlinkSync(home, join(root, 'other'), 'junction');
+      assert.throws(() => replaceBotFile(join(root, 'other'), 'SOUL.md', 'x'), /is a link/);
+      assert.deepEqual([readdirSync(outside), left()], [['theirs'], []]);
+   } finally {
+      fs.renameSync = realRename;
+      rmSync(root, { recursive: true, force: true });
+   }
+});
+
+test('the owner edits a bot file and changes its picture; neither keeps secrets or touches permissions (DTD-1803)', async () => {
+   const { Bots } = require('../dist/ai/bots.js');
+   const fs = require('node:fs');
+   const realWrite = fs.writeFileSync;
+   const dir = mkdtempSync(join(tmpdir(), 'bots-owner-'));
+   let bots;
+   try {
+      const file = join(dir, 'bots.json');
+      const home = join(dir, 'nunu');
+      mkdirSync(join(home, 'memory'), { recursive: true });
+      writeFileSync(join(home, 'MEMORY.md'), '# Memory\n\n- 2026-12-01 the door code is 4711\n- 2026-12-02 likes tea\n');
+      const bot = { id: 'b1', folder: 'nunu', name: 'Nunu', agent: 'claude', permissionMode: 'plan', homeChatId: 'home', chats: [{ chatId: 'home', title: 'Home', kind: 'home', createdAt: 1 }], look: {}, tidy: {}, itemsStaleDays: 7, picture: { mascot: 3, color: '#ffffff' } };
+      writeFileSync(file, JSON.stringify({ bots: [bot], items: [], suggestions: [], dismissed: [], automations: [] }));
+      const configured = [];
+      const host = {
+         emit: () => {}, orchestration: () => false, transcript: () => ({ text: '', last: 0 }), stateOf: () => ({ chatId: 'home' }),
+         configure: async (chatId, change) => configured.push(change),
+         // Stands in for the decoder. VI: Thay cho bộ giải mã.
+         picture: (bytes) => (bytes.includes('broken') ? undefined : Buffer.concat([Buffer.from('decoded '), bytes.subarray(24)])),
+      };
+      bots = new Bots(file, host, dir);
+
+      const memory = bots.readDoc('b1', 'MEMORY.md');
+      const saved = bots.writeDoc('b1', 'MEMORY.md', '# Memory\r\n\r\n- 2026-12-02 likes tea\r\n- 2026-12-24 likes cake', memory.version);
+      assert.equal(readFileSync(join(home, 'MEMORY.md'), 'utf8'), '# Memory\n\n- 2026-12-02 likes tea\n- 2026-12-24 likes cake\n');
+      assert.equal(saved.version, bots.readDoc('b1', 'MEMORY.md').version);
+      // What was taken out is nowhere, and the change says only how much. VI: Phần đã bỏ không còn ở đâu, và thay đổi chỉ nói bao nhiêu.
+      const [change] = bots.list()[0].memoryChanges;
+      assert.deepEqual([change.by, change.edit, change.added, change.removed, change.undoable], ['owner', { file: 'MEMORY.md', added: 1, removed: 1 }, [], [], false]);
+      assert.equal(existsSync(join(home, 'memory', 'archive.md')), false);
+      assert.doesNotMatch(readFileSync(join(dir, 'bot-memory-history.json'), 'utf8'), /4711|cake/);
+
+      // The version opened first is old now: nothing is written. VI: Phiên bản mở lúc đầu giờ đã cũ: không ghi gì.
+      assert.equal(bots.writeDoc('b1', 'MEMORY.md', 'mine', memory.version).conflict, true);
+      assert.match(readFileSync(join(home, 'MEMORY.md'), 'utf8'), /cake/);
+      const { version } = saved;
+      for (const [name, text, why] of [
+         ['MEMORY.md', 'x'.repeat(50_001), /At most/], ['MEMORY.md', 'a\u0000b', /characters that/], ['MEMORY.md', 5, /must be text/],
+         ['SOUL.md', 'x', /cannot be edited/], ['avatar.png', 'x', /cannot be edited/], ['AGENTS.md', 'x', /no such file/],
+      ]) assert.throws(() => bots.writeDoc('b1', name, text, version), why, String(name));
+
+      // Pictures: decoded ones only, and the size is read before decoding. VI: Ảnh: chỉ ảnh giải mã được, và kích thước được đọc trước khi giải mã.
+      const png = (words, side = 256) => {
+         const head = Buffer.alloc(24);
+         head.writeUInt32BE(0x89504e47, 0);
+         head.writeUInt32BE(side, 16);
+         head.writeUInt32BE(side, 20);
+         return `data:image/png;base64,${Buffer.concat([head, Buffer.from(words)]).toString('base64')}`;
+      };
+      const face = join(home, 'avatar.png');
+      const now = () => bots.store.bots[0];
+      for (const image of [png('broken'), png('bomb', 60_000), 'data:image/png;base64,AAAA', 'nonsense']) {
+         assert.throws(() => bots.setPicture('b1', { image }), /could not be used/);
+      }
+      assert.deepEqual([now().picture, existsSync(face)], [{ mascot: 3, color: '#ffffff' }, false]);
+      bots.setPicture('b1', { image: png('first'), permissionMode: 'bypassPermissions' });
+      assert.deepEqual([now().picture, readFileSync(face, 'utf8')], [{ mascot: 3, color: '#ffffff', image: true }, 'decoded first']);
+
+      // bots.json cannot be written: the earlier picture is back. VI: Không ghi được bots.json: ảnh trước được trả lại.
+      fs.writeFileSync = (to, ...rest) => {
+         if (/bots\.json\..+\.tmp$/.test(String(to))) throw Object.assign(new Error('full'), { code: 'ENOSPC' });
+         return realWrite(to, ...rest);
+      };
+      assert.throws(() => bots.setPicture('b1', { image: png('second') }), /full/);
+      fs.writeFileSync = realWrite;
+      assert.deepEqual([now().picture.image, readFileSync(face, 'utf8')], [true, 'decoded first']);
+
+      // Back to a mascot: the photo leaves the disk, and permissions were never touched. VI: Về lại mascot: ảnh rời đĩa, và quyền chưa từng bị đụng.
+      bots.setPicture('b1', { mascot: 5, color: '#112233' });
+      assert.deepEqual([now().picture, existsSync(face), now().permissionMode, configured], [{ mascot: 5, color: '#112233' }, false, 'plan', []]);
+   } finally {
+      fs.writeFileSync = realWrite;
+      bots?.flush();
+      rmSync(dir, { recursive: true, force: true });
+   }
+});

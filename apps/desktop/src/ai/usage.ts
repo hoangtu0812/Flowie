@@ -1,12 +1,12 @@
 // How much of each agent's plan is used, after Orca's rate limits (src/main/rate-limits/*): Claude's
 // from the OAuth usage endpoint Claude Code itself reads, Codex's from its app-server, Antigravity's from
-// `agy usage --json`. Read every 15 minutes, at most every 5 minutes per agent (30 seconds when the person
-// asks), shown stale after 30 minutes. Failures are sorted into kinds that each wait their own time before
+// `agy usage --json`. Read every 15 minutes and after an agent's turn, at most every 5 minutes per agent (30 seconds when
+// the person asks), shown stale after 30 minutes. Failures are sorted into kinds that each wait their own time before
 // the next try, and never surface as errors: the bar says "Not checked", "Sign-in expired" or "Usage
 // unavailable".
 // VI: Đã dùng bao nhiêu trong gói của từng agent, theo rate limit của Orca: của Claude lấy từ endpoint OAuth
 // VI: usage mà chính Claude Code đọc, của Codex lấy từ app-server, của Antigravity lấy từ `agy usage --json`.
-// VI: Đọc mỗi 15 phút, mỗi agent tối đa 5 phút
+// VI: Đọc mỗi 15 phút và sau một lượt của agent, mỗi agent tối đa 5 phút
 // VI: một lần (30 giây khi người dùng bấm), hiện là cũ sau 30 phút. Lỗi được chia loại, mỗi loại chờ thời gian
 // VI: riêng trước lần thử sau, và không bao giờ bung ra thành lỗi: thanh ghi "Not checked", "Sign-in expired"
 // VI: hoặc "Usage unavailable".
@@ -310,14 +310,16 @@ export class Usage {
 
    // Reads each enabled agent that is due: not read too recently, and past the wait of its last failure.
    // VI: Đọc từng agent đang bật đã tới lượt: không vừa đọc xong, và đã qua thời gian chờ của lỗi lần trước.
-   async refresh(asked = false) {
+   // `only` reads one agent after its turn, which also renewed a sign-in that had expired.
+   // VI: `only` đọc một agent sau lượt của nó, lượt đó cũng vừa làm mới đăng nhập đã hết hạn.
+   async refresh(asked = false, only?: string) {
       const now = Date.now();
       await Promise.all(
-         AGENTS.filter(this.enabled).map((agent) => {
+         AGENTS.filter((agent) => this.enabled(agent) && (!only || agent === only)).map((agent) => {
             const last = this.lastAsked.get(agent) ?? 0;
             const before = this.latest.get(agent);
             const wait =
-               before?.problem && !asked ? WAIT[before.problem] : asked ? SPACING_ASKED : SPACING;
+               asked || (only && before?.problem === 'expired') ? SPACING_ASKED : before?.problem ? WAIT[before.problem] : SPACING;
             if (now - last < wait) return this.reading.get(agent);
             if (this.reading.has(agent)) return this.reading.get(agent);
             this.lastAsked.set(agent, now);

@@ -711,8 +711,7 @@ test("Settings open inside the bot's column: agent, permissions, Active, soul wi
    await agent.getByRole('button', { name: 'Full access' }).click();
    await until('full access again', async () => (await nunu()).permissionMode === 'bypassPermissions');
    await homeColumn().locator('[data-settings-back]').click();
-   // Soul is read-only here: it shows SOUL.md and opens it in a tab beside the bot's chats.
-   // VI: Soul ở đây chỉ đọc: hiện SOUL.md và mở nó thành tab cạnh các chat của bot.
+   // Soul shows SOUL.md and opens it in a tab beside the bot's chats. VI: Soul hiện SOUL.md và mở nó thành tab cạnh các chat của bot.
    const soulText = await readFile(join(botHome(), 'SOUL.md'), 'utf8');
    await settings.locator('[data-setting="Soul"]').click();
    const soul = homeColumn().locator('[data-doc="SOUL.md"]');
@@ -722,7 +721,58 @@ test("Settings open inside the bot's column: agent, permissions, Active, soul wi
    const opened = pane.locator('[data-bot="Nunu"] [data-tab-kind="file"]');
    await opened.getByText('SOUL.md').waitFor();
    await opened.getByRole('button', { name: 'Close file' }).click();
+   // Edit and save it. The bot writes the file meanwhile: nothing is overwritten and what was typed stays, even
+   // after a look at another page. VI: Sửa và lưu. Trong lúc đó bot ghi file: không gì bị ghi đè và chữ đã gõ vẫn còn, kể cả
+   // VI: sau khi xem trang khác.
+   const soulFile = join(botHome(), 'SOUL.md');
+   await soul.getByRole('button', { name: 'Edit' }).click();
+   await soul.getByRole('textbox').fill(`${soulText}\nTalks like a pirate.`);
+   await soul.getByRole('button', { name: 'Save' }).click();
+   await soul.getByRole('button', { name: 'Edit' }).waitFor();
+   assert.equal(await readFile(soulFile, 'utf8'), `${soulText}\nTalks like a pirate.\n`);
+   await soul.getByRole('button', { name: 'Edit' }).click();
+   await soul.getByRole('textbox').fill('Typed by the owner.');
+   await writeFile(soulFile, `${soulText}\nWritten by the bot.\n`);
+   await soul.getByRole('button', { name: 'Save' }).click();
+   await soul.getByRole('alert').getByText(/nothing was saved/).waitFor();
+   assert.match(await readFile(soulFile, 'utf8'), /Written by the bot/);
+   if (process.env.FLOWIE_SHOTS) await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'dtd-1803-xung-dot.png') });
    await homeColumn().locator('[data-settings-back]').click();
+   await settings.locator('[data-setting="Soul"]').click();
+   assert.equal(await soul.getByRole('textbox').inputValue(), 'Typed by the owner.');
+   await soul.getByRole('button', { name: 'Save' }).click();
+   await soul.getByRole('button', { name: 'Show the current file' }).click();
+   await soul.getByLabel('The current file').getByText(/Written by the bot/).waitFor();
+   await soul.getByRole('button', { name: 'Save' }).click();
+   await soul.getByRole('button', { name: 'Edit' }).waitFor();
+   assert.equal(await readFile(soulFile, 'utf8'), 'Typed by the owner.\n');
+   await writeFile(soulFile, soulText);
+   await homeColumn().locator('[data-settings-back]').click();
+   // The picture: a photo, decoded and kept at 256 px, then a mascot again; the permissions stay.
+   // VI: Ảnh: một ảnh chụp, được giải mã và giữ ở 256 px, rồi lại là mascot; quyền giữ nguyên.
+   const face = join(botHome(), 'avatar.png');
+   const mode = (await nunu()).permissionMode;
+   await writeFile(join(home, 'face.png'), Buffer.from((await pane.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 300;
+      canvas.getContext('2d').fillRect(0, 0, 200, 200);
+      return canvas.toDataURL('image/png');
+   })).split(',')[1], 'base64'));
+   await settings.getByRole('button', { name: 'Change picture' }).click();
+   const picturePage = homeColumn().locator('[data-picture-page]');
+   await picturePage.getByLabel('Bot picture').setInputFiles(join(home, 'face.png'));
+   await picturePage.locator('[data-bot-picture="image"]').first().waitFor();
+   if (process.env.FLOWIE_SHOTS) await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'dtd-1803-anh.png') });
+   await picturePage.getByRole('button', { name: 'Save' }).click();
+   await pane.locator('[data-bot-row="Nunu"] [data-bot-picture="image"]').waitFor();
+   const kept = await readFile(face);
+   assert.deepEqual([kept.readUInt32BE(16), kept.readUInt32BE(20)], [256, 256]);
+   await settings.getByRole('button', { name: 'Change picture' }).click();
+   await picturePage.getByRole('button', { name: 'Next picture' }).click();
+   await picturePage.getByRole('button', { name: 'Save' }).click();
+   await until('a mascot again', async () => !(await nunu()).picture.image);
+   await assert.rejects(readFile(face), /ENOENT/);
+   assert.equal((await nunu()).permissionMode, mode);
    // Memory counts its files; Connectors jumps to its tab; Sharing copies a template link.
    // VI: Memory đếm số file; Connectors chuyển sang tab của nó; Sharing chép link template.
    await settings.locator('[data-setting="Memory"]').getByText(/\d+ files?/).waitFor();

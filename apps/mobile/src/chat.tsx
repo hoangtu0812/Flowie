@@ -55,6 +55,8 @@ type ChatState = ChatOptions & {
    queued: { id: string; text: string; quiet?: boolean; attachments?: PhoneAttachment[] }[];
    // The agent's slash commands, as Desktop's composer offers them. VI: Lệnh gạch chéo của agent, như ô nhập Desktop gợi ý.
    commands?: string[];
+   // What the agent guesses the person says next. VI: Điều agent đoán người dùng sẽ nói tiếp.
+   suggestion?: string;
 };
 
 const str = (value: unknown) => (typeof value === 'string' ? value : '');
@@ -967,6 +969,7 @@ export function Chat({
                      images.every(({ state }) => state === 'ready')
                   }
                   stop={working ? () => run('chat.stop') : undefined}
+                  suggestion={working ? undefined : state?.suggestion}
                   placeholder={working ? 'Queue a follow-up…' : bot ? `Message ${bot.name}` : 'Message, @file or /command'}
                   caret={(where) => {
                      setCaret(where);

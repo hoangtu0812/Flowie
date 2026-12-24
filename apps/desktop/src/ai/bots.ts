@@ -8,7 +8,7 @@
 // VI: automation đánh thức nó theo lịch, Look around chỉ đọc để điền Suggestions cho chủ, và Tidy memory hằng
 // VI: đêm. Mọi thứ chạy trong daemon phiên, nên vẫn chạy khi app đóng.
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { BotMemory, checkTidy, looksSecret, MEMORY_HEADER, readTidyAnswer } from './bot-memory';
@@ -35,6 +35,7 @@ import type {
 } from './bot-types';
 import { boundRepo, identityOf, MASCOTS, OPEN_STATUSES, QUIET, runsBehind } from './bot-types';
 import { SharedNotes } from './shared-notes';
+import { botFilePath, Conflict, readBotFile, replaceBotFile } from './bot-files';
 import { writeWhole } from './whole-file';
 
 export const BOT_PREFIX = 'bot::';
@@ -50,6 +51,8 @@ const OFFER_KEPT_MS = 90 * 86_400_000;
 const OFFER_OPTIONS = ['offer', 'name', 'purpose', 'does', 'doesNot', 'handsOver', 'agent', 'model', 'effort', 'permission', 'project'];
 const OFFER_COLORS = ['#cfe3f7', '#e2d9f3', '#f3d1dc', '#f8dcc4', '#f6e9b8', '#d6ecd2', '#cdece6'];
 const MEMORY_LINES_IN_PROMPT = 200;
+// The longest soul or memory file its owner may save. VI: File linh hồn hay trí nhớ dài nhất chủ bot được lưu.
+const MOST_DOC = 50_000;
 const NOTE_LINES_IN_PROMPT = 60;
 const MISSED_GRACE_MS = 60 * 60_000;
 const DAY = 86_400_000;
@@ -81,6 +84,9 @@ export type BotsHost = {
    orchestration(): boolean;
    // Whether bots are on in Settings; none is on. VI: Bot có đang bật trong Settings không; không có là bật.
    enabled?(): boolean;
+   // Decodes a PNG and writes it again at 256 px at most; undefined when it is not a picture.
+   // VI: Giải mã một PNG và ghi lại, tối đa 256 px; undefined khi nó không phải ảnh.
+   picture?(bytes: Buffer): Buffer | undefined;
    // The chain of bot requests a chat's turn belongs to, and word that a bot was paused or removed (orchestration.ts).
    // VI: Chuỗi yêu cầu giữa bot mà lượt của chat thuộc về, và báo rằng một bot bị tạm dừng hay xoá (orchestration.ts).
    chainOf?(chatId?: string): Chain | undefined;
@@ -573,17 +579,18 @@ export class Bots {
       const home = this.homeOf(bot);
       mkdirSync(join(home, 'memory'), { recursive: true });
       const once = (name: string, text: string) => {
-         if (!existsSync(join(home, name))) writeFileSync(join(home, name), text);
+         if (!existsSync(join(home, name))) writeWhole(join(home, name), text);
       };
       once(
          'SOUL.md',
          `# ${bot.name}\n\n${purpose.trim() || `Describe ${bot.name} here: what it is for, how it talks, and what it must never do.`}\n`
       );
       once('MEMORY.md', MEMORY_HEADER);
-      once(join('memory', 'archive.md'), '# Archive\n\nLines that left MEMORY.md.\n');
+      // Not in a linked folder, which would put it elsewhere. VI: Không ghi vào thư mục là liên kết, vì file sẽ nằm nơi khác.
+      if (lstatSync(join(home, 'memory')).isDirectory()) once(join('memory', 'archive.md'), '# Archive\n\nLines that left MEMORY.md.\n');
       const ours = (name: string, text: string) => {
          const file = join(home, name);
-         if (!existsSync(file) || readFileSync(file, 'utf8') !== text) writeFileSync(file, text);
+         if (!existsSync(file) || readFileSync(file, 'utf8') !== text) writeWhole(file, text);
       };
       ours(
          'AGENTS.md',
@@ -775,7 +782,9 @@ export class Bots {
       if (!bot.picture?.image) return undefined;
       const file = join(this.homeOf(bot), 'avatar.png');
       try {
-         const at = statSync(file).mtimeMs;
+         const stat = lstatSync(file);
+         if (!stat.isFile()) return undefined;
+         const at = stat.mtimeMs;
          const kept = this.pictures.get(bot.id);
          if (kept && kept.at === at) return kept.url;
          const url = `data:image/png;base64,${readFileSync(file).toString('base64')}`;
@@ -795,16 +804,79 @@ export class Bots {
       if (typeof image === 'string' && image) {
          const match = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(image);
          const bytes = match ? Buffer.from(match[1], 'base64') : Buffer.alloc(0);
-         // A PNG of sane size only. VI: Chỉ nhận PNG kích thước hợp lý.
-         if (bytes.length < 8 || bytes.length > 1_500_000 || bytes.readUInt32BE(0) !== 0x89504e47) {
-            throw new Problem('Ảnh không dùng được. Hãy chọn ảnh PNG hoặc JPG.', 'That picture could not be used. Pick a PNG or JPG image.');
-         }
-         mkdirSync(this.homeOf(bot), { recursive: true });
-         writeFileSync(join(this.homeOf(bot), 'avatar.png'), bytes);
+         // A PNG of sane size only, its width and height read before anything decodes it; what is kept is the decoded
+         // picture written again, never the bytes that came.
+         // VI: Chỉ nhận PNG kích thước hợp lý, chiều rộng và cao được đọc trước khi giải mã; thứ được giữ là ảnh đã giải mã
+         // VI: và ghi lại, không bao giờ là các byte gửi tới.
+         const sane = bytes.length > 24 && bytes.length <= 1_500_000 && bytes.readUInt32BE(0) === 0x89504e47 && bytes.readUInt32BE(16) <= 1024 && bytes.readUInt32BE(20) <= 1024;
+         const picture = sane ? this.host.picture?.(bytes) : undefined;
+         if (!picture) throw new Problem('Ảnh không dùng được. Hãy chọn ảnh PNG hoặc JPG.', 'That picture could not be used. Pick a PNG or JPG image.');
+         replaceBotFile(this.homeOf(bot), 'avatar.png', picture);
+         this.pictures.delete(bot.id);
          return { mascot, color, image: true };
       }
       if (given === undefined) return bot.picture;
       return { mascot, color };
+   }
+
+   // Changes the picture alone, so it can never carry a change of permissions (DTD-1803). The image is written first;
+   // when bots.json then cannot be, both are put back.
+   // VI: Chỉ đổi ảnh, nên không bao giờ kéo theo đổi quyền (DTD-1803). Ảnh được ghi trước; nếu sau đó không ghi được
+   // VI: bots.json thì trả lại cả hai.
+   setPicture(botId: unknown, given: unknown) {
+      const bot = this.bot(readId(botId));
+      const { mascot, color, image } = (given ?? {}) as Record<string, unknown>;
+      const before = bot.picture;
+      const file = join(this.homeOf(bot), 'avatar.png');
+      const old = this.pictureUrl(bot) ? readFileSync(file) : undefined;
+      try {
+         bot.picture = this.pictureFrom(bot, { mascot: mascot ?? before?.mascot, color: color ?? before?.color }, image);
+         this.flush();
+      } catch (cause) {
+         const wrote = image && bot.picture !== before;
+         bot.picture = before;
+         if (wrote && old) replaceBotFile(this.homeOf(bot), 'avatar.png', old);
+         else if (wrote) rmSync(file, { force: true });
+         this.pictures.delete(bot.id);
+         throw cause;
+      }
+      // A photo its owner took off does not stay on the disk. VI: Ảnh chủ bot đã gỡ không còn nằm trên đĩa.
+      if (!bot.picture?.image) rmSync(file, { force: true });
+      this.host.emit('ai:bots:changed');
+   }
+
+   // SOUL.md, MEMORY.md or a topic file, for its owner to edit in the app. VI: SOUL.md, MEMORY.md hay file chủ đề, để chủ bot sửa trong app.
+   readDoc(botId: unknown, name: unknown) {
+      return this.doc(botId, name).now;
+   }
+
+   private doc(botId: unknown, name: unknown) {
+      const bot = this.bot(readId(botId));
+      const home = this.homeOf(bot);
+      const file = String(name);
+      const stat = file === 'avatar.png' ? undefined : lstatSync(botFilePath(home, file), { throwIfNoEntry: false });
+      if (!stat?.isFile() || stat.size > 4 * MOST_DOC) {
+         throw new Problem('Không sửa được file này ở đây.', 'This file cannot be edited here.');
+      }
+      return { bot, home, file, now: readBotFile(home, file) };
+   }
+
+   // Saves the owner's text over the version they opened. A file that changed since is left alone and `conflict` says so.
+   // VI: Lưu chữ của chủ bot đè lên phiên bản họ đã mở. File đã đổi từ lúc đó thì được để yên và `conflict` cho biết.
+   writeDoc(botId: unknown, name: unknown, given: unknown, version: unknown): { version: string; conflict?: boolean } {
+      const { bot, home, file, now } = this.doc(botId, name);
+      if (typeof given !== 'string' || typeof version !== 'string') throw new Problem('Nội dung phải là chữ.', 'The text must be text.');
+      const text = given.replace(/\r\n?/g, '\n');
+      if (text.length > MOST_DOC) throw new Problem(`Tối đa ${MOST_DOC} ký tự.`, `At most ${MOST_DOC} characters.`);
+      if (/[\u0000-\u0008\u000b-\u001f\u007f]/.test(text)) throw new Problem('Nội dung có ký tự không hợp lệ.', 'The text has characters that cannot be saved.');
+      try {
+         const saved = this.memory.edit(bot.id, home, file, text && !text.endsWith('\n') ? `${text}\n` : text, version);
+         this.host.emit('ai:bots:changed');
+         return { version: saved };
+      } catch (cause) {
+         if (cause instanceof Conflict) return { version: now.version, conflict: true };
+         throw cause;
+      }
    }
 
    // Bots another app keeps on this computer, for "Import from another app": OpenClaw's workspaces and

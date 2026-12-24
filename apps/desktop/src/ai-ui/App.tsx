@@ -65,13 +65,15 @@ function useWindowWidth() {
 
 // Under SLIM (a phone's remote desktop, a window at the side) the middle takes the whole width: the sidebar, the right
 // sidebar and a bot's column are drawers over it, one at a time, and the sidebar closes once something is picked.
-// Back above it, what was open before opens again. Above it, the right sidebar floats while less than MIDDLE is left.
+// Back above it, what was open before opens again. Above it, the right sidebar floats while less than MIDDLE is left
+// (`rightFloats`): it closes when that starts, so it covers the chat only once asked for, and opens again when it fits.
 // VI: Dưới SLIM (remote desktop từ điện thoại, cửa sổ nép một bên) vùng giữa chiếm trọn bề rộng: sidebar, sidebar phải và
 // VI: cột của bot là ngăn kéo nổi trên nó, mỗi lúc một cái, và sidebar đóng khi đã chọn xong. Rộng lại thì những gì từng mở
-// VI: được mở lại. Trên mức đó, sidebar phải nổi lên khi vùng giữa còn dưới MIDDLE.
+// VI: được mở lại. Trên mức đó, sidebar phải nổi lên khi vùng giữa còn dưới MIDDLE (`rightFloats`): lúc bắt đầu nổi nó
+// VI: đóng lại, nên chỉ che chat khi được yêu cầu, và mở lại khi đủ chỗ.
 const SLIM = 760;
 const MIDDLE = 420;
-function useDrawers(slim: boolean) {
+function useDrawers(slim: boolean, rightFloats: boolean) {
    const open = useApp(useShallow(({ sidebarOpen, rightOpen, botHomeOpen }) => ({ sidebarOpen, rightOpen, botHomeOpen })));
    const picked = useApp((state) => `${state.view} ${state.activeWorktreeId} ${state.botId} ${state.botChatId}`);
    const wide = useRef(open);
@@ -93,13 +95,25 @@ function useDrawers(slim: boolean) {
       const opened = (['sidebarOpen', 'rightOpen', 'botHomeOpen'] as const).find((key) => open[key] && !before.open[key]);
       if (opened) useApp.setState({ sidebarOpen: false, rightOpen: false, botHomeOpen: false, [opened]: true });
    }, [slim, open, picked]);
+   const fits = useRef(false);
+   useLayoutEffect(() => {
+      if (!rightFloats) {
+         if (fits.current) useApp.setState({ rightOpen: true });
+         fits.current = false;
+      } else if (!slim && useApp.getState().rightOpen) {
+         fits.current = true;
+         useApp.setState({ rightOpen: false });
+      }
+   }, [slim, rightFloats]);
 }
 
 export function App() {
    const width = useWindowWidth();
    const slim = width < SLIM;
-   useDrawers(slim);
    const sidebarOpen = useApp((state) => state.sidebarOpen);
+   // The rail, the sidebar and the right sidebar are 44, 268 and 340 wide. VI: Rail, sidebar và sidebar phải rộng 44, 268 và 340.
+   const rightFloats = width - 44 - (sidebarOpen && !slim ? 268 : 0) - 340 < MIDDLE;
+   useDrawers(slim, rightFloats);
    const leftPanel = useApp((state) => state.leftPanel);
    const rightOpen = useApp((state) => state.rightOpen);
    const view = useApp((state) => state.view);
@@ -131,8 +145,6 @@ export function App() {
 
    const worktree = worktreeById(active);
    const showWork = view === 'workspace' && worktree;
-   // The rail, the sidebar and the right sidebar are 44, 268 and 340 wide. VI: Rail, sidebar và sidebar phải rộng 44, 268 và 340.
-   const rightFloats = width - 44 - (sidebarOpen && !slim ? 268 : 0) - 340 < MIDDLE;
    return (
       <div className="flex h-full flex-col">
          <TitleBar />

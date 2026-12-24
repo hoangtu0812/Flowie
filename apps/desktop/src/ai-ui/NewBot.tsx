@@ -156,7 +156,7 @@ export function NewBotFlow() {
 }
 
 // An uploaded image, cut to a 256 px square PNG. VI: Ảnh tải lên, cắt thành PNG vuông 256 px.
-function squareImage(file: File) {
+export function squareImage(file: File) {
    return new Promise<string>((resolve, reject) => {
       if (!/^image\/(png|jpeg)$/.test(file.type)) return reject(new Error('type'));
       if (file.size > 10 * 1024 * 1024) return reject(new Error('big'));
@@ -410,7 +410,7 @@ function NewBotDialog({ preset }: { preset?: BotPreset }) {
    );
 }
 
-function PicturePicker({
+export function PicturePicker({
    picture,
    image,
    onPicture,
