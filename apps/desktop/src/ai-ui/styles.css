@@ -56,6 +56,12 @@
 .dark {
    --agent-working: #eab308;
    --agent-question: #ea580c;
+   --lane-0: #3b82f6;
+   --lane-1: #a855f7;
+   --lane-2: #10b981;
+   --lane-3: #f59e0b;
+   --lane-4: #ec4899;
+   --lane-5: #06b6d4;
    --agent-done: #10b981;
    --unread: #3b82f6;
    --find: #ffe08a;

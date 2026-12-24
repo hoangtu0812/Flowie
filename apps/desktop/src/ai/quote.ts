@@ -2,7 +2,8 @@
 // VI: Các dòng được chọn trong tab file hoặc diff, viết cho agent: chúng ở đâu, rồi đến chính các dòng đó.
 // This file has no Node or DOM dependency: the interface and the tests both load it.
 // VI: File này không phụ thuộc Node hay DOM: cả giao diện lẫn test đều nạp nó.
-export type CodeLine = { kind: 'add' | 'del' | 'hunk' | 'meta' | 'same'; text: string; old?: number; now?: number };
+// `raw` is the line's place in the diff it was read from. VI: `raw` là vị trí của dòng trong diff mà nó được đọc ra.
+export type CodeLine = { kind: 'add' | 'del' | 'hunk' | 'meta' | 'same'; text: string; old?: number; now?: number; raw?: number };
 
 // The first and last line numbers: those of the file as it is now, or of the old file when only removed lines are picked.
 // VI: Số dòng đầu và cuối: của file hiện tại, hoặc của file cũ khi chỉ chọn các dòng bị xoá.

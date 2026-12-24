@@ -80,7 +80,7 @@ type State = WorkspaceSession & {
    botHomeOpen: boolean;
    // The bot's own Settings show in its column. VI: Settings riêng của bot đang hiện trong cột của nó.
    botSettings: boolean;
-   create: { open: boolean; repoId?: string; parentWorktreeId?: string };
+   create: { open: boolean; repoId?: string; parentWorktreeId?: string; baseRef?: string };
    removing?: string;
    // Worktrees merged into their project's default branch with nothing to lose and no worker running, and the
    // project whose "Clean up merged worktrees" dialog is open.
@@ -493,11 +493,14 @@ export function addToBox(chatId: string, text: string) {
 
 // Puts words in the box of the worktree's chat: the one in sight in another pane, otherwise the newest, otherwise a new one.
 // VI: Đưa chữ vào ô nhập của chat trong worktree: chat đang hiện ở khung khác, không thì chat mới nhất, không có thì mở chat mới.
-export function quoteInChat(worktreeId: string, text: string) {
+export function chatFor(worktreeId: string) {
    const { tabsByWorktree, groupsByWorktree } = get();
    const chats = (tabsByWorktree[worktreeId] ?? []).filter(({ chatId }) => chatId);
    const inSight = groupsByWorktree[worktreeId]?.map(({ activeTabId }) => activeTabId) ?? [];
-   const chat = chats.find(({ id }) => inSight.includes(id)) ?? chats.at(-1);
+   return chats.find(({ id }) => inSight.includes(id)) ?? chats.at(-1);
+}
+export function quoteInChat(worktreeId: string, text: string) {
+   const chat = chatFor(worktreeId);
    if (!chat) return void newChatTab(worktreeId, { agent: preferredAgent(), draft: text });
    activateTab(worktreeId, chat.groupId, chat.id);
    addToBox(chat.chatId!, text);
@@ -641,7 +644,7 @@ export function reopenTab() {
    selectWorktree(worktreeId);
    // It may be open again already, from the history or the Explorer. VI: Có thể nó đã được mở lại từ lịch sử hoặc Explorer.
    const open = (get().tabsByWorktree[worktreeId] ?? []).find(
-      (one) => one.contentType === tab.contentType && one.chatId === tab.chatId && one.path === tab.path && !!one.staged === !!tab.staged
+      (one) => one.chatId === tab.chatId && sameContent(one, tab)
    );
    if (open) return activateTab(worktreeId, open.groupId, open.id);
    const groups = get().groupsByWorktree[worktreeId] ?? [];
@@ -779,28 +782,39 @@ export function useSay() {
    return (words: { vi: string; en: string }) => words[lang];
 }
 
+// The Git tab is one per worktree, whatever commit it has chosen. VI: Mỗi worktree có một tab Git, dù đang chọn commit nào.
+const sameContent = (one: Pick<Tab, 'contentType' | 'path' | 'staged' | 'commit'>, other: typeof one) =>
+   one.contentType === other.contentType && one.path === other.path && !!one.staged === !!other.staged && (one.contentType === 'git' || one.commit === other.commit);
+
+export const patchTab = (worktreeId: string, id: string, change: Partial<Tab>) =>
+   set((state) => ({
+      tabsByWorktree: {
+         ...state.tabsByWorktree,
+         [worktreeId]: (state.tabsByWorktree[worktreeId] ?? []).map((tab) => (tab.id === id ? { ...tab, ...change } : tab)),
+      },
+   }));
+
+export const isGit = (worktreeId: string) => {
+   const repoId = worktreeById(worktreeId)?.repoId;
+   return get().listings.some(({ repo }) => repo.id === repoId && repo.kind === 'git');
+};
+
 // A diff or file opens in the active group, reusing the tab already showing it, as Orca's editor tabs.
 // VI: Diff hoặc file mở ở nhóm đang dùng, dùng lại tab đang hiện nó, như tab editor của Orca.
 export function openContentTab(
    worktreeId: string,
-   { contentType, path, staged, line, column }: {
-      contentType: 'diff' | 'file'; path: string; staged?: boolean; line?: number; column?: number;
+   { contentType, path, staged, commit, from, line, column }: {
+      contentType: 'diff' | 'file' | 'git'; path?: string; staged?: boolean; commit?: string; from?: string; line?: number; column?: number;
    }
 ) {
    const groupId = get().activeGroupIdByWorktree[worktreeId] ?? ensureGroup(worktreeId);
    const known = (get().tabsByWorktree[worktreeId] ?? []).find(
-      (tab) => tab.contentType === contentType && tab.path === path && !!tab.staged === !!staged
+      (tab) => sameContent(tab, { contentType, path, staged, commit })
    );
    const location = line ? { line, column } : undefined;
    if (known) {
-      if (location) set((state) => ({
-         tabsByWorktree: {
-            ...state.tabsByWorktree,
-            [worktreeId]: state.tabsByWorktree[worktreeId].map((tab) =>
-               tab.id === known.id ? { ...tab, location } : tab
-            ),
-         },
-      }));
+      if (location) patchTab(worktreeId, known.id, { location });
+      if (contentType === 'git' && commit) patchTab(worktreeId, known.id, { commit });
       return activateTab(worktreeId, known.groupId, known.id);
    }
    const tab: Tab = {
@@ -808,10 +822,12 @@ export function openContentTab(
       groupId,
       worktreeId,
       contentType,
-      label: path.split('/').pop() ?? path,
+      label: path ? path.split('/').pop()! : 'Git',
       customLabel: null,
       path,
       staged,
+      commit,
+      from,
       location,
       createdAt: Date.now(),
    };

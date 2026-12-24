@@ -6,7 +6,7 @@ import { clipboard, dialog, Menu, shell, type BaseWindow, type MenuItemConstruct
 import { Worker } from 'node:worker_threads';
 import type { HistorySession } from './session-history';
 import { commitMessage } from './commit-message';
-import { createPullRequest, pullRequestOf } from './hosting';
+import { createPullRequest, mergePullRequest, mergeWays, pullRequestOf, rerunFailed } from './hosting';
 import { Attachments } from './attachments';
 import { app as electronApp } from 'electron';
 import { readdir, stat } from 'node:fs/promises';
@@ -19,7 +19,7 @@ import {
    commit,
    diffWithText,
    discard,
-   fileDiff,
+   inside,
    listFiles,
    MOST_BYTES,
    push,
@@ -31,7 +31,10 @@ import { agentsOf } from './agent-settings';
 import { isChatAgent } from './chat';
 import { customInfos } from './chat-acp';
 import { inspectChatFile } from './chat-file';
+import { commitDetails, commitDiff, fetchAll, history as commitHistory, pull } from './history';
+import { applyRows, openDiff } from './patch';
 import { searchFiles } from './search';
+import { undoable, undoLast, undoOf } from './undo';
 import { openFile, realInside, saveFile } from './file-edit';
 import { checkSettingsChange } from './settings-check';
 import { showPdf } from '../guests';
@@ -224,23 +227,54 @@ export function answerPane(
    handle('git:status', async (id) => {
       const { repo, worktree } = await worktreeOf(id);
       const base = worktree.baseRef ?? repo.worktreeBaseRef ?? (await defaultBaseRef(repo.path));
-      return sourceStatus(worktree.path, base);
+      return { ...(await sourceStatus(worktree.path, base)), undo: undoOf(worktree.path) };
    });
    handle('git:diff', async (id, file, staged) =>
-      fileDiff((await worktreeOf(id)).worktree.path, text(file, 2000), staged === true)
+      openDiff((await worktreeOf(id)).worktree.path, text(file, 2000), staged === true)
    );
-   handle('git:stage', async (id, list) =>
-      stage((await worktreeOf(id)).worktree.path, files(list))
+   // Part of a file: rows of the diff the pane shows, checked against the diff as it is now (patch.ts).
+   // VI: Một phần file: các dòng của diff pane đang hiện, đối chiếu với diff hiện tại (patch.ts).
+   handle('git:rows', async (id, file, action, version, rows) => {
+      if (action !== 'stage' && action !== 'unstage' && action !== 'discard') throw new Error('Not an action');
+      const root = (await worktreeOf(id)).worktree.path;
+      const path = text(file, 2000);
+      const picked = (Array.isArray(rows) ? rows : []).filter(Number.isInteger) as number[];
+      return undoable(root, { kind: action, what: path }, action === 'discard' ? [path] : [], () =>
+         applyRows(root, path, action, text(version, 64), picked)
+      );
+   });
+   handle('git:undo', async (id) => undoLast((await worktreeOf(id)).worktree.path));
+   handle('git:history', async (id, most, known) =>
+      commitHistory((await worktreeOf(id)).worktree.path, Math.min(20_000, Math.max(1, Number(most) || 2000)), text(known, 64) || undefined)
    );
-   handle('git:unstage', async (id, list) =>
-      unstage((await worktreeOf(id)).worktree.path, files(list))
+   handle('git:commit-details', async (id, hash) => commitDetails((await worktreeOf(id)).worktree.path, text(hash, 64)));
+   handle('git:commit-diff', async (id, hash, file, from) =>
+      commitDiff((await worktreeOf(id)).worktree.path, text(hash, 64), text(file, 2000), text(from, 2000) || undefined)
    );
-   handle('git:discard', async (id, list) =>
-      discard((await worktreeOf(id)).worktree.path, files(list))
-   );
-   handle('git:commit', async (id, message) =>
-      commit((await worktreeOf(id)).worktree.path, text(message, 20_000))
-   );
+   handle('git:fetch', async (id) => fetchAll((await worktreeOf(id)).worktree.path));
+   handle('git:pull', async (id) => {
+      const root = (await worktreeOf(id)).worktree.path;
+      return undoable(root, { kind: 'pull', what: '' }, [], () => pull(root));
+   });
+   const whole = (list: string[]) => (list.length === 1 ? list[0] : `${list.length} files`);
+   handle('git:stage', async (id, list) => {
+      const root = (await worktreeOf(id)).worktree.path;
+      return undoable(root, { kind: 'stage', what: whole(files(list)) }, [], () => stage(root, files(list)));
+   });
+   handle('git:unstage', async (id, list) => {
+      const root = (await worktreeOf(id)).worktree.path;
+      return undoable(root, { kind: 'unstage', what: whole(files(list)) }, [], () => unstage(root, files(list)));
+   });
+   handle('git:discard', async (id, list) => {
+      const root = (await worktreeOf(id)).worktree.path;
+      files(list).forEach((file) => inside(root, file));
+      return undoable(root, { kind: 'discard', what: whole(files(list)) }, files(list), () => discard(root, files(list)));
+   });
+   handle('git:commit', async (id, message) => {
+      const root = (await worktreeOf(id)).worktree.path;
+      const words = text(message, 20_000);
+      return undoable(root, { kind: 'commit', what: words.trim().split('\n')[0].slice(0, 80) }, [], () => commit(root, words));
+   });
    handle('git:push', async (id) => push((await worktreeOf(id)).worktree.path));
    // Pull requests and checks (hosting.ts), and Generate (commit-message.ts).
    // VI: Pull request và checks (hosting.ts), và Generate (commit-message.ts).
@@ -257,6 +291,16 @@ export function answerPane(
          base,
          draft: options?.draft === true,
       });
+   });
+   handle('git:merge-pr', async (id, head, how) => {
+      const { worktree } = await worktreeOf(id);
+      if (how !== 'merge' && how !== 'squash' && how !== 'rebase') throw new Error('Not a way to merge');
+      return mergePullRequest(worktree.path, worktree.branch, text(head, 64), how);
+   });
+   handle('git:merge-ways', async (id) => mergeWays((await worktreeOf(id)).worktree.path));
+   handle('git:rerun', async (id) => {
+      const { worktree } = await worktreeOf(id);
+      return rerunFailed(worktree.path, worktree.branch);
    });
    handle('git:generate', async (id) =>
       commitMessage((await worktreeOf(id)).worktree.path, store.get().settings.defaultAgent ?? 'claude')

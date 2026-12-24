@@ -71,6 +71,25 @@ export const gitOptions = (extra: Record<string, string> = {}) => ({
    },
 });
 
+// Git's output byte for byte, for patches and file contents. `fine` holds the exit codes that are an answer, not a failure.
+// VI: Kết quả của git đúng từng byte, cho bản vá và nội dung file. `fine` là các mã thoát được coi là câu trả lời, không phải lỗi.
+export async function gitBytes(folder: string, args: string[], input?: Buffer, fine = [0]): Promise<Buffer> {
+   return new Promise((done, fail) => {
+      const child = execFile(
+         'git',
+         ['-C', folder, ...args],
+         { ...gitOptions(), encoding: 'buffer', maxBuffer: 2 ** 26, timeout: 60_000 },
+         (error, stdout, stderr) => {
+            if (!error || fine.includes(error.code as number)) return done(stdout);
+            if ((error as NodeJS.ErrnoException).code === 'ENOENT') return fail(new Problem('Máy này chưa cài Git.', 'Git is not installed on this computer.'));
+            fail(new Error(stderr.toString('utf8').trim() || String(error), { cause: error }));
+         }
+      );
+      child.stdin?.on('error', () => {});
+      child.stdin?.end(input);
+   });
+}
+
 async function runGit(folder: string, args: string[], ignoreInput?: string, extra: Record<string, string> = {}) {
    try {
       const child = run('git', ['-C', folder, ...args], { ...gitOptions(extra), maxBuffer: 2 ** 26, timeout: 10 * 60_000 });

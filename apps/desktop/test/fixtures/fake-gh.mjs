@@ -2,6 +2,7 @@
 // made, then that pull request with the checks the test chose), and `gh pr create` records what it was
 // given. VI: Bản giả của GitHub CLI: `gh pr list` trả lời từ file trạng thái (rỗng tới khi có pull request, sau
 // VI: đó là pull request đó cùng các check test chọn), và `gh pr create` ghi lại những gì nó nhận.
+// `gh pr merge` and `gh run rerun` are recorded too. VI: `gh pr merge` và `gh run rerun` cũng được ghi lại.
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const args = process.argv.slice(2);
@@ -30,6 +31,9 @@ if (args[0] === 'pr' && args[1] === 'list') {
                     state: pr.state ?? 'OPEN',
                     isDraft: pr.draft,
                     statusCheckRollup: checks,
+                    baseRefName: pr.base,
+                    headRefOid: pr.headRefOid ?? 'a'.repeat(40),
+                    mergeable: 'MERGEABLE',
                  },
               ]
             : []
@@ -48,6 +52,15 @@ if (args[0] === 'pr' && args[1] === 'list') {
    state.created.push(pr);
    writeFileSync(file, JSON.stringify(state));
    console.log(`https://github.com/acme/web/pull/${pr.number}`);
+} else if (args[0] === 'repo' && args[1] === 'view') {
+   console.log(JSON.stringify({ mergeCommitAllowed: true, squashMergeAllowed: true, rebaseMergeAllowed: false, viewerDefaultMergeMethod: 'SQUASH' }));
+} else if (args[0] === 'pr' && args[1] === 'merge') {
+   state.merged = args;
+   state.created.find((one) => String(one.number) === args[2]).state = 'MERGED';
+   writeFileSync(file, JSON.stringify(state));
+} else if (args[0] === 'run' && args[1] === 'rerun') {
+   state.reruns = [...(state.reruns ?? []), args.slice(2)];
+   writeFileSync(file, JSON.stringify(state));
 } else {
    console.error(`fake gh: unknown ${args.join(' ')}`);
    process.exit(1);

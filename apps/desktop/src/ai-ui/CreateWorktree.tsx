@@ -45,6 +45,8 @@ export function CreateWorktree() {
       if (!create.open) return;
       setRepoId(create.repoId ?? gitRepos[0]?.id ?? '');
       setText('');
+      setBase(create.baseRef ?? '');
+      if (create.baseRef) setAdvanced(true);
       setProblem('');
       setAgent(preferredAgent() ?? '');
    }, [create.open]);

@@ -112,7 +112,7 @@ export type LayoutNode =
         ratio?: number;
      };
 
-export type TabContent = 'terminal' | 'agent-session' | 'diff' | 'file';
+export type TabContent = 'terminal' | 'agent-session' | 'diff' | 'file' | 'git';
 
 export type Tab = {
    id: string;
@@ -127,6 +127,9 @@ export type Tab = {
    // VI: Tab diff hoặc file: đường dẫn tương đối trong worktree, và diff có phải phần đã stage không.
    path?: string;
    staged?: boolean;
+   // A diff of a commit: its hash, and the file's old name when the commit renamed it. VI: Diff của một commit: hash, và tên cũ của file khi commit đổi tên nó.
+   commit?: string;
+   from?: string;
    location?: { line: number; column?: number };
    // An agent-session tab: its chat, whose id is also the agent's own session id.
    // VI: Tab agent-session: cuộc chat của nó, id cũng là id phiên của chính agent.
@@ -299,12 +302,34 @@ export type OpenedFile = { size: number } & (
 export type SavedFile = { version: string; conflict?: boolean };
 
 // What the Source Control panel shows. VI: Những gì panel Source Control hiện.
+// A diff as it was read, and which one it is, so a part of it is only staged while it is still the same.
+// VI: Một diff lúc đọc, và nó là bản nào, để chỉ stage một phần khi nó vẫn đúng là bản đó.
+export type FileDiff = { text: string; version: string; mark: string };
+export type LinesAction = 'stage' | 'unstage' | 'discard';
+
+export type CommitRef = { name: string; kind: 'head' | 'branch' | 'remote' | 'tag' };
+export type Commit = { hash: string; parents: string[]; author: string; at: number; refs: CommitRef[]; subject: string };
+export type History = { version: string; commits?: Commit[]; more?: boolean };
+export type CommitDetails = {
+   hash: string;
+   parents: string[];
+   author: string;
+   email: string;
+   at: number;
+   message: string;
+   files: { path: string; from?: string; status: string; added: number; removed: number }[];
+};
+// The last git operation that can still be undone (undo.ts). VI: Thao tác git gần nhất còn hoàn tác được (undo.ts).
+export type Undoable = { kind: 'commit' | 'stage' | 'unstage' | 'discard' | 'pull'; what: string };
+
 export type Change = {
    path: string;
    // A git status letter: M, A, D, R, C, U, or ? for a new file. VI: Chữ trạng thái của git.
    status: string;
    added: number;
    removed: number;
+   // Changes when the content does, for the Viewed mark. VI: Đổi khi nội dung đổi, cho dấu Đã xem.
+   mark: string;
 };
 
 // A branch's pull request as the pane shows it (hosting.ts). VI: Pull request của nhánh như pane hiện (hosting.ts).
@@ -315,7 +340,11 @@ export type PullRequestView = {
       url: string;
       title: string;
       state: 'open' | 'draft' | 'merged' | 'closed';
-      checks: { name: string; state: 'success' | 'failure' | 'pending' | 'skipped'; url?: string }[];
+      // The branch it goes into, its newest commit there, and whether it can be merged. VI: Nhánh đích, commit mới nhất của nó trên đó, và có merge được không.
+      base?: string;
+      head?: string;
+      conflict?: boolean;
+      checks: { name: string; state: 'success' | 'failure' | 'pending' | 'skipped'; url?: string; rerun?: string }[];
    };
    problem?: string;
 };
@@ -331,6 +360,7 @@ export type SourceStatus = {
    branchAdded: number;
    branchRemoved: number;
    commits: { hash: string; subject: string }[];
+   undo?: Undoable;
 };
 
 // A native chat with a coding agent, after Orca's structured agent sessions: what the person and the

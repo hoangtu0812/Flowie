@@ -7,6 +7,7 @@ import {
    Ellipsis,
    FileCode2,
    FileDiff,
+   GitBranch,
    Plus,
    Rows2,
    SquareTerminal,
@@ -20,7 +21,8 @@ import { markTabRead, useInbox } from './inbox';
 import { isCustom } from '../ai/custom-agent';
 import type { AgentId, LayoutNode, Tab, TabGroup } from '../ai/types';
 import { ChatPane } from './chat/ChatPane';
-import { CodeView } from './CodeView';
+import { DiffView } from './DiffView';
+import { GitView } from './GitView';
 import { FileView } from './FileView';
 import { FindBox } from './Find';
 import { isDirty, useEdits } from './edits';
@@ -38,7 +40,9 @@ import {
    useApp,
    useSay,
    renameTab,
+   isGit,
    openAgent,
+   openContentTab,
    opensIn,
    useUsableAgents,
    worktreeById,
@@ -139,6 +143,13 @@ function GroupPanel({ worktreeId, groupId }: { worktreeId: string; groupId: stri
       setMenu(null);
       void (agent ? openAgent(worktreeId, { agent, groupId }, way) : newTab(worktreeId, { groupId })).catch(showProblem);
    };
+   const openGit = isGit(worktreeId)
+      ? () => {
+           setMenu(null);
+           useApp.setState((state) => ({ activeGroupIdByWorktree: { ...state.activeGroupIdByWorktree, [worktreeId]: groupId } }));
+           openContentTab(worktreeId, { contentType: 'git' });
+        }
+      : undefined;
    return (
       <section
          className="flex min-h-0 min-w-0 flex-1 flex-col"
@@ -173,7 +184,7 @@ function GroupPanel({ worktreeId, groupId }: { worktreeId: string; groupId: stri
                   onClose={() => setMenu(null)}
                   className="top-8 left-0 w-64"
                >
-                  <NewMenu onPick={start} />
+                  <NewMenu onPick={start} onGit={openGit} />
                </Popover>
             </div>
             <div className="relative ml-auto">
@@ -248,8 +259,10 @@ function GroupPanel({ worktreeId, groupId }: { worktreeId: string; groupId: stri
                      onQuote={(quote) => quoteInChat(worktreeId, quote)}
                      visible={shown && group.activeTabId === tab.id}
                   />
+               ) : tab.contentType === 'git' ? (
+                  <GitView key={tab.id} tab={tab} visible={shown && group.activeTabId === tab.id} />
                ) : (
-                  <CodeView
+                  <DiffView
                      key={tab.id}
                      tab={tab}
                      onQuote={(quote) => quoteInChat(worktreeId, quote)}
@@ -258,7 +271,7 @@ function GroupPanel({ worktreeId, groupId }: { worktreeId: string; groupId: stri
                )
             )}
             {shown && finding && <FindBox />}
-            {!mine.length && <PaneLanding onPick={start} />}
+            {!mine.length && <PaneLanding onPick={start} onGit={openGit} />}
          </div>
       </section>
    );
@@ -294,7 +307,9 @@ function TabPill({
          )}
       >
          {(status || tab.launchAgent) && <StatusGlyph state={status?.state ?? 'idle'} />}
-         {tab.contentType === 'diff' ? (
+         {tab.contentType === 'git' ? (
+            <GitBranch className="size-[15px]" />
+         ) : tab.contentType === 'diff' ? (
             <FileDiff className="size-[15px]" />
          ) : tab.contentType === 'file' ? (
             <FileCode2 className="size-[15px]" />
@@ -352,7 +367,7 @@ function TabPill({
 
 // Every agent opens as a native chat, as in Orca, or in a terminal when asked.
 // VI: Mọi agent mở thành chat native như Orca, hoặc trong terminal khi chọn.
-function NewMenu({ onPick }: { onPick: (agent?: AgentId, way?: OpensIn) => void }) {
+function NewMenu({ onPick, onGit }: { onPick: (agent?: AgentId, way?: OpensIn) => void; onGit?: () => void }) {
    const say = useSay();
    const listed = useUsableAgents();
    const defaultAgent = useApp((state) => state.settings?.defaultAgent);
@@ -397,16 +412,22 @@ function NewMenu({ onPick }: { onPick: (agent?: AgentId, way?: OpensIn) => void 
             <SquareTerminal />
             {say({ vi: 'Terminal mới', en: 'New Terminal' })}
          </MenuItem>
+         {onGit && (
+            <MenuItem onClick={onGit}>
+               <GitBranch />
+               {say({ vi: 'Git: nhánh và commit', en: 'Git: branches and commits' })}
+            </MenuItem>
+         )}
       </>
    );
 }
 
 // Orca's empty pane: a centred card with the agents and a terminal. VI: Khung trống kiểu Orca.
-function PaneLanding({ onPick }: { onPick: (agent?: AgentId, way?: OpensIn) => void }) {
+function PaneLanding({ onPick, onGit }: { onPick: (agent?: AgentId, way?: OpensIn) => void; onGit?: () => void }) {
    return (
       <div className="absolute inset-0 flex items-center justify-center">
          <div className="w-[380px] rounded-xl border border-border p-1.5">
-            <NewMenu onPick={onPick} />
+            <NewMenu onPick={onPick} onGit={onGit} />
          </div>
       </div>
    );

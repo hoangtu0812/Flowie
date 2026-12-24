@@ -1,14 +1,14 @@
 // The command palette (DTD-2013), Ctrl/⌘ K or the sidebar's Search: one box to go to a worktree, a tab or a file, or to run
 // a command.
 // VI: Bảng lệnh (DTD-2013), Ctrl/⌘ K hoặc ô Tìm của sidebar: một ô để tới worktree, tab hay file, hoặc chạy một lệnh.
-import { ArrowRight, FileCode2, FileDiff, FileSearch, FolderGit2, MessageSquare, PanelLeft, Plus, Settings, SquareTerminal, Undo2 } from 'lucide-react';
+import { ArrowRight, FileCode2, FileDiff, FileSearch, FolderGit2, GitBranch, MessageSquare, PanelLeft, Plus, Settings, SquareTerminal, Undo2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { openNextWaiting } from './Activity';
 import { api } from './api';
 import { needsYou } from './inbox';
 import { hotkey } from './keys';
 import { matching } from './palette-match';
-import { activateTab, AGENT_NAMES, allWorktrees, isOff, newTab, openAgent, openContentTab, opensIn, reopenTab, searchInFiles, selectWorktree, showProblem, toggleSidebar, useApp, useSay } from './store';
+import { activateTab, AGENT_NAMES, allWorktrees, isOff, newTab, openAgent, isGit, openContentTab, opensIn, reopenTab, searchInFiles, selectWorktree, showProblem, toggleSidebar, useApp, useSay } from './store';
 import { AgentLogo, cn, Dialog } from './ui';
 
 type Entry = { id: string; name: string; more?: string; hint?: string; icon: ReactNode; run: () => void };
@@ -58,6 +58,7 @@ function Opened() {
          terminal: [<SquareTerminal key="t" />, say({ vi: 'tab terminal', en: 'terminal tab' })],
          'agent-session': [<MessageSquare key="c" />, say({ vi: 'tab chat', en: 'chat tab' })],
          diff: [<FileDiff key="d" />, say({ vi: 'tab diff', en: 'diff tab' })],
+         git: [<GitBranch key="g" />, 'Git'],
          file: [<FileCode2 key="f" />, say({ vi: 'tab file', en: 'file tab' })],
       } as const;
       const tabs = (worktreeId ? (state.tabsByWorktree[worktreeId] ?? []) : []).map((tab) => ({
@@ -95,6 +96,7 @@ function Opened() {
                     run: () => void openAgent(worktreeId, { agent: id }).catch(showProblem),
                  })),
                  { id: 'terminal', name: say({ vi: 'Terminal mới', en: 'New terminal' }), icon: <SquareTerminal />, run: () => void newTab(worktreeId).catch(showProblem) },
+                 ...(isGit(worktreeId) ? [{ id: 'git', name: say({ vi: 'Git: nhánh và commit', en: 'Git: branches and commits' }), icon: <GitBranch />, run: () => openContentTab(worktreeId, { contentType: 'git' }) }] : []),
                  { id: 'search', name: say({ vi: 'Tìm trong file', en: 'Search in files' }), hint: hotkey('Ctrl Shift F'), icon: <FileSearch />, run: () => searchInFiles() },
               ]
             : []),

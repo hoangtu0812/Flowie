@@ -1,0 +1,190 @@
+// The Git tab and reviewing a diff in the real app (DTD-2012): the graph, a commit's diff, a worktree from a commit, part of a
+// file staged and taken back, notes that reach the chat's box, the Viewed mark, undo, merging and running checks again.
+// VI: Tab Git và review diff trong app thật (DTD-2012): sơ đồ, diff của một commit, worktree từ một commit, stage và bỏ stage
+// VI: một phần file, ghi chú vào tới ô nhập của chat, dấu Đã xem, hoàn tác, merge và chạy lại check.
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { APP, openWorkspaceApp } from './workspace-app.mjs';
+import { until } from './wait.mjs';
+
+let work, pane, git, state, answer = true, asked = '';
+const tab = (kind) => pane.locator(`[data-tab-kind="${kind}"]`);
+const diff = () => pane.locator('[data-diff]:visible');
+const line = (text) => diff().locator('[data-row]', { hasText: text });
+
+before(async () => {
+   state = join(await mkdtemp(join(tmpdir(), 'flowie-gh-')), 'gh.json');
+   work = await openWorkspaceApp({
+      tabs: [{ contentType: 'git', label: 'Git' }],
+      env: {
+         FLOWIE_GH_PATH: join(APP, 'test', 'fixtures', 'fake-gh.mjs'),
+         FLOWIE_GIT_HOSTING: 'github',
+         FAKE_GH_STATE: state,
+         FAKE_GH_CHECKS: JSON.stringify([
+            { name: 'build', conclusion: 'SUCCESS', status: 'COMPLETED' },
+            { name: 'test', conclusion: 'FAILURE', status: 'COMPLETED', detailsUrl: 'https://github.com/acme/web/actions/runs/42/job/7' },
+         ]),
+      },
+      make: async (repository, git) => {
+         const put = (file, text) => writeFile(join(repository, file), text);
+         const save = (message) => (git('add', '-A'), git('commit', '-q', '-m', message));
+         await put('total.ts', Array.from({ length: 30 }, (_one, index) => `const line${index} = ${index};`).join('\n') + '\n');
+         save('first version');
+         git('tag', 'v1.0');
+         git('checkout', '-q', '-b', 'side');
+         await put('side.ts', 'export const side = 1;\n');
+         save('work on the side');
+         git('checkout', '-q', 'main');
+         await put('readme.md', '# Read me\n');
+         save('write a readme');
+         git('merge', '-q', '--no-ff', '-m', 'merge the side', 'side');
+         git('clone', '-q', '--bare', repository, join(repository, '..', 'origin.git'));
+         git('remote', 'add', 'origin', join(repository, '..', 'origin.git'));
+         git('push', '-q', '-u', 'origin', 'main');
+         const text = readFileSync(join(repository, 'total.ts'), 'utf8');
+         await put('total.ts', text.replace('const line3 = 3;', 'const line3 = 33;').replace('const line5 = 5;', 'const line5 = 55;').replace('const line25 = 25;', 'const line25 = 2525;'));
+      },
+   });
+   ({ pane, git } = work);
+   pane.on('dialog', (dialog) => {
+      asked = dialog.message();
+      void (answer ? dialog.accept() : dialog.dismiss());
+   });
+   if (!(await pane.locator('[data-title-bar]').isVisible())) throw new Error('no title bar');
+});
+after(async () => {
+   await work?.end();
+   if (state) await rm(join(state, '..'), { recursive: true, force: true });
+});
+
+test('the graph shows every commit with its branches and tags, and changes not committed on top', async () => {
+   const rows = pane.locator('[data-git] [data-commit]');
+   await until('all rows', async () => (await rows.count()) === 5);
+   assert.deepEqual(await rows.evaluateAll((all) => all.map((one) => one.getAttribute('data-commit'))), ['work', ...git('log', '--graph', '--all', '--format=%H').match(/[\da-f]{40}/g)]);
+   await rows.first().getByText('Uncommitted changes · 1 file').waitFor();
+   assert.equal(await pane.locator('[data-ref="head"]').innerText(), 'main');
+   assert.equal(await pane.locator('[data-ref="tag"]').innerText(), 'v1.0');
+   assert.equal(await rows.nth(1).locator('svg[aria-hidden] circle').count(), 1);
+   await work.shot('git-light');
+   await pane.getByRole('textbox', { name: 'Search commits' }).fill('readme test');
+   await until('one row', async () => (await rows.count()) === 1);
+   await pane.getByRole('textbox', { name: 'Search commits' }).fill('');
+});
+
+test('a commit shows what it changed, opens its diff, and starts a worktree', async () => {
+   await pane.locator('[data-commit]', { hasText: 'merge the side' }).click();
+   const details = pane.locator('[data-commit-details]');
+   await details.getByRole('button', { name: /side\.ts/ }).click();
+   await line('export const side = 1;').waitFor();
+   assert.equal(await diff().getByRole('button', { name: /Stage/ }).count(), 0);
+   await tab('git').click();
+   await work.theme('dark');
+   await work.shot('git-dark');
+   await work.theme('light');
+   await pane.locator('[data-commit]', { hasText: 'first version' }).click();
+   await details.getByRole('button', { name: 'New worktree from here' }).click();
+   const base = pane.getByRole('textbox', { name: 'Base' });
+   assert.equal(await base.inputValue(), git('rev-parse', 'v1.0'));
+   await pane.keyboard.press('Escape');
+});
+
+test('a block and a picked line are staged; a line is discarded after a question, and undone', async () => {
+   await pane.locator('[data-commit="work"]').click();
+   await pane.locator('aside').getByTitle('total.ts').click();
+   await diff().getByRole('button', { name: 'Stage block' }).nth(1).click();
+   await until('the second block staged', () => git('diff', '--cached', '--stat', '--numstat').startsWith('1\t1\ttotal.ts'));
+   assert.match(git('diff', '--cached'), /\+const line25 = 2525;/);
+   await until('one block left', async () => (await diff().getByRole('button', { name: 'Stage block' }).count()) === 1);
+
+   const choose = (text) => line(text).locator('span').last().click({ clickCount: 3 });
+   await choose('const line3 = 33;');
+   await diff().getByRole('button', { name: 'Stage selected lines' }).click();
+   await until('the line staged', () => /\+const line3 = 33;/.test(git('diff', '--cached')));
+   assert.doesNotMatch(git('diff', '--cached'), /^-const line3 = 3;/m);
+
+   answer = false;
+   await choose('const line5 = 55;');
+   await diff().getByRole('button', { name: 'Discard selected lines' }).click();
+   await until('the question', () => /Discard 1 changed line of total\.ts\?/.test(asked));
+   assert.match(readFileSync(join(work.repository, 'total.ts'), 'utf8'), /line5 = 55/);
+   answer = true;
+   await diff().getByRole('button', { name: 'Discard selected lines' }).click();
+   await until('discarded', () => !/line5 = 55/.test(readFileSync(join(work.repository, 'total.ts'), 'utf8')));
+   assert.match(readFileSync(join(work.repository, 'total.ts'), 'utf8'), /line25 = 2525/);
+   await pane.getByRole('button', { name: 'Undo discarding total.ts' }).first().click();
+   await until('back', () => /line5 = 55/.test(readFileSync(join(work.repository, 'total.ts'), 'utf8')));
+});
+
+test('Viewed holds until the file changes', async () => {
+   await until('the diff again', () => line('const line5 = 55;').isVisible());
+   const viewed = diff().getByRole('checkbox', { name: 'Viewed' });
+   await viewed.check();
+   await pane.getByText('1 viewed').waitFor();
+   await appendFile(join(work.repository, 'total.ts'), 'const added = 1;\n');
+   await until('unchecked', async () => !(await viewed.isChecked()));
+   await until('no count', async () => (await pane.getByText('1 viewed').count()) === 0);
+});
+
+test('notes on lines gather, are edited, and go to the box of the chat unsent', async () => {
+   const add = async (text, words) => {
+      const row = line(text);
+      await row.hover();
+      await row.getByRole('button', { name: /Add a note on line/ }).click();
+      await diff().getByRole('textbox', { name: 'Note' }).fill(words);
+      await diff().getByRole('button', { name: 'Add note' }).click();
+   };
+   await add('const line5 = 55;', 'Why 55?');
+   await add('const added = 1;', 'Not needed');
+   const card = diff().locator('[data-note]', { hasText: 'Why 55?' });
+   await card.getByText(/Your note · line \d+/).waitFor();
+   await card.getByRole('button', { name: 'Edit' }).click();
+   await diff().getByRole('textbox', { name: 'Note' }).fill('Why 55? Use a constant.');
+   await work.shot('diff-notes');
+   await diff().getByRole('button', { name: 'Save' }).click();
+   await diff().getByRole('button', { name: /Send 2 notes to a new chat/ }).click();
+   const box = pane.locator('[data-chat] textarea:visible, [data-pane] textarea:visible').last();
+   await until('the notes in the box', async () => /Use a constant\.[\s\S]*Not needed/.test(await box.inputValue()));
+   assert.match(await box.inputValue(), /`total\.ts:\d+`\n```diff\n[\s\S]*\+const line5 = 55;/);
+   assert.equal(await pane.locator('[data-send-notes]').count(), 0);
+});
+
+test('fetch and pull bring in new commits, and undo takes the pull back', async () => {
+   git('stash', '-q');
+   const other = join(work.folder, 'other');
+   git('clone', '-q', join(work.folder, 'origin.git'), other);
+   writeFileSync(join(other, 'new.ts'), 'new\n');
+   for (const args of [['add', '-A'], ['commit', '-q', '-m', 'from someone else'], ['push', '-q']]) git('-C', other, ...args);
+   await tab('git').click();
+   const view = pane.locator('[data-git]');
+   await view.getByRole('button', { name: 'Fetch' }).click();
+   await view.getByText('↓1').waitFor();
+   await view.getByRole('button', { name: 'Pull' }).click();
+   await until('pulled', () => git('log', '-1', '--format=%s') === 'from someone else');
+   await view.getByRole('button', { name: 'Undo the pull' }).click();
+   await until('taken back', () => git('log', '-1', '--format=%s') === 'merge the side');
+});
+
+test('merging asks first with the state of the checks, and failed checks run again', async () => {
+   writeFileSync(state, JSON.stringify({ created: [{ number: 7, head: 'main', base: 'release', title: 'Change totals', draft: false }] }));
+   await pane.getByRole('button', { name: 'Checks' }).click();
+   const checks = pane.locator('[data-checks]');
+   await checks.getByRole('button', { name: 'Re-run failed' }).click();
+   const read = () => JSON.parse(readFileSync(state, 'utf8'));
+   await until('rerun', () => read().reruns?.length === 1);
+   assert.deepEqual(read().reruns, [['42', '--failed']]);
+   await until('ready again', () => checks.getByRole('button', { name: 'Merge…' }).isEnabled());
+   await checks.getByRole('button', { name: 'Merge…' }).click();
+   await pane.getByText('Some checks are failing.').waitFor();
+   await pane.getByText('Into release, at commit aaaaaaaaa. The branch is kept.').waitFor();
+   assert.equal(read().merged, undefined);
+   await pane.getByRole('radio', { name: 'Squash into one commit' }).waitFor();
+   await work.shot('merge');
+   await pane.getByRole('button', { name: 'Merge', exact: true }).click();
+   await until('merged', () => !!read().merged);
+   assert.deepEqual(read().merged, ['pr', 'merge', '7', '--squash', '--match-head-commit', 'a'.repeat(40)]);
+   await until('no longer open', async () => (await checks.getByRole('button', { name: 'Merge…' }).count()) === 0);
+});

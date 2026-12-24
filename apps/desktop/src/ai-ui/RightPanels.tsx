@@ -3,6 +3,7 @@
 // VI: Các panel của cột phải, như của Orca: Source Control (thay đổi đã và chưa stage, commit, push, commit
 // VI: trên nhánh) và Explorer (file của worktree). Bấm một dòng để mở diff hay file thành tab.
 import {
+   Check,
    CircleCheck,
    CircleDashed,
    CircleX,
@@ -15,15 +16,21 @@ import {
    Folder,
    GitBranch,
    GitCommitHorizontal,
+   GitGraph,
+   GitMerge,
    Minus,
    Plus,
    RefreshCw,
+   Undo,
    Undo2,
    Upload,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import type { Change, PullRequestView, SourceStatus } from '../ai/types';
+import type { Change, PullRequestView, SourceStatus, Undoable } from '../ai/types';
 import { api } from './api';
+import { reasonOf } from './CodeView';
+import { SendNotes } from './DiffView';
+import { isViewed, useReview } from './review';
 import { loadPullRequest, openContentTab, showProblem, useApp, useSay } from './store';
 import { Button, cn, Dialog, IconButton } from './ui';
 
@@ -95,15 +102,21 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
                <span className="text-added">+{status.branchAdded}</span>
                <span className="text-removed">−{status.branchRemoved}</span>
                <span className="truncate text-muted-foreground">→ {status.base}</span>
+               <span className="ml-auto" />
+               {status.undo && <UndoButton undo={status.undo} disabled={busy} onUndo={() => void act(() => api.git.undo(worktreeId))} />}
+               <IconButton label={say({ vi: 'Mở tab Git', en: 'Open the Git tab' })} onClick={() => openContentTab(worktreeId, { contentType: 'git' })} className="size-6">
+                  <GitGraph />
+               </IconButton>
                <IconButton
                   label={say({ vi: 'Tải lại', en: 'Refresh' })}
                   onClick={load}
-                  className="ml-auto size-6"
+                  className="size-6"
                >
                   <RefreshCw />
                </IconButton>
             </div>
             {pull?.pr && <PullRequestLine view={pull} />}
+            <SendNotes worktreeId={worktreeId} />
             <textarea
                value={message}
                onChange={(event) => setMessage(event.target.value)}
@@ -158,6 +171,8 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
          <Section
             title={say({ vi: 'Đã stage', en: 'Staged Changes' })}
             changes={status.staged}
+            worktreeId={worktreeId}
+            staged
             actions={
                <IconButton
                   label={say({ vi: 'Bỏ stage tất cả', en: 'Unstage all' })}
@@ -190,6 +205,7 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
          <Section
             title={say({ vi: 'Thay đổi', en: 'Changes' })}
             changes={status.unstaged}
+            worktreeId={worktreeId}
             actions={
                <>
                   <IconButton
@@ -198,8 +214,8 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
                      onClick={() =>
                         confirm(
                            say({
-                              vi: 'Huỷ mọi thay đổi chưa stage? Không hoàn tác được.',
-                              en: 'Discard all unstaged changes? This cannot be undone.',
+                              vi: 'Huỷ mọi thay đổi chưa stage?',
+                              en: 'Discard all unstaged changes?',
                            })
                         ) &&
                         void act(() =>
@@ -263,13 +279,18 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
                   {say({ vi: 'Đã commit trên nhánh', en: 'Committed on branch' })}
                </div>
                {status.commits.map(({ hash, subject }) => (
-                  <div key={hash} className="flex items-center gap-2 py-0.5 text-[12.5px]">
+                  <button
+                     key={hash}
+                     type="button"
+                     onClick={() => openContentTab(worktreeId, { contentType: 'git', commit: hash })}
+                     className="flex w-full items-center gap-2 rounded py-0.5 text-left text-[12.5px] hover:bg-foreground/5"
+                  >
                      <GitCommitHorizontal className="size-[14px] shrink-0 text-muted-foreground" />
                      <span className="min-w-0 flex-1 truncate">{subject}</span>
                      <span className="font-mono text-2xs text-muted-foreground">
                         {hash.slice(0, 7)}
                      </span>
-                  </div>
+                  </button>
                ))}
             </div>
          )}
@@ -293,21 +314,45 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
    );
 }
 
+export function UndoButton({ undo, disabled, onUndo }: { undo: Undoable; disabled: boolean; onUndo: () => void }) {
+   const say = useSay();
+   const what = {
+      commit: { vi: `commit “${undo.what}”`, en: `the commit “${undo.what}”` },
+      stage: { vi: `stage ${undo.what}`, en: `staging ${undo.what}` },
+      unstage: { vi: `bỏ stage ${undo.what}`, en: `unstaging ${undo.what}` },
+      discard: { vi: `huỷ thay đổi của ${undo.what}`, en: `discarding ${undo.what}` },
+      pull: { vi: 'pull', en: 'the pull' },
+   }[undo.kind];
+   return (
+      <IconButton label={say({ vi: `Hoàn tác ${what.vi}`, en: `Undo ${what.en}` })} disabled={disabled} onClick={onUndo} className="size-6">
+         <Undo />
+      </IconButton>
+   );
+}
+
 function Section({
    title,
    changes,
+   worktreeId,
+   staged,
    actions,
    row,
    open,
 }: {
    title: string;
    changes: Change[];
+   worktreeId: string;
+   staged?: boolean;
    actions: React.ReactNode;
    row: (change: Change) => React.ReactNode;
    open: (change: Change) => void;
 }) {
    const [shown, setShown] = useState(true);
+   const say = useSay();
+   const review = useReview();
    if (!changes.length) return null;
+   const seen = (change: Change) => isViewed(review, { worktreeId, path: change.path, staged }, change.mark);
+   const viewed = changes.filter(seen).length;
    return (
       <div className="pt-2">
          <div className="group/section flex h-7 items-center gap-1 px-2 text-2xs font-semibold tracking-[0.05em] text-muted-foreground uppercase">
@@ -325,6 +370,7 @@ function Section({
                <span className="ml-1 rounded-full bg-foreground/10 px-1.5 font-medium normal-case">
                   {changes.length}
                </span>
+               {!!viewed && <span className="ml-1 font-normal normal-case">{say({ vi: `${viewed} đã xem`, en: `${viewed} viewed` })}</span>}
             </button>
             <span className="flex opacity-0 group-hover/section:opacity-100">{actions}</span>
          </div>
@@ -338,7 +384,8 @@ function Section({
                      className="group/row flex h-6 items-center gap-1.5 pr-2 pl-6 text-[12.5px] hover:bg-foreground/5"
                      title={change.path}
                   >
-                     <span className="min-w-0 truncate">{change.path.slice(slash + 1)}</span>
+                     {seen(change) && <Check className="size-3 shrink-0 text-agent-done" aria-label={say({ vi: 'Đã xem', en: 'Viewed' })} />}
+                     <span className={cn('min-w-0 truncate', seen(change) && 'text-muted-foreground')}>{change.path.slice(slash + 1)}</span>
                      {slash > 0 && (
                         <span className="min-w-0 flex-1 truncate text-2xs text-muted-foreground">
                            {change.path.slice(0, slash)}
@@ -608,6 +655,104 @@ function CreatePullRequest({
    );
 }
 
+const MERGE_WAYS = {
+   merge: { vi: 'Merge commit', en: 'Merge commit' },
+   squash: { vi: 'Squash thành một commit', en: 'Squash into one commit' },
+   rebase: { vi: 'Rebase', en: 'Rebase' },
+};
+
+// Merging the pull request, always asked about first, and running its failed checks again.
+// VI: Merge pull request, luôn hỏi trước, và chạy lại các check lỗi.
+function PullRequestActions({ worktreeId, view }: { worktreeId: string; view: PullRequestView }) {
+   const say = useSay();
+   const pr = view.pr!;
+   const [ways, setWays] = useState<(keyof typeof MERGE_WAYS)[]>();
+   const [way, setWay] = useState<keyof typeof MERGE_WAYS>('merge');
+   // The pull request as it was when asked about. VI: Pull request đúng như lúc hỏi.
+   const [asking, setAsking] = useState<typeof pr>();
+   const [busy, setBusy] = useState(false);
+   const [problem, setProblem] = useState('');
+   if (pr.state !== 'open') return null;
+   const run = (work: () => Promise<PullRequestView>) => {
+      setBusy(true);
+      setProblem('');
+      work()
+         .then((next) => {
+            useApp.setState((state) => ({ pullRequests: { ...state.pullRequests, [worktreeId]: next } }));
+            setAsking(undefined);
+         }, (cause) => setProblem(reasonOf(cause)))
+         .finally(() => setBusy(false));
+   };
+   const failed = pr.checks.some(({ state, rerun }) => state === 'failure' && rerun);
+   const bad = checksSummary({ ...view, pr: asking ?? pr });
+   return (
+      <>
+         <div className="flex gap-2">
+            <Button
+               primary
+               className="flex-1"
+               disabled={busy || !pr.head || pr.conflict}
+               onClick={() => {
+                  setAsking(pr);
+                  setProblem('');
+                  api.git.mergeWays(worktreeId).then((found) => {
+                     setWays(found);
+                     setWay(found[0]);
+                  }, (cause) => setProblem(reasonOf(cause)));
+               }}
+            >
+               <GitMerge className="size-4" />
+               Merge…
+            </Button>
+            {failed && (
+               <Button disabled={busy} onClick={() => run(() => api.git.rerunChecks(worktreeId))}>
+                  <RefreshCw className={cn('size-4', busy && !asking && 'animate-spin')} />
+                  {say({ vi: 'Chạy lại check lỗi', en: 'Re-run failed' })}
+               </Button>
+            )}
+         </div>
+         {pr.conflict && <span className="text-destructive">{say({ vi: 'Nhánh đang xung đột với nhánh đích, chưa merge được.', en: 'The branch conflicts with the one it goes into, so it cannot be merged yet.' })}</span>}
+         {problem && !asking && <span role="alert" className="whitespace-pre-wrap text-destructive">{problem}</span>}
+         {asking && (
+            <Dialog open onClose={() => !busy && setAsking(undefined)}>
+               <h2 className="m-0 text-lg font-semibold">{say({ vi: `Merge #${asking.number}?`, en: `Merge #${asking.number}?` })}</h2>
+               <p className="m-0 text-[13px]">
+                  {asking.title}
+                  <br />
+                  <span className="text-muted-foreground">
+                     {say({
+                        vi: `Vào ${asking.base ?? 'nhánh đích'}, tại commit ${asking.head!.slice(0, 9)}. Nhánh được giữ lại.`,
+                        en: `Into ${asking.base ?? 'its target branch'}, at commit ${asking.head!.slice(0, 9)}. The branch is kept.`,
+                     })}
+                  </span>
+               </p>
+               {(bad.state === 'failure' || bad.state === 'pending') && (
+                  <p className="m-0 flex items-center gap-2 text-[13px] text-destructive">
+                     <CheckGlyph state={bad.state} />
+                     {bad.state === 'failure' ? say({ vi: 'Có check đang lỗi.', en: 'Some checks are failing.' }) : say({ vi: 'Có check chưa chạy xong.', en: 'Some checks have not finished.' })}
+                  </p>
+               )}
+               <fieldset className="m-0 flex flex-col gap-1 border-0 p-0 text-[13px]">
+                  {ways?.map((one) => (
+                     <label key={one} className="flex items-center gap-2">
+                        <input type="radio" name="merge-way" checked={way === one} onChange={() => setWay(one)} />
+                        {say(MERGE_WAYS[one])}
+                     </label>
+                  ))}
+               </fieldset>
+               {problem && <p role="alert" className="m-0 max-h-32 overflow-auto text-[13px] whitespace-pre-wrap text-destructive">{problem}</p>}
+               <div className="flex justify-end gap-2">
+                  <Button disabled={busy} onClick={() => setAsking(undefined)}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
+                  <Button primary disabled={busy || !ways?.length} onClick={() => run(() => api.git.mergePullRequest(worktreeId, asking.head!, way))}>
+                     {busy ? say({ vi: 'Đang merge…', en: 'Merging…' }) : say({ vi: 'Merge', en: 'Merge' })}
+                  </Button>
+               </div>
+            </Dialog>
+         )}
+      </>
+   );
+}
+
 // The Checks panel: the branch's pull request and each of its checks. VI: Panel Checks: pull request của nhánh và từng check.
 export function Checks({ worktreeId }: { worktreeId: string }) {
    const say = useSay();
@@ -656,6 +801,7 @@ export function Checks({ worktreeId }: { worktreeId: string }) {
                {!view.pr.checks.length && (
                   <span className="text-muted-foreground">{say({ vi: 'Chưa có check nào.', en: 'No checks yet.' })}</span>
                )}
+               <PullRequestActions worktreeId={worktreeId} view={view} />
                {view.pr.checks.map((check) => (
                   <button
                      key={check.name}

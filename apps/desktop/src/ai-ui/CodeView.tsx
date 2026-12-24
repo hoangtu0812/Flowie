@@ -1,40 +1,44 @@
-// A diff tab, and the rows of code a file tab shares with it (FileView.tsx): monospaced, with line numbers; added and
-// removed lines tinted as in Orca's diff view. Text from files is shown as text, never as markup.
-// VI: Tab diff, và các dòng code mà tab file dùng chung (FileView.tsx): chữ đơn cách, có số dòng; dòng thêm và bớt được tô
-// VI: như cách Orca hiện diff. Chữ trong file chỉ hiện là chữ, không bao giờ thành markup.
-import { MessageSquarePlus, RefreshCw } from 'lucide-react';
-import { memo, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+// The rows of code that diff tabs (DiffView.tsx) and file tabs (FileView.tsx) share: monospaced, with line numbers; added
+// and removed lines tinted as in Orca's diff view. Text from files is shown as text, never as markup.
+// VI: Các dòng code dùng chung cho tab diff (DiffView.tsx) và tab file (FileView.tsx): chữ đơn cách, có số dòng; dòng thêm và
+// VI: bớt được tô như cách Orca hiện diff. Chữ trong file chỉ hiện là chữ, không bao giờ thành markup.
+import { MessageSquarePlus, Plus } from 'lucide-react';
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { numbersOf, quoteOf, type CodeLine } from '../ai/quote';
 import type { Tab } from '../ai/types';
-import { api, RequestFailed } from './api';
+import { RequestFailed } from './api';
 import { colouredLines, drawPieces, type Piece } from './highlight';
-import { cn, IconButton } from './ui';
+import { cn } from './ui';
 import { say as sayNow, useSay } from './store';
 
 // A chat message holds 100,000 characters (src/ai/ipc.ts); half of it is left for the person's own words.
 // VI: Một tin nhắn chat chứa 100.000 ký tự (src/ai/ipc.ts); một nửa để dành cho lời của người dùng.
 const MOST_QUOTED = 50_000;
 
+// The lines of a diff. The counts of each hunk say where it ends, so a changed line that itself looks like a header of the
+// diff ("-- a comment") stays a line. VI: Các dòng của một diff. Số đếm của mỗi khối cho biết khối kết thúc ở đâu, nên một
+// VI: dòng thay đổi trông giống phần đầu diff ("-- ghi chú") vẫn là một dòng.
 export function diffLines(text: string): CodeLine[] {
    const lines: CodeLine[] = [];
-   let old = 0;
-   let now = 0;
-   for (const line of text.split('\n')) {
-      const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(line);
+   let [old, now, oldLeft, nowLeft] = [0, 0, 0, 0];
+   text.split('\n').forEach((line, raw) => {
+      if (oldLeft > 0 || nowLeft > 0) {
+         if (line.startsWith('\\')) return;
+         const sign = line[0];
+         if (sign !== '+') oldLeft--;
+         if (sign !== '-') nowLeft--;
+         if (sign === '+') lines.push({ kind: 'add', text: line.slice(1), now: now++, raw });
+         else if (sign === '-') lines.push({ kind: 'del', text: line.slice(1), old: old++, raw });
+         else lines.push({ kind: 'same', text: line.slice(1), old: old++, now: now++, raw });
+         return;
+      }
+      const hunk = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
       if (hunk) {
-         old = Number(hunk[1]);
-         now = Number(hunk[2]);
-         lines.push({ kind: 'hunk', text: line });
-      } else if (
-         /^(diff |index |--- |\+\+\+ |new file|deleted file|similarity|rename )/.test(line)
-      ) {
-         lines.push({ kind: 'meta', text: line });
-      } else if (line.startsWith('+')) lines.push({ kind: 'add', text: line.slice(1), now: now++ });
-      else if (line.startsWith('-')) lines.push({ kind: 'del', text: line.slice(1), old: old++ });
-      else if (line || old || now)
-         lines.push({ kind: 'same', text: line.slice(1), old: old++, now: now++ });
-   }
-   return lines.filter(({ kind }) => kind !== 'meta');
+         [old, oldLeft, now, nowLeft] = [Number(hunk[1]), Number(hunk[2] ?? 1), Number(hunk[3]), Number(hunk[4] ?? 1)];
+         lines.push({ kind: 'hunk', text: line, raw });
+      } else if (/^Binary files |^old mode |^new mode |^rename /.test(line)) lines.push({ kind: 'meta', text: line });
+   });
+   return lines;
 }
 
 // The first and last rows of the selection, as places in the list of lines. A selection that ends before the first letter of
@@ -69,6 +73,7 @@ export function QuoteButton({
    visible,
    onQuote,
    onProblem,
+   more,
 }: {
    body: RefObject<HTMLDivElement | null>;
    tab: Tab;
@@ -76,6 +81,8 @@ export function QuoteButton({
    visible: boolean;
    onQuote: (quote: string) => void;
    onProblem: (problem: string) => void;
+   // More to do with the rows picked. VI: Những việc khác làm được với các dòng đang chọn.
+   more?: (rows: CodeLine[]) => ReactNode;
 }) {
    const say = useSay();
    const [picked, setPicked] = useState<{ from: number; to: number }>();
@@ -92,6 +99,8 @@ export function QuoteButton({
    const numbers = chosen && numbersOf(chosen);
    if (!chosen?.length) return null;
    return (
+      <>
+      {more?.(chosen)}
       <button
          type="button"
          data-quote
@@ -113,6 +122,7 @@ export function QuoteButton({
             </span>
          )}
       </button>
+      </>
    );
 }
 
@@ -136,13 +146,18 @@ export function reasonOf(cause: unknown) {
    return (failure.vi && sayNow({ vi: failure.vi, en: failure.en ?? '' })) || failure.detail || '';
 }
 
-export const CodeRows = memo(function CodeRows({ path, lines, diff, location, visible, body }: {
+export const CodeRows = memo(function CodeRows({ path, lines, diff, location, visible, body, onNote, under, hunk }: {
    path: string;
    lines: CodeLine[];
    diff?: boolean;
    location?: Tab['location'];
    visible: boolean;
    body: RefObject<HTMLDivElement | null>;
+   // For a diff under review: a press on a line's number, what goes under a line, and what a block offers.
+   // VI: Cho diff đang review: bấm vào số dòng, thứ nằm dưới một dòng, và thao tác của một khối.
+   onNote?: (row: number) => void;
+   under?: Map<number, ReactNode>;
+   hunk?: (row: number) => ReactNode;
 }) {
    const coloured = useMemo(() => colouredLines(path, lines), [lines, path]);
    const destination = useRef<HTMLElement>(null);
@@ -156,13 +171,14 @@ export const CodeRows = memo(function CodeRows({ path, lines, diff, location, vi
             const selected = targetLine !== undefined && line.now === targetLine;
             const pieces = coloured?.[index] ?? [{ text: line.text, colours: [] }];
             const [before, after] = selected ? splitAt(pieces, (location?.column ?? 1) - 1) : [pieces, []];
-            return (
+            const number = line.now ?? line.old;
+            const row = (
                <div
                   key={index}
                   data-row={index}
                   data-target-line={selected ? targetLine : undefined}
                   className={cn(
-                     'flex',
+                     'group/line flex',
                      line.kind === 'add' && 'bg-added/12',
                      line.kind === 'del' && 'bg-removed/12',
                      line.kind === 'hunk' && 'text-muted-foreground',
@@ -172,7 +188,22 @@ export const CodeRows = memo(function CodeRows({ path, lines, diff, location, vi
                   {diff && (
                      <span className="w-12 shrink-0 pr-2 text-right text-muted-foreground/60 select-none">{line.old ?? ''}</span>
                   )}
-                  <span className="w-12 shrink-0 pr-3 text-right text-muted-foreground/60 select-none">{line.now ?? ''}</span>
+                  {onNote && number !== undefined ? (
+                     <button
+                        type="button"
+                        tabIndex={-1}
+                        onClick={() => onNote(index)}
+                        aria-label={sayNow({ vi: `Ghi chú dòng ${number}`, en: `Add a note on line ${number}` })}
+                        className="relative w-12 shrink-0 pr-3 text-right text-muted-foreground/60 select-none"
+                     >
+                        <span className="group-hover/line:invisible">{line.now ?? ''}</span>
+                        <span className="absolute inset-y-0.5 right-2 hidden w-5 items-center justify-center rounded bg-unread text-white group-hover/line:flex">
+                           <Plus className="size-3" />
+                        </span>
+                     </button>
+                  ) : (
+                     <span className="w-12 shrink-0 pr-3 text-right text-muted-foreground/60 select-none">{line.now ?? ''}</span>
+                  )}
                   <span
                      className={cn(
                         'w-4 shrink-0 select-none',
@@ -187,50 +218,19 @@ export const CodeRows = memo(function CodeRows({ path, lines, diff, location, vi
                      {selected && <span ref={destination} className="inline-block" />}
                      {drawPieces(after)}
                   </span>
+                  {line.kind === 'hunk' && hunk && <span className="sticky right-2 ml-auto flex gap-1 font-sans select-none">{hunk(index)}</span>}
                </div>
+            );
+            const extra = under?.get(index);
+            return extra ? (
+               <Fragment key={index}>
+                  {row}
+                  {extra}
+               </Fragment>
+            ) : (
+               row
             );
          })}
       </div>
    );
 });
-
-export function CodeView({ tab, visible, onQuote }: { tab: Tab; visible: boolean; onQuote: (quote: string) => void }) {
-   const say = useSay();
-   const [lines, setLines] = useState<CodeLine[]>();
-   const body = useRef<HTMLDivElement>(null);
-   const [problem, setProblem] = useState('');
-   const load = () => {
-      setProblem('');
-      void api.git.diff(tab.worktreeId, tab.path!, !!tab.staged).then((text) => setLines(diffLines(text)), (cause) => setProblem(reasonOf(cause)));
-   };
-   useEffect(() => {
-      if (visible) load();
-   }, [visible, tab.id]);
-   return (
-      <div
-         data-pane={tab.id}
-         className="absolute inset-0 flex flex-col bg-background"
-         style={{ visibility: visible ? 'visible' : 'hidden' }}
-      >
-         <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border px-3 text-xs text-muted-foreground">
-            <span className="min-w-0 flex-1 truncate font-mono">
-               {tab.path}
-               {tab.staged ? ' · staged' : ' · working tree'}
-            </span>
-            <QuoteButton body={body} tab={tab} lines={lines} visible={visible} onQuote={onQuote} onProblem={setProblem} />
-            <IconButton label={say({ vi: 'Tải lại', en: 'Reload' })} onClick={load} className="size-6">
-               <RefreshCw />
-            </IconButton>
-         </div>
-         <div data-find className="min-h-0 flex-1 overflow-auto py-2 font-mono text-[12.5px] leading-5 select-text">
-            {problem && <p className="px-4 text-muted-foreground">{problem}</p>}
-            {lines && !lines.length && (
-               <p className="px-4 text-muted-foreground">
-                  {say({ vi: 'Không có thay đổi.', en: 'No changes.' })}
-               </p>
-            )}
-            {lines && <CodeRows path={tab.path!} lines={lines} diff visible={visible} body={body} />}
-         </div>
-      </div>
-   );
-}
