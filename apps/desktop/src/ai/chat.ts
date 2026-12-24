@@ -248,6 +248,12 @@ export class Chats {
       );
    }
 
+   // Whether a chat still has its conversation and session, open or saved.
+   // VI: Chat còn cuộc trò chuyện và phiên của nó hay không, đang mở hay đã lưu.
+   kept(chatId: string) {
+      return this.all.has(chatId) || existsSync(this.file(chatId));
+   }
+
    // A chat id names a file, so only a UUID is accepted. VI: Id chat thành tên file nên chỉ nhận UUID.
    private file(chatId: string) {
       if (!ID.test(chatId))

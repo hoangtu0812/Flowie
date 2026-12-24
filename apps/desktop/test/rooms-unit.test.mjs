@@ -3,7 +3,7 @@
 // VI: Group chat không cần app (DTD-1874): Rooms và Orchestration thật chạy trên chat giả. Tạo phòng, định tuyến `@`, giới hạn
 // VI: chuyển việc, Stop, rời phòng, worker sau khi cuộc trò chuyện đóng, và daemon khởi động lại.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -123,6 +123,13 @@ function daemon(store) {
          run.moveHome(chatId, bot.homeChatId);
          bot.chats.find((one) => one.chatId === chatId).ended = true;
          closeChat(chatId);
+      },
+      // `store.lost` names sessions that are no longer saved. VI: `store.lost` là các phiên không còn được lưu.
+      reopenChat: (botId, chatId, used) => {
+         const chat = bots().find(({ id }) => id === botId).chats.find((one) => one.chatId === chatId);
+         if (!chat || (used && store.lost?.has(chatId))) return false;
+         delete chat.ended;
+         return true;
       },
       open: openBot,
       notify: (chatId, card, text) => notify(chatId, card, text),
@@ -438,4 +445,77 @@ test('a stopped post that still waited for a bot at work never reaches it', asyn
    await one.reply(one.chat('Nunu'), 'First done.');
    assert.equal(one.said.length, 1);
    assert.deepEqual(one.posts(), ['owner: @Nunu first', 'owner: @Nunu second', 'Nunu: First done.']);
+});
+
+test('a closed conversation keeps its posts, survives a restart, and reopens in the same sessions', async () => {
+   const one = await room(['Nunu', 'Ben']);
+   await one.post('Plan the release');
+   await one.reply(one.chat('Nunu'), 'Tuesday.');
+   const chats = { ...one.talk.chats };
+   one.rooms.closeTalk(one.id, one.talk.id);
+   const [listed, ...more] = one.rooms.list()[0].talks;
+   assert.deepEqual([more.length, listed.ended, listed.title, listed.last.name, listed.last.text], [0, true, 'Plan the release', 'Nunu', 'Tuesday.'], 'no empty conversation is added');
+   assert.deepEqual(one.posts(), ['owner: Plan the release', 'Nunu: Tuesday.']);
+   assert.throws(() => one.rooms.post(one.id, one.talk.id, 'late'), /closed/);
+   one.rooms.flush();
+
+   const two = daemon(one.store);
+   assert.equal(two.rooms.list()[0].talks[0].ended, true);
+   two.rooms.reopenTalk(one.id, one.talk.id);
+   const [open] = two.rooms.list()[0].talks;
+   assert.deepEqual([open.ended, open.chats], [undefined, chats]);
+   assert.equal(two.rooms.posts(one.id, one.talk.id).length, 2);
+   two.rooms.post(one.id, one.talk.id, 'Go on');
+   await settle();
+   assert.match(two.heard(chats.nunu)[0], /What your owner wrote:\nGo on$/);
+   assert.doesNotMatch(two.heard(chats.nunu)[0], /Plan the release/, 'the old session already read it');
+});
+
+test('a member whose session is gone, or who joined while it was closed, starts a new one; who left gets none', async () => {
+   const one = await room(['Nunu', 'Mimi', 'Ben']);
+   await one.post('Plan the release');
+   await one.reply(one.chat('Nunu'), 'Tuesday.');
+   const old = { ...one.talk.chats };
+   one.rooms.closeTalk(one.id, one.talk.id);
+   one.rooms.update(one.id, { members: ['nunu', 'ben', 'outsider'] });
+   one.store.lost = new Set([old.nunu]);
+   one.rooms.reopenTalk(one.id, one.talk.id);
+   const { chats } = one.rooms.list()[0].talks[0];
+   assert.deepEqual(Object.keys(chats).sort(), ['ben', 'nunu', 'outsider']);
+   assert.notEqual(chats.nunu, old.nunu);
+   assert.equal(chats.ben, old.ben);
+   await one.post('Go on');
+   assert.match(one.heard(chats.nunu)[0], /<<< Your owner\nPlan the release\n>>>[\s\S]*<<< Nunu\nTuesday\./);
+});
+
+test('an old file shows its closed conversations with posts, and not the empty ones', async () => {
+   const one = await room(['Nunu', 'Ben']);
+   const posts = (count) => Array.from({ length: count }, (_, at) => ({ id: `${count}-${at}`, root: `${count}-${at}`, at: count * 100 + at, text: `post ${at}` }));
+   const talk = (id, count) => ({ id, title: id, createdAt: 1, ended: true, chats: {}, read: {}, open: [], posts: posts(count) });
+   const open = { id: 'fresh', title: '', createdAt: 9999, chats: {}, read: {}, open: [], posts: [] };
+   writeFileSync(one.store.rooms, JSON.stringify({ rooms: [{ id: 'old', name: 'Old', members: ['nunu', 'ben'], answers: 'mentioned', createdAt: 1, talks: [talk('long', 21), talk('empty', 0), talk('short', 2), talk('void', 0), open] }] }));
+   const two = daemon(one.store);
+   assert.deepEqual(two.rooms.list()[0].talks.map(({ id, ended }) => [id, !!ended]), [['long', true], ['short', true], ['fresh', false]]);
+   assert.equal(two.rooms.posts('old', 'long').length, 21);
+   two.rooms.closeTalk('old', 'fresh');
+   assert.equal(two.rooms.list()[0].talks.length, 2);
+   two.rooms.reopenTalk('old', 'long');
+   assert.equal(two.rooms.posts('old', 'long').length, 21);
+});
+
+test('only a closed conversation can be deleted, from the list and the file, and the others stay', async () => {
+   const one = await room(['Nunu', 'Ben']);
+   await one.post('First');
+   assert.throws(() => one.rooms.removeTalk(one.id, one.talk.id), /Close the conversation/);
+   const { id: other } = one.rooms.newTalk(one.id);
+   one.rooms.post(one.id, other, 'Second');
+   await settle();
+   one.rooms.closeTalk(one.id, one.talk.id);
+   one.rooms.removeTalk(one.id, one.talk.id);
+   assert.deepEqual(one.rooms.list()[0].talks.map(({ id }) => id), [other]);
+   assert.deepEqual(JSON.parse(readFileSync(one.store.rooms, 'utf8')).rooms[0].talks.map(({ id }) => id), [other]);
+   assert.throws(() => one.rooms.reopenTalk(one.id, one.talk.id), /no such conversation/);
+   one.rooms.closeTalk(one.id, other);
+   one.rooms.removeTalk(one.id, other);
+   assert.equal(one.rooms.list()[0].talks.length, 1, 'a room with nothing left gets a new conversation');
 });

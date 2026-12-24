@@ -193,6 +193,8 @@ export const api = {
       remove: (roomId: string) => call<void>('bots:call', 'rooms.remove', roomId),
       newTalk: (roomId: string) => call<{ id: string }>('bots:call', 'rooms.newTalk', roomId),
       closeTalk: (roomId: string, talkId: string) => call<void>('bots:call', 'rooms.closeTalk', roomId, talkId),
+      reopenTalk: (roomId: string, talkId: string) => call<void>('bots:call', 'rooms.reopenTalk', roomId, talkId),
+      removeTalk: (roomId: string, talkId: string) => call<void>('bots:call', 'rooms.removeTalk', roomId, talkId),
       stop: (roomId: string, talkId: string, root: string) => call<void>('bots:call', 'rooms.stop', roomId, talkId, root),
       post: (roomId: string, talkId: string, text: string, attachments: ChatAttachment[]) => call<RoomPost>('rooms:post', roomId, talkId, text, attachments),
    },

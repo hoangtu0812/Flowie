@@ -12,7 +12,7 @@ import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
-import { endApp } from './stop-daemon.mjs';
+import { endApp, stopDaemon } from './stop-daemon.mjs';
 import { freePort } from './free-port.mjs';
 import { callDaemon, until } from './wait.mjs';
 
@@ -102,6 +102,15 @@ const shot = async (name) => {
    await look('dark', 'en');
 };
 const bots = {};
+const row = (name) => pane.locator(`[data-room-row="${name}"]`);
+const tabs = () => page().locator('[data-room-tab]');
+const closed = () => pane.locator('[data-room-closed]');
+const history = () => page().getByRole('button', { name: 'History', exact: true }).first().click();
+const closeTab = async (text) => {
+   const tab = tabs().filter({ hasText: text }).locator('xpath=..');
+   await tab.hover();
+   await tab.getByRole('button', { name: 'Close conversation' }).click();
+};
 
 test('a room is made from the sidebar, and one post goes from bot to bot by `@` until it is stopped', async () => {
    await launch();
@@ -227,6 +236,80 @@ test('after a restart the room is there, says whose turn was cut off, and goes o
    await posts().locator('[data-room-post="Ben"]').getByText('Heard: Go on').waitFor();
    const last = (await heard()).at(-1);
    assert.deepEqual([last.session, last.resumed], [before.session, true]);
+});
+
+test('a closed conversation keeps its posts: from the sidebar, after a restart and from the history list', async () => {
+   await history();
+   await pane.getByText('No closed conversations yet.').waitFor();
+   await history();
+   const sessions = (await heard()).length;
+   await closeTab('Release notes');
+   await closeTab('right column');
+   await until('no tab is left, and none is added', async () => (await tabs().count()) === 0);
+   await row('Ship it').getByText('Ben: Heard: Go on').waitFor();
+   assert.equal(await pane.locator('[data-room-talk]').count(), 0);
+   await page().getByText('No conversation is open').waitFor();
+   assert.equal(await box().count(), 0);
+   await shot('room-closed');
+
+   await row('Ship it').click();
+   await posts().locator('[data-room-post="Ben"]').getByText('Heard: Go on').waitFor();
+   assert.equal(await tabs().count(), 1);
+   await closeTab('Release notes');
+   await until('the tab is closed', async () => (await tabs().count()) === 0);
+   await quit();
+   // Nothing is at work, so quitting leaves the daemon: it is ended here. VI: Không có gì đang chạy nên thoát app vẫn để daemon: dừng nó ở đây.
+   stopDaemon(profile);
+   await launch();
+   await row('Ship it').getByText('Ben: Heard: Go on').waitFor();
+   await row('Ship it').click();
+   await posts().locator('[data-room-post="Ben"]').getByText('Heard: Go on').waitFor();
+
+   await history();
+   assert.equal(await closed().count(), 1);
+   await closed().getByRole('button', { name: /^the right column/ }).click();
+   await posts().locator('[data-room-post="Nunu"]').getByText('Deployed.').waitFor();
+   assert.equal(await tabs().count(), 2);
+   await history();
+   await pane.getByText('No closed conversations yet.').waitFor();
+   await history();
+   assert.equal((await heard()).length, sessions, 'reopening gives no turns');
+});
+
+test('a closed conversation is deleted only after a yes', async () => {
+   await closeTab('right column');
+   await history();
+   const ask = async () => {
+      await closed().first().hover();
+      await closed().first().getByRole('button', { name: 'Delete conversation' }).click();
+      return pane.getByRole('alertdialog');
+   };
+   let dialog = await ask();
+   await dialog.getByText(/Delete the conversation “.*” for good\?/).waitFor();
+   await shot('room-delete');
+   await dialog.getByRole('button', { name: 'Cancel' }).click();
+   assert.equal((await daemonRooms())[0].talks.length, 2);
+   await history();
+   dialog = await ask();
+   await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+   await until('it is gone', async () => (await daemonRooms())[0].talks.length === 1);
+});
+
+test('closing while a bot works asks first, and then stops it', async () => {
+   await rules([{ on: 'slow job', running: 'pnpm test' }]);
+   await post('Start the slow job');
+   await posts().locator('[data-room-working="Ben"]').getByText('Running pnpm test').waitFor();
+   pane.once('dialog', (dialog) => void dialog.dismiss());
+   await closeTab('Release notes');
+   assert.equal(await tabs().count(), 1);
+   pane.once('dialog', (dialog) => void dialog.accept());
+   await closeTab('Release notes');
+   await until('the bot stopped', async () => (await daemonRooms())[0].talks.every(({ ended, busy }) => ended && !busy.length));
+   await until('the page shows it too', async () => (await tabs().count()) === 0);
+   await rules([]);
+   await row('Ship it').click();
+   await posts().getByText('Start the slow job').waitFor();
+   assert.equal(await posts().locator('[data-room-working]').count(), 0);
 });
 
 test('deleting the room ends its chats and leaves the bots', async () => {

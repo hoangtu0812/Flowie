@@ -565,6 +565,8 @@ export const BOT_METHODS = new Set([
    'rooms.remove',
    'rooms.newTalk',
    'rooms.closeTalk',
+   'rooms.reopenTalk',
+   'rooms.removeTalk',
    'rooms.stop',
    'automations.list',
    'automations.create',

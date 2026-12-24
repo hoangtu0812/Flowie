@@ -259,7 +259,7 @@ export type Room = { id: string; name: string; members: string[]; answers: RoomA
 export type RoomView = Omit<Room, 'talks'> & {
    // `busy` is each member in a turn now, with the post it works on and whether it waits for the owner.
    // VI: `busy` là từng thành viên đang trong lượt, kèm bài nó đang làm và nó có đang chờ owner không.
-   talks: (Pick<RoomTalk, 'id' | 'title' | 'createdAt' | 'chats' | 'open'> & { busy: (RoomTalk['open'][number] & { waiting: boolean })[]; at: number; last?: { name?: string; text: string } })[];
+   talks: (Pick<RoomTalk, 'id' | 'title' | 'createdAt' | 'ended' | 'chats' | 'open'> & { busy: (RoomTalk['open'][number] & { waiting: boolean })[]; at: number; last?: { name?: string; text: string } })[];
 };
 export type AutomationView = Automation & { botName: string; describe: { vi: string; en: string } };
 

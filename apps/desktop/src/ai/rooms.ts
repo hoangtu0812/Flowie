@@ -29,6 +29,11 @@ export type RoomsHost = {
    // VI: Cho bot một chat loại `room`; `closeChat` kết thúc nó, và worker của nó từ đó báo về Home Chat của bot.
    newChat(botId: string, title: string): string;
    closeChat(botId: string, chatId: string): void;
+   // Takes back a closed chat so its session goes on; false when it cannot be. `used` says the bot was shown posts
+   // there, so a session that was never saved counts as gone.
+   // VI: Mở lại chat đã đóng để phiên của nó đi tiếp; false khi không thể. `used` cho biết bot đã được xem bài ở đó,
+   // VI: nên phiên không còn được lưu thì coi như đã mất.
+   reopenChat(botId: string, chatId: string, used: boolean): boolean;
    open(chatId: string): Promise<void>;
    notify(chatId: string, card: ChatRecord, text: string, attachments: ChatAttachment[]): Promise<void>;
    stop(chatId: string): Promise<void>;
@@ -149,10 +154,23 @@ export class Rooms {
       return room;
    }
 
-   private talk(room: Room, id: unknown) {
-      const talk = room.talks.find((one) => one.id === id && !one.ended);
+   private anyTalk(room: Room, id: unknown) {
+      const talk = room.talks.find((one) => one.id === id);
       if (!talk) throw new Problem('Không có cuộc trò chuyện này.', 'There is no such conversation.');
       return talk;
+   }
+
+   // A conversation that takes posts and turns: an open one. VI: Cuộc trò chuyện nhận bài và lượt: cuộc đang mở.
+   private talk(room: Room, id: unknown) {
+      const talk = this.anyTalk(room, id);
+      if (talk.ended) throw new Problem('Cuộc trò chuyện này đã đóng.', 'This conversation is closed.');
+      return talk;
+   }
+
+   // A room with nothing open and nothing closed to go back to gets a new conversation.
+   // VI: Phòng không còn cuộc nào đang mở và không có cuộc đã đóng để mở lại thì được một cuộc mới.
+   private ensureTalk(room: Room) {
+      if (!room.talks.some(({ ended, posts }) => !ended || posts.length)) this.addTalk(room);
    }
 
    // The room, conversation and bot of a member's chat; nothing once the bot left or the conversation closed.
@@ -200,16 +218,17 @@ export class Rooms {
    list(): RoomView[] {
       return this.rooms.map(({ talks, ...room }) => ({
          ...room,
-         talks: talks.filter(({ ended }) => !ended).map(({ id, title, createdAt, chats, open, posts }) => {
+         // A closed conversation is listed only when it has posts. VI: Cuộc đã đóng chỉ được liệt kê khi có bài.
+         talks: talks.filter(({ ended, posts }) => !ended || posts.length).map(({ id, title, createdAt, ended, chats, open, posts }) => {
             const last = posts.at(-1);
             const busy = Object.entries(chats).flatMap(([botId, chatId]) => (this.working.has(chatId) ? [{ botId, root: this.working.get(chatId)!, waiting: this.host.stateOf(chatId)?.status === 'waiting' }] : []));
-            return { id, title, createdAt, chats, open, busy, at: last?.at ?? createdAt, last: last && { name: last.name, text: (last.text || last.error || '').replace(/\s+/g, ' ').slice(0, 160) } };
+            return { id, title, createdAt, ...(ended ? { ended } : {}), chats, open, busy, at: last?.at ?? createdAt, last: last && { name: last.name, text: (last.text || last.error || '').replace(/\s+/g, ' ').slice(0, 160) } };
          }),
       }));
    }
 
    posts(roomId: unknown, talkId: unknown) {
-      return this.talk(this.room(roomId), talkId).posts;
+      return this.anyTalk(this.room(roomId), talkId).posts;
    }
 
    private pickBots(ids: unknown) {
@@ -342,10 +361,43 @@ export class Rooms {
       }
    }
 
+   // Closing keeps the posts, to be opened again; a conversation without any is dropped.
+   // VI: Đóng vẫn giữ các bài để mở lại; cuộc chưa có bài nào thì bỏ luôn.
    closeTalk(roomId: unknown, talkId: unknown) {
       const room = this.room(roomId);
-      this.end(this.talk(room, talkId));
-      if (!room.talks.some(({ ended }) => !ended)) this.addTalk(room);
+      const talk = this.talk(room, talkId);
+      this.end(talk);
+      if (!talk.posts.length) room.talks = room.talks.filter((one) => one !== talk);
+      this.ensureTalk(room);
+      this.save(true);
+   }
+
+   // Opens a closed conversation again, each member in its old session. One whose session is gone starts a new one and
+   // has read nothing there; a member that joined since gets its first.
+   // VI: Mở lại cuộc đã đóng, mỗi thành viên trong phiên cũ. Thành viên mất phiên thì bắt đầu phiên mới và coi như chưa
+   // VI: đọc gì ở đó; thành viên vào sau được phiên đầu tiên.
+   reopenTalk(roomId: unknown, talkId: unknown) {
+      const room = this.room(roomId);
+      const talk = this.anyTalk(room, talkId);
+      if (!talk.ended) return;
+      for (const botId of room.members) {
+         const chatId = talk.chats[botId];
+         if (!chatId || this.host.reopenChat(botId, chatId, !!talk.read[botId])) continue;
+         delete talk.chats[botId];
+         delete talk.read[botId];
+      }
+      delete talk.ended;
+      this.seat(room, talk);
+      this.save(true);
+   }
+
+   // Deletes a closed conversation and its posts for good. VI: Xoá hẳn một cuộc đã đóng cùng các bài của nó.
+   removeTalk(roomId: unknown, talkId: unknown) {
+      const room = this.room(roomId);
+      const talk = this.anyTalk(room, talkId);
+      if (!talk.ended) throw new Problem('Hãy đóng cuộc trò chuyện trước khi xoá.', 'Close the conversation before deleting it.');
+      room.talks = room.talks.filter((one) => one !== talk);
+      this.ensureTalk(room);
       this.save(true);
    }
 
@@ -442,7 +494,8 @@ export class Rooms {
    private words({ room, talk, botId }: Place, work: Work) {
       const members = this.members(room).map(({ id, name }) => (id === botId ? `${name} (you)` : name)).join(', ');
       const from = talk.posts.findIndex(({ id }) => id === talk.read[botId]) + 1;
-      const missed = talk.posts.slice(from).filter((post) => post.botId !== botId && post.text && !(post.id === work.post && post.text === work.text));
+      // A session that has read nothing also gets what its bot said before. VI: Phiên chưa đọc gì thì được xem cả lời bot đã nói trước đó.
+      const missed = talk.posts.slice(from).filter((post) => (post.botId !== botId || !talk.read[botId]) && post.text && !(post.id === work.post && post.text === work.text));
       const shown = missed.slice(-MOST_MISSED);
       return [
          work.from

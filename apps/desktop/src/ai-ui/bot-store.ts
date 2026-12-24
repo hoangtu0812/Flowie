@@ -10,7 +10,7 @@ import type { AgentId } from '../ai/types';
 import type { RequestView, Worker } from '../ai/orchestration';
 import { api } from './api';
 import { useInbox } from './inbox';
-import { activateTab, AGENT_NAMES, openActivity, saveSettings, say, selectWorktree, useApp } from './store';
+import { activateTab, AGENT_NAMES, openActivity, saveSettings, say, selectWorktree, useApp, showProblem } from './store';
 
 export const useBots = create<{ bots: BotView[]; all: BotView[]; automations: AutomationView[]; workers: Worker[]; requests: RequestView[]; rooms: RoomView[]; loaded: boolean }>(() => ({
    // `bots` is what the app shows, empty while Settings › Bots is off; `all` is every bot kept.
@@ -104,9 +104,19 @@ export function showBot(botId: string, chatId?: string) {
    useApp.setState({ view: 'bot', botId, botChatId: chatId ?? bot?.homeChatId });
 }
 
-// Shows a group chat, on its newest conversation unless one is named. VI: Hiện một group chat, ở cuộc trò chuyện mới nhất trừ khi chỉ định cuộc khác.
+// Shows a group chat, on its newest conversation unless one is named. A named one that was closed is opened again, and
+// so is the latest when none is open.
+// VI: Hiện một group chat, ở cuộc trò chuyện mới nhất trừ khi chỉ định cuộc khác. Cuộc được chỉ định mà đã đóng thì được
+// VI: mở lại, và khi không cuộc nào đang mở thì mở lại cuộc mới nhất.
 export function showRoom(roomId: string, talkId?: string) {
-   useApp.setState({ view: 'room', roomId, roomTalkId: talkId });
+   const talks = useBots.getState().rooms.find(({ id }) => id === roomId)?.talks ?? [];
+   const closed = talkId
+      ? talks.find(({ id, ended }) => id === talkId && ended)
+      : talks.every(({ ended }) => ended)
+        ? [...talks].sort((one, other) => other.at - one.at)[0]
+        : undefined;
+   useApp.setState({ view: 'room', roomId, roomTalkId: talkId ?? closed?.id });
+   if (closed) void api.rooms.reopenTalk(roomId, closed.id).then(refreshBots, showProblem);
 }
 
 // Opens one item of a bot, also from another bot's column (DTD-1873). VI: Mở một item của bot, kể cả từ cột của bot khác (DTD-1873).

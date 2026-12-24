@@ -552,6 +552,7 @@ function serve(home: string, appKey: string, pipe: string) {
          orchestration.moveHome(chatId, bot.homeChatId);
          bots.closeChat(botId, chatId);
       },
+      reopenChat: (botId, chatId, used) => (!used || chats.kept(chatId)) && bots.reopenChat(botId, chatId),
       open: (chatId) => bots.openFor(chatId),
       notify: (chatId, card, text, attachments) => chats.notify(chatId, card, text, undefined, [], attachments),
       stop: (chatId) => chats.stop(chatId),
@@ -872,6 +873,8 @@ function serve(home: string, appKey: string, pipe: string) {
       'rooms.remove': (roomId) => rooms.remove(roomId),
       'rooms.newTalk': (roomId) => rooms.newTalk(roomId),
       'rooms.closeTalk': (roomId, talkId) => rooms.closeTalk(roomId, talkId),
+      'rooms.reopenTalk': (roomId, talkId) => rooms.reopenTalk(roomId, talkId),
+      'rooms.removeTalk': (roomId, talkId) => rooms.removeTalk(roomId, talkId),
       'rooms.post': (roomId, talkId, text, attachments) => rooms.post(roomId, talkId, text, Array.isArray(attachments) ? attachments : []),
       'rooms.stop': (roomId, talkId, root) => rooms.stop(roomId, talkId, root),
       'bots.newChat': (botId, title) => bots.newChat(String(botId), 'chat', String(title ?? 'Chat')),

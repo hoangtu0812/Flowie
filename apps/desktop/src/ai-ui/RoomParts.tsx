@@ -40,7 +40,8 @@ export function roomLine(talks: TalkView[], bots: BotView[], say: ReturnType<typ
    const asking = names(busy.filter(({ waiting }) => waiting).map(({ botId }) => botId));
    if (asking) return say({ vi: `${asking} chờ bạn duyệt`, en: `${asking} needs your approval` });
    if (busy.length) return say({ vi: `${names(busy.map(({ botId }) => botId))} đang làm`, en: `${names(busy.map(({ botId }) => botId))} working` });
-   const last = talks[0]?.last;
+   // `talks` come newest first; an open one without posts says nothing. VI: `talks` xếp mới trước; cuộc đang mở chưa có bài thì không tính.
+   const last = talks.find((talk) => talk.last)?.last;
    if (!last) return say({ vi: 'Chưa có gì', en: 'Nothing yet' });
    return `${last.name ?? say({ vi: 'Bạn', en: 'You' })}: ${last.text}`;
 }

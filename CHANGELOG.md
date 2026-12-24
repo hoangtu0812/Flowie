@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Fixed
+
+- Flowie Desktop: closing a group chat conversation no longer makes its messages unreachable. A history button next to "+" lists the closed conversations; a click opens one again with its posts and the bots' sessions, and each can be deleted for good after a confirmation. The room's line in the sidebar keeps showing its latest post. Conversations closed before this update are listed too. Needs Flowie's background sessions to have restarted after the update (DTD-2047)
+  VI: Flowie Desktop: đóng một cuộc trò chuyện trong group chat không còn làm mất đường tới tin nhắn của nó. Nút lịch sử cạnh "+" liệt kê các cuộc đã đóng; bấm vào là mở lại cùng các bài và phiên của bot, và có thể xoá hẳn từng cuộc sau khi xác nhận. Dòng của phòng ở sidebar vẫn hiện bài mới nhất. Các cuộc đã đóng trước bản cập nhật này cũng được liệt kê. Cần các phiên chạy nền của Flowie khởi động lại sau khi cập nhật (DTD-2047)
+
 ### Added
 
 - Flowie Desktop has a browser tab, one per worktree ("+" › Browser, or "/" in Developer mode): open a dev server or any web page beside the chat, at phone size too, and put selected text in the chat. An agent working in the worktree's chat can check its own work there: open a page, read it, type, click and take screenshots, which show in the chat step by step with its pointer on the page. It asks you once for each localhost address in each chat, only you can allow it, "Stop" ends it at once, and it never sees a page that is not on your computer. Agents in a terminal and bots cannot use it. Needs Flowie's background sessions to have restarted after the update (DTD-2016) (#583)

@@ -2,8 +2,8 @@
 // and a stop for the whole chain, the message box, and the room's column on the right (Ctrl+L).
 // VI: Trang của group chat (DTD-1874): các cuộc trò chuyện là tab, mỗi bài của owner kèm những gì các bot trả lời bên dưới và nút
 // VI: dừng cả chuỗi, ô nhập tin, và cột của phòng bên phải (Ctrl+L).
-import { ArrowRight, ArrowUp, AtSign, ChevronDown, MessagesSquare, MoreHorizontal, Paperclip, Plus, Square, X } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowRight, ArrowUp, AtSign, ChevronDown, History, MessagesSquare, MoreHorizontal, Paperclip, Plus, Square, Trash2, X } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { MOST_HOPS, type BotView, type RoomPost, type RoomView, type RoomWoke } from '../ai/bot-types';
 import { flushSync } from 'react-dom';
 import type { Worker } from '../ai/orchestration';
@@ -19,7 +19,7 @@ import { Markdown } from './chat/Markdown';
 import { describeTool, DOING } from './chat/tools';
 import { AnswerChoices, answersLabel, membersOf, RoomTiles, TalkTitle, type TalkView } from './RoomParts';
 import { AGENT_NAMES, drafts, openChat, showProblem, showWorkerChat, useApp, useChats, useSay } from './store';
-import { Button, cn, IconButton, MenuItem, MenuLabel, Popover, StatusGlyph, useTicking } from './ui';
+import { Button, cn, Dialog, IconButton, MenuItem, MenuLabel, Popover, shortTimeAgo, StatusGlyph, useTicking } from './ui';
 
 // The page width under which the column floats over the conversation, as on a bot's page. VI: Độ rộng trang mà dưới mức này cột nổi trên cuộc trò chuyện, như trang của bot.
 const FLOAT_BELOW = 560;
@@ -32,6 +32,10 @@ export function RoomPage() {
    const loaded = useBots((state) => state.loaded);
    const columnOpen = useApp((state) => state.botHomeOpen);
    const [floating, setFloating] = useState(false);
+   // The history list: closed, or open towards the side that has room for it. VI: Danh sách lịch sử: đóng, hoặc mở về phía còn đủ chỗ.
+   const [history, setHistory] = useState<'left' | 'right'>();
+   const historyButton = useRef<HTMLSpanElement>(null);
+   const showHistory = () => setHistory((historyButton.current?.getBoundingClientRect().left ?? 0) + 370 > innerWidth ? 'right' : 'left');
    const watch = useCallback((node: HTMLDivElement | null) => {
       if (!node) return;
       const observer = new ResizeObserver(([entry]) => setFloating(entry.contentRect.width < FLOAT_BELOW));
@@ -45,12 +49,19 @@ export function RoomPage() {
          </div>
       );
    }
-   const talk = room.talks.find(({ id }) => id === chosen) ?? [...room.talks].sort((one, other) => other.at - one.at)[0];
+   const open = room.talks.filter(({ ended }) => !ended);
+   const talk = open.find(({ id }) => id === chosen) ?? [...open].sort((one, other) => other.at - one.at)[0];
+   const newTalk = () =>
+      void api.rooms.newTalk(room.id).then(({ id }) => {
+         refreshBots();
+         showRoom(room.id, id);
+      }, showProblem);
    return (
       <div ref={watch} className="relative flex min-w-0 flex-1" data-room-page={room.name}>
          <div className="flex min-w-0 flex-1 flex-col">
-            <div className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-border px-2 [scrollbar-width:none]">
-               {room.talks.map((one) => (
+            <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-2">
+               <div className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
+               {open.map((one) => (
                   <div
                      key={one.id}
                      className={cn('group flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px]', one.id === talk?.id ? 'bg-foreground/9' : 'text-muted-foreground hover:bg-foreground/5')}
@@ -74,22 +85,133 @@ export function RoomPage() {
                      </button>
                   </div>
                ))}
-               <IconButton
-                  label={say({ vi: 'Cuộc trò chuyện mới', en: 'New conversation' })}
-                  onClick={() =>
-                     void api.rooms.newTalk(room.id).then(({ id }) => {
-                        refreshBots();
-                        showRoom(room.id, id);
-                     }, showProblem)
-                  }
-               >
+               <IconButton label={say({ vi: 'Cuộc trò chuyện mới', en: 'New conversation' })} onClick={newTalk}>
                   <Plus />
                </IconButton>
+               </div>
+               <Closed key={room.id} room={room} side={history} anchor={historyButton} onOpen={showHistory} onClose={() => setHistory(undefined)} />
             </div>
-            {talk && <Talk key={talk.id} room={room} talk={talk} />}
+            {talk ? (
+               <Talk key={talk.id} room={room} talk={talk} />
+            ) : (
+               <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-y-auto px-5 text-center" data-room-none>
+                  <MessagesSquare className="size-8 text-muted-foreground" />
+                  <h2 className="m-0 text-[15px] font-semibold">{say({ vi: 'Không còn cuộc trò chuyện nào đang mở', en: 'No conversation is open' })}</h2>
+                  <p className="m-0 text-[13px] text-muted-foreground">{say({ vi: 'Mở lại một cuộc trong Lịch sử, hoặc bắt đầu cuộc mới.', en: 'Open one again from History, or start a new one.' })}</p>
+                  <div className="flex flex-wrap justify-center gap-2">
+                     <Button onClick={showHistory}>
+                        <History className="size-4" />
+                        {say({ vi: 'Lịch sử', en: 'History' })}
+                     </Button>
+                     <Button primary onClick={newTalk}>
+                        <Plus className="size-4" />
+                        {say({ vi: 'Cuộc trò chuyện mới', en: 'New conversation' })}
+                     </Button>
+                  </div>
+                  <p className="m-0 text-xs text-muted-foreground">{say({ vi: 'Lần sau mở phòng, cuộc có bài mới nhất tự mở lại.', en: 'Next time you open the room, the latest conversation opens again.' })}</p>
+               </div>
+            )}
          </div>
          {columnOpen && <Column key={room.id} room={room} floating={floating} />}
       </div>
+   );
+}
+
+// When a closed conversation was last written in: the time today, "Yesterday", else the day.
+// VI: Lần viết cuối của cuộc đã đóng: hôm nay thì ghi giờ, hôm qua ghi "Hôm qua", cũ hơn ghi ngày.
+function dayOf(at: number, say: ReturnType<typeof useSay>) {
+   const then = new Date(at);
+   const day = new Date();
+   if (then.toDateString() === day.toDateString()) return then.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+   day.setDate(day.getDate() - 1);
+   return then.toDateString() === day.toDateString() ? say({ vi: 'Hôm qua', en: 'Yesterday' }) : then.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' });
+}
+
+// The history button and its list of closed conversations, newest first: a click opens one again, the bin deletes it
+// for good after asking.
+// VI: Nút lịch sử và danh sách cuộc đã đóng, mới nhất trước: bấm để mở lại, thùng rác xoá hẳn sau khi hỏi.
+function Closed({ room, side, anchor, onOpen, onClose }: { room: RoomView; side?: 'left' | 'right'; anchor: RefObject<HTMLSpanElement | null>; onOpen: () => void; onClose: () => void }) {
+   const say = useSay();
+   const [deleting, setDeleting] = useState<TalkView>();
+   const closed = room.talks.filter(({ ended }) => ended).sort((one, other) => other.at - one.at);
+   const title = (talk: TalkView) => talk.title || say({ vi: 'Cuộc trò chuyện mới', en: 'New conversation' });
+   return (
+      <span ref={anchor} className="relative">
+         <IconButton label={say({ vi: 'Lịch sử', en: 'History' })} expanded={!!side} active={!!side} onClick={side ? onClose : onOpen}>
+            <History />
+         </IconButton>
+         <Popover open={!!side} onClose={onClose} anchor={anchor} className={cn('top-8 flex max-h-96 w-[360px] flex-col p-1.5', side === 'right' ? 'right-0' : 'left-0')}>
+            <div className="flex items-center gap-2 px-2 py-1">
+               <b className="flex-1 text-[13px] font-semibold">{say({ vi: 'Lịch sử', en: 'History' })}</b>
+               {closed.length > 0 && <span className="text-2xs text-muted-foreground">{say({ vi: `${closed.length} cuộc đã đóng`, en: `${closed.length} closed` })}</span>}
+            </div>
+            {!closed.length && <p className="m-0 px-2 py-4 text-center text-[13px] text-muted-foreground">{say({ vi: 'Chưa có cuộc trò chuyện nào đã đóng.', en: 'No closed conversations yet.' })}</p>}
+            {closed.length > 0 && (
+               <>
+                  <div className="min-h-0 overflow-y-auto">
+                     {closed.map((talk) => (
+                        <div key={talk.id} data-room-closed={talk.id} className="group flex items-center gap-1 rounded-md pr-1 hover:bg-foreground/8">
+                           <button
+                              type="button"
+                              className="flex min-w-0 flex-1 items-start gap-2 px-2 py-1.5 text-left"
+                              onClick={() => {
+                                 onClose();
+                                 showRoom(room.id, talk.id);
+                              }}
+                           >
+                              <MessagesSquare className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                              <span className="min-w-0 flex-1">
+                                 <span className="flex items-center gap-2 text-[13px]">
+                                    <span className="min-w-0 flex-1 truncate font-medium">{title(talk)}</span>
+                                    <span className="text-2xs text-muted-foreground">{dayOf(talk.at, say)}</span>
+                                 </span>
+                                 <span className="block truncate text-xs text-muted-foreground">
+                                    {talk.last?.name ?? say({ vi: 'Bạn', en: 'You' })}: {talk.last?.text}
+                                 </span>
+                              </span>
+                           </button>
+                           <IconButton
+                              label={say({ vi: 'Xoá cuộc trò chuyện', en: 'Delete conversation' })}
+                              className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                              onClick={() => {
+                                 onClose();
+                                 setDeleting(talk);
+                              }}
+                           >
+                              <Trash2 />
+                           </IconButton>
+                        </div>
+                     ))}
+                  </div>
+                  <p className="m-0 px-2 pt-1.5 pb-0.5 text-2xs text-muted-foreground">
+                     {say({ vi: 'Bấm một cuộc để mở lại và nhắn tiếp. Cuộc không có bài không hiện ở đây.', en: 'Click one to open it again and go on. Conversations without posts are not listed.' })}
+                  </p>
+               </>
+            )}
+         </Popover>
+         <Dialog open={!!deleting} onClose={() => setDeleting(undefined)} width="w-[440px]" role="alertdialog">
+            {deleting && (
+               <>
+                  <h2 className="m-0 text-lg font-semibold">{say({ vi: `Xoá hẳn cuộc trò chuyện “${title(deleting)}”?`, en: `Delete the conversation “${title(deleting)}” for good?` })}</h2>
+                  <p className="m-0 text-muted-foreground">
+                     {say({ vi: 'Các bài trong cuộc này bị xoá và không lấy lại được. Các cuộc khác và chat riêng của bot vẫn còn.', en: 'Its posts are deleted and cannot be brought back. Other conversations and the bots’ own chats stay.' })}
+                  </p>
+                  <div className="flex justify-end gap-2">
+                     <Button onClick={() => setDeleting(undefined)}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
+                     <Button
+                        className="border-transparent bg-destructive text-white hover:bg-destructive/90!"
+                        onClick={() => {
+                           setDeleting(undefined);
+                           void api.rooms.removeTalk(room.id, deleting.id).then(refreshBots, showProblem);
+                        }}
+                     >
+                        {say({ vi: 'Xoá', en: 'Delete' })}
+                     </Button>
+                  </div>
+               </>
+            )}
+         </Dialog>
+      </span>
    );
 }
 

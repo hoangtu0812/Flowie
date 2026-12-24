@@ -256,6 +256,9 @@ function Bots() {
          {(query !== undefined || !folded) && rooms.filter(has).map((room) => {
             const talks = [...room.talks].sort((one, other) => other.at - one.at);
             const asking = talks.some(({ busy }) => busy.some(({ waiting }) => waiting));
+            // Closed conversations count for the line and its time, not for the list below.
+            // VI: Cuộc đã đóng được tính cho dòng và giờ của phòng, không nằm trong danh sách bên dưới.
+            const open = talks.filter(({ ended }) => !ended);
             return (
                <div key={room.id}>
                   <button
@@ -271,13 +274,13 @@ function Bots() {
                      <span className="flex min-w-0 flex-1 flex-col">
                         <span className="flex items-center gap-2">
                            <span className="min-w-0 flex-1 truncate font-medium">{room.name}</span>
-                           <span className="text-2xs text-muted-foreground">{shortTimeAgo(talks[0]?.at)}</span>
+                           <span className="text-2xs text-muted-foreground">{shortTimeAgo((talks.find(({ last }) => last) ?? talks[0])?.at)}</span>
                         </span>
                         <span className={cn('truncate text-xs', asking ? 'text-agent-question' : 'text-muted-foreground')}>{roomLine(talks, bots, say)}</span>
                      </span>
                   </button>
-                  {talks.length > 1 &&
-                     talks.slice(0, 4).map((talk) => (
+                  {open.length > 1 &&
+                     open.slice(0, 4).map((talk) => (
                         <button
                            key={talk.id}
                            type="button"
