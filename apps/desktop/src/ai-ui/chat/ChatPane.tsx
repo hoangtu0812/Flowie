@@ -335,7 +335,7 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
                   </div>
                )}
                {chat && !records?.length && (
-                  <div className="mt-[18vh] flex flex-col items-center gap-2 text-center text-muted-foreground">
+                  <div className={cn(inTile ? 'mt-3' : 'mt-[18vh]', 'flex flex-col items-center gap-2 text-center text-muted-foreground')}>
                      <span className="text-[15px] font-medium text-foreground">{name}</span>
                      {say({
                         vi: `Hỏi hay giao việc cho ${name} trong worktree này.`,

@@ -13,7 +13,7 @@ import { changeEdit, dropEdit, isDirty, saveEdit, setEdit, useEdits } from './ed
 import { Guest } from './Guest';
 import { Explorer } from './RightPanels';
 import { findInTab, isGit, showProblem, useSay } from './store';
-import { InTile, PaneBar } from './Tile';
+import { InTile, PaneBar, Views } from './Tile';
 import { cn, IconButton } from './ui';
 
 const CHECKER = { background: 'repeating-conic-gradient(color-mix(in srgb, var(--foreground) 7%, transparent) 0 25%, transparent 0 50%) 0 0 / 20px 20px' };
@@ -24,6 +24,7 @@ const numbered = (text: string): CodeLine[] => text.split('\n').map((line, index
 const barButton = 'inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-border px-2 font-medium text-foreground hover:bg-foreground/8 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50';
 
 function Choice<T extends string>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (value: T) => void }) {
+   if (useContext(InTile)) return <Views value={value} options={options} onChange={onChange} />;
    return (
       <span className="inline-flex shrink-0 overflow-hidden rounded-md border border-border">
          {options.map(([one, label]) => (

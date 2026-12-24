@@ -82,9 +82,9 @@ function Card({ item, plain }: { item: BotItem; plain: boolean }) {
          </span>
          <span className={cn('flex min-w-0 flex-1 gap-1.5', plain ? 'items-center' : 'flex-col')}>
             <span className={cn('min-w-0 flex-1 text-[14px] leading-[1.42] break-words', plain ? 'truncate' : 'line-clamp-2', closed && 'text-muted-foreground')}>{item.title}</span>
-            <span className="flex shrink-0 flex-wrap items-center gap-1 text-xs text-muted-foreground [&>span]:inline-flex [&>span]:items-center [&>span]:gap-1 [&>span]:rounded-full [&>span]:bg-foreground/7 [&>span]:px-2 [&>span]:leading-[20px] [&>span]:whitespace-nowrap">
+            <span className="flex shrink-0 flex-wrap items-center gap-1 text-xs text-muted-foreground [&>span]:inline-flex [&>span]:items-center [&>span]:gap-1 [&>span]:rounded-full [&>span]:bg-foreground/7 [&>span]:px-2 [&>span]:leading-[20px] [&>span]:whitespace-nowrap @max-lg:[&>span]:px-1.5">
                <span className="font-mono">#{item.number}</span>
-               {item.status === 'needs_you' && <span className="bg-agent-question/14! text-agent-question"><CircleHelp className="size-3" />{say({ vi: 'Cần bạn', en: 'Needs you' })}</span>}
+               {item.status === 'needs_you' && <span className="bg-agent-question/14! text-agent-question"><CircleHelp className="size-3 @max-lg:hidden" />{say({ vi: 'Cần bạn', en: 'Needs you' })}</span>}
                {item.status === 'working' && <span className="bg-hot/15! text-hot">{say({ vi: 'Đang làm', en: 'Working' })}</span>}
                {item.status === 'done' && <span className="bg-added/14! text-added">{say({ vi: 'Xong', en: 'Done' })}</span>}
                {waits && <span className="max-w-full min-w-0"><Clock className="size-3 shrink-0" /><span className="truncate">{waits}</span></span>}

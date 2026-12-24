@@ -26,6 +26,7 @@ import {
    Upload,
    Send,
    Wrench,
+   X,
 } from 'lucide-react';
 import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Change, PullRequestView, ReviewNote, SourceStatus, Tab, Undoable } from '../ai/types';
@@ -583,6 +584,12 @@ export function checksSummary(view?: PullRequestView) {
 }
 
 export function CheckGlyph({ state }: { state: 'success' | 'failure' | 'pending' | 'skipped' | 'none' }) {
+   // Plain marks in a tile, as in the approved mockup. VI: Trong ô dùng dấu trơn, như mockup đã duyệt.
+   if (useContext(InTile)) {
+      if (state === 'success') return <Check className="size-4 shrink-0 text-added" />;
+      if (state === 'failure') return <X className="size-4 shrink-0 text-removed" />;
+      if (state === 'pending') return <span className="mx-[3px] size-2.5 shrink-0 rounded-full bg-agent-question" />;
+   }
    if (state === 'success') return <CircleCheck className="size-[14px] shrink-0 text-agent-done" />;
    if (state === 'failure') return <CircleX className="size-[14px] shrink-0 text-destructive" />;
    if (state === 'pending') return <CircleDashed className="size-[14px] shrink-0 animate-spin text-agent-working" />;

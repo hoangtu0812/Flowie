@@ -163,7 +163,7 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
       <div
          data-pane={tab.id}
          data-diff={path}
-         className="absolute inset-0 flex flex-col bg-background"
+         className="@container absolute inset-0 flex flex-col bg-background"
          style={{ visibility: visible ? 'visible' : 'hidden' }}
       >
          {inTile ? (
@@ -175,7 +175,6 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                </span>
                {(staged || commit) && <span className="min-w-0 shrink-9 truncate font-mono">{commit ? commit.slice(0, 9) : 'staged'}</span>}
                <span className="flex-1" />
-               <span className="tile-more flex shrink-0 items-center gap-1.5">{viewedBox}{reload}</span>
                <Views value={shows} options={[['unified', 'Unified'], ['new', say({ vi: 'File mới', en: 'New file' })]]} onChange={setShows} />
             </PaneBar>
          ) : (
@@ -208,6 +207,7 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
             <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border px-3 py-2.5">
                <SendNotes worktreeId={worktreeId} inTile />
                {picked}
+               <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">{viewedBox}{reload}</span>
             </div>
          )}
       </div>
