@@ -9,6 +9,8 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, AppState, BackHandler, Keyboard, Linking, PanResponder, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { BotPage } from './bot-page';
+import { Changes, Diff } from './changes';
+import { LockScreen, LockWatch } from './lock';
 import { NeedSheet } from './needs';
 import { startNotifications } from './notify';
 import { glide, Toast } from './overlay';
@@ -31,6 +33,12 @@ const Shown = memo(function Shown({ route }: { route: Route }) {
          return <Bot hostId={route.hostId} botId={route.botId} draft={route.draft} />;
       case 'botPage':
          return <BotPage hostId={route.hostId} botId={route.botId} />;
+      case 'changes':
+         return <Changes hostId={route.hostId} worktreeId={route.worktreeId} chatId={route.chatId} />;
+      case 'diff': {
+         const { name: _, ...file } = route;
+         return <Diff {...file} />;
+      }
       case 'settings':
          return <Settings />;
       default:
@@ -121,6 +129,7 @@ function Screens() {
 export function App() {
    const { colors, dark } = useColors();
    const loaded = useStore((state) => state.loaded);
+   const locked = useStore((state) => state.locked);
    useEffect(() => {
       void load();
       void startNotifications();
@@ -151,9 +160,16 @@ export function App() {
          <StatusBar style={dark ? 'light' : 'dark'} />
          {loaded ? (
             <View style={{ flex: 1, backgroundColor: colors.bg }}>
-               <Screens />
-               <NeedSheet />
+               {locked ? (
+                  <LockScreen />
+               ) : (
+                  <>
+                     <Screens />
+                     <NeedSheet />
+                  </>
+               )}
                <Toast />
+               <LockWatch />
             </View>
          ) : (
             <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg }}>

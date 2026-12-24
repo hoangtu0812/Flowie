@@ -6,9 +6,10 @@
 // VI: của state, không tạo object mới, để React chỉ vẽ lại khi có thay đổi thật.
 import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
+import { AppState } from 'react-native';
 import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing } from './link';
 import { chatPlace, WORKSPACE_OPTIONS, type Cleared, type WorkspaceOptions } from './places';
-import { isBotImage, needKey, type HomeView, type NeedItem, type PhoneUsage, type ResultItem } from './protocol';
+import { isBotImage, needKey, type HomeView, type NeedItem, type PhoneChange, type PhoneUsage, type ResultItem } from './protocol';
 import { findUpdate, github, isDue, isNewer, type UpdateCheck } from './updates';
 import { expo } from '../app.json';
 
@@ -26,11 +27,16 @@ export type Route =
    | { name: 'session'; hostId: string; worktreeId: string; tabId?: string; draft?: string }
    | { name: 'terminal'; hostId: string; ptyId: string; title: string }
    | { name: 'bot'; hostId: string; botId: string; draft?: string }
+   | { name: 'changes'; hostId: string; worktreeId: string; chatId?: string }
+   | { name: 'diff'; hostId: string; worktreeId: string; chatId?: string; file: PhoneChange; staged: boolean; place: string }
    | { name: 'settings' };
 
 export type Settings = {
    theme: 'system' | 'light' | 'dark';
-   notify: { needs: boolean; done: boolean; failed: boolean };
+   // `quiet`: nothing while its computer is in use. VI: `quiet`: không báo gì khi máy tính đó đang được dùng.
+   notify: { needs: boolean; done: boolean; failed: boolean; quiet: boolean };
+   // `after` is in minutes away from the app. VI: `after` là số phút đã rời app.
+   lock: { on: boolean; after: number };
    workspace: WorkspaceOptions;
    // What Clear hid on the Agents tab. VI: Những gì Clear đã ẩn ở tab Agents.
    cleared?: Cleared;
@@ -53,6 +59,7 @@ export type Draft = { text: string; images: DraftImage[] };
 type State = {
    drafts: Record<string, Draft | undefined>;
    loaded: boolean;
+   locked: boolean;
    hosts: Pairing[];
    status: Record<string, LinkStatus>;
    homes: Record<string, HomeView | undefined>;
@@ -78,12 +85,13 @@ const UPDATE_KEY = 'flowie.update';
 let state: State = {
    drafts: {},
    loaded: false,
+   locked: false,
    hosts: [],
    status: {},
    homes: {},
    activity: {},
    usage: {},
-   settings: { theme: 'system', notify: { needs: true, done: true, failed: false }, workspace: WORKSPACE_OPTIONS },
+   settings: { theme: 'system', notify: { needs: true, done: true, failed: false, quiet: true }, lock: { on: false, after: 5 }, workspace: WORKSPACE_OPTIONS },
    stack: [{ name: 'hosts' }],
    update: { checkedAt: 0 },
    checking: false,
@@ -135,6 +143,7 @@ export function openPlace(hostId: string, worktreeId: string, chatId?: string, i
 
 export const ask = (hostId: string, need: NeedItem) => set({ asking: { hostId, key: needKey(need) } });
 export const stopAsking = () => set({ asking: undefined });
+export const setLocked = (locked: boolean) => set({ locked });
 export const toast = (text: string) => set({ toast: { text } });
 export const clearToast = () => set({ toast: undefined });
 
@@ -222,10 +231,11 @@ export async function load() {
    const checked = update ? (JSON.parse(update) as UpdateCheck) : state.update;
    set({
       loaded: true,
+      locked: !!kept.lock?.on,
       hosts,
       // The version found last time may be the one now installed. VI: Bản tìm thấy lần trước có thể chính là bản đang cài.
       update: checked.found && !isNewer(checked.found.version, expo.version) ? { ...checked, found: undefined } : checked,
-      settings: { ...state.settings, ...kept, workspace: { ...state.settings.workspace, ...kept.workspace } },
+      settings: { ...state.settings, ...kept, notify: { ...state.settings.notify, ...kept.notify }, workspace: { ...state.settings.workspace, ...kept.workspace } },
    });
    for (const host of hosts) void connect(host);
    void checkUpdate();
@@ -332,26 +342,40 @@ export function listen(hostId: string, handler: (channel: string, values: unknow
 // VI: Lấy lại trang chính của máy, tối đa 400 ms một lần. Ảnh bot đã có thì chỉ nêu id, không gửi lại, và được gắn
 // VI: vào câu trả lời mới; ảnh mới được kiểm tra một lần tại đây, để các màn hình vẽ luôn.
 export function refresh(hostId: string, wait = 400) {
+   // Timers stand still while the app is in the background, and a request is told only once this has loaded.
+   // VI: Hẹn giờ đứng yên khi app chạy nền, mà yêu cầu chỉ được báo sau khi phần này tải xong.
+   if (AppState.currentState !== 'active') return void loadHome(hostId);
    if (refreshTimers.has(hostId)) return;
    refreshTimers.set(
       hostId,
       setTimeout(() => {
          refreshTimers.delete(hostId);
-         const held = (state.homes[hostId]?.bots ?? []).flatMap((bot) => (bot.pictureUrl && bot.pictureId ? [bot.pictureId] : []));
-         void call<HomeView>(hostId, 'mobile.home', held).then(
-            (view) => {
-               const before = state.homes[hostId];
-               for (const bot of view.bots) {
-                  if (bot.pictureUrl) bot.pictureUrl = isBotImage(bot.pictureUrl) ? bot.pictureUrl : undefined;
-                  else if (bot.pictureId) bot.pictureUrl = before?.bots.find((one) => one.pictureId === bot.pictureId)?.pictureUrl;
-               }
-               set((now) => ({ homes: { ...now.homes, [hostId]: view } }));
-               onNews(hostId, before, view);
-            },
-            () => {}
-         );
+         void loadHome(hostId);
       }, wait)
    );
+}
+
+// One at a time per computer; a change meanwhile loads it once more. VI: Mỗi máy một lần tải; có thay đổi trong lúc đó thì tải thêm một lần.
+const loading = new Map<string, boolean>();
+async function loadHome(hostId: string): Promise<void> {
+   if (loading.has(hostId)) return void loading.set(hostId, true);
+   loading.set(hostId, false);
+   try {
+      const held = (state.homes[hostId]?.bots ?? []).flatMap((bot) => (bot.pictureUrl && bot.pictureId ? [bot.pictureId] : []));
+      const view = await call<HomeView>(hostId, 'mobile.home', held);
+      const before = state.homes[hostId];
+      for (const bot of view.bots) {
+         if (bot.pictureUrl) bot.pictureUrl = isBotImage(bot.pictureUrl) ? bot.pictureUrl : undefined;
+         else if (bot.pictureId) bot.pictureUrl = before?.bots.find((one) => one.pictureId === bot.pictureId)?.pictureUrl;
+      }
+      set((now) => ({ homes: { ...now.homes, [hostId]: view } }));
+      onNews(hostId, before, view);
+   } catch {
+      // The link says it is offline by itself. VI: Kết nối tự báo mất mạng.
+   }
+   const again = loading.get(hostId);
+   loading.delete(hostId);
+   if (again) refresh(hostId);
 }
 
 export async function loadActivity(hostId: string) {

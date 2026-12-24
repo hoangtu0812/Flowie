@@ -5,11 +5,13 @@
 // VI: chính của một máy (việc cần bạn, worktree, activity, bot), chat và terminal của một worktree, bot, và cài đặt.
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, AppState, FlatList, Linking, Pressable, RefreshControl, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import { Alert, AppState, FlatList, Linking, Platform, Pressable, RefreshControl, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { expo } from '../app.json';
 import { BotPicture, botMood, MOODS, type Mood } from './bot-picture';
 import { Chat } from './chat';
 import { TabsButton } from './drawer';
+import { asText, clearErrors, errors, shareErrors } from './errors';
+import { LOCK_AFTER, turnLock } from './lock';
 import { Markdown } from './markdown';
 import { NeedRow } from './needs';
 import { needKey, type BotSummary, type NeedItem, type OverviewWorktree } from './protocol';
@@ -37,7 +39,7 @@ import {
 import { arrange, botRequests, isActive, treeState, WORKSPACE_OPTIONS, type WorkspaceOptions } from './places';
 import { AgentRow, Agents, AutomationsTab, groupOf, NewAutomationSheet, NewChatSheet, Nothing, SearchBar, UsageTab, useEverything, useOnline } from './tabs';
 import { Terminal } from './terminal';
-import { STATE, useColors } from './theme';
+import { MONO, STATE, useColors } from './theme';
 import {
    Badge,
    Fab,
@@ -948,8 +950,9 @@ export function Session({ hostId, worktreeId, tabId, draft }: { hostId: string; 
 
 export function TerminalScreen({ hostId, ptyId, title }: { hostId: string; ptyId: string; title: string }) {
    const host = useStore((state) => state.hosts.find(({ id }) => id === hostId));
+   const tree = useStore((state) => state.homes[hostId]?.worktrees.find(({ tabs }) => tabs.some((tab) => tab.ptyId === ptyId)));
    return (
-      <Screen onBack={back} center title="Terminal" right={<View style={{ width: 44 }} />} subtitle={`${title} · ${hostName(host)}`}>
+      <Screen onBack={back} center title="Terminal" right={tree ? <TabsButton hostId={hostId} tree={tree} /> : <View style={{ width: 44 }} />} subtitle={`${title} · ${hostName(host)}`}>
          <Connection hostId={hostId} />
          <Terminal hostId={hostId} ptyId={ptyId} />
       </Screen>
@@ -1069,6 +1072,52 @@ function LinkRow({ label, onPress, disabled, first }: { label: string; onPress: 
    );
 }
 
+function SwitchRow({ title, hint, value, onChange, first }: { title: string; hint?: string; value: boolean; onChange: (on: boolean) => void; first?: boolean }) {
+   const { colors } = useColors();
+   return (
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingHorizontal: 16, paddingVertical: 6, borderTopWidth: first ? 0 : 1, borderColor: colors.border }}>
+         <View style={{ flex: 1 }}>
+            <Text style={{ color: colors.text, fontSize: 17, lineHeight: 22 }}>{title}</Text>
+            {!!hint && <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>{hint}</Text>}
+         </View>
+         <Switch accessibilityLabel={title} value={value} onValueChange={onChange} trackColor={{ false: colors.border, true: colors.primary }} thumbColor={colors.card} />
+      </View>
+   );
+}
+
+// The errors this phone kept, to read, share or delete. VI: Các lỗi điện thoại này đã giữ, để đọc, chia sẻ hoặc xoá.
+function Problems() {
+   const { colors } = useColors();
+   const [all, setAll] = useState(errors);
+   const [open, setOpen] = useState(false);
+   return (
+      <View style={{ gap: 8 }}>
+         <Section>Problems</Section>
+         <Group>
+            <OptionRow first label="Recorded errors" value={String(all.length)} onPress={() => (all.length ? setOpen(true) : toast('No errors recorded.'))} />
+         </Group>
+         <Text style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>Kept on this phone. You choose when to share them.</Text>
+         <Sheet open={open} close={() => setOpen(false)} title="Recorded errors">
+            <View style={{ gap: 12, paddingHorizontal: 16 }}>
+               <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 19 }}>This is all that is shared. Read it first: an error can quote a name or a path.</Text>
+               <Text style={{ color: colors.text, fontFamily: MONO, fontSize: 11, lineHeight: 16 }}>{asText(all)}</Text>
+               <Button wide variant="primary" label="Share" onPress={() => void shareErrors(all).catch(() => {})} />
+               <Button
+                  wide
+                  variant="secondary"
+                  label="Delete"
+                  onPress={() => {
+                     setOpen(false);
+                     setAll([]);
+                     void clearErrors();
+                  }}
+               />
+            </View>
+         </Sheet>
+      </View>
+   );
+}
+
 export function Settings() {
    const { colors } = useColors();
    const hosts = useStore((state) => state.hosts);
@@ -1076,6 +1125,7 @@ export function Settings() {
    const settings = useStore((state) => state.settings);
    const [menu, setMenu] = useState<string>();
    const [asking, setAsking] = useState(false);
+   const [after, setAfter] = useState(false);
    return (
       <Screen onBack={back} center title="Settings" right={<View style={{ width: 44 }} />}>
          <ScrollView contentContainerStyle={{ padding: 16, paddingTop: 8, gap: 24 }}>
@@ -1106,6 +1156,18 @@ export function Settings() {
                </Group>
             </View>
             <View style={{ gap: 8 }}>
+               <Section>Security</Section>
+               <Group>
+                  <SwitchRow first title="Lock the app" hint="Fingerprint, face or the phone’s code" value={settings.lock.on} onChange={(on) => void turnLock(on)} />
+                  {settings.lock.on && <OptionRow label="Lock after" value={LOCK_AFTER.find(([minutes]) => minutes === settings.lock.after)?.[1]} onPress={() => setAfter(true)} />}
+               </Group>
+               {settings.lock.on && (
+                  <Text style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>
+                     Screenshots of the app are off while the lock is on. Notifications still show what an agent asks.
+                  </Text>
+               )}
+            </View>
+            <View style={{ gap: 8 }}>
                <Section>Notifications</Section>
                <Group>
                   {(
@@ -1113,28 +1175,23 @@ export function Settings() {
                         ['needs', 'Agent needs you', 'Permissions, questions and plans'],
                         ['done', 'Agent finished', ''],
                         ['failed', 'Turn failed', ''],
+                        ['quiet', 'Quiet while I use the computer', 'Tells you 2 minutes after you leave it, if something still waits'],
                      ] as const
                   ).map(([key, title, hint], index) => (
-                     <View
+                     <SwitchRow
                         key={key}
-                        style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingHorizontal: 16, paddingVertical: 6, borderTopWidth: index ? 1 : 0, borderColor: colors.border }}
-                     >
-                        <View style={{ flex: 1 }}>
-                           <Text style={{ color: colors.text, fontSize: 17, lineHeight: 22 }}>{title}</Text>
-                           {!!hint && <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>{hint}</Text>}
-                        </View>
-                        <Switch
-                           accessibilityLabel={title}
-                           value={settings.notify[key]}
-                           onValueChange={(on) => void setSettings({ notify: { ...settings.notify, [key]: on } })}
-                           trackColor={{ false: colors.border, true: colors.primary }}
-                           thumbColor={colors.card}
-                        />
-                     </View>
+                        first={!index}
+                        title={title}
+                        hint={hint}
+                        value={settings.notify[key]}
+                        onChange={(on) => void setSettings({ notify: { ...settings.notify, [key]: on } })}
+                     />
                   ))}
+                  {Platform.OS === 'android' && <LinkRow label="Allow in the background" onPress={() => void Linking.openSettings()} />}
                </Group>
                <Text style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>
                   Tap a notification to open its chat. Notifications require the app to be running, even in the background.
+                  {Platform.OS === 'android' && ' Newer Android versions cut its connection seconds after you leave it: under “Allow in the background”, open Battery and choose Unrestricted.'}
                </Text>
             </View>
             <View style={{ gap: 8 }}>
@@ -1153,8 +1210,23 @@ export function Settings() {
                   ))}
                </Segments>
             </View>
+            <Problems />
          </ScrollView>
          <HostMenu hostId={menu} open={asking} close={() => setAsking(false)} />
+         <Sheet open={after} close={() => setAfter(false)} title="Lock after">
+            {LOCK_AFTER.map(([minutes, label]) => (
+               <SheetRow
+                  key={minutes}
+                  icon={null}
+                  label={label}
+                  checked={settings.lock.after === minutes}
+                  onPress={() => {
+                     void setSettings({ lock: { ...settings.lock, after: minutes } });
+                     setAfter(false);
+                  }}
+               />
+            ))}
+         </Sheet>
       </Screen>
    );
 }

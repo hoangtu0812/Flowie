@@ -243,6 +243,8 @@ export type PhoneChanges = { branch: string; staged: PhoneChange[]; unstaged: Ph
 export type HomeView = {
    // The computer answers `mobile.changes` and the calls beside it. VI: Máy tính trả lời `mobile.changes` và các lời gọi cùng nhóm.
    changes?: boolean;
+   // Someone used this computer in the last two minutes, so a phone may stay quiet. VI: Có người dùng máy này trong hai phút qua, nên điện thoại có thể im.
+   inUse?: boolean;
    images?: boolean;
    machine?: string;
    doing?: { [chatId: string]: { tool: string; target: string } };

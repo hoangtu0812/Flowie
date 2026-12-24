@@ -30,7 +30,7 @@ import { createServer, type Socket } from 'node:net';
 import { hostname } from 'node:os';
 import { basename, delimiter, dirname, join } from 'node:path';
 import { spawn } from 'node:child_process';
-import { app, nativeImage, Notification, safeStorage } from 'electron';
+import { app, nativeImage, Notification, powerMonitor, safeStorage } from 'electron';
 import { Notices, NOTICES, type NoticeSettings, type Place } from './ai/notices';
 import { Attachments } from './ai/attachments';
 import { CallerTokens } from './ai/caller-token';
@@ -1101,6 +1101,13 @@ function serve(home: string, appKey: string, pipe: string) {
    // A phone asks for its home again when branches or pull requests were learned in the background.
    // VI: Điện thoại hỏi lại trang chính khi nhánh hay pull request vừa được biết ở nền.
    const pulls = new WorktreePulls(() => mobile?.event('mobile:changed', []));
+   // Whether someone is at this computer, so a phone keeps quiet meanwhile and hears when they have left (DTD-2045).
+   // VI: Có ai đang ngồi ở máy này không, để điện thoại im lúc đó và được báo khi họ đã rời đi (DTD-2045).
+   const atComputer = () => (Number(process.env.FLOWIE_IDLE_SECONDS) || powerMonitor.getSystemIdleTime()) < 120;
+   let inUse = false;
+   setInterval(() => {
+      if (mobile && inUse !== atComputer()) mobile.event('mobile:changed', []);
+   }, 10_000).unref();
    // Plan usage for the phone's Usage tab, read only once a phone asks, with the settings Desktop's pane uses.
    // VI: Usage gói cho tab Usage của điện thoại, chỉ đọc khi có điện thoại hỏi, theo cài đặt mà pane của Desktop dùng.
    let usage: Usage | undefined;
@@ -1154,6 +1161,7 @@ function serve(home: string, appKey: string, pipe: string) {
       return {
          images: true,
          changes: true,
+         inUse: (inUse = atComputer()),
          machine: machine || undefined,
          doing: doing(),
          // Workers are kept for ever and this goes out with every change, so of those closed only the newest are sent.

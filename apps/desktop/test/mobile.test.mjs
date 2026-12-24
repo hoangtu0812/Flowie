@@ -40,6 +40,8 @@ async function launch() {
          FLOWIE_CODEX_PATH: FAKE.replace('fake-claude', 'fake-codex'),
          FAKE_CLAUDE_LOG: join(home, 'fake.log'),
          FLOWIE_MOBILE_PORT: String(PORT),
+         // Someone is at the computer. VI: Đang có người ngồi ở máy.
+         FLOWIE_IDLE_SECONDS: '1',
          // `claude --version` finds the stand-in first. VI: `claude --version` gặp bản giả trước.
          PATH: `${bin}${delimiter}${process.env.PATH}`,
       },
@@ -225,6 +227,7 @@ test('a phone pairs with a one-time QR ticket and sees the worktrees, chats and 
    assert.ok(offer.endpoints.length > 0);
    paired = await phone(offer);
    assert.ok(paired.welcome?.device);
+   assert.equal((await paired.call('mobile.home')).inUse, true);
    const overview = await paired.call('mobile.overview');
    const chat = overview.find(({ name }) => name === 'Say-hello').tabs.find(({ kind }) => kind === 'chat');
    const shell = overview.find(({ name }) => name === 'Shell-work').tabs.find(({ kind }) => kind === 'terminal');

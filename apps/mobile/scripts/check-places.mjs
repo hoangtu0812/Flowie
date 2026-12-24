@@ -2,7 +2,7 @@
 // where a chat opens. VI: Kiểm tra src/places.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): chấm
 // worktree, số đang chạy và chat mở ở đâu.
 import assert from 'node:assert/strict';
-import { arrange, askTitle, chatPlace, chatState, clearedAt, doingLine, isCleared, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toolChanges, isActive, treeState, WORKSPACE_OPTIONS } from '../src/places.ts';
+import { arrange, askTitle, chatPlace, chatState, clearedAt, doingLine, isCleared, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, isActive, treeState, WORKSPACE_OPTIONS } from '../src/places.ts';
 
 const tree = (...tabs) => ({ id: 'r::w', name: 'w', repo: 'r', tabs: tabs.map((tab, i) => ({ id: 't' + i, label: '', ...tab })) });
 const live = (agentState) => ({ kind: 'terminal', ptyId: 'p', status: 'running', agentState });
@@ -126,5 +126,15 @@ assert.equal(askTitle('Write', '/a/b.ts'), 'Edit b.ts?');
 assert.equal(askTitle('mcp__x', ''), 'Use mcp__x?');
 assert.deepEqual(needLine(approval('Edit', '/a/b.ts')), { title: 'w', text: 'Edit b.ts' });
 assert.deepEqual(needLine({ kind: 'bot', bot: 'Nunu', ask: 'Go?' }), { title: 'Nunu', text: 'Go?' });
+
+// While the computer is in use nothing is told; what still waits when it is left is, once.
+// VI: Khi máy tính đang được dùng thì không báo gì; thứ vẫn còn chờ lúc rời máy thì được báo, một lần.
+const need = (approvalId) => ({ kind: 'approval', chatId: 'c', approvalId });
+const keyOf = ({ approvalId }) => approvalId;
+const quiet = toTell([], [need('1'), need('2')], new Set(), true, keyOf);
+assert.deepEqual([quiet.tell.length, quiet.held.size], [0, 2]);
+const left = toTell([need('1'), need('2')], [need('2'), need('3')], quiet.held, false, keyOf);
+assert.deepEqual([left.tell.map(({ approvalId }) => approvalId), left.held.size], [['2', '3'], 0]);
+assert.deepEqual(toTell([need('2'), need('3')], [need('2'), need('3')], left.held, false, keyOf).tell, []);
 
 console.log('ok: places');

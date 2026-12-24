@@ -32,7 +32,10 @@ try {
    if (!/android:usesCleartextTraffic="true"/.test(application)) {
       throw new Error(`The main AndroidManifest.xml has no android:usesCleartextTraffic="true" on <application>:\n${application}`);
    }
-   console.log('ok: the main AndroidManifest.xml allows cleartext traffic');
+   // expo-screen-capture (the app lock) registers with this permission as it loads: blocked, the app crashes on opening.
+   // VI: expo-screen-capture (khoá app) đăng ký bằng quyền này ngay khi nạp: nếu chặn, app sập lúc mở.
+   if (/DETECT_SCREEN_CAPTURE"[^>]*tools:node="remove"/.test(manifest)) throw new Error('DETECT_SCREEN_CAPTURE is blocked: the app would crash on opening');
+   console.log('ok: the main AndroidManifest.xml allows cleartext traffic and the app lock can load');
 } finally {
    rmSync(work, { recursive: true, force: true });
 }

@@ -326,3 +326,12 @@ export function needLine(need: NeedItem, view?: Pick<HomeView, 'worktrees' | 'bo
    if (isEdit(need.tool)) return { title, text: `Edit ${base(need.detail)}` };
    return { title, text: `Use ${need.tool}` };
 }
+
+// The requests to tell now, and those held back because their computer is in use: those are told once it is left, if they
+// still wait then. VI: Các yêu cầu cần báo ngay, và những yêu cầu được giữ lại vì máy tính đang được dùng: chúng được báo khi
+// VI: người dùng rời máy, nếu lúc đó vẫn còn chờ.
+export function toTell(before: NeedItem[], after: NeedItem[], held: ReadonlySet<string>, inUse: boolean, needKey: (need: NeedItem) => string) {
+   const known = new Set(before.map(needKey));
+   const fresh = after.filter((need) => !known.has(needKey(need)) || held.has(needKey(need)));
+   return inUse ? { tell: [], held: new Set(fresh.map(needKey)) } : { tell: fresh, held: new Set<string>() };
+}

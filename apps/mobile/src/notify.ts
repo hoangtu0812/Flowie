@@ -8,11 +8,10 @@
 // VI: máy tính và điện thoại.
 import * as Notifications from 'expo-notifications';
 import { AppState } from 'react-native';
-import { needKey, type NeedItem } from './protocol';
+import { toTell } from './places';
+import { needKey } from './protocol';
 import { getState, navigate, openPlace, watchNews } from './store';
 import { AGENT_NAMES } from './ui';
-
-const keyOf = needKey;
 
 async function show(
    title: string,
@@ -22,6 +21,9 @@ async function show(
    if (AppState.currentState === 'active') return;
    await Notifications.scheduleNotificationAsync({ content: { title, body, data }, trigger: null }).catch(() => {});
 }
+
+// Requests that came while their computer was in use, by computer. VI: Yêu cầu đến khi máy tính đang được dùng, theo từng máy.
+const held = new Map<string, ReadonlySet<string>>();
 
 export async function startNotifications() {
    Notifications.setNotificationHandler({
@@ -47,10 +49,11 @@ export async function startNotifications() {
    });
    watchNews(
       (hostId, before, after) => {
-         if (!before || !getState().settings.notify.needs) return;
-         const known = new Set(before.needs.map(keyOf));
-         for (const need of after.needs) {
-            if (known.has(keyOf(need))) continue;
+         const { needs, quiet } = getState().settings.notify;
+         if (!before || !needs) return;
+         const now = toTell(before.needs, after.needs, held.get(hostId) ?? new Set<string>(), quiet && !!after.inUse, needKey);
+         held.set(hostId, now.held);
+         for (const need of now.tell) {
             if (need.kind === 'approval') {
                void show(`${AGENT_NAMES[need.agent] ?? need.agent} needs you · ${need.worktree}`, need.detail || `Use ${need.tool}?`, {
                   hostId,
@@ -74,7 +77,10 @@ export async function startNotifications() {
          }
       },
       (hostId, result) => {
-         const { notify } = getState().settings;
+         const { settings, homes } = getState();
+         const { notify } = settings;
+         // Nothing waits after a finished turn, so it is not told later. VI: Lượt đã xong không chờ gì, nên không báo sau.
+         if (notify.quiet && homes[hostId]?.inUse) return;
          if (result.failed ? !notify.failed : !notify.done) return;
          void show(
             `${AGENT_NAMES[result.agent] ?? result.agent} ${result.failed ? 'failed' : 'finished'} · ${result.worktree}`,

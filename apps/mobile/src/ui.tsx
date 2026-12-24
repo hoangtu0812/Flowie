@@ -71,6 +71,8 @@ const icons = {
    Pencil: require('./art/Pencil.png'),
    TextCursorInput: require('./art/TextCursorInput.png'),
    ArrowDownToLine: require('./art/ArrowDownToLine.png'),
+   Minus: require('./art/Minus.png'),
+   FileDiff: require('./art/FileDiff.png'),
    antigravity: require('./art/antigravity.png'),
    claude: require('./art/claude.png'),
    codex: require('./art/codex.png'),
