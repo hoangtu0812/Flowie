@@ -42,6 +42,8 @@ pull request and commit references, which are for us.
 
 - In a Flowie Desktop window about 760 to 1070 px wide, the right sidebar no longer starts open over the chat; it opens again once there is room (DTD-1970) (#569)
   VI: Khi cửa sổ Flowie Desktop rộng khoảng 760 đến 1070 px, cột phải không còn mở sẵn che lên chat; nó mở lại khi đủ chỗ (DTD-1970)
+- The plan usage in Flowie Desktop is read again after an agent's turn, not only every 15 minutes (DTD-1661) (#569)
+  VI: Mức dùng gói trong Flowie Desktop được đọc lại sau mỗi lượt của agent, không chỉ 15 phút một lần (DTD-1661)
 - A tool that finishes right after you allow it no longer stays "running" in the chat, on the phone and in Flowie Desktop, until the chat is opened again (DTD-1965) (#566)
   VI: Tool chạy xong ngay sau khi được cho phép không còn hiện "đang chạy" trong chat, trên điện thoại và Flowie Desktop, cho tới khi mở lại chat (DTD-1965)
 - The phone's Usage tab shows long limit names in full, so two limits no longer read the same, and says "Updated just now" (DTD-1965) (#566)
