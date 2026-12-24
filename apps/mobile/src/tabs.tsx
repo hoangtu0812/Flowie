@@ -183,7 +183,7 @@ export function Agents({ newChat }: { newChat: () => void }) {
             }
             ListEmptyComponent={
                <Nothing online={online}>
-                  <Empty title={words || only !== 'all' ? 'No matching agents' : 'No agents yet'} />
+                  <Empty title={words || only !== 'all' ? 'No matching agents' : chats.length ? 'Nothing new since Clear' : 'No agents yet'} />
                </Nothing>
             }
          />
