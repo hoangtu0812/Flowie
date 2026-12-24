@@ -47,7 +47,7 @@ const VIETNAMESE_LINE = /^VI:\s*/;
  * chiếu, để giữ nguyên câu văn thông thường kết thúc bằng ngoặc.
  */
 const REFERENCES =
-   /\s*\((?:DTD-\d+|#\d+|[0-9a-f]{7,40})(?:\s+via\s+#\d+)?(?:\s*,\s*(?:DTD-\d+|#\d+|[0-9a-f]{7,40}))*\)\s*$/;
+   /(?:\s*\((?:DTD-\d+|#\d+|[0-9a-f]{7,40})(?:\s+via\s+#\d+)?(?:\s*,\s*(?:DTD-\d+|#\d+|[0-9a-f]{7,40}))*\))+\s*$/;
 
 function withoutReferences(text: string): string {
    return text.replace(REFERENCES, '').trim();
