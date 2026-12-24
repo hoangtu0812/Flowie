@@ -241,6 +241,8 @@ test('each tile looks and works as in the approved mockup, opened by its own key
    await work.shot('dev-asks');
    await chat.getByRole('button', { name: 'Allow', exact: true }).click();
    await chat.getByText('Done writing.').waitFor();
+   // The ring slides to the tile first. VI: Viền sáng trượt tới ô trước đã.
+   await pane.waitForTimeout(600);
    await work.shot('dev-review');
 
    await pane.keyboard.press(`${both}+KeyO`);

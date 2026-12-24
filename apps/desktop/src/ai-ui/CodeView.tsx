@@ -222,7 +222,8 @@ export const CodeRows = memo(function CodeRows({ path, lines, diff, location, vi
                      {selected && <span ref={destination} className="inline-block" />}
                      {drawPieces(after)}
                   </span>
-                  {line.kind === 'hunk' && hunk && <span className="sticky right-2 ml-auto flex gap-1 font-sans select-none">{hunk(index)}</span>}
+                  {/* No width of its own, so the buttons never make a short diff scroll sideways. VI: Không chiếm bề ngang, để các nút không làm diff ngắn phải cuộn ngang. */}
+                  {line.kind === 'hunk' && hunk && <span className="sticky right-2 ml-auto flex w-0 justify-end gap-1 font-sans whitespace-nowrap select-none *:shrink-0">{hunk(index)}</span>}
                </div>
             );
             const extra = under?.get(index);
