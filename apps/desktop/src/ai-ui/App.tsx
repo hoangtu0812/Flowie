@@ -29,6 +29,7 @@ import { NewBotFlow } from './NewBot';
 import { SettingsPage } from './SettingsPage';
 import { UsageBar, type Room } from './UsageBar';
 import { useBots } from './bot-store';
+import { editsIn, settleEdits, UnsavedChanges } from './edits';
 import { Sidebar } from './Sidebar';
 import {
    AGENT_NAMES,
@@ -202,6 +203,7 @@ export function App() {
          <MobileDialog />
          <NewBotFlow />
          <ChatFeeds />
+         <UnsavedChanges />
          <Problem />
          <RestartToUpdate />
       </div>
@@ -423,6 +425,7 @@ function RemoveWorktree() {
    const close = () => useApp.setState({ removing: undefined });
    const remove = async (withChildren = false) => {
       if (!removing || !check) return;
+      if (!(await settleEdits(editsIn([removing, ...(withChildren ? check.children : [])])))) return;
       setBusy(true);
       try {
          // Children go first, each keeping its own unmerged branch. VI: Worktree con xoá trước, mỗi con giữ nhánh chưa merge.
@@ -540,6 +543,7 @@ function CleanUpMerged() {
       void api.worktrees.stopPruning().catch(showProblem);
    };
    const clean = async () => {
+      if (!(await settleEdits(editsIn(chosen.map(({ id }) => id))))) return;
       setBusy(true);
       setStopping(false);
       useApp.setState({ cleanStep: undefined });

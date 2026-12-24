@@ -28,6 +28,8 @@ import type {
    Worktree,
    WorkspaceSession,
    SourceStatus,
+   OpenedFile,
+   SavedFile,
    PullRequestView,
    AgentStatus,
    ChatModel,
@@ -261,7 +263,13 @@ export const api = {
       openChatFile: (id: string, path: string, lang: 'en' | 'vi', x: number, y: number) =>
          call<ChatFile | undefined>('files:open-chat', id, path, lang, x, y),
       list: (id: string) => call<string[]>('files:list', id),
-      read: (id: string, path: string) => call<string>('files:read', id, path),
+      open: (id: string, path: string, asText = false) => call<OpenedFile>('files:open', id, path, asText),
+      save: (id: string, path: string, text: string, version: string) =>
+         call<SavedFile>('files:save', id, path, text, version),
+      // What an unsaved text changes in the file on disk. VI: Chữ chưa lưu thay đổi gì so với file trên đĩa.
+      compare: (id: string, path: string, text: string) => call<string>('files:compare', id, path, text),
+      showPdf: (id: string, path: string, guest: string) => call<void>('files:show-pdf', id, path, guest),
+      openOutside: (id: string, path: string) => call<void>('files:open-outside', id, path),
    },
    chat: {
       open: (chatId: string, worktreeId: string, agent?: AgentId) =>
@@ -310,6 +318,10 @@ export const api = {
          ipcRenderer.send('app:open-page', name),
       checkUpdates: () => ipcRenderer.send('app:update-check'),
       relaunch: () => ipcRenderer.send('app:relaunch'),
+      // Whether files hold unsaved changes, which a quit asks about first; then the person's answer: go on, or stay.
+      // VI: Có file nào còn thay đổi chưa lưu không, để lúc thoát hỏi trước; rồi câu trả lời: thoát tiếp, hoặc ở lại.
+      unsaved: (any: boolean) => ipcRenderer.send('app:unsaved', any),
+      answerUnsaved: (quit: boolean) => ipcRenderer.send('app:unsaved-answer', quit),
       downloadUpdate: () => ipcRenderer.send('app:update-download'),
       on: (
          channel:
@@ -319,6 +331,7 @@ export const api = {
             | 'app:keychain'
             | 'app:shown'
             | 'app:open-place'
+            | 'app:ask-unsaved'
             | 'app:worktrees-changed'
             | 'app:worktrees-cleaning'
             | 'ai:resync'

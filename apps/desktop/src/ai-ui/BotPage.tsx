@@ -10,7 +10,7 @@ import type { BotView } from '../ai/bot-types';
 import type { Tab } from '../ai/types';
 import { BotHome } from './BotHome';
 import { BotTile } from './BotTile';
-import { CodeView } from './CodeView';
+import { FileView } from './FileView';
 import { api } from './api';
 import { refreshBots, useBots } from './bot-store';
 import { ChatPane } from './chat/ChatPane';
@@ -165,7 +165,7 @@ export function BotPage() {
                )}
                {terminals.map((tab) =>
                   tab.contentType === 'file' ? (
-                     <CodeView
+                     <FileView
                         key={tab.id}
                         tab={tab}
                         visible={tab.id === terminal?.id}

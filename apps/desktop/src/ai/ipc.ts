@@ -17,11 +17,12 @@ import { defaultBaseRef, Problem } from './git';
 import { homeFiles, phoneRead, viewedBotHome } from '../mobile/phone';
 import {
    commit,
+   diffWithText,
    discard,
    fileDiff,
    listFiles,
+   MOST_BYTES,
    push,
-   readWorktreeFile,
    sourceStatus,
    stage,
    unstage,
@@ -30,7 +31,9 @@ import { agentsOf } from './agent-settings';
 import { isChatAgent } from './chat';
 import { customInfos } from './chat-acp';
 import { inspectChatFile } from './chat-file';
+import { openFile, realInside, saveFile } from './file-edit';
 import { checkSettingsChange } from './settings-check';
+import { showPdf } from '../guests';
 import type { Usage } from './usage';
 import type { PaneBots, PaneChats, PaneMobile, Terminals } from '../daemon-link';
 import type { BotView } from './bot-types';
@@ -41,6 +44,7 @@ import type {
    BuiltInAgent,
    ChatAnswer,
    CreateWorktreeRequest,
+   OpenedFile,
    Settings,
    WorkspaceSession,
 } from './types';
@@ -327,13 +331,32 @@ export function answerPane(
             : listFiles((await worktreeOf(id)).worktree.path)
       )
    );
-   ipc.handle('files:read', (event, id, file) =>
-      attempt(async () =>
-         text(id).startsWith('bot::')
-            ? phoneRead(await botHome(event.sender.id, text(id)), text(file, 2000))
-            : readWorktreeFile((await worktreeOf(id)).worktree.path, text(file, 2000))
-      )
+   // A bot's file is read by the phone's rules and only shown. VI: File của bot đọc theo quy tắc của điện thoại và chỉ để xem.
+   ipc.handle('files:open', (event, id, file, asText) =>
+      attempt(async (): Promise<OpenedFile> => {
+         if (!text(id).startsWith('bot::')) return openFile((await worktreeOf(id)).worktree.path, text(file, 2000), asText === true);
+         const read = await phoneRead(await botHome(event.sender.id, text(id)), text(file, 2000));
+         return { kind: 'text', text: read, size: Buffer.byteLength(read), version: '', editable: false };
+      })
    );
+   handle('files:save', async (id, file, content, version) => {
+      if (typeof content !== 'string' || content.length > MOST_BYTES * 2) {
+         throw new Problem('File quá lớn để lưu ở đây.', 'This file is too large to save here.');
+      }
+      return saveFile((await worktreeOf(id)).worktree.path, text(file, 2000), content, text(version, 64));
+   });
+   handle('files:compare', async (id, file, content) =>
+      diffWithText((await worktreeOf(id)).worktree.path, text(file, 2000), text(content, MOST_BYTES * 2))
+   );
+   handle('files:show-pdf', async (id, file, guest) => showPdf(contents, text(guest, 64), await realInside((await worktreeOf(id)).worktree.path, text(file, 2000))));
+   // A picture or PDF in the person's own app; anything else is shown in its folder, since opening it could run it.
+   // VI: Ảnh hoặc PDF mở bằng ứng dụng của người dùng; thứ khác chỉ hiện trong thư mục, vì mở nó có thể là chạy nó.
+   handle('files:open-outside', async (id, file) => {
+      const found = await inspectChatFile((await worktreeOf(id)).worktree.path, text(file, 2000));
+      if (!found.openWithDefault) return shell.showItemInFolder(found.full);
+      const failure = await shell.openPath(found.full);
+      if (failure) throw new Error(failure);
+   });
 
    handle('agents:detect', async () => (await Promise.all([detectAgents(), customInfos(agentsOf(store.get().settings).custom)])).flat());
    // Newer CLI versions and updating one (agent-care.ts). VI: Bản CLI mới và việc cập nhật (agent-care.ts).

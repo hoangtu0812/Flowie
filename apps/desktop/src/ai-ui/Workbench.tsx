@@ -21,6 +21,8 @@ import { isCustom } from '../ai/custom-agent';
 import type { AgentId, LayoutNode, Tab, TabGroup } from '../ai/types';
 import { ChatPane } from './chat/ChatPane';
 import { CodeView } from './CodeView';
+import { FileView } from './FileView';
+import { isDirty, useEdits } from './edits';
 import {
    activateTab,
    AGENT_NAMES,
@@ -214,7 +216,7 @@ function GroupPanel({ worktreeId, groupId }: { worktreeId: string; groupId: stri
                      disabled={groupCount < 2}
                      onClick={() => {
                         setMenu(null);
-                        closeGroup(worktreeId, groupId);
+                        void closeGroup(worktreeId, groupId);
                      }}
                   >
                      <X />
@@ -235,6 +237,13 @@ function GroupPanel({ worktreeId, groupId }: { worktreeId: string; groupId: stri
                   <ChatPane
                      key={tab.id}
                      tab={tab}
+                     visible={shown && group.activeTabId === tab.id}
+                  />
+               ) : tab.contentType === 'file' ? (
+                  <FileView
+                     key={tab.id}
+                     tab={tab}
+                     onQuote={(quote) => quoteInChat(worktreeId, quote)}
                      visible={shown && group.activeTabId === tab.id}
                   />
                ) : (
@@ -267,6 +276,7 @@ function TabPill({
    const named = useApp((state) => agentsOf(state.settings).nameTabs);
    const title = tab.customLabel || (named && status && cleanTitle(status.title)) || tab.label;
    const [naming, setNaming] = useState<string>();
+   const unsaved = useEdits((edits) => isDirty(edits[tab.id]));
    const say = useSay();
    return (
       <div
@@ -318,6 +328,9 @@ function TabPill({
                }}
                className="min-w-0 flex-1 rounded border border-border bg-background px-1 text-[12.5px] outline-none"
             />
+         )}
+         {unsaved && (
+            <span data-unsaved role="img" aria-label={say({ vi: 'Chưa lưu', en: 'Unsaved' })} title={say({ vi: 'Chưa lưu', en: 'Unsaved' })} className="size-2 shrink-0 rounded-full bg-foreground" />
          )}
          <button
             type="button"

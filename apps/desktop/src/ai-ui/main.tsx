@@ -7,6 +7,7 @@ import { listenToBots, openPlace, refreshBots } from './bot-store';
 import { createRoot } from 'react-dom/client';
 import { api } from './api';
 import { App } from './App';
+import { listenForQuit } from './edits';
 import {
    closeWorkerTab,
    listenToChats,
@@ -49,6 +50,7 @@ api.app.on('app:keychain', (notice?: { vi: string; en: string }) => {
 });
 listenToChats();
 listenToBots();
+listenForQuit();
 let pendingPlace: unknown;
 api.app.on('app:open-place', (place) => {
    if (useApp.getState().loaded) openPlace(place);

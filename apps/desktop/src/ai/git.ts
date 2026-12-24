@@ -41,6 +41,17 @@ export async function ignoredGitPaths(folder: string, paths: string[]) {
    return new Set(out.split('\0').filter(Boolean));
 }
 
+// `git diff --no-index` says "they differ" with exit code 1, which is the answer here, not a failure.
+// VI: `git diff --no-index` báo "có khác nhau" bằng mã thoát 1, ở đây đó là câu trả lời chứ không phải lỗi.
+export async function gitDiffWithText(folder: string, file: string, text: string) {
+   const args = ['diff', '--no-index', '--no-color', '--ignore-cr-at-eol', '--', file, '-'];
+   return runGit(folder, args, text).catch((cause: Error) => {
+      const { code, stdout } = (cause.cause ?? {}) as { code?: unknown; stdout?: string };
+      if (code === 1 && typeof stdout === 'string') return stdout.trimEnd();
+      throw cause;
+   });
+}
+
 async function runGit(folder: string, args: string[], ignoreInput?: string, extra: Record<string, string> = {}) {
    try {
       const child = run('git', ['-C', folder, ...args], {
@@ -73,7 +84,7 @@ async function runGit(folder: string, args: string[], ignoreInput?: string, extr
       return stdout.trimEnd();
    } catch (error) {
       const { code, stderr } = error as { code?: unknown; stderr?: string };
-      if (ignoreInput !== undefined && code === 1) return '';
+      if (ignoreInput !== undefined && code === 1 && args[0] === 'check-ignore') return '';
       if (code === 'ENOENT') {
          throw new Problem('Máy này chưa cài Git.', 'Git is not installed on this computer.');
       }

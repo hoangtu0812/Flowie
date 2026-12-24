@@ -29,6 +29,7 @@ import type {
    UpdateStatus,
 } from '../ai/types';
 import { api, RequestFailed, type Failure } from './api';
+import { settleEdits, useEdits } from './edits';
 import { forgetResults, noteStatus } from './inbox';
 
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -555,6 +556,7 @@ export function activateTab(worktreeId: string, groupId: string, tabId: string) 
 // `byPerson` is false when the app closes a tab itself, which "Reopen closed tab" then leaves out.
 // VI: `byPerson` là false khi chính app đóng tab; "Mở lại tab vừa đóng" khi đó bỏ qua tab này.
 export function closeTab(tab: Tab, byPerson = true) {
+   if (useEdits.getState()[tab.id]) return void settleEdits([tab.id]).then((settled) => settled && closeTab(tab, byPerson));
    // A closed terminal has ended, so there is nothing to bring back; a bot's chats are listed on its page.
    // VI: Terminal đã đóng là đã kết thúc nên không có gì để mở lại; chat của bot có danh sách ở trang của bot.
    if (byPerson && tab.contentType !== 'terminal' && !tab.worktreeId.startsWith('bot::')) {
@@ -662,7 +664,8 @@ export function splitGroup(
 }
 
 // A group goes with its tabs; the last group of a worktree stays. VI: Nhóm đóng cùng các tab; nhóm cuối giữ lại.
-export function closeGroup(worktreeId: string, groupId: string) {
+export async function closeGroup(worktreeId: string, groupId: string) {
+   if (!(await settleEdits(get().tabsByWorktree[worktreeId]?.filter((one) => one.groupId === groupId).map(({ id }) => id) ?? []))) return;
    const state = get();
    const groups = state.groupsByWorktree[worktreeId] ?? [];
    if (groups.length < 2) return;

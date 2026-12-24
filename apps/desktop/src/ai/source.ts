@@ -6,14 +6,14 @@
 // VI: worktree.
 import { readdir, readFile, rm, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
-import { git, Problem } from './git';
+import { git, gitDiffWithText, Problem } from './git';
 import type { Change, SourceStatus } from './types';
 
 const MOST_FILES = 2000;
-const MOST_BYTES = 1_000_000;
+export const MOST_BYTES = 1_000_000;
 
 // A file named by the interface must stay inside the worktree. VI: File giao diện nêu phải nằm trong worktree.
-function inside(root: string, file: string) {
+export function inside(root: string, file: string) {
    const full = resolve(root, file);
    const away = relative(root, full);
    if (!file || away.startsWith('..') || isAbsolute(away)) {
@@ -126,6 +126,13 @@ export async function fileDiff(root: string, file: string, staged: boolean) {
          .join('\n');
    }
    return git(root, 'diff', ...(staged ? ['--cached'] : []), '--', file);
+}
+
+// What an unsaved text changes in the file on disk. VI: Chữ chưa lưu thay đổi gì so với file trên đĩa.
+export async function diffWithText(root: string, file: string, text: string) {
+   inside(root, file);
+   const there = await stat(join(root, file)).then(() => true, () => false);
+   return gitDiffWithText(root, there ? file : '/dev/null', text);
 }
 
 async function readText(full: string) {

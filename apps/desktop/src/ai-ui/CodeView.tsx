@@ -1,21 +1,21 @@
-// A diff or file tab: read-only, monospaced, with line numbers; added and removed lines tinted as in
-// Orca's diff view. Text from files is shown as text, never as markup.
-// VI: Tab diff hoặc file: chỉ đọc, chữ đơn cách, có số dòng; dòng thêm và bớt được tô như cách Orca hiện
-// VI: diff. Chữ trong file chỉ hiện là chữ, không bao giờ thành markup.
+// A diff tab, and the rows of code a file tab shares with it (FileView.tsx): monospaced, with line numbers; added and
+// removed lines tinted as in Orca's diff view. Text from files is shown as text, never as markup.
+// VI: Tab diff, và các dòng code mà tab file dùng chung (FileView.tsx): chữ đơn cách, có số dòng; dòng thêm và bớt được tô
+// VI: như cách Orca hiện diff. Chữ trong file chỉ hiện là chữ, không bao giờ thành markup.
 import { MessageSquarePlus, RefreshCw } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { numbersOf, quoteOf, type CodeLine } from '../ai/quote';
 import type { Tab } from '../ai/types';
 import { api, RequestFailed } from './api';
 import { colouredLines, drawPieces, type Piece } from './highlight';
 import { cn, IconButton } from './ui';
-import { useSay } from './store';
+import { say as sayNow, useSay } from './store';
 
 // A chat message holds 100,000 characters (src/ai/ipc.ts); half of it is left for the person's own words.
 // VI: Một tin nhắn chat chứa 100.000 ký tự (src/ai/ipc.ts); một nửa để dành cho lời của người dùng.
 const MOST_QUOTED = 50_000;
 
-function diffLines(text: string): CodeLine[] {
+export function diffLines(text: string): CodeLine[] {
    const lines: CodeLine[] = [];
    let old = 0;
    let now = 0;
@@ -62,7 +62,7 @@ function pickedRows(body: HTMLElement | null) {
 
 // Add to chat, shown while lines are picked. It keeps the selection itself, so picking lines does not draw a long file again.
 // VI: Đưa vào chat, hiện khi có dòng đang chọn. Nó tự giữ phần chọn, nên chọn dòng không làm vẽ lại cả file dài.
-function QuoteButton({
+export function QuoteButton({
    body,
    tab,
    lines,
@@ -130,40 +130,82 @@ function splitAt(pieces: Piece[], column: number): [Piece[], Piece[]] {
    return [before, after];
 }
 
+// Why a file or diff could not be read, in the person's language. VI: Vì sao không đọc được file hay diff, theo ngôn ngữ người dùng.
+export function reasonOf(cause: unknown) {
+   const failure = cause instanceof RequestFailed ? cause.failure : { detail: String(cause) };
+   return (failure.vi && sayNow({ vi: failure.vi, en: failure.en ?? '' })) || failure.detail || '';
+}
+
+export const CodeRows = memo(function CodeRows({ path, lines, diff, location, visible, body }: {
+   path: string;
+   lines: CodeLine[];
+   diff?: boolean;
+   location?: Tab['location'];
+   visible: boolean;
+   body: RefObject<HTMLDivElement | null>;
+}) {
+   const coloured = useMemo(() => colouredLines(path, lines), [lines, path]);
+   const destination = useRef<HTMLElement>(null);
+   const targetLine = lines.length && location ? Math.min(location.line, lines.length) : undefined;
+   useEffect(() => {
+      if (visible) destination.current?.scrollIntoView({ block: 'center', inline: 'nearest' });
+   }, [lines, location, visible]);
+   return (
+      <div className="w-max min-w-full" ref={body}>
+         {lines.map((line, index) => {
+            const selected = targetLine !== undefined && line.now === targetLine;
+            const pieces = coloured?.[index] ?? [{ text: line.text, colours: [] }];
+            const [before, after] = selected ? splitAt(pieces, (location?.column ?? 1) - 1) : [pieces, []];
+            return (
+               <div
+                  key={index}
+                  data-row={index}
+                  data-target-line={selected ? targetLine : undefined}
+                  className={cn(
+                     'flex',
+                     line.kind === 'add' && 'bg-added/12',
+                     line.kind === 'del' && 'bg-removed/12',
+                     line.kind === 'hunk' && 'text-muted-foreground',
+                     selected && 'bg-unread/10'
+                  )}
+               >
+                  {diff && (
+                     <span className="w-12 shrink-0 pr-2 text-right text-muted-foreground/60 select-none">{line.old ?? ''}</span>
+                  )}
+                  <span className="w-12 shrink-0 pr-3 text-right text-muted-foreground/60 select-none">{line.now ?? ''}</span>
+                  <span
+                     className={cn(
+                        'w-4 shrink-0 select-none',
+                        line.kind === 'add' && 'text-added',
+                        line.kind === 'del' && 'text-removed'
+                     )}
+                  >
+                     {line.kind === 'add' ? '+' : line.kind === 'del' ? '−' : ''}
+                  </span>
+                  <span className="pr-6 whitespace-pre">
+                     {drawPieces(before)}
+                     {selected && <span ref={destination} className="inline-block" />}
+                     {drawPieces(after)}
+                  </span>
+               </div>
+            );
+         })}
+      </div>
+   );
+});
+
 export function CodeView({ tab, visible, onQuote }: { tab: Tab; visible: boolean; onQuote: (quote: string) => void }) {
    const say = useSay();
    const [lines, setLines] = useState<CodeLine[]>();
-   const coloured = useMemo(() => lines && colouredLines(tab.path!, lines), [lines, tab.path]);
    const body = useRef<HTMLDivElement>(null);
    const [problem, setProblem] = useState('');
-   const destination = useRef<HTMLElement>(null);
-   const targetLine = lines?.length && tab.location ? Math.min(tab.location.line, lines.length) : undefined;
    const load = () => {
       setProblem('');
-      const request =
-         tab.contentType === 'diff'
-            ? api.git.diff(tab.worktreeId, tab.path!, !!tab.staged).then(diffLines)
-            : api.files.read(tab.worktreeId, tab.path!).then((text) =>
-                 text.split('\n').map((line, index) => ({
-                    kind: 'same' as const,
-                    text: line,
-                    now: index + 1,
-                 }))
-              );
-      request.then(setLines, (cause) => {
-         const failure = cause instanceof RequestFailed ? cause.failure : { detail: String(cause) };
-         setProblem(
-            (failure.vi && say({ vi: failure.vi, en: failure.en ?? '' })) || failure.detail || ''
-         );
-      });
+      void api.git.diff(tab.worktreeId, tab.path!, !!tab.staged).then((text) => setLines(diffLines(text)), (cause) => setProblem(reasonOf(cause)));
    };
-   useEffect(load, [tab.id]);
    useEffect(() => {
       if (visible) load();
-   }, [visible]);
-   useEffect(() => {
-      if (visible) destination.current?.scrollIntoView({ block: 'center', inline: 'nearest' });
-   }, [lines, tab.location, visible]);
+   }, [visible, tab.id]);
    return (
       <div
          className="absolute inset-0 flex flex-col bg-background"
@@ -172,14 +214,10 @@ export function CodeView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
          <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border px-3 text-xs text-muted-foreground">
             <span className="min-w-0 flex-1 truncate font-mono">
                {tab.path}
-               {tab.contentType === 'diff' && (tab.staged ? ' · staged' : ' · working tree')}
+               {tab.staged ? ' · staged' : ' · working tree'}
             </span>
             <QuoteButton body={body} tab={tab} lines={lines} visible={visible} onQuote={onQuote} onProblem={setProblem} />
-            <IconButton
-               label={say({ vi: 'Tải lại', en: 'Reload' })}
-               onClick={load}
-               className="size-6"
-            >
+            <IconButton label={say({ vi: 'Tải lại', en: 'Reload' })} onClick={load} className="size-6">
                <RefreshCw />
             </IconButton>
          </div>
@@ -190,48 +228,7 @@ export function CodeView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                   {say({ vi: 'Không có thay đổi.', en: 'No changes.' })}
                </p>
             )}
-            <div className="w-max min-w-full" ref={body}>
-               {lines?.map((line, index) => {
-                  const selected = targetLine !== undefined && line.now === targetLine;
-                  const pieces = coloured?.[index] ?? [{ text: line.text, colours: [] }];
-                  const [before, after] = selected ? splitAt(pieces, (tab.location?.column ?? 1) - 1) : [pieces, []];
-                  return <div
-                     key={index}
-                     data-row={index}
-                     data-target-line={selected ? targetLine : undefined}
-                     className={cn(
-                        'flex',
-                        line.kind === 'add' && 'bg-added/12',
-                        line.kind === 'del' && 'bg-removed/12',
-                        line.kind === 'hunk' && 'text-muted-foreground',
-                        selected && 'bg-unread/10'
-                     )}
-                  >
-                     {tab.contentType === 'diff' && (
-                        <span className="w-12 shrink-0 pr-2 text-right text-muted-foreground/60 select-none">
-                           {line.old ?? ''}
-                        </span>
-                     )}
-                     <span className="w-12 shrink-0 pr-3 text-right text-muted-foreground/60 select-none">
-                        {line.now ?? ''}
-                     </span>
-                     <span
-                        className={cn(
-                           'w-4 shrink-0 select-none',
-                           line.kind === 'add' && 'text-added',
-                           line.kind === 'del' && 'text-removed'
-                        )}
-                     >
-                        {line.kind === 'add' ? '+' : line.kind === 'del' ? '−' : ''}
-                     </span>
-                     <span className="pr-6 whitespace-pre">
-                        {drawPieces(before)}
-                        {selected && <span ref={destination} className="inline-block" />}
-                        {drawPieces(after)}
-                     </span>
-                  </div>;
-               })}
-            </div>
+            {lines && <CodeRows path={tab.path!} lines={lines} diff visible={visible} body={body} />}
          </div>
       </div>
    );

@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- In Flowie Desktop, a file tab draws Markdown, pictures and PDFs, and edits text: Edit or a double click, then Ctrl/⌘ S; a file that changed on disk meanwhile is never written over, and closing or quitting asks about unsaved changes (DTD-2015) (#PR)
+  VI: Trong Flowie Desktop, tab file hiện được Markdown, ảnh và PDF, và sửa được chữ: bấm Sửa hoặc bấm đúp, rồi Ctrl/⌘ S; file đã đổi trên đĩa trong lúc đó không bao giờ bị ghi đè, và khi đóng hay thoát thì được hỏi về thay đổi chưa lưu (DTD-2015)
 - In Flowie Desktop, Ctrl/⌘ Shift T or the pane menu reopens the chat, file or diff tab you closed last, and Ctrl/⌘ Shift A goes to the agent that has waited on you longest, then to the next (DTD-2013) (#573)
   VI: Trong Flowie Desktop, Ctrl/⌘ Shift T hoặc menu của khung mở lại tab chat, file hay diff vừa đóng, và Ctrl/⌘ Shift A tới agent chờ bạn lâu nhất, rồi tới agent kế (DTD-2013)
 - In Flowie Desktop, file and diff tabs colour code by the file's language (DTD-2015) (#573)

@@ -282,6 +282,18 @@ export type RemoveCheck = {
 // VI: Lời ở cả hai thứ tiếng; giao diện hiện thứ tiếng người dùng đọc.
 export type Words = { vi: string; en: string };
 
+// A file as its tab opens it (file-edit.ts); `large` is one the app does not show itself.
+// VI: File như tab của nó mở (file-edit.ts); `large` là file app không tự hiện.
+export type OpenedFile = { size: number } & (
+   | { kind: 'text'; text: string; version: string; editable: boolean }
+   | { kind: 'picture'; data: string }
+   | { kind: 'pdf' }
+   | { kind: 'large' }
+);
+// `conflict`: nothing was written, since the file on disk is now `version` ('' when it is gone).
+// VI: `conflict`: không ghi gì, vì file trên đĩa giờ là `version` ('' khi file không còn).
+export type SavedFile = { version: string; conflict?: boolean };
+
 // What the Source Control panel shows. VI: Những gì panel Source Control hiện.
 export type Change = {
    path: string;
