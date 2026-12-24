@@ -21,11 +21,11 @@ SUBMIT_INSERT_INTAKE_SUBMISSIONS = text("""INSERT INTO intake_submissions(id, po
     VALUES (:id, :portal_id, :number, :user_id, :department, :content, :client_key, :now, :now)""")
 
 
-ADD_MESSAGE_INSERT_INTAKE_MESSAGES = text("""INSERT INTO intake_messages(id, submission_id, author_id, kind, content, data, created_at)
-    VALUES (:id, :submission_id, :author_id, :kind, :content, CAST(:data AS jsonb), :now)""")
+ADD_MESSAGE_INSERT_INTAKE_MESSAGES = text("""INSERT INTO intake_messages(id, submission_id, result_id, author_id, kind, content, data, created_at)
+    VALUES (:id, :submission_id, :result_id, :author_id, :kind, :content, CAST(:data AS jsonb), :now)""")
 
 
-SET_STATE_UPDATE_INTAKE_SUBMISSIONS = text("""UPDATE intake_submissions SET state = :state, waiting_since = NULL,
+SET_STATE_UPDATE_INTAKE_SUBMISSIONS = text("""UPDATE intake_submissions SET state = :state, waiting_since = :waiting_since,
     reopened_at = COALESCE(CAST(:reopened_at AS timestamp), reopened_at), version = version + 1, updated_at = :now WHERE id = :id""")
 
 
@@ -46,3 +46,38 @@ SET_PROJECTS_INSERT_INTAKE_PORTAL_PROJECTS = text("""INSERT INTO intake_portal_p
 
 REMOVE_PARTICIPANT_UPDATE_INTAKE_PARTICIPANTS = text("""UPDATE intake_participants SET removed_at = :removed_at, removed_by = :removed_by
     WHERE portal_id = :portal_id AND user_id = :user_id RETURNING user_id""")
+
+
+NEXT_ITEM_UPDATE_INTAKE_PORTALS = text("UPDATE intake_portals SET item_seq = item_seq + 1 WHERE id = :portal_id RETURNING item_seq")
+
+
+ADD_ITEM_INSERT_INTAKE_ITEMS = text("""INSERT INTO intake_items(id, portal_id, number, issue_id, title, body, created_at, updated_at)
+    VALUES (:id, :portal_id, :number, :issue_id, :title, :body, :now, :now)""")
+
+
+SET_ITEM_FILES_DELETE_INTAKE_ITEM_FILES = text("DELETE FROM intake_item_files WHERE item_id = :item_id")
+
+
+SET_ITEM_FILES_INSERT_INTAKE_ITEM_FILES = text("""INSERT INTO intake_item_files(item_id, attachment_id, position)
+    SELECT :item_id, chosen.id, chosen.position FROM unnest(CAST(:attachment_ids AS text[])) WITH ORDINALITY AS chosen(id, position)""")
+
+
+# A part decided again replaces its earlier result; the work that result created is left alone.
+# VI: Phần được quyết định lại thay kết quả cũ; việc mà kết quả cũ đã tạo thì giữ nguyên.
+REPLACE_RESULTS_DELETE_INTAKE_RESULTS = text(
+    "DELETE FROM intake_results WHERE submission_id = :submission_id AND position = ANY(CAST(:positions AS integer[]))"
+)
+
+
+ADD_RESULT_INSERT_INTAKE_RESULTS = text("""INSERT INTO intake_results(id, submission_id, position, part, outcome, item_id, explanation, decided_by, decided_at, created_at)
+    VALUES (:id, :submission_id, :position, :part, :outcome, :item_id, :explanation, :user_id, :now, :now)""")
+
+
+UPDATE_ITEM_UPDATE_INTAKE_ITEMS = text("""UPDATE intake_items SET title = :title, body = :body, close_note = :close_note, version = version + 1, updated_at = :now
+    WHERE id = :id""")
+
+
+SET_VISIBILITY_UPDATE_INTAKE_ITEMS = text("""UPDATE intake_items SET visibility = :visibility, version = version + 1, updated_at = :now,
+    published_by = CASE WHEN :visibility = 'published' THEN :user_id ELSE published_by END,
+    published_at = CASE WHEN :visibility = 'published' THEN CAST(:now AS timestamp) ELSE published_at END
+    WHERE id = ANY(CAST(:item_ids AS text[])) AND visibility <> :visibility""")

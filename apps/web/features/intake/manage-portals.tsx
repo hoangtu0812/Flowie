@@ -20,12 +20,10 @@ import { LoadingState } from '@/components/common/loading-state';
 import { QueryState } from '@/components/common/query-state';
 import { useDateFormatter } from '@/features/shared/account-time';
 import { useMessages } from '@/features/shared/use-messages';
-import type { ManagedPortal, manageApi, PortalState, PortalTeam } from './intake-api';
+import type { ManageApi, ManagedPortal, PortalState, PortalTeam } from './intake-api';
 import { messages } from './messages.vi';
 import { useRemote } from './parts';
 import { copyShareLink } from './portal-pages';
-
-type Api = ReturnType<typeof manageApi>;
 
 const STATES = {
    open: 'Open to everyone with the link',
@@ -40,7 +38,7 @@ export function PortalList({
    teams,
    onChanged,
 }: {
-   api: Api;
+   api: ManageApi;
    portals: ManagedPortal[];
    teams: PortalTeam[];
    onChanged: () => void;
@@ -193,7 +191,7 @@ export function PortalDialog({
    onClose,
    onSaved,
 }: {
-   api: Api;
+   api: ManageApi;
    teams: PortalTeam[];
    portal?: ManagedPortal;
    onClose: () => void;
@@ -305,7 +303,7 @@ function ParticipantsDialog({
    onChanged,
    onClose,
 }: {
-   api: Api;
+   api: ManageApi;
    portal: ManagedPortal;
    onChanged: () => void;
    onClose: () => void;

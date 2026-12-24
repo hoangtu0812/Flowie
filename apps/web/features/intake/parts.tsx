@@ -12,22 +12,44 @@ import { fileSize } from '@/features/service-desk/ticket-files';
 import { useDateFormatter } from '@/features/shared/account-time';
 import { useMessages } from '@/features/shared/use-messages';
 import { attachmentPreviewUrl } from '@/lib/attachments';
-import type { IntakeFile, IntakeMessage, RequestStatus } from './intake-api';
+import type { IntakeFile, IntakeMessage, RequestStatus, Visibility } from './intake-api';
 import { messages } from './messages.vi';
 
 export const code = (number: number) => `YC-${number}`;
+export const itemCode = (number: number) => `CV-${number}`;
 
-const STATUS = {
+export const STATUS = {
    pending: ['Waiting for triage', 'yellow'],
    reviewing: ['Under review', 'blue'],
    needs_info: ['More information needed', 'orange'],
    withdrawn: ['Withdrawn', 'gray'],
+   accepted: ['Accepted', 'teal'],
+   in_progress: ['In progress', 'blue'],
+   done: ['Done', 'green'],
+   duplicate: ['Already reported', 'purple'],
+   invalid: ['Not a problem', 'gray'],
+   already_done: ['Already available', 'green'],
+   out_of_scope: ['Out of scope', 'gray'],
+   declined: ['Will not be done', 'gray'],
+   no_response: ['No answer received', 'gray'],
    closed: ['Closed', 'gray'],
 } as const;
 
 export function StatusToken({ status }: { status: RequestStatus }) {
    const tx = useMessages(messages);
    const [label, color] = STATUS[status];
+   return <Token size="sm" label={tx(label)} color={color} />;
+}
+
+const VISIBILITY = {
+   draft: ['Draft', 'yellow'],
+   published: ['Published', 'green'],
+   hidden: ['Hidden', 'gray'],
+} as const;
+
+export function VisibilityToken({ visibility }: { visibility: Visibility }) {
+   const tx = useMessages(messages);
+   const [label, color] = VISIBILITY[visibility];
    return <Token size="sm" label={tx(label)} color={color} />;
 }
 
@@ -48,6 +70,43 @@ export function useRemote<T>(load: () => Promise<T>) {
    const reload = useCallback(() => setVersion((value) => value + 1), []);
    const setData = useCallback((data: T) => setState({ data }), []);
    return { ...state, reload, setData };
+}
+
+const EVENTS = {
+   withdrawn: 'withdrew this request',
+   reopened: 'reopened this request',
+   taken: 'started to look at this request',
+   triaged: 'decided what happens with this request',
+   closed: 'closed this request',
+} as const;
+
+/** Every page shown is read again together, so a new row never repeats one. VI: Mọi trang đang hiện được đọc lại cùng nhau, nên dòng mới không làm lặp dòng. */
+export function usePages<T extends { id: string }>(
+   list: (filter: Record<string, string>) => Promise<{ data: T[]; meta?: { total: number } }>,
+   filter: Record<string, string>,
+   version: number
+) {
+   const [pages, setPages] = useState(1);
+   const query = JSON.stringify(filter);
+   const load = useCallback(async () => {
+      void version;
+      const all = await Promise.all(
+         Array.from({ length: pages }, (_, index) =>
+            list({ ...JSON.parse(query), page: String(index + 1) })
+         )
+      );
+      const rows = new Map<string, T>();
+      for (const row of all.flatMap((page) => page.data)) rows.set(row.id, row);
+      return { rows: [...rows.values()], total: all[0].meta?.total ?? 0 };
+   }, [list, query, pages, version]);
+   const { data, error, reload } = useRemote(load);
+   return {
+      rows: data?.rows,
+      total: data?.total ?? 0,
+      error,
+      reload,
+      more: () => setPages((value) => value + 1),
+   };
 }
 
 function Files({ files }: { files: IntakeFile[] }) {
@@ -100,9 +159,7 @@ export function Conversation({
    const tx = useMessages(messages);
    const formatDate = useDateFormatter();
    const author = (message: IntakeMessage) =>
-      submitter
-         ? (message.author ?? tx('The team'))
-         : tx(message.mine || message.kind === 'event' ? 'You' : 'The team');
+      submitter ? (message.author ?? tx('The team')) : tx(message.mine ? 'You' : 'The team');
    return (
       <VStack gap={4} data-image-gallery className="min-w-0">
          <Card>
@@ -112,21 +169,30 @@ export function Conversation({
          {thread.map((message) =>
             message.kind === 'event' ? (
                <Text key={message.id} type="supporting">
-                  {author(message)}{' '}
-                  {tx(
-                     message.event === 'withdrawn'
-                        ? 'withdrew this request'
-                        : 'reopened this request'
-                  )}
+                  {author(message)} {tx(EVENTS[message.event as keyof typeof EVENTS])}
                   {' · '}
                   {formatDate(message.createdAt)}
                </Text>
             ) : (
                <Card key={message.id} variant={message.mine ? 'muted' : 'default'}>
                   <VStack gap={2}>
-                     <Text type="supporting">
-                        {author(message)} · {formatDate(message.createdAt)}
-                     </Text>
+                     <HStack gap={2} wrap="wrap" className="items-center">
+                        <Text type="supporting">
+                           {author(message)} · {formatDate(message.createdAt)}
+                        </Text>
+                        {message.kind === 'question' && (
+                           <Token size="sm" color="orange" label={tx('Question')} />
+                        )}
+                        {message.outcome && <StatusToken status={message.outcome} />}
+                     </HStack>
+                     {message.part && <Text type="label">{message.part}</Text>}
+                     {message.item && (
+                        <Text>
+                           {tx('Someone reported this before. It is followed as {code}.', {
+                              code: itemCode(message.item),
+                           })}
+                        </Text>
+                     )}
                      <Post content={message.content} files={message.files} />
                   </VStack>
                </Card>

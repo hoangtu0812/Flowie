@@ -18,6 +18,7 @@ import unicodedata
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import timedelta
 from io import BytesIO
 from secrets import token_urlsafe
 from typing import Any
@@ -111,7 +112,7 @@ async def read_draft(request: Request, workspace_id: str, user_id: str) -> Draft
     if length.isdigit() and int(length) > MAX_REQUEST_BYTES + 1024 * 1024:
         raise ApiError(413, "A post may hold at most 45 MB of files.", "Payload Too Large")
     async with request.form(max_files=MAX_FILES + 1, max_fields=MAX_FILES + 10) as form:
-        text = {name: value for name in ("department", "content", "clientKey") if isinstance(value := form.get(name), str)}
+        text = {name: value for name in ("department", "content", "clientKey", "kind") if isinstance(value := form.get(name), str)}
         files = [item for item in form.getlist("files") if isinstance(item, UploadFile)]
         keys = form.getlist("fileKeys")
         if len(files) > MAX_FILES:
@@ -184,12 +185,18 @@ async def stored_files(settings: Any, uploads: list[Upload]) -> AsyncIterator[No
         raise
 
 
-async def record_files(db: AsyncSession, workspace_id: str, user_id: str, submission_id: str, uploads: list[Upload], now: Any) -> None:
-    for item in uploads:
+async def load_file(settings: Any, object_key: str) -> bytes:
+    return await MinioStorage(settings).get(object_key)
+
+
+async def record_files(db: AsyncSession, workspace_id: str, user_id: str, entity_id: str, uploads: list[Upload], now: Any, *, entity_type: str = "intake-submission") -> None:
+    # Lists sort by time, so one millisecond apart keeps the order the sender chose.
+    # VI: Danh sách xếp theo thời gian, nên cách nhau một mili giây là giữ đúng thứ tự người gửi chọn.
+    for index, item in enumerate(uploads):
         await db.execute(
             STORE_ATTACHMENT_INSERT_ATTACHMENTS,
-            {"id": item.id, "workspace_id": workspace_id, "uploaded_by": user_id, "entity_type": "intake-submission", "entity_id": submission_id,
-             "object_key": item.object_key, "filename": item.filename, "mime_type": item.mime_type, "size": len(item.body), "now": now},
+            {"id": item.id, "workspace_id": workspace_id, "uploaded_by": user_id, "entity_type": entity_type, "entity_id": entity_id,
+             "object_key": item.object_key, "filename": item.filename, "mime_type": item.mime_type, "size": len(item.body), "now": now + timedelta(milliseconds=index)},
         )
 
 
