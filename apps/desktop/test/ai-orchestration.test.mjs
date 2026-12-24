@@ -31,7 +31,7 @@ let FLOWIE, home, profile, bin, folder, app, pane, running;
 // The environment without any FLOWIE_* of a Flowie chat these tests may run in, so the app under test is
 // the only Flowie its agents and CLI talk to. VI: Môi trường bỏ mọi FLOWIE_* của chat Flowie mà test có thể đang chạy
 // VI: trong đó, để app đang được test là Flowie duy nhất mà agent và CLI của nó nói chuyện.
-const outside = () => Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('FLOWIE_')));
+const outside = () => Object.fromEntries(Object.entries(process.env).filter(([key]) => key === 'FLOWIE_WINDOW_SIZE' || !key.startsWith('FLOWIE_')));
 
 async function launch() {
    app = await _electron.launch({
@@ -440,6 +440,7 @@ test('a worker waiting on background tests is still woken after the app closes',
    await card.locator('[data-worker-now=working]', { hasText: 'In background: tests of bg-late' }).waitFor();
    const started = (await readFile(join(home, 'claude.log'), 'utf8')).split('\n').filter((line) => line.startsWith('argv '));
    assert.ok(started.some((line) => /"--model[=",]+sonnet"/.test(line) && /"--effort[=",]+low"/.test(line)), 'Claude Code was started with both');
+   assert.deepEqual([started.some((line) => line.includes('--strict-mcp-config') && line.includes('sonnet')), started.some((line) => !line.includes('--strict-mcp-config'))], [true, true], 'only --no-mcp workers leave the MCP servers out');
    await quitKeeping();
    await until(
       'done while the app is closed',

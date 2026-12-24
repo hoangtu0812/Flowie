@@ -286,3 +286,13 @@ test('an item given from bot to bot keeps the workers of every bot that had it (
    assert.deepEqual(ids(all), ['w1', 'w2', 'w3']);
    assert.deepEqual(ids([all[0], all[2]]), ['w3'], 'a bot that was removed takes its part with it');
 });
+
+test('a worker started with --after waits for those that have not said done, by name', () => {
+   const build = { id: 'w-1', name: 'build', status: 'running' };
+   const schema = { id: 'w-2', name: 'schema', status: 'settled', summary: 'Done.' };
+   const next = { id: 'w-3', name: 'next', status: 'running', after: ['w-1', 'w-2'] };
+   assert.deepEqual(bots.waitsFor(next, [build, schema, next]), ['build']);
+   assert.deepEqual(bots.waitsFor(next, [build, { ...schema, again: true }, next]), ['build', 'schema']);
+   assert.deepEqual(bots.waitsFor({ ...next, status: 'ended' }, [build, schema]), []);
+   assert.deepEqual(bots.waitsFor(build, [build, schema]), []);
+});

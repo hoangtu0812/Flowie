@@ -198,12 +198,14 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
       [tab.worktreeId, tab.groupId]
    );
 
-   useEffect(() => {
+   const open = () => {
+      setFailed('');
       openChat(chatId, tab.worktreeId, tab.launchAgent).catch((cause) => {
          setFailed(String((cause as Error).message ?? cause));
          showProblem(cause);
       });
-   }, [chatId, tab.worktreeId]);
+   };
+   useEffect(open, [chatId, tab.worktreeId]);
 
    // The first request from Create worktree or the launch card goes once the chat is open.
    // VI: Yêu cầu đầu tiên từ Create worktree hay launch card được gửi khi chat đã mở.
@@ -307,7 +309,12 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
          >
             <div className="mx-auto flex max-w-[var(--chat-width)] flex-col gap-3.5 leading-[1.6]" style={{ fontSize: view.size }}>
                {!chat && !failed && <p className="text-muted-foreground">…</p>}
-               {failed && <p className="text-destructive">{failed}</p>}
+               {failed && (
+                  <div className="flex flex-wrap items-center gap-3">
+                     <p className="text-destructive">{failed}</p>
+                     <Button onClick={open}>{say({ vi: 'Thử lại', en: 'Try again' })}</Button>
+                  </div>
+               )}
                {chat && !records?.length && (
                   <div className="mt-[18vh] flex flex-col items-center gap-2 text-center text-muted-foreground">
                      <span className="text-[15px] font-medium text-foreground">{name}</span>
@@ -789,7 +796,7 @@ function OrchestrationCard({ record }: { record: Extract<ChatRecord, { kind: 'or
                {open ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
             </button>
          </div>
-         {record.event === 'started' && record.chatId && <WorkerNow chatId={record.chatId} />}
+         {record.event === 'started' && record.chatId && <WorkerNow chatId={record.chatId} waitsFor={record.waitsFor} />}
          {open && (
             <div className="text-[13.5px] whitespace-pre-wrap select-text">{record.text}</div>
          )}
@@ -809,7 +816,7 @@ const openTab = (tab: Tab) => {
 };
 
 // What a started worker is doing now, live, under its card. VI: Worker đã mở đang làm gì, trực tiếp, dưới thẻ của nó.
-function WorkerNow({ chatId }: { chatId: string }) {
+function WorkerNow({ chatId, waitsFor }: { chatId: string; waitsFor?: string[] }) {
    const { status } = useWorker(chatId);
    const working = status?.state === 'working';
    useTicking(working);
@@ -824,7 +831,9 @@ function WorkerNow({ chatId }: { chatId: string }) {
              ? 'Failed'
              : status.state === 'done'
                ? 'Done'
-               : 'Idle';
+               : waitsFor
+                 ? `Waits for ${waitsFor.join(', ')}`
+                 : 'Idle';
    return (
       <div className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-muted-foreground" data-worker-now={status.state}>
          <StatusGlyph state={status.state} />

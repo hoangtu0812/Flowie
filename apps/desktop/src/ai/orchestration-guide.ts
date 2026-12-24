@@ -8,7 +8,7 @@
 import { USAGE } from '../cli';
 
 export const ORCHESTRATION_HINT =
-   'This Flowie workspace can run work in other agents and worktrees with the `flowie` CLI. Before you split, parallelize or hand off work to another agent (for example "have Codex do the SQL part"), or when a prompt calls you a dispatched worker, run `flowie skills get orchestration` and follow it.';
+   'This Flowie workspace can run work in other agents and worktrees with the `flowie` CLI. Before you split, parallelize or hand off work to another agent (for example "have Codex do the SQL part"), run `flowie skills get orchestration` and follow it.';
 
 const ORCHESTRATION_GUIDE = `---
 name: orchestration
@@ -38,6 +38,18 @@ reading in your own worktree stay with you.
   more or less thinking; without them the agent's defaults count. Each agent has its own: a wrong one is refused
   with the choices. Work that needs a given model can so go to a
   worker the user can see, instead of a subagent inside your own chat.
+- Add \`--join\` to each of several workers when you can only go on once all are done: their done reports then
+  come as one message after the last, instead of one turn of yours each. Questions, failures and stops still
+  come at once.
+- Work that needs another worker's result starts with \`--after <worker-id|name>\` (repeat it for several): start
+  it now, and Flowie gives it its task, with their summaries, when they are done. It does not see their files:
+  in its task, say which branch to start from. Start the whole chain with \`--join\` and you are woken once.
+- Add \`--no-mcp\` (Claude Code only) when the task needs none of the user's MCP servers, such as Flowie tasks,
+  mail or documents: plain code, tests and reading. The worker starts faster and each of its requests is smaller.
+- More work on what a worker already did (a fix, review comments, the next step on its branch) goes back to that
+  worker, also after it said done and its tab closed: \`flowie send --to <worker-id> --type handoff "<what to do>"\`.
+  It carries on with everything it read, for a fraction of the tokens a new worker needs. Start a new one for work
+  on other files, for a second opinion, or when the old one went wrong.
 - A worker runs with your chat's permission mode (Full access gives Full access). Pass
   \`--permission default|acceptEdits|auto|bypassPermissions|plan\` to narrow it; it is never wider than yours.
   In Plan, your workers only plan too: each stops and waits for its plan to be approved.
@@ -95,6 +107,8 @@ Flowie also writes for a worker that goes quiet, so you never wait on one that s
   answer. Allowing for the whole session and approving a plan always take the user.
 - \`[approval_cancelled]\`: that request ended without an answer; the mail says why.
 - \`[failed]\`: its agent failed (the process died, a usage limit). Send it a message to retry, or stop it.
+- \`[blocked]\`: it waits (\`--after\`) for a worker that ended without saying it was done. Start it with a
+  message, or stop it.
 - \`[stalled]\`: its turn has shown nothing new for a long time. It may be running a long command; stop
   it only if it is clearly stuck.
 
@@ -122,14 +136,17 @@ the primary worktree, your own, any a worker runs in and any holding someone els
 \`--dry-run\` only lists them. Anything in doubt is kept.
 `;
 
-// The first message a worker gets. VI: Tin nhắn đầu tiên một worker nhận.
+// The first message a worker gets. It holds all a worker needs, so none spends a turn on the guide, which is for those who start workers.
+// VI: Tin nhắn đầu tiên một worker nhận. Nó đủ mọi điều worker cần, để không worker nào tốn một lượt đọc hướng dẫn, vốn dành cho bên
+// VI: mở worker.
 export function workerPreamble(workerId: string, coordinator: string, task: string) {
    return [
       `You are a dispatched worker in Flowie (worker id ${workerId}), started by ${coordinator}.`,
       'Do the task below in your current worktree. Start from the files and facts it names and read further only when they are not enough.',
       'To ask your coordinator: `flowie send --to coordinator --type question "<question>"`, then end your turn; the answer wakes you.',
       'When you are done: `flowie worker done --summary "<what you did, branch, PR>"`.',
-      'For the full guide: `flowie skills get orchestration`.',
+      'Ending your turn without either tells your coordinator you stopped; work you leave running in the background is waited for, and wakes you when it ends.',
+      'That is all you need of Flowie here; read `flowie skills get orchestration` only before you start a worker of your own.',
       '',
       'Task:',
       task,

@@ -205,6 +205,7 @@ export class ClaudeEngine implements Engine {
             // VI: Lượt chạy do Flowie quyết định yêu cầu thì bỏ qua quy tắc allow của người dùng, vốn sẽ vượt qua nó.
             settingSources: rules.ownSettingsOnly ? [] : ['user', 'project', 'local'],
             ...(rules.noTools ? { tools: [] } : {}),
+            ...(rules.noMcp ? { strictMcpConfig: true } : {}),
             permissionMode: rules.permissionMode ?? state.permissionMode,
             // Lets the person switch to Full access later; the mode itself stays theirs to choose.
             // VI: Cho phép người dùng chuyển sang Full access sau; chế độ vẫn do họ chọn.

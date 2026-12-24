@@ -160,9 +160,9 @@ READ_FEATURE_DOCS_SELECT_DOCUMENT_FOLDERS = text(
 
 def read_feature_docs_select_documents_sql_2(policy) -> TextClause:
     return text(
-        f"""SELECT d.* FROM documents d WHERE {policy.document_clause()}
+        f"""SELECT d.id, d.doc_type, d.folder_id FROM documents d WHERE {policy.document_clause()}
                     AND d.doc_type IN ('FDS','TDS') AND d.folder_id = ANY(CAST(:folders AS text[]))
-                    ORDER BY d.doc_type, d.title"""
+                    ORDER BY d.doc_type, d.created_at"""
     )
 
 

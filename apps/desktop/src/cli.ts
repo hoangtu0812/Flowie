@@ -14,7 +14,7 @@ import { join } from 'node:path';
 // Also part of the guide `flowie skills get flowie-cli`. VI: Cũng là một phần của hướng dẫn `flowie skills get flowie-cli`.
 export const USAGE = `flowie — Flowie orchestration
 
-  flowie worker start --agent <claude|codex|antigravity|opencode> --task "<task>" [--worktree new-child|current|<id>] [--name <name>] [--model <id>] [--effort low|medium|high|xhigh|max] [--permission default|acceptEdits|auto|bypassPermissions|plan] [--keep-open] [--item <n>] [--request-id <id>]
+  flowie worker start --agent <claude|codex|antigravity|opencode> --task "<task>" [--worktree new-child|current|<id>] [--name <name>] [--model <id>] [--effort low|medium|high|xhigh|max] [--permission default|acceptEdits|auto|bypassPermissions|plan] [--after <worker-id|name>]... [--join] [--no-mcp] [--keep-open] [--item <n>] [--request-id <id>]
   flowie worker done --summary "<what you did>"
   flowie worker stop <worker-id|name>
   flowie worker approve <worker-id|name> <request-id> [--answer "<answer>"...] | deny <worker-id|name> <request-id> [--reason "<why>"]
@@ -62,7 +62,7 @@ export function parse(argv: string[]) {
             ? value
             : [...(Array.isArray(before) ? before : [before]), value];
    };
-   const flags = new Set(['keep-open', 'no-parent', 'wait', 'json', 'all', 'help', 'once', 'apply', 'merged', 'dry-run', 'offer']);
+   const flags = new Set(['keep-open', 'no-parent', 'wait', 'json', 'all', 'help', 'once', 'apply', 'merged', 'dry-run', 'offer', 'join', 'no-mcp']);
    for (let at = 0; at < argv.length; at += 1) {
       const word = argv[at];
       if (!word.startsWith('--')) {
@@ -163,7 +163,51 @@ function accountLines(one: Record<string, unknown>) {
    ].join('\n');
 }
 
-export function show(command: string, value: unknown) {
+// Agents read these lists again and again, and every word stays in their context: a worker's whole brief, a long
+// report or old mail is cut here, and --json still has all of it.
+// VI: Agent đọc các danh sách này nhiều lần, và mọi chữ nằm lại trong ngữ cảnh của nó: đề bài dài của worker, báo cáo dài
+// VI: hay thư cũ được cắt ở đây, còn --json vẫn có đủ.
+const short = (text: unknown, most: number) => {
+   const line = String(text ?? '').replace(/\s+/g, ' ').trim();
+   return line.length > most ? `${line.slice(0, most)}… (--json has it all)` : line;
+};
+
+type Listed = Record<string, unknown>;
+function workerLines(one: Listed, all: Listed[]) {
+   // Only those not done yet, as the app shows it. VI: Chỉ những worker chưa xong, như app hiện.
+   const after = one.status === 'running' ? ((one.after as string[] | undefined) ?? []) : [];
+   const waits = all.filter(({ id, summary, again }) => after.includes(String(id)) && (summary === undefined || again)).map(({ name }) => name);
+   const state = waits.length ? `waits for ${waits.join(', ')}` : one.again ? `${one.status}, on more work` : one.summary === undefined ? one.status : 'done';
+   return [
+      `${one.id} ${one.name} (${one.agent}${one.model ? ` ${one.model}` : ''}): ${state}${one.item ? `, item #${one.item}` : ''}`,
+      `   worktree: ${one.worktreeId}`,
+      `   task: ${short(one.task, 120)}`,
+      ...(one.summary === undefined ? [] : [`   report: ${short(one.summary, 300)}`]),
+   ].join('\n');
+}
+
+// One automation without its past runs, which `flowie automations runs <id>` prints. VI: Một automation, không kèm các lần đã chạy; `flowie automations runs <id>` in chúng.
+function automationLines(one: Listed) {
+   const next = !one.enabled ? 'off' : one.nextRunAt ? `next ${new Date(Number(one.nextRunAt)).toISOString()}` : 'no next run';
+   const last = (one.runs as { at: number; status: string; error?: string }[] | undefined)?.[0];
+   return [
+      `${one.id} ${one.name} (${one.botName || 'no bot'}): ${(one.describe as { en: string }).en}; ${next}${last ? `; last ${last.status} ${new Date(last.at).toISOString()}${last.error ? `, ${short(last.error, 120)}` : ''}` : ''}`,
+      `   prompt: ${short(one.prompt, 120)}`,
+   ].join('\n');
+}
+
+// How many old entries a list still prints: letters already read, workers no longer running. Unread mail and running
+// workers always are.
+// VI: Một danh sách còn in bao nhiêu mục cũ: thư đã đọc, worker không còn chạy. Thư chưa đọc và worker đang chạy thì luôn in.
+const MOST_OLD = 10;
+// The entries without the oldest of the old ones, and how many those were. VI: Các mục, bỏ những mục cũ nhất trong số mục cũ, và số mục đã bỏ.
+function recent(all: Listed[], old: (one: Listed) => boolean) {
+   const passed = all.filter(old);
+   const hidden = new Set(passed.slice(0, Math.max(0, passed.length - MOST_OLD)));
+   return { shown: all.filter((one) => !hidden.has(one)), hidden: hidden.size };
+}
+
+export function show(command: string, value: unknown): string {
    if (command.startsWith('notes.')) return String(value);
    if (command === 'skills.get') return String((value as { guide: string }).guide);
    if (Array.isArray(value)) {
@@ -175,6 +219,25 @@ export function show(command: string, value: unknown) {
                `${one.name} — ${one.path}\n   ${one.problem ?? `main branch: ${one.mainBranch ?? 'none'}; worktrees: ${one.worktrees}`}; ${(one.instructions as string[]).join(', ') || 'no CLAUDE.md or AGENTS.md'}`
             )
             .join('\n');
+      }
+      if (command === 'worker.list') {
+         const { shown, hidden } = recent(value, ({ status }) => status !== 'running');
+         return `${hidden ? `${hidden} older workers, no longer running: --json has them.\n` : ''}${shown.map((one) => workerLines(one, value)).join('\n')}`;
+      }
+      if (command === 'automations.list') return value.map(automationLines).join('\n');
+      if (command === 'worktree.list') {
+         const names = new Map(value.map(({ id, name }) => [id, name]));
+         return value
+            .map((one: Listed) => {
+               // The id holds the path. VI: Id đã chứa đường dẫn.
+               const parent = one.parentWorktreeId ? `, under ${names.get(one.parentWorktreeId) ?? one.parentWorktreeId}` : '';
+               return `${one.name} (${one.branch ?? 'no branch'}${parent})\n   ${one.id}${String(one.id).endsWith(String(one.path)) ? '' : `\n   ${one.path}`}`;
+            })
+            .join('\n');
+      }
+      if (command === 'inbox') {
+         const { shown, hidden } = recent(value, ({ read }) => read === true);
+         if (hidden) return `${hidden} older messages, already read: --json has them.\n\n${show('check', shown)}`;
       }
       if (command === 'account.list') return value.map(accountLines).join('\n\n');
       // One line per theme, `*` marking the one in use. VI: Mỗi theme một dòng, `*` đánh dấu theme đang dùng.

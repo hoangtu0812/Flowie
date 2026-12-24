@@ -366,10 +366,10 @@ export function Hosts({ tab = 'feed' }: { tab?: RootTab }) {
 
 // ---- Pairing. VI: Ghép đôi.
 
-export function Pair() {
+export function Pair({ code: given = '' }: { code?: string }) {
    const { colors } = useColors();
    const [permission, ask] = useCameraPermissions();
-   const [code, setCode] = useState('');
+   const [code, setCode] = useState(given);
    const [problem, setProblem] = useState('');
    const [busy, setBusy] = useState(false);
    const lock = useRef(false);
@@ -896,6 +896,9 @@ export function Session({ hostId, worktreeId, tabId, draft }: { hostId: string; 
    const owner = (bots ?? []).find(({ folder }) => worktreeId === 'bot::' + folder);
    const agent = current?.agent ?? session?.agent ?? owner?.agent;
    const title = current?.label || session?.title || AGENT_NAMES[agent ?? ''] || 'Chat';
+   // The chat that gave a worker its work, one tap away. VI: Chat đã giao việc cho worker, chạm một lần là tới.
+   const from = useStore((state) => (chatId ? state.homes[hostId]?.workers?.[chatId] : undefined));
+   const fromPlace = useStore((state) => state.homes[hostId]?.worktrees.find(({ id }) => id === from?.worktreeId)?.name);
    return (
       <Screen
          onBack={back}
@@ -913,6 +916,23 @@ export function Session({ hostId, worktreeId, tabId, draft }: { hostId: string; 
          right={<TabsButton hostId={hostId} bot={owner} tree={worktree} chatId={chatId} items={owner && (() => navigate({ name: 'botPage', hostId, botId: owner.id }))} />}
       >
          <Connection hostId={hostId} />
+         {from && (
+            <Pressable
+               android_ripple={{ color: colors.border }}
+               accessibilityRole="button"
+               accessibilityLabel={`Worker of ${from.coordinator}`}
+               disabled={!from.chatId}
+               onPress={() => openPlace(hostId, from.worktreeId ?? '', from.chatId)}
+               style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 16, borderBottomWidth: 1, borderColor: colors.border }}
+            >
+               <Icon name="Bot" size={16} color={colors.muted} />
+               <Text numberOfLines={1} style={{ flex: 1, color: colors.muted, fontSize: 14 }}>
+                  Worker of <Text style={{ color: colors.text, fontWeight: '600' }}>{from.coordinator}</Text>
+                  {from.waitsFor ? ` · Waits for ${from.waitsFor.join(', ')}` : fromPlace ? ` · ${fromPlace}` : ''}
+               </Text>
+               {!!from.chatId && <Icon name="ChevronRight" size={16} color={colors.muted} />}
+            </Pressable>
+         )}
          {chatId ? (
             <Chat key={chatId} hostId={hostId} chatId={chatId} worktreeId={worktreeId} agent={agent} draft={draft} />
          ) : (

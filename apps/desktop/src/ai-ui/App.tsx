@@ -52,7 +52,53 @@ import { Rail, TitleBar } from './Chrome';
 import { MobilePage } from './MobilePage';
 import { ChatFeeds } from './chat/ChatFeeds';
 
+// The window's width, for the layouts that depend on it. VI: Bề rộng cửa sổ, cho các bố cục phụ thuộc vào nó.
+function useWindowWidth() {
+   const [width, setWidth] = useState(innerWidth);
+   useEffect(() => {
+      const resized = () => setWidth(innerWidth);
+      addEventListener('resize', resized);
+      return () => removeEventListener('resize', resized);
+   }, []);
+   return width;
+}
+
+// Under SLIM (a phone's remote desktop, a window at the side) the middle takes the whole width: the sidebar, the right
+// sidebar and a bot's column are drawers over it, one at a time, and the sidebar closes once something is picked.
+// Back above it, what was open before opens again. Above it, the right sidebar floats while less than MIDDLE is left.
+// VI: Dưới SLIM (remote desktop từ điện thoại, cửa sổ nép một bên) vùng giữa chiếm trọn bề rộng: sidebar, sidebar phải và
+// VI: cột của bot là ngăn kéo nổi trên nó, mỗi lúc một cái, và sidebar đóng khi đã chọn xong. Rộng lại thì những gì từng mở
+// VI: được mở lại. Trên mức đó, sidebar phải nổi lên khi vùng giữa còn dưới MIDDLE.
+const SLIM = 760;
+const MIDDLE = 420;
+function useDrawers(slim: boolean) {
+   const open = useApp(useShallow(({ sidebarOpen, rightOpen, botHomeOpen }) => ({ sidebarOpen, rightOpen, botHomeOpen })));
+   const picked = useApp((state) => `${state.view} ${state.activeWorktreeId} ${state.botId} ${state.botChatId}`);
+   const wide = useRef(open);
+   const last = useRef({ slim: false, open, picked });
+   useLayoutEffect(() => {
+      const before = last.current;
+      last.current = { slim, open, picked };
+      if (!slim) {
+         if (before.slim) useApp.setState(wide.current);
+         else wide.current = open;
+         return;
+      }
+      // With nothing chosen yet the sidebar is what to look at. VI: Chưa chọn gì thì sidebar là thứ cần xem.
+      if (!before.slim) {
+         return useApp.setState(({ view, activeWorktreeId }) => ({ sidebarOpen: view === 'workspace' && !activeWorktreeId, rightOpen: false, botHomeOpen: false }));
+      }
+      if (picked !== before.picked && open.sidebarOpen && before.open.sidebarOpen) return useApp.setState({ sidebarOpen: false });
+      // The one just opened stays. VI: Cái vừa mở thì ở lại.
+      const opened = (['sidebarOpen', 'rightOpen', 'botHomeOpen'] as const).find((key) => open[key] && !before.open[key]);
+      if (opened) useApp.setState({ sidebarOpen: false, rightOpen: false, botHomeOpen: false, [opened]: true });
+   }, [slim, open, picked]);
+}
+
 export function App() {
+   const width = useWindowWidth();
+   const slim = width < SLIM;
+   useDrawers(slim);
    const sidebarOpen = useApp((state) => state.sidebarOpen);
    const leftPanel = useApp((state) => state.leftPanel);
    const rightOpen = useApp((state) => state.rightOpen);
@@ -85,17 +131,25 @@ export function App() {
 
    const worktree = worktreeById(active);
    const showWork = view === 'workspace' && worktree;
+   // The rail, the sidebar and the right sidebar are 44, 268 and 340 wide. VI: Rail, sidebar và sidebar phải rộng 44, 268 và 340.
+   const rightFloats = width - 44 - (sidebarOpen && !slim ? 268 : 0) - 340 < MIDDLE;
    return (
       <div className="flex h-full flex-col">
          <TitleBar />
-         <div className="flex min-h-0 flex-1">
+         <div className="relative flex min-h-0 flex-1">
             <Rail />
             {/* Settings has its own column of sections, so the worktree sidebar steps aside, as in Orca. It stays mounted,
                 only hidden, so what was typed in it (a search) is still there after Settings.
                 VI: Settings có cột mục riêng, nên sidebar worktree tạm ẩn, như Orca. Sidebar vẫn được gắn, chỉ bị ẩn, nên
                 VI: những gì đã gõ trong đó (ô tìm) vẫn còn sau khi rời Settings. */}
             {sidebarOpen && (
-               <div className={view === 'settings' ? 'hidden' : 'contents'}>
+               <div
+                  data-drawer={slim || undefined}
+                  className={
+                     view === 'settings' ? 'hidden' : slim ? 'absolute inset-0 left-11 z-40 flex bg-foreground/20' : 'contents'
+                  }
+                  onClick={(event) => slim && event.target === event.currentTarget && useApp.setState({ sidebarOpen: false })}
+               >
                   {leftPanel === 'activity' ? (
                      <aside className="relative flex w-[300px] shrink-0 flex-col bg-shell-frame">
                         <ActivityPage compact />
@@ -108,8 +162,8 @@ export function App() {
             <main
                className={cn(
                   'relative mt-1.5 flex min-w-0 flex-1 overflow-hidden rounded-t-lg border border-b-0 border-border bg-background',
-                  !(showWork && rightOpen) && 'mr-1.5',
-                  showWork && rightOpen && 'rounded-tr-none'
+                  !(showWork && rightOpen && !rightFloats) && 'mr-1.5',
+                  showWork && rightOpen && !rightFloats && 'rounded-tr-none'
                )}
             >
                {/* Every opened worktree stays mounted, so its terminals keep running and drawing.
@@ -124,7 +178,7 @@ export function App() {
                {view === 'automations' && <AutomationsPage />}
                {view === 'workspace' && !worktree && loaded && <Landing empty={!listings.length} />}
             </main>
-            {showWork && rightOpen && <RightSidebar worktreeId={worktree.id} />}
+            {showWork && rightOpen && <RightSidebar worktreeId={worktree.id} floating={rightFloats} />}
          </div>
          <StatusBar />
          <CreateWorktree />
@@ -188,7 +242,7 @@ function Landing({ empty }: { empty: boolean }) {
 
 // The right sidebar's icon row, as Orca's activity bar; its panels come with later steps.
 // VI: Hàng icon của cột phải, như activity bar của Orca; các phần bên trong có ở các bước sau.
-function RightSidebar({ worktreeId }: { worktreeId: string }) {
+function RightSidebar({ worktreeId, floating }: { worktreeId: string; floating: boolean }) {
    const say = useSay();
    const [panel, setPanel] = useState<'files' | 'scm' | 'checks' | 'agents'>('scm');
    const worktree = worktreeById(worktreeId);
@@ -199,7 +253,13 @@ function RightSidebar({ worktreeId }: { worktreeId: string }) {
       ['agents', <History key="h" />, 'Agents'],
    ] as const;
    return (
-      <aside className="mt-1.5 mr-1.5 flex w-[340px] shrink-0 flex-col rounded-tr-lg border border-b-0 border-l-0 border-border bg-background">
+      <aside
+         data-right-sidebar={floating ? 'floating' : 'inline'}
+         className={cn(
+            'mt-1.5 mr-1.5 flex w-[340px] shrink-0 flex-col rounded-tr-lg border border-b-0 border-border bg-background',
+            floating ? 'absolute inset-y-0 right-0 z-30 max-w-[calc(100%-50px)] rounded-tl-lg shadow-floating' : 'border-l-0'
+         )}
+      >
          <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-2">
             {items.map(([key, icon, label]) => (
                <IconButton
@@ -263,15 +323,10 @@ function StatusBar() {
    // What does not fit is shortened a step at a time, measured again whenever the width or what is shown changes.
    // VI: Không đủ chỗ thì rút gọn từng bước, đo lại mỗi khi độ rộng hay nội dung đổi.
    const bar = useRef<HTMLElement>(null);
-   const [width, setWidth] = useState(innerWidth);
+   const width = useWindowWidth();
    const showing = JSON.stringify([width, usage, showLeft, update, sessions, needs, lang]);
    const [fit, setFit] = useState<{ showing: string; room: Room }>({ showing, room: 0 });
    const room = fit.showing === showing ? fit.room : 0;
-   useEffect(() => {
-      const resized = () => setWidth(innerWidth);
-      addEventListener('resize', resized);
-      return () => removeEventListener('resize', resized);
-   }, []);
    useLayoutEffect(() => {
       if (room < 2 && bar.current && bar.current.scrollWidth > bar.current.clientWidth) setFit({ showing, room: (room + 1) as Room });
    }, [showing, room]);

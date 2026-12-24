@@ -2,7 +2,7 @@ import re
 
 from app.modules.mcp.instructions import INSTRUCTIONS_PREAMBLE, server_instructions
 from app.modules.mcp.registry import TOOLS
-from app.modules.mcp.transport import SERVER_INSTRUCTIONS
+from app.modules.mcp.transport import SERVER_INSTRUCTIONS, _text, _without_titles
 
 
 def test_workflow_instructions_name_only_registered_tools():
@@ -32,3 +32,13 @@ def test_ui_map_guide_names_only_registered_tools():
     assert {"get_ui_canvas", "get_ui_kit", "set_ui_kit", "upsert_ui_screens", "get_feature_docs"} <= named
     assert named <= set(TOOLS), sorted(named - set(TOOLS))
     assert "get_ui_map_guide" in re.findall(r"`([a-z_]+)`", SERVER_INSTRUCTIONS)
+
+
+def test_what_agents_read_is_compact():
+    # Vietnamese letters stay letters, and a field called `title` stays while generated titles go (DTD-1972).
+    # VI: Chữ tiếng Việt giữ nguyên, và trường tên `title` được giữ còn title tự sinh thì bỏ (DTD-1972).
+    assert _text({"title": "Điều phối", "n": [1, 2]}) == '{"title":"Điều phối","n":[1,2]}'
+    schema = _without_titles(TOOLS["create_issue"].model.model_json_schema())
+    assert "title" in schema["properties"] and "title" in schema["required"]
+    assert "title" not in schema and "title" not in schema["properties"]["title"]
+    assert schema["properties"]["title"]["minLength"] == 2

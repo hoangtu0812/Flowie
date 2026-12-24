@@ -30,7 +30,7 @@ DEFINITIONS = (
     ),
     ToolDefinition(
         "get_feature_docs",
-        "Read the FDS/TDS linked to an issue with their version and outline (headings with offsets and section sizes), the module/feature folders of its project with their FDS/TDS, and a warning when the issue has no FDS/TDS yet. Text only with includeContent=true, or one part with section=\"<heading>\"; otherwise read parts with get_document.",
+        "Read the FDS/TDS linked to an issue with their version and outline (headings with offsets and section sizes), every \"module / feature\" of its project with the ids of its FDS and TDS, and a warning when the issue has no FDS/TDS yet. Text only with includeContent=true, or one part with section=\"<heading>\"; otherwise read parts with get_document.",
         c.FeatureDocsInput,
         "documents:read",
         "feature_docs",

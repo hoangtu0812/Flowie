@@ -103,6 +103,8 @@ export type ChatRules = {
    allow?: (toolName: string, input: Record<string, unknown>) => boolean;
    ownSettingsOnly?: boolean;
    noTools?: boolean;
+   // The person's MCP servers stay out, which spares their share of every request (DTD-1827). VI: Bỏ MCP server của người dùng, đỡ phần token của chúng trong mọi yêu cầu (DTD-1827).
+   noMcp?: boolean;
    permissionMode?: ChatPermissionMode;
 };
 

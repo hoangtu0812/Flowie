@@ -212,6 +212,7 @@ function OrchestrationCard({ record }: { record: Extract<Record, { kind: 'orches
          ? now.homes[hostId]?.worktrees.flatMap(({ tabs }) => tabs).find(({ chatId }) => chatId === record.chatId)
          : undefined
    );
+   const waits = useStore((now) => (record.event === 'started' && record.chatId ? now.homes[hostId]?.workers?.[record.chatId]?.waitsFor : undefined));
    const label = record.event === 'started' ? 'Started worker' : record.event === 'update' ? 'Update from worker' : 'Task from coordinator';
    const title = record.event === 'task' ? record.text.split('\n')[0].slice(0, 80) : record.worker;
    const { worktreeId, chatId } = record;
@@ -239,7 +240,7 @@ function OrchestrationCard({ record }: { record: Extract<Record, { kind: 'orches
                   <>
                      <Dot color={stateColor(worker.status)} />
                      <Text style={{ flex: 1, color: worker.status === 'waiting' ? colors.attention : colors.muted, fontSize: 14 }}>
-                        {worker.status === 'waiting' ? 'Waiting for you' : worker.status.charAt(0).toUpperCase() + worker.status.slice(1)}
+                        {waits ? `Waits for ${waits.join(', ')}` : worker.status === 'waiting' ? 'Waiting for you' : worker.status.charAt(0).toUpperCase() + worker.status.slice(1)}
                      </Text>
                   </>
                )}

@@ -13,6 +13,13 @@ export const workersUnder = (workers: Worker[], chatId: string) =>
          coordinator === `chat:${chatId}` && (status === 'running' || status === 'settled')
    );
 
+// The names of the workers this one still waits for (--after): it has not started, so it is neither at work nor idle.
+// VI: Tên các worker mà worker này còn chờ (--after): nó chưa bắt đầu, nên không phải đang làm cũng không phải rảnh.
+export const waitsFor = ({ after, status }: Worker, workers: Worker[]) =>
+   status === 'running' && after
+      ? workers.filter(({ id, summary, again }) => after.includes(id) && (summary === undefined || again)).map(({ name }) => name)
+      : [];
+
 type ChatRow = { chatId: string; title: string; preview?: string };
 
 // The bot column's Chats tab, after Orca: each chat with every worker it started, ended ones too, newest first,

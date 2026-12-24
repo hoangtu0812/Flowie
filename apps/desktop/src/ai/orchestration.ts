@@ -60,6 +60,8 @@ export type Worker = {
    // Its worktree was made for it (new-child), so a cleanup may take it. VI: Worktree được tạo cho nó (new-child), nên việc dọn được xóa.
    ownWorktree?: boolean;
    summary?: string;
+   // Given more work with a hand-off after it said done, until it says done again. VI: Được giao thêm việc bằng hand-off sau khi báo xong, tới khi báo xong lần nữa.
+   again?: boolean;
    // The bot item it works on (`--item <n>`), only for a worker a bot's chat started; the item's detail shows it
    // as a chip. VI: Item của bot mà worker làm (`--item <n>`), chỉ với worker do chat của bot mở; chi tiết item
    // VI: hiện nó thành một chip.
@@ -70,10 +72,18 @@ export type Worker = {
    effort?: string;
    startedAt: number;
    doneAt?: number;
+   // Workers it starts after (--after), by id; gone once it has its task. VI: Các worker mà nó chờ (--after), theo id; hết khi nó đã nhận việc.
+   after?: string[];
+   // Its done report waits for the coordinator's other --join workers. VI: Báo cáo xong của nó chờ các worker --join khác của coordinator.
+   join?: boolean;
+   // Runs without the person's MCP servers (daemon.ts rulesOf). VI: Chạy không có MCP server của người dùng (rulesOf trong daemon.ts).
+   noMcp?: boolean;
    // Requests its coordinator was told about and that are still open, by id. VI: Các yêu cầu coordinator đã được báo và còn mở, theo id.
    asked?: string[];
 };
 type Approval = Extract<ChatRecord, { kind: 'approval' }>;
+// Said done, with no new work handed to it since. VI: Đã báo xong, và từ đó chưa được giao thêm việc.
+const finished = ({ summary, again }: Worker) => summary !== undefined && !again;
 
 export type Mail = {
    id: string;
@@ -88,6 +98,8 @@ export type Mail = {
    // coordinator is only kept, for `flowie check`. VI: Dành để đánh thức người nhận, ngay hoặc ở lượt kế tiếp của họ; thư
    // VI: từ người không phải coordinator của worker chỉ được giữ, cho `flowie check`.
    wakes?: boolean;
+   // Waits for the coordinator's other --join workers, so no turn hands it over yet. VI: Chờ các worker --join khác của coordinator, nên chưa lượt nào chuyển nó.
+   hold?: boolean;
    // The worker's request this mail tells of. VI: Yêu cầu của worker mà thư này báo.
    about?: string;
    // The bot request this mail carries (its own id), answers or tells of, and the chain a turn it opens goes on with.
@@ -274,6 +286,8 @@ export class Orchestration {
    private readonly behind = new Set<string>();
    // Chains the owner was told had reached the limit. VI: Các chuỗi mà owner đã được báo là chạm giới hạn.
    private readonly told = new Set<string>();
+   // Workers being given their task, so two triggers never give it twice. VI: Worker đang được giao việc, để hai lần kích hoạt không giao hai lần.
+   private readonly starting = new Set<string>();
    // Running workers' chats, by chat id. VI: Chat của các worker đang chạy, theo id chat.
    private readonly watches = new Map<string, Watch>();
    private readonly pace: Pace;
@@ -680,6 +694,10 @@ export class Orchestration {
       const permissionMode = this.permissionOf(options, caller);
       const item = this.itemOf(options, caller);
       const picked = await this.pickedModel(options, agent);
+      const after = this.afterOf(options, caller);
+      if (options.noMcp === true && agent !== 'claude') {
+         throw new Problem('--no-mcp chỉ dùng được với Claude Code.', '--no-mcp works with Claude Code only.');
+      }
       const where = text(options.worktree) || 'new-child';
       const name = text(options.name, 60) || task.split(/\s+/).slice(0, 4).join(' ');
       const place = (
@@ -696,6 +714,10 @@ export class Orchestration {
                  where === 'current' ? caller.worktreeId : where,
               ])
       ) as Place;
+      // A finished worker of the same coordinator and agent here still holds what it read (DTD-1825). VI: Worker đã xong của cùng coordinator và agent ở đây vẫn giữ những gì nó đã đọc (DTD-1825).
+      const known = this.saved.workers.findLast(
+         (one) => one.worktreeId === place.id && one.agent === agent && one.coordinator === keyOf(caller) && finished(one) && one.status !== 'destroyed'
+      );
       const id = `w-${randomUUID().slice(0, 8)}`;
       const chatId = randomUUID();
       const coordinatorName = this.nameOf(caller);
@@ -714,10 +736,14 @@ export class Orchestration {
          ...(where === 'new-child' ? { ownWorktree: true } : {}),
          ...(item ? { item } : {}),
          ...picked,
+         ...(after.length ? { after } : {}),
+         ...(options.join === true ? { join: true } : {}),
+         ...(options.noMcp === true ? { noMcp: true } : {}),
          startedAt: Date.now(),
       };
       this.saved.workers.push(worker);
       this.save();
+      const waitsFor = this.leftOf(worker).map(({ name }) => name);
       this.host.openChat(chatId, place.id, agent, place.path, { permissionMode, ...picked });
       this.host.emit('ai:orch:open', { worktreeId: place.id, chatId, agent, worker: worker.name });
       if (caller.chatId) {
@@ -732,24 +758,123 @@ export class Orchestration {
             worktreeId: place.id,
             chatId,
             ...picked,
+            ...(waitsFor.length ? { waitsFor } : {}),
          });
       }
-      await this.host.notify(
-         chatId,
-         {
-            kind: 'orchestration',
-            id: randomUUID(),
-            event: 'task',
-            worker: coordinatorName,
-            agent: (caller.chatId && this.host.chatAgent(caller.chatId)) || agent,
-            text: task,
-            at: Date.now(),
-         },
-         workerPreamble(id, coordinatorName, task)
-      );
+      // Read again: one of them may have ended while the worktree was made. VI: Đọc lại: một worker có thể đã kết thúc trong lúc tạo worktree.
+      const left = this.leftOf(worker);
+      if (!left.length) await this.begin(worker);
+      else for (const one of left) if (one.status === 'ended' || one.status === 'destroyed') await this.blocked(one);
       return {
-         worker: { id, name: worker.name, agent, worktreeId: place.id, worktree: place.name, ...picked },
+         worker: { id, name: worker.name, agent, worktreeId: place.id, worktree: place.name, ...picked, ...(left.length ? { waitsFor: left.map(({ name }) => name) } : {}) },
+         ...(known
+            ? { note: `${known.name} (${known.id}) already finished work in this worktree and remembers what it read. For the next follow-up, \`flowie send --to ${known.id} --type handoff\` costs far less than a new worker.` }
+            : {}),
       };
+   }
+
+   // `--after <id|name>`, given once or more: workers of the same coordinator that this one starts after. One that
+   // ended without saying done never will, so it is refused before anything is made.
+   // VI: `--after <id|tên>`, đưa một hay nhiều lần: các worker cùng coordinator mà worker này bắt đầu sau. Worker đã kết
+   // VI: thúc mà chưa báo xong thì sẽ không bao giờ báo, nên bị từ chối trước khi tạo bất cứ gì.
+   private afterOf(options: Record<string, unknown>, caller: Caller) {
+      if (options.after === undefined) return [];
+      const named = [options.after].flat().flatMap((one) => (typeof one === 'string' ? one.split(',') : ['']));
+      return [...new Set(named.map((one) => {
+         const worker = this.pick(one.trim(), caller);
+         if (worker.coordinator !== keyOf(caller)) {
+            throw new Problem('--after chỉ nhận worker do bạn mở.', '--after takes only workers you started.');
+         }
+         if (!finished(worker) && worker.status !== 'running') {
+            throw new Problem(`Worker ${worker.name} đã kết thúc mà chưa báo xong.`, `Worker ${worker.name} ended without saying it was done.`);
+         }
+         return worker.id;
+      }))];
+   }
+
+   // The workers this one still waits for. VI: Các worker mà worker này còn chờ.
+   leftOf(worker: Worker) {
+      return this.saved.workers.filter((one) => worker.after?.includes(one.id) && !finished(one));
+   }
+
+   // What a worker is told first: its task and, for one that waited, what the workers before it reported.
+   // VI: Những gì worker được nói đầu tiên: việc của nó và, với worker đã chờ, những gì các worker trước đã báo.
+   private firstWords(worker: Worker) {
+      const before = this.saved.workers.filter((one) => worker.after?.includes(one.id) && finished(one));
+      const results = before.map(({ name, id, worktreeId, summary }) => `### ${name} (${id}, worktree ${worktreeId})\n\n${summary}`);
+      return workerPreamble(worker.id, worker.coordinatorName, [worker.task, ...(results.length ? ['Done before you, by other workers:', ...results] : [])].join('\n\n'));
+   }
+
+   // Gives a worker its task, opening its chat again when the daemon restarted since. It keeps `after` until the chat
+   // has the task, so a delivery that failed can be made again (`chatOpened`, or mail from its coordinator).
+   // VI: Giao việc cho worker, mở lại chat nếu daemon đã khởi động lại. Nó giữ `after` tới khi chat đã có việc, để lần giao
+   // VI: hỏng còn làm lại được (`chatOpened`, hoặc thư từ coordinator).
+   private async begin(worker: Worker) {
+      if (this.starting.has(worker.id)) return;
+      this.starting.add(worker.id);
+      try {
+         if (!this.host.chatAgent(worker.chatId)) await this.reopen(worker);
+         const from = worker.coordinator.startsWith('chat:') ? this.host.chatAgent(worker.coordinator.slice(5)) : undefined;
+         await this.host.notify(
+            worker.chatId,
+            { kind: 'orchestration', id: randomUUID(), event: 'task', worker: worker.coordinatorName, agent: from ?? worker.agent, text: worker.task, at: Date.now() },
+            this.firstWords(worker)
+         );
+         worker.after = undefined;
+         this.save();
+      } finally {
+         this.starting.delete(worker.id);
+      }
+   }
+
+   // Opens the chat of a worker that has none open, on its saved session. VI: Mở lại chat của worker chưa có chat mở, trên phiên đã lưu.
+   private async reopen(worker: Worker) {
+      const { worktreeId, chatId, agent, name } = worker;
+      const place = (await this.host.ask('worktree.show', [worktreeId])) as Place;
+      worker.status = 'running';
+      this.host.openChat(chatId, worktreeId, agent, place.path);
+      this.host.emit('ai:orch:open', { worktreeId, chatId, agent, worker: name });
+   }
+
+   // A worker said done: those that waited for it alone start. VI: Một worker báo xong: những worker chỉ còn chờ nó thì bắt đầu.
+   private startNext(done: Worker) {
+      for (const worker of this.saved.workers) {
+         if (worker.status !== 'running' || !worker.after?.includes(done.id) || this.leftOf(worker).length) continue;
+         this.begin(worker).catch((error: unknown) =>
+            this.report(worker, 'failed', `The worker could not start after ${done.name}: ${error instanceof Error ? error.message : String(error)}\n\n\`flowie send\` it a message to start it with its task.`)
+         );
+      }
+   }
+
+   // A worker ended without saying done, so whoever waits for it would wait for ever: the coordinator decides.
+   // VI: Một worker kết thúc mà chưa báo xong, nên worker chờ nó sẽ chờ mãi: coordinator quyết định.
+   private async blocked(gone: Worker) {
+      if (finished(gone)) return;
+      for (const worker of this.saved.workers) {
+         if (worker.status !== 'running' || !worker.after?.includes(gone.id)) continue;
+         await this.report(
+            worker,
+            'blocked',
+            `The worker has not started: it waits for ${gone.name} (${gone.id}), which ended without saying it was done. \`flowie send\` it a message to start it now, or \`flowie worker stop ${worker.id}\`.`
+         );
+      }
+   }
+
+   // Reports of --join workers go to their coordinator in one message once none of them is still at work.
+   // VI: Báo cáo của các worker --join tới coordinator trong một tin khi không còn worker nào trong số đó đang làm.
+   private async release(coordinator: string) {
+      if (this.saved.workers.some((one) => one.join && one.coordinator === coordinator && one.status === 'running' && !finished(one))) return;
+      const held = this.saved.mail.filter(({ to, hold }) => hold && to === coordinator);
+      if (!held.length) return;
+      for (const mail of held) mail.hold = undefined;
+      this.save();
+      const last = held.at(-1)!;
+      const chatId = coordinator.startsWith('chat:') ? coordinator.slice(5) : '';
+      if (held.length > 1 && chatId && this.host.chatAgent(chatId) && !this.waiting.has(coordinator)) {
+         this.handHeld(chatId, `All ${held.length} workers you joined have finished:`);
+      } else {
+         await this.wake(last, this.saved.workers.find(({ id }) => id === last.from));
+      }
    }
 
    // --model and --effort, checked against what the agent offers before anything is made, so a wrong name comes back
@@ -791,9 +916,12 @@ export class Orchestration {
       worker.status = 'settled';
       this.unwatch(worker.chatId);
       worker.summary = text(options.summary, 8000) || 'Done.';
+      worker.again = undefined;
       worker.doneAt = Date.now();
       this.save();
-      await this.post(caller, worker.coordinator, 'done', worker.summary, { must: true });
+      this.startNext(worker);
+      await this.post(caller, worker.coordinator, 'done', worker.summary, { must: true, ...(worker.join ? { wake: false, wakes: true, extra: { hold: true } } : {}) });
+      if (worker.join) await this.release(worker.coordinator);
       // A settled worker closes after a while unless asked to stay open, as in Orca.
       // VI: Worker đã xong tự đóng sau một lúc trừ khi được giữ mở, như Orca.
       if (this.host.settings().autoClose && !worker.keepOpen) {
@@ -853,7 +981,20 @@ export class Orchestration {
       this.save();
       this.host.closeChat(worker.chatId);
       this.host.emit('ai:orch:close', { chatId: worker.chatId });
+      this.gone(worker);
+   }
+
+   // What others were waiting for from a worker that has just ended. VI: Những gì nơi khác đang chờ ở một worker vừa kết thúc.
+   private gone(worker: Worker) {
       this.recheck(worker.coordinator);
+      void this.blocked(worker);
+      // A parent that ended too, as when their worktree is removed, is not opened again for them.
+      // VI: Worker cha cũng đã kết thúc, như khi worktree của chúng bị xoá, thì không được mở lại vì chúng.
+      const parent = this.saved.workers.find(({ chatId }) => `chat:${chatId}` === worker.coordinator);
+      if (parent && parent.status !== 'running') return;
+      this.release(worker.coordinator).catch(() => {
+         // Kept, unread. VI: Đã giữ, chưa đọc.
+      });
    }
 
    // `flowie worker stop <id|name>`: a coordinator cancels one of its own workers whatever it is doing,
@@ -991,6 +1132,9 @@ export class Orchestration {
    // After a daemon start: requests its coordinators heard of went away with the old daemon.
    // VI: Sau khi daemon mở lại: các yêu cầu coordinator đã được báo mất theo daemon cũ.
    restored() {
+      // A joined worker whose turn the restart cut off may never report, so nothing waits for it any longer.
+      // VI: Worker --join bị lần mở lại cắt ngang lượt có thể không bao giờ báo, nên không gì chờ nó nữa.
+      for (const mail of this.saved.mail) mail.hold = undefined;
       for (const worker of this.saved.workers) {
          if (worker.status !== 'running') worker.asked = undefined;
          for (const id of worker.asked ?? []) this.answered(worker, id, 'restarted');
@@ -1022,7 +1166,7 @@ export class Orchestration {
       this.unwatch(chatId);
       worker.status = 'ended';
       this.save();
-      this.recheck(worker.coordinator);
+      this.gone(worker);
    }
 
    // ---- Mail between bots (DTD-1872), after Orca's bot requests: a question or hand-off opens a turn in the other
@@ -1361,7 +1505,17 @@ export class Orchestration {
       // VI: của worker cho `flowie check`, nên không bao giờ khởi động một lượt với quyền của worker (kể cả worker Full
       // VI: access) theo lời người khác.
       const worker = this.pick(to, caller);
-      return this.post(caller, `chat:${worker.chatId}`, type, body, { wake: worker.coordinator === keyOf(caller) });
+      const mine = worker.coordinator === keyOf(caller);
+      // Set before the mail wakes it, so --after and --join wait for this work too; a refused mail gave none.
+      // VI: Đặt trước khi thư đánh thức nó, để --after và --join cũng chờ việc này; thư bị từ chối thì không giao gì.
+      const more = mine && type === 'handoff' && finished(worker);
+      if (more) worker.again = true;
+      try {
+         return await this.post(caller, `chat:${worker.chatId}`, type, body, { wake: mine });
+      } catch (error) {
+         if (more) worker.again = undefined;
+         throw error;
+      }
    }
 
    // Keeps the mail and, unless it is only kept, wakes whoever it is for: now (`wake`), or with their next turn
@@ -1484,17 +1638,9 @@ export class Orchestration {
       // VI: Worker có chat chưa mở (đã ended, hoặc daemon vừa mở lại) được mở lại.
       if (target && target.status !== 'destroyed' && (target.status === 'ended' || !this.host.chatAgent(chatId))) {
          // Mail opens an ended worker again, on its saved session. VI: Thư mở lại worker đã đóng, trên phiên đã lưu.
-         const place = (await this.host.ask('worktree.show', [target.worktreeId]).catch((error: unknown) => {
+         await this.reopen(target).catch((error: unknown) => {
             this.sending.delete(mail.id);
             throw error;
-         })) as Place;
-         target.status = 'running';
-         this.host.openChat(chatId, target.worktreeId, target.agent, place.path);
-         this.host.emit('ai:orch:open', {
-            worktreeId: target.worktreeId,
-            chatId,
-            agent: target.agent,
-            worker: target.name,
          });
       } else if (target?.status === 'settled') {
          target.status = 'running';
@@ -1512,22 +1658,31 @@ export class Orchestration {
             ? `Update from worker ${mail.fromName} (${mail.from}): done.\n\n${mail.text}`
             : `${sender ? `Update from worker ${mail.fromName} (${mail.from})` : `Message from ${mail.fromName}`} [${mail.type}]:\n\n${mail.text}\n\n${reply}`;
       // The id lets Flowie find this mail in the agent's session later (`fate`). VI: Mã thư để sau này Flowie tìm được thư này trong phiên của agent (`fate`).
-      const signed = `${words}\n\n(Flowie mail ${mail.id})`;
-      await this.hand(
-         chatId,
-         [mail],
-         {
-            kind: 'orchestration',
-            id: randomUUID(),
-            event: sender || between ? 'update' : 'task',
-            worker: mail.fromName,
-            agent: sender?.agent ?? this.host.chatAgent(mail.from.slice(5)) ?? this.host.chatAgent(chatId) ?? 'claude',
-            text: mail.text,
-            at: mail.at,
-            ...(between ? { mail: mail.type as 'question', request: mail.request, bot: this.otherBot(mail) } : {}),
-         },
-         signed
-      );
+      // Mail to a worker still waiting for others starts it now, so its task comes first. VI: Thư tới worker còn chờ worker khác thì cho nó bắt đầu ngay, nên việc của nó đi trước.
+      const early = target?.after && !this.starting.has(target.id) ? target : undefined;
+      const signed = `${early ? `${this.firstWords(early)}\n\n` : ''}${words}\n\n(Flowie mail ${mail.id})`;
+      if (early) this.starting.add(early.id);
+      try {
+         await this.hand(
+            chatId,
+            [mail],
+            {
+               kind: 'orchestration',
+               id: randomUUID(),
+               event: sender || between ? 'update' : 'task',
+               worker: mail.fromName,
+               agent: sender?.agent ?? this.host.chatAgent(mail.from.slice(5)) ?? this.host.chatAgent(chatId) ?? 'claude',
+               text: mail.text,
+               at: mail.at,
+               ...(between ? { mail: mail.type as 'question', request: mail.request, bot: this.otherBot(mail) } : {}),
+            },
+            signed
+         );
+         if (early) early.after = undefined;
+         if (early) this.save();
+      } finally {
+         if (early) this.starting.delete(early.id);
+      }
    }
 
    // The one way mail reaches a chat, and its rule: each mail is delivered exactly once, and is read only when the
@@ -1759,9 +1914,9 @@ export class Orchestration {
    // VI: lỗi hay đóng) được chuyển cho nó khi nó làm việc lại, thành một tin xếp sau lượt hiện tại, để nó không bao giờ bỏ lỡ
    // VI: việc một worker đã dừng hay lời coordinator đã nói. Thư chỉ được giữ (từ người không phải coordinator của worker)
    // VI: vẫn chờ `flowie check`.
-   private handHeld(chatId: string) {
+   private handHeld(chatId: string, intro?: string) {
       const held = this.saved.mail.filter(
-         ({ id, to, read, wakes }) => to === `chat:${chatId}` && wakes && !read && !this.sending.has(id)
+         ({ id, to, read, wakes, hold }) => to === `chat:${chatId}` && wakes && !read && !hold && !this.sending.has(id)
       );
       if (!held.length) return;
       // Mail the agent's session already holds is only pointed to: Flowie ended, or the turn did, right after giving it.
@@ -1772,7 +1927,7 @@ export class Orchestration {
          return `${fate === 'unsure' ? 'You may have received this message before; if so, do not act on it twice.\n\n' : ''}${this.worded(mail).text}`;
       };
       const text = [
-         `While you were not running, ${held.length} message${held.length === 1 ? '' : 's'} arrived:`,
+         intro ?? `While you were not running, ${held.length} message${held.length === 1 ? '' : 's'} arrived:`,
          ...held.map(
             (mail) =>
                `\n### ${mail.from.startsWith('w-') ? `Worker ${mail.fromName}` : `From ${mail.fromName}`} (${mail.from}) [${mail.type}]\n\n${wordsOf(mail)}\n\n(Flowie mail ${mail.id})`
@@ -1791,6 +1946,8 @@ export class Orchestration {
    chatOpened(chatId: string) {
       const worker = this.saved.workers.find((one) => one.chatId === chatId);
       if ((worker && worker.status !== 'running') || this.turning.has(chatId)) return;
+      // What it waited for is done, but its task did not reach it. VI: Những gì nó chờ đã xong, nhưng việc của nó chưa tới nơi.
+      if (worker?.after && !this.leftOf(worker).length) void this.begin(worker).catch(() => {});
       this.handHeld(chatId);
    }
 

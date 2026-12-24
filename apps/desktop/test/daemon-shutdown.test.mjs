@@ -134,9 +134,10 @@ test('an app that reads too slowly is told to read again, and one that is gone o
    const chatId = randomUUID();
    await busy.call('chat.open', chatId, 'work', 'codex', home);
    slow.socket.pause();
-   // Each publishes the chat's state. VI: Mỗi lời gọi công bố trạng thái của chat.
-   for (let turn = 0; turn < 40; turn += 1) {
-      await Promise.all(Array.from({ length: 50 }, () => busy.call('chat.unqueue', chatId, 'none', false)));
+   // Each publishes the chat's state, a few at a time: more at once would be more than even `busy` may leave unread.
+   // VI: Mỗi lời gọi công bố trạng thái của chat, mỗi lần vài lời gọi: nhiều hơn thì vượt cả mức chưa đọc mà `busy` được phép.
+   for (let turn = 0; turn < 200; turn += 1) {
+      await Promise.all(Array.from({ length: 10 }, () => busy.call('chat.unqueue', chatId, 'none', false)));
    }
    slow.socket.resume();
    await until('the resync', () => slow.heard.some(({ type }) => type === 'resync'));

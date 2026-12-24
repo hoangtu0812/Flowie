@@ -19,20 +19,51 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- In Flowie Desktop, a worker can start after others with `flowie worker start --after`, and `--join` brings the reports of several workers as one message, so the coordinating agent is woken less often; the sidebar and a bot's Chats tab say what a waiting worker waits for (DTD-1969) (#567)
+  VI: Trong Flowie Desktop, worker có thể bắt đầu sau worker khác bằng `flowie worker start --after`, và `--join` gộp báo cáo của nhiều worker thành một tin, nên agent điều phối ít bị đánh thức hơn; sidebar và tab Chats của bot ghi rõ worker đang chờ ai (DTD-1969)
+- `flowie worker start --no-mcp` runs a Claude Code worker without your MCP servers; its first request was 15% smaller in our measurement (DTD-1827) (#567)
+  VI: `flowie worker start --no-mcp` chạy worker Claude Code không nạp MCP server của bạn; yêu cầu đầu tiên nhỏ hơn 15% trong lần đo của chúng tôi (DTD-1827)
+- In Flowie Desktop, follow-up work goes back to the worker that did the first part: it carries on with what it already read, and used about 80% fewer new tokens in our measurement (DTD-1825) (#567)
+  VI: Trong Flowie Desktop, việc tiếp theo được giao lại cho worker đã làm phần đầu: nó tiếp tục với những gì đã đọc, và dùng ít hơn khoảng 80% token mới trong lần đo của chúng tôi (DTD-1825)
+- On the phone, a bot's item with several questions is answered whole: choose or skip each one, then send them all at once; it needs this version of Flowie Desktop (DTD-1802) (#567)
+  VI: Trên điện thoại, item nhiều câu hỏi của bot được trả lời trọn vẹn: chọn hoặc bỏ qua từng câu rồi gửi tất cả một lần; cần bản Flowie Desktop này (DTD-1802)
+- On the phone, a worker's chat names the chat that gave it the work, one tap away, and shows which workers it still waits for (DTD-1802) (#567)
+  VI: Trên điện thoại, chat của worker ghi chat đã giao việc, chạm một lần là tới, và hiện các worker nó còn chờ (DTD-1802)
+- Scanning the pairing QR code with the phone's own camera opens Flowie AI with the code filled in (DTD-1802) (#567)
+  VI: Quét mã QR ghép đôi bằng camera của điện thoại sẽ mở Flowie AI với mã đã điền sẵn (DTD-1802)
+
 ### Fixed
 
 - A tool that finishes right after you allow it no longer stays "running" in the chat, on the phone and in Flowie Desktop, until the chat is opened again (DTD-1965) (#566)
   VI: Tool chạy xong ngay sau khi được cho phép không còn hiện "đang chạy" trong chat, trên điện thoại và Flowie Desktop, cho tới khi mở lại chat (DTD-1965)
 - The phone's Usage tab shows long limit names in full, so two limits no longer read the same, and says "Updated just now" (DTD-1965) (#566)
   VI: Tab Usage trên điện thoại hiện đủ tên giới hạn dài, nên hai giới hạn không còn đọc giống nhau, và ghi "Updated just now" (DTD-1965)
+- Flowie Desktop is usable in a narrow window, such as over Remote Desktop from a phone: the sidebars and a bot's column open over the chat instead of squeezing it away (DTD-1970) (#567)
+  VI: Flowie Desktop dùng được trong cửa sổ hẹp, ví dụ khi mở qua Remote Desktop từ điện thoại: các sidebar và cột của bot mở nổi trên khung chat thay vì ép mất khung chat (DTD-1970)
+- Pairing a computer again on the phone replaces its earlier entry instead of adding a second one (DTD-1802) (#567)
+  VI: Ghép lại một máy tính trên điện thoại sẽ thay dòng cũ thay vì thêm dòng thứ hai (DTD-1802)
+- On a busy computer Flowie Desktop waits longer for its session daemon instead of leaving the chat closed, and a chat that could not open has a Try again button (DTD-1974) (#567)
+  VI: Khi máy bận, Flowie Desktop chờ daemon phiên lâu hơn thay vì để chat không mở được, và chat không mở được có nút Thử lại (DTD-1974)
 
 ### Changed
 
+- Agents connected over MCP read less for every task: `get_feature_docs` lists the project's features by name and id only (`features` is now an object, not a list), text answers keep Vietnamese letters instead of escapes, and tool definitions drop generated titles. Rebuild and restart `api`, then reconnect the MCP clients; there is no migration (DTD-1972) (#567)
+  VI: Agent nối qua MCP phải đọc ít hơn ở mỗi task: `get_feature_docs` chỉ liệt kê tên và id các tính năng của dự án (`features` nay là object, không còn là danh sách), câu trả lời dạng chữ giữ nguyên chữ tiếng Việt thay vì mã escape, và định nghĩa công cụ bỏ các title tự sinh. Cần build lại và khởi động lại `api`, rồi kết nối lại các client MCP; không có migration (DTD-1972)
+- A worker is told all it needs in its first message and no longer reads the coordinator's guide before it starts (DTD-1973) (#567)
+  VI: Worker nhận đủ điều nó cần ngay trong tin đầu tiên và không còn đọc hướng dẫn của coordinator trước khi làm (DTD-1973)
+- `flowie worker list`, `flowie worktree list`, `flowie automations list` and `flowie inbox` print a few short lines instead of whole records and leave out all but the newest finished workers and read mail, and name only the workers a waiting one still waits for, so agents that coordinate read far less; `--json` still has everything (DTD-1971) (#567)
+  VI: `flowie worker list`, `flowie worktree list`, `flowie automations list` và `flowie inbox` in vài dòng ngắn thay vì cả bản ghi và chỉ giữ các worker đã xong, thư đã đọc mới nhất, và chỉ nêu những worker mà worker đang chờ còn phải chờ, nên agent điều phối phải đọc ít hơn nhiều; `--json` vẫn có đủ (DTD-1971)
 - Flowie AI for Android 0.8.0 and Flowie Desktop 0.32.22 are released with the redesigned phone app; the running step on the phone needs Desktop 0.32.22 (DTD-1965) (#566)
   VI: Phát hành Flowie AI cho Android 0.8.0 và Flowie Desktop 0.32.22 cùng app điện thoại làm lại; bước đang chạy trên điện thoại cần Desktop 0.32.22 (DTD-1965)
 
 - Flowie AI on the phone is redesigned after Orca's app: screens slide and go back with a swipe, requests are answered from a sheet on any screen, Feed shows what needs you and what each agent is doing, one tab drawer serves bots and worktrees, the message box is one line at rest, and answers can be copied. It also checks GitHub for a newer version (DTD-1965, #565)
   VI: Làm lại Flowie AI trên điện thoại theo app của Orca: màn hình trượt và vuốt để quay lại, trả lời yêu cầu bằng một bảng ở mọi màn, Feed cho thấy việc cần bạn và từng agent đang làm gì, một ngăn kéo tab chung cho bot và worktree, ô nhập một hàng khi nghỉ, và sao chép được câu trả lời. App cũng kiểm tra phiên bản mới trên GitHub (DTD-1965, #565)
+- The Desktop README gives the commands that make a new worktree ready to test in about half a minute (DTD-1824) (#567)
+  VI: README của Desktop ghi các lệnh để worktree mới chạy được test sau khoảng nửa phút (DTD-1824)
+- The Desktop tests open the app at one window size on every screen and wait longer to delete their folders on Windows, so a small or busy computer, or one without a coding agent, no longer fails them (DTD-1970) (#567)
+  VI: Test của Desktop mở app ở cùng một cỡ cửa sổ trên mọi màn hình và chờ lâu hơn khi xoá thư mục trên Windows, nên máy màn hình nhỏ, đang bận hoặc chưa cài coding agent không còn làm hỏng test (DTD-1970)
 
 ## [0.29.0] — 2026-12-23 22:12 +07
 

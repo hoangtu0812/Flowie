@@ -37,6 +37,7 @@ async function launch() {
          ...process.env,
          FLOWIE_DESKTOP_URL: FLOWIE,
          FLOWIE_CLAUDE_PATH: FAKE,
+         FLOWIE_CODEX_PATH: FAKE.replace('fake-claude', 'fake-codex'),
          FAKE_CLAUDE_LOG: join(home, 'fake.log'),
          FLOWIE_MOBILE_PORT: String(PORT),
          // `claude --version` finds the stand-in first. VI: `claude --version` gặp bản giả trước.
@@ -332,6 +333,19 @@ test('the phone home lists what needs you, answered from the phone, and Activity
    await until('the result event', () => paired.events.some(({ channel }) => channel === 'mobile:result'));
 });
 
+test('the phone sees whose worker a chat is', async () => {
+   await paired.call('chat.message', paired.chat.chatId, 'orchestrate the parts');
+   const workers = async () => {
+      const { worktrees, workers } = await paired.call('mobile.home');
+      const chat = worktrees.flatMap(({ tabs }) => tabs).find(({ label }) => label === 'api-part');
+      return chat && workers[chat.chatId];
+   };
+   await until('the worker', async () => !!(await workers()));
+   const { chatId, worktreeId, coordinator, waitsFor } = await workers();
+   assert.deepEqual([chatId, worktreeId, waitsFor], [paired.chat.chatId, paired.worktree, undefined]);
+   assert.ok(coordinator);
+});
+
 test('a bot item with several questions tells the phone which one and which version it shows, and refuses an unbound answer', async () => {
    const bot = await daemonCall('bots.create', { name: 'Quiz' });
    const cli = (command, options) => daemonCall('orch.run', command, { bot: bot.id, ...options }, {});
@@ -342,6 +356,7 @@ test('a bot item with several questions tells the phone which one and which vers
    await until('the question on the phone', async () => !!(need = await shown()));
    assert.deepEqual([need.ask, need.question, need.questions], ['Start today?', 0, 2]);
    assert.ok(need.version > 0);
+   assert.deepEqual(need.asks, [{ text: 'Start today?', options: [] }, { text: 'Which plan?', options: ['Small', 'Big'] }]);
    // An older phone app sends neither the question nor the version: it is told where to answer, nothing changes.
    // VI: App điện thoại cũ không gửi số câu lẫn phiên bản: nó được bảo trả lời ở đâu, không gì thay đổi.
    await assert.rejects(paired.call('bots.answer', need.botId, need.number, 'Yes'), /several questions: answer it in Flowie Desktop, or update Flowie AI/);
@@ -360,8 +375,17 @@ test('a bot item with several questions tells the phone which one and which vers
    await cli('bot.item.add', { title: 'Ship it', doneMeans: 'Shipped' });
    await cli('bot.item.set', { id: 2, status: 'needs-you', ask: 'Ship now?', option: ['Ship', 'Wait'] });
    await until('the single question', async () => (need = await shown())?.number === 2);
-   assert.deepEqual([need.question, need.questions], [0, 1]);
+   assert.deepEqual([need.question, need.questions, need.asks], [0, 1, undefined]);
    await paired.call('bots.answer', need.botId, need.number, 'Ship');
+   await until('answered', async () => !(await shown()));
+   // The phone decides every question at once, a skip among them, and only once. VI: Điện thoại quyết định mọi câu một lần, có cả bỏ qua, và chỉ một lần.
+   await cli('bot.item.add', { title: 'Plan two', doneMeans: 'Planned' });
+   await cli('bot.item.set', { id: 3, status: 'needs-you', questions: JSON.stringify(['When?', { question: 'Which one?', options: ['Small', 'Big'] }]) });
+   await until('both questions', async () => (need = await shown())?.number === 3);
+   const together = [need.botId, need.number, [{ skip: true }, { answer: 'Big' }], need.version];
+   await assert.rejects(paired.call('bots.answerQuestions', need.botId, need.number, [{ answer: 'Big' }], need.version), /each of the 2 questions/);
+   await paired.call('bots.answerQuestions', ...together);
+   await assert.rejects(paired.call('bots.answerQuestions', ...together), /no open questions/);
    await until('answered', async () => !(await shown()));
 });
 
@@ -395,7 +419,7 @@ test('wrong types sent to the item methods by the app or the phone are refused a
          assert.equal(await stored(), before, `${channel} ${JSON.stringify(args)}`);
       }
    }
-   // The methods only the app may call. VI: Các method chỉ app được gọi.
+   // The other methods, from the app. VI: Các method còn lại, từ app.
    for (const args of [
       ['bots.answerQuestions', bot.id, 1, [{ answer: 'ok' }, { answer: { x: 1 } }], v],
       ['bots.answerQuestions', bot.id, 1, [{ answer: 'ok' }, { skip: 'yes' }], v],
@@ -410,8 +434,9 @@ test('wrong types sent to the item methods by the app or the phone are refused a
       await assert.rejects(daemonCall(...args), /./, JSON.stringify(args));
       assert.equal(await stored(), before, JSON.stringify(args));
    }
-   // The phone cannot reach them at all. VI: Điện thoại không gọi được chúng.
-   for (const method of ['bots.answerQuestions', 'bots.comment', 'bots.setItemStatus']) {
+   await assert.rejects(paired.call('bots.answerQuestions', bot.id, 1, [{ skip: true }, { skip: true, answer: 'x' }], v), /exactly one answer or a skip/);
+   // The phone cannot reach these at all. VI: Điện thoại không gọi được các method này.
+   for (const method of ['bots.comment', 'bots.setItemStatus']) {
       await assert.rejects(paired.call(method, bot.id, 1, [{ skip: true }, { skip: true }], v), /./, method);
    }
    assert.equal(await stored(), before);

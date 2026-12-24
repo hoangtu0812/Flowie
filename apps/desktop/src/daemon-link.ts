@@ -34,6 +34,12 @@ const home = () => app.getPath('userData');
 // VI: Lời gọi dài tới daemon còn sống thì được chờ tới khi xong.
 const SILENT = Number(process.env.FLOWIE_DAEMON_SILENT_MS) || 30_000;
 
+// How long a new daemon may take to say where it listens. One whose process still runs gets four times that: a busy
+// computer can need longer, and giving up would leave the chat that asked for it closed.
+// VI: Daemon mới được bao lâu để báo nơi nó nghe. Tiến trình còn chạy thì được gấp bốn: máy bận có thể cần lâu hơn, mà bỏ
+// VI: cuộc thì chat đã cần nó sẽ không mở được.
+const START = Number(process.env.FLOWIE_DAEMON_START_MS) || 15_000;
+
 function readFile(): DaemonFile | undefined {
    try {
       return JSON.parse(readFileSync(daemonFile(home()), 'utf8')) as DaemonFile;
@@ -63,14 +69,16 @@ function startDaemon(key: string) {
    const output = log ? openSync(log, 'a') : 'ignore';
    // Detached, so that it outlives the app; the key goes in the environment and the daemon drops it.
    // VI: Tách riêng để sống lâu hơn app; khoá đi qua biến môi trường và daemon xoá nó ngay.
-   spawn(process.execPath, app.isPackaged ? flags : [app.getAppPath(), ...flags], {
+   const started = spawn(process.execPath, app.isPackaged ? flags : [app.getAppPath(), ...flags], {
       detached: true,
       stdio: ['ignore', output, output],
       windowsHide: true,
       env: { ...process.env, FLOWIE_DAEMON_KEY: key },
-   }).unref();
+   });
+   started.unref();
    // The daemon has its own copy of the file now. VI: Daemon đã có bản của riêng nó.
    if (typeof output === 'number') closeSync(output);
+   return started;
 }
 
 export class Daemon {
@@ -149,7 +157,7 @@ export class Daemon {
       this.key = key;
       this.refused = false;
       this.unsaved = true;
-      startDaemon(key);
+      const started = startDaemon(key);
       void this.keychain(safeStorage.encryptStringAsync(key))
          .then((sealed) => {
             if (this.key !== key) return;
@@ -157,6 +165,7 @@ export class Daemon {
             this.unsaved = false;
          })
          .catch((cause: unknown) => console.error('[daemon-link] key not kept:', cause));
+      return started;
    }
 
    // Says hello to the daemon in daemon.json; false when nobody answers or the token is refused.
@@ -340,8 +349,10 @@ export class Daemon {
             `The old session daemon (process ${holder}) still runs but does not answer. Wait a moment and try again; if it stays so, end that process or restart the computer.`
          );
       }
-      this.start();
-      for (let turn = 0; turn < 150; turn += 1) {
+      const started = this.start();
+      const since = Date.now();
+      const alive = () => started.exitCode === null && started.signalCode === null;
+      while (Date.now() - since < (alive() ? 4 * START : START)) {
          await new Promise((resolve) => setTimeout(resolve, 100));
          const file = readFile();
          if (!file || file.pid === before?.pid) continue;

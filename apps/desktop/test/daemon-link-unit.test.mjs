@@ -36,6 +36,7 @@ before(async () => {
    // Short: a Unix socket's path may hold about 100 characters. VI: Ngắn: đường dẫn Unix socket chỉ chứa khoảng 100 ký tự.
    folder = await realpath(await mkdtemp(join(tmpdir(), 'fl-')));
    process.env.FLOWIE_DAEMON_SILENT_MS = '600';
+   process.env.FLOWIE_DAEMON_START_MS = '1500';
    const electron = join(folder, 'electron.cjs');
    writeFileSync(
       electron,
@@ -234,6 +235,18 @@ test('a long call to a live daemon is waited for; a daemon that says nothing fai
    await assert.rejects(daemon.call('mute'), /stopped/);
    assert.ok(Date.now() - started < 5000);
    daemon.disconnect();
+});
+
+test('a daemon that starts slowly is waited for while its process runs; one that never listens is given up', async () => {
+   fresh({ lateMs: 3000 });
+   const slow = link();
+   await slow.daemon.ready();
+   assert.equal(heard().filter(({ started }) => started).length, 1, 'no second one');
+   await slow.daemon.quit();
+
+   fresh({ lateMs: 60_000 });
+   await assert.rejects(link().daemon.ready(), /did not start/);
+   heard();
 });
 
 test('a new daemon starts only once the old process is gone', async () => {

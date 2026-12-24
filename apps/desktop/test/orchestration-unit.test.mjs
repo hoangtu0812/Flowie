@@ -1453,3 +1453,146 @@ test('each request has a card in both chats and a state the app can read, with w
    one.run.recordAdded('ann-home', { kind: 'bot', id: 'y', event: 'given', text: '', at: 1 });
    assert.equal(one.run.chainOf('ann-home'), undefined);
 });
+
+// ---- Workers that wait for others, and reports joined into one message (DTD-1969).
+// VI: ---- Worker chờ worker khác, và báo cáo gộp thành một tin (DTD-1969).
+const lead = { chatId: 'lead' };
+// Workers here stay open, or their closing timer would outlive the test. VI: Worker ở đây luôn mở, nếu không bộ hẹn giờ đóng sẽ sống lâu hơn test.
+const setupOpen = (seed) => {
+   const made = setup({}, {}, seed);
+   made.hooks.settings = { autoClose: false };
+   return made;
+};
+const startOf = (run) => async (task, options = {}) => (await run.run('worker.start', { task, name: task, ...options }, lead)).worker;
+const chatOf = (run, { id }) => run.workers().find((one) => one.id === id).chatId;
+const doneBy = (run, worker, summary) => run.run('worker.done', { summary }, { chatId: chatOf(run, worker) });
+
+test('--after gives a worker its task only when every worker it waits for said done, with their summaries', async () => {
+   const { run, said, notified } = setupOpen();
+   const start = startOf(run);
+   const one = await start('one');
+   const two = await start('two');
+   const last = await start('last', { after: ['one', two.id] });
+   assert.deepEqual(last.waitsFor, ['one', 'two']);
+   const chatId = chatOf(run, last);
+   assert.equal(notified.includes(chatId), false, 'nothing yet');
+   await doneBy(run, one, 'branch-one');
+   assert.equal(notified.includes(chatId), false, 'one of two');
+   await doneBy(run, two, 'branch-two');
+   await until('the last worker has its task', () => run.workers().find(({ id }) => id === last.id).after === undefined);
+   const told = said.filter((one) => one.chatId === chatId);
+   assert.equal(told.length, 1);
+   assert.match(told[0].text, /Task:\nlast[\s\S]*branch-one[\s\S]*branch-two/);
+   // One that waits for a worker already done starts at once. VI: Worker chờ một worker đã xong thì bắt đầu ngay.
+   const late = await start('late', { after: 'one' });
+   assert.equal(late.waitsFor, undefined);
+   assert.match(said.at(-1).text, /branch-one/);
+});
+
+test('--after refuses a worker of someone else, one that ended without done and an unknown one, before anything is made', async () => {
+   const { run, asked } = setupOpen();
+   const start = startOf(run);
+   const other = (await run.run('worker.start', { task: 'x' }, { chatId: 'other-lead' })).worker;
+   const gone = await start('gone');
+   await run.run('worker.stop', { id: gone.id }, lead);
+   const made = asked.length;
+   await assert.rejects(start('a', { after: other.id }), /only workers you started/);
+   await assert.rejects(start('a', { after: gone.id }), /ended without saying it was done/);
+   await assert.rejects(start('a', { after: 'nobody' }), /There is no worker nobody/);
+   await assert.rejects(start('a', { agent: 'codex', noMcp: true }), /Claude Code only/);
+   assert.equal(asked.length, made);
+});
+
+test('a worker whose wait can never end is reported once, and a message starts it with its task', async () => {
+   const { run, said } = setupOpen();
+   const start = startOf(run);
+   const first = await start('first');
+   const next = await start('next', { after: 'first' });
+   await run.run('worker.stop', { id: first.id }, lead);
+   await until('the blocked report', () => said.some(({ chatId, text }) => chatId === 'lead' && /\[blocked\]/.test(text)));
+   assert.equal(said.filter(({ text }) => /\[blocked\]/.test(text)).length, 1);
+   await run.run('send', { to: next.id, text: 'go on without it' }, lead);
+   const told = said.filter(({ chatId }) => chatId === chatOf(run, next));
+   assert.equal(told.length, 1);
+   assert.match(told[0].text, /Task:\nnext[\s\S]*go on without it/);
+   assert.equal(run.workers().find(({ id }) => id === next.id).after, undefined);
+});
+
+test('a hand-off gives a finished worker more work, which --after waits for, and a new worker beside it says so (DTD-1825)', async () => {
+   const { run, notified } = setupOpen();
+   const start = startOf(run);
+   const one = await start('one');
+   await doneBy(run, one, 'first part');
+   const { worker, note } = await run.run('worker.start', { task: 'same place', worktree: one.worktreeId }, lead);
+   assert.match(note, new RegExp(`${one.id}\\) already finished work`));
+   assert.equal((await run.run('worker.start', { task: 'other agent', agent: 'codex', worktree: one.worktreeId }, lead)).note, undefined);
+   await doneBy(run, worker, 'x');
+   // Words alone change nothing; a hand-off is work again until the next done. VI: Chỉ nhắn thì không đổi gì; hand-off là việc mới tới lần xong kế tiếp.
+   await run.run('send', { to: one.id, type: 'status', text: 'thanks' }, lead);
+   assert.equal((await start('a', { after: one.id })).waitsFor, undefined);
+   await run.run('send', { to: one.id, type: 'handoff', text: 'now the tests' }, lead);
+   const next = await start('b', { after: one.id });
+   assert.deepEqual(next.waitsFor, ['one']);
+   assert.equal(notified.includes(chatOf(run, next)), false);
+   await doneBy(run, one, 'tests too');
+   await until('the next one has its task', () => notified.includes(chatOf(run, next)));
+});
+
+test('--join: three workers wake their coordinator once, with every report, and a question still comes at once', async () => {
+   const { run, said } = setupOpen();
+   const start = startOf(run);
+   const workers = [await start('a', { join: true }), await start('b', { join: true }), await start('c', { join: true, after: 'b' })];
+   const toLead = () => said.filter(({ chatId }) => chatId === 'lead');
+   await doneBy(run, workers[0], 'result-a');
+   await run.run('send', { to: 'coordinator', type: 'question', text: 'which?' }, { chatId: chatOf(run, workers[1]) });
+   assert.equal(toLead().length, 1);
+   // The turn that question opens does not take the held report. VI: Lượt do câu hỏi đó mở không lấy báo cáo đang giữ.
+   run.chatChanged('lead', { status: 'working' });
+   run.chatChanged('lead', { status: 'idle' });
+   assert.equal(toLead().length, 1);
+   await doneBy(run, workers[1], 'result-b');
+   await until('the worker after b starts', () => said.some(({ chatId }) => chatId === chatOf(run, workers[2])));
+   assert.equal(toLead().length, 1);
+   await doneBy(run, workers[2], 'result-c');
+   assert.equal(toLead().length, 2);
+   assert.match(toLead()[1].text, /All 3 workers you joined have finished[\s\S]*result-a[\s\S]*result-b[\s\S]*result-c/);
+   assert.equal((await run.run('inbox', {}, lead)).every(({ read }) => read), true);
+});
+
+test('stopping the last joined worker hands over the reports it held back', async () => {
+   const { run, said } = setupOpen();
+   const start = startOf(run);
+   const done = await start('done', { join: true });
+   const stuck = await start('stuck', { join: true });
+   await doneBy(run, done, 'the result');
+   assert.equal(said.some(({ chatId }) => chatId === 'lead'), false);
+   await run.run('worker.stop', { id: stuck.id }, lead);
+   await until('the held report', () => said.some(({ chatId, text }) => chatId === 'lead' && /the result/.test(text)));
+});
+
+test('after a restart a waiting worker still waits, and one whose wait ended meanwhile gets its task when its chat opens', async () => {
+   const first = setupOpen();
+   const start = startOf(first.run);
+   const dep = await start('dep', { join: true });
+   const next = await start('next', { after: 'dep' });
+   const seed = JSON.parse(readFileSync(first.file, 'utf8'));
+   const second = setupOpen(seed);
+   second.run.restored();
+   const chatId = chatOf(second.run, next);
+   second.open.add(chatId);
+   second.run.chatOpened(chatId);
+   assert.deepEqual(second.said, []);
+   seed.workers.find(({ id }) => id === dep.id).summary = 'dep-result';
+   const third = setupOpen(seed);
+   third.open.add(chatId);
+   third.run.chatOpened(chatId);
+   third.run.chatOpened(chatId);
+   await until('the task after the restart', () => third.said.length);
+   assert.equal(third.said.length, 1);
+   assert.match(third.said[0].text, /Task:\nnext[\s\S]*dep-result/);
+});
+
+test('the CLI passes --after, --join and --no-mcp', () => {
+   const { words, options } = cli.parse(['worker', 'start', '--task', 'x', '--after', 'a', '--after=b', '--join', '--no-mcp']);
+   assert.deepEqual(cli.commandOf(words, options), { command: 'worker.start', options: { task: 'x', after: ['a', 'b'], join: true, noMcp: true } });
+});
