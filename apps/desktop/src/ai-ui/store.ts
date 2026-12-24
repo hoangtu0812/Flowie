@@ -17,7 +17,7 @@ import type {
    AgentVersions,
    ChatRecord,
    ChatState,
-   LayoutNode,
+   OpenedContent,
    RepoListing,
    Tab,
    TabGroup,
@@ -31,6 +31,7 @@ import type {
 import { api, RequestFailed, type Failure } from './api';
 import { settleEdits, useEdits } from './edits';
 import { forgetResults, noteStatus } from './inbox';
+import { dropLeaf, splitLeaf, withRatio, type Tiles } from './tiles';
 
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
@@ -68,7 +69,11 @@ type State = WorkspaceSession & {
    // VI: Có ai thấy pane không: sai khi pane nằm sau trang Flowie hoặc cửa sổ bị ẩn hay thu nhỏ (workspace.ts gửi mỗi
    // VI: lần tải và mỗi lần đổi); chưa biết thì coi như không ai thấy.
    shown?: boolean;
-   palette?: boolean;
+   // 'tile' puts what is chosen in the tile in front (Developer mode). VI: 'tile' đưa thứ được chọn vào ô đang ở trước (Developer mode).
+   palette?: boolean | 'tile';
+   // Developer mode: the same tabs as tiles (developer.ts), kept on this computer. VI: Developer mode: cùng các tab, xếp thành ô (developer.ts), lưu trên máy này.
+   developer: boolean;
+   tiles: Record<string, Tiles>;
    // The tab whose find box is open; `asked` grows each time the shortcut is pressed. VI: Tab đang mở ô tìm; `asked` tăng mỗi lần bấm phím tắt.
    finding?: { tabId: string; asked: number };
    rightPanel: 'files' | 'search' | 'scm' | 'checks' | 'agents';
@@ -171,6 +176,24 @@ export function toggleFolded(id: string) {
    setListing({ folded: folded.includes(id) ? folded.filter((one) => one !== id) : [...folded, id] });
 }
 
+const DEVELOPER_KEY = 'flowie.developer';
+function readDeveloper(): Pick<State, 'developer' | 'tiles'> {
+   try {
+      const saved = JSON.parse(localStorage.getItem(DEVELOPER_KEY) ?? '{}') as Partial<State>;
+      const tiles = Object.entries(saved.tiles ?? {}).filter(([, one]) => typeof one?.active === 'string' && one.root);
+      return { developer: saved.developer === true, tiles: Object.fromEntries(tiles) };
+   } catch {
+      return { developer: false, tiles: {} };
+   }
+}
+export function saveDeveloper({ developer, tiles }: Pick<State, 'developer' | 'tiles'>) {
+   try {
+      localStorage.setItem(DEVELOPER_KEY, JSON.stringify({ developer, tiles }));
+   } catch {
+      // It lasts until the app closes. VI: Giữ tới khi đóng app.
+   }
+}
+
 export const useApp = create<State>(() => ({
    activeWorktreeId: null,
    tabsByWorktree: {},
@@ -193,6 +216,7 @@ export const useApp = create<State>(() => ({
    pullRequests: {},
    update: {},
    listing: readListing(),
+   ...readDeveloper(),
    chatView: readChatView(),
    lang: 'vi',
    dark: matchMedia('(prefers-color-scheme: dark)').matches,
@@ -664,18 +688,6 @@ export function splitGroup(
    direction: 'horizontal' | 'vertical'
 ) {
    const group: TabGroup = { id: uid(), worktreeId, activeTabId: null, tabOrder: [] };
-   const split = (node: LayoutNode): LayoutNode =>
-      node.type === 'leaf'
-         ? node.id === groupId
-            ? {
-                 type: 'split',
-                 direction,
-                 first: node,
-                 second: { type: 'leaf', id: group.id },
-                 ratio: 0.5,
-              }
-            : node
-         : { ...node, first: split(node.first), second: split(node.second) };
    set((state) => ({
       groupsByWorktree: {
          ...state.groupsByWorktree,
@@ -683,7 +695,7 @@ export function splitGroup(
       },
       layoutByWorktree: {
          ...state.layoutByWorktree,
-         [worktreeId]: split(state.layoutByWorktree[worktreeId] ?? { type: 'leaf', id: groupId }),
+         [worktreeId]: splitLeaf(state.layoutByWorktree[worktreeId] ?? { type: 'leaf', id: groupId }, groupId, direction, group.id),
       },
       activeGroupIdByWorktree: { ...state.activeGroupIdByWorktree, [worktreeId]: group.id },
    }));
@@ -700,39 +712,22 @@ export async function closeGroup(worktreeId: string, groupId: string) {
    )) {
       closeTab(tab);
    }
-   const drop = (node: LayoutNode): LayoutNode | undefined => {
-      if (node.type === 'leaf') return node.id === groupId ? undefined : node;
-      const first = drop(node.first);
-      const second = drop(node.second);
-      if (!first) return second;
-      if (!second) return first;
-      return { ...node, first, second };
-   };
    const rest = groups.filter(({ id }) => id !== groupId);
    set((now) => ({
       groupsByWorktree: { ...now.groupsByWorktree, [worktreeId]: rest },
       layoutByWorktree: {
          ...now.layoutByWorktree,
-         [worktreeId]: drop(now.layoutByWorktree[worktreeId]!) ?? { type: 'leaf', id: rest[0].id },
+         [worktreeId]: dropLeaf(now.layoutByWorktree[worktreeId]!, groupId) ?? { type: 'leaf', id: rest[0].id },
       },
       activeGroupIdByWorktree: { ...now.activeGroupIdByWorktree, [worktreeId]: rest[0].id },
    }));
 }
 
 export function setRatio(worktreeId: string, path: string, ratio: number) {
-   const update = (node: LayoutNode, at: string): LayoutNode => {
-      if (node.type === 'leaf') return node;
-      if (at === path) return { ...node, ratio: Math.min(0.85, Math.max(0.15, ratio)) };
-      return {
-         ...node,
-         first: update(node.first, `${at}0`),
-         second: update(node.second, `${at}1`),
-      };
-   };
    set((state) => ({
       layoutByWorktree: {
          ...state.layoutByWorktree,
-         [worktreeId]: update(state.layoutByWorktree[worktreeId]!, ''),
+         [worktreeId]: withRatio(state.layoutByWorktree[worktreeId]!, path, ratio),
       },
    }));
 }
@@ -769,6 +764,7 @@ export function forgetWorktree(worktreeId: string) {
          groupsByWorktree: without(state.groupsByWorktree),
          layoutByWorktree: without(state.layoutByWorktree),
          activeGroupIdByWorktree: without(state.activeGroupIdByWorktree),
+         tiles: without(state.tiles),
          activeWorktreeId: state.activeWorktreeId === worktreeId ? null : state.activeWorktreeId,
       };
    });
@@ -781,6 +777,9 @@ export function useSay() {
    const lang = useApp((state) => state.lang);
    return (words: { vi: string; en: string }) => words[lang];
 }
+
+// The tabs named after what they are. VI: Các tab mang tên theo chính loại của chúng.
+const NAMES: Record<OpenedContent, string> = { git: 'Git', checks: 'Checks', processes: 'Processes', board: 'Board', diff: 'Diff', file: 'File' };
 
 // The Git tab is one per worktree, whatever commit it has chosen. VI: Mỗi worktree có một tab Git, dù đang chọn commit nào.
 const sameContent = (one: Pick<Tab, 'contentType' | 'path' | 'staged' | 'commit'>, other: typeof one) =>
@@ -803,8 +802,8 @@ export const isGit = (worktreeId: string) => {
 // VI: Diff hoặc file mở ở nhóm đang dùng, dùng lại tab đang hiện nó, như tab editor của Orca.
 export function openContentTab(
    worktreeId: string,
-   { contentType, path, staged, commit, from, line, column }: {
-      contentType: 'diff' | 'file' | 'git'; path?: string; staged?: boolean; commit?: string; from?: string; line?: number; column?: number;
+   { contentType, path, staged, commit, from, line, column, label }: {
+      contentType: OpenedContent; path?: string; staged?: boolean; commit?: string; from?: string; line?: number; column?: number; label?: string;
    }
 ) {
    const groupId = get().activeGroupIdByWorktree[worktreeId] ?? ensureGroup(worktreeId);
@@ -822,7 +821,7 @@ export function openContentTab(
       groupId,
       worktreeId,
       contentType,
-      label: path ? path.split('/').pop()! : 'Git',
+      label: label ?? (path ? path.split('/').pop()! : NAMES[contentType]),
       customLabel: null,
       path,
       staged,
@@ -1012,7 +1011,8 @@ export async function continueInChat(tab: Tab) {
 const outOfSettings = (view: View): View => (view === 'settings' ? 'workspace' : view);
 
 export function openActivity() {
-   set((state) => ({ leftPanel: 'activity', sidebarOpen: true, view: outOfSettings(state.view) }));
+   // Developer mode has no sidebar column, so Activity takes the page. VI: Developer mode không có cột sidebar, nên Activity chiếm cả trang.
+   set((state) => (state.developer ? { view: 'activity' } : { leftPanel: 'activity', sidebarOpen: true, view: outOfSettings(state.view) }));
 }
 
 export const toggleSidebar = () =>

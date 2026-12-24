@@ -96,3 +96,17 @@ export async function callDaemon(profile, app, method, ...args) {
       });
    });
 }
+
+// Opens "Create worktree" with its key. A terminal in front keeps Ctrl N for the shell (DTD-2013) and takes the focus when it
+// starts, so the focus leaves it first, and the key is pressed again until the dialog is there.
+// VI: Mở "Tạo worktree" bằng phím của nó. Terminal ở trước giữ Ctrl N cho shell (DTD-2013) và nhận focus khi vừa mở, nên phải
+// VI: bỏ focus trước, và bấm lại tới khi có hộp thoại.
+export async function newWorktree(pane) {
+   const dialog = pane.getByRole('dialog');
+   await until('the Create worktree dialog', async () => {
+      if (await dialog.count()) return true;
+      await pane.evaluate(() => document.activeElement?.blur());
+      await pane.keyboard.press('Control+n');
+      return dialog.waitFor({ timeout: 1000 }).then(() => true, () => false);
+   });
+}

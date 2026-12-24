@@ -19,7 +19,7 @@ import { _electron } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { endApp } from './stop-daemon.mjs';
 import { freePort } from './free-port.mjs';
-import { callDaemon, until } from './wait.mjs';
+import { callDaemon, newWorktree, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 let PORT;
@@ -153,7 +153,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 test('an image and a file go with a message: the image as an image, the file by its path', async () => {
    await launch();
    await pane.getByText('acme-web', { exact: true }).first().waitFor();
-   await pane.keyboard.press('Control+n');
+   await newWorktree(pane);
    await pane.getByRole('dialog').waitFor();
    await pane.locator('[role=dialog] select').nth(1).selectOption('claude');
    await pane.locator('[role=dialog] input').first().fill('Fix the checkout VAT for EU promo codes please');
@@ -191,7 +191,7 @@ test('files over the limit are refused, and a removed file does not go', async (
 });
 
 test('Codex gets an attached image as a local image', async () => {
-   await pane.keyboard.press('Control+n');
+   await newWorktree(pane);
    await pane.getByRole('dialog').waitFor();
    await pane.locator('[role=dialog] select').nth(1).selectOption('codex');
    await pane.locator('[role=dialog] input').first().fill('Codex look');

@@ -10,7 +10,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { endApp } from './stop-daemon.mjs';
-import { until } from './wait.mjs';
+import { newWorktree, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const server = flowieServer();
@@ -115,7 +115,7 @@ test('a project lists its main worktree, and found worktrees stay folded until o
 });
 
 test('Create worktree makes a branch and folder as Orca does and opens a terminal in it', async () => {
-   await pane.keyboard.press('Control+n');
+   await newWorktree(pane);
    await pane.getByRole('dialog').waitFor();
    await pane.locator('[role=dialog] select').nth(1).selectOption('');
    await pane.locator('[role=dialog] input').first().fill('Speed up checkout CI');

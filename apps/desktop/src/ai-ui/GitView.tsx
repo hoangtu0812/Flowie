@@ -10,6 +10,7 @@ import { reasonOf } from './CodeView';
 import { graphOf, type GraphRow } from './graph';
 import { UndoButton } from './RightPanels';
 import { openContentTab, patchTab, showProblem, useApp, useSay, worktreeById } from './store';
+import { PaneBar } from './Tile';
 import { cn, IconButton, shortTimeAgo } from './ui';
 
 const PAGE = 2000;
@@ -162,12 +163,12 @@ export function GitView({ tab, visible }: { tab: Tab; visible: boolean }) {
    const barButton = 'inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-border px-2 text-xs font-medium text-foreground hover:bg-foreground/8 disabled:opacity-45 [&_svg]:size-3.5';
    return (
       <div data-pane={tab.id} data-git className="@container absolute inset-0 flex flex-col bg-background" style={{ visibility: visible ? 'visible' : 'hidden' }}>
-         <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-1.5 border-b border-border px-3 py-1 text-xs text-muted-foreground">
-            <GitBranch className="size-3.5 shrink-0" />
-            <b className="max-w-48 min-w-0 truncate font-mono font-medium text-foreground">{status?.branch || 'HEAD'}</b>
+         <PaneBar named={false} className="min-h-9 gap-1.5 py-1">
+            <GitBranch className="size-3.5 shrink-0" data-tile-icon />
+            <b data-tile-name className="max-w-48 min-w-0 truncate font-mono font-medium text-foreground">{status?.branch || 'HEAD'}</b>
             {!!status?.ahead && <span title={say({ vi: 'Chưa push', en: 'Not pushed' })}>↑{status.ahead}</span>}
             {!!status?.behind && <span title={say({ vi: 'Chưa pull', en: 'Not pulled' })}>↓{status.behind}</span>}
-            <label className="mx-1 flex h-6 min-w-32 flex-1 items-center gap-1.5 rounded-md border border-border px-2 focus-within:border-ring">
+            <label className="mx-1 flex h-6 min-w-20 flex-1 items-center gap-1.5 rounded-md border border-border px-2 focus-within:border-ring">
                <Search className="size-3 shrink-0" />
                <input
                   value={query}
@@ -179,15 +180,15 @@ export function GitView({ tab, visible }: { tab: Tab; visible: boolean }) {
             </label>
             {status?.undo && <UndoButton undo={status.undo} disabled={!!busy} onUndo={() => void act('undo', () => api.git.undo(worktreeId))} />}
             <button type="button" className={barButton} disabled={!!busy} onClick={() => void act('fetch', () => api.git.fetch(worktreeId))}>
-               <CloudDownload className={cn(busy === 'fetch' && 'animate-pulse')} /> Fetch
+               <CloudDownload className={cn(busy === 'fetch' && 'animate-pulse')} /> <span className="@max-lg:sr-only">Fetch</span>
             </button>
             <button type="button" className={barButton} disabled={!!busy || !status?.hasUpstream} onClick={() => void act('pull', () => api.git.pull(worktreeId))}>
-               <ArrowDown className={cn(busy === 'pull' && 'animate-pulse')} /> Pull
+               <ArrowDown className={cn(busy === 'pull' && 'animate-pulse')} /> <span className="@max-lg:sr-only">Pull</span>
             </button>
             <button type="button" className={barButton} disabled={!!busy || !status || (status.hasUpstream && !status.ahead)} onClick={() => void act('push', () => api.git.push(worktreeId))}>
-               <ArrowUp className={cn(busy === 'push' && 'animate-pulse')} /> Push{status?.ahead ? ` ${status.ahead}` : ''}
+               <ArrowUp className={cn(busy === 'push' && 'animate-pulse')} /> <span className="@max-lg:sr-only">Push</span>{status?.ahead ? ` ${status.ahead}` : ''}
             </button>
-         </div>
+         </PaneBar>
          {problem && <p role="alert" className="m-0 px-4 py-2 text-[12.5px] text-destructive">{problem}</p>}
          <div className="flex h-7 shrink-0 items-center border-b border-border text-xs text-muted-foreground" aria-hidden>
             <span className="w-[clamp(84px,26%,240px)] shrink-0 pl-2.5">{say({ vi: 'Nhánh / Tag', en: 'Branch / Tag' })}</span>

@@ -19,7 +19,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { endApp } from './stop-daemon.mjs';
-import { readJson, until } from './wait.mjs';
+import { newWorktree, readJson, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE_CODEX = join(APP, 'test', 'fixtures', 'fake-codex.mjs');
@@ -79,7 +79,7 @@ async function send(text) {
 }
 
 async function createWorktree(name, agent) {
-   await pane.keyboard.press('Control+n');
+   await newWorktree(pane);
    await pane.getByRole('dialog').waitFor();
    await pane.locator('[role=dialog] select').nth(1).selectOption(agent);
    await pane.locator('[role=dialog] input').first().fill(name);
@@ -187,7 +187,7 @@ test('making Codex the default moves the tag, is saved, and is what Create workt
    await row('codex').getByText('Default', { exact: true }).waitFor();
    assert.equal(await row('claude').getByText('Default', { exact: true }).count(), 0);
    await until('the saved setting', async () => (await readJson(join(profile, 'ai-workspace.json')))?.settings?.defaultAgent === 'codex');
-   await pane.keyboard.press('Control+n');
+   await newWorktree(pane);
    await pane.getByRole('dialog').waitFor();
    await until('Codex offered', async () => (await pane.locator('[role=dialog] select').nth(1).inputValue()) === 'codex');
    await pane.keyboard.press('Escape');

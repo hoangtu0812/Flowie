@@ -61,7 +61,7 @@ export function ApprovalCard({
 
    if (toolName === 'ExitPlanMode') {
       return (
-         <div className={frame} data-approval={approval.id}>
+         <div className={frame} data-approval={approval.id} data-ask>
             <div className="flex items-center gap-2 font-semibold">
                <ListChecks className="size-4 text-agent-question" />
                {say({ vi: 'Duyệt kế hoạch?', en: 'Ready to start?' })}
@@ -111,7 +111,7 @@ export function ApprovalCard({
             ),
          });
       return (
-         <div className={frame} data-approval={approval.id}>
+         <div className={frame} data-approval={approval.id} data-ask>
             {questions.map((one) => {
                const { question, header, multiSelect, options = [], secret } = one;
                const choose = (label: string) =>
@@ -238,7 +238,7 @@ export function ApprovalCard({
            ? say({ vi: `Sửa ${target}?`, en: `Edit ${target}?` })
            : approval.title || say({ vi: `Dùng ${toolName}?`, en: `Use ${toolName}?` });
    return (
-      <div className={frame} data-approval={approval.id}>
+      <div className={frame} data-approval={approval.id} data-ask>
          <div className="flex items-center gap-2 font-semibold">
             <ShieldQuestion className="size-4 text-agent-question" />
             <span className="min-w-0 truncate">{title}</span>

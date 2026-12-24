@@ -5,8 +5,6 @@
 import {
    Columns2,
    Ellipsis,
-   FileCode2,
-   FileDiff,
    GitBranch,
    Plus,
    Rows2,
@@ -15,24 +13,20 @@ import {
    X,
    MessageSquare,
 } from 'lucide-react';
-import { agentsOf, type OpensIn } from '../ai/agent-settings';
+import type { OpensIn } from '../ai/agent-settings';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { markTabRead, useInbox } from './inbox';
 import { isCustom } from '../ai/custom-agent';
 import type { AgentId, LayoutNode, Tab, TabGroup } from '../ai/types';
-import { ChatPane } from './chat/ChatPane';
-import { DiffView } from './DiffView';
-import { GitView } from './GitView';
-import { FileView } from './FileView';
 import { FindBox } from './Find';
 import { isDirty, useEdits } from './edits';
+import { Panes, PaneSlot } from './Panes';
 import {
    activateTab,
    AGENT_NAMES,
    closeGroup,
    closeTab,
    newTab,
-   quoteInChat,
    reopenTab,
    setRatio,
    showProblem,
@@ -47,7 +41,8 @@ import {
    useUsableAgents,
    worktreeById,
 } from './store';
-import { cleanTitle, TerminalPane } from './TerminalPane';
+import { TabIcon, useTabTitle } from './Tile';
+import { TileBoard } from './TileBoard';
 import { AgentLogo, cn, IconButton, MenuItem, MenuLabel, Popover, StatusGlyph } from './ui';
 
 const NO_TABS: Tab[] = [];
@@ -60,13 +55,22 @@ const Shown = createContext(true);
 
 export function Workbench({ worktreeId, visible }: { worktreeId: string; visible: boolean }) {
    const layout = useApp((state) => state.layoutByWorktree[worktreeId]);
+   const developer = useApp((state) => state.developer);
    if (!layout) return null;
    return (
-      <div className="absolute inset-0 flex" style={{ visibility: visible ? 'visible' : 'hidden' }}>
-         <Shown.Provider value={visible}>
-            <Node worktreeId={worktreeId} node={layout} path="" />
-         </Shown.Provider>
-      </div>
+      <>
+         {developer ? (
+            <TileBoard worktreeId={worktreeId} visible={visible} />
+         ) : (
+            <div className="absolute inset-0 flex" style={{ visibility: visible ? 'visible' : 'hidden' }}>
+               <Shown.Provider value={visible}>
+                  <Node worktreeId={worktreeId} node={layout} path="" />
+               </Shown.Provider>
+            </div>
+         )}
+         {/* After the layout, so each pane finds its place on the first draw. VI: Đặt sau bố cục, để mỗi pane có chỗ ngay từ lần vẽ đầu. */}
+         <Panes worktreeId={worktreeId} visible={visible} />
+      </>
    );
 }
 
@@ -239,37 +243,7 @@ function GroupPanel({ worktreeId, groupId }: { worktreeId: string; groupId: stri
             </div>
          </div>
          <div className="relative min-h-0 flex-1">
-            {mine.map((tab) =>
-               tab.contentType === 'terminal' ? (
-                  <TerminalPane
-                     key={tab.id}
-                     tab={tab}
-                     visible={shown && group.activeTabId === tab.id}
-                  />
-               ) : tab.contentType === 'agent-session' && tab.chatId ? (
-                  <ChatPane
-                     key={tab.id}
-                     tab={tab}
-                     visible={shown && group.activeTabId === tab.id}
-                  />
-               ) : tab.contentType === 'file' ? (
-                  <FileView
-                     key={tab.id}
-                     tab={tab}
-                     onQuote={(quote) => quoteInChat(worktreeId, quote)}
-                     visible={shown && group.activeTabId === tab.id}
-                  />
-               ) : tab.contentType === 'git' ? (
-                  <GitView key={tab.id} tab={tab} visible={shown && group.activeTabId === tab.id} />
-               ) : (
-                  <DiffView
-                     key={tab.id}
-                     tab={tab}
-                     onQuote={(quote) => quoteInChat(worktreeId, quote)}
-                     visible={shown && group.activeTabId === tab.id}
-                  />
-               )
-            )}
+            {mine.map(({ id }) => <PaneSlot key={id} id={id} />)}
             {shown && finding && <FindBox />}
             {!mine.length && <PaneLanding onPick={start} onGit={openGit} />}
          </div>
@@ -289,8 +263,7 @@ function TabPill({
    onClick: () => void;
 }) {
    const status = useApp((state) => state.agentStatus[`${tab.id}:main`]);
-   const named = useApp((state) => agentsOf(state.settings).nameTabs);
-   const title = tab.customLabel || (named && status && cleanTitle(status.title)) || tab.label;
+   const title = useTabTitle(tab);
    const [naming, setNaming] = useState<string>();
    const unsaved = useEdits((edits) => isDirty(edits[tab.id]));
    const say = useSay();
@@ -307,17 +280,7 @@ function TabPill({
          )}
       >
          {(status || tab.launchAgent) && <StatusGlyph state={status?.state ?? 'idle'} />}
-         {tab.contentType === 'git' ? (
-            <GitBranch className="size-[15px]" />
-         ) : tab.contentType === 'diff' ? (
-            <FileDiff className="size-[15px]" />
-         ) : tab.contentType === 'file' ? (
-            <FileCode2 className="size-[15px]" />
-         ) : tab.launchAgent ? (
-            <AgentLogo agent={tab.launchAgent} />
-         ) : (
-            <SquareTerminal className="size-[15px]" />
-         )}
+         <TabIcon tab={tab} />
          {naming === undefined ? (
             <span
                className="min-w-0 flex-1 truncate"

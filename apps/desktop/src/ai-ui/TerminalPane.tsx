@@ -17,6 +17,7 @@ import { terminalSearch } from './Find';
 import { Button, Dialog } from './ui';
 import { continueInChat, setPtyId, showProblem, useApp, useSay } from './store';
 import { kebab, TERMINAL_TOKENS } from '../ai/theme-format';
+import { followCursor } from './trail';
 
 // Every screen, by pty, to route output. VI: Mọi màn hình, theo pty, để chuyển output tới đúng chỗ.
 const screens = new Map<string, Terminal>();
@@ -66,13 +67,15 @@ function looks(screen: Terminal, holder: HTMLElement) {
 }
 const MONO = "'Geist Mono', 'Cascadia Mono', Consolas, monospace";
 
-export function TerminalPane({ tab, visible }: { tab: Tab; visible: boolean }) {
+// `front` is the pane that takes the keys, when several are in view. VI: `front` là pane nhận phím, khi nhiều pane cùng hiện.
+export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visible: boolean; front?: boolean }) {
    const holder = useRef<HTMLDivElement>(null);
    const terminal = useRef<Terminal | null>(null);
    const [paste, setPaste] = useState<string>();
    const fit = useRef<FitAddon | null>(null);
    const dark = useApp((state) => state.dark);
    const theme = useApp((state) => state.theme);
+   const developer = useApp((state) => state.developer);
    // Another link to the daemon starts the screen again from what the terminal has. VI: Kết nối lại với daemon thì mở lại màn hình từ những gì terminal đang có.
    const link = useApp((state) => state.link);
 
@@ -92,6 +95,7 @@ export function TerminalPane({ tab, visible }: { tab: Tab; visible: boolean }) {
       const search = new SearchAddon();
       screen.loadAddon(search);
       terminalSearch.set(tab.id, search);
+      const stopTrail = followCursor(screen);
       screen.open(holder.current!);
       looks(screen, holder.current!);
       terminal.current = screen;
@@ -140,6 +144,7 @@ export function TerminalPane({ tab, visible }: { tab: Tab; visible: boolean }) {
       observer.observe(holder.current!);
       return () => {
          observer.disconnect();
+         stopTrail();
          if (ptyId) screens.delete(ptyId);
          terminalSearch.delete(tab.id);
          screen.dispose();
@@ -150,15 +155,15 @@ export function TerminalPane({ tab, visible }: { tab: Tab; visible: boolean }) {
       if (!visible) return;
       requestAnimationFrame(() => {
          fit.current?.fit();
-         terminal.current?.focus();
+         if (front) terminal.current?.focus();
       });
-   }, [visible]);
+   }, [visible, front]);
 
    useEffect(() => {
       if (!terminal.current || !holder.current) return;
       looks(terminal.current, holder.current);
       fit.current?.fit();
-   }, [dark, theme]);
+   }, [dark, theme, developer]);
 
    return (
       <div

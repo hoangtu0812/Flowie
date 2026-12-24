@@ -18,7 +18,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { endApp } from './stop-daemon.mjs';
-import { readJson, until } from './wait.mjs';
+import { newWorktree, readJson, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const SHOTS = process.env.FLOWIE_THEME_SHOTS;
@@ -122,7 +122,7 @@ test('Settings › Appearance applies a built-in theme at once and goes back to 
    await launch();
    await pane.getByText('acme-web', { exact: true }).first().waitFor();
    // A terminal with every ANSI colour, to see the theme reach it. VI: Một terminal có đủ màu ANSI, để thấy theme tới được nó.
-   await pane.keyboard.press('Control+n');
+   await newWorktree(pane);
    await pane.getByRole('dialog').waitFor();
    await pane.locator('[role=dialog] select').nth(1).selectOption('');
    await pane.locator('[role=dialog] input').first().fill('Theme check');

@@ -14,6 +14,7 @@ import { join as nodeJoin } from 'node:path';
 import { hostname } from 'node:os';
 import { detectAgents, inspectAgent, skillRuns, startupCommand } from './agents';
 import { defaultBaseRef, Problem } from './git';
+import { endProcess, listProcesses } from './processes';
 import { homeFiles, phoneRead, viewedBotHome } from '../mobile/phone';
 import {
    commit,
@@ -503,6 +504,20 @@ export function answerPane(
    });
    // The daemon's terminal agents, and "Continue in chat". VI: Agent trong terminal của daemon, và "Continue in chat".
    handle('pty:agents', () => ptys.agents());
+   // A daemon kept from an older version has no such method. VI: Daemon còn giữ từ bản cũ không có method này.
+   const sessions = () =>
+      ptys.processes().catch((cause: Error) => {
+         if (!/Unknown method/.test(cause.message)) throw cause;
+         throw new Problem(
+            'Các phiên đang chạy còn thuộc bản Flowie trước. Đóng chúng hoặc khởi động lại Flowie để xem tiến trình.',
+            'The running sessions still belong to the previous Flowie version. Close them or restart Flowie to see processes.'
+         );
+      });
+   handle('processes:list', async () => listProcesses(await sessions()));
+   handle('processes:end', async (pid, startedAt, how) => {
+      if (how !== 'stop' && how !== 'quit' && how !== 'force') throw new Problem('Yêu cầu không hợp lệ.', 'This request is not valid.');
+      await endProcess(await sessions(), Number(pid), text(startedAt, 64), how);
+   });
    handle('pty:adopt', (ptyId, chatId) => {
       if (!/^[0-9a-f-]{36}$/i.test(text(chatId, 64))) throw new Problem('Mã chat không hợp lệ.', 'This chat id is not valid.');
       return ptys.adopt(text(ptyId, 64), text(chatId, 64));

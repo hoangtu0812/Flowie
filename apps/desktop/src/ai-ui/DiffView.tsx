@@ -10,6 +10,7 @@ import { api } from './api';
 import { CodeRows, diffLines, QuoteButton, reasonOf } from './CodeView';
 import { dropNotes, isAt, isViewed, notesText, rowOf, saveNote, setViewed, useReview, type Note } from './review';
 import { chatFor, quoteInChat, showFailure, useApp, useSay } from './store';
+import { PaneBar } from './Tile';
 import { Button, IconButton } from './ui';
 
 const MOST_SENT = 50_000;
@@ -132,7 +133,7 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
          className="absolute inset-0 flex flex-col bg-background"
          style={{ visibility: visible ? 'visible' : 'hidden' }}
       >
-         <div className="flex min-h-8 shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-0.5 text-xs text-muted-foreground">
+         <PaneBar>
             <span className="min-w-24 flex-1 truncate font-mono" title={path}>
                {path}
                {commit ? ` · ${commit.slice(0, 9)}` : staged ? ' · staged' : ' · working tree'}
@@ -156,7 +157,7 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
             <IconButton label={say({ vi: 'Tải lại', en: 'Reload' })} onClick={() => void load()} className="size-6">
                <RefreshCw />
             </IconButton>
-         </div>
+         </PaneBar>
          {problem && <p role="alert" className="m-0 border-b border-border px-4 py-2 text-[12.5px] text-destructive">{problem}</p>}
          <div data-find className="min-h-0 flex-1 overflow-auto py-2 font-mono text-[12.5px] leading-5 select-text">
             {!!lost.length && (

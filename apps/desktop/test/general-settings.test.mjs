@@ -18,7 +18,7 @@ import { after, afterEach, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { endApp } from './stop-daemon.mjs';
-import { until } from './wait.mjs';
+import { newWorktree, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const server = flowieServer();
@@ -113,7 +113,7 @@ before(async () => {
 // keyboard focus, and a key pressed on the page would go to it instead. VI: Tạo worktree, đặt tên và xác nhận ngay trong ô
 // của hộp thoại: terminal vừa mở có thể đang giữ focus bàn phím, và phím bấm trên trang sẽ đi vào terminal thay vì hộp thoại.
 async function openCreate(name) {
-   await pane.keyboard.press('Control+n');
+   await newWorktree(pane);
    const dialog = pane.getByRole('dialog');
    await dialog.waitFor();
    await pane.locator('[role=dialog] select').nth(1).selectOption('');

@@ -2,6 +2,7 @@
 // repository; `tabs` are the tabs open at the start, the first one in front.
 // VI: Mở app thật trên một repository git nhỏ, cho test của tab và panel. `make(repository, git)` tạo nội dung repository;
 // VI: `tabs` là các tab mở sẵn, tab đầu ở phía trước.
+// `seed(profile, worktreeId)` writes more of the profile first. VI: `seed(profile, worktreeId)` ghi thêm vào profile trước khi mở.
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -15,7 +16,7 @@ import { until } from './wait.mjs';
 
 export const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 
-export async function openWorkspaceApp({ make, tabs = [], env = {}, settings = {} }) {
+export async function openWorkspaceApp({ make, tabs = [], env = {}, settings = {}, seed }) {
    const folder = await realpath(await mkdtemp(join(tmpdir(), 'flowie-tools-')));
    const repository = join(folder, 'checkout');
    const profile = join(folder, 'profile');
@@ -40,10 +41,11 @@ export async function openWorkspaceApp({ make, tabs = [], env = {}, settings = {
          activeGroupIdByWorktree: { [worktreeId]: 'group' },
       },
    }));
+   await seed?.(profile, worktreeId);
    const server = createServer((_request, answer) => answer.setHeader('content-type', 'text/html').end('<title>Dev server</title><h1>Hello from the dev server</h1>'));
    await new Promise((done) => server.listen(0, '127.0.0.1', done));
    const port = server.address().port;
-   const app = await _electron.launch({
+   const launch = async () => _electron.launch({
       args: [APP, `--user-data-dir=${profile}`],
       env: {
          ...process.env,
@@ -56,21 +58,36 @@ export async function openWorkspaceApp({ make, tabs = [], env = {}, settings = {
          ...env,
       },
    });
-   const running = app.process();
-   await until('the workspace opens', () => app.windows().some((window) => window.url().endsWith('ai.html')));
-   const pane = app.windows().find((window) => window.url().endsWith('ai.html'));
-   await pane.locator('[data-title-bar]').waitFor();
+   const found = async (app) => {
+      await until('the workspace opens', () => app.windows().some((window) => window.url().endsWith('ai.html')));
+      const pane = app.windows().find((window) => window.url().endsWith('ai.html'));
+      await pane.locator('[data-title-bar]').waitFor();
+      return pane;
+   };
+   const app = await launch();
+   const pane = await found(app);
    const theme = (scheme) =>
-      app.evaluate(({ webContents }, scheme) => {
+      work.app.evaluate(({ webContents }, scheme) => {
          webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).send('app:theme', { scheme, lang: 'en' });
       }, scheme);
+   const shots = process.env.FLOWIE_SHOTS;
+   const work = {
+      app, pane, repository, profile, folder, worktreeId, port, git, theme,
+      tab: (name) => work.pane.locator('[data-tab-kind]', { hasText: name }),
+      shot: async (name) => shots && (await work.pane.screenshot({ path: join(shots, `${name}.png`) })),
+      // Quits and opens the app again; the daemon keeps its sessions. VI: Thoát rồi mở lại app; daemon giữ các phiên.
+      reopen: async () => {
+         // The first button: quit, keep them running. VI: Nút đầu: thoát, phiên vẫn chạy.
+         await work.app.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 0));
+         const ended = new Promise((done) => work.app.process().once('exit', done));
+         await work.app.evaluate(({ app }) => void setTimeout(() => app.quit()));
+         await ended;
+         work.app = await launch();
+         work.pane = await found(work.app);
+      },
+      end: () => endApp({ profile, running: work.app.process(), server, folder }),
+   };
    await theme('light');
    await until('the pane in English', () => pane.evaluate(() => document.documentElement.lang === 'en'));
-   const shots = process.env.FLOWIE_SHOTS;
-   return {
-      app, pane, repository, profile, folder, worktreeId, port, git, theme,
-      tab: (name) => pane.locator('[data-tab-kind]', { hasText: name }),
-      shot: async (name) => shots && (await pane.screenshot({ path: join(shots, `${name}.png`) })),
-      end: () => endApp({ profile, running, server, folder }),
-   };
+   return work;
 }

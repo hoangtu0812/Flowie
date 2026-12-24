@@ -42,6 +42,7 @@ import type {
    Spent,
    TokenUse,
 } from './types';
+import type { SessionRoot } from './processes';
 import { tokensOf } from './types';
 
 // Kept per chat on disk and in memory. VI: Giới hạn lưu cho mỗi chat trên đĩa và trong bộ nhớ.
@@ -158,6 +159,8 @@ export interface Engine {
    stop(): Promise<void>;
    configure(change: ChatChange): Promise<void>;
    close(): void;
+   // Its process, when the engine starts it itself (processes.ts). VI: Tiến trình của nó, khi engine tự mở (processes.ts).
+   readonly pid?: number;
 }
 
 type Chat = {
@@ -575,6 +578,13 @@ export class Chats {
    // The live state of an open chat. VI: Trạng thái hiện tại của một chat đang mở.
    stateOf(chatId: string) {
       return this.all.get(chatId)?.state;
+   }
+
+   // Every chat with a running agent, for the Processes tab. VI: Mọi chat có agent đang chạy, cho tab Processes.
+   roots(): SessionRoot[] {
+      return [...this.all.values()]
+         .filter(({ engine }) => engine)
+         .map(({ state, session, engine }) => ({ pid: engine!.pid, session: session.id, chatId: state.chatId, worktreeId: state.worktreeId, agent: state.agent, tokens: state.spent?.tokens }));
    }
 
    // What became of mail this chat was given before: `new`, its agent never got it; `seen`, the agent's session holds

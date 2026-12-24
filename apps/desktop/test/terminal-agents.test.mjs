@@ -20,7 +20,7 @@ import { _electron } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { endApp, stopApp, stopDaemon } from './stop-daemon.mjs';
 import { freePort } from './free-port.mjs';
-import { callDaemon, scrollUntil, until } from './wait.mjs';
+import { callDaemon, newWorktree, scrollUntil, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 let PORT;
@@ -158,7 +158,7 @@ let sessionId;
 test('Claude Code in a terminal reports through its hooks: working, waiting for approval, done', async () => {
    await launch();
    await pane.getByText('acme-web', { exact: true }).first().waitFor();
-   await pane.keyboard.press('Control+n');
+   await newWorktree(pane);
    await pane.getByRole('dialog').waitFor();
    await pane.locator('[role=dialog] input').first().fill('Hooks');
    await pane.keyboard.press('Control+Enter');

@@ -1,15 +1,19 @@
 // The command palette (DTD-2013), Ctrl/⌘ K or the sidebar's Search: one box to go to a worktree, a tab or a file, or to run
 // a command.
 // VI: Bảng lệnh (DTD-2013), Ctrl/⌘ K hoặc ô Tìm của sidebar: một ô để tới worktree, tab hay file, hoặc chạy một lệnh.
-import { ArrowRight, FileCode2, FileDiff, FileSearch, FolderGit2, GitBranch, MessageSquare, PanelLeft, Plus, Settings, SquareTerminal, Undo2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ArrowRight, FileCode2, FileSearch, FolderGit2, LayoutGrid, PanelLeft, Plus, Settings, Undo2 } from 'lucide-react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { TabContent } from '../ai/types';
 import { openNextWaiting } from './Activity';
 import { api } from './api';
+import { useBlocks } from './Blocks';
+import { openIntoTile, toggleDeveloper } from './developer';
 import { needsYou } from './inbox';
 import { hotkey } from './keys';
 import { matching } from './palette-match';
-import { activateTab, AGENT_NAMES, allWorktrees, isOff, newTab, openAgent, isGit, openContentTab, opensIn, reopenTab, searchInFiles, selectWorktree, showProblem, toggleSidebar, useApp, useSay } from './store';
-import { AgentLogo, cn, Dialog } from './ui';
+import { activateTab, allWorktrees, openContentTab, reopenTab, searchInFiles, selectWorktree, toggleSidebar, useApp, useSay } from './store';
+import { TabIcon } from './Tile';
+import { cn, Dialog } from './ui';
 
 type Entry = { id: string; name: string; more?: string; hint?: string; icon: ReactNode; run: () => void };
 const MOST_FILES = 50;
@@ -54,19 +58,22 @@ function Opened() {
             icon: <FolderGit2 />,
             run: () => selectWorktree(one.id),
          }));
-      const kinds = {
-         terminal: [<SquareTerminal key="t" />, say({ vi: 'tab terminal', en: 'terminal tab' })],
-         'agent-session': [<MessageSquare key="c" />, say({ vi: 'tab chat', en: 'chat tab' })],
-         diff: [<FileDiff key="d" />, say({ vi: 'tab diff', en: 'diff tab' })],
-         git: [<GitBranch key="g" />, 'Git'],
-         file: [<FileCode2 key="f" />, say({ vi: 'tab file', en: 'file tab' })],
-      } as const;
+      const kinds: Record<TabContent, string> = {
+         terminal: say({ vi: 'tab terminal', en: 'terminal tab' }),
+         'agent-session': say({ vi: 'tab chat', en: 'chat tab' }),
+         diff: say({ vi: 'tab diff', en: 'diff tab' }),
+         git: 'Git',
+         file: say({ vi: 'tab file', en: 'file tab' }),
+         checks: 'Checks',
+         processes: 'Processes',
+         board: 'Board',
+      };
       const tabs = (worktreeId ? (state.tabsByWorktree[worktreeId] ?? []) : []).map((tab) => ({
          id: tab.id,
          name: tab.customLabel ?? tab.label,
          more: tab.path,
-         hint: kinds[tab.contentType][1],
-         icon: tab.launchAgent ? <AgentLogo agent={tab.launchAgent} /> : kinds[tab.contentType][0],
+         hint: kinds[tab.contentType],
+         icon: <TabIcon tab={tab} />,
          run: () => activateTab(worktreeId!, tab.groupId, tab.id),
       }));
       return [...worktrees, ...tabs];
@@ -83,35 +90,31 @@ function Opened() {
          })),
       [files, worktreeId]
    );
+   const blocks = useBlocks(worktreeId);
    const commands: Entry[] = useMemo(() => {
-      const agents = state.agents.filter(({ id, installed }) => installed && !isOff(state, id));
       return [
-         ...(worktreeId
-            ? [
-                 ...agents.map(({ id }) => ({
-                    id: `agent:${id}`,
-                    name: say({ vi: `Agent ${AGENT_NAMES[id]} mới`, en: `New ${AGENT_NAMES[id]} agent` }),
-                    hint: opensIn(id) === 'chat' ? 'chat' : 'terminal',
-                    icon: <AgentLogo agent={id} />,
-                    run: () => void openAgent(worktreeId, { agent: id }).catch(showProblem),
-                 })),
-                 { id: 'terminal', name: say({ vi: 'Terminal mới', en: 'New terminal' }), icon: <SquareTerminal />, run: () => void newTab(worktreeId).catch(showProblem) },
-                 ...(isGit(worktreeId) ? [{ id: 'git', name: say({ vi: 'Git: nhánh và commit', en: 'Git: branches and commits' }), icon: <GitBranch />, run: () => openContentTab(worktreeId, { contentType: 'git' }) }] : []),
-                 { id: 'search', name: say({ vi: 'Tìm trong file', en: 'Search in files' }), hint: hotkey('Ctrl Shift F'), icon: <FileSearch />, run: () => searchInFiles() },
-              ]
-            : []),
+         ...blocks,
+         ...(worktreeId ? [{ id: 'search', name: say({ vi: 'Tìm trong file', en: 'Search in files' }), hint: hotkey('Ctrl Shift F'), icon: <FileSearch />, run: () => searchInFiles() }] : []),
          { id: 'worktree', name: say({ vi: 'Tạo worktree', en: 'New worktree' }), hint: hotkey('Ctrl N'), icon: <Plus />, run: () => useApp.setState({ create: { open: true } }) },
          ...(state.closedTabs.length ? [{ id: 'reopen', name: say({ vi: 'Mở lại tab vừa đóng', en: 'Reopen closed tab' }), hint: hotkey('Ctrl Shift T'), icon: <Undo2 />, run: reopenTab }] : []),
          { id: 'waiting', name: say({ vi: 'Tới agent đang chờ bạn', en: 'Next agent waiting on you' }), hint: hotkey('Ctrl Shift A'), icon: <ArrowRight />, run: openNextWaiting },
          { id: 'sidebar', name: say({ vi: 'Ẩn/hiện sidebar', en: 'Toggle the sidebar' }), hint: hotkey('Ctrl B'), icon: <PanelLeft />, run: toggleSidebar },
+         { id: 'developer', name: say(state.developer ? { vi: 'Chuyển sang Workspace', en: 'Switch to Workspace' } : { vi: 'Chuyển sang Developer mode', en: 'Switch to Developer mode' }), hint: hotkey('Ctrl Shift D'), icon: <LayoutGrid />, run: toggleDeveloper },
          { id: 'settings', name: say({ vi: 'Cài đặt', en: 'Settings' }), icon: <Settings />, run: () => useApp.setState({ view: 'settings' }) },
       ];
-   }, [state.agents, state.settings, state.closedTabs.length, worktreeId, state.lang]);
+   }, [blocks, state.developer, state.closedTabs.length, worktreeId, state.lang]);
 
    const typed = query.trim();
    const found = [...matching(places, typed), ...(typed ? matching(fileEntries, typed, MOST_FILES) : [])];
    const runs = matching(commands, typed);
-   const shown = [...found, ...runs];
+   // For a tile, what it can show comes first. VI: Khi mở cho một ô, những gì ô hiện được đứng trước.
+   const forTile = useRef(state.palette === 'tile').current;
+   const lists = [
+      { title: say({ vi: 'Đi tới', en: 'Go to' }), entries: found },
+      { title: forTile ? say({ vi: 'Mở trong ô này', en: 'Open in this tile' }) : say({ vi: 'Lệnh', en: 'Commands' }), entries: runs },
+   ];
+   if (forTile) lists.reverse();
+   const shown = lists.flatMap(({ entries }) => entries);
    const at = Math.min(picked, shown.length - 1);
    const run = (entry?: Entry) => {
       if (!entry) {
@@ -120,6 +123,7 @@ function Opened() {
          return searchInFiles(typed);
       }
       close(false);
+      if (forTile) openIntoTile();
       entry.run();
    };
    useEffect(() => {
@@ -167,10 +171,12 @@ function Opened() {
             className="h-12 w-full shrink-0 rounded-t-xl border-b border-border bg-transparent px-4 text-[14.5px] outline-none"
          />
          <div ref={list} id="palette-list" role="listbox" className="h-[min(420px,60vh)] overflow-auto p-1.5">
-            {!!found.length && <div className={label}>{say({ vi: 'Đi tới', en: 'Go to' })}</div>}
-            {found.map(row)}
-            {!!runs.length && <div className={label}>{say({ vi: 'Lệnh', en: 'Commands' })}</div>}
-            {runs.map((entry, index) => row(entry, found.length + index))}
+            {lists.map(({ title, entries }, at) => (
+               <Fragment key={title}>
+                  {!!entries.length && <div className={label}>{title}</div>}
+                  {entries.map((entry, index) => row(entry, (at ? lists[0]!.entries.length : 0) + index))}
+               </Fragment>
+            ))}
             {!shown.length && (
                <p className="px-2.5 py-3 text-[13px] text-muted-foreground">
                   {say({ vi: 'Không có gì khớp.', en: 'Nothing matches.' })}

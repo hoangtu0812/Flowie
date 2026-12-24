@@ -12,6 +12,7 @@ import { CodeRows, diffLines, QuoteButton, reasonOf } from './CodeView';
 import { changeEdit, dropEdit, isDirty, saveEdit, setEdit, useEdits } from './edits';
 import { Guest } from './Guest';
 import { showProblem, useSay } from './store';
+import { PaneBar } from './Tile';
 import { cn, IconButton } from './ui';
 
 const CHECKER = { background: 'repeating-conic-gradient(color-mix(in srgb, var(--foreground) 7%, transparent) 0 25%, transparent 0 50%) 0 0 / 20px 20px' };
@@ -123,7 +124,7 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
 
    return (
       <div data-file={path} data-pane={tab.id} className="absolute inset-0 flex flex-col bg-background" style={{ visibility: visible ? 'visible' : 'hidden' }}>
-         <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border px-3 text-xs text-muted-foreground">
+         <PaneBar className="h-8 flex-nowrap! py-0">
             <span className="min-w-0 flex-1 truncate font-mono">
                {path}
                {file && file.kind !== 'text' && ` · ${natural ? `${natural} · ` : ''}${sizeOf(file.size)}`}
@@ -165,7 +166,7 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                   </IconButton>
                </>
             )}
-         </div>
+         </PaneBar>
          {edit?.conflict !== undefined && (
             <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-agent-question/10 px-3 py-1.5 text-[12.5px]">
                <span className="min-w-52 flex-1">

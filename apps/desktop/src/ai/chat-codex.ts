@@ -192,6 +192,9 @@ const inputOf = (text: string, attachments: ChatAttachment[]) => [
 
 export class CodexEngine implements Engine {
    private child?: ChildProcessWithoutNullStreams;
+   get pid() {
+      return this.child?.pid;
+   }
    private connection?: Connection;
    private starting?: Promise<void>;
    private threadId?: string;

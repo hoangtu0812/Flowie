@@ -31,6 +31,7 @@ import {
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { api } from './api';
 import { useBots, useResults } from './bot-store';
+import { ModeSwitch } from './DevBar';
 import { needsYou } from './inbox';
 import { hotkey, MAC } from './keys';
 import { openActivity, selectWorktree, toggleRight, toggleSidebar, useApp, useSay, worktreeById } from './store';
@@ -86,6 +87,7 @@ export function TitleBar() {
             <PanelLeft />
          </IconButton>
          <span className="min-w-0 flex-1 truncate text-center text-[12.5px] text-muted-foreground">{title}</span>
+         <ModeSwitch />
          {(showWork || view === 'bot') && (
             <IconButton
                label={say({ vi: 'Ẩn/hiện cột phải (Ctrl+L)', en: 'Toggle right sidebar (Ctrl+L)' })}
@@ -108,16 +110,20 @@ function FlowieMark() {
    );
 }
 
+// The count Orca puts on Activity: what waits on you plus results not yet seen.
+// VI: Số Orca đặt trên Activity: việc đang chờ bạn cộng kết quả chưa xem.
+export function useNeeds() {
+   const statuses = useApp((state) => state.agentStatus);
+   const unread = useResults().filter(({ read }) => !read).length;
+   const botNeeds = useBots((state) => state.bots.reduce((sum, bot) => sum + bot.needsYou, 0));
+   return Object.values(statuses).filter(needsYou).length + unread + botNeeds;
+}
+
 export function Rail() {
    const say = useSay();
    const view = useApp((state) => state.view);
    const panel = useApp((state) => state.leftPanel);
-   const statuses = useApp((state) => state.agentStatus);
-   const unread = useResults().filter(({ read }) => !read).length;
-   // The count Orca puts on Activity: what waits on you plus results not yet seen.
-   // VI: Số Orca đặt trên Activity: việc đang chờ bạn cộng kết quả chưa xem.
-   const botNeeds = useBots((state) => state.bots.reduce((sum, bot) => sum + bot.needsYou, 0));
-   const needs = Object.values(statuses).filter(needsYou).length + unread + botNeeds;
+   const needs = useNeeds();
    const item = (label: string, icon: ReactNode, on: boolean, act: () => void, badge?: number) => (
       <span className="relative">
          <IconButton label={label} active={on} onClick={act} className="size-8">
@@ -301,6 +307,14 @@ function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () => void
             ['Ctrl L', { vi: 'Ẩn/hiện cột phải', en: 'Toggle the right sidebar' }],
             ['Ctrl Shift T', { vi: 'Mở lại tab vừa đóng', en: 'Reopen closed tab' }],
             ['Ctrl Shift A', { vi: 'Tới agent đang chờ bạn lâu nhất', en: 'Go to the agent waiting on you longest' }],
+            ['Ctrl Shift D', { vi: 'Đổi giữa Developer và Workspace', en: 'Switch between Developer and Workspace' }],
+         ],
+      ],
+      [
+         { vi: 'Developer mode', en: 'Developer mode' },
+         [
+            ['/', { vi: 'Đổi nội dung ô đang chọn', en: 'Change what the tile in front shows' }],
+            [MAC ? '⌘ ⌥ ←↑→↓' : 'Ctrl Alt ←↑→↓', { vi: 'Tới ô ở phía đó', en: 'Go to the tile on that side' }],
          ],
       ],
       ...(MAC

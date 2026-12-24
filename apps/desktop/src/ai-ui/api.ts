@@ -8,6 +8,7 @@ import type {
    AgentId,
    MobileStatus,
    ProviderUsage,
+   ProcessList,
    AgentInfo,
    AgentVersions,
    ChatAnswer,
@@ -249,6 +250,10 @@ export const api = {
          ipcRenderer.on('ai:pty:data', (_event, id, data) => listen(id, data)),
       onExit: (listen: (id: string, code: number) => void) =>
          ipcRenderer.on('ai:pty:exit', (_event, id, code) => listen(id, code)),
+   },
+   processes: {
+      list: () => call<ProcessList>('processes:list'),
+      end: (pid: number, startedAt: string, how: 'stop' | 'quit' | 'force') => call<void>('processes:end', pid, startedAt, how),
    },
    git: {
       status: (id: string) => call<SourceStatus>('git:status', id),

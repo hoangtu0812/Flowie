@@ -13,6 +13,7 @@ import { pathOfPerson, withFlowie } from './agents';
 import { Problem } from './git';
 import { writeWhole } from './whole-file';
 import { masked } from './caller-token';
+import type { SessionRoot } from './processes';
 import type { AgentId } from './types';
 
 // The longest a shell is given to exit by itself, and then a stopped terminal process to be gone.
@@ -276,6 +277,11 @@ export class Ptys {
    }
 
    // What a client needs to know about each terminal. VI: Điều client cần biết về từng terminal.
+   // Every running terminal, for the Processes tab. VI: Mọi terminal đang chạy, cho tab Processes.
+   roots(): SessionRoot[] {
+      return [...this.all.values()].filter(({ alive }) => alive).map((pty) => ({ pid: pty.process.pid, ptyId: pty.id, worktreeId: pty.worktreeId, agent: pty.agent }));
+   }
+
    list() {
       return [...this.all.values()].map(({ id, worktreeId, paneKey, alive }) => ({
          id,

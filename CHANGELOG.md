@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop has a Developer mode (the switch in the title bar, or Ctrl/⌘ Shift D): the open tabs of a worktree become tiles over the whole window, and nothing restarts when you switch. Tiles split, resize, zoom and close with the mouse or the keyboard, "/" changes what a tile shows, and what waits on you glows. New tabs, in both modes: Processes (CPU, memory and tokens of what your agents and terminals run, with Stop, Quit and Force Quit), Checks, and a board of a bot's items (DTD-2021) (#PR)
+  VI: Flowie Desktop có Developer mode (nút chuyển trên thanh tiêu đề, hoặc Ctrl/⌘ Shift D): các tab đang mở của worktree thành các ô trên cả cửa sổ, và không có gì phải khởi động lại khi chuyển. Ô chia, đổi cỡ, phóng to và đóng được bằng chuột hay bàn phím, "/" đổi nội dung của ô, và thứ đang chờ bạn thì phát sáng. Tab mới, dùng được ở cả hai chế độ: Processes (CPU, bộ nhớ và token của những gì agent và terminal đang chạy, có Stop, Quit và Force Quit), Checks, và bảng việc của bot (DTD-2021) (#PR)
 - Flowie Desktop has a command palette (Ctrl/⌘ K) for worktrees, tabs, files and commands, a find box in terminal, chat, file and diff tabs (Ctrl/⌘ F), and Search in files (Ctrl/⌘ Shift F) (DTD-2013) (#PR)
   VI: Flowie Desktop có bảng lệnh (Ctrl/⌘ K) để tới worktree, tab, file và chạy lệnh, ô tìm trong tab terminal, chat, file và diff (Ctrl/⌘ F), và Tìm trong file (Ctrl/⌘ Shift F) (DTD-2013)
 - Flowie Desktop asks before pasting several lines into a terminal whose shell would run each one at once (DTD-2013) (#PR)

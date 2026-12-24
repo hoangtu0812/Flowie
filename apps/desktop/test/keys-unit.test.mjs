@@ -33,6 +33,7 @@ test('in a Windows terminal Ctrl with a letter goes to the shell, and Ctrl Shift
    assert.equal(shortcutOf(press('Ctrl Shift K'), true, false), 'palette');
    assert.equal(shortcutOf(press('Ctrl Shift F'), true, false), 'find');
    assert.equal(shortcutOf(press('Ctrl Shift T'), true, false), 'reopen');
+   assert.equal(shortcutOf(press('Ctrl Shift D'), true, false), 'developer');
    assert.equal(shortcutOf(press('Ctrl Shift F'), false, false), 'search');
    assert.equal(shortcutOf(press('Ctrl Shift K'), false, false), undefined);
    assert.deepEqual([...'blnkf'].map((key) => shortcutOf(press(`Ctrl ${key}`), false, false)), ['sidebar', 'right', 'worktree', 'palette', 'find']);
@@ -42,6 +43,7 @@ test('on macOS a terminal keeps Ctrl, and ⌘ is the app’s everywhere', () => 
    for (const key of 'blnkf') assert.equal(shortcutOf(press(`Ctrl ${key}`), true, true), undefined);
    assert.deepEqual([...'blnkf'].map((key) => shortcutOf(press(`Cmd ${key}`), true, true)), ['sidebar', 'right', 'worktree', 'palette', 'find']);
    assert.equal(shortcutOf(press('Cmd Shift F'), true, true), 'search');
+   assert.deepEqual(['Cmd Shift D', 'Ctrl Shift D'].map((keys) => shortcutOf(press(keys), true, true)), ['developer', undefined]);
    assert.equal(shortcutOf(press('Ctrl k'), false, true), undefined);
    assert.equal(shortcutOf(press('Cmd Alt b'), false, true), undefined);
    assert.equal(shortcutOf(press('b'), false, true), undefined);

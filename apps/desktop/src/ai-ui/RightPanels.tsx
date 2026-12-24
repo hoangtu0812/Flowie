@@ -26,12 +26,13 @@ import {
    Upload,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import type { Change, PullRequestView, SourceStatus, Undoable } from '../ai/types';
+import type { Change, PullRequestView, SourceStatus, Tab, Undoable } from '../ai/types';
 import { api } from './api';
 import { reasonOf } from './CodeView';
 import { SendNotes } from './DiffView';
 import { isViewed, useReview } from './review';
 import { loadPullRequest, openContentTab, showProblem, useApp, useSay } from './store';
+import { PaneBar } from './Tile';
 import { Button, cn, Dialog, IconButton } from './ui';
 
 const STATUS_COLOUR: Record<string, string> = {
@@ -754,7 +755,14 @@ function PullRequestActions({ worktreeId, view }: { worktreeId: string; view: Pu
 }
 
 // The Checks panel: the branch's pull request and each of its checks. VI: Panel Checks: pull request của nhánh và từng check.
-export function Checks({ worktreeId }: { worktreeId: string }) {
+// Checks as a tab (DTD-2021). VI: Checks dạng tab (DTD-2021).
+export const ChecksView = ({ tab, visible }: { tab: Tab; visible: boolean }) => (
+   <div data-pane={tab.id} className="absolute inset-0 flex flex-col bg-background" style={{ visibility: visible ? 'visible' : 'hidden' }}>
+      {visible && <Checks worktreeId={tab.worktreeId} inTab />}
+   </div>
+);
+
+export function Checks({ worktreeId, inTab }: { worktreeId: string; inTab?: boolean }) {
    const say = useSay();
    const view = useApp((state) => state.pullRequests[worktreeId]);
    const [busy, setBusy] = useState(false);
@@ -769,14 +777,16 @@ export function Checks({ worktreeId }: { worktreeId: string }) {
       const timer = setInterval(() => void loadPullRequest(worktreeId).catch(() => {}), 30_000);
       return () => clearInterval(timer);
    }, [worktreeId]);
+   const again = (
+      <IconButton label={say({ vi: 'Tải lại', en: 'Refresh' })} onClick={reload} className="size-6">
+         <RefreshCw className={cn(busy && 'animate-spin')} />
+      </IconButton>
+   );
    return (
+      <>
+      {inTab && <PaneBar><span className="flex-1" />{again}</PaneBar>}
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3 text-[13px]" data-checks>
-         <div className="flex items-center gap-2">
-            <b className="flex-1">Checks</b>
-            <IconButton label={say({ vi: 'Tải lại', en: 'Refresh' })} onClick={reload} className="size-6">
-               <RefreshCw className={cn(busy && 'animate-spin')} />
-            </IconButton>
-         </div>
+         {!inTab && <div className="flex items-center gap-2"><b className="flex-1">Checks</b>{again}</div>}
          {!view ? (
             <span className="text-muted-foreground">…</span>
          ) : view.problem ? (
@@ -819,5 +829,6 @@ export function Checks({ worktreeId }: { worktreeId: string }) {
             </>
          )}
       </div>
+      </>
    );
 }

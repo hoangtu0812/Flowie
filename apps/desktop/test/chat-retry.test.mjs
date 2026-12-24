@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { flowieServer } from './flowie-server.mjs';
 import { endApp, stopDaemon } from './stop-daemon.mjs';
-import { daemonInfo, until } from './wait.mjs';
+import { daemonInfo, newWorktree, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
@@ -67,7 +67,7 @@ after(() => endApp({ profile, running, server, folder: home }));
 test('a chat that could not open says so, and Try again opens it with its first message', async () => {
    const chat = pane.locator('[data-chat]').first();
    await pane.getByText('acme-web', { exact: true }).first().waitFor();
-   await pane.keyboard.press('Control+n');
+   await newWorktree(pane);
    await pane.getByRole('dialog').waitFor();
    await pane.locator('[role=dialog] select').nth(1).selectOption('claude');
    await pane.locator('[role=dialog] input').first().fill('Checks');

@@ -112,7 +112,9 @@ export type LayoutNode =
         ratio?: number;
      };
 
-export type TabContent = 'terminal' | 'agent-session' | 'diff' | 'file' | 'git';
+export type TabContent = 'terminal' | 'agent-session' | 'diff' | 'file' | 'git' | 'checks' | 'processes' | 'board';
+// The tabs opened by what they show; a Board tab's `path` is its bot's id. VI: Các tab mở theo nội dung; `path` của tab Board là id của bot.
+export type OpenedContent = Exclude<TabContent, 'terminal' | 'agent-session'>;
 
 export type Tab = {
    id: string;
@@ -169,6 +171,27 @@ export type AgentStatus = {
    stateStartedAt: number;
    updatedAt: number;
 };
+
+// One program in the Processes tab (processes.ts); `own` is Flowie itself, which is never stopped from there.
+// VI: Một chương trình trong tab Processes (processes.ts); `own` là chính Flowie, không bao giờ bị dừng từ đó.
+export type ProcessRow = {
+   pid: number;
+   ppid: number;
+   name: string;
+   detail: string;
+   command: string;
+   startedAt: string;
+   // Percent of one core, and bytes. VI: Phần trăm của một nhân, và byte.
+   cpu: number;
+   memory: number;
+   own: boolean;
+   ptyId?: string;
+   chatId?: string;
+   worktreeId?: string;
+   agent?: AgentId;
+   tokens?: number;
+};
+export type ProcessList = { rows: ProcessRow[]; totalMemory: number };
 
 export type WorkspaceSession = {
    activeWorktreeId: string | null;

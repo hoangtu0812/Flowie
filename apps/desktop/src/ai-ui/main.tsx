@@ -7,6 +7,7 @@ import { listenToBots, openPlace, refreshBots } from './bot-store';
 import { createRoot } from 'react-dom/client';
 import { api } from './api';
 import { App } from './App';
+import { listenToTiles } from './developer';
 import { listenForQuit } from './edits';
 import {
    closeWorkerTab,
@@ -20,6 +21,7 @@ import {
    useApp,
 } from './store';
 import type { UpdateNotice } from '../ai/types';
+import { SPRING } from './motion';
 import { listenToTheme, loadTheme, setPageDark } from './theme';
 
 // The app provides account language and the system color scheme; a custom theme can override the latter.
@@ -78,7 +80,9 @@ addEventListener('DOMContentLoaded', () => {
    style.textContent = css;
    document.head.append(style);
    document.documentElement.classList.toggle('dark', useApp.getState().dark);
+   document.documentElement.style.setProperty('--spring', SPRING);
    createRoot(document.getElementById('root')!).render(<App />);
+   listenToTiles();
    void load().then(() => {
       if (pendingPlace) openPlace(pendingPlace);
       pendingPlace = undefined;

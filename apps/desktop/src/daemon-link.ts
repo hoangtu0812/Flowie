@@ -14,6 +14,7 @@ import { writeWhole } from './ai/whole-file';
 import type { ChatChange } from './ai/chat';
 import { Problem } from './ai/git';
 import type { SpawnOptions } from './ai/pty';
+import type { Sessions } from './ai/processes';
 import type { AgentId, ChatAnswer, ChatAttachment, ChatOrder, ChatSnapshot, MobileStatus, AgentStatus, OpenedChat, Spent } from './ai/types';
 import { daemonFile, gone, holderOf, PROTOCOL, type DaemonFile, type DaemonState } from './daemon-file';
 
@@ -477,6 +478,7 @@ export function terminalsOf(daemon: Daemon) {
       read: (id: string, count: unknown) => daemon.tell('pty.read', id, count),
       kill: (id: string) => daemon.call('pty.kill', id),
       agents: () => daemon.call<AgentStatus[]>('pty.agents'),
+      processes: () => daemon.call<Sessions>('sessions.processes'),
       adopt: (ptyId: string, chatId: string) =>
          daemon.call<{ agent: AgentId; worktreeId: string }>('pty.adopt', ptyId, chatId),
       reserve: (worktreeId: string, idleOnly: boolean) => reserveWorktree(daemon, worktreeId, idleOnly),
