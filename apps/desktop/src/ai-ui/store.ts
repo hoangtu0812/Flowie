@@ -56,6 +56,8 @@ type State = WorkspaceSession & {
    // What the sidebar column shows: the workspaces, or Activity as Orca opens it there.
    // VI: Cột sidebar hiện gì: các workspace, hoặc Activity như Orca mở ở đó.
    leftPanel: 'workspaces' | 'activity';
+   // Chat, file and diff tabs closed in this window, newest last. VI: Các tab chat, file, diff đã đóng trong cửa sổ này, mới nhất ở cuối.
+   closedTabs: Tab[];
    lang: 'vi' | 'en';
    dark: boolean;
    // The custom theme in use (DTD-1783); none means following the Flowie page. VI: Theme tự tạo đang dùng (DTD-1783); không có nghĩa là theo trang Flowie.
@@ -181,6 +183,7 @@ export const useApp = create<State>(() => ({
    usage: [],
    view: 'workspace',
    leftPanel: 'workspaces',
+   closedTabs: [],
    pullRequests: {},
    update: {},
    listing: readListing(),
@@ -536,6 +539,8 @@ export function clearPendingStartup(tabId: string) {
    });
 }
 
+const MOST_CLOSED = 20;
+
 export function activateTab(worktreeId: string, groupId: string, tabId: string) {
    set((state) => {
       const group = state.groupsByWorktree[worktreeId]?.find(({ id }) => id === groupId);
@@ -547,7 +552,14 @@ export function activateTab(worktreeId: string, groupId: string, tabId: string) 
    });
 }
 
-export function closeTab(tab: Tab) {
+// `byPerson` is false when the app closes a tab itself, which "Reopen closed tab" then leaves out.
+// VI: `byPerson` là false khi chính app đóng tab; "Mở lại tab vừa đóng" khi đó bỏ qua tab này.
+export function closeTab(tab: Tab, byPerson = true) {
+   // A closed terminal has ended, so there is nothing to bring back; a bot's chats are listed on its page.
+   // VI: Terminal đã đóng là đã kết thúc nên không có gì để mở lại; chat của bot có danh sách ở trang của bot.
+   if (byPerson && tab.contentType !== 'terminal' && !tab.worktreeId.startsWith('bot::')) {
+      set(({ closedTabs }) => ({ closedTabs: [...closedTabs, tab].slice(-MOST_CLOSED) }));
+   }
    forgetResults(({ tabId }) => tabId === tab.id);
    const ptyId = get().ptyIdByTabId[tab.id];
    if (ptyId) void api.pty.kill(ptyId);
@@ -591,6 +603,29 @@ export function closeTab(tab: Tab) {
          agentStatus,
       };
    });
+}
+
+// The newest closed tab comes back, in its own group when that is still there: a chat with its conversation, a file or diff
+// as it is now. VI: Tab đóng gần nhất mở lại, trong nhóm cũ nếu nhóm còn: chat kèm cuộc trò chuyện, file hoặc diff theo nội
+// VI: dung hiện tại.
+export function reopenTab() {
+   const tab = get().closedTabs.findLast(({ worktreeId }) => worktreeById(worktreeId));
+   if (!tab) return;
+   const { worktreeId } = tab;
+   set(({ closedTabs }) => ({ closedTabs: closedTabs.filter((one) => one !== tab) }));
+   selectWorktree(worktreeId);
+   // It may be open again already, from the history or the Explorer. VI: Có thể nó đã được mở lại từ lịch sử hoặc Explorer.
+   const open = (get().tabsByWorktree[worktreeId] ?? []).find(
+      (one) => one.contentType === tab.contentType && one.chatId === tab.chatId && one.path === tab.path && !!one.staged === !!tab.staged
+   );
+   if (open) return activateTab(worktreeId, open.groupId, open.id);
+   const groups = get().groupsByWorktree[worktreeId] ?? [];
+   const group = groups.find(({ id }) => id === tab.groupId) ?? groups.find(({ id }) => id === get().activeGroupIdByWorktree[worktreeId]) ?? groups[0]!;
+   set((state) => ({
+      tabsByWorktree: { ...state.tabsByWorktree, [worktreeId]: [...(state.tabsByWorktree[worktreeId] ?? []), { ...tab, groupId: group.id }] },
+      groupsByWorktree: replaceGroup(state, worktreeId, { ...group, tabOrder: [...group.tabOrder, tab.id] }),
+   }));
+   activateTab(worktreeId, group.id, tab.id);
 }
 
 // Splitting puts a new, empty group beside the one split, as Orca's pane split.
@@ -903,7 +938,7 @@ export function closeWorkerTab(chatId: string) {
    const tab = Object.values(get().tabsByWorktree)
       .flat()
       .find((one) => one.chatId === chatId);
-   if (tab) closeTab(tab);
+   if (tab) closeTab(tab, false);
 }
 
 // Reads a worktree's pull request again and keeps it for the panels and the sidebar card.

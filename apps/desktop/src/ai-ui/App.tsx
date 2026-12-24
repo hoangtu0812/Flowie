@@ -17,7 +17,7 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { RemoveCheck } from '../ai/types';
-import { ActivityPage } from './Activity';
+import { ActivityPage, openNextWaiting } from './Activity';
 import { api } from './api';
 import { CreateWorktree } from './CreateWorktree';
 import { Checks, Explorer, SourceControl } from './RightPanels';
@@ -36,6 +36,7 @@ import {
    forgetWorktree,
    newTab,
    refresh,
+   reopenTab,
    selectWorktree,
    showProblem,
    openActivity,
@@ -133,7 +134,9 @@ export function App() {
          const mod = event.ctrlKey || event.metaKey;
          if (!mod) return;
          const key = event.key.toLowerCase();
-         if (key === 'b') toggleSidebar();
+         if (event.shiftKey && key === 't') reopenTab();
+         else if (event.shiftKey && key === 'a') openNextWaiting();
+         else if (key === 'b') toggleSidebar();
          else if (key === 'l') toggleRight();
          else if (key === 'n') useApp.setState({ create: { open: true } });
          else return;

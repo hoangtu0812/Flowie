@@ -243,3 +243,21 @@ test('a file and a diff are coloured by the name of the file, over lines and on 
       ["const name = 'square';", "keyword:const|string:'square'"],
    ]);
 });
+
+test('closed chat and file tabs come back, newest first, with what they held', async () => {
+   const strip = () => pane.locator('[data-tab-kind]').allInnerTexts();
+   const before = await strip();
+   const close = (kind, nth) => pane.locator(`[data-tab-kind="${kind}"]`).nth(nth).click({ button: 'middle' });
+   await close('file', 0);
+   await close('agent-session', 0);
+   await until('two tabs left', async () => (await strip()).length === before.length - 2);
+   await pane.keyboard.press('Control+Shift+T');
+   await chat.getByText('The last words.').waitFor();
+   await pane.getByRole('button', { name: 'Pane actions' }).click();
+   await pane.getByRole('button', { name: /^Reopen closed tab/ }).click();
+   await pane.locator('[data-row]:visible', { hasText: 'const row30 = 30;' }).waitFor();
+   assert.deepEqual((await strip()).sort(), before.sort());
+   await pane.getByRole('button', { name: 'Pane actions' }).click();
+   assert.ok(await pane.getByRole('button', { name: /^Reopen closed tab/ }).isDisabled());
+   await pane.keyboard.press('Escape');
+});

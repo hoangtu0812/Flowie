@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- In Flowie Desktop, Ctrl/⌘ Shift T or the pane menu reopens the chat, file or diff tab you closed last, and Ctrl/⌘ Shift A goes to the agent that has waited on you longest, then to the next (DTD-2013)
+  VI: Trong Flowie Desktop, Ctrl/⌘ Shift T hoặc menu của khung mở lại tab chat, file hay diff vừa đóng, và Ctrl/⌘ Shift A tới agent chờ bạn lâu nhất, rồi tới agent kế (DTD-2013)
 - In Flowie Desktop, file and diff tabs colour code by the file's language (DTD-2015)
   VI: Trong Flowie Desktop, tab file và diff tô màu code theo ngôn ngữ của file (DTD-2015)
 - In Flowie Desktop, add another agent that speaks the Agent Client Protocol in Settings › Agents by its name and command; it chats, asks for permission and stops like the others, and is not yet available to bots and workers (DTD-2014) (#572)

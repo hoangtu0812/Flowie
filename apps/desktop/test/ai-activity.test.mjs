@@ -149,6 +149,11 @@ test('a permission request is a to-do in the inbox, the sidebar count and the st
    assert.equal(await activityCount(), '1');
    // A to-do stays unread whatever Mark all read says. VI: To-do vẫn chưa đọc dù bấm Mark all read.
    assert.equal(await activity().locator('[data-unread=true]').count(), 1);
+   await pane.getByRole('button', { name: 'Automations', exact: true }).click();
+   await chat().waitFor({ state: 'hidden' });
+   await pane.keyboard.press('Control+Shift+A');
+   await chat().waitFor();
+   await pane.getByRole('button', { name: 'Automations', exact: true }).click();
    await activity().getByText('Claude Code · Say hello wants your approval').click();
    await pane.getByRole('button', { name: 'Allow for this session' }).click();
    await chat().getByText('Done writing.').waitFor();

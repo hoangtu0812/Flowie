@@ -11,13 +11,24 @@ import {
    markAllRead,
    markTabRead,
    needsYou,
+   nextWaiting,
    type InboxResult,
 } from './inbox';
-import { AGENT_NAMES, activateTab, selectWorktree, useApp, useSay, worktreeById } from './store';
+import { AGENT_NAMES, activateTab, openActivity, selectWorktree, useApp, useSay, worktreeById } from './store';
 import { AgentLogo, Button, cn, shortTimeAgo, StatusGlyph } from './ui';
 import { showBot, useBots, useResults } from './bot-store';
 
 type Filter = 'needs' | 'done' | 'failed' | 'all';
+
+// Opens the agent waiting longest, the next one on each call, and Activity when none waits.
+// VI: Mở agent đang chờ lâu nhất, mỗi lần gọi tới agent kế tiếp, và mở Activity khi không có agent nào chờ.
+let visited = '';
+export function openNextWaiting() {
+   const next = nextWaiting(Object.values(useApp.getState().agentStatus), visited);
+   if (!next) return openActivity();
+   visited = next.paneKey;
+   open(next.worktreeId, next.tabId);
+}
 
 // Opens the agent's worktree and tab. VI: Mở worktree và tab của agent.
 function open(worktreeId: string, tabId: string) {
