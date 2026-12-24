@@ -21,6 +21,10 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- In Flowie Desktop, Ctrl/⌘ Shift T or the pane menu reopens the chat, file or diff tab you closed last, and Ctrl/⌘ Shift A goes to the agent that has waited on you longest, then to the next (DTD-2013) (#573)
+  VI: Trong Flowie Desktop, Ctrl/⌘ Shift T hoặc menu của khung mở lại tab chat, file hay diff vừa đóng, và Ctrl/⌘ Shift A tới agent chờ bạn lâu nhất, rồi tới agent kế (DTD-2013)
+- In Flowie Desktop, file and diff tabs colour code by the file's language (DTD-2015) (#573)
+  VI: Trong Flowie Desktop, tab file và diff tô màu code theo ngôn ngữ của file (DTD-2015)
 - In Flowie Desktop, add another agent that speaks the Agent Client Protocol in Settings › Agents by its name and command; it chats, asks for permission and stops like the others, and is not yet available to bots and workers (DTD-2014) (#572)
   VI: Trong Flowie Desktop, thêm agent khác nói Agent Client Protocol trong Settings › Agents bằng tên và lệnh chạy; agent chat, xin quyền và dừng được như các agent khác, chưa dùng được cho bot và worker (DTD-2014)
 - In Flowie Desktop, a chat colours code by its language and draws Mermaid diagrams and TeX formulas; a button shows the source, and one that cannot be drawn shows its source instead (DTD-2014) (#571)
@@ -81,8 +85,8 @@ pull request and commit references, which are for us.
   VI: Worker nhận đủ điều nó cần ngay trong tin đầu tiên và không còn đọc hướng dẫn của coordinator trước khi làm (DTD-1973)
 - `flowie worker list`, `flowie worktree list`, `flowie automations list` and `flowie inbox` print a few short lines instead of whole records and leave out all but the newest finished workers and read mail, and name only the workers a waiting one still waits for, so agents that coordinate read far less; `--json` still has everything (DTD-1971) (#567)
   VI: `flowie worker list`, `flowie worktree list`, `flowie automations list` và `flowie inbox` in vài dòng ngắn thay vì cả bản ghi và chỉ giữ các worker đã xong, thư đã đọc mới nhất, và chỉ nêu những worker mà worker đang chờ còn phải chờ, nên agent điều phối phải đọc ít hơn nhiều; `--json` vẫn có đủ (DTD-1971)
-- Flowie Desktop 0.32.23 is released with richer chats and your own ACP agents (DTD-2014) (#571, #572)
-  VI: Phát hành Flowie Desktop 0.32.23 với chat hiện code, sơ đồ, công thức và agent ACP tự thêm (DTD-2014)
+- Flowie Desktop 0.32.23 is released with richer chats, your own ACP agents, coloured file tabs and two new shortcuts (DTD-2014, DTD-2015, DTD-2013) (#571, #572, #573)
+  VI: Phát hành Flowie Desktop 0.32.23 với chat hiện code, sơ đồ, công thức, agent ACP tự thêm, tab file có màu và hai phím tắt mới (DTD-2014, DTD-2015, DTD-2013)
 - Flowie AI for Android 0.8.0 and Flowie Desktop 0.32.22 are released with the redesigned phone app; the running step on the phone needs Desktop 0.32.22 (DTD-1965) (#566)
   VI: Phát hành Flowie AI cho Android 0.8.0 và Flowie Desktop 0.32.22 cùng app điện thoại làm lại; bước đang chạy trên điện thoại cần Desktop 0.32.22 (DTD-1965)
 

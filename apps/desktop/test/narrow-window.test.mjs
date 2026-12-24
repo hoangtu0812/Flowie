@@ -21,10 +21,13 @@ const server = flowieServer();
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' });
 let home, profile, app, pane, running;
 
-const size = async (width) => {
-   await app.evaluate(({ BaseWindow }, width) => BaseWindow.getAllWindows()[0].setSize(width, 800), width);
-   await until(`about ${width} px`, () => pane.evaluate((width) => Math.abs(innerWidth - width) < 40, width));
-};
+// Set again until it holds: macOS gives a window its earlier size back when it is shown just after the call.
+// VI: Đặt lại tới khi giữ được: macOS trả cửa sổ về cỡ cũ nếu cửa sổ hiện ra ngay sau lời gọi.
+const size = (width) =>
+   until(`about ${width} px`, async () => {
+      if (await pane.evaluate((width) => Math.abs(innerWidth - width) < 40, width)) return true;
+      await app.evaluate(({ BaseWindow }, width) => BaseWindow.getAllWindows()[0].setSize(width, 800), width);
+   });
 const middle = () => pane.locator('main').evaluate((node) => node.getBoundingClientRect().width);
 const drawer = () => pane.locator('[data-drawer]');
 const right = () => pane.locator('[data-right-sidebar]');

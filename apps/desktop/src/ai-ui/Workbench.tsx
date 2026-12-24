@@ -10,6 +10,7 @@ import {
    Plus,
    Rows2,
    SquareTerminal,
+   Undo2,
    X,
    MessageSquare,
 } from 'lucide-react';
@@ -27,6 +28,7 @@ import {
    closeTab,
    newTab,
    quoteInChat,
+   reopenTab,
    setRatio,
    showProblem,
    splitGroup,
@@ -36,6 +38,7 @@ import {
    openAgent,
    opensIn,
    useUsableAgents,
+   worktreeById,
 } from './store';
 import { cleanTitle, TerminalPane } from './TerminalPane';
 import { AgentLogo, cn, IconButton, MenuItem, MenuLabel, Popover, StatusGlyph } from './ui';
@@ -122,6 +125,7 @@ function GroupPanel({ worktreeId, groupId }: { worktreeId: string; groupId: stri
    const tabs = useApp((state) => state.tabsByWorktree[worktreeId]) ?? NO_TABS;
    const focused = useApp((state) => state.activeGroupIdByWorktree[worktreeId] === groupId);
    const groupCount = useApp((state) => state.groupsByWorktree[worktreeId]?.length ?? 1);
+   const canReopen = useApp((state) => state.closedTabs.some(({ worktreeId: id }) => worktreeById(id)));
    const [menu, setMenu] = useState<'new' | 'pane' | null>(null);
    if (!group) return null;
    const mine = group.tabOrder
@@ -175,8 +179,19 @@ function GroupPanel({ worktreeId, groupId }: { worktreeId: string; groupId: stri
                <Popover
                   open={menu === 'pane'}
                   onClose={() => setMenu(null)}
-                  className="top-8 right-0 w-52"
+                  className="top-8 right-0 w-64"
                >
+                  <MenuItem
+                     disabled={!canReopen}
+                     hint="Ctrl Shift T"
+                     onClick={() => {
+                        setMenu(null);
+                        reopenTab();
+                     }}
+                  >
+                     <Undo2 />
+                     {say({ vi: 'Mở lại tab vừa đóng', en: 'Reopen closed tab' })}
+                  </MenuItem>
                   <MenuItem
                      onClick={() => {
                         setMenu(null);

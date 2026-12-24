@@ -29,6 +29,13 @@ const BUSY: AgentState[] = ['working', 'blocked', 'waiting'];
 export const needsYou = (status: AgentStatus) =>
    status.state === 'blocked' || status.state === 'waiting';
 
+// The agent waiting on the person after the one visited last, longest first and round again.
+// VI: Agent đang chờ người dùng, kế sau agent vừa ghé, chờ lâu nhất trước rồi quay vòng.
+export function nextWaiting<One extends AgentStatus & { stateStartedAt: number }>(statuses: One[], visited: string): One | undefined {
+   const waiting = statuses.filter(needsYou).sort((a, b) => a.stateStartedAt - b.stateStartedAt);
+   return waiting[(waiting.findIndex(({ paneKey }) => paneKey === visited) + 1) % waiting.length];
+}
+
 // Kept in this window's storage so a restart keeps unread results; a broken entry starts empty.
 // VI: Lưu trong bộ nhớ của cửa sổ để mở lại app vẫn còn kết quả chưa đọc; dữ liệu hỏng thì bắt đầu trống.
 function load(): InboxResult[] {
