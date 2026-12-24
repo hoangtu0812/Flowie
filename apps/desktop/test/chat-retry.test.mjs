@@ -70,7 +70,7 @@ test('a chat that could not open says so, and Try again opens it with its first 
    await newWorktree(pane);
    await pane.getByRole('dialog').waitFor();
    await pane.locator('[role=dialog] select').nth(1).selectOption('claude');
-   await pane.locator('[role=dialog] input').first().pressSequentially('Checks');
+   await pane.locator('[role=dialog] input').first().fill('Checks');
    await daemonInfo(profile);
    // From here a new daemon ends as soon as it starts. VI: Từ đây daemon mới kết thúc ngay khi vừa khởi động.
    await app.evaluate(() => {

@@ -186,7 +186,7 @@ test('the Agents panel lists sessions by worktree, project or all, and finds the
    await pane.getByText('acme-web', { exact: true }).first().waitFor();
    await newWorktree(pane);
    await pane.getByRole('dialog').waitFor();
-   await pane.locator('[role=dialog] input').first().pressSequentially('History');
+   await pane.locator('[role=dialog] input').first().fill('History');
    await pane.keyboard.press('Control+Enter');
    await pane.getByRole('dialog').waitFor({ state: 'detached' });
    folder = join(home, 'workspaces', 'acme-web', 'History');

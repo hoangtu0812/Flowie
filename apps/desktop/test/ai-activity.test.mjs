@@ -136,7 +136,7 @@ test('a permission request is a to-do in the inbox, the sidebar count and the st
    await newWorktree(pane);
    await pane.getByRole('dialog').waitFor();
    await pane.locator('[role=dialog] select').nth(1).selectOption('claude');
-   await pane.locator('[role=dialog] input').first().pressSequentially('Say hello');
+   await pane.locator('[role=dialog] input').first().fill('Say hello');
    await pane.keyboard.press('Control+Enter');
    await pane.getByRole('dialog').waitFor({ state: 'detached' });
    await chat()

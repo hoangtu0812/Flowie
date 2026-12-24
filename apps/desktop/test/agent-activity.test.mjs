@@ -126,7 +126,7 @@ test('a turn shows its commands as they run, and the card says what runs and for
    await newWorktree(pane);
    await pane.getByRole('dialog').waitFor();
    await pane.locator('[role=dialog] select').nth(1).selectOption('claude');
-   await pane.locator('[role=dialog] input').first().pressSequentially('Checks');
+   await pane.locator('[role=dialog] input').first().fill('Checks');
    await pane.keyboard.press('Control+Enter');
    await pane.getByRole('dialog').waitFor({ state: 'detached' });
    await chat().getByText(/Echo: Checks/).waitFor();

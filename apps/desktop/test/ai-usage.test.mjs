@@ -121,7 +121,7 @@ async function createWorktree(name, agent) {
    await newWorktree(pane);
    await pane.getByRole('dialog').waitFor();
    await pane.locator('[role=dialog] select').nth(1).selectOption(agent);
-   await pane.locator('[role=dialog] input').first().pressSequentially(name);
+   await pane.locator('[role=dialog] input').first().fill(name);
    await pane.keyboard.press('Control+Enter');
    await pane.getByRole('dialog').waitFor({ state: 'detached' });
 }

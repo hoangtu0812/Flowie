@@ -21,8 +21,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- The macOS checks of a Flowie Desktop release type like a person, so they no longer fail on text their tool lost. (DTD-2053) (#589)
-  VI: Phần kiểm tra trên macOS khi phát hành Flowie Desktop gõ phím như người dùng, nên không còn hỏng vì công cụ làm mất chữ.
+- Flowie Desktop for macOS: the first letters typed as *Create worktree* or the command palette opens are no longer lost. (DTD-2053) (#589)
+  VI: Flowie Desktop cho macOS: chữ gõ ngay lúc *Create worktree* hoặc bảng lệnh vừa mở không còn bị mất chữ đầu.
 
 ## [0.32.0] — 2026-12-25 01:45 +07
 
@@ -78,8 +78,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie Desktop: *Create worktree* no longer shows the words of last time for an instant when it opens. (DTD-2053) (#588, b7e6ced)
-  VI: Flowie Desktop: hộp thoại *Create worktree* không còn hiện chữ của lần trước trong chốc lát khi mở.
+- Flowie Desktop: words typed right after opening *Create worktree* are kept. The dialog could clear them, and the worktree then got a random name. (DTD-2053) (#588, b7e6ced)
+  VI: Flowie Desktop: chữ gõ ngay sau khi mở *Create worktree* được giữ lại. Trước đây hộp thoại có thể xoá mất, và worktree nhận một tên ngẫu nhiên.
 - A long chat in Flowie Desktop opens at its end and keeps following the answer; before, it could stop following when older turns took their real height. (DTD-2053) (#588, b7e6ced)
   VI: Chat dài trong Flowie Desktop mở ở cuối và luôn bám theo câu trả lời; trước đây chat có thể ngừng bám khi các lượt cũ nhận chiều cao thật. (DTD-2053) (#588, b7e6ced)
 - Flowie AI on the phone shows the whole command or change before you allow it, says so when a request is cut short, asks before turning on Full access, and opens only web and email links. (DTD-2055) (#588, b7e6ced)

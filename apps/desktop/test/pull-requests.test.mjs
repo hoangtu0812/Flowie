@@ -165,7 +165,7 @@ test('Generate writes the commit message from the diff, and the commit lands', a
    await newWorktree(pane);
    await pane.getByRole('dialog').waitFor();
    await pane.locator('[role=dialog] select').nth(1).selectOption('claude');
-   await pane.locator('[role=dialog] input').first().pressSequentially('Promo VAT');
+   await pane.locator('[role=dialog] input').first().fill('Promo VAT');
    await pane.keyboard.press('Control+Enter');
    await pane.getByRole('dialog').waitFor({ state: 'detached' });
    const folder = join(home, 'workspaces', 'acme-web', 'Promo-VAT');

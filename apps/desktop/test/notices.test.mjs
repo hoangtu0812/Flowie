@@ -182,7 +182,7 @@ test('a permission request and a finished turn notify while Flowie is not in fro
    await newWorktree(pane);
    await pane.getByRole('dialog').waitFor();
    await pane.locator('[role=dialog] select').nth(1).selectOption('claude');
-   await pane.locator('[role=dialog] input').first().pressSequentially('Say hello');
+   await pane.locator('[role=dialog] input').first().fill('Say hello');
    await pane.keyboard.press('Control+Enter');
    await pane.getByRole('dialog').waitFor({ state: 'detached' });
    await shownChat().getByText(/Echo: Say hello/).waitFor();

@@ -5,7 +5,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { openWorkspaceApp } from './workspace-app.mjs';
-import { until } from './wait.mjs';
+import { newWorktree, painted, until } from './wait.mjs';
 
 const mac = process.platform === 'darwin';
 const mod = mac ? 'Meta' : 'Control';
@@ -82,17 +82,22 @@ test('the palette goes to tabs, files and commands, and searches in files when n
    await palette().waitFor();
    await pane.getByRole('option', { name: /Checkout.*worktree · current/ }).waitFor();
    await work.shot('palette');
-   await palette().pressSequentially('md note');
+   await painted(pane);
+   await palette().fill('md note');
    await pane.getByRole('option', { name: /notes\.md/ }).waitFor();
    await palette().press('Enter');
    await pane.locator('[data-file="notes.md"]:visible').waitFor();
    await pane.keyboard.press(`${mod}+k`);
-   await palette().pressSequentially('toggle sidebar');
+   await palette().waitFor();
+   await painted(pane);
+   await palette().fill('toggle sidebar');
    assert.equal(await pane.getByRole('option').count(), 1);
    await palette().press('Escape');
    await until('it closed', async () => (await palette().count()) === 0);
    await pane.keyboard.press(`${mod}+k`);
-   await palette().pressSequentially('how many');
+   await palette().waitFor();
+   await painted(pane);
+   await palette().fill('how many');
    await pane.getByText('Nothing matches.').waitFor();
    await palette().press('Enter');
    await pane.getByText('1 result in 1 file').waitFor();
@@ -139,4 +144,17 @@ test('a terminal is searched, keeps its own Ctrl keys, and asks before several l
    await paste('gamma\ndelta\n');
    await until('pasted without a question', async () => (await readFile(got, 'utf8')).includes('delta'));
    assert.equal(await ask.count(), 0);
+});
+
+test('Create more keeps the dialog open with an empty box', async () => {
+   await newWorktree(pane);
+   const dialog = pane.getByRole('dialog');
+   const box = dialog.getByRole('textbox').first();
+   await dialog.locator('select').nth(1).selectOption('');
+   await dialog.getByRole('switch').click();
+   await box.fill('Second look');
+   await box.press('Control+Enter');
+   await pane.getByText('Second-look', { exact: true }).first().waitFor();
+   await until('the box is empty', async () => (await box.inputValue()) === '');
+   await box.press('Escape');
 });

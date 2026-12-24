@@ -160,7 +160,7 @@ test('Claude Code in a terminal reports through its hooks: working, waiting for 
    await pane.getByText('acme-web', { exact: true }).first().waitFor();
    await newWorktree(pane);
    await pane.getByRole('dialog').waitFor();
-   await pane.locator('[role=dialog] input').first().pressSequentially('Hooks');
+   await pane.locator('[role=dialog] input').first().fill('Hooks');
    await pane.keyboard.press('Control+Enter');
    await pane.getByRole('dialog').waitFor({ state: 'detached' });
    await pane.getByRole('button', { name: 'New tab' }).first().click();
