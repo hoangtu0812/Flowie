@@ -21,7 +21,7 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- The macOS checks of a Flowie Desktop release type like a person, so they no longer fail on text their tool lost. (DTD-2053)
+- The macOS checks of a Flowie Desktop release type like a person, so they no longer fail on text their tool lost. (DTD-2053) (#589)
   VI: Phần kiểm tra trên macOS khi phát hành Flowie Desktop gõ phím như người dùng, nên không còn hỏng vì công cụ làm mất chữ.
 
 ## [0.32.0] — 2026-12-25 01:45 +07
