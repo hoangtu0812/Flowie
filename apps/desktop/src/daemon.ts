@@ -34,7 +34,7 @@ import { app, nativeImage, Notification, safeStorage } from 'electron';
 import { Notices, NOTICES, type NoticeSettings, type Place } from './ai/notices';
 import { Attachments } from './ai/attachments';
 import { CallerTokens } from './ai/caller-token';
-import { Chats, type ChatChange, type ChatRules } from './ai/chat';
+import { Chats, isChatAgent, type ChatChange, type ChatRules } from './ai/chat';
 import { defaultBaseRef, git, listWorktrees, Problem } from './ai/git';
 import { briefText, filesFor, taskIdIn, taskIdOfBranch, type TaskFacts } from './ai/task-brief';
 import { Orchestration } from './ai/orchestration';
@@ -389,7 +389,8 @@ function serve(home: string, appKey: string, pipe: string) {
       },
       ({ worktreeId }) => worktreeId.startsWith('bot::') && !botsSettings().queue,
       // A bot has its own model and permissions. VI: Bot có model và quyền riêng.
-      (agent, worktreeId) => (worktreeId.startsWith('bot::') ? {} : chatStart(agentsSettings(), agent))
+      (agent, worktreeId) => (worktreeId.startsWith('bot::') ? {} : chatStart(agentsSettings(), agent)),
+      () => agentsSettings().custom
    );
    // Agents a crashed or killed daemon left running are reported in this daemon's log, and this daemon's agents are
    // written down for the next one (process-tree.ts). Ending any other way than leave() still stops the agents this
@@ -676,7 +677,7 @@ function serve(home: string, appKey: string, pipe: string) {
          chats.adopt(
             String(chatId),
             String(worktreeId),
-            agent === 'codex' || agent === 'antigravity' || agent === 'opencode' ? agent : 'claude',
+            isChatAgent(agent) ? agent : 'claude',
             typeof sessionId === 'string' && /^[\w-]{6,128}$/.test(sessionId) ? sessionId : undefined,
             Array.isArray(records) ? records.slice(-200) : [],
             typeof note === 'string' ? note.slice(0, 200) : undefined

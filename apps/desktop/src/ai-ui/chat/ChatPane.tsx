@@ -28,7 +28,8 @@ import {
    Send,
 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import type { AgentState, ChatRecord, ChatState, ChatStatus, Tab } from '../../ai/types';
+import { isCustom } from '../../ai/custom-agent';
+import type { AgentId, AgentState, ChatRecord, ChatState, ChatStatus, Tab } from '../../ai/types';
 import { api } from '../api';
 import {
    AGENT_NAMES,
@@ -906,7 +907,8 @@ function ChatToolbar({ chatId, state, tab, topInset }: {
    const settings = useApp((app) => app.settings);
    const view = useApp((app) => app.chatView);
    const [menu, setMenu] = useState<'hand' | 'view' | null>(null);
-   const others = (['claude', 'codex', 'antigravity', 'opencode'] as const).filter(
+   const listed: AgentId[] = ['claude', 'codex', 'antigravity', 'opencode', ...installed.map(({ id }) => id).filter(isCustom)];
+   const others = listed.filter(
       (one) => one !== (state.switchTo ?? state.agent) && !isOff({ settings }, one) && installed.find(({ id }) => id === one)?.installed !== false
    );
    const fork = () =>

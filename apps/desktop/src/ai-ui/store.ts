@@ -8,6 +8,7 @@ import { create } from 'zustand';
 import { chatFeed, upsert, type ChatView } from './chat-feed';
 import type { NewBotState } from './NewBot';
 import { agentsOf, type AgentsSettings } from '../ai/agent-settings';
+import { isCustom } from '../ai/custom-agent';
 import type { ActiveTheme } from '../ai/theme-format';
 import type {
    AgentId,
@@ -32,12 +33,12 @@ import { forgetResults, noteStatus } from './inbox';
 
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
-export const AGENT_NAMES: Record<AgentId, string> = {
-   claude: 'Claude Code',
-   codex: 'Codex',
-   antigravity: 'Antigravity',
-   opencode: 'OpenCode',
-};
+// The added agents' names join when agents are listed; one that was removed keeps the name its id was made from.
+// VI: Tên của agent tự thêm được thêm vào khi liệt kê agent; agent đã bị xoá thì giữ tên mà id của nó được tạo ra từ đó.
+export const AGENT_NAMES = new Proxy<Record<AgentId, string>>(
+   { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' },
+   { get: (names, id: AgentId) => names[id] ?? (isCustom(id) ? id.slice(4) : undefined) }
+);
 
 type View = 'workspace' | 'settings' | 'activity' | 'bot' | 'automations' | 'mobile';
 
@@ -342,20 +343,29 @@ export async function setDefaultAgent(agent: AgentId) {
    set((state) => ({ settings: state.settings && { ...state.settings, defaultAgent: agent } }));
 }
 
-export const detectAgents = () => api.agents.detect().then((agents) => set({ agents }), showProblem);
+export const detectAgents = () =>
+   api.agents.detect().then((agents) => {
+      for (const { id, name } of agents) if (isCustom(id)) AGENT_NAMES[id] = name;
+      set({ agents });
+   }, showProblem);
 
 // Settings › Agents (DTD-1796). VI: Settings › Agent (DTD-1796).
 export const agentSettings = () => agentsOf(get().settings);
 export const setAgentSettings = (change: Partial<AgentsSettings>) => saveSettings({ agents: { ...agentSettings(), ...change } });
-// The agents menus offer: those not turned off. VI: Các agent mà menu đưa ra: những agent không bị tắt.
-export const isOff = (state: Pick<State, 'settings'>, agent: AgentId) => !!agentsOf(state.settings).each[agent]?.off;
+// The agents menus offer: those not turned off, or removed since agents were last listed.
+// VI: Các agent mà menu đưa ra: những agent không bị tắt, và chưa bị xóa kể từ lần liệt kê agent gần nhất.
+export const isOff = ({ settings }: Pick<State, 'settings'>, agent: AgentId) => {
+   const { each, custom } = agentsOf(settings);
+   return !!each[agent]?.off || (isCustom(agent) && !custom.some(({ id }) => id === agent));
+};
 export const usableAgents = (state: Pick<State, 'agents' | 'settings'>) => state.agents.filter(({ id }) => !isOff(state, id));
 export function useUsableAgents() {
    const agents = useApp((state) => state.agents);
    const settings = useApp((state) => state.settings);
    return usableAgents({ agents, settings });
 }
-export const opensIn = (agent: AgentId) => agentSettings().each[agent]?.opens ?? agentSettings().opens;
+// An added agent has a chat only. VI: Agent tự thêm chỉ có chat.
+export const opensIn = (agent: AgentId) => (isCustom(agent) ? 'chat' : (agentSettings().each[agent]?.opens ?? agentSettings().opens));
 
 // Opens an agent as Settings › Agents says: a chat, or its own terminal. VI: Mở agent theo Settings › Agent: chat, hoặc terminal của chính nó.
 export async function openAgent(worktreeId: string, options: { agent: AgentId; prompt?: string; groupId?: string }, way = opensIn(options.agent)) {

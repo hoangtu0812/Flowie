@@ -2,6 +2,7 @@
 // on this computer. `each` holds only what differs per agent; Claude Code starts on Sonnet with medium effort.
 // VI: Settings › Agent (DTD-1796, DTD-1826): chat hay terminal mới bắt đầu với gì, và Flowie làm gì cho các agent trên
 // VI: máy này. `each` chỉ giữ phần khác biệt của từng agent; Claude Code bắt đầu với Sonnet, effort medium.
+import { isCustom, type CustomAgent } from './custom-agent';
 import type { AgentId, ChatPermissionMode, Settings } from './types';
 
 export type OpensIn = 'chat' | 'terminal';
@@ -12,6 +13,8 @@ export type AgentsSettings = {
    opens: OpensIn;
    permission: StartPermission;
    each: Partial<Record<AgentId, AgentChoice>>;
+   // Agents the person added (custom-agent.ts). VI: Agent người dùng tự thêm (custom-agent.ts).
+   custom: CustomAgent[];
    updates: 'off' | 'remind' | 'auto';
    deleteChats: boolean;
    awake: 'off' | 'agents' | 'always';
@@ -30,6 +33,7 @@ export const AGENTS_DEFAULTS: AgentsSettings = {
    opens: 'chat',
    permission: 'default',
    each: { claude: { model: 'sonnet', effort: 'medium' } },
+   custom: [],
    updates: 'remind',
    deleteChats: false,
    awake: 'agents',
@@ -41,11 +45,17 @@ export const AGENTS_DEFAULTS: AgentsSettings = {
 
 export const agentsOf = (settings: Pick<Settings, 'agents'> | undefined): AgentsSettings => ({ ...AGENTS_DEFAULTS, ...settings?.agents });
 
-// What a new chat of this agent starts with. Only Claude Code has Auto; the others ask instead.
-// VI: Chat mới của agent này bắt đầu với gì. Chỉ Claude Code có Auto; agent khác thì hỏi.
+// The permission mode an agent has for the one asked: only Claude Code has Auto, and an added agent has no Plan; they ask
+// instead.
+// VI: Chế độ quyền agent có, ứng với chế độ được yêu cầu: chỉ Claude Code có Auto, và agent tự thêm không có Plan; khi đó agent
+// VI: hỏi trước.
+export const modeFor = (agent: AgentId, mode: ChatPermissionMode): ChatPermissionMode =>
+   (mode === 'auto' && agent !== 'claude') || (mode === 'plan' && isCustom(agent)) ? 'default' : mode;
+
+// What a new chat of this agent starts with. VI: Chat mới của agent này bắt đầu với gì.
 export function chatStart(settings: AgentsSettings, agent: AgentId) {
    const { model, effort, permission = settings.permission } = settings.each[agent] ?? {};
-   return { model, effort, permissionMode: permission === 'auto' && agent !== 'claude' ? ('default' as const) : permission };
+   return { model, effort, permissionMode: modeFor(agent, permission) };
 }
 
 export function isNewer(latest: string | undefined, installed: string | undefined) {

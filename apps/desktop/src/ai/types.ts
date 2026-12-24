@@ -78,7 +78,9 @@ export type RepoListing = {
    error?: string;
 };
 
-export type AgentId = 'claude' | 'codex' | 'antigravity' | 'opencode';
+export type BuiltInAgent = 'claude' | 'codex' | 'antigravity' | 'opencode';
+// `acp-…` is an agent the person added (custom-agent.ts). VI: `acp-…` là agent người dùng tự thêm (custom-agent.ts).
+export type AgentId = BuiltInAgent | `acp-${string}`;
 
 export type AgentInfo = {
    id: AgentId;

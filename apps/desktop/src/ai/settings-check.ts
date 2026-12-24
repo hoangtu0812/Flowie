@@ -11,6 +11,7 @@ import { existsSync } from 'node:fs';
 import { lstat, mkdir, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { isCustom, isCustomAgent, MOST_CUSTOM, type CustomAgent } from './custom-agent';
 import { AGENTS_DEFAULTS, AWAKE, CLI_UPDATES, OPENS, START_PERMISSIONS } from './agent-settings';
 import { BOTS_DEFAULTS } from './bot-types';
 import { Problem } from './git';
@@ -184,7 +185,9 @@ function checkAgents(value: unknown) {
       Object.keys(given).sort().join() !== Object.keys(AGENTS_DEFAULTS).sort().join() ||
       !oneOf(OPENS, given.opens) || !oneOf(START_PERMISSIONS, given.permission) || !oneOf(CLI_UPDATES, given.updates) || !oneOf(AWAKE, given.awake) ||
       [given.deleteChats, given.screen, given.hooks, given.nameTabs, given.cacheTimer].some((one) => typeof one !== 'boolean') ||
-      !each || typeof each !== 'object' || Object.entries(each).some(([id, one]) => !AGENTS.has(id) || !choice(one))
+      !each || typeof each !== 'object' || Object.entries(each).some(([id, one]) => !(AGENTS.has(id) || isCustom(id)) || !choice(one)) ||
+      !Array.isArray(given.custom) || given.custom.length > MOST_CUSTOM || !given.custom.every(isCustomAgent) ||
+      new Set(given.custom.map(({ id }: CustomAgent) => id)).size !== given.custom.length
    ) {
       refuse('Cài đặt agent không hợp lệ.', 'These agent settings are not valid.');
    }

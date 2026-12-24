@@ -26,7 +26,9 @@ import {
    stage,
    unstage,
 } from './source';
+import { agentsOf } from './agent-settings';
 import { isChatAgent } from './chat';
+import { customInfos } from './chat-acp';
 import { inspectChatFile } from './chat-file';
 import { checkSettingsChange } from './settings-check';
 import type { Usage } from './usage';
@@ -36,6 +38,7 @@ import type { Store } from './store';
 import type { AgentCare } from '../agent-care';
 import type {
    AgentId,
+   BuiltInAgent,
    ChatAnswer,
    CreateWorktreeRequest,
    Settings,
@@ -113,7 +116,7 @@ export function answerPane(
          branch: text(request?.branch, 200) || undefined,
          branchMode: request?.branchMode === 'existing' ? 'existing' : 'new',
          baseRef: text(request?.baseRef, 200) || undefined,
-         agent: AGENT_IDS.has(request?.agent as string) ? request.agent : null,
+         agent: isChatAgent(request?.agent) ? request.agent : null,
          prompt: text(request?.prompt, 20_000) || undefined,
          parentWorktreeId: text(request?.parentWorktreeId) || undefined,
       })
@@ -332,11 +335,11 @@ export function answerPane(
       )
    );
 
-   handle('agents:detect', detectAgents);
+   handle('agents:detect', async () => (await Promise.all([detectAgents(), customInfos(agentsOf(store.get().settings).custom)])).flat());
    // Newer CLI versions and updating one (agent-care.ts). VI: Bản CLI mới và việc cập nhật (agent-care.ts).
    handle('agents:versions', () => care.versions);
    handle('agents:check-versions', () => care.check());
-   handle('agents:update', (agent: AgentId) => {
+   handle('agents:update', (agent: BuiltInAgent) => {
       if (!AGENT_IDS.has(agent)) throw new Problem('Agent không hợp lệ.', 'This agent is not valid.');
       return care.update(agent);
    });
@@ -348,13 +351,13 @@ export function answerPane(
       if (failure) throw new Error(failure);
    });
    handle('agents:skill-runs', () => skillRuns(electronApp.getPath('userData')));
-   handle('agents:inspect', (agent: AgentId) => {
+   handle('agents:inspect', (agent: BuiltInAgent) => {
       if (!AGENT_IDS.has(agent)) {
          throw new Problem('Agent không hợp lệ.', 'This agent is not valid.');
       }
       return inspectAgent(agent);
    });
-   handle('agents:startup-command', (agent: AgentId, prompt) =>
+   handle('agents:startup-command', (agent: BuiltInAgent, prompt) =>
       AGENT_IDS.has(agent) ? startupCommand(agent, text(prompt, 20_000)) : undefined
    );
 
@@ -545,7 +548,7 @@ export function answerPane(
       const worktree = listed.find((one) => one.id === text(worktreeId));
       if (!worktree) throw new Problem('Hãy mở một worktree trước.', 'Open a worktree first.');
       if (!/^[0-9a-f-]{36}$/i.test(text(chatId, 64))) throw new Problem('Mã chat không hợp lệ.', 'This chat id is not valid.');
-      const to: AgentId = AGENT_IDS.has(agent) ? agent : session.agent;
+      const to: AgentId = isChatAgent(agent) ? agent : session.agent;
       const records = await askHistory<unknown[]>('transcript', session.key);
       const resume = to === session.agent;
       return chats.adopt(

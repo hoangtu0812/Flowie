@@ -7,7 +7,7 @@ import { isNewer, type AgentsSettings } from './ai/agent-settings';
 import { latestVersions } from './ai/agent-updates';
 import { detectAgents, updateAgent } from './ai/agents';
 import { Problem } from './ai/git';
-import type { AgentId, AgentVersions } from './ai/types';
+import type { BuiltInAgent, AgentVersions } from './ai/types';
 
 const LOOK_EVERY = 6 * 60 * 60_000;
 // A copy run from source, tests included, asks no registry unless one is named. VI: Bản chạy từ mã nguồn, kể cả test, không hỏi registry nào trừ khi được chỉ định.
@@ -23,7 +23,7 @@ export class AgentCare {
    private lookedAt = 0;
    private updating = false;
    // A version that would not install is not tried again by itself. VI: Bản cài không được thì không tự thử lại.
-   private readonly tried = new Map<AgentId, string>();
+   private readonly tried = new Map<BuiltInAgent, string>();
    private blocker?: { id: number; kind: ReturnType<typeof awakeKind> };
 
    constructor(
@@ -57,7 +57,7 @@ export class AgentCare {
       if (updates === 'off') return;
       if (Date.now() - this.lookedAt > LOOK_EVERY) await this.check();
       if (updates !== 'auto' || this.busy()) return;
-      const wanted = (Object.keys(this.versions) as AgentId[]).filter((id) => !each[id]?.off && this.tried.get(id) !== this.versions[id]);
+      const wanted = (Object.keys(this.versions) as BuiltInAgent[]).filter((id) => !each[id]?.off && this.tried.get(id) !== this.versions[id]);
       if (!wanted.length) return;
       for (const { id, installed, version } of await detectAgents()) {
          if (!wanted.includes(id)) continue;
@@ -66,7 +66,7 @@ export class AgentCare {
       }
    }
 
-   async update(agent: AgentId) {
+   async update(agent: BuiltInAgent) {
       if (this.updating || this.busy()) {
          throw new Problem('Đợi các agent làm xong rồi cập nhật.', 'Wait until no agent is working, then update.');
       }

@@ -11,7 +11,7 @@ import { homedir, userInfo } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { Problem } from './git';
-import type { AgentAccount, AgentId, AgentInfo } from './types';
+import type { AgentAccount, AgentInfo, BuiltInAgent } from './types';
 
 export type AgentSpec = {
    name: string;
@@ -32,7 +32,7 @@ export type AgentSpec = {
    update: string[];
 };
 
-export const AGENT_CATALOG: Record<AgentId, AgentSpec> = {
+export const AGENT_CATALOG: Record<BuiltInAgent, AgentSpec> = {
    claude: {
       name: 'Claude Code',
       command: 'claude',
@@ -104,7 +104,7 @@ export function pathOfPerson() {
 // `.cmd` shims; nothing the person typed is ever part of the line.
 // VI: Chạy một lệnh của danh mục với tham số cố định. Trên Windows cần shell để tìm shim `.cmd` của npm;
 // VI: không có gì người dùng gõ nằm trong dòng lệnh.
-async function ask(id: AgentId, args: string[], timeout = 15_000) {
+async function ask(id: BuiltInAgent, args: string[], timeout = 15_000) {
    const PATH = await pathOfPerson();
    return run(AGENT_CATALOG[id].command, args, {
       timeout,
@@ -127,9 +127,9 @@ async function ask(id: AgentId, args: string[], timeout = 15_000) {
 
 // Which agents are installed, and their version, by running `<command> --version`.
 // VI: Agent nào đã cài, và phiên bản, bằng cách chạy `<lệnh> --version`.
-export async function detectAgents(): Promise<AgentInfo[]> {
+export async function detectAgents(): Promise<(AgentInfo & { id: BuiltInAgent })[]> {
    return Promise.all(
-      (Object.keys(AGENT_CATALOG) as AgentId[]).map(async (id) => {
+      (Object.keys(AGENT_CATALOG) as BuiltInAgent[]).map(async (id) => {
          // A missing command fails; its error text must not pass for a version.
          // VI: Lệnh không có thì thất bại; lời báo lỗi không được coi là phiên bản.
          const { ok, stdout } = await ask(id, ['--version']);
@@ -142,7 +142,7 @@ export async function detectAgents(): Promise<AgentInfo[]> {
 
 // Runs the agent's own update command; what it printed last explains a failure.
 // VI: Chạy lệnh cập nhật của chính agent; dòng cuối nó in ra giải thích khi lỗi.
-export async function updateAgent(id: AgentId) {
+export async function updateAgent(id: BuiltInAgent) {
    const { ok, stdout } = await ask(id, AGENT_CATALOG[id].update, 5 * 60_000);
    if (!ok) {
       const why = stdout.split('\n').filter(Boolean).at(-1)?.slice(0, 300) ?? '';
@@ -175,8 +175,8 @@ export const planName = (brand: string, plan?: string) =>
 
 // Accounts seen while an agent ran, for agents with no way to ask without opening the keyring.
 // VI: Tài khoản thấy được khi agent chạy, cho agent không hỏi được mà không mở keyring.
-const seen = new Map<AgentId, string>();
-export function noteAccount(agent: AgentId, plan: string) {
+const seen = new Map<BuiltInAgent, string>();
+export function noteAccount(agent: BuiltInAgent, plan: string) {
    if (plan) seen.set(agent, plan);
 }
 
@@ -205,7 +205,7 @@ function codexPlan(): string | undefined {
 // `null` means it could not be told without the agent running.
 // VI: Agent đã cài có đăng nhập chưa, gói gì, và MCP server của Flowie đã cài chưa. `null` nghĩa là chưa
 // VI: biết được nếu agent không chạy.
-export async function inspectAgent(id: AgentId): Promise<AgentAccount> {
+export async function inspectAgent(id: BuiltInAgent): Promise<AgentAccount> {
    const mcpCheck = ask(id, AGENT_CATALOG[id].mcpCheck, 20_000).then(
       ({ ok, stdout }) => ok && /flowie/i.test(stdout)
    );
@@ -299,7 +299,7 @@ export function shellTargetOf(command: string): Promise<ShellTarget> {
 
 // The command a terminal tab types to start an agent, with the first request when there is one.
 // VI: Lệnh tab terminal gõ để mở agent, kèm yêu cầu đầu tiên nếu có.
-export async function startupCommand(agent: AgentId, prompt?: string) {
+export async function startupCommand(agent: BuiltInAgent, prompt?: string) {
    const { command, prompt: way } = AGENT_CATALOG[agent];
    if (!prompt?.trim()) return command;
    const quoted = quoteForShell(prompt, await shellTargetOf(command));

@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { HistorySession } from '../ai/session-history';
+import { isCustom } from '../ai/custom-agent';
 import type { AgentId, Worktree } from '../ai/types';
 import { api } from './api';
 import { AGENT_NAMES, isOff, newChatTab, newTab, selectWorktree, showProblem, useApp, useSay } from './store';
@@ -281,7 +282,7 @@ function SessionRow({
                         Hand off to agent
                      </button>
                      <Popover open={handing} onClose={() => setHanding(false)} className="top-9 left-0 w-52">
-                        {(['claude', 'codex', 'antigravity'] as const)
+                        {(['claude', 'codex', 'antigravity', ...agents.map(({ id }) => id).filter(isCustom)] as AgentId[])
                            .filter((one) => one !== session.agent && !isOff({ settings }, one) && agents.find(({ id }) => id === one)?.installed !== false)
                            .map((one) => (
                               <MenuItem key={one} onClick={() => (setHanding(false), toChat(one))}>

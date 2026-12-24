@@ -4,7 +4,7 @@
 // VI: SDK, vì nếu không SDK dùng bản đi kèm mà app không đóng gói.
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, isAbsolute, join } from 'node:path';
 import { pathOfPerson } from './agents';
 import { Problem } from './git';
 
@@ -14,8 +14,9 @@ const windows = process.platform === 'win32';
 // `"%dp0%\node_modules\...\claude.exe"`. The SDK needs that program, since it cannot start a .cmd.
 // VI: Trên Windows npm cài shim `claude.cmd`; chương trình nó mở được ghi bên trong dạng
 // VI: `"%dp0%\node_modules\...\claude.exe"`. SDK cần chương trình đó vì không mở được file .cmd.
+// Node's own `npx.cmd` names it in a variable first. VI: `npx.cmd` của Node ghi nó vào một biến trước.
 export function programInShim(folder: string, shim: string) {
-   const named = /"%~?dp0%?\\([^"]+\.(?:exe|js|cjs|mjs))"/i.exec(shim)?.[1];
+   const named = /"(?:NPX_CLI_JS=)?%~?dp0%?\\([^"]+\.(?:exe|js|cjs|mjs))"/i.exec(shim)?.[1];
    return named ? join(folder, named) : undefined;
 }
 
@@ -108,4 +109,22 @@ export function findOpenCode(): Promise<string> {
          'OpenCode (opencode) is not installed on this computer. Install it, then open the chat again.'
       )
    );
+}
+
+// The program of an agent the person added: a full path, or a name found as their terminal would.
+// VI: Chương trình của agent người dùng tự thêm: một đường dẫn đầy đủ, hoặc tên được tìm như terminal của họ.
+export async function findNamed(program: string, agent: string): Promise<string> {
+   const missing = new Problem(
+      `Không tìm thấy lệnh \`${program}\` của ${agent} trên máy này. Cài nó, hoặc sửa lệnh trong Settings › Agents.`,
+      `The command \`${program}\` of ${agent} was not found on this computer. Install it, or change the command in Settings › Agents.`
+   );
+   if (isAbsolute(program)) {
+      if (!existsSync(program)) throw missing;
+      if (!/\.(cmd|bat)$/i.test(program)) return program;
+      const target = programInShim(dirname(program), readFileSync(program, 'utf8'));
+      if (target && existsSync(target)) return target;
+      throw missing;
+   }
+   if (/[\\/]/.test(program)) throw missing;
+   return findProgram(windows ? program.replace(/\.(exe|cmd)$/i, '') : program, undefined, [join(homedir(), '.local', 'bin')], missing);
 }

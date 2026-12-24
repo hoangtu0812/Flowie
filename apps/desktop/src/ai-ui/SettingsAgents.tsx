@@ -2,9 +2,10 @@
 // here with their own choices, those that can be added, their CLI updates, saved chats, and this computer.
 // VI: Settings › Agent (DTD-1796, DTD-1826), theo trang của Orca: agent mở bằng gì, agent mới bắt đầu với gì, các agent
 // VI: trên máy cùng lựa chọn riêng, agent có thể cài thêm, cập nhật CLI, chat đã lưu, và máy này.
-import { ChevronDown, Copy, ExternalLink, FolderOpen, RefreshCw } from 'lucide-react';
+import { ChevronDown, Copy, ExternalLink, FolderOpen, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AWAKE, CLI_UPDATES, isNewer, OPENS, START_PERMISSIONS, type AgentChoice, type OpensIn, type StartPermission } from '../ai/agent-settings';
+import { commandWords, customId, isCustom, MOST_CUSTOM, type CustomAgent } from '../ai/custom-agent';
 import type { AgentAccount, AgentId, AgentInfo, ChatModel } from '../ai/types';
 import { api } from './api';
 import { effortLabel, modesOf } from './chat/Composer';
@@ -56,6 +57,19 @@ export const AGENTS_TEXT = {
    copy: { vi: 'Chép lệnh', en: 'Copy command' },
    copied: { vi: 'Đã chép', en: 'Copied' },
    guide: { vi: 'Hướng dẫn cài', en: 'How to install' },
+   custom: { vi: 'Agent ACP tự thêm', en: 'Your own ACP agents' },
+   customAbout: {
+      vi: 'Thêm agent khác nói Agent Client Protocol bằng lệnh chạy của nó, ví dụ `gemini --experimental-acp`. Agent chỉ chạy trong chat, với quyền của bạn trên máy này.',
+      en: 'Add another agent that speaks the Agent Client Protocol by its command, such as `gemini --experimental-acp`. It runs in chats only, with your own rights on this computer.',
+   },
+   customName: { vi: 'Tên', en: 'Name' },
+   customCommand: { vi: 'Lệnh chạy ACP', en: 'ACP command' },
+   add: { vi: 'Thêm agent', en: 'Add agent' },
+   save: { vi: 'Lưu', en: 'Save' },
+   cancel: { vi: 'Hủy', en: 'Cancel' },
+   edit: { vi: 'Sửa', en: 'Edit' },
+   remove: { vi: 'Xóa', en: 'Remove' },
+   notFound: { vi: 'Không tìm thấy lệnh này trên máy', en: 'This command was not found on this computer' },
    cli: { vi: 'Cập nhật CLI của agent', en: 'Agent CLI updates' },
    whenNew: { vi: 'Khi có bản mới', en: 'When a new version is out' },
    whenNewAbout: {
@@ -99,15 +113,15 @@ export function AgentSettingsPage() {
    const [models, setModels] = useState<Models[]>([]);
    const [size, setSize] = useState<number>();
    const [refreshing, setRefreshing] = useState(false);
-   const here = agents.filter(({ installed }) => installed);
-   const missing = agents.filter(({ installed }) => !installed);
+   const here = agents.filter(({ id, installed }) => installed && !isCustom(id));
+   const missing = agents.filter(({ id, installed }) => !installed && !isCustom(id));
 
    // Each installed agent is asked about its account and models once the section opens; slow agents fill in later.
    // VI: Mỗi agent đã cài được hỏi về tài khoản và model khi mục mở; agent chậm thì điền sau.
    useEffect(() => {
       void api.bots.models().then(setModels, () => {});
       for (const { id, installed } of agents) {
-         if (!installed) continue;
+         if (!installed || isCustom(id)) continue;
          void api.agents.inspect(id).then((account) => setAccounts((before) => ({ ...before, [id]: account })), () => {});
          void api.bots.models(id).then(([one]) => one && setModels((before) => before.map((old) => (old.agent === id ? one : old))), () => {});
       }
@@ -196,6 +210,8 @@ export function AgentSettingsPage() {
                </div>
             </>
          )}
+
+         <CustomAgents />
 
          <Heading title={say(T.cli)} />
          <div className={CARD}>
@@ -424,5 +440,102 @@ function Missing({ agent: { id, name, install } }: { agent: AgentInfo }) {
             {say(T.guide)}
          </Button>
       </div>
+   );
+}
+
+// The agents the person added: each with its command, turned off or on, changed or removed, and the form for one more.
+// VI: Các agent người dùng tự thêm: mỗi agent có lệnh, bật tắt, sửa, xóa, và form để thêm.
+function CustomAgents() {
+   const say = useSay();
+   const agents = useApp((state) => state.agents);
+   const defaultAgent = useApp((state) => state.settings?.defaultAgent);
+   const settings = agentSettings();
+   const [form, setForm] = useState<{ id?: CustomAgent['id']; name: string; command: string }>();
+   const save = (change: Parameters<typeof setAgentSettings>[0]) =>
+      setAgentSettings(change).then(detectAgents).then(() => setForm(undefined), showProblem);
+   const name = form?.name.trim() ?? '';
+   const command = form?.command.trim() ?? '';
+   const taken = agents.some((one) => one.id !== form?.id && one.name.toLowerCase() === name.toLowerCase());
+   const ready = !!name && !!commandWords(command) && !taken;
+   const submit = () => {
+      if (!form || !ready) return;
+      const agent = { id: form.id ?? customId(name, [...settings.custom.map(({ id }) => id), ...Object.keys(settings.each)]), name, command };
+      void save({ custom: form.id ? settings.custom.map((one) => (one.id === form.id ? agent : one)) : [...settings.custom, agent] });
+   };
+   return (
+      <>
+         <Heading title={say(T.custom)} count={settings.custom.length || undefined} />
+         <p className="-mt-1 mb-2 text-[12.5px] text-muted-foreground">{withCode(say(T.customAbout))}</p>
+         <div className={CARD} data-custom-agents>
+            {settings.custom.map((agent) => {
+               const { [agent.id]: mine = {}, ...others } = settings.each;
+               return (
+                  <div key={agent.id} data-agent={agent.id} className={ROW}>
+                     <AgentLogo agent={agent.id} className="size-[22px]" />
+                     <div className={cn('min-w-[180px] flex-1', mine.off && 'opacity-60')}>
+                        <b>{agent.name}</b>
+                        <code className="block font-mono text-[12px] break-all text-muted-foreground">{agent.command}</code>
+                        {agents.find(({ id }) => id === agent.id)?.installed === false && (
+                           <span className="text-[12.5px] text-destructive">{say(T.notFound)}</span>
+                        )}
+                     </div>
+                     <Switch on={!mine.off} label={`${say(T.use)} ${agent.name}`} onChange={(on) => void save({ each: on ? others : { ...others, [agent.id]: { off: true } } })} />
+                     <IconButton label={`${say(T.edit)} ${agent.name}`} onClick={() => setForm(agent)}>
+                        <Pencil />
+                     </IconButton>
+                     <IconButton
+                        label={`${say(T.remove)} ${agent.name}`}
+                        onClick={() => {
+                           if (defaultAgent === agent.id) void setDefaultAgent('claude').catch(showProblem);
+                           void save({ custom: settings.custom.filter(({ id }) => id !== agent.id), each: others });
+                        }}
+                     >
+                        <Trash2 />
+                     </IconButton>
+                  </div>
+               );
+            })}
+            {form ? (
+               <form
+                  className={ROW}
+                  onSubmit={(event) => {
+                     event.preventDefault();
+                     submit();
+                  }}
+               >
+                  <input
+                     autoFocus
+                     aria-label={say(T.customName)}
+                     placeholder={say(T.customName)}
+                     value={form.name}
+                     maxLength={40}
+                     onChange={({ target }) => setForm({ ...form, name: target.value })}
+                     className={cn(FIELD, 'w-40')}
+                  />
+                  <input
+                     aria-label={say(T.customCommand)}
+                     placeholder="gemini --experimental-acp"
+                     value={form.command}
+                     maxLength={1000}
+                     spellCheck={false}
+                     onChange={({ target }) => setForm({ ...form, command: target.value })}
+                     className={cn(FIELD, 'min-w-[220px] flex-1 font-mono')}
+                  />
+                  <Button className="h-7" onClick={() => setForm(undefined)}>{say(T.cancel)}</Button>
+                  <Button primary type="submit" className="h-7" disabled={!ready}>{say(form.id ? T.save : T.add)}</Button>
+                  {taken && <span className="w-full text-[12.5px] text-destructive">{say({ vi: 'Đã có agent tên này.', en: 'There is already an agent with this name.' })}</span>}
+               </form>
+            ) : (
+               settings.custom.length < MOST_CUSTOM && (
+                  <div className={ROW}>
+                     <Button className="h-7" onClick={() => setForm({ name: '', command: '' })}>
+                        <Plus className="size-3.5" />
+                        {say(T.add)}
+                     </Button>
+                  </div>
+               )
+            )}
+         </div>
+      </>
    );
 }

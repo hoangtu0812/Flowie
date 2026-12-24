@@ -343,7 +343,7 @@ export class Orchestration {
       const worker = this.workerOf(caller);
       if (worker) return `worker ${worker.name}`;
       const agent = caller.chatId ? this.host.chatAgent(caller.chatId) : undefined;
-      return agent ? NAMES[agent] : caller.ptyId ? 'a terminal agent' : 'the Flowie CLI';
+      return agent ? (NAMES[agent] ?? agent) : caller.ptyId ? 'a terminal agent' : 'the Flowie CLI';
    }
 
    // --parent <id>, "current" (the worktree the command ran in, the default) or "none".
