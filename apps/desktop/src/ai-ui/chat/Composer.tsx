@@ -32,7 +32,7 @@ import { api } from '../api';
 import { maySwitch, refreshBots, useBots } from '../bot-store';
 import { BotTile } from '../BotTile';
 import { plain, splitMentions, stillNamed } from './mentions';
-import { AGENT_NAMES, drafts, showFailure, showProblem, useApp, useSay, worktreeById, isOff } from '../store';
+import { AGENT_NAMES, boxes, drafts, showFailure, showProblem, useApp, useSay, worktreeById, isOff } from '../store';
 import { AgentLogo, cn, MenuItem, MenuLabel, Popover } from '../ui';
 import { SantaHat } from '@flowie/themes/seasonal';
 import { FrostDecoration, frostStyle, useFrost, useThemeEffects } from '../effects';
@@ -147,6 +147,22 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
    const hat = useThemeEffects().seasonal?.hat;
    const [text, setText] = useState(() => drafts.get(chatId) ?? '');
    useEffect(() => void drafts.delete(chatId), [chatId]);
+   // Lines picked in a file or diff tab join what is typed, and the box is ready for the question about them.
+   // VI: Các dòng chọn trong tab file hoặc diff được thêm vào phần đang gõ, và ô nhập sẵn sàng cho câu hỏi về chúng.
+   useEffect(() => {
+      boxes.set(chatId, (added) => {
+         setText((typed) => (typed.trim() ? `${typed.trimEnd()}\n\n${added}` : added));
+         requestAnimationFrame(() => {
+            const area = box.current;
+            if (!area) return;
+            area.focus();
+            area.setSelectionRange(area.value.length, area.value.length);
+            area.scrollTop = area.scrollHeight;
+            setCaret(area.value.length);
+         });
+      });
+      return () => void boxes.delete(chatId);
+   }, [chatId]);
    // Files waiting to go with the next message, with their thumbnails. VI: File chờ gửi cùng tin nhắn tới, kèm ảnh thu nhỏ.
    const [attached, setAttached] = useState<{ file: ChatAttachment; preview: string }[]>([]);
    const picker = useRef<HTMLInputElement>(null);

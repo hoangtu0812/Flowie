@@ -78,6 +78,12 @@
    --tab-active: color-mix(in srgb, #0a0a0a 14%, #f5f5f5);
    --added: #16a34a;
    --removed: #dc2626;
+   --code-keyword: #b91c3c;
+   --code-string: #0a3069;
+   --code-value: #0550ae;
+   --code-name: #6639ba;
+   --code-type: #8a3500;
+   --code-comment: #5c636b;
    color-scheme: light;
 }
 
@@ -99,6 +105,12 @@
    --tab-active: color-mix(in srgb, #f0f0f0 20%, #2a2a2a);
    --added: #4ade80;
    --removed: #f87171;
+   --code-keyword: #ff8b83;
+   --code-string: #a5d6ff;
+   --code-value: #79c0ff;
+   --code-name: #d2a8ff;
+   --code-type: #ffa657;
+   --code-comment: #9da5ae;
    color-scheme: dark;
 }
 
@@ -128,6 +140,60 @@
    * {
       border-color: var(--border);
    }
+}
+
+/* Coloured code (highlight.tsx). The classes come from highlight.js; those not named here keep the text colour.
+   VI: Code được tô màu (highlight.tsx). Tên class lấy từ highlight.js; class không nêu ở đây giữ màu chữ thường. */
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-tag .hljs-name,
+.hljs-doctag,
+.hljs-template-tag {
+   color: var(--code-keyword);
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-link,
+.hljs-code {
+   color: var(--code-string);
+}
+.hljs-number,
+.hljs-literal,
+.hljs-attr,
+.hljs-attribute,
+.hljs-variable,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-selector-id,
+.hljs-selector-class,
+.hljs-selector-attr {
+   color: var(--code-value);
+}
+.hljs-title,
+.hljs-section {
+   color: var(--code-name);
+}
+.hljs-type,
+.hljs-built_in,
+.hljs-params .hljs-type {
+   color: var(--code-type);
+}
+.hljs-comment,
+.hljs-quote,
+.hljs-meta {
+   color: var(--code-comment);
+}
+.hljs-addition {
+   color: var(--added);
+}
+.hljs-deletion {
+   color: var(--removed);
+}
+.hljs-emphasis {
+   font-style: italic;
+}
+.hljs-strong {
+   font-weight: 600;
 }
 
 @keyframes spin {

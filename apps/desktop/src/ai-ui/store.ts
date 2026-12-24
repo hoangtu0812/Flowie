@@ -445,6 +445,26 @@ export async function newTab(
 
 // Words a new chat opens with in its box, not sent, by chat. VI: Chữ điền sẵn trong ô nhập của chat mới, chưa gửi, theo chat.
 export const drafts = new Map<string, string>();
+// The message box of each open chat, which takes words added to what is typed there.
+// VI: Ô nhập của mỗi chat đang mở, nhận thêm chữ vào phần đang gõ.
+export const boxes = new Map<string, (text: string) => void>();
+export function addToBox(chatId: string, text: string) {
+   const box = boxes.get(chatId);
+   if (box) box(text);
+   else drafts.set(chatId, [drafts.get(chatId), text].filter(Boolean).join('\n\n'));
+}
+
+// Puts words in the box of the worktree's chat: the one in sight in another pane, otherwise the newest, otherwise a new one.
+// VI: Đưa chữ vào ô nhập của chat trong worktree: chat đang hiện ở khung khác, không thì chat mới nhất, không có thì mở chat mới.
+export function quoteInChat(worktreeId: string, text: string) {
+   const { tabsByWorktree, groupsByWorktree } = get();
+   const chats = (tabsByWorktree[worktreeId] ?? []).filter(({ chatId }) => chatId);
+   const inSight = groupsByWorktree[worktreeId]?.map(({ activeTabId }) => activeTabId) ?? [];
+   const chat = chats.find(({ id }) => inSight.includes(id)) ?? chats.at(-1);
+   if (!chat) return void newChatTab(worktreeId, { agent: preferredAgent(), draft: text });
+   activateTab(worktreeId, chat.groupId, chat.id);
+   addToBox(chat.chatId!, text);
+}
 
 // A native chat tab, after Orca's agent-session tabs. The first request waits as the tab's pending
 // startup until the chat has opened, so a restart in between does not lose it.

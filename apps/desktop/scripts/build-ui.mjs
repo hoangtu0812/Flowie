@@ -40,6 +40,18 @@ await build({
    logLevel: 'warning',
 });
 
+// The chat's diagrams are drawn in a page of their own, diagram.html.
+// VI: Sơ đồ của chat được vẽ trong một trang riêng, diagram.html.
+await build({
+   entryPoints: [join(app, 'src/ai-ui/diagram-page.ts')],
+   outfile: join(app, 'dist/diagram-page.js'),
+   bundle: true,
+   platform: 'browser',
+   minify: true,
+   legalComments: 'linked',
+   logLevel: 'warning',
+});
+
 // Package the shared format at the existing CommonJS path used by Electron and the Desktop tests.
 // VI: Đóng gói định dạng dùng chung tại đường dẫn CommonJS hiện có mà Electron và test Desktop dùng.
 await build({

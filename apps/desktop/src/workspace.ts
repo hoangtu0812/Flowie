@@ -9,6 +9,7 @@ import { originRepo, Workspaces } from './ai/workspaces';
 import { Problem } from './ai/git';
 import { AgentCare } from './agent-care';
 import { agentsOf } from './ai/agent-settings';
+import { drawDiagram } from './diagram';
 import { botsOf, chatsOf, Daemon, mobileOf, reserveWorktree, terminalsOf } from './daemon-link';
 import { liveContents } from './live';
 import type { ChatState, UpdateNotice } from './ai/types';
@@ -427,6 +428,7 @@ function createPane() {
    contents.ipc.on('app:open-link', (_event, url: unknown) => {
       if (typeof url === 'string') openLink(url, locale);
    });
+   contents.ipc.handle('app:diagram', (_event, code: unknown, dark: unknown) => drawDiagram(code, dark));
    contents.on('before-input-event', (_event, { control }) =>
       contents.setIgnoreMenuShortcuts(
          process.platform === 'win32' && terminalHasKeys && control

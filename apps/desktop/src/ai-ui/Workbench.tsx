@@ -25,6 +25,7 @@ import {
    closeGroup,
    closeTab,
    newTab,
+   quoteInChat,
    setRatio,
    showProblem,
    splitGroup,
@@ -224,6 +225,7 @@ function GroupPanel({ worktreeId, groupId }: { worktreeId: string; groupId: stri
                   <CodeView
                      key={tab.id}
                      tab={tab}
+                     onQuote={(quote) => quoteInChat(worktreeId, quote)}
                      visible={shown && group.activeTabId === tab.id}
                   />
                )
