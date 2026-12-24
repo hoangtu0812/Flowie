@@ -5,14 +5,14 @@
 // VI: thay đổi, và khi chat nào bắt đầu hay kết thúc lượt, vì dòng của bot ở sidebar hiện việc của các chat;
 // VI: tối đa 300 ms một lần.
 import { create } from 'zustand';
-import { BOTS_DEFAULTS, type AutomationView, type BotsSettings, type BotView } from '../ai/bot-types';
+import { BOTS_DEFAULTS, type AutomationView, type BotsSettings, type BotView, type RoomView } from '../ai/bot-types';
 import type { AgentId } from '../ai/types';
 import type { RequestView, Worker } from '../ai/orchestration';
 import { api } from './api';
 import { useInbox } from './inbox';
 import { activateTab, AGENT_NAMES, openActivity, saveSettings, say, selectWorktree, useApp } from './store';
 
-export const useBots = create<{ bots: BotView[]; all: BotView[]; automations: AutomationView[]; workers: Worker[]; requests: RequestView[]; loaded: boolean }>(() => ({
+export const useBots = create<{ bots: BotView[]; all: BotView[]; automations: AutomationView[]; workers: Worker[]; requests: RequestView[]; rooms: RoomView[]; loaded: boolean }>(() => ({
    // `bots` is what the app shows, empty while Settings › Bots is off; `all` is every bot kept.
    // VI: `bots` là những gì app hiện, rỗng khi Settings › Bot đang tắt; `all` là mọi bot đang giữ.
    bots: [],
@@ -21,6 +21,7 @@ export const useBots = create<{ bots: BotView[]; all: BotView[]; automations: Au
    workers: [],
    // What bots asked each other, by request; cards read their state here. VI: Những gì các bot nhờ nhau; thẻ đọc trạng thái ở đây.
    requests: [],
+   rooms: [],
    loaded: false,
 }));
 
@@ -56,10 +57,12 @@ export function refreshBots() {
    timer = setTimeout(() => {
       timer = undefined;
       // The workers listed under a bot's chat are the daemon's orchestration records. VI: Worker liệt kê dưới chat của bot là bản ghi điều phối của daemon.
-      void Promise.all([api.bots.list(), api.automations.list(), api.workers(), api.requests()]).then(
-         ([all, automations, workers, requests]) => {
+      // A daemon still at work from before an update knows no rooms; its bots show all the same.
+      // VI: Daemon còn chạy việc từ trước bản cập nhật chưa biết phòng; các bot của nó vẫn phải hiện.
+      void Promise.all([api.bots.list(), api.automations.list(), api.workers(), api.requests(), api.rooms.list().catch(() => [])]).then(
+         ([all, automations, workers, requests, rooms]) => {
             const on = botsSettings().enabled;
-            useBots.setState({ bots: on ? all : [], all, automations: on ? automations : [], workers, requests, loaded: true });
+            useBots.setState({ bots: on ? all : [], all, automations: on ? automations : [], workers, requests, rooms: on ? rooms : [], loaded: true });
          },
          () => {}
       );
@@ -90,10 +93,20 @@ export function listenToBots() {
    });
 }
 
-// Shows a bot, on its Home Chat unless a chat is named. VI: Hiện một bot, ở Home Chat trừ khi chỉ định chat khác.
+// Shows a bot, on its Home Chat unless a chat is named; one it has in a group chat opens that room, as it has no tab of its own.
+// VI: Hiện một bot, ở Home Chat trừ khi chỉ định chat khác; chat của nó trong group chat thì mở phòng đó, vì không có tab riêng.
 export function showBot(botId: string, chatId?: string) {
+   for (const room of chatId ? useBots.getState().rooms : []) {
+      const talk = room.talks.find(({ chats }) => chats[botId] === chatId);
+      if (talk) return showRoom(room.id, talk.id);
+   }
    const bot = useBots.getState().bots.find(({ id }) => id === botId);
    useApp.setState({ view: 'bot', botId, botChatId: chatId ?? bot?.homeChatId });
+}
+
+// Shows a group chat, on its newest conversation unless one is named. VI: Hiện một group chat, ở cuộc trò chuyện mới nhất trừ khi chỉ định cuộc khác.
+export function showRoom(roomId: string, talkId?: string) {
+   useApp.setState({ view: 'room', roomId, roomTalkId: talkId });
 }
 
 // Opens one item of a bot, also from another bot's column (DTD-1873). VI: Mở một item của bot, kể cả từ cột của bot khác (DTD-1873).

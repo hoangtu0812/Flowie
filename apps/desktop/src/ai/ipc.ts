@@ -501,6 +501,9 @@ export function answerPane(
    handle('chat:spent', (chatId) => chats.spentIn(text(chatId, 64)));
    // Phones: the daemon pairs them; the pane only asks. VI: Điện thoại: daemon ghép đôi; pane chỉ hỏi.
    handle('bots:call', (method, ...args) => bots.call(text(method, 64), args));
+   handle('rooms:post', (roomId, talkId, message, attachments) =>
+      bots.post(text(roomId, 64), text(talkId, 64), text(message, 100_000), kept.check(attachments))
+   );
    // Agent session history (session-history.ts), read in a worker so the window never waits on it.
    // VI: Lịch sử phiên agent (session-history.ts), đọc trong worker để cửa sổ không phải chờ.
    let history: Worker | undefined;

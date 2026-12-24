@@ -3,9 +3,10 @@
 // VI: File đính kèm tin nhắn chat, theo chip đính kèm của Orca: ảnh hiện ảnh thu nhỏ đọc lại từ bản Flowie giữ,
 // VI: file khác hiện chip có tên và kích thước.
 import { FileText, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ChatAttachment } from '../../ai/types';
 import { api } from '../api';
+import { showFailure, showProblem } from '../store';
 
 const IMAGE = /^image\/(png|jpeg|gif|webp)$/;
 const sizeOf = (bytes: number) =>
@@ -42,4 +43,43 @@ export function AttachmentChip({ file, onRemove, preview }: { file: ChatAttachme
          )}
       </span>
    );
+}
+
+// The files picked, dropped or pasted for the next message of a chat, for the boxes that take them.
+// VI: Các file đã chọn, kéo thả hay dán cho tin kế tiếp của một chat, cho các ô nhập nhận file.
+export function useAttached(chatId: string) {
+   // Files waiting to go with the next message, with their thumbnails. VI: File chờ gửi cùng tin nhắn tới, kèm ảnh thu nhỏ.
+   const [attached, setAttached] = useState<{ file: ChatAttachment; preview: string }[]>([]);
+   const attach = async (files: File[]) => {
+      for (const file of files) {
+         if (attachedCount.current >= 5) {
+            showFailure({ vi: 'Tối đa 5 file mỗi tin nhắn.', en: 'At most 5 files a message.' });
+            return;
+         }
+         const image = /^image\/(png|jpeg|gif|webp)$/.test(file.type);
+         if (file.size > (image ? 5 : 10) * 1024 * 1024) {
+            showFailure({
+               vi: image ? `Ảnh ${file.name} lớn hơn 5 MB.` : `File ${file.name} lớn hơn 10 MB.`,
+               en: image ? `The image ${file.name} is over 5 MB.` : `The file ${file.name} is over 10 MB.`,
+            });
+            continue;
+         }
+         const buffer = new Uint8Array(await file.arrayBuffer());
+         let binary = '';
+         for (let at = 0; at < buffer.length; at += 0x8000) binary += String.fromCharCode(...buffer.subarray(at, at + 0x8000));
+         const base64 = btoa(binary);
+         const kept = await api.chat
+            .attach(chatId, file.name || 'pasted.png', file.type || 'application/octet-stream', base64)
+            .catch((cause) => {
+               showProblem(cause);
+               return undefined;
+            });
+         if (!kept) continue;
+         attachedCount.current += 1;
+         setAttached((before) => [...before, { file: kept, preview: image ? `data:${file.type};base64,${base64}` : '' }]);
+      }
+   };
+   const attachedCount = useRef(0);
+   attachedCount.current = attached.length;
+   return { attached, attach, setAttached };
 }

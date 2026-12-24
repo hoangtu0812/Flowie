@@ -514,15 +514,15 @@ export class Chats {
    // VI: hiện gì, hoặc tin rời hàng đợi mà chưa giao (Stop, chat thất bại, đóng hay daemon dừng; xem `release`). Tin có
    // VI: `done` thuộc về người gửi, nơi giữ nó trên đĩa và gửi lại, nên chỉ các tin khác được lưu cùng hàng đợi. `mails`
    // VI: là mã các thư nó mang, được ghi vào journal trước khi agent nhận (`fate`).
-   async notify(chatId: string, card: ChatRecord, text: string, done?: (delivered: boolean) => void, mails: string[] = []) {
+   async notify(chatId: string, card: ChatRecord, text: string, done?: (delivered: boolean) => void, mails: string[] = [], attachments: ChatAttachment[] = []) {
       const chat = this.chat(chatId);
       if (chat.state.status === 'idle' || chat.state.status === 'failed') {
-         await this.deliver(chat, text, card, [], done, mails);
+         await this.deliver(chat, text, card, attachments, done, mails);
       } else {
          const id = randomUUID();
          this.cards.set(id, card);
          if (done) this.outcomes.set(id, { done, mails });
-         chat.state.queued.push({ id, text, quiet: true });
+         chat.state.queued.push({ id, text, quiet: true, ...(attachments.length ? { attachments } : {}) });
          this.publish(chat);
          this.save(chat);
       }

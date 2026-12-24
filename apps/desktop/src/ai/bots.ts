@@ -96,6 +96,8 @@ export type BotsHost = {
    // VI: Thẻ chỉ để hiện, các dự án trong Flowie, và model cùng effort đã kiểm theo những gì agent có.
    note?(chatId: string, card: ChatRecord): void;
    repos?(): { displayName: string; path: string }[];
+   // What a chat of kind `room` is told about its group chat (rooms.ts). VI: Điều chat loại `room` được dặn về group chat của nó (rooms.ts).
+   roomWords?(chatId: string): string[];
    pickedModel?(options: Record<string, unknown>, agent: ChatAgent): Promise<{ model?: string; effort?: string }>;
 };
 
@@ -691,6 +693,7 @@ export class Bots {
             '- After your owner answers, write SOUL.md with a "## How I work" section from what they told you.'
          );
       }
+      if (chat.kind === 'room') lines.push(...(this.host.roomWords?.(chat.chatId) ?? []));
       if (automation) {
          lines.push('', `This conversation is a run of your automation "${automation.name}" (${automation.id}).`);
       }
@@ -1112,7 +1115,7 @@ export class Bots {
       return chat;
    }
 
-   newChat(botId: string, kind: 'chat' | 'home' = 'chat', title = 'Chat') {
+   newChat(botId: string, kind: 'chat' | 'home' | 'room' = 'chat', title = 'Chat') {
       const bot = this.bot(botId);
       const chat: BotChat = { chatId: randomUUID(), title: clip(title, 80) || 'Chat', kind, createdAt: Date.now() };
       if (kind === 'home') {
@@ -1830,7 +1833,7 @@ export class Bots {
 
    private tidyPrompt(bot: Bot, since: number) {
       const chats = bot.chats
-         .filter(({ kind }) => kind === 'home' || kind === 'chat' || kind === 'automation')
+         .filter(({ kind }) => kind !== 'look' && kind !== 'tidy')
          .map((chat) => ({ chat, said: this.host.transcript(chat.chatId, since) }))
          .filter(({ said }) => said.text);
       let budget = 24_000;
@@ -1972,7 +1975,7 @@ export class Bots {
       if (due === undefined || due > now) return false;
       const since = bot.tidy.checkedAt ?? 0;
       const fresh = bot.chats.some(
-         ({ chatId, kind }) => (kind === 'home' || kind === 'chat' || kind === 'automation') && this.host.transcript(chatId, since).text
+         ({ chatId, kind }) => kind !== 'look' && kind !== 'tidy' && this.host.transcript(chatId, since).text
       );
       if (!fresh) {
          bot.tidy.lastRunAt = now;

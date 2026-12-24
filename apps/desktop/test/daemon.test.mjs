@@ -311,6 +311,11 @@ test('a window whose daemon died shows its chat and terminal again once a new da
    // VI: Lời gọi nào cũng kết nối lại; cửa sổ khi đó đọc lại các chat và mở terminal từ phần đã giữ.
    await pane.locator('[data-current]', { hasText: 'a-slow-one' }).first().click();
    await send('after the crash');
+   // A message sent before the window knows is not lost: it comes back to the box, to be sent again.
+   // VI: Tin gửi trước khi cửa sổ biết daemon đã chết không bị mất: nó trở lại ô nhập để gửi lại.
+   await until('the message answered or back in the box', async () =>
+      (await chat().getByText(/Echo: after the crash/).count()) > 0 || (await chat().locator('[data-chat-input]').inputValue()) === 'after the crash');
+   if (await chat().locator('[data-chat-input]').inputValue()) await chat().locator('[data-chat-input]').press('Enter');
    await chat().getByText(/Echo: after the crash/).waitFor();
    assert.notEqual((await daemon()).pid, pid);
    // A hidden terminal has no text to read. VI: Terminal đang ẩn thì không đọc được chữ.

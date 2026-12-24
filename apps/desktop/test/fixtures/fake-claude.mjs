@@ -368,6 +368,17 @@ async function turn(prompt) {
             await say(`Could not ask ${name}.`);
          }
       }
+   } else if (/^\[Flowie: .*in the group chat/.test(prompt)) {
+      // A post in a group chat (DTD-1874): the test writes what each bot does for the words it is asked, first match wins.
+      // VI: Bài trong group chat (DTD-1874): test ghi bot làm gì với lời được nhờ, luật khớp đầu tiên thắng.
+      const asked = prompt.split(/\nWhat (?:your owner wrote:|.*? asks of you\..*)\n/).at(-1);
+      const file = `${process.env.FAKE_CLAUDE_LOG}.rooms.json`;
+      const rule = (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []).find(({ on }) => asked.includes(on)) ?? { say: `Heard: ${asked}` };
+      log(`room ${JSON.stringify({ session, resumed, prompt })}`);
+      const answer = rule.command ? await useTool('Bash', { command: rule.command }) : undefined;
+      if (rule.running) void ranCommand(rule.running, 600_000);
+      while (rule.running && !interrupted) await wait(50);
+      if (!interrupted) await say(answer?.behavior === 'deny' ? 'Not allowed.' : rule.say);
    } else if (/^\[Flowie: your owner gave you item/.test(prompt)) {
       log(`given ${JSON.stringify(prompt)}`);
       const number = /item #(\d+)/.exec(prompt)[1];
