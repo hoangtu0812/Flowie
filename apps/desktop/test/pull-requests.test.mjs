@@ -42,7 +42,7 @@ async function launch() {
          FAKE_GH_STATE: join(home, 'gh.json'),
          FAKE_GH_CHECKS: JSON.stringify([
             { name: 'build', conclusion: 'SUCCESS', status: 'COMPLETED', detailsUrl: 'https://ci.example/build' },
-            { name: 'test', conclusion: 'FAILURE', status: 'COMPLETED' },
+            { name: 'test', conclusion: 'FAILURE', status: 'COMPLETED', detailsUrl: 'https://github.com/acme/web/actions/runs/42/job/99' },
             { name: 'lint', status: 'IN_PROGRESS' },
          ]),
          FLOWIE_MOBILE_PORT: String(PORT),
@@ -205,5 +205,46 @@ test('the Checks panel lists each check and the card shows the pull request', as
    assert.match(await checks.locator('[data-check="test"]').innerText(), /failure/);
    assert.match(await checks.locator('[data-check="lint"]').innerText(), /pending/);
    await pane.locator('[data-card-pr="7"]').waitFor();
+});
+
+test('a failed check and the ticked comments go to the message box, and nothing is sent by itself', async () => {
+   const state = JSON.parse(await readFile(join(home, 'gh.json'), 'utf8'));
+   const said = (login, body) => ({ author: { login }, body });
+   Object.assign(state, {
+      log: 'test\tRun\t2026-12-24T01:02:03.1234567Z expected 0 rows, received 12\n',
+      annotations: [{ path: 'src/promo.test.ts', start_line: 31, annotation_level: 'failure', message: 'expected 0 rows' }],
+      threads: {
+         data: {
+            repository: {
+               pullRequest: {
+                  reviewThreads: {
+                     nodes: [
+                        { id: 'T1', isResolved: false, path: 'src/promo.ts', line: 42, comments: { nodes: [said('lan', 'Use the time zone.')] } },
+                        { id: 'T2', isResolved: false, path: 'src/promo.ts', line: 50, comments: { nodes: [said('minh', 'Leave this one.')] } },
+                     ],
+                  },
+                  reviews: { nodes: [] },
+                  comments: { nodes: [] },
+               },
+            },
+         },
+      },
+   });
+   await writeFile(join(home, 'gh.json'), JSON.stringify(state));
+   const checks = pane.locator('[data-checks]');
+   await checks.getByRole('button', { name: 'Refresh' }).click();
+   const notes = checks.locator('[data-review-notes]');
+   await notes.getByText('Use the time zone.').waitFor();
+   await notes.locator('label', { hasText: 'minh' }).getByRole('checkbox').uncheck();
+   if (process.env.FLOWIE_SHOTS) await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'checks.png') });
+   assert.equal(await checks.locator('[data-check="build"]').getByRole('button', { name: 'Fix' }).count(), 0);
+   await checks.locator('[data-check="test"]').getByRole('button', { name: 'Fix' }).click();
+   await until('the check in the box', async () => /Fix the failing check “test” of PR 7\.\n\n- `src\/promo\.test\.ts:31` expected 0 rows\n/.test(await input().inputValue()));
+   await chat().locator('[data-attachment="test.log"]').waitFor();
+   await notes.getByRole('button', { name: 'Give the agent 1 comment' }).click();
+   await until('the comment in the box', async () => /- `src\/promo\.ts:42` lan: Use the time zone\.$/.test(await input().inputValue()));
+   assert.doesNotMatch(await input().inputValue(), /Leave this one/);
+   if (process.env.FLOWIE_SHOTS) await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'checks-box.png') });
+   assert.doesNotMatch(await readFile(join(home, 'fake.log'), 'utf8'), /failing check/);
    await quit();
 });

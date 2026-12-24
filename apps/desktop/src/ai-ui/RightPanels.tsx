@@ -24,14 +24,17 @@ import {
    Undo,
    Undo2,
    Upload,
+   Send,
+   Wrench,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import type { Change, PullRequestView, SourceStatus, Tab, Undoable } from '../ai/types';
+import type { Change, PullRequestView, ReviewNote, SourceStatus, Tab, Undoable } from '../ai/types';
 import { api } from './api';
 import { reasonOf } from './CodeView';
 import { SendNotes } from './DiffView';
 import { isViewed, useReview } from './review';
-import { loadPullRequest, openContentTab, showProblem, useApp, useSay } from './store';
+import { checkWords, commentWords } from './pr-words';
+import { loadPullRequest, openContentTab, quoteInChat, showProblem, useApp, useSay } from './store';
 import { PaneBar } from './Tile';
 import { Button, cn, Dialog, IconButton } from './ui';
 
@@ -766,11 +769,26 @@ export function Checks({ worktreeId, inTab }: { worktreeId: string; inTab?: bool
    const say = useSay();
    const view = useApp((state) => state.pullRequests[worktreeId]);
    const [busy, setBusy] = useState(false);
+   const [asked, setAsked] = useState(0);
+   const [reading, setReading] = useState('');
    const reload = () => {
       setBusy(true);
+      setAsked((before) => before + 1);
       void loadPullRequest(worktreeId)
          .catch(showProblem)
          .finally(() => setBusy(false));
+   };
+   const fix = async (pr: number, check: { name: string; url?: string }) => {
+      setReading(check.name);
+      try {
+         const failure = await api.git.checkFailure(worktreeId, check.name);
+         const log = failure.log && new globalThis.File([failure.log], `${check.name.replace(/[^\p{L}\p{N}._-]+/gu, '-').slice(0, 80)}.log`, { type: 'text/plain' });
+         quoteInChat(worktreeId, checkWords(say, pr, check, failure), log ? [log] : undefined);
+      } catch (cause) {
+         showProblem(cause);
+      } finally {
+         setReading('');
+      }
    };
    useEffect(() => {
       reload();
@@ -813,22 +831,92 @@ export function Checks({ worktreeId, inTab }: { worktreeId: string; inTab?: bool
                )}
                <PullRequestActions worktreeId={worktreeId} view={view} />
                {view.pr.checks.map((check) => (
-                  <button
-                     key={check.name}
-                     type="button"
-                     data-check={check.name}
-                     disabled={!check.url}
-                     onClick={() => check.url && api.app.openLink(check.url)}
-                     className="flex items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-foreground/5 disabled:hover:bg-transparent"
-                  >
-                     <CheckGlyph state={check.state} />
-                     <span className="min-w-0 flex-1 truncate">{check.name}</span>
-                     <span className="text-2xs text-muted-foreground">{check.state}</span>
-                  </button>
+                  <div key={check.name} data-check={check.name} className="flex items-center gap-2">
+                     <button
+                        type="button"
+                        disabled={!check.url}
+                        onClick={() => check.url && api.app.openLink(check.url)}
+                        className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-foreground/5 disabled:hover:bg-transparent"
+                     >
+                        <CheckGlyph state={check.state} />
+                        <span className="min-w-0 flex-1 truncate">{check.name}</span>
+                        <span className="text-2xs text-muted-foreground">{check.state}</span>
+                     </button>
+                     {check.state === 'failure' && (
+                        <Button className="h-6 px-2 [&_svg]:size-3.5" disabled={!!reading} onClick={() => void fix(view.pr!.number, check)}>
+                           <Wrench className={cn(reading === check.name && 'animate-pulse')} />
+                           {say({ vi: 'Sửa', en: 'Fix' })}
+                        </Button>
+                     )}
+                  </div>
                ))}
+               <ReviewNotes key={view.pr.number} worktreeId={worktreeId} pr={view.pr.number} asked={asked} />
             </>
          )}
       </div>
       </>
+   );
+}
+
+// The comments nobody has resolved, read now and every two minutes; the ticked ones go to the agent's message box.
+// VI: Các nhận xét chưa ai đánh dấu đã xử lý, đọc ngay và mỗi hai phút; những cái được tích sẽ vào ô nhập của agent.
+function ReviewNotes({ worktreeId, pr, asked }: { worktreeId: string; pr: number; asked: number }) {
+   const say = useSay();
+   const [notes, setNotes] = useState<ReviewNote[]>([]);
+   const [problem, setProblem] = useState('');
+   const [off, setOff] = useState<string[]>([]);
+   useEffect(() => {
+      let gone = false;
+      const load = () =>
+         void api.git.reviewNotes(worktreeId).then(
+            (found) => {
+               if (gone) return;
+               setNotes(found);
+               setProblem('');
+            },
+            (cause) => !gone && setProblem(reasonOf(cause))
+         );
+      load();
+      const timer = setInterval(load, 120_000);
+      return () => {
+         gone = true;
+         clearInterval(timer);
+      };
+   }, [worktreeId, asked]);
+   const chosen = notes.filter(({ id }) => !off.includes(id));
+   if (problem) return <span className="whitespace-pre-wrap text-muted-foreground">{say({ vi: 'Không đọc được nhận xét: ', en: 'The comments could not be read: ' })}{problem}</span>;
+   if (!notes.length) return null;
+   return (
+      <div className="-mx-3 flex flex-col border-t border-border" data-review-notes>
+         <div className="flex items-center gap-2 px-3 py-2 font-medium">
+            {say({ vi: 'Nhận xét chưa xử lý', en: 'Open comments' })}
+            <span className="rounded-full bg-foreground/8 px-2 text-xs">{notes.length}</span>
+         </div>
+         {notes.map(({ id, who, text, path, line }) => (
+            <label key={id} className="flex items-start gap-2 border-t border-border px-3 py-2">
+               <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={!off.includes(id)}
+                  onChange={({ target }) => setOff((before) => (target.checked ? before.filter((one) => one !== id) : [...before, id]))}
+               />
+               <span className="min-w-0 flex-1">
+                  <span className="flex gap-2">
+                     <b className="font-medium">{who}</b>
+                     <code className="min-w-0 truncate font-mono text-xs leading-5 text-muted-foreground" title={path}>
+                        {path ? `${path.split('/').at(-1)}${line ? `:${line}` : ''}` : say({ vi: 'Chung', en: 'General' })}
+                     </code>
+                  </span>
+                  <span className="line-clamp-4 break-words whitespace-pre-wrap text-muted-foreground">{text}</span>
+               </span>
+            </label>
+         ))}
+         <div className="px-3 pt-1">
+            <Button className="w-full" disabled={!chosen.length} onClick={() => quoteInChat(worktreeId, commentWords(say, pr, chosen))}>
+               <Send className="size-3.5" />
+               {say({ vi: `Đưa ${chosen.length} nhận xét cho agent`, en: `Give the agent ${chosen.length} comment${chosen.length === 1 ? '' : 's'}` })}
+            </Button>
+         </div>
+      </div>
    );
 }

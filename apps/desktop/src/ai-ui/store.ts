@@ -511,13 +511,15 @@ export async function newTab(
 
 // Words a new chat opens with in its box, not sent, by chat. VI: Chữ điền sẵn trong ô nhập của chat mới, chưa gửi, theo chat.
 export const drafts = new Map<string, string>();
+export const draftFiles = new Map<string, File[]>();
 // The message box of each open chat, which takes words added to what is typed there.
 // VI: Ô nhập của mỗi chat đang mở, nhận thêm chữ vào phần đang gõ.
-export const boxes = new Map<string, (text: string) => void>();
-export function addToBox(chatId: string, text: string) {
+export const boxes = new Map<string, (text: string, files?: File[]) => void>();
+export function addToBox(chatId: string, text: string, files?: File[]) {
    const box = boxes.get(chatId);
-   if (box) box(text);
-   else drafts.set(chatId, [drafts.get(chatId), text].filter(Boolean).join('\n\n'));
+   if (box) return box(text, files);
+   if (files) draftFiles.set(chatId, [...(draftFiles.get(chatId) ?? []), ...files]);
+   drafts.set(chatId, [drafts.get(chatId), text].filter(Boolean).join('\n\n'));
 }
 
 // Puts words in the box of the worktree's chat: the one in sight in another pane, otherwise the newest, otherwise a new one.
@@ -528,11 +530,15 @@ export function chatFor(worktreeId: string) {
    const inSight = groupsByWorktree[worktreeId]?.map(({ activeTabId }) => activeTabId) ?? [];
    return chats.find(({ id }) => inSight.includes(id)) ?? chats.at(-1);
 }
-export function quoteInChat(worktreeId: string, text: string) {
+export function quoteInChat(worktreeId: string, text: string, files?: File[]) {
    const chat = chatFor(worktreeId);
-   if (!chat) return void newChatTab(worktreeId, { agent: preferredAgent(), draft: text });
+   if (!chat) {
+      const { chatId } = newChatTab(worktreeId, { agent: preferredAgent(), draft: text });
+      if (files) draftFiles.set(chatId!, files);
+      return;
+   }
    activateTab(worktreeId, chat.groupId, chat.id);
-   addToBox(chat.chatId!, text);
+   addToBox(chat.chatId!, text, files);
 }
 
 // A native chat tab, after Orca's agent-session tabs. The first request waits as the tab's pending

@@ -34,7 +34,7 @@ import { api } from '../api';
 import { maySwitch, refreshBots, useBots } from '../bot-store';
 import { BotTile } from '../BotTile';
 import { plain, splitMentions, stillNamed } from './mentions';
-import { addToBox, AGENT_NAMES, boxes, drafts, showFailure, showProblem, useApp, useSay, worktreeById, isOff } from '../store';
+import { addToBox, AGENT_NAMES, boxes, draftFiles, drafts, showFailure, showProblem, useApp, useSay, worktreeById, isOff } from '../store';
 import { MOST_NOTES, withNotes } from '../../ai/page-notes';
 import { setNotes, useNotes } from '../browser';
 import { AgentLogo, cn, MenuItem, MenuLabel, Popover } from '../ui';
@@ -165,7 +165,8 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
    // Lines picked in a file or diff tab join what is typed, and the box is ready for the question about them.
    // VI: Các dòng chọn trong tab file hoặc diff được thêm vào phần đang gõ, và ô nhập sẵn sàng cho câu hỏi về chúng.
    useEffect(() => {
-      boxes.set(chatId, (added) => {
+      boxes.set(chatId, (added, files) => {
+         if (files) void adding.current?.(files);
          setText((typed) => (typed.trim() ? `${typed.trimEnd()}\n\n${added}` : added));
          requestAnimationFrame(() => {
             const area = box.current;
@@ -179,6 +180,13 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
       return () => void boxes.delete(chatId);
    }, [chatId]);
    const { attached, attach, setAttached } = useAttached(chatId);
+   const adding = useRef<typeof attach>(undefined);
+   adding.current = attach;
+   useEffect(() => {
+      const files = draftFiles.get(chatId);
+      draftFiles.delete(chatId);
+      if (files) void attach(files);
+   }, [chatId]);
    const notes = useNotes(chatId);
    const picker = useRef<HTMLInputElement>(null);
    const [caret, setCaret] = useState(0);

@@ -37,6 +37,8 @@ import type {
    FoundLines,
    SavedFile,
    PullRequestView,
+   CheckFailure,
+   ReviewNote,
    AgentStatus,
    ChatModel,
 } from '../ai/types';
@@ -290,6 +292,8 @@ export const api = {
       commit: (id: string, message: string) => call<void>('git:commit', id, message),
       push: (id: string) => call<void>('git:push', id),
       pullRequest: (id: string) => call<PullRequestView>('git:pr', id),
+      checkFailure: (id: string, name: string) => call<CheckFailure>('git:check-failure', id, name),
+      reviewNotes: (id: string) => call<ReviewNote[]>('git:review-notes', id),
       createPullRequest: (id: string, options: { title: string; body: string; draft: boolean }) =>
          call<PullRequestView>('git:create-pr', id, options),
       generate: (id: string) => call<string>('git:generate', id),
