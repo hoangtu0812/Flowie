@@ -42,7 +42,7 @@ export const AGENT_NAMES = new Proxy<Record<AgentId, string>>(
    { get: (names, id: AgentId) => names[id] ?? (isCustom(id) ? id.slice(4) : undefined) }
 );
 
-type View = 'workspace' | 'settings' | 'activity' | 'bot' | 'automations' | 'mobile';
+type View = 'workspace' | 'settings' | 'activity' | 'bot' | 'room' | 'automations' | 'mobile';
 
 type State = WorkspaceSession & {
    loaded: boolean;
@@ -115,6 +115,11 @@ type State = WorkspaceSession & {
    botId?: string;
    botChatId?: string;
    newBot?: NewBotState;
+   // The group chat shown, its open conversation, and the New group chat dialog.
+   // VI: Group chat đang hiện, cuộc trò chuyện đang mở của nó, và hộp thoại Group chat mới.
+   roomId?: string;
+   roomTalkId?: string;
+   newRoom?: boolean;
    // What the pane last read about each worktree's pull request. VI: Những gì pane đọc gần nhất về pull request của mỗi worktree.
    pullRequests: Record<string, PullRequestView>;
 };
@@ -239,7 +244,7 @@ const get = useApp.getState;
 // Ctrl+L and the title-bar button: on a bot's page they show or hide the bot's column, elsewhere the right sidebar.
 // VI: Ctrl+L và nút trên thanh tiêu đề: ở trang bot thì ẩn hiện cột của bot, nơi khác thì ẩn hiện sidebar phải.
 export const toggleRight = () =>
-   set((state) => (state.view === 'bot' ? { botHomeOpen: !state.botHomeOpen } : { rightOpen: !state.rightOpen }));
+   set((state) => (state.view === 'bot' || state.view === 'room' ? { botHomeOpen: !state.botHomeOpen } : { rightOpen: !state.rightOpen }));
 
 // Search in files, in the right column, with `query` or what was searched last. VI: Tìm trong file, ở cột phải, với `query` hoặc chữ đã tìm lần trước.
 export function searchInFiles(query?: string) {

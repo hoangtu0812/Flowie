@@ -486,7 +486,7 @@ export type ChatRecord =
    | {
         kind: 'bot';
         id: string;
-        event: 'created' | 'automation' | 'look' | 'tidy' | 'answer' | 'check' | 'offer' | 'asked' | 'given';
+        event: 'created' | 'automation' | 'look' | 'tidy' | 'answer' | 'check' | 'offer' | 'asked' | 'given' | 'room';
         text: string;
         at: number;
         // The proposed bot an offer card shows. VI: Bot được đề xuất mà thẻ đề xuất hiện.
@@ -496,7 +496,8 @@ export type ChatRecord =
         asked?: { request?: string; type: 'question' | 'handoff'; bot: string; name: string; text: string; refused?: 'paused' | 'hops' };
         // The item its owner gave it from another bot (`given`). VI: Item chủ giao cho nó từ bot khác (`given`).
         given?: { number: number; title: string; from: Mention; note?: string };
-        // The chain of bot requests an automation was made in. VI: Chuỗi yêu cầu giữa bot mà automation được tạo trong đó.
+        // The chain of bot requests an automation was made in, or the owner's post a `room` turn works on.
+        // VI: Chuỗi yêu cầu giữa bot mà automation được tạo trong đó, hoặc bài của owner mà lượt `room` đang làm.
         chain?: Chain;
      };
 

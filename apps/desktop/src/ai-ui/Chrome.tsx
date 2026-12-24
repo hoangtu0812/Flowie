@@ -52,7 +52,7 @@ export function TitleBar() {
            ? 'Automations'
            : view === 'settings'
              ? 'Settings'
-             : view === 'bot'
+             : view === 'bot' || view === 'room'
                ? 'Bots'
                : worktree
                  ? worktree.displayName || worktree.name
@@ -88,7 +88,7 @@ export function TitleBar() {
          </IconButton>
          <span className="min-w-0 flex-1 truncate text-center text-[12.5px] text-muted-foreground">{title}</span>
          <ModeSwitch />
-         {(showWork || view === 'bot') && (
+         {(showWork || view === 'bot' || view === 'room') && (
             <IconButton
                label={say({ vi: 'Ẩn/hiện cột phải (Ctrl+L)', en: 'Toggle right sidebar (Ctrl+L)' })}
                onClick={toggleRight}
@@ -138,7 +138,7 @@ export function Rail() {
    );
    return (
       <nav data-rail className="flex w-11 shrink-0 flex-col items-center gap-1 bg-shell-frame pt-1.5 pb-2">
-         {item('Workspaces', <Layers />, panel === 'workspaces' && (view === 'workspace' || view === 'bot'), () =>
+         {item('Workspaces', <Layers />, panel === 'workspaces' && (view === 'workspace' || view === 'bot' || view === 'room'), () =>
             useApp.setState((state) => ({
                leftPanel: 'workspaces',
                sidebarOpen: true,

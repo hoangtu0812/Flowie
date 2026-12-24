@@ -45,7 +45,8 @@ import { took } from './chat/activity';
 import { NewBotMenu } from './NewBot';
 import { CheckGlyph, checksSummary } from './RightPanels';
 import { hotkey } from './keys';
-import { showBot, useBots } from './bot-store';
+import { showBot, showRoom, useBots } from './bot-store';
+import { roomLine, RoomTiles, TalkTitle } from './RoomParts';
 import {
    AgentLogo,
    Button,
@@ -203,7 +204,11 @@ function Bots() {
    const [menu, setMenu] = useState(false);
    // Bots found by name, as Orca's search beside "+". VI: Tìm bot theo tên, như ô tìm cạnh "+" của Orca.
    const [query, setQuery] = useState<string>();
-   const listed = query ? bots.filter(({ name }) => name.toLowerCase().includes(query.toLowerCase())) : bots;
+   const has = ({ name }: { name: string }) => !query || name.toLowerCase().includes(query.toLowerCase());
+   const listed = bots.filter(has);
+   const rooms = useBots((state) => state.rooms);
+   const shownRoom = useApp((state) => state.roomId);
+   const shownTalk = useApp((state) => state.roomTalkId);
    return (
       <div className="px-2" data-bots>
          <div className="mt-2.5 flex h-7 items-center pl-2.5 text-xs text-muted-foreground">
@@ -247,10 +252,56 @@ function Bots() {
             </span>
          </div>
          {/* A search shows its matches even while the section is folded. VI: Khi đang tìm, kết quả vẫn hiện dù nhóm thu gọn. */}
+         {/* Group chats come first, each with its conversations below. VI: Group chat đứng trước, bên dưới là các cuộc trò chuyện của nó. */}
+         {(query !== undefined || !folded) && rooms.filter(has).map((room) => {
+            const talks = [...room.talks].sort((one, other) => other.at - one.at);
+            const asking = talks.some(({ busy }) => busy.some(({ waiting }) => waiting));
+            return (
+               <div key={room.id}>
+                  <button
+                     type="button"
+                     data-room-row={room.name}
+                     onClick={() => showRoom(room.id)}
+                     className={cn(
+                        'flex w-full items-start gap-2 rounded-md px-2.5 py-1.5 text-left',
+                        view === 'room' && shownRoom === room.id ? 'bg-foreground/9' : 'hover:bg-foreground/6'
+                     )}
+                  >
+                     <RoomTiles room={room} />
+                     <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="flex items-center gap-2">
+                           <span className="min-w-0 flex-1 truncate font-medium">{room.name}</span>
+                           <span className="text-2xs text-muted-foreground">{shortTimeAgo(talks[0]?.at)}</span>
+                        </span>
+                        <span className={cn('truncate text-xs', asking ? 'text-agent-question' : 'text-muted-foreground')}>{roomLine(talks, bots, say)}</span>
+                     </span>
+                  </button>
+                  {talks.length > 1 &&
+                     talks.slice(0, 4).map((talk) => (
+                        <button
+                           key={talk.id}
+                           type="button"
+                           data-room-talk={talk.id}
+                           onClick={() => showRoom(room.id, talk.id)}
+                           className={cn(
+                              'flex w-full items-center gap-2 rounded-md py-1 pr-2.5 pl-7 text-left text-[12.5px] hover:bg-foreground/6',
+                              view === 'room' && shownTalk === talk.id && 'font-medium'
+                           )}
+                        >
+                           <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />
+                           <span className="min-w-0 flex-1 truncate"><TalkTitle talk={talk} /></span>
+                           <span className="text-2xs text-muted-foreground">{shortTimeAgo(talk.at)}</span>
+                        </button>
+                     ))}
+               </div>
+            );
+         })}
          {(query !== undefined || !folded) && listed.map((bot) => {
+            const at = rooms.find(({ talks }) => talks.some(({ busy }) => busy.some(({ botId }) => botId === bot.id)));
             const line = [
+               at ? say({ vi: `Đang làm trong ${at.name}`, en: `Working in ${at.name}` }) : '',
                bot.needsYou ? `${bot.needsYou} needs you` : '',
-               bot.working ? `${bot.working} working` : '',
+               bot.working && !at ? `${bot.working} working` : '',
             ]
                .filter(Boolean)
                .join(' · ');

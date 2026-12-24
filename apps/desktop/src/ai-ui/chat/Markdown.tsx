@@ -6,6 +6,7 @@ import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown'
 import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
+import { mentionsAt } from '../../ai/mention';
 import { chatFileOf, chatHrefFile, chatTextLinks, chatWebUrl } from '../../ai/chat-links';
 import { mathOf } from '../../ai/chat-math';
 import { commandOf, fenceOf } from '../../ai/command-block';
@@ -249,6 +250,29 @@ function chatLinks() {
    };
 }
 
+// Bots named with `@` in a group chat, in colour; code and links are left as they are.
+// VI: Bot được nhắc bằng `@` trong group chat thì có màu; code và link giữ nguyên.
+function mentions(names: string[]) {
+   return (tree: MarkdownNode) => {
+      const walk = (parent: MarkdownNode): void => {
+         parent.children = parent.children?.flatMap((node) => {
+            if (node.tagName === 'pre' || node.tagName === 'code' || node.tagName === 'a') return [node];
+            if (node.type !== 'text' || !node.value) return walk(node), [node];
+            const { value } = node;
+            let end = 0;
+            const parts = mentionsAt(value, names).flatMap((one) => {
+               const before = { type: 'text', value: value.slice(end, one.start) };
+               end = one.end;
+               return [before, { type: 'element', tagName: 'span', properties: { className: ['font-medium', 'text-unread'], dataMention: one.name }, children: [{ type: 'text', value: value.slice(one.start, one.end) }] }];
+            });
+            return end ? [...parts, { type: 'text', value: value.slice(end) }] : [node];
+         });
+      };
+      if (names.length) walk(tree);
+   };
+}
+const NOBODY: string[] = [];
+
 function Link({ node, children }: ExtraProps & { children?: ReactNode }) {
    const scope = useContext(OpenFile);
    const folder = useContext(FileFolder);
@@ -333,7 +357,7 @@ class PlainOnError extends Component<{ text: string; children: ReactNode }, { fa
 // VI: Link và HTML trong TeX vẫn bị tắt (`trust`, mặc định của KaTeX).
 const TEX = { output: 'mathml', strict: false, errorColor: 'inherit' } as const;
 
-export const Markdown = memo(function Markdown({ text: answer }: { text: string }) {
+export const Markdown = memo(function Markdown({ text: answer, names = NOBODY }: { text: string; names?: string[] }) {
    const { text, single } = useMemo(() => mathOf(answer), [answer]);
    return (
       <div className="min-w-0 break-words select-text">
@@ -341,7 +365,7 @@ export const Markdown = memo(function Markdown({ text: answer }: { text: string 
             <Source.Provider value={text}>
                <ReactMarkdown
                   remarkPlugins={[remarkGfm, [remarkMath, { singleDollarTextMath: single }]]}
-                  rehypePlugins={[chatLinks, [rehypeKatex, TEX]]}
+                  rehypePlugins={[chatLinks, [mentions, names], [rehypeKatex, TEX]]}
                   components={components}
                   skipHtml
                >

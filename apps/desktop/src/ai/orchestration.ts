@@ -17,7 +17,7 @@ import { resolve, sep } from 'node:path';
 import { Problem } from './git';
 import { GUIDES, workerPreamble } from './orchestration-guide';
 import type { ChatChange } from './chat';
-import type { Bot, Chain } from './bot-types';
+import { MOST_HOPS, type Bot, type Chain } from './bot-types';
 import type { AgentId, CancelReason, ChatAnswer, ChatModel, ChatPermissionMode, ChatRecord, ChatState, Settings } from './types';
 
 const AGENTS = new Set<AgentId>(['claude', 'codex', 'antigravity', 'opencode']);
@@ -80,6 +80,9 @@ export type Worker = {
    noMcp?: boolean;
    // Requests its coordinator was told about and that are still open, by id. VI: Các yêu cầu coordinator đã được báo và còn mở, theo id.
    asked?: string[];
+   // The owner's post in a group chat it was last given work for (rooms.ts), so stopping that post ends it.
+   // VI: Bài của owner trong group chat mà nó được giao việc gần nhất (rooms.ts), để dừng bài đó thì nó kết thúc.
+   root?: string;
 };
 type Approval = Extract<ChatRecord, { kind: 'approval' }>;
 // Said done, with no new work handed to it since. VI: Đã báo xong, và từ đó chưa được giao thêm việc.
@@ -137,9 +140,7 @@ export type RequestView = Pick<BotRequest, 'id' | 'type' | 'chat' | 'bot' | 'to'
 
 type Saved = { workers: Worker[]; mail: Mail[]; requests: Record<string, unknown>; asked: BotRequest[]; chains: Record<string, Chain> };
 
-// How many times in a row bots may pass work on after the owner's message, and how many requests are kept.
-// VI: Các bot được chuyển việc cho nhau bao nhiêu lần liên tiếp sau tin của owner, và giữ bao nhiêu yêu cầu.
-const MOST_HOPS = 5;
+// How many requests are kept. VI: Giữ bao nhiêu yêu cầu.
 const MOST_ASKED = 500;
 const higher = (one?: Chain, other?: Chain) => (!one || (other && other.hops > one.hops) ? other : one);
 
@@ -235,6 +236,13 @@ export interface OrchestrationHost {
    // VI: Các bot, cho thư giữa chúng; `openBot` mở chat của bot chưa mở, và không làm gì với chat khác.
    bots?(): Bot[];
    openBot?(chatId: string): Promise<void>;
+   // For a member's chat in a group chat (rooms.ts): the members mail may go to with their chats there, how often work was
+   // passed on for the owner's post, and whether the owner stopped it. `reached` hears of mail that went to a member.
+   // VI: Cho chat của thành viên trong group chat (rooms.ts): các thành viên thư được gửi tới kèm chat của họ ở đó, việc đã được
+   // VI: chuyển bao nhiêu lần cho bài của owner, và owner đã dừng bài đó chưa. `reached` được báo về thư đã tới một thành viên.
+   roomOf?(chatId: string): { name: string; chats: Record<string, string>; hops: number; stopped: boolean } | undefined;
+   stopped?(root?: string): boolean;
+   reached?(chatId: string, botId: string, passed: boolean, byWorker: boolean): void;
    // Tells the owner something in a bot's chat and as a notification. VI: Báo owner một điều trong chat của bot và bằng thông báo.
    tellOwner?(chatId: string, bot: Bot, said: { vi: string; en: string }): void;
 }
@@ -740,6 +748,7 @@ export class Orchestration {
          ...(options.join === true ? { join: true } : {}),
          ...(options.noMcp === true ? { noMcp: true } : {}),
          startedAt: Date.now(),
+         root: this.rootFor(caller.chatId),
       };
       this.saved.workers.push(worker);
       this.save();
@@ -1204,6 +1213,39 @@ export class Orchestration {
       return bot && chat && { bot, chat };
    }
 
+   // The owner's post in a group chat that a chat, or the worker chat below it, works for. VI: Bài của owner trong group chat mà một chat, hoặc chat worker bên dưới nó, đang làm.
+   private rootFor(chatId?: string) {
+      const top = chatId && this.rootOf(chatId);
+      return top && this.host.roomOf?.(top) ? this.saved.chains[top]?.root : undefined;
+   }
+
+   // The owner stopped the whole chain of a post (rooms.ts): what bots asked each other for it is closed without a word,
+   // its mail is over, and its workers end. Their mail that still comes opens no turn (`isOver`).
+   // VI: Owner dừng cả chuỗi của một bài (rooms.ts): những gì các bot nhờ nhau cho bài đó được đóng mà không báo gì, thư của nó
+   // VI: coi như xong, và worker của nó kết thúc. Thư của chúng tới sau không mở lượt nào (`isOver`).
+   stopChain(root: string) {
+      for (const request of this.saved.asked) if (request.status === 'open' && request.root === root) this.close(request, 'unanswered');
+      for (const mail of this.saved.mail) if (this.isOver(mail)) mail.read = true;
+      this.save();
+      for (const worker of [...this.saved.workers]) if (worker.root === root && worker.status === 'running') this.end(worker);
+   }
+
+   private isOver({ to, from, chain }: Mail) {
+      if (!to.startsWith('chat:') || !this.host.roomOf?.(to.slice(5))) return false;
+      return !!this.host.stopped?.(chain?.root) || !!this.host.stopped?.(this.saved.workers.find(({ id }) => id === from)?.root);
+   }
+
+   // A member's chat in a group chat is closing: its workers, and mail still on its way to it, go to the bot's Home Chat.
+   // VI: Chat của thành viên trong group chat sắp đóng: worker của nó, và thư còn đang tới nó, chuyển sang Home Chat của bot.
+   moveHome(chatId: string, homeChatId: string) {
+      const [from, to] = [`chat:${chatId}`, `chat:${homeChatId}`];
+      for (const worker of this.saved.workers) if (worker.coordinator === from) worker.coordinator = to;
+      const late = this.saved.mail.filter((mail) => mail.to === from && mail.wakes && !mail.read && !this.sending.has(mail.id) && !this.isOver(mail));
+      for (const mail of late) mail.to = to;
+      this.save();
+      if (late.some(({ hold }) => !hold)) void Promise.resolve(this.host.openBot?.(homeChatId)).then(() => this.chatOpened(homeChatId)).catch(() => {});
+   }
+
    chainOf(chatId?: string): Chain | undefined {
       return chatId ? this.saved.chains[this.rootOf(chatId)] : undefined;
    }
@@ -1218,7 +1260,7 @@ export class Orchestration {
       const brought = this.opening.get(record.id);
       this.opening.delete(record.id);
       if (brought) return this.received(chatId, brought, true);
-      if (record.kind !== 'user' && !(record.kind === 'bot' && ['answer', 'given', 'automation'].includes(record.event))) return;
+      if (record.kind !== 'user' && !(record.kind === 'bot' && ['answer', 'given', 'automation', 'room'].includes(record.event))) return;
       const chain = record.kind === 'bot' ? record.chain : undefined;
       // The owner writing in a worker's tab says nothing to its bot. VI: Owner viết trong tab của worker không phải là nói với bot của nó.
       if (this.workerOf({ chatId }) || (!chain && !this.saved.chains[chatId])) return;
@@ -1254,7 +1296,17 @@ export class Orchestration {
             'Only a bot, or a worker a bot started, can write to a bot.'
          );
       }
-      const bots = this.host.bots?.() ?? [];
+      // In a group chat a bot writes to its members only, in their chats there; one that left the room, or whose
+      // conversation closed, writes to nobody from it. VI: Trong group chat, bot chỉ viết cho thành viên, vào chat của họ ở đó; bot đã
+      // VI: rời phòng, hoặc cuộc trò chuyện đã đóng, thì từ đó không viết cho ai được.
+      const room = this.host.roomOf?.(root);
+      if (self.chat.kind === 'room' && (!room || room.stopped)) {
+         throw new Problem(
+            room ? 'Owner đã dừng yêu cầu này; hãy dừng lại.' : 'Bạn không còn ở trong phòng này.',
+            room ? 'Your owner stopped this request; stop here.' : 'You are no longer in this group chat.'
+         );
+      }
+      const bots = (this.host.bots?.() ?? []).filter(({ id }) => !room || room.chats[id]);
       const byId = bots.filter(({ id, folder }) => id === name || folder === name);
       const found = byId.length ? byId : bots.filter((bot) => bot.name.toLowerCase() === name.toLowerCase());
       if (found.length > 1) {
@@ -1263,9 +1315,11 @@ export class Orchestration {
       const target = found[0];
       if (!target) {
          const names = bots.filter(({ id }) => id !== self.bot.id).map((bot) => bot.name).join(', ');
+         if (room) throw new Problem(`${name} không ở trong phòng ${room.name}. Các thành viên khác: ${names || 'chưa có'}.`, `${name} is not in the group chat ${room.name}. Its other members: ${names || 'none'}.`);
          throw new Problem(`Không có bot tên ${name}. Các bot khác: ${names || 'chưa có'}.`, `There is no bot named ${name}. The other bots: ${names || 'none'}.`);
       }
-      if (target.homeChatId === root) {
+      const toChat = room ? room.chats[target.id] : target.homeChatId;
+      if (toChat === root) {
          throw new Problem(
             worker ? 'Đây là bot đã mở bạn; hãy dùng flowie send --to coordinator.' : 'Bot không gửi thư cho chính chat của mình.',
             worker ? 'That is the bot that started you; use flowie send --to coordinator.' : 'A bot cannot write to its own chat.'
@@ -1297,7 +1351,7 @@ export class Orchestration {
          throw new Problem(`${target.name} đang tạm dừng; hãy nhờ owner bật lại nó.`, `${target.name} is paused; ask your owner to turn it on.`);
       }
       const fromName = worker ? `${self.bot.name} (worker ${worker.name})` : self.bot.name;
-      const to = `chat:${target.homeChatId}`;
+      const to = `chat:${toChat}`;
       if (type === 'status') return this.post(caller, to, type, body, { wake: false, extra: { fromName } });
       const turn = this.turnOf.get(caller.chatId);
       const same = this.saved.asked.find(
@@ -1305,7 +1359,8 @@ export class Orchestration {
       );
       if (same) return { request: same.id, to: target.name, note: 'You already sent this; its answer wakes you.' };
       const before = this.chainOf(root);
-      const hops = (before?.hops ?? 0) + 1;
+      // A room counts every hand-over of the post, whichever bot made it. VI: Phòng đếm mọi lần chuyển việc của bài, do bot nào chuyển cũng vậy.
+      const hops = (room?.hops ?? before?.hops ?? 0) + 1;
       if (before && hops > MOST_HOPS) {
          if (!this.told.has(before.root)) {
             this.told.add(before.root);
@@ -1322,7 +1377,7 @@ export class Orchestration {
       }
       const id = `m-${randomUUID().slice(0, 8)}`;
       const chain = { root: before?.root ?? id, hops };
-      this.saved.asked.push({ id, type, chat: caller.chatId, bot: self.bot.id, name: fromName, to: target.id, toName: target.name, toChat: target.homeChatId, text: body, status: 'open', turn, at: Date.now(), ...chain });
+      this.saved.asked.push({ id, type, chat: caller.chatId, bot: self.bot.id, name: fromName, to: target.id, toName: target.name, toChat, text: body, status: 'open', turn, at: Date.now(), ...chain });
       try {
          await this.post(caller, to, type, body, { extra: { id, fromName, request: id, chain } });
       } catch (cause) {
@@ -1335,6 +1390,7 @@ export class Orchestration {
          throw cause;
       }
       card({ request: id });
+      if (room) this.host.reached?.(root, target.id, true, !!worker);
       this.requestsChanged();
       return { request: id, to: target.name, note: 'End your turn when you have nothing else to do; the answer wakes you.' };
    }
@@ -1357,6 +1413,7 @@ export class Orchestration {
       if (!(await this.tell(request, 'reply', body, chain))) {
          throw new Problem(`${request.name} không còn nữa; không ai nhận câu trả lời.`, `${request.name} is gone; nobody is left to take the answer.`);
       }
+      if (this.rootOf(request.chat) === request.chat) this.host.reached?.(caller.chatId!, request.bot, false, false);
       return { replied: id, to: request.name };
    }
 
@@ -1509,6 +1566,7 @@ export class Orchestration {
       // Set before the mail wakes it, so --after and --join wait for this work too; a refused mail gave none.
       // VI: Đặt trước khi thư đánh thức nó, để --after và --join cũng chờ việc này; thư bị từ chối thì không giao gì.
       const more = mine && type === 'handoff' && finished(worker);
+      if (mine) worker.root = this.rootFor(caller.chatId);
       if (more) worker.again = true;
       try {
          return await this.post(caller, `chat:${worker.chatId}`, type, body, { wake: mine });
@@ -1568,6 +1626,8 @@ export class Orchestration {
          read: false,
          ...(wakes ? { wakes: true } : {}),
          ...(about ? { about } : {}),
+         // A worker's word goes on with the post it was given work for, not with a later one. VI: Lời của worker tiếp tục bài mà nó được giao việc, không phải bài sau đó.
+         ...(sender?.root && to === sender.coordinator ? { chain: { root: sender.root, hops: 0 } } : {}),
          ...extra,
       };
       this.saved.mail.push(mail);
@@ -1611,6 +1671,10 @@ export class Orchestration {
    }
 
    private async wake(mail: Mail, sender: Worker | undefined) {
+      if (this.isOver(mail)) {
+         mail.read = true;
+         return this.save();
+      }
       // One mail goes to one `flowie check --wait`: the one that waited longest. VI: Một thư chỉ tới một `flowie check
       // VI: --wait`: lệnh đã chờ lâu nhất.
       const waiters = this.waiting.get(mail.to);
@@ -1916,7 +1980,7 @@ export class Orchestration {
    // VI: vẫn chờ `flowie check`.
    private handHeld(chatId: string, intro?: string) {
       const held = this.saved.mail.filter(
-         ({ id, to, read, wakes, hold }) => to === `chat:${chatId}` && wakes && !read && !hold && !this.sending.has(id)
+         (mail) => mail.to === `chat:${chatId}` && mail.wakes && !mail.read && !mail.hold && !this.sending.has(mail.id) && !this.isOver(mail)
       );
       if (!held.length) return;
       // Mail the agent's session already holds is only pointed to: Flowie ended, or the turn did, right after giving it.

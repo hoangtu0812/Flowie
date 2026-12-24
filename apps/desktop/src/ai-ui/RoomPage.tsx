@@ -1,0 +1,615 @@
+// A group chat's page (DTD-1874): its conversations as tabs, each post of the owner with what the bots answered under it
+// and a stop for the whole chain, the message box, and the room's column on the right (Ctrl+L).
+// VI: Trang của group chat (DTD-1874): các cuộc trò chuyện là tab, mỗi bài của owner kèm những gì các bot trả lời bên dưới và nút
+// VI: dừng cả chuỗi, ô nhập tin, và cột của phòng bên phải (Ctrl+L).
+import { ArrowRight, ArrowUp, AtSign, ChevronDown, MessagesSquare, MoreHorizontal, Paperclip, Plus, Square, X } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { MOST_HOPS, type BotView, type RoomPost, type RoomView, type RoomWoke } from '../ai/bot-types';
+import { flushSync } from 'react-dom';
+import type { Worker } from '../ai/orchestration';
+import type { ChatRecord } from '../ai/types';
+import { api } from './api';
+import { refreshBots, showBot, showRoom, useBots } from './bot-store';
+import { BotTile } from './BotTile';
+import { runningStep, took } from './chat/activity';
+import { ApprovalCard } from './chat/Approval';
+import { AttachmentChip, useAttached } from './chat/Attachment';
+import { modesOf } from './chat/Composer';
+import { Markdown } from './chat/Markdown';
+import { describeTool, DOING } from './chat/tools';
+import { AnswerChoices, answersLabel, membersOf, RoomTiles, TalkTitle, type TalkView } from './RoomParts';
+import { AGENT_NAMES, drafts, openChat, showProblem, showWorkerChat, useApp, useChats, useSay } from './store';
+import { Button, cn, IconButton, MenuItem, MenuLabel, Popover, StatusGlyph, useTicking } from './ui';
+
+// The page width under which the column floats over the conversation, as on a bot's page. VI: Độ rộng trang mà dưới mức này cột nổi trên cuộc trò chuyện, như trang của bot.
+const FLOAT_BELOW = 560;
+
+export function RoomPage() {
+   const say = useSay();
+   const roomId = useApp((state) => state.roomId);
+   const chosen = useApp((state) => state.roomTalkId);
+   const room = useBots((state) => state.rooms.find(({ id }) => id === roomId));
+   const loaded = useBots((state) => state.loaded);
+   const columnOpen = useApp((state) => state.botHomeOpen);
+   const [floating, setFloating] = useState(false);
+   const watch = useCallback((node: HTMLDivElement | null) => {
+      if (!node) return;
+      const observer = new ResizeObserver(([entry]) => setFloating(entry.contentRect.width < FLOAT_BELOW));
+      observer.observe(node);
+      return () => observer.disconnect();
+   }, []);
+   if (!room) {
+      return (
+         <div className="flex flex-1 items-center justify-center text-muted-foreground">
+            {loaded ? say({ vi: 'Không có phòng này.', en: 'There is no such room.' }) : ''}
+         </div>
+      );
+   }
+   const talk = room.talks.find(({ id }) => id === chosen) ?? [...room.talks].sort((one, other) => other.at - one.at)[0];
+   return (
+      <div ref={watch} className="relative flex min-w-0 flex-1" data-room-page={room.name}>
+         <div className="flex min-w-0 flex-1 flex-col">
+            <div className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-border px-2 [scrollbar-width:none]">
+               {room.talks.map((one) => (
+                  <div
+                     key={one.id}
+                     className={cn('group flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px]', one.id === talk?.id ? 'bg-foreground/9' : 'text-muted-foreground hover:bg-foreground/5')}
+                  >
+                     <button type="button" data-room-tab={one.id} className="flex items-center gap-1.5" onClick={() => showRoom(room.id, one.id)}>
+                        <MessagesSquare className="size-3.5" />
+                        <span className="max-w-[180px] truncate">
+                           <TalkTitle talk={one} />
+                        </span>
+                     </button>
+                     <button
+                        type="button"
+                        aria-label={say({ vi: 'Đóng cuộc trò chuyện', en: 'Close conversation' })}
+                        className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                        onClick={() => {
+                           if ((one.busy.length || one.open.length) && !confirm(say({ vi: 'Bot đang làm trong cuộc trò chuyện này. Đóng và dừng chúng?', en: 'Bots are at work in this conversation. Close it and stop them?' }))) return;
+                           void api.rooms.closeTalk(room.id, one.id).then(refreshBots, showProblem);
+                        }}
+                     >
+                        <X className="size-3.5" />
+                     </button>
+                  </div>
+               ))}
+               <IconButton
+                  label={say({ vi: 'Cuộc trò chuyện mới', en: 'New conversation' })}
+                  onClick={() =>
+                     void api.rooms.newTalk(room.id).then(({ id }) => {
+                        refreshBots();
+                        showRoom(room.id, id);
+                     }, showProblem)
+                  }
+               >
+                  <Plus />
+               </IconButton>
+            </div>
+            {talk && <Talk key={talk.id} room={room} talk={talk} />}
+         </div>
+         {columnOpen && <Column key={room.id} room={room} floating={floating} />}
+      </div>
+   );
+}
+
+function Talk({ room, talk }: { room: RoomView; talk: TalkView }) {
+   const say = useSay();
+   const all = useBots((state) => state.all);
+   const workers = useBots((state) => state.workers);
+   const link = useApp((state) => state.link);
+   const [posts, setPosts] = useState<RoomPost[]>();
+   // The daemon tells of any change by a new list of rooms (bot-store.ts), so the posts are read again with it.
+   // VI: Daemon báo mọi thay đổi bằng danh sách phòng mới (bot-store.ts), nên các bài được đọc lại theo nó.
+   useEffect(() => {
+      let gone = false;
+      void api.rooms.posts(room.id, talk.id).then((next) => gone || setPosts(next), () => {});
+      return () => void (gone = true);
+   }, [room, talk.id, link]);
+   const members = membersOf(room, all);
+   const names = [...new Set([...members.map(({ name }) => name), ...(posts ?? []).flatMap(({ name }) => name ?? [])])];
+   const mine = workers.filter(({ status, coordinator }) => status === 'running' && Object.values(talk.chats).some((chatId) => coordinator === `chat:${chatId}`));
+   useTicking(talk.busy.length > 0);
+
+   // New posts keep the end in view unless the reader has scrolled up. VI: Bài mới giữ phần cuối trong tầm nhìn, trừ khi người đọc đã cuộn lên.
+   const list = useRef<HTMLDivElement>(null);
+   const atEnd = useRef(true);
+   const count = `${posts?.length} ${talk.busy.map(({ botId, waiting }) => botId + waiting)}`;
+   useLayoutEffect(() => {
+      if (atEnd.current) list.current?.scrollTo({ top: list.current.scrollHeight });
+   }, [count]);
+
+   const asks = (posts ?? []).filter((post) => !post.botId);
+   return (
+      <>
+         <div
+            ref={list}
+            className="min-h-0 flex-1 overflow-y-auto"
+            data-room-posts
+            onScroll={({ currentTarget: at }) => (atEnd.current = at.scrollHeight - at.scrollTop - at.clientHeight < 40)}
+         >
+            <div className="mx-auto flex w-full max-w-[760px] flex-col gap-6 px-5 py-5">
+               {posts && !posts.length && (
+                  <p className="m-0 py-10 text-center text-[13px] text-muted-foreground">
+                     {say({ vi: 'Nhắn cả phòng để bắt đầu. Dùng @ để gọi đúng một bot.', en: 'Message the room to start. Use @ to call one bot.' })}
+                  </p>
+               )}
+               {asks.map((ask) => (
+                  <Chain key={ask.id} room={room} talk={talk} ask={ask} replies={posts!.filter((post) => post.botId && post.root === ask.id)} names={names} workers={mine.filter(({ root }) => root === ask.id)} />
+               ))}
+            </div>
+         </div>
+         <Box room={room} talk={talk} members={members} onPosted={(post) => {
+            atEnd.current = true;
+            setPosts((now) => (now?.some(({ id }) => id === post.id) ? now : [...(now ?? []), post]));
+            refreshBots();
+         }} />
+      </>
+   );
+}
+
+const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+// One post of the owner and everything that came of it. VI: Một bài của owner và mọi thứ sinh ra từ nó.
+function Chain({ room, talk, ask, replies, names, workers }: { room: RoomView; talk: TalkView; ask: RoomPost; replies: RoomPost[]; names: string[]; workers: Worker[] }) {
+   const say = useSay();
+   const all = useBots((state) => state.all);
+   const nameOf = (id: string) => all.find((bot) => bot.id === id)?.name ?? replies.find(({ botId }) => botId === id)?.name ?? '?';
+   const busy = talk.busy.filter(({ root }) => root === ask.id);
+   const waits = talk.open.filter(({ botId, root }) => root === ask.id && !busy.some((one) => one.botId === botId));
+   const joined = new Set([...replies.map(({ botId }) => botId), ...busy.map(({ botId }) => botId), ...waits.map(({ botId }) => botId)]).size;
+   const hops = say({ vi: `${ask.hops ?? 0} / ${MOST_HOPS} lần chuyển việc`, en: `${ask.hops ?? 0} / ${MOST_HOPS} hand-overs` });
+   const goesOn = !ask.stopped && busy.length + waits.length + workers.length > 0;
+   const row = (id: string, key: string, children: ReactNode) => {
+      const bot = all.find((one) => one.id === id);
+      return (
+         <div key={key} className="flex gap-2.5">
+            <BotTile name={nameOf(id)} picture={bot?.picture} url={bot?.pictureUrl} size="size-7" />
+            <div className="min-w-0 flex-1">{children}</div>
+         </div>
+      );
+   };
+   return (
+      <section className="flex flex-col gap-3" data-room-ask={ask.id}>
+         <div className="flex max-w-[85%] flex-col gap-1.5 self-end rounded-2xl bg-foreground/6 px-4 py-2.5 text-[14px] leading-[1.6]" title={clock(ask.at)}>
+            <Markdown text={ask.text} names={names} />
+            {!!ask.attachments?.length && (
+               <span className="flex flex-wrap gap-1.5">
+                  {ask.attachments.map((file) => (
+                     <AttachmentChip key={file.path} file={file} />
+                  ))}
+               </span>
+            )}
+         </div>
+         {(joined > 0 || ask.stopped) && (
+            <div className="flex min-h-7 items-center gap-2 text-[12.5px] text-muted-foreground" data-room-chain>
+               <span className="flex-1">
+                  {ask.stopped ? say({ vi: 'Đã dừng', en: 'Stopped' }) : say({ vi: `${joined} bot đã tham gia`, en: joined === 1 ? '1 bot took part' : `${joined} bots took part` })} · {hops}
+               </span>
+               {goesOn && (
+                  <Button className="h-7 text-destructive" onClick={() => void api.rooms.stop(room.id, talk.id, ask.id).then(refreshBots, showProblem)}>
+                     <Square className="size-3" />
+                     {say({ vi: 'Dừng cả chuỗi', en: 'Stop all' })}
+                  </Button>
+               )}
+            </div>
+         )}
+         {(replies.length > 0 || goesOn) && (
+            <div className="flex flex-col gap-4 border-l border-border pl-4">
+               {replies.map((post) =>
+                  row(
+                     post.botId!,
+                     post.id,
+                     <div data-room-post={post.name}>
+                        <div className="text-[13px]">
+                           <b className="font-semibold">{post.name}</b> <span className="ml-1 text-2xs text-muted-foreground">{clock(post.at)}</span>
+                        </div>
+                        {post.text && (
+                           <div className="text-[14px] leading-[1.6]">
+                              <Markdown text={post.text} names={names} />
+                           </div>
+                        )}
+                        {post.error && <div className="text-[13px] text-destructive">{post.error}</div>}
+                        {post.woke?.map((woke) => (
+                           <div key={woke.botId + woke.refused} data-room-woke={woke.name} className="mt-1 flex items-center gap-1 text-[12.5px] text-muted-foreground">
+                              <ArrowRight className="size-3 shrink-0" />
+                              {wokeWords(woke, say)}
+                           </div>
+                        ))}
+                     </div>
+                  )
+               )}
+               {goesOn && busy.map(({ botId }) => row(botId, `busy-${botId}`, <Working chatId={talk.chats[botId]} bot={all.find(({ id }) => id === botId)} />))}
+               {goesOn && waits.map(({ botId }, at) => row(botId, `wait-${botId}-${at}`, <div className="pt-1 text-[13px] text-muted-foreground">{say({ vi: `${nameOf(botId)} sẽ làm khi xong việc đang làm`, en: `${nameOf(botId)} starts once it is free` })}</div>))}
+               {goesOn &&
+                  workers.map((worker) => (
+                     <button
+                        key={worker.id}
+                        type="button"
+                        data-room-worker={worker.id}
+                        title={worker.task}
+                        onClick={() => void showWorkerChat(worker)}
+                        className="flex items-center gap-2 self-start rounded-md px-1.5 py-1 text-[13px] hover:bg-foreground/5"
+                     >
+                        <StatusGlyph state="working" />
+                        Worker {worker.name}
+                     </button>
+                  ))}
+            </div>
+         )}
+         {ask.stopped && (
+            <p className="m-0 text-[12.5px] text-muted-foreground" data-room-stopped>
+               {ask.stopped.length
+                  ? say({ vi: `Bạn đã dừng. ${ask.stopped.map(nameOf).join(', ')} không chạy tiếp cho yêu cầu này.`, en: `You stopped this. ${ask.stopped.map(nameOf).join(', ')} will not go on with it.` })
+                  : say({ vi: 'Bạn đã dừng yêu cầu này.', en: 'You stopped this request.' })}
+            </p>
+         )}
+         {!!ask.cut?.length && !ask.stopped && (
+            <p className="m-0 text-[12.5px] text-muted-foreground" data-room-cut>
+               {say({ vi: `Flowie khởi động lại khi ${ask.cut.map(nameOf).join(', ')} đang làm. Hãy nhắn lại nếu bạn vẫn cần.`, en: `Flowie restarted while ${ask.cut.map(nameOf).join(', ')} was at work. Post again if you still need it.` })}
+            </p>
+         )}
+      </section>
+   );
+}
+
+const wokeWords = ({ name, refused }: RoomWoke, say: ReturnType<typeof useSay>) =>
+   refused === 'hops'
+      ? say({ vi: `Không đánh thức ${name}: đã đủ ${MOST_HOPS} lần chuyển việc cho bài này`, en: `${name} was not woken: this post has had its ${MOST_HOPS} hand-overs` })
+      : refused === 'paused'
+        ? say({ vi: `Không đánh thức ${name}: bot đang tạm dừng`, en: `${name} was not woken: the bot is paused` })
+        : say({ vi: `Đã đánh thức ${name}`, en: `Woke ${name}` });
+
+// A member at work: what it does now and for how long, and its question to the owner. Its chat is followed only while it works.
+// VI: Một thành viên đang làm: đang làm gì, từ bao lâu, và điều nó hỏi owner. Chat của nó chỉ được theo dõi khi đang làm.
+function Working({ chatId, bot }: { chatId: string; bot?: BotView }) {
+   const say = useSay();
+   const chat = useChats((chats) => chats[chatId]);
+   const folder = bot?.folder;
+   const agent = bot?.agent;
+   useEffect(() => {
+      if (folder && agent) void openChat(chatId, `bot::${folder}`, agent).catch(showProblem);
+   }, [chatId, folder, agent]);
+   const records = chat?.records ?? [];
+   const step = runningStep(records);
+   const now = step?.input && describeTool(step.name, step.input, bot?.home);
+   const asked = records.filter((record): record is Extract<ChatRecord, { kind: 'approval' }> => record.kind === 'approval' && record.state === 'pending');
+   const since = chat?.state.turnStartedAt;
+   return (
+      <div className="flex flex-col gap-2" data-room-working={bot?.name}>
+         <div className="text-[13px] font-semibold">{bot?.name}</div>
+         <div className="flex min-w-0 items-center gap-2 text-[13px] text-muted-foreground">
+            <span className={cn('size-2 shrink-0 rounded-full', asked.length ? 'bg-agent-question' : 'animate-pulse bg-agent-working')} />
+            <span className="min-w-0 truncate">{asked.length ? say({ vi: 'Chờ bạn duyệt', en: 'Waiting for your approval' }) : now ? `${DOING[now.verb] ?? now.verb} ${now.target}` : say({ vi: 'Đang làm', en: 'Working' })}</span>
+            {since && <span className="shrink-0 tabular-nums">{took(Date.now() - since)}</span>}
+         </div>
+         {asked.map((approval) => (
+            <ApprovalCard key={approval.id} chatId={chatId} approval={approval} root={bot?.home} agentName={bot?.name} />
+         ))}
+      </div>
+   );
+}
+
+// The message box: `@` offers the members, files go along, and who answers can be changed here.
+// VI: Ô nhập tin: `@` gợi ý thành viên, gửi kèm được file, và đổi được ai trả lời.
+function Box({ room, talk, members, onPosted }: { room: RoomView; talk: TalkView; members: BotView[]; onPosted: (post: RoomPost) => void }) {
+   const say = useSay();
+   const [text, setText] = useState(() => drafts.get(talk.id) ?? '');
+   const [caret, setCaret] = useState(0);
+   const [at, setAt] = useState(0);
+   const [closed, setClosed] = useState(false);
+   const [menu, setMenu] = useState(false);
+   const [sending, setSending] = useState(false);
+   const { attached, attach, setAttached } = useAttached(talk.id);
+   const picker = useRef<HTMLInputElement>(null);
+   const area = useRef<HTMLTextAreaElement>(null);
+   const who = useRef<HTMLButtonElement>(null);
+   // What is typed stays when another tab or page is opened. VI: Chữ đang gõ còn nguyên khi mở tab hay trang khác.
+   useEffect(() => void (text ? drafts.set(talk.id, text) : drafts.delete(talk.id)), [text]);
+   const word = closed ? undefined : /(?:^|\s)@([^@\n]{0,60})$/.exec(text.slice(0, caret))?.[1];
+   const options = word === undefined ? [] : members.filter(({ name }) => name.toLowerCase().includes(word.toLowerCase()));
+   // The caret is set before the next key arrives, or fast typing would land at the end. VI: Con trỏ được đặt trước phím kế tiếp, nếu không chữ gõ nhanh sẽ rơi xuống cuối.
+   const put = (next: string, position: number) => {
+      flushSync(() => {
+         setText(next);
+         setCaret(position);
+      });
+      area.current?.focus();
+      area.current?.setSelectionRange(position, position);
+   };
+   const pick = (bot: BotView) => {
+      const start = caret - (word?.length ?? 0);
+      put(`${text.slice(0, start)}${bot.name} ${text.slice(caret)}`, start + bot.name.length + 1);
+      setClosed(true);
+   };
+   const send = async () => {
+      if (sending || (!text.trim() && !attached.length)) return;
+      setSending(true);
+      try {
+         onPosted(await api.rooms.post(room.id, talk.id, text, attached.map(({ file }) => file)));
+         setText('');
+         setAttached([]);
+      } catch (cause) {
+         showProblem(cause);
+      }
+      setSending(false);
+      requestAnimationFrame(() => area.current?.focus());
+   };
+   const answers = (choice: RoomView['answers'], one?: string) => {
+      setMenu(false);
+      void api.rooms.update(room.id, { answers: choice, one }).then(refreshBots, showProblem);
+   };
+   return (
+      <div className="mx-auto w-full max-w-[760px] shrink-0 px-5 pb-4">
+         <div
+            className="relative flex flex-col gap-2 rounded-2xl border border-border bg-background px-3 pt-3 pb-2 shadow-sm focus-within:border-ring"
+            onDragOver={(event) => event.preventDefault()}
+            onDrop={(event) => {
+               event.preventDefault();
+               void attach([...event.dataTransfer.files]);
+            }}
+         >
+            {options.length > 0 && (
+               <div role="listbox" className="absolute bottom-full left-2 z-30 mb-1 w-60 rounded-lg border border-border bg-card p-1 shadow-floating">
+                  {options.map((bot, index) => (
+                     <button
+                        key={bot.id}
+                        type="button"
+                        role="option"
+                        aria-selected={index === at % options.length}
+                        data-room-mention={bot.name}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => pick(bot)}
+                        className={cn('flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px]', index === at % options.length ? 'bg-foreground/8' : 'hover:bg-foreground/5')}
+                     >
+                        <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} />
+                        <span className="min-w-0 flex-1 truncate">{bot.name}</span>
+                     </button>
+                  ))}
+               </div>
+            )}
+            {attached.length > 0 && (
+               <div className="flex flex-wrap gap-1.5">
+                  {attached.map(({ file, preview }) => (
+                     <AttachmentChip key={file.path} file={file} preview={preview} onRemove={() => setAttached((now) => now.filter((one) => one.file !== file))} />
+                  ))}
+               </div>
+            )}
+            <textarea
+               ref={area}
+               autoFocus
+               rows={1}
+               value={text}
+               data-room-box
+               aria-label={say({ vi: 'Nhắn cả phòng', en: 'Message the room' })}
+               placeholder={say({ vi: 'Nhắn cả phòng, @ để gọi một bot', en: 'Message the room, @ to call one bot' })}
+               className="field-sizing-content max-h-[200px] min-h-[24px] w-full resize-none bg-transparent px-1 text-[14px] leading-[1.6] outline-none"
+               onChange={(event) => {
+                  setText(event.target.value);
+                  setCaret(event.target.selectionStart);
+                  setClosed(false);
+                  setAt(0);
+               }}
+               onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
+               onPaste={(event) => {
+                  const files = [...event.clipboardData.files];
+                  if (!files.length) return;
+                  event.preventDefault();
+                  void attach(files);
+               }}
+               onKeyDown={(event) => {
+                  // Not while an input method is still composing a word. VI: Không khi bộ gõ còn đang ghép chữ.
+                  if (event.nativeEvent.isComposing) return;
+                  if (options.length) {
+                     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                        event.preventDefault();
+                        return setAt((now) => (now + (event.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length);
+                     }
+                     if ((event.key === 'Enter' && !event.shiftKey) || event.key === 'Tab') {
+                        event.preventDefault();
+                        return pick(options[at % options.length]);
+                     }
+                     if (event.key === 'Escape') return setClosed(true);
+                  }
+                  if (event.key === 'Enter' && !event.shiftKey) {
+                     event.preventDefault();
+                     void send();
+                  }
+               }}
+            />
+            <div className="flex items-center gap-1">
+               <input
+                  ref={picker}
+                  type="file"
+                  multiple
+                  hidden
+                  onChange={(event) => {
+                     void attach([...(event.target.files ?? [])]);
+                     event.target.value = '';
+                  }}
+               />
+               <IconButton label={say({ vi: 'Đính kèm file', en: 'Attach files' })} onClick={() => picker.current?.click()}>
+                  <Paperclip />
+               </IconButton>
+               <IconButton
+                  label={say({ vi: 'Gọi một bot', en: 'Call a bot' })}
+                  onClick={() => {
+                     const before = text.slice(0, caret);
+                     const sign = before && !/\s$/.test(before) ? ' @' : '@';
+                     setClosed(false);
+                     setAt(0);
+                     put(before + sign + text.slice(caret), caret + sign.length);
+                  }}
+               >
+                  <AtSign />
+               </IconButton>
+               <span className="relative min-w-0">
+                  <button ref={who} type="button" data-room-who aria-expanded={menu} onClick={() => setMenu(!menu)} className="flex h-7 max-w-full items-center gap-1 rounded-md px-1.5 text-[12.5px] text-muted-foreground hover:bg-foreground/6">
+                     <span className="truncate">
+                        {say({ vi: 'Trả lời:', en: 'Answers:' })} <b className="font-medium text-foreground">{answersLabel(room.answers, members.find(({ id }) => id === room.one)?.name, say)}</b>
+                     </span>
+                     <ChevronDown className="size-3 shrink-0" />
+                  </button>
+                  <Popover open={menu} onClose={() => setMenu(false)} anchor={who} className="bottom-8 left-0 w-56">
+                     <MenuItem onClick={() => answers('mentioned')}>{answersLabel('mentioned', undefined, say)}</MenuItem>
+                     <MenuLabel>{say({ vi: 'Một bot cố định', en: 'One chosen bot' })}</MenuLabel>
+                     {members.map((bot) => (
+                        <MenuItem key={bot.id} onClick={() => answers('one', bot.id)}>
+                           <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-4" />
+                           {bot.name}
+                        </MenuItem>
+                     ))}
+                     <div className="my-1 border-t border-border" />
+                     <MenuItem onClick={() => answers('all')}>{answersLabel('all', undefined, say)}</MenuItem>
+                  </Popover>
+               </span>
+               <span className="flex-1" />
+               <button
+                  type="button"
+                  aria-label={say({ vi: 'Gửi', en: 'Send' })}
+                  disabled={sending || (!text.trim() && !attached.length)}
+                  onClick={() => void send()}
+                  className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground disabled:opacity-40"
+               >
+                  <ArrowUp className="size-4" />
+               </button>
+            </div>
+         </div>
+      </div>
+   );
+}
+
+// The room's column: its members, who answers, the limit, and deleting the room.
+// VI: Cột của phòng: thành viên, ai trả lời, giới hạn, và xoá phòng.
+function Column({ room, floating }: { room: RoomView; floating: boolean }) {
+   const say = useSay();
+   const all = useBots((state) => state.all);
+   const members = membersOf(room, all);
+   const others = all.filter(({ id }) => !room.members.includes(id));
+   // The menu open now: the room's, a member's (by id) or the bots to add. VI: Menu đang mở: của phòng, của một thành viên (theo id) hay các bot để thêm.
+   const [menu, setMenu] = useState('');
+   const [name, setName] = useState<string>();
+   const change = (next: Parameters<typeof api.rooms.update>[1]) => {
+      setMenu('');
+      void api.rooms.update(room.id, next).then(refreshBots, showProblem);
+   };
+   const rename = () => {
+      if (name?.trim() && name.trim() !== room.name) change({ name });
+      setName(undefined);
+   };
+   const remove = () => {
+      setMenu('');
+      if (!confirm(say({ vi: `Xoá phòng ${room.name}? Các cuộc trò chuyện trong phòng bị xoá và không lấy lại được. Các bot vẫn còn.`, en: `Delete the room ${room.name}? Its conversations are deleted and cannot be brought back. The bots stay.` }))) return;
+      void api.rooms.remove(room.id).then(() => {
+         useApp.setState({ view: 'workspace', roomId: undefined, roomTalkId: undefined });
+         refreshBots();
+      }, showProblem);
+   };
+   const title = 'text-xs font-semibold text-muted-foreground';
+   return (
+      <aside
+         className={cn('flex w-[320px] max-w-full shrink-0 flex-col gap-5 overflow-y-auto border-l border-border px-4 py-4', floating && 'absolute top-9 right-0 bottom-0 z-30 bg-background shadow-floating')}
+         data-room-column
+         data-floating={floating || undefined}
+      >
+         <div className="flex items-center gap-2.5">
+            <RoomTiles room={room} size="size-6" />
+            <div className="min-w-0 flex-1">
+               {name === undefined ? (
+                  <div className="truncate text-[15px] font-semibold">{room.name}</div>
+               ) : (
+                  <input
+                     autoFocus
+                     value={name}
+                     maxLength={60}
+                     aria-label={say({ vi: 'Tên phòng', en: 'Room name' })}
+                     onChange={(event) => setName(event.target.value)}
+                     onBlur={rename}
+                     onKeyDown={(event) => {
+                        if (event.nativeEvent.isComposing) return;
+                        if (event.key === 'Enter') rename();
+                        if (event.key === 'Escape') setName(undefined);
+                     }}
+                     className="h-7 w-full rounded-md border border-border bg-transparent px-2 text-[13px] outline-none focus:border-ring"
+                  />
+               )}
+               <div className="text-xs text-muted-foreground">{say({ vi: `${members.length} bot · trên máy này`, en: `${members.length} bots · on this computer` })}</div>
+            </div>
+            <div className="relative">
+               <IconButton label={say({ vi: 'Tuỳ chọn phòng', en: 'Room options' })} onClick={() => setMenu(menu === 'room' ? '' : 'room')}>
+                  <MoreHorizontal />
+               </IconButton>
+               <Popover open={menu === 'room'} onClose={() => setMenu('')} className="top-8 right-0 w-40">
+                  <MenuItem
+                     onClick={() => {
+                        setMenu('');
+                        setName(room.name);
+                     }}
+                  >
+                     {say({ vi: 'Đổi tên', en: 'Rename' })}
+                  </MenuItem>
+                  <MenuItem onClick={remove}>{say({ vi: 'Xoá phòng...', en: 'Delete room...' })}</MenuItem>
+               </Popover>
+            </div>
+         </div>
+         <section className="flex flex-col gap-1">
+            <h3 className={cn('m-0 mb-1', title)}>{say({ vi: 'Thành viên', en: 'Members' })}</h3>
+            {members.map((bot, index) => (
+               <div key={bot.id} data-room-member={bot.name} className="flex items-center gap-2.5 py-1">
+                  <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-7" />
+                  <div className="min-w-0 flex-1">
+                     <div className="truncate text-[13px] font-medium">{bot.name}</div>
+                     <div className="truncate text-xs text-muted-foreground">
+                        {AGENT_NAMES[bot.agent]} · {modesOf(bot.agent)[bot.permissionMode ?? 'default'].label}
+                        {bot.active === false && ` · ${say({ vi: 'Tạm dừng', en: 'Paused' })}`}
+                     </div>
+                  </div>
+                  <div className="relative">
+                     <IconButton label={say({ vi: `Tuỳ chọn cho ${bot.name}`, en: `Options for ${bot.name}` })} onClick={() => setMenu(menu === bot.id ? '' : bot.id)}>
+                        <MoreHorizontal />
+                     </IconButton>
+                     <Popover open={menu === bot.id} onClose={() => setMenu('')} className="top-8 right-0 w-44">
+                        <MenuItem onClick={() => showBot(bot.id)}>{say({ vi: 'Mở chat riêng', en: 'Open its own chat' })}</MenuItem>
+                        <MenuItem disabled={index === 0} onClick={() => change({ members: [bot.id, ...room.members.filter((id) => id !== bot.id)] })}>
+                           {say({ vi: 'Đưa lên đầu', en: 'Move to the top' })}
+                        </MenuItem>
+                        <MenuItem disabled={members.length === 1} onClick={() => change({ members: room.members.filter((id) => id !== bot.id) })}>{say({ vi: 'Bỏ khỏi phòng', en: 'Remove from the room' })}</MenuItem>
+                     </Popover>
+                  </div>
+               </div>
+            ))}
+            <div className="relative">
+               <button type="button" data-room-add disabled={!others.length} onClick={() => setMenu(menu === 'add' ? '' : 'add')} className="flex h-8 items-center gap-2 rounded-md px-1.5 text-[13px] text-muted-foreground hover:bg-foreground/5 disabled:opacity-45">
+                  <Plus className="size-4" />
+                  {say({ vi: 'Thêm bot', en: 'Add a bot' })}
+               </button>
+               <Popover open={menu === 'add'} onClose={() => setMenu('')} className="top-8 left-0 max-h-60 w-56 overflow-auto">
+                  {others.map((bot) => (
+                     <MenuItem key={bot.id} onClick={() => change({ members: [...room.members, bot.id] })}>
+                        <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-4" />
+                        {bot.name}
+                     </MenuItem>
+                  ))}
+               </Popover>
+            </div>
+         </section>
+         <section className="flex flex-col gap-2">
+            <h3 className={cn('m-0', title)}>{say({ vi: 'Ai trả lời bài của bạn', en: 'Who answers your posts' })}</h3>
+            <AnswerChoices members={members} answers={room.answers} one={room.one} onPick={(answers, one) => change({ answers, one })} />
+         </section>
+         <section className="flex flex-col gap-1.5">
+            <h3 className={cn('m-0', title)}>{say({ vi: 'Giới hạn', en: 'Limit' })}</h3>
+            <p className="m-0 text-[13px]">{say({ vi: `Tối đa ${MOST_HOPS} lần chuyển việc cho mỗi bài của bạn.`, en: `At most ${MOST_HOPS} hand-overs for each of your posts.` })}</p>
+         </section>
+         <section className="flex flex-col items-start gap-2">
+            <h3 className={cn('m-0', title)}>{say({ vi: 'Phòng', en: 'Room' })}</h3>
+            <Button className="text-destructive" onClick={remove}>
+               {say({ vi: 'Xoá phòng...', en: 'Delete room...' })}
+            </Button>
+            <p className="m-0 rounded-lg border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
+               {say({ vi: 'Bot giữ nguyên chat riêng và trí nhớ khi rời phòng hoặc khi phòng bị xoá.', en: 'Bots keep their own chat and memory when they leave the room or it is deleted.' })}
+            </p>
+         </section>
+      </aside>
+   );
+}

@@ -30,6 +30,8 @@ import { MobileDialog } from './MobileDialog';
 import { AutomationsPage } from './AutomationsPage';
 import { BotPage } from './BotPage';
 import { NewBotFlow } from './NewBot';
+import { NewRoom } from './NewRoom';
+import { RoomPage } from './RoomPage';
 import { SettingsPage } from './SettingsPage';
 import { UsageBar, type Room } from './UsageBar';
 import { useBots } from './bot-store';
@@ -226,6 +228,7 @@ export function App() {
                {view === 'activity' && <ActivityPage />}
                {view === 'mobile' && <MobilePage />}
                {view === 'bot' && <BotPage />}
+               {view === 'room' && <RoomPage />}
                {view === 'automations' && <AutomationsPage />}
                {view === 'workspace' && !worktree && loaded && <Landing empty={!listings.length} />}
             </main>
@@ -238,6 +241,7 @@ export function App() {
          <CleanUpMerged />
          <MobileDialog />
          <NewBotFlow />
+         <NewRoom />
          <ChatFeeds />
          <UnsavedChanges />
          <Problem />

@@ -61,6 +61,7 @@ import { Usage } from './ai/usage';
 import { accountOf, readTiers } from './ai/accounts';
 import { phoneCreateAutomation, phoneFiles, phoneNewChat, phoneRead, phoneSetAutomation } from './mobile/phone';
 import { Bots, readsGuide } from './ai/bots';
+import { Rooms } from './ai/rooms';
 import { ThemeStore, themesRoot } from './ai/themes';
 import { detectAgents } from './ai/agents';
 import { AGENTS_DEFAULTS, agentsOf, chatStart } from './ai/agent-settings';
@@ -353,10 +354,12 @@ function serve(home: string, appKey: string, pipe: string) {
          if (channel === 'ai:chat:record') {
             tellMood(String(values[0]));
             orchestration.recordAdded(String(values[0]), values[1] as ChatRecord);
+            rooms.recordAdded(String(values[0]), values[1] as ChatRecord);
             orchestration.chatActive(String(values[0]));
          }
          if (channel === 'ai:chat:state') {
             changed();
+            rooms.chatChanged(String(values[0]), values[1] as ChatState);
             turnWatch(String(values[0]), (values[1] as { status?: string })?.status);
             orchestration.chatChanged(String(values[0]), values[1] as ChatState);
          }
@@ -525,6 +528,28 @@ function serve(home: string, appKey: string, pipe: string) {
       note: (chatId, card) => chats.note(chatId, card),
       repos: () => savedWorkspace().repos ?? [],
       pickedModel: (options, agent) => orchestration.pickedModel(options, agent),
+      roomWords: (chatId) => rooms.preamble(chatId, orchestrationSettings().enabled),
+   });
+   // Bots switched off in Settings are paused, whatever each one says. VI: Bot bị tắt trong Settings đều là đang tạm dừng, dù từng bot ghi gì.
+   const botsNow = () => (botsSettings().enabled ? bots.kept() : bots.kept().map((bot) => ({ ...bot, active: false })));
+   // Group chats (rooms.ts). VI: Các group chat (rooms.ts).
+   const rooms: Rooms = new Rooms(join(home, 'rooms.json'), {
+      bots: botsNow,
+      newChat: (botId, title) => bots.newChat(botId, 'room', title).chatId,
+      closeChat: (botId, chatId) => {
+         const bot = bots.kept().find(({ id }) => id === botId);
+         if (!bot) return;
+         orchestration.moveHome(chatId, bot.homeChatId);
+         bots.closeChat(botId, chatId);
+      },
+      open: (chatId) => bots.openFor(chatId),
+      notify: (chatId, card, text, attachments) => chats.notify(chatId, card, text, undefined, [], attachments),
+      stop: (chatId) => chats.stop(chatId),
+      stateOf: (chatId) => chats.stateOf(chatId),
+      recordsOf: (chatId) => chats.recordsOf(chatId),
+      rootOf: (chatId) => orchestration.chainOf(chatId)?.root,
+      stopChain: (root) => orchestration.stopChain(root),
+      changed: () => event('ai:bots:changed'),
    });
    // The bots' clock. VI: Đồng hồ của bot.
    setInterval(() => void bots.tick(), Number(process.env.FLOWIE_BOT_TICK_MS) || 30_000).unref();
@@ -592,8 +617,10 @@ function serve(home: string, appKey: string, pipe: string) {
       usedAt: (worktreeId) => savedWorkspace().worktreeMeta?.[worktreeId]?.lastActivityAt,
       projectOf: (worktreeId) => bots.projectOf(worktreeId),
       hasItem: (chatId, worktreeId, number) => bots.hasItem(chatId, worktreeId, number),
-      // Bots switched off in Settings are paused, whatever each one says. VI: Bot bị tắt trong Settings đều là đang tạm dừng, dù từng bot ghi gì.
-      bots: () => (botsSettings().enabled ? bots.kept() : bots.kept().map((bot) => ({ ...bot, active: false }))),
+      bots: botsNow,
+      roomOf: (chatId) => rooms.mailOf(chatId),
+      stopped: (root) => rooms.stopped(root),
+      reached: (chatId, botId, passed, byWorker) => rooms.reached(chatId, botId, passed, byWorker),
       openBot: (chatId) => bots.openFor(chatId),
       tellOwner: (chatId, bot, said) => {
          notices.stopped(bot, said.vi);
@@ -794,11 +821,26 @@ function serve(home: string, appKey: string, pipe: string) {
       'bots.models': (agent) => chats.models(agent),
       'bots.templates': () => BOT_TEMPLATES,
       'bots.importable': () => bots.importable(),
-      'bots.update': (botId, change) => bots.update(botId, change),
+      'bots.update': (botId, change) => {
+         if (change?.name !== undefined) rooms.mayRename(botId, change.name);
+         return bots.update(botId, change);
+      },
       'bots.setPicture': (botId, picture) => bots.setPicture(botId, picture),
       'bots.readDoc': (botId, file) => bots.readDoc(botId, file),
       'bots.writeDoc': (botId, file, text, version) => bots.writeDoc(botId, file, text, version),
-      'bots.remove': (botId) => bots.remove(String(botId)),
+      'bots.remove': (botId) => {
+         rooms.botRemoved(String(botId));
+         bots.remove(String(botId));
+      },
+      'rooms.list': () => rooms.list(),
+      'rooms.posts': (roomId, talkId) => rooms.posts(roomId, talkId),
+      'rooms.create': (options) => rooms.create(options),
+      'rooms.update': (roomId, change) => rooms.update(roomId, change),
+      'rooms.remove': (roomId) => rooms.remove(roomId),
+      'rooms.newTalk': (roomId) => rooms.newTalk(roomId),
+      'rooms.closeTalk': (roomId, talkId) => rooms.closeTalk(roomId, talkId),
+      'rooms.post': (roomId, talkId, text, attachments) => rooms.post(roomId, talkId, text, Array.isArray(attachments) ? attachments : []),
+      'rooms.stop': (roomId, talkId, root) => rooms.stop(roomId, talkId, root),
       'bots.newChat': (botId, title) => bots.newChat(String(botId), 'chat', String(title ?? 'Chat')),
       'bots.closeChat': (botId, chatId) => bots.closeChat(String(botId), String(chatId)),
       // Passed as sent: Bots checks every type and range itself, so nothing is coerced on the way (DTD-1793).
@@ -943,7 +985,8 @@ function serve(home: string, appKey: string, pipe: string) {
          text: (end.failed ? end.error || 'The turn failed.' : end.reply).replace(/\s+/g, ' ').trim().slice(0, 240),
          at: Date.now(),
       };
-      notices.result(item);
+      // A room's owner is told once, when the last bot has answered the post. VI: Owner của phòng được báo một lần, khi bot cuối cùng đã trả lời bài.
+      if (!rooms.goesOn(chatId)) notices.result(item);
       // The coordinator reports for its workers. VI: Agent điều phối báo thay cho worker của nó.
       if (orchestration.workers().some((worker) => worker.chatId === chatId)) return;
       results.unshift(item);
@@ -1240,7 +1283,7 @@ function serve(home: string, appKey: string, pipe: string) {
       server.close();
       // A step that fails, as on a full disk, never keeps the daemon: it no longer listens but would still hold the profile.
       // VI: Bước nào lỗi, như khi đầy đĩa, cũng không giữ daemon lại: nó không còn nghe nhưng vẫn sẽ chiếm profile.
-      for (const step of [() => bots.flush(), () => ptys.flush(), () => mobile?.close(), () => chats.closeAll()]) {
+      for (const step of [() => bots.flush(), () => rooms.flush(), () => ptys.flush(), () => mobile?.close(), () => chats.closeAll()]) {
          try {
             step();
          } catch (cause) {

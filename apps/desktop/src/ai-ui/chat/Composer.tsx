@@ -25,15 +25,15 @@ import {
 import { agentsOf } from '../../ai/agent-settings';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import type { ChatAttachment, Mention } from '../../ai/types';
-import { AttachmentChip } from './Attachment';
+import type { Mention } from '../../ai/types';
+import { AttachmentChip, useAttached } from './Attachment';
 import { isCustom } from '../../ai/custom-agent';
 import { defaultLabel, type AgentId, type ChatModel, type ChatPermissionMode, type ChatState, type Tab } from '../../ai/types';
 import { api } from '../api';
 import { maySwitch, refreshBots, useBots } from '../bot-store';
 import { BotTile } from '../BotTile';
 import { plain, splitMentions, stillNamed } from './mentions';
-import { AGENT_NAMES, boxes, drafts, showFailure, showProblem, useApp, useSay, worktreeById, isOff } from '../store';
+import { addToBox, AGENT_NAMES, boxes, drafts, showProblem, useApp, useSay, worktreeById, isOff } from '../store';
 import { AgentLogo, cn, MenuItem, MenuLabel, Popover } from '../ui';
 import { SantaHat } from '@flowie/themes/seasonal';
 import { FrostDecoration, frostStyle, useFrost, useThemeEffects } from '../effects';
@@ -175,40 +175,8 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
       });
       return () => void boxes.delete(chatId);
    }, [chatId]);
-   // Files waiting to go with the next message, with their thumbnails. VI: File chờ gửi cùng tin nhắn tới, kèm ảnh thu nhỏ.
-   const [attached, setAttached] = useState<{ file: ChatAttachment; preview: string }[]>([]);
+   const { attached, attach, setAttached } = useAttached(chatId);
    const picker = useRef<HTMLInputElement>(null);
-   const attach = async (files: File[]) => {
-      for (const file of files) {
-         if (attachedCount.current >= 5) {
-            showFailure({ vi: 'Tối đa 5 file mỗi tin nhắn.', en: 'At most 5 files a message.' });
-            return;
-         }
-         const image = /^image\/(png|jpeg|gif|webp)$/.test(file.type);
-         if (file.size > (image ? 5 : 10) * 1024 * 1024) {
-            showFailure({
-               vi: image ? `Ảnh ${file.name} lớn hơn 5 MB.` : `File ${file.name} lớn hơn 10 MB.`,
-               en: image ? `The image ${file.name} is over 5 MB.` : `The file ${file.name} is over 10 MB.`,
-            });
-            continue;
-         }
-         const buffer = new Uint8Array(await file.arrayBuffer());
-         let binary = '';
-         for (let at = 0; at < buffer.length; at += 0x8000) binary += String.fromCharCode(...buffer.subarray(at, at + 0x8000));
-         const base64 = btoa(binary);
-         const kept = await api.chat
-            .attach(chatId, file.name || 'pasted.png', file.type || 'application/octet-stream', base64)
-            .catch((cause) => {
-               showProblem(cause);
-               return undefined;
-            });
-         if (!kept) continue;
-         attachedCount.current += 1;
-         setAttached((before) => [...before, { file: kept, preview: image ? `data:${file.type};base64,${base64}` : '' }]);
-      }
-   };
-   const attachedCount = useRef(0);
-   attachedCount.current = attached.length;
    const [caret, setCaret] = useState(0);
    const [menu, setMenu] = useState<'mode' | 'model' | null>(null);
    const [pick, setPick] = useState(0);
@@ -282,7 +250,14 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
       setCaret(0);
       const files = attached.map(({ file }) => file);
       setAttached([]);
-      api.chat.send(chatId, message, files, asking.map(({ id }) => id)).catch(showProblem);
+      api.chat.send(chatId, message, files, asking.map(({ id }) => id)).catch((cause) => {
+         // Not sent, as when the daemon has just died: the words and files go back in the box.
+         // VI: Chưa gửi được, như khi daemon vừa chết: chữ và file trở lại ô nhập.
+         showProblem(cause);
+         setAttached((since) => [...attached, ...since]);
+         setAsking(asking);
+         if (message) addToBox(chatId, message);
+      });
    };
 
    // In a bot's Home Chat another agent becomes the bot's own, after asking (DTD-1797). VI: Trong Home Chat của bot, agent khác thành agent của chính bot, sau khi hỏi (DTD-1797).
