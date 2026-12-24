@@ -590,6 +590,7 @@ async def _upsert_microsoft_user(
     *,
     timezone_name: str | None,
     settings: Settings,
+    next_path: str | None = None,
 ) -> str:
     provider_account_id = f'{profile.tenant_id.lower()}:{profile.object_id.lower()}'
     now = utcnow()
@@ -652,7 +653,10 @@ async def _upsert_microsoft_user(
                 )
                 # A personal workspace would make this person an owner and hide Service Desk from them.
                 # VI: Workspace cá nhân sẽ biến người này thành owner và che mất Service Desk.
-                if not await _join_tenant_workspaces(db, user_id, profile.tenant_id, now):
+                # Someone who came for a request portal needs no workspace at all.
+                # VI: Người đến vì một cổng nhận yêu cầu thì không cần workspace nào.
+                joined = await _join_tenant_workspaces(db, user_id, profile.tenant_id, now)
+                if not joined and not (next_path or '').startswith('/intake/'):
                     await create_workspace_bootstrap(
                         db,
                         user_id=user_id,
@@ -764,6 +768,7 @@ async def microsoft_callback(
             profile,
             timezone_name=stored.get('timezone'),
             settings=settings,
+            next_path=_safe_app_path(stored.get('next')),
         )
     except (RuntimeError, ValueError, httpx.HTTPError, IntegrityError, ApiError):
         await db.rollback()

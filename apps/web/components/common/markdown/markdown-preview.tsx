@@ -6,6 +6,7 @@ import remarkGfm from 'remark-gfm';
 import { VStack } from '@astryxdesign/core/Layout';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { AttachmentImage } from '@/components/common/attachment-image';
+import { attachmentIdFromUrl } from '@/lib/attachment-url';
 import { CopyButton } from '@/components/common/copy-button';
 import { splitMentions } from '@/features/issues/mention-text';
 import { createSlugger } from '@/lib/markdown-headings';
@@ -103,7 +104,8 @@ const hasImage = (node?: HtmlNode): boolean =>
    node?.tagName === 'img' || (node?.children ?? []).some(hasImage);
 
 function MarkdownImage({ src, alt }: { src: string; alt: string }) {
-   const { documentMedia } = useContext(MarkdownContext);
+   const { documentMedia, attachmentsOnly } = useContext(MarkdownContext);
+   if (attachmentsOnly && !attachmentIdFromUrl(src)) return <Text type="supporting">{alt}</Text>;
    return (
       <AttachmentImage
          src={src}
@@ -333,11 +335,19 @@ export function MarkdownPreview({
    appearance = 'default',
    mentions = [],
    documentMedia = false,
+   attachmentsOnly = false,
 }: {
    content: string;
    appearance?: 'default' | 'issue' | 'chat';
    mentions?: string[];
    documentMedia?: boolean;
+   /**
+    * For text written outside the workspace: a picture elsewhere on the web is never fetched, since
+    * that would tell its owner who reads the page.
+    * VI: Cho chữ viết từ ngoài workspace: ảnh nằm ở nơi khác trên web không bao giờ được tải, vì như
+    * VI: vậy chủ ảnh sẽ biết ai đang đọc trang.
+    */
+   attachmentsOnly?: boolean;
 }) {
    const readable = appearance === 'issue';
    const parsed = useMemo(
@@ -350,8 +360,12 @@ export function MarkdownPreview({
    const math = useRehypeMath(parsed.body);
    const configKey = JSON.stringify(parsed.config ?? {});
    const context = useMemo(
-      () => ({ documentMedia, config: documentMedia ? JSON.parse(configKey) : undefined }),
-      [documentMedia, configKey]
+      () => ({
+         documentMedia,
+         attachmentsOnly,
+         config: documentMedia ? JSON.parse(configKey) : undefined,
+      }),
+      [documentMedia, attachmentsOnly, configKey]
    );
    const tx = useMessages({
       'Invalid document front matter. Default diagram settings are used.':

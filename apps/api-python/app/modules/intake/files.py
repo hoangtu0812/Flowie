@@ -1,0 +1,199 @@
+"""Text and files of a portal post: what is accepted, and how pictures keep their place.
+
+The browser sends the text and its files in one request. A picture sits in the text as
+`![name](upload:KEY)`, where KEY names one of the files; storing the post turns the key into the
+stored attachment's address. File types are recognised from their bytes, never from the browser's
+word, so an SVG or HTML file renamed to .png is refused.
+VI: Chữ và tệp của một bài gửi qua cổng: nhận loại nào, và ảnh giữ đúng chỗ ra sao. Trình duyệt gửi
+VI: chữ cùng tệp trong một request. Ảnh nằm trong chữ dưới dạng `![tên](upload:KEY)`, với KEY chỉ tới
+VI: một tệp; khi lưu bài, khoá được đổi thành địa chỉ của attachment đã lưu. Loại tệp được nhận diện
+VI: từ byte, không tin lời khai của trình duyệt, nên tệp SVG hay HTML đổi đuôi thành .png bị từ chối.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+import unicodedata
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from io import BytesIO
+from secrets import token_urlsafe
+from typing import Any
+from zipfile import BadZipFile, ZipFile
+
+from fastapi import Request
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.datastructures import UploadFile
+
+from ...core.errors import ApiError
+from ...core.identifiers import cuid
+from ...storage.minio import MinioStorage
+from ..attachments.commands import STORE_ATTACHMENT_INSERT_ATTACHMENTS
+from ..identity.users_api import _avatar_content_type
+
+MAX_CONTENT = 20_000
+MAX_FILE_BYTES = 10 * 1024 * 1024
+MAX_FILES = 20
+MAX_REQUEST_BYTES = 45 * 1024 * 1024
+IMAGE = re.compile(r"!\[([^\]]*)\]\(\s*<?([^)\s>]*)>?[^)]*\)")
+UPLOAD_KEY = re.compile(r"[A-Za-z0-9-]{1,64}")
+OFFICE = {
+    "docx": ("word/document.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+    "xlsx": ("xl/workbook.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+}
+
+
+@dataclass
+class Upload:
+    key: str
+    filename: str
+    mime_type: str
+    body: bytes
+    object_key: str
+    id: str = field(default_factory=cuid)
+
+
+@dataclass
+class Draft:
+    text: dict[str, str]
+    uploads: list[Upload]
+
+
+def _bad(message: str) -> ApiError:
+    return ApiError(400, message, "Bad Request")
+
+
+def file_type(filename: str, body: bytes) -> tuple[str, str] | None:
+    """MIME type and extension of an accepted file, or None. The extension in the name must agree
+    with the bytes, except for a picture, which a clipboard may name anything.
+    VI: Kiểu MIME và đuôi của tệp được nhận, hoặc None. Đuôi trong tên phải khớp với byte, trừ ảnh vì
+    VI: clipboard có thể đặt tên bất kỳ.
+    """
+    suffix = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    image = _avatar_content_type(body)
+    if image is None and body[4:12] in (b"ftypavif", b"ftypavis"):
+        image = ("image/avif", "avif")
+    if image:
+        return image if suffix not in ("pdf", "docx", "xlsx", "txt", "svg", "html", "htm") else None
+    if suffix == "pdf" and body.startswith(b"%PDF-"):
+        return "application/pdf", "pdf"
+    if suffix in OFFICE:
+        part, mime_type = OFFICE[suffix]
+        try:
+            with ZipFile(BytesIO(body)) as book:
+                return (mime_type, suffix) if part in book.namelist() else None
+        except BadZipFile:
+            return None
+    if suffix == "txt" and b"\0" not in body:
+        return "text/plain", "txt"
+    return None
+
+
+def safe_filename(name: str, extension: str) -> str:
+    """ASCII name for storage and download headers: accents go, the letters stay readable.
+    VI: Tên ASCII cho kho lưu và header tải xuống: bỏ dấu nhưng chữ vẫn đọc được.
+    """
+    plain = unicodedata.normalize("NFD", name.replace("đ", "d").replace("Đ", "D"))
+    plain = "".join(char for char in plain if not unicodedata.combining(char))
+    stem = re.sub(r"[^a-zA-Z0-9._-]+", "_", plain.rsplit(".", 1)[0])[:120].strip("._") or "file"
+    return f"{stem}.{extension}"
+
+
+async def read_draft(request: Request, workspace_id: str, user_id: str) -> Draft:
+    """Reads the multipart body by hand, so callers can refuse a person before their files arrive.
+    VI: Đọc body multipart thủ công, để nơi gọi từ chối được người gửi trước khi tệp của họ tới.
+    """
+    # A chunked body carries no length; reading stops at the per-file and per-post checks below.
+    # VI: Body dạng chunk không có độ dài; việc đọc dừng ở các kiểm tra từng tệp và cả bài bên dưới.
+    length = request.headers.get("content-length", "")
+    if length.isdigit() and int(length) > MAX_REQUEST_BYTES + 1024 * 1024:
+        raise ApiError(413, "A post may hold at most 45 MB of files.", "Payload Too Large")
+    async with request.form(max_files=MAX_FILES + 1, max_fields=MAX_FILES + 10) as form:
+        text = {name: value for name in ("department", "content", "clientKey") if isinstance(value := form.get(name), str)}
+        files = [item for item in form.getlist("files") if isinstance(item, UploadFile)]
+        keys = form.getlist("fileKeys")
+        if len(files) > MAX_FILES:
+            raise _bad("A post may hold at most 20 files.")
+        if len(keys) != len(files) or len({str(key) for key in keys}) != len(files):
+            raise _bad("Every file needs its own key.")
+        uploads: list[Upload] = []
+        total = 0
+        for key, file in zip(keys, files, strict=True):
+            name = file.filename or "file"
+            if not isinstance(key, str) or not UPLOAD_KEY.fullmatch(key):
+                raise _bad("Every file needs its own key.")
+            body = await file.read(MAX_FILE_BYTES + 1)
+            total += len(body)
+            if not body:
+                raise _bad(f"{name} is empty.")
+            if len(body) > MAX_FILE_BYTES:
+                raise _bad(f"{name} is over 10 MB.")
+            if total > MAX_REQUEST_BYTES:
+                raise ApiError(413, "A post may hold at most 45 MB of files.", "Payload Too Large")
+            kind = file_type(name, body)
+            if kind is None:
+                raise _bad(f"{name} cannot be sent. Use PNG, JPEG, GIF, WebP, AVIF, PDF, DOCX, XLSX or TXT.")
+            filename = safe_filename(name, kind[1])
+            uploads.append(Upload(key, filename, kind[0], body, f"{workspace_id}/{user_id}/{token_urlsafe(18)}-{filename}"))
+    content = text.get("content", "").strip()
+    if len(content) > MAX_CONTENT:
+        raise _bad("The text may be at most 20,000 characters.")
+    if not content and not uploads:
+        raise _bad("Write something or add a file.")
+    text["content"] = place_images(content, uploads)
+    return Draft(text, uploads)
+
+
+def place_images(content: str, uploads: list[Upload]) -> str:
+    """Points every picture in the text at its stored file. A picture that came with no file, or
+    that lives on another site, is refused: it would be lost or would load from outside.
+    VI: Trỏ mọi ảnh trong chữ tới tệp đã lưu. Ảnh không kèm tệp, hoặc nằm ở trang khác, bị từ chối:
+    VI: nó sẽ bị mất hoặc tải từ bên ngoài.
+    """
+    images = {f"upload:{upload.key}": upload for upload in uploads if upload.mime_type.startswith("image/")}
+
+    def stored(found: re.Match[str]) -> str:
+        upload = images.get(found.group(2))
+        if upload is None:
+            raise _bad("A picture in the text has no file with it. Paste it again or attach it.")
+        return f"![{found.group(1)}](/api/v1/attachments/{upload.id}/preview)"
+
+    return IMAGE.sub(stored, content)
+
+
+@asynccontextmanager
+async def stored_files(settings: Any, uploads: list[Upload]) -> AsyncIterator[None]:
+    """Stores the files, then runs the block that writes the database; if either fails, the stored
+    files are deleted, so a failed post leaves nothing behind.
+    VI: Lưu tệp rồi chạy khối ghi database; một trong hai lỗi thì xoá các tệp đã lưu, nên bài gửi hỏng
+    VI: không để lại gì.
+    """
+    storage = MinioStorage(settings)
+    try:
+        # Every upload ends before a failure is raised, so none lands after the clean-up.
+        # VI: Mọi lần tải đều kết thúc trước khi báo lỗi, nên không tệp nào tới sau lúc dọn.
+        outcomes = await asyncio.gather(*(storage.put(item.object_key, item.body, item.mime_type) for item in uploads), return_exceptions=True)
+        for outcome in outcomes:
+            if isinstance(outcome, BaseException):
+                raise outcome
+        yield
+    except BaseException:
+        await asyncio.gather(*(storage.delete(item.object_key) for item in uploads), return_exceptions=True)
+        raise
+
+
+async def record_files(db: AsyncSession, workspace_id: str, user_id: str, submission_id: str, uploads: list[Upload], now: Any) -> None:
+    for item in uploads:
+        await db.execute(
+            STORE_ATTACHMENT_INSERT_ATTACHMENTS,
+            {"id": item.id, "workspace_id": workspace_id, "uploaded_by": user_id, "entity_type": "intake-submission", "entity_id": submission_id,
+             "object_key": item.object_key, "filename": item.filename, "mime_type": item.mime_type, "size": len(item.body), "now": now},
+        )
+
+
+def excerpt(content: str) -> str:
+    """First words of a post for a list, without its pictures. VI: Vài chữ đầu của bài cho danh sách, bỏ ảnh."""
+    plain = " ".join(IMAGE.sub(" ", content).split())
+    return plain if len(plain) <= 200 else f"{plain[:199]}…"

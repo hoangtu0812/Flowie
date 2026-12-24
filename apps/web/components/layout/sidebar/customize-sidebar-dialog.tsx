@@ -39,6 +39,7 @@ import {
    LucideIcon,
    UserRound,
    LifeBuoy,
+   Mailbox,
 } from 'lucide-react';
 
 interface ItemConfig {
@@ -54,6 +55,7 @@ export const PERSONAL_ITEMS: ItemConfig[] = [
    { key: 'reviews', label: 'Reviews', icon: GitPullRequestArrow, badged: true },
    { key: 'approvals', label: 'Approvals', icon: ClipboardCheck, badged: true },
    { key: 'service-desk', label: 'Service Desk', icon: LifeBuoy },
+   { key: 'intake', label: 'External requests', icon: Mailbox },
    { key: 'my-issues', label: 'My issues', icon: FolderKanban },
    { key: 'agent', label: 'Agent', icon: Bot },
 ];
