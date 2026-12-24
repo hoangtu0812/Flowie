@@ -48,7 +48,7 @@ BY_CLIENT_KEY_SELECT_INTAKE_SUBMISSIONS = text(
 )
 
 
-LIST_MINE_SELECT_INTAKE_SUBMISSIONS = text("""SELECT s.number, s.state, s.created_at, s.updated_at, left(s.content, 2000) AS content
+LIST_MINE_SELECT_INTAKE_SUBMISSIONS = text("""SELECT s.id, s.number, s.state, s.created_at, s.updated_at, left(s.content, 2000) AS content
     FROM intake_submissions s WHERE s.portal_id = :portal_id AND s.submitter_id = :user_id ORDER BY s.number DESC""")
 
 
@@ -134,7 +134,7 @@ PARTICIPANTS_SELECT_INTAKE_PARTICIPANTS = text("""SELECT u.id, u.name, u.email, 
     FROM intake_participants ip JOIN users u ON u.id = ip.user_id WHERE ip.portal_id = :portal_id ORDER BY u.name, u.id""")
 
 
-LIST_SUBMISSIONS_SELECT_INTAKE_SUBMISSIONS = text(f"""SELECT s.id, s.number, s.department, s.state, s.created_at, s.updated_at, left(s.content, 2000) AS content,
+LIST_SUBMISSIONS_SELECT_INTAKE_SUBMISSIONS = text(f"""SELECT s.id, s.number, s.department, s.state, s.waiting_since, s.created_at, s.updated_at, left(s.content, 2000) AS content,
     p.id AS portal_id, p.name AS portal_name, u.id AS submitter_id, u.name AS submitter_name, u.email AS submitter_email, count(*) OVER() AS total
     FROM intake_submissions s JOIN users u ON u.id = s.submitter_id
     JOIN (SELECT p.id, p.name {_MANAGED_PORTAL}) p ON p.id = s.portal_id
@@ -142,6 +142,89 @@ LIST_SUBMISSIONS_SELECT_INTAKE_SUBMISSIONS = text(f"""SELECT s.id, s.number, s.d
     ORDER BY s.created_at DESC, s.id LIMIT :limit OFFSET :offset""")
 
 
-SUBMISSION_SELECT_INTAKE_SUBMISSIONS = text(f"""SELECT s.*, p.name AS portal_name, u.name AS submitter_name, u.email AS submitter_email
+SUBMISSION_SELECT_INTAKE_SUBMISSIONS = text(f"""SELECT s.*, p.name AS portal_name, p.workspace_id, p.team_id, p.workspace_role, p.team_role,
+    u.name AS submitter_name, u.email AS submitter_email
     FROM intake_submissions s JOIN users u ON u.id = s.submitter_id
-    JOIN (SELECT p.id, p.name {_MANAGED_PORTAL}) p ON p.id = s.portal_id WHERE s.id = :submission_id""")
+    JOIN (SELECT p.id, p.name, p.workspace_id, p.team_id, wm.role AS workspace_role, tm.role AS team_role {_MANAGED_PORTAL}) p ON p.id = s.portal_id
+    WHERE s.id = :submission_id""")
+
+
+# Triage of one portal runs one at a time: item numbers follow each other, and two requests naming
+# the same issue end up on one item. The portal comes first, as when a request is sent.
+# VI: Phân loại trong một cổng chạy lần lượt: số việc nối tiếp nhau, và hai yêu cầu cùng chỉ một issue
+# VI: thì dùng chung một việc. Khoá cổng trước, giống lúc gửi bài.
+LOCK_PORTAL_SELECT_INTAKE_PORTALS = text("SELECT id FROM intake_portals WHERE id = :portal_id FOR UPDATE")
+
+
+LOCK_SUBMISSION_SELECT_INTAKE_SUBMISSIONS = text("SELECT state, version FROM intake_submissions WHERE id = :submission_id FOR UPDATE")
+
+
+# An item with its issue's progress. When the issue is a duplicate of one that is public on the same
+# portal, the progress and the reason are those of the work that goes on.
+# VI: Một việc kèm tiến độ của issue. Khi issue bị đánh dấu trùng với issue đã công khai trên cùng cổng,
+# VI: tiến độ và lý do lấy theo việc đang được làm tiếp.
+_ITEMS = """SELECT it.id, it.portal_id, it.number, it.title, it.body, it.visibility, it.version, it.issue_id, it.close_note AS own_note,
+    i.identifier AS issue_identifier, i.title AS issue_title, i.issue_type, i.archived_at AS issue_archived_at, dup.number AS duplicate_of,
+    CASE WHEN dup.id IS NULL THEN st.category ELSE dst.category END AS category,
+    CASE WHEN dup.id IS NULL THEN it.close_note ELSE dup.close_note END AS close_note,
+    GREATEST(it.updated_at, i.completed_at, i.canceled_at) AS updated_at,
+    (SELECT count(*) FROM intake_results r WHERE r.item_id = it.id AND NOT r.proposed) AS requests
+    FROM intake_items it JOIN issues i ON i.id = it.issue_id JOIN issue_statuses st ON st.id = i.status_id
+    LEFT JOIN issues di ON di.id = i.duplicate_of_id AND di.archived_at IS NULL LEFT JOIN issue_statuses dst ON dst.id = di.status_id
+    LEFT JOIN intake_items dup ON dup.issue_id = di.id AND dup.portal_id = it.portal_id AND dup.visibility = 'published'"""
+
+
+RESULTS_SELECT_INTAKE_RESULTS = text(f"""SELECT r.submission_id, r.position, r.part, r.outcome, r.explanation, r.proposed, it.id AS item_id, it.number AS item_number,
+    it.title AS item_title, it.visibility, it.issue_id, it.issue_identifier, it.issue_title, it.issue_archived_at, it.category, it.close_note, it.own_note, it.duplicate_of
+    FROM intake_results r LEFT JOIN ({_ITEMS}) it ON it.id = r.item_id
+    WHERE r.submission_id = ANY(CAST(:submission_ids AS text[])) ORDER BY r.submission_id, r.position""")
+
+
+# shortcut: one page of 500 items, searched in the browser; page on the server when a portal has more.
+# VI: shortcut: một trang 500 việc, tìm ngay trong trình duyệt; phân trang ở server khi cổng có nhiều hơn.
+LIST_PUBLISHED_SELECT_INTAKE_ITEMS = text(f"""SELECT it.*, EXISTS(SELECT 1 FROM intake_results r JOIN intake_submissions s ON s.id = r.submission_id
+        WHERE r.item_id = it.id AND NOT r.proposed AND s.submitter_id = :user_id) AS mine
+    FROM ({_ITEMS}) it WHERE it.portal_id = :portal_id AND it.visibility = 'published' AND it.issue_archived_at IS NULL
+    ORDER BY it.updated_at DESC, it.number DESC LIMIT 500""")
+
+
+PUBLISHED_ITEM_SELECT_INTAKE_ITEMS = text(f"""SELECT it.* FROM ({_ITEMS}) it
+    WHERE it.portal_id = :portal_id AND it.number = :number AND it.visibility = 'published' AND it.issue_archived_at IS NULL""")
+
+
+MINE_OF_ITEM_SELECT_INTAKE_SUBMISSIONS = text("""SELECT DISTINCT s.number FROM intake_results r JOIN intake_submissions s ON s.id = r.submission_id
+    WHERE r.item_id = :item_id AND NOT r.proposed AND s.submitter_id = :user_id ORDER BY s.number""")
+
+
+ITEM_FILES_SELECT_INTAKE_ITEM_FILES = text("""SELECT f.item_id, a.id, a.filename, a.mime_type, a.size, a.object_key FROM intake_item_files f
+    JOIN attachments a ON a.id = f.attachment_id WHERE f.item_id = ANY(CAST(:item_ids AS text[])) ORDER BY f.item_id, f.position""")
+
+
+# Pictures the team may show on an item: those of the requests behind it.
+# VI: Các ảnh team được phép đưa lên một việc: ảnh của những yêu cầu đứng sau việc đó.
+ITEM_PICTURES_SELECT_ATTACHMENTS = text("""SELECT a.id, a.filename, a.mime_type, a.size FROM attachments a WHERE a.entity_type = 'intake-submission'
+    AND a.mime_type LIKE 'image/%' AND a.entity_id IN (SELECT r.submission_id FROM intake_results r WHERE r.item_id = :item_id) ORDER BY a.created_at, a.id""")
+
+
+LIST_MANAGED_ITEMS_SELECT_INTAKE_ITEMS = text(f"""SELECT it.*, p.name AS portal_name, p.workspace_role, p.team_role, count(*) OVER() AS total
+    FROM ({_ITEMS}) it JOIN (SELECT p.id, p.name, wm.role AS workspace_role, tm.role AS team_role {_MANAGED_PORTAL}) p ON p.id = it.portal_id
+    WHERE (CAST(:portal_id AS text) IS NULL OR it.portal_id = :portal_id) AND (CAST(:visibility AS text) IS NULL OR it.visibility = :visibility)
+    ORDER BY it.updated_at DESC, it.id LIMIT :limit OFFSET :offset""")
+
+
+MANAGED_ITEMS_SELECT_INTAKE_ITEMS = text(f"""SELECT it.*, p.name AS portal_name, p.workspace_role, p.team_role
+    FROM ({_ITEMS}) it JOIN (SELECT p.id, p.name, wm.role AS workspace_role, tm.role AS team_role {_MANAGED_PORTAL}) p ON p.id = it.portal_id
+    WHERE it.id = ANY(CAST(:item_ids AS text[]))""")
+
+
+LOCK_ITEM_SELECT_INTAKE_ITEMS = text("SELECT version FROM intake_items WHERE id = :item_id FOR UPDATE")
+
+
+ITEM_OF_ISSUE_SELECT_INTAKE_ITEMS = text("SELECT id, portal_id, number FROM intake_items WHERE issue_id = :issue_id")
+
+
+STORED_FILES_SELECT_ATTACHMENTS = text("""SELECT id, filename, mime_type, object_key FROM attachments
+    WHERE entity_type = 'intake-submission' AND entity_id = :submission_id ORDER BY created_at, id""")
+
+
+IS_MEMBER_SELECT_WORKSPACE_MEMBERS = text("SELECT 1 FROM workspace_members WHERE workspace_id = :workspace_id AND user_id = :user_id AND status = 'ACTIVE'")

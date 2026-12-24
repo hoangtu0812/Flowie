@@ -1,0 +1,35 @@
+"""Writes shared by the sender's pages and the team's: a message, a change of state.
+
+VI: Các thao tác ghi dùng chung cho trang của người gửi và của team: một tin nhắn, một lần đổi trạng thái.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ...core.identifiers import cuid
+from .commands import (
+    ADD_MESSAGE_INSERT_INTAKE_MESSAGES,
+    SET_STATE_UPDATE_INTAKE_SUBMISSIONS,
+)
+
+
+async def add_message(db: AsyncSession, submission_id: str, author_id: str, kind: str, content: str, data: dict[str, Any], now: Any, *, result_id: str | None = None) -> None:
+    await db.execute(
+        ADD_MESSAGE_INSERT_INTAKE_MESSAGES,
+        {"id": cuid(), "submission_id": submission_id, "author_id": author_id, "kind": kind, "content": content, "data": json.dumps(data), "result_id": result_id, "now": now},
+    )
+
+
+async def add_event(db: AsyncSession, submission_id: str, author_id: str, event: str, now: Any) -> None:
+    await add_message(db, submission_id, author_id, "event", "", {"event": event}, now)
+
+
+async def set_state(db: AsyncSession, submission_id: str, state: str, now: Any, *, reopened: bool = False) -> None:
+    await db.execute(
+        SET_STATE_UPDATE_INTAKE_SUBMISSIONS,
+        {"id": submission_id, "state": state, "waiting_since": now if state == "waiting" else None, "reopened_at": now if reopened else None, "now": now},
+    )

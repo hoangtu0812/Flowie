@@ -23,7 +23,14 @@ from ...db.session import get_session
 from ..access.projects import workspace_access
 from ..audit.write import record_change
 from ..identity.auth import _microsoft_client, current_user
-from .access import managed_portal, may_manage, not_found, same_origin
+from .access import (
+    managed_portal,
+    may_manage,
+    may_publish,
+    may_triage,
+    not_found,
+    same_origin,
+)
 from .commands import (
     CREATE_PORTAL_INSERT_INTAKE_PORTALS,
     REMOVE_PARTICIPANT_UPDATE_INTAKE_PARTICIPANTS,
@@ -32,7 +39,7 @@ from .commands import (
     UPDATE_PORTAL_UPDATE_INTAKE_PORTALS,
 )
 from .files import excerpt
-from .present import STATUS, conversation
+from .present import conversation, results_of, team_part
 from .queries import (
     LIST_MANAGED_SELECT_INTAKE_PORTALS,
     LIST_SUBMISSIONS_SELECT_INTAKE_SUBMISSIONS,
@@ -42,6 +49,7 @@ from .queries import (
     SUBMISSION_SELECT_INTAKE_SUBMISSIONS,
     TEAM_PROJECTS_SELECT_PROJECTS,
 )
+from .status import request_status
 
 router = APIRouter(prefix="/api/v1/intake/manage", tags=["intake"], dependencies=[Depends(same_origin)])
 PAGE = 50
@@ -193,10 +201,10 @@ async def change_participant(portal_id: str, user_id: str, payload: ParticipantC
     return {"data": {"id": user_id, "removed": payload.removed}}
 
 
-def _submission(row: Any) -> dict[str, Any]:
+def _submission(row: Any, results: list[Any]) -> dict[str, Any]:
     return {
         "id": row["id"], "number": row["number"], "portal": {"id": row["portal_id"], "name": row["portal_name"]}, "department": row["department"],
-        "status": STATUS[row["state"]], "submitter": {"id": row["submitter_id"], "name": row["submitter_name"], "email": row["submitter_email"]},
+        "status": request_status(row["state"], results), "waitingSince": row["waiting_since"], "submitter": {"id": row["submitter_id"], "name": row["submitter_name"], "email": row["submitter_email"]},
         "createdAt": row["created_at"], "updatedAt": row["updated_at"],
     }
 
@@ -211,7 +219,8 @@ async def list_submissions(workspaceId: str = WorkspaceId, portalId: str | None 
             {"workspace_id": workspaceId, "user_id": user["id"], "portal_id": portalId, "state": state, "limit": PAGE, "offset": (page - 1) * PAGE},
         )
     ).mappings().all()
-    return {"data": [{**_submission(row), "excerpt": excerpt(row["content"])} for row in rows], "meta": {"total": rows[0]["total"] if rows else 0, "pageSize": PAGE}}
+    results = await results_of(db, [row["id"] for row in rows])
+    return {"data": [{**_submission(row, results[row["id"]]), "excerpt": excerpt(row["content"])} for row in rows], "meta": {"total": rows[0]["total"] if rows else 0, "pageSize": PAGE}}
 
 
 @router.get("/submissions/{submission_id}")
@@ -219,4 +228,10 @@ async def get_submission(submission_id: str, workspaceId: str = WorkspaceId, use
     row = (await db.execute(SUBMISSION_SELECT_INTAKE_SUBMISSIONS, {"workspace_id": workspaceId, "user_id": user["id"], "submission_id": submission_id})).mappings().first()
     if not row:
         raise not_found()
-    return {"data": {**_submission(row), "content": row["content"], **await conversation(db, submission_id, user["id"])}}
+    results = (await results_of(db, [submission_id]))[submission_id]
+    projects = (await db.execute(PORTAL_PROJECTS_SELECT_INTAKE_PORTAL_PROJECTS, {"portal_ids": [row["portal_id"]]})).mappings().all()
+    return {
+        "data": {**_submission(row, results), "content": row["content"], "state": row["state"], "version": row["version"], "reopenedAt": row["reopened_at"], "teamId": row["team_id"],
+                 "canTriage": may_triage(row), "canPublish": may_publish(row), "projects": [{"id": item["id"], "name": item["name"]} for item in projects],
+                 "parts": [team_part(item) for item in results], **await conversation(db, submission_id, user["id"], team=True)}
+    }

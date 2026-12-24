@@ -1,15 +1,30 @@
 import { responseData, responseEnvelope } from '@/lib/http';
 import { authenticatedFetch } from '@/lib/workspaces';
+import type { CloseReason, PartDecision, PublicText } from './triage-draft';
 
 const root = `${process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1'}/intake`;
 
-export type RequestStatus = 'pending' | 'reviewing' | 'needs_info' | 'withdrawn' | 'closed';
+export type RequestStatus =
+   | 'pending'
+   | 'reviewing'
+   | 'needs_info'
+   | 'withdrawn'
+   | 'accepted'
+   | 'in_progress'
+   | 'done'
+   | 'duplicate'
+   | CloseReason
+   | 'closed';
 export type IntakeFile = { id: string; filename: string; mimeType: string; size: number };
 export type IntakeMessage = {
    id: string;
    kind: 'reply' | 'question' | 'explanation' | 'event';
    content: string;
    event: string | null;
+   /** What an explanation is about; `item` is the number of the repeated item. VI: Lời giải thích nói về phần nào; `item` là số của việc bị trùng. */
+   part: string | null;
+   outcome: 'duplicate' | CloseReason | null;
+   item: number | null;
    files: IntakeFile[];
    author: string | null;
    mine: boolean;
@@ -28,6 +43,29 @@ export type PendingRow = {
    createdAt: string;
    mine: boolean;
 };
+export type PublicItem = {
+   number: number;
+   title: string;
+   kind: 'bug' | 'request';
+   status: RequestStatus;
+   requests: number;
+   duplicateOf: number | null;
+   updatedAt: string;
+};
+export type PublicItemRow = PublicItem & { excerpt: string; mine: boolean };
+export type PublicItemDetail = PublicItem & {
+   body: string;
+   closeNote: string | null;
+   files: IntakeFile[];
+   mine: number[];
+};
+export type OwnPart = {
+   part: string;
+   status: RequestStatus;
+   duplicate: boolean;
+   explanation: string | null;
+   item: { number: number; title: string | null; published: boolean } | null;
+};
 export type MineRow = {
    number: number;
    excerpt: string;
@@ -42,6 +80,7 @@ export type MineDetail = {
    status: RequestStatus;
    createdAt: string;
    canWithdraw: boolean;
+   parts: OwnPart[];
    files: IntakeFile[];
    messages: IntakeMessage[];
 };
@@ -60,10 +99,14 @@ const post = async <T>(path: string, form: FormData) =>
 export const joinPortal = (token: string) => send<{ portalId: string }>('/join', 'POST', { token });
 export const listMyPortals = () => read<PortalSummary[]>('/portals');
 export const loadPortal = (id: string) => read<Portal>(`/portals/${id}`);
-export const listPending = (id: string, before?: number) =>
-   read<{ pending: PendingRow[]; before: number | null }>(
+export const listItems = (id: string, before?: number) =>
+   read<{ items: PublicItemRow[]; pending: PendingRow[]; before: number | null }>(
       `/portals/${id}/items${before ? `?before=${before}` : ''}`
    );
+export const loadItem = (id: string, number: string) =>
+   read<PublicItemDetail>(`/portals/${id}/items/${number}`);
+export const itemFileUrl = (id: string, number: number, fileId: string) =>
+   `${root}/portals/${id}/items/${number}/files/${fileId}`;
 export const sendRequest = (id: string, form: FormData) =>
    post<{ number: number }>(`/portals/${id}/submissions`, form);
 export const listMine = (id: string) => read<MineRow[]>(`/portals/${id}/mine`);
@@ -101,6 +144,7 @@ export type SubmissionRow = {
    portal: Named;
    department: string;
    status: RequestStatus;
+   waitingSince: string | null;
    submitter: Named & { email: string };
    createdAt: string;
    updatedAt: string;
@@ -108,9 +152,50 @@ export type SubmissionRow = {
 };
 export type Submission = Omit<SubmissionRow, 'excerpt'> & {
    content: string;
+   state: 'new' | 'reviewing' | 'waiting' | 'resolved' | 'withdrawn';
+   version: number;
+   teamId: string;
+   canTriage: boolean;
+   canPublish: boolean;
+   projects: Named[];
+   parts: TeamPart[];
    files: IntakeFile[];
    messages: IntakeMessage[];
 };
+export type Visibility = 'draft' | 'published' | 'hidden';
+type IssueRef = { id: string; identifier: string; title: string };
+export type TeamPart = {
+   position: number;
+   part: string;
+   outcome: 'created' | 'duplicate' | CloseReason;
+   proposed: boolean;
+   status: RequestStatus;
+   explanation: string | null;
+   item: {
+      id: string;
+      number: number;
+      title: string;
+      visibility: Visibility;
+      closeNote: string | null;
+      needsNote: boolean;
+   } | null;
+   issue: IssueRef | null;
+};
+export type TeamItem = PublicItem & {
+   id: string;
+   body: string;
+   visibility: Visibility;
+   closeNote: string | null;
+   needsNote: boolean;
+   version: number;
+   files: IntakeFile[];
+   portal: Named;
+   issue: IssueRef;
+   archived: boolean;
+   canEdit: boolean;
+   canPublish: boolean;
+};
+export type TeamItemDetail = TeamItem & { pictures: IntakeFile[] };
 export type PortalFields = {
    name: string;
    intro: string | null;
@@ -140,5 +225,23 @@ export const manageApi = (workspaceId: string) => {
             await authenticatedFetch(`${root}${at('/submissions', filter)}`)
          ),
       submission: (id: string) => read<Submission>(at(`/submissions/${id}`)),
+      take: (id: string) => send<Submission>(at(`/submissions/${id}/take`), 'POST'),
+      reopen: (id: string) => send<Submission>(at(`/submissions/${id}/reopen`), 'POST'),
+      write: (id: string, form: FormData) =>
+         post<Submission>(at(`/submissions/${id}/messages`), form),
+      triage: (id: string, expectedVersion: number, results: PartDecision[]) =>
+         send<Submission>(at(`/submissions/${id}/triage`), 'POST', { expectedVersion, results }),
+      items: async (filter: Record<string, string>) =>
+         responseEnvelope<TeamItem[], { total: number }>(
+            await authenticatedFetch(`${root}${at('/items', filter)}`)
+         ),
+      item: (id: string) => read<TeamItemDetail>(at(`/items/${id}`)),
+      updateItem: (
+         id: string,
+         fields: PublicText & { closeNote: string | null; expectedVersion: number }
+      ) => send<TeamItemDetail>(at(`/items/${id}`), 'PATCH', fields),
+      setVisibility: (itemIds: string[], visibility: 'published' | 'hidden') =>
+         send<unknown>(at('/items/visibility'), 'POST', { itemIds, visibility }),
    };
 };
+export type ManageApi = ReturnType<typeof manageApi>;
