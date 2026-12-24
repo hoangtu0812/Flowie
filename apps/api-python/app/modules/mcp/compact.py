@@ -73,3 +73,19 @@ def compact_document(data: dict[str, Any], include_content: bool) -> dict[str, A
     result = {key: data.get(key) for key in DOCUMENT_FIELDS}
     result |= {"length": len(content), "outline": outline(content, max_level=2, positions=False)}
     return result | ({"content": content} if include_content else {})
+
+
+def split_images(result):
+    """The result without picture bytes, and the pictures as (base64, MIME type) in order. A tool
+    returns one picture beside its other fields, or several under `images`.
+    VI: Kết quả đã bỏ byte ảnh, và các ảnh dạng (base64, kiểu MIME) theo thứ tự. Công cụ trả một ảnh
+    VI: cạnh các trường khác, hoặc nhiều ảnh trong `images`.
+    """
+    if not isinstance(result, dict):
+        return result, []
+    holders = [result, *(item for item in result.get("images") or [] if isinstance(item, dict))]
+    images = [(item["imageBase64"], item["mimeType"]) for item in holders if item.get("imageBase64")]
+    if not images:
+        return result, []
+    bare = [{key: value for key, value in item.items() if key != "imageBase64"} for item in holders]
+    return ({**bare[0], "images": bare[1:]} if len(holders) > 1 else bare[0]), images

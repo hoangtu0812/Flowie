@@ -104,6 +104,14 @@ test('MCP connections table filters by status and name; form groups permissions'
          write.getByRole('checkbox', { name: 'Configure project repositories', exact: true })
       ).not.toBeChecked();
       const read = page.getByRole('group', { name: 'Read permissions' });
+      // Reading portal requests is opt-in too, so the preset leaves the group partly chosen: the
+      // first click completes it and the second clears it.
+      // VI: Quyền đọc yêu cầu của cổng cũng phải bật riêng, nên preset chỉ chọn một phần của nhóm:
+      // VI: lần bấm đầu chọn đủ, lần thứ hai bỏ hết.
+      const portal = read.getByRole('checkbox', { name: 'Read requests from your team portals' });
+      await expect(portal).not.toBeChecked();
+      await read.getByRole('checkbox', { name: 'Select all read permissions' }).click();
+      await expect(portal).toBeChecked();
       await read.getByRole('checkbox', { name: 'Select all read permissions' }).click();
       await expect(
          read.getByRole('checkbox', { name: 'Read comments', exact: true })

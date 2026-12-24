@@ -42,11 +42,15 @@ from .commands import (
     REPLACE_RESULTS_DELETE_INTAKE_RESULTS,
     SET_ITEM_FILES_DELETE_INTAKE_ITEM_FILES,
     SET_ITEM_FILES_INSERT_INTAKE_ITEM_FILES,
+    SET_VISIBILITY_UPDATE_INTAKE_ITEMS,
+    UPDATE_ITEM_UPDATE_INTAKE_ITEMS,
 )
 from .files import IMAGE, Upload, load_file, record_files
 from .queries import (
     IS_MEMBER_SELECT_WORKSPACE_MEMBERS,
     ITEM_OF_ISSUE_SELECT_INTAKE_ITEMS,
+    ITEM_PICTURES_SELECT_ATTACHMENTS,
+    LOCK_ITEM_SELECT_INTAKE_ITEMS,
     LOCK_PORTAL_SELECT_INTAKE_PORTALS,
     LOCK_SUBMISSION_SELECT_INTAKE_SUBMISSIONS,
     PORTAL_PROJECTS_SELECT_INTAKE_PORTAL_PROJECTS,
@@ -106,6 +110,11 @@ class Part(BaseModel):
     explanation: str | None = Field(default=None, max_length=5_000)
 
 
+class ItemChange(PublicText):
+    expectedVersion: int = Field(ge=1)
+    closeNote: str | None = Field(default=None, max_length=2_000)
+
+
 class TriageInput(BaseModel):
     expectedVersion: int = Field(ge=1)
     results: list[Part] = Field(min_length=1, max_length=MAX_PARTS)
@@ -117,6 +126,9 @@ class Step:
     position: int
     files: list[Any] = field(default_factory=list)
     copies: list[Upload] = field(default_factory=list)
+    # Waits for a person: the sender sees nothing of it but "under review".
+    # VI: Chờ người duyệt: người gửi chỉ thấy "đang xem xét".
+    proposed: bool = False
 
 
 @dataclass
@@ -257,6 +269,32 @@ async def set_item_files(db: AsyncSession, item_id: str, attachment_ids: list[st
     await db.execute(SET_ITEM_FILES_INSERT_INTAKE_ITEM_FILES, {"item_id": item_id, "attachment_ids": attachment_ids})
 
 
+async def save_item(db: AsyncSession, workspace_id: str, item_id: str, change: ItemChange, user_id: str, *, attachment_ids: list[str] | None, visibility: str | None = None) -> int:
+    """Saves the public text of an item and returns its new version; `attachment_ids` None keeps the
+    pictures. The caller checks rights and commits.
+    VI: Lưu nội dung công khai của một việc và trả version mới; `attachment_ids` None thì giữ ảnh cũ.
+    VI: Nơi gọi tự kiểm tra quyền và commit.
+    """
+    if attachment_ids is not None:
+        pictures = {item["id"] for item in (await db.execute(ITEM_PICTURES_SELECT_ATTACHMENTS, {"item_id": item_id})).mappings()}
+        if not set(attachment_ids) <= pictures or len(set(attachment_ids)) != len(attachment_ids):
+            raise ApiError(400, "Choose pictures from the requests of this item.", "Bad Request")
+    version = (await db.execute(LOCK_ITEM_SELECT_INTAKE_ITEMS, {"item_id": item_id})).scalar_one()
+    if version != change.expectedVersion:
+        raise ApiError(409, "Someone changed this item. Reload and try again.", "Conflict", {"currentVersion": version})
+    now = utcnow()
+    await db.execute(
+        UPDATE_ITEM_UPDATE_INTAKE_ITEMS,
+        {"id": item_id, "title": change.title.strip(), "body": change.body, "close_note": (change.closeNote or "").strip() or None, "now": now},
+    )
+    if visibility:
+        await db.execute(SET_VISIBILITY_UPDATE_INTAKE_ITEMS, {"item_ids": [item_id], "visibility": visibility, "user_id": user_id, "now": now})
+    if attachment_ids is not None:
+        await set_item_files(db, item_id, attachment_ids)
+    await record_change(db, workspace_id, user_id, "intake_item.updated", "intake_item", item_id, fields=("title", "body", "attachmentIds", "closeNote"))
+    return (await db.execute(LOCK_ITEM_SELECT_INTAKE_ITEMS, {"item_id": item_id})).scalar_one()
+
+
 async def _new_issue(db: AsyncSession, plan: Plan, step: Step, user: Any, status_id: str | None, reporter_id: str | None) -> str:
     submission, fields = plan.submission, step.part.issue
     assert fields is not None
@@ -315,16 +353,17 @@ async def record(db: AsyncSession, plan: Plan, user: Any) -> None:
         await db.execute(
             ADD_RESULT_INSERT_INTAKE_RESULTS,
             {"id": result_id, **key, "position": step.position, "part": part.part.strip(), "outcome": outcome, "item_id": item_id,
-             "explanation": explanation or None, "user_id": user["id"], "now": now},
+             "explanation": explanation or None, "proposed": step.proposed, "user_id": user["id"], "now": now},
         )
-        if part.action != "create":
+        if part.action != "create" and not step.proposed:
             # The page writes the sentence about the repeated item itself, in the reader's language.
             # VI: Trang web tự viết câu nói về việc bị trùng, theo ngôn ngữ của người đọc.
             data = {"part": part.part.strip(), "outcome": outcome, "item": number}
             await add_message(db, submission["id"], user["id"], "explanation", explanation, data, now + timedelta(milliseconds=index), result_id=result_id)
     results = (await db.execute(RESULTS_SELECT_INTAKE_RESULTS, {"submission_ids": [submission["id"]]})).mappings().all()
-    has_work = any(row["outcome"] in WORK for row in results)
-    await add_event(db, submission["id"], user["id"], "triaged" if has_work else "closed", now + timedelta(milliseconds=len(plan.steps)))
-    await set_state(db, submission["id"], "resolved", now)
+    waits = any(row["proposed"] for row in results)
+    event = "proposed" if all(step.proposed for step in plan.steps) else "triaged" if waits or any(row["outcome"] in WORK for row in results) else "closed"
+    await add_event(db, submission["id"], user["id"], event, now + timedelta(milliseconds=len(plan.steps)))
+    await set_state(db, submission["id"], "reviewing" if waits else "resolved", now)
     await record_change(db, submission["workspace_id"], user["id"], "intake_submission.triaged", "intake_submission", submission["id"],
                         fields=tuple(f"{step.position}:{step.part.outcome or step.part.action}" for step in plan.steps))

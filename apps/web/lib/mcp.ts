@@ -106,6 +106,8 @@ export type McpResources = {
    teams: { id: string; name: string }[];
    projects: { id: string; name: string; teamId: string | null }[];
    truncated: boolean;
+   /** The user's team has a request portal. VI: Team của người dùng có cổng nhận yêu cầu. */
+   intake: boolean;
 };
 
 export function getMcpResources(workspaceId: string): Promise<McpResources> {

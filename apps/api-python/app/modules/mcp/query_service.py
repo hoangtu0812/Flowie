@@ -8,6 +8,7 @@ from typing import Any
 
 from ...core.errors import ApiError
 from ..attachments.tables import MAX_COLUMNS, MAX_ROWS, xlsx_sheets
+from ..intake import mcp_tools as intake
 from ..scm.providers.azure_devops import azure_pull_request_web_url
 from ..teams.insights_api import hcm_today
 from ..ui_map import service as ui_map
@@ -232,6 +233,8 @@ class QueryService:
         elif row["entity_type"] == "project":
             self.principal.require("projects:read")
             await self.policy.project(row["entity_id"])
+        elif row["entity_type"] == "intake-submission":
+            await intake.authorize_file(self.policy, row["entity_id"])
         else:
             raise ApiError(
                 415,
@@ -239,6 +242,15 @@ class QueryService:
                 "Unsupported Media Type",
             )
         return row
+
+    async def intake_queue(self, payload) -> dict:
+        return await intake.queue(self.policy, payload)
+
+    async def intake_submission(self, payload) -> dict:
+        return await intake.submission(self.policy, payload, self.settings)
+
+    async def intake_related(self, payload) -> dict:
+        return await intake.related(self.policy, payload)
 
     async def attachment(self, payload) -> dict:
         row = await self._authorized_attachment(payload.attachmentId)
@@ -821,4 +833,10 @@ class QueryService:
             if "reviews:read" in self.principal.scopes
             else {"unavailable": True},
             "relations": {"items": related[:25], "truncated": len(related) > 25},
+            **(
+                {"intake": found}
+                if "intake:read" in self.principal.scopes
+                and (found := await intake.of_issue(self.policy, issue["id"]))
+                else {}
+            ),
         }

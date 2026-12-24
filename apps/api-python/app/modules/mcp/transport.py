@@ -24,6 +24,7 @@ from .application import ToolApplication
 from .commands import (
     CALL_UPDATE_MCP_CONNECTIONS,
 )
+from .compact import split_images
 from .connections import authenticate
 from .domain import current_principal, principal_context
 from .instructions import server_instructions
@@ -185,12 +186,11 @@ def build_server(host_app):
             # the remaining fields stay as structured JSON metadata.
             # VI: Kết quả ảnh được gửi dạng nội dung ảnh MCP để model phía client nhìn được;
             # VI: các trường còn lại giữ dạng metadata JSON có cấu trúc.
-            image = result.pop("imageBase64", None) if isinstance(result, dict) else None
-            content: list[ContentBlock] = [TextContent(type="text", text=_text(result))]
-            if image:
-                content.insert(
-                    0, ImageContent(type="image", data=image, mime_type=result["mimeType"])
-                )
+            result, images = split_images(result)
+            content: list[ContentBlock] = [
+                *(ImageContent(type="image", data=data, mime_type=mime) for data, mime in images),
+                TextContent(type="text", text=_text(result)),
+            ]
             return CallToolResult(content=content, structured_content=result)
         except ApiError as error:
             # Details first so they can never replace the standard error fields.

@@ -10,6 +10,7 @@ from ...core.utc_responses import UtcAPIRouter as APIRouter
 from ...db.session import get_session
 from ..access.membership import workspace_role
 from ..identity.auth import current_user
+from ..intake.mcp_tools import has_portal
 from . import connections, instructions
 from .contracts import (
     ConnectionInput,
@@ -69,6 +70,7 @@ async def resources(
             "teams": team_rows[:200],
             "projects": project_rows[:200],
             "labels": label_rows[:200],
+            "intake": await has_portal(policy),
             "truncated": len(team_rows) > 200
             or len(project_rows) > 200
             or len(label_rows) > 200,

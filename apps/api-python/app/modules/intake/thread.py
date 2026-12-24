@@ -18,9 +18,11 @@ from .commands import (
 
 
 async def add_message(db: AsyncSession, submission_id: str, author_id: str, kind: str, content: str, data: dict[str, Any], now: Any, *, result_id: str | None = None) -> None:
+    # MCP marks its session, so words an agent wrote are always told apart from a person's.
+    # VI: MCP đánh dấu session của nó, nên chữ do agent viết luôn phân biệt được với chữ của người.
     await db.execute(
         ADD_MESSAGE_INSERT_INTAKE_MESSAGES,
-        {"id": cuid(), "submission_id": submission_id, "author_id": author_id, "kind": kind, "content": content, "data": json.dumps(data), "result_id": result_id, "now": now},
+        {"via_mcp": db.info.get("lifecycle_source") == "AI", "id": cuid(), "submission_id": submission_id, "author_id": author_id, "kind": kind, "content": content, "data": json.dumps(data), "result_id": result_id, "now": now},
     )
 
 

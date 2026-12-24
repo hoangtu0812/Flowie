@@ -6,6 +6,7 @@ from ..access.membership import manager
 from ..access.projects import team_write_role
 from ..agent_runs.api import locate_repository
 from ..attachments.api import delete_attachment_row
+from ..intake import mcp_tools as intake
 from ..labels.api import CreateLabelInput, add_label
 from ..portfolio.projects_api import (
     MilestoneInput,
@@ -243,6 +244,14 @@ class CommandService:
             )
 
     async def execute(self, name: str, payload) -> dict:
+        # The portal's tools check access and version themselves, with the request locked.
+        # VI: Công cụ của cổng tự kiểm tra quyền và version, cùng lúc khoá yêu cầu.
+        if name == "triage_intake_submission":
+            return await intake.triage(self.policy, payload, self.settings)
+        if name == "ask_intake_submitter":
+            return await intake.ask(self.policy, payload)
+        if name == "update_intake_item":
+            return await intake.update_item(self.policy, payload)
         self.check_version(payload)
         actor, workspace = self.principal.user, self.principal.workspace_id
         values = payload.model_dump(

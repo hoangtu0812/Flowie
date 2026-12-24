@@ -92,10 +92,13 @@ async def conversation(db: AsyncSession, submission_id: str, reader_id: str, *, 
     messages = []
     for row in (await db.execute(MESSAGES_SELECT_INTAKE_MESSAGES, key)).mappings():
         data = row["data"] or {}
+        # A sender is not told that a closing waits for approval. VI: Người gửi không được báo rằng việc đóng đang chờ duyệt.
+        if data.get("event") == "proposed" and not team:
+            continue
         sent = [files.pop(file_id) for file_id in data.get("files", []) if file_id in files]
         messages.append(
             {"id": row["id"], "kind": row["kind"], "content": row["content"], "event": data.get("event"), "files": sent,
              "part": data.get("part"), "outcome": data.get("outcome"), "item": data.get("item"),
-             "author": row["author_name"] if team else None, "mine": row["author_id"] == reader_id, "createdAt": row["created_at"]}
+             "author": row["author_name"] if team else None, "viaMcp": row["via_mcp"] if team else False, "mine": row["author_id"] == reader_id, "createdAt": row["created_at"]}
         )
     return {"files": list(files.values()), "messages": messages}

@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pydantic import BaseModel
 
 from ..agent_runs.contracts import ConfigureRepositoryTool
+from ..intake import mcp_contracts as intake
 from ..ui_map import contracts as ui
 from . import contracts as c
 
@@ -518,6 +519,55 @@ DEFINITIONS = (
         "delete_ui_screen",
         True,
         extra_scopes=("projects:read",),
+    ),
+    ToolDefinition(
+        "list_intake_submissions",
+        "Requests other departments sent to your team's portals that wait for work, oldest first, with a guide on how to decide them. needs: triage (default), reopened, or overdue_reply (the sender has not answered for over 7 days).",
+        intake.IntakeQueueInput,
+        "intake:read",
+        "intake_queue",
+    ),
+    ToolDefinition(
+        "get_intake_submission",
+        "Read one portal request by id or code (YC-12) with everything needed to decide it: text, pictures (up to 6, 5 MB together; read the rest with read_attachment_image), conversation, earlier results, the portal's projects, likely repeats and version.",
+        intake.IntakeSubmissionInput,
+        "intake:read",
+        "intake_submission",
+    ),
+    ToolDefinition(
+        "search_intake_related",
+        "Find issues and public items (CV) of the receiving team that a request may repeat. Send up to 10 short phrases in one call; accents and case do not matter. Best matches first, score 0 to 3.",
+        intake.IntakeRelatedInput,
+        "intake:read",
+        "intake_related",
+        extra_scopes=("issues:read",),
+    ),
+    ToolDefinition(
+        "triage_intake_submission",
+        "Decide every part of a portal request in one call, all or nothing: create (new issue plus a draft public item), duplicate (add it to an existing issue; public only when that issue has no CV yet) or propose_close (outcome and explanation; a person approves it). Files are copied to the issue for you. Send position to decide an existing part again.",
+        intake.IntakeTriageTool,
+        "intake:write",
+        "triage_intake_submission",
+        True,
+        extra_scopes=("intake:read", "issues:read", "issues:write"),
+    ),
+    ToolDefinition(
+        "ask_intake_submitter",
+        "Ask the sender of a portal request a question. They read it on the portal at once, and the request waits for their answer.",
+        intake.IntakeQuestionTool,
+        "intake:write",
+        "ask_intake_submitter",
+        True,
+        extra_scopes=("intake:read",),
+    ),
+    ToolDefinition(
+        "update_intake_item",
+        "Edit the public title, text or pictures of an item (CV). A published item goes back to draft until a person publishes it again.",
+        intake.IntakeItemTool,
+        "intake:write",
+        "update_intake_item",
+        True,
+        extra_scopes=("intake:read",),
     ),
 )
 TOOLS = {definition.name: definition for definition in DEFINITIONS}

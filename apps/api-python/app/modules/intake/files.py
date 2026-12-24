@@ -185,6 +185,27 @@ async def stored_files(settings: Any, uploads: list[Upload]) -> AsyncIterator[No
         raise
 
 
+async def store_files(db: AsyncSession, settings: Any, uploads: list[Upload]) -> None:
+    """Stores files for a transaction that somebody else commits. Their keys stay on the session, so
+    that caller can delete them with `discard_files` when the transaction fails.
+    VI: Lưu tệp cho một transaction do nơi khác commit. Khoá của tệp nằm lại trên session, để nơi đó
+    VI: xoá bằng `discard_files` khi transaction hỏng.
+    """
+    db.info.setdefault("stored_files", []).extend(item.object_key for item in uploads)
+    storage = MinioStorage(settings)
+    outcomes = await asyncio.gather(*(storage.put(item.object_key, item.body, item.mime_type) for item in uploads), return_exceptions=True)
+    for outcome in outcomes:
+        if isinstance(outcome, BaseException):
+            raise outcome
+
+
+async def discard_files(db: AsyncSession, settings: Any) -> None:
+    keys = db.info.pop("stored_files", [])
+    if keys:
+        storage = MinioStorage(settings)
+        await asyncio.gather(*(storage.delete(key) for key in keys), return_exceptions=True)
+
+
 async def load_file(settings: Any, object_key: str) -> bytes:
     return await MinioStorage(settings).get(object_key)
 

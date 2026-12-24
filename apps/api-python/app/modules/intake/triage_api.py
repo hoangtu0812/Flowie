@@ -23,7 +23,6 @@ from ..identity.auth import current_user
 from .access import may_publish, may_triage, not_found, same_origin
 from .commands import (
     SET_VISIBILITY_UPDATE_INTAKE_ITEMS,
-    UPDATE_ITEM_UPDATE_INTAKE_ITEMS,
 )
 from .files import read_draft, record_files, stored_files
 from .manage_api import PAGE, WorkspaceId, get_submission
@@ -31,14 +30,13 @@ from .present import item_fields, item_files, needs_note
 from .queries import (
     ITEM_PICTURES_SELECT_ATTACHMENTS,
     LIST_MANAGED_ITEMS_SELECT_INTAKE_ITEMS,
-    LOCK_ITEM_SELECT_INTAKE_ITEMS,
     LOCK_SUBMISSION_SELECT_INTAKE_SUBMISSIONS,
     MANAGED_ITEMS_SELECT_INTAKE_ITEMS,
     RESULTS_SELECT_INTAKE_RESULTS,
     SUBMISSION_SELECT_INTAKE_SUBMISSIONS,
 )
 from .thread import add_event, add_message, set_state
-from .triage import PublicText, TriageInput, copies, prepare, record, set_item_files
+from .triage import ItemChange, TriageInput, copies, prepare, record, save_item
 
 router = APIRouter(prefix="/api/v1/intake/manage", tags=["intake"], dependencies=[Depends(same_origin)])
 CLOSED_STATES = ("resolved", "withdrawn")
@@ -149,11 +147,6 @@ async def triage(submission_id: str, payload: TriageInput, request: Request, wor
     return await get_submission(submission_id, workspaceId, user, db)
 
 
-class ItemChange(PublicText):
-    expectedVersion: int = Field(ge=1)
-    closeNote: str | None = Field(default=None, max_length=2_000)
-
-
 class VisibilityChange(BaseModel):
     itemIds: list[str] = Field(min_length=1, max_length=100)
     visibility: Literal["published", "hidden"]
@@ -208,18 +201,7 @@ async def update_item(item_id: str, payload: ItemChange, workspaceId: str = Work
     # VI: Sửa nội dung mọi người đang đọc cũng là công khai, nên cần cùng quyền đó.
     if not (may_publish(row) if row["visibility"] == "published" else may_triage(row)):
         raise ApiError(403, "Only members of the receiving team can change this item.", "Forbidden")
-    pictures = {item["id"] for item in (await db.execute(ITEM_PICTURES_SELECT_ATTACHMENTS, {"item_id": item_id})).mappings()}
-    if not set(payload.attachmentIds) <= pictures or len(set(payload.attachmentIds)) != len(payload.attachmentIds):
-        raise ApiError(400, "Choose pictures from the requests of this item.", "Bad Request")
-    version = (await db.execute(LOCK_ITEM_SELECT_INTAKE_ITEMS, {"item_id": item_id})).scalar_one()
-    if version != payload.expectedVersion:
-        raise ApiError(409, "Someone changed this item. Reload and try again.", "Conflict", {"currentVersion": version})
-    await db.execute(
-        UPDATE_ITEM_UPDATE_INTAKE_ITEMS,
-        {"id": item_id, "title": payload.title.strip(), "body": payload.body, "close_note": (payload.closeNote or "").strip() or None, "now": utcnow()},
-    )
-    await set_item_files(db, item_id, payload.attachmentIds)
-    await record_change(db, workspaceId, user["id"], "intake_item.updated", "intake_item", item_id, fields=("title", "body", "attachmentIds", "closeNote"))
+    await save_item(db, workspaceId, item_id, payload, user["id"], attachment_ids=payload.attachmentIds)
     await db.commit()
     return await get_item(item_id, workspaceId, user, db)
 

@@ -3,7 +3,9 @@
 VI: Các câu SQL đọc của package này, gom một chỗ để rà khi schema đổi.
 """
 
-from sqlalchemy import text
+from sqlalchemy import TextClause, text
+
+from ..mcp.policy import AccessPolicy
 
 # Who may open the pages of a portal: someone who joined and was not removed, a member of the
 # receiving team, or a workspace owner/administrator. A closed or archived portal opens for nobody.
@@ -69,7 +71,7 @@ HAS_WORK_SELECT_INTAKE_RESULTS = text(
 
 # What someone wrote comes before the change of state it caused, which carries the same time.
 # VI: Điều người dùng viết đứng trước thay đổi trạng thái do nó gây ra, vốn có cùng mốc giờ.
-MESSAGES_SELECT_INTAKE_MESSAGES = text("""SELECT m.id, m.kind, m.content, m.data, m.created_at, m.author_id, u.name AS author_name
+MESSAGES_SELECT_INTAKE_MESSAGES = text("""SELECT m.id, m.kind, m.content, m.data, m.created_at, m.author_id, m.via_mcp, u.name AS author_name
     FROM intake_messages m LEFT JOIN users u ON u.id = m.author_id WHERE m.submission_id = :submission_id ORDER BY m.created_at, m.kind = 'event', m.id""")
 
 
@@ -223,8 +225,84 @@ LOCK_ITEM_SELECT_INTAKE_ITEMS = text("SELECT version FROM intake_items WHERE id 
 ITEM_OF_ISSUE_SELECT_INTAKE_ITEMS = text("SELECT id, portal_id, number FROM intake_items WHERE issue_id = :issue_id")
 
 
-STORED_FILES_SELECT_ATTACHMENTS = text("""SELECT id, filename, mime_type, object_key FROM attachments
+STORED_FILES_SELECT_ATTACHMENTS = text("""SELECT id, filename, mime_type, size, object_key FROM attachments
     WHERE entity_type = 'intake-submission' AND entity_id = :submission_id ORDER BY created_at, id""")
 
 
 IS_MEMBER_SELECT_WORKSPACE_MEMBERS = text("SELECT 1 FROM workspace_members WHERE workspace_id = :workspace_id AND user_id = :user_id AND status = 'ACTIVE'")
+
+
+# The portal's MCP tools. Every statement repeats the connection's own limits.
+# VI: Các công cụ MCP của cổng. Câu lệnh nào cũng lặp lại giới hạn của chính kết nối.
+_OUTSIDE = "EXISTS (SELECT 1 FROM intake_portal_projects pp WHERE pp.portal_id = p.id AND NOT pp.project_id = ANY(CAST(:projects AS text[])))"
+
+
+def _team_portals(policy: AccessPolicy) -> str:
+    return f"p.workspace_id = :workspace AND p.archived_at IS NULL AND {policy.team_clause('p.team_id')}"
+
+
+def _portals(policy: AccessPolicy) -> str:
+    return f"{_team_portals(policy)} AND (:all_projects OR NOT {_OUTSIDE})"
+
+
+def out_of_reach_sql(policy: AccessPolicy) -> TextClause:
+    return text(f"SELECT count(*) FROM intake_portals p WHERE {_team_portals(policy)} AND NOT :all_projects AND {_OUTSIDE}")
+
+
+def agent_portal_sql(policy: AccessPolicy) -> TextClause:
+    return text(f"SELECT p.id, p.team_id FROM intake_portals p WHERE {_portals(policy)} AND (CAST(:portal_id AS text) IS NULL OR p.id = :portal_id) LIMIT 1")
+
+
+def agent_projects_sql(policy: AccessPolicy) -> TextClause:
+    return text(f"""SELECT p.id, p.name, p.description FROM projects p JOIN intake_portal_projects ip ON ip.project_id = p.id
+        WHERE ip.portal_id = :portal_id AND {policy.project_read_clause()} ORDER BY p.name, p.id""")
+
+
+def find_submission_sql(policy: AccessPolicy) -> TextClause:
+    return text(f"""SELECT s.id FROM intake_submissions s JOIN intake_portals p ON p.id = s.portal_id
+        WHERE {_portals(policy)} AND (s.id = :reference OR 'YC-' || s.number = upper(:reference))
+        AND (CAST(:portal_id AS text) IS NULL OR p.id = :portal_id) LIMIT 2""")
+
+
+def queue_sql(policy: AccessPolicy) -> TextClause:
+    return text(f"""SELECT s.id, s.number, s.department, left(s.content, 2000) AS content, s.created_at, s.waiting_since, s.reopened_at,
+        p.id AS portal_id, p.name AS portal_name, count(*) OVER() AS total,
+        (SELECT count(*) FROM attachments a WHERE a.entity_type = 'intake-submission' AND a.entity_id = s.id AND a.mime_type LIKE 'image/%') AS images
+        FROM intake_submissions s JOIN intake_portals p ON p.id = s.portal_id
+        WHERE {_portals(policy)} AND (CAST(:portal_id AS text) IS NULL OR p.id = :portal_id)
+        AND CASE :needs WHEN 'overdue_reply' THEN s.state = 'waiting' AND s.waiting_since < CAST(:overdue AS timestamp)
+            WHEN 'reopened' THEN s.state = 'new' AND s.reopened_at IS NOT NULL ELSE s.state = 'new' END
+        ORDER BY s.created_at, s.id LIMIT :limit""")
+
+
+def readable_issues_sql(policy: AccessPolicy) -> TextClause:
+    return text(f"SELECT i.id FROM issues i WHERE i.id = ANY(CAST(:ids AS text[])) AND {policy.issue_clause()}")
+
+
+# shortcut: reads every issue of one team; add a search index when a team passes some 20,000 issues.
+# VI: shortcut: đọc mọi issue của một team; thêm chỉ mục tìm kiếm khi team vượt khoảng 20.000 issue.
+def related_issues_sql(policy: AccessPolicy) -> TextClause:
+    def plain(value: str) -> str:
+        return f"' ' || regexp_replace(translate(lower({value}), :accents, :normalized), '[^a-z0-9]+', ' ', 'g') || ' '"
+
+    # A description that holds a secret is not searched, so a hit cannot confirm the hidden text.
+    # VI: Mô tả có bí mật thì không được tìm, nên kết quả khớp không thể tiết lộ phần chữ bị ẩn.
+    return text(f"""WITH known AS MATERIALIZED (
+            SELECT i.id, i.identifier, i.title, i.description, i.completed_at, i.updated_at, st.name AS status, st.category,
+                it.id AS item_id, it.number AS item_number, it.title AS item_title, it.visibility,
+                {plain("i.title || ' ' || COALESCE(it.title, '')")} AS heading,
+                {plain("CASE WHEN i.description LIKE '%flowie-secret%' THEN '' ELSE COALESCE(i.description, '') END || ' ' || COALESCE(it.body, '')")} AS body
+            FROM issues i JOIN issue_statuses st ON st.id = i.status_id LEFT JOIN intake_items it ON it.issue_id = i.id AND it.portal_id = :portal_id
+            WHERE i.team_id = :team_id AND {policy.issue_clause()})
+        SELECT known.*, best.score FROM known CROSS JOIN LATERAL (
+            SELECT max(hit.score) AS score FROM (
+                SELECT avg(CASE WHEN known.heading LIKE '% ' || w.word || ' %' THEN 3.0 WHEN known.body LIKE '% ' || w.word || ' %' THEN 1.0 ELSE 0.0 END) AS score
+                FROM unnest(CAST(:words AS text[]), CAST(:phrases AS integer[])) AS w(word, phrase) GROUP BY w.phrase) hit) best
+        WHERE best.score >= 0.75 ORDER BY best.score DESC, known.updated_at DESC, known.id LIMIT :limit""")
+
+
+def issue_requests_sql(policy: AccessPolicy) -> TextClause:
+    return text(f"""SELECT it.id AS item_id, it.number AS item_number, it.visibility, p.id AS portal_id, s.id AS submission_id, s.number
+        FROM intake_items it JOIN intake_portals p ON p.id = it.portal_id
+        LEFT JOIN intake_results r ON r.item_id = it.id LEFT JOIN intake_submissions s ON s.id = r.submission_id
+        WHERE it.issue_id = :issue AND {_portals(policy)} ORDER BY s.number LIMIT 50""")

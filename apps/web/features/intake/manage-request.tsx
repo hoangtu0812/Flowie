@@ -1,6 +1,6 @@
 'use client';
 
-import { Eye, Pencil, RotateCcw, Scale } from 'lucide-react';
+import { Check, Eye, Pencil, RotateCcw, Scale } from 'lucide-react';
 import NextLink from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useState } from 'react';
@@ -17,11 +17,19 @@ import { LoadingState } from '@/components/common/loading-state';
 import { QueryState } from '@/components/common/query-state';
 import { useDateFormatter } from '@/features/shared/account-time';
 import { useMessages } from '@/features/shared/use-messages';
-import type { ManageApi, Submission, TeamPart } from './intake-api';
+import type { ManageApi, RequestStatus, Submission, TeamPart } from './intake-api';
 import { messages } from './messages.vi';
-import { code, Conversation, itemCode, StatusToken, useRemote, VisibilityToken } from './parts';
+import {
+   code,
+   Conversation,
+   itemCode,
+   STATUS,
+   StatusToken,
+   useRemote,
+   VisibilityToken,
+} from './parts';
 import { PostForm } from './post-form';
-import type { PartDraft } from './triage-draft';
+import { toDecision, type PartDraft } from './triage-draft';
 import { newDraft, TriageForm } from './triage-form';
 
 const WEEK = 7 * 24 * 60 * 60 * 1000;
@@ -150,6 +158,15 @@ export function RequestDetail({
                   drafts.some((draft) => draft.position === part.position) ||
                   onDrafts([...drafts, newDraft(data, part)])
                }
+               onApprove={(part) =>
+                  act(async () => {
+                     const next = await api.triage(id, data.version, [
+                        toDecision(newDraft(data, part)),
+                     ]);
+                     onDrafts(drafts.filter((draft) => draft.position !== part.position));
+                     return next;
+                  })
+               }
             />
          )}
          <Conversation
@@ -181,12 +198,14 @@ function Parts({
    onPublish,
    onOpenItem,
    onEdit,
+   onApprove,
 }: {
    request: Submission;
    busy: boolean;
    onPublish: (part: TeamPart) => void;
    onOpenItem: (id: string) => void;
    onEdit: (part: TeamPart) => void;
+   onApprove: (part: TeamPart) => void;
 }) {
    const tx = useMessages(messages);
    const { orgId } = useParams<{ orgId: string }>();
@@ -201,6 +220,15 @@ function Parts({
                         {part.part}
                      </Text>
                      <StatusToken status={part.status} />
+                     {part.proposed && (
+                        <Token
+                           size="sm"
+                           color="yellow"
+                           label={tx('AI suggests: {outcome}', {
+                              outcome: tx(STATUS[part.outcome as RequestStatus][0]),
+                           })}
+                        />
+                     )}
                      {part.outcome === 'duplicate' && (
                         <Token size="sm" color="purple" label={tx('Already reported')} />
                      )}
@@ -243,12 +271,28 @@ function Parts({
                   {part.explanation && (
                      <Text className="whitespace-pre-line break-words">{part.explanation}</Text>
                   )}
+                  {part.proposed && (
+                     <Text type="supporting">
+                        {tx('The sender sees only "Under review" until you approve this.')}
+                     </Text>
+                  )}
                   {request.canTriage && request.state !== 'withdrawn' && (
-                     <HStack>
+                     <HStack gap={2} wrap="wrap">
+                        {part.proposed && (
+                           <Button
+                              size="sm"
+                              label={tx('Approve and send')}
+                              icon={<Check />}
+                              isDisabled={busy}
+                              onClick={() => onApprove(part)}
+                           />
+                        )}
                         <Button
                            size="sm"
                            variant="ghost"
-                           label={tx('Change this result')}
+                           label={tx(
+                              part.proposed ? 'Edit or decide otherwise' : 'Change this result'
+                           )}
                            icon={<Pencil />}
                            onClick={() => onEdit(part)}
                         />
@@ -279,7 +323,8 @@ function Composer({
    const tx = useMessages(messages);
    const [kind, setKind] = useState<keyof typeof KINDS>('reply');
    const isOpen = request.state !== 'resolved' && request.state !== 'withdrawn';
-   const canClose = isOpen && request.parts.length > 0;
+   const canClose =
+      isOpen && request.parts.length > 0 && !request.parts.some((part) => part.proposed);
    const kinds = (Object.keys(KINDS) as (keyof typeof KINDS)[]).filter(
       (item) => item === 'reply' || (item === 'question' ? isOpen : canClose)
    );

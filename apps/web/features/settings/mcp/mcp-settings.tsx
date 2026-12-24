@@ -35,6 +35,8 @@ const SCOPE_LABELS: Record<string, string> = {
    'comments:write': 'Write comments',
    'documents:write': 'Write documents',
    'repositories:write': 'Configure project repositories',
+   'intake:read': 'Read requests from your team portals',
+   'intake:write': 'Decide portal requests and ask senders',
 };
 
 const reveal = {
@@ -381,7 +383,13 @@ export function McpSettings() {
                            <Grid columns={{ minWidth: 260, max: 2 }} gap={4} width="100%">
                               {(['Read', 'Write'] as const).map((group) => {
                                  const groupScopes = state.configuration!.scopes.filter(
-                                    (scope) => scope.endsWith(':read') === (group === 'Read')
+                                    (scope) =>
+                                       scope.endsWith(':read') === (group === 'Read') &&
+                                       // Useful only to a team with a request portal.
+                                       // VI: Chỉ có ích với team đang có cổng nhận yêu cầu.
+                                       (!scope.startsWith('intake:') ||
+                                          state.resources.intake ||
+                                          scopes.includes(scope))
                                  );
                                  const locked =
                                     state.busy ||
