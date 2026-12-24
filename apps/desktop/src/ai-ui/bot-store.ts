@@ -105,17 +105,17 @@ export function showBot(botId: string, chatId?: string) {
 }
 
 // Shows a group chat, on its newest conversation unless one is named. A named one that was closed is opened again, and
-// so is the latest when none is open.
+// so is the latest when none is open. With `botId` it scrolls to what that bot is doing there.
 // VI: Hiện một group chat, ở cuộc trò chuyện mới nhất trừ khi chỉ định cuộc khác. Cuộc được chỉ định mà đã đóng thì được
-// VI: mở lại, và khi không cuộc nào đang mở thì mở lại cuộc mới nhất.
-export function showRoom(roomId: string, talkId?: string) {
+// VI: mở lại, và khi không cuộc nào đang mở thì mở lại cuộc mới nhất. Có `botId` thì cuộn tới việc bot đó đang làm ở đấy.
+export function showRoom(roomId: string, talkId?: string, botId?: string) {
    const talks = useBots.getState().rooms.find(({ id }) => id === roomId)?.talks ?? [];
    const closed = talkId
       ? talks.find(({ id, ended }) => id === talkId && ended)
       : talks.every(({ ended }) => ended)
         ? [...talks].sort((one, other) => other.at - one.at)[0]
         : undefined;
-   useApp.setState({ view: 'room', roomId, roomTalkId: talkId ?? closed?.id });
+   useApp.setState({ view: 'room', roomId, roomTalkId: talkId ?? closed?.id, roomBotId: botId });
    if (closed) void api.rooms.reopenTalk(roomId, closed.id).then(refreshBots, showProblem);
 }
 

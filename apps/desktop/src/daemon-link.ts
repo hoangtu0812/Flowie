@@ -560,6 +560,7 @@ export const BOT_METHODS = new Set([
    // Group chats; a post goes its own way (`post`), as its files are checked first. VI: Group chat; bài đăng đi đường riêng (`post`), vì file của nó được kiểm trước.
    'rooms.list',
    'rooms.posts',
+   'rooms.steps',
    'rooms.create',
    'rooms.update',
    'rooms.remove',

@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs';
 import { isQuiet, MOST_HOPS, type Bot, type Room, type RoomAnswers, type RoomPost, type RoomTalk, type RoomView, type RoomWoke } from './bot-types';
 import { Problem } from './git';
 import { mentionsAt } from './mention';
+import { hasSteps, lastWords, turnOf, workOf } from './turn';
 import type { ChatAttachment, ChatRecord, ChatState } from './types';
 import { writeWhole } from './whole-file';
 
@@ -75,17 +76,6 @@ export function paragraphsOf(text: string) {
    }
    end();
    return parts;
-}
-
-// What an agent said last in the turn its chat has just ended: the words after its last step, or its last words.
-// VI: Lời cuối của agent trong lượt vừa kết thúc của chat: phần chữ sau bước cuối cùng, hoặc những lời cuối.
-export function lastWords(records: ChatRecord[]) {
-   const said: string[] = [];
-   for (const record of records.toReversed()) {
-      if (record.kind === 'text' && !record.parent) said.unshift(record.text);
-      else if (record.kind === 'turn' || (said.length && (record.kind === 'tool' || record.kind === 'thinking'))) break;
-   }
-   return said.join('\n\n').trim();
 }
 
 const titleOf = (text: string) => {
@@ -229,6 +219,16 @@ export class Rooms {
 
    posts(roomId: unknown, talkId: unknown) {
       return this.anyTalk(this.room(roomId), talkId).posts;
+   }
+
+   // The records of the turn a bot's post came from, read from the chat the post names, which need not be the bot's chat
+   // here now. Reads only: no chat is opened. Nothing for a post without a turn, or when its records are no longer kept.
+   // VI: Các bản ghi của lượt sinh ra bài của bot, đọc từ chat mà bài ghi lại, có thể không còn là chat hiện tại của bot ở đây.
+   // VI: Chỉ đọc: không mở chat nào. Rỗng với bài không có lượt, hoặc khi các bản ghi không còn được giữ.
+   steps(roomId: unknown, talkId: unknown, postId: unknown) {
+      const post = this.posts(roomId, talkId).find(({ id }) => id === postId);
+      if (!post) throw new Problem('Không có bài đăng này.', 'There is no such post.');
+      return post.chatId && post.turn ? turnOf(this.host.recordsOf(post.chatId), post.turn) : [];
    }
 
    private pickBots(ids: unknown) {
@@ -514,9 +514,9 @@ export class Rooms {
       ].join('\n');
    }
 
-   private failed({ talk, botId }: Pick<Place, 'talk' | 'botId'>, root: string, error: string) {
+   private failed({ talk, botId }: Pick<Place, 'talk' | 'botId'>, root: string, error: string, from: Pick<RoomPost, 'chatId' | 'turn' | 'ms'> = {}) {
       this.close(talk, botId, root);
-      this.add(talk, { id: randomUUID(), root, at: Date.now(), botId, name: this.nameOf(botId), text: '', error: error.trim().slice(0, 500) || 'The turn failed.' });
+      this.add(talk, { id: randomUUID(), root, at: Date.now(), botId, name: this.nameOf(botId), text: '', error: error.trim().slice(0, 500) || 'The turn failed.', ...from });
       this.save();
    }
 
@@ -543,13 +543,15 @@ export class Rooms {
       if (!root) return;
       this.close(talk, botId, root);
       if (!post || post.stopped) return this.save();
-      if (record.isError) return this.failed(place, root, record.error ?? '');
-      const records = this.host.recordsOf(chatId);
-      const said = lastWords(records.at(-1) === record ? records.slice(0, -1) : records).slice(0, LONGEST_POST).normalize('NFC');
+      const turn = turnOf(this.host.recordsOf(chatId), record.id);
+      // A failed turn's post holds its error only, so its last words are among the steps. VI: Bài của lượt lỗi chỉ có lỗi, nên lời cuối nằm trong các bước.
+      const from = { chatId, turn: record.id, ...(hasSteps(workOf(turn, record.isError)) ? { ms: record.ms } : {}) };
+      if (record.isError) return this.failed(place, root, record.error ?? '', from);
+      const said = lastWords(turn).slice(0, LONGEST_POST).normalize('NFC');
       const text = isQuiet(said) ? '' : said;
       const woke = [...(mailed?.woke ?? [])];
       const self = this.nameOf(botId);
-      const own: RoomPost = { id: randomUUID(), root, at: Date.now(), botId, name: self, text };
+      const own: RoomPost = { id: randomUUID(), root, at: Date.now(), botId, name: self, text, ...from };
       const parts = paragraphsOf(text);
       const others = this.members(place.room).filter(({ id }) => id !== botId && !mailed?.reached.has(id));
       const named = mentionsIn(text, others);

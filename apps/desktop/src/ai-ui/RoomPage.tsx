@@ -2,21 +2,22 @@
 // and a stop for the whole chain, the message box, and the room's column on the right (Ctrl+L).
 // VI: Trang của group chat (DTD-1874): các cuộc trò chuyện là tab, mỗi bài của owner kèm những gì các bot trả lời bên dưới và nút
 // VI: dừng cả chuỗi, ô nhập tin, và cột của phòng bên phải (Ctrl+L).
-import { ArrowRight, ArrowUp, AtSign, ChevronDown, History, MessagesSquare, MoreHorizontal, Paperclip, Plus, Square, Trash2, X } from 'lucide-react';
+import { ArrowRight, ArrowUp, AtSign, ChevronDown, ChevronRight, History, MessagesSquare, MoreHorizontal, Paperclip, Plus, Square, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { MOST_HOPS, type BotView, type RoomPost, type RoomView, type RoomWoke } from '../ai/bot-types';
 import { flushSync } from 'react-dom';
 import type { Worker } from '../ai/orchestration';
+import { turnOf, workOf } from '../ai/turn';
 import type { ChatRecord } from '../ai/types';
 import { api } from './api';
 import { refreshBots, showBot, showRoom, useBots } from './bot-store';
 import { BotTile } from './BotTile';
-import { runningStep, took } from './chat/activity';
+import { took } from './chat/activity';
 import { ApprovalCard } from './chat/Approval';
 import { AttachmentChip, useAttached } from './chat/Attachment';
+import { TurnView, Work } from './chat/ChatPane';
 import { modesOf } from './chat/Composer';
 import { Markdown } from './chat/Markdown';
-import { describeTool, DOING } from './chat/tools';
 import { AnswerChoices, answersLabel, membersOf, RoomTiles, TalkTitle, type TalkView } from './RoomParts';
 import { AGENT_NAMES, drafts, openChat, showProblem, showWorkerChat, useApp, useChats, useSay } from './store';
 import { Button, cn, Dialog, IconButton, MenuItem, MenuLabel, Popover, shortTimeAgo, StatusGlyph, useTicking } from './ui';
@@ -221,25 +222,48 @@ function Talk({ room, talk }: { room: RoomView; talk: TalkView }) {
    const workers = useBots((state) => state.workers);
    const link = useApp((state) => state.link);
    const [posts, setPosts] = useState<RoomPost[]>();
+   // The conversation as it was when the posts were read, so a bot's running part goes in the same step as its post comes.
+   // VI: Cuộc trò chuyện đúng lúc các bài được đọc, để phần đang chạy của bot mất đi cùng lúc bài của nó hiện ra.
+   const [seen, setSeen] = useState(talk);
    // The daemon tells of any change by a new list of rooms (bot-store.ts), so the posts are read again with it.
    // VI: Daemon báo mọi thay đổi bằng danh sách phòng mới (bot-store.ts), nên các bài được đọc lại theo nó.
    useEffect(() => {
       let gone = false;
-      void api.rooms.posts(room.id, talk.id).then((next) => gone || setPosts(next), () => {});
+      void api.rooms.posts(room.id, talk.id).then((next) => {
+         if (gone) return;
+         setPosts(next);
+         setSeen(talk);
+      }, () => {});
       return () => void (gone = true);
    }, [room, talk.id, link]);
    const members = membersOf(room, all);
    const names = [...new Set([...members.map(({ name }) => name), ...(posts ?? []).flatMap(({ name }) => name ?? [])])];
    const mine = workers.filter(({ status, coordinator }) => status === 'running' && Object.values(talk.chats).some((chatId) => coordinator === `chat:${chatId}`));
-   useTicking(talk.busy.length > 0);
+   useTicking(seen.busy.length > 0);
 
-   // New posts keep the end in view unless the reader has scrolled up. VI: Bài mới giữ phần cuối trong tầm nhìn, trừ khi người đọc đã cuộn lên.
+   // New posts and steps keep the end in view unless the reader has scrolled up. VI: Bài và bước mới giữ phần cuối trong tầm nhìn, trừ khi người đọc đã cuộn lên.
    const list = useRef<HTMLDivElement>(null);
    const atEnd = useRef(true);
-   const count = `${posts?.length} ${talk.busy.map(({ botId, waiting }) => botId + waiting)}`;
-   useLayoutEffect(() => {
-      if (atEnd.current) list.current?.scrollTo({ top: list.current.scrollHeight });
-   }, [count]);
+   const count = `${posts?.length} ${seen.busy.map(({ botId, waiting }) => botId + waiting)}`;
+   const nearEnd = (at: HTMLDivElement) => at.scrollHeight - at.scrollTop - at.clientHeight < 40;
+   // Someone sent here to see what one bot does (`roomBotId`) is taken to that part instead, and again until every running
+   // part has its steps, as those above and below it change its place.
+   // VI: Người được đưa tới đây để xem một bot làm gì (`roomBotId`) thì được cuộn tới phần đó, và cuộn lại cho tới khi mọi phần
+   // VI: đang chạy đã có các bước, vì những phần ở trên và dưới làm nó đổi chỗ.
+   const follow = () => {
+      const at = list.current;
+      const { roomBotId } = useApp.getState();
+      if (!at) return;
+      const part = roomBotId && at.querySelector(`[data-room-busy="${roomBotId}"]`);
+      if (part) {
+         part.scrollIntoView({ block: 'start' });
+         atEnd.current = nearEnd(at);
+         const chats = useChats.getState();
+         if (seen.busy.some(({ botId }) => !chats[talk.chats[botId]] || chats[talk.chats[botId]].partial)) return;
+      } else if (atEnd.current) at.scrollTo({ top: at.scrollHeight });
+      if (roomBotId && posts) useApp.setState({ roomBotId: undefined });
+   };
+   useLayoutEffect(follow, [count]);
 
    const asks = (posts ?? []).filter((post) => !post.botId);
    return (
@@ -248,7 +272,7 @@ function Talk({ room, talk }: { room: RoomView; talk: TalkView }) {
             ref={list}
             className="min-h-0 flex-1 overflow-y-auto"
             data-room-posts
-            onScroll={({ currentTarget: at }) => (atEnd.current = at.scrollHeight - at.scrollTop - at.clientHeight < 40)}
+            onScroll={({ currentTarget }) => (atEnd.current = nearEnd(currentTarget))}
          >
             <div className="mx-auto flex w-full max-w-[760px] flex-col gap-6 px-5 py-5">
                {posts && !posts.length && (
@@ -257,7 +281,7 @@ function Talk({ room, talk }: { room: RoomView; talk: TalkView }) {
                   </p>
                )}
                {asks.map((ask) => (
-                  <Chain key={ask.id} room={room} talk={talk} ask={ask} replies={posts!.filter((post) => post.botId && post.root === ask.id)} names={names} workers={mine.filter(({ root }) => root === ask.id)} />
+                  <Chain key={ask.id} room={room} talk={seen} follow={follow} ask={ask} replies={posts!.filter((post) => post.botId && post.root === ask.id)} names={names} workers={mine.filter(({ root }) => root === ask.id)} />
                ))}
             </div>
          </div>
@@ -273,7 +297,7 @@ function Talk({ room, talk }: { room: RoomView; talk: TalkView }) {
 const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
 // One post of the owner and everything that came of it. VI: Một bài của owner và mọi thứ sinh ra từ nó.
-function Chain({ room, talk, ask, replies, names, workers }: { room: RoomView; talk: TalkView; ask: RoomPost; replies: RoomPost[]; names: string[]; workers: Worker[] }) {
+function Chain({ room, talk, follow, ask, replies, names, workers }: { room: RoomView; talk: TalkView; follow: () => void; ask: RoomPost; replies: RoomPost[]; names: string[]; workers: Worker[] }) {
    const say = useSay();
    const all = useBots((state) => state.all);
    const nameOf = (id: string) => all.find((bot) => bot.id === id)?.name ?? replies.find(({ botId }) => botId === id)?.name ?? '?';
@@ -326,6 +350,7 @@ function Chain({ room, talk, ask, replies, names, workers }: { room: RoomView; t
                         <div className="text-[13px]">
                            <b className="font-semibold">{post.name}</b> <span className="ml-1 text-2xs text-muted-foreground">{clock(post.at)}</span>
                         </div>
+                        {post.ms !== undefined && <Worked room={room} talk={talk} post={post} ms={post.ms} root={all.find(({ id }) => id === post.botId)?.home} />}
                         {post.text && (
                            <div className="text-[14px] leading-[1.6]">
                               <Markdown text={post.text} names={names} />
@@ -341,7 +366,7 @@ function Chain({ room, talk, ask, replies, names, workers }: { room: RoomView; t
                      </div>
                   )
                )}
-               {goesOn && busy.map(({ botId }) => row(botId, `busy-${botId}`, <Working chatId={talk.chats[botId]} bot={all.find(({ id }) => id === botId)} />))}
+               {goesOn && busy.map(({ botId }) => row(botId, `busy-${botId}`, <Working chatId={talk.chats[botId]} bot={all.find(({ id }) => id === botId)} follow={follow} />))}
                {goesOn && waits.map(({ botId }, at) => row(botId, `wait-${botId}-${at}`, <div className="pt-1 text-[13px] text-muted-foreground">{say({ vi: `${nameOf(botId)} sẽ làm khi xong việc đang làm`, en: `${nameOf(botId)} starts once it is free` })}</div>))}
                {goesOn &&
                   workers.map((worker) => (
@@ -382,9 +407,40 @@ const wokeWords = ({ name, refused }: RoomWoke, say: ReturnType<typeof useSay>) 
         ? say({ vi: `Không đánh thức ${name}: bot đang tạm dừng`, en: `${name} was not woken: the bot is paused` })
         : say({ vi: `Đã đánh thức ${name}`, en: `Woke ${name}` });
 
-// A member at work: what it does now and for how long, and its question to the owner. Its chat is followed only while it works.
-// VI: Một thành viên đang làm: đang làm gì, từ bao lâu, và điều nó hỏi owner. Chat của nó chỉ được theo dõi khi đang làm.
-function Working({ chatId, bot }: { chatId: string; bot?: BotView }) {
+// How long a bot worked on its post: folded, and a click reads its steps from the daemon and shows them as its own chat does.
+// VI: Bot đã làm bài này bao lâu: gấp lại, bấm vào thì đọc các bước từ daemon và hiện như trong chat riêng của nó.
+function Worked({ room, talk, post, ms, root }: { room: RoomView; talk: TalkView; post: RoomPost; ms: number; root?: string }) {
+   const say = useSay();
+   const [open, setOpen] = useState(false);
+   const [steps, setSteps] = useState<ChatRecord[]>();
+   const toggle = () => {
+      setOpen(!open);
+      if (open) return;
+      void api.rooms.steps(room.id, talk.id, post.id).then(
+         (turn) => setSteps(workOf(turn, !!post.error)),
+         (cause) => {
+            setOpen(false);
+            showProblem(cause);
+         }
+      );
+   };
+   return (
+      <div className="mt-1 mb-3.5 flex flex-col gap-3.5 text-[14px] leading-[1.6]">
+         <button type="button" data-room-worked aria-expanded={open} onClick={toggle} className="flex w-full items-center gap-1 border-b border-border pb-2 text-left text-[13.5px] text-muted-foreground">
+            Worked for {took(ms)}
+            {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+         </button>
+         {open && !!steps?.length && <Work records={steps} root={root} />}
+         {open && steps && !steps.length && <p className="m-0 text-[13px] text-muted-foreground">{say({ vi: 'Các bước này không còn được lưu.', en: 'These steps are no longer kept.' })}</p>}
+      </div>
+   );
+}
+
+// A member at work, as its own chat shows it: for how long, its steps and the answer as it is written; and its question to
+// the owner. Its chat is followed only while it works.
+// VI: Một thành viên đang làm, như chat riêng của nó hiện: từ bao lâu, các bước và câu trả lời đang viết; và điều nó hỏi
+// VI: owner. Chat của nó chỉ được theo dõi khi đang làm.
+function Working({ chatId, bot, follow }: { chatId: string; bot?: BotView; follow: () => void }) {
    const say = useSay();
    const chat = useChats((chats) => chats[chatId]);
    const folder = bot?.folder;
@@ -393,18 +449,33 @@ function Working({ chatId, bot }: { chatId: string; bot?: BotView }) {
       if (folder && agent) void openChat(chatId, `bot::${folder}`, agent).catch(showProblem);
    }, [chatId, folder, agent]);
    const records = chat?.records ?? [];
-   const step = runningStep(records);
-   const now = step?.input && describeTool(step.name, step.input, bot?.home);
+   // The turn just ended stays until its post takes its place. VI: Lượt vừa kết thúc còn ở lại tới khi bài của nó thay chỗ.
+   const last = records.at(-1);
+   const end = last?.kind === 'turn' ? last : undefined;
    const asked = records.filter((record): record is Extract<ChatRecord, { kind: 'approval' }> => record.kind === 'approval' && record.state === 'pending');
-   const since = chat?.state.turnStartedAt;
+   useLayoutEffect(follow, [chat?.records]);
    return (
-      <div className="flex flex-col gap-2" data-room-working={bot?.name}>
+      <div className="flex flex-col gap-2" data-room-working={bot?.name} data-room-busy={bot?.id}>
          <div className="text-[13px] font-semibold">{bot?.name}</div>
-         <div className="flex min-w-0 items-center gap-2 text-[13px] text-muted-foreground">
-            <span className={cn('size-2 shrink-0 rounded-full', asked.length ? 'bg-agent-question' : 'animate-pulse bg-agent-working')} />
-            <span className="min-w-0 truncate">{asked.length ? say({ vi: 'Chờ bạn duyệt', en: 'Waiting for your approval' }) : now ? `${DOING[now.verb] ?? now.verb} ${now.target}` : say({ vi: 'Đang làm', en: 'Working' })}</span>
-            {since && <span className="shrink-0 tabular-nums">{took(Date.now() - since)}</span>}
+         <div className="flex flex-col gap-3.5 text-[14px] leading-[1.6]">
+            <TurnView
+               turn={{ work: workOf(turnOf(records, end?.id), true) }}
+               chatId={chatId}
+               live
+               startedAt={chat?.state.turnStartedAt ?? (end && end.at - end.ms)}
+               root={bot?.home}
+               newest
+               status={chat?.state.status}
+               approvalPending={asked.length > 0}
+               behind={false}
+            />
          </div>
+         {asked.length > 0 && (
+            <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
+               <span className="size-2 shrink-0 rounded-full bg-agent-question" />
+               {say({ vi: 'Chờ bạn duyệt', en: 'Waiting for your approval' })}
+            </div>
+         )}
          {asked.map((approval) => (
             <ApprovalCard key={approval.id} chatId={chatId} approval={approval} root={bot?.home} agentName={bot?.name} />
          ))}

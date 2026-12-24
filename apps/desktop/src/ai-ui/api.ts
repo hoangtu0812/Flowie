@@ -188,6 +188,7 @@ export const api = {
    rooms: {
       list: () => call<RoomView[]>('bots:call', 'rooms.list'),
       posts: (roomId: string, talkId: string) => call<RoomPost[]>('bots:call', 'rooms.posts', roomId, talkId),
+      steps: (roomId: string, talkId: string, postId: string) => call<ChatRecord[]>('bots:call', 'rooms.steps', roomId, talkId, postId),
       create: (options: { name: string; members: string[]; answers: RoomAnswers; one?: string }) => call<Room>('bots:call', 'rooms.create', options),
       update: (roomId: string, change: { name?: string; members?: string[]; answers?: RoomAnswers; one?: string }) => call<Room>('bots:call', 'rooms.update', roomId, change),
       remove: (roomId: string) => call<void>('bots:call', 'rooms.remove', roomId),

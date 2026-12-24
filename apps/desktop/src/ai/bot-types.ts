@@ -233,6 +233,12 @@ export type RoomPost = {
    error?: string;
    attachments?: ChatAttachment[];
    woke?: RoomWoke[];
+   // On a bot's post: its chat then and the `turn` record that ended the turn it came from, and how long that turn took when
+   // it has steps to show. VI: Trên bài của bot: chat của nó lúc đó và bản ghi `turn` đã kết thúc lượt sinh ra bài, và lượt đó
+   // VI: mất bao lâu khi có bước để xem.
+   chatId?: string;
+   turn?: string;
+   ms?: number;
    // On the owner's post only: how many times bots passed its work on, the bots that were at work when the owner stopped
    // it, and those a restart of Flowie cut off. VI: Chỉ trên bài của owner: các bot đã chuyển việc bao nhiêu lần, các bot đang
    // VI: làm khi owner dừng, và các bot bị cắt ngang khi Flowie khởi động lại.

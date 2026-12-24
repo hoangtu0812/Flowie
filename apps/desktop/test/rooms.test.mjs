@@ -5,7 +5,7 @@
 // VI: chuỗi, hỏi quyền ngay trong phòng, cuộc trò chuyện thứ hai, cột của phòng, khởi động lại, và xoá phòng.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { chmod, mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { flowieServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -146,7 +146,7 @@ test('a room is made from the sidebar, and one post goes from bot to bot by `@` 
    assert.equal(await box().inputValue(), '@Nunu ');
    await box().pressSequentially('the right column covers the chat in a narrow window. Fix it, then ask someone to check.');
    await box().press('Enter');
-   await posts().locator('[data-room-working="Mimi"]').getByText('Running git log --oneline').waitFor();
+   await posts().locator('[data-room-working="Mimi"]').getByText('git log --oneline').waitFor();
    assert.equal(await box().inputValue(), '');
    assert.deepEqual(await posts().locator('[data-room-post]').evaluateAll((all) => all.map((one) => one.dataset.roomPost)), ['Nunu', 'Ben']);
    assert.deepEqual(await posts().locator('[data-mention]').allInnerTexts(), ['@Nunu', '@Ben', '@Mimi']);
@@ -222,7 +222,7 @@ test('another conversation has sessions of its own; the column changes who answe
 test('after a restart the room is there, says whose turn was cut off, and goes on in the same sessions', async () => {
    await rules([{ on: 'long check', running: 'pnpm test' }]);
    await post('Start the long check');
-   await posts().locator('[data-room-working="Ben"]').getByText('Running pnpm test').waitFor();
+   await posts().locator('[data-room-working="Ben"]').getByText('pnpm test').waitFor();
    const before = (await heard()).at(-1);
    await quit();
    // The daemon must be gone too, or nothing was restarted. VI: Daemon cũng phải tắt, nếu không thì chưa có gì khởi động lại.
@@ -309,7 +309,7 @@ test('a closed conversation is deleted only after a yes', async () => {
 test('closing while a bot works asks first, and then stops it', async () => {
    await rules([{ on: 'slow job', running: 'pnpm test' }]);
    await post('Start the slow job');
-   await posts().locator('[data-room-working="Ben"]').getByText('Running pnpm test').waitFor();
+   await posts().locator('[data-room-working="Ben"]').getByText('pnpm test').waitFor();
    pane.once('dialog', (dialog) => void dialog.dismiss());
    await closeTab('Release notes');
    assert.equal(await tabs().count(), 1);
@@ -321,6 +321,123 @@ test('closing while a bot works asks first, and then stops it', async () => {
    await row('Ship it').click();
    await posts().getByText('Start the slow job').waitFor();
    assert.equal(await posts().locator('[data-room-working]').count(), 0);
+});
+
+const working = (name) => posts().locator(`[data-room-working="${name}"]`);
+const worked = (name) => posts().locator(`[data-room-post="${name}"] [data-room-worked]`);
+// Where the posts are scrolled to. VI: Danh sách bài đang cuộn tới đâu.
+const scrolled = () => posts().evaluate((at) => ({ top: at.scrollTop, height: at.scrollHeight, left: at.scrollHeight - at.scrollTop - at.clientHeight }));
+// The fold is opened, shows the steps and not the post's words again, and is closed. VI: Mở phần gấp, thấy các bước mà không lặp lại lời của bài, rồi đóng lại.
+const unfold = async () => {
+   const nunu = posts().locator('[data-room-post="Nunu"]');
+   await until('the folded line', async () => /^Worked for \d+s$/.test(await worked('Nunu').innerText()));
+   assert.equal(await nunu.getByText('Looking first.').count(), 0);
+   await worked('Nunu').click();
+   await nunu.getByText('Looking first.').waitFor();
+   await nunu.locator('[data-steps]').getByText('Ran 3 commands').waitFor();
+   await nunu.locator('[data-steps]').getByText('1 failed').waitFor();
+   assert.equal(await nunu.getByText('The build is fine').count(), 1);
+   await worked('Nunu').click();
+   await nunu.getByText('Looking first.').waitFor({ state: 'detached' });
+};
+
+test('a bot at work shows its steps, its time and its answer as it is written, then folds them into one line', async () => {
+   const [{ id }] = await daemonRooms();
+   await daemonCall('rooms.update', id, { answers: 'mentioned' });
+   await rules([
+      { on: 'check the build', steps: [{ say: 'Looking first.' }, { run: 'npm run lint' }, { run: 'npm test', failed: true }, { run: 'npm run build', ms: 3000 }], slow: 400, say: 'The build is fine and one of the tests fails.' },
+   ]);
+   await page().getByRole('button', { name: 'New conversation' }).click();
+   await posts().getByText('Message the room to start').waitFor();
+   await post('@Nunu check the build');
+   await working('Nunu').getByText('Looking first.').waitFor();
+   await working('Nunu').locator('[data-steps]').getByText('npm run build').waitFor();
+   await working('Nunu').getByText('Running 3 commands').waitFor();
+   const time = () => working('Nunu').locator('[data-working-for]').innerText();
+   const first = await time();
+   assert.match(first, /^Working for \d+s$/);
+   await until('the time goes on', async () => (await time()) !== first);
+
+   const answer = working('Nunu').getByText(/^The build/);
+   await answer.waitFor();
+   const start = await answer.innerText();
+   await until('the answer grows', async () => (await answer.innerText()).length > start.length);
+   assert.equal(await posts().locator('[data-room-post]').count(), 0, 'the turn has not ended');
+   await posts().locator('[data-room-post="Nunu"]').getByText('The build is fine and one of the tests fails.').waitFor();
+   assert.equal(await working('Nunu').count(), 0);
+   await unfold();
+
+   await post('@Ann hello');
+   await posts().locator('[data-room-post="Ann"]').getByText('Heard: @Ann hello').waitFor();
+   assert.equal(await worked('Ann').count(), 0, 'no steps, no line');
+});
+
+test('the folded steps open again after closing the conversation and after a restart, and say so once they are gone', async () => {
+   const turns = (await heard()).length;
+   await closeTab('check the build');
+   await history();
+   await closed().getByRole('button', { name: /^check the build/ }).click();
+   await unfold();
+   await quit();
+   stopDaemon(profile);
+   await launch();
+   await row('Ship it').click();
+   await unfold();
+   assert.equal((await heard()).length, turns, 'reading steps gives no turns');
+
+   const [{ id, talks }] = await daemonRooms();
+   const talk = talks.find(({ title }) => title === 'check the build');
+   const old = (await daemonCall('rooms.posts', id, talk.id)).find(({ name }) => name === 'Nunu');
+   await rm(join(profile, 'ai-chats', `${old.chatId}.json`));
+   await worked('Nunu').click();
+   await posts().getByText('These steps are no longer kept.').waitFor();
+   await shot('room-steps-gone');
+});
+
+test('new steps keep the end in view only for a reader who is there', async () => {
+   const story = Array.from({ length: 60 }, (_, at) => `Part ${at} of it.`).join('\n\n');
+   await rules([{ on: 'long job', running: 'pnpm test' }, { on: 'story', slow: 30, say: story }]);
+   await post('@Ben start the long job');
+   await working('Ben').getByText('pnpm test').waitFor();
+   await post('@Ann tell the story');
+   await until('the answer is longer than the page', async () => (await scrolled()).top > 200);
+   assert.equal(await working('Ann').count(), 1);
+   assert.ok((await scrolled()).left < 40, 'the end is in view');
+   await posts().hover();
+   await pane.mouse.wheel(0, -150);
+   await until('the reader scrolled up', async () => (await scrolled()).left >= 100);
+   const before = await scrolled();
+   await until('more was written', async () => (await scrolled()).height > before.height + 100);
+   assert.equal((await scrolled()).top, before.top);
+   await posts().locator('[data-room-post="Ann"]').getByText('Part 59 of it.').waitFor();
+});
+
+test("a bot's page says in which rooms it is at work, and leads to its running part", async () => {
+   await posts().evaluate((at) => at.scrollTo({ top: at.scrollHeight }));
+   const box = await working('Ben').boundingBox();
+   assert.ok(box.y < 0, 'the running part is far above the end');
+   const second = await daemonCall('rooms.create', { name: 'Night shift', members: [bots.Ben.id, bots.Mimi.id], answers: 'mentioned' });
+   await daemonCall('rooms.post', second.id, second.talks[0].id, '@Ben another long job');
+   await pane.locator('[data-bot-row="Ben"]').click();
+   const lines = pane.locator('[data-bot-in-room]');
+   await until('a line for each room', async () => (await lines.count()) === 2);
+   assert.deepEqual((await lines.allInnerTexts()).sort(), ['Working in Night shift', 'Working in Ship it']);
+   await shot('bot-in-rooms');
+   await pane.locator('[data-bot-in-room="Ship it"]').click();
+   assert.equal(await page().getAttribute('data-room-page'), 'Ship it');
+   const list = await posts().boundingBox();
+   await until('its running part is in view', async () => {
+      const part = await working('Ben').boundingBox();
+      return part && part.y >= list.y - 1 && part.y < list.y + 200;
+   });
+   assert.ok((await scrolled()).left > 200, 'not at the end of the page');
+   await posts().getByRole('button', { name: 'Stop all' }).click();
+   await working('Ben').waitFor({ state: 'detached' });
+   await pane.locator('[data-bot-row="Ben"]').click();
+   await until('only the other room is left', async () => (await lines.allInnerTexts()).join() === 'Working in Night shift');
+   await daemonCall('rooms.remove', second.id);
+   await until('no line is left', async () => (await lines.count()) === 0);
+   await row('Ship it').click();
 });
 
 test('deleting the room ends its chats and leaves the bots', async () => {

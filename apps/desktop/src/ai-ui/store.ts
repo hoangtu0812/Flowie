@@ -119,6 +119,8 @@ type State = WorkspaceSession & {
    // VI: Group chat đang hiện, cuộc trò chuyện đang mở của nó, và hộp thoại Group chat mới.
    roomId?: string;
    roomTalkId?: string;
+   // The bot whose running part that conversation scrolls to once it is drawn. VI: Bot mà cuộc trò chuyện đó cuộn tới phần đang chạy của nó khi đã vẽ xong.
+   roomBotId?: string;
    newRoom?: boolean;
    // What the pane last read about each worktree's pull request. VI: Những gì pane đọc gần nhất về pull request của mỗi worktree.
    pullRequests: Record<string, PullRequestView>;

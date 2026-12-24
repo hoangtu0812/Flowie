@@ -4,7 +4,7 @@
 // VI: Trang của bot, theo prototype v3 (Nunu) và trang bot của Orca: dải tab có Home và các chat khác của bot,
 // VI: terminal và các file mở từ tab Files, chính cuộc chat, và cột Home của bot bên phải (BotHome.tsx, ẩn hiện bằng
 // VI: Ctrl+L), nơi chứa cả Settings của bot (BotSettings.tsx).
-import { CalendarClock, FileText, Plus, SquareTerminal, X } from 'lucide-react';
+import { ArrowRight, CalendarClock, FileText, Plus, SquareTerminal, X } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import type { BotView } from '../ai/bot-types';
 import type { Tab } from '../ai/types';
@@ -12,11 +12,11 @@ import { BotHome } from './BotHome';
 import { BotTile } from './BotTile';
 import { FileView } from './FileView';
 import { api } from './api';
-import { refreshBots, useBots } from './bot-store';
+import { refreshBots, showRoom, useBots } from './bot-store';
 import { ChatPane } from './chat/ChatPane';
 import { activateTab, addToBox, closeTab, showProblem, useApp, useSay } from './store';
 import { TerminalPane } from './TerminalPane';
-import { cn, IconButton } from './ui';
+import { cn, IconButton, StatusGlyph } from './ui';
 
 // The page width in pixels under which the bot's column floats: room for its 360 px and a 200 px chat.
 // VI: Độ rộng trang (px) dưới mức này thì cột của bot nổi: đủ cho 360 px của cột và chat rộng 200 px.
@@ -41,6 +41,7 @@ export function BotPage() {
    const chosen = useApp((state) => state.botChatId);
    const bot = useBots((state) => state.bots.find(({ id }) => id === botId));
    const loaded = useBots((state) => state.loaded);
+   const rooms = useBots((state) => state.rooms);
    const homeOpen = useApp((state) => state.botHomeOpen);
    // Below FLOAT_BELOW the page has no room for both, so the bot's column floats over the chat, under its tab strip,
    // instead of squeezing it to a sliver; Ctrl+L still hides it.
@@ -154,6 +155,26 @@ export function BotPage() {
                   <Plus />
                </IconButton>
             </div>
+            {/* The bot at work in group chats: a line for each conversation, which leads to what it is doing there.
+                VI: Bot đang làm trong group chat: mỗi cuộc trò chuyện một dòng, dẫn tới việc nó đang làm ở đó. */}
+            {rooms.flatMap((room) =>
+               room.talks
+                  .filter(({ busy }) => busy.some(({ botId }) => botId === bot.id))
+                  .map((talk) => (
+                     <button
+                        key={talk.id}
+                        type="button"
+                        data-bot-in-room={room.name}
+                        title={talk.title}
+                        onClick={() => showRoom(room.id, talk.id, bot.id)}
+                        className="flex h-8 shrink-0 items-center gap-2 border-b border-border px-3 text-left text-[13px] text-muted-foreground hover:bg-foreground/5"
+                     >
+                        <StatusGlyph state="working" />
+                        <span className="min-w-0 truncate">{say({ vi: `Đang làm trong ${room.name}`, en: `Working in ${room.name}` })}</span>
+                        <ArrowRight className="size-3.5 shrink-0" />
+                     </button>
+                  ))
+            )}
             <div className="relative min-h-0 flex-1">
                {shown && (
                   <ChatPane

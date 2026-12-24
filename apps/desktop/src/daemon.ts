@@ -868,6 +868,7 @@ function serve(home: string, appKey: string, pipe: string) {
       },
       'rooms.list': () => rooms.list(),
       'rooms.posts': (roomId, talkId) => rooms.posts(roomId, talkId),
+      'rooms.steps': (roomId, talkId, postId) => rooms.steps(roomId, talkId, postId),
       'rooms.create': (options) => rooms.create(options),
       'rooms.update': (roomId, change) => rooms.update(roomId, change),
       'rooms.remove': (roomId) => rooms.remove(roomId),

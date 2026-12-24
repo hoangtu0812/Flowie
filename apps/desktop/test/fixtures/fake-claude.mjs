@@ -397,9 +397,11 @@ async function turn(prompt) {
       const rule = (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []).find(({ on }) => asked.includes(on)) ?? { say: `Heard: ${asked}` };
       log(`room ${JSON.stringify({ session, resumed, prompt })}`);
       const answer = rule.command ? await useTool('Bash', { command: rule.command }) : undefined;
+      // Commands that take `ms` and words in between, one after another (DTD-2050). VI: Các lệnh chạy trong `ms` và lời nói xen giữa, lần lượt (DTD-2050).
+      for (const step of rule.steps ?? []) if (!interrupted) await (step.run ? ranCommand(step.run, step.ms ?? 0, step.failed) : say(step.say));
       if (rule.running) void ranCommand(rule.running, 600_000);
       while (rule.running && !interrupted) await wait(50);
-      if (!interrupted) await say(answer?.behavior === 'deny' ? 'Not allowed.' : rule.say);
+      if (!interrupted) await say(answer?.behavior === 'deny' ? 'Not allowed.' : rule.say, rule.slow);
    } else if (/^\[Flowie: your owner gave you item/.test(prompt)) {
       log(`given ${JSON.stringify(prompt)}`);
       const number = /item #(\d+)/.exec(prompt)[1];

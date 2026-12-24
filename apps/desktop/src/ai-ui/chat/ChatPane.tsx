@@ -411,7 +411,7 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
    );
 }
 
-function TurnView({
+export function TurnView({
    turn,
    chatId,
    live,
@@ -530,7 +530,7 @@ function TurnView({
    );
 }
 
-function Work({ records, root }: { records: ChatRecord[]; root?: string }) {
+export function Work({ records, root }: { records: ChatRecord[]; root?: string }) {
    return (
       <>
          {groupWork(records).map((item) => (
