@@ -58,7 +58,7 @@ test('only known settings, given whole, with their exact types', async () => {
    const kept = { ...current, linkHosts: ['a.test', 'b.test'] };
    assert.deepEqual(await checkSettingsChange({ linkHosts: ['b.test'] }, kept), { linkHosts: ['b.test'] });
    for (const bad of [['c.test'], 'a.test', null]) await refused(checkSettingsChange({ linkHosts: bad }, kept), /only be removed/);
-   const agents = { opens: 'chat', permission: 'default', each: { claude: { model: 'sonnet', effort: 'medium' } }, updates: 'remind', deleteChats: false, awake: 'agents', screen: false, hooks: true, nameTabs: true, cacheTimer: false };
+   const agents = { opens: 'chat', permission: 'default', each: { claude: { model: 'sonnet', effort: 'medium' } }, updates: 'remind', deleteChats: false, awake: 'agents', screen: false, hooks: true, nameTabs: true, cacheTimer: false, custom: [] };
    assert.deepEqual(await checkSettingsChange({ agents }, current), { agents });
    for (const bad of [null, {}, { ...agents, permission: 'bypassPermissions' }, { ...agents, each: { claude: { permission: 'bypassPermissions' } } }, { ...agents, each: { gemini: {} } }, { ...agents, each: null }, { ...agents, awake: 'on' }, { ...agents, more: 1 }]) {
       await refused(checkSettingsChange({ agents: bad }, current), /agent settings/);

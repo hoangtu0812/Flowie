@@ -252,6 +252,12 @@ export type AcpDialect = {
    modes: Record<ChatPermissionMode, string>;
    // What the agent says about the account beside a new session. VI: Những gì agent cho biết về tài khoản kèm phiên mới.
    account?: (reply: Json) => void;
+   // Whether Flowie itself allows a request in this mode, for an agent whose own modes are not known (chat-acp.ts).
+   // VI: Flowie có tự cho phép một yêu cầu trong chế độ này không, với agent không rõ mode riêng (chat-acp.ts).
+   allows?: (mode: ChatPermissionMode, call: Json, cwd: string) => boolean;
+   // The agent may be unable to open an earlier session again; the chat then brings the conversation itself.
+   // VI: Agent có thể không mở lại được phiên cũ; khi đó chat tự mang theo cuộc trò chuyện.
+   forgets?: boolean;
 };
 
 const ANTIGRAVITY: AcpDialect = {
@@ -273,6 +279,7 @@ export class AntigravityEngine implements Engine {
    private connection?: Connection;
    private starting?: Promise<void>;
    private sessionId?: string;
+   private cwd = '';
    private closing = false;
    // Set only by close(), unlike `closing`, which a restart for Full access clears again.
    // VI: Chỉ close() đặt, khác với `closing` mà việc mở lại cho Full access xoá đi.
@@ -297,6 +304,9 @@ export class AntigravityEngine implements Engine {
    // Whether agy takes images in a prompt. VI: agy có nhận ảnh trong prompt không.
    private takesImages = false;
    private readonly pending = new Map<string, { rpcId: number | string; options: Option[] }>();
+   // What is known of the running tool calls, since a permission request may only name one (dialect.allows).
+   // VI: Những gì biết về các lời gọi tool đang chạy, vì yêu cầu xin quyền có thể chỉ nêu id (dialect.allows).
+   private readonly calls = new Map<string, Json>();
    // The config option that holds the effort; OpenCode names it `effort`. VI: Config option giữ effort; OpenCode gọi là `effort`.
    private effortId = 'thought_level';
    // The efforts the current model takes; OpenCode offers them only for some models. VI: Các effort model hiện tại nhận; OpenCode chỉ có cho vài model.
@@ -352,6 +362,7 @@ export class AntigravityEngine implements Engine {
    private async start() {
       const { room } = this;
       const cwd = await room.cwd();
+      this.cwd = cwd;
       this.closing = false;
       const mode = room.state.permissionMode;
       this.launchedFor = this.dialect.launchKey(mode);
@@ -384,6 +395,8 @@ export class AntigravityEngine implements Engine {
             connection.dropAll(error);
             reject(error);
             if (this.child === child && !this.closing) {
+               // Its session went with it. VI: Phiên của nó mất theo.
+               if (room.session.forgets) room.session.id = undefined;
                this.child = undefined;
                this.connection = undefined;
                this.starting = undefined;
@@ -398,6 +411,7 @@ export class AntigravityEngine implements Engine {
          this.takesImages = obj(capabilities.promptCapabilities).image === true;
          const sessions = obj(capabilities.sessionCapabilities);
          const { session } = room;
+         session.forgets = this.dialect.forgets && capabilities.loadSession !== true && !('resume' in sessions) ? true : undefined;
          const fresh = !(session.started && session.id);
          let reply: Json;
          try {
@@ -503,6 +517,7 @@ export class AntigravityEngine implements Engine {
          this.connection?.reply(pending.rpcId, { outcome: { outcome: 'cancelled' } });
       }
       this.pending.clear();
+      this.calls.clear();
       this.textId = undefined;
       this.thoughtId = undefined;
       this.room.ended({
@@ -540,6 +555,11 @@ export class AntigravityEngine implements Engine {
       if (params.sessionId !== undefined && params.sessionId !== this.sessionId) return;
       const update = obj(params.update);
       if (room.state.status === 'starting') room.status('working');
+      if (this.dialect.allows && /^tool_call/.test(str(update.sessionUpdate))) {
+         const id = str(update.toolCallId);
+         if (update.status === 'completed' || update.status === 'failed') this.calls.delete(id);
+         else this.calls.set(id, { ...this.calls.get(id), ...update });
+      }
       switch (update.sessionUpdate) {
          case 'agent_message_chunk':
             this.thoughtId = undefined;
@@ -642,6 +662,11 @@ export class AntigravityEngine implements Engine {
       const options = (Array.isArray(params.options) ? (params.options as Json[]) : []).map(
          (option) => ({ optionId: str(option.optionId), kind: str(option.kind) })
       );
+      const once = options.find(({ kind }) => kind === 'allow_once') ?? options.find(({ kind }) => kind === 'allow_always');
+      if (once && this.dialect.allows?.(room.state.permissionMode, { ...this.calls.get(str(call.toolCallId)), ...call }, this.cwd)) {
+         this.connection?.reply(rpcId, { outcome: { outcome: 'selected', optionId: once.optionId } });
+         return;
+      }
       this.pending.set(id, { rpcId, options });
       room.add({
          kind: 'approval',

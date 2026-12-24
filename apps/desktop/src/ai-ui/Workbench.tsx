@@ -16,6 +16,7 @@ import {
 import { agentsOf, type OpensIn } from '../ai/agent-settings';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { markTabRead, useInbox } from './inbox';
+import { isCustom } from '../ai/custom-agent';
 import type { AgentId, LayoutNode, Tab, TabGroup } from '../ai/types';
 import { ChatPane } from './chat/ChatPane';
 import { CodeView } from './CodeView';
@@ -347,7 +348,7 @@ function NewMenu({ onPick }: { onPick: (agent?: AgentId, way?: OpensIn) => void 
             </MenuItem>
          ))}
          {/* The other way to open each. VI: Cách mở còn lại của từng agent. */}
-         {chatting.map(({ id }) =>
+         {chatting.filter(({ id }) => !isCustom(id)).map(({ id }) =>
             opensIn(id) === 'chat' ? (
                <MenuItem key={`${id}-terminal`} onClick={() => onPick(id, 'terminal')}>
                   <SquareTerminal />

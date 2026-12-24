@@ -6,11 +6,11 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { AGENT_CATALOG } from './agents';
-import type { AgentId, AgentVersions } from './types';
+import type { BuiltInAgent, AgentVersions } from './types';
 
 // Someone on Claude Code's stable channel is not told about a version `claude update` would not install.
 // VI: Người dùng kênh stable của Claude Code không bị nhắc về bản mà `claude update` sẽ không cài.
-function channelOf(agent: AgentId) {
+function channelOf(agent: BuiltInAgent) {
    if (agent !== 'claude') return 'latest';
    try {
       const saved = JSON.parse(readFileSync(join(homedir(), '.claude', 'settings.json'), 'utf8')) as { autoUpdatesChannel?: string };
@@ -24,7 +24,7 @@ function channelOf(agent: AgentId) {
 export async function latestVersions(ask: typeof fetch, registry = 'https://registry.npmjs.org'): Promise<AgentVersions> {
    const found: AgentVersions = {};
    await Promise.all(
-      (Object.keys(AGENT_CATALOG) as AgentId[]).map(async (agent) => {
+      (Object.keys(AGENT_CATALOG) as BuiltInAgent[]).map(async (agent) => {
          const { npm } = AGENT_CATALOG[agent];
          if (!npm) return;
          const tags = await ask(`${registry}/-/package/${npm}/dist-tags`, { signal: AbortSignal.timeout(15_000) })

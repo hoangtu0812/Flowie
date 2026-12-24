@@ -27,6 +27,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { ChatAttachment, Mention } from '../../ai/types';
 import { AttachmentChip } from './Attachment';
+import { isCustom } from '../../ai/custom-agent';
 import { defaultLabel, type AgentId, type ChatModel, type ChatPermissionMode, type ChatState, type Tab } from '../../ai/types';
 import { api } from '../api';
 import { maySwitch, refreshBots, useBots } from '../bot-store';
@@ -93,7 +94,18 @@ const CODEX_MODES: Partial<typeof MODES> = {
       en: 'Works freely in the worktree; asks to go outside it',
    },
 };
-export const modesOf = (agent: AgentId) => (agent === 'codex' ? { ...MODES, ...CODEX_MODES } : MODES);
+// An added agent decides itself when to ask; Flowie answers for the person as the mode says (chat-acp.ts).
+// VI: Agent tự thêm tự quyết khi nào hỏi; Flowie trả lời thay người dùng theo chế độ (chat-acp.ts).
+const CUSTOM_MODES: Partial<typeof MODES> = {
+   default: { ...MODES.default, vi: 'Hiện mọi yêu cầu xin quyền của agent', en: 'Shows every request the agent makes' },
+   acceptEdits: {
+      ...MODES.acceptEdits,
+      vi: 'Tự cho phép sửa file trong worktree; vẫn hỏi các việc khác',
+      en: 'Allows file edits in the worktree; still asks for the rest',
+   },
+};
+export const modesOf = (agent: AgentId) =>
+   agent === 'codex' ? { ...MODES, ...CODEX_MODES } : isCustom(agent) ? { ...MODES, ...CUSTOM_MODES } : MODES;
 
 const EFFORT_LABELS: Record<string, string> = { medium: 'Med', xhigh: 'XHigh' };
 export const effortLabel = (effort: string) =>
@@ -277,7 +289,7 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
    const bot = useBots(({ all }) => all.find(({ homeChatId }) => homeChatId === chatId));
    const pickModel = (agent: AgentId, model: string) => {
       if (agent === state.agent) return configure(state.switchTo ? { agent, model } : { model });
-      if (bot && agent !== bot.agent && agent !== 'opencode') {
+      if (bot && agent !== bot.agent && agent !== 'opencode' && !isCustom(agent)) {
          setMenu(null);
          if (!maySwitch(bot, agent)) return;
          void api.bots.update(bot.id, { agent, model: model === 'default' ? '' : model, effort: '' }).then(refreshBots, showProblem);
@@ -308,7 +320,7 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
    const runs = !state.switchTo && state.model === 'default' && state.agent !== 'claude' && state.runs;
    const running = runs ? defaultLabel(models.find(({ value }) => value === runs)?.label ?? runs) : undefined;
    const modelLabel = running ?? picked?.label ?? state.model;
-   const efforts = picked?.efforts ?? models[0]?.efforts ?? CLAUDE_EFFORTS;
+   const efforts = picked?.efforts ?? models[0]?.efforts ?? (isCustom(next) ? [] : CLAUDE_EFFORTS);
    const sections = [{ agent: state.agent, models: state.models }, ...state.others.filter(({ agent }) => agent === next || !isOff({ settings }, agent))];
 
 
@@ -517,15 +529,19 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
                         </MenuItem>
                      );
                   })}
-                  <div className="my-1 border-t border-border" />
-                  <MenuItem onClick={() => configure({ permissionMode: 'plan' })}>
-                     <ListChecks />
-                     <span className="flex flex-col">
-                        Plan mode
-                        <span className="text-xs text-muted-foreground">{say(MODES.plan)}</span>
-                     </span>
-                     {state.permissionMode === 'plan' && <Check className="ml-auto" />}
-                  </MenuItem>
+                  {!isCustom(next) && (
+                     <>
+                        <div className="my-1 border-t border-border" />
+                        <MenuItem onClick={() => configure({ permissionMode: 'plan' })}>
+                           <ListChecks />
+                           <span className="flex flex-col">
+                              Plan mode
+                              <span className="text-xs text-muted-foreground">{say(MODES.plan)}</span>
+                           </span>
+                           {state.permissionMode === 'plan' && <Check className="ml-auto" />}
+                        </MenuItem>
+                     </>
+                  )}
                </Popover>
             </div>
             <span className="ml-auto" />
@@ -538,7 +554,7 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
                >
                   <AgentLogo agent={next} className="size-[14px]" />
                   {modelLabel}
-                  <span className="text-muted-foreground">{effortLabel(state.effort)}</span>
+                  {efforts.length > 0 && <span className="text-muted-foreground">{effortLabel(state.effort)}</span>}
                   <ChevronDown className="size-3" />
                </button>
                <Popover
@@ -578,25 +594,29 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
                         ))}
                      </div>
                   ))}
-                  <div className="my-1 border-t border-border" />
-                  <MenuLabel>Effort</MenuLabel>
-                  <div className="flex flex-wrap gap-1 px-2 pt-0.5 pb-2">
-                     {efforts.map((value) => (
-                        <button
-                           key={value}
-                           type="button"
-                           onClick={() => configure({ effort: value })}
-                           className={cn(
-                              'h-6 rounded-md px-2 text-xs',
-                              state.effort === value
-                                 ? 'bg-pill-active text-foreground'
-                                 : 'text-muted-foreground hover:bg-foreground/6'
-                           )}
-                        >
-                           {effortLabel(value)}
-                        </button>
-                     ))}
-                  </div>
+                  {efforts.length > 0 && (
+                     <>
+                        <div className="my-1 border-t border-border" />
+                        <MenuLabel>Effort</MenuLabel>
+                        <div className="flex flex-wrap gap-1 px-2 pt-0.5 pb-2">
+                           {efforts.map((value) => (
+                              <button
+                                 key={value}
+                                 type="button"
+                                 onClick={() => configure({ effort: value })}
+                                 className={cn(
+                                    'h-6 rounded-md px-2 text-xs',
+                                    state.effort === value
+                                       ? 'bg-pill-active text-foreground'
+                                       : 'text-muted-foreground hover:bg-foreground/6'
+                                 )}
+                              >
+                                 {effortLabel(value)}
+                              </button>
+                           ))}
+                        </div>
+                     </>
+                  )}
                </Popover>
             </div>
             {working && !text.trim() ? (

@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- In Flowie Desktop, add another agent that speaks the Agent Client Protocol in Settings › Agents by its name and command; it chats, asks for permission and stops like the others, and is not yet available to bots and workers (DTD-2014)
+  VI: Trong Flowie Desktop, thêm agent khác nói Agent Client Protocol trong Settings › Agents bằng tên và lệnh chạy; agent chat, xin quyền và dừng được như các agent khác, chưa dùng được cho bot và worker (DTD-2014)
 - In Flowie Desktop, a chat colours code by its language and draws Mermaid diagrams and TeX formulas; a button shows the source, and one that cannot be drawn shows its source instead (DTD-2014) (#571)
   VI: Trong Flowie Desktop, chat tô màu code theo ngôn ngữ, vẽ sơ đồ Mermaid và công thức TeX; có nút xem mã nguồn, và cái nào không vẽ được thì hiện mã nguồn (DTD-2014)
 - In Flowie Desktop, select lines in a file or diff tab and press "Add to chat": their path, line numbers and text go into the chat box for you to send (DTD-2014) (#571)

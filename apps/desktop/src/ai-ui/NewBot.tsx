@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BotTemplate } from '../ai/bot-templates';
+import { isCustom } from '../ai/custom-agent';
 import type { AgentId, ChatModel, ChatPermissionMode } from '../ai/types';
 import { api } from './api';
 import { refreshBots, showBot } from './bot-store';
@@ -207,7 +208,7 @@ function NewBotDialog({ preset }: { preset?: BotPreset }) {
          .create({
             name,
             purpose: identity,
-            agent: agent ?? (settings?.defaultAgent as AgentId | undefined) ?? 'claude',
+            agent: agent ?? (isCustom(settings?.defaultAgent) ? undefined : settings?.defaultAgent) ?? 'claude',
             ...(model ? { model } : {}),
             ...(effort ? { effort } : {}),
             permissionMode: permission,

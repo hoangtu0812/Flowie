@@ -13,10 +13,11 @@ import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { BotMemory, checkTidy, looksSecret, MEMORY_HEADER, readTidyAnswer } from './bot-memory';
 import { isChatAgent, type ChatAgent, type ChatRules } from './chat';
+import { isCustom } from './custom-agent';
 import { Problem } from './git';
 import { parse } from '../cli';
 import { checkSchedule, describeSchedule, nextRun, ScheduleProblem, type Schedule } from './schedule';
-import type { ChatPermissionMode, ChatRecord, ChatState, Mention } from './types';
+import type { BuiltInAgent, ChatPermissionMode, ChatRecord, ChatState, Mention } from './types';
 import { BOT_TEMPLATES } from './bot-templates';
 import type {
    Automation,
@@ -196,8 +197,9 @@ function readChange(given: unknown): BotChange {
    const change = objectOf(given, 'The change', ['name', 'agent', 'permissionMode', 'project', 'itemsStaleDays', 'model', 'effort', 'look', 'tidy', 'active']);
    const name = textSetting(change.name, 'The name', 60);
    if (name !== undefined && !name.trim()) throw refused('The name is empty.');
-   // Bots do not run on OpenCode yet: its chat does not take a bot's rules. VI: Bot chưa chạy trên OpenCode: chat của nó chưa nhận luật của bot.
-   if (change.agent !== undefined && (!isChatAgent(change.agent) || change.agent === 'opencode')) throw refused('The agent is claude, codex or antigravity.');
+   // Bots do not run on OpenCode or an added agent yet: their chats do not take a bot's rules.
+   // VI: Bot chưa chạy trên OpenCode hay agent tự thêm: chat của chúng chưa nhận luật của bot.
+   if (change.agent !== undefined && (!isChatAgent(change.agent) || change.agent === 'opencode' || isCustom(change.agent))) throw refused('The agent is claude, codex or antigravity.');
    const mode = change.permissionMode;
    if (mode !== undefined && mode !== '' && !MODES_OF_BOT.has(mode as ChatPermissionMode)) throw refused('The permissions are default, acceptEdits, bypassPermissions, plan, or empty.');
    const stale = change.itemsStaleDays;
@@ -208,7 +210,7 @@ function readChange(given: unknown): BotChange {
    if (tidy?.at !== undefined && !(typeof tidy.at === 'string' && TIME.test(tidy.at))) throw refused('Memory upkeep runs at HH:MM.');
    return {
       name: name?.trim(),
-      agent: change.agent as Exclude<ChatAgent, 'opencode'> | undefined,
+      agent: change.agent as Exclude<BuiltInAgent, 'opencode'> | undefined,
       permissionMode: mode as ChatPermissionMode | undefined,
       project: textSetting(change.project, 'The project', 400),
       itemsStaleDays: stale as number | undefined,

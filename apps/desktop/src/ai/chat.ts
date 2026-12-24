@@ -17,13 +17,17 @@ import { join } from 'node:path';
 import { CLAUDE_MODELS, ClaudeEngine, listClaudeModels } from './chat-claude';
 import { AntigravityEngine, listAntigravityModels } from './chat-antigravity';
 import { CodexEngine, listCodexModels } from './chat-codex';
+import { modeFor } from './agent-settings';
+import { customDialect } from './chat-acp';
 import { listOpenCodeModels, OpenCodeEngine } from './chat-opencode';
+import { isCustom, type CustomAgent } from './custom-agent';
 import { masked } from './caller-token';
 import { Problem } from './git';
 import { carryOver } from './handoff';
 import { sessionHolds } from './session-search';
 import type {
    AgentId,
+   BuiltInAgent,
    CancelReason,
    ChatAnswer,
    ChatAttachment,
@@ -47,19 +51,15 @@ const MODES = new Set<ChatPermissionMode>(['default', 'acceptEdits', 'auto', 'pl
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 // The agents a chat can run. VI: Các agent mà một chat có thể chạy.
-export type ChatAgent = 'claude' | 'codex' | 'antigravity' | 'opencode';
-const CHAT_AGENTS: ChatAgent[] = ['claude', 'codex', 'antigravity', 'opencode'];
-export const isChatAgent = (agent: unknown): agent is ChatAgent => CHAT_AGENTS.includes(agent as ChatAgent);
+export type ChatAgent = AgentId;
+const CHAT_AGENTS: BuiltInAgent[] = ['claude', 'codex', 'antigravity', 'opencode'];
+export const isChatAgent = (agent: unknown): agent is ChatAgent => CHAT_AGENTS.includes(agent as BuiltInAgent) || isCustom(agent);
 
-const DEFAULT_EFFORT: Record<ChatAgent, string> = {
-   claude: 'medium',
-   codex: 'medium',
-   antigravity: 'high',
-   opencode: 'medium',
-};
+const defaultEffort = (agent: ChatAgent) => (agent === 'antigravity' ? 'high' : 'medium');
 
 // The models each agent last listed, shared by every chat so the switch menu can offer them.
 // VI: Model mỗi agent liệt kê gần nhất, dùng chung cho mọi chat để menu chuyển agent đưa ra được.
+const JUST_DEFAULT: ChatModel[] = [{ value: 'default', label: 'Default' }];
 const known = new Map<ChatAgent, ChatModel[]>([
    ['claude', CLAUDE_MODELS],
    ['codex', [{ value: 'default', label: 'Default' }]],
@@ -113,7 +113,9 @@ export type ChatRules = {
 
 export type TurnEnd = { ms: number; isError: boolean; error?: string; use?: TokenUse; costUsd?: number };
 // The running count an agent keeps for its whole session. VI: Bộ đếm cộng dồn agent giữ cho cả phiên.
-export type Session = { id?: string; started: boolean; counted?: TokenUse & { costUsd: number } };
+// `forgets`: the agent cannot open the session again once it has stopped, so the chat brings the conversation to a new one.
+// VI: `forgets`: agent đã dừng thì không mở lại được phiên, nên chat mang cuộc trò chuyện sang phiên mới.
+export type Session = { id?: string; started: boolean; forgets?: boolean; counted?: TokenUse & { costUsd: number } };
 
 // What an engine may do to its chat. VI: Những gì một engine được làm với chat của nó.
 export interface Room {
@@ -185,6 +187,7 @@ type Saved = Pick<
 > & {
    sessionId?: string;
    started: boolean;
+   forgets?: boolean;
    counted?: Session['counted'];
    spent?: Spent;
    carry?: boolean;
@@ -222,9 +225,20 @@ export class Chats {
       private readonly steers: (state: ChatState) => boolean = () => false,
       // What a new chat starts with (Settings › Agents, DTD-1796); a chat that was saved keeps its own.
       // VI: Chat mới bắt đầu với gì (Settings › Agent, DTD-1796); chat đã lưu giữ lựa chọn của nó.
-      private readonly startOf: (agent: ChatAgent, worktreeId: string) => { model?: string; effort?: string; permissionMode?: ChatPermissionMode } = () => ({})
+      private readonly startOf: (agent: ChatAgent, worktreeId: string) => { model?: string; effort?: string; permissionMode?: ChatPermissionMode } = () => ({}),
+      // The agents the person added, as they are now. VI: Các agent người dùng tự thêm, như hiện tại.
+      private readonly customs: () => CustomAgent[] = () => []
    ) {
       mkdirSync(folder, { recursive: true });
+   }
+
+   private added(id: ChatAgent) {
+      const agent = this.customs().find((one) => one.id === id);
+      if (agent) return agent;
+      throw new Problem(
+         'Agent của chat này không còn trong Settings › Agents. Thêm lại, hoặc chuyển chat sang agent khác.',
+         'This chat’s agent is no longer in Settings › Agents. Add it again, or move the chat to another agent.'
+      );
    }
 
    // A chat id names a file, so only a UUID is accepted. VI: Id chat thành tên file nên chỉ nhận UUID.
@@ -268,8 +282,8 @@ export class Chats {
                   saved.permissionMode && MODES.has(saved.permissionMode)
                      ? saved.permissionMode
                      : (start.permissionMode ?? 'default'),
-               effort: typeof saved.effort === 'string' ? saved.effort : (start.effort ?? DEFAULT_EFFORT[runs]),
-               models: known.get(runs) ?? [],
+               effort: typeof saved.effort === 'string' ? saved.effort : (start.effort ?? defaultEffort(runs)),
+               models: known.get(runs) ?? JUST_DEFAULT,
                others: [],
                canFork: false,
                commands: [],
@@ -287,6 +301,7 @@ export class Chats {
                        ? chatId
                        : undefined,
                started: saved.started === true,
+               forgets: saved.forgets === true || undefined,
                counted: saved.counted,
             },
             carry: saved.carry === true,
@@ -340,7 +355,8 @@ export class Chats {
    // VI: mọi chat. Trả lời lỗi hoặc rỗng thì giữ bản tạm, lần hỏi sau thử lại. Claude Code, Antigravity
    // VI: và OpenCode được hỏi trong thư mục nhà, để không chạy hook hay cài đặt riêng của dự án nào.
    private askModels(agent: ChatAgent, cwd: () => Promise<string>): Promise<boolean> {
-      if (!isPlaceholder(agent, known.get(agent) ?? [])) return Promise.resolve(true);
+      // An added agent lists its models in its first session. VI: Agent tự thêm liệt kê model trong phiên đầu tiên.
+      if (isCustom(agent) || !isPlaceholder(agent, known.get(agent) ?? [])) return Promise.resolve(true);
       let asked = this.asking.get(agent);
       if (!asked) {
          const list = {
@@ -423,7 +439,7 @@ export class Chats {
    // VI: agent (giá trị khác từ pane coi như không có) thì hỏi agent đó như askModels trong thư mục nhà và trả danh
    // VI: sách khi việc hỏi xong, chậm nhất sau một phút: riêng agy có thể mất 40 giây.
    async models(agent?: unknown) {
-      const entry = (id: ChatAgent) => ({ agent: id, models: known.get(id) ?? [], effort: DEFAULT_EFFORT[id] });
+      const entry = (id: ChatAgent) => ({ agent: id, models: known.get(id) ?? [], effort: defaultEffort(id) });
       if (!isChatAgent(agent)) return CHAT_AGENTS.map(entry);
       let timer: NodeJS.Timeout | undefined;
       await Promise.race([
@@ -449,7 +465,7 @@ export class Chats {
          agent,
          model: 'default',
          permissionMode: 'default',
-         effort: DEFAULT_EFFORT[agent],
+         effort: defaultEffort(agent),
          // Without a session the conversation so far goes to the agent with the first message (a hand-off).
          // VI: Không có phiên thì cuộc trò chuyện tới giờ được gửi cho agent cùng tin nhắn đầu tiên (hand-off).
          sessionId,
@@ -610,6 +626,11 @@ export class Chats {
       // A turn that never showed whether it took its message has not. VI: Lượt chưa từng cho thấy đã nhận tin là chưa nhận.
       this.took(chat, false);
       if (chat.state.switchTo) this.switchAgent(chat);
+      if (chat.session.forgets && !(chat.engine && chat.session.id)) {
+         chat.session.id = undefined;
+         chat.session.started = false;
+         chat.carry = chat.records.some((record) => record.kind === 'user');
+      }
       const id = randomUUID();
       this.add(
          chat,
@@ -637,7 +658,9 @@ export class Chats {
       }
       try {
          chat.engine ??=
-            chat.state.agent === 'codex'
+            isCustom(chat.state.agent)
+               ? new AntigravityEngine(chat.room, customDialect(this.added(chat.state.agent)))
+               : chat.state.agent === 'codex'
                ? new CodexEngine(chat.room)
                : chat.state.agent === 'antigravity'
                  ? new AntigravityEngine(chat.room)
@@ -677,11 +700,12 @@ export class Chats {
       this.cancelAll(chat, 'superseded');
       state.agent = to;
       state.background = undefined;
-      state.models = known.get(to) ?? [];
+      state.models = known.get(to) ?? JUST_DEFAULT;
       state.runs = undefined;
       state.commands = [];
       chat.session.id = undefined;
       chat.session.started = false;
+      chat.session.forgets = undefined;
       chat.session.counted = undefined;
       chat.carry = chat.records.some((record) => record.kind === 'user');
       this.add(chat, { kind: 'switch', id: randomUUID(), from, to, at: Date.now() });
@@ -817,20 +841,19 @@ export class Chats {
             chat.engine = undefined;
             state.agent = target;
             state.switchTo = undefined;
-            state.models = known.get(target) ?? [];
+            state.models = known.get(target) ?? JUST_DEFAULT;
             state.runs = undefined;
             chat.session.id = undefined;
             chat.session.started = false;
+            chat.session.forgets = undefined;
             chat.session.counted = undefined;
          } else {
             state.switchTo = target;
          }
-         // Only Claude Code has Auto; the other agents would treat it as asking, so the chat says so.
-         // VI: Chỉ Claude Code có Auto; agent khác coi nó như hỏi trước, nên chat ghi đúng như vậy.
-         if (target !== 'claude' && state.permissionMode === 'auto') state.permissionMode = 'default';
+         state.permissionMode = modeFor(target, state.permissionMode);
          state.model = change.model?.slice(0, 200) || 'default';
          const efforts = known.get(target)?.find(({ value }) => value === state.model)?.efforts;
-         if (efforts && !efforts.includes(state.effort)) state.effort = DEFAULT_EFFORT[target];
+         if (efforts && !efforts.includes(state.effort)) state.effort = defaultEffort(target);
          if (target === state.agent && !state.switchTo)
             await chat.engine?.configure({ model: state.model });
       } else {
@@ -1090,10 +1113,11 @@ export class Chats {
    // What the state derives from the session and from the other agents. VI: Phần trạng thái suy ra từ phiên và agent khác.
    private refresh(chat: Chat) {
       const { state, session } = chat;
-      state.canFork = session.started && !!session.id;
-      state.others = CHAT_AGENTS.filter((agent) => agent !== state.agent).map((agent) => ({
+      state.canFork = !isCustom(state.agent) && session.started && !!session.id;
+      const others: ChatAgent[] = [...CHAT_AGENTS, ...(isCustom(state.switchTo) ? [state.switchTo] : [])];
+      state.others = others.filter((agent) => agent !== state.agent).map((agent) => ({
          agent,
-         models: known.get(agent) ?? [],
+         models: known.get(agent) ?? JUST_DEFAULT,
       }));
    }
 
@@ -1128,6 +1152,7 @@ export class Chats {
          effort,
          sessionId: chat.session.id,
          started: chat.session.started,
+         forgets: chat.session.forgets,
          counted: chat.session.counted,
          spent: chat.state.spent,
          carry: chat.carry,

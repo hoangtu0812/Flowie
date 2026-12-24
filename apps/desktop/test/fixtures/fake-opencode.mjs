@@ -5,11 +5,13 @@
 // write the file (fs/write_text_file), writing it itself when refused. What a prompt does depends on its words:
 // "run" runs a command, "edit" writes notes.md, "slow" streams until cancelled; anything else is echoed with the
 // session's settings. `opencode models` lists models; `opencode --session <id>` prints the id.
+// With `--forgetful` it stands for an agent that cannot open an earlier session again.
 // VI: Bản giả của `opencode` cho test. `opencode acp` nói Agent Client Protocol (JSON-RPC 2.0, mỗi dòng một tin) như
 // VI: OpenCode 1.19: phiên `ses_…` có config option model, effort và mode (build, plan), prompt gửi dần qua
 // VI: session/update, và yêu cầu xin quyền với các lựa chọn once, always, reject. Như OpenCode, nó chỉ hỏi khi
 // VI: OPENCODE_CONFIG_CONTENT ghi "ask", và sau khi được phép sửa thì nhờ client ghi file (fs/write_text_file), bị từ
 // VI: chối thì tự ghi. Prompt làm gì tuỳ chữ: "run" chạy lệnh, "edit" ghi notes.md, "slow" gửi chữ tới khi bị huỷ;
+// VI: Có `--forgetful` thì nó đóng vai agent không mở lại được phiên cũ.
 // VI: còn lại được lặp lại kèm thiết lập của phiên. `opencode models` liệt kê model; `opencode --session <id>` in id.
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, writeFileSync } from 'node:fs';
@@ -37,6 +39,7 @@ if (args[0] !== 'acp') {
    console.log('1.19.6');
    process.exit(0);
 }
+const forgetful = args.includes('--forgetful');
 const permission = JSON.parse(process.env.OPENCODE_CONFIG_CONTENT ?? '{}').permission ?? {};
 log({ argv: args, permission });
 const write = (message) =>
@@ -235,9 +238,9 @@ createInterface({ input: process.stdin }).on('line', (line) => {
          return reply({
             protocolVersion: 1,
             agentCapabilities: {
-               loadSession: true,
+               loadSession: !forgetful,
                promptCapabilities: { embeddedContext: true, image: true },
-               sessionCapabilities: { close: {}, fork: {}, list: {}, resume: {} },
+               sessionCapabilities: forgetful ? {} : { close: {}, fork: {}, list: {}, resume: {} },
             },
             authMethods: [{ id: 'opencode-login', name: 'Login with opencode' }],
             agentInfo: { name: 'OpenCode', version: '1.19.6' },
