@@ -59,6 +59,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- In Flowie Desktop, letters typed right after Ctrl/Cmd+F are no longer lost from the find box. (DTD-2013, #584)
+  VI: Trong Flowie Desktop, chữ gõ ngay sau Ctrl/Cmd+F không còn bị mất khỏi ô tìm. (DTD-2013, #584)
 - With reduced motion on, the scrollbar of a Flowie Desktop terminal no longer fades in and out. (DTD-2021, #584)
   VI: Khi bật giảm chuyển động, thanh cuộn của terminal trong Flowie Desktop không còn hiện/ẩn mờ dần. (DTD-2021, #584)
 - On Android, Flowie AI now tells you that an agent needs you while the app is in the background; before, it only did once you opened the app again. Android 15 and later also cut the app's connection a few seconds after you leave it, unless you choose Battery › Unrestricted for Flowie AI: Settings › Allow in the background takes you there. (DTD-2045) (#584)
