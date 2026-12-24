@@ -26,7 +26,7 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- On Windows, the minimise, maximise and close buttons of Flowie Desktop match the app's title bar in every theme, in light and dark and in Developer mode, instead of showing as a block of the system's colour (DTD-2051)
+- On Windows, the minimise, maximise and close buttons of Flowie Desktop match the app's title bar in every theme, in light and dark and in Developer mode, instead of showing as a block of the system's colour (DTD-2051) (#585)
   VI: Trên Windows, các nút thu nhỏ, phóng to và đóng của Flowie Desktop khớp với thanh tiêu đề của app ở mọi theme, cả sáng, tối và Developer mode, không còn là một khối màu của hệ thống (DTD-2051)
 
 ## [0.31.0] — 2026-12-24 16:45 +07
