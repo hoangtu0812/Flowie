@@ -104,3 +104,17 @@ test('in a wide window again, the sidebar stands beside the middle', async () =>
    await until('the sidebar beside the middle', async () => (await pane.locator('main').evaluate((node) => node.getBoundingClientRect().left)) > 300);
    assert.equal(await drawer().count(), 0);
 });
+
+test('a window with no room for the right sidebar closes it, so it covers the chat only once asked for', async () => {
+   // Back on the worktree, with the right sidebar beside it. VI: Trở lại worktree, sidebar phải nằm cạnh.
+   await pane.getByText('primary', { exact: true }).first().click();
+   if (!(await right().count())) await pane.keyboard.press('Control+l');
+   await until('beside the middle', async () => (await right().getAttribute('data-right-sidebar')) === 'inline');
+   await size(944);
+   await until('closed', async () => (await right().count()) === 0);
+   await pane.keyboard.press('Control+l');
+   await until('over the middle', async () => (await right().getAttribute('data-right-sidebar')) === 'floating');
+   await pane.keyboard.press('Control+l');
+   await size(1280);
+   await until('beside the middle again', async () => (await right().count()) === 1 && (await right().getAttribute('data-right-sidebar')) === 'inline');
+});
