@@ -115,7 +115,7 @@ test('Create worktree makes a branch and folder as Orca does and opens a termina
    await newWorktree(pane);
    await pane.getByRole('dialog').waitFor();
    await pane.locator('[role=dialog] select').nth(1).selectOption('');
-   await pane.locator('[role=dialog] input').first().fill('Speed up checkout CI');
+   await pane.locator('[role=dialog] input').first().pressSequentially('Speed up checkout CI');
    await pane.keyboard.press('Control+Enter');
    await pane.getByRole('dialog').waitFor({ state: 'detached' });
    const folder = join(home, 'workspaces', 'acme-web', 'Speed-up-checkout-CI');

@@ -101,6 +101,10 @@ export async function callDaemon(profile, app, method, ...args) {
 // starts, so the focus leaves it first, and the key is pressed again until the dialog is there.
 // VI: Mở "Tạo worktree" bằng phím của nó. Terminal ở trước giữ Ctrl N cho shell (DTD-2013) và nhận focus khi vừa mở, nên phải
 // VI: bỏ focus trước, và bấm lại tới khi có hộp thoại.
+// Type into the box it opens with `pressSequentially`: on macOS `fill` writes nothing into a box that is not painted yet, while real
+// keys are kept (DTD-2053).
+// VI: Gõ vào ô vừa mở bằng `pressSequentially`: trên macOS `fill` không ghi được gì vào ô chưa được vẽ, còn phím thật thì vẫn giữ
+// VI: (DTD-2053).
 export async function newWorktree(pane) {
    const dialog = pane.getByRole('dialog');
    await until('the Create worktree dialog', async () => {

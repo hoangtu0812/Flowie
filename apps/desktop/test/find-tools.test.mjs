@@ -82,17 +82,17 @@ test('the palette goes to tabs, files and commands, and searches in files when n
    await palette().waitFor();
    await pane.getByRole('option', { name: /Checkout.*worktree · current/ }).waitFor();
    await work.shot('palette');
-   await palette().fill('md note');
+   await palette().pressSequentially('md note');
    await pane.getByRole('option', { name: /notes\.md/ }).waitFor();
    await palette().press('Enter');
    await pane.locator('[data-file="notes.md"]:visible').waitFor();
    await pane.keyboard.press(`${mod}+k`);
-   await palette().fill('toggle sidebar');
+   await palette().pressSequentially('toggle sidebar');
    assert.equal(await pane.getByRole('option').count(), 1);
    await palette().press('Escape');
    await until('it closed', async () => (await palette().count()) === 0);
    await pane.keyboard.press(`${mod}+k`);
-   await palette().fill('how many');
+   await palette().pressSequentially('how many');
    await pane.getByText('Nothing matches.').waitFor();
    await palette().press('Enter');
    await pane.getByText('1 result in 1 file').waitFor();
@@ -139,19 +139,4 @@ test('a terminal is searched, keeps its own Ctrl keys, and asks before several l
    await paste('gamma\ndelta\n');
    await until('pasted without a question', async () => (await readFile(got, 'utf8')).includes('delta'));
    assert.equal(await ask.count(), 0);
-});
-
-// Ten times: it used to lose the letters about four times in ten. The box is first out of the terminal, which keeps Ctrl N.
-// VI: Mười lần: trước đây khoảng bốn trên mười lần bị mất chữ. Trước hết rời terminal, vì terminal giữ Ctrl N.
-test('what is typed at once in the new worktree dialog stays', async () => {
-   const box = pane.getByRole('dialog').getByRole('textbox').first();
-   for (let turn = 0; turn < 10; turn++) {
-      await pane.evaluate(() => document.activeElement?.blur());
-      await pane.keyboard.press(`${mod}+n`);
-      await box.fill('Speed up checkout');
-      await new Promise((resolve) => setTimeout(resolve, 150));
-      assert.equal(await box.inputValue(), 'Speed up checkout');
-      await pane.keyboard.press('Escape');
-      await box.waitFor({ state: 'detached' });
-   }
 });

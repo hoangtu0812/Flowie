@@ -41,8 +41,8 @@ export function CreateWorktree() {
    const [busy, setBusy] = useState(false);
    const [problem, setProblem] = useState('');
 
-   // Before the dialog is painted: a later reset would wipe the letters typed right after Ctrl+N.
-   // VI: Trước khi hộp thoại được vẽ: đặt lại muộn hơn sẽ xoá mất chữ gõ ngay sau Ctrl+N.
+   // Before the dialog is painted, or the words of last time show for an instant.
+   // VI: Trước khi hộp thoại được vẽ, nếu không chữ của lần trước sẽ hiện ra trong chốc lát.
    useLayoutEffect(() => {
       if (!create.open) return;
       setRepoId(create.repoId ?? gitRepos[0]?.id ?? '');

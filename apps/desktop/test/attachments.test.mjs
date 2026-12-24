@@ -156,7 +156,7 @@ test('an image and a file go with a message: the image as an image, the file by 
    await newWorktree(pane);
    await pane.getByRole('dialog').waitFor();
    await pane.locator('[role=dialog] select').nth(1).selectOption('claude');
-   await pane.locator('[role=dialog] input').first().fill('Fix the checkout VAT for EU promo codes please');
+   await pane.locator('[role=dialog] input').first().pressSequentially('Fix the checkout VAT for EU promo codes please');
    await pane.keyboard.press('Control+Enter');
    await pane.getByRole('dialog').waitFor({ state: 'detached' });
    await shownChat().getByText(/Echo: Fix the checkout/).waitFor();
@@ -194,7 +194,7 @@ test('Codex gets an attached image as a local image', async () => {
    await newWorktree(pane);
    await pane.getByRole('dialog').waitFor();
    await pane.locator('[role=dialog] select').nth(1).selectOption('codex');
-   await pane.locator('[role=dialog] input').first().fill('Codex look');
+   await pane.locator('[role=dialog] input').first().pressSequentially('Codex look');
    await pane.keyboard.press('Control+Enter');
    await pane.getByRole('dialog').waitFor({ state: 'detached' });
    await pane.locator('[data-chat]:visible [data-chat-input]').waitFor();

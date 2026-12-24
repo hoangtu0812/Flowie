@@ -125,7 +125,7 @@ test('Settings › Appearance applies a built-in theme at once and goes back to 
    await newWorktree(pane);
    await pane.getByRole('dialog').waitFor();
    await pane.locator('[role=dialog] select').nth(1).selectOption('');
-   await pane.locator('[role=dialog] input').first().fill('Theme check');
+   await pane.locator('[role=dialog] input').first().pressSequentially('Theme check');
    await pane.keyboard.press('Control+Enter');
    await pane.getByRole('dialog').waitFor({ state: 'detached' });
    await until('the shell', async () => /[>$#%] *$/m.test(await pane.locator('.xterm-rows').first().innerText()));
