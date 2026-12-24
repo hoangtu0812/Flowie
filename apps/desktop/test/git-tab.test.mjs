@@ -66,8 +66,10 @@ test('the graph shows every commit with its branches and tags, and changes not c
    await until('all rows', async () => (await rows.count()) === 5);
    assert.deepEqual(await rows.evaluateAll((all) => all.map((one) => one.getAttribute('data-commit'))), ['work', ...git('log', '--graph', '--all', '--format=%H').match(/[\da-f]{40}/g)]);
    await rows.first().getByText('Uncommitted changes').waitFor();
-   assert.equal(await pane.locator('[data-ref="head"]').innerText(), 'main');
-   assert.equal(await pane.locator('[data-ref="tag"]').innerText(), 'v1.0');
+   // Not innerText: a row that is not painted yet has none (content-visibility).
+   // VI: Không dùng innerText: hàng chưa được vẽ thì không có (content-visibility).
+   assert.equal(await pane.locator('[data-ref="head"]').textContent(), 'main');
+   assert.equal(await pane.locator('[data-ref="tag"]').textContent(), 'v1.0');
    assert.equal(await rows.nth(1).locator('svg[aria-hidden] circle').count(), 1);
    await work.shot('git-light');
    await pane.locator('[data-git]').getByRole('button', { name: 'Find a commit' }).click();
