@@ -28,6 +28,8 @@ pull request and commit references, which are for us.
 
 - A picture already shown in the description editor no longer turns into "image unavailable" elsewhere on the page when the API runs on another address than the web app (DTD-1880) (#579)
   VI: Ảnh đã hiện trong ô soạn mô tả không còn thành "image unavailable" ở chỗ khác trên trang khi API chạy ở địa chỉ khác với web (DTD-1880)
+- The Desktop test that pastes into a terminal no longer fails on Windows because PowerShell held the file it reads (DTD-2013) (#580)
+  VI: Test Desktop dán chữ vào terminal không còn hỏng trên Windows vì PowerShell đang giữ file mà nó đọc (DTD-2013)
 
 ## [0.30.0] — 2026-12-24 14:56 +07
 
