@@ -1,0 +1,246 @@
+// Group chats in the app (DTD-1874), with the fake Claude Code: a room made from the sidebar, bots calling each other with `@`
+// under one post, Stop for the whole chain, a permission asked inside the room, a second conversation, the room's column, a
+// restart, and deleting the room.
+// VI: Group chat trong app (DTD-1874), với Claude Code giả: phòng tạo từ sidebar, các bot gọi nhau bằng `@` dưới một bài, dừng cả
+// VI: chuỗi, hỏi quyền ngay trong phòng, cuộc trò chuyện thứ hai, cột của phòng, khởi động lại, và xoá phòng.
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { chmod, mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises';
+import { flowieServer } from './flowie-server.mjs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { _electron } from '@playwright/test';
+import { endApp } from './stop-daemon.mjs';
+import { freePort } from './free-port.mjs';
+import { callDaemon, until } from './wait.mjs';
+
+const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
+let PORT;
+const FAKE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
+const server = flowieServer();
+let FLOWIE, home, profile, bin, app, pane, running;
+
+const look = (scheme, lang) =>
+   app.evaluate(({ webContents }, given) => webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).send('app:theme', given), { scheme, lang });
+
+async function launch() {
+   app = await _electron.launch({
+      args: [APP, `--user-data-dir=${profile}`],
+      env: {
+         ...process.env,
+         FLOWIE_DESKTOP_URL: FLOWIE,
+         FLOWIE_CLAUDE_PATH: FAKE,
+         FAKE_CLAUDE_LOG: join(home, 'fake.log'),
+         FLOWIE_MOBILE_PORT: String(PORT),
+         FLOWIE_BOTS_DIR: join(home, 'bots'),
+         FLOWIE_BOT_TICK_MS: '1000',
+         // `claude --version` finds the stand-in first. VI: `claude --version` gặp bản giả trước.
+         PATH: `${bin}${delimiter}${process.env.PATH}`,
+      },
+   });
+   running = app.process();
+   pane = await app.firstWindow();
+   await pane.waitForURL('**/ai.html');
+   await pane.waitForLoadState('domcontentloaded');
+   pane.on('pageerror', (error) => console.log('[pane error]', error.message));
+   await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().forEach((window) => window.setContentSize(1280, 800)));
+   await look('dark', 'en');
+}
+
+async function quit() {
+   // "Stop all and quit": these tests want every session to end with the app.
+   // VI: "Dừng hết và thoát": các test này muốn mọi phiên kết thúc cùng app.
+   await app.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 1));
+   const ended = once(running, 'exit');
+   await app.evaluate(({ app: electron }) => void setTimeout(() => electron.quit()));
+   await ended;
+}
+
+before(async () => {
+   PORT = await freePort();
+   server.listen(0, '127.0.0.1');
+   await once(server, 'listening');
+   FLOWIE = `http://127.0.0.1:${server.address().port}/flowie`;
+   home = await realpath(await mkdtemp(join(tmpdir(), 'flowie-bots-')));
+   bin = join(home, 'bin');
+   await mkdir(bin);
+   if (process.platform === 'win32') {
+      await writeFile(join(bin, 'claude.cmd'), `@node "${FAKE}" %*\r\n`);
+   } else {
+      await writeFile(join(bin, 'claude'), `#!/bin/sh\nexec node "${FAKE}" "$@"\n`);
+      await chmod(join(bin, 'claude'), 0o755);
+   }
+   profile = join(home, 'profile');
+   await mkdir(profile);
+});
+
+after(() => endApp({ profile, running, server, folder: home }));
+
+const daemonCall = (method, ...args) => callDaemon(profile, app, method, ...args);
+
+
+const daemonRooms = () => daemonCall('rooms.list');
+const rules = (list) => writeFile(join(home, 'fake.log.rooms.json'), JSON.stringify(list));
+const page = () => pane.locator('[data-room-page]');
+const posts = () => pane.locator('[data-room-posts]');
+const box = () => pane.locator('[data-room-box]');
+const column = () => pane.locator('[data-room-column]');
+const post = async (text) => {
+   await box().fill(text);
+   await box().press('Enter');
+   // Enter picks a name while the list of names is open. VI: Enter chọn tên khi danh sách tên đang mở.
+   if (await box().inputValue()) await box().press('Enter');
+};
+const heard = async () => (await readFile(join(home, 'fake.log'), 'utf8')).split('\n').filter((line) => line.startsWith('room ')).map((line) => JSON.parse(line.slice(5)));
+const shot = async (name) => {
+   if (!process.env.FLOWIE_SHOTS) return;
+   await look('light', 'vi');
+   await pane.waitForTimeout(400);
+   await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, `${name}.png`) });
+   await look('dark', 'en');
+};
+const bots = {};
+
+test('a room is made from the sidebar, and one post goes from bot to bot by `@` until it is stopped', async () => {
+   await launch();
+   for (const [name, permissionMode] of [['Nunu', 'default'], ['Mimi', 'bypassPermissions'], ['Ben', 'bypassPermissions'], ['Ann', 'default']]) {
+      bots[name] = await daemonCall('bots.create', { name, agent: 'claude', permissionMode });
+   }
+   await pane.locator('[data-bot-row="Ann"]').waitFor();
+   await rules([
+      { on: 'covers the chat', say: 'The width is worked out when the app opens. I fixed it in the worktree **fix-narrow**.\n\n@Ben run the tests again, mind the 944 px window.' },
+      { on: 'run the tests again', say: 'The new tests pass 5/5. @Mimi write the changelog line for this fix.' },
+      { on: 'changelog line', running: 'git log --oneline' },
+   ]);
+   await pane.locator('[data-bots] button[aria-label="New bot or group"]').click();
+   await pane.getByRole('button', { name: 'New group chat', exact: true }).press('Enter');
+   const dialog = pane.locator('[data-new-room]');
+   const create = dialog.getByRole('button', { name: 'Create room' });
+   await dialog.locator('[data-room-name]').fill('Release 0.33');
+   await dialog.locator('[data-room-pick="Nunu"] input').check();
+   assert.equal(await create.isDisabled(), true, 'a room needs two bots');
+   await dialog.locator('[data-room-pick="Mimi"] input').check();
+   await dialog.locator('[data-room-pick="Ben"] input').check();
+   await shot('room-new');
+   await create.click();
+   await page().waitFor();
+   assert.equal(await page().getAttribute('data-room-page'), 'Release 0.33');
+   assert.equal(await column().locator('[data-room-member]').count(), 3);
+
+   // A name is picked from the list that `@` opens. VI: Tên được chọn từ danh sách mà `@` mở ra.
+   await box().pressSequentially('@nu');
+   await pane.locator('[data-room-mention="Nunu"]').waitFor();
+   assert.equal(await pane.locator('[data-room-mention]').count(), 1);
+   await box().press('Enter');
+   assert.equal(await box().inputValue(), '@Nunu ');
+   await box().pressSequentially('the right column covers the chat in a narrow window. Fix it, then ask someone to check.');
+   await box().press('Enter');
+   await posts().locator('[data-room-working="Mimi"]').getByText('Running git log --oneline').waitFor();
+   assert.equal(await box().inputValue(), '');
+   assert.deepEqual(await posts().locator('[data-room-post]').evaluateAll((all) => all.map((one) => one.dataset.roomPost)), ['Nunu', 'Ben']);
+   assert.deepEqual(await posts().locator('[data-mention]').allInnerTexts(), ['@Nunu', '@Ben', '@Mimi']);
+   assert.deepEqual(await posts().locator('[data-room-woke]').allInnerTexts(), ['Woke Ben', 'Woke Mimi']);
+   assert.equal(await posts().locator('[data-room-post="Nunu"] strong').innerText(), 'fix-narrow');
+   await posts().locator('[data-room-chain]').getByText('3 bots took part · 2 / 5 hand-overs').waitFor();
+   await pane.locator('[data-room-row="Release 0.33"]').getByText('Mimi working').waitFor();
+   await shot('room-chain');
+
+   await posts().getByRole('button', { name: 'Stop all' }).click();
+   await posts().locator('[data-room-stopped]').getByText('You stopped this. Mimi will not go on with it.').waitFor();
+   await posts().locator('[data-room-chain]').getByText('Stopped · 2 / 5 hand-overs').waitFor();
+   await posts().locator('[data-room-working]').waitFor({ state: 'detached' });
+   assert.equal(await posts().getByRole('button', { name: 'Stop all' }).count(), 0);
+   assert.equal(await posts().locator('[data-room-post]').count(), 2, 'a stopped turn posts nothing');
+   await shot('room-stopped');
+   // Each member heard one post, in a session of its own, and no Home Chat was used.
+   // VI: Mỗi thành viên nghe một bài, trong phiên riêng, và không Home Chat nào bị dùng.
+   const all = await heard();
+   assert.equal(all.length, 3);
+   assert.equal(new Set(all.map(({ session }) => session)).size, 3);
+   assert.match(all[1].prompt, /<<< Your owner\n@Nunu the right column covers the chat[^\n]*check\.\n>>>/);
+   assert.match(all[2].prompt, /<<< Nunu\nThe width is worked out[\s\S]*What Ben asks of you\.[^\n]*\nThe new tests pass 5\/5/);
+});
+
+test('a permission is asked and answered inside the room, and a bot nobody woke stays quiet', async () => {
+   await rules([{ on: 'deploy', command: 'flowie-deploy dev', say: 'Deployed.' }]);
+   await post('Please deploy dev');
+   const working = posts().locator('[data-room-working="Nunu"]');
+   await working.getByText('Waiting for your approval').waitFor();
+   await pane.locator('[data-room-row="Release 0.33"]').getByText('Nunu needs your approval').waitFor();
+   await shot('room-approval');
+   await working.getByRole('button', { name: /^Allow/ }).first().click();
+   await posts().locator('[data-room-post="Nunu"]').getByText('Deployed.').waitFor();
+   assert.equal((await heard()).length, 4, 'only Nunu, the first member, was woken');
+});
+
+test('another conversation has sessions of its own; the column changes who answers and who is in the room', async () => {
+   await rules([]);
+   await page().getByRole('button', { name: 'New conversation' }).click();
+   await until('the second tab', async () => (await page().locator('[data-room-tab]').count()) === 2);
+   await posts().getByText('Message the room to start').waitFor();
+   await column().locator('[data-room-answers="all"]').click();
+   await until('every member answers', async () => (await daemonRooms())[0].answers === 'all');
+   await post('Release notes');
+   for (const name of ['Nunu', 'Mimi', 'Ben']) await posts().locator(`[data-room-post="${name}"]`).getByText('Heard: Release notes').waitFor();
+   const all = await heard();
+   assert.equal(new Set(all.map(({ session }) => session)).size, 6);
+   await page().locator('[data-room-tab]').getByText('Release notes').waitFor();
+   assert.equal(await pane.locator('[data-room-talk]').count(), 2);
+
+   await box().locator('xpath=../..').locator('[data-room-who]').click();
+   await pane.getByRole('button', { name: /^(Ben ?)?Ben$/ }).click();
+   await column().locator('[data-room-one="Ben"][aria-pressed="true"]').waitFor();
+   await column().locator('[data-room-member="Mimi"]').getByRole('button', { name: 'Options for Mimi' }).click();
+   await pane.getByRole('button', { name: 'Remove from the room' }).click();
+   await column().locator('[data-room-member="Mimi"]').waitFor({ state: 'detached' });
+   await column().locator('[data-room-add]').click();
+   await column().getByRole('button', { name: /^(Ann ?)?Ann$/ }).click();
+   await column().locator('[data-room-member="Ann"]').waitFor();
+   await column().getByRole('button', { name: 'Room options' }).click();
+   await column().getByRole('button', { name: 'Rename' }).click();
+   await column().getByLabel('Room name').fill('Ship it');
+   await column().getByLabel('Room name').press('Enter');
+   await pane.locator('[data-room-row="Ship it"]').waitFor();
+   const [room] = await daemonRooms();
+   assert.deepEqual([room.members, room.answers, room.one], [[bots.Nunu.id, bots.Ben.id, bots.Ann.id], 'one', bots.Ben.id]);
+   // Mimi keeps its Home Chat. VI: Mimi giữ Home Chat của mình.
+   const mimi = (await daemonCall('bots.list')).find(({ name }) => name === 'Mimi');
+   assert.deepEqual(mimi.chats.filter(({ ended }) => !ended).map(({ kind }) => kind), ['home']);
+});
+
+test('after a restart the room is there, says whose turn was cut off, and goes on in the same sessions', async () => {
+   await rules([{ on: 'long check', running: 'pnpm test' }]);
+   await post('Start the long check');
+   await posts().locator('[data-room-working="Ben"]').getByText('Running pnpm test').waitFor();
+   const before = (await heard()).at(-1);
+   await quit();
+   // The daemon must be gone too, or nothing was restarted. VI: Daemon cũng phải tắt, nếu không thì chưa có gì khởi động lại.
+   await until('the daemon ended', async () => !(await readFile(join(profile, 'daemon.json'), 'utf8').catch(() => '')));
+   await launch();
+   await pane.locator('[data-room-row="Ship it"]').click();
+   await posts().locator('[data-room-cut]').getByText('Flowie restarted while Ben was at work.').waitFor();
+   assert.equal(await posts().locator('[data-room-working]').count(), 0);
+   await rules([]);
+   await post('Go on');
+   await posts().locator('[data-room-post="Ben"]').getByText('Heard: Go on').waitFor();
+   const last = (await heard()).at(-1);
+   assert.deepEqual([last.session, last.resumed], [before.session, true]);
+});
+
+test('deleting the room ends its chats and leaves the bots', async () => {
+   let asked;
+   pane.once('dialog', (dialog) => {
+      asked = dialog.message();
+      void dialog.accept();
+   });
+   await column().getByRole('button', { name: 'Delete room...' }).click();
+   await pane.locator('[data-room-row]').waitFor({ state: 'detached' });
+   assert.match(asked, /Delete the room Ship it\? Its conversations are deleted/);
+   assert.deepEqual(await daemonRooms(), []);
+   const all = await daemonCall('bots.list');
+   assert.equal(all.length, 4);
+   assert.equal(all.every(({ chats }) => chats.filter(({ ended }) => !ended).every(({ kind }) => kind === 'home')), true);
+   await pane.locator('[data-bot-row="Ben"]').waitFor();
+});

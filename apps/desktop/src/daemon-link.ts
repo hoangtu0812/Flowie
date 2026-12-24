@@ -552,6 +552,15 @@ export const BOT_METHODS = new Set([
    'bots.lookNow',
    'bots.tidyNow',
    'bots.undoMemory',
+   // Group chats; a post goes its own way (`post`), as its files are checked first. VI: Group chat; bài đăng đi đường riêng (`post`), vì file của nó được kiểm trước.
+   'rooms.list',
+   'rooms.posts',
+   'rooms.create',
+   'rooms.update',
+   'rooms.remove',
+   'rooms.newTalk',
+   'rooms.closeTalk',
+   'rooms.stop',
    'automations.list',
    'automations.create',
    'automations.update',
@@ -580,6 +589,7 @@ export function botsOf(daemon: Daemon) {
          if (!BOT_METHODS.has(method)) return Promise.reject(new Error('Unknown method.'));
          return daemon.call(method, ...args);
       },
+      post: (roomId: string, talkId: string, text: string, attachments: ChatAttachment[]) => daemon.call('rooms.post', roomId, talkId, text, attachments),
    };
 }
 export type PaneBots = ReturnType<typeof botsOf>;

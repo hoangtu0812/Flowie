@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- In Flowie Desktop, put several bots in one group chat (+ › New group chat): they answer your posts under each post and call each other with @, at most 5 times a post; "Stop all" ends everything a post started, and each bot keeps its own chat and memory. It runs on this computer only, and needs Flowie's background sessions to have restarted after the update (DTD-1874)
+  VI: Trong Flowie Desktop, đưa nhiều bot vào một group chat (+ › Group chat mới): các bot trả lời ngay dưới bài của bạn và gọi nhau bằng @, tối đa 5 lần mỗi bài; "Dừng cả chuỗi" kết thúc mọi việc mà bài đó sinh ra, và mỗi bot giữ chat riêng cùng trí nhớ. Chỉ chạy trên máy này, và cần các phiên chạy nền của Flowie khởi động lại sau khi cập nhật (DTD-1874)
 - In Flowie Desktop, Ctrl/⌘ Shift T or the pane menu reopens the chat, file or diff tab you closed last, and Ctrl/⌘ Shift A goes to the agent that has waited on you longest, then to the next (DTD-2013) (#573)
   VI: Trong Flowie Desktop, Ctrl/⌘ Shift T hoặc menu của khung mở lại tab chat, file hay diff vừa đóng, và Ctrl/⌘ Shift A tới agent chờ bạn lâu nhất, rồi tới agent kế (DTD-2013)
 - In Flowie Desktop, file and diff tabs colour code by the file's language (DTD-2015) (#573)
@@ -54,6 +56,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- In Flowie Desktop, a chat message sent just as the background session stops goes back to the box with its files, instead of being lost (DTD-1874)
+  VI: Trong Flowie Desktop, tin chat gửi đúng lúc phiên chạy nền dừng thì trở lại ô nhập cùng các tệp, không còn bị mất (DTD-1874)
 - Opening an HTML attachment in a new tab, or the sign-in page, no longer turns your other Flowie tabs dark; the preview page wears your own theme, and a theme picked in one tab reaches the others with all its colours. Rebuild `web` (DTD-2019) (#570)
   VI: Mở file HTML đính kèm trong tab mới, hoặc mở trang đăng nhập, không còn làm các tab Flowie khác chuyển sang nền tối; trang xem trước dùng đúng theme của bạn, và theme chọn ở một tab tới các tab khác với đủ màu. Cần build lại `web` (DTD-2019)
 - In a Flowie Desktop window about 760 to 1070 px wide, the right sidebar no longer starts open over the chat; it opens again once there is room (DTD-1970) (#569)

@@ -116,9 +116,14 @@ export function NewBotMenu({ onClose }: { onClose: () => void }) {
                <span className="flex-1">{say({ vi: 'Bot mới', en: 'New bot' })}</span>
                <ChevronRight className="size-3.5 text-muted-foreground" />
             </button>
-            <MenuItem disabled hint={say({ vi: 'sắp có', en: 'soon' })}>
+            <MenuItem
+               onClick={() => {
+                  onClose();
+                  useApp.setState({ newRoom: true });
+               }}
+            >
                <Users />
-               {say({ vi: 'Nhóm mới', en: 'New group' })}
+               {say({ vi: 'Group chat mới', en: 'New group chat' })}
             </MenuItem>
          </div>
          {more && (
