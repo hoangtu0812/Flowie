@@ -12,7 +12,10 @@ import {
    FilePlus,
    FileText,
    FolderSearch,
+   Camera,
    Globe,
+   Keyboard,
+   MousePointer2,
    ListChecks,
    Search,
    SquareTerminal,
@@ -22,8 +25,11 @@ import {
 import { useState } from 'react';
 import type { ChatRecord } from '../../ai/types';
 import { diffCounts } from '../../ai/diff';
+import { BROWSER_TOOL, hostOf } from '../../ai/local-page';
+import { say } from '../store';
 import { cn } from '../ui';
-import { took } from './activity';
+import { pageStep, took } from './activity';
+import { AttachmentChip } from './Attachment';
 
 type Tool = Extract<ChatRecord, { kind: 'tool' }>;
 type Input = Record<string, unknown>;
@@ -50,7 +56,28 @@ export type ToolSummary = {
    mono?: boolean;
 };
 
-export function describeTool(name: string, input: Input, root?: string): ToolSummary {
+// A step in the browser tab, by what it did there; its answer names the button or field (src/browser.ts).
+// VI: Một bước trong tab trình duyệt, theo việc nó làm ở đó; câu trả lời của nó nêu tên nút hay ô (src/browser.ts).
+function describePageStep(kind: NonNullable<ReturnType<typeof pageStep>>, input: Input, result = ''): ToolSummary {
+   const [, one, two] = /flowie browser \w+(?: ("[^"]*"|[^\s'"]+))?(?: ("[^"]*"|[^\s'"]+))?/.exec(str(input.command)) ?? [];
+   const named = /^(?:Typed in|Clicked) [\w-]+ “(.*?)”/.exec(result)?.[1] || (one ? `#${one}` : '');
+   switch (kind) {
+      case 'open':
+         return { icon: Globe, verb: say({ vi: 'Mở trang', en: 'Open page' }), target: one?.replaceAll('"', '') ?? '' };
+      case 'read':
+         return { icon: FileText, verb: say({ vi: 'Đọc trang', en: 'Read page' }), target: '' };
+      case 'click':
+         return { icon: MousePointer2, verb: say({ vi: 'Bấm', en: 'Click' }), target: named };
+      case 'type':
+         return { icon: Keyboard, verb: say({ vi: 'Gõ vào', en: 'Type in' }), target: [named, two?.replaceAll('"', '')].filter(Boolean).join(': ') };
+      case 'shot':
+         return { icon: Camera, verb: say({ vi: 'Chụp màn hình', en: 'Screenshot' }), target: '' };
+   }
+}
+
+export function describeTool(name: string, input: Input, root?: string, result?: string): ToolSummary {
+   const step = pageStep({ name, input });
+   if (step) return describePageStep(step, input, result);
    const file = shortPath(str(input.file_path ?? input.notebook_path ?? input.path), root);
    switch (name) {
       case 'Read':
@@ -112,6 +139,8 @@ export function describeTool(name: string, input: Input, root?: string): ToolSum
       case 'TaskUpdate':
       case 'UpdatePlan':
          return { icon: ListChecks, verb: 'Updated the to-do list', target: '' };
+      case BROWSER_TOOL:
+         return { icon: Globe, verb: say({ vi: 'dùng trang', en: 'the page' }), target: hostOf(str(input.origin)) };
       case 'ExitPlanMode':
          return { icon: ListChecks, verb: 'Proposed a plan', target: '' };
       default:
@@ -276,7 +305,8 @@ export function ToolRow({ tool, root }: { tool: Tool; root?: string }) {
       added,
       removed,
       mono,
-   } = describeTool(tool.name, tool.input, root);
+   } = describeTool(tool.name, tool.input, root, tool.result);
+   const shot = tool.done && !tool.isError && pageStep(tool) === 'shot' ? tool.result?.trim().split('\n').at(-1) : undefined;
    return (
       <div className="flex flex-col gap-1.5">
          <button
@@ -316,6 +346,11 @@ export function ToolRow({ tool, root }: { tool: Tool; root?: string }) {
                <ChevronRight className="size-3.5 shrink-0 opacity-0 group-hover/tool:opacity-100" />
             )}
          </button>
+         {shot && (
+            <span className="pl-6" data-page-shot>
+               <AttachmentChip file={{ name: 'page.png', path: shot, mime: 'image/png', size: 0 }} />
+            </span>
+         )}
          {open && (
             <div className="flex flex-col gap-1.5 pl-6">
                <ToolDetail name={tool.name} input={tool.input} root={root} />

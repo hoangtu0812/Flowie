@@ -4,6 +4,7 @@
 // VI: Agent đang làm gì và đã làm gì, theo cách chat của Orca diễn đạt: các bước liên tiếp gộp thành "Ran 4 commands ·
 // VI: 1 failed" ("Running 2 commands" khi còn lệnh đang chạy), cập nhật của worker gộp thành "3 updates", và bước đang chạy
 // VI: cùng thời gian của nó thành dòng mà sidebar, danh sách "N running" và Activity hiện.
+import { browserStep } from '../../ai/local-page';
 import type { ChatRecord } from '../../ai/types';
 
 type Tool = Extract<ChatRecord, { kind: 'tool' }>;
@@ -16,7 +17,13 @@ export type WorkItem =
 export const isCommand = (name: string) => /^(Bash|PowerShell|shell|local_shell|exec_command|run_command)$/i.test(name);
 
 const topLevel = (record: ChatRecord) => !('parent' in record && record.parent);
-const isStep = (record: ChatRecord) => topLevel(record) && (record.kind === 'tool' || record.kind === 'thinking');
+// What the agent does in the browser tab stays in view, step by step. VI: Việc agent làm trong tab trình duyệt luôn hiện, từng bước một.
+export const pageStep = ({ name, input }: Pick<Tool, 'name' | 'input'>) => {
+   const command = String(input?.command ?? '').trim();
+   // Codex shows a command inside its shell's. VI: Codex hiện lệnh nằm trong lệnh của shell.
+   return browserStep(name, /^\S*\/(?:zsh|bash|sh) -l?c '([^']*)'$/.exec(command)?.[1] ?? command);
+};
+const isStep = (record: ChatRecord) => topLevel(record) && ((record.kind === 'tool' && !pageStep(record)) || record.kind === 'thinking');
 // A started worker keeps its own card, with its live state, and a task given to a worker stays in view as
 // what it was asked to do, an offered bot waits on its card, and what bots ask each other shows where it stands; only workers' updates and bot notes fold together.
 // VI: Worker vừa mở giữ thẻ riêng, kèm trạng thái trực tiếp, và task giao cho worker luôn hiện như việc nó được giao, bot được đề xuất chờ trên thẻ của nó, và việc các bot nhờ nhau hiện đang tới đâu; chỉ

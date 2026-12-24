@@ -4,7 +4,7 @@
 // VI: Bản giả của Claude Code nói giao thức stream-json mà Agent SDK điều khiển: trả lời control request,
 // VI: gửi chữ chạy dần, xin quyền trước khi ghi file hay rời chế độ Plan, và có lượt chạy chậm để dừng
 // VI: được. Nội dung prompt quyết định cách chạy.
-import { execFileSync, execSync } from 'node:child_process';
+import { execFile, execFileSync, execSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -231,6 +231,19 @@ async function useTool(name, input) {
    return answer;
 }
 
+async function ranFlowie(command) {
+   const id = `toolu_${randomUUID().replaceAll('-', '')}`;
+   const input = { command };
+   out({ type: 'assistant', ...base(), message: { id: `msg_${randomUUID()}`, role: 'assistant', model, content: [{ type: 'tool_use', id, name: 'Bash', input }] } });
+   const answer = await ask('Bash', input, id);
+   const words = command.match(/"[^"]*"|\S+/g).slice(1).map((word) => word.replaceAll('"', ''));
+   const { failed, content } = answer?.behavior !== 'allow'
+      ? { failed: true, content: 'Denied' }
+      : await new Promise((done) => execFile('node', [process.env.FLOWIE_CLI, ...words], { encoding: 'utf8', env: process.env }, (error, stdout, stderr) => done({ failed: !!error, content: (stdout + stderr).trim() })));
+   log(`ran ${JSON.stringify({ command, failed, content })}`);
+   out({ type: 'user', ...base(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error: failed, content }] } });
+}
+
 // A command that runs without asking, takes its time and may fail, as PowerShell does on Windows.
 // VI: Một lệnh chạy không cần hỏi, mất thời gian và có thể lỗi, như PowerShell trên Windows.
 async function ranCommand(command, ms, failed = false) {
@@ -316,6 +329,14 @@ async function turn(prompt) {
       const fence = '`'.repeat(3);
       const answer = await useTool('ExitPlanMode', { plan: `1. Move the file\n\n${fence}bash\nmv old.txt new.txt\n${fence}` });
       await say(answer.behavior === 'allow' ? 'Plan approved.' : 'Keeping to the plan.');
+   } else if (/^use the page/.test(prompt)) {
+      // Each line after the first is a `flowie browser` command (DTD-2016), asked for as any command is and then run.
+      // VI: Mỗi dòng sau dòng đầu là một lệnh `flowie browser` (DTD-2016), được xin như mọi lệnh rồi chạy.
+      for (const command of prompt.split('\n').slice(1)) {
+         if (interrupted) break;
+         await ranFlowie(command);
+      }
+      await say('Page done.');
    } else if (/^ask me the questions/.test(prompt)) {
       // A board with a one-answer question, a many-answer one and one without options (DTD-1762): the
       // answers the app sends come back in the log. VI: Bảng có câu một đáp án, câu nhiều đáp án và câu không có

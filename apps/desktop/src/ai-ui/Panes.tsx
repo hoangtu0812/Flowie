@@ -8,6 +8,7 @@ import { memo, useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { Tab } from '../ai/types';
 import { BoardView } from './BoardView';
+import { BrowserView } from './BrowserView';
 import { ChatPane } from './chat/ChatPane';
 import { focusTile } from './developer';
 import { DiffView } from './DiffView';
@@ -97,6 +98,8 @@ const Pane = memo(function Pane({ tab, visible, front, inTile }: { tab: Tab; vis
                <ProcessesView tab={tab} visible={visible} />
             ) : tab.contentType === 'board' ? (
                <BoardView tab={tab} visible={visible} />
+            ) : tab.contentType === 'browser' ? (
+               <BrowserView tab={tab} visible={visible} />
             ) : tab.contentType === 'diff' ? (
                <DiffView tab={tab} onQuote={onQuote} visible={visible} />
             ) : null}

@@ -81,6 +81,8 @@ export function focusTile(worktreeId: string, id: string) {
    if (tab && frontOf(useApp.getState(), worktreeId) !== id) activateTab(worktreeId, tab.groupId, id);
 }
 
+export const tilesFull = (worktreeId: string) => leaves(useApp.getState().tiles[worktreeId]?.root ?? { type: 'leaf', id: '' }).length >= MOST_TILES;
+
 const current = () => {
    const { developer, view, activeWorktreeId: id, tiles } = useApp.getState();
    return developer && view === 'workspace' && id && tiles[id] ? { id, tiles: tiles[id] } : undefined;

@@ -784,11 +784,11 @@ export function useSay() {
 }
 
 // The tabs named after what they are. VI: Các tab mang tên theo chính loại của chúng.
-const NAMES: Record<OpenedContent, string> = { git: 'Git', checks: 'Checks', processes: 'Processes', board: 'Board', diff: 'Diff', file: 'File' };
+const NAMES: Record<OpenedContent, string> = { git: 'Git', checks: 'Checks', processes: 'Processes', board: 'Board', diff: 'Diff', file: 'File', browser: 'Browser' };
 
-// The Git tab is one per worktree, whatever commit it has chosen. VI: Mỗi worktree có một tab Git, dù đang chọn commit nào.
+// Git and the browser are one tab per worktree, whatever commit or page they show. VI: Mỗi worktree có một tab Git và một tab trình duyệt, dù đang hiện commit hay trang nào.
 const sameContent = (one: Pick<Tab, 'contentType' | 'path' | 'staged' | 'commit'>, other: typeof one) =>
-   one.contentType === other.contentType && one.path === other.path && !!one.staged === !!other.staged && (one.contentType === 'git' || one.commit === other.commit);
+   one.contentType === other.contentType && (one.contentType === 'browser' || one.path === other.path) && !!one.staged === !!other.staged && (one.contentType === 'git' || one.commit === other.commit);
 
 export const patchTab = (worktreeId: string, id: string, change: Partial<Tab>) =>
    set((state) => ({
@@ -807,8 +807,10 @@ export const isGit = (worktreeId: string) => {
 // VI: Diff hoặc file mở ở nhóm đang dùng, dùng lại tab đang hiện nó, như tab editor của Orca.
 export function openContentTab(
    worktreeId: string,
-   { contentType, path, staged, commit, from, line, column, label }: {
+   { contentType, path, staged, commit, from, line, column, label, behind }: {
       contentType: OpenedContent; path?: string; staged?: boolean; commit?: string; from?: string; line?: number; column?: number; label?: string;
+      // Added without coming to the front. VI: Thêm vào mà không lên phía trước.
+      behind?: boolean;
    }
 ) {
    const groupId = get().activeGroupIdByWorktree[worktreeId] ?? ensureGroup(worktreeId);
@@ -845,7 +847,7 @@ export function openContentTab(
          },
          groupsByWorktree: replaceGroup(state, worktreeId, {
             ...group,
-            activeTabId: tab.id,
+            activeTabId: behind && group.activeTabId ? group.activeTabId : tab.id,
             tabOrder: [...group.tabOrder, tab.id],
          }),
       };

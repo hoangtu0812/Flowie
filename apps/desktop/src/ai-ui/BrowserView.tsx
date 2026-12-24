@@ -1,0 +1,260 @@
+// The browser tab (DTD-2016), after the approved mockup: its bar is in the pane, and the page itself lies over the pane's empty
+// space from a layer of its own. A <webview> loses its page when it is moved in the document, which panes are; here it never
+// moves, so switching tabs, modes or tiles keeps the page, and an agent can go on using it behind another tab.
+// VI: Tab trình duyệt (DTD-2016), theo mockup đã duyệt: thanh của nó nằm trong pane, còn chính trang nằm đè lên chỗ trống của pane từ
+// VI: một lớp riêng. <webview> mất trang khi bị dời trong tài liệu, mà pane thì hay dời; ở đây nó không bao giờ dời, nên đổi tab, đổi
+// VI: chế độ hay đổi ô vẫn giữ trang, và agent dùng tiếp được khi trang nằm sau tab khác.
+import { ArrowLeft, Ban, Check, ExternalLink, Globe, Lock, Monitor, Quote, RotateCw, Smartphone, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { hostOf, localOrigin, webAddress } from '../ai/local-page';
+import type { Tab } from '../ai/types';
+import { api } from './api';
+import { forgetPage, goLive, goTo, held, NO_PAGE, setPage, slots, useBrowser } from './browser';
+import { focusTile } from './developer';
+import { Guest } from './Guest';
+import { move } from './motion';
+import { activateTab, AGENT_NAMES, quoteInChat, showFailure, showProblem, useApp, useChats, useSay } from './store';
+import { PaneBar } from './Tile';
+import { Button, cn, IconButton } from './ui';
+
+const PHONE = 390;
+const usePage = (tabId: string) => useBrowser((state) => state.pages[tabId]) ?? NO_PAGE;
+
+// Whether agents may use the page now in the tab. VI: Agent có được dùng trang đang ở trong tab không.
+function useMay(tab: Tab, url: string) {
+   const access = useBrowser((state) => state.access);
+   const origin = localOrigin(url);
+   if (!origin) return url ? 'outside' : undefined;
+   const states = access.filter((one) => one.worktreeId === tab.worktreeId && one.origin === origin).map(({ state }) => state);
+   return (['asking', 'allowed', 'denied'] as const).find((state) => states.includes(state)) ?? 'asks';
+}
+
+export function BrowserView({ tab, visible }: { tab: Tab; visible: boolean }) {
+   const say = useSay();
+   const page = usePage(tab.id);
+   const url = page.url || tab.path || '';
+   const may = useMay(tab, url);
+   const developer = useApp((state) => state.developer);
+   const [typed, setTyped] = useState<string>();
+   const box = useRef<HTMLInputElement>(null);
+   const slot = useRef<HTMLDivElement>(null);
+   useLayoutEffect(() => {
+      slots.set(tab.id, slot.current!);
+      return () => void slots.delete(tab.id);
+   }, [tab.id]);
+   useEffect(() => {
+      if (visible) goLive(tab.id);
+      if (visible && !url) box.current?.focus();
+   }, [visible]);
+   const go = () => {
+      const address = webAddress(typed ?? url);
+      if (!address) return showFailure({ vi: 'Đây không phải địa chỉ trang web.', en: 'This is not a web address.' });
+      setTyped(undefined);
+      box.current?.blur();
+      goTo(tab, address);
+   };
+   const bar = (act: 'back' | 'reload' | 'stop') => void api.browser.bar(tab.worktreeId, act).catch(showProblem);
+   const quote = async () => {
+      const picked = ((await api.browser.bar<string | undefined>(tab.worktreeId, 'selection')) ?? '').trim();
+      if (!picked) return showFailure({ vi: 'Hãy chọn đoạn cần dùng trên trang trước.', en: 'Select the text you need on the page first.' });
+      quoteInChat(tab.worktreeId, `${picked.slice(0, 20_000)}\n\n${url}`);
+   };
+   const pills = {
+      outside: { look: 'bg-foreground/8 text-muted-foreground', icon: <Ban />, text: say({ vi: 'Agent không xem được', en: 'Agents cannot see it' }) },
+      asks: { look: 'bg-foreground/8 text-muted-foreground', icon: <Lock />, text: say({ vi: 'Agent phải hỏi trước', en: 'Agents ask first' }) },
+      asking: { look: 'bg-agent-question/15 text-agent-question', icon: <Lock />, text: say({ vi: 'Chờ bạn cho phép', en: 'Waiting for you' }) },
+      allowed: { look: 'bg-added/15 text-added', icon: <Check />, text: say({ vi: 'Agent dùng được', en: 'Agents may use it' }) },
+      denied: { look: 'bg-foreground/8 text-muted-foreground', icon: <Ban />, text: say({ vi: 'Agent không dùng được', en: 'Agents may not use it' }) },
+   };
+   const pill = may && pills[may];
+   return (
+      <div data-pane={tab.id} data-browser className="@container absolute inset-0 flex flex-col bg-background" style={{ visibility: visible ? 'visible' : 'hidden' }}>
+         <PaneBar named={false} className="min-h-10">
+            <Globe className="size-[17px] shrink-0 text-hot" />
+            <span className="flex min-w-0 flex-1 items-center gap-1">
+               <IconButton label={say({ vi: 'Lùi', en: 'Back' })} disabled={!page.canGoBack} onClick={() => bar('back')} className="size-6">
+                  <ArrowLeft />
+               </IconButton>
+               <IconButton label={page.loading ? say({ vi: 'Dừng tải', en: 'Stop loading' }) : say({ vi: 'Tải lại', en: 'Reload' })} disabled={!url} onClick={() => (page.failed ? goTo(tab, url) : bar(page.loading ? 'stop' : 'reload'))} className="size-6">
+                  {page.loading ? <X /> : <RotateCw />}
+               </IconButton>
+               <label className="flex h-7 min-w-24 flex-1 items-center gap-1.5 rounded-lg border border-border px-2.5 focus-within:border-ring">
+                  {localOrigin(url) ? <Monitor aria-hidden className="size-3.5 shrink-0" /> : <Lock aria-hidden className="size-3.5 shrink-0" />}
+                  <input
+                     ref={box}
+                     data-address
+                     aria-label={say({ vi: 'Địa chỉ trang', en: 'Page address' })}
+                     value={typed ?? url}
+                     placeholder="localhost:5173"
+                     spellCheck={false}
+                     onFocus={({ currentTarget }) => currentTarget.select()}
+                     onChange={(event) => setTyped(event.target.value)}
+                     onBlur={() => setTyped(undefined)}
+                     onKeyDown={(event) => {
+                        if (event.nativeEvent.isComposing) return;
+                        if (event.key === 'Enter') go();
+                        if (event.key === 'Escape') event.currentTarget.blur();
+                     }}
+                     className="min-w-0 flex-1 bg-transparent font-mono text-[12.5px] text-foreground outline-none"
+                  />
+               </label>
+            </span>
+            {pill && (
+               <span data-may={may} title={pill.text} className={cn('flex h-6 shrink-0 items-center gap-1.5 rounded-md px-2 whitespace-nowrap [&_svg]:size-3.5', pill.look)}>
+                  {pill.icon}
+                  <span className="@max-xl:sr-only">{pill.text}</span>
+               </span>
+            )}
+            <span className="flex shrink-0 items-center">
+               <IconButton label={say({ vi: 'Đưa đoạn đang chọn vào chat', en: 'Put the selected text in chat' })} disabled={!url} onClick={() => void quote().catch(showProblem)} className="size-6">
+                  <Quote />
+               </IconButton>
+               <IconButton label={say({ vi: 'Xem cỡ điện thoại', en: 'Phone size' })} active={page.phone} onClick={() => setPage(tab.id, { phone: !page.phone })} className="size-6">
+                  <Smartphone />
+               </IconButton>
+               <IconButton label={say({ vi: 'Mở ở trình duyệt ngoài', en: 'Open in your browser' })} disabled={!url} onClick={() => api.app.openLink(url)} className="size-6">
+                  <ExternalLink />
+               </IconButton>
+            </span>
+         </PaneBar>
+         <div ref={slot} data-slot className={cn('relative min-h-0 flex-1', page.phone && 'bg-foreground/6', developer && 'mx-[1.5px] mb-[1.5px]')}>
+            {!url && (
+               <p className="m-0 p-6 text-center text-[13px] text-muted-foreground">
+                  {say({ vi: 'Gõ địa chỉ ở trên để mở một trang, ví dụ localhost:5173.', en: 'Type an address above to open a page, such as localhost:5173.' })}
+               </p>
+            )}
+         </div>
+      </div>
+   );
+}
+
+export function BrowserStage() {
+   const live = useBrowser((state) => state.live);
+   const tabsByWorktree = useApp((state) => state.tabsByWorktree);
+   const tabs = live.length ? Object.values(tabsByWorktree).flat().filter(({ id }) => live.includes(id)) : [];
+   // A page takes the mouse for itself, so while something is dragged across it (a seam, a tab) it lets the mouse through.
+   // VI: Trang giữ chuột cho riêng nó, nên khi có gì đang được kéo ngang qua (đường ranh, tab) nó để chuột đi xuyên qua.
+   const [pressed, setPressed] = useState(false);
+   useEffect(() => {
+      const down = ({ target }: PointerEvent) => setPressed(!(target as Element).closest?.('[data-browser-page]'));
+      const up = () => setPressed(false);
+      const ups = ['pointerup', 'pointercancel', 'dragend', 'blur'] as const;
+      addEventListener('pointerdown', down, true);
+      for (const name of ups) addEventListener(name, up, true);
+      return () => {
+         removeEventListener('pointerdown', down, true);
+         for (const name of ups) removeEventListener(name, up, true);
+      };
+   }, []);
+   return tabs.map((tab) => <Host key={tab.id} tab={tab} pressed={pressed} />);
+}
+
+function Host({ tab, pressed }: { tab: Tab; pressed: boolean }) {
+   const say = useSay();
+   const holder = useRef<HTMLDivElement>(null);
+   const flash = useRef<HTMLDivElement>(null);
+   const page = usePage(tab.id);
+   const may = useMay(tab, page.url);
+   const step = useBrowser((state) => state.steps[tab.worktreeId]);
+   const mine = useBrowser((state) => state.access.some((one) => one.chatId === step?.chatId && one.state === 'allowed'));
+   const busy = useChats((chats) => !!step && ['working', 'waiting'].includes(chats[step.chatId]?.state?.status ?? ''));
+   const using = !!step && mine && busy && may === 'allowed';
+   const name = step ? AGENT_NAMES[step.agent as keyof typeof AGENT_NAMES] : '';
+   const developer = useApp((state) => state.developer);
+   const front = useApp((state) => state.tiles[tab.worktreeId]?.active === tab.id);
+   const phone = useRef(page.phone);
+   phone.current = page.phone;
+
+   // Follows its place in the pane, also while a tile slides. Out of sight it keeps its size, unseen but drawn, so an agent's
+   // screenshot is whole. VI: Đi theo chỗ của nó trong pane, cả khi ô đang trượt. Khi khuất nó giữ kích thước, không thấy nhưng vẫn
+   // VI: được vẽ, để ảnh chụp của agent đầy đủ.
+   useLayoutEffect(() => {
+      let frame = 0;
+      let last = '';
+      const follow = () => {
+         frame = requestAnimationFrame(follow);
+         const host = holder.current!;
+         const slot = slots.get(tab.id);
+         const seen = !!slot?.offsetWidth && getComputedStyle(slot).visibility === 'visible';
+         const { left, top } = seen ? slot.getBoundingClientRect() : { left: 0, top: 0 };
+         const width = seen ? (phone.current ? Math.min(PHONE, slot.offsetWidth) : slot.offsetWidth) : 0;
+         const now = [seen, seen && left + (slot.offsetWidth - width) / 2, top, width, seen && slot.offsetHeight].join();
+         if (now === last) return;
+         last = now;
+         host.dataset.seen = String(seen);
+         host.style.opacity = seen ? '1' : '0';
+         host.inert = !seen;
+         if (!seen) return;
+         host.style.transform = `translate(${left + (slot.offsetWidth - width) / 2}px, ${top}px)`;
+         host.style.width = `${width}px`;
+         host.style.height = `${slot.offsetHeight}px`;
+      };
+      follow();
+      return () => cancelAnimationFrame(frame);
+   }, [tab.id]);
+
+   useEffect(
+      () => () => {
+         held.delete(tab.id);
+         forgetPage(tab.id);
+      },
+      [tab.id]
+   );
+   useEffect(() => {
+      if (step?.kind === 'shot') move(flash.current, [{ opacity: 0 }, { opacity: 0.85, offset: 0.2 }, { opacity: 0 }], 500, { easing: 'ease-out' });
+   }, [step?.at]);
+
+   const made = (key: string, guest: HTMLElement) => {
+      guest.addEventListener('focus', () => (useApp.getState().developer ? focusTile(tab.worktreeId, tab.id) : activateTab(tab.worktreeId, tab.groupId, tab.id)));
+      const wanted = useApp.getState().tabsByWorktree[tab.worktreeId]?.find(({ id }) => id === tab.id)?.path;
+      void api.browser.keep(tab.worktreeId, key).then(() => {
+         held.add(tab.id);
+         if (wanted) goTo(tab, wanted);
+      }, showProblem);
+   };
+   return (
+      <div
+         ref={holder}
+         data-browser-page={tab.worktreeId}
+         // Above its own tile, and under the menus of another one in front. VI: Nằm trên ô của chính nó, và dưới menu của ô khác đang ở phía trước.
+         className={cn('fixed top-0 left-0 h-[800px] w-[1200px] overflow-hidden bg-white', front ? 'z-[2]' : 'z-0', developer && 'rounded-b-[10px]', pressed && 'pointer-events-none')}
+         style={{ opacity: 0, visibility: page.url ? 'visible' : 'hidden' }}
+      >
+         <div className={cn('absolute inset-0 bg-white transition-[filter] duration-300', may === 'asking' && 'brightness-[.55]')}>
+            <Guest partition="persist:flowie-browser" onReady={made} />
+         </div>
+         {page.failed && (
+            <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background p-6 text-center">
+               <b className="font-medium">{say({ vi: `${hostOf(page.url)} không trả lời`, en: `${hostOf(page.url)} did not answer` })}</b>
+               <span className="text-[13px] text-muted-foreground">
+                  {localOrigin(page.url) ? say({ vi: 'Dev server đã chạy chưa?', en: 'Is the dev server running?' }) : ''} {page.failed}
+               </span>
+               <Button onClick={() => goTo(tab, page.url)}>{say({ vi: 'Thử lại', en: 'Try again' })}</Button>
+            </div>
+         )}
+         {using && step.x !== undefined && (
+            <div
+               aria-hidden
+               data-agent-cursor
+               className="pointer-events-none absolute top-0 left-0 transition-transform duration-[350ms] ease-out motion-reduce:transition-none"
+               style={{ transform: `translate(${step.x}px, ${step.y}px)` }}
+            >
+               <svg viewBox="0 0 24 24" className="size-6 fill-hot stroke-white stroke-[1.5] drop-shadow-md">
+                  <path d="M5 3l14 8-6 2-3 6z" />
+               </svg>
+               <em className="absolute top-4 left-5 rounded-md bg-hot px-1.5 text-[11px] font-medium whitespace-nowrap text-white not-italic">{name}</em>
+            </div>
+         )}
+         <div ref={flash} aria-hidden className="pointer-events-none absolute inset-0 bg-white opacity-0" />
+         {using && (
+            <div role="status" data-using className="absolute bottom-3.5 left-1/2 flex max-w-[calc(100%-16px)] -translate-x-1/2 items-center gap-2.5 rounded-xl bg-background py-1.5 pr-2 pl-3.5 text-[13px] whitespace-nowrap text-foreground shadow-floating ring-1 ring-hot">
+               <span aria-hidden className="beat size-2 shrink-0 rounded-full bg-hot" />
+               <span className="truncate">{say({ vi: `${name} đang dùng trang này`, en: `${name} is using this page` })}</span>
+               <Button className="h-7" onClick={() => void api.browser.stop(step.chatId).catch(showProblem)}>
+                  {say({ vi: 'Dừng', en: 'Stop' })}
+               </Button>
+            </div>
+         )}
+      </div>
+   );
+}

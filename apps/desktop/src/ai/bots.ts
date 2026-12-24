@@ -340,7 +340,7 @@ function runsMore(command: string, strict = false) {
 }
 
 // The command inside `/bin/zsh -lc '…'`, as Codex shows the commands it wants to run. VI: Lệnh nằm trong `/bin/zsh -lc '…'`, cách Codex hiện lệnh nó muốn chạy.
-function unwrapped(command: string) {
+export function unwrapped(command: string) {
    const [shell, flag, inner, ...more] = runsMore(command) ? [] : wordsOf(command);
    return inner && !more.length && /(^|\/)(zsh|bash|sh)$/.test(shell) && /^-l?c$/.test(flag) ? inner : command;
 }

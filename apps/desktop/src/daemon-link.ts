@@ -13,6 +13,7 @@ import { app, safeStorage } from 'electron';
 import { writeWhole } from './ai/whole-file';
 import type { ChatChange } from './ai/chat';
 import { Problem } from './ai/git';
+import type { BrowserAccess } from './ai/local-page';
 import type { SpawnOptions } from './ai/pty';
 import type { Sessions } from './ai/processes';
 import type { AgentId, ChatAnswer, ChatAttachment, ChatOrder, ChatSnapshot, MobileStatus, AgentStatus, OpenedChat, Spent } from './ai/types';
@@ -500,6 +501,8 @@ export function chatsOf(daemon: Daemon) {
       answer: (chatId: string, approvalId: string, answer: ChatAnswer) =>
          daemon.call('chat.answer', chatId, approvalId, answer),
       stop: (chatId: string) => daemon.call('chat.stop', chatId),
+      browserAccess: () => daemon.call<BrowserAccess[]>('browser.access'),
+      stopBrowser: (chatId: string) => daemon.call('browser.stop', chatId),
       configure: (chatId: string, change: ChatChange) =>
          daemon.call('chat.configure', chatId, change),
       adopt: (chatId: string, worktreeId: string, agent: AgentId, sessionId: string | undefined, records: unknown[], note: string) =>

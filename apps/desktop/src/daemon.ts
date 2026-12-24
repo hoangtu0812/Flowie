@@ -60,7 +60,9 @@ import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
 import { accountOf, readTiers } from './ai/accounts';
 import { phoneCreateAutomation, phoneFiles, phoneNewChat, phoneRead, phoneSetAutomation } from './mobile/phone';
-import { Bots, readsGuide } from './ai/bots';
+import { Bots, readsGuide, unwrapped } from './ai/bots';
+import { BrowserGate } from './ai/browser-access';
+import { BROWSER_TOOL, browserStep, hostOf } from './ai/local-page';
 import { Rooms } from './ai/rooms';
 import { ThemeStore, themesRoot } from './ai/themes';
 import { detectAgents } from './ai/agents';
@@ -343,7 +345,10 @@ function serve(home: string, appKey: string, pipe: string) {
          // Only orchestration's stall clock needs to hear an agent is alive; the screens do not.
          // VI: Chỉ đồng hồ báo kẹt của điều phối cần biết agent còn sống; các màn hình thì không.
          if (channel === 'ai:chat:alive') return orchestration.chatActive(String(values[0]));
-         if (channel === 'ai:chat:closed') return callers.revoke(`chat:${values[0]}`);
+         if (channel === 'ai:chat:closed') {
+            browser.closed(String(values[0]));
+            return callers.revoke(`chat:${values[0]}`);
+         }
          event(channel, ...values);
          // A chat that starts or ends a turn changes what is running. VI: Chat bắt đầu hay xong lượt làm đổi việc đang chạy.
          const record = channel === 'ai:chat:record' ? (values[1] as ChatRecord) : undefined;
@@ -374,7 +379,12 @@ function serve(home: string, appKey: string, pipe: string) {
          flowieEnv({ FLOWIE_CHAT_ID: chatId, FLOWIE_WORKTREE_ID: worktreeId, FLOWIE_CALLER_TOKEN: callers.of(`chat:${chatId}`) }),
       (state): ChatRules => {
          const worker = orchestration.workers().find(({ chatId }) => chatId === state.chatId);
-         return { allow: readsGuide, noMcp: worker?.noMcp === true, worker: !!worker, ...bots?.rulesOf(state) };
+         // Its steps in the browser tab, and the screenshots they made. VI: Các bước của nó trong tab trình duyệt, và ảnh chụp từ các bước đó.
+         const allow = (toolName: string, input: Record<string, unknown>) =>
+            readsGuide(toolName, input) ||
+            !!browserStep(toolName, unwrapped(String(input.command ?? '').trim())) ||
+            (toolName === 'Read' && shots.has(`${state.chatId} ${input.file_path}`));
+         return { allow, noMcp: worker?.noMcp === true, worker: !!worker, ...bots?.rulesOf(state) };
       },
       // The task a new chat's first message names, or else its worktree's branch; the app answers what it can
       // read of it, nothing while it has no connection to Flowie, and a bot's chats get none (DTD-1823).
@@ -638,6 +648,24 @@ function serve(home: string, appKey: string, pipe: string) {
          undefined,
    });
 
+   // The browser tab, for agents (DTD-2016). VI: Tab trình duyệt, cho agent (DTD-2016).
+   const attached = new Attachments(join(home, 'ai-attachments'));
+   const shots = new Set<string>();
+   const browser = new BrowserGate({
+      placeOf: (chatId) => {
+         const state = chats.stateOf(chatId);
+         return state && { worktreeId: state.worktreeId, agent: state.agent };
+      },
+      ask: (chatId, origin) => chats.askPerson(chatId, { toolName: BROWSER_TOOL, input: { origin }, title: `Use the page ${hostOf(origin)}?` }),
+      app: ask,
+      keep: (chatId, base64) => {
+         const { path } = attached.save(chatId, 'page.png', 'image/png', base64);
+         shots.add(`${chatId} ${path}`);
+         return path;
+      },
+      changed: (all) => event('ai:browser:access', all),
+   });
+
    // Opens a chat a screen shows; one that was not open yet then gets the mail waiting for it.
    // VI: Mở chat mà một màn hình đang hiện; chat trước đó chưa mở thì sau đó nhận các thư đang chờ nó.
    const openTab = (chatId: string, worktreeId: string, agent: AgentId) => {
@@ -772,12 +800,16 @@ function serve(home: string, appKey: string, pipe: string) {
          // VI: Chép ngay lúc này, đúng như tại số này, không phải như lúc câu trả lời được ghi.
          return { ...structuredClone(openTab(chatId, worktreeId, agent)), order: { epoch, seq: made } };
       },
-      'chat.message': (chatId, text, attachments, mentions) =>
-         notRemoving(chats.stateOf(String(chatId))?.worktreeId) ??
-         chats.message(chatId, text, Array.isArray(attachments) ? attachments : [], bots.mentioned(String(chatId), mentions)),
+      'chat.message': (chatId, text, attachments, mentions) => {
+         browser.messaged(String(chatId));
+         notRemoving(chats.stateOf(String(chatId))?.worktreeId);
+         return chats.message(chatId, text, Array.isArray(attachments) ? attachments : [], bots.mentioned(String(chatId), mentions));
+      },
       'chat.unqueue': (chatId, id, sendNow) => chats.unqueue(chatId, id, sendNow),
       'chat.answer': (chatId, approvalId, answer) => chats.answer(chatId, approvalId, answer),
       'chat.stop': (chatId) => chats.stop(chatId),
+      'browser.access': () => browser.list(),
+      'browser.stop': (chatId) => browser.stop(String(chatId)),
       'chat.configure': (chatId, change) => chats.configure(chatId, change),
       'chat.forkCommand': (chatId) => chats.forkCommand(chatId),
       'chat.spentIn': (chatId) => chats.spentIn(String(chatId)),
@@ -798,6 +830,7 @@ function serve(home: string, appKey: string, pipe: string) {
             return bots.run(String(command), options ?? {}, caller.chatId);
          }
          if (/^theme\./.test(String(command))) return themes.run(String(command), options ?? {});
+         if (/^browser\./.test(String(command))) return browser.run(String(command), options ?? {}, caller.chatId);
          // Reads this computer only, so any caller may ask. VI: Chỉ đọc máy này, nên ai gọi cũng được.
          if (command === 'account.list') return accounts();
          if (command === 'repo.list') return repos();
@@ -1403,6 +1436,7 @@ function serve(home: string, appKey: string, pipe: string) {
             return withoutPaths(openTab(chatId, worktreeId, agent));
          }
          if (method === 'chat.message') notRemoving(chats.stateOf(String(args[0]))?.worktreeId);
+         if (method === 'chat.message') browser.messaged(String(args[0]));
          if (method === 'chat.message') return chats.message(String(args[0]), String(args[1] ?? ''), images.take(args[0], args[2]));
          if (method === 'chat.attach') return images.save(args[0], args[1], args[2], args[3], args[4]);
          if (method === 'chat.attachment') return images.thumbnail(args[0], args[1]);

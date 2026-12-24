@@ -7,6 +7,7 @@ import { listenToBots, openPlace, refreshBots } from './bot-store';
 import { createRoot } from 'react-dom/client';
 import { api } from './api';
 import { App } from './App';
+import { listenToBrowser, readAccess } from './browser';
 import { listenToTiles } from './developer';
 import { listenForQuit } from './edits';
 import {
@@ -52,6 +53,7 @@ api.app.on('app:keychain', (notice?: { vi: string; en: string }) => {
 });
 listenToChats();
 listenToBots();
+listenToBrowser();
 listenForQuit();
 let pendingPlace: unknown;
 api.app.on('app:open-place', (place) => {
@@ -60,6 +62,7 @@ api.app.on('app:open-place', (place) => {
 });
 api.app.on('ai:resync', (relinked) => {
    resync(relinked === true);
+   readAccess();
    refreshBots();
    void loadTheme();
 });

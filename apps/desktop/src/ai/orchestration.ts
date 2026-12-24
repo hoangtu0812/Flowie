@@ -15,6 +15,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { Problem } from './git';
+import { BROWSER_TOOL } from './local-page';
 import { GUIDES, workerPreamble } from './orchestration-guide';
 import type { ChatChange } from './chat';
 import { MOST_HOPS, type Bot, type Chain } from './bot-types';
@@ -1026,10 +1027,10 @@ export class Orchestration {
    // `flowie worker approve|deny <worker> <request>`: the coordinator answers a request of its own worker in the
    // person's place; whoever answers first counts. Refusing is always open to it. Approving, once, takes the person's
    // setting, and some things always take a person: allowing for the session (there is no such command), leaving Plan
-   // mode, and anything at all when the coordinator itself may only plan.
+   // mode, a page in the browser tab, and anything at all when the coordinator itself may only plan.
    // VI: `flowie worker approve|deny <worker> <yêu cầu>`: coordinator trả lời yêu cầu của worker của chính nó thay người
    // VI: dùng; ai trả lời trước thì tính. Từ chối thì luôn được. Duyệt, một lần, cần cài đặt của người dùng, và có những
-   // VI: thứ luôn cần người: cho phép cả phiên (không có lệnh nào), rời chế độ Plan, và mọi thứ khi chính coordinator
+   // VI: thứ luôn cần người: cho phép cả phiên (không có lệnh nào), rời chế độ Plan, trang trong tab trình duyệt, và mọi thứ khi chính coordinator
    // VI: chỉ được lập kế hoạch.
    private answerWorker(allow: boolean, options: Record<string, unknown>, caller: Caller) {
       const worker = this.pick(text(options.id), caller);
@@ -1060,7 +1061,7 @@ export class Orchestration {
 
    private mayApprove(worker: Worker, asked: Approval) {
       const own = worker.coordinator.startsWith('chat:') ? this.host.chatPermission?.(worker.coordinator.slice(5)) : undefined;
-      return this.host.settings().coordinatorApproves && asked.toolName !== 'ExitPlanMode' && own !== 'plan';
+      return this.host.settings().coordinatorApproves && asked.toolName !== 'ExitPlanMode' && asked.toolName !== BROWSER_TOOL && own !== 'plan';
    }
 
    // A question takes one `--answer` for each thing it asks, in order. VI: Câu hỏi cần một `--answer` cho mỗi điều nó hỏi, theo thứ tự.
