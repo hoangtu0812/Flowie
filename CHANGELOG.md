@@ -26,6 +26,11 @@ pull request and commit references, which are for us.
 - Flowie Desktop records its own errors on your computer: the window, the app and the background sessions. Settings › General shows how many there are and saves them to a file you can pass on. Nothing is sent by itself, and the file holds no chat text, keys or paths. A tab that fails to draw now says so in its place while the other tabs go on. (DTD-2043)
   VI: Flowie Desktop ghi lại lỗi của chính nó ngay trên máy bạn: cửa sổ, app và các phiên chạy nền. Settings › Chung cho biết có bao nhiêu lỗi và lưu ra file để bạn gửi khi cần. App không tự gửi gì đi, và file không chứa nội dung chat, khoá hay đường dẫn. Tab nào vẽ lỗi thì báo ngay tại chỗ, các tab khác vẫn chạy. (DTD-2043)
 
+### Changed
+
+- Flowie Desktop stays smooth in very long chats on slower computers: an answer coming into a chat of 500 turns now draws at full speed instead of about 7 frames a second, and such a chat opens in less than half the time. (DTD-2043)
+  VI: Flowie Desktop chạy mượt trong chat rất dài trên máy yếu: câu trả lời đang về trong chat 500 lượt nay hiện đủ tốc độ thay vì khoảng 7 khung hình mỗi giây, và chat như vậy mở nhanh hơn gấp đôi. (DTD-2043)
+
 ## [0.31.0] — 2026-12-24 16:45 +07
 
 ### Added

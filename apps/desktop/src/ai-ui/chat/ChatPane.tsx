@@ -27,7 +27,7 @@ import {
    Copy,
    Send,
 } from 'lucide-react';
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { isCustom } from '../../ai/custom-agent';
 import type { AgentId, AgentState, ChatRecord, ChatState, ChatStatus, Tab } from '../../ai/types';
 import { api } from '../api';
@@ -50,6 +50,7 @@ import {
 } from '../store';
 import { InTile, PaneBar } from '../Tile';
 import { AgentLogo, Button, cn, IconButton, MenuItem, Popover, StatusGlyph, useTicking } from '../ui';
+import { shallow } from 'zustand/shallow';
 import { useShallow } from 'zustand/react/shallow';
 import { ApprovalCard } from './Approval';
 import { AttachmentChip } from './Attachment';
@@ -411,7 +412,15 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
    );
 }
 
-function TurnView({
+// A long chat has hundreds of turns, and each piece of an answer makes the chat draw again: only turns that changed do.
+// `turnsOf` makes new turns every time, of the same records. The running turn counts its seconds, so it always draws.
+// VI: Chat dài có hàng trăm lượt, và mỗi mẩu câu trả lời làm chat vẽ lại: chỉ lượt nào đổi mới vẽ. `turnsOf` luôn tạo lượt mới,
+// VI: từ cùng những bản ghi. Lượt đang chạy đếm giây nên luôn vẽ.
+const TurnView = memo(DrawTurn, ({ turn: before, ...was }, { turn, ...now }) =>
+   !now.live && before.user === turn.user && before.end === turn.end && shallow(before.work, turn.work) && shallow(was, now)
+);
+
+function DrawTurn({
    turn,
    chatId,
    live,
@@ -467,7 +476,14 @@ function TurnView({
       </button>
    );
    return (
-      <>
+      <div
+         // Turns out of view are not laid out or painted. One with a box open is, since the box may reach past the turn.
+         // VI: Lượt ngoài khung nhìn không được xếp chỗ hay vẽ. Lượt có hộp đang mở thì có, vì hộp có thể vượt ra ngoài lượt.
+         className={cn(
+            'flex flex-col gap-3.5',
+            !newest && '[contain-intrinsic-size:auto_300px] [content-visibility:auto] [overflow-clip-margin:24px] has-[[aria-expanded=true]]:[content-visibility:visible]'
+         )}
+      >
          {user && (
             <div className="flex max-w-[80%] flex-col items-end gap-1.5 self-end">
                {!!user.attachments?.length && (
@@ -526,7 +542,7 @@ function TurnView({
             <div className="text-[13px] text-muted-foreground">{end.error}</div>
          )}
          {end && (!end.isError || end.use) && <TurnActions turn={turn} chatId={chatId} bot={!!bot} />}
-      </>
+      </div>
    );
 }
 
