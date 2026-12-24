@@ -21,12 +21,12 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- Request portals: the receiving team now answers in Flowie. Under "External requests" it takes a request, asks the sender a question, and decides each part of it: a new issue, a repeat of an existing one, or a close with an explanation. It then edits and publishes what other departments may read; colleagues search those known requests before sending, and senders follow the result of each part. Update `api` and `web` together; there is no new migration (DTD-1880)
+- Request portals: the receiving team now answers in Flowie. Under "External requests" it takes a request, asks the sender a question, and decides each part of it: a new issue, a repeat of an existing one, or a close with an explanation. It then edits and publishes what other departments may read; colleagues search those known requests before sending, and senders follow the result of each part. Update `api` and `web` together; there is no new migration (DTD-1880) (#579)
   VI: Cổng nhận yêu cầu: team tiếp nhận nay trả lời được ngay trong Flowie. Trong mục "Yêu cầu bên ngoài", team nhận xem, hỏi lại người gửi và phân loại từng phần: tạo issue mới, nối vào issue đã có, hoặc đóng kèm giải thích. Sau đó team sửa và công khai nội dung phòng ban khác được đọc; đồng nghiệp tìm trong các việc đã tiếp nhận trước khi gửi, và người gửi theo dõi kết quả của từng phần. Cập nhật `api` và `web` cùng lúc; không có migration mới (DTD-1880)
 
 ### Fixed
 
-- A picture already shown in the description editor no longer turns into "image unavailable" elsewhere on the page when the API runs on another address than the web app (DTD-1880)
+- A picture already shown in the description editor no longer turns into "image unavailable" elsewhere on the page when the API runs on another address than the web app (DTD-1880) (#579)
   VI: Ảnh đã hiện trong ô soạn mô tả không còn thành "image unavailable" ở chỗ khác trên trang khi API chạy ở địa chỉ khác với web (DTD-1880)
 
 ## [0.30.0] — 2026-12-24 14:56 +07
