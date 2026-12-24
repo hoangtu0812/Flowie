@@ -21,6 +21,7 @@ import { IssueDescription } from '@/features/issues/details/issue-description';
 import { IssueAttachments } from '@/features/issues/details/issue-attachments';
 import { IssueReactions } from '@/features/issues/details/issue-reactions';
 import { IssueSubIssues } from '@/features/issues/details/issue-sub-issues';
+import { IssuePublicItem } from '@/features/intake/issue-item';
 import { IssuePrototype } from '@/features/issues/details/issue-prototype';
 import { IssueParent } from '@/features/issues/details/issue-parent';
 import { IssuePropertiesPanel } from '@/features/issues/details/issue-properties-panel';
@@ -188,6 +189,12 @@ export function IssueContent({
                         workspaceId={workspaceId}
                         issueId={issue.id}
                         projectId={issue.project?.id}
+                        orgId={orgId}
+                        statusKey={issue.status?.id}
+                     />
+                     <IssuePublicItem
+                        workspaceId={workspaceId}
+                        issueId={issue.id}
                         orgId={orgId}
                         statusKey={issue.status?.id}
                      />

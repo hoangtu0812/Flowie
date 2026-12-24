@@ -25,7 +25,10 @@ ADD_MESSAGE_INSERT_INTAKE_MESSAGES = text("""INSERT INTO intake_messages(id, sub
     VALUES (:id, :submission_id, :result_id, :author_id, :via_mcp, :kind, :content, CAST(:data AS jsonb), :now)""")
 
 
+# A reopened request will be answered again, and that answer is announced even when it is the same.
+# VI: Yêu cầu mở lại sẽ được trả lời lần nữa, và câu trả lời đó vẫn được báo dù giống lần trước.
 SET_STATE_UPDATE_INTAKE_SUBMISSIONS = text("""UPDATE intake_submissions SET state = :state, waiting_since = :waiting_since,
+    notified_status = CASE WHEN CAST(:reopened_at AS timestamp) IS NULL THEN notified_status END,
     reopened_at = COALESCE(CAST(:reopened_at AS timestamp), reopened_at), version = version + 1, updated_at = :now WHERE id = :id""")
 
 
@@ -81,3 +84,25 @@ SET_VISIBILITY_UPDATE_INTAKE_ITEMS = text("""UPDATE intake_items SET visibility 
     published_by = CASE WHEN :visibility = 'published' THEN :user_id ELSE published_by END,
     published_at = CASE WHEN :visibility = 'published' THEN CAST(:now AS timestamp) ELSE published_at END
     WHERE id = ANY(CAST(:item_ids AS text[])) AND visibility <> :visibility""")
+
+
+SET_EMAIL_UPDATE_INTAKE_PARTICIPANTS = text("""UPDATE intake_participants SET email_enabled = :enabled
+    WHERE portal_id = :portal_id AND user_id = :user_id AND removed_at IS NULL RETURNING email_enabled""")
+
+
+# One API process at a time looks for news, so nothing is announced twice.
+# VI: Mỗi lúc chỉ một tiến trình API đi tìm tin mới, nên không có gì bị báo hai lần.
+NOTICES_LOCK = text("SELECT pg_try_advisory_xact_lock(hashtextextended('intake-notices', 0))")
+
+
+REACHED_UPDATE_INTAKE_SUBMISSIONS = text("UPDATE intake_submissions SET notified_status = :reached WHERE id = :id")
+
+
+# The email queue hangs on a notification. No Inbox lists this kind, and the sender needs no
+# membership. The table's trigger may queue the same row for someone who turned all email on.
+# VI: Hàng đợi email gắn với một thông báo. Không Inbox nào liệt kê loại này, và người gửi không cần
+# VI: là thành viên. Trigger của bảng có thể xếp hàng cùng dòng này cho người đã bật mọi email.
+QUEUE_EMAIL_INSERT_NOTIFICATIONS = text("""WITH made AS (
+        INSERT INTO notifications(id, workspace_id, user_id, type, entity_type, entity_id, data, created_at)
+        VALUES (:id, :workspace_id, :user_id, 'intake.email', 'intake-submission', :submission_id, CAST(:data AS jsonb), :now) RETURNING id)
+    INSERT INTO notification_email_deliveries(notification_id) SELECT id FROM made ON CONFLICT DO NOTHING""")

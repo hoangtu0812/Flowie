@@ -232,6 +232,45 @@ STORED_FILES_SELECT_ATTACHMENTS = text("""SELECT id, filename, mime_type, size, 
 IS_MEMBER_SELECT_WORKSPACE_MEMBERS = text("SELECT 1 FROM workspace_members WHERE workspace_id = :workspace_id AND user_id = :user_id AND status = 'ACTIVE'")
 
 
+PARTICIPANT_SELECT_INTAKE_PARTICIPANTS = text(
+    "SELECT email_enabled FROM intake_participants WHERE portal_id = :portal_id AND user_id = :user_id AND removed_at IS NULL"
+)
+
+
+ITEM_REQUESTS_SELECT_INTAKE_SUBMISSIONS = text("""SELECT DISTINCT s.id, s.number FROM intake_results r JOIN intake_submissions s ON s.id = r.submission_id
+    WHERE r.item_id = :item_id AND NOT r.proposed ORDER BY s.number""")
+
+
+ITEM_OF_READ_ISSUE_SELECT_INTAKE_ITEMS = text(f"SELECT it.id FROM intake_items it WHERE it.issue_id = :issue_id AND it.portal_id IN (SELECT p.id {_MANAGED_PORTAL})")
+
+
+# The way from a public item to its issue, for members of the receiving team only.
+# VI: Đường từ việc công khai tới issue, chỉ cho thành viên team tiếp nhận.
+ISSUE_OF_ITEM_SELECT_ISSUES = text("""SELECT w.slug, i.identifier FROM intake_items it JOIN intake_portals p ON p.id = it.portal_id AND p.archived_at IS NULL
+    JOIN workspaces w ON w.id = p.workspace_id JOIN issues i ON i.id = it.issue_id
+    JOIN workspace_members wm ON wm.workspace_id = p.workspace_id AND wm.user_id = :user_id AND wm.status = 'ACTIVE'
+    JOIN team_members tm ON tm.team_id = p.team_id AND tm.user_id = :user_id
+    WHERE p.id = :portal_id AND it.number = :number""")
+
+
+# Requests the team has answered, of people who joined by link and can still open the portal.
+# shortcut: every pass reads all of them; keep a "finished" mark once a workspace has tens of thousands.
+# VI: Các yêu cầu team đã trả lời, của người vào bằng link và còn mở được cổng.
+# VI: shortcut: mỗi lượt đọc tất cả; thêm dấu "đã kết thúc" khi workspace có hàng chục nghìn yêu cầu.
+ANSWERED_SELECT_INTAKE_SUBMISSIONS = text("""SELECT s.id, s.state, s.waiting_since, s.notified_status, s.updated_at, s.submitter_id, p.workspace_id, ip.email_enabled
+    FROM intake_submissions s JOIN intake_portals p ON p.id = s.portal_id AND p.archived_at IS NULL AND p.status <> 'closed'
+    JOIN intake_participants ip ON ip.portal_id = p.id AND ip.user_id = s.submitter_id AND ip.removed_at IS NULL
+    WHERE s.state IN ('waiting', 'resolved')""")
+
+
+UNEXPLAINED_SELECT_INTAKE_ITEMS = text(f"""SELECT it.id AS item_id, it.number, it.title, it.issue_identifier AS identifier, p.id AS portal_id, p.workspace_id, p.team_id, s.id AS submission_id
+    FROM ({_ITEMS}) it JOIN issues i ON i.id = it.issue_id JOIN intake_portals p ON p.id = it.portal_id AND p.archived_at IS NULL
+    JOIN intake_results r ON r.item_id = it.id AND NOT r.proposed JOIN intake_submissions s ON s.id = r.submission_id AND s.state <> 'withdrawn'
+    WHERE it.category = 'CANCELED' AND it.duplicate_of IS NULL AND it.issue_archived_at IS NULL AND COALESCE(btrim(it.own_note), '') = ''
+    AND NOT EXISTS (SELECT 1 FROM intake_messages m WHERE m.submission_id = s.id AND m.data->>'event' = 'needs_reason'
+        AND m.created_at >= COALESCE(i.canceled_at, m.created_at)) ORDER BY it.id, s.id""")
+
+
 # The portal's MCP tools. Every statement repeats the connection's own limits.
 # VI: Các công cụ MCP của cổng. Câu lệnh nào cũng lặp lại giới hạn của chính kết nối.
 _OUTSIDE = "EXISTS (SELECT 1 FROM intake_portal_projects pp WHERE pp.portal_id = p.id AND NOT pp.project_id = ANY(CAST(:projects AS text[])))"

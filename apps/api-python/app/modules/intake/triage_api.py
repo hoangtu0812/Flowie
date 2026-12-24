@@ -28,7 +28,10 @@ from .files import read_draft, record_files, stored_files
 from .manage_api import PAGE, WorkspaceId, get_submission
 from .present import item_fields, item_files, needs_note
 from .queries import (
+    ISSUE_OF_ITEM_SELECT_ISSUES,
+    ITEM_OF_READ_ISSUE_SELECT_INTAKE_ITEMS,
     ITEM_PICTURES_SELECT_ATTACHMENTS,
+    ITEM_REQUESTS_SELECT_INTAKE_SUBMISSIONS,
     LIST_MANAGED_ITEMS_SELECT_INTAKE_ITEMS,
     LOCK_SUBMISSION_SELECT_INTAKE_SUBMISSIONS,
     MANAGED_ITEMS_SELECT_INTAKE_ITEMS,
@@ -187,11 +190,32 @@ async def get_item(item_id: str, workspaceId: str = WorkspaceId, user: Any = Dep
     VI: Một việc, kèm mọi ảnh của các yêu cầu liên quan để chọn.
     """
     (row,) = await _items(db, workspaceId, [item_id], user["id"])
+    submissions = (await db.execute(ITEM_REQUESTS_SELECT_INTAKE_SUBMISSIONS, {"item_id": item_id})).mappings()
     pictures = (await db.execute(ITEM_PICTURES_SELECT_ATTACHMENTS, {"item_id": item_id})).mappings().all()
     return {
         "data": {**_item(row, (await item_files(db, [item_id]))[item_id]),
-                 "pictures": [{"id": item["id"], "filename": item["filename"], "mimeType": item["mime_type"], "size": item["size"]} for item in pictures]}
+                 "pictures": [{"id": item["id"], "filename": item["filename"], "mimeType": item["mime_type"], "size": item["size"]} for item in pictures],
+                 "submissions": [{"id": item["id"], "number": item["number"]} for item in submissions]}
     }
+
+
+@router.get("/issues/{issue_id}/item")
+async def item_of_issue(issue_id: str, workspaceId: str = WorkspaceId, user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    """The public item of an issue, for the issue page; null when there is none the caller may read.
+    VI: Việc công khai của một issue, cho trang issue; null khi không có hoặc người gọi không được đọc.
+    """
+    item_id = (await db.execute(ITEM_OF_READ_ISSUE_SELECT_INTAKE_ITEMS, {"workspace_id": workspaceId, "user_id": user["id"], "issue_id": issue_id})).scalar_one_or_none()
+    return await get_item(item_id, workspaceId, user, db) if item_id else {"data": None}
+
+
+@router.get("/portals/{portal_id}/items/{number}/issue")
+async def issue_of_item(portal_id: str, number: int, user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    """Where the team opens the issue of a public item. Everyone else gets null, whether or not the
+    item exists.
+    VI: Nơi team mở issue của một việc công khai. Người khác luôn nhận null, dù việc đó có hay không.
+    """
+    row = (await db.execute(ISSUE_OF_ITEM_SELECT_ISSUES, {"portal_id": portal_id, "number": number, "user_id": user["id"]})).mappings().first()
+    return {"data": {"identifier": row["identifier"], "path": f"/{row['slug']}/issue/{row['identifier']}"} if row else None}
 
 
 @router.patch("/items/{item_id}")

@@ -400,6 +400,22 @@ test('the team turns one request into work, a repeat and an answer, and others r
    await expect(colleague.getByText('Đã có người báo trước.', { exact: true })).toBeVisible();
    await expect(colleague.getByRole('link', { name: new RegExp(stamp) })).toBeVisible();
 
+   // From the issue to the portal and back; only the team gets the way to the issue.
+   // VI: Từ issue sang cổng và ngược lại; chỉ team có đường tới issue.
+   await results.getByRole('link', { name: new RegExp(stamp) }).click();
+   const onPortal = team.getByRole('region', { name: 'On the request portal' });
+   await expect(onPortal.getByRole('link', { name: /^YC-/ })).toHaveCount(2);
+   await expect(onPortal.getByText('Published')).toBeVisible();
+   await colleague.goto(portal);
+   await colleague.getByRole('link', { name: new RegExp(stamp) }).click();
+   await expect(colleague.getByRole('heading', { name: stamp })).toBeVisible();
+   await expect(colleague.getByRole('link', { name: /^Mở / })).toHaveCount(0);
+   await team.goto(new URL(colleague.url()).pathname);
+   await team.getByRole('link', { name: /^Mở / }).click();
+   await expect(onPortal).toBeVisible();
+   await onPortal.getByRole('link', { name: /^YC-/ }).last().click();
+   await expect(results).toBeVisible();
+
    // The team edits the public page, then takes it off the portal. VI: Team sửa trang công khai rồi gỡ khỏi cổng.
    await team.getByRole('button', { name: 'On the portal', exact: true }).click();
    await team.getByRole('button', { name: new RegExp(`CV-.*${stamp}`) }).click();
@@ -505,4 +521,28 @@ test('an agent decides a request through MCP and a person approves its closing',
    await expect(results.getByText('AI suggests: Not a problem')).toHaveCount(0);
    await sender.reload();
    await expect(sender.getByText('Nút chỉ hiện với người có quyền duyệt.').first()).toBeVisible();
+});
+
+test('a sender switches the emails of a portal off and on', async ({ browser }) => {
+   const page = await join(browser, fixture.intakeSenderEmail);
+   // The test server sends no email, so the page is told that it does.
+   // VI: Server thử không gửi email, nên trang được báo là có.
+   let emailEnabled = true;
+   await page.route(`${api}/intake/portals/${fixture.intakePortalId}`, async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      await route.fulfill({ response, json: { data: { ...body.data, emailEnabled } } });
+   });
+   await page.goto(`${portal}/mine`);
+   const control = page.getByRole('switch', { name: /Gửi email cho tôi/ });
+   await expect(control).toBeChecked();
+   const saved = page.waitForResponse((response) => response.url().endsWith('/me'));
+   await control.click();
+   expect((await saved).status()).toBe(200);
+   await expect(control).not.toBeChecked();
+   emailEnabled = false;
+   await page.reload();
+   await expect(control).not.toBeChecked();
+   await control.click();
+   await expect(control).toBeChecked();
 });

@@ -65,6 +65,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         sla_task=tracked('sla-clocks',sla_loop(session_factory,outbox_stop),outbox_stop)
         from .jobs.ticket_status import ticket_status_loop
         ticket_status_task=tracked('ticket-status',ticket_status_loop(session_factory,outbox_stop),outbox_stop)
+        from .modules.intake.notices import notices_loop
+        intake_task=tracked('intake-notices',notices_loop(session_factory,outbox_stop),outbox_stop)
         from .modules.sharepoint.worker import sharepoint_loop
         sharepoint_task=tracked('sharepoint-publish',sharepoint_loop(session_factory,runtime,outbox_stop),outbox_stop)
         from .modules.news.worker import news_loop
@@ -97,7 +99,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             dispatch_stop.set()
             team_policy_stop.set()
             scm_stop.set()
-            await asyncio.gather(*[task for task in [reminder_task,digest_task,dispatch_task,team_policy_task,scm_task,scm_sync_task,outbox_task,channel_task,maintenance_task,bulk_task,import_task,recurring_task,sla_task,ticket_status_task,sharepoint_task,news_task,webhook_task,automation_task] if task],return_exceptions=True)
+            await asyncio.gather(*[task for task in [reminder_task,digest_task,dispatch_task,team_policy_task,scm_task,scm_sync_task,outbox_task,channel_task,maintenance_task,bulk_task,import_task,recurring_task,sla_task,ticket_status_task,intake_task,sharepoint_task,news_task,webhook_task,automation_task] if task],return_exceptions=True)
             await mcp_stack.aclose()
             await engine.dispose()
 
