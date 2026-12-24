@@ -59,6 +59,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- With reduced motion on, the scrollbar of a Flowie Desktop terminal no longer fades in and out. (DTD-2021, #584)
+  VI: Khi bật giảm chuyển động, thanh cuộn của terminal trong Flowie Desktop không còn hiện/ẩn mờ dần. (DTD-2021, #584)
 - On Android, Flowie AI now tells you that an agent needs you while the app is in the background; before, it only did once you opened the app again. Android 15 and later also cut the app's connection a few seconds after you leave it, unless you choose Battery › Unrestricted for Flowie AI: Settings › Allow in the background takes you there. (DTD-2045) (#584)
   VI: Trên Android, Flowie AI nay báo được khi agent cần bạn trong lúc app chạy nền; trước đây phải mở lại app mới thấy. Android 15 trở lên còn cắt kết nối của app vài giây sau khi bạn rời app, trừ khi bạn chọn Pin › Không hạn chế cho Flowie AI: Settings › Allow in the background đưa bạn tới đó. (DTD-2045)
 - Staging, unstaging or discarding a file in Flowie Desktop whose name has brackets, such as `[id].tsx`, no longer also touches other files the name could match, such as `i.tsx`. (DTD-2045) (#584)

@@ -638,4 +638,9 @@
    .tile-ring {
       transition: none;
    }
+   /* A terminal's scrollbar appears and goes without fading; xterm's own rule is more specific, hence !important.
+      VI: Thanh cuộn của terminal hiện và ẩn không mờ dần; luật của xterm cụ thể hơn nên cần !important. */
+   .xterm .scrollbar {
+      transition: none !important;
+   }
 }

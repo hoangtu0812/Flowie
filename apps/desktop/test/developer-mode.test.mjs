@@ -3,9 +3,9 @@
 // VI: Developer mode trong app thật (DTD-2021): cùng các tab nhưng thành ô, đổi chế độ không khởi động lại gì; chia, phóng to, đổi
 // VI: cỡ và đóng ô; các khối một ô hiện được; tiến trình; bảng việc của bot; và số khung hình khi sáu ô cùng bận.
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { APP, openWorkspaceApp } from './workspace-app.mjs';
 import { until } from './wait.mjs';
@@ -31,6 +31,15 @@ before(async () => {
    state = await mkdtemp(join(tmpdir(), 'flowie-dev-'));
    const [startedAt, completedAt] = ['2026-12-01T00:00:00Z', '2026-12-01T00:06:12Z'];
    await writeFile(join(state, 'gh.json'), JSON.stringify({ created: [{ number: 7, head: 'main', base: 'main', title: 'Read me first', draft: false }] }));
+   // A CI machine has no Claude Code, and only an installed agent gets a card: `claude --version` must find the stand-in.
+   // VI: Máy CI không có Claude Code, mà chỉ agent đã cài mới có thẻ: `claude --version` phải gặp bản giả.
+   const fake = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
+   if (process.platform === 'win32') {
+      await writeFile(join(state, 'claude.cmd'), `@node "${fake}" %*\r\n`);
+   } else {
+      await writeFile(join(state, 'claude'), `#!/bin/sh\nexec node "${fake}" "$@"\n`);
+      await chmod(join(state, 'claude'), 0o755);
+   }
    work = await openWorkspaceApp({
       tabs: [
          { contentType: 'terminal', label: 'Terminal 1' },
@@ -38,7 +47,8 @@ before(async () => {
          { contentType: 'git', label: 'Git' },
       ],
       env: {
-         FLOWIE_CLAUDE_PATH: join(APP, 'test', 'fixtures', 'fake-claude.mjs'),
+         FLOWIE_CLAUDE_PATH: fake,
+         PATH: `${state}${delimiter}${process.env.PATH}`,
          FLOWIE_GH_PATH: join(APP, 'test', 'fixtures', 'fake-gh.mjs'),
          FLOWIE_GIT_HOSTING: 'github',
          FAKE_GH_STATE: join(state, 'gh.json'),
@@ -140,7 +150,10 @@ test('a tile is split, given something to show, zoomed, resized and closed', asy
    await pane.locator('[data-dev-bar]').getByRole('button', { name: 'Leave zoom' }).click();
    await count(4);
 
-   const seam = pane.locator('[data-tiles] [role=separator]').first();
+   await settled();
+   // The seam between two columns (the first of all is between the two rows), measured once the tiles have stopped growing.
+   // VI: Đường ranh giữa hai cột (đường đầu tiên nằm giữa hai hàng), đo khi các ô đã ngừng phóng to.
+   const seam = pane.locator('[data-tiles] [role=separator][aria-orientation=vertical]').first();
    const wide = (await tiles().first().boundingBox()).width;
    await seam.focus();
    await seam.press('ArrowRight');
