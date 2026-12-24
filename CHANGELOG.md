@@ -66,6 +66,10 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- In a Flowie Desktop file tab, pressing Edit right after a save starts from the text just saved, instead of the older one, which made the next save report a change on disk that was not there (DTD-2015) (#575)
+  VI: Trong tab file của Flowie Desktop, bấm Sửa ngay sau khi lưu thì bắt đầu từ chữ vừa lưu, thay vì bản cũ hơn khiến lần lưu sau báo file đã đổi trên đĩa dù không phải (DTD-2015)
+- The Desktop installer workflow may take 45 minutes instead of 30, since a Windows run whose steps had all passed was stopped at the limit (DTD-2021) (#575)
+  VI: Workflow tạo bộ cài Desktop được chạy tối đa 45 phút thay vì 30, vì một lượt Windows đã đạt mọi bước vẫn bị dừng khi chạm giới hạn (DTD-2021)
 - In a Flowie Desktop file tab, the caret is in place before the editor shows, so it no longer moves under what you type at once; the Desktop tests also pass on a small Mac screen and on Windows (DTD-2015) (#575)
   VI: Trong tab file của Flowie Desktop, con trỏ được đặt xong trước khi ô soạn hiện ra, nên không còn nhảy khi bạn gõ ngay; test Desktop cũng chạy được trên màn hình Mac nhỏ và trên Windows (DTD-2015)
 - In Flowie Desktop, a chat message sent just as the background session stops goes back to the box with its files, instead of being lost (DTD-1874) (#574)

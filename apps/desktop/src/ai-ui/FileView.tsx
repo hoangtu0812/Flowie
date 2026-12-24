@@ -63,19 +63,23 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
 
    const twice = useRef<ReturnType<typeof setTimeout>>(undefined);
    const asked = useRef(0);
+   const reading = useRef<Promise<OpenedFile | undefined>>(undefined);
    const load = () => {
       const turn = ++asked.current;
       setProblem('');
-      void api.files.open(tab.worktreeId, path, asText).then(
+      reading.current = api.files.open(tab.worktreeId, path, asText).then(
          (opened) => {
-            if (turn !== asked.current) return;
+            if (turn !== asked.current) return opened;
             // The same text keeps its rows, so a tab shown again is not drawn again. VI: Chữ không đổi thì giữ các dòng, nên tab hiện lại không bị vẽ lại.
             setFile((before) => (before?.kind === 'text' && opened.kind === 'text' && before.version === opened.version && before.text === opened.text ? before : opened));
+            return opened;
          },
          (cause) => {
-            if (turn !== asked.current) return;
-            setFile(undefined);
-            setProblem(reasonOf(cause));
+            if (turn === asked.current) {
+               setFile(undefined);
+               setProblem(reasonOf(cause));
+            }
+            return undefined;
          }
       );
    };
@@ -86,8 +90,11 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
       if (tab.location) setSource(true);
    }, [tab.location]);
 
-   const begin = (line?: number) => {
-      if (file?.kind !== 'text' || !file.editable || edit) return;
+   // Right after a save the rows are still the old ones, so the edit begins from the read under way.
+   // VI: Ngay sau khi lưu, các dòng vẫn là bản cũ, nên việc sửa bắt đầu từ lần đọc đang chạy.
+   const begin = async (line?: number) => {
+      const file = await reading.current;
+      if (file?.kind !== 'text' || !file.editable || useEdits.getState()[tab.id]) return;
       setSource(true);
       start.current = {
          at: line === undefined ? 0 : file.text.split('\n').slice(0, line).join('\n').length + (line ? 1 : 0),
@@ -165,7 +172,7 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                      <QuoteButton body={body} tab={tab} lines={lines} visible={visible} onQuote={onQuote} onProblem={setProblem} />
                   )}
                   {file?.kind === 'text' && file.editable && (
-                     <button type="button" className={barButton} onClick={() => begin()}>
+                     <button type="button" className={barButton} onClick={() => void begin()}>
                         <Pencil className="size-3" />
                         {say({ vi: 'Sửa', en: 'Edit' })}
                      </button>
@@ -256,7 +263,7 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                      onClick={({ detail, target }) => {
                         clearTimeout(twice.current);
                         const row = detail === 2 && (target as HTMLElement).closest<HTMLElement>('[data-row]');
-                        if (row) twice.current = setTimeout(() => begin(Number(row.dataset.row)), 300);
+                        if (row) twice.current = setTimeout(() => void begin(Number(row.dataset.row)), 300);
                      }}
                   >
                      <CodeRows path={path} lines={lines} location={tab.location} visible={visible} body={body} />
