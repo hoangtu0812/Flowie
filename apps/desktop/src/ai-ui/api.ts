@@ -365,6 +365,13 @@ export const api = {
          ipcRenderer.send('app:open-page', name),
       checkUpdates: () => ipcRenderer.send('app:update-check'),
       relaunch: () => ipcRenderer.send('app:relaunch'),
+      // Errors recorded on this computer (crash-log.ts). VI: Các lỗi ghi trên máy này (crash-log.ts).
+      crash: (cause: unknown) => {
+         const { name, message, code, stack } = (cause ?? {}) as Error & { code?: unknown };
+         ipcRenderer.send('app:crash', { name: String(name), message: String(message), code: String(code), stack: String(stack) });
+      },
+      crashes: () => ipcRenderer.invoke('app:crashes') as Promise<number>,
+      saveCrashes: () => ipcRenderer.invoke('app:crashes-save') as Promise<void>,
       // Whether files hold unsaved changes, which a quit asks about first; then the person's answer: go on, or stay.
       // VI: Có file nào còn thay đổi chưa lưu không, để lúc thoát hỏi trước; rồi câu trả lời: thoát tiếp, hoặc ở lại.
       unsaved: (any: boolean) => ipcRenderer.send('app:unsaved', any),

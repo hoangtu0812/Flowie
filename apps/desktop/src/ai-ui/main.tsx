@@ -7,6 +7,7 @@ import { listenToBots, openPlace, refreshBots } from './bot-store';
 import { createRoot } from 'react-dom/client';
 import { api } from './api';
 import { App } from './App';
+import { KeepRest } from './KeepRest';
 import { listenToBrowser, readAccess } from './browser';
 import { listenToTiles } from './developer';
 import { listenForQuit } from './edits';
@@ -33,6 +34,8 @@ api.app.on('app:theme', (theme) => {
    useApp.setState({ lang });
    setPageDark(theme?.scheme === 'dark');
 });
+addEventListener('error', ({ error }) => error && api.app.crash(error));
+addEventListener('unhandledrejection', ({ reason }) => api.app.crash(reason));
 listenToTheme();
 api.app.on('app:update', (update) => useApp.setState({ update }));
 api.app.on('app:shown', (shown) => useApp.setState({ shown: shown === true }));
@@ -84,7 +87,11 @@ addEventListener('DOMContentLoaded', () => {
    document.head.append(style);
    document.documentElement.classList.toggle('dark', useApp.getState().dark);
    document.documentElement.style.setProperty('--spring', SPRING);
-   createRoot(document.getElementById('root')!).render(<App />);
+   createRoot(document.getElementById('root')!, { onCaughtError: api.app.crash, onUncaughtError: api.app.crash }).render(
+      <KeepRest whole>
+         <App />
+      </KeepRest>
+   );
    listenToTiles();
    void load().then(() => {
       if (pendingPlace) openPlace(pendingPlace);

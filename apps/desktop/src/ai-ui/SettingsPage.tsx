@@ -90,6 +90,9 @@ const TEXT = {
       linksAbout: { vi: 'Các trang bạn đã chọn "Luôn mở" khi app hỏi. Bỏ một trang thì lần sau app hỏi lại.', en: 'Sites you chose to always open when the app asked. Remove one and the app asks again.' },
       noLinks: { vi: 'Chưa có trang nào; app hỏi trước khi mở trang lạ.', en: 'None yet; the app asks before it opens an unknown site.' },
       remove: { vi: 'Bỏ', en: 'Remove' },
+      errors: { vi: 'Lỗi đã ghi', en: 'Recorded errors' },
+      errorsAbout: { vi: 'Ghi trên máy này, không gửi đi đâu. File chỉ có loại lỗi và chỗ xảy ra trong mã của Flowie, không có nội dung chat, khoá hay đường dẫn.', en: 'Kept on this computer and sent nowhere. The file holds the kind of error and where in Flowie’s code it happened, no chat text, keys or paths.' },
+      saveFile: { vi: 'Lưu file…', en: 'Save file…' },
    },
    agents: AGENTS_TEXT,
    appearance: {
@@ -365,6 +368,8 @@ function GeneralSettings() {
    const [problem, setProblem] = useState<Words>();
    const [hidden, setHidden] = useState(0);
    const [custom, setCustom] = useState<string>();
+   const [crashes, setCrashes] = useState(0);
+   useEffect(() => void api.app.crashes().then(setCrashes), []);
    const hosts = settings?.linkHosts ?? [];
    useEffect(() => void api.app.about().then(setAbout), []);
    // The app's own question adds hosts meanwhile. VI: Câu hỏi của app có thể thêm host trong lúc đó.
@@ -616,6 +621,11 @@ function GeneralSettings() {
                ))}
             </div>
          )}
+         <Heading title={say(TEXT.general.errors)} count={crashes} about={say(TEXT.general.errorsAbout)}>
+            <Button className="h-7" disabled={!crashes} onClick={() => save(api.app.saveCrashes())}>
+               {say(TEXT.general.saveFile)}
+            </Button>
+         </Heading>
       </>
    );
 }

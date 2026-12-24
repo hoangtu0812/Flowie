@@ -15,5 +15,10 @@ if (CLI >= 0) {
    const words = process.argv.slice(CLI + 1);
    require('electron').app.dock?.hide();
    void require('./cli').run(words[0] === '--' ? words.slice(1) : words);
-} else if (home) require('./daemon').runDaemon(home);
-else require('./main');
+} else {
+   const { app } = require('electron') as typeof import('electron');
+   // Before anything else runs, so an error at the start is recorded too. VI: Trước mọi thứ khác, để lỗi lúc khởi động cũng được ghi.
+   require('./crash-log').watchErrors(home ?? app.getPath('userData'), home ? 'sessions' : 'app', app.getVersion());
+   if (home) require('./daemon').runDaemon(home);
+   else require('./main');
+}

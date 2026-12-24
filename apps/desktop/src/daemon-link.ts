@@ -17,6 +17,7 @@ import type { BrowserAccess } from './ai/local-page';
 import type { SpawnOptions } from './ai/pty';
 import type { Sessions } from './ai/processes';
 import type { AgentId, ChatAnswer, ChatAttachment, ChatOrder, ChatSnapshot, MobileStatus, AgentStatus, OpenedChat, Spent } from './ai/types';
+import { recordCrash } from './crash-log';
 import { daemonFile, gone, holderOf, PROTOCOL, type DaemonFile, type DaemonState } from './daemon-file';
 
 type Message = Record<string, unknown> & { type: string };
@@ -198,6 +199,7 @@ export class Daemon {
                if (this.socket !== socket) return;
                // The daemon went away: what waited fails, and the next call links again.
                // VI: Daemon đã mất: việc đang chờ thì lỗi, và lần gọi sau sẽ kết nối lại.
+               if (!this.stopped) recordCrash(home(), 'sessions', app.getVersion(), { gone: 'connection closed' });
                this.socket = undefined;
                this.linking = undefined;
                clearInterval(this.pulse);

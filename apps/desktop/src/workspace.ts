@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { app, dialog, Menu, nativeTheme, session, WebContentsView, type BaseWindow, type WebContents } from 'electron';
 import { answerPane } from './ai/ipc';
@@ -16,6 +17,7 @@ import { botsOf, chatsOf, Daemon, mobileOf, reserveWorktree, terminalsOf } from 
 import { liveContents } from './live';
 import type { ChatState, UpdateNotice } from './ai/types';
 import { cancelRestart, checkNow, downloadAvailable, isRestarting, relaunch, restart, showUpdatesIn, updateStatus } from './updates';
+import { readCrashes, recordCrash } from './crash-log';
 import { UPDATE_DEFAULTS, type UpdatePolicy } from './update-policy';
 
 let window: BaseWindow;
@@ -473,6 +475,15 @@ function createPane() {
       if (app.isPackaged) void checkNow();
    });
    contents.ipc.on('app:relaunch', relaunch);
+   // Errors of the pane, and Settings › General's copy of all recorded ones. VI: Lỗi của pane, và bản sao mọi lỗi đã ghi ở Settings › Chung.
+   contents.ipc.on('app:crash', (_event, cause: unknown) => recordCrash(app.getPath('userData'), 'window', app.getVersion(), { cause }));
+   contents.ipc.handle('app:crashes', () => readCrashes(app.getPath('userData')).split('\n').length - 1);
+   contents.ipc.handle('app:crashes-save', async () => {
+      const { filePath } = await dialog.showSaveDialog(window, { defaultPath: `flowie-errors-${new Date().toISOString().slice(0, 10)}.txt` });
+      if (!filePath) return;
+      const about = `Flowie ${app.getVersion()} · Electron ${process.versions.electron} · ${process.platform} ${process.getSystemVersion()} ${process.arch}`;
+      await writeFile(filePath, `${about}\n${readCrashes(app.getPath('userData'))}`);
+   });
    // Settings › General and the status bar download a version that Check mode only offered.
    // VI: Settings › General và thanh trạng thái tải bản mà chế độ Check chỉ báo có.
    contents.ipc.on('app:update-download', downloadAvailable);
