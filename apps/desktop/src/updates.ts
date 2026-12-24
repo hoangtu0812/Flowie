@@ -1,7 +1,7 @@
 import { app, autoUpdater as system, BaseWindow, dialog, Notification } from 'electron';
 import type { MenuItemConstructorOptions } from 'electron';
 import { autoUpdater } from 'electron-updater';
-import type { UpdateNotice, UpdateStatus } from './ai/types';
+import type { Running, UpdateNotice, UpdateStatus } from './ai/types';
 import { backgroundStep, UPDATE_DEFAULTS, type UpdatePolicy } from './update-policy';
 import { whenIdle } from './when-idle';
 
@@ -33,7 +33,7 @@ let relaunching = false;
 let stopWaiting: (() => void) | undefined;
 let waits = 0;
 // The person already agreed that open terminals end with this restart. VI: Người dùng đã đồng ý các terminal đang mở kết thúc cùng lần khởi động lại này.
-let agreed = false;
+let agreed: 'idle' | 'now' | undefined;
 
 type Say = { vi: string; en: string };
 
@@ -45,6 +45,7 @@ type Say = { vi: string; en: string };
 let shown = {
    status: (_status: UpdateStatus) => {},
    tell: (_notice: UpdateNotice) => false,
+   running: (): Running => ({ agents: 0, terminals: 0 }),
 };
 export const showUpdatesIn = (window: typeof shown) => void (shown = window);
 
@@ -138,29 +139,42 @@ function failed(error: Error) {
 export function cancelRestart() {
    restarting = false;
    relaunching = false;
-   agreed = false;
+   agreed = undefined;
 }
 
 export const isRestarting = () => restarting;
 
-// Every restart, from the menu, the notification or the app window, goes through quitting, so a page with
-// unsaved changes is asked first and can stop it.
-// VI: Mọi lần khởi động lại, từ menu, thông báo hay cửa sổ app, đều đi qua việc thoát, nên trang còn thay đổi
-// VI: chưa lưu được hỏi trước và có thể dừng lại.
+// Every restart, from the menu, the notification or the app window. With an agent or a terminal running the person first
+// chooses: when the agents finish, now, or later (`tell`). It goes through quitting, so a page with unsaved changes is
+// asked first and can stop it.
+// VI: Mọi lần khởi động lại, từ menu, thông báo hay cửa sổ app. Khi có agent hoặc terminal đang chạy thì người dùng chọn trước:
+// VI: khi agent xong, ngay, hay để sau (`tell`). Nó đi qua việc thoát, nên trang còn thay đổi chưa lưu được hỏi trước và có thể
+// VI: dừng lại.
 export function restart() {
    if (!waiting) return;
+   const { agents, terminals } = shown.running();
+   if (agents || terminals) void askRestart(waiting);
+   else leave('now');
+}
+
+// `how`: what the person agreed to stop; `now` is everything, `idle` only what is left once no agent works.
+// VI: `how`: người dùng đã đồng ý dừng gì; `now` là tất cả, `idle` chỉ là phần còn lại khi không agent nào làm việc.
+function leave(how: 'idle' | 'now') {
+   if (!waiting) return;
    keepRunning();
+   agreed = how;
    restarting = true;
    app.quit();
 }
+export const restartNow = () => leave('now');
 
-// The same restart once no agent is in a turn (`busy` counts them); the agents go on meanwhile, queued messages too.
-// VI: Cũng lần khởi động lại đó, khi không còn agent nào trong lượt (`busy` đếm chúng); trong lúc chờ agent vẫn làm, cả tin
+// The same restart once no agent is in a turn; the agents go on meanwhile, queued messages too.
+// VI: Cũng lần khởi động lại đó, khi không còn agent nào trong lượt; trong lúc chờ agent vẫn làm, cả tin
 // VI: đang xếp hàng.
-export function restartWhenIdle(busy: () => number, quiet?: number) {
+export function restartWhenIdle() {
    if (!waiting || stopWaiting) return;
    const count = () => {
-      const now = busy();
+      const now = shown.running().agents;
       if (now !== waits) {
          waits = now;
          shown.status(updateStatus());
@@ -170,12 +184,10 @@ export function restartWhenIdle(busy: () => number, quiet?: number) {
    stopWaiting = whenIdle(
       count,
       () => {
-         agreed = true;
-         restart();
-      },
-      quiet
+         leave('idle');
+      }
    );
-   waits = busy();
+   waits = shown.running().agents;
    shown.status(updateStatus());
 }
 
@@ -244,26 +256,43 @@ function showProgress(fraction: number) {
 // VI: ký cùng app id.
 async function tell(notice: UpdateNotice) {
    if (shown.tell(notice)) return;
+   const { agents = 0, terminals = 0 } = notice.running ?? {};
    const both = ({ vi, en }: Say) => (vi === en ? vi : `${vi} / ${en}`);
    const answer = await dialog.showMessageBox({
       title: 'Flowie',
       message: both(notice.title),
       detail: notice.detail && both(notice.detail),
       ...(notice.restart && {
-         buttons: ['Khởi động lại / Restart', 'Để sau / Later'],
+         buttons: [
+            ...(agents ? ['Cập nhật khi agent xong / Update when agents finish'] : []),
+            agents || terminals ? 'Dừng hết và cập nhật ngay / Stop all and update now' : 'Khởi động lại / Restart',
+            'Để sau / Later',
+         ],
          defaultId: 0,
-         cancelId: 1,
+         cancelId: agents ? 2 : 1,
       }),
    });
-   if (notice.restart && answer.response === 0) restart();
+   if (!notice.restart || answer.response === (agents ? 2 : 1)) return;
+   if (agents && answer.response === 0) restartWhenIdle();
+   else restartNow();
 }
 
-const askRestart = (version: string) =>
-   tell({
+function askRestart(version: string) {
+   const running = shown.running();
+   const { agents, terminals } = running;
+   const busy = agents + terminals > 0;
+   return tell({
       title: { vi: `Flowie ${version} đã sẵn sàng.`, en: `Flowie ${version} is ready.` },
-      detail: { vi: 'Khởi động lại để cập nhật?', en: 'Restart to update?' },
+      detail: busy
+         ? {
+              vi: `Đang có ${agents} agent làm việc và ${terminals} terminal mở. Sau khi cập nhật, chat và phiên agent mở lại như cũ; chương trình đang chạy trong terminal, như dev server, phải chạy lại.`,
+              en: `Agents at work: ${agents}. Open terminals: ${terminals}. After the update your chats and agent sessions come back; programs running in a terminal, such as a dev server, must be started again.`,
+           }
+         : { vi: 'Khởi động lại để cập nhật?', en: 'Restart to update?' },
       restart: true,
+      ...(busy && { running }),
    });
+}
 
 // The person asked, so they get an answer whatever it is: the restart for a downloaded version, how far a
 // download has come, that there is nothing new, or the error.

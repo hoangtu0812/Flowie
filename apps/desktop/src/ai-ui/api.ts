@@ -359,6 +359,9 @@ export const api = {
          ipcRenderer.invoke('app:diagram', code, dark) as Promise<Diagram | undefined>,
       // Restarts into the downloaded Flowie version. VI: Khởi động lại lên bản Flowie đã tải.
       restartToUpdate: () => ipcRenderer.send('app:update-restart'),
+      updateWhenIdle: () => ipcRenderer.send('app:update-when-idle'),
+      updateNow: () => ipcRenderer.send('app:update-now'),
+      keepRunning: () => ipcRenderer.send('app:update-keep-running'),
       // The gear menu's channels (workspace.ts). VI: Các kênh của menu bánh răng (workspace.ts).
       about: () => ipcRenderer.invoke('app:about') as Promise<{ version: string; packaged: boolean }>,
       openPage: (name: 'account' | 'feedback' | 'guide' | 'whats-new' | 'github') =>

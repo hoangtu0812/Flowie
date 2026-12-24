@@ -590,10 +590,14 @@ export type MobileStatus = {
 export type UpdateStatus = { version?: string; percent?: number; ready?: boolean; available?: boolean; waits?: number };
 // A diagram of a chat, drawn (src/diagram.ts). VI: Một sơ đồ của chat, đã vẽ (src/diagram.ts).
 export type Diagram = { svg: string; width: number; height: number };
+// Agents in the middle of a turn, and open terminals. VI: Agent đang giữa lượt, và terminal đang mở.
+export type Running = { agents: number; terminals: number };
 // An answer about updates for the person, in both languages; `restart` asks Restart or Later.
 // VI: Câu trả lời về cập nhật cho người dùng, bằng hai ngôn ngữ; `restart` hỏi Khởi động lại hay Để sau.
 export type UpdateNotice = {
    title: { vi: string; en: string };
    detail?: { vi: string; en: string };
    restart?: boolean;
+   // What the restart would stop, when something runs. VI: Lần khởi động lại sẽ dừng những gì, khi có gì đang chạy.
+   running?: Running;
 };

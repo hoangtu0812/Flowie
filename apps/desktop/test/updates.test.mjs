@@ -104,18 +104,18 @@ test('AI Workspace shows the download, asks in its own dialog, and restarts thro
    await settings();
    const terminal = { worktreeId: 'gear', paneKey: 'gear', cwd: profile, cols: 80, rows: 24 };
    const { id } = await callDaemon(profile, app, 'pty.spawn', terminal);
-   const question = 'Khởi động lại để cập nhật? / Restart to update?';
-   await app.evaluate(({ dialog }) => {
-      globalThis.asked = [];
-      dialog.showMessageBoxSync = ({ message }) => (globalThis.asked.push(message), 1);
-   });
-   const asked = () => app.evaluate(() => globalThis.asked);
+   // The system's own question would keep the app: the pane's is the only one. VI: Câu hỏi của hệ thống sẽ giữ app lại: chỉ có câu hỏi của pane.
+   await app.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 1));
+   const later = () => dialog.getByRole('button', { name: 'Later' }).click();
    await button.click();
-   await until('the button asks about the running terminal', async () => (await asked()).length === 1);
+   await dialog.getByText('Open terminals: 1.', { exact: false }).waitFor();
+   assert.equal(await dialog.getByRole('button', { name: 'Update when agents finish' }).count(), 0);
+   await later();
+   await dialog.waitFor({ state: 'detached' });
    await pane.getByRole('button', { name: 'Settings menu' }).click();
    await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: 'Restart Flowie', exact: true }).click();
-   await until('the restart asks about the running terminal', async () => (await asked()).length === 2);
-   assert.deepEqual(await asked(), [question, question]);
+   await dialog.getByText('Open terminals: 1.', { exact: false }).waitFor();
+   await later();
    assert.equal(running.exitCode, null);
    assert.equal((await callDaemon(profile, app, 'pty.spawn', { ...terminal, ptyId: id })).reattached, true);
 
@@ -131,19 +131,33 @@ test('AI Workspace shows the download, asks in its own dialog, and restarts thro
       },
       { installed, updater: UPDATER, daemon: join(profile, 'daemon.json') }
    );
-   // When agents finish: the person can take it back; else it restarts without another question, the terminal still open.
-   // VI: Khi agent xong: người dùng rút lại được; nếu không thì khởi động lại mà không hỏi thêm, terminal vẫn đang mở.
-   const tell = (channel) =>
-      app.evaluate(({ webContents }, channel) => {
-         webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).ipc.emit(channel, {});
-      }, channel);
-   await tell('app:update-when-idle');
-   await tell('app:update-keep-running');
-   await new Promise((resolve) => setTimeout(resolve, 4500));
+   // When agents finish: the person can take it back; else it restarts by itself once they are done, without another
+   // question, the terminal still open. VI: Khi agent xong: người dùng rút lại được; nếu không thì tự khởi động lại khi chúng
+   // VI: xong, không hỏi thêm, terminal vẫn đang mở.
+   const working = (count) =>
+      app.evaluate((_electron, { count, path }) => {
+         process.mainModule.require(path).Daemon.prototype.inTurn = () => count;
+      }, { count, path: join(APP, 'dist', 'daemon-link.js') });
+   await working(2);
+   const choose = async () => {
+      await button.click();
+      await dialog.getByRole('button', { name: 'Update when agents finish' }).waitFor();
+      if (process.env.FLOWIE_SHOTS) await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'update-ask.png') });
+      await dialog.getByRole('button', { name: 'Update when agents finish' }).click();
+      await pane.getByText('Updates when agents finish · 2 left').waitFor();
+   };
+   await choose();
+   await pane.getByRole('button', { name: 'Do not update now' }).click();
+   await working(0);
+   await button.waitFor();
+   await new Promise((resolve) => setTimeout(resolve, 4000));
    assert.equal(running.exitCode, null);
+   await working(2);
+   await choose();
    const exited = once(running, 'exit');
-   await tell('app:update-when-idle');
-   assert.equal((await asked()).length, 2);
+   await working(1);
+   await pane.getByText('Updates when agents finish · 1 left').waitFor();
+   await working(0);
    await exited;
    assert.deepEqual(JSON.parse(await readFile(installed, 'utf8')), { args: [true, true], daemon: false });
 });
