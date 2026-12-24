@@ -5,7 +5,7 @@
 import { CalendarClock, Play, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import type { AutomationView } from '../ai/bot-types';
-import type { Schedule } from '../ai/schedule';
+import type { PullEventKind, Schedule } from '../ai/schedule';
 import { api } from './api';
 import { BotTile } from './BotTile';
 import { refreshBots, showBot, useBots } from './bot-store';
@@ -35,8 +35,8 @@ export function AutomationsPage() {
          <p className="mt-1 text-[13px] text-muted-foreground">
             {bots.length
                ? say({
-                    vi: 'Bot chạy việc theo lịch, kể cả khi app đóng, miễn máy đang bật. Look around và Tidy memory của từng bot nằm trong Settings của bot.',
-                    en: 'Bots run work on a schedule, even with the app closed, while the computer is on. Each bot’s Look around and Tidy memory are in the bot’s Settings.',
+                    vi: 'Bot chạy việc theo lịch hoặc khi pull request có gì mới, kể cả khi app đóng, miễn máy đang bật. Look around và Tidy memory của từng bot nằm trong Settings của bot.',
+                    en: 'Bots run work on a schedule or when something happens on a pull request, even with the app closed, while the computer is on. Each bot’s Look around and Tidy memory are in the bot’s Settings.',
                  })
                : say({ vi: 'Hãy tạo một bot trước (Bots › +).', en: 'Create a bot first (Bots › +).' })}
          </p>
@@ -59,9 +59,11 @@ export function AutomationsPage() {
                   <button type="button" className="flex min-w-0 flex-1 flex-col text-left" onClick={() => setEditing(automation)}>
                      <span className="truncate font-medium">{automation.name}</span>
                      <span className="truncate text-xs text-muted-foreground">
-                        {say(automation.describe)} · {say({ vi: 'lần tới', en: 'next' })} {automation.enabled ? when(automation.nextRunAt) : '—'}
+                        {say(automation.describe)}
+                        {automation.schedule.kind !== 'event' && ` · ${say({ vi: 'lần tới', en: 'next' })} ${automation.enabled ? when(automation.nextRunAt) : '—'}`}
                         {automation.runs[0] && ` · ${say({ vi: 'lần trước', en: 'last' })} ${shortTimeAgo(automation.runs[0].at)} (${automation.runs[0].status})`}
                      </span>
+                     {automation.problem && <span className="truncate text-xs text-destructive" title={say(automation.problem)}>{say(automation.problem)}</span>}
                   </button>
                   <button
                      type="button"
@@ -105,7 +107,13 @@ export function AutomationsPage() {
    );
 }
 
-type Kind = Schedule['kind'];
+type Kind = Exclude<Schedule['kind'], 'event'>;
+// What a bot is asked to do on each event, until the person writes something else. VI: Việc giao cho bot ở mỗi sự kiện, tới khi người dùng viết khác.
+const EVENTS: { value: PullEventKind; vi: string; en: string; ask: { vi: string; en: string } }[] = [
+   { value: 'pr', vi: 'Có PR mới', en: 'A new PR', ask: { vi: 'Đọc PR, chạy thử và viết nhận xét', en: 'Read the PR, try it and write a review' } },
+   { value: 'check', vi: 'Check của PR bị lỗi', en: 'A PR check fails', ask: { vi: 'Tìm nguyên nhân, sửa trên nhánh của PR và báo lại', en: 'Find the cause, fix it on the PR’s branch and report back' } },
+   { value: 'comment', vi: 'Có nhận xét mới trên PR của tôi', en: 'A new comment on my PR', ask: { vi: 'Tóm tắt nhận xét và đề xuất cách sửa', en: 'Sum up the comments and propose the changes' } },
+];
 const DAYS = { vi: ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'], en: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] };
 
 // The local "YYYY-MM-DDTHH:MM" a datetime field takes. VI: Chuỗi giờ địa phương mà ô datetime nhận.
@@ -122,7 +130,17 @@ function AutomationDialog({ editing, onClose }: { editing: AutomationView | 'new
    const [botId, setBotId] = useState(old?.botId ?? bots[0]?.id ?? '');
    const [name, setName] = useState(old?.name ?? '');
    const [prompt, setPrompt] = useState(old?.prompt ?? '');
-   const [kind, setKind] = useState<Kind>(old?.schedule.kind ?? 'daily');
+   const listings = useApp((state) => state.listings);
+   const waits = old?.schedule.kind === 'event' ? old.schedule : undefined;
+   const [byEvent, setByEvent] = useState(!!waits);
+   const [event, setEvent] = useState<PullEventKind>(waits?.event ?? 'pr');
+   const [project, setProject] = useState(waits?.project ?? listings[0]?.repo.path ?? '');
+   // The words Flowie proposed stay Flowie's: they follow the choice, and what the person wrote is kept.
+   // VI: Lời Flowie đề nghị vẫn là của Flowie: đổi theo lựa chọn, còn lời người dùng viết thì giữ.
+   const propose = (next?: PullEventKind) => {
+      if (!prompt.trim() || EVENTS.some(({ ask }) => ask.vi === prompt || ask.en === prompt)) setPrompt(next ? say(EVENTS.find(({ value }) => value === next)!.ask) : '');
+   };
+   const [kind, setKind] = useState<Kind>(old && old.schedule.kind !== 'event' ? old.schedule.kind : 'daily');
    const [time, setTime] = useState(old && 'time' in old.schedule ? old.schedule.time : '09:00');
    const [day, setDay] = useState(old?.schedule.kind === 'weekly' ? old.schedule.day : 1);
    const [minute, setMinute] = useState(old?.schedule.kind === 'hourly' ? (old.schedule.minute ?? 0) : 0);
@@ -130,7 +148,9 @@ function AutomationDialog({ editing, onClose }: { editing: AutomationView | 'new
    const [at, setAt] = useState(localInput(old?.schedule.kind === 'once' ? old.schedule.at : Date.now() + 3_600_000));
    const [runsIn, setRunsIn] = useState<'new' | 'home'>(old?.runsIn ?? 'new');
    const schedule = (): Schedule =>
-      kind === 'hourly'
+      byEvent
+         ? { kind: 'event', event, project }
+         : kind === 'hourly'
          ? { kind, minute }
          : kind === 'weekly'
            ? { kind, time, day }
@@ -181,7 +201,65 @@ function AutomationDialog({ editing, onClose }: { editing: AutomationView | 'new
             onChange={(event) => setPrompt(event.target.value)}
             placeholder={say({ vi: 'Bot cần làm gì mỗi lần chạy', en: 'What the bot does on each run' })}
          />
-         <div className="flex flex-wrap items-center gap-2 text-[13px]">
+         <div className="flex items-center gap-3 text-[13px]" role="group" aria-label={say({ vi: 'Chạy theo', en: 'Runs on' })}>
+            <span className="w-24">{say({ vi: 'Chạy theo', en: 'Runs on' })}</span>
+            <div className="flex overflow-hidden rounded-md border border-border">
+               {[false, true].map((one) => (
+                  <button
+                     key={String(one)}
+                     type="button"
+                     aria-pressed={byEvent === one}
+                     onClick={() => {
+                        setByEvent(one);
+                        propose(one ? event : undefined);
+                     }}
+                     className={cn('h-7 px-3', byEvent === one ? 'bg-foreground/12 text-foreground' : 'text-muted-foreground hover:bg-foreground/6')}
+                  >
+                     {say(one ? { vi: 'Sự kiện', en: 'Event' } : { vi: 'Lịch', en: 'Schedule' })}
+                  </button>
+               ))}
+            </div>
+         </div>
+         {byEvent && (
+            <>
+               <label className="flex items-center gap-3 text-[13px]">
+                  <span className="w-24">{say({ vi: 'Khi', en: 'When' })}</span>
+                  <select
+                     aria-label={say({ vi: 'Khi', en: 'When' })}
+                     className={cn(field, 'flex-1')}
+                     value={event}
+                     onChange={({ target }) => {
+                        setEvent(target.value as PullEventKind);
+                        propose(target.value as PullEventKind);
+                     }}
+                  >
+                     {EVENTS.map((one) => (
+                        <option key={one.value} value={one.value}>
+                           {say(one)}
+                        </option>
+                     ))}
+                  </select>
+               </label>
+               <label className="flex items-center gap-3 text-[13px]">
+                  <span className="w-24">{say({ vi: 'Dự án', en: 'Project' })}</span>
+                  <select aria-label={say({ vi: 'Dự án', en: 'Project' })} className={cn(field, 'flex-1')} value={project} onChange={({ target }) => setProject(target.value)}>
+                     {!listings.some(({ repo }) => repo.path === project) && <option value={project}>{project}</option>}
+                     {listings.map(({ repo }) => (
+                        <option key={repo.id} value={repo.path}>
+                           {repo.displayName}
+                        </option>
+                     ))}
+                  </select>
+               </label>
+               <p className="m-0 text-xs text-muted-foreground">
+                  {say({
+                     vi: 'Flowie hỏi GitHub hoặc Azure DevOps mỗi 5 phút. Mỗi sự kiện chạy một lần, tối đa 10 lần mỗi giờ. Nội dung PR là dữ liệu từ bên ngoài: bot vẫn phải xin phép như thường.',
+                     en: 'Flowie asks GitHub or Azure DevOps every 5 minutes. Each event runs once, at most 10 an hour. What a PR says is data from outside: the bot still asks for approval as usual.',
+                  })}
+               </p>
+            </>
+         )}
+         <div className={cn('flex flex-wrap items-center gap-2 text-[13px]', byEvent && 'hidden')}>
             <span className="w-24">{say({ vi: 'Lịch', en: 'Schedule' })}</span>
             <select className={field} value={kind} onChange={(event) => setKind(event.target.value as Kind)}>
                {kinds.map((one) => (
@@ -234,7 +312,7 @@ function AutomationDialog({ editing, onClose }: { editing: AutomationView | 'new
          )}
          <div className="flex justify-end gap-2">
             <Button onClick={onClose}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
-            <Button primary disabled={!name.trim() || !prompt.trim() || !botId} onClick={save}>
+            <Button primary disabled={!name.trim() || !prompt.trim() || !botId || (byEvent && !project)} onClick={save}>
                {say({ vi: 'Lưu', en: 'Save' })}
             </Button>
          </div>

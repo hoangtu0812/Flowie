@@ -16,7 +16,9 @@ const state = (() => {
 const flag = (name) => args[args.indexOf(name) + 1];
 const command = args.slice(0, 3).join(' ');
 
-if (command === 'repos pr list') {
+if (command === 'repos pr list' && !args.includes('--source-branch')) {
+   console.log(JSON.stringify(state.active ?? []));
+} else if (command === 'repos pr list') {
    const pr = state.created.find((one) => one.source === flag('--source-branch'));
    console.log(
       JSON.stringify(

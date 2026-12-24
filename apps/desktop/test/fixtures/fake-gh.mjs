@@ -16,7 +16,9 @@ const state = (() => {
 })();
 const flag = (name) => args[args.indexOf(name) + 1];
 
-if (args[0] === 'pr' && args[1] === 'list') {
+if (args[0] === 'pr' && args[1] === 'list' && !args.includes('--head')) {
+   console.log(JSON.stringify(state.open ?? []));
+} else if (args[0] === 'pr' && args[1] === 'list') {
    const head = flag('--head');
    const pr = state.created.find((one) => one.head === head);
    const checks = JSON.parse(process.env.FAKE_GH_CHECKS ?? '[]');

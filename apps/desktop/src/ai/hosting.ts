@@ -31,6 +31,7 @@ export type PullRequest = {
    conflict?: boolean;
    checks: Check[];
 };
+import type { PullEventKind } from './schedule';
 import type { CheckFailure, PullRequestView, ReviewNote } from './types';
 
 // Which service the worktree's origin lives on; tests may say it. VI: Origin của worktree nằm trên dịch vụ nào; test có thể chỉ định.
@@ -437,4 +438,98 @@ export async function reviewNotes(root: string, branch: string): Promise<ReviewN
       }
    }
    return notes.filter(({ text }) => text);
+}
+
+// Something that happened on a pull request, for an automation that waits for it. `key` names it: one it has seen never
+// runs again. `facts` is what the bot gets, in other people's words.
+// VI: Điều xảy ra trên một pull request, cho automation chờ nó. `key` là tên của nó: đã thấy thì không chạy lại. `facts`
+// VI: là những gì bot nhận, là lời của người khác.
+export type PullEvent = { key: string; facts: { pullRequest: number; comments?: unknown[]; [fact: string]: unknown } };
+
+const MINE = `query($owner:String!,$name:String!){viewer{login} repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:50,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{
+number title url headRefName author{login}
+comments(last:20){nodes{id author{login} body}}
+reviews(last:20){nodes{id author{login} body}}
+reviewThreads(last:50){nodes{path line comments(last:5){nodes{id author{login} body}}}}}}}}`;
+type Id = { id: string };
+type MinePull = {
+   number: number;
+   title: string;
+   url: string;
+   headRefName: string;
+   author?: { login: string } | null;
+   comments: { nodes: (Said & Id)[] };
+   reviews: { nodes: (Said & Id)[] };
+   reviewThreads: { nodes: { path: string; line?: number | null; comments: { nodes: (Said & Id)[] } }[] };
+};
+
+// shortcut: the 100 newest open pull requests (20 on Azure DevOps when each needs a question of its own); page through
+// them when a project has more. VI: 100 pull request đang mở mới nhất (20 trên Azure DevOps khi mỗi cái cần hỏi riêng).
+export async function pullEvents(root: string, kind: PullEventKind): Promise<PullEvent[]> {
+   const hosting = await hostingOf(root);
+   if (hosting === 'none') throw new Problem('Origin của dự án này không phải GitHub hay Azure DevOps.', 'This project’s origin is not on GitHub or Azure DevOps.');
+   const commentsOf = (facts: PullEvent['facts'], said: { id: string; who: string; text: string; path?: string; line?: number }[]): PullEvent[] => {
+      const comments = said.filter(({ text }) => text.trim());
+      return comments.map(({ id, ...one }) => ({ key: id, facts: { ...facts, comments: [{ ...one, text: one.text.slice(0, 4000) }] } }));
+   };
+   if (hosting === 'github') {
+      if (kind === 'comment') {
+         const { data } = JSON.parse(await call('gh', root, ['api', 'graphql', '-F', 'owner={owner}', '-F', 'name={repo}', '-f', `query=${MINE}`])) as {
+            data: { viewer: { login: string }; repository: { pullRequests: { nodes: MinePull[] } } };
+         };
+         const me = data.viewer.login;
+         return data.repository.pullRequests.nodes
+            .filter(({ author }) => author?.login === me)
+            .flatMap((pr) =>
+               commentsOf(
+                  { pullRequest: pr.number, title: pr.title, branch: pr.headRefName, url: pr.url },
+                  [
+                     ...[...pr.comments.nodes, ...pr.reviews.nodes].map((one) => ({ ...one, path: undefined, line: undefined })),
+                     ...pr.reviewThreads.nodes.flatMap(({ path, line, comments }) => comments.nodes.map((one) => ({ ...one, path, line: line ?? undefined }))),
+                  ]
+                     // What this account wrote, the bot's own answers included, is no news. VI: Lời của chính tài khoản này, kể cả câu bot trả lời, không phải tin mới.
+                     .filter(({ author }) => author?.login !== me)
+                     .map(({ id, author, body, path, line }) => ({ id, who: author?.login ?? 'ghost', text: body, path, line }))
+               )
+            );
+      }
+      const pulls = JSON.parse(
+         await call('gh', root, ['pr', 'list', '--state', 'open', '--limit', '100', '--json', 'number,title,url,author,headRefName,headRefOid,statusCheckRollup'])
+      ) as { number: number; title: string; url: string; author?: { login?: string }; headRefName: string; headRefOid: string; statusCheckRollup?: { name?: string; context?: string; conclusion?: string; state?: string }[] }[];
+      return pulls.flatMap((pr) => {
+         const facts = { pullRequest: pr.number, title: pr.title, by: pr.author?.login, branch: pr.headRefName, url: pr.url };
+         if (kind === 'pr') return [{ key: String(pr.number), facts }];
+         const failedChecks = (pr.statusCheckRollup ?? []).filter((one) => gitHubState(one.conclusion || one.state || '') === 'failure').map((one) => one.name || one.context || 'check');
+         return failedChecks.length ? [{ key: `${pr.number}@${pr.headRefOid}`, facts: { ...facts, failedChecks } }] : [];
+      });
+   }
+   const pulls = JSON.parse(
+      await call('az', root, ['repos', 'pr', 'list', '--status', 'active', '--top', kind === 'pr' ? '100' : '20', ...(kind === 'comment' ? ['--creator', 'me'] : []), '--output', 'json'])
+   ) as { pullRequestId: number; title: string; sourceRefName?: string; createdBy?: { id?: string; displayName?: string }; repository?: { webUrl?: string }; lastMergeSourceCommit?: { commitId?: string } }[];
+   const events: PullEvent[] = [];
+   for (const pr of pulls) {
+      const number = pr.pullRequestId;
+      const facts = { pullRequest: number, title: pr.title, by: pr.createdBy?.displayName, branch: pr.sourceRefName?.replace(/^refs\/heads\//, ''), url: `${pr.repository?.webUrl ?? ''}/pullrequest/${number}` };
+      if (kind === 'pr') events.push({ key: String(number), facts });
+      else if (kind === 'check') {
+         const policies = JSON.parse(await call('az', root, ['repos', 'pr', 'policy', 'list', '--id', String(number), '--output', 'json'])) as AzurePolicy[];
+         const failedChecks = policies.filter(({ status }) => azureState(status) === 'failure').map(({ configuration }) => configuration?.type?.displayName ?? 'Policy');
+         if (failedChecks.length) events.push({ key: `${number}@${pr.lastMergeSourceCommit?.commitId ?? ''}`, facts: { ...facts, failedChecks } });
+      } else {
+         const { value } = await azureRest<{
+            value: { id: number; isDeleted?: boolean; threadContext?: { filePath?: string; rightFileStart?: { line?: number } | null } | null; comments: { id: number; author?: { id?: string; displayName?: string }; content?: string; commentType?: string; isDeleted?: boolean }[] }[];
+         }>(root, 'git', 'pullRequestThreads', await azureRoute(root, number));
+         events.push(
+            ...commentsOf(
+               facts,
+               value.filter(({ isDeleted }) => !isDeleted).flatMap(({ id, threadContext, comments }) =>
+                  comments
+                     .filter((one) => !one.isDeleted && one.commentType !== 'system' && one.author?.id !== pr.createdBy?.id)
+                     .map((one) => ({ id: `${number}/${id}/${one.id}`, who: one.author?.displayName ?? '?', text: one.content ?? '', path: threadContext?.filePath?.replace(/^\//, ''), line: threadContext?.rightFileStart?.line }))
+               )
+            )
+         );
+      }
+   }
+   return events;
 }

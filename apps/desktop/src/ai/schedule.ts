@@ -10,7 +10,16 @@ export type Schedule =
    | { kind: 'daily' | 'weekdays'; time: string }
    | { kind: 'weekly'; time: string; day: number }
    | { kind: 'cron'; cron: string }
-   | { kind: 'once'; at: number };
+   | { kind: 'once'; at: number }
+   // Not a time: something that happened on a project's pull requests; `project` is its folder (bots.ts, `watch`).
+   // VI: Không phải giờ: điều xảy ra trên pull request của một dự án; `project` là thư mục của nó (bots.ts, `watch`).
+   | { kind: 'event'; event: PullEventKind; project: string };
+export type PullEventKind = 'pr' | 'check' | 'comment';
+const EVENTS: Record<PullEventKind, { vi: string; en: string }> = {
+   pr: { vi: 'Khi có PR mới', en: 'On a new PR' },
+   check: { vi: 'Khi check của PR bị lỗi', en: 'When a PR check fails' },
+   comment: { vi: 'Khi có nhận xét mới trên PR của tôi', en: 'On a new comment on my PR' },
+};
 
 const TIME = /^([01]?\d|2[0-3]):([0-5]\d)$/;
 const MINUTE = 60_000;
@@ -87,6 +96,10 @@ export function checkSchedule(schedule: Schedule): Schedule {
       case 'once':
          if (!Number.isFinite(schedule.at)) throw new ScheduleProblem('A one-time run needs a time.');
          return { kind: 'once', at: schedule.at };
+      case 'event':
+         if (!Object.hasOwn(EVENTS, schedule.event)) throw new ScheduleProblem('The event is pr, check or comment.');
+         if (typeof schedule.project !== 'string' || !schedule.project.trim()) throw new ScheduleProblem('An event needs a project.');
+         return { kind: 'event', event: schedule.event, project: schedule.project };
       default:
          throw new ScheduleProblem('Unknown schedule.');
    }
@@ -95,6 +108,7 @@ export function checkSchedule(schedule: Schedule): Schedule {
 // The first run strictly after `after`, or undefined when there is none (a one-time run that passed).
 // VI: Lần chạy đầu tiên sau hẳn `after`, hoặc undefined khi không còn (lần chạy một lần đã qua).
 export function nextRun(schedule: Schedule, after: number): number | undefined {
+   if (schedule.kind === 'event') return undefined;
    if (schedule.kind === 'once') return schedule.at > after ? schedule.at : undefined;
    const start = new Date(Math.floor(after / MINUTE) * MINUTE + MINUTE);
    start.setSeconds(0, 0);
@@ -149,5 +163,7 @@ export function describeSchedule(schedule: Schedule, language: 'vi' | 'en') {
          return `cron ${schedule.cron}`;
       case 'once':
          return (vi ? 'Một lần ' : 'Once ') + new Date(schedule.at).toLocaleString(vi ? 'vi-VN' : 'en-GB');
+      case 'event':
+         return `${EVENTS[schedule.event][language]} · ${schedule.project.split(/[\\/]/).filter(Boolean).at(-1)}`;
    }
 }

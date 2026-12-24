@@ -11,7 +11,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const FIXTURES = fileURLToPath(new URL('./fixtures', import.meta.url));
-const { checkFailure, reviewNotes } = createRequire(import.meta.url)('../dist/ai/hosting.js');
+const { checkFailure, pullEvents, reviewNotes } = createRequire(import.meta.url)('../dist/ai/hosting.js');
 let home;
 
 before(async () => {
@@ -112,4 +112,62 @@ test('Azure DevOps: the failed task’s errors and log, and the active threads',
       log: 'A.cs(9): error CS1002',
    });
    assert.deepEqual(await reviewNotes(home, 'fix'), [{ id: '1', who: 'Lan', text: 'Rename this', path: 'src/A.cs', line: 9 }]);
+});
+
+test('what happened on the open pull requests, for an automation that waits for it (DTD-2044)', async () => {
+   process.env.FLOWIE_GIT_HOSTING = 'github';
+   const open = { title: 'Fix', url: 'https://github.com/acme/web/pull/7', author: { login: 'lan' }, headRefName: 'fix', headRefOid: 'abc' };
+   const by = (id, login, body) => ({ id, author: { login }, body });
+   const none = { nodes: [] };
+   await writeFile(
+      process.env.FAKE_GH_STATE,
+      JSON.stringify({
+         open: [
+            { ...open, number: 7, statusCheckRollup: [{ name: 'test', conclusion: 'FAILURE' }, { name: 'build', conclusion: 'SUCCESS' }] },
+            { ...open, number: 8, statusCheckRollup: [{ context: 'ci', state: 'PENDING' }] },
+         ],
+         threads: {
+            data: {
+               viewer: { login: 'me' },
+               repository: {
+                  pullRequests: {
+                     nodes: [
+                        {
+                           ...open, number: 7, author: { login: 'me' },
+                           comments: { nodes: [by('C1', 'lan', 'Please rebase'), by('C2', 'me', 'Done')] },
+                           reviews: { nodes: [by('R1', 'lan', '')] },
+                           reviewThreads: { nodes: [{ path: 'src/a.ts', line: 4, comments: { nodes: [by('T1', 'minh', 'Rename')] } }] },
+                        },
+                        { ...open, number: 8, comments: { nodes: [by('C3', 'minh', 'Not mine')] }, reviews: none, reviewThreads: none },
+                     ],
+                  },
+               },
+            },
+         },
+      })
+   );
+   assert.deepEqual((await pullEvents(home, 'pr')).map(({ key }) => key), ['7', '8']);
+   const failed = await pullEvents(home, 'check');
+   assert.deepEqual(failed.map(({ key, facts }) => [key, facts.failedChecks, facts.branch]), [['7@abc', ['test'], 'fix']]);
+   assert.deepEqual(JSON.parse(JSON.stringify(await pullEvents(home, 'comment'))).map(({ key, facts }) => [key, facts.comments]), [
+      ['C1', [{ who: 'lan', text: 'Please rebase' }]],
+      ['T1', [{ who: 'minh', text: 'Rename', path: 'src/a.ts', line: 4 }]],
+   ]);
+
+   process.env.FLOWIE_GIT_HOSTING = 'azure';
+   await writeFile(
+      process.env.FAKE_AZ_STATE,
+      JSON.stringify({
+         active: [{ pullRequestId: 42, title: 'Fix', sourceRefName: 'refs/heads/fix', createdBy: { id: 'me' }, lastMergeSourceCommit: { commitId: 'def' } }],
+         policies: [{ status: 'rejected', configuration: { type: { displayName: 'Build' } } }],
+         rest: {
+            'pullRequestThreads project=project-1 repositoryId=repo-1 pullRequestId=42': {
+               value: [{ id: 1, comments: [{ id: 1, author: { id: 'lan', displayName: 'Lan' }, content: 'Why?' }, { id: 2, author: { id: 'me' }, content: 'Because' }, { id: 3, author: { id: 'x' }, content: 'voted', commentType: 'system' }] }],
+            },
+         },
+      })
+   );
+   assert.deepEqual((await pullEvents(home, 'pr')).map(({ key, facts }) => [key, facts.branch]), [['42', 'fix']]);
+   assert.deepEqual((await pullEvents(home, 'check')).map(({ key, facts }) => [key, facts.failedChecks]), [['42@def', ['Build']]]);
+   assert.deepEqual(JSON.parse(JSON.stringify(await pullEvents(home, 'comment'))).map(({ key, facts }) => [key, facts.comments]), [['42/1/1', [{ who: 'Lan', text: 'Why?' }]]]);
 });

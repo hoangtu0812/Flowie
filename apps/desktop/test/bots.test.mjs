@@ -420,6 +420,30 @@ test('an automation the bot made runs from the Automations page and on its sched
    );
 });
 
+test('an automation can wait for an event on a project’s pull requests instead of a time (DTD-2044)', async () => {
+   await pane.getByRole('button', { name: 'Automations' }).click();
+   await pane.getByRole('button', { name: 'New automation' }).click();
+   const dialog = pane.getByRole('dialog');
+   await dialog.getByLabel('Name', { exact: true }).fill('Fix failed checks');
+   const what = dialog.getByPlaceholder('What the bot does on each run');
+   await dialog.getByRole('button', { name: 'Event', exact: true }).click();
+   assert.equal(await what.inputValue(), 'Read the PR, try it and write a review');
+   await dialog.getByLabel('When', { exact: true }).selectOption('check');
+   assert.match(await what.inputValue(), /^Find the cause/);
+   // The person's own words stay when the event changes. VI: Lời của người dùng được giữ khi đổi sự kiện.
+   await what.fill('Fix it');
+   await dialog.getByLabel('When', { exact: true }).selectOption('comment');
+   assert.equal(await what.inputValue(), 'Fix it');
+   await dialog.getByLabel('When', { exact: true }).selectOption('check');
+   await pane.waitForTimeout(400);
+   if (process.env.FLOWIE_SHOTS) await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'automation-event.png') });
+   await dialog.getByRole('button', { name: 'Save' }).click();
+   const row = pane.locator('[data-automation-row="Fix failed checks"]');
+   await row.getByText(/^When a PR check fails · /).waitFor();
+   if (process.env.FLOWIE_SHOTS) await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'automation-rows.png') });
+   await daemonCall('automations.remove', (await daemonCall('automations.list')).find(({ name }) => name === 'Fix failed checks').id);
+});
+
 test('Look around suggests while every command that writes is refused; Start sends it to the Home Chat', async () => {
    // Back from the Activity panel to the bots. VI: Từ panel Activity quay lại danh sách bot.
    await pane.getByRole('button', { name: 'Workspaces', exact: true }).click();

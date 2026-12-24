@@ -61,6 +61,7 @@ import { Usage } from './ai/usage';
 import { accountOf, readTiers } from './ai/accounts';
 import { phoneChanges, phoneCommit, phoneCreateAutomation, phoneDiff, phoneFiles, phoneNewChat, phoneRead, phoneSetAutomation, phoneStage } from './mobile/phone';
 import { Bots, readsGuide, unwrapped } from './ai/bots';
+import { pullEvents } from './ai/hosting';
 import { BrowserGate } from './ai/browser-access';
 import { BROWSER_TOOL, browserStep, hostOf } from './ai/local-page';
 import { Rooms } from './ai/rooms';
@@ -539,6 +540,7 @@ function serve(home: string, appKey: string, pipe: string) {
       botGone: (botId, why) => orchestration.botGone(botId, why),
       note: (chatId, card) => chats.note(chatId, card),
       repos: () => savedWorkspace().repos ?? [],
+      events: pullEvents,
       pickedModel: (options, agent) => orchestration.pickedModel(options, agent),
       roomWords: (chatId) => rooms.preamble(chatId, orchestrationSettings().enabled),
    });
