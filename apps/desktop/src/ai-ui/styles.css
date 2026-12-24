@@ -57,8 +57,8 @@
 .dark {
    --agent-working: #eab308;
    --agent-question: #ea580c;
-   --lane-0: #3b82f6;
-   --lane-1: #a855f7;
+   --lane-0: #4b8bff;
+   --lane-1: #a78bfa;
    --lane-2: #10b981;
    --lane-3: #f59e0b;
    --lane-4: #ec4899;
@@ -474,6 +474,8 @@
    --shell-frame: #e9eef8;
    --muted-foreground: #5b6472;
    --border: rgb(15 40 90 / 0.13);
+   --primary: #0273b0;
+   --primary-foreground: #ffffff;
    background: linear-gradient(200deg, #c6daf9 0, #dfe8f8 26%, #edf0f6 58%, #ebe8f5 100%);
 }
 .dark .dev-colours {
@@ -489,6 +491,15 @@
    --shell-frame: #0d1322;
    --sidebar-accent: rgb(255 255 255 / 0.09);
    --agent-question: #f6a63b;
+   --agent-working: #22a7e6;
+   --primary: #22a7e6;
+   --primary-foreground: #021622;
+   --code-keyword: #c792ea;
+   --code-string: #a5e075;
+   --code-value: #f6a63b;
+   --code-name: #61b8ff;
+   --code-type: #61b8ff;
+   --code-comment: #8590a0;
    color: var(--foreground);
    background: linear-gradient(200deg, #112a5c 0, #0d1530 26%, #0a0d18 58%, #0c0b1d 100%);
 }
@@ -520,7 +531,21 @@
    color: var(--hot);
 }
 .tile [data-tile-name] {
-   font: 500 14.5px var(--ui-font);
+   font: 500 15.5px var(--ui-font);
+}
+/* What a tile's bar offers beyond the mockup's icons comes out when the tile is pointed at or reached with the keyboard.
+   VI: Những gì thanh của ô có thêm ngoài các icon của mockup hiện ra khi trỏ vào ô hoặc tới bằng bàn phím. */
+.tile .tile-more {
+   max-width: 0;
+   overflow: hidden;
+   opacity: 0;
+}
+.tile:hover .tile-more,
+.tile .tile-more:focus-within,
+.tile .tile-more[data-open] {
+   max-width: none;
+   overflow: visible;
+   opacity: 1;
 }
 .spring,
 .tile-ring {
@@ -560,6 +585,26 @@
 }
 .dev .tile[data-ask] {
    position: absolute;
+}
+@media (prefers-reduced-motion: no-preference) {
+   .launch {
+      animation: launch 420ms var(--spring);
+   }
+   .launch-card {
+      animation: launch-card 420ms var(--spring) backwards;
+   }
+}
+@keyframes launch {
+   from {
+      opacity: 0;
+      transform: translateY(-14px) scale(0.94);
+   }
+}
+@keyframes launch-card {
+   from {
+      opacity: 0;
+      transform: translateY(12px);
+   }
 }
 @keyframes orbit {
    to {

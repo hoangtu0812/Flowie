@@ -3,10 +3,11 @@
 // VI: Một tab trông thế nào khi là ô của Developer mode (DTD-2021): icon và tiêu đề, và thanh trên cùng, thứ mà ở Workspace chỉ
 // VI: là thanh công cụ của chính pane.
 import { Activity, FileCode2, FileDiff, GitBranch, Globe, Kanban, ListChecks, Maximize2, Minimize2, SquareTerminal, X } from 'lucide-react';
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { agentsOf } from '../ai/agent-settings';
 import type { Tab, TabContent } from '../ai/types';
 import { closeTile, focusTile, zoomTile } from './developer';
+import { glide } from './motion';
 import { useApp, useSay } from './store';
 import { cleanTitle } from './TerminalPane';
 import { AgentLogo, cn, IconButton } from './ui';
@@ -32,7 +33,7 @@ export function TileButtons({ worktreeId, id }: { worktreeId: string; id: string
    const say = useSay();
    const zoomed = useApp((state) => state.tiles[worktreeId]?.zoom);
    return (
-      <span data-tile-buttons className="flex shrink-0 items-center">
+      <span data-tile-buttons className="tile-more flex shrink-0 items-center">
          <IconButton
             label={zoomed ? say({ vi: 'Thu lại', en: 'Leave zoom' }) : say({ vi: 'Phóng to ô', en: 'Zoom tile' })}
             className="size-6"
@@ -54,7 +55,7 @@ export function TileButtons({ worktreeId, id }: { worktreeId: string; id: string
 export function PaneBar({ children, className, named = true }: { children?: ReactNode; className?: string; named?: boolean }) {
    const tab = useContext(InTile);
    return tab ? (
-      <div data-tile-bar className="@container flex min-h-[46px] shrink-0 flex-wrap items-center gap-2 border-b border-border py-1 pr-2 pl-3.5 text-xs text-muted-foreground">
+      <div data-tile-bar className="@container flex h-[46px] shrink-0 items-center gap-2 border-b border-border pr-2 pl-3.5 text-[12.5px] text-muted-foreground">
          {named && <TileTitle tab={tab} />}
          {children}
          <TileButtons worktreeId={tab.worktreeId} id={tab.id} />
@@ -64,11 +65,30 @@ export function PaneBar({ children, className, named = true }: { children?: Reac
    );
 }
 
+// Two or more views of one tile; the mark behind the chosen one slides. VI: Hai hay nhiều cách xem của một ô; dấu nền ở cách đang chọn trượt theo.
+export function Views<T extends string>({ value, options, onChange }: { value: T; options: readonly (readonly [T, string])[]; onChange: (value: T) => void }) {
+   const box = useRef<HTMLSpanElement>(null);
+   const places = useRef(new Map<string, { x: number; y: number }>());
+   useLayoutEffect(() => {
+      places.current = glide(box.current!, places.current);
+   }, [value]);
+   return (
+      <span ref={box} className="relative inline-flex shrink-0 rounded-lg border border-border p-0.5 text-[13px]">
+         {options.map(([one, label]) => (
+            <button key={one} type="button" aria-pressed={one === value} onClick={() => onChange(one)} className={cn('relative isolate h-[23px] rounded-md px-2.5 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-ring', one === value ? 'text-foreground' : 'hover:text-foreground')}>
+               {one === value && <span aria-hidden data-flip="view" className="absolute inset-0 -z-10 rounded-md bg-foreground/11" />}
+               {label}
+            </button>
+         ))}
+      </span>
+   );
+}
+
 function TileTitle({ tab }: { tab: Tab }) {
    return (
       <>
          <TabIcon tab={tab} className="size-[17px] text-hot" />
-         <strong className="max-w-[60%] min-w-0 truncate text-[14.5px] font-medium text-foreground">{useTabTitle(tab)}</strong>
+         <strong className="min-w-0 truncate text-[15.5px] font-medium text-foreground">{useTabTitle(tab)}</strong>
       </>
    );
 }

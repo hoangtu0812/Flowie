@@ -10,7 +10,7 @@ import { waitingOn } from './bot-items';
 import { showItem, useBots } from './bot-store';
 import { glide } from './motion';
 import { useSay } from './store';
-import { PaneBar } from './Tile';
+import { PaneBar, Views } from './Tile';
 import { cn, shortTimeAgo } from './ui';
 
 const MOST_DONE = 20;
@@ -41,22 +41,16 @@ export function BoardView({ tab, visible }: { tab: Tab; visible: boolean }) {
    return (
       <div data-pane={tab.id} data-board className="@container absolute inset-0 flex flex-col bg-background" style={{ visibility: visible ? 'visible' : 'hidden' }}>
          <PaneBar>
-            <span className="flex-1 text-right font-mono whitespace-nowrap @max-xs:sr-only">{todo! + doing!} open · {done} done</span>
-            <span className="inline-flex shrink-0 overflow-hidden rounded-md border border-border">
-               {(['Board', 'List'] as const).map((name) => (
-                  <button key={name} type="button" aria-pressed={list === (name === 'List')} onClick={() => setList(name === 'List')} className={cn('h-6 px-2.5', list === (name === 'List') ? 'bg-foreground/12 text-foreground' : 'hover:bg-foreground/6')}>
-                     {name}
-                  </button>
-               ))}
-            </span>
+            <span className="min-w-0 flex-1 truncate text-right font-mono text-[13px]">{todo! + doing!} open · {done} done</span>
+            <Views value={list ? 'List' : 'Board'} options={[['Board', 'Board'], ['List', 'List']]} onChange={(name) => setList(name === 'List')} />
          </PaneBar>
          {!bot ? (
             <p className="px-4 text-[13px] text-muted-foreground">{say({ vi: 'Bot này không còn nữa.', en: 'This bot is gone.' })}</p>
          ) : (
-            <div ref={board} className={cn('relative min-h-0 flex-1 overflow-auto p-2', list ? 'flex flex-col gap-3' : 'grid grid-cols-1 items-start gap-2 @sm:grid-cols-3')}>
+            <div ref={board} className={cn('relative min-h-0 flex-1 overflow-auto p-2', list ? 'flex flex-col gap-3' : 'grid grid-cols-3 items-start gap-[7px]')}>
                {columns.map(({ name, items }) => (
-                  <section key={name} aria-label={name} data-column={name} className="flex min-w-0 flex-col gap-1.5 rounded-xl bg-foreground/4 p-1.5">
-                     <h3 className="mx-2 my-1 flex items-center gap-2 text-[14px] font-semibold">
+                  <section key={name} aria-label={name} data-column={name} className="flex min-w-0 flex-col gap-1.5 rounded-xl bg-foreground/3 p-[5px]">
+                     <h3 className="mx-2 mt-1.5 mb-1 flex items-center gap-2 text-[14.5px] font-semibold">
                         {name} <span className="font-normal text-muted-foreground">{items.length}</span>
                         {name === 'Done' && !!items.length && <Check className="size-3.5 text-agent-done" />}
                      </h3>
@@ -81,16 +75,18 @@ function Card({ item, plain }: { item: BotItem; plain: boolean }) {
          data-status={item.status}
          data-ask={item.status === 'needs_you' || undefined}
          onClick={() => showItem(item)}
-         className={cn('flex w-full gap-2 rounded-xl border border-border bg-card p-2 text-left transition-colors hover:border-hot', plain && 'items-center')}
+         className={cn('flex w-full gap-[7px] rounded-xl border-[1.5px] border-border bg-background px-2 pt-2 pb-2.5 text-left transition-colors hover:border-hot', plain && 'items-center')}
       >
-         <span aria-hidden className={cn('mt-0.5 grid size-[18px] shrink-0 place-items-center rounded-full border-2', closed ? 'border-hot bg-hot text-background' : 'border-muted-foreground/50')}>
+         <span aria-hidden className={cn('mt-px grid size-[19px] shrink-0 place-items-center rounded-full border-2', closed ? 'border-hot bg-hot text-background' : 'border-muted-foreground/50')}>
             {item.status === 'done' && <Check className="size-3" strokeWidth={3} />}
          </span>
          <span className={cn('flex min-w-0 flex-1 gap-1.5', plain ? 'items-center' : 'flex-col')}>
-            <span className={cn('min-w-0 flex-1 text-[13.5px] leading-[1.4]', plain ? 'truncate' : 'line-clamp-2', closed && 'text-muted-foreground')}>{item.title}</span>
+            <span className={cn('min-w-0 flex-1 text-[14px] leading-[1.42] break-words', plain ? 'truncate' : 'line-clamp-2', closed && 'text-muted-foreground')}>{item.title}</span>
             <span className="flex shrink-0 flex-wrap items-center gap-1 text-xs text-muted-foreground [&>span]:inline-flex [&>span]:items-center [&>span]:gap-1 [&>span]:rounded-full [&>span]:bg-foreground/7 [&>span]:px-2 [&>span]:leading-[20px] [&>span]:whitespace-nowrap">
                <span className="font-mono">#{item.number}</span>
-               {item.status === 'needs_you' && <span className="text-agent-question"><CircleHelp className="size-3" />{say({ vi: 'Cần bạn', en: 'Needs you' })}</span>}
+               {item.status === 'needs_you' && <span className="bg-agent-question/14! text-agent-question"><CircleHelp className="size-3" />{say({ vi: 'Cần bạn', en: 'Needs you' })}</span>}
+               {item.status === 'working' && <span className="bg-hot/15! text-hot">{say({ vi: 'Đang làm', en: 'Working' })}</span>}
+               {item.status === 'done' && <span className="bg-added/14! text-added">{say({ vi: 'Xong', en: 'Done' })}</span>}
                {waits && <span className="max-w-full min-w-0"><Clock className="size-3 shrink-0" /><span className="truncate">{waits}</span></span>}
                <span>{shortTimeAgo(item.closedAt ?? item.updatedAt)}</span>
             </span>

@@ -367,7 +367,7 @@ export type PullRequestView = {
       base?: string;
       head?: string;
       conflict?: boolean;
-      checks: { name: string; state: 'success' | 'failure' | 'pending' | 'skipped'; url?: string; rerun?: string }[];
+      checks: { name: string; state: 'success' | 'failure' | 'pending' | 'skipped'; url?: string; rerun?: string; tookMs?: number }[];
    };
    problem?: string;
 };

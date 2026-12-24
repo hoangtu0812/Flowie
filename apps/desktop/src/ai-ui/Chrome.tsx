@@ -316,6 +316,7 @@ function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () => void
          { vi: 'Developer mode', en: 'Developer mode' },
          [
             ['/', { vi: 'Đổi nội dung ô đang chọn', en: 'Change what the tile in front shows' }],
+            [MAC ? '⌥ ⌘ G R N T K A C B O' : 'Ctrl Alt G R N T K A C B O', { vi: 'Mở Git, Diff, agent, terminal, Board, Processes, Checks, trình duyệt, file', en: 'Open Git, Diff, an agent, a terminal, Board, Processes, Checks, a browser, a file' }],
             [MAC ? '⌘ ⌥ ←↑→↓' : 'Ctrl Alt ←↑→↓', { vi: 'Tới ô ở phía đó', en: 'Go to the tile on that side' }],
          ],
       ],

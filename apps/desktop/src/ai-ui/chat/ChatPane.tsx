@@ -33,6 +33,7 @@ import type { AgentId, AgentState, ChatRecord, ChatState, ChatStatus, Tab } from
 import { api } from '../api';
 import {
    AGENT_NAMES,
+   agentWord,
    CHAT_SIZE,
    CHAT_WIDTHS,
    clearPendingStartup,
@@ -61,7 +62,7 @@ import { SeasonalDecorations, seasonalInsets } from '@flowie/themes/seasonal';
 import { EffectsLayer, useThemeEffects } from '../effects';
 import { motionOf, turnMood } from '../bot-mood';
 import { isQuiet, runsBehind, type BotPicture } from '../../ai/bot-types';
-import { Composer } from './Composer';
+import { Composer, effortLabel } from './Composer';
 import { splitMentions } from './mentions';
 import { Plan } from './Plan';
 import { TurnUse } from './Use';
@@ -302,7 +303,15 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
          <OpenFile.Provider value={tab.worktreeId}>
          <EffectsLayer effects={effects} active={visible} />
          {effects.seasonal && <SeasonalDecorations seasonal={effects.seasonal} active={visible && shown} />}
-         {inTile && <PaneBar><StatusGlyph state={status?.state ?? 'idle'} /><span className="flex-1" />{chat && state && <ChatToolbar chatId={chatId} state={state} tab={tab} inBar />}</PaneBar>}
+         {inTile && (
+            <PaneBar named={false}>
+               <AgentLogo agent={agent} className="size-[17px]" />
+               <strong className="shrink-0 text-[15.5px] font-medium text-foreground" title={tab.customLabel ?? tab.label}>{agentWord(agent)}</strong>
+               <span className="min-w-0 flex-1 truncate">{state && modelWords(state)}</span>
+               <StatusChip state={status?.state ?? 'idle'} since={state?.turnStartedAt} />
+               {chat && state && <ChatToolbar chatId={chatId} state={state} tab={tab} inBar />}
+            </PaneBar>
+         )}
          {!inTile && chat && state && <ChatToolbar chatId={chatId} state={state} tab={tab} topInset={top} />}
          <div
             ref={scroller}
@@ -394,13 +403,18 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
          {chat &&
             state &&
             (approval ? (
-               <ApprovalCard
-                  key={approval.id}
-                  chatId={chatId}
-                  approval={approval}
-                  root={root}
-                  agentName={name}
-               />
+               <>
+                  <ApprovalCard
+                     key={approval.id}
+                     chatId={chatId}
+                     approval={approval}
+                     root={root}
+                     agentName={inTile ? agentWord(agent) : name}
+                  />
+                  {/* As in the approved mockup, a tile keeps its box below the request; what is sent waits its turn.
+                      VI: Như mockup đã duyệt, ô vẫn giữ ô nhập dưới yêu cầu; thứ được gửi sẽ chờ tới lượt. */}
+                  {inTile && <Composer chatId={chatId} state={state} tab={tab} />}
+               </>
             ) : (
                <>
                   <RunningWorkers records={records ?? []} />
@@ -410,6 +424,29 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
             ))}
          </OpenFile.Provider>
       </div>
+   );
+}
+
+// The model and the effort of a chat, as its tile names them. VI: Model và effort của chat, như ô của nó ghi.
+function modelWords(state: ChatState) {
+   const model = state.models.find(({ value }) => value === state.model)?.label ?? state.model;
+   const runs = state.model === 'default' && state.runs ? (state.models.find(({ value }) => value === state.runs)?.label ?? state.runs) : undefined;
+   return [(runs ?? model).replace(/^Default · /, ''), effortLabel(state.effort).toLowerCase()].filter(Boolean).join(' · ');
+}
+
+function StatusChip({ state, since }: { state: AgentState; since?: number }) {
+   const say = useSay();
+   const asks = state === 'blocked' || state === 'waiting';
+   const look = asks ? 'bg-agent-question/14 text-agent-question' : state === 'working' ? 'bg-hot/15 text-hot' : state === 'failed' ? 'bg-destructive/14 text-destructive' : 'bg-foreground/8';
+   return (
+      <span data-chat-status={state} className={cn('inline-flex h-5 shrink-0 items-center gap-1.5 rounded-full px-2 text-xs whitespace-nowrap tabular-nums', look)}>
+         {state === 'working' && <span aria-hidden className="size-[11px] animate-[spin_0.7s_linear_infinite] rounded-full border-2 border-hot/25 border-t-hot" />}
+         {asks ? say({ vi: 'Cần bạn', en: 'Needs you' })
+            : state === 'working' ? `${say({ vi: 'Đang làm', en: 'Working' })}${since ? ` ${took(Date.now() - since)}` : ''}`
+               : state === 'done' ? say({ vi: 'Xong', en: 'Done' })
+                  : state === 'failed' ? say({ vi: 'Lỗi', en: 'Failed' })
+                     : say({ vi: 'Rảnh', en: 'Idle' })}
+      </span>
    );
 }
 
@@ -970,6 +1007,7 @@ function ChatToolbar({ chatId, state, tab, topInset, inBar }: {
                ))}
             </Popover>
          </span>
+         <span className={cn('flex items-center gap-0.5', inBar && 'tile-more')} data-open={menu === 'view' || undefined}>
          <IconButton label="Continue in terminal" className="size-7" disabled={!state.canFork} onClick={fork}>
             <SquareTerminal />
          </IconButton>
@@ -1014,6 +1052,7 @@ function ChatToolbar({ chatId, state, tab, topInset, inBar }: {
                   ))}
                </div>
             </Popover>
+         </span>
          </span>
       </div>
    );

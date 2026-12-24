@@ -17,6 +17,11 @@ const tile = (kind) => pane.locator(`[data-tile][data-tab-kind="${kind}"]:visibl
 const front = () => pane.locator('[data-tile][data-front]:visible');
 const count = (number) => until(`${number} tiles`, async () => (await tiles().count()) === number);
 const mode = (name) => pane.locator('[data-mode]').getByRole('button', { name, exact: true }).click();
+const close = async (kind) => {
+   // What a tile offers beyond the mockup's icons comes out under the pointer. VI: Những gì ô có thêm ngoài các icon của mockup hiện ra khi trỏ vào.
+   await tile(kind).hover();
+   await tile(kind).getByRole('button', { name: 'Close tile' }).click();
+};
 const settled = () => pane.evaluate(() => Promise.all(document.getAnimations().filter((one) => one.effect.getTiming().iterations === 1).map((one) => one.finished.catch(() => {}))).then(() => {}));
 
 before(async () => {
@@ -33,6 +38,7 @@ before(async () => {
          git('add', '-A');
          git('commit', '-q', '-m', 'first version');
          for (let index = 2; index < 60; index++) git('commit', '-q', '--allow-empty', '-m', `version ${index}`);
+         await writeFile(join(repository, 'readme.md'), '# Read me first\nOne more line.\n');
       },
       seed: async (profile) => {
          const folder = join(profile, 'ann');
@@ -71,7 +77,10 @@ test('the tabs become tiles and go back, with the same terminal and the same hal
    }, chatId);
    const same = () => pane.evaluate((chatId) => [document.querySelector('[data-pane="tab-0"] .xterm').marked, document.querySelector(`[data-chat="${chatId}"] textarea`).marked], chatId);
    await mode('Developer');
-   await count(3);
+   // The mockup's six places: the open tabs keep theirs, the rest are opened. VI: Sáu vị trí của mockup: tab đang mở giữ chỗ, phần còn lại được mở thêm.
+   await count(6);
+   const places = () => tiles().evaluateAll((all) => all.map((one) => ({ y: one.offsetTop, x: one.offsetLeft, kind: one.dataset.tabKind })).sort((a, b) => a.y - b.y || a.x - b.x).map(({ kind }) => kind).join(' '));
+   await until('the six places', async () => (await places()) === 'diff agent-session git terminal board processes');
    assert.deepEqual(await same(), [true, true]);
    assert.equal(await box.inputValue(), 'not sent yet');
    await settled();
@@ -84,7 +93,7 @@ test('the tabs become tiles and go back, with the same terminal and the same hal
    assert.deepEqual(await same(), [true, true]);
    assert.equal(await box.inputValue(), 'not sent yet');
    await pane.keyboard.press(`${KEY}+Shift+D`);
-   await count(3);
+   await count(6);
    // The terminal takes the mode's own background. VI: Terminal lấy nền riêng của chế độ này.
    const grounds = () => pane.evaluate(() => ['.xterm-scrollable-element', '[data-pane]'].map((one) => getComputedStyle(document.querySelector('[data-pane="tab-0"]').parentElement.querySelector(one)).backgroundColor));
    await until('one background', async () => new Set(await grounds()).size === 1);
@@ -95,6 +104,8 @@ test('a tile is split, given something to show, zoomed, resized and closed', asy
    // The bot's question waits in the corner card, over the controls of the tile there. VI: Câu hỏi của bot chờ trong thẻ ở góc, đè lên nút của ô ở đó.
    await pane.locator('[data-reply-card]').getByRole('button', { name: 'Hide card' }).click();
    await pane.locator('[data-reply-card]').waitFor({ state: 'detached' });
+   for (const kind of ['diff', 'board', 'processes']) await close(kind);
+   await count(3);
    await tile('agent-session').locator('textarea').click();
    assert.equal(await front().getAttribute('data-tab-kind'), 'agent-session');
    await pane.getByRole('button', { name: 'Split down' }).click();
@@ -123,7 +134,7 @@ test('a tile is split, given something to show, zoomed, resized and closed', asy
    await pane.keyboard.press(`${both}+ArrowUp`);
    await until('another tile in front', async () => (await front().getAttribute('data-tile')) !== was);
 
-   await tile('git').getByRole('button', { name: 'Close tile' }).click();
+   await close('git');
    await count(3);
    assert.equal(await tile('git').count(), 0);
 });
@@ -152,11 +163,14 @@ test('processes are listed under their session, and Force Quit asks before it en
    await until('it ended', async () => (await row.count()) === 0);
 });
 
-test('a bot’s board shows its items in columns, opened with "/", and a card leads to the item', async () => {
+test('a bot’s board shows its items in columns, picked from the grid "/" opens, and a card leads to the item', async () => {
    await tile('processes').locator('[data-totals]').click();
    await pane.evaluate(() => document.activeElement?.blur());
    await pane.keyboard.press('/');
    const box = pane.locator('[role=dialog] input');
+   assert.deepEqual(await pane.locator('[data-launcher] [data-card]').evaluateAll((all) => all.map((one) => one.dataset.card.split(':')[0])), ['git', 'diff', 'agent', 'board', 'processes', 'terminal', 'checks', 'file', 'browser']);
+   await settled();
+   await work.shot('dev-launcher');
    await box.fill('Board Ann');
    await box.press('Enter');
    const board = tile('board');

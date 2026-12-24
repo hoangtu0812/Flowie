@@ -27,15 +27,16 @@ import {
    Send,
    Wrench,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Change, PullRequestView, ReviewNote, SourceStatus, Tab, Undoable } from '../ai/types';
 import { api } from './api';
 import { reasonOf } from './CodeView';
 import { SendNotes } from './DiffView';
 import { isViewed, useReview } from './review';
+import { took } from './chat/activity';
 import { checkWords, commentWords } from './pr-words';
-import { loadPullRequest, openContentTab, quoteInChat, showProblem, useApp, useSay } from './store';
-import { PaneBar } from './Tile';
+import { loadPullRequest, openContentTab, quoteInChat, receiver, showProblem, useApp, useSay } from './store';
+import { InTile, PaneBar } from './Tile';
 import { Button, cn, Dialog, IconButton } from './ui';
 
 const STATUS_COLOUR: Record<string, string> = {
@@ -426,7 +427,9 @@ function Section({
 
 type Node = { name: string; path: string; children?: Map<string, Node> };
 
-export function Explorer({ worktreeId }: { worktreeId: string }) {
+// `current` is the file it stands beside in a tile: the tree is open down to it, without the filter.
+// VI: `current` là file mà cây đứng cạnh trong ô: cây mở sẵn tới file đó, không có ô lọc.
+export function Explorer({ worktreeId, current, marks }: { worktreeId: string; current?: string; marks?: Set<string> }) {
    const say = useSay();
    const [files, setFiles] = useState<string[]>([]);
    const [filter, setFilter] = useState('');
@@ -459,7 +462,7 @@ export function Explorer({ worktreeId }: { worktreeId: string }) {
       : undefined;
    return (
       <div className="flex min-h-0 flex-1 flex-col">
-         <div className="flex items-center gap-1 border-b border-border p-2">
+         <div className={cn('flex items-center gap-1 border-b border-border p-2', current && 'hidden')}>
             <input
                value={filter}
                onChange={(event) => setFilter(event.target.value)}
@@ -488,7 +491,7 @@ export function Explorer({ worktreeId }: { worktreeId: string }) {
                : [...tree.children!.values()]
                     .sort(order)
                     .map((node) => (
-                       <TreeNode key={node.path} node={node} depth={0} worktreeId={worktreeId} />
+                       <TreeNode key={node.path} node={node} depth={0} worktreeId={worktreeId} current={current} marks={marks} />
                     ))}
          </div>
       </div>
@@ -498,10 +501,15 @@ export function Explorer({ worktreeId }: { worktreeId: string }) {
 const order = (one: Node, other: Node) =>
    Number(!!other.children) - Number(!!one.children) || one.name.localeCompare(other.name);
 
-function TreeNode({ node, depth, worktreeId }: { node: Node; depth: number; worktreeId: string }) {
-   const [open, setOpen] = useState(false);
+type Beside = { current?: string; marks?: Set<string> };
+function TreeNode({ node, depth, worktreeId, current, marks }: { node: Node; depth: number; worktreeId: string } & Beside) {
+   const holds = !!current?.startsWith(`${node.path}/`);
+   const [open, setOpen] = useState(holds);
+   useEffect(() => {
+      if (holds) setOpen(true);
+   }, [holds]);
    if (!node.children)
-      return <FileRow path={node.path} label={node.name} depth={depth} worktreeId={worktreeId} />;
+      return <FileRow path={node.path} label={node.name} depth={depth} worktreeId={worktreeId} current={current} marks={marks} />;
    return (
       <>
          <div
@@ -526,6 +534,8 @@ function TreeNode({ node, depth, worktreeId }: { node: Node; depth: number; work
                      node={child}
                      depth={depth + 1}
                      worktreeId={worktreeId}
+                     current={current}
+                     marks={marks}
                   />
                ))}
       </>
@@ -537,21 +547,25 @@ function FileRow({
    label,
    depth,
    worktreeId,
+   current,
+   marks,
 }: {
    path: string;
    label: string;
    depth: number;
    worktreeId: string;
-}) {
+} & Beside) {
    return (
       <div
-         className="flex h-6 items-center gap-1 pr-2 hover:bg-foreground/5"
+         aria-current={path === current || undefined}
+         className={cn('flex h-6 items-center gap-1 pr-2 hover:bg-foreground/5', path === current && 'rounded-md bg-hot/20')}
          style={{ paddingLeft: 22 + depth * 12 }}
          onClick={() => openContentTab(worktreeId, { contentType: 'file', path })}
          title={path}
       >
          <File className="size-[14px] shrink-0 text-muted-foreground" />
-         <span className="truncate">{label}</span>
+         <span className="min-w-0 flex-1 truncate">{label}</span>
+         {marks?.has(path) && <span className="shrink-0 font-medium text-agent-question" title="Modified">M</span>}
       </div>
    );
 }
@@ -659,6 +673,7 @@ function CreatePullRequest({
    );
 }
 
+const FOOTER = 'flex shrink-0 flex-wrap gap-2 border-t border-border px-3 py-2.5';
 const MERGE_WAYS = {
    merge: { vi: 'Merge commit', en: 'Merge commit' },
    squash: { vi: 'Squash thành một commit', en: 'Squash into one commit' },
@@ -667,7 +682,8 @@ const MERGE_WAYS = {
 
 // Merging the pull request, always asked about first, and running its failed checks again.
 // VI: Merge pull request, luôn hỏi trước, và chạy lại các check lỗi.
-function PullRequestActions({ worktreeId, view }: { worktreeId: string; view: PullRequestView }) {
+// In a tile they are its footer, with `more` between them. VI: Trong ô, chúng là chân ô, có `more` ở giữa.
+function PullRequestActions({ worktreeId, view, inTile, more }: { worktreeId: string; view: PullRequestView; inTile?: boolean; more?: ReactNode }) {
    const say = useSay();
    const pr = view.pr!;
    const [ways, setWays] = useState<(keyof typeof MERGE_WAYS)[]>();
@@ -676,7 +692,7 @@ function PullRequestActions({ worktreeId, view }: { worktreeId: string; view: Pu
    const [asking, setAsking] = useState<typeof pr>();
    const [busy, setBusy] = useState(false);
    const [problem, setProblem] = useState('');
-   if (pr.state !== 'open') return null;
+   if (pr.state !== 'open') return inTile && more ? <div className={FOOTER}>{more}</div> : null;
    const run = (work: () => Promise<PullRequestView>) => {
       setBusy(true);
       setProblem('');
@@ -691,10 +707,11 @@ function PullRequestActions({ worktreeId, view }: { worktreeId: string; view: Pu
    const bad = checksSummary({ ...view, pr: asking ?? pr });
    return (
       <>
-         <div className="flex gap-2">
+         <div className={inTile ? FOOTER : 'flex gap-2'}>
+            {inTile && more}
             <Button
-               primary
-               className="flex-1"
+               primary={!inTile}
+               className={inTile ? 'order-last h-[30px]' : 'flex-1'}
                disabled={busy || !pr.head || pr.conflict}
                onClick={() => {
                   setAsking(pr);
@@ -705,13 +722,13 @@ function PullRequestActions({ worktreeId, view }: { worktreeId: string; view: Pu
                   }, (cause) => setProblem(reasonOf(cause)));
                }}
             >
-               <GitMerge className="size-4" />
+               {!inTile && <GitMerge className="size-4" />}
                Merge…
             </Button>
-            {failed && (
-               <Button disabled={busy} onClick={() => run(() => api.git.rerunChecks(worktreeId))}>
-                  <RefreshCw className={cn('size-4', busy && !asking && 'animate-spin')} />
-                  {say({ vi: 'Chạy lại check lỗi', en: 'Re-run failed' })}
+            {(failed || inTile) && (
+               <Button className={cn(inTile && 'order-first h-[30px]')} disabled={busy || !failed} onClick={() => run(() => api.git.rerunChecks(worktreeId))}>
+                  {(!inTile || (busy && !asking)) && <RefreshCw className={cn('size-4', busy && !asking && 'animate-spin')} />}
+                  {inTile ? say({ vi: 'Chạy lại lỗi', en: 'Rerun failed' }) : say({ vi: 'Chạy lại check lỗi', en: 'Re-run failed' })}
                </Button>
             )}
          </div>
@@ -771,6 +788,8 @@ export function Checks({ worktreeId, inTab }: { worktreeId: string; inTab?: bool
    const [busy, setBusy] = useState(false);
    const [asked, setAsked] = useState(0);
    const [reading, setReading] = useState('');
+   const inTile = !!useContext(InTile);
+   const failing = view?.pr?.checks.filter(({ state }) => state === 'failure') ?? [];
    const reload = () => {
       setBusy(true);
       setAsked((before) => before + 1);
@@ -778,12 +797,17 @@ export function Checks({ worktreeId, inTab }: { worktreeId: string; inTab?: bool
          .catch(showProblem)
          .finally(() => setBusy(false));
    };
-   const fix = async (pr: number, check: { name: string; url?: string }) => {
-      setReading(check.name);
+   const fix = async (pr: number, checks: { name: string; url?: string }[]) => {
+      setReading(checks.length > 1 ? 'all' : checks[0]!.name);
       try {
-         const failure = await api.git.checkFailure(worktreeId, check.name);
-         const log = failure.log && new globalThis.File([failure.log], `${check.name.replace(/[^\p{L}\p{N}._-]+/gu, '-').slice(0, 80)}.log`, { type: 'text/plain' });
-         quoteInChat(worktreeId, checkWords(say, pr, check, failure), log ? [log] : undefined);
+         const texts: string[] = [];
+         const logs: globalThis.File[] = [];
+         for (const check of checks) {
+            const failure = await api.git.checkFailure(worktreeId, check.name);
+            texts.push(checkWords(say, pr, check, failure));
+            if (failure.log) logs.push(new globalThis.File([failure.log], `${check.name.replace(/[^\p{L}\p{N}._-]+/gu, '-').slice(0, 80)}.log`, { type: 'text/plain' }));
+         }
+         quoteInChat(worktreeId, texts.join('\n\n'), logs.length ? logs : undefined);
       } catch (cause) {
          showProblem(cause);
       } finally {
@@ -802,7 +826,17 @@ export function Checks({ worktreeId, inTab }: { worktreeId: string; inTab?: bool
    );
    return (
       <>
-      {inTab && <PaneBar><span className="flex-1" />{again}</PaneBar>}
+      {inTile ? (
+         <PaneBar named={false}>
+            <GitPullRequest className="size-[18px] shrink-0 text-hot" />
+            <button type="button" disabled={!view?.pr} title={view?.pr?.title} onClick={() => view?.pr && api.app.openLink(view.pr.url)} className="min-w-0 truncate text-[15.5px] font-medium text-foreground enabled:hover:underline">
+               {view?.pr ? `Pull request #${view.pr.number}` : 'Checks'}
+            </button>
+            <span className="flex-1" />
+            {view?.pr && <span className={cn('inline-flex h-5 shrink-0 items-center rounded-full px-2 text-xs capitalize', view.pr.state === 'open' ? 'bg-added/14 text-added' : 'bg-foreground/8')}>{view.pr.state}</span>}
+            <span className="tile-more">{again}</span>
+         </PaneBar>
+      ) : inTab && <PaneBar><span className="flex-1" />{again}</PaneBar>}
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3 text-[13px]" data-checks>
          {!inTab && <div className="flex items-center gap-2"><b className="flex-1">Checks</b>{again}</div>}
          {!view ? (
@@ -825,25 +859,25 @@ export function Checks({ worktreeId, inTab }: { worktreeId: string; inTab?: bool
             </span>
          ) : (
             <>
-               <PullRequestLine view={view} />
+               {!inTile && <PullRequestLine view={view} />}
                {!view.pr.checks.length && (
                   <span className="text-muted-foreground">{say({ vi: 'Chưa có check nào.', en: 'No checks yet.' })}</span>
                )}
-               <PullRequestActions worktreeId={worktreeId} view={view} />
+               {!inTile && <PullRequestActions worktreeId={worktreeId} view={view} />}
                {view.pr.checks.map((check) => (
-                  <div key={check.name} data-check={check.name} className="flex items-center gap-2">
+                  <div key={check.name} data-check={check.name} className={cn('group/check flex items-center gap-2', inTile && 'min-h-[33px] border-b border-foreground/7')}>
                      <button
                         type="button"
                         disabled={!check.url}
                         onClick={() => check.url && api.app.openLink(check.url)}
-                        className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-foreground/5 disabled:hover:bg-transparent"
+                        className={cn('flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-foreground/5 disabled:hover:bg-transparent', inTile && 'text-[13.5px]')}
                      >
                         <CheckGlyph state={check.state} />
                         <span className="min-w-0 flex-1 truncate">{check.name}</span>
-                        <span className="text-2xs text-muted-foreground">{check.state}</span>
+                        <span className={cn('text-muted-foreground', inTile ? 'text-[13px]' : 'text-2xs')}>{inTile && check.state !== 'pending' && check.tookMs ? took(check.tookMs) : inTile && check.state === 'pending' ? say({ vi: 'đang chạy', en: 'running' }) : check.state}</span>
                      </button>
                      {check.state === 'failure' && (
-                        <Button className="h-6 px-2 [&_svg]:size-3.5" disabled={!!reading} onClick={() => void fix(view.pr!.number, check)}>
+                        <Button className={cn('h-6 px-2 [&_svg]:size-3.5', inTile && 'hidden group-focus-within/check:flex group-hover/check:flex')} disabled={!!reading} onClick={() => void fix(view.pr!.number, [check])}>
                            <Wrench className={cn(reading === check.name && 'animate-pulse')} />
                            {say({ vi: 'Sửa', en: 'Fix' })}
                         </Button>
@@ -854,6 +888,18 @@ export function Checks({ worktreeId, inTab }: { worktreeId: string; inTab?: bool
             </>
          )}
       </div>
+      {inTile && view?.pr && (
+         <PullRequestActions
+            worktreeId={worktreeId}
+            view={view}
+            inTile
+            more={
+               <Button className="h-[30px]" disabled={!failing.length || !!reading} onClick={() => void fix(view.pr!.number, failing)}>
+                  {reading ? say({ vi: 'Đang đọc log…', en: 'Reading logs…' }) : say({ vi: `Gửi log cho ${receiver(worktreeId)}`, en: `Send logs to ${receiver(worktreeId)}` })}
+               </Button>
+            }
+         />
+      )}
       </>
    );
 }

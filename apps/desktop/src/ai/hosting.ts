@@ -20,7 +20,7 @@ const windows = process.platform === 'win32';
 export type Hosting = 'github' | 'azure' | 'none';
 export type CheckState = 'success' | 'failure' | 'pending' | 'skipped';
 // `rerun` is what the service needs to run it again. VI: `rerun` là thứ dịch vụ cần để chạy lại nó.
-export type Check = { name: string; state: CheckState; url?: string; rerun?: string };
+export type Check = { name: string; state: CheckState; url?: string; rerun?: string; tookMs?: number };
 export type PullRequest = {
    number: number;
    url: string;
@@ -155,7 +155,7 @@ export async function pullRequestOf(root: string, branch: string): Promise<PullR
             baseRefName?: string;
             headRefOid?: string;
             mergeable?: string;
-            statusCheckRollup?: { name?: string; context?: string; conclusion?: string; status?: string; state?: string; detailsUrl?: string; targetUrl?: string }[];
+            statusCheckRollup?: { name?: string; context?: string; conclusion?: string; status?: string; state?: string; detailsUrl?: string; targetUrl?: string; startedAt?: string; completedAt?: string }[];
          }[];
          const pr = found[0];
          if (!pr) return { hosting };
@@ -171,6 +171,8 @@ export async function pullRequestOf(root: string, branch: string): Promise<PullR
                   state: gitHubState(check.conclusion || check.state || (check.status === 'COMPLETED' ? 'SUCCESS' : 'PENDING')),
                   url: check.detailsUrl || check.targetUrl,
                   rerun: /\/actions\/runs\/(\d+)/.exec(check.detailsUrl ?? '')?.[1],
+                  // A check still running has the year 1 as its end. VI: Check đang chạy có giờ kết thúc là năm 1.
+                  tookMs: Math.max(0, Date.parse(check.completedAt ?? '') - Date.parse(check.startedAt ?? '')) || undefined,
                })),
                base: pr.baseRefName,
                head: pr.headRefOid,

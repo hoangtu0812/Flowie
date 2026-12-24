@@ -2,16 +2,16 @@
 // discarded by block or by the lines picked; notes on lines gather here until they go into a chat's box together.
 // VI: Tab diff (DTD-2012): thay đổi của một file, hoặc một commit đã làm gì với nó. Thay đổi chưa commit được stage, bỏ stage
 // VI: hay huỷ theo khối hoặc theo dòng đang chọn; ghi chú trên dòng gom ở đây tới khi cùng đưa vào ô nhập của một chat.
-import { MessageSquareShare, RefreshCw } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { FileDiff as FileDiffIcon, MessageSquareShare, RefreshCw } from 'lucide-react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CodeLine } from '../ai/quote';
 import type { FileDiff, LinesAction, Tab } from '../ai/types';
 import { api } from './api';
 import { CodeRows, diffLines, QuoteButton, reasonOf } from './CodeView';
 import { dropNotes, isAt, isViewed, notesText, rowOf, saveNote, setViewed, useReview, type Note } from './review';
-import { chatFor, quoteInChat, showFailure, useApp, useSay } from './store';
-import { PaneBar } from './Tile';
-import { Button, IconButton } from './ui';
+import { chatFor, quoteInChat, receiver, showFailure, useApp, useSay } from './store';
+import { InTile, PaneBar, Views } from './Tile';
+import { Button, cn, IconButton } from './ui';
 
 const MOST_SENT = 50_000;
 const small = 'inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-border bg-background px-2 text-xs font-medium text-foreground hover:bg-foreground/8 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50';
@@ -28,6 +28,9 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
    const [busy, setBusy] = useState(false);
    // The note being written, on a row. VI: Ghi chú đang viết, trên một hàng.
    const [writing, setWriting] = useState<{ row: number; note?: Note }>();
+   const inTile = !!useContext(InTile);
+   // 'new' hides the lines taken out. VI: 'new' ẩn các dòng bị bỏ.
+   const [shows, setShows] = useState<'unified' | 'new'>('unified');
    const body = useRef<HTMLDivElement>(null);
    const lines = useMemo(() => (diff ? diffLines(diff.text) : undefined), [diff?.text]);
    const allNotes = useReview((review) => review.notes);
@@ -126,6 +129,36 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
    const lost = lines ? notes.filter((note) => rowOf(note, lines) < 0) : [];
    const onNote = useCallback((row: number) => setWriting({ row }), []);
 
+   const where = commit ? ` · ${commit.slice(0, 9)}` : staged ? ' · staged' : ' · working tree';
+   const [added, removed] = (['add', 'del'] as const).map((kind) => lines?.filter((line) => line.kind === kind).length ?? 0);
+   const picked = (
+      <QuoteButton
+         body={body}
+         tab={tab}
+         lines={lines}
+         visible={visible}
+         onQuote={onQuote}
+         onProblem={setProblem}
+         more={(rows) => actions(changed(rows), { vi: 'dòng đã chọn', en: 'selected lines' })}
+         nothing={
+            inTile && !commit && !!lines?.length && (
+               <Button disabled className="h-[30px]"><span title={say({ vi: 'Bôi chọn các dòng trong diff trước', en: 'Select lines in the diff first' })}>{staged ? say({ vi: 'Bỏ stage dòng', en: 'Unstage lines' }) : say({ vi: 'Stage dòng', en: 'Stage lines' })}</span></Button>
+            )
+         }
+      />
+   );
+   const viewedBox = !commit && !!diff?.mark && !!lines?.length && (
+      <label className="flex shrink-0 items-center gap-1.5">
+         <input type="checkbox" checked={viewed} onChange={(event) => setViewed(place, event.target.checked ? diff.mark : undefined)} />
+         {say({ vi: 'Đã xem', en: 'Viewed' })}
+      </label>
+   );
+   const reload = (
+      <IconButton label={say({ vi: 'Tải lại', en: 'Reload' })} onClick={() => void load()} className="size-6">
+         <RefreshCw />
+      </IconButton>
+   );
+
    return (
       <div
          data-pane={tab.id}
@@ -133,33 +166,29 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
          className="absolute inset-0 flex flex-col bg-background"
          style={{ visibility: visible ? 'visible' : 'hidden' }}
       >
-         <PaneBar>
-            <span className="min-w-24 flex-1 truncate font-mono" title={path}>
-               {path}
-               {commit ? ` · ${commit.slice(0, 9)}` : staged ? ' · staged' : ' · working tree'}
-            </span>
-            <SendNotes worktreeId={worktreeId} />
-            <QuoteButton
-               body={body}
-               tab={tab}
-               lines={lines}
-               visible={visible}
-               onQuote={onQuote}
-               onProblem={setProblem}
-               more={(rows) => actions(changed(rows), { vi: 'dòng đã chọn', en: 'selected lines' })}
-            />
-            {!commit && !!diff?.mark && !!lines?.length && (
-               <label className="flex shrink-0 items-center gap-1.5">
-                  <input type="checkbox" checked={viewed} onChange={(event) => setViewed(place, event.target.checked ? diff.mark : undefined)} />
-                  {say({ vi: 'Đã xem', en: 'Viewed' })}
-               </label>
-            )}
-            <IconButton label={say({ vi: 'Tải lại', en: 'Reload' })} onClick={() => void load()} className="size-6">
-               <RefreshCw />
-            </IconButton>
-         </PaneBar>
+         {inTile ? (
+            <PaneBar named={false}>
+               <FileDiffIcon className="size-[18px] shrink-0 text-hot" />
+               <strong title={path} dir="rtl" className="min-w-0 truncate text-[15.5px] font-medium text-foreground"><bdi>{path}</bdi></strong>
+               <span className="shrink-0 text-[13px]" title={where}>
+                  {!!added && <span className="text-added">+{added}</span>} {!!removed && <span className="text-removed">−{removed}</span>}
+               </span>
+               {(staged || commit) && <span className="min-w-0 shrink-9 truncate font-mono">{commit ? commit.slice(0, 9) : 'staged'}</span>}
+               <span className="flex-1" />
+               <span className="tile-more flex shrink-0 items-center gap-1.5">{viewedBox}{reload}</span>
+               <Views value={shows} options={[['unified', 'Unified'], ['new', say({ vi: 'File mới', en: 'New file' })]]} onChange={setShows} />
+            </PaneBar>
+         ) : (
+            <PaneBar>
+               <span className="min-w-24 flex-1 truncate font-mono" title={path}>{path}{where}</span>
+               <SendNotes worktreeId={worktreeId} />
+               {picked}
+               {viewedBox}
+               {reload}
+            </PaneBar>
+         )}
          {problem && <p role="alert" className="m-0 border-b border-border px-4 py-2 text-[12.5px] text-destructive">{problem}</p>}
-         <div data-find className="min-h-0 flex-1 overflow-auto py-2 font-mono text-[12.5px] leading-5 select-text">
+         <div data-find className={cn('min-h-0 flex-1 overflow-auto font-mono text-[12.5px] select-text', inTile ? 'py-1.5 leading-[21px] [&_[data-kind=hunk]]:bg-foreground/4' : 'py-2 leading-5', shows === 'new' && inTile && '[&_[data-kind=del]]:hidden')}>
             {!!lost.length && (
                <div className="px-3 pb-2 font-sans">
                   <p className="m-0 text-muted-foreground">{say({ vi: 'Ghi chú trên các dòng không còn trong diff:', en: 'Notes on lines that are no longer in the diff:' })}</p>
@@ -175,6 +204,12 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
             )}
             {lines && <CodeRows path={path} lines={lines} diff visible={visible} body={body} onNote={onNote} under={under as Map<number, ReactNode>} hunk={commit ? undefined : hunk} />}
          </div>
+         {inTile && (
+            <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border px-3 py-2.5">
+               <SendNotes worktreeId={worktreeId} inTile />
+               {picked}
+            </div>
+         )}
       </div>
    );
 }
@@ -235,21 +270,22 @@ function NoteForm({ text: before, onSave, onCancel }: { text: string; onSave: (t
 
 // Every note of the worktree goes into the chat's box, for the person to read once more and send.
 // VI: Mọi ghi chú của worktree vào ô nhập của chat, để người dùng đọc lại rồi tự gửi.
-export function SendNotes({ worktreeId }: { worktreeId: string }) {
+export function SendNotes({ worktreeId, inTile }: { worktreeId: string; inTile?: boolean }) {
    const say = useSay();
    const notes = useReview((review) => review.notes);
    const mine = notes.filter((note) => note.worktreeId === worktreeId);
    // The chat they would go to; it follows the tabs. VI: Chat sẽ nhận ghi chú; đổi theo các tab.
    useApp((state) => state.tabsByWorktree[worktreeId]);
    useApp((state) => state.groupsByWorktree[worktreeId]);
-   if (!mine.length) return null;
+   if (!mine.length && !inTile) return null;
    const chat = chatFor(worktreeId);
    const to = chat ? (chat.customLabel ?? chat.label) : say({ vi: 'chat mới', en: 'a new chat' });
    return (
       <button
          type="button"
          data-send-notes
-         className="inline-flex h-6 max-w-64 shrink-0 items-center gap-1 rounded-md bg-primary px-2 font-medium text-primary-foreground hover:bg-primary/90"
+         disabled={!mine.length}
+         className={cn('inline-flex items-center bg-primary font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-45', inTile ? 'h-[30px] min-w-0 gap-1.5 rounded-lg px-3 text-[13.5px]' : 'h-6 max-w-64 shrink-0 gap-1 rounded-md px-2')}
          onClick={() => {
             const text = notesText(mine);
             if (text.length > MOST_SENT) {
@@ -259,8 +295,8 @@ export function SendNotes({ worktreeId }: { worktreeId: string }) {
             dropNotes(mine.map(({ id }) => id));
          }}
       >
-         <MessageSquareShare className="size-3.5 shrink-0" />
-         <span className="truncate">{say({ vi: `Đưa ${mine.length} ghi chú vào ${to}`, en: `Send ${mine.length} note${mine.length === 1 ? '' : 's'} to ${to}` })}</span>
+         <MessageSquareShare className={cn('shrink-0', inTile ? 'size-4' : 'size-3.5')} />
+         <span className="truncate">{inTile ? (mine.length ? say({ vi: `Gửi ${mine.length} ghi chú cho ${receiver(worktreeId)}`, en: `Send ${mine.length} comment${mine.length === 1 ? '' : 's'} to ${receiver(worktreeId)}` }) : say({ vi: 'Chưa có ghi chú', en: 'No comments yet' })) : say({ vi: `Đưa ${mine.length} ghi chú vào ${to}`, en: `Send ${mine.length} note${mine.length === 1 ? '' : 's'} to ${to}` })}</span>
       </button>
    );
 }

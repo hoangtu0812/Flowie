@@ -33,7 +33,7 @@ await build({
    external: ['electron'],
    jsx: 'automatic',
    define: { 'process.env.NODE_ENV': '"production"', 'process': 'undefined' },
-   loader: { '.css': 'text' },
+   loader: { '.css': 'text', '.woff2': 'binary' },
    alias: { 'ai-ui.css': css },
    minify: true,
    legalComments: 'linked',

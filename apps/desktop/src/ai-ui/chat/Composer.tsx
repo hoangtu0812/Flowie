@@ -24,7 +24,7 @@ import {
    X,
 } from 'lucide-react';
 import { agentsOf } from '../../ai/agent-settings';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Mention } from '../../ai/types';
 import { AttachmentChip, NoteNumber, useAttached } from './Attachment';
@@ -34,10 +34,11 @@ import { api } from '../api';
 import { maySwitch, refreshBots, useBots } from '../bot-store';
 import { BotTile } from '../BotTile';
 import { plain, splitMentions, stillNamed } from './mentions';
-import { addToBox, AGENT_NAMES, boxes, draftFiles, drafts, showFailure, showProblem, useApp, useSay, worktreeById, isOff } from '../store';
+import { addToBox, AGENT_NAMES, agentWord, boxes, draftFiles, drafts, showFailure, showProblem, useApp, useSay, worktreeById, isOff } from '../store';
 import { MOST_NOTES, withNotes } from '../../ai/page-notes';
 import { setNotes, useNotes } from '../browser';
-import { AgentLogo, cn, MenuItem, MenuLabel, Popover } from '../ui';
+import { InTile } from '../Tile';
+import { AgentLogo, cn, countOf, MenuItem, MenuLabel, Popover } from '../ui';
 import { SantaHat } from '@flowie/themes/seasonal';
 import { FrostDecoration, frostStyle, useFrost, useThemeEffects } from '../effects';
 
@@ -298,6 +299,7 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
 
    // The agent the next message goes to, and its models. VI: Agent nhận tin nhắn kế tiếp, và model của nó.
    const next = state.switchTo ?? state.agent;
+   const inTile = !!useContext(InTile);
    const modes = modesOf(next);
    const mode = modes[state.permissionMode];
    const ModeIcon = mode.icon;
@@ -315,7 +317,7 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
 
 
    return (
-      <div className={cn("mx-auto mb-2 w-[calc(100%-44px)] max-w-[var(--chat-width)]", hat && "pt-8")}>
+      <div className={cn("mx-auto max-w-[var(--chat-width)]", inTile ? "mb-2.5 w-[calc(100%-20px)]" : "mb-2 w-[calc(100%-44px)]", hat && "pt-8")}>
       <div
          className={cn('relative rounded-xl border border-border px-3 pt-2.5 pb-2', frost ? 'composer-frost' : 'bg-foreground/3')}
          data-composer-frost={frost ? true : undefined}
@@ -494,6 +496,8 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
             placeholder={
                guess
                   ? `${guess}  (Tab)`
+                  : inTile
+                    ? say({ vi: `Nhắn ${agentWord(next)}, @ để nhắc file`, en: `Message ${agentWord(next)}, @ to mention files` })
                   : others.length
                     ? say({ vi: 'Hỏi gì cũng được, @ để nhắc bot hoặc file, / cho lệnh', en: 'Ask anything, @ to mention bots or files, / for commands' })
                     : say({ vi: 'Hỏi gì cũng được, @ để nhắc file, / cho lệnh', en: 'Ask anything, @ to mention files, / for commands' })
@@ -563,15 +567,18 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
             </div>
             <span className="ml-auto" />
             {state.cacheUntil && !working && agentsOf(settings).cacheTimer && <CacheTimer until={state.cacheUntil} />}
+            {inTile && !!state.spent?.tokens && <span title={say({ vi: 'Token chat này đã dùng', en: 'Tokens this chat has used' })} className="shrink-0 px-1 font-mono text-[12.5px] text-muted-foreground">{countOf(state.spent.tokens)}</span>}
             <div className="relative min-w-0">
                <button
                   type="button"
+                  title={modelLabel}
                   onClick={() => setMenu('model')}
                   className="inline-flex h-[26px] max-w-full items-center gap-1.5 rounded-md px-2 text-[12.5px] hover:bg-foreground/6 [&>svg]:shrink-0"
                >
                   <AgentLogo agent={next} className="size-[14px]" />
-                  <span className="truncate">{modelLabel}</span>
-                  {efforts.length > 0 && <span className="text-muted-foreground">{effortLabel(state.effort)}</span>}
+                  {/* A tile names the model in its bar. VI: Ô đã ghi tên model trên thanh của nó. */}
+                  <span className={cn('truncate', inTile && 'sr-only')}>{modelLabel}</span>
+                  {efforts.length > 0 && !inTile && <span className="text-muted-foreground">{effortLabel(state.effort)}</span>}
                   <ChevronDown className="size-3" />
                </button>
                <Popover
@@ -660,7 +667,7 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
             )}
          </div>
       </div>
-      <Where tab={tab} />
+      {!inTile && <Where tab={tab} />}
       </div>
    );
 }

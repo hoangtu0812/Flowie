@@ -66,6 +66,12 @@ export function grid(ids: string[]): LayoutNode {
    return line([row(ids.slice(0, half)), row(ids.slice(half))], 'vertical');
 }
 
+// The two rows of the approved mockup: what is worked on above, what runs below. VI: Hai hàng của mockup đã duyệt: thứ đang làm ở trên, thứ đang chạy ở dưới.
+export function twoRows(top: string[], bottom: string[]): LayoutNode {
+   if (!top.length || !bottom.length) return grid([...top, ...bottom]);
+   return { type: 'split', direction: 'vertical', ratio: 0.512, first: grid(top), second: grid(bottom) };
+}
+
 // The tiles once closed tabs are gone; the focus moves to a neighbour of the tile that held it.
 // VI: Các ô sau khi bỏ những tab đã đóng; focus chuyển sang ô cạnh ô từng giữ nó.
 export function without(tiles: Tiles, open: Set<string>): Tiles | undefined {
@@ -81,9 +87,9 @@ export function without(tiles: Tiles, open: Set<string>): Tiles | undefined {
 }
 
 // Shows a tab: the tile that has it, else the tile asked for (`into`), the empty tile in front, the tile already showing a
-// document when this is one, a new tile while there is room, and otherwise the tile in front.
+// document when this is one, a new tile cut from the largest one while there is room, and otherwise the tile in front.
 // VI: Hiện một tab: ô đang có nó, không thì ô được yêu cầu (`into`), ô trống đang chọn, ô đang hiện tài liệu khi tab này cũng
-// VI: là tài liệu, một ô mới khi còn chỗ, và cuối cùng là ô đang chọn.
+// VI: là tài liệu, một ô mới cắt từ ô lớn nhất khi còn chỗ, và cuối cùng là ô đang chọn.
 export function show(tiles: Tiles, id: string, { into, isDocument, box }: { into?: string; isDocument: (id: string) => boolean; box: Rect }): Tiles {
    const ids = leaves(tiles.root);
    if (ids.includes(id)) return tiles.active === id ? tiles : { ...tiles, active: id };
@@ -95,8 +101,12 @@ export function show(tiles: Tiles, id: string, { into, isDocument, box }: { into
                : undefined;
    const zoom = target === at && tiles.zoom;
    if (target || ids.length >= MOST_TILES) return { root: replaceLeaf(tiles.root, target ?? at, leaf(id)), active: id, ...(zoom && { zoom }) };
-   const { width, height } = placed(tiles.root, box).tiles.get(at)!;
-   return { root: splitLeaf(tiles.root, at, width >= height ? 'horizontal' : 'vertical', id), active: id };
+   const rects = placed(tiles.root, box).tiles;
+   const area = (one: string) => rects.get(one)!.width * rects.get(one)!.height;
+   // The front tile, unless another is clearly larger. VI: Ô ở trước, trừ khi có ô khác lớn hơn hẳn.
+   const largest = ids.reduce((best, one) => (area(one) > area(best) * 1.1 ? one : best), at);
+   const { width, height } = rects.get(largest)!;
+   return { root: splitLeaf(tiles.root, largest, width >= height ? 'horizontal' : 'vertical', id), active: id };
 }
 
 // The tile next to `from` on one side, for the arrow keys. VI: Ô kế bên `from` ở một phía, cho các phím mũi tên.

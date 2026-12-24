@@ -43,6 +43,12 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Developer mode in Flowie Desktop now looks like the design that was approved. Opening it for the first time in a worktree lays out six tiles: a change, a chat, Git, a terminal, a bot's board and the processes. The Git tile draws authors as round marks on a graph with its own column, the diff tile switches between the whole change and the new file, the Checks tile shows how long each check took, and a wide file tile has the file tree beside it. (DTD-2021) (#584)
+  VI: Developer mode trong Flowie Desktop nay giống thiết kế đã duyệt. Lần đầu mở ở một worktree, app xếp sẵn sáu ô: một thay đổi, chat, Git, terminal, bảng việc của bot và tiến trình. Ô Git vẽ tác giả thành dấu tròn trên sơ đồ có cột riêng, ô diff đổi được giữa toàn bộ thay đổi và file mới, ô Checks ghi mỗi check chạy bao lâu, và ô file đủ rộng thì có cây thư mục bên cạnh. (DTD-2021) (#584)
+- "/" and "+" in Developer mode open a grid of everything a tile can show, and each has a key of its own, such as ⌥⌘G (Ctrl Alt G on Windows) for Git. (DTD-2021) (#584)
+  VI: "/" và "+" trong Developer mode mở một lưới mọi thứ mà ô hiện được, và mỗi thứ có phím riêng, ví dụ ⌥⌘G (Ctrl Alt G trên Windows) cho Git. (DTD-2021) (#584)
+- Flowie Desktop carries its own typefaces, Geist and Geist Mono, so it looks the same on every computer. (DTD-2021) (#584)
+  VI: Flowie Desktop mang theo kiểu chữ của mình, Geist và Geist Mono, nên hiện giống nhau trên mọi máy. (DTD-2021) (#584)
 - Updating Flowie Desktop no longer has to interrupt agents: when some are at work or a terminal is open, the update offers to wait until the agents finish, to stop everything and update now, or to do it later. Chats and agent sessions come back as they were; a dev server in a terminal has to be started again. (DTD-2043) (#584)
   VI: Cập nhật Flowie Desktop không còn phải cắt ngang agent: khi có agent đang làm hoặc terminal đang mở, bản cập nhật cho chọn chờ agent xong, dừng hết và cập nhật ngay, hoặc để sau. Chat và phiên agent mở lại như cũ; dev server trong terminal phải chạy lại. (DTD-2043)
 - Flowie Desktop stays smooth in very long chats on slower computers: an answer coming into a chat of 500 turns now draws at full speed instead of about 7 frames a second, and such a chat opens in less than half the time. (DTD-2043) (#584)

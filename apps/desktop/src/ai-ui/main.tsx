@@ -11,6 +11,7 @@ import { KeepRest } from './KeepRest';
 import { listenToBrowser, readAccess } from './browser';
 import { listenToTiles } from './developer';
 import { listenForQuit } from './edits';
+import { addFonts } from './fonts';
 import {
    closeWorkerTab,
    listenToChats,
@@ -82,6 +83,7 @@ api.app.on('ai:orch:close', ({ chatId }) => {
 });
 
 addEventListener('DOMContentLoaded', () => {
+   addFonts();
    const style = document.createElement('style');
    style.textContent = css;
    document.head.append(style);

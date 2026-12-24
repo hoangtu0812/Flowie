@@ -8,6 +8,7 @@ import {
    Bot,
    ChevronDown,
    ChevronRight,
+   CircleCheck,
    FilePen,
    FilePlus,
    FileText,
@@ -22,11 +23,12 @@ import {
    Wrench,
    type LucideIcon,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import type { ChatRecord } from '../../ai/types';
 import { diffCounts } from '../../ai/diff';
 import { BROWSER_TOOL, hostOf } from '../../ai/local-page';
 import { say } from '../store';
+import { InTile } from '../Tile';
 import { cn } from '../ui';
 import { pageStep, took } from './activity';
 import { AttachmentChip } from './Attachment';
@@ -306,6 +308,9 @@ export function ToolRow({ tool, root }: { tool: Tool; root?: string }) {
       removed,
       mono,
    } = describeTool(tool.name, tool.input, root, tool.result);
+   // In a tile a finished step carries a check and its file in the mode's blue, as in the mockup. VI: Trong ô, bước đã xong có dấu tích và tên file màu xanh của chế độ, như mockup.
+   const inTile = !!useContext(InTile);
+   const Mark = inTile && !tool.isError ? CircleCheck : Icon;
    const shot = tool.done && !tool.isError && pageStep(tool) === 'shot' ? tool.result?.trim().split('\n').at(-1) : undefined;
    return (
       <div className="flex flex-col gap-1.5">
@@ -315,7 +320,7 @@ export function ToolRow({ tool, root }: { tool: Tool; root?: string }) {
             className="group/tool flex min-w-0 items-center gap-2 text-left text-[13.5px] text-muted-foreground"
          >
             {tool.done ? (
-               <Icon className={cn('size-[15px] shrink-0', tool.isError && 'text-destructive')} />
+               <Mark className={cn('size-[15px] shrink-0', tool.isError ? 'text-destructive' : inTile && 'text-added')} />
             ) : (
                <span className="inline-flex size-[15px] shrink-0 items-center justify-center">
                   <span className="size-[10px] animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />
@@ -325,18 +330,20 @@ export function ToolRow({ tool, root }: { tool: Tool; root?: string }) {
             {target && (
                <b
                   className={cn(
-                     'min-w-0 truncate font-normal text-foreground',
+                     'min-w-0 truncate font-normal',
+                     inTile ? 'font-mono text-[12.5px] text-hot' : 'text-foreground',
                      mono && 'font-mono text-[12.5px]'
                   )}
                >
                   {target}
                </b>
             )}
+            {inTile && <span className="flex-1" />}
             {!!added && <span className="shrink-0 text-added">+{added}</span>}
             {!!removed && <span className="shrink-0 text-removed">−{removed}</span>}
             {/* How long it ran, or has run so far; unknown when it was cut short. VI: Đã chạy bao lâu, hoặc tới giờ đã chạy bao lâu; không rõ khi bị ngắt. */}
             {!!tool.startedAt && (!!tool.endedAt || !tool.done) && (
-               <span className="ml-auto shrink-0 pl-2 text-2xs text-muted-foreground tabular-nums" data-took>
+               <span className={cn('shrink-0 pl-2 text-2xs text-muted-foreground tabular-nums', !inTile && 'ml-auto')} data-took>
                   {took((tool.endedAt ?? Date.now()) - tool.startedAt)}
                </span>
             )}

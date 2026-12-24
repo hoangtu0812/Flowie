@@ -283,6 +283,9 @@ export function Button({
    );
 }
 
+// Tokens in short: "812", "43.6k", "1.2M". VI: Token viết gọn: "812", "43.6k", "1.2M".
+export const countOf = (tokens?: number) => (!tokens ? '–' : tokens < 1000 ? String(tokens) : tokens < 1e6 ? `${(tokens / 1000).toFixed(1)}k` : `${(tokens / 1e6).toFixed(1)}M`);
+
 // "49m", "3h", "now", as Orca's short time ago. VI: "49m", "3h", "now", như thời gian rút gọn của Orca.
 export function shortTimeAgo(at?: number, now = Date.now()) {
    if (!at) return '';

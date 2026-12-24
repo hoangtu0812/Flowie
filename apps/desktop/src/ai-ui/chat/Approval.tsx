@@ -5,11 +5,12 @@
 // VI: this session hoặc Deny, hoặc lời bảo agent làm khác đi. Kế hoạch có Approve plan / Keep planning;
 // VI: câu hỏi từ agent có các lựa chọn của nó.
 import { Camera, Globe, ListChecks, Lock, MessageCircleQuestion, MousePointer2, ShieldQuestion } from 'lucide-react';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { BROWSER_TOOL, hostOf } from '../../ai/local-page';
 import type { ChatAnswer, ChatRecord } from '../../ai/types';
 import { showProblem, useSay } from '../store';
 import { api } from '../api';
+import { InTile } from '../Tile';
 import { Button, cn } from '../ui';
 import { Markdown } from './Markdown';
 import { describeTool, ToolDetail } from './tools';
@@ -39,6 +40,7 @@ export function ApprovalCard({
    floating?: boolean;
 }) {
    const say = useSay();
+   const inTile = !!useContext(InTile) && !floating;
    const [note, setNote] = useState('');
    const [busy, setBusy] = useState(false);
    const [picked, setPicked] = useState<Record<string, string[]>>({});
@@ -62,7 +64,7 @@ export function ApprovalCard({
    const { toolName, input } = approval;
    const frame = floating
       ? 'flex flex-col gap-2.5'
-      : 'mx-auto mb-3 flex w-[calc(100%-44px)] max-w-[var(--chat-width)] flex-col gap-2.5 rounded-xl border border-agent-question/50 bg-agent-question/6 px-3.5 py-3';
+      : cn('mx-auto mb-3 flex max-w-[var(--chat-width)] flex-col gap-2.5 rounded-xl border border-agent-question/50 px-3.5 py-3', inTile ? 'w-[calc(100%-28px)] bg-agent-question/9' : 'w-[calc(100%-44px)] bg-agent-question/6');
 
    if (toolName === 'ExitPlanMode') {
       return (
@@ -273,14 +275,14 @@ export function ApprovalCard({
    const { verb, target } = describeTool(toolName, input, root);
    const title =
       toolName === 'Bash'
-         ? say({ vi: 'Chạy lệnh này?', en: 'Run a command?' })
+         ? inTile ? say({ vi: `${agentName} muốn chạy một lệnh`, en: `${agentName} wants to run a command` }) : say({ vi: 'Chạy lệnh này?', en: 'Run a command?' })
          : ['Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Patch'].includes(toolName)
-           ? say({ vi: `Sửa ${target}?`, en: `Edit ${target}?` })
+           ? inTile ? say({ vi: `${agentName} muốn sửa ${target}`, en: `${agentName} wants to edit ${target}` }) : say({ vi: `Sửa ${target}?`, en: `Edit ${target}?` })
            : approval.title || say({ vi: `Dùng ${toolName}?`, en: `Use ${toolName}?` });
    return (
       <div className={frame} data-approval={approval.id} data-ask>
          <div className="flex items-center gap-2 font-semibold">
-            <ShieldQuestion className="size-4 text-agent-question" />
+            {!inTile && <ShieldQuestion className="size-4 text-agent-question" />}
             <span className="min-w-0 truncate">{title}</span>
          </div>
          {approval.description && approval.description !== verb && (

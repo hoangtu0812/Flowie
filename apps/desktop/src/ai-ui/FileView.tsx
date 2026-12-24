@@ -2,8 +2,8 @@
 // page of their own. A save never goes over a file that changed meanwhile, for example by an agent.
 // VI: Tab file (DTD-2015): code tô màu và sửa nhanh, Markdown vẽ như trong chat, ảnh, và PDF trong một trang riêng. Lưu không
 // VI: bao giờ đè lên file đã đổi trong lúc đó, ví dụ do agent.
-import { ExternalLink, Pencil, RefreshCw } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ExternalLink, FileCode2, Pencil, RefreshCw, Save, Search } from 'lucide-react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CodeLine } from '../ai/quote';
 import type { OpenedFile, Tab } from '../ai/types';
 import { api } from './api';
@@ -11,8 +11,9 @@ import { FileFolder, Markdown, OpenFile } from './chat/Markdown';
 import { CodeRows, diffLines, QuoteButton, reasonOf } from './CodeView';
 import { changeEdit, dropEdit, isDirty, saveEdit, setEdit, useEdits } from './edits';
 import { Guest } from './Guest';
-import { showProblem, useSay } from './store';
-import { PaneBar } from './Tile';
+import { Explorer } from './RightPanels';
+import { findInTab, isGit, showProblem, useSay } from './store';
+import { InTile, PaneBar } from './Tile';
 import { cn, IconButton } from './ui';
 
 const CHECKER = { background: 'repeating-conic-gradient(color-mix(in srgb, var(--foreground) 7%, transparent) 0 25%, transparent 0 50%) 0 0 / 20px 20px' };
@@ -137,12 +138,17 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
    );
    const dirty = isDirty(edit);
    const preview = drawable && !source && !edit;
+   const inTile = !!useContext(InTile);
+   const marks = useMarks(tab.worktreeId, inTile && visible);
+   const icon = 'size-7 [&_svg]:size-[17px]';
 
    return (
-      <div data-file={path} data-pane={tab.id} className="absolute inset-0 flex flex-col bg-background" style={{ visibility: visible ? 'visible' : 'hidden' }}>
-         <PaneBar className="h-8 flex-nowrap! py-0">
+      <div data-file={path} data-pane={tab.id} className="@container absolute inset-0 flex flex-col bg-background" style={{ visibility: visible ? 'visible' : 'hidden' }}>
+         <PaneBar named={false} className="h-8 flex-nowrap! py-0">
+            {inTile && <FileCode2 className="size-[18px] shrink-0 text-hot" />}
+            {inTile && <strong title={path} dir="rtl" className="min-w-0 truncate text-[15.5px] font-medium text-foreground"><bdi>{path}</bdi></strong>}
             <span className="min-w-0 flex-1 truncate font-mono">
-               {path}
+               {!inTile && path}
                {file && file.kind !== 'text' && ` · ${natural ? `${natural} · ` : ''}${sizeOf(file.size)}`}
             </span>
             {edit ? (
@@ -151,9 +157,10 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                   <button type="button" className={barButton} disabled={busy} onClick={leave}>
                      {dirty ? say({ vi: 'Bỏ thay đổi', en: 'Discard' }) : say({ vi: 'Xong', en: 'Done' })}
                   </button>
-                  <button type="button" className={cn(barButton, 'border-transparent bg-primary text-primary-foreground hover:bg-primary/90')} disabled={busy || !dirty || edit.conflict !== undefined} onClick={() => write()}>
+                  <button type="button" className={cn(barButton, inTile && 'hidden', 'border-transparent bg-primary text-primary-foreground hover:bg-primary/90')} disabled={busy || !dirty || edit.conflict !== undefined} onClick={() => write()}>
                      {say({ vi: 'Lưu', en: 'Save' })} <kbd className="font-mono opacity-70">{save}</kbd>
                   </button>
+                  {inTile && <IconButton label={say({ vi: `Lưu (${save})`, en: `Save (${save})` })} className={icon} disabled={busy || !dirty || edit.conflict !== undefined} onClick={() => write()}><Save /></IconButton>}
                </>
             ) : (
                <>
@@ -171,13 +178,15 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                   {file?.kind === 'text' && !preview && (
                      <QuoteButton body={body} tab={tab} lines={lines} visible={visible} onQuote={onQuote} onProblem={setProblem} />
                   )}
-                  {file?.kind === 'text' && file.editable && (
+                  {inTile && file?.kind === 'text' && <IconButton label={say({ vi: 'Tìm trong file này', en: 'Find in this file' })} className={icon} onClick={findInTab}><Search /></IconButton>}
+                  {inTile && file?.kind === 'text' && file.editable && <IconButton label={say({ vi: 'Sửa', en: 'Edit' })} className={icon} onClick={() => void begin()}><Pencil /></IconButton>}
+                  {!inTile && file?.kind === 'text' && file.editable && (
                      <button type="button" className={barButton} onClick={() => void begin()}>
                         <Pencil className="size-3" />
                         {say({ vi: 'Sửa', en: 'Edit' })}
                      </button>
                   )}
-                  <IconButton label={say({ vi: 'Tải lại', en: 'Reload' })} onClick={load} className="size-6">
+                  <IconButton label={say({ vi: 'Tải lại', en: 'Reload' })} onClick={load} className={cn('size-6', inTile && 'tile-more')}>
                      <RefreshCw />
                   </IconButton>
                </>
@@ -198,9 +207,16 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                </button>
             </div>
          )}
+         <div className="flex min-h-0 flex-1">
+         {/* The files beside it when the tile is wide enough, as in the mockup. VI: Các file ở bên cạnh khi ô đủ rộng, như mockup. */}
+         {inTile && visible && (
+            <nav aria-label={say({ vi: 'Các file', en: 'Files' })} className="hidden w-[190px] shrink-0 border-r border-border px-1.5 text-[13px] @[560px]:flex">
+               <Explorer worktreeId={tab.worktreeId} current={path} marks={marks} />
+            </nav>
+         )}
          <div
             data-find
-            className={cn('relative min-h-0 flex-1 overflow-auto', !preview && 'py-2 font-mono text-[12.5px] leading-5 select-text')}
+            className={cn('relative min-h-0 min-w-0 flex-1 overflow-auto', !preview && 'py-2 font-mono text-[12.5px] leading-5 select-text')}
             style={file?.kind === 'picture' && !edit ? CHECKER : undefined}
          >
             {problem && !edit && <p className="px-4 font-sans text-muted-foreground">{problem}</p>}
@@ -271,6 +287,20 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                )
             )}
          </div>
+         </div>
       </div>
    );
+}
+
+// The files changed since the last commit, read again while the tile is seen. VI: Các file đã đổi từ commit gần nhất, đọc lại khi ô đang hiện.
+function useMarks(worktreeId: string, on: boolean) {
+   const [marks, setMarks] = useState<Set<string>>();
+   useEffect(() => {
+      if (!on || !isGit(worktreeId)) return;
+      const read = () => void api.git.status(worktreeId).then(({ staged, unstaged }) => setMarks(new Set([...staged, ...unstaged].map(({ path }) => path))), () => {});
+      read();
+      const timer = setInterval(read, 5000);
+      return () => clearInterval(timer);
+   }, [worktreeId, on]);
+   return marks;
 }
