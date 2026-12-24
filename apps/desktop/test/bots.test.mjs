@@ -49,6 +49,12 @@ async function launch() {
    });
    running = app.process();
    pane = await app.firstWindow();
+   // The corner card of a waiting bot can lie over what a test presses in a small window: put it off, as a person would.
+   // The click is sent to the button itself, as a dialog may have opened over the card meanwhile.
+   // VI: Thẻ ở góc của bot đang chờ có thể đè lên chỗ test cần bấm khi cửa sổ nhỏ: để sau, như người dùng sẽ làm.
+   // VI: Cú bấm gửi thẳng tới nút, vì trong lúc đó có thể đã có hộp thoại mở đè lên thẻ.
+   const card = pane.locator('[data-reply-card]:not([inert])');
+   await pane.addLocatorHandler(card, () => card.getByRole('button', { name: 'Hide card' }).dispatchEvent('click'), { noWaitAfter: true });
    await pane.waitForURL('**/ai.html');
    await pane.waitForLoadState('domcontentloaded');
    pane.on('pageerror', (error) => console.log('[pane error]', error.message));
@@ -418,6 +424,30 @@ test('an automation the bot made runs from the Automations page and on its sched
    await until('the one-time automation is gone', async () =>
       !(await daemonCall('automations.list')).some(({ name }) => name === 'Reminder')
    );
+});
+
+test('an automation can wait for an event on a project’s pull requests instead of a time (DTD-2044)', async () => {
+   await pane.getByRole('button', { name: 'Automations' }).click();
+   await pane.getByRole('button', { name: 'New automation' }).click();
+   const dialog = pane.getByRole('dialog');
+   await dialog.getByLabel('Name', { exact: true }).fill('Fix failed checks');
+   const what = dialog.getByPlaceholder('What the bot does on each run');
+   await dialog.getByRole('button', { name: 'Event', exact: true }).click();
+   assert.equal(await what.inputValue(), 'Read the PR, try it and write a review');
+   await dialog.getByLabel('When', { exact: true }).selectOption('check');
+   assert.match(await what.inputValue(), /^Find the cause/);
+   // The person's own words stay when the event changes. VI: Lời của người dùng được giữ khi đổi sự kiện.
+   await what.fill('Fix it');
+   await dialog.getByLabel('When', { exact: true }).selectOption('comment');
+   assert.equal(await what.inputValue(), 'Fix it');
+   await dialog.getByLabel('When', { exact: true }).selectOption('check');
+   await pane.waitForTimeout(400);
+   if (process.env.FLOWIE_SHOTS) await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'automation-event.png') });
+   await dialog.getByRole('button', { name: 'Save' }).click();
+   const row = pane.locator('[data-automation-row="Fix failed checks"]');
+   await row.getByText(/^When a PR check fails · /).waitFor();
+   if (process.env.FLOWIE_SHOTS) await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'automation-rows.png') });
+   await daemonCall('automations.remove', (await daemonCall('automations.list')).find(({ name }) => name === 'Fix failed checks').id);
 });
 
 test('Look around suggests while every command that writes is refused; Start sends it to the Home Chat', async () => {

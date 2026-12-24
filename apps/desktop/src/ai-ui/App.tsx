@@ -19,6 +19,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { RemoveCheck } from '../ai/types';
 import { ActivityPage, openNextWaiting } from './Activity';
+import { answerFront, ReplyCard } from './ReplyCard';
 import { api } from './api';
 import { CreateWorktree } from './CreateWorktree';
 import { MAC, shortcutOf, type Shortcut } from './keys';
@@ -60,6 +61,7 @@ import {
 import { AgentLogo, Button, cn, Dialog, IconButton, MenuItem, MenuLabel, StatusGlyph } from './ui';
 import { Workbench } from './Workbench';
 import { Rail, TitleBar } from './Chrome';
+import { openByKey } from './Blocks';
 import { moveFocus, toggleDeveloper } from './developer';
 import { DevBar } from './DevBar';
 import { MobilePage } from './MobilePage';
@@ -126,6 +128,8 @@ const SHORTCUTS: Record<Shortcut, () => void> = {
    search: () => searchInFiles(),
    reopen: reopenTab,
    waiting: openNextWaiting,
+   allow: () => answerFront('allow'),
+   deny: () => answerFront('deny'),
    sidebar: toggleSidebar,
    right: toggleRight,
    developer: toggleDeveloper,
@@ -164,6 +168,10 @@ export function App() {
             // VI: Mũi tên cùng cả hai phím đi tới ô ở phía đó; "/" đổi nội dung ô đang ở trước.
             const typing = event.target instanceof Element && !!event.target.closest('input, textarea, [contenteditable=true], .xterm');
             const both = event.altKey && (MAC ? event.metaKey : event.ctrlKey);
+            if (both && !event.getModifierState('AltGraph') && openByKey(event.code)) {
+               event.preventDefault();
+               return event.stopPropagation();
+            }
             const slash = event.key === '/' && !typing && !event.ctrlKey && !event.metaKey && !event.altKey;
             if ((both && event.key.startsWith('Arrow')) || slash) {
                event.preventDefault();
@@ -175,6 +183,7 @@ export function App() {
          if (!shortcut) return;
          event.preventDefault();
          event.stopPropagation();
+         if (event.repeat && /^(?:allow|deny)$/.test(shortcut)) return;
          SHORTCUTS[shortcut]();
       };
       addEventListener('keydown', keys, true);
@@ -246,6 +255,7 @@ export function App() {
          <NewRoom />
          <ChatFeeds />
          <UnsavedChanges />
+         <ReplyCard />
          <Problem />
          <RestartToUpdate />
       </div>
@@ -397,7 +407,21 @@ function StatusBar() {
          <span className="flex-1" />
          {/* A new Flowie downloading, then the restart that installs it; the taskbar button shows the download too.
          VI: Bản Flowie mới đang tải, rồi nút khởi động lại để cài; nút taskbar cũng hiện tiến trình tải. */}
-         {update.ready ? (
+         {update.waits !== undefined ? (
+            <span className="flex h-[18px] items-center gap-1.5 rounded-full bg-foreground/10 pr-0.5 pl-2 text-foreground" data-update-waits={update.waits}>
+               <RefreshCw className="size-3" />
+               {say({ vi: `Cập nhật khi agent xong · còn ${update.waits}`, en: `Updates when agents finish · ${update.waits} left` })}
+               <button
+                  type="button"
+                  aria-label={say({ vi: 'Không cập nhật lúc này', en: 'Do not update now' })}
+                  title={say({ vi: 'Không cập nhật lúc này', en: 'Do not update now' })}
+                  onClick={api.app.keepRunning}
+                  className="grid size-4 place-items-center rounded-full hover:bg-foreground/15"
+               >
+                  <X className="size-3" />
+               </button>
+            </span>
+         ) : update.ready ? (
             <button
                type="button"
                onClick={api.app.restartToUpdate}
@@ -667,23 +691,33 @@ function RestartToUpdate() {
    const say = useSay();
    const notice = useApp((state) => state.askRestart);
    const close = () => useApp.setState({ askRestart: undefined });
+   const answer = (then: () => void) => () => {
+      close();
+      then();
+   };
+   const agents = notice?.running?.agents ?? 0;
    return (
-      <Dialog open={!!notice} onClose={close} width="w-[420px]">
+      <Dialog open={!!notice} onClose={close} width="w-[460px]">
          {notice && (
             <>
                <h2 className="m-0 text-lg font-semibold">{say(notice.title)}</h2>
                {notice.detail && <p className="m-0 text-muted-foreground">{say(notice.detail)}</p>}
-               <div className="flex justify-end gap-2">
-                  <Button onClick={close}>{say({ vi: 'Để sau', en: 'Later' })}</Button>
-                  <Button
-                     primary
-                     onClick={() => {
-                        close();
-                        api.app.restartToUpdate();
-                     }}
-                  >
-                     {say({ vi: 'Khởi động lại', en: 'Restart' })}
+               {agents > 0 && (
+                  <Button primary onClick={answer(api.app.updateWhenIdle)}>
+                     {say({ vi: 'Cập nhật khi agent xong', en: 'Update when agents finish' })}
                   </Button>
+               )}
+               <div className={cn('flex gap-2', agents ? '*:flex-1' : 'justify-end')}>
+                  <Button onClick={close}>{say({ vi: 'Để sau', en: 'Later' })}</Button>
+                  {notice.running ? (
+                     <Button primary={!agents} onClick={answer(api.app.updateNow)}>
+                        {say({ vi: 'Dừng hết và cập nhật ngay', en: 'Stop all and update now' })}
+                     </Button>
+                  ) : (
+                     <Button primary onClick={answer(api.app.restartToUpdate)}>
+                        {say({ vi: 'Khởi động lại', en: 'Restart' })}
+                     </Button>
+                  )}
                </div>
             </>
          )}

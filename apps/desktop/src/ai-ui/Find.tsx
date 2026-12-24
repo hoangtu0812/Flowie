@@ -178,7 +178,8 @@ function Find({ tabId, asked }: { tabId: string; asked: number }) {
       >
          <input
             ref={input}
-            value={query}
+            // Not controlled: a render still pending as a letter arrives (a new count) would write the old text over it.
+            // VI: Không điều khiển từ React: lần vẽ còn đang chờ khi chữ vừa tới (số đếm mới) sẽ ghi chữ cũ đè lên nó.
             data-at={count.at}
             onChange={(event) => setQuery(event.target.value)}
             aria-label={say({ vi: 'Tìm trong tab này', en: 'Find in this tab' })}

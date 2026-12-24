@@ -27,11 +27,11 @@ export function openNextWaiting() {
    const next = nextWaiting(Object.values(useApp.getState().agentStatus), visited);
    if (!next) return openActivity();
    visited = next.paneKey;
-   open(next.worktreeId, next.tabId);
+   openAgent(next.worktreeId, next.tabId);
 }
 
 // Opens the agent's worktree and tab. VI: Mở worktree và tab của agent.
-function open(worktreeId: string, tabId: string) {
+export function openAgent(worktreeId: string, tabId: string) {
    // A bot's chat opens on the bot's page. VI: Chat của bot mở trên trang của bot.
    if (worktreeId.startsWith('bot::')) {
       const bot = useBots.getState().bots.find(({ folder }) => `bot::${folder}` === worktreeId);
@@ -231,7 +231,7 @@ function TodoRow({ status }: { status: AgentStatus }) {
          place={placeOf(status.worktreeId)}
          at={status.stateStartedAt}
          unread
-         onClick={() => open(status.worktreeId, status.tabId)}
+         onClick={() => openAgent(status.worktreeId, status.tabId)}
       />
    );
 }
@@ -250,7 +250,7 @@ function ResultRow({ result }: { result: InboxResult }) {
          place={placeOf(result.worktreeId)}
          at={result.at}
          unread={!result.read}
-         onClick={() => open(result.worktreeId, result.tabId)}
+         onClick={() => openAgent(result.worktreeId, result.tabId)}
       />
    );
 }

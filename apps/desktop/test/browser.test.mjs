@@ -187,6 +187,59 @@ test('a page elsewhere opens for the person, and no agent can read it, also when
    await may('allowed');
 });
 
+test('the person points at elements, writes notes, sees what goes to the chat, and sends it with a picture', async () => {
+   await guest('note.value = "typed"; saved.textContent = ""; document.querySelector("#save").setAttribute("onmousedown", "saved.textContent = 1")');
+   await bar().getByRole('button', { name: 'Pick elements' }).click();
+   // A click as the mouse makes it, in the page's own process. VI: Cú bấm như chuột tạo ra, ở tiến trình của chính trang.
+   const point = async (selector) => {
+      const at = await guest(`(({ left, top, width, height }) => ({ x: Math.round(left + width / 2), y: Math.round(top + height / 2) }))(document.querySelector('${selector}').getBoundingClientRect())`);
+      await until('the page to be in sight', () => page().evaluate((one) => one.dataset.seen === 'true'));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await work.app.evaluate(({ webContents, session }, { x, y }) => {
+         const one = webContents.getAllWebContents().find((each) => each.session === session.fromPartition('persist:flowie-browser'));
+         one.sendInputEvent({ type: 'mouseMove', x, y });
+         one.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+         one.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
+      }, at);
+   };
+   const box = page().locator('[data-note-box]');
+   await point('#save');
+   await box.getByText('button#save').waitFor();
+   await box.getByRole('textbox').fill('Move this to the right');
+   await shot('pick');
+   await box.getByRole('button', { name: 'Add' }).click();
+   await bar().getByRole('button', { name: '1 note' }).waitFor();
+   await point('#pin');
+   await box.getByText('input#pin').waitFor();
+   await box.getByRole('textbox').fill('Label it');
+   await box.getByRole('textbox').press('Enter');
+   await box.waitFor({ state: 'detached' });
+   await point('h1');
+   await box.getByText('h1', { exact: true }).waitFor();
+   await box.getByRole('button', { name: 'Cancel' }).click();
+   await bar().getByRole('button', { name: 'Pick elements' }).click();
+   assert.equal(await guest('saved.textContent'), '', 'the page heard none of the clicks');
+   await shot('pick-marks');
+   await bar().getByRole('button', { name: '2 notes' }).click();
+   const waiting = chat.locator('[data-page-notes]');
+   await waiting.getByText('See what will be sent').click();
+   const preview = await waiting.locator('pre').textContent();
+   assert.match(preview, /1\. Move this to the right\nElement: button#save\nPage: http:\/\/localhost:\d+\/\nPicture: element-1\.png\n```html\n<button id="save"/);
+   assert.match(preview, /```css\n[^`]*padding: 8px 16px;/);
+   assert.match(preview, /type="password">/);
+   assert.doesNotMatch(preview, /1234/);
+   await shot('pick-chat');
+   await waiting.getByRole('button', { name: 'Remove note 2' }).click();
+   await chat.locator('textarea').fill('Please');
+   await chat.locator('textarea').press('Enter');
+   const mine = chat.locator('[data-sent-notes]');
+   await mine.getByText('Move this to the right').first().waitFor();
+   assert.equal(await waiting.count(), 0);
+   assert.equal(await chat.locator('[data-sent-attachments] img').count(), 1);
+   await until('the marks gone and the page clickable again', async () => (await guest('document.elementFromPoint(40, 40).localName')) !== 'div');
+   await pane.locator('[data-tab-kind="browser"]').click();
+});
+
 test('the address box opens pages, the phone size narrows the page, and a server that is off says so', async () => {
    const address = bar().locator('[data-address]');
    await bar().getByRole('button', { name: 'Phone size' }).click();

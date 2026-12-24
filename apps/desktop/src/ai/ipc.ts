@@ -6,7 +6,7 @@ import { clipboard, dialog, Menu, shell, type BaseWindow, type MenuItemConstruct
 import { Worker } from 'node:worker_threads';
 import type { HistorySession } from './session-history';
 import { commitMessage } from './commit-message';
-import { createPullRequest, mergePullRequest, mergeWays, pullRequestOf, rerunFailed } from './hosting';
+import { checkFailure, createPullRequest, mergePullRequest, mergeWays, pullRequestOf, rerunFailed, reviewNotes } from './hosting';
 import { Attachments } from './attachments';
 import { app as electronApp } from 'electron';
 import { readdir, stat } from 'node:fs/promises';
@@ -38,7 +38,8 @@ import { searchFiles } from './search';
 import { undoable, undoLast, undoOf } from './undo';
 import { openFile, realInside, saveFile } from './file-edit';
 import { checkSettingsChange } from './settings-check';
-import { barAction, keepBrowser } from '../browser';
+import { barAction, keepBrowser, markElements, pickElement } from '../browser';
+import type { Mark } from './page-notes';
 import { showPdf } from '../guests';
 import type { Usage } from './usage';
 import type { PaneBots, PaneChats, PaneMobile, Terminals } from '../daemon-link';
@@ -303,6 +304,14 @@ export function answerPane(
    handle('git:rerun', async (id) => {
       const { worktree } = await worktreeOf(id);
       return rerunFailed(worktree.path, worktree.branch);
+   });
+   handle('git:check-failure', async (id, name) => {
+      const { worktree } = await worktreeOf(id);
+      return checkFailure(worktree.path, worktree.branch, text(name, 300));
+   });
+   handle('git:review-notes', async (id) => {
+      const { worktree } = await worktreeOf(id);
+      return reviewNotes(worktree.path, worktree.branch);
    });
    handle('git:generate', async (id) =>
       commitMessage((await worktreeOf(id)).worktree.path, store.get().settings.defaultAgent ?? 'claude')
@@ -578,6 +587,9 @@ export function answerPane(
    handle('chat:stop', (chatId) => chats.stop(text(chatId, 64)));
    handle('browser:keep', (worktreeId, key) => keepBrowser(contents, text(worktreeId, 2000), text(key, 64)));
    handle('browser:bar', (worktreeId, act, address) => barAction(text(worktreeId, 2000), text(act, 20), text(address, 8000)));
+   const marksOf = (marks: unknown): Mark[] => (Array.isArray(marks) ? marks.slice(0, 20).map(({ id, n }) => ({ id: Number(id), n: Number(n) })) : []);
+   handle('browser:pick', (worktreeId, marks) => pickElement(text(worktreeId, 2000), marksOf(marks)));
+   handle('browser:marks', (worktreeId, marks, stop) => markElements(text(worktreeId, 2000), marksOf(marks), stop === true));
    // A daemon kept from an older version has no such method. VI: Daemon còn giữ từ bản cũ không có method này.
    handle('browser:access', () => chats.browserAccess().catch(() => []));
    handle('browser:stop', (chatId) => chats.stopBrowser(text(chatId, 64)));

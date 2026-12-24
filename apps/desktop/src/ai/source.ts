@@ -153,21 +153,23 @@ export const readWorktreeFile = (root: string, file: string) => readText(inside(
 const names = (root: string, files: string[]) =>
    files.map((file) => relative(root, inside(root, file)));
 
+// Names are taken letter by letter: `[id].tsx` is one file, not a pattern that also matches `i.tsx`.
+// VI: Tên được hiểu đúng từng chữ: `[id].tsx` là một file, không phải mẫu khớp cả `i.tsx`.
 export const stage = (root: string, files: string[]) =>
-   git(root, 'add', '--', ...names(root, files));
+   git(root, '--literal-pathspecs', 'add', '--', ...names(root, files));
 
 export const unstage = (root: string, files: string[]) =>
-   git(root, 'restore', '--staged', '--', ...names(root, files));
+   git(root, '--literal-pathspecs', 'restore', '--staged', '--', ...names(root, files));
 
 // Tracked files go back to their last commit; new files are deleted.
 // VI: File đã theo dõi trở về commit gần nhất; file mới thì bị xoá.
 export async function discard(root: string, files: string[]) {
    for (const file of names(root, files)) {
-      const tracked = await git(root, 'ls-files', '--error-unmatch', '--', file).then(
+      const tracked = await git(root, '--literal-pathspecs', 'ls-files', '--error-unmatch', '--', file).then(
          () => true,
          () => false
       );
-      if (tracked) await git(root, 'restore', '--worktree', '--', file);
+      if (tracked) await git(root, '--literal-pathspecs', 'restore', '--worktree', '--', file);
       else await rm(join(root, file), { force: true, recursive: true });
    }
 }

@@ -10,6 +10,8 @@ import { nativeImage, type WebContents } from 'electron';
 import { Problem } from './ai/git';
 import { hostOf, localOrigin, webAddress, type BrowserPage, type BrowserStep } from './ai/local-page';
 import { BROWSER_PARTITION, guestOf } from './guests';
+import type { Mark, Picked, PickedPage } from './ai/page-notes';
+import { pickerScript, type PickerAsk } from './page-picker';
 import { pageScript, type PageAnswer, type PageAsk } from './page-script';
 
 type Ask = { worktreeId: string; chatId: string; agent: string; origin: string; url: string; n: number; text: string };
@@ -61,6 +63,36 @@ export function barAction(worktreeId: string, act: string, address?: string) {
    else if (act === 'reload') guest.reload();
    else if (act === 'stop') guest.stop();
    else if (act === 'selection') return guest.executeJavaScriptInIsolatedWorld(WORLD, [{ code: 'String(getSelection())' }]).then(String);
+}
+
+// The person points at an element of the page (page-picker.ts); undefined when they stop, or the page goes elsewhere first.
+// VI: Người dùng chỉ vào một phần tử của trang (page-picker.ts); undefined khi họ dừng, hoặc trang sang nơi khác trước.
+export async function pickElement(worktreeId: string, marks: Mark[]): Promise<PickedPage | undefined> {
+   const guest = pageOf(worktreeId);
+   if (!guest) return undefined;
+   let left = () => {};
+   const gone = new Promise<undefined>((resolve) => (left = () => resolve(undefined)));
+   const moved = ({ isMainFrame, isSameDocument }: { isMainFrame: boolean; isSameDocument: boolean }) => isMainFrame && !isSameDocument && left();
+   guest.on('did-start-navigation', moved);
+   guest.once('destroyed', left);
+   try {
+      const picked = await Promise.race([picking<Picked>(guest, { act: 'pick', marks }), gone]);
+      if (!picked) return undefined;
+      const { x, y, width, height, across, down } = picked;
+      const from = { x: Math.max(0, Math.floor(x - AROUND)), y: Math.max(0, Math.floor(y - AROUND)) };
+      const size = { width: Math.min(across, Math.ceil(x + width + AROUND)) - from.x, height: Math.min(down, Math.ceil(y + height + AROUND)) - from.y };
+      const image = size.width > 0 && size.height > 0 ? await guest.capturePage({ ...from, ...size }) : undefined;
+      return { ...picked, url: guest.getURL(), picture: image?.isEmpty() === false ? image.toPNG().toString('base64') : '' };
+   } finally {
+      if (!guest.isDestroyed()) guest.off('did-start-navigation', moved).off('destroyed', left);
+   }
+}
+const AROUND = 8;
+const picking = <T>(guest: WebContents, ask: PickerAsk) => guest.executeJavaScriptInIsolatedWorld(WORLD, [{ code: `(${pickerScript})(${JSON.stringify(ask)})` }]) as Promise<T | undefined>;
+// Numbers the elements noted so far; `stop` ends the pointing too. VI: Đánh số các phần tử đã ghi chú; `stop` dừng cả việc chỉ chọn.
+export async function markElements(worktreeId: string, marks: Mark[], stop: boolean) {
+   const guest = pageOf(worktreeId);
+   if (guest) await picking(guest, { act: stop ? 'stop' : 'marks', marks });
 }
 
 const pageOf = (worktreeId: string) => {

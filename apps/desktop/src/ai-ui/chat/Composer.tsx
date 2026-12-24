@@ -21,20 +21,24 @@ import {
    Square,
    type LucideIcon,
    Paperclip,
+   X,
 } from 'lucide-react';
 import { agentsOf } from '../../ai/agent-settings';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Mention } from '../../ai/types';
-import { AttachmentChip, useAttached } from './Attachment';
+import { AttachmentChip, NoteNumber, useAttached } from './Attachment';
 import { isCustom } from '../../ai/custom-agent';
 import { defaultLabel, type AgentId, type ChatModel, type ChatPermissionMode, type ChatState, type Tab } from '../../ai/types';
 import { api } from '../api';
 import { maySwitch, refreshBots, useBots } from '../bot-store';
 import { BotTile } from '../BotTile';
 import { plain, splitMentions, stillNamed } from './mentions';
-import { addToBox, AGENT_NAMES, boxes, drafts, showProblem, useApp, useSay, worktreeById, isOff } from '../store';
-import { AgentLogo, cn, MenuItem, MenuLabel, Popover } from '../ui';
+import { addToBox, AGENT_NAMES, agentWord, boxes, draftFiles, drafts, showFailure, showProblem, useApp, useSay, worktreeById, isOff } from '../store';
+import { MOST_NOTES, withNotes } from '../../ai/page-notes';
+import { setNotes, useNotes } from '../browser';
+import { InTile } from '../Tile';
+import { AgentLogo, cn, countOf, MenuItem, MenuLabel, Popover } from '../ui';
 import { SantaHat } from '@flowie/themes/seasonal';
 import { FrostDecoration, frostStyle, useFrost, useThemeEffects } from '../effects';
 
@@ -162,7 +166,8 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
    // Lines picked in a file or diff tab join what is typed, and the box is ready for the question about them.
    // VI: Các dòng chọn trong tab file hoặc diff được thêm vào phần đang gõ, và ô nhập sẵn sàng cho câu hỏi về chúng.
    useEffect(() => {
-      boxes.set(chatId, (added) => {
+      boxes.set(chatId, (added, files) => {
+         if (files) void adding.current?.(files);
          setText((typed) => (typed.trim() ? `${typed.trimEnd()}\n\n${added}` : added));
          requestAnimationFrame(() => {
             const area = box.current;
@@ -176,6 +181,14 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
       return () => void boxes.delete(chatId);
    }, [chatId]);
    const { attached, attach, setAttached } = useAttached(chatId);
+   const adding = useRef<typeof attach>(undefined);
+   adding.current = attach;
+   useEffect(() => {
+      const files = draftFiles.get(chatId);
+      draftFiles.delete(chatId);
+      if (files) void attach(files);
+   }, [chatId]);
+   const notes = useNotes(chatId);
    const picker = useRef<HTMLInputElement>(null);
    const [caret, setCaret] = useState(0);
    const [menu, setMenu] = useState<'mode' | 'model' | null>(null);
@@ -245,16 +258,19 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
 
    const send = () => {
       const message = text.trim();
-      if (!message && !attached.length) return;
+      if (!message && !attached.length && !notes.length) return;
+      const files = [...attached.map(({ file }) => file), ...notes.flatMap(({ file }) => file ?? [])];
+      if (files.length > MOST_NOTES) return showFailure({ vi: `Tối đa ${MOST_NOTES} file mỗi tin nhắn, tính cả ảnh của ghi chú.`, en: `At most ${MOST_NOTES} files a message, the pictures of notes included.` });
       write('');
       setCaret(0);
-      const files = attached.map(({ file }) => file);
       setAttached([]);
-      api.chat.send(chatId, message, files, asking.map(({ id }) => id)).catch((cause) => {
+      setNotes(chatId, []);
+      api.chat.send(chatId, withNotes(message, notes), files, asking.map(({ id }) => id)).catch((cause) => {
          // Not sent, as when the daemon has just died: the words and files go back in the box.
          // VI: Chưa gửi được, như khi daemon vừa chết: chữ và file trở lại ô nhập.
          showProblem(cause);
          setAttached((since) => [...attached, ...since]);
+         setNotes(chatId, notes);
          setAsking(asking);
          if (message) addToBox(chatId, message);
       });
@@ -279,10 +295,11 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
 
    // Claude Code's guess at the next message, taken with Tab as in its terminal.
    // VI: Tin nhắn tiếp theo mà Claude Code đoán, nhận bằng Tab như trong terminal của nó.
-   const guess = !text && !attached.length && !state.switchTo ? state.suggestion : undefined;
+   const guess = !text && !attached.length && !notes.length && !state.switchTo ? state.suggestion : undefined;
 
    // The agent the next message goes to, and its models. VI: Agent nhận tin nhắn kế tiếp, và model của nó.
    const next = state.switchTo ?? state.agent;
+   const inTile = !!useContext(InTile);
    const modes = modesOf(next);
    const mode = modes[state.permissionMode];
    const ModeIcon = mode.icon;
@@ -300,7 +317,7 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
 
 
    return (
-      <div className={cn("mx-auto mb-2 w-[calc(100%-44px)] max-w-[var(--chat-width)]", hat && "pt-8")}>
+      <div className={cn("mx-auto max-w-[var(--chat-width)]", inTile ? "mb-2.5 w-[calc(100%-20px)]" : "mb-2 w-[calc(100%-44px)]", hat && "pt-8")}>
       <div
          className={cn('relative rounded-xl border border-border px-3 pt-2.5 pb-2', frost ? 'composer-frost' : 'bg-foreground/3')}
          data-composer-frost={frost ? true : undefined}
@@ -374,6 +391,33 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
                      </span>
                   );
                })}
+            </div>
+         )}
+         {!!notes.length && (
+            <div className="flex flex-col gap-1.5 pb-1.5" data-page-notes>
+               <div className="flex flex-wrap gap-1.5">
+                  {notes.map(({ id, note, what }, index) => (
+                     <span key={id} title={what} className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border bg-background px-2 py-1 text-xs">
+                        <NoteNumber n={index + 1} />
+                        <span className="truncate">{note}</span>
+                        <button
+                           type="button"
+                           aria-label={say({ vi: `Bỏ ghi chú ${index + 1}`, en: `Remove note ${index + 1}` })}
+                           onClick={() => setNotes(chatId, notes.filter((one) => one.id !== id))}
+                           className="grid size-4 place-items-center rounded-full hover:bg-foreground/10"
+                        >
+                           <X className="size-3" />
+                        </button>
+                     </span>
+                  ))}
+               </div>
+               <details className="text-xs text-muted-foreground">
+                  <summary className="cursor-pointer">{say({ vi: 'Xem nội dung sẽ gửi', en: 'See what will be sent' })}</summary>
+                  <div className="mt-1.5 flex max-h-52 flex-col gap-1.5 overflow-auto rounded-md bg-foreground/5 p-2">
+                     <pre className="m-0 font-mono whitespace-pre-wrap select-text">{withNotes('', notes)}</pre>
+                     <div className="flex flex-wrap gap-1.5">{notes.map(({ file }) => file && <AttachmentChip key={file.path} file={file} />)}</div>
+                  </div>
+               </details>
             </div>
          )}
          {!!attached.length && (
@@ -452,6 +496,8 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
             placeholder={
                guess
                   ? `${guess}  (Tab)`
+                  : inTile
+                    ? say({ vi: `Nhắn ${agentWord(next)}, @ để nhắc file`, en: `Message ${agentWord(next)}, @ to mention files` })
                   : others.length
                     ? say({ vi: 'Hỏi gì cũng được, @ để nhắc bot hoặc file, / cho lệnh', en: 'Ask anything, @ to mention bots or files, / for commands' })
                     : say({ vi: 'Hỏi gì cũng được, @ để nhắc file, / cho lệnh', en: 'Ask anything, @ to mention files, / for commands' })
@@ -521,15 +567,18 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
             </div>
             <span className="ml-auto" />
             {state.cacheUntil && !working && agentsOf(settings).cacheTimer && <CacheTimer until={state.cacheUntil} />}
+            {inTile && !!state.spent?.tokens && <span title={say({ vi: 'Token chat này đã dùng', en: 'Tokens this chat has used' })} className="shrink-0 px-1 font-mono text-[12.5px] text-muted-foreground">{countOf(state.spent.tokens)}</span>}
             <div className="relative min-w-0">
                <button
                   type="button"
+                  title={modelLabel}
                   onClick={() => setMenu('model')}
                   className="inline-flex h-[26px] max-w-full items-center gap-1.5 rounded-md px-2 text-[12.5px] hover:bg-foreground/6 [&>svg]:shrink-0"
                >
                   <AgentLogo agent={next} className="size-[14px]" />
-                  <span className="truncate">{modelLabel}</span>
-                  {efforts.length > 0 && <span className="text-muted-foreground">{effortLabel(state.effort)}</span>}
+                  {/* A tile names the model in its bar. VI: Ô đã ghi tên model trên thanh của nó. */}
+                  <span className={cn('truncate', inTile && 'sr-only')}>{modelLabel}</span>
+                  {efforts.length > 0 && !inTile && <span className="text-muted-foreground">{effortLabel(state.effort)}</span>}
                   <ChevronDown className="size-3" />
                </button>
                <Popover
@@ -618,7 +667,7 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
             )}
          </div>
       </div>
-      <Where tab={tab} />
+      {!inTile && <Where tab={tab} />}
       </div>
    );
 }

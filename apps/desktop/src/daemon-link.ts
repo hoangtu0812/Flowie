@@ -17,6 +17,7 @@ import type { BrowserAccess } from './ai/local-page';
 import type { SpawnOptions } from './ai/pty';
 import type { Sessions } from './ai/processes';
 import type { AgentId, ChatAnswer, ChatAttachment, ChatOrder, ChatSnapshot, MobileStatus, AgentStatus, OpenedChat, Spent } from './ai/types';
+import { recordCrash } from './crash-log';
 import { daemonFile, gone, holderOf, PROTOCOL, type DaemonFile, type DaemonState } from './daemon-file';
 
 type Message = Record<string, unknown> & { type: string };
@@ -198,6 +199,7 @@ export class Daemon {
                if (this.socket !== socket) return;
                // The daemon went away: what waited fails, and the next call links again.
                // VI: Daemon đã mất: việc đang chờ thì lỗi, và lần gọi sau sẽ kết nối lại.
+               if (!this.stopped) recordCrash(home(), 'sessions', app.getVersion(), { gone: 'connection closed' });
                this.socket = undefined;
                this.linking = undefined;
                clearInterval(this.pulse);
@@ -425,6 +427,14 @@ export class Daemon {
 
    private answer(message: object) {
       if (this.socket && !this.socket.destroyed) this.socket.write(`${JSON.stringify(message)}\n`);
+   }
+
+   // Agents in the middle of a turn, for an update that waits for them. While the link is down nobody knows, so one is
+   // assumed. VI: Các agent đang giữa lượt, cho bản cập nhật chờ chúng. Khi mất kết nối thì không ai biết, nên coi như còn một.
+   inTurn() {
+      if (!this.socket) return 1;
+      const { working, inTerminals = 0, askingInTerminals = 0 } = this.state;
+      return working + inTerminals + askingInTerminals;
    }
 
    running(worktreeId?: string) {

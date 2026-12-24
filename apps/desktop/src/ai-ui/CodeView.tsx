@@ -74,6 +74,7 @@ export function QuoteButton({
    onQuote,
    onProblem,
    more,
+   nothing = null,
 }: {
    body: RefObject<HTMLDivElement | null>;
    tab: Tab;
@@ -83,6 +84,8 @@ export function QuoteButton({
    onProblem: (problem: string) => void;
    // More to do with the rows picked. VI: Những việc khác làm được với các dòng đang chọn.
    more?: (rows: CodeLine[]) => ReactNode;
+   // What stands here while no row is picked. VI: Thứ nằm ở đây khi chưa chọn dòng nào.
+   nothing?: ReactNode;
 }) {
    const say = useSay();
    const [picked, setPicked] = useState<{ from: number; to: number }>();
@@ -97,7 +100,7 @@ export function QuoteButton({
    }, [visible]);
    const chosen = picked && lines?.slice(picked.from, picked.to + 1);
    const numbers = chosen && numbersOf(chosen);
-   if (!chosen?.length) return null;
+   if (!chosen?.length) return nothing;
    return (
       <>
       {more?.(chosen)}
@@ -176,6 +179,7 @@ export const CodeRows = memo(function CodeRows({ path, lines, diff, location, vi
                <div
                   key={index}
                   data-row={index}
+                  data-kind={line.kind}
                   data-target-line={selected ? targetLine : undefined}
                   className={cn(
                      'group/line flex',
@@ -218,7 +222,8 @@ export const CodeRows = memo(function CodeRows({ path, lines, diff, location, vi
                      {selected && <span ref={destination} className="inline-block" />}
                      {drawPieces(after)}
                   </span>
-                  {line.kind === 'hunk' && hunk && <span className="sticky right-2 ml-auto flex gap-1 font-sans select-none">{hunk(index)}</span>}
+                  {/* No width of its own, so the buttons never make a short diff scroll sideways. VI: Không chiếm bề ngang, để các nút không làm diff ngắn phải cuộn ngang. */}
+                  {line.kind === 'hunk' && hunk && <span className="sticky right-2 ml-auto flex w-0 justify-end gap-1 font-sans whitespace-nowrap select-none *:shrink-0">{hunk(index)}</span>}
                </div>
             );
             const extra = under?.get(index);

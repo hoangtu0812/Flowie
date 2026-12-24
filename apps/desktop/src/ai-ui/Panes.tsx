@@ -14,6 +14,7 @@ import { focusTile } from './developer';
 import { DiffView } from './DiffView';
 import { FileView } from './FileView';
 import { GitView } from './GitView';
+import { KeepRest } from './KeepRest';
 import { ProcessesView } from './ProcessesView';
 import { ChecksView } from './RightPanels';
 import { quoteInChat, useApp } from './store';
@@ -84,25 +85,27 @@ const Pane = memo(function Pane({ tab, visible, front, inTile }: { tab: Tab; vis
    return createPortal(
       <div className="contents" onPointerDownCapture={press}>
          <InTile.Provider value={inTile ? tab : undefined}>
-            {tab.contentType === 'terminal' ? (
-               <TerminalPane tab={tab} visible={visible} front={front} />
-            ) : tab.contentType === 'agent-session' && tab.chatId ? (
-               <ChatPane tab={tab} visible={visible} />
-            ) : tab.contentType === 'file' ? (
-               <FileView tab={tab} onQuote={onQuote} visible={visible} />
-            ) : tab.contentType === 'git' ? (
-               <GitView tab={tab} visible={visible} />
-            ) : tab.contentType === 'checks' ? (
-               <ChecksView tab={tab} visible={visible} />
-            ) : tab.contentType === 'processes' ? (
-               <ProcessesView tab={tab} visible={visible} />
-            ) : tab.contentType === 'board' ? (
-               <BoardView tab={tab} visible={visible} />
-            ) : tab.contentType === 'browser' ? (
-               <BrowserView tab={tab} visible={visible} />
-            ) : tab.contentType === 'diff' ? (
-               <DiffView tab={tab} onQuote={onQuote} visible={visible} />
-            ) : null}
+            <KeepRest>
+               {tab.contentType === 'terminal' ? (
+                  <TerminalPane tab={tab} visible={visible} front={front} />
+               ) : tab.contentType === 'agent-session' && tab.chatId ? (
+                  <ChatPane tab={tab} visible={visible} />
+               ) : tab.contentType === 'file' ? (
+                  <FileView tab={tab} onQuote={onQuote} visible={visible} />
+               ) : tab.contentType === 'git' ? (
+                  <GitView tab={tab} visible={visible} />
+               ) : tab.contentType === 'checks' ? (
+                  <ChecksView tab={tab} visible={visible} />
+               ) : tab.contentType === 'processes' ? (
+                  <ProcessesView tab={tab} visible={visible} />
+               ) : tab.contentType === 'board' ? (
+                  <BoardView tab={tab} visible={visible} />
+               ) : tab.contentType === 'browser' ? (
+                  <BrowserView tab={tab} visible={visible} />
+               ) : tab.contentType === 'diff' ? (
+                  <DiffView tab={tab} onQuote={onQuote} visible={visible} />
+               ) : null}
+            </KeepRest>
          </InTile.Provider>
       </div>,
       homeOf(tab.id)

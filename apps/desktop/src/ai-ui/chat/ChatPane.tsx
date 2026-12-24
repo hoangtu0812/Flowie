@@ -27,12 +27,13 @@ import {
    Copy,
    Send,
 } from 'lucide-react';
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { isCustom } from '../../ai/custom-agent';
 import type { AgentId, AgentState, ChatRecord, ChatState, ChatStatus, Tab } from '../../ai/types';
 import { api } from '../api';
 import {
    AGENT_NAMES,
+   agentWord,
    CHAT_SIZE,
    CHAT_WIDTHS,
    clearPendingStartup,
@@ -50,16 +51,18 @@ import {
 } from '../store';
 import { InTile, PaneBar } from '../Tile';
 import { AgentLogo, Button, cn, IconButton, MenuItem, Popover, StatusGlyph, useTicking } from '../ui';
+import { shallow } from 'zustand/shallow';
 import { useShallow } from 'zustand/react/shallow';
 import { ApprovalCard } from './Approval';
-import { AttachmentChip } from './Attachment';
+import { splitNotes } from '../../ai/page-notes';
+import { AttachmentChip, SentNotes } from './Attachment';
 import { BotTile } from '../BotTile';
 import { OfferCard } from '../OfferCard';
 import { SeasonalDecorations, seasonalInsets } from '@flowie/themes/seasonal';
 import { EffectsLayer, useThemeEffects } from '../effects';
 import { motionOf, turnMood } from '../bot-mood';
 import { isQuiet, runsBehind, type BotPicture } from '../../ai/bot-types';
-import { Composer } from './Composer';
+import { Composer, effortLabel } from './Composer';
 import { splitMentions } from './mentions';
 import { Plan } from './Plan';
 import { TurnUse } from './Use';
@@ -300,7 +303,15 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
          <OpenFile.Provider value={tab.worktreeId}>
          <EffectsLayer effects={effects} active={visible} />
          {effects.seasonal && <SeasonalDecorations seasonal={effects.seasonal} active={visible && shown} />}
-         {inTile && <PaneBar><StatusGlyph state={status?.state ?? 'idle'} /><span className="flex-1" />{chat && state && <ChatToolbar chatId={chatId} state={state} tab={tab} inBar />}</PaneBar>}
+         {inTile && (
+            <PaneBar named={false}>
+               <AgentLogo agent={agent} className="size-[17px]" />
+               <strong className="shrink-0 text-[15.5px] font-medium text-foreground" title={tab.customLabel ?? tab.label}>{agentWord(agent)}</strong>
+               <span className="min-w-0 flex-1 truncate">{state && modelWords(state)}</span>
+               <StatusChip state={status?.state ?? 'idle'} since={state?.turnStartedAt} />
+               {chat && state && <ChatToolbar chatId={chatId} state={state} tab={tab} inBar />}
+            </PaneBar>
+         )}
          {!inTile && chat && state && <ChatToolbar chatId={chatId} state={state} tab={tab} topInset={top} />}
          <div
             ref={scroller}
@@ -324,7 +335,7 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
                   </div>
                )}
                {chat && !records?.length && (
-                  <div className="mt-[18vh] flex flex-col items-center gap-2 text-center text-muted-foreground">
+                  <div className={cn(inTile ? 'mt-3' : 'mt-[18vh]', 'flex flex-col items-center gap-2 text-center text-muted-foreground')}>
                      <span className="text-[15px] font-medium text-foreground">{name}</span>
                      {say({
                         vi: `Hỏi hay giao việc cho ${name} trong worktree này.`,
@@ -392,13 +403,18 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
          {chat &&
             state &&
             (approval ? (
-               <ApprovalCard
-                  key={approval.id}
-                  chatId={chatId}
-                  approval={approval}
-                  root={root}
-                  agentName={name}
-               />
+               <>
+                  <ApprovalCard
+                     key={approval.id}
+                     chatId={chatId}
+                     approval={approval}
+                     root={root}
+                     agentName={inTile ? agentWord(agent) : name}
+                  />
+                  {/* As in the approved mockup, a tile keeps its box below the request; what is sent waits its turn.
+                      VI: Như mockup đã duyệt, ô vẫn giữ ô nhập dưới yêu cầu; thứ được gửi sẽ chờ tới lượt. */}
+                  {inTile && <Composer chatId={chatId} state={state} tab={tab} />}
+               </>
             ) : (
                <>
                   <RunningWorkers records={records ?? []} />
@@ -411,7 +427,38 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
    );
 }
 
-function TurnView({
+// The model and the effort of a chat, as its tile names them. VI: Model và effort của chat, như ô của nó ghi.
+function modelWords(state: ChatState) {
+   const model = state.models.find(({ value }) => value === state.model)?.label ?? state.model;
+   const runs = state.model === 'default' && state.runs ? (state.models.find(({ value }) => value === state.runs)?.label ?? state.runs) : undefined;
+   return [(runs ?? model).replace(/^Default · /, ''), effortLabel(state.effort).toLowerCase()].filter(Boolean).join(' · ');
+}
+
+function StatusChip({ state, since }: { state: AgentState; since?: number }) {
+   const say = useSay();
+   const asks = state === 'blocked' || state === 'waiting';
+   const look = asks ? 'bg-agent-question/14 text-agent-question' : state === 'working' ? 'bg-hot/15 text-hot' : state === 'failed' ? 'bg-destructive/14 text-destructive' : 'bg-foreground/8';
+   return (
+      <span data-chat-status={state} className={cn('inline-flex h-5 shrink-0 items-center gap-1.5 rounded-full px-2 text-xs whitespace-nowrap tabular-nums', look)}>
+         {state === 'working' && <span aria-hidden className="size-[11px] animate-[spin_0.7s_linear_infinite] rounded-full border-2 border-hot/25 border-t-hot" />}
+         {asks ? say({ vi: 'Cần bạn', en: 'Needs you' })
+            : state === 'working' ? `${say({ vi: 'Đang làm', en: 'Working' })}${since ? ` ${took(Date.now() - since)}` : ''}`
+               : state === 'done' ? say({ vi: 'Xong', en: 'Done' })
+                  : state === 'failed' ? say({ vi: 'Lỗi', en: 'Failed' })
+                     : say({ vi: 'Rảnh', en: 'Idle' })}
+      </span>
+   );
+}
+
+// A long chat has hundreds of turns, and each piece of an answer makes the chat draw again: only turns that changed do.
+// `turnsOf` makes new turns every time, of the same records. The running turn counts its seconds, so it always draws.
+// VI: Chat dài có hàng trăm lượt, và mỗi mẩu câu trả lời làm chat vẽ lại: chỉ lượt nào đổi mới vẽ. `turnsOf` luôn tạo lượt mới,
+// VI: từ cùng những bản ghi. Lượt đang chạy đếm giây nên luôn vẽ.
+const TurnView = memo(DrawTurn, ({ turn: before, ...was }, { turn, ...now }) =>
+   !now.live && before.user === turn.user && before.end === turn.end && shallow(before.work, turn.work) && shallow(was, now)
+);
+
+function DrawTurn({
    turn,
    chatId,
    live,
@@ -436,6 +483,7 @@ function TurnView({
 }) {
    const [open, setOpen] = useState(false);
    const { user, work, end } = turn;
+   const sent = user?.text ? splitNotes(user.text) : undefined;
    // A finished turn keeps its last words out; what came before folds under "Worked for".
    // VI: Lượt đã xong để lời cuối ở ngoài; phần trước đó gấp vào "Worked for".
    const isAnswer = (record: ChatRecord) =>
@@ -467,7 +515,14 @@ function TurnView({
       </button>
    );
    return (
-      <>
+      <div
+         // Turns out of view are not laid out or painted. One with a box open is, since the box may reach past the turn.
+         // VI: Lượt ngoài khung nhìn không được xếp chỗ hay vẽ. Lượt có hộp đang mở thì có, vì hộp có thể vượt ra ngoài lượt.
+         className={cn(
+            'flex flex-col gap-3.5',
+            !newest && '[contain-intrinsic-size:auto_300px] [content-visibility:auto] [overflow-clip-margin:24px] has-[[aria-expanded=true]]:[content-visibility:visible]'
+         )}
+      >
          {user && (
             <div className="flex max-w-[80%] flex-col items-end gap-1.5 self-end">
                {!!user.attachments?.length && (
@@ -489,7 +544,8 @@ function TurnView({
                                 text
                              )
                           )
-                        : user.text}
+                        : (sent?.words ?? user.text)}
+                     {sent && <SentNotes {...sent} />}
                   </div>
                )}
             </div>
@@ -526,7 +582,7 @@ function TurnView({
             <div className="text-[13px] text-muted-foreground">{end.error}</div>
          )}
          {end && (!end.isError || end.use) && <TurnActions turn={turn} chatId={chatId} bot={!!bot} />}
-      </>
+      </div>
    );
 }
 
@@ -951,6 +1007,7 @@ function ChatToolbar({ chatId, state, tab, topInset, inBar }: {
                ))}
             </Popover>
          </span>
+         <span className={cn('flex items-center gap-0.5', inBar && 'tile-more')} data-open={menu === 'view' || undefined}>
          <IconButton label="Continue in terminal" className="size-7" disabled={!state.canFork} onClick={fork}>
             <SquareTerminal />
          </IconButton>
@@ -995,6 +1052,7 @@ function ChatToolbar({ chatId, state, tab, topInset, inBar }: {
                   ))}
                </div>
             </Popover>
+         </span>
          </span>
       </div>
    );

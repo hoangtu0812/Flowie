@@ -10,8 +10,8 @@ import { reasonOf } from './CodeView';
 import { MAC } from './keys';
 import { glide } from './motion';
 import { activateTab, selectWorktree, showProblem, useApp, useSay } from './store';
-import { PaneBar } from './Tile';
-import { AgentLogo, Button, cn, Dialog } from './ui';
+import { PaneBar, Views } from './Tile';
+import { AgentLogo, countOf, Button, cn, Dialog } from './ui';
 
 const EVERY = MAC ? 2_000 : 5_000;
 const HEIGHT = 33;
@@ -19,7 +19,6 @@ type Sort = 'cpu' | 'memory' | 'tokens';
 type Line = ProcessRow & { depth: number };
 
 const sizeOf = (bytes: number) => (bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`);
-const countOf = (tokens?: number) => (!tokens ? '–' : tokens < 1000 ? String(tokens) : tokens < 1e6 ? `${(tokens / 1000).toFixed(1)}k` : `${(tokens / 1e6).toFixed(1)}M`);
 
 // The rows in the order asked for; as a tree, children follow their parent. VI: Các dòng theo thứ tự được chọn; dạng cây thì con đi sau cha.
 export function linesOf(rows: ProcessRow[], sort: Sort, tree: boolean): Line[] {
@@ -106,13 +105,7 @@ export function ProcessesView({ tab, visible }: { tab: Tab; visible: boolean }) 
                </span>
                <span>Tokens <b className="font-mono font-medium text-foreground">{countOf(tokens)}</b></span>
             </span>
-            <span className="inline-flex shrink-0 overflow-hidden rounded-md border border-border">
-               {(['List', 'Tree'] as const).map((name) => (
-                  <button key={name} type="button" aria-pressed={tree === (name === 'Tree')} onClick={() => setTree(name === 'Tree')} className={cn('h-6 px-2.5', tree === (name === 'Tree') ? 'bg-foreground/12 text-foreground' : 'hover:bg-foreground/6')}>
-                     {name}
-                  </button>
-               ))}
-            </span>
+            <Views value={tree ? 'Tree' : 'List'} options={[['List', 'List'], ['Tree', 'Tree']]} onChange={(name) => setTree(name === 'Tree')} />
          </PaneBar>
          {problem && <p role="alert" className="m-0 border-b border-border px-4 py-2 text-[12.5px] text-destructive">{problem}</p>}
          <div className={cn(grid, 'h-8 shrink-0 border-b border-border text-xs text-muted-foreground')}>

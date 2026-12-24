@@ -40,6 +40,8 @@ async function launch() {
          FLOWIE_CODEX_PATH: FAKE.replace('fake-claude', 'fake-codex'),
          FAKE_CLAUDE_LOG: join(home, 'fake.log'),
          FLOWIE_MOBILE_PORT: String(PORT),
+         // Someone is at the computer. VI: Đang có người ngồi ở máy.
+         FLOWIE_IDLE_SECONDS: '1',
          // `claude --version` finds the stand-in first. VI: `claude --version` gặp bản giả trước.
          PATH: `${bin}${delimiter}${process.env.PATH}`,
       },
@@ -225,6 +227,7 @@ test('a phone pairs with a one-time QR ticket and sees the worktrees, chats and 
    assert.ok(offer.endpoints.length > 0);
    paired = await phone(offer);
    assert.ok(paired.welcome?.device);
+   assert.equal((await paired.call('mobile.home')).inUse, true);
    const overview = await paired.call('mobile.overview');
    const chat = overview.find(({ name }) => name === 'Say-hello').tabs.find(({ kind }) => kind === 'chat');
    const shell = overview.find(({ name }) => name === 'Shell-work').tabs.find(({ kind }) => kind === 'terminal');
@@ -263,6 +266,15 @@ test('the phone chats with the agent and types into the terminal through the sea
    // The Files tab reads a file of the worktree, never one outside it. VI: Tab Files đọc file của worktree, không bao giờ đọc file ngoài nó.
    assert.equal(await paired.call('mobile.readFile', paired.worktree, 'phone-notes.md'), 'x');
    await assert.rejects(paired.call('mobile.readFile', paired.worktree, '../outside.txt'), /outside the worktree/);
+   // Its changes too, with staging; a place the app never opened is refused. VI: Cả thay đổi của nó, kèm stage; nơi app chưa từng mở thì bị từ chối.
+   assert.equal((await paired.call('mobile.home')).changes, true);
+   const { staged } = await paired.call('mobile.stage', paired.worktree, ['phone-notes.md'], true);
+   assert.deepEqual(staged.map(({ path }) => path), ['phone-notes.md']);
+   assert.match(await paired.call('mobile.diff', paired.worktree, 'phone-notes.md', true), /\+x/);
+   await assert.rejects(paired.call('mobile.commit', paired.worktree, 'Notes', 'not what is staged'), /just changed/);
+   for (const method of ['mobile.changes', 'mobile.diff', 'mobile.stage', 'mobile.commit']) {
+      await assert.rejects(paired.call(method, elsewhere, 'x', true), /no such worktree/);
+   }
 });
 
 test('an image sent from the phone reaches the agent, and the phone gets a small copy without a path', async () => {

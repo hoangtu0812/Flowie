@@ -254,10 +254,12 @@ export function Button({
    disabled,
    type = 'button',
    className,
+   pressed,
 }: {
    children: ReactNode;
    onClick?: () => void;
    primary?: boolean;
+   pressed?: boolean;
    disabled?: boolean;
    type?: 'button' | 'submit';
    className?: string;
@@ -266,6 +268,7 @@ export function Button({
       <button
          type={type}
          disabled={disabled}
+         aria-pressed={pressed}
          onClick={onClick}
          className={cn(
             'inline-flex h-8 items-center justify-center gap-1.5 rounded-md px-3 text-[13px] font-medium disabled:opacity-50',
@@ -279,6 +282,9 @@ export function Button({
       </button>
    );
 }
+
+// Tokens in short: "812", "43.6k", "1.2M". VI: Token viết gọn: "812", "43.6k", "1.2M".
+export const countOf = (tokens?: number) => (!tokens ? '–' : tokens < 1000 ? String(tokens) : tokens < 1e6 ? `${(tokens / 1000).toFixed(1)}k` : `${(tokens / 1e6).toFixed(1)}M`);
 
 // "49m", "3h", "now", as Orca's short time ago. VI: "49m", "3h", "now", như thời gian rút gọn của Orca.
 export function shortTimeAgo(at?: number, now = Date.now()) {

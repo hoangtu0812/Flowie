@@ -2,7 +2,7 @@
 // fetching, pulling and pushing the branch. Drawn after the approved Developer-mode mockup.
 // VI: Tab Git (DTD-2012): các commit của repository thành sơ đồ kèm nhánh và tag, nội dung một commit thay đổi, cùng fetch,
 // VI: pull và push nhánh. Vẽ theo mockup Developer mode đã duyệt.
-import { ArrowDown, ArrowUp, Check, CloudDownload, Copy, GitBranch, GitFork, Search, Tag, X } from 'lucide-react';
+import { Check, Copy, Download, GitBranch, GitFork, Globe, RefreshCw, Search, Tag, Upload, X } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Commit, CommitDetails, SourceStatus, Tab } from '../ai/types';
 import { api } from './api';
@@ -14,41 +14,70 @@ import { PaneBar } from './Tile';
 import { cn, IconButton, shortTimeAgo } from './ui';
 
 const PAGE = 2000;
-const HEIGHT = 30;
-const LANE = 14;
+const HEIGHT = 34;
 const MOST_LANES = 14;
-const x = (lane: number) => 9 + Math.min(lane, MOST_LANES) * LANE;
+// Lanes stand 28px apart as in the mockup, and closer together when there are many. VI: Các làn cách nhau 28px như mockup, và sát hơn khi có nhiều làn.
+const gapOf = (columns: number) => Math.max(11, Math.min(28, 140 / Math.max(1, columns - 1)));
+const middleOf = (lane: number, gap: number) => 20 + Math.min(lane, MOST_LANES) * gap;
+const widthOf = (columns: number) => Math.max(70, middleOf(columns - 1, gapOf(columns)) + 20);
 const colour = (lane: number) => `var(--lane-${lane % 6})`;
 // Changes not committed yet, drawn as a commit on top of HEAD. VI: Thay đổi chưa commit, vẽ như một commit nằm trên HEAD.
 const WORK = 'work';
 
-const Graph = memo(function Graph({ row, columns, work, head }: { row: GraphRow; columns: number; work?: boolean; head?: boolean }) {
-   const curve = (from: number, to: number, top: number, bottom: number) => {
-      const middle = (top + bottom) / 2;
-      return from === to ? `M${x(from)} ${top}V${bottom}` : `M${x(from)} ${top}C${x(from)} ${middle} ${x(to)} ${middle} ${x(to)} ${bottom}`;
-   };
+// The author as a round mark: the first letters of the first and the last word of the name, in a colour of their own.
+// VI: Tác giả thành dấu tròn: chữ đầu của từ đầu và từ cuối trong tên, với một màu riêng.
+const FACES = ['#2280a0', '#d0336f', '#1f8468', '#6d5fe0', '#b45f14', '#4a6fd4'];
+const initials = (name: string) => {
+   const words = name.trim().split(/\s+/);
+   return `${words[0]?.[0] ?? '?'}${words.length > 1 ? words.at(-1)![0] : (words[0]?.[1] ?? '')}`.toUpperCase();
+};
+const faceOf = (name: string) => FACES[[...name].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)!) >>> 0, 0) % FACES.length];
+
+const Graph = memo(function Graph({ row, columns, author }: { row: GraphRow; columns: number; author?: string }) {
+   const gap = gapOf(columns);
+   const x = (lane: number) => middleOf(lane, gap);
    const half = HEIGHT / 2;
+   // A line that changes lane runs level with the commit and turns with a round corner. VI: Đường đổi làn chạy ngang tầm commit rồi rẽ bằng góc bo.
+   const line = (lane: number, commit: number, end: number) => {
+      if (lane === commit) return `M${x(lane)} ${half}V${end}`;
+      const turn = Math.min(9, Math.abs(x(lane) - x(commit)));
+      const side = x(lane) > x(commit) ? -turn : turn;
+      return `M${x(commit)} ${half}H${x(lane) + side}Q${x(lane)} ${half} ${x(lane)} ${half + (end > half ? turn : -turn)}V${end}`;
+   };
+   const radius = Math.min(12, gap * 0.43);
    return (
-      <svg aria-hidden width={x(columns - 1) + 10} height={HEIGHT} className="block shrink-0 overflow-hidden" fill="none" strokeWidth={2}>
-         {row.up.map(([from, to]) => <path key={`u${from}`} d={curve(from, to, 0, half)} stroke={colour(from)} />)}
+      <svg aria-hidden width={widthOf(columns)} height={HEIGHT} className="relative block shrink-0 overflow-hidden" fill="none" strokeWidth={2.5}>
+         {row.up.map(([from, to]) => <path key={`u${from}`} d={from === to && to !== row.lane ? `M${x(from)} 0V${half}` : line(from, to, 0)} stroke={colour(from)} />)}
          {row.down.map(([from, to], index) => (
-            <path key={`d${index}`} d={curve(from, to, half, HEIGHT)} stroke={colour(from === to ? from : to)} strokeDasharray={work && from === row.lane ? '3 3' : undefined} />
+            <path key={`d${index}`} d={line(to, from, HEIGHT)} stroke={colour(to)} strokeDasharray={!author && from === row.lane ? '3 4' : undefined} />
          ))}
-         <circle cx={x(row.lane)} cy={half} r={head ? 5 : 4} fill={work ? 'var(--background)' : colour(row.lane)} stroke={work || head ? colour(row.lane) : 'none'} strokeWidth={head ? 3 : 2} strokeOpacity={head ? 0.35 : 1} strokeDasharray={work ? '2 2' : undefined} />
+         {author ? (
+            <g>
+               <circle cx={x(row.lane)} cy={half} r={radius} fill={faceOf(author)} stroke={colour(row.lane)} />
+               {radius > 9 && <text x={x(row.lane)} y={half + 3.5} textAnchor="middle" fontSize="9.5" fontWeight="600" fill="#fff" strokeWidth="0">{initials(author)}</text>}
+            </g>
+         ) : (
+            <circle cx={x(row.lane)} cy={half} r={Math.min(7, radius)} fill="var(--background)" stroke={colour(row.lane)} strokeWidth="2" strokeDasharray="3 3" />
+         )}
       </svg>
    );
 });
 
-const Row = memo(function Row({ commit, row, columns, chosen, now, onChoose }: {
+const REFS = 'flex w-[30%] max-w-60 min-w-19 shrink-0 items-center gap-1 overflow-hidden pl-2.5';
+
+const Row = memo(function Row({ commit, row, columns, chosen, now, unstaged, onChoose }: {
    commit: Commit;
    row?: GraphRow;
    columns: number;
    chosen: boolean;
    now: number;
+   unstaged?: number;
    onChoose: (hash: string) => void;
 }) {
-   const lane = colour(row?.lane ?? 0);
-   const head = commit.refs.some(({ kind }) => kind === 'head');
+   const say = useSay();
+   const first = commit.refs[0];
+   const lane = first?.kind === 'tag' ? 'var(--lane-3)' : colour(row?.lane ?? 0);
+   const work = commit.hash === WORK;
    return (
       <div
          role="option"
@@ -57,32 +86,37 @@ const Row = memo(function Row({ commit, row, columns, chosen, now, onChoose }: {
          data-commit={commit.hash}
          onClick={() => onChoose(commit.hash)}
          style={{ height: HEIGHT, ['--lane' as string]: lane, containIntrinsicSize: `auto ${HEIGHT}px` }}
-         className={cn('flex items-center text-[13px] [content-visibility:auto]', chosen ? 'bg-unread/14' : 'hover:bg-foreground/5')}
+         className={cn('relative flex items-center text-[13.5px] [content-visibility:auto]', !chosen && 'hover:bg-foreground/3')}
       >
-         <span className="flex w-[clamp(84px,26%,240px)] shrink-0 items-center gap-1 overflow-hidden pl-2.5">
+         <span className={REFS}>
             {commit.refs.slice(0, 2).map(({ name, kind }) => (
                <span
                   key={`${kind}${name}`}
                   title={name}
                   data-ref={kind}
                   className={cn(
-                     'inline-flex h-[19px] items-center gap-1 rounded-md border px-1.5 text-2xs [&_svg]:size-3 [&_svg]:shrink-0',
-                     kind === 'head' ? 'max-w-full shrink-0 border-transparent bg-[var(--lane)] font-medium text-white dark:text-black' : 'min-w-6 border-[color-mix(in_srgb,var(--lane)_45%,transparent)] bg-[color-mix(in_srgb,var(--lane)_14%,transparent)]'
+                     'inline-flex h-[22px] items-center gap-1.5 rounded-[7px] border px-2 text-xs [&_svg]:size-3.5 [&_svg]:shrink-0',
+                     kind === 'head'
+                        ? 'max-w-full shrink-0 border-transparent bg-hot font-medium text-[#021622]'
+                        : 'min-w-7 border-[color-mix(in_srgb,var(--lane)_45%,transparent)] bg-[color-mix(in_srgb,var(--lane)_16%,transparent)]'
                   )}
                >
-                  {kind === 'tag' ? <Tag /> : kind === 'head' ? <Check /> : <GitBranch />}
+                  {kind === 'tag' ? <Tag /> : kind === 'head' ? <Check /> : kind === 'remote' ? <Globe /> : <GitBranch />}
                   <span className="truncate">{name}</span>
                </span>
             ))}
             {commit.refs.length > 2 && (
                <span className="shrink-0 text-2xs text-muted-foreground" title={commit.refs.map(({ name }) => name).join('\n')}>+{commit.refs.length - 2}</span>
             )}
-            {!!commit.refs.length && row && <span className="h-px min-w-2 flex-1 bg-[var(--lane)] opacity-50" />}
+            {!!commit.refs.length && row && <span className="mr-1.5 h-px min-w-2 flex-1 bg-[var(--lane)] opacity-50" />}
          </span>
-         {row && <Graph row={row} columns={columns} work={commit.hash === WORK} head={head} />}
-         <span className={cn('min-w-0 flex-1 truncate border-l-2 border-[var(--lane)] pl-2.5', commit.hash === WORK && 'text-muted-foreground italic')}>{commit.subject}</span>
+         {row && <Graph row={row} columns={columns} author={work ? undefined : commit.author || '?'} />}
+         <span className={cn('min-w-0 flex-1 truncate border-l-2 border-[var(--lane)] pl-2.5', work && 'text-muted-foreground')}>
+            {commit.subject}
+            {!!unstaged && <span className="ml-1.5 inline-block rounded-full bg-agent-question/14 px-2 text-xs leading-5 text-agent-question">{say({ vi: `${unstaged} chưa stage`, en: `${unstaged} unstaged` })}</span>}
+         </span>
          <span className="hidden w-32 shrink-0 truncate px-2 text-xs text-muted-foreground @[640px]:block">{commit.author}</span>
-         <span className="w-14 shrink-0 pr-3 text-right text-xs text-muted-foreground">{commit.at ? shortTimeAgo(commit.at, now) : ''}</span>
+         <span className="hidden w-14 shrink-0 pr-3 text-right text-xs text-muted-foreground @[640px]:block">{commit.at ? shortTimeAgo(commit.at, now) : ''}</span>
       </div>
    );
 });
@@ -96,6 +130,7 @@ export function GitView({ tab, visible }: { tab: Tab; visible: boolean }) {
    const [status, setStatus] = useState<SourceStatus>();
    const [problem, setProblem] = useState('');
    const [query, setQuery] = useState('');
+   const [searching, setSearching] = useState(false);
    const [busy, setBusy] = useState('');
    const [now, setNow] = useState(Date.now());
    const version = useRef<{ most: number; is: string }>(undefined);
@@ -127,9 +162,10 @@ export function GitView({ tab, visible }: { tab: Tab; visible: boolean }) {
 
    const changes = status ? new Set([...status.staged, ...status.unstaged].map(({ path }) => path)).size : 0;
    const head = commits?.find(({ refs }) => refs.some(({ kind }) => kind === 'head'))?.hash;
+   const unstaged = status?.unstaged.length ?? 0;
    const all = useMemo((): Commit[] => {
       if (!commits || !changes) return commits ?? [];
-      const subject = say({ vi: `Thay đổi chưa commit · ${changes} file`, en: `Uncommitted changes · ${changes} file${changes === 1 ? '' : 's'}` });
+      const subject = say({ vi: 'Thay đổi chưa commit', en: 'Uncommitted changes' });
       return [{ hash: WORK, parents: head ? [head] : [], author: '', at: 0, refs: [], subject }, ...commits];
    }, [commits, changes, head]);
    const graph = useMemo(() => graphOf(all), [all]);
@@ -160,40 +196,59 @@ export function GitView({ tab, visible }: { tab: Tab; visible: boolean }) {
       await load();
       setBusy('');
    };
-   const barButton = 'inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-border px-2 text-xs font-medium text-foreground hover:bg-foreground/8 disabled:opacity-45 [&_svg]:size-3.5';
+   const chosenAt = shown.findIndex(({ hash }) => hash === chosen);
+   const action = 'size-7 [&_svg]:size-[17px]';
+   const place = [status?.ahead && `↑${status.ahead}`, status?.behind && `↓${status.behind}`].filter(Boolean).join(' ');
    return (
       <div data-pane={tab.id} data-git className="@container absolute inset-0 flex flex-col bg-background" style={{ visibility: visible ? 'visible' : 'hidden' }}>
-         <PaneBar named={false} className="min-h-9 gap-1.5 py-1">
+         <PaneBar named={false} className="min-h-10 flex-nowrap gap-1.5 py-1">
             <GitBranch className="size-3.5 shrink-0" data-tile-icon />
-            <b data-tile-name className="max-w-48 min-w-0 truncate font-mono font-medium text-foreground">{status?.branch || 'HEAD'}</b>
-            {!!status?.ahead && <span title={say({ vi: 'Chưa push', en: 'Not pushed' })}>↑{status.ahead}</span>}
-            {!!status?.behind && <span title={say({ vi: 'Chưa pull', en: 'Not pulled' })}>↓{status.behind}</span>}
-            <label className="mx-1 flex h-6 min-w-20 flex-1 items-center gap-1.5 rounded-md border border-border px-2 focus-within:border-ring">
-               <Search className="size-3 shrink-0" />
+            <b data-tile-name title={status?.branch} className="min-w-0 truncate font-medium text-foreground">{status?.branch || 'HEAD'}</b>
+            <span className="min-w-0 flex-1 truncate whitespace-nowrap" title={say({ vi: '↑ chưa push, ↓ chưa pull', en: '↑ not pushed, ↓ not pulled' })}>
+               {place || (status?.hasUpstream ? say({ vi: 'đã đồng bộ', en: 'up to date' }) : '')}
+            </span>
+            <IconButton label={say({ vi: 'Tìm commit', en: 'Find a commit' })} active={searching} className={action} onClick={() => (setSearching(!searching), setQuery(''))}>
+               <Search />
+            </IconButton>
+            <IconButton label="Fetch" className={action} disabled={!!busy} onClick={() => void act('fetch', () => api.git.fetch(worktreeId))}>
+               <RefreshCw className={cn(busy === 'fetch' && 'animate-spin')} />
+            </IconButton>
+            <IconButton label="Pull" className={action} disabled={!!busy || !status?.hasUpstream} onClick={() => void act('pull', () => api.git.pull(worktreeId))}>
+               <Download className={cn(busy === 'pull' && 'animate-pulse')} />
+            </IconButton>
+            <IconButton label={status?.ahead ? `Push ${status.ahead}` : 'Push'} className={cn(action, 'w-auto min-w-7 gap-1 px-1')} disabled={!!busy || !status || (status.hasUpstream && !status.ahead)} onClick={() => void act('push', () => api.git.push(worktreeId))}>
+               <Upload className={cn(busy === 'push' && 'animate-pulse')} />
+               {!!status?.ahead && <span className="text-[12.5px] font-medium text-hot">{status.ahead}</span>}
+            </IconButton>
+            {status?.undo && <UndoButton undo={status.undo} disabled={!!busy} onUndo={() => void act('undo', () => api.git.undo(worktreeId))} />}
+            <IconButton
+               label={say({ vi: 'Tạo worktree từ commit đang chọn', en: 'New worktree from the chosen commit' })}
+               className={action}
+               disabled={!chosen && !head}
+               onClick={() => useApp.setState({ create: { open: true, repoId: worktreeById(worktreeId)?.repoId, baseRef: chosen ?? head } })}
+            >
+               <GitFork />
+            </IconButton>
+         </PaneBar>
+         {searching && (
+            <label className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-3.5 text-muted-foreground">
+               <Search className="size-3.5 shrink-0" />
                <input
+                  autoFocus
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
+                  onKeyDown={(event) => event.key === 'Escape' && (setSearching(false), setQuery(''))}
                   aria-label={say({ vi: 'Tìm commit', en: 'Search commits' })}
                   placeholder={say({ vi: 'Tìm commit, người viết, nhánh…', en: 'Search commits, authors, branches…' })}
-                  className="min-w-0 flex-1 bg-transparent text-foreground outline-none"
+                  className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none"
                />
             </label>
-            {status?.undo && <UndoButton undo={status.undo} disabled={!!busy} onUndo={() => void act('undo', () => api.git.undo(worktreeId))} />}
-            <button type="button" className={barButton} disabled={!!busy} onClick={() => void act('fetch', () => api.git.fetch(worktreeId))}>
-               <CloudDownload className={cn(busy === 'fetch' && 'animate-pulse')} /> <span className="@max-lg:sr-only">Fetch</span>
-            </button>
-            <button type="button" className={barButton} disabled={!!busy || !status?.hasUpstream} onClick={() => void act('pull', () => api.git.pull(worktreeId))}>
-               <ArrowDown className={cn(busy === 'pull' && 'animate-pulse')} /> <span className="@max-lg:sr-only">Pull</span>
-            </button>
-            <button type="button" className={barButton} disabled={!!busy || !status || (status.hasUpstream && !status.ahead)} onClick={() => void act('push', () => api.git.push(worktreeId))}>
-               <ArrowUp className={cn(busy === 'push' && 'animate-pulse')} /> <span className="@max-lg:sr-only">Push</span>{status?.ahead ? ` ${status.ahead}` : ''}
-            </button>
-         </PaneBar>
+         )}
          {problem && <p role="alert" className="m-0 px-4 py-2 text-[12.5px] text-destructive">{problem}</p>}
-         <div className="flex h-7 shrink-0 items-center border-b border-border text-xs text-muted-foreground" aria-hidden>
-            <span className="w-[clamp(84px,26%,240px)] shrink-0 pl-2.5">{say({ vi: 'Nhánh / Tag', en: 'Branch / Tag' })}</span>
-            {!words.length && <span className="shrink-0 overflow-hidden border-l border-border pl-1.5" style={{ width: x(columns - 1) + 10 }}>{columns > 2 && say({ vi: 'Sơ đồ', en: 'Graph' })}</span>}
-            <span className="flex-1 border-l border-border pl-2.5">Commit</span>
+         <div className="flex h-8 shrink-0 items-center border-b border-border text-[13px] text-muted-foreground [&>span+span]:border-l [&>span+span]:border-border [&>span+span]:pl-2.5 [&>span+span]:leading-4" aria-hidden>
+            <span className="w-[30%] max-w-60 min-w-19 shrink-0 truncate pl-3.5">{say({ vi: 'Nhánh / Tag', en: 'Branch / Tag' })}</span>
+            {!words.length && <span className="shrink-0 overflow-hidden" style={{ width: widthOf(columns) }}>{say({ vi: 'Sơ đồ', en: 'Graph' })}</span>}
+            <span className="flex-1 truncate">{say({ vi: 'Nội dung commit', en: 'Commit message' })}</span>
          </div>
          <div
             ref={list}
@@ -210,16 +265,18 @@ export function GitView({ tab, visible }: { tab: Tab; visible: boolean }) {
                if (next.hash !== WORK) choose(next.hash);
                list.current?.querySelector(`[data-commit="${next.hash}"]`)?.scrollIntoView({ block: 'nearest' });
             }}
-            className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
+            className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
          >
+            {/* One band for the chosen commit, so it slides from row to row. VI: Một dải cho commit đang chọn, để nó trượt từ hàng này sang hàng kia. */}
+            {chosenAt >= 0 && <div aria-hidden className="spring pointer-events-none absolute inset-x-0 top-0 border-y border-hot bg-hot/15 transition-transform duration-380" style={{ height: HEIGHT, transform: `translateY(${chosenAt * HEIGHT}px)` }} />}
             {shown.map((commit, index) => (
-               <Row key={commit.hash} commit={commit} row={words.length ? undefined : graph[index]} columns={columns} chosen={commit.hash === chosen} now={now} onChoose={onChoose} />
+               <Row key={commit.hash} commit={commit} row={words.length ? undefined : graph[index]} columns={columns} chosen={commit.hash === chosen} now={now} unstaged={commit.hash === WORK ? unstaged : undefined} onChoose={onChoose} />
             ))}
             {commits && !shown.length && (
                <p className="px-4 text-[13px] text-muted-foreground">{words.length ? say({ vi: 'Không có commit nào khớp.', en: 'No commit matches.' }) : say({ vi: 'Chưa có commit nào.', en: 'No commits yet.' })}</p>
             )}
             {more && (
-               <button type="button" className={cn(barButton, 'm-3')} onClick={() => setMost(most + PAGE)}>
+               <button type="button" className="m-3 inline-flex h-7 items-center rounded-md border border-border px-2 text-xs font-medium hover:bg-foreground/8" onClick={() => setMost(most + PAGE)}>
                   {say({ vi: `Đang hiện ${commits!.length.toLocaleString('vi')} commit mới nhất. Tải thêm`, en: `Showing the newest ${commits!.length.toLocaleString('en')}. Load more` })}
                </button>
             )}

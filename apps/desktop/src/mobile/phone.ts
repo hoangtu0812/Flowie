@@ -8,7 +8,9 @@ import { lstat, opendir, realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { git, ignoredGitPaths, Problem } from '../ai/git';
 import type { Bots } from '../ai/bots';
-import { listFiles, readWorktreeFile } from '../ai/source';
+import { openDiff } from '../ai/patch';
+import { commit, listFiles, readWorktreeFile, sourceStatus, stage, unstage } from '../ai/source';
+import type { PhoneChanges } from './protocol';
 
 // Bound the disk walk for both repositories and ordinary folders so a large tree cannot stall the daemon.
 // VI: Giới hạn lượt duyệt đĩa cho cả repository và thư mục thường để cây thư mục lớn không làm daemon đứng.
@@ -106,6 +108,11 @@ async function walk(root: string, tracked: Set<string> | undefined, matches: (fi
 // VI: Nội dung file, chỉ khi file và mọi liên kết dẫn tới đều nằm trong thư mục gốc (symlink hay junction ra ngoài bị từ
 // VI: chối); trình đọc của Desktop sau đó từ chối file nhị phân và file lớn hơn 1 MB.
 export async function phoneRead(root: string, file: string) {
+   await phonePath(root, file);
+   return readWorktreeFile(root, file);
+}
+
+async function phonePath(root: string, file: string) {
    const outside = () => new Problem('File này nằm ngoài worktree.', 'This file is outside the worktree.');
    const full = resolve(root, file);
    const away = relative(root, full);
@@ -116,7 +123,60 @@ export async function phoneRead(root: string, file: string) {
    if (really.startsWith('..') || isAbsolute(really)) throw outside();
    // A link with a harmless name may lead to a secret inside the root. VI: Liên kết có tên vô hại có thể dẫn tới file bí mật trong thư mục gốc.
    if (isSecret(really)) throw new Problem('File này có thể chứa bí mật, không được mở.', 'This file may hold secrets and is not opened.');
-   return readWorktreeFile(root, file);
+}
+
+const MOST_CHANGES = 500;
+const MOST_DIFF = 1_000_000;
+
+// What changed in a worktree (DTD-2045), without the files that usually hold secrets; `hidden` counts those already
+// staged. `tree` names exactly what is staged now, or is missing while a merge has conflicts.
+// VI: Những gì đã đổi trong worktree (DTD-2045), bỏ các file thường chứa bí mật; `hidden` đếm những file như vậy đã được stage.
+// VI: `tree` gọi tên đúng những gì đang được stage, và không có khi đang merge còn xung đột.
+export async function phoneChanges(root: string): Promise<PhoneChanges> {
+   const [{ branch, staged, unstaged }, tree] = await Promise.all([sourceStatus(root, 'HEAD'), git(root, 'write-tree').catch(() => undefined)]);
+   const shown = (list: typeof staged) =>
+      list.filter(({ path }) => !isSecret(path)).slice(0, MOST_CHANGES).map(({ path, status, added, removed }) => ({ path, status, added, removed }));
+   return {
+      branch,
+      staged: shown(staged),
+      unstaged: shown(unstaged),
+      hidden: staged.filter(({ path }) => isSecret(path)).length,
+      more: Math.max(staged.length, unstaged.length) > MOST_CHANGES || undefined,
+      tree,
+   };
+}
+
+export async function phoneDiff(root: string, file: string, staged: boolean) {
+   await phonePath(root, file);
+   const { text } = await openDiff(root, file, staged);
+   if (text.length > MOST_DIFF) throw new Problem('Thay đổi quá lớn để xem trên điện thoại.', 'This change is too large to show on a phone.');
+   return text;
+}
+
+// Only files the phone was shown, so a folder or `.` never brings in one that was left out.
+// VI: Chỉ các file điện thoại đã thấy, nên một thư mục hay `.` không bao giờ kéo theo file đã bị bỏ ra.
+export async function phoneStage(root: string, given: unknown, on: boolean) {
+   const now = await phoneChanges(root);
+   const known = new Set((on ? now.unstaged : now.staged).map(({ path }) => path));
+   const files = (Array.isArray(given) ? given : []).filter((file): file is string => known.has(file));
+   if (files.length) await (on ? stage : unstage)(root, files);
+   return phoneChanges(root);
+}
+
+// Commits exactly what the phone showed as staged: anything staged since, or a file it could not show, stops it.
+// VI: Commit đúng những gì điện thoại đã hiện là đã stage: có gì được stage thêm từ lúc đó, hay có file không hiện được, thì dừng.
+export async function phoneCommit(root: string, message: string, tree: unknown) {
+   const now = await phoneChanges(root);
+   if (now.hidden) {
+      throw new Problem('Có file có thể chứa bí mật đã được stage. Hãy commit trên máy tính.', 'A file that may hold secrets is staged. Commit on the computer.');
+   }
+   if (now.more) throw new Problem('Có quá nhiều thay đổi để xem hết ở đây. Hãy commit trên máy tính.', 'There are too many changes to show here. Commit on the computer.');
+   if (!now.staged.length) throw new Problem('Chưa stage file nào.', 'Nothing is staged.');
+   if (!now.tree || now.tree !== tree) {
+      throw new Problem('Phần đã stage vừa thay đổi. Hãy xem lại rồi commit.', 'What is staged just changed. Look at it again, then commit.');
+   }
+   await commit(root, message);
+   return phoneChanges(root);
 }
 
 // The files of a bot's home for Desktop's Files tab: the folder's own list without the files that usually hold

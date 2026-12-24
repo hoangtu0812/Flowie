@@ -16,7 +16,9 @@ const state = (() => {
 const flag = (name) => args[args.indexOf(name) + 1];
 const command = args.slice(0, 3).join(' ');
 
-if (command === 'repos pr list') {
+if (command === 'repos pr list' && !args.includes('--source-branch')) {
+   console.log(JSON.stringify(state.active ?? []));
+} else if (command === 'repos pr list') {
    const pr = state.created.find((one) => one.source === flag('--source-branch'));
    console.log(
       JSON.stringify(
@@ -27,11 +29,16 @@ if (command === 'repos pr list') {
    );
 } else if (command === 'repos pr policy') {
    console.log(
-      JSON.stringify([
+      JSON.stringify(state.policies ?? [
          { status: 'approved', configuration: { type: { displayName: 'Build' } } },
          { status: 'running', configuration: { type: { displayName: 'Minimum reviewers' } } },
       ])
    );
+} else if (command === 'repos pr show') {
+   console.log(JSON.stringify({ repository: { id: 'repo-1', project: { id: 'project-1' } } }));
+} else if (args[0] === 'devops' && args[1] === 'invoke') {
+   const route = args.slice(args.indexOf('--route-parameters') + 1, args.indexOf('--api-version'));
+   console.log(JSON.stringify(state.rest[[flag('--resource'), ...route].join(' ')]));
 } else if (command === 'repos pr create') {
    state.created.push({
       source: flag('--source-branch'),

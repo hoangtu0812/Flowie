@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { app, BaseWindow, dialog, Menu, nativeTheme, screen, session, shell, Tray } from 'electron';
 import { linkedPage, linkRule, opensOutside } from './addresses';
+import { recordCrash } from './crash-log';
 import { cancelRestart, checkNow, versionItems, watchUpdates } from './updates';
 import { chatWebUrl } from './ai/chat-links';
 import {
@@ -259,6 +260,13 @@ if (app.requestSingleInstanceLock()) {
    });
    app.on('will-quit', leaveDaemon);
    app.on('quit', endWhileAsked);
+   // A page or a helper process that ended by itself; the pane loads again (workspace.ts).
+   // VI: Trang hoặc tiến trình phụ tự kết thúc; pane sẽ tải lại (workspace.ts).
+   const ended = ({ reason, exitCode, type = 'page' }: { reason: string; exitCode: number; type?: string }) => {
+      if (reason !== 'clean-exit' && !quitting) recordCrash(app.getPath('userData'), 'window', app.getVersion(), { gone: `${type} ${reason} ${exitCode}` });
+   };
+   app.on('render-process-gone', (_event, _contents, details) => ended(details));
+   app.on('child-process-gone', (_event, details) => ended(details));
    app.on('web-contents-created', (_event, contents) => {
       if (isPane(contents)) lockPane(contents);
    });

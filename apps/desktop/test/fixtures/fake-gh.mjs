@@ -16,7 +16,9 @@ const state = (() => {
 })();
 const flag = (name) => args[args.indexOf(name) + 1];
 
-if (args[0] === 'pr' && args[1] === 'list') {
+if (args[0] === 'pr' && args[1] === 'list' && !args.includes('--head')) {
+   console.log(JSON.stringify(state.open ?? []));
+} else if (args[0] === 'pr' && args[1] === 'list') {
    const head = flag('--head');
    const pr = state.created.find((one) => one.head === head);
    const checks = JSON.parse(process.env.FAKE_GH_CHECKS ?? '[]');
@@ -58,6 +60,12 @@ if (args[0] === 'pr' && args[1] === 'list') {
    state.merged = args;
    state.created.find((one) => String(one.number) === args[2]).state = 'MERGED';
    writeFileSync(file, JSON.stringify(state));
+} else if (args[0] === 'run' && args[1] === 'view') {
+   process.stdout.write(state.log ?? '');
+} else if (args[0] === 'api') {
+   state.asked = [...(state.asked ?? []), args];
+   writeFileSync(file, JSON.stringify(state));
+   console.log(JSON.stringify(args[1] === 'graphql' ? state.threads : (state.annotations ?? [])));
 } else if (args[0] === 'run' && args[1] === 'rerun') {
    state.reruns = [...(state.reruns ?? []), args.slice(2)];
    writeFileSync(file, JSON.stringify(state));

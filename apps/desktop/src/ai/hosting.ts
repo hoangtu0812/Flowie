@@ -20,7 +20,7 @@ const windows = process.platform === 'win32';
 export type Hosting = 'github' | 'azure' | 'none';
 export type CheckState = 'success' | 'failure' | 'pending' | 'skipped';
 // `rerun` is what the service needs to run it again. VI: `rerun` là thứ dịch vụ cần để chạy lại nó.
-export type Check = { name: string; state: CheckState; url?: string; rerun?: string };
+export type Check = { name: string; state: CheckState; url?: string; rerun?: string; tookMs?: number };
 export type PullRequest = {
    number: number;
    url: string;
@@ -31,7 +31,8 @@ export type PullRequest = {
    conflict?: boolean;
    checks: Check[];
 };
-import type { PullRequestView } from './types';
+import type { PullEventKind } from './schedule';
+import type { CheckFailure, PullRequestView, ReviewNote } from './types';
 
 // Which service the worktree's origin lives on; tests may say it. VI: Origin của worktree nằm trên dịch vụ nào; test có thể chỉ định.
 export async function hostingOf(root: string): Promise<Hosting> {
@@ -154,7 +155,7 @@ export async function pullRequestOf(root: string, branch: string): Promise<PullR
             baseRefName?: string;
             headRefOid?: string;
             mergeable?: string;
-            statusCheckRollup?: { name?: string; context?: string; conclusion?: string; status?: string; state?: string; detailsUrl?: string; targetUrl?: string }[];
+            statusCheckRollup?: { name?: string; context?: string; conclusion?: string; status?: string; state?: string; detailsUrl?: string; targetUrl?: string; startedAt?: string; completedAt?: string }[];
          }[];
          const pr = found[0];
          if (!pr) return { hosting };
@@ -170,6 +171,8 @@ export async function pullRequestOf(root: string, branch: string): Promise<PullR
                   state: gitHubState(check.conclusion || check.state || (check.status === 'COMPLETED' ? 'SUCCESS' : 'PENDING')),
                   url: check.detailsUrl || check.targetUrl,
                   rerun: /\/actions\/runs\/(\d+)/.exec(check.detailsUrl ?? '')?.[1],
+                  // A check still running has the year 1 as its end. VI: Check đang chạy có giờ kết thúc là năm 1.
+                  tookMs: Math.max(0, Date.parse(check.completedAt ?? '') - Date.parse(check.startedAt ?? '')) || undefined,
                })),
                base: pr.baseRefName,
                head: pr.headRefOid,
@@ -184,7 +187,7 @@ export async function pullRequestOf(root: string, branch: string): Promise<PullR
       if (!pr) return { hosting };
       const policies = JSON.parse(
          await call('az', root, ['repos', 'pr', 'policy', 'list', '--id', String(pr.pullRequestId), '--output', 'json']).catch(() => '[]')
-      ) as { status: string; evaluationId?: string; configuration?: { type?: { displayName?: string } } }[];
+      ) as AzurePolicy[];
       return {
          hosting,
          pr: {
@@ -300,4 +303,235 @@ export async function rerunFailed(root: string, branch: string) {
       else await call('az', root, ['repos', 'pr', 'policy', 'queue', '--id', String(pr.number), '--evaluation-id', run, '--output', 'json']);
    }
    return pullRequestOf(root, branch);
+}
+
+type AzurePolicy = { status: string; evaluationId?: string; configuration?: { type?: { displayName?: string } }; context?: { buildId?: number } };
+
+const LOG_LINES = 200;
+// GitHub starts each line with the job, the step and the time; colours are for a terminal. The log may go on with the
+// cleaning up after the failure, so it ends at the last error the service marked.
+// VI: GitHub mở đầu mỗi dòng bằng job, bước và thời gian; mã màu dành cho terminal. Log có thể còn phần dọn dẹp sau khi
+// VI: lỗi, nên cắt tại lỗi cuối cùng mà dịch vụ đánh dấu.
+const plainLog = (text: string) => {
+   const lines = text
+      .replace(/\x1b\[[0-9;]*[A-Za-z]/g, '')
+      .trimEnd()
+      .split(/\r?\n/)
+      .map((line) => line.replace(/^(?:[^\t]*\t[^\t]*\t)?\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z ?/, ''));
+   const failed = lines.findLastIndex((line) => line.startsWith('##[error]'));
+   return lines
+      .slice(0, failed < 0 ? undefined : failed + 1)
+      .slice(-LOG_LINES)
+      .join('\n')
+      .slice(-20_000);
+};
+
+const azureRest = async <T>(root: string, area: string, resource: string, route: string[]) =>
+   JSON.parse(await call('az', root, ['devops', 'invoke', '--area', area, '--resource', resource, '--route-parameters', ...route, '--api-version', '7.0', '--output', 'json'])) as T;
+
+// The project and repository of a pull request, as Azure DevOps' own addresses need them.
+// VI: Project và repository của một pull request, theo cách địa chỉ của Azure DevOps cần.
+async function azureRoute(root: string, number: number) {
+   const { repository } = JSON.parse(await call('az', root, ['repos', 'pr', 'show', '--id', String(number), '--output', 'json'])) as {
+      repository: { id: string; project: { id: string } };
+   };
+   return [`project=${repository.project.id}`, `repositoryId=${repository.id}`, `pullRequestId=${number}`];
+}
+
+// Why a check of the branch's pull request failed, for the agent that is to fix it. A check run outside GitHub Actions or
+// Azure Pipelines has only its page. VI: Vì sao một check của pull request trên nhánh lỗi, cho agent sẽ sửa nó. Check chạy ngoài
+// VI: GitHub Actions hay Azure Pipelines thì chỉ có trang của nó.
+export async function checkFailure(root: string, branch: string, name: string): Promise<CheckFailure> {
+   const { hosting, pr, problem } = await pullRequestOf(root, branch);
+   if (problem) throw new Error(problem);
+   const check = pr?.checks.find((one) => one.name === name && one.state === 'failure');
+   if (!pr || !check) throw new Problem('Check này không còn lỗi.', 'This check no longer fails.');
+   if (hosting === 'github') {
+      const job = /\/actions\/runs\/\d+\/job\/(\d+)/.exec(check.url ?? '')?.[1];
+      if (!job) return { places: [], log: '' };
+      const [notes, log] = await Promise.all([
+         call('gh', root, ['api', `repos/{owner}/{repo}/check-runs/${job}/annotations`]).catch(() => '[]'),
+         call('gh', root, ['run', 'view', '--job', job, '--log-failed']),
+      ]);
+      return {
+         places: (JSON.parse(notes) as { path: string; start_line?: number; annotation_level?: string; message?: string }[])
+            // GitHub puts notes about the run itself under `.github`. VI: GitHub để ghi chú về chính lượt chạy dưới `.github`.
+            .filter((note) => note.annotation_level === 'failure' && note.path !== '.github')
+            .map((note) => ({ path: note.path, line: note.start_line, text: (note.message ?? '').slice(0, 2000) })),
+         log: plainLog(log),
+      };
+   }
+   const policies = JSON.parse(await call('az', root, ['repos', 'pr', 'policy', 'list', '--id', String(pr.number), '--output', 'json'])) as AzurePolicy[];
+   const build = policies.find(({ evaluationId }) => !!evaluationId && evaluationId === check.rerun)?.context?.buildId;
+   if (!build) return { places: [], log: '' };
+   const [project] = await azureRoute(root, pr.number);
+   const { records } = await azureRest<{
+      records: { result?: string; type?: string; log?: { id: number }; issues?: { type?: string; message?: string; data?: { sourcepath?: string; linenumber?: string } }[] }[];
+   }>(root, 'build', 'timeline', [project, `buildId=${build}`]);
+   const failed = records.filter(({ result, type }) => result === 'failed' && type === 'Task');
+   const errors = failed.flatMap(({ issues = [] }) => issues.filter(({ type }) => type === 'error'));
+   const last = failed.findLast(({ log }) => log)?.log;
+   const lines = last ? (await azureRest<{ value: string[] }>(root, 'build', 'logs', [project, `buildId=${build}`, `logId=${last.id}`])).value : [];
+   return {
+      places: errors.flatMap(({ message = '', data }) =>
+         data?.sourcepath ? [{ path: data.sourcepath, line: Number(data.linenumber) || undefined, text: message.slice(0, 2000) }] : []
+      ),
+      log: plainLog(lines.join('\n')),
+   };
+}
+
+const THREADS = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){
+reviewThreads(last:100){nodes{id isResolved path line originalLine comments(first:20){nodes{author{login} body}}}}
+reviews(last:30){nodes{id author{login} body}}
+comments(last:30){nodes{id author{login} body isMinimized}}}}}`;
+
+type Said = { author?: { login: string } | null; body: string };
+// What was said in one place, each person's words named when there are several. VI: Những gì được nói ở một chỗ, có tên từng người khi có nhiều người.
+const threadText = (said: { who: string; text: string }[]) =>
+   (said.length > 1 ? said.map(({ who, text }) => `${who}: ${text}`).join('\n') : (said[0]?.text ?? '')).trim().slice(0, 4000);
+
+// The review comments of the branch's pull request that nobody marked as dealt with. They are other people's words: the
+// person picks which ones the agent gets. VI: Các nhận xét review của pull request trên nhánh mà chưa ai đánh dấu đã xử lý. Đó là lời
+// VI: của người khác: người dùng chọn cái nào được đưa cho agent.
+export async function reviewNotes(root: string, branch: string): Promise<ReviewNote[]> {
+   const { hosting, pr, problem } = await pullRequestOf(root, branch);
+   if (problem) throw new Error(problem);
+   if (!pr) return [];
+   const notes: ReviewNote[] = [];
+   if (hosting === 'github') {
+      const { data } = JSON.parse(
+         await call('gh', root, ['api', 'graphql', '-F', 'owner={owner}', '-F', 'name={repo}', '-F', `number=${pr.number}`, '-f', `query=${THREADS}`])
+      ) as {
+         data: {
+            repository: {
+               pullRequest: {
+                  reviewThreads: { nodes: { id: string; isResolved: boolean; path: string; line?: number | null; originalLine?: number | null; comments: { nodes: Said[] } }[] };
+                  reviews: { nodes: (Said & { id: string })[] };
+                  comments: { nodes: (Said & { id: string; isMinimized: boolean })[] };
+               };
+            };
+         };
+      };
+      const { reviewThreads, reviews, comments } = data.repository.pullRequest;
+      // A deleted account has no name. VI: Tài khoản đã xoá thì không có tên.
+      const by = ({ author }: Said) => author?.login ?? 'ghost';
+      for (const { id, isResolved, path, line, originalLine, comments } of reviewThreads.nodes) {
+         if (isResolved || !comments.nodes.length) continue;
+         notes.push({ id, who: by(comments.nodes[0]), text: threadText(comments.nodes.map((one) => ({ who: by(one), text: one.body }))), path, line: line ?? originalLine ?? undefined });
+      }
+      for (const one of [...reviews.nodes, ...comments.nodes.filter(({ isMinimized }) => !isMinimized)]) {
+         notes.push({ id: one.id, who: by(one), text: threadText([{ who: by(one), text: one.body }]) });
+      }
+   } else if (hosting === 'azure') {
+      const { value } = await azureRest<{
+         value: {
+            id: number;
+            status?: string;
+            isDeleted?: boolean;
+            threadContext?: { filePath?: string; rightFileStart?: { line?: number } | null } | null;
+            comments: { author?: { displayName?: string }; content?: string; commentType?: string; isDeleted?: boolean }[];
+         }[];
+      }>(root, 'git', 'pullRequestThreads', await azureRoute(root, pr.number));
+      for (const { id, status, isDeleted, threadContext, comments } of value) {
+         // Azure DevOps' own notes, such as a vote, are of type system. VI: Ghi chú của chính Azure DevOps, như một lượt vote, có loại system.
+         const said = comments.filter((one) => !one.isDeleted && one.commentType !== 'system').map((one) => ({ who: one.author?.displayName ?? '?', text: one.content ?? '' }));
+         if (isDeleted || !said.length || (status && status !== 'active' && status !== 'pending')) continue;
+         notes.push({ id: String(id), who: said[0].who, text: threadText(said), path: threadContext?.filePath?.replace(/^\//, ''), line: threadContext?.rightFileStart?.line });
+      }
+   }
+   return notes.filter(({ text }) => text);
+}
+
+// Something that happened on a pull request, for an automation that waits for it. `key` names it: one it has seen never
+// runs again. `facts` is what the bot gets, in other people's words.
+// VI: Điều xảy ra trên một pull request, cho automation chờ nó. `key` là tên của nó: đã thấy thì không chạy lại. `facts`
+// VI: là những gì bot nhận, là lời của người khác.
+export type PullEvent = { key: string; facts: { pullRequest: number; comments?: unknown[]; [fact: string]: unknown } };
+
+const MINE = `query($owner:String!,$name:String!){viewer{login} repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:50,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{
+number title url headRefName author{login}
+comments(last:20){nodes{id author{login} body}}
+reviews(last:20){nodes{id author{login} body}}
+reviewThreads(last:50){nodes{path line comments(last:5){nodes{id author{login} body}}}}}}}}`;
+type Id = { id: string };
+type MinePull = {
+   number: number;
+   title: string;
+   url: string;
+   headRefName: string;
+   author?: { login: string } | null;
+   comments: { nodes: (Said & Id)[] };
+   reviews: { nodes: (Said & Id)[] };
+   reviewThreads: { nodes: { path: string; line?: number | null; comments: { nodes: (Said & Id)[] } }[] };
+};
+
+// shortcut: the 100 newest open pull requests (20 on Azure DevOps when each needs a question of its own); page through
+// them when a project has more. VI: 100 pull request đang mở mới nhất (20 trên Azure DevOps khi mỗi cái cần hỏi riêng).
+export async function pullEvents(root: string, kind: PullEventKind): Promise<PullEvent[]> {
+   const hosting = await hostingOf(root);
+   if (hosting === 'none') throw new Problem('Origin của dự án này không phải GitHub hay Azure DevOps.', 'This project’s origin is not on GitHub or Azure DevOps.');
+   const commentsOf = (facts: PullEvent['facts'], said: { id: string; who: string; text: string; path?: string; line?: number }[]): PullEvent[] => {
+      const comments = said.filter(({ text }) => text.trim());
+      return comments.map(({ id, ...one }) => ({ key: id, facts: { ...facts, comments: [{ ...one, text: one.text.slice(0, 4000) }] } }));
+   };
+   if (hosting === 'github') {
+      if (kind === 'comment') {
+         const { data } = JSON.parse(await call('gh', root, ['api', 'graphql', '-F', 'owner={owner}', '-F', 'name={repo}', '-f', `query=${MINE}`])) as {
+            data: { viewer: { login: string }; repository: { pullRequests: { nodes: MinePull[] } } };
+         };
+         const me = data.viewer.login;
+         return data.repository.pullRequests.nodes
+            .filter(({ author }) => author?.login === me)
+            .flatMap((pr) =>
+               commentsOf(
+                  { pullRequest: pr.number, title: pr.title, branch: pr.headRefName, url: pr.url },
+                  [
+                     ...[...pr.comments.nodes, ...pr.reviews.nodes].map((one) => ({ ...one, path: undefined, line: undefined })),
+                     ...pr.reviewThreads.nodes.flatMap(({ path, line, comments }) => comments.nodes.map((one) => ({ ...one, path, line: line ?? undefined }))),
+                  ]
+                     // What this account wrote, the bot's own answers included, is no news. VI: Lời của chính tài khoản này, kể cả câu bot trả lời, không phải tin mới.
+                     .filter(({ author }) => author?.login !== me)
+                     .map(({ id, author, body, path, line }) => ({ id, who: author?.login ?? 'ghost', text: body, path, line }))
+               )
+            );
+      }
+      const pulls = JSON.parse(
+         await call('gh', root, ['pr', 'list', '--state', 'open', '--limit', '100', '--json', 'number,title,url,author,headRefName,headRefOid,statusCheckRollup'])
+      ) as { number: number; title: string; url: string; author?: { login?: string }; headRefName: string; headRefOid: string; statusCheckRollup?: { name?: string; context?: string; conclusion?: string; state?: string }[] }[];
+      return pulls.flatMap((pr) => {
+         const facts = { pullRequest: pr.number, title: pr.title, by: pr.author?.login, branch: pr.headRefName, url: pr.url };
+         if (kind === 'pr') return [{ key: String(pr.number), facts }];
+         const failedChecks = (pr.statusCheckRollup ?? []).filter((one) => gitHubState(one.conclusion || one.state || '') === 'failure').map((one) => one.name || one.context || 'check');
+         return failedChecks.length ? [{ key: `${pr.number}@${pr.headRefOid}`, facts: { ...facts, failedChecks } }] : [];
+      });
+   }
+   const pulls = JSON.parse(
+      await call('az', root, ['repos', 'pr', 'list', '--status', 'active', '--top', kind === 'pr' ? '100' : '20', ...(kind === 'comment' ? ['--creator', 'me'] : []), '--output', 'json'])
+   ) as { pullRequestId: number; title: string; sourceRefName?: string; createdBy?: { id?: string; displayName?: string }; repository?: { webUrl?: string }; lastMergeSourceCommit?: { commitId?: string } }[];
+   const events: PullEvent[] = [];
+   for (const pr of pulls) {
+      const number = pr.pullRequestId;
+      const facts = { pullRequest: number, title: pr.title, by: pr.createdBy?.displayName, branch: pr.sourceRefName?.replace(/^refs\/heads\//, ''), url: `${pr.repository?.webUrl ?? ''}/pullrequest/${number}` };
+      if (kind === 'pr') events.push({ key: String(number), facts });
+      else if (kind === 'check') {
+         const policies = JSON.parse(await call('az', root, ['repos', 'pr', 'policy', 'list', '--id', String(number), '--output', 'json'])) as AzurePolicy[];
+         const failedChecks = policies.filter(({ status }) => azureState(status) === 'failure').map(({ configuration }) => configuration?.type?.displayName ?? 'Policy');
+         if (failedChecks.length) events.push({ key: `${number}@${pr.lastMergeSourceCommit?.commitId ?? ''}`, facts: { ...facts, failedChecks } });
+      } else {
+         const { value } = await azureRest<{
+            value: { id: number; isDeleted?: boolean; threadContext?: { filePath?: string; rightFileStart?: { line?: number } | null } | null; comments: { id: number; author?: { id?: string; displayName?: string }; content?: string; commentType?: string; isDeleted?: boolean }[] }[];
+         }>(root, 'git', 'pullRequestThreads', await azureRoute(root, number));
+         events.push(
+            ...commentsOf(
+               facts,
+               value.filter(({ isDeleted }) => !isDeleted).flatMap(({ id, threadContext, comments }) =>
+                  comments
+                     .filter((one) => !one.isDeleted && one.commentType !== 'system' && one.author?.id !== pr.createdBy?.id)
+                     .map((one) => ({ id: `${number}/${id}/${one.id}`, who: one.author?.displayName ?? '?', text: one.content ?? '', path: threadContext?.filePath?.replace(/^\//, ''), line: threadContext?.rightFileStart?.line }))
+               )
+            )
+         );
+      }
+   }
+   return events;
 }

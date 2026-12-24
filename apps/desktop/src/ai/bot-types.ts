@@ -144,7 +144,7 @@ export const identityOf = ({ purpose, does, doesNot, handsOver }: BotOffer) =>
 export type AutomationRun = {
    id: string;
    at: number;
-   trigger: 'scheduled' | 'manual';
+   trigger: 'scheduled' | 'manual' | 'event';
    chatId?: string;
    status: 'started' | 'failed' | 'missed';
    error?: string;
@@ -165,6 +165,10 @@ export type Automation = {
    // VI: phải là cách né giới hạn.
    chain?: Chain;
    runs: AutomationRun[];
+   // For one that waits for an event: what it already ran for or found when it began, and why the last look failed.
+   // VI: Cho automation chờ sự kiện: những gì nó đã chạy hoặc đã có lúc bắt đầu, và vì sao lần xem gần nhất lỗi.
+   seen?: string[];
+   problem?: { vi: string; en: string };
 };
 
 

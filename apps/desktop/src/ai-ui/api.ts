@@ -37,11 +37,14 @@ import type {
    FoundLines,
    SavedFile,
    PullRequestView,
+   CheckFailure,
+   ReviewNote,
    AgentStatus,
    ChatModel,
 } from '../ai/types';
 
 import type { AutomationRun, AutomationView, Bot, BotChat, BotView, Room, RoomAnswers, RoomPost, RoomView } from '../ai/bot-types';
+import type { Mark, PickedPage } from '../ai/page-notes';
 import type { BrowserAccess, BrowserPage, BrowserStep } from '../ai/local-page';
 import type { BotTemplate } from '../ai/bot-templates';
 import type { RequestView, Worker } from '../ai/orchestration';
@@ -289,6 +292,8 @@ export const api = {
       commit: (id: string, message: string) => call<void>('git:commit', id, message),
       push: (id: string) => call<void>('git:push', id),
       pullRequest: (id: string) => call<PullRequestView>('git:pr', id),
+      checkFailure: (id: string, name: string) => call<CheckFailure>('git:check-failure', id, name),
+      reviewNotes: (id: string) => call<ReviewNote[]>('git:review-notes', id),
       createPullRequest: (id: string, options: { title: string; body: string; draft: boolean }) =>
          call<PullRequestView>('git:create-pr', id, options),
       generate: (id: string) => call<string>('git:generate', id),
@@ -310,6 +315,8 @@ export const api = {
       // The page a tab made is this worktree's. VI: Trang mà tab vừa tạo là của worktree này.
       keep: (worktreeId: string, guest: string) => call<void>('browser:keep', worktreeId, guest),
       bar: <T = void>(worktreeId: string, act: 'go' | 'back' | 'reload' | 'stop' | 'selection', address?: string) => call<T>('browser:bar', worktreeId, act, address),
+      pick: (worktreeId: string, marks: Mark[]) => call<PickedPage | undefined>('browser:pick', worktreeId, marks),
+      marks: (worktreeId: string, marks: Mark[], stop = false) => call<void>('browser:marks', worktreeId, marks, stop),
       onPage: (listen: (worktreeId: string, page: BrowserPage) => void) => ipcRenderer.on('ai:browser:page', (_event, worktreeId, page) => listen(worktreeId, page)),
       access: () => call<BrowserAccess[]>('browser:access'),
       stop: (chatId: string) => call<void>('browser:stop', chatId),
@@ -359,12 +366,22 @@ export const api = {
          ipcRenderer.invoke('app:diagram', code, dark) as Promise<Diagram | undefined>,
       // Restarts into the downloaded Flowie version. VI: Khởi động lại lên bản Flowie đã tải.
       restartToUpdate: () => ipcRenderer.send('app:update-restart'),
+      updateWhenIdle: () => ipcRenderer.send('app:update-when-idle'),
+      updateNow: () => ipcRenderer.send('app:update-now'),
+      keepRunning: () => ipcRenderer.send('app:update-keep-running'),
       // The gear menu's channels (workspace.ts). VI: Các kênh của menu bánh răng (workspace.ts).
       about: () => ipcRenderer.invoke('app:about') as Promise<{ version: string; packaged: boolean }>,
       openPage: (name: 'account' | 'feedback' | 'guide' | 'whats-new' | 'github') =>
          ipcRenderer.send('app:open-page', name),
       checkUpdates: () => ipcRenderer.send('app:update-check'),
       relaunch: () => ipcRenderer.send('app:relaunch'),
+      // Errors recorded on this computer (crash-log.ts). VI: Các lỗi ghi trên máy này (crash-log.ts).
+      crash: (cause: unknown) => {
+         const { name, message, code, stack } = (cause ?? {}) as Error & { code?: unknown };
+         ipcRenderer.send('app:crash', { name: String(name), message: String(message), code: String(code), stack: String(stack) });
+      },
+      crashes: () => ipcRenderer.invoke('app:crashes') as Promise<number>,
+      saveCrashes: () => ipcRenderer.invoke('app:crashes-save') as Promise<void>,
       // Whether files hold unsaved changes, which a quit asks about first; then the person's answer: go on, or stay.
       // VI: Có file nào còn thay đổi chưa lưu không, để lúc thoát hỏi trước; rồi câu trả lời: thoát tiếp, hoặc ở lại.
       unsaved: (any: boolean) => ipcRenderer.send('app:unsaved', any),

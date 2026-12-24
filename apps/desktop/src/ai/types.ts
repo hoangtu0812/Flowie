@@ -367,10 +367,17 @@ export type PullRequestView = {
       base?: string;
       head?: string;
       conflict?: boolean;
-      checks: { name: string; state: 'success' | 'failure' | 'pending' | 'skipped'; url?: string; rerun?: string }[];
+      checks: { name: string; state: 'success' | 'failure' | 'pending' | 'skipped'; url?: string; rerun?: string; tookMs?: number }[];
    };
    problem?: string;
 };
+
+// What the service says about one failed check: the places it names, and the end of its log (hosting.ts).
+// VI: Dịch vụ nói gì về một check lỗi: các chỗ nó nêu, và phần cuối log của nó (hosting.ts).
+export type CheckFailure = { places: { path: string; line?: number; text: string }[]; log: string };
+// One open thread of review comments, or a comment on the pull request as a whole (no `path`).
+// VI: Một chuỗi nhận xét review còn mở, hoặc nhận xét cho cả pull request (không có `path`).
+export type ReviewNote = { id: string; who: string; text: string; path?: string; line?: number };
 
 export type SourceStatus = {
    branch: string;
@@ -579,13 +586,18 @@ export type MobileStatus = {
 // VI: Những gì cửa sổ app hiện về bản cập nhật Flowie: đang tải và đã được bao nhiêu, hoặc phiên bản đã sẵn sàng
 // VI: cài (src/updates.ts).
 // `available`: found in Check mode, not downloaded yet. VI: `available`: tìm thấy ở chế độ Check, chưa tải.
-export type UpdateStatus = { version?: string; percent?: number; ready?: boolean; available?: boolean };
+// `waits`: the restart waits for this many agents to finish. VI: `waits`: việc khởi động lại đang chờ chừng này agent làm xong.
+export type UpdateStatus = { version?: string; percent?: number; ready?: boolean; available?: boolean; waits?: number };
 // A diagram of a chat, drawn (src/diagram.ts). VI: Một sơ đồ của chat, đã vẽ (src/diagram.ts).
 export type Diagram = { svg: string; width: number; height: number };
+// Agents in the middle of a turn, and open terminals. VI: Agent đang giữa lượt, và terminal đang mở.
+export type Running = { agents: number; terminals: number };
 // An answer about updates for the person, in both languages; `restart` asks Restart or Later.
 // VI: Câu trả lời về cập nhật cho người dùng, bằng hai ngôn ngữ; `restart` hỏi Khởi động lại hay Để sau.
 export type UpdateNotice = {
    title: { vi: string; en: string };
    detail?: { vi: string; en: string };
    restart?: boolean;
+   // What the restart would stop, when something runs. VI: Lần khởi động lại sẽ dừng những gì, khi có gì đang chạy.
+   running?: Running;
 };

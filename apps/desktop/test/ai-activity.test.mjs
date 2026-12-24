@@ -144,6 +144,19 @@ test('a permission request is a to-do in the inbox, the sidebar count and the st
       .waitFor();
    await send('please write the notes');
    await pane.getByText('Edit notes.md?').first().waitFor();
+   // Denied from the corner by its shortcut, from another page. VI: Từ chối từ góc bằng phím tắt, ở trang khác.
+   await pane.getByRole('button', { name: 'Automations', exact: true }).click();
+   await pane.locator('[data-reply-card]').getByText('Edit notes.md?').waitFor();
+   // It comes forward once nobody types, and its shortcut works once it could be read. VI: Nó hiện ra khi không ai gõ, và phím tắt chạy khi đã đủ lâu để đọc.
+   await pane.waitForFunction(() => !document.querySelector('[data-reply-card]').inert);
+   await new Promise((resolve) => setTimeout(resolve, 700));
+   if (process.env.FLOWIE_SHOTS) await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'reply-edit.png') });
+   await pane.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+N' : 'Control+Shift+N');
+   await pane.locator('[data-reply-card]').waitFor({ state: 'detached' });
+   await pane.getByRole('button', { name: 'Workspaces', exact: true }).click();
+   await pane.getByText('Say hello', { exact: true }).first().click();
+   await send('please write the notes');
+   await chat().getByText('Edit notes.md?').first().waitFor();
    await pane.getByRole('button', { name: '1 needs you' }).click();
    await activity().getByText('Claude Code · Say hello wants your approval').waitFor();
    await activity().getByText('Edit notes.md?').waitFor();
@@ -160,6 +173,31 @@ test('a permission request is a to-do in the inbox, the sidebar count and the st
    await chat().getByText('Done writing.').waitFor();
    await pane.getByRole('button', { name: '1 needs you' }).waitFor({ state: 'detached' });
    assert.equal(await activityCount(), '');
+});
+
+test('an agent out of sight is answered from the corner card, which waits while the person types', async () => {
+   const card = pane.locator('[data-reply-card]');
+   assert.equal(await card.count(), 0, 'nothing to answer');
+   await send('ask me the questions');
+   await chat().locator('[data-approval]').waitFor();
+   assert.equal(await card.count(), 0, 'the chat is in sight');
+   await pane.getByRole('button', { name: 'Automations', exact: true }).click();
+   await card.waitFor();
+   await pane.waitForFunction(() => !document.querySelector('[data-reply-card]').inert);
+   if (process.env.FLOWIE_SHOTS) await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'reply-card.png') });
+   await pane.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k');
+   await pane.keyboard.type('some words');
+   assert.equal(await card.evaluate((one) => one.inert), true);
+   assert.equal(await pane.evaluate(() => document.activeElement.closest('[data-reply-card]')), null, 'the focus stays');
+   await pane.keyboard.press('Escape');
+   await pane.waitForFunction(() => !document.querySelector('[data-reply-card]').inert);
+   await card.getByRole('button', { name: 'Hide card' }).click();
+   await card.waitFor({ state: 'detached' });
+   await pane.getByRole('button', { name: '1 needs you' }).waitFor();
+   await goToActivity();
+   await activity().getByText('Claude Code · Say hello wants your approval').click();
+   await chat().getByRole('button', { name: 'Skip' }).click();
+   await pane.getByRole('button', { name: '1 needs you' }).waitFor({ state: 'detached' });
 });
 
 test('a turn that ends while the person looks elsewhere leaves an unread result; opening it reads it', async () => {

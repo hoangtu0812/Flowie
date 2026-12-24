@@ -5,6 +5,7 @@
 // `selectable` lets words be selected in place; in a chat a long press opens the message's sheet instead.
 // VI: `selectable` cho chọn chữ ngay tại chỗ; trong chat thì nhấn giữ mở bảng của tin nhắn.
 import { Linking, ScrollView, Text, View } from 'react-native';
+import { Diagram } from './diagram';
 import { tableHeader, tableRow } from './table';
 import { MONO, useColors } from './theme';
 
@@ -13,7 +14,7 @@ type Block =
    | { kind: 'heading'; level: number; text: string }
    | { kind: 'paragraph'; text: string }
    | { kind: 'list'; ordered: boolean; items: string[] }
-   | { kind: 'code'; text: string }
+   | { kind: 'code'; text: string; diagram?: boolean }
    | { kind: 'quote'; text: string };
 
 export function blocksOf(source: string): Block[] {
@@ -26,8 +27,10 @@ export function blocksOf(source: string): Block[] {
          const body: string[] = [];
          at += 1;
          while (at < lines.length && !/^```/.test(lines[at])) body.push(lines[at++]);
+         // Drawn once its fence is closed: until then an agent is still writing it. VI: Chỉ vẽ khi khối đã đóng: trước đó agent còn đang viết.
+         const diagram = /^```mermaid\s*$/i.test(line) && at < lines.length;
          at += 1;
-         blocks.push({ kind: 'code', text: body.join('\n') });
+         blocks.push({ kind: 'code', text: body.join('\n'), diagram });
          continue;
       }
       const heading = /^(#{1,6})\s+(.*)$/.exec(line);
@@ -164,14 +167,16 @@ export function Markdown({ text, selectable }: { text: string; selectable?: bool
                      </ScrollView>
                   );
                }
-               case 'code':
-                  return (
+               case 'code': {
+                  const source = (
                      <ScrollView key={index} horizontal showsHorizontalScrollIndicator={false} style={{ backgroundColor: colors.subtle, borderRadius: 12 }} contentContainerStyle={{ padding: 12 }}>
                         <Text style={{ fontFamily: MONO, fontSize: 13, lineHeight: 19, color: colors.text }} selectable={selectable}>
                            {block.text}
                         </Text>
                      </ScrollView>
                   );
+                  return block.diagram ? <Diagram key={index} code={block.text} source={source} /> : source;
+               }
                case 'quote':
                   return (
                      <View key={index} style={{ borderLeftWidth: 3, borderColor: colors.border, paddingLeft: 10 }}>

@@ -42,7 +42,7 @@ Bots (inside a bot's chat):
   flowie bot memory forget --fact "<its words>"
   flowie bot list | chats [--all] | new-chat
   flowie notes index | read <topic> | add <topic> --file <note.md>   (topic: lessons/<name> or errors/<name>)
-  flowie automations create --name "<name>" --prompt "<what to do>" (--every hourly|daily|weekdays|weekly [--time HH:MM] [--day 0-6] | --cron "<m h dom mon dow>" | --once --at <ISO time>) [--runs-in new|home]
+  flowie automations create --name "<name>" --prompt "<what to do>" (--every hourly|daily|weekdays|weekly [--time HH:MM] [--day 0-6] | --cron "<m h dom mon dow>" | --once --at <ISO time> | --on pr|check|comment --project <project>) [--runs-in new|home]
   flowie automations list | show <id> | edit <id> [...] | remove <id> | run <id> | runs <id>
 
 AI Workspace theme (see: flowie skills get theme):
@@ -192,7 +192,7 @@ function workerLines(one: Listed, all: Listed[]) {
 
 // One automation without its past runs, which `flowie automations runs <id>` prints. VI: Một automation, không kèm các lần đã chạy; `flowie automations runs <id>` in chúng.
 function automationLines(one: Listed) {
-   const next = !one.enabled ? 'off' : one.nextRunAt ? `next ${new Date(Number(one.nextRunAt)).toISOString()}` : 'no next run';
+   const next = !one.enabled ? 'off' : one.nextRunAt ? `next ${new Date(Number(one.nextRunAt)).toISOString()}` : (one.schedule as { kind?: string })?.kind === 'event' ? ((one.problem as { en: string } | undefined)?.en ?? 'asked every 5 minutes') : 'no next run';
    const last = (one.runs as { at: number; status: string; error?: string }[] | undefined)?.[0];
    return [
       `${one.id} ${one.name} (${one.botName || 'no bot'}): ${(one.describe as { en: string }).en}; ${next}${last ? `; last ${last.status} ${new Date(last.at).toISOString()}${last.error ? `, ${short(last.error, 120)}` : ''}` : ''}`,

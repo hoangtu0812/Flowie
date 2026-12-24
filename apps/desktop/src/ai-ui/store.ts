@@ -42,6 +42,9 @@ export const AGENT_NAMES = new Proxy<Record<AgentId, string>>(
    { get: (names, id: AgentId) => names[id] ?? (isCustom(id) ? id.slice(4) : undefined) }
 );
 
+// The agent as people call it, for a tile's title and its buttons. VI: Tên agent như cách mọi người gọi, cho tiêu đề ô và các nút của ô.
+export const agentWord = (agent: AgentId) => (agent === 'claude' ? 'Claude' : AGENT_NAMES[agent]);
+
 type View = 'workspace' | 'settings' | 'activity' | 'bot' | 'room' | 'automations' | 'mobile';
 
 type State = WorkspaceSession & {
@@ -69,11 +72,14 @@ type State = WorkspaceSession & {
    // VI: Có ai thấy pane không: sai khi pane nằm sau trang Flowie hoặc cửa sổ bị ẩn hay thu nhỏ (workspace.ts gửi mỗi
    // VI: lần tải và mỗi lần đổi); chưa biết thì coi như không ai thấy.
    shown?: boolean;
-   // 'tile' puts what is chosen in the tile in front (Developer mode). VI: 'tile' đưa thứ được chọn vào ô đang ở trước (Developer mode).
-   palette?: boolean | 'tile';
+   // Developer mode's grid of blocks: 'tile' puts what is chosen in the tile in front, 'block' in a new one; 'file' only looks for a file.
+   // VI: Lưới các khối của Developer mode: 'tile' đưa thứ được chọn vào ô đang ở trước, 'block' vào một ô mới; 'file' chỉ tìm file.
+   palette?: boolean | 'tile' | 'block' | 'file';
    // Developer mode: the same tabs as tiles (developer.ts), kept on this computer. VI: Developer mode: cùng các tab, xếp thành ô (developer.ts), lưu trên máy này.
    developer: boolean;
    tiles: Record<string, Tiles>;
+   // Worktrees that already had their starting tiles. VI: Các worktree đã được xếp bố cục ban đầu.
+   laidOut: string[];
    // The tab whose find box is open; `asked` grows each time the shortcut is pressed. VI: Tab đang mở ô tìm; `asked` tăng mỗi lần bấm phím tắt.
    finding?: { tabId: string; asked: number };
    rightPanel: 'files' | 'search' | 'scm' | 'checks' | 'agents';
@@ -182,18 +188,18 @@ export function toggleFolded(id: string) {
 }
 
 const DEVELOPER_KEY = 'flowie.developer';
-function readDeveloper(): Pick<State, 'developer' | 'tiles'> {
+function readDeveloper(): Pick<State, 'developer' | 'tiles' | 'laidOut'> {
    try {
       const saved = JSON.parse(localStorage.getItem(DEVELOPER_KEY) ?? '{}') as Partial<State>;
       const tiles = Object.entries(saved.tiles ?? {}).filter(([, one]) => typeof one?.active === 'string' && one.root);
-      return { developer: saved.developer === true, tiles: Object.fromEntries(tiles) };
+      return { developer: saved.developer === true, tiles: Object.fromEntries(tiles), laidOut: Array.isArray(saved.laidOut) ? saved.laidOut : [] };
    } catch {
-      return { developer: false, tiles: {} };
+      return { developer: false, tiles: {}, laidOut: [] };
    }
 }
-export function saveDeveloper({ developer, tiles }: Pick<State, 'developer' | 'tiles'>) {
+export function saveDeveloper({ developer, tiles, laidOut }: Pick<State, 'developer' | 'tiles' | 'laidOut'>) {
    try {
-      localStorage.setItem(DEVELOPER_KEY, JSON.stringify({ developer, tiles }));
+      localStorage.setItem(DEVELOPER_KEY, JSON.stringify({ developer, tiles, laidOut }));
    } catch {
       // It lasts until the app closes. VI: Giữ tới khi đóng app.
    }
@@ -511,13 +517,15 @@ export async function newTab(
 
 // Words a new chat opens with in its box, not sent, by chat. VI: Chữ điền sẵn trong ô nhập của chat mới, chưa gửi, theo chat.
 export const drafts = new Map<string, string>();
+export const draftFiles = new Map<string, File[]>();
 // The message box of each open chat, which takes words added to what is typed there.
 // VI: Ô nhập của mỗi chat đang mở, nhận thêm chữ vào phần đang gõ.
-export const boxes = new Map<string, (text: string) => void>();
-export function addToBox(chatId: string, text: string) {
+export const boxes = new Map<string, (text: string, files?: File[]) => void>();
+export function addToBox(chatId: string, text: string, files?: File[]) {
    const box = boxes.get(chatId);
-   if (box) box(text);
-   else drafts.set(chatId, [drafts.get(chatId), text].filter(Boolean).join('\n\n'));
+   if (box) return box(text, files);
+   if (files) draftFiles.set(chatId, [...(draftFiles.get(chatId) ?? []), ...files]);
+   drafts.set(chatId, [drafts.get(chatId), text].filter(Boolean).join('\n\n'));
 }
 
 // Puts words in the box of the worktree's chat: the one in sight in another pane, otherwise the newest, otherwise a new one.
@@ -528,11 +536,17 @@ export function chatFor(worktreeId: string) {
    const inSight = groupsByWorktree[worktreeId]?.map(({ activeTabId }) => activeTabId) ?? [];
    return chats.find(({ id }) => inSight.includes(id)) ?? chats.at(-1);
 }
-export function quoteInChat(worktreeId: string, text: string) {
+// Who reads what is put into that chat. VI: Ai sẽ đọc thứ được đưa vào chat đó.
+export const receiver = (worktreeId: string) => agentWord(chatFor(worktreeId)?.launchAgent ?? preferredAgent() ?? 'claude');
+export function quoteInChat(worktreeId: string, text: string, files?: File[]) {
    const chat = chatFor(worktreeId);
-   if (!chat) return void newChatTab(worktreeId, { agent: preferredAgent(), draft: text });
+   if (!chat) {
+      const { chatId } = newChatTab(worktreeId, { agent: preferredAgent(), draft: text });
+      if (files) draftFiles.set(chatId!, files);
+      return;
+   }
    activateTab(worktreeId, chat.groupId, chat.id);
-   addToBox(chat.chatId!, text);
+   addToBox(chat.chatId!, text, files);
 }
 
 // A native chat tab, after Orca's agent-session tabs. The first request waits as the tab's pending

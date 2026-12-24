@@ -83,7 +83,7 @@ export function DevBar() {
                );
             })}
          </div>
-         {act(say({ vi: 'Mở một ô', en: 'Open a block' }), <Plus />, () => useApp.setState({ palette: true }), false)}
+         {act(say({ vi: 'Mở một ô', en: 'Open a block' }), <Plus />, () => useApp.setState({ palette: view === 'workspace' && active ? 'block' : true }), false)}
          <span className="min-w-4 flex-1" />
          <ModeSwitch />
          {act(tiles?.zoom ? say({ vi: 'Thu lại', en: 'Leave zoom' }) : say({ vi: 'Phóng to ô đang chọn', en: 'Zoom the tile in front' }), tiles?.zoom ? <Minimize2 /> : <Maximize2 />, zoomTile)}

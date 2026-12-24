@@ -3,36 +3,67 @@
 // VI: Developer mode trong app thật (DTD-2021): cùng các tab nhưng thành ô, đổi chế độ không khởi động lại gì; chia, phóng to, đổi
 // VI: cỡ và đóng ô; các khối một ô hiện được; tiến trình; bảng việc của bot; và số khung hình khi sáu ô cùng bận.
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { APP, openWorkspaceApp } from './workspace-app.mjs';
 import { until } from './wait.mjs';
 
 const chatId = '20000000-0000-4000-8000-000000000001';
 const KEY = process.platform === 'darwin' ? 'Meta' : 'Control';
-let work, pane;
+const both = process.platform === 'darwin' ? 'Meta+Alt' : 'Control+Alt';
+let work, pane, state;
 const tiles = () => pane.locator('[data-tile]:visible');
 const tile = (kind) => pane.locator(`[data-tile][data-tab-kind="${kind}"]:visible`);
 const front = () => pane.locator('[data-tile][data-front]:visible');
 const count = (number) => until(`${number} tiles`, async () => (await tiles().count()) === number);
 const mode = (name) => pane.locator('[data-mode]').getByRole('button', { name, exact: true }).click();
+const close = async (kind) => {
+   // What a tile offers beyond the mockup's icons comes out under the pointer. VI: Những gì ô có thêm ngoài các icon của mockup hiện ra khi trỏ vào.
+   await tile(kind).hover();
+   await tile(kind).getByRole('button', { name: 'Close tile' }).click();
+};
 const settled = () => pane.evaluate(() => Promise.all(document.getAnimations().filter((one) => one.effect.getTiming().iterations === 1).map((one) => one.finished.catch(() => {}))).then(() => {}));
 
 before(async () => {
    const item = (number, title, status, more = {}) => ({ botId: 'ann', number, title, status, comments: [], createdAt: number, updatedAt: Date.now() - number * 60_000, ...more });
+   state = await mkdtemp(join(tmpdir(), 'flowie-dev-'));
+   const [startedAt, completedAt] = ['2026-12-01T00:00:00Z', '2026-12-01T00:06:12Z'];
+   await writeFile(join(state, 'gh.json'), JSON.stringify({ created: [{ number: 7, head: 'main', base: 'main', title: 'Read me first', draft: false }] }));
+   // A CI machine has no Claude Code, and only an installed agent gets a card: `claude --version` must find the stand-in.
+   // VI: Máy CI không có Claude Code, mà chỉ agent đã cài mới có thẻ: `claude --version` phải gặp bản giả.
+   const fake = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
+   if (process.platform === 'win32') {
+      await writeFile(join(state, 'claude.cmd'), `@node "${fake}" %*\r\n`);
+   } else {
+      await writeFile(join(state, 'claude'), `#!/bin/sh\nexec node "${fake}" "$@"\n`);
+      await chmod(join(state, 'claude'), 0o755);
+   }
    work = await openWorkspaceApp({
       tabs: [
          { contentType: 'terminal', label: 'Terminal 1' },
          { contentType: 'agent-session', chatId, launchAgent: 'claude', label: 'Chat' },
          { contentType: 'git', label: 'Git' },
       ],
-      env: { FLOWIE_CLAUDE_PATH: join(APP, 'test', 'fixtures', 'fake-claude.mjs') },
+      env: {
+         FLOWIE_CLAUDE_PATH: fake,
+         PATH: `${state}${delimiter}${process.env.PATH}`,
+         FLOWIE_GH_PATH: join(APP, 'test', 'fixtures', 'fake-gh.mjs'),
+         FLOWIE_GIT_HOSTING: 'github',
+         FAKE_GH_STATE: join(state, 'gh.json'),
+         FAKE_GH_CHECKS: JSON.stringify([
+            { name: 'build', conclusion: 'SUCCESS', status: 'COMPLETED', startedAt, completedAt },
+            { name: 'test', conclusion: 'FAILURE', status: 'COMPLETED', startedAt, completedAt, detailsUrl: 'https://github.com/acme/web/actions/runs/42/job/99' },
+            { name: 'lint', status: 'IN_PROGRESS', startedAt, completedAt: '0001-01-01T00:00:00Z' },
+         ]),
+      },
       make: async (repository, git) => {
          await writeFile(join(repository, 'readme.md'), '# Read me\n');
          git('add', '-A');
          git('commit', '-q', '-m', 'first version');
          for (let index = 2; index < 60; index++) git('commit', '-q', '--allow-empty', '-m', `version ${index}`);
+         await writeFile(join(repository, 'readme.md'), '# Read me first\nOne more line.\n');
       },
       seed: async (profile) => {
          const folder = join(profile, 'ann');
@@ -53,7 +84,10 @@ before(async () => {
    });
    pane = work.pane;
 });
-after(() => work?.end());
+after(async () => {
+   await work?.end();
+   if (state) await rm(state, { recursive: true, force: true });
+});
 
 test('the tabs become tiles and go back, with the same terminal and the same half-typed message', async () => {
    const terminal = pane.locator('[data-pane="tab-0"]');
@@ -71,7 +105,10 @@ test('the tabs become tiles and go back, with the same terminal and the same hal
    }, chatId);
    const same = () => pane.evaluate((chatId) => [document.querySelector('[data-pane="tab-0"] .xterm').marked, document.querySelector(`[data-chat="${chatId}"] textarea`).marked], chatId);
    await mode('Developer');
-   await count(3);
+   // The mockup's six places: the open tabs keep theirs, the rest are opened. VI: Sáu vị trí của mockup: tab đang mở giữ chỗ, phần còn lại được mở thêm.
+   await count(6);
+   const places = () => tiles().evaluateAll((all) => all.map((one) => ({ y: one.offsetTop, x: one.offsetLeft, kind: one.dataset.tabKind })).sort((a, b) => a.y - b.y || a.x - b.x).map(({ kind }) => kind).join(' '));
+   await until('the six places', async () => (await places()) === 'diff agent-session git terminal board processes');
    assert.deepEqual(await same(), [true, true]);
    assert.equal(await box.inputValue(), 'not sent yet');
    await settled();
@@ -84,7 +121,7 @@ test('the tabs become tiles and go back, with the same terminal and the same hal
    assert.deepEqual(await same(), [true, true]);
    assert.equal(await box.inputValue(), 'not sent yet');
    await pane.keyboard.press(`${KEY}+Shift+D`);
-   await count(3);
+   await count(6);
    // The terminal takes the mode's own background. VI: Terminal lấy nền riêng của chế độ này.
    const grounds = () => pane.evaluate(() => ['.xterm-scrollable-element', '[data-pane]'].map((one) => getComputedStyle(document.querySelector('[data-pane="tab-0"]').parentElement.querySelector(one)).backgroundColor));
    await until('one background', async () => new Set(await grounds()).size === 1);
@@ -92,6 +129,11 @@ test('the tabs become tiles and go back, with the same terminal and the same hal
 });
 
 test('a tile is split, given something to show, zoomed, resized and closed', async () => {
+   // The bot's question waits in the corner card, over the controls of the tile there. VI: Câu hỏi của bot chờ trong thẻ ở góc, đè lên nút của ô ở đó.
+   await pane.locator('[data-reply-card]').getByRole('button', { name: 'Hide card' }).click();
+   await pane.locator('[data-reply-card]').waitFor({ state: 'detached' });
+   for (const kind of ['diff', 'board', 'processes']) await close(kind);
+   await count(3);
    await tile('agent-session').locator('textarea').click();
    assert.equal(await front().getAttribute('data-tab-kind'), 'agent-session');
    await pane.getByRole('button', { name: 'Split down' }).click();
@@ -108,19 +150,21 @@ test('a tile is split, given something to show, zoomed, resized and closed', asy
    await pane.locator('[data-dev-bar]').getByRole('button', { name: 'Leave zoom' }).click();
    await count(4);
 
-   const seam = pane.locator('[data-tiles] [role=separator]').first();
+   await settled();
+   // The seam between two columns (the first of all is between the two rows), measured once the tiles have stopped growing.
+   // VI: Đường ranh giữa hai cột (đường đầu tiên nằm giữa hai hàng), đo khi các ô đã ngừng phóng to.
+   const seam = pane.locator('[data-tiles] [role=separator][aria-orientation=vertical]').first();
    const wide = (await tiles().first().boundingBox()).width;
    await seam.focus();
    await seam.press('ArrowRight');
    await until('a wider tile', async () => (await tiles().first().boundingBox()).width > wide + 10);
 
    // The arrows go to the tile on that side. VI: Mũi tên đi tới ô ở phía đó.
-   const both = process.platform === 'darwin' ? 'Meta+Alt' : 'Control+Alt';
    const was = await front().getAttribute('data-tile');
    await pane.keyboard.press(`${both}+ArrowUp`);
    await until('another tile in front', async () => (await front().getAttribute('data-tile')) !== was);
 
-   await tile('git').getByRole('button', { name: 'Close tile' }).click();
+   await close('git');
    await count(3);
    assert.equal(await tile('git').count(), 0);
 });
@@ -149,11 +193,14 @@ test('processes are listed under their session, and Force Quit asks before it en
    await until('it ended', async () => (await row.count()) === 0);
 });
 
-test('a bot’s board shows its items in columns, opened with "/", and a card leads to the item', async () => {
+test('a bot’s board shows its items in columns, picked from the grid "/" opens, and a card leads to the item', async () => {
    await tile('processes').locator('[data-totals]').click();
    await pane.evaluate(() => document.activeElement?.blur());
    await pane.keyboard.press('/');
    const box = pane.locator('[role=dialog] input');
+   assert.deepEqual(await pane.locator('[data-launcher] [data-card]').evaluateAll((all) => all.map((one) => one.dataset.card.split(':')[0])), ['git', 'diff', 'agent', 'board', 'processes', 'terminal', 'checks', 'file', 'browser']);
+   await settled();
+   await work.shot('dev-launcher');
    await box.fill('Board Ann');
    await box.press('Enter');
    const board = tile('board');
@@ -170,6 +217,60 @@ test('a bot’s board shows its items in columns, opened with "/", and a card le
    await work.shot('dev-bot');
    await pane.locator('[data-worktree-tab]').first().click();
    await count(3);
+});
+
+test('each tile looks and works as in the approved mockup, opened by its own key', async () => {
+   await close('board');
+   await tile('agent-session').locator('textarea').click();
+   await pane.keyboard.press(`${both}+KeyG`);
+   await tile('git').locator('[data-ref="head"]').waitFor();
+   await tile('git').getByText('1 unstaged').waitFor();
+   await pane.keyboard.press(`${both}+KeyC`);
+   const checks = tile('checks');
+   await checks.getByText('Pull request #7').waitFor();
+   await checks.locator('[data-check="build"]').getByText('6m 12s').waitFor();
+   await checks.locator('[data-check="lint"]').getByText('running').waitFor();
+   for (const name of ['Rerun failed', 'Send logs to Claude', 'Merge…']) assert.ok(await checks.getByRole('button', { name }).isEnabled(), name);
+
+   await pane.keyboard.press(`${both}+KeyR`);
+   const diff = tile('diff');
+   await diff.locator('[data-kind="del"]').waitFor();
+   await diff.getByRole('button', { name: 'New file' }).click();
+   assert.equal(await diff.locator('[data-kind="del"]:visible').count(), 0);
+   await diff.getByRole('button', { name: 'Unified' }).click();
+   await diff.locator('[data-kind="add"]').first().hover();
+   await diff.getByRole('button', { name: 'Add a note on line 1' }).last().click();
+   await diff.getByRole('textbox', { name: 'Note' }).fill('Say what the project is for.');
+   await diff.getByRole('button', { name: 'Add note' }).click();
+   await diff.getByRole('button', { name: 'Send 1 comment to Claude' }).waitFor();
+
+   const chat = tile('agent-session');
+   await chat.locator('textarea').fill('please write the notes');
+   await chat.locator('textarea').press('Enter');
+   await chat.getByText('Claude wants to edit notes.md').waitFor();
+   await chat.getByText('Needs you').waitFor();
+   assert.equal(await chat.locator('textarea').isVisible(), true, 'the box stays below the request');
+   await settled();
+   await work.shot('dev-asks');
+   await chat.getByRole('button', { name: 'Allow', exact: true }).click();
+   await chat.getByText('Done writing.').waitFor();
+   // The ring slides to the tile first. VI: Viền sáng trượt tới ô trước đã.
+   await pane.waitForTimeout(600);
+   await work.shot('dev-review');
+
+   await pane.keyboard.press(`${both}+KeyO`);
+   await pane.locator('[role=dialog] input').fill('readme');
+   await pane.locator('[data-launcher] [role=option]', { hasText: 'readme.md' }).waitFor();
+   await pane.keyboard.press('Enter');
+   const file = tile('file');
+   await file.waitFor();
+   await pane.getByRole('button', { name: 'Zoom the tile in front' }).click();
+   await count(1);
+   await file.locator('nav [aria-current]').getByText('M', { exact: true }).waitFor();
+   await settled();
+   await work.shot('dev-file');
+   await pane.locator('[data-dev-bar]').getByRole('button', { name: 'Leave zoom' }).click();
+   for (const kind of ['file', 'checks', 'git']) await close(kind);
 });
 
 test('six busy tiles stay smooth, and with reduced motion nothing moves', async () => {

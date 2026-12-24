@@ -30,7 +30,7 @@ import { createServer, type Socket } from 'node:net';
 import { hostname } from 'node:os';
 import { basename, delimiter, dirname, join } from 'node:path';
 import { spawn } from 'node:child_process';
-import { app, nativeImage, Notification, safeStorage } from 'electron';
+import { app, nativeImage, Notification, powerMonitor, safeStorage } from 'electron';
 import { Notices, NOTICES, type NoticeSettings, type Place } from './ai/notices';
 import { Attachments } from './ai/attachments';
 import { CallerTokens } from './ai/caller-token';
@@ -59,8 +59,9 @@ import { machineName, WorktreePulls } from './mobile/machine';
 import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
 import { accountOf, readTiers } from './ai/accounts';
-import { phoneCreateAutomation, phoneFiles, phoneNewChat, phoneRead, phoneSetAutomation } from './mobile/phone';
+import { phoneChanges, phoneCommit, phoneCreateAutomation, phoneDiff, phoneFiles, phoneNewChat, phoneRead, phoneSetAutomation, phoneStage } from './mobile/phone';
 import { Bots, readsGuide, unwrapped } from './ai/bots';
+import { pullEvents } from './ai/hosting';
 import { BrowserGate } from './ai/browser-access';
 import { BROWSER_TOOL, browserStep, hostOf } from './ai/local-page';
 import { Rooms } from './ai/rooms';
@@ -304,7 +305,8 @@ function serve(home: string, appKey: string, pipe: string) {
       return chats.working() + chats.openIds().filter((chatId) => !workers.has(chatId) && runsBehind(chats.stateOf(chatId))).length;
    };
    let inTerminals = 0;
-   const state = (): DaemonState => ({ ptys: ptys.list(), working: working(), inTerminals });
+   let askingInTerminals = 0;
+   const state = (): DaemonState => ({ ptys: ptys.list(), working: working(), inTerminals, askingInTerminals });
    const changed = () => {
       everyone({ type: 'state', state: state() });
       stayOrLeave();
@@ -315,9 +317,10 @@ function serve(home: string, appKey: string, pipe: string) {
       (status) => {
          event('ai:agent:status', status);
          checkNeeds();
-         const now = agents.list().filter(({ state }) => state === 'working').length;
-         if (now !== inTerminals) {
-            inTerminals = now;
+         const count = (...wanted: string[]) => agents.list().filter(({ state }) => wanted.includes(state)).length;
+         const [now, asking] = [count('working'), count('blocked', 'waiting')];
+         if (now !== inTerminals || asking !== askingInTerminals) {
+            [inTerminals, askingInTerminals] = [now, asking];
             changed();
          }
       },
@@ -537,6 +540,7 @@ function serve(home: string, appKey: string, pipe: string) {
       botGone: (botId, why) => orchestration.botGone(botId, why),
       note: (chatId, card) => chats.note(chatId, card),
       repos: () => savedWorkspace().repos ?? [],
+      events: pullEvents,
       pickedModel: (options, agent) => orchestration.pickedModel(options, agent),
       roomWords: (chatId) => rooms.preamble(chatId, orchestrationSettings().enabled),
    });
@@ -1097,6 +1101,13 @@ function serve(home: string, appKey: string, pipe: string) {
    // A phone asks for its home again when branches or pull requests were learned in the background.
    // VI: Điện thoại hỏi lại trang chính khi nhánh hay pull request vừa được biết ở nền.
    const pulls = new WorktreePulls(() => mobile?.event('mobile:changed', []));
+   // Whether someone is at this computer, so a phone keeps quiet meanwhile and hears when they have left (DTD-2045).
+   // VI: Có ai đang ngồi ở máy này không, để điện thoại im lúc đó và được báo khi họ đã rời đi (DTD-2045).
+   const atComputer = () => (Number(process.env.FLOWIE_IDLE_SECONDS) || powerMonitor.getSystemIdleTime()) < 120;
+   let inUse = false;
+   setInterval(() => {
+      if (mobile && inUse !== atComputer()) mobile.event('mobile:changed', []);
+   }, 10_000).unref();
    // Plan usage for the phone's Usage tab, read only once a phone asks, with the settings Desktop's pane uses.
    // VI: Usage gói cho tab Usage của điện thoại, chỉ đọc khi có điện thoại hỏi, theo cài đặt mà pane của Desktop dùng.
    let usage: Usage | undefined;
@@ -1149,6 +1160,8 @@ function serve(home: string, appKey: string, pipe: string) {
       pulls.update(worktrees.map(({ id }) => ({ id, path: id.slice(id.indexOf('::') + 2) })));
       return {
          images: true,
+         changes: true,
+         inUse: (inUse = atComputer()),
          machine: machine || undefined,
          doing: doing(),
          // Workers are kept for ever and this goes out with every change, so of those closed only the newest are sent.
@@ -1421,6 +1434,16 @@ function serve(home: string, appKey: string, pipe: string) {
             return method === 'mobile.files'
                ? phoneFiles(root, String(args[1] ?? '').slice(0, 200))
                : phoneRead(root, String(args[1] ?? '').slice(0, 2000));
+         }
+         if (['mobile.changes', 'mobile.diff', 'mobile.stage', 'mobile.commit'].includes(method)) {
+            const worktreeId = String(args[0] ?? '');
+            notRemoving(worktreeId);
+            if (!overview().some(({ id }) => id === worktreeId)) throw new Problem('Không có worktree này.', 'There is no such worktree.');
+            const root = worktreePath(worktreeId);
+            if (method === 'mobile.changes') return phoneChanges(root);
+            if (method === 'mobile.diff') return phoneDiff(root, String(args[1] ?? '').slice(0, 2000), args[2] === true);
+            if (method === 'mobile.stage') return phoneStage(root, args[1], args[2] === true);
+            return phoneCommit(root, String(args[1] ?? '').slice(0, 20_000), args[2]);
          }
          if (method === 'mobile.newChat') return phoneNewChat(bots, args[0]);
          if (method === 'mobile.createAutomation') return phoneCreateAutomation(bots, args[0], args[1]);

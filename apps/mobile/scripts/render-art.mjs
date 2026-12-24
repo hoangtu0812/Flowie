@@ -66,6 +66,8 @@ try {
       'Pencil',
       'TextCursorInput',
       'ArrowDownToLine',
+      'Minus',
+      'FileDiff',
    ]) {
       await draw(renderToStaticMarkup(React.createElement(lucide[name], { strokeWidth: 1.8 })), name);
    }

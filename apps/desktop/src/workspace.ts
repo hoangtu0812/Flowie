@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { app, dialog, Menu, nativeTheme, session, WebContentsView, type BaseWindow, type WebContents } from 'electron';
 import { answerPane } from './ai/ipc';
@@ -15,7 +16,8 @@ import { allowGuests } from './guests';
 import { botsOf, chatsOf, Daemon, mobileOf, reserveWorktree, terminalsOf } from './daemon-link';
 import { liveContents } from './live';
 import type { ChatState, UpdateNotice } from './ai/types';
-import { cancelRestart, checkNow, downloadAvailable, isRestarting, relaunch, restart, showUpdatesIn, updateStatus } from './updates';
+import { cancelRestart, checkNow, downloadAvailable, isAgreed, isRestarting, keepRunning, relaunch, restart, restartNow, restartWhenIdle, showUpdatesIn, updateStatus } from './updates';
+import { readCrashes, recordCrash } from './crash-log';
 import { UPDATE_DEFAULTS, type UpdatePolicy } from './update-policy';
 
 let window: BaseWindow;
@@ -75,6 +77,7 @@ export function attachWorkspace(
    showUpdatesIn({
       status: (status) => liveContents(pane)?.send('app:update', status),
       tell: tellInWindow,
+      running: () => ({ agents: daemon?.inTurn() ?? 0, terminals: daemon?.running().length ?? 0 }),
    });
 }
 
@@ -352,6 +355,8 @@ export function mayQuit(): 'quit' | 'stop' | 'stay' {
    }
    const detail = `AI Workspace: ${count} terminal, ${talking} chat đang chạy / running`;
    if (isRestarting()) {
+      // A turn that began in the last moment is still asked about. VI: Lượt vừa bắt đầu ở phút chót thì vẫn hỏi.
+      if (isAgreed() === 'now' || (isAgreed() === 'idle' && !daemon.inTurn())) return 'stop';
       const choice = dialog.showMessageBoxSync({
          type: 'question',
          message: 'Khởi động lại để cập nhật? / Restart to update?',
@@ -463,6 +468,9 @@ function createPane() {
    );
    // The status bar's Restart to update. VI: Nút Khởi động lại để cập nhật ở thanh trạng thái.
    contents.ipc.on('app:update-restart', restart);
+   contents.ipc.on('app:update-when-idle', restartWhenIdle);
+   contents.ipc.on('app:update-now', restartNow);
+   contents.ipc.on('app:update-keep-running', keepRunning);
    // The gear menu (Chrome.tsx): the version it shows, the pages it opens by name (the pane never names an address
    // there), Check for Updates, which needs an installed copy, and Restart Flowie.
    // VI: Menu bánh răng (Chrome.tsx): phiên bản nó hiện, các trang nó mở theo tên (pane không bao giờ nêu địa chỉ ở
@@ -473,6 +481,15 @@ function createPane() {
       if (app.isPackaged) void checkNow();
    });
    contents.ipc.on('app:relaunch', relaunch);
+   // Errors of the pane, and Settings › General's copy of all recorded ones. VI: Lỗi của pane, và bản sao mọi lỗi đã ghi ở Settings › Chung.
+   contents.ipc.on('app:crash', (_event, cause: unknown) => recordCrash(app.getPath('userData'), 'window', app.getVersion(), { cause }));
+   contents.ipc.handle('app:crashes', () => readCrashes(app.getPath('userData')).split('\n').length - 1);
+   contents.ipc.handle('app:crashes-save', async () => {
+      const { filePath } = await dialog.showSaveDialog(window, { defaultPath: `flowie-errors-${new Date().toISOString().slice(0, 10)}.txt` });
+      if (!filePath) return;
+      const about = `Flowie ${app.getVersion()} · Electron ${process.versions.electron} · ${process.platform} ${process.getSystemVersion()} ${process.arch}`;
+      await writeFile(filePath, `${about}\n${readCrashes(app.getPath('userData'))}`);
+   });
    // Settings › General and the status bar download a version that Check mode only offered.
    // VI: Settings › General và thanh trạng thái tải bản mà chế độ Check chỉ báo có.
    contents.ipc.on('app:update-download', downloadAvailable);
