@@ -78,7 +78,7 @@ export default function RootLayout({
             suppressHydrationWarning
          >
             <NuqsAdapter>
-               <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>
+               <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
                   <UiPreferencesApplier />
                   <ClientErrorObserver />
                   <RouteProgress />

@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import { Download, Link2, TriangleAlert } from 'lucide-react';
 import { FlowieLogo } from '@/components/brand/flowie-logo';
 import { htmlPreviewPageUrl, SandboxedHtmlFrame } from '@/components/common/sandboxed-html-frame';
+import { PreferenceSync } from '@/features/identity/preference-sync';
 import { useLocale } from '@/features/shared/use-locale';
 import { attachmentPreviewKind } from '@/lib/attachment-url';
 import { authenticatedFetch } from '@/lib/workspaces';
@@ -45,6 +46,7 @@ export default function HtmlPreviewPage() {
    }, [attachmentId]);
    return (
       <main className="flex h-svh flex-col bg-background">
+         <PreferenceSync />
          <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-2">
             <FlowieLogo />
             <div className="min-w-0 flex-1">

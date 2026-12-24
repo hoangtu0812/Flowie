@@ -25,7 +25,8 @@ interface State {
    update: (patch: Partial<Selection>) => void;
 }
 
-const key = (id: string) => `flowie:shared-theme:${id}`;
+export const SHARED_THEME_KEY = 'flowie:shared-theme:';
+const key = (id: string) => `${SHARED_THEME_KEY}${id}`;
 
 const stored = (accountId: string) => JSON.parse(localStorage.getItem(key(accountId)) ?? 'null');
 

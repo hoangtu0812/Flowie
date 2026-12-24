@@ -12,7 +12,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 
 /** Keeps updated features on the same tokens without overriding legacy user themes. */
 export function DesignSurface({ children, preset }: { children: ReactNode; preset?: SharedTheme }) {
-   const { resolvedTheme } = useTheme();
+   const { forcedTheme, resolvedTheme } = useTheme();
    const selected = useSharedTheme();
    const shared = preset ?? selected;
    const theme = useMemo(() => {
@@ -47,7 +47,11 @@ export function DesignSurface({ children, preset }: { children: ReactNode; prese
       <InternationalizationProvider locale={locale} messages={astryxMessages}>
          <Theme
             theme={theme}
-            mode={mounted && (shared?.base ?? resolvedTheme) === 'light' ? 'light' : 'dark'}
+            mode={
+               mounted && (shared?.base ?? forcedTheme ?? resolvedTheme) === 'light'
+                  ? 'light'
+                  : 'dark'
+            }
          >
             {children}
          </Theme>

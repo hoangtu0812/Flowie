@@ -141,3 +141,61 @@ test('List view shows full file names and survives a reload', async ({ page, con
    await expect(list).toHaveCount(0);
    await expect(page.getByText(long)).toHaveAttribute('title', long);
 });
+
+// Every open tab follows the light or dark choice in localStorage, so a page that writes its own
+// default there changes the tabs beside it. The first tab records each switch it makes, because a
+// tab that turns dark and back again still flashes.
+// VI: Mọi tab đang mở đều theo lựa chọn sáng/tối trong localStorage, nên trang nào ghi giá trị mặc
+// VI: định của mình vào đó sẽ đổi cả các tab bên cạnh. Tab đầu ghi lại từng lần chuyển, vì tab
+// VI: chuyển tối rồi sáng lại vẫn bị nháy.
+test('opening an HTML file or the sign-in page in another tab leaves the theme alone', async ({
+   page,
+   context,
+}) => {
+   test.setTimeout(90000);
+   // Christmas, which is dark, is the default only through 6 January 2027 (DTD-1902).
+   // VI: Giáng sinh, có nền tối, chỉ là mặc định đến hết ngày 06/01/2027 (DTD-1902).
+   await context.clock.setFixedTime(new Date(2026, 11, 24, 9));
+   const { ids } = await issueWithFiles(page, context, [['mockup.html', 'text/html', MOCKUP]]);
+   const chooseTheme = async (tab: Page, from: string, to: RegExp) => {
+      await tab.getByRole('button', { name: `Flowie theme: ${from}` }).click();
+      await tab.getByRole('menuitem', { name: to }).click();
+   };
+   await page.goto(`/${fixture.slug}/settings/preferences`);
+   await chooseTheme(page, 'Christmas', /Winter/);
+   const root = page.locator('html');
+   await expect(root).toHaveAttribute('data-app-theme', 'flowie-winter');
+   await expect(root).toHaveClass(/light/);
+   await page.evaluate(() => {
+      const switches: string[] = [];
+      Object.assign(window, { switches });
+      const html = document.documentElement;
+      let shown = html.style.colorScheme;
+      new MutationObserver(() => {
+         if (html.style.colorScheme !== shown) switches.push((shown = html.style.colorScheme));
+      }).observe(html, { attributes: true });
+   });
+   const switches = () =>
+      page.evaluate(() => (window as unknown as { switches: string[] }).switches);
+
+   const other = await context.newPage();
+   await other.goto(`/preview/${ids['mockup.html']}`);
+   await expect(other.getByRole('heading', { name: 'mockup.html' })).toBeVisible();
+   await expect(other.locator('html')).toHaveAttribute('data-app-theme', 'flowie-winter');
+   await expect(other.locator('html')).toHaveClass(/light/);
+
+   await other.goto('/auth/login');
+   await expect(other.locator('html')).toHaveAttribute('data-app-theme', 'flowie-christmas');
+   await expect(other.locator('html')).toHaveClass(/dark/);
+   expect(await switches()).toEqual([]);
+
+   // A theme picked in one tab reaches the other whole, and the two do not write over each other.
+   // VI: Theme chọn ở một tab tới tab kia trọn vẹn, và hai tab không ghi đè nhau.
+   await other.goto(`/${fixture.slug}/settings/preferences`);
+   await chooseTheme(other, 'Winter', /Christmas/);
+   await expect(root).toHaveAttribute('data-app-theme', 'flowie-christmas');
+   await expect(root).toHaveClass(/dark/);
+   await other.waitForTimeout(500);
+   await expect(other.locator('html')).toHaveClass(/dark/);
+   expect(await switches()).toEqual(['dark']);
+});
