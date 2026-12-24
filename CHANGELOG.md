@@ -87,6 +87,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Flowie Desktop 0.33.0 is released with Developer mode, the Git tab, the command palette with search, and file tabs you can edit (DTD-2012, DTD-2013, DTD-2015, DTD-2021) (#PR)
+  VI: Phát hành Flowie Desktop 0.33.0 với Developer mode, tab Git, bảng lệnh cùng phần tìm kiếm, và tab file sửa được (DTD-2012, DTD-2013, DTD-2015, DTD-2021)
 - Activity, in Flowie Desktop and on the phone, no longer lists or counts what a worker finished: the agent that gave it the work reports that. A worker's request for you is still a to-do, and its worktree's card still marks an unread result (DTD-1677) (#568)
   VI: Activity trên Flowie Desktop và điện thoại không còn liệt kê hay đếm việc worker đã xong: agent đã giao việc sẽ báo điều đó. Yêu cầu worker gửi bạn vẫn là việc cần làm, và thẻ worktree của nó vẫn đánh dấu kết quả chưa đọc (DTD-1677)
 - Agents connected over MCP read less for every task: `get_feature_docs` lists the project's features by name and id only (`features` is now an object, not a list), text answers keep Vietnamese letters instead of escapes, and tool definitions drop generated titles. Rebuild and restart `api`, then reconnect the MCP clients; there is no migration (DTD-1972) (#567)
