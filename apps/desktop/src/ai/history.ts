@@ -20,11 +20,13 @@ const refOf = (name: string): CommitRef | undefined => {
 // commits are left out while nothing changed.
 // VI: Nhánh, nhánh remote, tag và HEAD, theo thứ tự của `git log --graph`. Với `known`, phiên bản đọc lần trước, thì khi chưa
 // VI: có gì đổi sẽ không trả commit.
-export async function history(root: string, most: number, known?: string): Promise<History> {
+// `from` is where the commits are read from besides HEAD. VI: `from` là nơi đọc commit ngoài HEAD.
+export async function history(root: string, most: number, known?: string, from = ['--branches', '--remotes', '--tags']): Promise<History> {
    const born = await git(root, 'rev-parse', '--verify', '-q', 'HEAD').then(() => ['HEAD'], () => []);
+   if (!from.length && !born.length) return { version: '', commits: [] };
    const out = await gitBytes(root, [
       'log', '--topo-order', '--decorate=full', '-z', '--format=%H%x1f%P%x1f%aN%x1f%at%x1f%D%x1f%s', '-n', String(most + 1),
-      '--branches', '--remotes', '--tags', ...born,
+      ...from, ...born,
    ]).catch((cause) => {
       if (!born.length) return Buffer.alloc(0);
       throw cause;

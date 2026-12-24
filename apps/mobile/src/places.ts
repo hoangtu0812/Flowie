@@ -6,7 +6,7 @@
 // VI: worktree nào tính là đang chạy, việc chờ trong bot, và chat mở ở đâu.
 // It also lists a computer's worktrees by the Workspace options (`arrange`).
 // VI: Nó cũng liệt kê worktree của một máy theo Workspace options (`arrange`).
-import type { BotSummary, HomeView, NeedItem, OverviewTab, OverviewWorktree } from './protocol';
+import type { BotSummary, HomeView, NeedItem, OverviewTab, OverviewWorktree, PhoneRoom } from './protocol';
 import { many, t, w } from './words.ts';
 
 // A live terminal whose agent the daemon follows shows that agent's state.
@@ -398,4 +398,35 @@ export function parsed<T>(text: string | null | undefined, isList = false): T | 
    } catch {
       return undefined;
    }
+}
+
+// ---- Group chats. VI: Group chat.
+
+export const newestTalk = (room: PhoneRoom) => [...room.talks].sort((a, b) => b.at - a.at)[0];
+
+// The room a member's own chat belongs to. VI: Phòng mà chat riêng của một thành viên thuộc về.
+export function roomOf(rooms: PhoneRoom[] | undefined, chatId?: string) {
+   for (const room of rooms ?? []) {
+      const talk = room.talks.find(({ chats }) => Object.values(chats).includes(chatId ?? ''));
+      if (talk) return { room, talk };
+   }
+   return undefined;
+}
+
+// A room's line, as Desktop's sidebar: who waits for the person, who works, else the last post.
+// VI: Dòng của phòng, như sidebar Desktop: ai chờ người dùng, ai đang làm, không thì bài cuối.
+export function roomText(room: PhoneRoom, bots: { id: string; name: string }[]): { text: string; state: 'waiting' | 'working' | 'idle' } {
+   const busy = room.talks.flatMap((talk) => talk.busy);
+   const names = (list: typeof busy) => [...new Set(list.map(({ botId }) => bots.find(({ id }) => id === botId)?.name ?? '?'))].join(', ');
+   const asking = busy.filter(({ waiting }) => waiting);
+   if (asking.length) return { text: t('{0} needs your approval', names(asking)), state: 'waiting' };
+   if (busy.length) return { text: t('{0} working', names(busy)), state: 'working' };
+   const last = newestTalk(room)?.last;
+   return { text: last ? `${last.name ?? t('You')}: ${last.text}` : t('Nothing yet'), state: 'idle' };
+}
+
+// The `@` name being typed at the caret; a name may have spaces. VI: Tên sau `@` đang gõ tại con trỏ; tên có thể có dấu cách.
+export function mentionAt(text: string, caret: number): { word: string; start: number } | undefined {
+   const word = /(?:^|\s)@([^@\n]{0,60})$/.exec(text.slice(0, caret))?.[1];
+   return word === undefined ? undefined : { word, start: caret - word.length - 1 };
 }

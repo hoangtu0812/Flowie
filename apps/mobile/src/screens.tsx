@@ -10,11 +10,12 @@ import { expo } from '../app.json';
 import { BotPicture, botMood, MOODS, moodWord, type Mood } from './bot-picture';
 import { Chat } from './chat';
 import { TabsButton } from './drawer';
+import { RoomRow } from './room';
 import { asText, clearErrors, errors, shareErrors } from './errors';
 import { LOCK_AFTER, turnLock } from './lock';
 import { Markdown } from './markdown';
 import { NeedRow } from './needs';
-import { needKey, type BotSummary, type NeedItem, type OverviewWorktree } from './protocol';
+import { needKey, type BotSummary, type NeedItem, type OverviewWorktree, type PhoneRoom } from './protocol';
 import {
    back,
    checkUpdate,
@@ -258,8 +259,11 @@ function Bots() {
    const online = useOnline();
    const pull = usePullAll();
    const bots = online.flatMap(({ hostId, name, view }) => view.bots.map((bot) => ({ hostId, name, bot })));
-   type Row = { key: string } & ({ kind: 'title'; title: string; count: number; attention: boolean } | { kind: 'bot'; hostId: string; bot: BotSummary; place?: string });
+   type Row = { key: string } & ({ kind: 'title'; title: string; count: number; attention: boolean } | { kind: 'bot'; hostId: string; bot: BotSummary; place?: string } | { kind: 'room'; hostId: string; room: PhoneRoom; bots: BotSummary[]; place?: string });
    const rows: Row[] = [];
+   const rooms = online.flatMap(({ hostId, name, view }) => (view.rooms ?? []).map((room) => ({ hostId, name, room, bots: view.bots })));
+   if (rooms.length) rows.push({ kind: 'title', key: 'title:rooms', title: t('Group chats'), count: rooms.length, attention: false });
+   for (const { hostId, name, room, bots } of rooms) rows.push({ kind: 'room', key: `room:${hostId}:${room.id}`, hostId, room, bots, place: online.length > 1 ? name : undefined });
    for (const group of ['waiting', 'working', 'idle'] as const) {
       const these = bots.filter(({ bot }) => {
          const mood = botMood(bot);
@@ -275,6 +279,8 @@ function Bots() {
          renderItem={({ item }) =>
             item.kind === 'title' ? (
                <Heading list title={item.title} count={item.count} attention={item.attention} />
+            ) : item.kind === 'room' ? (
+               <RoomRow hostId={item.hostId} room={item.room} bots={item.bots} place={item.place} />
             ) : (
                <>
                   <BotLine hostId={item.hostId} bot={item.bot} place={item.place} />
@@ -284,12 +290,26 @@ function Bots() {
          }
          contentContainerStyle={{ paddingBottom: 16 }}
          refreshControl={pull}
+         ListFooterComponent={rooms.length || !bots.length ? undefined : <RoomsHint old={online.some(({ view }) => !view.rooms)} />}
          ListEmptyComponent={
             <Nothing online={online}>
                <Empty title={t('No bots yet')}>{t('Create a bot in AI Workspace on your computer.')}</Empty>
             </Nothing>
          }
       />
+   );
+}
+
+// Where group chats are made, or that the computer is too old to send them. VI: Tạo group chat ở đâu, hoặc máy tính quá cũ nên chưa gửi được.
+function RoomsHint({ old }: { old: boolean }) {
+   const { colors } = useColors();
+   return (
+      <>
+         <Heading list title={t('Group chats')} />
+         <Text style={{ paddingHorizontal: 16, color: colors.muted, fontSize: 15, lineHeight: 20 }}>
+            {old ? t('Update Flowie Desktop on your computer to use group chats here.') : t('Create a group chat in AI Workspace on your computer to talk to several bots at once.')}
+         </Text>
+      </>
    );
 }
 
@@ -496,7 +516,7 @@ function BotLine({ hostId, bot, place }: { hostId: string; bot: BotSummary; plac
          attention={!!requests}
          dot={mood === 'working' || mood === 'thinking' || mood === 'failed' ? MOODS[mood][1] : undefined}
          age={ago(bot.lastActivityAt)}
-         onPress={() => navigate({ name: 'botPage', hostId, botId: bot.id })}
+         onPress={() => navigate({ name: 'bot', hostId, botId: bot.id })}
       />
    );
 }
@@ -732,6 +752,7 @@ export function Host({ hostId }: { hostId: string }) {
    const words = query.trim().toLowerCase();
    const has = (name: string) => name.toLowerCase().includes(words);
    const bots = (view?.bots ?? []).filter((bot) => has(bot.name));
+   const rooms = (view?.rooms ?? []).filter((room) => has(room.name));
    const repos = [...new Set((view?.worktrees ?? []).map(({ repo }) => repo))];
    const groups = arrange(
       (view?.worktrees ?? []).filter((tree) => has(tree.repo) || has(tree.name) || has(tree.branch ?? '')),
@@ -747,6 +768,7 @@ export function Host({ hostId }: { hostId: string }) {
       | { kind: 'title'; title: string; count: number; id?: string }
       | { kind: 'need'; need: NeedItem }
       | { kind: 'bot'; bot: BotSummary }
+      | { kind: 'room'; room: PhoneRoom }
       | { kind: 'tree'; tree: OverviewWorktree }
    );
    const isOpen = (id: string) => !!words || !folded.includes(id);
@@ -755,6 +777,8 @@ export function Host({ hostId }: { hostId: string }) {
    for (const need of needs) rows.push({ kind: 'need', key: 'need:' + needKey(need), need });
    if (bots.length) rows.push({ kind: 'title', key: 'bots', id: 'bots', title: t('Bots'), count: bots.length });
    if (isOpen('bots')) for (const bot of bots) rows.push({ kind: 'bot', key: 'bot:' + bot.id, bot });
+   if (rooms.length) rows.push({ kind: 'title', key: 'rooms', id: 'rooms', title: t('Group chats'), count: rooms.length });
+   if (isOpen('rooms')) for (const room of rooms) rows.push({ kind: 'room', key: 'room:' + room.id, room });
    for (const [repo, trees] of groups) {
       const id = 'project:' + repo;
       rows.push({ kind: 'title', key: id, id, title: repo || t('Worktrees'), count: trees.length });
@@ -779,6 +803,8 @@ export function Host({ hostId }: { hostId: string }) {
             return <NeedRow hostId={hostId} need={item.need} />;
          case 'bot':
             return <HostBot hostId={hostId} bot={item.bot} />;
+         case 'room':
+            return <RoomRow hostId={hostId} room={item.room} bots={view!.bots} />;
          case 'tree':
             return <TreeRow hostId={hostId} tree={item.tree} />;
       }
@@ -895,7 +921,12 @@ export function Session({ hostId, worktreeId, tabId, draft }: { hostId: string; 
             </View>
          }
          subtitle={worktree ? `${worktree.branch || worktree.name} · ${worktree.repo}` : owner?.name}
-         right={<TabsButton hostId={hostId} bot={owner} tree={worktree} chatId={chatId} items={owner && (() => navigate({ name: 'botPage', hostId, botId: owner.id }))} />}
+         right={
+            <>
+               {worktree && <GitButton hostId={hostId} worktreeId={worktreeId} chatId={chatId} />}
+               <TabsButton hostId={hostId} bot={owner} tree={worktree} chatId={chatId} items={owner && (() => navigate({ name: 'botPage', hostId, botId: owner.id }))} />
+            </>
+         }
       >
          <Connection hostId={hostId} />
          {from && (
@@ -924,11 +955,31 @@ export function Session({ hostId, worktreeId, tabId, draft }: { hostId: string; 
    );
 }
 
+// The worktree's changes and commits, one tap from its chats and terminals. VI: Thay đổi và commit của worktree, cách chat và terminal của nó một lần chạm.
+function GitButton({ hostId, worktreeId, chatId }: { hostId: string; worktreeId: string; chatId?: string }) {
+   return <IconButton name="GitBranch" label={t('Changes and commits')} onPress={() => navigate({ name: 'changes', hostId, worktreeId, chatId })} />;
+}
+
 export function TerminalScreen({ hostId, ptyId, title }: { hostId: string; ptyId: string; title: string }) {
    const host = useStore((state) => state.hosts.find(({ id }) => id === hostId));
    const tree = useStore((state) => state.homes[hostId]?.worktrees.find(({ tabs }) => tabs.some((tab) => tab.ptyId === ptyId)));
    return (
-      <Screen onBack={back} center title={t('Terminal')} right={tree ? <TabsButton hostId={hostId} tree={tree} /> : <View style={{ width: 44 }} />} subtitle={`${title} · ${hostName(host)}`}>
+      <Screen
+         onBack={back}
+         center
+         title={t('Terminal')}
+         right={
+            tree ? (
+               <>
+                  <GitButton hostId={hostId} worktreeId={tree.id} />
+                  <TabsButton hostId={hostId} tree={tree} />
+               </>
+            ) : (
+               <View style={{ width: 44 }} />
+            )
+         }
+         subtitle={`${title} · ${hostName(host)}`}
+      >
          <Connection hostId={hostId} />
          <Terminal hostId={hostId} ptyId={ptyId} />
       </Screen>

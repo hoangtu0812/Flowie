@@ -189,7 +189,7 @@ export function Composer({
    onChange: (value: string) => void;
    send: () => void;
    stop?: () => void;
-   attach: () => void;
+   attach?: () => void;
    images?: ReactNode;
    ready?: boolean;
    placeholder: string;
@@ -242,7 +242,7 @@ export function Composer({
             style={{
                minHeight: 44,
                maxHeight: open ? 140 : 44,
-               marginLeft: side(1),
+               marginLeft: side(attach ? 1 : 0),
                marginRight: side(guess ? 2 : 1),
                marginBottom: open ? 46 : 0,
                paddingVertical: 10,
@@ -253,7 +253,7 @@ export function Composer({
             }}
          />
          <View pointerEvents="box-none" style={{ position: 'absolute', left: 4, right: 4, bottom: 4, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-            <IconButton name="Plus" label={t('Add images or a saved message')} onPress={attach} />
+            {attach && <IconButton name="Plus" label={t('Add images or a saved message')} onPress={attach} />}
             <View pointerEvents="box-none" style={{ flex: 1 }}>
                {open && tools}
             </View>
@@ -787,6 +787,37 @@ export function SheetRow({
          </View>
          {checked && <Icon name="Check" color={colors.text} />}
       </Pressable>
+   );
+}
+
+// Orca's segmented tabs: a white track with the chosen one on grey. VI: Tab phân đoạn của Orca: rãnh trắng, tab đang chọn nền xám.
+export function Tabs<T extends string>({ tabs, chosen, choose }: { tabs: [T, string, number][]; chosen: T; choose: (tab: T) => void }) {
+   const { colors } = useColors();
+   return (
+      <View style={{ flexDirection: 'row', margin: 16, marginTop: 4, padding: 4, borderRadius: 12, backgroundColor: colors.subtle }}>
+         {tabs.map(([key, label, count]) => (
+            <Pressable
+               key={key}
+               accessibilityRole="tab"
+               accessibilityLabel={count ? `${label}, ${count}` : label}
+               accessibilityState={{ selected: key === chosen }}
+               onPress={() => choose(key)}
+               style={{
+                  flex: 1,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                  minHeight: 44,
+                  borderRadius: 12,
+                  backgroundColor: key === chosen ? colors.chosen : 'transparent',
+               }}
+            >
+               <Text style={{ fontSize: 16, fontWeight: '600', color: key === chosen ? colors.text : colors.muted }}>{label}</Text>
+               <Badge count={count} />
+            </Pressable>
+         ))}
+      </View>
    );
 }
 

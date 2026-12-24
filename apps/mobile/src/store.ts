@@ -8,7 +8,7 @@ import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing } from './link';
-import { chatPlace, draftsToKeep, parsed, WORKSPACE_OPTIONS, type Cleared, type WorkspaceOptions } from './places';
+import { chatPlace, draftsToKeep, parsed, roomOf, WORKSPACE_OPTIONS, type Cleared, type WorkspaceOptions } from './places';
 import { isBotImage, needKey, type HomeView, type NeedItem, type PhoneChange, type PhoneUsage, type ResultItem } from './protocol';
 import { findUpdate, github, isDue, isNewer, type UpdateCheck } from './updates';
 import { expo } from '../app.json';
@@ -29,7 +29,11 @@ export type Route =
    | { name: 'terminal'; hostId: string; ptyId: string; title: string }
    | { name: 'bot'; hostId: string; botId: string; draft?: string }
    | { name: 'changes'; hostId: string; worktreeId: string; chatId?: string }
-   | { name: 'diff'; hostId: string; worktreeId: string; chatId?: string; file: PhoneChange; staged: boolean; place: string }
+   | { name: 'commit'; hostId: string; worktreeId: string; hash: string }
+   // `commit` is the commit a file is shown from, else it is the worktree's own change.
+   // VI: `commit` là commit chứa file đang xem, không có thì là thay đổi của chính worktree.
+   | { name: 'diff'; hostId: string; worktreeId: string; chatId?: string; file: PhoneChange; staged: boolean; place: string; commit?: string }
+   | { name: 'room'; hostId: string; roomId: string; talkId?: string }
    | { name: 'settings' };
 
 export type Settings = {
@@ -159,11 +163,21 @@ export const back = () => {
 };
 export const home = () => set({ stack: [{ name: 'hosts' }] });
 
-// Opens where a chat lives (`chatPlace`): a bot's page for its Home Chat, else the worktree on that chat. `instead`
+// Opens where a chat lives (`chatPlace`): a bot's page for its Home Chat, the group chat a
+// member works in, else the worktree on that chat. `instead`
 // takes the open screen's place, as moving to another tab does.
-// VI: Mở nơi chứa chat (`chatPlace`): trang bot với Home Chat của bot, nếu không thì worktree ở đúng chat đó. `instead`
+// VI: Mở nơi chứa chat (`chatPlace`): trang bot với Home Chat của bot, group chat mà thành viên đang làm
+// VI: trong đó, nếu không thì worktree ở đúng chat đó. `instead`
 // VI: thay cho màn đang mở, như khi chuyển sang tab khác.
 export function openPlace(hostId: string, worktreeId: string, chatId?: string, instead = false) {
+   const group = roomOf(state.homes[hostId]?.rooms, chatId);
+   if (group) {
+      // A request answered from its own group chat leads back to it. VI: Yêu cầu mở từ chính group chat đó thì quay về đúng nó.
+      const top = state.stack.at(-1);
+      const here = top?.name === 'room' && top.hostId === hostId && top.roomId === group.room.id;
+      (instead || here ? replace : navigate)({ name: 'room', hostId, roomId: group.room.id, talkId: group.talk.id });
+      return;
+   }
    const place = chatPlace(state.homes[hostId]?.bots ?? [], worktreeId, chatId);
    (instead ? replace : navigate)('botId' in place ? { name: 'bot', hostId, botId: place.botId } : { name: 'session', hostId, ...place });
 }

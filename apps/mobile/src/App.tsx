@@ -9,11 +9,12 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, AppState, BackHandler, Keyboard, Linking, PanResponder, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { BotPage } from './bot-page';
-import { Changes, Diff } from './changes';
+import { Commit, Diff, Git } from './changes';
 import { LockScreen, LockWatch } from './lock';
 import { NeedSheet } from './needs';
 import { nameActions, startNotifications } from './notify';
 import { glide, Toast } from './overlay';
+import { Room } from './room';
 import { Bot, Host, Hosts, Pair, Session, Settings, TerminalScreen } from './screens';
 import { pairingFrom } from './link';
 import { back, checkUpdate, load, navigate, useStore, type Route } from './store';
@@ -34,7 +35,11 @@ const Shown = memo(function Shown({ route }: { route: Route }) {
       case 'botPage':
          return <BotPage hostId={route.hostId} botId={route.botId} />;
       case 'changes':
-         return <Changes hostId={route.hostId} worktreeId={route.worktreeId} chatId={route.chatId} />;
+         return <Git hostId={route.hostId} worktreeId={route.worktreeId} chatId={route.chatId} />;
+      case 'commit':
+         return <Commit hostId={route.hostId} worktreeId={route.worktreeId} hash={route.hash} />;
+      case 'room':
+         return <Room hostId={route.hostId} roomId={route.roomId} talkId={route.talkId} />;
       case 'diff': {
          const { name: _, ...file } = route;
          return <Diff {...file} />;

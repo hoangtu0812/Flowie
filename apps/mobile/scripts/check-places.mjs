@@ -2,7 +2,7 @@
 // where a chat opens. VI: Kiểm tra src/places.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): chấm
 // worktree, số đang chạy và chat mở ở đâu.
 import assert from 'node:assert/strict';
-import { arrange, askParts, askTitle, canAnswerFromNotification, draftsToKeep, parsed, safeLink, chatPlace, chatState, clearedAt, doingLine, isCleared, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, isActive, treeState, WORKSPACE_OPTIONS } from '../src/places.ts';
+import { arrange, askParts, askTitle, canAnswerFromNotification, draftsToKeep, parsed, safeLink, chatPlace, chatState, clearedAt, doingLine, isCleared, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, isActive, treeState, WORKSPACE_OPTIONS, mentionAt, newestTalk, roomOf, roomText } from '../src/places.ts';
 
 const tree = (...tabs) => ({ id: 'r::w', name: 'w', repo: 'r', tabs: tabs.map((tab, i) => ({ id: 't' + i, label: '', ...tab })) });
 const live = (agentState) => ({ kind: 'terminal', ptyId: 'p', status: 'running', agentState });
@@ -159,4 +159,22 @@ assert.deepEqual(parsed('[1]', true), [1]);
 assert.deepEqual(parsed('{"a":1}'), { a: 1 });
 for (const bad of [null, '', '{', 'null', '"x"', '[1]']) assert.equal(parsed(bad), undefined);
 assert.equal(parsed('{}', true), undefined);
+// Group chats: the newest conversation, the room of a member's chat, its line, and the name being typed.
+// VI: Group chat: cuộc trò chuyện mới nhất, phòng của chat thành viên, dòng của nó, và tên đang gõ.
+const talk = (id, at, more) => ({ id, title: '', at, chats: { b1: `${id}-b1` }, open: [], busy: [], ...more });
+const group = (...talks) => ({ id: 'r', name: 'Release', members: ['b1'], answers: 'mentioned', talks });
+const people = [{ id: 'b1', name: 'Em bé Nu' }];
+const still = group(talk('old', 1), talk('new', 2, { last: { text: 'hi' } }));
+assert.equal(newestTalk(still).id, 'new');
+assert.equal(roomOf([still], 'old-b1').talk.id, 'old');
+assert.equal(roomOf([still], undefined), undefined);
+assert.equal(roomOf(undefined, 'old-b1'), undefined);
+assert.deepEqual(roomText(still, people), { text: 'You: hi', state: 'idle' });
+const at = (waiting) => ({ busy: [{ botId: 'b1', root: 'p', waiting }] });
+assert.deepEqual(roomText(group(talk('a', 1, at(false))), people), { text: 'Em bé Nu working', state: 'working' });
+assert.deepEqual(roomText(group(talk('a', 1, at(true)), talk('b', 2, at(false))), people), { text: 'Em bé Nu needs your approval', state: 'waiting' });
+assert.deepEqual(mentionAt('ask @em bé', 10), { word: 'em bé', start: 4 });
+assert.deepEqual(mentionAt('@', 1), { word: '', start: 0 });
+assert.equal(mentionAt('mail a@b', 8), undefined);
+
 console.log('ok: places');

@@ -11,45 +11,14 @@ import { newestOnly, safeLink } from './places';
 import { NeedRow, Questions } from './needs';
 import { Markdown } from './markdown';
 import { openLink } from './links';
-import { back, call, hostName, isOld, navigate, openPlace, refresh, reload, toast, useStore } from './store';
+import { back, call, getState, hostName, isOld, navigate, openPlace, refresh, reload, toast, useStore } from './store';
 import { AutomationRow, Connection, NewAutomationSheet, startChat } from './tabs';
 import { Text, TextInput } from './text';
 import { MONO, STATE, useColors } from './theme';
-import { AGENT_NAMES, AgentIcon, ago, Badge, Button, Dot, Empty, Group, Heading, Icon, IconButton, Screen, Sheet, Skeleton, usePull } from './ui';
+import { AGENT_NAMES, AgentIcon, ago, Button, Dot, Empty, Group, Heading, Icon, IconButton, Screen, Sheet, Skeleton, Tabs, usePull } from './ui';
 import { locale, t } from './words';
 
 const domain = (link: string) => link.replace(/^(https?:\/\/|mailto:)/i, '').split(/[/?#]/)[0];
-
-// Orca's segmented tabs: a white track with the chosen one on grey. VI: Tab phân đoạn của Orca: rãnh trắng, tab đang chọn nền xám.
-function Tabs<T extends string>({ tabs, chosen, choose }: { tabs: [T, string, number][]; chosen: T; choose: (tab: T) => void }) {
-   const { colors } = useColors();
-   return (
-      <View style={{ flexDirection: 'row', margin: 16, marginTop: 4, padding: 4, borderRadius: 12, backgroundColor: colors.subtle }}>
-         {tabs.map(([key, label, count]) => (
-            <Pressable
-               key={key}
-               accessibilityRole="tab"
-               accessibilityLabel={count ? `${label}, ${count}` : label}
-               accessibilityState={{ selected: key === chosen }}
-               onPress={() => choose(key)}
-               style={{
-                  flex: 1,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 8,
-                  minHeight: 44,
-                  borderRadius: 12,
-                  backgroundColor: key === chosen ? colors.chosen : 'transparent',
-               }}
-            >
-               <Text style={{ fontSize: 16, fontWeight: '600', color: key === chosen ? colors.text : colors.muted }}>{label}</Text>
-               <Badge count={count} />
-            </Pressable>
-         ))}
-      </View>
-   );
-}
 
 // A bot's question as Orca's card: the ? mark, #n and title, the question, its age, its choices, and an
 // Answer box that sends any other words.
@@ -160,6 +129,12 @@ export function BotPage({ hostId, botId }: { hostId: string; botId: string }) {
          () => refresh(hostId, 0),
          (cause: Error) => toast(t('Could not send: {0}', cause.message))
       );
+   // This page is opened from the Home Chat, which is then one step back. VI: Trang này mở từ Home Chat, khi đó chỉ cần lùi một bước.
+   const openHome = () => {
+      const below = getState().stack.at(-2);
+      if (below?.name === 'bot' && below.hostId === hostId && below.botId === botId) back();
+      else navigate({ name: 'bot', hostId, botId });
+   };
    const toggle = (key: keyof typeof open) => setOpen({ ...open, [key]: !open[key] });
    const fold = (key: keyof typeof open) => (
       <IconButton name={open[key] ? 'ChevronDown' : 'ChevronRight'} label={open[key] ? t('Hide') : t('Show')} onPress={() => toggle(key)} />
@@ -279,7 +254,7 @@ export function BotPage({ hostId, botId }: { hostId: string; botId: string }) {
                      icon={<BotPicture bot={bot} size={32} />}
                      title={t('Home Chat')}
                      about={`${moodWord(bot.mood ?? 'idle')} · ${ago(bot.lastActivityAt)}`}
-                     onPress={() => navigate({ name: 'bot', hostId, botId })}
+                     onPress={openHome}
                      first
                   />
                   {(bot.sessions ?? []).map((session) => {

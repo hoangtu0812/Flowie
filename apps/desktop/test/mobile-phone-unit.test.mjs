@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { homeFiles, phoneChanges, phoneCommit, phoneDiff, phoneStage, phoneFiles, phoneRead, viewedBotHome, phoneNewChat, phoneCreateAutomation, phoneSetAutomation } = require('../dist/mobile/phone.js');
+const { homeFiles, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneDiff, phoneStage, phoneFiles, phoneRead, viewedBotHome, phoneNewChat, phoneCreateAutomation, phoneSetAutomation } = require('../dist/mobile/phone.js');
 const { audited } = require('../dist/mobile/server.js');
 const { Bots } = require('../dist/ai/bots.js');
 const { mobileBots } = require('../dist/mobile/bot-summary.js');
@@ -220,4 +220,39 @@ test('a phone stages and commits only what it was shown', async () => {
    assert.deepEqual([after.staged, after.unstaged.map(({ path }) => path)], [[], ['app/i.tsx']]);
    assert.equal(git('show', '--format=%s', '--name-only', 'HEAD'), 'Two\n\napp/[id].tsx');
    await assert.rejects(phoneCommit(root, 'Three', after.tree), /Nothing is staged/);
+});
+
+test('a phone reads the commits of the open branch, without the files that may hold secrets', async () => {
+   const root = join(scratch, 'commits');
+   const git = (...args) => execFileSync('git', args, { cwd: root, stdio: 'pipe' }).toString().trim();
+   mkdirSync(join(root, 'conf'), { recursive: true });
+   git('init', '-q', '-b', 'main');
+   git('config', 'user.name', 'T');
+   git('config', 'user.email', 't@e.com');
+   assert.deepEqual(await phoneCommits(root, 50), { commits: [], more: false });
+   writeFileSync(join(root, 'conf', '.env'), 'KEY=hidden-one\nA=1\nB=2\nC=3\n');
+   writeFileSync(join(root, 'conf', 'a.txt'), 'one\n');
+   git('add', '-f', '.');
+   git('commit', '-qm', 'first\n\nThe body.');
+   git('branch', 'other');
+   git('mv', 'conf/.env', 'conf/plain.txt');
+   git('commit', '-qm', 'second');
+   git('switch', '-q', 'other');
+   git('commit', '-q', '--allow-empty', '-m', 'elsewhere');
+   git('switch', '-q', 'main');
+
+   const { commits, more } = await phoneCommits(root, 1);
+   assert.deepEqual([commits.map(({ subject, refs }) => [subject, refs]), more], [[['second', ['main']]], true]);
+   const all = (await phoneCommits(root, 50)).commits;
+   assert.deepEqual(all.map(({ subject }) => subject), ['second', 'first']);
+
+   const first = await phoneCommitDetails(root, all[1].hash);
+   assert.deepEqual([first.message, first.files, first.hidden], ['first\n\nThe body.', [{ path: 'conf/a.txt', status: 'A', added: 1, removed: 0 }], 1]);
+   assert.ok(!JSON.stringify(first).includes('t@e.com'));
+   assert.match(await phoneCommitDiff(root, all[1].hash, 'conf/a.txt'), /\+one/);
+   // Neither the secret, its folder, its new name nor an option in place of a hash. VI: Không phải file bí mật, thư mục của nó, tên mới của nó, hay một tuỳ chọn thay cho mã commit.
+   for (const path of ['conf/.env', 'conf', '.', '']) await assert.rejects(phoneCommitDiff(root, all[1].hash, path), /no such file/);
+   assert.equal((await phoneCommitDetails(root, all[0].hash)).hidden, 1);
+   await assert.rejects(phoneCommitDiff(root, all[0].hash, 'conf/plain.txt'), /no such file/);
+   await assert.rejects(phoneCommitDetails(root, '--output=x'), /Not a commit/);
 });

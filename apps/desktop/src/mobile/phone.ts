@@ -8,9 +8,10 @@ import { lstat, opendir, realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { git, ignoredGitPaths, Problem } from '../ai/git';
 import type { Bots } from '../ai/bots';
+import { commitDetails, commitDiff, history } from '../ai/history';
 import { openDiff } from '../ai/patch';
 import { commit, listFiles, readWorktreeFile, sourceStatus, stage, unstage } from '../ai/source';
-import type { PhoneChanges } from './protocol';
+import type { PhoneChanges, PhoneCommitDetails, PhoneCommits } from './protocol';
 
 // Bound the disk walk for both repositories and ordinary folders so a large tree cannot stall the daemon.
 // VI: Giới hạn lượt duyệt đĩa cho cả repository và thư mục thường để cây thư mục lớn không làm daemon đứng.
@@ -177,6 +178,43 @@ export async function phoneCommit(root: string, message: string, tree: unknown) 
    }
    await commit(root, message);
    return phoneChanges(root);
+}
+
+// The commits of the branch the worktree is on, newest first (DTD-2057). VI: Các commit của nhánh worktree đang mở, mới nhất trước (DTD-2057).
+export async function phoneCommits(root: string, most: unknown): Promise<PhoneCommits> {
+   const { commits = [], more = false } = await history(root, Math.min(2000, Math.max(1, Math.floor(Number(most)) || 50)), undefined, []);
+   return { commits: commits.map(({ hash, author, at, subject, refs }) => ({ hash, author, at, subject, refs: refs.map(({ name }) => name) })), more };
+}
+
+// A file that may hold secrets, by its name now or the one it had, is only counted.
+// VI: File có thể chứa bí mật, theo tên hiện tại hay tên cũ, chỉ được đếm.
+async function shownCommit(root: string, hash: string) {
+   const commit = await commitDetails(root, hash);
+   const files = commit.files.filter(({ path, from }) => !isSecret(path) && !(from && isSecret(from)));
+   return { ...commit, files, hidden: commit.files.length - files.length };
+}
+
+export async function phoneCommitDetails(root: string, given: string): Promise<PhoneCommitDetails> {
+   const { hash, author, at, message, files, hidden } = await shownCommit(root, given);
+   return {
+      hash,
+      author,
+      at,
+      message,
+      files: files.slice(0, MOST_CHANGES).map(({ path, status, added, removed }) => ({ path, status, added, removed })),
+      hidden,
+      more: files.length > MOST_CHANGES || undefined,
+   };
+}
+
+// Only a file the commit shows, so a folder never brings in one that was left out.
+// VI: Chỉ file mà commit có hiện, nên một thư mục không bao giờ kéo theo file đã bị bỏ ra.
+export async function phoneCommitDiff(root: string, hash: string, path: string) {
+   const file = (await shownCommit(root, hash)).files.find((one) => one.path === path);
+   if (!file) throw new Problem('Commit này không có file đó.', 'This commit has no such file.');
+   const text = await commitDiff(root, hash, path, file.from);
+   if (text.length > MOST_DIFF) throw new Problem('Thay đổi quá lớn để xem trên điện thoại.', 'This change is too large to show on a phone.');
+   return text;
 }
 
 // The files of a bot's home for Desktop's Files tab: the folder's own list without the files that usually hold

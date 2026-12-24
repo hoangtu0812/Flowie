@@ -40,6 +40,7 @@ async function launch() {
          FLOWIE_CODEX_PATH: FAKE.replace('fake-claude', 'fake-codex'),
          FAKE_CLAUDE_LOG: join(home, 'fake.log'),
          FLOWIE_MOBILE_PORT: String(PORT),
+         FLOWIE_BOTS_DIR: join(home, 'bots'),
          // Someone is at the computer. VI: Đang có người ngồi ở máy.
          FLOWIE_IDLE_SECONDS: '1',
          // `claude --version` finds the stand-in first. VI: `claude --version` gặp bản giả trước.
@@ -272,7 +273,10 @@ test('the phone chats with the agent and types into the terminal through the sea
    assert.deepEqual(staged.map(({ path }) => path), ['phone-notes.md']);
    assert.match(await paired.call('mobile.diff', paired.worktree, 'phone-notes.md', true), /\+x/);
    await assert.rejects(paired.call('mobile.commit', paired.worktree, 'Notes', 'not what is staged'), /just changed/);
-   for (const method of ['mobile.changes', 'mobile.diff', 'mobile.stage', 'mobile.commit']) {
+   const [{ hash, subject }] = (await paired.call('mobile.commits', paired.worktree, 50)).commits;
+   assert.equal(subject, 'first');
+   assert.deepEqual((await paired.call('mobile.commitDetails', paired.worktree, hash)).files, []);
+   for (const method of ['mobile.changes', 'mobile.diff', 'mobile.stage', 'mobile.commit', 'mobile.commits', 'mobile.commitDetails', 'mobile.commitDiff']) {
       await assert.rejects(paired.call(method, elsewhere, 'x', true), /no such worktree/);
    }
 });
@@ -374,6 +378,47 @@ test('the phone sees whose worker a chat is', async () => {
 test("the phone gets Claude Code's guess at the next message", async () => {
    await paired.call('chat.message', paired.chat.chatId, 'suggest next');
    await until('the guess', () => paired.events.some(({ channel, values }) => channel === 'ai:chat:state' && values[1]?.suggestion === 'run the tests'));
+});
+
+test('the phone reads a group chat, posts in it, hears once when every bot is done, and stops one', async () => {
+   const bots = {};
+   for (const name of ['Nunu', 'Ben']) bots[name] = await daemonCall('bots.create', { name, agent: 'claude', permissionMode: 'bypassPermissions' });
+   await writeFile(join(home, 'fake.log.rooms.json'), JSON.stringify([
+      { on: 'fix the menu', say: 'Fixed. @Ben check it again.' },
+      { on: 'check it again', say: 'It works.' },
+      { on: 'run for ever', running: 'npm test' },
+   ]));
+   const { id, talks } = await daemonCall('rooms.create', { name: 'Release', members: [bots.Nunu.id, bots.Ben.id] });
+   const talk = talks[0].id;
+   const room = async () => (await paired.call('mobile.home')).rooms.find((one) => one.id === id);
+   assert.deepEqual([(await room()).name, (await room()).members], ['Release', [bots.Nunu.id, bots.Ben.id]]);
+   const told = () => paired.events.filter(({ channel, values }) => channel === 'mobile:result' && ['Nunu', 'Ben'].includes(values[0].worktree)).map(({ values }) => values[0].text);
+   // A new bot greets first. VI: Bot mới sẽ chào trước.
+   await until('both greetings', () => told().length === 2);
+   const before = told().length;
+   // A file named by a phone is not taken. VI: File do điện thoại nêu tên không được nhận.
+   const post = await paired.call('rooms.post', id, talk, 'fix the menu', [{ path: join(profile, 'mobile.json'), name: 'x', mime: 'text/plain', size: 1 }]);
+   assert.equal(post.attachments, undefined);
+   await until('both answers', async () => (await paired.call('rooms.posts', id, talk)).length === 3);
+   const posts = await paired.call('rooms.posts', id, talk);
+   assert.deepEqual(posts.map(({ name, text }) => [name, text]), [[undefined, 'fix the menu'], ['Nunu', 'Fixed. @Ben check it again.'], ['Ben', 'It works.']]);
+   await until('one result', () => told().length > before);
+   assert.deepEqual(told().slice(before), ['It works.']);
+   assert.equal((await room()).talks[0].last.text, 'It works.');
+
+   const long = await paired.call('rooms.post', id, talk, 'run for ever');
+   await until('it is at work', async () => (await room()).talks[0].busy.some(({ root }) => root === long.id));
+   await paired.call('rooms.stop', id, talk, long.id);
+   await until('it stopped', async () => !(await room()).talks[0].busy.length);
+   assert.deepEqual((await paired.call('rooms.posts', id, talk)).find((one) => one.id === long.id).stopped, [bots.Nunu.id]);
+   assert.ok((await paired.call('rooms.newTalk', id)).id);
+   assert.equal((await room()).talks.length, 2);
+   await assert.rejects(paired.call('rooms.remove', id), /Not allowed/);
+   // Files of a post posted on the computer reach the phone without their path. VI: File của bài đăng trên máy tính tới điện thoại mà không kèm đường dẫn.
+   await daemonCall('rooms.post', id, talk, 'see the file', [{ path: join(home, 'fake.log'), name: 'fake.log', mime: 'text/plain', size: 1 }]);
+   const seen = (await paired.call('rooms.posts', id, talk)).find(({ text }) => text === 'see the file');
+   assert.deepEqual([seen.attachments[0].name, seen.attachments[0].path], ['fake.log', undefined]);
+   await daemonCall('rooms.remove', id);
 });
 
 test('a bot item with several questions tells the phone which one and which version it shows, and refuses an unbound answer', async () => {
