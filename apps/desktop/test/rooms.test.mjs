@@ -284,6 +284,17 @@ test('a closed conversation is deleted only after a yes', async () => {
       await closed().first().getByRole('button', { name: 'Delete conversation' }).click();
       return pane.getByRole('alertdialog');
    };
+   // The keyboard on a row shows its bin, and Tab then Enter asks the same question.
+   // VI: Bàn phím đứng ở một hàng thì hiện thùng rác của hàng, rồi Tab và Enter hỏi cùng câu đó.
+   const bin = closed().first().getByRole('button', { name: 'Delete conversation' });
+   await pane.mouse.move(0, 0);
+   assert.equal(await bin.evaluate((node) => getComputedStyle(node).opacity), '0');
+   await closed().first().locator('button').first().focus();
+   await until('the bin shows', async () => (await bin.evaluate((node) => getComputedStyle(node).opacity)) === '1');
+   await pane.keyboard.press('Tab');
+   await pane.keyboard.press('Enter');
+   await pane.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
+   await history();
    let dialog = await ask();
    await dialog.getByText(/Delete the conversation “.*” for good\?/).waitFor();
    await shot('room-delete');
