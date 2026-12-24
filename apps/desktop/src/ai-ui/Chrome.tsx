@@ -30,8 +30,8 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { api } from './api';
-import { useBots } from './bot-store';
-import { needsYou, useInbox } from './inbox';
+import { useBots, useResults } from './bot-store';
+import { needsYou } from './inbox';
 import { openActivity, selectWorktree, toggleRight, toggleSidebar, useApp, useSay, worktreeById } from './store';
 import { cn, Dialog, IconButton, MenuItem, Popover } from './ui';
 
@@ -112,7 +112,7 @@ export function Rail() {
    const view = useApp((state) => state.view);
    const panel = useApp((state) => state.leftPanel);
    const statuses = useApp((state) => state.agentStatus);
-   const unread = useInbox((state) => state.results.filter(({ read }) => !read).length);
+   const unread = useResults().filter(({ read }) => !read).length;
    // The count Orca puts on Activity: what waits on you plus results not yet seen.
    // VI: Số Orca đặt trên Activity: việc đang chờ bạn cộng kết quả chưa xem.
    const botNeeds = useBots((state) => state.bots.reduce((sum, bot) => sum + bot.needsYou, 0));

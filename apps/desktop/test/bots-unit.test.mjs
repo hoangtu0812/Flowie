@@ -3,7 +3,7 @@
 // VI: Các phần của bot không cần app: khi nào automation chạy lần tới, Look around được chạy lệnh nào, câu trả
 // VI: lời dọn trí nhớ được đọc và kiểm ra sao, và CLI giữ cờ lặp lại thế nào.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -12,7 +12,7 @@ import { until } from './wait.mjs';
 
 const require = createRequire(import.meta.url);
 const { nextRun, checkSchedule, parseCron } = require('../dist/ai/schedule.js');
-const { readTidyAnswer, checkTidy } = require('../dist/ai/bot-memory.js');
+const { BotMemory, readTidyAnswer, checkTidy } = require('../dist/ai/bot-memory.js');
 const { lookGuard, LOOK_REFUSAL, mailAllowed, readsGuide } = require('../dist/ai/bots.js');
 const { parse, commandOf, withFiles } = require('../dist/cli.js');
 
@@ -853,7 +853,7 @@ test('review 6423749873: a change whose write fails is undone in memory and on d
       const realHome = bots.writeHome.bind(bots);
       for (const [label, fail, restore] of [
          ['EEXIST', () => (bots.writeHome = () => { throw Object.assign(new Error('exists'), { code: 'EEXIST' }); }), () => (bots.writeHome = realHome)],
-         ['ENOSPC', () => (fs.writeFileSync = (to, ...rest) => { if (String(to).endsWith('bots.json.tmp')) throw Object.assign(new Error('full'), { code: 'ENOSPC' }); return realWrite(to, ...rest); }), () => (fs.writeFileSync = realWrite)],
+         ['ENOSPC', () => (fs.writeFileSync = (to, ...rest) => { if (/bots\.json\..+\.tmp$/.test(String(to))) throw Object.assign(new Error('full'), { code: 'ENOSPC' }); return realWrite(to, ...rest); }), () => (fs.writeFileSync = realWrite)],
       ]) {
          fail();
          await assert.rejects(bots.update('b1', { active: false, permissionMode: 'bypassPermissions' }), /exists|full/, label);
@@ -971,5 +971,51 @@ test('an item is given to another bot with its status, questions and comments, a
    } finally {
       bots?.flush();
       rmSync(dir, { recursive: true, force: true });
+   }
+});
+
+// An agent can put a link in its bot's home; Flowie must not write through it (DTD-1975).
+// VI: Agent có thể đặt liên kết trong nhà của bot; Flowie không được ghi qua nó (DTD-1975).
+test('memory is never written through a link, and a forgotten secret is gone', () => {
+   const root = mkdtempSync(join(tmpdir(), 'bots-links-'));
+   try {
+      const home = join(root, 'home');
+      const outside = join(root, 'outside');
+      const file = join(home, 'MEMORY.md');
+      const history = join(root, 'history.json');
+      mkdirSync(home);
+      mkdirSync(outside);
+      const memory = new BotMemory(history);
+      const write = (...facts) => writeFileSync(file, `# Memory\n\n${facts.map((fact) => `- 2026-12-01 ${fact}\n`).join('')}`);
+
+      // The two names: the old fixed one, and the archive. VI: Hai tên: tên cố định cũ, và file lưu trữ.
+      mkdirSync(join(home, 'memory'));
+      for (const [name, at] of [['tmp', 'MEMORY.md.tmp'], ['archive', join('memory', 'archive.md')]]) {
+         writeFileSync(join(outside, name), 'keep me');
+         linkSync(join(outside, name), join(home, at));
+      }
+      write('the owner likes tea', 'token: abcdef123456');
+      memory.forget('b1', home, 'abcdef123456');
+      assert.equal(readFileSync(join(outside, 'tmp'), 'utf8'), 'keep me');
+      assert.equal(readFileSync(join(outside, 'archive'), 'utf8'), 'keep me');
+
+      for (const kept of [file, join(home, 'memory', 'archive.md'), history]) assert.doesNotMatch(readFileSync(kept, 'utf8'), /abcdef123456/);
+      const [change] = memory.changes('b1');
+      assert.deepEqual(change.removed, ['[hidden: looks like a secret]']);
+      assert.equal(change.undoable, false);
+
+      // What an older version kept is hidden too. VI: Thứ bản cũ đã giữ cũng bị che.
+      writeFileSync(history, JSON.stringify([{ ...change, removed: ['- 2026-12-01 token: abcdef123456'] }]));
+      assert.deepEqual(new BotMemory(history).changes('b1')[0].removed, ['[hidden: looks like a secret]']);
+
+      // A linked memory folder: refused before anything changes. VI: Thư mục memory là liên kết: từ chối trước khi đổi gì.
+      rmSync(join(home, 'memory'), { recursive: true });
+      symlinkSync(outside, join(home, 'memory'), 'junction');
+      assert.throws(() => memory.forget('b1', home, 'likes tea'), /is a link/);
+      assert.match(readFileSync(file, 'utf8'), /likes tea/);
+      assert.deepEqual(readdirSync(outside).sort(), ['archive', 'tmp']);
+      assert.deepEqual(readdirSync(home).filter((name) => /.{36}\.tmp$/.test(name)), []);
+   } finally {
+      rmSync(root, { recursive: true, force: true });
    }
 });

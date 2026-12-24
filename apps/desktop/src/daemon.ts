@@ -929,9 +929,11 @@ function serve(home: string, appKey: string, pipe: string) {
          text: (end.failed ? end.error || 'The turn failed.' : end.reply).replace(/\s+/g, ' ').trim().slice(0, 240),
          at: Date.now(),
       };
+      notices.result(item);
+      // The coordinator reports for its workers. VI: Agent điều phối báo thay cho worker của nó.
+      if (orchestration.workers().some((worker) => worker.chatId === chatId)) return;
       results.unshift(item);
       results.splice(50);
-      notices.result(item);
       mobile?.event('mobile:result', [item]);
    }
    // Every request waiting for the person, in any open chat, and every bot question.

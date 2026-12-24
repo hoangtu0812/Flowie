@@ -11,12 +11,11 @@ import {
    markAllRead,
    markTabRead,
    needsYou,
-   useInbox,
    type InboxResult,
 } from './inbox';
 import { AGENT_NAMES, activateTab, selectWorktree, useApp, useSay, worktreeById } from './store';
 import { AgentLogo, Button, cn, shortTimeAgo, StatusGlyph } from './ui';
-import { showBot, useBots } from './bot-store';
+import { showBot, useBots, useResults } from './bot-store';
 
 type Filter = 'needs' | 'done' | 'failed' | 'all';
 
@@ -53,7 +52,7 @@ export function ActivityPage({ compact = false }: { compact?: boolean }) {
    const say = useSay();
    const [filter, setFilter] = useState<Filter>('all');
    const statuses = useApp((state) => state.agentStatus);
-   const results = useInbox((state) => state.results);
+   const results = useResults();
    const bots = useBots((state) => state.bots);
    // Items a bot set to Needs you, as prototype v3's "Nunu · Waiting for your answer".
    // VI: Item mà bot đặt Needs you, như "Nunu · Waiting for your answer" của prototype v3.

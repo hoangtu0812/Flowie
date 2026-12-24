@@ -26,24 +26,20 @@
 
 - The Flowie instance people use, which also serves the Flowie MCP endpoint,
   runs on a server the maintainer deploys by hand: `git pull` in the server's
-  checkout, then rebuild and restart the Compose services. Merging to `main`
-  does not put a change on that server; it is live only after the maintainer
-  pulls and rebuilds.
-- Nothing deploys automatically. `.github/workflows/verify-mcp.yml` runs on
-  every pull request into `main` that touches application, script,
-  infrastructure, lockfile or workflow paths, and its `scope` job picks the
-  jobs that change can affect; it can also be started by hand
-  (`workflow_dispatch`). Still run the targeted tests for what you changed
-  before opening a pull request. It deploys nothing. Every environment is
-  deployed by hand from its own checkout, so merging changes no running
-  system. There is no staging, preview, or development target. No branch
-  protection requires the check; the maintainer decides that.
-- Nothing runs on a push to `main`, so a commit pushed straight to it — a
-  release commit is the usual case — has passed nothing. Run `verify-mcp.yml`
-  on that commit with `workflow_dispatch` and require it green before relying
-  on it.
+  checkout, then rebuild and restart the Compose services. Nothing deploys
+  automatically, there is no staging, preview or development target, and a
+  merge to `main` is live only after the maintainer has done that.
 - Treat every change that reaches `main` as production-bound. Do not depend on
   a later environment to discover schema, configuration, or deployment errors.
+- `.github/workflows/verify-mcp.yml` runs on every pull request into `main`
+  that touches application, script, infrastructure, lockfile or workflow
+  paths, and its `scope` job picks the jobs that change can affect. Still run
+  the targeted tests for what you changed before opening a pull request. No
+  branch protection requires the check; the maintainer decides that.
+- Nothing runs on a push to `main`, so a commit pushed straight to it — a
+  release commit is the usual case — has passed nothing. Start
+  `verify-mcp.yml` on that commit by hand (`workflow_dispatch`) and require it
+  green before relying on it.
 - Prisma is the database schema owner. The Compose `migrate` service must
   complete successfully before `api` or `worker` starts. Never bypass this
   dependency or apply an uncommitted schema change directly to production.
@@ -101,11 +97,8 @@
    `## [x.y.z] — YYYY-MM-DD HH:MM +07`, increment the semantic version, append
    each entry's merge commit short hash next to its pull request number, and
    leave a new empty `Unreleased` section.
-2. Check that exact commit: run `verify-mcp.yml` on it with
-   `workflow_dispatch` and require a green result. Nothing runs on a push to
-   `main`, so without this the release commit — the one commit that changes
-   the version and the release notes baked into the web image — is the only
-   revision nobody checked.
+2. Check that exact commit with `verify-mcp.yml`, as above: it changes the
+   version and the release notes baked into the web image.
 3. Create annotated tag `vX.Y.Z` on the checked commit and publish a GitHub
    release whose notes are the matching `CHANGELOG.md` section. Never tag a
    revision whose checks have not passed.

@@ -9,6 +9,7 @@ import { BOTS_DEFAULTS, type AutomationView, type BotsSettings, type BotView } f
 import type { AgentId } from '../ai/types';
 import type { RequestView, Worker } from '../ai/orchestration';
 import { api } from './api';
+import { useInbox } from './inbox';
 import { activateTab, AGENT_NAMES, openActivity, saveSettings, say, selectWorktree, useApp } from './store';
 
 export const useBots = create<{ bots: BotView[]; all: BotView[]; automations: AutomationView[]; workers: Worker[]; requests: RequestView[]; loaded: boolean }>(() => ({
@@ -22,6 +23,18 @@ export const useBots = create<{ bots: BotView[]; all: BotView[]; automations: Au
    requests: [],
    loaded: false,
 }));
+
+// The results Activity lists and counts. A worker's are left out, since its coordinator reports for it; its worktree's
+// card still marks them, and what a worker asks the person stays a to-do.
+// VI: Các kết quả Activity liệt kê và đếm. Kết quả của worker không có ở đây vì agent điều phối báo thay; thẻ worktree của
+// VI: nó vẫn đánh dấu, và điều worker hỏi người dùng vẫn là việc cần làm.
+export function useResults() {
+   const results = useInbox((state) => state.results);
+   const workers = useBots((state) => state.workers);
+   const tabs = useApp((state) => state.tabsByWorktree);
+   const chats = new Set(workers.map(({ chatId }) => chatId));
+   return results.filter(({ worktreeId, tabId }) => !chats.has(tabs[worktreeId]?.find(({ id }) => id === tabId)?.chatId ?? ''));
+}
 
 export const botsSettings = () => ({ ...BOTS_DEFAULTS, ...useApp.getState().settings?.bots });
 export const setBotsSettings = (change: Partial<BotsSettings>) => saveSettings({ bots: { ...botsSettings(), ...change } });

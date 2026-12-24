@@ -46,9 +46,13 @@ pull request and commit references, which are for us.
   VI: Ghép lại một máy tính trên điện thoại sẽ thay dòng cũ thay vì thêm dòng thứ hai (DTD-1802)
 - On a busy computer Flowie Desktop waits longer for its session daemon instead of leaving the chat closed, and a chat that could not open has a Try again button (DTD-1974) (#567)
   VI: Khi máy bận, Flowie Desktop chờ daemon phiên lâu hơn thay vì để chat không mở được, và chat không mở được có nút Thử lại (DTD-1974)
+- A bot's memory is never written through a link to a file outside the bot's folder, and a line that looks like a secret is no longer kept in the memory history or archive after it is forgotten; lines archived by earlier versions stay in the bot's `memory/archive.md`, so remove those by hand (DTD-1975) (#568)
+  VI: Trí nhớ của bot không bao giờ bị ghi qua liên kết ra file ngoài thư mục của bot, và dòng giống bí mật không còn được giữ trong lịch sử hay file lưu trữ sau khi đã quên; dòng mà bản cũ đã lưu trữ vẫn nằm trong `memory/archive.md` của bot, hãy tự xoá (DTD-1975)
 
 ### Changed
 
+- Activity, in Flowie Desktop and on the phone, no longer lists or counts what a worker finished: the agent that gave it the work reports that. A worker's request for you is still a to-do, and its worktree's card still marks an unread result (DTD-1677) (#568)
+  VI: Activity trên Flowie Desktop và điện thoại không còn liệt kê hay đếm việc worker đã xong: agent đã giao việc sẽ báo điều đó. Yêu cầu worker gửi bạn vẫn là việc cần làm, và thẻ worktree của nó vẫn đánh dấu kết quả chưa đọc (DTD-1677)
 - Agents connected over MCP read less for every task: `get_feature_docs` lists the project's features by name and id only (`features` is now an object, not a list), text answers keep Vietnamese letters instead of escapes, and tool definitions drop generated titles. Rebuild and restart `api`, then reconnect the MCP clients; there is no migration (DTD-1972) (#567)
   VI: Agent nối qua MCP phải đọc ít hơn ở mỗi task: `get_feature_docs` chỉ liệt kê tên và id các tính năng của dự án (`features` nay là object, không còn là danh sách), câu trả lời dạng chữ giữ nguyên chữ tiếng Việt thay vì mã escape, và định nghĩa công cụ bỏ các title tự sinh. Cần build lại và khởi động lại `api`, rồi kết nối lại các client MCP; không có migration (DTD-1972)
 - A worker is told all it needs in its first message and no longer reads the coordinator's guide before it starts (DTD-1973) (#567)
@@ -64,6 +68,8 @@ pull request and commit references, which are for us.
   VI: README của Desktop ghi các lệnh để worktree mới chạy được test sau khoảng nửa phút (DTD-1824)
 - The Desktop tests open the app at one window size on every screen and wait longer to delete their folders on Windows, so a small or busy computer, or one without a coding agent, no longer fails them (DTD-1970) (#567)
   VI: Test của Desktop mở app ở cùng một cỡ cửa sổ trên mọi màn hình và chờ lâu hơn khi xoá thư mục trên Windows, nên máy màn hình nhỏ, đang bận hoặc chưa cài coding agent không còn làm hỏng test (DTD-1970)
+- `AGENTS.md` states the deployment and release rules once instead of twice, so every agent session reads less; no rule changed (DTD-1828) (#568)
+  VI: `AGENTS.md` ghi các quy tắc triển khai và phát hành một lần thay vì hai, nên mỗi phiên agent đọc ít hơn; không quy tắc nào đổi (DTD-1828)
 
 ## [0.29.0] — 2026-12-23 22:12 +07
 
