@@ -21,8 +21,8 @@ SUBMIT_INSERT_INTAKE_SUBMISSIONS = text("""INSERT INTO intake_submissions(id, po
     VALUES (:id, :portal_id, :number, :user_id, :department, :content, :client_key, :now, :now)""")
 
 
-ADD_MESSAGE_INSERT_INTAKE_MESSAGES = text("""INSERT INTO intake_messages(id, submission_id, result_id, author_id, kind, content, data, created_at)
-    VALUES (:id, :submission_id, :result_id, :author_id, :kind, :content, CAST(:data AS jsonb), :now)""")
+ADD_MESSAGE_INSERT_INTAKE_MESSAGES = text("""INSERT INTO intake_messages(id, submission_id, result_id, author_id, via_mcp, kind, content, data, created_at)
+    VALUES (:id, :submission_id, :result_id, :author_id, :via_mcp, :kind, :content, CAST(:data AS jsonb), :now)""")
 
 
 SET_STATE_UPDATE_INTAKE_SUBMISSIONS = text("""UPDATE intake_submissions SET state = :state, waiting_since = :waiting_since,
@@ -69,8 +69,8 @@ REPLACE_RESULTS_DELETE_INTAKE_RESULTS = text(
 )
 
 
-ADD_RESULT_INSERT_INTAKE_RESULTS = text("""INSERT INTO intake_results(id, submission_id, position, part, outcome, item_id, explanation, decided_by, decided_at, created_at)
-    VALUES (:id, :submission_id, :position, :part, :outcome, :item_id, :explanation, :user_id, :now, :now)""")
+ADD_RESULT_INSERT_INTAKE_RESULTS = text("""INSERT INTO intake_results(id, submission_id, position, part, outcome, item_id, explanation, proposed, decided_by, decided_at, created_at)
+    VALUES (:id, :submission_id, :position, :part, :outcome, :item_id, :explanation, :proposed, :user_id, :now, :now)""")
 
 
 UPDATE_ITEM_UPDATE_INTAKE_ITEMS = text("""UPDATE intake_items SET title = :title, body = :body, close_note = :close_note, version = version + 1, updated_at = :now

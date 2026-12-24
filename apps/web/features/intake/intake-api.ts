@@ -27,6 +27,8 @@ export type IntakeMessage = {
    item: number | null;
    files: IntakeFile[];
    author: string | null;
+   /** Written by an AI agent for the author; only the team is told. VI: Do agent AI viết thay tác giả; chỉ team được biết. */
+   viaMcp: boolean;
    mine: boolean;
    createdAt: string;
 };

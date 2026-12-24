@@ -191,6 +191,23 @@ server in the client after a change.
   links the document to the issue. It needs `documents:write` with
   `documents:read` and `issues:read`, and the issue must belong to a project.
 
+- Request portals ("External requests") use two opt-in scopes that no preset
+  includes: `intake:read` and `intake:write`. Existing connections do not have
+  them; edit the connection in Settings to add them, then reconnect the client.
+  A project-limited connection reaches a portal only when it allows every
+  project of that portal; otherwise `list_intake_submissions` says so in `notice`.
+  - `list_intake_submissions` lists what waits, oldest first, with the rules for
+    deciding a request. `get_intake_submission` returns one request with its
+    pictures (6 at most, 5 MB together), conversation, earlier results, projects
+    and likely repeats. `search_intake_related` (also `issues:read`) finds issues
+    and public items a request may repeat.
+  - `triage_intake_submission` (also `issues:read` and `issues:write`) decides
+    every part at once: `create`, `duplicate` or `propose_close`. A proposed
+    closing reaches the sender only after a person approves it in Flowie.
+    `ask_intake_submitter` sends a question to the sender immediately.
+    `update_intake_item` edits a public item and returns a published one to draft.
+  - No tool closes a request, reopens it or publishes an item.
+
 Write tools also require their corresponding read scopes so an update response
 cannot bypass a read restriction. Comment writes require issue and comment reads.
 Discovery omits a tool when any of its required scopes is missing.

@@ -26,7 +26,12 @@ WRITE_SCOPES = frozenset(
         "repositories:write",
     }
 )
-ALL_SCOPES = READ_SCOPES | WRITE_SCOPES
+# Requests from other departments. Not in READ_SCOPES: that set is what a new connection and the
+# Agent chat get by default, and these must be granted on purpose.
+# VI: Yêu cầu từ phòng ban khác. Không nằm trong READ_SCOPES: tập đó là mặc định của kết nối mới và
+# VI: của Agent chat, còn quyền này phải được cấp có chủ đích.
+INTAKE_SCOPES = frozenset({"intake:read", "intake:write"})
+ALL_SCOPES = READ_SCOPES | WRITE_SCOPES | INTAKE_SCOPES
 
 
 @dataclass(frozen=True, slots=True)

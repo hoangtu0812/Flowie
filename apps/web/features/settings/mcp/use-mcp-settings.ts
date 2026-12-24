@@ -29,6 +29,7 @@ export function useMcpSettings() {
       projects: [],
       labels: [],
       truncated: false,
+      intake: false,
    });
    const [token, setToken] = useState<string>();
    const [loading, setLoading] = useState(true);

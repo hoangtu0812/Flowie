@@ -73,6 +73,7 @@ export function useRemote<T>(load: () => Promise<T>) {
 }
 
 const EVENTS = {
+   proposed: 'suggested closing this request',
    withdrawn: 'withdrew this request',
    reopened: 'reopened this request',
    taken: 'started to look at this request',
@@ -159,7 +160,9 @@ export function Conversation({
    const tx = useMessages(messages);
    const formatDate = useDateFormatter();
    const author = (message: IntakeMessage) =>
-      submitter ? (message.author ?? tx('The team')) : tx(message.mine ? 'You' : 'The team');
+      submitter
+         ? `${message.author ?? tx('The team')}${message.viaMcp ? ' (AI)' : ''}`
+         : tx(message.mine ? 'You' : 'The team');
    return (
       <VStack gap={4} data-image-gallery className="min-w-0">
          <Card>

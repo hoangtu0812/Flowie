@@ -284,4 +284,10 @@ export const messages = {
       'Chỉ chọn được ảnh trong các bài gửi của việc này.',
    'Only people in the receiving team can publish or hide items.':
       'Chỉ người trong team tiếp nhận công khai hoặc ẩn được việc.',
+   'AI suggests: {outcome}': 'AI đề xuất: {outcome}',
+   'The sender sees only "Under review" until you approve this.':
+      'Người gửi chỉ thấy "Đang xem xét" cho tới khi bạn duyệt.',
+   'Approve and send': 'Duyệt và gửi',
+   'Edit or decide otherwise': 'Sửa hoặc phân loại khác',
+   'suggested closing this request': 'đã đề xuất đóng yêu cầu',
 } as const;

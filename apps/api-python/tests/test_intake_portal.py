@@ -33,6 +33,7 @@ from app.modules.intake.files import (
     safe_filename,
 )
 from app.services.microsoft_identity import MicrosoftProfile
+from app.storage import minio
 from tests.test_service_desk_asks import add_project
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 32
@@ -199,6 +200,7 @@ class World:
 def run(monkeypatch, scenario):
     monkeypatch.setattr(intake_files, "MinioStorage", Storage)
     monkeypatch.setattr(attachments, "MinioStorage", Storage)
+    monkeypatch.setattr(minio, "MinioStorage", Storage)
     Storage.objects, Storage.fail = {}, ""
 
     async def go():

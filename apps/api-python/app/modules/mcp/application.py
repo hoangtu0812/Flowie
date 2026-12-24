@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from ...core.clock import utcnow
 from ...core.errors import ApiError
 from ...core.identifiers import cuid
+from ..intake.files import discard_files
 from ..teams.insights_api import hcm_today
 from .command_service import CommandService
 from .commands import (
@@ -21,7 +22,12 @@ from .commands import (
     MUTATE_LOCK_2,
     MUTATE_LOCK_3,
 )
-from .compact import compact_comment, compact_document, compact_issue
+from .compact import (
+    compact_comment,
+    compact_document,
+    compact_issue,
+    split_images,
+)
 from .connections import validate_current
 from .contracts import normalize_arguments
 from .log_redaction import failure_details, redact_arguments
@@ -112,11 +118,7 @@ class ToolApplication:
                     # to every other field.
                     # VI: Byte ảnh đã có giới hạn riêng trong bộ đọc ảnh; giới hạn JSON áp dụng
                     # VI: cho mọi trường còn lại.
-                    measured = (
-                        {key: value for key, value in result.items() if key != "imageBase64"}
-                        if isinstance(result, dict)
-                        else result
-                    )
+                    measured, _ = split_images(result)
                     if (
                         len(json.dumps(measured).encode())
                         > self.settings.mcp_max_result_bytes
@@ -136,6 +138,7 @@ class ToolApplication:
                 return result
             except BaseException as error:
                 await db.rollback()
+                await discard_files(db, self.settings)
                 # A handler that builds a web input model from the tool arguments (for example
                 # document content that grows past its limit after edits) fails pydantic
                 # validation: that is a client error, not an internal one.

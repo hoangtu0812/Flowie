@@ -411,3 +411,98 @@ test('the team turns one request into work, a repeat and an answer, and others r
    await colleague.goto(portal);
    await expect(colleague.getByText(stamp)).toHaveCount(0);
 });
+
+test('an agent decides a request through MCP and a person approves its closing', async ({
+   browser,
+}) => {
+   test.slow();
+   const sender = await join(browser, fixture.intakeSenderEmail);
+   const stamp = `Agent ${Date.now()}`;
+   await openForm(sender);
+   await sender.getByLabel(/Phòng ban/).fill('Kế toán');
+   await editor(sender).fill(`${stamp} nút duyệt bị ẩn`);
+   await paste(editor(sender), { files: [{ name: 'image.png', type: 'image/png' }] });
+   await sendButton(sender).click();
+   const number = await sentNumber(sender);
+
+   const context = await browser.newContext();
+   contexts.push(context);
+   const team = await context.newPage();
+   await team.goto('/auth/login');
+   await team.getByLabel('Email', { exact: true }).fill(fixture.email);
+   await team.getByLabel('Password', { exact: true }).fill(fixture.password);
+   await team.getByRole('button', { name: 'Sign in', exact: true }).click();
+   await expect(team).toHaveURL(new RegExp(`/${fixture.slug}/`));
+
+   // The permissions of the portal are offered to a team that has one.
+   // VI: Quyền của cổng được đưa ra cho team đang có cổng.
+   await team.goto(`/${fixture.slug}/settings/mcp`);
+   await team.getByRole('button', { name: 'New connection', exact: true }).first().click();
+   await team.getByRole('textbox', { name: /^Connection name/ }).fill(stamp);
+   await team.getByRole('button', { name: /^Allowed projects/ }).click();
+   await team.getByRole('option', { name: 'Regression project' }).click();
+   await team.keyboard.press('Escape');
+   for (const permission of [
+      'Read requests from your team portals',
+      'Decide portal requests and ask senders',
+      'Create and edit tasks',
+   ])
+      await team.getByRole('checkbox', { name: permission }).check();
+   const created = team.waitForResponse(
+      (response) =>
+         /\/mcp\/connections/.test(response.url()) && response.request().method() === 'POST'
+   );
+   await team
+      .getByRole('dialog')
+      .getByRole('button', { name: /^Create/ })
+      .click();
+   const { token } = (await (await created).json()).data;
+   const call = async (name: string, args: Record<string, unknown>) => {
+      const response = await fetch(`${api.replace(/\/api\/v1$/, '')}/mcp/`, {
+         method: 'POST',
+         headers: {
+            'authorization': `Bearer ${token}`,
+            'content-type': 'application/json',
+            'accept': 'application/json, text/event-stream',
+         },
+         body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'tools/call',
+            params: { name, arguments: args },
+         }),
+      });
+      const { result } = await response.json();
+      expect(result.isError ?? false, JSON.stringify(result.structuredContent)).toBe(false);
+      return result;
+   };
+   const read = await call('get_intake_submission', { submissionId: `YC-${number}` });
+   expect(read.content.map((item: { type: string }) => item.type)).toEqual(['image', 'text']);
+   expect(read.content[1].text).not.toContain('imageBase64');
+   await call('triage_intake_submission', {
+      submissionId: read.structuredContent.id,
+      expectedVersion: read.structuredContent.version,
+      idempotencyKey: stamp,
+      results: [
+         {
+            part: 'Nút Duyệt',
+            action: 'propose_close',
+            outcome: 'invalid',
+            explanation: 'Nút chỉ hiện với người có quyền duyệt.',
+         },
+      ],
+   });
+
+   await sender.goto(`${portal}/mine/${number}`);
+   await expect(sender.getByText('Đang xem xét').first()).toBeVisible();
+   await expect(sender.getByText('Nút chỉ hiện với người có quyền duyệt.')).toHaveCount(0);
+   await team.goto(`/${fixture.slug}/intake`);
+   await team.getByRole('button', { name: new RegExp(stamp) }).click();
+   const results = team.getByRole('region', { name: 'Results' });
+   await expect(results.getByText('AI suggests: Not a problem')).toBeVisible();
+   await expect(team.getByText(/\(AI\) suggested closing this request/)).toBeVisible();
+   await results.getByRole('button', { name: 'Approve and send' }).click();
+   await expect(results.getByText('AI suggests: Not a problem')).toHaveCount(0);
+   await sender.reload();
+   await expect(sender.getByText('Nút chỉ hiện với người có quyền duyệt.').first()).toBeVisible();
+});
