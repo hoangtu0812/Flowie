@@ -17,12 +17,12 @@ export function FlowieLogo({
    label?: boolean;
    size?: 'default' | 'large';
 }) {
-   const { resolvedTheme } = useTheme();
+   const { forcedTheme, resolvedTheme } = useTheme();
    const [mounted, setMounted] = useState(false);
    useEffect(() => setMounted(true), []);
    // The server cannot read saved themes; defer variant choice while keeping identical media dimensions.
    // VI: Server không đọc được theme đã lưu; hoãn chọn biến thể nhưng giữ cùng kích thước media.
-   const suffix = mounted && resolvedTheme === 'dark' ? '-dark' : '';
+   const suffix = mounted && (forcedTheme ?? resolvedTheme) === 'dark' ? '-dark' : '';
    const source = withBasePath(
       label ? `/brand/flowie-pixel-logo${suffix}.svg` : '/flowie-icon.svg'
    );

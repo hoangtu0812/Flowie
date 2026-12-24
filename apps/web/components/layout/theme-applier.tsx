@@ -1,6 +1,6 @@
 'use client';
 
-import { useSharedTheme } from '@/store/shared-theme-store';
+import { SHARED_THEME_KEY, useSharedTheme, useSharedThemeStore } from '@/store/shared-theme-store';
 import { themeVars, type Theme } from '@flowie/themes';
 import { useThemeStore } from '@/store/theme-store';
 import { useTheme } from 'next-themes';
@@ -135,6 +135,18 @@ function sharedVars(theme: Theme): Record<string, string> {
 }
 
 /**
+ * Light, dark or system, as this tab's own theme choice asks for.
+ * VI: Sáng, tối hoặc theo hệ thống, đúng theo lựa chọn theme của tab này.
+ */
+export function useThemeBase(): 'light' | 'dark' | 'system' {
+   const { mode, custom } = useThemeStore();
+   const shared = useSharedTheme();
+   if (shared) return shared.base;
+   if (mode === 'custom') return isDarkColor(custom.background) ? 'dark' : 'light';
+   return mode;
+}
+
+/**
  * Applies the theme-store state to the DOM: keeps next-themes in charge of
  * the light/dark/system class, adds `data-app-theme` for the named variants
  * (pure-light, magic-blue, classic-dark — styled in globals.css) and inlines
@@ -142,18 +154,40 @@ function sharedVars(theme: Theme): Record<string, string> {
  */
 export function ThemeApplier() {
    const { mode, lightVariant, darkVariant, custom } = useThemeStore();
-   const { resolvedTheme, setTheme } = useTheme();
+   const { forcedTheme, resolvedTheme: storedTheme, setTheme } = useTheme();
+   const resolvedTheme = forcedTheme ?? storedTheme;
    const shared = useSharedTheme();
+   const base = useThemeBase();
+   const accountId = useSharedThemeStore((state) => state.accountId);
 
-   // Keep next-themes in sync with the selected mode.
-   // VI: Đồng bộ next-themes với chế độ đã chọn.
+   // setTheme writes localStorage, which every open tab follows. So only a page that knows its
+   // account writes, and only when its own choice changes.
+   // VI: setTheme ghi localStorage, nơi mọi tab đang mở đều làm theo. Vì vậy chỉ trang đã biết
+   // VI: tài khoản mới ghi, và chỉ ghi khi lựa chọn của chính nó đổi.
    useEffect(() => {
-      if (shared) setTheme(shared.base);
-      else if (mode === 'system') setTheme('system');
-      else if (mode === 'light') setTheme('light');
-      else if (mode === 'dark') setTheme('dark');
-      else setTheme(isDarkColor(custom.background) ? 'dark' : 'light');
-   }, [mode, custom.background, setTheme, shared]);
+      if (accountId) setTheme(base);
+      // setTheme is a new function each time another tab changes the theme; running again then
+      // would write this tab's theme back over the other tab's.
+      // VI: setTheme thành hàm mới mỗi khi tab khác đổi theme; chạy lại lúc đó sẽ ghi theme của
+      // VI: tab này đè lên theme của tab kia.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, [accountId, base]);
+
+   // Another tab changed the theme: take the whole choice, not only the light or dark half that
+   // next-themes passes on.
+   // VI: Tab khác vừa đổi theme: nhận cả lựa chọn, không chỉ phần sáng/tối mà next-themes chuyển.
+   useEffect(() => {
+      const follow = ({ key }: StorageEvent) => {
+         if (key === useThemeStore.persist.getOptions().name) {
+            void useThemeStore.persist.rehydrate();
+         } else if (key?.startsWith(SHARED_THEME_KEY)) {
+            const { accountId, load } = useSharedThemeStore.getState();
+            load(accountId);
+         }
+      };
+      window.addEventListener('storage', follow);
+      return () => window.removeEventListener('storage', follow);
+   }, []);
 
    // Clear the previous palette when switching between shared and web-only presets.
    // VI: Xóa bảng màu trước khi chuyển giữa theme dùng chung và theme riêng của web.
