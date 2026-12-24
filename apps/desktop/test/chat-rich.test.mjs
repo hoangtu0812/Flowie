@@ -33,6 +33,8 @@ const ANSWER = [
 
 // A saved chat, so the real pane draws an answer without starting an agent.
 // VI: Một chat đã lưu, để pane thật vẽ câu trả lời mà không chạy agent.
+const SHAPE = ['/* a box', '   const old comment', '*/', "const name = 'box';", ''];
+
 before(async () => {
    folder = await realpath(await mkdtemp(join(tmpdir(), 'flowie-chat-rich-')));
    const repository = join(folder, 'checkout');
@@ -40,6 +42,10 @@ before(async () => {
    await Promise.all([repository, join(profile, 'ai-chats')].map((dir) => mkdir(dir, { recursive: true })));
    execFileSync('git', ['init', '-q', '-b', 'main', repository]);
    await writeFile(join(repository, 'sum.ts'), Array.from({ length: 30 }, (_, index) => `const row${index + 1} = ${index + 1};`).join('\n'));
+   // A comment over two lines, and a change inside a string and inside the comment. VI: Comment hai dòng, và thay đổi trong chuỗi, trong comment.
+   await writeFile(join(repository, 'shape.ts'), SHAPE.join('\n'));
+   execFileSync('git', ['-C', repository, 'add', 'shape.ts']);
+   await writeFile(join(repository, 'shape.ts'), [...SHAPE.slice(0, 1), '   const in comment', ...SHAPE.slice(2, 3), "const name = 'square';", ''].join('\n'));
    const path = repository.replaceAll('\\', '/');
    const worktreeId = 'repo::' + path;
    const groupId = 'group';
@@ -47,6 +53,8 @@ before(async () => {
    const tabs = [
       { ...tab, id: 'chat-tab', chatId, contentType: 'agent-session', launchAgent: 'claude', label: 'Chat' },
       { ...tab, id: 'file-tab', contentType: 'file', path: 'sum.ts', label: 'sum.ts' },
+      { ...tab, id: 'shape-tab', contentType: 'file', path: 'shape.ts', label: 'shape.ts' },
+      { ...tab, id: 'diff-tab', contentType: 'diff', path: 'shape.ts', label: 'shape diff' },
    ];
    await writeFile(join(profile, 'ai-workspace.json'), JSON.stringify({
       schemaVersion: 1,
@@ -182,8 +190,8 @@ test('formulas are drawn, prices stay text, and wrong TeX shows as it was writte
 test('lines picked in a file go to the chat box with their place, after what is typed, and are not sent', async () => {
    const box = chat.locator('[data-chat-input]');
    await box.fill('Please check');
-   await pane.locator('[data-tab-kind="file"]').click();
-   const row = (number) => pane.locator(`[data-row="${number - 1}"] > span:last-child`);
+   await pane.locator('[data-tab-kind="file"]').first().click();
+   const row = (number) => pane.locator(`[data-row="${number - 1}"]:visible > span:last-child`);
    await row(12).waitFor();
    const button = pane.getByRole('button', { name: /^Add to chat/ });
    assert.equal(await button.count(), 0);
@@ -203,7 +211,35 @@ test('lines picked in a file go to the chat box with their place, after what is 
    assert.equal(await chat.getByText('Show me').count(), 1);
 
    // A triple click ends the selection before the next line. VI: Bấm ba lần kết thúc phần chọn ở trước dòng kế.
-   await pane.locator('[data-tab-kind="file"]').click();
+   await pane.locator('[data-tab-kind="file"]').first().click();
    await row(5).click({ clickCount: 3 });
    assert.equal((await button.innerText()).replace(/\s+/g, ' '), 'Add to chat 5');
+});
+
+test('a file and a diff are coloured by the name of the file, over lines and on both sides of a change', async () => {
+   const rows = pane.locator('[data-row]:visible');
+   const looks = () => rows.evaluateAll((all) => all.map((row) => {
+      const text = row.lastElementChild;
+      return [text.innerText.trim(), [...text.querySelectorAll('span[class]')].map((one) => `${one.className.replace('hljs-', '')}:${one.innerText.trim()}`).join('|')];
+   }));
+   await pane.locator('[data-tab-kind="file"]').nth(1).click();
+   await until('the file', async () => (await rows.count()) === 5);
+   assert.deepEqual(await looks(), [
+      ['/* a box', 'comment:/* a box'],
+      ['const in comment', 'comment:const in comment'],
+      ['*/', 'comment:*/'],
+      ["const name = 'square';", "keyword:const|string:'square'"],
+      ['', ''],
+   ]);
+   await pane.locator('[data-tab-kind="diff"]').click();
+   await pane.locator('[data-row]:visible', { hasText: "'box'" }).waitFor();
+   if (process.env.FLOWIE_SHOTS) await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'diff.png') });
+   assert.deepEqual((await looks()).slice(1, 7), [
+      ['/* a box', 'comment:/* a box'],
+      ['const old comment', 'comment:const old comment'],
+      ['const in comment', 'comment:const in comment'],
+      ['*/', 'comment:*/'],
+      ["const name = 'box';", "keyword:const|string:'box'"],
+      ["const name = 'square';", "keyword:const|string:'square'"],
+   ]);
 });

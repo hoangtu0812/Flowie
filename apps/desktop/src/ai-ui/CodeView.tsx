@@ -3,10 +3,11 @@
 // VI: Tab diff hoặc file: chỉ đọc, chữ đơn cách, có số dòng; dòng thêm và bớt được tô như cách Orca hiện
 // VI: diff. Chữ trong file chỉ hiện là chữ, không bao giờ thành markup.
 import { MessageSquarePlus, RefreshCw } from 'lucide-react';
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { numbersOf, quoteOf, type CodeLine } from '../ai/quote';
 import type { Tab } from '../ai/types';
 import { api, RequestFailed } from './api';
+import { colouredLines, drawPieces, type Piece } from './highlight';
 import { cn, IconButton } from './ui';
 import { useSay } from './store';
 
@@ -115,9 +116,24 @@ function QuoteButton({
    );
 }
 
+// The pieces before and after a place in the row, for the mark a link jumps to.
+// VI: Các đoạn trước và sau một vị trí trong dòng, để đặt dấu mà link nhảy tới.
+function splitAt(pieces: Piece[], column: number): [Piece[], Piece[]] {
+   const before: Piece[] = [];
+   const after: Piece[] = [];
+   for (const { text, colours } of pieces) {
+      const cut = Math.max(0, Math.min(text.length, column));
+      if (cut) before.push({ text: text.slice(0, cut), colours });
+      if (cut < text.length) after.push({ text: text.slice(cut), colours });
+      column -= text.length;
+   }
+   return [before, after];
+}
+
 export function CodeView({ tab, visible, onQuote }: { tab: Tab; visible: boolean; onQuote: (quote: string) => void }) {
    const say = useSay();
    const [lines, setLines] = useState<CodeLine[]>();
+   const coloured = useMemo(() => lines && colouredLines(tab.path!, lines), [lines, tab.path]);
    const body = useRef<HTMLDivElement>(null);
    const [problem, setProblem] = useState('');
    const destination = useRef<HTMLElement>(null);
@@ -177,7 +193,8 @@ export function CodeView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
             <div className="w-max min-w-full" ref={body}>
                {lines?.map((line, index) => {
                   const selected = targetLine !== undefined && line.now === targetLine;
-                  const column = Math.min((tab.location?.column ?? 1) - 1, line.text.length);
+                  const pieces = coloured?.[index] ?? [{ text: line.text, colours: [] }];
+                  const [before, after] = selected ? splitAt(pieces, (tab.location?.column ?? 1) - 1) : [pieces, []];
                   return <div
                      key={index}
                      data-row={index}
@@ -208,13 +225,9 @@ export function CodeView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                         {line.kind === 'add' ? '+' : line.kind === 'del' ? '−' : ''}
                      </span>
                      <span className="pr-6 whitespace-pre">
-                        {selected ? (
-                           <>
-                              {line.text.slice(0, column)}
-                              <span ref={destination} className="inline-block" />
-                              {line.text.slice(column)}
-                           </>
-                        ) : line.text}
+                        {drawPieces(before)}
+                        {selected && <span ref={destination} className="inline-block" />}
+                        {drawPieces(after)}
                      </span>
                   </div>;
                })}

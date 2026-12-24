@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- In Flowie Desktop, file and diff tabs colour code by the file's language (DTD-2015)
+  VI: Trong Flowie Desktop, tab file và diff tô màu code theo ngôn ngữ của file (DTD-2015)
 - In Flowie Desktop, add another agent that speaks the Agent Client Protocol in Settings › Agents by its name and command; it chats, asks for permission and stops like the others, and is not yet available to bots and workers (DTD-2014) (#572)
   VI: Trong Flowie Desktop, thêm agent khác nói Agent Client Protocol trong Settings › Agents bằng tên và lệnh chạy; agent chat, xin quyền và dừng được như các agent khác, chưa dùng được cho bot và worker (DTD-2014)
 - In Flowie Desktop, a chat colours code by its language and draws Mermaid diagrams and TeX formulas; a button shows the source, and one that cannot be drawn shows its source instead (DTD-2014) (#571)
