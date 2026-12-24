@@ -80,6 +80,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- "What's new" no longer shows task and pull request numbers after an entry that names them in two brackets (DTD-2021) (#578)
+  VI: Mục "Có gì mới" không còn hiện số task và pull request sau các mục ghi chúng trong hai cặp ngoặc (DTD-2021)
 - In a Flowie Desktop file tab, pressing Edit right after a save starts from the text just saved, instead of the older one, which made the next save report a change on disk that was not there (DTD-2015) (#575, 465c0e3)
   VI: Trong tab file của Flowie Desktop, bấm Sửa ngay sau khi lưu thì bắt đầu từ chữ vừa lưu, thay vì bản cũ hơn khiến lần lưu sau báo file đã đổi trên đĩa dù không phải (DTD-2015)
 - The Desktop installer workflow may take 45 minutes instead of 30, since a Windows run whose steps had all passed was stopped at the limit (DTD-2021) (#575, 465c0e3)

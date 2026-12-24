@@ -105,6 +105,8 @@ test('a block and a picked line are staged; a line is discarded after a question
    await diff().getByRole('button', { name: 'Stage selected lines' }).click();
    await until('the line staged', () => /\+const line3 = 33;/.test(git('diff', '--cached')));
    assert.doesNotMatch(git('diff', '--cached'), /^-const line3 = 3;/m);
+   // The diff is read again after a stage, which clears what is picked. VI: Diff được đọc lại sau khi stage, và lựa chọn bị bỏ.
+   await until('the diff again', async () => (await diff().getByRole('button', { name: 'Stage selected lines' }).count()) === 0);
 
    answer = false;
    await choose('const line5 = 55;');
