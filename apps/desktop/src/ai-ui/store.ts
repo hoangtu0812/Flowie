@@ -68,6 +68,11 @@ type State = WorkspaceSession & {
    // VI: Có ai thấy pane không: sai khi pane nằm sau trang Flowie hoặc cửa sổ bị ẩn hay thu nhỏ (workspace.ts gửi mỗi
    // VI: lần tải và mỗi lần đổi); chưa biết thì coi như không ai thấy.
    shown?: boolean;
+   palette?: boolean;
+   // The tab whose find box is open; `asked` grows each time the shortcut is pressed. VI: Tab đang mở ô tìm; `asked` tăng mỗi lần bấm phím tắt.
+   finding?: { tabId: string; asked: number };
+   rightPanel: 'files' | 'search' | 'scm' | 'checks' | 'agents';
+   fileSearch: { query: string; asked: number };
    sidebarOpen: boolean;
    rightOpen: boolean;
    // A bot's column on its page (DTD-1793), open at any screen width since it holds what needs the owner.
@@ -197,6 +202,8 @@ export const useApp = create<State>(() => ({
    // VI: Trên màn hình hẹp hơn 1280px, cửa sổ không đủ chỗ cho hai sidebar và vùng giữa dùng được, nên sidebar phải
    // VI: gập sẵn; Ctrl+L hoặc nút trên thanh tiêu đề mở nó.
    rightOpen: screen.availWidth >= 1280,
+   rightPanel: 'scm',
+   fileSearch: { query: '', asked: 0 },
    botHomeOpen: true,
    botSettings: false,
    create: { open: false },
@@ -209,6 +216,22 @@ const get = useApp.getState;
 // VI: Ctrl+L và nút trên thanh tiêu đề: ở trang bot thì ẩn hiện cột của bot, nơi khác thì ẩn hiện sidebar phải.
 export const toggleRight = () =>
    set((state) => (state.view === 'bot' ? { botHomeOpen: !state.botHomeOpen } : { rightOpen: !state.rightOpen }));
+
+// Search in files, in the right column, with `query` or what was searched last. VI: Tìm trong file, ở cột phải, với `query` hoặc chữ đã tìm lần trước.
+export function searchInFiles(query?: string) {
+   const { view, activeWorktreeId, fileSearch } = get();
+   if (view !== 'workspace' || !activeWorktreeId) return;
+   set({ rightOpen: true, rightPanel: 'search', fileSearch: { query: query ?? fileSearch.query, asked: fileSearch.asked + 1 } });
+}
+
+// Opens the find box of the tab in front, or gives it the keys again. VI: Mở ô tìm của tab đang ở trước, hoặc đưa bàn phím về lại đó.
+export function findInTab() {
+   const { view, activeWorktreeId, activeGroupIdByWorktree, groupsByWorktree, finding } = get();
+   if (view !== 'workspace' || !activeWorktreeId) return;
+   const groups = groupsByWorktree[activeWorktreeId] ?? [];
+   const tabId = (groups.find(({ id }) => id === activeGroupIdByWorktree[activeWorktreeId]) ?? groups[0])?.activeTabId;
+   if (tabId) set({ finding: { tabId, asked: (finding?.asked ?? 0) + 1 } });
+}
 
 export function showProblem(cause: unknown) {
    set({ problem: cause instanceof RequestFailed ? cause.failure : { detail: String(cause) } });

@@ -5,6 +5,7 @@
 // VI: thẻ bo góc viền mảnh, cột phải, và thanh trạng thái; Settings và màn mở đầu chiếm thẻ khi được chọn.
 import {
    Files,
+   FileSearch,
    FolderPlus,
    GitBranch,
    History,
@@ -20,6 +21,9 @@ import type { RemoveCheck } from '../ai/types';
 import { ActivityPage, openNextWaiting } from './Activity';
 import { api } from './api';
 import { CreateWorktree } from './CreateWorktree';
+import { shortcutOf, type Shortcut } from './keys';
+import { Palette } from './Palette';
+import { SearchPanel } from './SearchPanel';
 import { Checks, Explorer, SourceControl } from './RightPanels';
 import { SessionHistory } from './SessionHistory';
 import { MobileDialog } from './MobileDialog';
@@ -34,10 +38,12 @@ import { Sidebar } from './Sidebar';
 import {
    AGENT_NAMES,
    checkMerged,
+   findInTab,
    forgetWorktree,
    newTab,
    refresh,
    reopenTab,
+   searchInFiles,
    selectWorktree,
    showProblem,
    openActivity,
@@ -109,6 +115,17 @@ function useDrawers(slim: boolean, rightFloats: boolean) {
    }, [slim, rightFloats]);
 }
 
+const SHORTCUTS: Record<Shortcut, () => void> = {
+   palette: () => useApp.setState((state) => ({ palette: !state.palette })),
+   find: findInTab,
+   search: () => searchInFiles(),
+   reopen: reopenTab,
+   waiting: openNextWaiting,
+   sidebar: toggleSidebar,
+   right: toggleRight,
+   worktree: () => useApp.setState({ create: { open: true } }),
+};
+
 export function App() {
    const width = useWindowWidth();
    const slim = width < SLIM;
@@ -132,16 +149,11 @@ export function App() {
 
    useEffect(() => {
       const keys = (event: KeyboardEvent) => {
-         const mod = event.ctrlKey || event.metaKey;
-         if (!mod) return;
-         const key = event.key.toLowerCase();
-         if (event.shiftKey && key === 't') reopenTab();
-         else if (event.shiftKey && key === 'a') openNextWaiting();
-         else if (key === 'b') toggleSidebar();
-         else if (key === 'l') toggleRight();
-         else if (key === 'n') useApp.setState({ create: { open: true } });
-         else return;
+         const shortcut = shortcutOf(event, event.target instanceof Element && !!event.target.closest('.xterm'));
+         if (!shortcut) return;
          event.preventDefault();
+         event.stopPropagation();
+         SHORTCUTS[shortcut]();
       };
       addEventListener('keydown', keys, true);
       return () => removeEventListener('keydown', keys, true);
@@ -198,6 +210,7 @@ export function App() {
          </div>
          <StatusBar />
          <CreateWorktree />
+         <Palette />
          <RemoveWorktree />
          <CleanUpMerged />
          <MobileDialog />
@@ -261,10 +274,11 @@ function Landing({ empty }: { empty: boolean }) {
 // VI: Hàng icon của cột phải, như activity bar của Orca; các phần bên trong có ở các bước sau.
 function RightSidebar({ worktreeId, floating }: { worktreeId: string; floating: boolean }) {
    const say = useSay();
-   const [panel, setPanel] = useState<'files' | 'scm' | 'checks' | 'agents'>('scm');
+   const panel = useApp((state) => state.rightPanel);
    const worktree = worktreeById(worktreeId);
    const items = [
       ['files', <Files key="f" />, 'Explorer'],
+      ['search', <FileSearch key="s" />, say({ vi: 'Tìm trong file', en: 'Search in files' })],
       ['scm', <GitBranch key="g" />, 'Source Control'],
       ['checks', <ListChecks key="c" />, 'Checks'],
       ['agents', <History key="h" />, 'Agents'],
@@ -283,7 +297,7 @@ function RightSidebar({ worktreeId, floating }: { worktreeId: string; floating: 
                   key={key}
                   label={label}
                   active={panel === key}
-                  onClick={() => setPanel(key)}
+                  onClick={() => useApp.setState({ rightPanel: key })}
                >
                   {icon}
                </IconButton>
@@ -299,6 +313,7 @@ function RightSidebar({ worktreeId, floating }: { worktreeId: string; floating: 
          {panel === 'scm' && worktree?.branch !== undefined && (
             <SourceControl worktreeId={worktreeId} />
          )}
+         {panel === 'search' && <SearchPanel worktreeId={worktreeId} />}
          {panel === 'files' && <Explorer worktreeId={worktreeId} />}
          {panel === 'checks' && <Checks worktreeId={worktreeId} />}
          {panel === 'agents' && <SessionHistory worktreeId={worktreeId} />}

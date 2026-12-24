@@ -291,6 +291,7 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
             }),
          }}
          data-chat={chatId}
+         data-pane={tab.id}
       >
          <OpenFile.Provider value={tab.worktreeId}>
          <EffectsLayer effects={effects} active={visible} />
@@ -298,6 +299,7 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
          {chat && state && <ChatToolbar chatId={chatId} state={state} tab={tab} topInset={top} />}
          <div
             ref={scroller}
+            data-find
             onScroll={(event) => {
                const box = event.currentTarget;
                stuck.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80;

@@ -31,6 +31,7 @@ import { agentsOf } from './agent-settings';
 import { isChatAgent } from './chat';
 import { customInfos } from './chat-acp';
 import { inspectChatFile } from './chat-file';
+import { searchFiles } from './search';
 import { openFile, realInside, saveFile } from './file-edit';
 import { checkSettingsChange } from './settings-check';
 import { showPdf } from '../guests';
@@ -323,6 +324,9 @@ export function answerPane(
             }
          }
       })
+   );
+   ipc.handle('files:search', (_event, id, query) =>
+      attempt(async () => searchFiles((await worktreeOf(id)).worktree.path, text(query, 1000)))
    );
    ipc.handle('files:list', (event, id) =>
       attempt(async () =>

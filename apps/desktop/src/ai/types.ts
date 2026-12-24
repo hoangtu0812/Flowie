@@ -284,6 +284,10 @@ export type Words = { vi: string; en: string };
 
 // A file as its tab opens it (file-edit.ts); `large` is one the app does not show itself.
 // VI: File như tab của nó mở (file-edit.ts); `large` là file app không tự hiện.
+// Lines that hold the text searched for; `more` when there were more than are returned.
+// VI: Các dòng chứa chữ cần tìm; `more` khi còn nhiều hơn số trả về.
+export type FoundLines = { lines: { path: string; line: number; column: number; text: string }[]; more: boolean };
+
 export type OpenedFile = { size: number } & (
    | { kind: 'text'; text: string; version: string; editable: boolean }
    | { kind: 'picture'; data: string }

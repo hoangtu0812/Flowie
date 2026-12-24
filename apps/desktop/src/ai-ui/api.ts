@@ -29,6 +29,7 @@ import type {
    WorkspaceSession,
    SourceStatus,
    OpenedFile,
+   FoundLines,
    SavedFile,
    PullRequestView,
    AgentStatus,
@@ -263,6 +264,7 @@ export const api = {
       openChatFile: (id: string, path: string, lang: 'en' | 'vi', x: number, y: number) =>
          call<ChatFile | undefined>('files:open-chat', id, path, lang, x, y),
       list: (id: string) => call<string[]>('files:list', id),
+      search: (id: string, query: string) => call<FoundLines>('files:search', id, query),
       open: (id: string, path: string, asText = false) => call<OpenedFile>('files:open', id, path, asText),
       save: (id: string, path: string, text: string, version: string) =>
          call<SavedFile>('files:save', id, path, text, version),

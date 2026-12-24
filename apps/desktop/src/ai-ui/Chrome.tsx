@@ -32,6 +32,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type Reac
 import { api } from './api';
 import { useBots, useResults } from './bot-store';
 import { needsYou } from './inbox';
+import { hotkey, MAC } from './keys';
 import { openActivity, selectWorktree, toggleRight, toggleSidebar, useApp, useSay, worktreeById } from './store';
 import { cn, Dialog, IconButton, MenuItem, Popover } from './ui';
 
@@ -293,12 +294,26 @@ function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () => void
       [
          { vi: 'Cửa sổ', en: 'Window' },
          [
+            ['Ctrl K', { vi: 'Bảng lệnh: tới worktree, tab, file, chạy lệnh', en: 'Command palette: worktrees, tabs, files, commands' }],
+            ['Ctrl F', { vi: 'Tìm trong tab này', en: 'Find in this tab' }],
+            ['Ctrl Shift F', { vi: 'Tìm trong file', en: 'Search in files' }],
             ['Ctrl B', { vi: 'Ẩn/hiện sidebar', en: 'Toggle the sidebar' }],
             ['Ctrl L', { vi: 'Ẩn/hiện cột phải', en: 'Toggle the right sidebar' }],
             ['Ctrl Shift T', { vi: 'Mở lại tab vừa đóng', en: 'Reopen closed tab' }],
             ['Ctrl Shift A', { vi: 'Tới agent đang chờ bạn lâu nhất', en: 'Go to the agent waiting on you longest' }],
          ],
       ],
+      ...(MAC
+         ? []
+         : ([
+              [
+                 { vi: 'Khi đang ở trong terminal', en: 'While in a terminal' },
+                 [
+                    ['Ctrl Shift K', { vi: 'Bảng lệnh', en: 'Command palette' }],
+                    ['Ctrl Shift F', { vi: 'Tìm trong terminal này', en: 'Find in this terminal' }],
+                 ],
+              ],
+           ] as typeof groups)),
       [
          { vi: 'Worktree', en: 'Worktrees' },
          [
@@ -332,7 +347,7 @@ function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () => void
                {keys.map(([key, label]) => (
                   <div key={key} className="flex items-center gap-2 text-[13px]">
                      <span className="flex-1">{say(label)}</span>
-                     <kbd className="font-mono text-2xs text-muted-foreground">{key}</kbd>
+                     <kbd className="font-mono text-2xs text-muted-foreground">{hotkey(key)}</kbd>
                   </div>
                ))}
             </section>

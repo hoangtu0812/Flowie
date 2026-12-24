@@ -29,6 +29,7 @@
    --color-unread: var(--unread);
    --color-added: var(--added);
    --color-removed: var(--removed);
+   --color-find: var(--find);
    --font-sans: var(--ui-font);
    --font-mono: var(--mono-font);
    --text-2xs: 0.6875rem;
@@ -57,6 +58,20 @@
    --agent-question: #ea580c;
    --agent-done: #10b981;
    --unread: #3b82f6;
+   --find: #ffe08a;
+   --find-now: #ff9f43;
+}
+.dark {
+   --find: #5c4a12;
+   --find-now: #a35b00;
+}
+
+/* What the find box found (Find.tsx). VI: Những gì ô tìm thấy (Find.tsx). */
+::highlight(find) {
+   background-color: var(--find);
+}
+::highlight(find-now) {
+   background-color: var(--find-now);
 }
 
 :root,

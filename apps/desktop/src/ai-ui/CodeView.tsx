@@ -208,6 +208,7 @@ export function CodeView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
    }, [visible, tab.id]);
    return (
       <div
+         data-pane={tab.id}
          className="absolute inset-0 flex flex-col bg-background"
          style={{ visibility: visible ? 'visible' : 'hidden' }}
       >
@@ -221,7 +222,7 @@ export function CodeView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                <RefreshCw />
             </IconButton>
          </div>
-         <div className="min-h-0 flex-1 overflow-auto py-2 font-mono text-[12.5px] leading-5 select-text">
+         <div data-find className="min-h-0 flex-1 overflow-auto py-2 font-mono text-[12.5px] leading-5 select-text">
             {problem && <p className="px-4 text-muted-foreground">{problem}</p>}
             {lines && !lines.length && (
                <p className="px-4 text-muted-foreground">

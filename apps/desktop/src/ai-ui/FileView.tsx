@@ -122,7 +122,7 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
    const preview = drawable && !source && !edit;
 
    return (
-      <div data-file={path} className="absolute inset-0 flex flex-col bg-background" style={{ visibility: visible ? 'visible' : 'hidden' }}>
+      <div data-file={path} data-pane={tab.id} className="absolute inset-0 flex flex-col bg-background" style={{ visibility: visible ? 'visible' : 'hidden' }}>
          <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border px-3 text-xs text-muted-foreground">
             <span className="min-w-0 flex-1 truncate font-mono">
                {path}
@@ -182,6 +182,7 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
             </div>
          )}
          <div
+            data-find
             className={cn('relative min-h-0 flex-1 overflow-auto', !preview && 'py-2 font-mono text-[12.5px] leading-5 select-text')}
             style={file?.kind === 'picture' && !edit ? CHECKER : undefined}
          >
@@ -193,6 +194,9 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                   <pre aria-hidden className="m-0 w-12 shrink-0 pr-3 text-right text-muted-foreground/60 select-none">
                      {edit.text.split('\n').map((_line, index) => index + 1).join('\n')}
                   </pre>
+                  <div className="relative ml-4 flex flex-1">
+                  {/* The same text behind the box, for Find to mark. VI: Cùng chữ đó ở sau ô soạn, để ô Tìm đánh dấu. */}
+                  <pre aria-hidden className="pointer-events-none absolute inset-0 m-0 font-[inherit] text-transparent">{edit.text}</pre>
                   <textarea
                      ref={box}
                      value={edit.text}
@@ -206,8 +210,9 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                         event.preventDefault();
                         if (dirty && edit.conflict === undefined) write();
                      }}
-                     className="m-0 ml-4 block flex-1 resize-none overflow-hidden border-0 bg-transparent p-0 pr-6 font-mono text-[12.5px] leading-5 whitespace-pre outline-none [field-sizing:content]"
+                     className="relative m-0 block flex-1 resize-none overflow-hidden border-0 bg-transparent p-0 pr-6 font-mono text-[12.5px] leading-5 whitespace-pre outline-none [field-sizing:content]"
                   />
+                  </div>
                </div>
             ) : file?.kind === 'picture' ? (
                <div className={cn('flex p-4', fit === 'fit' ? 'size-full items-center justify-center' : 'min-h-full w-max min-w-full items-center justify-center')}>

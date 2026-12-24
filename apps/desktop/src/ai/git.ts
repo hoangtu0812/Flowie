@@ -52,28 +52,28 @@ export async function gitDiffWithText(folder: string, file: string, text: string
    });
 }
 
+export const gitOptions = (extra: Record<string, string> = {}) => ({
+   // Windows looks for a program in the current folder first, and a repository must not be able
+   // to bring its own git.exe.
+   // VI: Windows tìm chương trình ở thư mục hiện tại trước, mà repository thì không được mang
+   // VI: theo git.exe của nó.
+   cwd: dirname(process.execPath),
+   windowsHide: true,
+   env: {
+      ...process.env,
+      // Nobody answers a question on a terminal here. VI: Ở đây không ai trả lời câu hỏi trên terminal.
+      GIT_TERMINAL_PROMPT: '0',
+      // Reading must not get in the way of an agent using git at the same moment.
+      // VI: Việc đọc không được cản agent đang dùng git cùng lúc.
+      GIT_OPTIONAL_LOCKS: '0',
+      ...(mac && { PATH: `${process.env.PATH}:/opt/homebrew/bin:/usr/local/bin` }),
+      ...extra,
+   },
+});
+
 async function runGit(folder: string, args: string[], ignoreInput?: string, extra: Record<string, string> = {}) {
    try {
-      const child = run('git', ['-C', folder, ...args], {
-         // Windows looks for a program in the current folder first, and a repository must not be able
-         // to bring its own git.exe.
-         // VI: Windows tìm chương trình ở thư mục hiện tại trước, mà repository thì không được mang
-         // VI: theo git.exe của nó.
-         cwd: dirname(process.execPath),
-         maxBuffer: 2 ** 26,
-         timeout: 10 * 60_000,
-         windowsHide: true,
-         env: {
-            ...process.env,
-            // Nobody answers a question on a terminal here. VI: Ở đây không ai trả lời câu hỏi trên terminal.
-            GIT_TERMINAL_PROMPT: '0',
-            // Reading must not get in the way of an agent using git at the same moment.
-            // VI: Việc đọc không được cản agent đang dùng git cùng lúc.
-            GIT_OPTIONAL_LOCKS: '0',
-            ...(mac && { PATH: `${process.env.PATH}:/opt/homebrew/bin:/usr/local/bin` }),
-            ...extra,
-         },
-      });
+      const child = run('git', ['-C', folder, ...args], { ...gitOptions(extra), maxBuffer: 2 ** 26, timeout: 10 * 60_000 });
       if (ignoreInput !== undefined) {
          // Git can exit before consuming stdin. Its exit status is handled below.
          // VI: Git có thể thoát trước khi đọc hết stdin. Mã thoát được xử lý bên dưới.

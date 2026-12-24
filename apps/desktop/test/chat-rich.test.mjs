@@ -187,6 +187,15 @@ test('formulas are drawn, prices stay text, and wrong TeX shows as it was writte
    assert.equal(await chat.locator('.katex-error').innerText(), '\\frac{a}{');
 });
 
+test('find marks words in the messages of the chat, and leaves them as they were', async () => {
+   await pane.keyboard.press('ControlOrMeta+f');
+   const box = pane.getByRole('textbox', { name: 'Find in this tab' });
+   await box.fill('show ME');
+   await until('the place', async () => (await pane.getByRole('search').locator('[aria-live]').innerText()) === '1 / 1');
+   assert.deepEqual(await pane.evaluate(() => [...CSS.highlights.get('find-now')].map((range) => range.toString())), ['Show me']);
+   await box.press('Escape');
+});
+
 test('lines picked in a file go to the chat box with their place, after what is typed, and are not sent', async () => {
    const box = chat.locator('[data-chat-input]');
    await box.fill('Please check');

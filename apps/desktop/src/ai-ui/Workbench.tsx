@@ -22,6 +22,7 @@ import type { AgentId, LayoutNode, Tab, TabGroup } from '../ai/types';
 import { ChatPane } from './chat/ChatPane';
 import { CodeView } from './CodeView';
 import { FileView } from './FileView';
+import { FindBox } from './Find';
 import { isDirty, useEdits } from './edits';
 import {
    activateTab,
@@ -128,6 +129,7 @@ function GroupPanel({ worktreeId, groupId }: { worktreeId: string; groupId: stri
    const focused = useApp((state) => state.activeGroupIdByWorktree[worktreeId] === groupId);
    const groupCount = useApp((state) => state.groupsByWorktree[worktreeId]?.length ?? 1);
    const canReopen = useApp((state) => state.closedTabs.some(({ worktreeId: id }) => worktreeById(id)));
+   const finding = useApp((state) => !!group?.activeTabId && state.finding?.tabId === group.activeTabId);
    const [menu, setMenu] = useState<'new' | 'pane' | null>(null);
    if (!group) return null;
    const mine = group.tabOrder
@@ -255,6 +257,7 @@ function GroupPanel({ worktreeId, groupId }: { worktreeId: string; groupId: stri
                   />
                )
             )}
+            {shown && finding && <FindBox />}
             {!mine.length && <PaneLanding onPick={start} />}
          </div>
       </section>

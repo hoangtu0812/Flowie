@@ -6,12 +6,15 @@
 // VI: đang hiện, như các khung giữ lại của Orca. Trạng thái agent được daemon tính từ hook và màn hình
 // VI: (terminal-agents.ts); khi biết phiên Claude Code hay Codex, pane có nút "Continue in chat".
 import { FitAddon } from '@xterm/addon-fit';
+import { SearchAddon } from '@xterm/addon-search';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal } from '@xterm/xterm';
 import { MessageSquareShare } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Tab } from '../ai/types';
 import { api } from './api';
+import { terminalSearch } from './Find';
+import { Button, Dialog } from './ui';
 import { continueInChat, setPtyId, showProblem, useApp, useSay } from './store';
 import { kebab, TERMINAL_TOKENS } from '../ai/theme-format';
 
@@ -66,6 +69,7 @@ const MONO = "'Geist Mono', 'Cascadia Mono', Consolas, monospace";
 export function TerminalPane({ tab, visible }: { tab: Tab; visible: boolean }) {
    const holder = useRef<HTMLDivElement>(null);
    const terminal = useRef<Terminal | null>(null);
+   const [paste, setPaste] = useState<string>();
    const fit = useRef<FitAddon | null>(null);
    const dark = useApp((state) => state.dark);
    const theme = useApp((state) => state.theme);
@@ -85,6 +89,9 @@ export function TerminalPane({ tab, visible }: { tab: Tab; visible: boolean }) {
       const fitting = new FitAddon();
       screen.loadAddon(fitting);
       screen.loadAddon(new WebLinksAddon((_event, url) => api.app.openLink(url)));
+      const search = new SearchAddon();
+      screen.loadAddon(search);
+      terminalSearch.set(tab.id, search);
       screen.open(holder.current!);
       looks(screen, holder.current!);
       terminal.current = screen;
@@ -96,6 +103,16 @@ export function TerminalPane({ tab, visible }: { tab: Tab; visible: boolean }) {
       screen.onResize(({ cols, rows }) => ptyId && api.pty.resize(ptyId, cols, rows));
       screen.textarea?.addEventListener('focus', () => api.app.terminalHasKeys(true));
       screen.textarea?.addEventListener('blur', () => api.app.terminalHasKeys(false));
+
+      // Without bracketed paste the shell runs each line as it comes, so several lines are asked about first.
+      // VI: Không có bracketed paste thì shell chạy từng dòng ngay khi nhận, nên dán nhiều dòng thì hỏi trước.
+      holder.current!.addEventListener('paste', (event) => {
+         const text = event.clipboardData?.getData('text/plain') ?? '';
+         if (screen.modes.bracketedPasteMode || trusted.has(tab.id) || linesOf(text).length < 2) return;
+         event.preventDefault();
+         event.stopPropagation();
+         setPaste(text);
+      }, true);
 
       fitting.fit();
       const { ptyIdByTabId, pendingStartupByTabId } = useApp.getState();
@@ -124,6 +141,7 @@ export function TerminalPane({ tab, visible }: { tab: Tab; visible: boolean }) {
       return () => {
          observer.disconnect();
          if (ptyId) screens.delete(ptyId);
+         terminalSearch.delete(tab.id);
          screen.dispose();
       };
    }, [tab.id, link]);
@@ -144,12 +162,51 @@ export function TerminalPane({ tab, visible }: { tab: Tab; visible: boolean }) {
 
    return (
       <div
+         data-pane={tab.id}
          className="absolute inset-0 bg-background px-3 pt-2 pb-1 text-foreground"
          style={{ visibility: visible ? 'visible' : 'hidden' }}
       >
          <div ref={holder} className="size-full bg-background" />
          <ContinueInChat tab={tab} />
+         <AskPaste tabId={tab.id} paste={paste} onDone={() => (setPaste(undefined), terminal.current?.focus())} onPaste={(text) => terminal.current?.paste(text)} />
       </div>
+   );
+}
+
+const trusted = new Set<string>();
+const linesOf = (text: string) => text.replace(/\r?\n$/, '').split(/\r\n|\r|\n/);
+
+function AskPaste({ tabId, paste, onDone, onPaste }: { tabId: string; paste?: string; onDone: () => void; onPaste: (text: string) => void }) {
+   const say = useSay();
+   const [quiet, setQuiet] = useState(false);
+   const lines = linesOf(paste ?? '');
+   return (
+      <Dialog open={paste !== undefined} onClose={onDone} width="w-[480px]">
+         <h2 className="text-[15px] font-semibold">
+            {say({ vi: `Dán ${lines.length} dòng vào terminal?`, en: `Paste ${lines.length} lines into the terminal?` })}
+         </h2>
+         <p className="text-[13px] text-muted-foreground">
+            {say({ vi: 'Shell có thể chạy từng dòng ngay khi dán.', en: 'The shell may run each line as soon as it is pasted.' })}
+         </p>
+         <pre className="m-0 max-h-52 shrink-0 overflow-auto rounded-md border border-border bg-foreground/4 px-3 py-2 font-mono text-xs">{lines.slice(0, 200).join('\n')}{lines.length > 200 && '\n…'}</pre>
+         <label className="flex items-center gap-2 text-[13px]">
+            <input type="checkbox" checked={quiet} onChange={(event) => setQuiet(event.target.checked)} />
+            {say({ vi: 'Không hỏi lại trong terminal này', en: 'Don’t ask again in this terminal' })}
+         </label>
+         <div className="flex justify-end gap-2">
+            <Button onClick={onDone}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
+            <Button
+               primary
+               onClick={() => {
+                  if (quiet) trusted.add(tabId);
+                  onPaste(paste!);
+                  onDone();
+               }}
+            >
+               {say({ vi: 'Dán', en: 'Paste' })}
+            </Button>
+         </div>
+      </Dialog>
    );
 }
 
