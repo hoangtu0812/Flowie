@@ -511,6 +511,10 @@ function serve(home: string, appKey: string, pipe: string) {
       emit: event,
       orchestration: () => orchestrationSettings().enabled,
       enabled: () => botsSettings().enabled,
+      picture: (bytes) => {
+         const image = nativeImage.createFromBuffer(bytes);
+         return image.isEmpty() ? undefined : (image.getSize().width > 256 ? image.resize({ width: 256 }) : image).toPNG();
+      },
       chainOf: (chatId) => orchestration.chainOf(chatId),
       botGone: (botId, why) => orchestration.botGone(botId, why),
       note: (chatId, card) => chats.note(chatId, card),
@@ -784,6 +788,9 @@ function serve(home: string, appKey: string, pipe: string) {
       'bots.templates': () => BOT_TEMPLATES,
       'bots.importable': () => bots.importable(),
       'bots.update': (botId, change) => bots.update(botId, change),
+      'bots.setPicture': (botId, picture) => bots.setPicture(botId, picture),
+      'bots.readDoc': (botId, file) => bots.readDoc(botId, file),
+      'bots.writeDoc': (botId, file, text, version) => bots.writeDoc(botId, file, text, version),
       'bots.remove': (botId) => bots.remove(String(botId)),
       'bots.newChat': (botId, title) => bots.newChat(String(botId), 'chat', String(title ?? 'Chat')),
       'bots.closeChat': (botId, chatId) => bots.closeChat(String(botId), String(chatId)),

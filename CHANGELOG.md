@@ -33,6 +33,10 @@ pull request and commit references, which are for us.
   VI: Trên điện thoại, chat của worker ghi chat đã giao việc, chạm một lần là tới, và hiện các worker nó còn chờ (DTD-1802)
 - Scanning the pairing QR code with the phone's own camera opens Flowie AI with the code filled in (DTD-1802) (#567)
   VI: Quét mã QR ghép đôi bằng camera của điện thoại sẽ mở Flowie AI với mã đã điền sẵn (DTD-1802)
+- In Flowie Desktop, you can edit a bot's Soul and Memory in its Settings; if the bot changed the file meanwhile, nothing is overwritten and your text is kept (DTD-1803) (#569)
+  VI: Trong Flowie Desktop, bạn sửa được Soul và Memory của bot ngay trong Settings của bot; nếu bot đã đổi file trong lúc đó thì không ghi đè và chữ bạn gõ vẫn còn (DTD-1803)
+- In Flowie Desktop, click a bot's picture in its Settings to change it: mascot, colour or your own image (DTD-1803) (#569)
+  VI: Trong Flowie Desktop, bấm vào ảnh của bot trong Settings để đổi: mascot, màu hoặc ảnh của bạn (DTD-1803)
 
 ### Fixed
 

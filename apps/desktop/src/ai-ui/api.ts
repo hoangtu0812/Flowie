@@ -147,6 +147,11 @@ export const api = {
       pickFolder: () => call<string | undefined>('bots:pick-folder'),
       update: (botId: string, change: Record<string, unknown>) =>
          call<Bot>('bots:call', 'bots.update', botId, change),
+      setPicture: (botId: string, picture: { mascot: number; color: string; image?: string }) =>
+         call<void>('bots:call', 'bots.setPicture', botId, picture),
+      readDoc: (botId: string, file: string) => call<{ text: string; version: string }>('bots:call', 'bots.readDoc', botId, file),
+      writeDoc: (botId: string, file: string, text: string, version: string) =>
+         call<{ version: string; conflict?: boolean }>('bots:call', 'bots.writeDoc', botId, file, text, version),
       remove: (botId: string) => call<void>('bots:call', 'bots.remove', botId),
       newChat: (botId: string, title?: string) => call<BotChat>('bots:call', 'bots.newChat', botId, title),
       closeChat: (botId: string, chatId: string) => call<void>('bots:call', 'bots.closeChat', botId, chatId),

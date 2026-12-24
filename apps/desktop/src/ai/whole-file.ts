@@ -12,11 +12,14 @@ import { lstatSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 
 const pause = new Int32Array(new SharedArrayBuffer(4));
 
-// `flush` waits for the disk to have it. VI: `flush` chờ tới khi đĩa đã có dữ liệu.
+// `flush` waits for the disk to have it. `guard` runs before every try and stops the write by throwing; with it the
+// file is never written in place, since nothing can be checked while that happens.
+// VI: `flush` chờ tới khi đĩa đã có dữ liệu. `guard` chạy trước mỗi lần thử và dừng việc ghi bằng cách ném lỗi; có nó thì
+// VI: không bao giờ ghi thẳng vào file, vì trong lúc đó không kiểm được gì.
 export function writeWhole(
    file: string,
    text: string | Uint8Array,
-   options: { mode?: number; flush?: boolean } = {}
+   { guard, ...options }: { mode?: number; flush?: boolean; guard?: () => void } = {}
 ) {
    // A name nobody can guess, and `wx` refuses one that exists. VI: Tên không ai đoán được, và `wx` từ chối tên đã có.
    const temporary = `${file}.${randomUUID()}.tmp`;
@@ -28,12 +31,13 @@ export function writeWhole(
    }
    for (let turn = 0; turn < 6; turn += 1) {
       try {
+         guard?.();
          renameSync(temporary, file);
          return;
       } catch (cause) {
          const code = (cause as NodeJS.ErrnoException).code;
          const target = turn === 5 ? lstatSync(file, { throwIfNoEntry: false }) : undefined;
-         if ((code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES') || (target && (!target.isFile() || target.nlink > 1))) {
+         if ((code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES') || (turn === 5 && guard) || (target && (!target.isFile() || target.nlink > 1))) {
             rmSync(temporary, { force: true });
             throw cause;
          }

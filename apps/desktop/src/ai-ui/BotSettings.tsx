@@ -32,7 +32,8 @@ import { BotTile } from './BotTile';
 import { api } from './api';
 import { maySwitch, refreshBots } from './bot-store';
 import { repoLabel } from './bot-items';
-import { linkOf } from './NewBot';
+import { PICTURE_COLORS } from './mascots';
+import { linkOf, PicturePicker, squareImage } from './NewBot';
 import { AGENT_NAMES, openContentTab, showProblem, useApp, useSay } from './store';
 import { AgentLogo, Button, cn, shortTimeAgo } from './ui';
 
@@ -61,7 +62,7 @@ const permissionOf = (mode?: string) => PERMISSIONS.find(({ value }) => value ==
 const TOOLS = ['flowie bot item', 'flowie automations', 'flowie bot memory forget', 'flowie theme', 'flowie worker'];
 const SKILLS = ['orchestration', 'theme', 'flowie-cli'];
 
-type Page = { name: 'main' } | { name: 'agent' } | { name: 'look' } | { name: 'tidy' } | { name: 'memory' } | { name: 'doc'; file: string } | { name: 'tools' } | { name: 'skills' };
+type Page = { name: 'main' } | { name: 'picture' } | { name: 'agent' } | { name: 'look' } | { name: 'tidy' } | { name: 'memory' } | { name: 'doc'; file: string } | { name: 'tools' } | { name: 'skills' };
 
 function Group({ title, children }: { title?: string; children: React.ReactNode }) {
    return (
@@ -124,8 +125,8 @@ export function BotSettings({ bot, onClose, onConnectors }: { bot: BotView; onCl
    const active = bot.active !== false;
    const repos = listings.map(({ repo }) => repo);
    const bound = boundRepo(repos, bot.project, navigator.userAgent.includes('Windows'));
-   // The soul and memory files, from the bot's home as its Files tab lists them (read-only here).
-   // VI: Các file linh hồn và trí nhớ, từ nhà của bot như tab Files liệt kê (ở đây chỉ đọc).
+   // The soul and memory files, from the bot's home as its Files tab lists them.
+   // VI: Các file linh hồn và trí nhớ, từ nhà của bot như tab Files liệt kê.
    const [docs, setDocs] = useState<string[]>();
    useEffect(
       () =>
@@ -148,6 +149,7 @@ export function BotSettings({ bot, onClose, onConnectors }: { bot: BotView; onCl
       }, showProblem);
    };
    const titles: Record<Exclude<Page['name'], 'main' | 'doc'>, string> = {
+      picture: say({ vi: 'Ảnh', en: 'Picture' }),
       agent: 'Agent',
       look: 'Look around',
       tidy: say({ vi: 'Dọn trí nhớ', en: 'Memory upkeep' }),
@@ -170,7 +172,9 @@ export function BotSettings({ bot, onClose, onConnectors }: { bot: BotView; onCl
          {page.name === 'main' && (
             <>
                <div className="flex items-center gap-2.5 rounded-lg bg-foreground/4 px-3 py-2.5">
-                  <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-8" />
+                  <button type="button" aria-label={say({ vi: 'Đổi ảnh', en: 'Change picture' })} title={say({ vi: 'Đổi ảnh', en: 'Change picture' })} className={cn('rounded-[28%] hover:opacity-80', ring)} onClick={() => setPage({ name: 'picture' })}>
+                     <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-8" />
+                  </button>
                   <span className="min-w-0 flex-1 truncate text-sm font-semibold">{bot.name}</span>
                   {shared && <span className={aside} role="status">{say({ vi: 'Đã chép link', en: 'Link copied' })}</span>}
                   <button type="button" aria-label="Share" className={cn('rounded-md p-1 text-muted-foreground hover:bg-foreground/6 hover:text-foreground', ring)} onClick={share}>
@@ -247,6 +251,7 @@ export function BotSettings({ bot, onClose, onConnectors }: { bot: BotView; onCl
                </Group>
             </>
          )}
+         {page.name === 'picture' && <PicturePage bot={bot} onDone={main} />}
          {page.name === 'agent' && <AgentPage bot={bot} update={update} />}
          {page.name === 'look' && (
             <div className="flex flex-col gap-2">
@@ -381,21 +386,151 @@ function AgentPage({ bot, update }: { bot: BotView; update: (change: Record<stri
    );
 }
 
-// One soul or memory file, read-only in this version, with "Open in Files" for its tab beside the bot's chats; it
-// is read through the app's bot-scoped file reading (only the bot on screen, nothing outside its home).
-// VI: Một file linh hồn hay trí nhớ, chỉ đọc ở bản này, có "Open in Files" mở tab của nó cạnh các chat của bot; nó được
-// VI: đọc qua cách đọc file giới hạn theo bot của app (chỉ bot đang hiện, không gì ngoài nhà của nó).
+// What an owner typed and has not saved, kept while they look at another page. VI: Phần chủ bot đã gõ mà chưa lưu, được giữ khi họ xem trang khác.
+const drafts = new Map<string, { text: string; version: string }>();
+
+// One soul or memory file: read here, and changed after Edit. When the bot changed the file meanwhile nothing is
+// written; the typed text stays, and the file as it is now can be shown above it before saving again.
+// VI: Một file linh hồn hay trí nhớ: đọc ở đây, và sửa sau khi bấm Sửa. Nếu trong lúc đó bot đã đổi file thì không ghi gì;
+// VI: chữ đã gõ được giữ, và có thể hiện file hiện giờ ở phía trên trước khi lưu lại.
 function DocPage({ bot, file }: { bot: BotView; file: string }) {
    const say = useSay();
-   const [text, setText] = useState<string>();
-   useEffect(() => void api.files.read(`bot::${bot.folder}`, file).then(setText, () => setText('')), [file]);
+   const key = `${bot.id}/${file}`;
+   const [saved, setSaved] = useState<{ text: string; version: string }>();
+   const [draft, setDraft] = useState(drafts.get(key));
+   const [conflict, setConflict] = useState(false);
+   const [newer, setNewer] = useState<string>();
+   const [busy, setBusy] = useState(false);
+   const load = () => api.bots.readDoc(bot.id, file);
+   useEffect(() => void load().then(setSaved, showProblem), [key]);
+   const type = (next?: { text: string; version: string }) => {
+      if (next) drafts.set(key, next);
+      else drafts.delete(key);
+      setDraft(next);
+   };
+   const leave = () => {
+      type(undefined);
+      setConflict(false);
+      setNewer(undefined);
+   };
+   const save = () => {
+      if (!draft || busy) return;
+      setBusy(true);
+      void api.bots
+         .writeDoc(bot.id, file, draft.text, draft.version)
+         .then(async (done) => {
+            if (done.conflict) return setConflict(true);
+            setSaved(await load());
+            leave();
+            void refreshBots();
+         })
+         .catch(showProblem)
+         .finally(() => setBusy(false));
+   };
+   // The next save goes over the version shown here. VI: Lần lưu kế tiếp đè lên phiên bản hiện ở đây.
+   const showNewer = () =>
+      void load().then((now) => {
+         setNewer(now.text);
+         setSaved(now);
+         setConflict(false);
+         const typed = drafts.get(key);
+         if (typed) type({ ...typed, version: now.version });
+      }, showProblem);
    return (
       <div className="flex flex-col gap-2" data-doc={file}>
-         <pre aria-label={file} className="max-h-96 min-h-24 overflow-auto rounded-md border border-border p-2 font-mono text-[12.5px] whitespace-pre-wrap select-text">
-            {text ?? '…'}
-         </pre>
-         <Button className="h-7 self-end" onClick={() => openContentTab(`bot::${bot.folder}`, { contentType: 'file', path: file })}>
-            {say({ vi: 'Mở trong Files', en: 'Open in Files' })}
+         {conflict && (
+            <div role="alert" className="flex flex-col gap-2 rounded-md border border-border px-2.5 py-2">
+               {say({ vi: 'File đã đổi từ lúc bạn mở nên chưa lưu. Phần bạn gõ vẫn còn.', en: 'The file changed since you opened it, so nothing was saved. What you typed is still here.' })}
+               <Button className="h-7 self-start" onClick={showNewer}>
+                  {say({ vi: 'Xem bản hiện tại', en: 'Show the current file' })}
+               </Button>
+            </div>
+         )}
+         {newer !== undefined && (
+            <>
+               <span className="text-xs text-muted-foreground">
+                  {say({ vi: 'File hiện tại. Lưu sẽ thay nó bằng phần bên dưới.', en: 'The file as it is now. Saving replaces it with the text below.' })}
+               </span>
+               <pre aria-label={say({ vi: 'File hiện tại', en: 'The current file' })} className="max-h-48 overflow-auto rounded-md border border-border p-2 font-mono text-[12.5px] whitespace-pre-wrap select-text">
+                  {newer}
+               </pre>
+            </>
+         )}
+         {draft ? (
+            <textarea
+               autoFocus
+               aria-label={file}
+               spellCheck={false}
+               value={draft.text}
+               readOnly={busy}
+               onChange={(event) => type({ ...draft, text: event.target.value })}
+               onKeyDown={(event) => {
+                  if (event.key !== 's' || !(event.ctrlKey || event.metaKey)) return;
+                  event.preventDefault();
+                  save();
+               }}
+               className={cn('h-96 resize-y rounded-md border border-border bg-transparent p-2 font-mono text-[12.5px]', ring)}
+            />
+         ) : (
+            <pre aria-label={file} className="max-h-96 min-h-24 overflow-auto rounded-md border border-border p-2 font-mono text-[12.5px] whitespace-pre-wrap select-text">
+               {saved?.text ?? '…'}
+            </pre>
+         )}
+         {draft && (
+            <span className="text-xs text-muted-foreground">
+               {say({ vi: 'Lưu rồi thì không hoàn tác được. Chat đang mở có thể dùng nội dung cũ cho tới khi mở lại.', en: 'A saved change cannot be undone. Chats already open may keep the earlier text until they open again.' })}
+            </span>
+         )}
+         <div className="flex justify-end gap-2">
+            {draft ? (
+               <>
+                  <Button className="h-7" onClick={leave}>
+                     {say({ vi: 'Huỷ', en: 'Cancel' })}
+                  </Button>
+                  <Button className="h-7" disabled={busy || conflict} onClick={save}>
+                     {say({ vi: 'Lưu', en: 'Save' })}
+                  </Button>
+               </>
+            ) : (
+               <>
+                  <Button className="h-7" onClick={() => openContentTab(`bot::${bot.folder}`, { contentType: 'file', path: file })}>
+                     {say({ vi: 'Mở trong Files', en: 'Open in Files' })}
+                  </Button>
+                  <Button className="h-7" disabled={!saved} onClick={() => void load().then((now) => (setSaved(now), type(now)), showProblem)}>
+                     {say({ vi: 'Sửa', en: 'Edit' })}
+                  </Button>
+               </>
+            )}
+         </div>
+      </div>
+   );
+}
+
+// The bot's picture, changed only when Save is pressed. VI: Ảnh của bot, chỉ đổi khi bấm Lưu.
+function PicturePage({ bot, onDone }: { bot: BotView; onDone: () => void }) {
+   const say = useSay();
+   const [picture, setPicture] = useState({ mascot: bot.picture?.mascot ?? 0, color: bot.picture?.color ?? PICTURE_COLORS[0].value });
+   const [image, setImage] = useState(bot.pictureUrl);
+   const [busy, setBusy] = useState(false);
+   const paste = (event: React.ClipboardEvent) => {
+      const file = [...event.clipboardData.files].find((one) => one.type.startsWith('image/'));
+      if (!file) return;
+      event.preventDefault();
+      void squareImage(file).then(setImage, () => {});
+   };
+   const save = () => {
+      setBusy(true);
+      void api.bots
+         .setPicture(bot.id, image ? { ...picture, image } : picture)
+         .then(refreshBots)
+         .then(onDone, showProblem)
+         .finally(() => setBusy(false));
+   };
+   return (
+      <div className="flex flex-col gap-2" onPaste={paste} data-picture-page>
+         <PicturePicker picture={picture} image={image} onPicture={(next) => (setPicture(next), setImage(undefined))} onImage={setImage} />
+         <Button className="h-7 self-end" disabled={busy} onClick={save}>
+            {say({ vi: 'Lưu', en: 'Save' })}
          </Button>
       </div>
    );
@@ -414,6 +549,11 @@ function Changes({ bot }: { bot: BotView }) {
                   {change.by} · {shortTimeAgo(change.at)}
                </span>
                <span className="min-w-0 flex-1">
+                  {change.edit && (
+                     <div className="truncate">
+                        {change.edit.file} <span className="text-muted-foreground">+{change.edit.added} −{change.edit.removed}</span>
+                     </div>
+                  )}
                   {change.added.map((line) => (
                      <div key={`+${line}`} className="truncate text-agent-done">
                         + {line}
