@@ -8,10 +8,11 @@ import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing } from './link';
-import { chatPlace, WORKSPACE_OPTIONS, type Cleared, type WorkspaceOptions } from './places';
+import { chatPlace, draftsToKeep, parsed, WORKSPACE_OPTIONS, type Cleared, type WorkspaceOptions } from './places';
 import { isBotImage, needKey, type HomeView, type NeedItem, type PhoneChange, type PhoneUsage, type ResultItem } from './protocol';
 import { findUpdate, github, isDue, isNewer, type UpdateCheck } from './updates';
 import { expo } from '../app.json';
+import { setLanguage, t, type Language } from './words';
 
 // `hosts` is the app's first screen with Orca's tabs below (Feed, Bots, Agents, Usage, Automations across every
 // computer online); `host` is one computer with its bots and projects; `botPage` is a bot's Items and Chats, `bot`
@@ -33,6 +34,11 @@ export type Route =
 
 export type Settings = {
    theme: 'system' | 'light' | 'dark';
+   language: Language;
+   // The size of a terminal's letters, before the phone's own text size. VI: Cỡ chữ terminal, trước khi tính cỡ chữ của máy.
+   terminalSize: number;
+   // Messages kept to use again, newest first. VI: Các tin nhắn giữ lại để dùng lại, mới nhất trước.
+   saved: string[];
    // `quiet`: nothing while its computer is in use. VI: `quiet`: không báo gì khi máy tính đó đang được dùng.
    notify: { needs: boolean; done: boolean; failed: boolean; quiet: boolean };
    // `after` is in minutes away from the app. VI: `after` là số phút đã rời app.
@@ -81,6 +87,7 @@ const HOSTS_KEY = 'flowie.hosts';
 const OLD_KEY = 'flowie.pairing';
 const SETTINGS_KEY = 'flowie.settings';
 const UPDATE_KEY = 'flowie.update';
+const DRAFTS_KEY = 'flowie.drafts';
 
 let state: State = {
    drafts: {},
@@ -91,7 +98,7 @@ let state: State = {
    homes: {},
    activity: {},
    usage: {},
-   settings: { theme: 'system', notify: { needs: true, done: true, failed: false, quiet: true }, lock: { on: false, after: 5 }, workspace: WORKSPACE_OPTIONS },
+   settings: { theme: 'system', language: 'en', terminalSize: 12, saved: [], notify: { needs: true, done: true, failed: false, quiet: true }, lock: { on: false, after: 5 }, workspace: WORKSPACE_OPTIONS },
    stack: [{ name: 'hosts' }],
    update: { checkedAt: 0 },
    checking: false,
@@ -112,14 +119,34 @@ export function useStore<T>(pick: (now: State) => T) {
    );
 }
 
-// The draft of one chat, kept while the app runs. VI: Bản nháp của một chat, được giữ khi app còn chạy.
+// The draft of one chat. Its words are also kept on the phone, half a second after the last change and when the app leaves,
+// so closing the app does not lose them; its images are not, as the photo behind one may be gone by then.
+// VI: Bản nháp của một chat. Phần chữ còn được lưu trên máy, nửa giây sau lần sửa cuối và khi app rời đi, nên đóng app không
+// VI: làm mất; ảnh thì không, vì ảnh gốc khi đó có thể đã mất.
 export const EMPTY_DRAFT: Draft = { text: '', images: [] };
 export const changeDraft = (hostId: string, chatId: string, change: (now: Draft) => Partial<Draft>) =>
    set(({ drafts }) => {
       const key = `${hostId}:${chatId}`;
-      const now = drafts[key] ?? EMPTY_DRAFT;
-      return { drafts: { ...drafts, [key]: { ...now, ...change(now) } } };
+      const { [key]: now = EMPTY_DRAFT, ...others } = drafts;
+      keepDrafts();
+      return { drafts: { ...others, [key]: { ...now, ...change(now) } } };
    });
+
+// shortcut: the drafts share one value of the safe store, which an older iPhone may refuse above 2 KB; give each its own key
+// when the app is released for iOS.
+// VI: shortcut: các bản nháp dùng chung một giá trị trong kho an toàn, iPhone cũ có thể từ chối khi quá 2 KB; tách mỗi bản
+// VI: một khoá khi phát hành app cho iOS.
+let keeping: ReturnType<typeof setTimeout> | undefined;
+const saveDrafts = () => {
+   clearTimeout(keeping);
+   keeping = undefined;
+   void SecureStore.setItemAsync(DRAFTS_KEY, JSON.stringify(draftsToKeep(state.drafts))).catch(() => {});
+};
+const keepDrafts = () => {
+   clearTimeout(keeping);
+   keeping = setTimeout(saveDrafts, 500);
+};
+AppState.addEventListener('change', (now) => now !== 'active' && keeping && saveDrafts());
 
 // ---- Screens. VI: Màn hình.
 
@@ -212,27 +239,29 @@ function connect(pairing: Pairing, ticket?: string): Promise<Outcome> {
 }
 
 export async function load() {
-   const [saved, old, settings, update] = await Promise.all([
-      SecureStore.getItemAsync(HOSTS_KEY),
-      SecureStore.getItemAsync(OLD_KEY),
-      SecureStore.getItemAsync(SETTINGS_KEY),
-      SecureStore.getItemAsync(UPDATE_KEY),
-   ]);
-   let hosts = saved ? (JSON.parse(saved) as Pairing[]) : [];
+   // What cannot be read, or was damaged, counts as never saved, so the app always opens.
+   // VI: Thứ không đọc được hoặc bị hỏng thì coi như chưa từng lưu, để app luôn mở được.
+   const [saved, old, settings, update, drafts] = await Promise.all(
+      [HOSTS_KEY, OLD_KEY, SETTINGS_KEY, UPDATE_KEY, DRAFTS_KEY].map((key) => SecureStore.getItemAsync(key).catch(() => null))
+   );
+   let hosts = (parsed<Pairing[]>(saved, true) ?? []).filter((one) => one?.id && Array.isArray(one.endpoints));
+   const first = parsed<Omit<Pairing, 'id' | 'pairedAt'>>(old);
    // The single pairing of version 0.1 becomes the first computer. VI: Lần ghép đôi duy nhất của bản 0.1 thành máy đầu tiên.
-   if (!hosts.length && old) {
-      const one = JSON.parse(old) as Omit<Pairing, 'id' | 'pairedAt'>;
-      hosts = [{ ...one, id: 'first', pairedAt: Date.now() }];
+   if (!hosts.length && first) {
+      hosts = [{ ...first, id: 'first', pairedAt: Date.now() }];
       await SecureStore.setItemAsync(HOSTS_KEY, JSON.stringify(hosts));
       await SecureStore.deleteItemAsync(OLD_KEY);
    }
    // An option added since these were saved keeps its default. VI: Tuỳ chọn có thêm sau khi lưu thì giữ mặc định.
-   const kept = settings ? (JSON.parse(settings) as Partial<Settings>) : {};
-   const checked = update ? (JSON.parse(update) as UpdateCheck) : state.update;
+   const kept = parsed<Partial<Settings>>(settings) ?? {};
+   setLanguage(kept.language ?? 'en');
+   const checked = parsed<UpdateCheck>(update) ?? state.update;
+   const words = Object.entries(parsed<Record<string, unknown>>(drafts) ?? {}).filter((one): one is [string, string] => typeof one[1] === 'string');
    set({
       loaded: true,
       locked: !!kept.lock?.on,
       hosts,
+      drafts: Object.fromEntries(words.map(([key, text]) => [key, { text, images: [] }])),
       // The version found last time may be the one now installed. VI: Bản tìm thấy lần trước có thể chính là bản đang cài.
       update: checked.found && !isNewer(checked.found.version, expo.version) ? { ...checked, found: undefined } : checked,
       settings: { ...state.settings, ...kept, notify: { ...state.settings.notify, ...kept.notify }, workspace: { ...state.settings.workspace, ...kept.workspace } },
@@ -250,8 +279,8 @@ export async function pair(code: string): Promise<{ hostId?: string; problem?: s
    } catch (cause) {
       return {
          problem: /expired/i.test(String((cause as Error).message))
-            ? 'Code expired after 10 minutes. Generate a new code on your computer and scan it.'
-            : 'Invalid pairing code. Scan the code in AI Workspace → Mobile.',
+            ? t('Code expired after 10 minutes. Generate a new code on your computer and scan it.')
+            : t('Invalid pairing code. Scan the code in AI Workspace → Mobile.'),
       };
    }
    set((now) => ({ hosts: [...now.hosts, made.pairing] }));
@@ -272,15 +301,20 @@ export async function pair(code: string): Promise<{ hostId?: string; problem?: s
    return {
       problem:
          outcome === 'refused'
-            ? 'Code already used or expired. Generate a new code on your computer and scan it.'
-            : `Cannot reach ${made.pairing.name} (tried ${made.pairing.endpoints.map((one) => one.replace(/^wss?:\/\//, '')).join(', ')}). Check Wi-Fi or Tailscale and allow Flowie through the firewall.`,
+            ? t('Code already used or expired. Generate a new code on your computer and scan it.')
+            : t('Cannot reach {0} (tried {1}). Check Wi-Fi or Tailscale and allow Flowie through the firewall.', made.pairing.name, made.pairing.endpoints.map((one) => one.replace(/^wss?:\/\//, '')).join(', ')),
    };
 }
 
 export async function forget(hostId: string) {
    links.get(hostId)?.close();
    links.delete(hostId);
-   set((now) => ({ hosts: now.hosts.filter(({ id }) => id !== hostId), homes: { ...now.homes, [hostId]: undefined } }));
+   set((now) => ({
+      hosts: now.hosts.filter(({ id }) => id !== hostId),
+      homes: { ...now.homes, [hostId]: undefined },
+      drafts: Object.fromEntries(Object.entries(now.drafts).filter(([key]) => !key.startsWith(`${hostId}:`))),
+   }));
+   saveDrafts();
    await saveHosts();
 }
 
@@ -296,7 +330,7 @@ export const reconnect = (hostId: string) => {
 
 export function call<T = unknown>(hostId: string, method: string, ...args: unknown[]) {
    const link = links.get(hostId);
-   if (!link) return Promise.reject(new Error('Not paired.'));
+   if (!link) return Promise.reject(new Error(t('Not paired.')));
    return link.call<T>(method, ...args);
 }
 
@@ -355,6 +389,10 @@ export function refresh(hostId: string, wait = 400) {
    );
 }
 
+// Everything of a computer again, for a person who pulled a list down; one that is not connected is tried again first.
+// VI: Lấy lại mọi thứ của một máy, khi người dùng kéo danh sách xuống; máy chưa kết nối thì được thử lại trước.
+export const reload = (hostId: string) => (state.status[hostId] === 'online' ? loadHome(hostId) : Promise.resolve(reconnect(hostId)));
+
 // One at a time per computer; a change meanwhile loads it once more. VI: Mỗi máy một lần tải; có thay đổi trong lúc đó thì tải thêm một lần.
 const loading = new Map<string, boolean>();
 async function loadHome(hostId: string): Promise<void> {
@@ -396,6 +434,7 @@ export async function loadUsage(hostId: string, asked = false) {
 }
 
 export async function setSettings(change: Partial<Settings>) {
+   if (change.language) setLanguage(change.language);
    set((now) => ({ settings: { ...now.settings, ...change } }));
    await SecureStore.setItemAsync(SETTINGS_KEY, JSON.stringify(state.settings));
 }

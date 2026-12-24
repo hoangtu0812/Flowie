@@ -95,7 +95,7 @@ export function BotsSettingsPage() {
                      <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-7" />
                      <span className="min-w-0 flex-1">
                         <b>{bot.name}</b>
-                        <span className="block text-[12.5px] text-muted-foreground">
+                        <span className="block text-xs text-muted-foreground">
                            {AGENT_NAMES[bot.agent]} · {say(bot.active === false ? T.off : T.on)}
                         </span>
                      </span>
@@ -166,7 +166,7 @@ function Notes() {
                         </IconButton>
                      </Row>
                      {open?.topic === note.topic && (
-                        <pre className="m-0 max-h-80 overflow-auto border-t border-border px-3.5 py-3 font-mono text-[12.5px] whitespace-pre-wrap select-text">{open.text}</pre>
+                        <pre className="m-0 max-h-80 overflow-auto border-t border-border px-3.5 py-3 font-mono text-[12px] whitespace-pre-wrap select-text">{open.text}</pre>
                      )}
                   </div>
                );

@@ -167,7 +167,7 @@ function Find({ tabId, asked }: { tabId: string; asked: number }) {
    return (
       <div
          role="search"
-         className={cn('absolute right-4 z-20 flex h-9 items-center gap-0.5 rounded-lg border border-border bg-card pr-1 pl-2.5 text-[12.5px] shadow-floating', terminal ? 'top-2' : 'top-10')}
+         className={cn('absolute right-4 z-20 flex h-9 items-center gap-0.5 rounded-lg border border-border bg-card pr-1 pl-2.5 text-[13px] shadow-floating', terminal ? 'top-2' : 'top-10')}
          onKeyDown={(event) => {
             if (event.key === 'Escape') close();
             else if (event.key === 'Enter' && event.target === input.current) step(event.shiftKey ? -1 : 1);

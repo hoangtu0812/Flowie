@@ -86,7 +86,7 @@ const Row = memo(function Row({ commit, row, columns, chosen, now, unstaged, onC
          data-commit={commit.hash}
          onClick={() => onChoose(commit.hash)}
          style={{ height: HEIGHT, ['--lane' as string]: lane, containIntrinsicSize: `auto ${HEIGHT}px` }}
-         className={cn('relative flex items-center text-[13.5px] [content-visibility:auto]', !chosen && 'hover:bg-foreground/3')}
+         className={cn('relative flex items-center text-[13px] [content-visibility:auto]', !chosen && 'hover:bg-foreground/3')}
       >
          <span className={REFS}>
             {commit.refs.slice(0, 2).map(({ name, kind }) => (
@@ -97,7 +97,7 @@ const Row = memo(function Row({ commit, row, columns, chosen, now, unstaged, onC
                   className={cn(
                      'inline-flex h-[22px] items-center gap-1.5 rounded-[7px] border px-2 text-xs [&_svg]:size-3.5 [&_svg]:shrink-0',
                      kind === 'head'
-                        ? 'max-w-full shrink-0 border-transparent bg-hot font-medium text-[#021622]'
+                        ? 'max-w-full shrink-0 border-transparent bg-hot font-medium text-background'
                         : 'min-w-7 border-[color-mix(in_srgb,var(--lane)_45%,transparent)] bg-[color-mix(in_srgb,var(--lane)_16%,transparent)]'
                   )}
                >
@@ -218,7 +218,7 @@ export function GitView({ tab, visible }: { tab: Tab; visible: boolean }) {
             </IconButton>
             <IconButton label={status?.ahead ? `Push ${status.ahead}` : 'Push'} className={cn(action, 'w-auto min-w-7 gap-1 px-1')} disabled={!!busy || !status || (status.hasUpstream && !status.ahead)} onClick={() => void act('push', () => api.git.push(worktreeId))}>
                <Upload className={cn(busy === 'push' && 'animate-pulse')} />
-               {!!status?.ahead && <span className="text-[12.5px] font-medium text-hot">{status.ahead}</span>}
+               {!!status?.ahead && <span className="text-[13px] font-medium text-hot">{status.ahead}</span>}
             </IconButton>
             {status?.undo && <UndoButton undo={status.undo} disabled={!!busy} onUndo={() => void act('undo', () => api.git.undo(worktreeId))} />}
             <IconButton
@@ -244,7 +244,7 @@ export function GitView({ tab, visible }: { tab: Tab; visible: boolean }) {
                />
             </label>
          )}
-         {problem && <p role="alert" className="m-0 px-4 py-2 text-[12.5px] text-destructive">{problem}</p>}
+         {problem && <p role="alert" className="m-0 px-4 py-2 text-[13px] text-destructive">{problem}</p>}
          <div className="flex h-8 shrink-0 items-center border-b border-border text-[13px] text-muted-foreground [&>span+span]:border-l [&>span+span]:border-border [&>span+span]:pl-2.5 [&>span+span]:leading-4" aria-hidden>
             <span className="w-[30%] max-w-60 min-w-19 shrink-0 truncate pl-3.5">{say({ vi: 'Nhánh / Tag', en: 'Branch / Tag' })}</span>
             {!words.length && <span className="shrink-0 overflow-hidden" style={{ width: widthOf(columns) }}>{say({ vi: 'Sơ đồ', en: 'Graph' })}</span>}
@@ -300,7 +300,7 @@ function Details({ worktreeId, hash, onClose }: { worktreeId: string; hash: stri
    return (
       <section data-commit-details aria-label={say({ vi: 'Chi tiết commit', en: 'Commit details' })} className="flex max-h-[46%] shrink-0 flex-col gap-2 overflow-auto border-t border-border px-3 py-2.5 text-[13px]">
          <div className="flex items-start gap-2">
-            <h3 className="m-0 min-w-0 flex-1 text-[13.5px] font-semibold break-words select-text">{subject || '…'}</h3>
+            <h3 className="m-0 min-w-0 flex-1 text-[13px] font-semibold break-words select-text">{subject || '…'}</h3>
             <IconButton label={say({ vi: 'Đóng chi tiết', en: 'Close details' })} className="size-6" onClick={onClose}>
                <X />
             </IconButton>
@@ -328,7 +328,7 @@ function Details({ worktreeId, hash, onClose }: { worktreeId: string; hash: stri
                      {say({ vi: 'Tạo worktree từ đây', en: 'New worktree from here' })}
                   </button>
                </div>
-               {body && <p className="m-0 max-h-32 overflow-auto text-[12.5px] whitespace-pre-wrap text-muted-foreground select-text">{body}</p>}
+               {body && <p className="m-0 max-h-32 overflow-auto text-xs whitespace-pre-wrap text-muted-foreground select-text">{body}</p>}
                <div>
                   <div className="mb-0.5 text-2xs text-muted-foreground">
                      {commit.parents.length > 1
@@ -341,7 +341,7 @@ function Details({ worktreeId, hash, onClose }: { worktreeId: string; hash: stri
                         type="button"
                         title={from ? `${from} → ${path}` : path}
                         onClick={() => openContentTab(worktreeId, { contentType: 'diff', path, from, commit: commit.hash })}
-                        className="flex h-6 w-full items-center gap-2 rounded px-1 text-left text-[12.5px] hover:bg-foreground/6 focus-visible:bg-foreground/6 focus-visible:outline-none"
+                        className="flex h-6 w-full items-center gap-2 rounded px-1 text-left text-[13px] hover:bg-foreground/6 focus-visible:bg-foreground/6 focus-visible:outline-none"
                      >
                         <span className="w-3 shrink-0 text-center font-mono text-xs text-muted-foreground">{status}</span>
                         <span className="min-w-0 flex-1 truncate">{path}</span>

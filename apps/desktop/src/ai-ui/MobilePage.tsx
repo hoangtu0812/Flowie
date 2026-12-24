@@ -112,7 +112,7 @@ function Phone() {
    const box = 'flex flex-col overflow-hidden rounded-xl bg-white/6';
    return (
       <div className="hidden shrink-0 rounded-[44px] bg-neutral-950 p-3 shadow-2xl lg:block" aria-hidden="true">
-         <div className="flex h-[600px] w-[300px] flex-col gap-4 rounded-[34px] bg-neutral-900 px-4 pt-7 pb-4 text-[12.5px] text-white">
+         <div className="flex h-[600px] w-[300px] flex-col gap-4 rounded-[34px] bg-neutral-900 px-4 pt-7 pb-4 text-[13px] text-white">
             <b className="text-[18px]">Flowie</b>
             <div className="flex flex-col gap-1.5">
                <b>{say({ vi: 'Làm tiếp', en: 'Jump back in' })}</b>

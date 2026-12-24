@@ -92,12 +92,20 @@ test('Find and copying reach the turns that are not drawn', async () => {
 });
 
 test('the running turn counts its seconds', async () => {
-   await send('ai:chat:state', chatId, {
-      chatId, agent: 'claude', worktreeId: work.worktreeId, status: 'working', turnStartedAt: Date.now(), model: '', permissionMode: 'default',
-      effort: 'medium', models: [], others: [], canFork: false, commands: [], queued: [],
-   });
+   const turnStartedAt = Date.now();
+   const running = () =>
+      send('ai:chat:state', chatId, {
+         chatId, agent: 'claude', worktreeId: work.worktreeId, status: 'working', turnStartedAt, model: '', permissionMode: 'default',
+         effort: 'medium', models: [], others: [], canFork: false, commands: [], queued: [],
+      });
    const clock = chat.locator('[data-working-for]');
-   await clock.waitFor();
-   const first = await clock.textContent();
-   await until('it counts', async () => (await clock.textContent()) !== first);
+   // The chat's own idle state can come in late and take the clock away: the running one is then sent again.
+   // VI: Trạng thái rảnh thật của chat có thể tới trễ và làm mất đồng hồ: khi đó gửi lại trạng thái đang chạy.
+   const read = () =>
+      until('the clock', async () => {
+         if (await clock.count()) return clock.textContent();
+         await running();
+      });
+   const first = await read();
+   await until('it counts', async () => (await read()) !== first);
 });

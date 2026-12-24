@@ -1,57 +1,75 @@
-// The phone app's colours, from Flowie's design kit (the UI Map's tokens) for light and the desktop's
-// dark theme for dark, so the phone looks like the rest of Flowie.
-// VI: Màu của app điện thoại, lấy từ kit giao diện của Flowie (token của UI Map) cho nền sáng và theme tối của
-// VI: desktop cho nền tối, để điện thoại trông giống phần còn lại của Flowie.
-import { Platform, useColorScheme } from 'react-native';
+// The phone app's colours: the same palette as Flowie Desktop (its styles.css), after Tern's near-white and near-black
+// surfaces, so a chat looks the same on both.
+// VI: Màu của app điện thoại: cùng bảng màu với Flowie Desktop (styles.css), theo các nền gần trắng và gần đen của Tern, để
+// VI: một chat trông như nhau ở cả hai nơi.
+import { useColorScheme } from 'react-native';
 import { useStore } from './store';
 
 const light = {
-   bg: '#f4f4f6',
-   // Behind a chat, as Orca's: plain, so words stand out. VI: Nền của chat như Orca: trơn, để chữ nổi rõ.
-   page: '#ffffff',
+   bg: '#f4f4f2',
+   // Behind a chat: plain, so words stand out. VI: Nền của chat: trơn, để chữ nổi rõ.
+   page: '#fbfbfa',
    card: '#ffffff',
-   text: '#09090b',
-   muted: '#60606b',
-   border: '#e4e4e7',
-   subtle: '#ebebef',
-   primary: '#18181b',
-   onPrimary: '#fafafa',
-   destructive: '#b42318',
-   attention: '#a34400',
-   link: '#1d5bd8',
-   error: '#b42318',
-   terminal: '#0b0b0c',
-   terminalText: '#ececee',
+   text: '#1b1c20',
+   muted: '#5f6169',
+   border: '#e3e3e4',
+   // A flat fill for quiet buttons, chips and fields. VI: Nền phẳng cho nút phụ, chip và ô nhập.
+   subtle: '#ebebea',
+   // The part of a segment bar that is chosen, over `subtle`. VI: Phần đang chọn của thanh chọn, nằm trên `subtle`.
+   chosen: '#ffffff',
+   switchOff: '#c9c9cb',
+   switchOn: '#1b1c20',
+   primary: '#1b1c20',
+   onPrimary: '#fbfbfa',
+   destructive: '#c4262e',
+   attention: '#b93c0b',
+   link: '#2a5be0',
+   error: '#c4262e',
+   added: '#15784b',
+   removed: '#c4262e',
+   addedFill: '#1f8f5f1f',
+   removedFill: '#c4262e1a',
+   terminal: '#fbfbfa',
+   terminalText: '#1b1c20',
 };
 const dark: typeof light = {
-   bg: '#0b0b0c',
-   page: '#0b0b0c',
+   bg: '#070709',
+   page: '#0f0f12',
    card: '#17171a',
-   text: '#ececee',
-   muted: '#adadb8',
-   border: '#26262b',
-   subtle: '#242428',
-   primary: '#ececee',
-   onPrimary: '#0b0b0c',
-   destructive: '#b42318',
-   attention: '#ffb468',
-   link: '#7aa7ff',
-   error: '#ff9287',
-   terminal: '#0b0b0c',
-   terminalText: '#ececee',
+   text: '#ededed',
+   muted: '#a1a1a1',
+   border: '#27272a',
+   subtle: '#1d1d20',
+   chosen: '#3a3a3f',
+   switchOff: '#3a3a3f',
+   switchOn: '#8e8e93',
+   primary: '#ededed',
+   onPrimary: '#17171a',
+   destructive: '#ff7b7f',
+   attention: '#ff8a3d',
+   link: '#7aa2ff',
+   error: '#ff7b7f',
+   added: '#3ecf8e',
+   removed: '#ff7b7f',
+   addedFill: '#3ecf8e24',
+   removedFill: '#ff7b7f24',
+   terminal: '#0f0f12',
+   terminalText: '#ededed',
 };
 
-// Agent and work states, the same on both themes (the kit's status colours).
-// VI: Trạng thái agent và công việc, giống nhau ở hai theme (màu trạng thái của kit).
+// Agent and work states, the same on both themes (Desktop's status colours).
+// VI: Trạng thái agent và công việc, giống nhau ở hai theme (màu trạng thái của Desktop).
 export const STATE = {
-   needs: '#ea580c',
+   needs: '#cf4410',
+   thinking: '#3b82f6',
    working: '#eab308',
-   done: '#10b981',
-   failed: '#eb5757',
+   done: '#2fa673',
+   failed: '#e5484d',
    idle: '#95a2b3',
 };
 
-export const MONO = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
+// Code and terminals, as on Desktop. VI: Mã và terminal, như trên Desktop.
+export const MONO = 'Ioskeley Mono Term';
 
 export type Colors = typeof light;
 

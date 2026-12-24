@@ -3,12 +3,14 @@
 // VI: Sơ đồ Mermaid trong chat (DTD-2045). Một trang có thư viện, không có đường ra mạng, vẽ nó một lần; sau đó chỉ hiện ảnh
 // VI: đã vẽ. Chạm để mở lớn, dùng hai ngón để phóng to. Thứ không phải sơ đồ thì hiện mã nguồn.
 import { useState, type ReactNode } from 'react';
-import { ActivityIndicator, Modal, Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView as NativeWebView, type WebViewProps } from 'react-native-webview';
 import { MERMAID_SCRIPT } from './diagram-engine.generated';
+import { Text } from './text';
 import { useColors } from './theme';
 import { IconButton } from './ui';
+import { t } from './words';
 
 const WebView = NativeWebView as unknown as React.ComponentType<WebViewProps>;
 const MOST_SOURCE = 50_000;
@@ -61,7 +63,7 @@ export function Diagram({ code, source }: { code: string; source: ReactNode }) {
    const page = { originWhitelist: ['about:blank'], setSupportMultipleWindows: false, style: { flex: 1, backgroundColor: 'transparent' } };
    if (!done) {
       return (
-         <View accessible accessibilityLabel="Drawing the diagram" style={{ height: 120, borderRadius: 12, backgroundColor: colors.subtle, alignItems: 'center', justifyContent: 'center' }}>
+         <View accessible accessibilityLabel={t('Drawing the diagram')} style={{ height: 120, borderRadius: 12, backgroundColor: colors.subtle, alignItems: 'center', justifyContent: 'center' }}>
             <ActivityIndicator color={colors.muted} />
             {/* Laid out at a real size, since Mermaid measures its words. VI: Có kích thước thật, vì Mermaid đo chữ. */}
             <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, opacity: 0 }}>
@@ -87,8 +89,8 @@ export function Diagram({ code, source }: { code: string; source: ReactNode }) {
       <>
          <Pressable
             accessibilityRole="imagebutton"
-            accessibilityLabel="Diagram"
-            accessibilityHint="Opens it large"
+            accessibilityLabel={t('Diagram')}
+            accessibilityHint={t('Opens it large')}
             onPress={() => setOpen(true)}
             onLayout={({ nativeEvent }) => setWide(nativeEvent.layout.width)}
          >
@@ -99,8 +101,8 @@ export function Diagram({ code, source }: { code: string; source: ReactNode }) {
          <Modal visible={open} animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={() => setOpen(false)}>
             <View style={{ flex: 1, backgroundColor: colors.page, paddingTop: insets.top, paddingBottom: insets.bottom }}>
                <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8 }}>
-                  <Text style={{ flex: 1, paddingLeft: 8, color: colors.text, fontSize: 17, fontWeight: '600' }}>Diagram</Text>
-                  <IconButton name="X" label="Close" onPress={() => setOpen(false)} />
+                  <Text style={{ flex: 1, paddingLeft: 8, color: colors.text, fontSize: 17, fontWeight: '600' }}>{t('Diagram')}</Text>
+                  <IconButton name="X" label={t('Close')} onPress={() => setOpen(false)} />
                </View>
                <WebView {...page} javaScriptEnabled={false} scalesPageToFit setBuiltInZoomControls setDisplayZoomControls={false} source={{ html: picture(done, true) }} />
             </View>

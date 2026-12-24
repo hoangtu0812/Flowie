@@ -59,7 +59,7 @@ function State({ request, name, received }: { request: RequestView; name: string
                    : say({ vi: 'Không có trả lời', en: 'No answer' }) + (request.reason ? ` · ${say(why[request.reason])}` : ''),
              ];
    return (
-      <div className={cn('flex items-start gap-1.5 text-[12.5px]', tone)} data-request-state={request.status}>
+      <div className={cn('flex items-start gap-1.5 text-[13px]', tone)} data-request-state={request.status}>
          {icon}
          <span className="min-w-0 break-words">{words}</span>
       </div>
@@ -80,7 +80,7 @@ function Head({ label, id, name, at, chatId }: { label: string; id?: string; nam
    const there = useBots(({ bots }) => bots.some((one) => one.id === id));
    return (
       // In a narrow chat the time goes under the name, and the name wraps; neither is cut. VI: Chat hẹp thì giờ xuống dưới tên, và tên xuống dòng; không cái nào bị cắt.
-      <div className="flex flex-wrap items-center gap-x-2 text-[13.5px]">
+      <div className="flex flex-wrap items-center gap-x-2 text-[13px]">
          <Tile id={id} name={name} size="size-5" />
          <span className="min-w-0 flex-1 basis-32 text-muted-foreground">
             {label} <b className="font-semibold break-words text-foreground">{name}</b>
@@ -90,7 +90,7 @@ function Head({ label, id, name, at, chatId }: { label: string; id?: string; nam
                </IconButton>
             )}
          </span>
-         <span className="ml-auto shrink-0 text-[12.5px] text-muted-foreground">{clock(at)}</span>
+         <span className="ml-auto shrink-0 text-xs text-muted-foreground">{clock(at)}</span>
       </div>
    );
 }
@@ -108,10 +108,10 @@ export function AskedCard({ asked, at }: { asked: Asked; at: number }) {
    return (
       <div className={box} data-request-card="asked" data-request={asked.request}>
          <Head label={label} id={asked.bot} name={asked.name} at={at} chatId={request?.toChat} />
-         <div className="text-[13.5px] break-words whitespace-pre-wrap text-muted-foreground select-text">{asked.text}</div>
+         <div className="text-[13px] break-words whitespace-pre-wrap text-muted-foreground select-text">{asked.text}</div>
          {request && <State request={request} name={asked.name} />}
          {asked.refused && (
-            <div className="flex items-start gap-1.5 text-[12.5px] text-agent-question" data-request-state="refused">
+            <div className="flex items-start gap-1.5 text-[13px] text-agent-question" data-request-state="refused">
                <Ban className="mt-[3px] size-3.5 shrink-0" />
                <span className="min-w-0 break-words">
                   {say({ vi: 'Không gửi được', en: 'Not sent' })} ·{' '}
@@ -142,9 +142,9 @@ export function ReceivedCard({ record }: { record: Received }) {
       <div className={box} data-orchestration={record.event} data-request-card={record.mail}>
          <Head label={label} id={record.bot} name={record.worker} at={record.at} chatId={asks ? request?.chat : request?.toChat} />
          {asks ? (
-            <div className="text-[13.5px] break-words whitespace-pre-wrap text-muted-foreground select-text">{record.text}</div>
+            <div className="text-[13px] break-words whitespace-pre-wrap text-muted-foreground select-text">{record.text}</div>
          ) : (
-            <div className="text-[13.5px]">
+            <div className="text-[13px]">
                <Markdown text={record.text} />
             </div>
          )}
@@ -157,15 +157,15 @@ export function GivenCard({ given, at }: { given: Given; at: number }) {
    const say = useSay();
    return (
       <div className={box} data-given={given.number}>
-         <div className="flex flex-wrap items-center gap-x-2 text-[13.5px]">
+         <div className="flex flex-wrap items-center gap-x-2 text-[13px]">
             <Tile id={given.from.id} name={given.from.name} size="size-5" />
             <span className="min-w-0 flex-1 basis-32 break-words text-muted-foreground">
                {say({ vi: 'Bạn giao item', en: 'You gave item' })} <b className="font-semibold text-foreground">#{given.number}</b> {say({ vi: 'từ', en: 'from' })} {given.from.name}
             </span>
-            <span className="ml-auto shrink-0 text-[12.5px] text-muted-foreground">{clock(at)}</span>
+            <span className="ml-auto shrink-0 text-xs text-muted-foreground">{clock(at)}</span>
          </div>
-         <b className="text-[13.5px] font-semibold break-words">{given.title}</b>
-         {given.note && <div className="border-t border-border pt-1.5 text-[13.5px] break-words whitespace-pre-wrap select-text">{given.note}</div>}
+         <b className="text-[13px] font-semibold break-words">{given.title}</b>
+         {given.note && <div className="border-t border-border pt-1.5 text-[13px] break-words whitespace-pre-wrap select-text">{given.note}</div>}
       </div>
    );
 }
@@ -192,7 +192,7 @@ function WaitingLine({ request }: { request: RequestView }) {
    return (
       <button
          type="button"
-         className="flex max-w-full items-center gap-1.5 rounded-md px-1 text-left text-[12.5px] text-muted-foreground hover:text-foreground"
+         className="flex max-w-full items-center gap-1.5 rounded-md px-1 text-left text-xs text-muted-foreground hover:text-foreground"
          onClick={(event) =>
             event.currentTarget
                .closest('[data-chat]')

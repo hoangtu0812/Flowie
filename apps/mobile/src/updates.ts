@@ -4,7 +4,7 @@
 // VI: Có bản Flowie AI mới hơn hay không, theo cách kiểm tra cập nhật của Orca: các tag phiên bản của app trên GitHub, bản
 // VI: phát hành mới nhất cao hơn bản này và có kèm APK. App chỉ báo; người dùng tự tải và cài. Không phụ thuộc React
 // VI: Native để scripts/check-updates.mjs kiểm thử được bằng Node.
-export type Update = { version: string; url: string; notes: string };
+export type Update = { version: string; url: string; notes: string; vi?: string };
 // What the last check said; `dismissed` is the version whose card the person closed.
 // VI: Kết quả lần kiểm tra gần nhất; `dismissed` là phiên bản mà người dùng đã đóng thẻ báo.
 export type UpdateCheck = { checkedAt: number; failed?: boolean; found?: Update; dismissed?: string };
@@ -40,11 +40,12 @@ export async function findUpdate(installed: string, get: (path: string) => Promi
       const release = (await get(`releases/tags/${PREFIX}${version}`)) as Release | undefined;
       const url = release?.assets?.find(({ name }) => /\.apk$/i.test(name))?.browser_download_url;
       if (release && !release.draft && url?.startsWith(`https://github.com/${REPO}/releases/download/`)) {
-         // The notes come in Vietnamese, a rule, then English; the phone keeps the part in its own language, short
-         // enough for its secure store.
-         // VI: Ghi chú gồm phần tiếng Việt, một đường kẻ, rồi tiếng Anh; điện thoại giữ phần đúng ngôn ngữ của app, đủ
-         // VI: ngắn cho kho lưu bảo mật.
-         return { version, url, notes: ((release.body ?? '').split(/^---\s*$/m).at(-1) ?? '').trim().slice(0, 900) };
+         // The notes come in Vietnamese, a rule, then English; the phone keeps both, for the language chosen in
+         // Settings, each short enough for its secure store.
+         // VI: Ghi chú gồm phần tiếng Việt, một đường kẻ, rồi tiếng Anh; điện thoại giữ cả hai, để dùng theo ngôn ngữ
+         // VI: chọn trong Cài đặt, mỗi phần đủ ngắn cho kho lưu bảo mật.
+         const parts = (release.body ?? '').split(/^---\s*$/m).map((part) => part.trim().slice(0, 900));
+         return { version, url, notes: parts.at(-1) ?? '', ...(parts.length > 1 ? { vi: parts[0] } : {}) };
       }
    }
 }

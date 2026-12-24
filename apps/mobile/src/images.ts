@@ -9,6 +9,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { Alert, Linking } from 'react-native';
 import type { PhoneAttachment } from './protocol';
 import { call, changeDraft, getState, type DraftImage, toast } from './store';
+import { t } from './words';
 
 export const MOST_IMAGES = 5;
 // Enough to read a full page or a screenshot; the agents' models scale larger images down themselves.
@@ -26,7 +27,7 @@ async function shrink(uri: string) {
    const image = await context.renderAsync();
    try {
       const { base64 } = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.75, base64: true });
-      if (!base64) throw new Error('This image could not be read.');
+      if (!base64) throw new Error(t('This image could not be read.'));
       return base64;
    } finally {
       image.release();
@@ -37,7 +38,7 @@ async function shrink(uri: string) {
 // A connection that died quietly never answers. VI: Kết nối chết lặng lẽ thì không bao giờ trả lời.
 function answered<T>(asked: Promise<T>) {
    return new Promise<T>((done, fail) => {
-      const timer = setTimeout(() => fail(new Error('The computer did not answer.')), PATIENCE);
+      const timer = setTimeout(() => fail(new Error(t('The computer did not answer.'))), PATIENCE);
       void asked.then(done, fail).finally(() => clearTimeout(timer));
    });
 }
@@ -87,9 +88,9 @@ export async function addImages(hostId: string, chatId: string, from: 'library' 
    try {
       if (from === 'camera') {
          if (!(await ImagePicker.requestCameraPermissionsAsync()).granted) {
-            return Alert.alert('Camera is off for Flowie AI', 'Allow the camera in the system settings to take a photo.', [
-               { text: 'Cancel', style: 'cancel' },
-               { text: 'Open settings', onPress: () => void Linking.openSettings() },
+            return Alert.alert(t('Camera is off for Flowie AI'), t('Allow the camera in the system settings to take a photo.'), [
+               { text: t('Cancel'), style: 'cancel' },
+               { text: t('Open settings'), onPress: () => void Linking.openSettings() },
             ]);
          }
          result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'] });
@@ -102,7 +103,7 @@ export async function addImages(hostId: string, chatId: string, from: 'library' 
          });
       }
    } catch (cause) {
-      return toast(`${from === 'camera' ? 'Could not take a photo' : 'Could not open the photo library'}: ${(cause as Error).message}`);
+      return toast(`${from === 'camera' ? t('Could not take a photo') : t('Could not open the photo library')}: ${(cause as Error).message}`);
    }
    // An old Android picker ignores the limit. VI: Bộ chọn ảnh của Android cũ bỏ qua giới hạn.
    const picked = (result.assets ?? []).slice(0, room).map(({ uri, fileName }, index): DraftImage => ({

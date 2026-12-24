@@ -157,7 +157,6 @@ export function App() {
       useShallow((state) => Object.keys(state.layoutByWorktree).filter((id) => !id.startsWith('bot::')))
    );
    const loaded = useApp((state) => state.loaded);
-   const themed = useApp((state) => !!state.theme);
    const update = useApp((state) => state.update);
    const listings = useApp((state) => state.listings);
 
@@ -193,7 +192,7 @@ export function App() {
    const worktree = worktreeById(active);
    const showWork = view === 'workspace' && worktree;
    return (
-      <div className={cn('flex h-full flex-col', developer && 'dev', developer && !themed && 'dev-colours')}>
+      <div className={cn('flex h-full flex-col', developer && 'dev')}>
          {developer ? <DevBar /> : <TitleBar />}
          <div className="relative flex min-h-0 flex-1">
             {!developer && <Rail />}
@@ -576,7 +575,7 @@ function RemoveWorktree() {
                primary
                disabled={!check || busy || check.locked || check.isMainWorktree}
                onClick={() => void remove(!!check?.children.length)}
-               className="bg-destructive text-white hover:bg-destructive/90"
+               className="bg-destructive text-background hover:bg-destructive/90"
             >
                {check?.children.length
                   ? say({
@@ -674,7 +673,7 @@ function CleanUpMerged() {
                primary
                disabled={busy || !chosen.length}
                onClick={() => void clean()}
-               className="bg-destructive text-white hover:bg-destructive/90"
+               className="bg-destructive text-background hover:bg-destructive/90"
             >
                {busy
                   ? say({ vi: 'Đang dọn…', en: 'Cleaning up…' })

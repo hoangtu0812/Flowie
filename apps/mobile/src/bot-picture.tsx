@@ -4,18 +4,20 @@ import { BLINK_MS, BLINKS, MOVES, PULSE, PULSE_MS, SPIN_MS, useBeat, useMayMove 
 import { mascots, names } from './mascots.generated';
 import type { BotSummary } from './protocol';
 import { STATE, useColors } from './theme';
+import { t, w } from './words';
 
 // Each mood's word and colour, the badge's included (Desktop's styles.css).
 // VI: Chữ và màu của từng trạng thái, dùng cho cả huy hiệu (styles.css của Desktop).
 export const MOODS = {
-   idle: ['Idle', STATE.idle],
-   thinking: ['Thinking', '#3b82f6'],
-   working: ['Working', STATE.working],
-   waiting: ['Waiting for you', STATE.needs],
-   done: ['Done', STATE.done],
-   failed: ['Failed', '#e5383b'],
+   idle: [w('Idle'), STATE.idle],
+   thinking: [w('Thinking'), STATE.thinking],
+   working: [w('Working'), STATE.working],
+   waiting: [w('Waiting for you'), STATE.needs],
+   done: [w('Done'), STATE.done],
+   failed: [w('Failed'), STATE.failed],
 } as const;
 export type Mood = keyof typeof MOODS;
+export const moodWord = (mood: Mood) => t(MOODS[mood][0]);
 
 export function botMood(bot: BotSummary): Mood {
    if (bot.mood && bot.mood in MOODS) return bot.mood;
@@ -211,7 +213,7 @@ export const BotPicture = memo(function BotPicture({
       <View
          accessible
          accessibilityRole="image"
-         accessibilityLabel={mood === 'idle' ? bot.name : `${bot.name}, ${MOODS[mood][0].toLowerCase()}`}
+         accessibilityLabel={mood === 'idle' ? bot.name : `${bot.name}, ${moodWord(mood).toLowerCase()}`}
          style={{ width: size, height: size }}
       >
          {image && mood !== 'idle' && mood !== 'done' && (

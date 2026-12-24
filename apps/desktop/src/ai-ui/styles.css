@@ -1,7 +1,9 @@
-/* AI Workspace styles. Tokens follow Orca's src/renderer/src/assets/main.css (stablyai/orca, MIT):
-   neutral greys for the chrome, colour only for state, a grey frame with the work on a hairline card.
-   VI: Style của AI Workspace. Token theo main.css của Orca (stablyai/orca, MIT): xám trung tính cho khung,
-   màu chỉ dành cho trạng thái, khung xám với phần làm việc trên một thẻ viền mảnh. */
+/* AI Workspace styles. The layout follows Orca (stablyai/orca, MIT); the colours, type sizes, radii and motion follow
+   Tern's Geist theme (stencil-hq/tern, MIT): neutral surfaces a step apart, hairlines of the ink, flat controls, and
+   colour only for state, links and focus. apps/mobile/src/theme.ts holds the same colours for the phone.
+   VI: Style của AI Workspace. Bố cục theo Orca (stablyai/orca, MIT); màu, cỡ chữ, bo góc và chuyển động theo theme Geist
+   của Tern (stencil-hq/tern, MIT): các mặt nền trung tính cách nhau một bậc, đường kẻ mảnh lấy từ màu chữ, nút phẳng, và
+   màu chỉ dành cho trạng thái, liên kết và focus. apps/mobile/src/theme.ts giữ cùng bảng màu cho điện thoại. */
 @import 'tailwindcss' source('.');
 @import '@xterm/xterm/css/xterm.css';
 
@@ -35,11 +37,14 @@
    --font-mono: var(--mono-font);
    --text-2xs: 0.6875rem;
    --text-3xs: 0.625rem;
-   --radius-sm: max(0px, calc(var(--radius) - 2px));
-   --radius-md: var(--radius);
+   --radius-sm: max(0px, calc(var(--radius) - 4px));
+   --radius-md: max(0px, calc(var(--radius) - 2px));
    --radius-lg: calc(var(--radius) + 2px);
-   --radius-xl: calc(var(--radius) + 6px);
-   --shadow-floating: 0 10px 24px rgb(0 0 0 / 0.18);
+   --radius-xl: calc(var(--radius) + 4px);
+   --shadow-floating: 0 1px 2px rgb(0 0 0 / 0.06), 0 16px 40px -12px rgb(0 0 0 / 0.3);
+   /* The row or segment that is chosen: a sheet lifted off the frame, never a wash of colour.
+      VI: Dòng hay đoạn đang chọn: một tấm nhấc khỏi khung, không bao giờ là một lớp màu. */
+   --shadow-lift: 0 0 0 1px var(--border), 0 1px 2px rgb(0 0 0 / 0.05);
 }
 
 /* A custom theme (DTD-1783, src/ai/theme-format.ts) sets these same variables on <html>; what it leaves out comes
@@ -48,22 +53,21 @@
    sáng hay tối bên dưới. `.light` cho ô xem trước theme trong Settings hiện màu sáng bên trong pane tối. */
 :root {
    --ui-font: Geist, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-   --mono-font: 'Geist Mono', 'Cascadia Mono', Consolas, ui-monospace, monospace;
+   --mono-font: 'Ioskeley Mono Term', 'Geist Mono', 'Cascadia Mono', Consolas, ui-monospace, monospace;
    --radius: 8px;
+   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 :root,
 .light,
 .dark {
    --agent-working: #eab308;
-   --agent-question: #ea580c;
    --lane-0: #4b8bff;
    --lane-1: #a78bfa;
    --lane-2: #10b981;
    --lane-3: #f59e0b;
    --lane-4: #ec4899;
    --lane-5: #06b6d4;
-   --agent-done: #10b981;
    --unread: #3b82f6;
    --find: #ffe08a;
    --find-now: #ff9f43;
@@ -83,58 +87,62 @@
 
 :root,
 .light {
-   --background: #ffffff;
-   --foreground: #0a0a0a;
+   --background: #fbfbfa;
+   --foreground: #1b1c20;
    --card: #ffffff;
-   --popover: rgb(255 255 255 / 0.92);
-   --primary: #171717;
-   --primary-foreground: #fafafa;
-   --muted: #f5f5f5;
-   --muted-foreground: #696969;
-   --accent: #f5f5f5;
-   --border: #e5e5e5;
-   --ring: #a1a1a1;
-   --destructive: #e40014;
-   --shell-frame: #f5f5f5;
-   --sidebar-accent: #eaeaea;
-   --tab-active: color-mix(in srgb, #0a0a0a 14%, #f5f5f5);
-   --added: #16a34a;
-   --removed: #dc2626;
+   --popover: rgb(255 255 255 / 0.96);
+   --primary: #1b1c20;
+   --primary-foreground: #fbfbfa;
+   --muted: #f0f0ef;
+   --muted-foreground: #5f6169;
+   --accent: #f0f0ef;
+   --border: rgb(24 26 44 / 0.11);
+   --ring: #3d6fff;
+   --destructive: #c4262e;
+   --shell-frame: #ededeb;
+   --sidebar-accent: #ffffff;
+   --tab-active: rgb(24 26 44 / 0.1);
+   --agent-question: #b93c0b;
+   --agent-done: #1f8f5f;
+   --added: #15784b;
+   --removed: #c4262e;
    --code-keyword: #b91c3c;
    --code-string: #0a3069;
    --code-value: #0550ae;
    --code-name: #6639ba;
    --code-type: #8a3500;
    --code-comment: #5c636b;
-   --hot: #0284c7;
+   --hot: #2a5be0;
    color-scheme: light;
 }
 
 .dark {
-   --background: #0a0a0a;
-   --foreground: #f0f0f0;
-   --card: #171717;
-   --popover: rgb(23 23 23 / 0.94);
-   --primary: #e5e5e5;
-   --primary-foreground: #171717;
-   --muted: #262626;
-   --muted-foreground: #a3a3a3;
-   --accent: #2f2f2f;
-   --border: rgb(255 255 255 / 0.08);
-   --ring: #737373;
-   --destructive: #ff6568;
-   --shell-frame: #2a2a2a;
-   --sidebar-accent: #353535;
-   --tab-active: color-mix(in srgb, #f0f0f0 20%, #2a2a2a);
-   --added: #4ade80;
-   --removed: #f87171;
+   --background: #0f0f12;
+   --foreground: #ededed;
+   --card: #17171a;
+   --popover: rgb(29 29 32 / 0.96);
+   --primary: #ededed;
+   --primary-foreground: #17171a;
+   --muted: #1d1d20;
+   --muted-foreground: #a1a1a1;
+   --accent: #232326;
+   --border: rgb(255 255 255 / 0.1);
+   --ring: #5a8cff;
+   --destructive: #ff7b7f;
+   --shell-frame: #070709;
+   --sidebar-accent: #1d1d20;
+   --tab-active: rgb(255 255 255 / 0.12);
+   --agent-question: #ff8a3d;
+   --agent-done: #3ecf8e;
+   --added: #3ecf8e;
+   --removed: #ff7b7f;
    --code-keyword: #ff8b83;
    --code-string: #a5d6ff;
    --code-value: #79c0ff;
    --code-name: #d2a8ff;
    --code-type: #ffa657;
    --code-comment: #9da5ae;
-   --hot: #22a7e6;
+   --hot: #7aa2ff;
    color-scheme: dark;
 }
 
@@ -149,7 +157,7 @@
       background: var(--shell-frame);
       color: var(--foreground);
       font: var(--ui-size, 13px) / 1.5 var(--ui-font);
-      letter-spacing: 0.01em;
+      letter-spacing: -0.003em;
       -webkit-font-smoothing: antialiased;
       overflow: hidden;
       user-select: none;
@@ -158,11 +166,25 @@
    textarea {
       user-select: text;
    }
+   /* A colour comes at once under the pointer and leaves slowly, as Tern's do. VI: Màu hiện ngay khi trỏ vào và rút đi từ từ, như của Tern. */
    button {
       cursor: default;
+      transition: background-color 150ms, color 150ms;
+   }
+   button:hover {
+      transition-duration: 0s;
+   }
+   button:focus-visible {
+      outline: 2px solid var(--ring);
+      outline-offset: -1px;
    }
    * {
       border-color: var(--border);
+      scrollbar-width: thin;
+      scrollbar-color: color-mix(in srgb, var(--foreground) 22%, transparent) transparent;
+   }
+   ::selection {
+      background: color-mix(in srgb, var(--ring) 24%, transparent);
    }
 }
 
@@ -461,47 +483,10 @@
    transform: scale(-1);
 }
 
-/* Developer mode (DTD-2021), after the approved mockup. A custom theme keeps its own colours: only .dev-colours changes them.
-   VI: Developer mode (DTD-2021), theo mockup đã duyệt. Theme tự tạo giữ màu của nó: chỉ .dev-colours mới đổi màu. */
+/* Developer mode (DTD-2021): the approved mockup's tiles, on the same colours as Workspace.
+   VI: Developer mode (DTD-2021): các ô của mockup đã duyệt, dùng chung bảng màu với Workspace. */
 .dev {
    background: var(--shell-frame);
-}
-.dev * {
-   scrollbar-width: thin;
-   scrollbar-color: color-mix(in srgb, var(--foreground) 24%, transparent) transparent;
-}
-.dev-colours {
-   --shell-frame: #e9eef8;
-   --muted-foreground: #5b6472;
-   --border: rgb(15 40 90 / 0.13);
-   --primary: #0273b0;
-   --primary-foreground: #ffffff;
-   background: linear-gradient(200deg, #c6daf9 0, #dfe8f8 26%, #edf0f6 58%, #ebe8f5 100%);
-}
-.dark .dev-colours {
-   --background: #13171e;
-   --foreground: #d9dee7;
-   --card: #181d26;
-   --popover: rgb(20 25 33 / 0.97);
-   --muted: #1b212a;
-   --muted-foreground: #98a2b1;
-   --accent: #1b212a;
-   --border: rgb(255 255 255 / 0.1);
-   --ring: #22a7e6;
-   --shell-frame: #0d1322;
-   --sidebar-accent: rgb(255 255 255 / 0.09);
-   --agent-question: #f6a63b;
-   --agent-working: #22a7e6;
-   --primary: #22a7e6;
-   --primary-foreground: #021622;
-   --code-keyword: #c792ea;
-   --code-string: #a5e075;
-   --code-value: #f6a63b;
-   --code-name: #61b8ff;
-   --code-type: #61b8ff;
-   --code-comment: #8590a0;
-   color: var(--foreground);
-   background: linear-gradient(200deg, #112a5c 0, #0d1530 26%, #0a0d18 58%, #0c0b1d 100%);
 }
 .dev [data-title-bar] button {
    -webkit-app-region: no-drag;
@@ -531,7 +516,7 @@
    color: var(--hot);
 }
 .tile [data-tile-name] {
-   font: 500 15.5px var(--ui-font);
+   font: 500 14px var(--ui-font);
 }
 /* What a tile's bar offers beyond the mockup's icons comes out when the tile is pointed at or reached with the keyboard.
    VI: Những gì thanh của ô có thêm ngoài các icon của mockup hiện ra khi trỏ vào ô hoặc tới bằng bàn phím. */
@@ -554,7 +539,7 @@
 .tile-ring {
    z-index: 5;
    border-radius: 12px;
-   box-shadow: inset 0 0 0 1.5px var(--hot), 0 0 26px color-mix(in srgb, var(--hot) 36%, transparent);
+   box-shadow: inset 0 0 0 1px var(--hot), 0 0 0 3px color-mix(in srgb, var(--hot) 20%, transparent);
    transition-duration: 480ms;
    transition-property: transform, width, height;
 }
@@ -587,11 +572,20 @@
    position: absolute;
 }
 @media (prefers-reduced-motion: no-preference) {
+   .pop-in {
+      animation: pop-in 160ms var(--ease-out);
+   }
    .launch {
       animation: launch 420ms var(--spring);
    }
    .launch-card {
       animation: launch-card 420ms var(--spring) backwards;
+   }
+}
+@keyframes pop-in {
+   from {
+      opacity: 0;
+      transform: translateY(-3px) scale(0.98);
    }
 }
 @keyframes launch {

@@ -65,7 +65,7 @@ function looks(screen: Terminal, holder: HTMLElement) {
    screen.options.fontFamily = style.getPropertyValue('--mono-font').trim() || MONO;
    screen.options.fontSize = Number(style.getPropertyValue('--terminal-size')) || 12.5;
 }
-const MONO = "'Geist Mono', 'Cascadia Mono', Consolas, monospace";
+const MONO = "'Ioskeley Mono Term', 'Geist Mono', 'Cascadia Mono', Consolas, monospace";
 
 // `front` is the pane that takes the keys, when several are in view. VI: `front` là pane nhận phím, khi nhiều pane cùng hiện.
 export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visible: boolean; front?: boolean }) {
@@ -235,7 +235,7 @@ function ContinueInChat({ tab }: { tab: Tab }) {
                .catch(showProblem)
                .finally(() => setBusy(false));
          }}
-         className="absolute top-2 right-4 inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-background/90 px-2.5 text-[12.5px] shadow-sm hover:bg-foreground/6 disabled:opacity-60"
+         className="absolute top-2 right-4 inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-background/90 px-2.5 text-[13px] shadow-sm hover:bg-foreground/6 disabled:opacity-60"
       >
          <MessageSquareShare className="size-[14px]" />
          {say({ vi: 'Tiếp tục trong chat', en: 'Continue in chat' })}

@@ -124,7 +124,7 @@ export function ActivityPage({ compact = false }: { compact?: boolean }) {
                      aria-pressed={filter === key}
                      onClick={() => setFilter(key)}
                      className={cn(
-                        'inline-flex h-[26px] items-center gap-1.5 rounded-full border px-2.5 text-[12.5px]',
+                        'inline-flex h-[26px] items-center gap-1.5 rounded-full border px-2.5 text-[13px]',
                         filter === key
                            ? 'border-transparent bg-pill-active text-foreground'
                            : 'border-border text-muted-foreground hover:bg-foreground/5'
@@ -161,7 +161,7 @@ export function ActivityPage({ compact = false }: { compact?: boolean }) {
                   </span>
                </div>
             )}
-            <p className="mt-3.5 text-[12.5px] text-muted-foreground">
+            <p className="mt-3.5 text-xs text-muted-foreground">
                {say({
                   vi: 'Agent đang chờ bạn và việc đã xong hiện ở đây. Agent đang chạy thì xem trên thẻ worktree.',
                   en: 'Agents waiting on you and finished work show here. Running agents show on their worktree card.',
@@ -211,9 +211,9 @@ function Row({
          <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate font-medium">{title}</span>
             {detail && (
-               <span className="truncate text-[12.5px] text-muted-foreground">{detail}</span>
+               <span className="truncate text-xs text-muted-foreground">{detail}</span>
             )}
-            {place && <span className="truncate text-[12.5px] text-muted-foreground">{place}</span>}
+            {place && <span className="truncate text-xs text-muted-foreground">{place}</span>}
          </span>
          <span className="shrink-0 text-xs text-muted-foreground">{shortTimeAgo(at)}</span>
       </button>

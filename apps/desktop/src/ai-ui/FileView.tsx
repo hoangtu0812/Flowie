@@ -147,7 +147,7 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
       <div data-file={path} data-pane={tab.id} className="@container absolute inset-0 flex flex-col bg-background" style={{ visibility: visible ? 'visible' : 'hidden' }}>
          <PaneBar named={false} className="h-8 flex-nowrap! py-0">
             {inTile && <FileCode2 className="size-[18px] shrink-0 text-hot" />}
-            {inTile && <strong title={path} dir="rtl" className="min-w-0 truncate text-[15.5px] font-medium text-foreground"><bdi>{path}</bdi></strong>}
+            {inTile && <strong title={path} dir="rtl" className="min-w-0 truncate text-sm font-medium text-foreground"><bdi>{path}</bdi></strong>}
             <span className="min-w-0 flex-1 truncate font-mono">
                {!inTile && path}
                {file && file.kind !== 'text' && ` · ${natural ? `${natural} · ` : ''}${sizeOf(file.size)}`}
@@ -194,7 +194,7 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
             )}
          </PaneBar>
          {edit?.conflict !== undefined && (
-            <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-agent-question/10 px-3 py-1.5 text-[12.5px]">
+            <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-agent-question/10 px-3 py-1.5 text-[13px]">
                <span className="min-w-52 flex-1">
                   <b>{edit.conflict ? say({ vi: 'File này đã đổi trên đĩa', en: 'This file changed on disk' }) : say({ vi: 'File này không còn trên đĩa', en: 'This file is gone from disk' })}</b>
                   {say({ vi: ' trong lúc bạn sửa, ví dụ do agent. Chưa ghi đè gì.', en: ' while you were editing, for example by an agent. Nothing was overwritten.' })}
@@ -217,7 +217,7 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
          )}
          <div
             data-find
-            className={cn('relative min-h-0 min-w-0 flex-1 overflow-auto', !preview && 'py-2 font-mono text-[12.5px] leading-5 select-text')}
+            className={cn('relative min-h-0 min-w-0 flex-1 overflow-auto', !preview && 'py-2 font-mono text-[12px] leading-5 select-text')}
             style={file?.kind === 'picture' && !edit ? CHECKER : undefined}
          >
             {problem && !edit && <p className="px-4 font-sans text-muted-foreground">{problem}</p>}
@@ -244,7 +244,7 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                         event.preventDefault();
                         if (dirty && edit.conflict === undefined) write();
                      }}
-                     className="relative m-0 block flex-1 resize-none overflow-hidden border-0 bg-transparent p-0 pr-6 font-mono text-[12.5px] leading-5 whitespace-pre outline-none [field-sizing:content]"
+                     className="relative m-0 block flex-1 resize-none overflow-hidden border-0 bg-transparent p-0 pr-6 font-mono text-[12px] leading-5 whitespace-pre outline-none [field-sizing:content]"
                   />
                   </div>
                </div>

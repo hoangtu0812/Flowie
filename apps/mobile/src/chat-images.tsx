@@ -1,12 +1,14 @@
 // Images in a chat: the row waiting in the message box, and those of a message already sent.
 // VI: Ảnh trong chat: hàng ảnh đang chờ ở ô soạn, và ảnh của tin nhắn đã gửi.
 import { createContext, useContext, useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, ScrollView, View } from 'react-native';
 import { heldThumbnail, MOST_IMAGES, thumbnail, upload } from './images';
 import type { PhoneAttachment } from './protocol';
 import { changeDraft, getState, useStore, type DraftImage } from './store';
+import { Text } from './text';
 import { useColors } from './theme';
 import { Icon } from './ui';
+import { t } from './words';
 
 const TILE = 76;
 // The remove button's 44 dp reach past the image's corner, so a tap on the middle of the image is never a removal.
@@ -25,7 +27,7 @@ export function DraftImages({ hostId, chatId, images }: { hostId: string; chatId
                <View key={image.id} style={{ paddingTop: EDGE, paddingRight: EDGE }}>
                   <Pressable
                      accessibilityRole={image.state === 'failed' ? 'button' : 'image'}
-                     accessibilityLabel={`Image ${index + 1}, ${image.state === 'failed' ? 'not uploaded, try again' : image.state === 'sending' ? 'uploading' : 'ready'}`}
+                     accessibilityLabel={t('Image {0}, {1}', index + 1, image.state === 'failed' ? t('not uploaded, try again') : image.state === 'sending' ? t('uploading') : t('ready'))}
                      disabled={image.state !== 'failed'}
                      onPress={() => upload(hostId, chatId, image)}
                      style={{ borderRadius: 10, overflow: 'hidden', backgroundColor: colors.subtle }}
@@ -49,16 +51,14 @@ export function DraftImages({ hostId, chatId, images }: { hostId: string; chatId
                                     fontSize: 12,
                                     fontWeight: '700',
                                  }}
-                              >
-                                 Retry
-                              </Text>
+                              >{t('Retry')}</Text>
                            )}
                         </View>
                      )}
                   </Pressable>
                   <Pressable
                      accessibilityRole="button"
-                     accessibilityLabel={`Remove image ${index + 1}`}
+                     accessibilityLabel={t('Remove image {0}', index + 1)}
                      onPress={() => changeDraft(hostId, chatId, (now) => ({ images: now.images.filter(({ id }) => id !== image.id) }))}
                      style={{
                         position: 'absolute',
@@ -87,12 +87,12 @@ export function DraftImages({ hostId, chatId, images }: { hostId: string; chatId
             ))}
          </ScrollView>
          {!!failed && (
-            <Text style={{ color: colors.error, fontSize: 12 }}>{`Image not uploaded: ${failed.problem} Tap it to try again.`}</Text>
+            <Text style={{ color: colors.error, fontSize: 12 }}>{t('Image not uploaded: {0} Tap it to try again.', failed.problem)}</Text>
          )}
          {over > 0 && (
             <Text
                style={{ color: colors.error, fontSize: 12 }}
-            >{`A message takes at most ${MOST_IMAGES} images. Remove ${over} to send.`}</Text>
+            >{t('A message takes at most {0} images. Remove {1} to send.', MOST_IMAGES, over)}</Text>
          )}
       </View>
    );
@@ -143,7 +143,7 @@ function SentFile({ file, row }: { file: PhoneAttachment; row?: string }) {
          <View
             accessible
             accessibilityRole="image"
-            accessibilityLabel={`Image ${file.name}`}
+            accessibilityLabel={t('Image {0}', file.name)}
             style={{
                width: size,
                height: size,

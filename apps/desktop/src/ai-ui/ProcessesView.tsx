@@ -107,7 +107,7 @@ export function ProcessesView({ tab, visible }: { tab: Tab; visible: boolean }) 
             </span>
             <Views value={tree ? 'Tree' : 'List'} options={[['List', 'List'], ['Tree', 'Tree']]} onChange={(name) => setTree(name === 'Tree')} />
          </PaneBar>
-         {problem && <p role="alert" className="m-0 border-b border-border px-4 py-2 text-[12.5px] text-destructive">{problem}</p>}
+         {problem && <p role="alert" className="m-0 border-b border-border px-4 py-2 text-[13px] text-destructive">{problem}</p>}
          <div className={cn(grid, 'h-8 shrink-0 border-b border-border text-xs text-muted-foreground')}>
             <span />
             <span>{say({ vi: 'Tên', en: 'Name' })}</span>
@@ -146,7 +146,7 @@ export function ProcessesView({ tab, visible }: { tab: Tab; visible: boolean }) 
                      data-process={row.name}
                      onClick={() => setPicked(row.pid)}
                      style={{ height: HEIGHT }}
-                     className={cn(grid, 'border-b border-transparent text-[13.5px]', row.pid === picked ? 'border-hot/50 bg-hot/15 shadow-[inset_3px_0_var(--hot)]' : 'bg-background hover:bg-foreground/4')}
+                     className={cn(grid, 'border-b border-transparent text-[13px]', row.pid === picked ? 'border-hot/50 bg-hot/15 shadow-[inset_3px_0_var(--hot)]' : 'bg-background hover:bg-foreground/4')}
                   >
                      {row.agent && row.tokens !== undefined ? <AgentLogo agent={row.agent} /> : row.own ? row.name === 'Flowie' ? <AppWindow className="size-[15px] text-muted-foreground" /> : <Server className="size-[15px] text-muted-foreground" /> : <SquareTerminal className="size-[15px] text-muted-foreground" />}
                      <span className="min-w-0 truncate" title={row.command} style={{ paddingLeft: row.depth * 14 }}>
@@ -206,7 +206,7 @@ export function ProcessesView({ tab, visible }: { tab: Tab; visible: boolean }) 
                   <p className="m-0 font-mono text-xs break-all text-muted-foreground">PID {ending.row.pid} · {ending.row.command.slice(0, 300)}</p>
                   <div className="flex justify-end gap-2">
                      <Button onClick={() => setEnding(undefined)}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
-                     <Button primary className={cn(ending.how === 'force' && 'bg-destructive text-white hover:bg-destructive/90')} onClick={() => end(ending.row, ending.how)}>
+                     <Button primary className={cn(ending.how === 'force' && 'bg-destructive text-background hover:bg-destructive/90')} onClick={() => end(ending.row, ending.how)}>
                         {ending.how === 'force' ? 'Force Quit' : 'Quit'}
                      </Button>
                   </div>

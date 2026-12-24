@@ -3,15 +3,17 @@
 // VI: Những gì trượt trong app: một kiểu chuyển động cho màn hình và bảng, bảng trượt từ dưới hoặc từ phải lên nền tối và
 // VI: kéo đi được, và dòng thông báo ngắn ở trên cùng.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Animated, Easing, KeyboardAvoidingView, Modal, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, type GestureResponderHandlers } from 'react-native';
+import { Animated, Easing, KeyboardAvoidingView, Modal, PanResponder, Pressable, StyleSheet, useWindowDimensions, type GestureResponderHandlers } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { mayMove } from './bot-motion';
 import { clearToast, useStore } from './store';
+import { Text } from './text';
 import { useColors } from './theme';
+import { t } from './words';
 
-const EASE = Easing.bezier(0.23, 1, 0.32, 1);
+const EASE = Easing.bezier(0.16, 1, 0.3, 1);
 export function glide(value: Animated.Value, toValue: number, done?: () => void) {
-   Animated.timing(value, { toValue, duration: mayMove() ? 260 : 0, easing: EASE, useNativeDriver: true, isInteraction: false }).start(
+   Animated.timing(value, { toValue, duration: mayMove() ? 300 : 0, easing: EASE, useNativeDriver: true, isInteraction: false }).start(
       ({ finished }) => finished && done?.()
    );
 }
@@ -60,7 +62,7 @@ export function Overlay({
    return (
       <Modal transparent visible animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={close}>
          <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: '#0008', opacity: at.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) }]}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={close} style={{ flex: 1 }} />
+            <Pressable accessibilityRole="button" accessibilityLabel={t('Close')} onPress={close} style={{ flex: 1 }} />
          </Animated.View>
          <KeyboardAvoidingView behavior="padding" pointerEvents="box-none" style={{ flex: 1, justifyContent: 'flex-end' }}>
             <Animated.View
@@ -108,7 +110,7 @@ export function Toast() {
             accessibilityLiveRegion="polite"
             accessibilityLabel={message?.text}
             onPress={clearToast}
-            style={{ backgroundColor: colors.primary, borderRadius: 16, paddingHorizontal: 16, paddingVertical: 12, elevation: 6 }}
+            style={{ backgroundColor: colors.primary, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12, elevation: 6 }}
          >
             <Text style={{ color: colors.onPrimary, fontSize: 15, lineHeight: 20, fontWeight: '500' }}>{last?.text}</Text>
          </Pressable>

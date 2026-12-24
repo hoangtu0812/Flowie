@@ -190,7 +190,7 @@ test('Settings exports and imports themes, previews their own colours and refuse
    await row('calm-green').getByText('In use').waitFor();
    assert.equal(
       await row('dark').locator('.bg-agent-done').evaluate((swatch) => getComputedStyle(swatch).backgroundColor),
-      'rgb(16, 185, 129)'
+      'rgb(62, 207, 142)'
    );
    assert.equal(
       await row('calm-green').locator('.bg-agent-done').evaluate((swatch) => getComputedStyle(swatch).backgroundColor),

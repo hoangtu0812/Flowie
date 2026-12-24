@@ -5,7 +5,7 @@
 // VI: bắt buộc, Advanced (nhánh gốc, nhánh, worktree cha), Create more, và Ctrl+Enter. Smart nhận một câu:
 // VI: câu đó đặt tên worktree và thành yêu cầu đầu tiên của agent.
 import { ChevronDown, GitBranch, Monitor, Search, Sparkles, Type, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import type { AgentId } from '../ai/types';
 import { api, RequestFailed } from './api';
 import {
@@ -41,7 +41,9 @@ export function CreateWorktree() {
    const [busy, setBusy] = useState(false);
    const [problem, setProblem] = useState('');
 
-   useEffect(() => {
+   // Before the dialog is painted: a later reset would wipe the letters typed right after Ctrl+N.
+   // VI: Trước khi hộp thoại được vẽ: đặt lại muộn hơn sẽ xoá mất chữ gõ ngay sau Ctrl+N.
+   useLayoutEffect(() => {
       if (!create.open) return;
       setRepoId(create.repoId ?? gitRepos[0]?.id ?? '');
       setText('');

@@ -32,6 +32,9 @@ importers:
       expo-crypto:
         specifier: 58.0.9
         version: 58.0.9(expo@58.1.0)
+      expo-font:
+        specifier: 58.0.12
+        version: 58.0.12(expo@58.1.0)(react-native@0.88.1(@babel/core@7.29.20)(@types/react@19.1.17)(react@19.3.1))(react@19.3.1)
       expo-image-manipulator:
         specifier: 58.0.16
         version: 58.0.16(expo@58.1.0)(react-native@0.88.1(@babel/core@7.29.20)(@types/react@19.1.17)(react@19.3.1))(react@19.3.1)

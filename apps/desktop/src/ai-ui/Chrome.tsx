@@ -64,7 +64,7 @@ export function TitleBar() {
             type="button"
             onClick={() => selectWorktree(null)}
             title={say({ vi: 'Màn chào', en: 'Home' })}
-            className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 font-bold hover:bg-foreground/6"
+            className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 font-semibold hover:bg-foreground/6"
          >
             <FlowieMark />
             Flowie
@@ -86,7 +86,7 @@ export function TitleBar() {
          >
             <PanelLeft />
          </IconButton>
-         <span className="min-w-0 flex-1 truncate text-center text-[12.5px] text-muted-foreground">{title}</span>
+         <span className="min-w-0 flex-1 truncate text-center text-xs text-muted-foreground">{title}</span>
          <ModeSwitch />
          {(showWork || view === 'bot' || view === 'room') && (
             <IconButton
@@ -130,7 +130,7 @@ export function Rail() {
             {icon}
          </IconButton>
          {!!badge && (
-            <span data-rail-count={label} className="pointer-events-none absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-agent-question px-1 text-center text-[10px] leading-4 text-white">
+            <span data-rail-count={label} className="pointer-events-none absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-agent-question px-1 text-center text-[10px] leading-4 font-semibold text-background">
                {badge}
             </span>
          )}

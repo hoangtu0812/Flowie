@@ -18,7 +18,7 @@ export function Heading({ title, count, about, children }: { title: string; coun
                <h2 className="m-0 text-[15px] font-semibold">{title}</h2>
                {count !== undefined && <span className="rounded-full bg-foreground/8 px-1.5 text-2xs text-muted-foreground">{count}</span>}
             </div>
-            {about && <p className="m-0 text-[12.5px] text-muted-foreground">{about}</p>}
+            {about && <p className="m-0 text-xs text-muted-foreground">{about}</p>}
          </div>
          {children}
       </div>
@@ -31,7 +31,7 @@ export function Row({ icon, title, about, children }: { icon?: ReactNode; title:
          {icon}
          <div className="min-w-[180px] flex-1">
             <b>{title}</b>
-            {about && <div className="text-[12.5px] text-muted-foreground">{about}</div>}
+            {about && <div className="text-xs text-muted-foreground">{about}</div>}
          </div>
          {children}
       </div>

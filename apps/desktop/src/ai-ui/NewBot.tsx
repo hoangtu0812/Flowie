@@ -262,7 +262,7 @@ function NewBotDialog({ preset }: { preset?: BotPreset }) {
                   </button>
                </div>
                {(template || preset?.importFrom || preset?.offer) && (
-                  <p className="m-0 mt-1 text-[12.5px] text-muted-foreground">
+                  <p className="m-0 mt-1 text-xs text-muted-foreground">
                      {preset?.importFrom
                         ? say({ vi: `Nhập từ ${preset.importFrom.app}: bot mới đọc bot cũ và tự thiết lập.`, en: `From ${preset.importFrom.app}: your new bot reads the old one and sets itself up.` })
                         : preset?.offer
@@ -304,17 +304,17 @@ function NewBotDialog({ preset }: { preset?: BotPreset }) {
                   maxLength={4000}
                   onChange={(event) => setIdentity(event.target.value)}
                   placeholder={say({ vi: 'Bot là ai và làm gì', en: 'Who it is and what it does' })}
-                  className="min-h-[112px] rounded-lg border border-border bg-transparent p-3 text-[13.5px] outline-none focus:border-foreground/30"
+                  className="min-h-[112px] rounded-lg border border-border bg-transparent p-3 text-[13px] outline-none focus:border-foreground/30"
                />
                <div className="grid grid-cols-2 gap-3">
-                  <label className="flex flex-col gap-1.5 text-[12.5px] text-muted-foreground">
+                  <label className="flex flex-col gap-1.5 text-xs text-muted-foreground">
                      Host
-                     <span className="flex h-10 items-center gap-2 rounded-lg border border-border px-3 text-[13.5px] text-foreground">
+                     <span className="flex h-10 items-center gap-2 rounded-lg border border-border px-3 text-[13px] text-foreground">
                         <Monitor className="size-4" />
                         <span className="flex-1">{say({ vi: `Máy này (${host})`, en: `This computer (${host})` })}</span>
                      </span>
                   </label>
-                  <div className="relative flex flex-col gap-1.5 text-[12.5px] text-muted-foreground">
+                  <div className="relative flex flex-col gap-1.5 text-xs text-muted-foreground">
                      Agent
                      <button
                         type="button"
@@ -333,7 +333,7 @@ function NewBotDialog({ preset }: { preset?: BotPreset }) {
                            setPlace({ upward, room: Math.max(160, upward ? above : below), right: box.left + 540 > innerWidth - 8 });
                            setMenu('agent');
                         }}
-                        className="flex h-10 items-center gap-2 rounded-lg border border-border px-3 text-left text-[13.5px] text-foreground hover:bg-foreground/4"
+                        className="flex h-10 items-center gap-2 rounded-lg border border-border px-3 text-left text-[13px] text-foreground hover:bg-foreground/4"
                      >
                         {agent ? <AgentLogo agent={agent} /> : <span className="size-2 rounded-full bg-muted-foreground/60" />}
                         <span className="min-w-0 flex-1 truncate">{agentLabel}</span>
@@ -362,7 +362,7 @@ function NewBotDialog({ preset }: { preset?: BotPreset }) {
                </div>
                <div className="relative">
                   {linked ? (
-                     <span className="inline-flex h-8 items-center gap-2 rounded-full border border-border px-3 text-[12.5px]">
+                     <span className="inline-flex h-8 items-center gap-2 rounded-full border border-border px-3 text-[13px]">
                         <FolderOpen className="size-3.5" />
                         {linked.displayName}
                         <button type="button" aria-label={say({ vi: 'Bỏ project', en: 'Remove project' })} onClick={() => setProject(undefined)}>
@@ -373,7 +373,7 @@ function NewBotDialog({ preset }: { preset?: BotPreset }) {
                      <button
                         type="button"
                         onClick={() => setMenu('project')}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-full border border-dashed border-border px-3 text-[12.5px] text-muted-foreground hover:bg-foreground/4"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-full border border-dashed border-border px-3 text-xs text-muted-foreground hover:bg-foreground/4"
                      >
                         <Plus className="size-3.5" />
                         {say({ vi: 'Gắn với một project', en: 'Link to a project' })}
@@ -477,11 +477,11 @@ export function PicturePicker({
                />
             </label>
          </div>
-         <button type="button" onClick={() => file.current?.click()} className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-muted-foreground hover:bg-foreground/6">
+         <button type="button" onClick={() => file.current?.click()} className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-foreground/6">
             <Upload className="size-3.5" />
             {say({ vi: 'Tải ảnh lên', en: 'Upload' })}
          </button>
-         <span className="text-[11.5px] text-muted-foreground">{say({ vi: 'Hoặc dán ảnh bằng Ctrl+V', en: 'Or paste an image with Ctrl+V' })}</span>
+         <span className="text-2xs text-muted-foreground">{say({ vi: 'Hoặc dán ảnh bằng Ctrl+V', en: 'Or paste an image with Ctrl+V' })}</span>
          <input
             ref={file}
             type="file"
@@ -624,7 +624,7 @@ function AgentPicker({
                ))}
             </div>
             <div className="w-36 overflow-auto rounded-lg bg-foreground/4 p-1">
-               <div className="px-2 py-1 text-[11.5px] text-muted-foreground">Effort</div>
+               <div className="px-2 py-1 text-2xs text-muted-foreground">Effort</div>
                {[undefined, ...efforts].map((value) => (
                   <button
                      key={value ?? 'default'}
@@ -722,7 +722,7 @@ function TemplateGallery() {
                   key={one.id}
                   type="button"
                   onClick={() => setCategory(one.id)}
-                  className={cn('h-7 rounded-full border border-border px-3 text-[12.5px]', category === one.id ? 'bg-foreground text-background' : 'hover:bg-foreground/6')}
+                  className={cn('h-7 rounded-full border border-border px-3 text-[13px]', category === one.id ? 'bg-foreground text-background' : 'hover:bg-foreground/6')}
                >
                   {say(one)}
                </button>
@@ -758,7 +758,7 @@ function TemplateGallery() {
                   </button>
                ))}
                {!shown.length && (
-                  <p className="m-2 text-[12.5px] text-muted-foreground">
+                  <p className="m-2 text-xs text-muted-foreground">
                      {say({ vi: 'Không có template nào khớp. Tạo bot trống rồi nói cho nó biết nó dùng để làm gì trong chat đầu tiên.', en: 'No templates match. Start a blank bot and tell it what it’s for in its first chat.' })}
                   </p>
                )}
@@ -793,7 +793,7 @@ function TemplateGallery() {
                               <span className="flex-1">
                                  {schedule.name} · <span className="text-muted-foreground">{say(schedule.when)}</span>
                               </span>
-                              <span className="rounded-full bg-foreground/8 px-2 text-[11.5px]">{say({ vi: 'Tắt', en: 'Off' })}</span>
+                              <span className="rounded-full bg-foreground/8 px-2 text-2xs">{say({ vi: 'Tắt', en: 'Off' })}</span>
                            </div>
                         ))}
                         <span className="text-[12px] text-muted-foreground">
@@ -846,7 +846,7 @@ function FromLink() {
             className="h-10 rounded-lg border border-border bg-transparent px-3 text-[13px] outline-none"
          />
          {link.trim() && !preset && (
-            <p className="m-0 text-[12.5px] text-destructive">{say({ vi: 'Đây không phải link template bot của Flowie.', en: 'This is not a Flowie bot template link.' })}</p>
+            <p className="m-0 text-[13px] text-destructive">{say({ vi: 'Đây không phải link template bot của Flowie.', en: 'This is not a Flowie bot template link.' })}</p>
          )}
          <div className="flex justify-end gap-2">
             <button type="button" onClick={closeNewBot} className="h-9 rounded-lg px-3 text-[13px] hover:bg-foreground/6">
@@ -926,7 +926,7 @@ function ImportBot() {
                </button>
             ))}
             {found && !found.length && (
-               <p className="m-0 text-[12.5px] text-muted-foreground">
+               <p className="m-0 text-xs text-muted-foreground">
                   {say({ vi: 'Không thấy bot nào trong OpenClaw (~/.openclaw) hay Hermes (~/.hermes).', en: 'No bots found in OpenClaw (~/.openclaw) or Hermes (~/.hermes).' })}
                </p>
             )}

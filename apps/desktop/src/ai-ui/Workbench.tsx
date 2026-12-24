@@ -274,7 +274,7 @@ function TabPill({
          onClick={onClick}
          onAuxClick={(event) => event.button === 1 && closeTab(tab)}
          className={cn(
-            'group/tab flex h-[26px] max-w-[220px] min-w-[88px] shrink-0 items-center gap-1.5 rounded-md pr-1 pl-2 text-[12.5px]',
+            'group/tab flex h-[26px] max-w-[220px] min-w-[88px] shrink-0 items-center gap-1.5 rounded-md pr-1 pl-2 text-[13px]',
             active
                ? cn('bg-pill-active text-foreground', soft && 'opacity-80')
                : 'text-muted-foreground hover:bg-foreground/6'
@@ -308,7 +308,7 @@ function TabPill({
                   if (event.key === 'Enter') event.currentTarget.blur();
                   if (event.key === 'Escape') setNaming(undefined);
                }}
-               className="min-w-0 flex-1 rounded border border-border bg-background px-1 text-[12.5px] outline-none"
+               className="min-w-0 flex-1 rounded border border-border bg-background px-1 text-[13px] outline-none"
             />
          )}
          {unsaved && (

@@ -317,7 +317,7 @@ export function ToolRow({ tool, root }: { tool: Tool; root?: string }) {
          <button
             type="button"
             onClick={() => setOpen(!open)}
-            className="group/tool flex min-w-0 items-center gap-2 text-left text-[13.5px] text-muted-foreground"
+            className="group/tool flex min-w-0 items-center gap-2 text-left text-[13px] text-muted-foreground"
          >
             {tool.done ? (
                <Mark className={cn('size-[15px] shrink-0', tool.isError ? 'text-destructive' : inTile && 'text-added')} />
@@ -331,8 +331,8 @@ export function ToolRow({ tool, root }: { tool: Tool; root?: string }) {
                <b
                   className={cn(
                      'min-w-0 truncate font-normal',
-                     inTile ? 'font-mono text-[12.5px] text-hot' : 'text-foreground',
-                     mono && 'font-mono text-[12.5px]'
+                     inTile ? 'font-mono text-[12px] text-hot' : 'text-foreground',
+                     mono && 'font-mono text-[12px]'
                   )}
                >
                   {target}

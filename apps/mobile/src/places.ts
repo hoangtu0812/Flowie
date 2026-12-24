@@ -7,6 +7,7 @@
 // It also lists a computer's worktrees by the Workspace options (`arrange`).
 // VI: Nó cũng liệt kê worktree của một máy theo Workspace options (`arrange`).
 import type { BotSummary, HomeView, NeedItem, OverviewTab, OverviewWorktree } from './protocol';
+import { many, t, w } from './words.ts';
 
 // A live terminal whose agent the daemon follows shows that agent's state.
 // VI: Terminal còn sống có agent được daemon theo dõi thì hiện trạng thái của agent.
@@ -227,34 +228,34 @@ export const isCommand = (tool: string) => tool === 'Bash' || tool === 'PowerShe
 export function toolLine(name: string, input: { [key: string]: unknown }): [string, string, string] {
    switch (name) {
       case 'Read':
-         return ['Reading', 'Read', base(str(input.file_path))];
+         return [t('Reading'), t('Read'), base(str(input.file_path))];
       case 'Edit':
       case 'MultiEdit':
       case 'NotebookEdit':
-         return ['Editing', 'Edited', base(str(input.file_path ?? input.notebook_path))];
+         return [t('Editing'), t('Edited'), base(str(input.file_path ?? input.notebook_path))];
       case 'Write':
-         return ['Writing', 'Wrote', base(str(input.file_path))];
+         return [t('Writing'), t('Wrote'), base(str(input.file_path))];
       case 'Bash':
       case 'PowerShell':
-         return ['Running', 'Ran', str(input.command)];
+         return [t('Running'), t('Ran'), str(input.command)];
       case 'Grep':
-         return ['Searching', 'Searched', str(input.pattern)];
+         return [t('Searching'), t('Searched'), str(input.pattern)];
       case 'Glob':
-         return ['Listing', 'Listed', str(input.pattern)];
+         return [t('Listing'), t('Listed'), str(input.pattern)];
       case 'WebFetch':
-         return ['Fetching', 'Fetched', str(input.url)];
+         return [t('Fetching'), t('Fetched'), str(input.url)];
       case 'WebSearch':
-         return ['Searching the web for', 'Searched the web for', str(input.query)];
+         return [t('Searching the web for'), t('Searched the web for'), str(input.query)];
       case 'TodoWrite':
       case 'TaskCreate':
       case 'TaskUpdate':
-         return ['Updating the to-do list', 'Updated the to-do list', ''];
+         return [t('Updating the to-do list'), t('Updated the to-do list'), ''];
       case 'Patch':
-         return ['Editing', 'Edited', ''];
+         return [t('Editing'), t('Edited'), ''];
       case 'AskUserQuestion':
-         return ['Asking you', 'Asked you', ''];
+         return [t('Asking you'), t('Asked you'), ''];
       case 'ExitPlanMode':
-         return ['Proposing a plan', 'Proposed a plan', ''];
+         return [t('Proposing a plan'), t('Proposed a plan'), ''];
       default:
          return [name, name, ''];
    }
@@ -270,23 +271,23 @@ export function doingLine(step?: { tool: string; target: string }) {
 
 // A run of finished tools in one line: "Read 3 files, ran 1 command". VI: Một chuỗi tool đã xong trên một dòng: "Read 3 files, ran 1 command".
 const STEP_WORDS: { [name: string]: [string, string] } = {
-   Read: ['read', 'file'],
-   Edit: ['edited', 'file'],
-   MultiEdit: ['edited', 'file'],
-   NotebookEdit: ['edited', 'file'],
-   Write: ['edited', 'file'],
-   Patch: ['edited', 'file'],
-   Bash: ['ran', 'command'],
-   PowerShell: ['ran', 'command'],
-   WebFetch: ['read', 'web page'],
-   Grep: ['made', 'search'],
-   Glob: ['made', 'search'],
-   WebSearch: ['made', 'search'],
+   Read: [w('read'), 'file'],
+   Edit: [w('edited'), 'file'],
+   MultiEdit: [w('edited'), 'file'],
+   NotebookEdit: [w('edited'), 'file'],
+   Write: [w('edited'), 'file'],
+   Patch: [w('edited'), 'file'],
+   Bash: [w('ran'), 'command'],
+   PowerShell: [w('ran'), 'command'],
+   WebFetch: [w('read'), 'web page'],
+   Grep: [w('made'), 'search'],
+   Glob: [w('made'), 'search'],
+   WebSearch: [w('made'), 'search'],
 };
 export function stepsLabel(tools: { name: string; input: { [key: string]: unknown } }[]) {
    const groups = new Map<string, Set<string>>();
    tools.forEach(({ name, input }, index) => {
-      const words = STEP_WORDS[name] ?? ['used', 'tool'];
+      const words = STEP_WORDS[name] ?? [w('used'), 'tool'];
       const key = words.join('|');
       // The same file touched twice is one file. VI: Cùng một file chạm hai lần chỉ là một file.
       const path = words[1] === 'file' ? str(input.file_path ?? input.notebook_path) : '';
@@ -295,36 +296,38 @@ export function stepsLabel(tools: { name: string; input: { [key: string]: unknow
    const label = [...groups]
       .map(([key, those]) => {
          const [verb, thing] = key.split('|');
-         return `${verb} ${those.size} ${thing}${those.size === 1 ? '' : thing === 'search' ? 'es' : 's'}`;
+         return `${t(verb)} ${many(those.size, thing)}`;
       })
       .join(', ');
    return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
 const isEdit = (tool: string) => ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Patch'].includes(tool);
+// Tools whose question is written here; any other may bring its own title. VI: Các tool có câu hỏi viết sẵn ở đây; tool khác có thể mang tiêu đề riêng.
+export const hasOwnTitle = (tool: string) => isCommand(tool) || tool === 'ExitPlanMode' || isEdit(tool);
 // The question a permission asks, on its card and its sheet. VI: Câu hỏi của một yêu cầu cấp quyền, trên thẻ và trên bảng.
 export function askTitle(tool: string, target: string) {
-   if (isCommand(tool)) return 'Run this command?';
-   if (tool === 'ExitPlanMode') return 'Start this plan?';
-   if (isEdit(tool)) return `Edit ${base(target) || 'file'}?`;
-   return `Use ${tool}?`;
+   if (isCommand(tool)) return t('Run this command?');
+   if (tool === 'ExitPlanMode') return t('Start this plan?');
+   if (isEdit(tool)) return t('Edit {0}?', base(target) || t('file'));
+   return t('Use {0}?', tool);
 }
 
 // What a request asks, in one line of a list, and who asks: the chat's own name when the computer lists it.
 // VI: Một yêu cầu hỏi gì, trên một dòng của danh sách, và ai hỏi: tên của chat khi máy tính có liệt kê nó.
 export function needLine(need: NeedItem, view?: Pick<HomeView, 'worktrees' | 'bots'>): { title: string; text: string } {
    if (need.kind === 'bot') return { title: need.bot, text: need.ask };
-   if (need.kind === 'terminal') return { title: need.worktree, text: need.detail ? `Terminal · ${need.detail}` : 'Terminal agent needs approval' };
+   if (need.kind === 'terminal') return { title: need.worktree, text: need.detail ? `Terminal · ${need.detail}` : t('Terminal agent needs approval') };
    const tab = view?.worktrees.flatMap(({ tabs }) => tabs).find(({ chatId }) => chatId === need.chatId);
    const title =
       (tab && tabTitle(tab)) ||
       view?.bots.flatMap(({ sessions }) => sessions ?? []).find(({ chatId }) => chatId === need.chatId)?.title ||
       need.worktree;
-   if (need.tool === 'AskUserQuestion') return { title, text: 'Has a question' };
-   if (need.tool === 'ExitPlanMode') return { title, text: 'Review its plan' };
-   if (isCommand(need.tool)) return { title, text: `Run: ${need.detail}` };
-   if (isEdit(need.tool)) return { title, text: `Edit ${base(need.detail)}` };
-   return { title, text: `Use ${need.tool}` };
+   if (need.tool === 'AskUserQuestion') return { title, text: t('Has a question') };
+   if (need.tool === 'ExitPlanMode') return { title, text: t('Review its plan') };
+   if (isCommand(need.tool)) return { title, text: t('Run: {0}', need.detail) };
+   if (isEdit(need.tool)) return { title, text: t('Edit {0}', base(need.detail)) };
+   return { title, text: t('Use {0}', need.tool) };
 }
 
 // The requests to tell now, and those held back because their computer is in use: those are told once it is left, if they
@@ -334,4 +337,65 @@ export function toTell(before: NeedItem[], after: NeedItem[], held: ReadonlySet<
    const known = new Set(before.map(needKey));
    const fresh = after.filter((need) => !known.has(needKey(need)) || held.has(needKey(need)));
    return inUse ? { tell: [], held: new Set(fresh.map(needKey)) } : { tell: fresh, held: new Set<string>() };
+}
+
+// Only a web or an email address opens from words an agent or a bot wrote, so they can never start another app, a call or
+// a file. VI: Chỉ địa chỉ web hoặc email mở được từ chữ do agent hay bot viết, để chúng không bao giờ mở app khác, gọi điện
+// VI: hay mở file.
+export const safeLink = (link?: string) => (link && /^(https?:\/\/|mailto:)[^\s]+$/i.test(link) ? link : undefined);
+
+// Nobody should allow what they cannot read whole. A request in a list or a notification is whole only for a command, whose
+// words are all of it, and only below DETAIL, where the computer cuts them; an edit comes with just the file's name. Allow
+// and Deny stand on a notification only then. VI: Không ai nên cho phép điều chưa đọc được trọn vẹn. Yêu cầu trong danh sách
+// VI: hay thông báo chỉ trọn vẹn khi là một lệnh, vì chữ của nó là toàn bộ nội dung, và chỉ khi ngắn hơn DETAIL, mức máy tính
+// VI: bắt đầu cắt bớt; yêu cầu sửa file chỉ kèm tên file. Chỉ khi đó Allow và Deny mới được đặt trên thông báo.
+export const DETAIL = 400;
+export const isCut = (detail: string) => detail.length >= DETAIL;
+export const isWhole = (tool: string, detail: string) => isCommand(tool) && !!detail && !isCut(detail);
+export const canAnswerFromNotification = (need: NeedItem, locked: boolean) => need.kind === 'approval' && !locked && isWhole(need.tool, need.detail);
+
+// All of what a permission request would do, in the parts the card shows: what is taken out, what is put in, and the rest.
+// A tool with no form of its own shows its whole input. VI: Toàn bộ việc mà một yêu cầu cấp quyền sẽ làm, theo các phần thẻ
+// VI: hiện: phần bị bỏ, phần thêm vào, và phần còn lại. Tool không có dạng riêng thì hiện toàn bộ input.
+export type AskPart = { kind: 'plain' | 'add' | 'del'; text: string };
+export function askParts(tool: string, input: { [key: string]: unknown }, description = ''): AskPart[] {
+   const part = (kind: AskPart['kind'], text: unknown): AskPart[] => (typeof text === 'string' && text ? [{ kind, text }] : []);
+   const swap = (edit: { old_string?: unknown; new_string?: unknown }) => [...part('del', edit.old_string), ...part('add', edit.new_string)];
+   const path = part('plain', input.file_path ?? input.notebook_path);
+   if (isCommand(tool)) return [...part('plain', input.command), ...part('plain', description)];
+   if (tool === 'Edit') return [...path, ...swap(input)];
+   if (tool === 'MultiEdit' && Array.isArray(input.edits)) return [...path, ...(input.edits as object[]).flatMap(swap)];
+   if (tool === 'Write') return [...path, ...part('add', input.content)];
+   if (tool === 'Patch' && Array.isArray(input.changes)) {
+      return (input.changes as { path?: unknown; diff?: unknown }[]).flatMap((change) => [...part('plain', change.path), ...part('plain', change.diff)]);
+   }
+   const rest = Object.keys(input).length ? JSON.stringify(input, null, 2) : '';
+   return [...part('plain', description), ...part('plain', rest)];
+}
+
+// The drafts worth keeping when the app closes: the newest ones that fit the phone's safe store together, each whole.
+// Changing a draft puts it last, so the last ones are the newest.
+// VI: Các bản nháp cần giữ khi app đóng: những bản mới nhất cùng vừa kho an toàn của máy, mỗi bản giữ trọn vẹn. Sửa một bản
+// VI: nháp thì nó xuống cuối, nên các bản cuối là mới nhất.
+const MOST_DRAFT_WORDS = 20_000;
+export function draftsToKeep(drafts: Record<string, { text: string } | undefined>): Record<string, string> {
+   const kept: [string, string][] = [];
+   let room = MOST_DRAFT_WORDS;
+   for (const [key, draft] of Object.entries(drafts).reverse()) {
+      if (!draft?.text.trim() || draft.text.length > room) continue;
+      room -= draft.text.length;
+      kept.unshift([key, draft.text]);
+   }
+   return Object.fromEntries(kept);
+}
+
+// Something saved earlier, or undefined when it is missing, damaged or not of the kind expected: the app must still open.
+// VI: Một thứ đã lưu trước đó, hoặc undefined khi không có, bị hỏng hay sai loại: app vẫn phải mở được.
+export function parsed<T>(text: string | null | undefined, isList = false): T | undefined {
+   try {
+      const value: unknown = JSON.parse(text ?? '');
+      return typeof value === 'object' && value !== null && Array.isArray(value) === isList ? (value as T) : undefined;
+   } catch {
+      return undefined;
+   }
 }

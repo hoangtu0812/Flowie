@@ -129,7 +129,7 @@ export function UsageBar({ room = 0 }: { room?: Room }) {
             className="bottom-6 left-0 whitespace-normal max-h-[calc(100vh-3rem)] w-80 overflow-y-auto"
          >
             <div className="flex flex-col gap-1 p-1" data-usage-panel>
-               <div className="flex items-center gap-2 px-2 pt-1 text-[12.5px]">
+               <div className="flex items-center gap-2 px-2 pt-1 text-[13px]">
                   <b className="flex-1">Usage</b>
                   {read > 0 && (
                      <span className="text-xs text-muted-foreground">
@@ -173,7 +173,7 @@ function Details({ usage, left }: { usage: ProviderUsage; left: boolean }) {
    const stale = usage.checkedAt > 0 && Date.now() - usage.checkedAt > STALE;
    return (
       <div
-         className="flex flex-col gap-2 rounded-md p-2 text-[12.5px] [&+&]:border-t [&+&]:border-border"
+         className="flex flex-col gap-2 rounded-md p-2 text-[13px] [&+&]:border-t [&+&]:border-border"
          data-usage-details={usage.agent}
       >
          <div className="flex items-center gap-2">

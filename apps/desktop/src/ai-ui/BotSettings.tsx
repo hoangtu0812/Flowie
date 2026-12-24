@@ -451,7 +451,7 @@ function DocPage({ bot, file }: { bot: BotView; file: string }) {
                <span className="text-xs text-muted-foreground">
                   {say({ vi: 'File hiện tại. Lưu sẽ thay nó bằng phần bên dưới.', en: 'The file as it is now. Saving replaces it with the text below.' })}
                </span>
-               <pre aria-label={say({ vi: 'File hiện tại', en: 'The current file' })} className="max-h-48 overflow-auto rounded-md border border-border p-2 font-mono text-[12.5px] whitespace-pre-wrap select-text">
+               <pre aria-label={say({ vi: 'File hiện tại', en: 'The current file' })} className="max-h-48 overflow-auto rounded-md border border-border p-2 font-mono text-[12px] whitespace-pre-wrap select-text">
                   {newer}
                </pre>
             </>
@@ -469,10 +469,10 @@ function DocPage({ bot, file }: { bot: BotView; file: string }) {
                   event.preventDefault();
                   save();
                }}
-               className={cn('h-96 resize-y rounded-md border border-border bg-transparent p-2 font-mono text-[12.5px]', ring)}
+               className={cn('h-96 resize-y rounded-md border border-border bg-transparent p-2 font-mono text-[12px]', ring)}
             />
          ) : (
-            <pre aria-label={file} className="max-h-96 min-h-24 overflow-auto rounded-md border border-border p-2 font-mono text-[12.5px] whitespace-pre-wrap select-text">
+            <pre aria-label={file} className="max-h-96 min-h-24 overflow-auto rounded-md border border-border p-2 font-mono text-[12px] whitespace-pre-wrap select-text">
                {saved?.text ?? '…'}
             </pre>
          )}

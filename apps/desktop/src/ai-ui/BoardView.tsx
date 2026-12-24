@@ -50,7 +50,7 @@ export function BoardView({ tab, visible }: { tab: Tab; visible: boolean }) {
             <div ref={board} className={cn('relative min-h-0 flex-1 overflow-auto p-2', list ? 'flex flex-col gap-3' : 'grid grid-cols-3 items-start gap-[7px]')}>
                {columns.map(({ name, items }) => (
                   <section key={name} aria-label={name} data-column={name} className="flex min-w-0 flex-col gap-1.5 rounded-xl bg-foreground/3 p-[5px]">
-                     <h3 className="mx-2 mt-1.5 mb-1 flex items-center gap-2 text-[14.5px] font-semibold">
+                     <h3 className="mx-2 mt-1.5 mb-1 flex items-center gap-2 text-sm font-semibold">
                         {name} <span className="font-normal text-muted-foreground">{items.length}</span>
                         {name === 'Done' && !!items.length && <Check className="size-3.5 text-agent-done" />}
                      </h3>

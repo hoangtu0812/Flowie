@@ -192,6 +192,7 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
    const [failed, setFailed] = useState('');
    const scroller = useRef<HTMLDivElement>(null);
    const stuck = useRef(true);
+   const lastTop = useRef(0);
    // Run on a command block of a finished answer: a terminal tab, in this chat's group, that types the
    // command. A bot's chat has no group of its own, so its terminal goes to the bot's.
    // VI: Chạy một khối lệnh của câu trả lời đã xong: một tab terminal, trong nhóm của chat này, gõ lệnh đó. Chat
@@ -248,6 +249,19 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
       const box = scroller.current;
       if (box && stuck.current) box.scrollTop = box.scrollHeight;
    }, [records, approval?.id]);
+
+   // A turn that comes into view takes its real height only then, so the chat can grow right after it was put at its end: it is
+   // put there again. VI: Lượt vừa vào khung nhìn mới có chiều cao thật, nên chat có thể dài thêm ngay sau khi được đưa về cuối:
+   // VI: đưa về cuối lần nữa.
+   useEffect(() => {
+      const box = scroller.current;
+      if (!box) return;
+      const observer = new ResizeObserver(() => {
+         if (stuck.current) box.scrollTop = box.scrollHeight;
+      });
+      observer.observe(box.firstElementChild!);
+      return () => observer.disconnect();
+   }, []);
 
    // Ctrl+= / Ctrl+- / Ctrl+0 change the text size of the chat in view, as in Orca.
    // VI: Ctrl+= / Ctrl+- / Ctrl+0 đổi cỡ chữ của chat đang xem, như Orca.
@@ -306,7 +320,7 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
          {inTile && (
             <PaneBar named={false}>
                <AgentLogo agent={agent} className="size-[17px]" />
-               <strong className="shrink-0 text-[15.5px] font-medium text-foreground" title={tab.customLabel ?? tab.label}>{agentWord(agent)}</strong>
+               <strong className="shrink-0 text-sm font-medium text-foreground" title={tab.customLabel ?? tab.label}>{agentWord(agent)}</strong>
                <span className="min-w-0 flex-1 truncate">{state && modelWords(state)}</span>
                <StatusChip state={status?.state ?? 'idle'} since={state?.turnStartedAt} />
                {chat && state && <ChatToolbar chatId={chatId} state={state} tab={tab} inBar />}
@@ -318,7 +332,11 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
             data-find
             onScroll={(event) => {
                const box = event.currentTarget;
-               stuck.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+               // Away from the end counts only after moving up: growing content also leaves the end behind.
+               // VI: Chỉ tính là rời cuối khi cuộn lên: nội dung dài thêm cũng làm vị trí không còn ở cuối.
+               if (box.scrollHeight - box.scrollTop - box.clientHeight < 80) stuck.current = true;
+               else if (box.scrollTop < lastTop.current) stuck.current = false;
+               lastTop.current = box.scrollTop;
             }}
             // The scrolling part starts under the floating toolbar (top-2 plus its 28px), so no content, such as a
             // code block's Run and Copy, can scroll beneath its buttons at any window or chat width.
@@ -506,7 +524,7 @@ function DrawTurn({
          type="button"
          onClick={() => setOpen(!open)}
          className={cn(
-            'flex items-center gap-1 text-left text-[13.5px] text-muted-foreground',
+            'flex items-center gap-1 text-left text-[13px] text-muted-foreground',
             head ? 'min-w-0 flex-1 border-b border-border pb-1' : 'w-full border-b border-border pb-2'
          )}
       >
@@ -620,7 +638,7 @@ function WorkPiece({ item, root }: { item: WorkItem; root?: string }) {
             <button
                type="button"
                onClick={() => setOpen(!shown)}
-               className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-left text-[13.5px] text-muted-foreground"
+               className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-left text-[13px] text-muted-foreground"
             >
                {running ? (
                   <span className="inline-flex size-[15px] shrink-0 items-center justify-center">
@@ -634,7 +652,7 @@ function WorkPiece({ item, root }: { item: WorkItem; root?: string }) {
                {!running && !failed && <Check className="size-3.5 shrink-0 text-agent-done" />}
                {/* The command running now wraps below the label when the chat is narrow, instead of shrinking to nothing.
                    VI: Lệnh đang chạy xuống dòng dưới nhãn khi chat hẹp, thay vì co lại tới mất hẳn. */}
-               {now?.target && <b className="max-w-full min-w-0 truncate font-mono text-[12.5px] font-normal text-foreground">{now.target}</b>}
+               {now?.target && <b className="max-w-full min-w-0 truncate font-mono text-[12px] font-normal text-foreground">{now.target}</b>}
                {running?.startedAt && (
                   <span className="ml-auto shrink-0 pl-2 text-2xs tabular-nums">{took(Date.now() - running.startedAt)}</span>
                )}
@@ -658,7 +676,7 @@ function WorkPiece({ item, root }: { item: WorkItem; root?: string }) {
          <button
             type="button"
             onClick={() => setOpen(!shown)}
-            className="flex min-w-0 items-center gap-2 text-left text-[13.5px] text-muted-foreground"
+            className="flex min-w-0 items-center gap-2 text-left text-[13px] text-muted-foreground"
          >
             <Send className="size-[15px] shrink-0" />
             <b className="shrink-0 font-medium text-foreground">{item.records.length} updates</b>
@@ -720,7 +738,7 @@ function Item({ record, root }: { record: ChatRecord; root?: string }) {
          return <Markdown text={record.text} />;
       case 'thinking':
          return record.text ? (
-            <div className="flex flex-col gap-1 text-[13.5px] text-muted-foreground">
+            <div className="flex flex-col gap-1 text-[13px] text-muted-foreground">
                <button
                   type="button"
                   onClick={() => setOpen(!open)}
@@ -785,7 +803,7 @@ function Item({ record, root }: { record: ChatRecord; root?: string }) {
          );
       case 'switch':
          return (
-            <div className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
                <span className="h-px flex-1 bg-border" />
                <ArrowLeftRight className="size-3.5" />
                Switched from {AGENT_NAMES[record.from]} to {AGENT_NAMES[record.to]}
@@ -836,7 +854,7 @@ function OrchestrationCard({ record }: { record: Extract<ChatRecord, { kind: 'or
          data-orchestration={record.event}
          className="flex flex-col gap-1.5 rounded-[10px] border border-border px-3.5 py-2"
       >
-         <div className="flex items-center gap-2 text-[13.5px]">
+         <div className="flex items-center gap-2 text-[13px]">
             <AgentLogo agent={record.agent} />
             <span className="shrink-0 text-muted-foreground">{label}</span>
             <b className="min-w-0 truncate font-semibold">{title}</b>
@@ -846,11 +864,11 @@ function OrchestrationCard({ record }: { record: Extract<ChatRecord, { kind: 'or
                </IconButton>
             )}
             {(record.model || record.effort) && (
-               <span className="min-w-0 truncate text-[12.5px] text-muted-foreground" data-worker-model>
+               <span className="min-w-0 truncate text-xs text-muted-foreground" data-worker-model>
                   {[record.model, record.effort].filter(Boolean).join(' · ')}
                </span>
             )}
-            <span className="ml-auto shrink-0 text-[12.5px] text-muted-foreground">
+            <span className="ml-auto shrink-0 text-xs text-muted-foreground">
                {new Date(record.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
             </span>
             <button
@@ -864,7 +882,7 @@ function OrchestrationCard({ record }: { record: Extract<ChatRecord, { kind: 'or
          </div>
          {record.event === 'started' && record.chatId && <WorkerNow chatId={record.chatId} waitsFor={record.waitsFor} />}
          {open && (
-            <div className="text-[13.5px] whitespace-pre-wrap select-text">{record.text}</div>
+            <div className="text-[13px] whitespace-pre-wrap select-text">{record.text}</div>
          )}
       </div>
    );
@@ -901,7 +919,7 @@ function WorkerNow({ chatId, waitsFor }: { chatId: string; waitsFor?: string[] }
                  ? `Waits for ${waitsFor.join(', ')}`
                  : 'Idle';
    return (
-      <div className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-muted-foreground" data-worker-now={status.state}>
+      <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" data-worker-now={status.state}>
          <StatusGlyph state={status.state} />
          <span className={cn('shrink-0', status.state === 'blocked' && 'text-agent-question', status.state === 'failed' && 'text-destructive')}>{word}</span>
          {working && <span className="shrink-0 tabular-nums">{took(now - status.stateStartedAt)}</span>}
@@ -930,7 +948,7 @@ function RunningWorkers({ records }: { records: ChatRecord[] }) {
          <button
             type="button"
             onClick={() => setOpen(!open)}
-            className="inline-flex h-7 items-center gap-2 rounded-full border border-border bg-background px-3 text-[12.5px] shadow-sm hover:bg-foreground/4"
+            className="inline-flex h-7 items-center gap-2 rounded-full border border-border bg-background px-3 text-[13px] shadow-sm hover:bg-foreground/4"
          >
             <span className="size-[9px] animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />
             {rows.length} running
@@ -951,7 +969,7 @@ function RunningWorkers({ records }: { records: ChatRecord[] }) {
                         <b className="min-w-0 flex-1 truncate font-medium">{tab.customLabel || tab.label}</b>
                         <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">{took(now - status!.stateStartedAt)}</span>
                      </span>
-                     {status!.detail && <span className="truncate pl-[34px] font-mono text-[11.5px] text-muted-foreground">{status!.detail}</span>}
+                     {status!.detail && <span className="truncate pl-[34px] font-mono text-2xs text-muted-foreground">{status!.detail}</span>}
                   </button>
                ))}
             </div>
@@ -981,7 +999,7 @@ function ChatToolbar({ chatId, state, tab, topInset, inBar }: {
          .fork(chatId)
          .then(({ agent, command }) => newTab(tab.worktreeId, { agent, command, groupId: tab.groupId }))
          .catch(showProblem);
-   const shortcut = (keys: string) => <span className="ml-auto pl-3 text-[11.5px] text-muted-foreground">{keys}</span>;
+   const shortcut = (keys: string) => <span className="ml-auto pl-3 text-2xs text-muted-foreground">{keys}</span>;
    return (
       <div className={cn('z-10 flex items-center gap-0.5', !inBar && 'absolute top-2 right-3')} data-chat-toolbar
          style={topInset ? { top: `calc(var(--spacing) * 2 + ${topInset}px)` } : undefined}>
@@ -990,7 +1008,7 @@ function ChatToolbar({ chatId, state, tab, topInset, inBar }: {
                <MessageSquareShare />
             </IconButton>
             <Popover open={menu === 'hand'} onClose={() => setMenu(null)} className="top-8 right-0 w-56">
-               <div className="px-2.5 pt-1.5 pb-1 text-[11.5px] text-muted-foreground">
+               <div className="px-2.5 pt-1.5 pb-1 text-2xs text-muted-foreground">
                   {say({ vi: 'Tin nhắn kế tiếp tới agent khác, kèm cuộc trò chuyện', en: 'The next message goes to another agent, with the conversation' })}
                </div>
                {others.map((one) => (
@@ -1017,7 +1035,7 @@ function ChatToolbar({ chatId, state, tab, topInset, inBar }: {
             </IconButton>
             <Popover open={menu === 'view'} onClose={() => setMenu(null)} className="top-8 right-0 w-60" >
                <div data-chat-view className="py-1 text-[13px]">
-                  <div className="flex items-center px-2.5 py-1 text-[11.5px] text-muted-foreground">
+                  <div className="flex items-center px-2.5 py-1 text-2xs text-muted-foreground">
                      <span className="flex-1">{say({ vi: 'Cỡ chữ', en: 'Text size' })}</span>
                      <span data-chat-size>{view.size} px</span>
                   </div>
@@ -1037,7 +1055,7 @@ function ChatToolbar({ chatId, state, tab, topInset, inBar }: {
                      {shortcut('Ctrl+0')}
                   </MenuItem>
                   <div className="my-1 border-t border-border" />
-                  <div className="px-2.5 py-1 text-[11.5px] text-muted-foreground">{say({ vi: 'Độ rộng', en: 'Width' })}</div>
+                  <div className="px-2.5 py-1 text-2xs text-muted-foreground">{say({ vi: 'Độ rộng', en: 'Width' })}</div>
                   {(
                      [
                         ['comfortable', { vi: 'Vừa phải', en: 'Comfortable' }],

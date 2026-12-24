@@ -146,7 +146,7 @@ function CacheTimer({ until: at }: { until: number }) {
    return (
       <span
          data-cache-timer
-         className="text-[11.5px] text-muted-foreground"
+         className="text-2xs text-muted-foreground"
          title={say({
             vi: 'Gửi tin trước lúc này thì Claude dùng lại phần đã đọc; sau đó phải đọc lại cả cuộc trò chuyện, tốn nhiều token hơn.',
             en: 'A message sent before then reuses what Claude has read; later it reads the whole conversation again, which costs more tokens.',
@@ -326,7 +326,7 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
          {hat && <SantaHat className="absolute end-3 bottom-full" />}
          {frost && <FrostDecoration frost={frost} />}
          {state.switchTo && (
-            <div className="mb-1.5 flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
+            <div className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
                <AgentLogo agent={state.switchTo} className="size-[13px]" />
                <span>
                   {say({
@@ -363,7 +363,7 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
                            }}
                            className={cn(
                               'w-full rounded-md px-2 py-1 text-left',
-                              bot ? 'flex items-center gap-2 text-[13px]' : 'block truncate font-mono text-[12.5px]',
+                              bot ? 'flex items-center gap-2 text-[13px]' : 'block truncate font-mono text-[12px]',
                               at < 0 ? 'opacity-55' : at === pick ? 'bg-foreground/10' : 'hover:bg-foreground/6'
                            )}
                         >
@@ -519,7 +519,7 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
                   type="button"
                   onClick={() => setMenu('mode')}
                   className={cn(
-                     'inline-flex h-[26px] max-w-full items-center gap-1 rounded-md px-2 text-[12.5px] font-medium hover:bg-foreground/6 [&>svg]:shrink-0',
+                     'inline-flex h-[26px] max-w-full items-center gap-1 rounded-md px-2 text-[13px] font-medium hover:bg-foreground/6 [&>svg]:shrink-0',
                      mode.tone ?? 'text-muted-foreground'
                   )}
                >
@@ -567,13 +567,13 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
             </div>
             <span className="ml-auto" />
             {state.cacheUntil && !working && agentsOf(settings).cacheTimer && <CacheTimer until={state.cacheUntil} />}
-            {inTile && !!state.spent?.tokens && <span title={say({ vi: 'Token chat này đã dùng', en: 'Tokens this chat has used' })} className="shrink-0 px-1 font-mono text-[12.5px] text-muted-foreground">{countOf(state.spent.tokens)}</span>}
+            {inTile && !!state.spent?.tokens && <span title={say({ vi: 'Token chat này đã dùng', en: 'Tokens this chat has used' })} className="shrink-0 px-1 font-mono text-[12px] text-muted-foreground">{countOf(state.spent.tokens)}</span>}
             <div className="relative min-w-0">
                <button
                   type="button"
                   title={modelLabel}
                   onClick={() => setMenu('model')}
-                  className="inline-flex h-[26px] max-w-full items-center gap-1.5 rounded-md px-2 text-[12.5px] hover:bg-foreground/6 [&>svg]:shrink-0"
+                  className="inline-flex h-[26px] max-w-full items-center gap-1.5 rounded-md px-2 text-[13px] hover:bg-foreground/6 [&>svg]:shrink-0"
                >
                   <AgentLogo agent={next} className="size-[14px]" />
                   {/* A tile names the model in its bar. VI: Ô đã ghi tên model trên thanh của nó. */}

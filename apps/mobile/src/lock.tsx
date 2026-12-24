@@ -7,17 +7,19 @@
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as ScreenCapture from 'expo-screen-capture';
 import { useEffect, useState } from 'react';
-import { AppState, Image, Modal, Platform, Text, View } from 'react-native';
+import { AppState, Image, Modal, Platform, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getState, setLocked, setSettings, toast, useStore } from './store';
+import { Text } from './text';
 import { useColors } from './theme';
 import { Button } from './ui';
+import { t, w } from './words';
 
 export const LOCK_AFTER = [
-   [0, 'At once'],
-   [1, '1 minute'],
-   [5, '5 minutes'],
-   [15, '15 minutes'],
+   [0, w('At once')],
+   [1, w('1 minute')],
+   [5, w('5 minutes')],
+   [15, w('15 minutes')],
 ] as const;
 
 let asking = false;
@@ -49,16 +51,16 @@ export async function unlock() {
    if (!(await enrolled())) {
       await setSettings({ lock: { ...getState().settings.lock, on: false } });
       setLocked(false);
-      toast('This phone has no screen lock any more, so the app lock is off.');
+      toast(t('This phone has no screen lock any more, so the app lock is off.'));
       return;
    }
-   await prove('Unlock Flowie AI');
+   await prove(t('Unlock Flowie AI'));
 }
 
 // Both ways need the person: nobody else may turn it off on a phone left open. VI: Bật hay tắt đều cần chính chủ: người khác không tắt được trên máy đang mở.
 export async function turnLock(on: boolean) {
-   if (!(await enrolled())) return toast('Set a screen lock in the phone’s settings first.');
-   if (await prove(on ? 'Lock Flowie AI' : 'Turn off the app lock')) await setSettings({ lock: { ...getState().settings.lock, on } });
+   if (!(await enrolled())) return toast(t('Set a screen lock in the phone’s settings first.'));
+   if (await prove(on ? t('Lock Flowie AI') : t('Turn off the app lock'))) await setSettings({ lock: { ...getState().settings.lock, on } });
 }
 
 function Mark() {
@@ -92,13 +94,11 @@ export function LockScreen() {
       <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top, paddingBottom: insets.bottom + 16 }}>
          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, padding: 24 }}>
             <Mark />
-            <Text accessibilityRole="header" style={{ color: colors.text, fontSize: 21, lineHeight: 27, fontWeight: '700' }}>
-               Flowie AI is locked
-            </Text>
-            <Text style={{ color: colors.muted, fontSize: 16, lineHeight: 22, textAlign: 'center' }}>Unlock to see your chats and computers.</Text>
+            <Text accessibilityRole="header" style={{ color: colors.text, fontSize: 20, lineHeight: 27, fontWeight: '700' }}>{t('Flowie AI is locked')}</Text>
+            <Text style={{ color: colors.muted, fontSize: 16, lineHeight: 22, textAlign: 'center' }}>{t('Unlock to see your chats and computers.')}</Text>
          </View>
          <View style={{ paddingHorizontal: 16 }}>
-            <Button wide variant="primary" label="Unlock" onPress={() => void unlock()} />
+            <Button wide variant="primary" label={t('Unlock')} onPress={() => void unlock()} />
          </View>
       </View>
    );

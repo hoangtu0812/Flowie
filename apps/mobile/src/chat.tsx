@@ -7,17 +7,19 @@
 // VI: Allow for session / Deny hoặc lời khác, hàng đợi, và ô nhập kèm chế độ quyền, model và Stop.
 import * as Clipboard from 'expo-clipboard';
 import { createContext, memo, useContext, useMemo, useEffect, useRef, useState } from 'react';
-import { FlatList, Pressable, ScrollView, Text, TextInput, View, type FlatListProps } from 'react-native';
-import { BotPicture, MOODS, type Mood } from './bot-picture';
+import { FlatList, Pressable, ScrollView, StyleSheet, View, type FlatListProps } from 'react-native';
+import { BotPicture, MOODS, moodWord, type Mood } from './bot-picture';
 import { DraftImages, ImagePlace, SentFiles } from './chat-images';
 import { ChatChips, ChatSheets, SwitchNote, type ChatChange, type ChatMenu, type ChatOptions } from './chat-options';
 import { addImages, MOST_IMAGES, retryLost } from './images';
 import { CLOSED, type BotSummary, type PhoneAttachment } from './protocol';
 import { Markdown } from './markdown';
-import { askTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange } from './places';
-import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, toast, useStore, watch } from './store';
+import { askParts, askTitle, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange } from './places';
+import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, setSettings, toast, useStore, watch } from './store';
+import { Text, TextInput } from './text';
 import { MONO, STATE, useColors } from './theme';
 import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, Group, Icon, IconButton, Sheet, SheetRow, Skeleton, stateColor } from './ui';
+import { locale, many, t } from './words';
 
 type Record =
    | { kind: 'user'; id: string; text: string; at: number; attachments?: PhoneAttachment[] }
@@ -95,14 +97,14 @@ function Elapsed({ since }: { since: number }) {
 }
 function spent(ms: number) {
    const seconds = Math.max(0, Math.floor(ms / 1000));
-   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+   return seconds < 60 ? `${seconds}s` : t('{0}m {1}s', Math.floor(seconds / 60), seconds % 60);
 }
-const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const clock = (at: number) => new Date(at).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' });
 
 const copy = (text: string) =>
    void Clipboard.setStringAsync(text).then(
-      () => toast('Copied'),
-      () => toast('Could not copy the message.')
+      () => toast(t('Copied')),
+      () => toast(t('Could not copy the message.'))
    );
 // Opens the sheet of one message (Copy, Select text). VI: Mở bảng của một tin nhắn (Copy, Select text).
 const MessageMenu = createContext<(text: string) => void>(() => {});
@@ -126,7 +128,7 @@ const Message = memo(function Message({ record }: { record: Record }) {
                      accessible={false}
                      delayLongPress={HOLD_MS}
                      onLongPress={() => openMenu(record.text)}
-                     style={{ backgroundColor: colors.subtle, borderRadius: 20, paddingHorizontal: 15, paddingVertical: 10 }}
+                     style={{ backgroundColor: colors.subtle, borderRadius: 16, paddingHorizontal: 15, paddingVertical: 10 }}
                   >
                      <Text style={{ color: colors.text, fontSize: 16, lineHeight: 24 }}>{record.text}</Text>
                   </Pressable>
@@ -150,7 +152,7 @@ const Message = memo(function Message({ record }: { record: Record }) {
                   color={record.state === 'allowed' ? STATE.done : colors.muted}
                />
                <Text numberOfLines={2} style={{ flex: 1, color: colors.muted, fontSize: 14, lineHeight: 20 }}>
-                  {record.state === 'allowed' ? 'Allowed' : record.state === 'denied' ? 'Denied' : 'Not answered'}{' '}
+                  {record.state === 'allowed' ? t('Allowed') : record.state === 'denied' ? t('Denied') : t('Not answered')}{' '}
                   {toolLine(record.toolName, record.input)[2]}
                </Text>
             </View>
@@ -160,7 +162,7 @@ const Message = memo(function Message({ record }: { record: Record }) {
             <View
                style={{
                   borderWidth: 1,
-                  borderRadius: 14,
+                  borderRadius: 10,
                   padding: 12,
                   borderColor: record.tone === 'error' ? STATE.failed : colors.border,
                }}
@@ -173,9 +175,7 @@ const Message = memo(function Message({ record }: { record: Record }) {
             <View style={aside}>
                <View style={{ flex: 1, height: 1, backgroundColor: colors.border }} />
                <Icon name="ArrowLeftRight" size={14} color={colors.muted} />
-               <Text style={{ flexShrink: 1, color: colors.muted, fontSize: 13 }}>
-                  Switched from {AGENT_NAMES[record.from] ?? record.from} to {AGENT_NAMES[record.to] ?? record.to}
-               </Text>
+               <Text style={{ flexShrink: 1, color: colors.muted, fontSize: 13 }}>{t('Switched from {0} to {1}', AGENT_NAMES[record.from] ?? record.from, AGENT_NAMES[record.to] ?? record.to)}</Text>
                <View style={{ flex: 1, height: 1, backgroundColor: colors.border }} />
             </View>
          );
@@ -187,9 +187,9 @@ const Message = memo(function Message({ record }: { record: Record }) {
                <Icon name="Sparkles" size={15} color={colors.muted} />
                <Text style={{ flex: 1, color: colors.muted, fontSize: 14, lineHeight: 20 }}>
                   {record.event === 'automation'
-                     ? `Automation · ${record.text}`
+                     ? t('Automation · {0}', record.text)
                      : record.event === 'answer'
-                       ? `You: ${record.text}`
+                       ? t('You: {0}', record.text)
                        : record.text}
                </Text>
             </View>
@@ -215,11 +215,11 @@ function OrchestrationCard({ record }: { record: Extract<Record, { kind: 'orches
          : undefined
    );
    const waits = useStore((now) => (record.event === 'started' && record.chatId ? now.homes[hostId]?.workers?.[record.chatId]?.waitsFor : undefined));
-   const label = record.event === 'started' ? 'Started worker' : record.event === 'update' ? 'Update from worker' : 'Task from coordinator';
+   const label = record.event === 'started' ? t('Started worker') : record.event === 'update' ? t('Update from worker') : t('Task from coordinator');
    const title = record.event === 'task' ? record.text.split('\n')[0].slice(0, 80) : record.worker;
    const { worktreeId, chatId } = record;
    return (
-      <View style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 4 }}>
+      <View style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 4 }}>
          <Pressable
             accessibilityRole="button"
             accessibilityState={{ expanded: open }}
@@ -242,7 +242,7 @@ function OrchestrationCard({ record }: { record: Extract<Record, { kind: 'orches
                   <>
                      <Dot color={stateColor(worker.status)} />
                      <Text style={{ flex: 1, color: worker.status === 'waiting' ? colors.attention : colors.muted, fontSize: 14 }}>
-                        {waits ? `Waits for ${waits.join(', ')}` : worker.status === 'waiting' ? 'Waiting for you' : worker.status.charAt(0).toUpperCase() + worker.status.slice(1)}
+                        {waits ? t('Waits for {0}', waits.join(', ')) : worker.status === 'waiting' ? t('Waiting for you') : t(worker.status.charAt(0).toUpperCase() + worker.status.slice(1))}
                      </Text>
                   </>
                )}
@@ -250,8 +250,8 @@ function OrchestrationCard({ record }: { record: Extract<Record, { kind: 'orches
                   <Button
                      small
                      variant="ghost"
-                     label="Open"
-                     accessibilityLabel={`Open ${record.worker}`}
+                     label={t('Open')}
+                     accessibilityLabel={t('Open {0}', record.worker)}
                      style={{ marginLeft: 'auto' }}
                      onPress={() => openPlace(hostId, worktreeId, chatId)}
                   />
@@ -267,6 +267,24 @@ function OrchestrationCard({ record }: { record: Extract<Record, { kind: 'orches
    );
 }
 
+// What a permission would do, whole. A part longer than a phone can lay out at once says how much is left out.
+// VI: Việc mà một quyền sẽ làm, đầy đủ. Phần dài hơn mức điện thoại dàn được một lúc thì ghi rõ còn thiếu bao nhiêu.
+const MOST_ASKED = 20_000;
+function Asked({ tool, input, description }: { tool: string; input: Record2; description?: string }) {
+   const { colors } = useColors();
+   return askParts(tool, input, description).map(({ kind, text }, index) => (
+      <View key={index} style={{ backgroundColor: { plain: colors.subtle, add: colors.addedFill, del: colors.removedFill }[kind], borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, gap: 6 }}>
+         {kind !== 'plain' && <Text style={{ color: kind === 'add' ? colors.added : colors.removed, fontSize: 12, fontWeight: '600' }}>{kind === 'add' ? t('Added') : t('Removed')}</Text>}
+         <Text selectable style={{ fontFamily: MONO, fontSize: 13, lineHeight: 19, color: colors.text }}>
+            {text.slice(0, MOST_ASKED)}
+         </Text>
+         {text.length > MOST_ASKED && (
+            <Text style={{ color: colors.attention, fontSize: 13, lineHeight: 18 }}>{t('{0} more characters are not shown. Read them on the computer.', text.length - MOST_ASKED)}</Text>
+         )}
+      </View>
+   ));
+}
+
 type Turn = Extract<Record, { kind: 'turn' }>;
 type Row = Exclude<Record, Turn> | { kind: 'end'; id: string; turn: Turn; text: string } | { kind: 'tools'; id: string; items: Tool[] } | { kind: 'changes'; id: string; files: FileChange[] };
 
@@ -279,8 +297,8 @@ function Changes({ files }: { files: FileChange[] }) {
    const removed = files.reduce((sum, file) => sum + file.removed, 0);
    const counts = (plus: number, minus: number) => (
       <>
-         <Text style={{ color: '#3f8f1f' }}> +{plus}</Text>
-         <Text style={{ color: STATE.failed }}> −{minus}</Text>
+         <Text style={{ color: colors.added }}> +{plus}</Text>
+         <Text style={{ color: colors.removed }}> −{minus}</Text>
       </>
    );
    return (
@@ -288,19 +306,19 @@ function Changes({ files }: { files: FileChange[] }) {
          <Pressable
             accessibilityRole="button"
             accessibilityState={{ expanded: open }}
-            accessibilityLabel={`Changed ${files.length} ${files.length === 1 ? 'file' : 'files'}, ${added} lines added, ${removed} removed`}
+            accessibilityLabel={t('Changed {0}, {1} lines added, {2} removed', many(files.length, 'file'), added, removed)}
             onPress={() => setOpen(!open)}
             style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44 }}
          >
             <Text style={{ flex: 1, color: colors.muted, fontSize: 15 }}>
-               Changed {files.length} {files.length === 1 ? 'file' : 'files'}
+               {t('Changed {0}', many(files.length, 'file'))}
                {counts(added, removed)}
             </Text>
             <Icon name={open ? 'ChevronDown' : 'ChevronRight'} size={18} color={colors.muted} />
          </Pressable>
          {open &&
             files.map((file) => (
-               <Text key={file.path} numberOfLines={1} ellipsizeMode="head" style={{ color: colors.text, fontFamily: MONO, fontSize: 12.5, paddingBottom: 8 }}>
+               <Text key={file.path} numberOfLines={1} ellipsizeMode="head" style={{ color: colors.text, fontFamily: MONO, fontSize: 13, paddingBottom: 8 }}>
                   {file.path}
                   {counts(file.added, file.removed)}
                </Text>
@@ -339,13 +357,13 @@ function TurnEnd({ turn, text }: { turn: Turn; text: string }) {
    const openMenu = useContext(MessageMenu);
    return (
       <View>
-         {turn.isError && !!turn.error && <Text style={{ color: colors.error, fontSize: 15, lineHeight: 20 }}>{turn.error}</Text>}
+         {turn.isError && !!turn.error && <Text style={{ color: colors.error, fontSize: 15, lineHeight: 20 }}>{turn.error === 'Interrupted by the user.' ? t('Interrupted by the user.') : turn.error}</Text>}
          {/* The icons line up with the words above. VI: Icon thẳng hàng với chữ phía trên. */}
          <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, marginLeft: text ? -13 : 0 }}>
             {!!text && (
                <>
-                  <IconButton name="Copy" label="Copy the answer" size={18} quiet onPress={() => copy(text)} />
-                  <IconButton name="Ellipsis" label="More for this answer" size={18} quiet onPress={() => openMenu(text)} />
+                  <IconButton name="Copy" label={t('Copy the answer')} size={18} quiet onPress={() => copy(text)} />
+                  <IconButton name="Ellipsis" label={t('More for this answer')} size={18} quiet onPress={() => openMenu(text)} />
                </>
             )}
             <Text style={{ color: colors.muted, fontSize: 13 }}>
@@ -411,6 +429,45 @@ function visibleRows(records: Record[]) {
    }
    return rows;
 }
+// Messages and commands kept on this phone to use again: a tap writes one into the box, where it can be changed before it is
+// sent; the words in the box now can be kept too.
+// VI: Tin nhắn và lệnh giữ trên điện thoại này để dùng lại: chạm thì đưa vào ô nhập, sửa được trước khi gửi; chữ đang có trong
+// VI: ô cũng giữ lại được.
+function SavedSheet({ open, close, now, use }: { open: boolean; close: () => void; now: string; use: (words: string) => void }) {
+   const { colors } = useColors();
+   const saved = useStore((state) => state.settings.saved);
+   const keep = (list: string[]) => void setSettings({ saved: list });
+   return (
+      <Sheet title={t('Saved messages')} open={open} close={close}>
+         <View style={{ gap: 10, paddingHorizontal: 16 }}>
+            {!!now && !saved.includes(now) && <Button wide variant="secondary" label={t('Save what is in the box')} onPress={() => keep([now, ...saved])} />}
+            {saved.length ? (
+               <Group>
+                  {saved.map((words, index) => (
+                     <View key={words} style={{ flexDirection: 'row', alignItems: 'center', borderTopWidth: index ? StyleSheet.hairlineWidth : 0, borderColor: colors.border }}>
+                        <Pressable
+                           android_ripple={{ color: colors.border }}
+                           accessibilityRole="button"
+                           accessibilityHint={t('Writes it into the message box')}
+                           onPress={() => use(words)}
+                           style={{ flex: 1, minHeight: 52, justifyContent: 'center', paddingLeft: 16, paddingVertical: 8 }}
+                        >
+                           <Text numberOfLines={2} style={{ color: colors.text, fontSize: 15, lineHeight: 20 }}>
+                              {words}
+                           </Text>
+                        </Pressable>
+                        <IconButton name="X" label={t('Remove {0}', words.slice(0, 40))} size={18} quiet onPress={() => keep(saved.filter((one) => one !== words))} />
+                     </View>
+                  ))}
+               </Group>
+            ) : (
+               <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 19 }}>{t('Write a message you use often, then open this again to save it. Saved messages stay on this phone.')}</Text>
+            )}
+         </View>
+      </Sheet>
+   );
+}
+
 // A long chat opens with its newest rows; the older ones come when asked for. The rows shown are all
 // mounted, so the end of the list is always its real end: a list that measures as it goes would crawl there.
 // VI: Chat dài mở ra với các dòng mới nhất; dòng cũ hơn hiện khi người dùng yêu cầu. Mọi dòng đang hiện đều được dựng,
@@ -449,6 +506,7 @@ export function Chat({
       if (draft) changeDraft(hostId, chatId, (now) => ({ text: now.text || draft }));
    }, []);
    const [choosing, setChoosing] = useState(false);
+   const [savedOpen, setSavedOpen] = useState(false);
    const [menu, setMenu] = useState<ChatMenu>();
    // The message whose sheet is open, and whether it shows its words to select.
    // VI: Tin nhắn đang mở bảng, và bảng có đang hiện chữ để chọn hay không.
@@ -544,7 +602,7 @@ export function Chat({
             (cause: Error) =>
                // Answered on the computer or ended: the chat is read again and the card goes without an alert.
                // VI: Đã trả lời trên máy tính hoặc đã kết thúc: đọc lại chat và thẻ đóng mà không báo lỗi.
-               cause.message === CLOSED ? setAttempt((now) => now + 1) : toast(`Could not send: ${cause.message}`)
+               cause.message === CLOSED ? setAttempt((now) => now + 1) : toast(t('Could not send: {0}', cause.message))
          )
          .finally(() => {
             answering.current = false;
@@ -552,7 +610,7 @@ export function Chat({
          });
    };
    const run = (method: string, ...args: unknown[]) =>
-      void call(hostId, method, chatId, ...args).catch((cause: Error) => toast(`Could not update the chat: ${cause.message}`));
+      void call(hostId, method, chatId, ...args).catch((cause: Error) => toast(t('Could not update the chat: {0}', cause.message)));
    // `/command` and `@file` as Desktop's composer offers them: commands come with the chat, files from the computer
    // (`mobile.files`, narrowed there by the typed words, asked 150 ms after the last key). A pick replaces the
    // word with Desktop's reference ("@path " or "/command ") and puts the caret after it.
@@ -598,14 +656,14 @@ export function Chat({
    };
    const offers =
       token?.sign === '@' && files === 'old' ? (
-         <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20, padding: 12 }}>Update Flowie Desktop on this computer to mention files.</Text>
+         <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20, padding: 12 }}>{t('Update Flowie Desktop on this computer to mention files.')}</Text>
       ) : suggestions.length ? (
          <ScrollView keyboardShouldPersistTaps="always" style={{ maxHeight: 220 }}>
             {suggestions.map(({ label, insert }) => (
                <Pressable
                   key={label}
                   accessibilityRole="button"
-                  accessibilityLabel={`Insert ${label}`}
+                  accessibilityLabel={t('Insert {0}', label)}
                   android_ripple={{ color: colors.border }}
                   onPress={() => complete(insert)}
                   style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 12 }}
@@ -630,17 +688,18 @@ export function Chat({
             text: [message, now.text].filter(Boolean).join('\n'),
             images: [...images, ...now.images],
          }));
-         toast(`Message not sent: ${cause.message} Your draft is saved.`);
+         toast(t('Message not sent: {0} Your draft is saved.', cause.message));
       });
    };
    // Only a computer that says so takes images; an older Flowie Desktop would refuse the upload.
    // VI: Chỉ máy tính có báo hỗ trợ mới nhận ảnh; Flowie Desktop cũ hơn sẽ từ chối.
-   const attach = () => {
+   const attach = (from: 'library' | 'camera') => {
+      setChoosing(false);
       const home = getState().homes[hostId];
-      if (!home) return toast('Connect to this computer to send images.');
-      if (!home.images) return toast('Update Flowie Desktop to send images.');
-      if (images.length >= MOST_IMAGES) return toast(`A message takes at most ${MOST_IMAGES} images.`);
-      setChoosing(true);
+      if (!home) return toast(t('Connect to this computer to send images.'));
+      if (!home.images) return toast(t('Update Flowie Desktop to send images.'));
+      if (images.length >= MOST_IMAGES) return toast(t('A message takes at most {0} images.', MOST_IMAGES));
+      void addImages(hostId, chatId, from);
    };
    const [seen, setSeen] = useState(new Set<string>());
    // Hidden until it stands at the end, so opening a long chat does not flash its first rows; never for long.
@@ -735,19 +794,19 @@ export function Chat({
                      <Button
                         small
                         variant="ghost"
-                        label="Show earlier messages"
+                        label={t('Show earlier messages')}
                         onPress={() => setHidden(Math.max(0, above - MORE_ROWS))}
                      />
                   ) : undefined
                }
                ListEmptyComponent={
                   failed ? (
-                     <Empty title="Could not open this chat">
+                     <Empty title={t('Could not open this chat')}>
                         <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20, textAlign: 'center' }}>{failed}</Text>
-                        <Button label="Try again" onPress={() => setAttempt(attempt + 1)} />
+                        <Button label={t('Try again')} onPress={() => setAttempt(attempt + 1)} />
                      </Empty>
                   ) : pending ? undefined : state ? (
-                     <Empty title={bot ? `Ask ${bot.name} anything` : 'Start a conversation'}>Type a message below.</Empty>
+                     <Empty title={bot ? t('Ask {0} anything', bot.name) : t('Start a conversation')}>{t('Type a message below.')}</Empty>
                   ) : (
                      <Skeleton rows={3} />
                   )
@@ -789,7 +848,7 @@ export function Chat({
                         <Text style={{ color: colors.text, fontSize: 15, fontWeight: '600' }}>{bot?.name ?? name}</Text>
                         <Dot color={MOODS[mood][1]} />
                         <Text style={{ color: colors.muted, fontSize: 14 }}>
-                           {MOODS[mood][0]}
+                           {moodWord(mood)}
                            {working && asked ? (
                               <>
                                  {' '}
@@ -806,7 +865,7 @@ export function Chat({
                   <IconButton
                      round
                      name="ChevronDown"
-                     label="Scroll to latest"
+                     label={t('Scroll to latest')}
                      onPress={() => {
                         follow.current = true;
                         stick();
@@ -824,16 +883,17 @@ export function Chat({
                   marginTop: 0,
                   paddingVertical: 14,
                   gap: 10,
-                  borderRadius: 24,
-                  borderWidth: 1,
+                  borderRadius: 16,
+                  borderWidth: StyleSheet.hairlineWidth,
+                  elevation: 3,
                   borderColor: colors.border,
                   backgroundColor: colors.card,
                }}
             >
-               <Text style={{ paddingHorizontal: 16, color: colors.text, fontWeight: '600', fontSize: 17, lineHeight: 22 }}>
+               <Text style={{ paddingHorizontal: 16, color: colors.text, fontWeight: '600', fontSize: 16, lineHeight: 22 }}>
                   {pending.toolName === 'AskUserQuestion'
-                     ? `${name} has a question`
-                     : (pending.title && askTitle(pending.toolName, '').startsWith('Use ') && pending.title) ||
+                     ? t('{0} has a question', name)
+                     : (!hasOwnTitle(pending.toolName) && pending.title) ||
                        askTitle(pending.toolName, toolLine(pending.toolName, pending.input)[2])}
                </Text>
                {/* A long plan or command scrolls here, so the answers under it never leave the screen.
@@ -868,24 +928,7 @@ export function Chat({
                         </View>
                      ))
                   ) : (
-                     <Text
-                        style={{
-                           fontFamily: MONO,
-                           fontSize: 13,
-                           lineHeight: 19,
-                           color: colors.text,
-                           backgroundColor: colors.subtle,
-                           borderRadius: 12,
-                           paddingHorizontal: 12,
-                           paddingVertical: 10,
-                        }}
-                     >
-                        {str(pending.input.command) ||
-                           str(pending.input.file_path) ||
-                           str(pending.input.content).slice(0, 400) ||
-                           pending.description ||
-                           ''}
-                     </Text>
+                     <Asked tool={pending.toolName} input={pending.input} description={pending.description} />
                   )}
                </ScrollView>
                <View style={{ paddingHorizontal: 16, gap: 8 }}>
@@ -895,7 +938,7 @@ export function Chat({
                         <Button
                            wide
                            variant="primary"
-                           label="Answer"
+                           label={t('Answer')}
                            disabled={busy || !questions.every(({ question }) => picked[question]?.length)}
                            onPress={() =>
                               answer(
@@ -908,33 +951,33 @@ export function Chat({
                      )
                   ) : (
                      <>
-                        <Button wide variant="primary" label={plan ? 'Start' : 'Allow'} disabled={busy} onPress={() => answer('allow')} />
+                        <Button wide variant="primary" label={plan ? t('Start') : t('Allow')} disabled={busy} onPress={() => answer('allow')} />
                         <View style={{ flexDirection: 'row', gap: 8 }}>
                            {!plan && (
-                              <Button wide variant="secondary" label="Allow for session" disabled={busy} onPress={() => answer('allow-session')} style={{ flex: 1 }} />
+                              <Button wide variant="secondary" label={t('Allow for session')} disabled={busy} onPress={() => answer('allow-session')} style={{ flex: 1 }} />
                            )}
-                           <Button wide variant="secondary" label="Deny" disabled={busy} onPress={() => answer('deny')} style={{ flex: 1 }} />
+                           <Button wide variant="secondary" label={t('Deny')} disabled={busy} onPress={() => answer('deny')} style={{ flex: 1 }} />
                         </View>
                      </>
                   )}
                   {telling ? (
-                     <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 4, padding: 4, borderRadius: 26, borderWidth: 1, borderColor: colors.border }}>
+                     <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 4, padding: 4, borderRadius: 20, borderWidth: 1, borderColor: colors.border }}>
                         <TextInput
                            autoFocus
-                           accessibilityLabel="Alternative instruction"
+                           accessibilityLabel={t('Alternative instruction')}
                            multiline
                            submitBehavior="submit"
                            value={note}
                            onChangeText={setNote}
-                           placeholder={`Tell ${name} what to do instead…`}
+                           placeholder={t('Tell {0} what to do instead…', name)}
                            placeholderTextColor={colors.muted}
                            style={{ flex: 1, minHeight: 44, maxHeight: 120, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, lineHeight: 22, color: colors.text }}
                            onSubmitEditing={() => note.trim() && answer('deny', note.trim())}
                         />
-                        <IconButton name="ArrowUp" label="Send" round primary={!!note.trim()} disabled={busy || !note.trim()} onPress={() => answer('deny', note.trim())} />
+                        <IconButton name="ArrowUp" label={t('Send')} round primary={!!note.trim()} disabled={busy || !note.trim()} onPress={() => answer('deny', note.trim())} />
                      </View>
                   ) : (
-                     <Button variant="ghost" label={`Tell ${name} what to do instead…`} onPress={() => setTelling(true)} />
+                     <Button variant="ghost" label={t('Tell {0} what to do instead…', name)} onPress={() => setTelling(true)} />
                   )}
                </View>
             </View>
@@ -942,15 +985,15 @@ export function Chat({
             <View style={{ paddingHorizontal: 12, paddingTop: 4, paddingBottom: 8, gap: 8 }}>
                {!!queue.length && (
                   <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 160, flexGrow: 0 }}>
-                     <Disclosure label={`Queue · ${queue.length} ${queue.length === 1 ? 'message' : 'messages'}`}>
+                     <Disclosure label={t('Queue · {0}', many(queue.length, 'message'))}>
                         {queue.map((q) => (
                            <View key={q.id} style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
                               <View style={{ flex: 1, gap: 4 }}>
                                  {!!q.attachments?.length && <SentFiles files={q.attachments} />}
                                  {!!q.text.trim() && <Text style={{ color: colors.text, fontSize: 15, lineHeight: 20 }}>{q.text}</Text>}
                               </View>
-                              <Button label="Send now" small onPress={() => run('chat.unqueue', q.id, true)} />
-                              <IconButton label="Remove from queue" name="X" onPress={() => run('chat.unqueue', q.id, false)} />
+                              <Button label={t('Send now')} small onPress={() => run('chat.unqueue', q.id, true)} />
+                              <IconButton label={t('Remove from queue')} name="X" onPress={() => run('chat.unqueue', q.id, false)} />
                            </View>
                         ))}
                      </Disclosure>
@@ -961,7 +1004,7 @@ export function Chat({
                   value={text}
                   onChange={setText}
                   send={send}
-                  attach={attach}
+                  attach={() => setChoosing(true)}
                   images={!!images.length && <DraftImages hostId={hostId} chatId={chatId} images={images} />}
                   ready={
                      (!!text.trim() || !!images.length) &&
@@ -970,7 +1013,7 @@ export function Chat({
                   }
                   stop={working ? () => run('chat.stop') : undefined}
                   suggestion={working ? undefined : state?.suggestion}
-                  placeholder={working ? 'Queue a follow-up…' : bot ? `Message ${bot.name}` : 'Message, @file or /command'}
+                  placeholder={working ? t('Queue a follow-up…') : bot ? t('Message {0}', bot.name) : t('Message, @file or /command')}
                   caret={(where) => {
                      setCaret(where);
                      setMoveCaret(undefined);
@@ -978,25 +1021,39 @@ export function Chat({
                   moveCaret={moveCaret}
                   above={offers}
                   tools={state && <ChatChips state={state} show={setMenu} />}
-                  hold={!!menu || choosing}
+                  hold={!!menu || choosing || savedOpen}
                />
-               <Sheet title="Attach images" open={choosing} close={() => setChoosing(false)}>
+               <SavedSheet
+                  open={savedOpen}
+                  close={() => setSavedOpen(false)}
+                  now={text.trim()}
+                  use={(words) => {
+                     setText([text.trimEnd(), words].filter(Boolean).join('\n'));
+                     setSavedOpen(false);
+                  }}
+               />
+               <Sheet title={t('Add')} open={choosing} close={() => setChoosing(false)}>
                   {(['library', 'camera'] as const).map((from) => (
                      <SheetRow
                         key={from}
                         icon={<Icon name={from === 'library' ? 'Image' : 'Camera'} color={colors.text} />}
-                        label={from === 'library' ? 'Photo library' : 'Camera'}
-                        onPress={() => {
-                           setChoosing(false);
-                           void addImages(hostId, chatId, from);
-                        }}
+                        label={from === 'library' ? t('Photo library') : t('Camera')}
+                        onPress={() => attach(from)}
                      />
                   ))}
+                  <SheetRow
+                     icon={<Icon name="TextCursorInput" color={colors.text} />}
+                     label={t('Saved messages')}
+                     onPress={() => {
+                        setChoosing(false);
+                        setSavedOpen(true);
+                     }}
+                  />
                </Sheet>
                {state && <ChatSheets state={state} menu={menu} close={() => setMenu(undefined)} configure={configure} />}
             </View>
          )}
-            <Sheet title="Message" open={!!message} close={() => openMenu('')}>
+            <Sheet title={t('Message')} open={!!message} close={() => openMenu('')}>
                {selecting ? (
                   <Text selectable style={{ paddingHorizontal: 16, color: colors.text, fontSize: 16, lineHeight: 24 }}>
                      {message}
@@ -1006,13 +1063,13 @@ export function Chat({
                      <Group>
                         <SheetRow
                            icon={<Icon name="Copy" color={colors.text} />}
-                           label="Copy"
+                           label={t('Copy')}
                            onPress={() => {
                               openMenu('');
                               copy(message);
                            }}
                         />
-                        <SheetRow icon={<Icon name="TextCursorInput" color={colors.text} />} label="Select text" onPress={() => setSelecting(true)} />
+                        <SheetRow icon={<Icon name="TextCursorInput" color={colors.text} />} label={t('Select text')} onPress={() => setSelecting(true)} />
                      </Group>
                   </View>
                )}

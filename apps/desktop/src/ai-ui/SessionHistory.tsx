@@ -85,7 +85,7 @@ export function SessionHistory({ worktreeId }: { worktreeId: string }) {
       <div className="flex min-h-0 flex-1 flex-col text-[13px]" data-session-history>
          <div className="flex items-start gap-2 px-3 pt-2.5">
             <div className="flex min-w-0 flex-1 flex-col">
-               <b className="text-[13.5px]">Agent Session History</b>
+               <b className="text-[13px]">Agent Session History</b>
                <span className="text-[12px] text-muted-foreground">{say({ vi: 'Lịch sử đã lập chỉ mục', en: 'Indexed history' })}</span>
             </div>
             <span className="inline-flex h-6 items-center gap-1 text-[12px] text-muted-foreground">
@@ -108,7 +108,7 @@ export function SessionHistory({ worktreeId }: { worktreeId: string }) {
                   key={value}
                   type="button"
                   onClick={() => setScope(value)}
-                  className={cn('h-7 rounded-md text-[12.5px]', scope === value ? 'bg-foreground/8 font-medium' : 'text-muted-foreground hover:bg-foreground/4')}
+                  className={cn('h-7 rounded-md text-[13px]', scope === value ? 'bg-foreground/8 font-medium' : 'text-muted-foreground hover:bg-foreground/4')}
                >
                   {label}
                </button>
@@ -129,7 +129,7 @@ export function SessionHistory({ worktreeId }: { worktreeId: string }) {
             <span>{refreshedAt ? shortTimeAgo(refreshedAt) : ''}</span>
          </div>
          <div className="flex items-center px-3 py-1.5">
-            <b className="flex-1 text-[12.5px]">
+            <b className="flex-1 text-[13px]">
                {shown.length} {say({ vi: 'phiên', en: shown.length === 1 ? 'session' : 'sessions' })}
             </b>
             <button
@@ -143,7 +143,7 @@ export function SessionHistory({ worktreeId }: { worktreeId: string }) {
          </div>
          <div className="min-h-0 flex-1 overflow-auto border-t border-border">
             {sessions && !shown.length && (
-               <p className="m-3 text-[12.5px] text-muted-foreground">
+               <p className="m-3 text-xs text-muted-foreground">
                   {scope === 'workspace'
                      ? say({ vi: 'Worktree này chưa có phiên nào. Xem Project hoặc Tất cả.', en: 'No sessions in this worktree yet. Try Project or All.' })
                      : say({ vi: 'Không có phiên nào khớp.', en: 'No sessions match.' })}
@@ -157,7 +157,7 @@ export function SessionHistory({ worktreeId }: { worktreeId: string }) {
                      className="flex w-full items-center gap-2 border-b border-border bg-foreground/3 px-3 py-1.5 text-left"
                   >
                      <b className="flex-1 truncate">{name}</b>
-                     <span className="rounded-full border border-border px-1.5 text-[11.5px]">{list.length}</span>
+                     <span className="rounded-full border border-border px-1.5 text-2xs">{list.length}</span>
                      {closed.has(name) ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}
                   </button>
                   {!closed.has(name) &&
@@ -232,11 +232,11 @@ function SessionRow({
                {open ? <ChevronUp className="size-3.5 shrink-0" /> : <ChevronDown className="size-3.5 shrink-0" />}
             </span>
             {!open && session.lastText && (
-               <span className="line-clamp-2 text-[12.5px] text-muted-foreground">
+               <span className="line-clamp-2 text-xs text-muted-foreground">
                   <b className="font-medium text-foreground/80">Agent</b>: {session.lastText}
                </span>
             )}
-            <span className="flex flex-wrap items-center gap-1.5 text-[11.5px] text-muted-foreground">
+            <span className="flex flex-wrap items-center gap-1.5 text-2xs text-muted-foreground">
                <AgentLogo agent={session.agent} className="size-3.5" />
                {name}
                <span>{session.messages} msgs</span>
@@ -245,7 +245,7 @@ function SessionRow({
                {session.model && <span>· {session.model}</span>}
             </span>
             {showBranch && session.branch && session.branch !== 'HEAD' && (
-               <span className="max-w-full truncate rounded-full border border-border px-2 text-[11.5px]">{session.branch}</span>
+               <span className="max-w-full truncate rounded-full border border-border px-2 text-2xs">{session.branch}</span>
             )}
          </button>
          {open && (
@@ -256,7 +256,7 @@ function SessionRow({
                      disabled={!resumeIn}
                      title={resumeIn ? undefined : noFolder}
                      onClick={() => toChat()}
-                     className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-foreground px-2.5 text-[12.5px] font-medium text-background disabled:opacity-40"
+                     className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-foreground px-2.5 text-[13px] font-medium text-background disabled:opacity-40"
                   >
                      <MessageSquarePlus className="size-3.5" />
                      Resume in New Chat
@@ -266,7 +266,7 @@ function SessionRow({
                      disabled={!resumeIn}
                      title={resumeIn ? undefined : noFolder}
                      onClick={inTerminal}
-                     className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border px-2.5 text-[12.5px] hover:bg-foreground/4 disabled:opacity-40"
+                     className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border px-2.5 text-[13px] hover:bg-foreground/4 disabled:opacity-40"
                   >
                      <Play className="size-3.5" />
                      Resume in Worktree
@@ -276,7 +276,7 @@ function SessionRow({
                         type="button"
                         disabled={!handTo}
                         onClick={() => setHanding(true)}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border px-2.5 text-[12.5px] hover:bg-foreground/4 disabled:opacity-40"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border px-2.5 text-[13px] hover:bg-foreground/4 disabled:opacity-40"
                      >
                         <Forward className="size-3.5" />
                         Hand off to agent
@@ -295,7 +295,7 @@ function SessionRow({
                   <button
                      type="button"
                      onClick={() => api.history.openLog(session.key).catch(showProblem)}
-                     className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] hover:bg-foreground/4"
+                     className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] hover:bg-foreground/4"
                   >
                      <FileText className="size-3.5" />
                      View Log
@@ -303,9 +303,9 @@ function SessionRow({
                </div>
                {session.firstPrompt && (
                   <section className="flex flex-col gap-1.5">
-                     <span className="text-[11.5px] font-medium tracking-wide text-muted-foreground uppercase">First prompt</span>
+                     <span className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">First prompt</span>
                      <div className="rounded-lg bg-foreground/4 p-2.5">
-                        <div className="mb-1 flex items-center text-[11.5px] text-muted-foreground">
+                        <div className="mb-1 flex items-center text-2xs text-muted-foreground">
                            <span className="flex-1 uppercase">{say({ vi: 'Bạn', en: 'You' })}</span>
                            <button
                               type="button"
@@ -326,24 +326,24 @@ function SessionRow({
                )}
                {!!session.latest.length && (
                   <section className="flex flex-col gap-1.5">
-                     <span className="text-[11.5px] font-medium tracking-wide text-muted-foreground uppercase">Latest turns</span>
+                     <span className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">Latest turns</span>
                      {[...session.latest].reverse().map((turn, index) => (
                         <div key={index} className="rounded-lg border border-border p-2.5">
-                           <div className="mb-1 text-[11.5px] text-muted-foreground uppercase">Agent</div>
+                           <div className="mb-1 text-2xs text-muted-foreground uppercase">Agent</div>
                            <p className="m-0 line-clamp-4 whitespace-pre-wrap">{turn}</p>
                         </div>
                      ))}
                   </section>
                )}
                <section className="flex flex-col gap-0.5">
-                  <span className="text-[11.5px] font-medium tracking-wide text-muted-foreground uppercase">Worktree</span>
+                  <span className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">Worktree</span>
                   {place ? (
                      <>
                         <b>{place.branch || place.name}</b>
-                        <span className="truncate font-mono text-[11.5px] text-muted-foreground">{place.path}</span>
+                        <span className="truncate font-mono text-2xs text-muted-foreground">{place.path}</span>
                      </>
                   ) : (
-                     <span className="truncate font-mono text-[11.5px] text-muted-foreground">{session.cwd ?? '—'}</span>
+                     <span className="truncate font-mono text-2xs text-muted-foreground">{session.cwd ?? '—'}</span>
                   )}
                </section>
             </div>

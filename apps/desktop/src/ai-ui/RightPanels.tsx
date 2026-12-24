@@ -102,7 +102,7 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
    return (
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
          <div className="flex flex-col gap-2 border-b border-border p-3">
-            <div className="flex items-center gap-2 text-[12.5px]">
+            <div className="flex items-center gap-2 text-[13px]">
                <GitBranch className="size-[14px] shrink-0" />
                <b className="min-w-0 truncate font-mono font-medium">{status.branch || 'HEAD'}</b>
                <span className="text-added">+{status.branchAdded}</span>
@@ -289,7 +289,7 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
                      key={hash}
                      type="button"
                      onClick={() => openContentTab(worktreeId, { contentType: 'git', commit: hash })}
-                     className="flex w-full items-center gap-2 rounded py-0.5 text-left text-[12.5px] hover:bg-foreground/5"
+                     className="flex w-full items-center gap-2 rounded py-0.5 text-left text-[13px] hover:bg-foreground/5"
                   >
                      <GitCommitHorizontal className="size-[14px] shrink-0 text-muted-foreground" />
                      <span className="min-w-0 flex-1 truncate">{subject}</span>
@@ -387,7 +387,7 @@ function Section({
                   <div
                      key={change.path}
                      onClick={() => open(change)}
-                     className="group/row flex h-6 items-center gap-1.5 pr-2 pl-6 text-[12.5px] hover:bg-foreground/5"
+                     className="group/row flex h-6 items-center gap-1.5 pr-2 pl-6 text-[13px] hover:bg-foreground/5"
                      title={change.path}
                   >
                      {seen(change) && <Check className="size-3 shrink-0 text-agent-done" aria-label={say({ vi: 'Đã xem', en: 'Viewed' })} />}
@@ -468,7 +468,7 @@ export function Explorer({ worktreeId, current, marks }: { worktreeId: string; c
                value={filter}
                onChange={(event) => setFilter(event.target.value)}
                placeholder={say({ vi: 'Tìm file…', en: 'Find a file…' })}
-               className="h-7 min-w-0 flex-1 rounded-md border border-border bg-transparent px-2 text-[12.5px] outline-none focus:border-ring"
+               className="h-7 min-w-0 flex-1 rounded-md border border-border bg-transparent px-2 text-[13px] outline-none focus:border-ring"
             />
             <IconButton
                label={say({ vi: 'Tải lại', en: 'Refresh' })}
@@ -478,7 +478,7 @@ export function Explorer({ worktreeId, current, marks }: { worktreeId: string; c
                <RefreshCw />
             </IconButton>
          </div>
-         <div className="min-h-0 flex-1 overflow-auto py-1 text-[12.5px]">
+         <div className="min-h-0 flex-1 overflow-auto py-1 text-[13px]">
             {matches
                ? matches.map((file) => (
                     <FileRow
@@ -604,7 +604,7 @@ function PullRequestLine({ view }: { view: PullRequestView }) {
          type="button"
          data-pull-request={pr.number}
          onClick={() => api.app.openLink(pr.url)}
-         className="flex items-center gap-2 rounded-md border border-border px-2 py-1 text-left text-[12.5px] hover:bg-foreground/5"
+         className="flex items-center gap-2 rounded-md border border-border px-2 py-1 text-left text-[13px] hover:bg-foreground/5"
       >
          <GitPullRequest className="size-[14px] shrink-0" />
          <span className="min-w-0 flex-1 truncate">
@@ -836,7 +836,7 @@ export function Checks({ worktreeId, inTab }: { worktreeId: string; inTab?: bool
       {inTile ? (
          <PaneBar named={false}>
             <GitPullRequest className="size-[18px] shrink-0 text-hot" />
-            <button type="button" disabled={!view?.pr} title={view?.pr?.title} onClick={() => view?.pr && api.app.openLink(view.pr.url)} className="min-w-0 truncate text-[15.5px] font-medium text-foreground enabled:hover:underline">
+            <button type="button" disabled={!view?.pr} title={view?.pr?.title} onClick={() => view?.pr && api.app.openLink(view.pr.url)} className="min-w-0 truncate text-sm font-medium text-foreground enabled:hover:underline">
                {view?.pr ? `Pull request #${view.pr.number}` : 'Checks'}
             </button>
             <span className="flex-1" />
@@ -877,7 +877,7 @@ export function Checks({ worktreeId, inTab }: { worktreeId: string; inTab?: bool
                         type="button"
                         disabled={!check.url}
                         onClick={() => check.url && api.app.openLink(check.url)}
-                        className={cn('flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-foreground/5 disabled:hover:bg-transparent', inTile && 'text-[13.5px]')}
+                        className={cn('flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-foreground/5 disabled:hover:bg-transparent', inTile && 'text-[13px]')}
                      >
                         <CheckGlyph state={check.state} />
                         <span className="min-w-0 flex-1 truncate">{check.name}</span>

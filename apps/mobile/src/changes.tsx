@@ -5,24 +5,27 @@
 // VI: dòng cho agent, và commit luôn hỏi trước. Máy tính làm việc với Git và không gửi file có thể chứa bí mật; ở đây không
 // VI: push và không bỏ thay đổi nào.
 import { useEffect, useRef, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
+import { FlatList, Pressable, ScrollView, View } from 'react-native';
 import { diffLines, noteText, type DiffLine } from './diff';
 import type { PhoneChange, PhoneChanges } from './protocol';
 import { back, call, hostName, isOld, navigate, toast, useStore, type Route } from './store';
+import { Text, TextInput } from './text';
 import { MONO, STATE, useColors } from './theme';
-import { AGENT_NAMES, Button, Empty, Group, Icon, IconButton, Screen, Section, Sheet, Skeleton } from './ui';
+import { AGENT_NAMES, Button, Empty, Group, Icon, IconButton, Screen, Section, Sheet, Skeleton, usePull } from './ui';
+import { many, t } from './words';
 
-const files = (count: number) => `${count} ${count === 1 ? 'file' : 'files'}`;
+const files = (count: number) => many(count, 'file');
 const nameOf = (path: string) => path.split('/').pop()!;
 const useTree = (hostId: string, worktreeId: string) => useStore((state) => state.homes[hostId]?.worktrees.find(({ id }) => id === worktreeId));
 const isTop = (route: (one: Route) => boolean) => useStore((state) => route(state.stack[state.stack.length - 1]));
 
 // A file Git does not track yet has no counts. VI: File Git chưa theo dõi thì chưa có số dòng.
 function Counts({ status, added, removed }: PhoneChange) {
-   if (status === '?') return <Text style={{ color: STATE.done }}>New file</Text>;
+   const { colors } = useColors();
+   if (status === '?') return <Text style={{ color: colors.added }}>{t('New file')}</Text>;
    return (
       <>
-         <Text style={{ color: STATE.done }}>+{added}</Text> <Text style={{ color: STATE.failed }}>−{removed}</Text>
+         <Text style={{ color: colors.added }}>+{added}</Text> <Text style={{ color: colors.removed }}>−{removed}</Text>
       </>
    );
 }
@@ -52,7 +55,7 @@ export function Changes({ hostId, worktreeId, chatId }: { hostId: string; worktr
          }
          return true;
       } catch (cause) {
-         const why = isOld(cause) ? 'Update Flowie Desktop on this computer to see changes here.' : (cause as Error).message;
+         const why = isOld(cause) ? t('Update Flowie Desktop on this computer to see changes here.') : (cause as Error).message;
          if (method === 'mobile.changes') setProblem(why);
          else toast(why);
          return false;
@@ -63,6 +66,7 @@ export function Changes({ hostId, worktreeId, chatId }: { hostId: string; worktr
    useEffect(() => {
       if (top && online) void run('mobile.changes');
    }, [top, online]);
+   const pull = usePull(() => run('mobile.changes'));
    const commit = async () => {
       setAsking(false);
       // `tree` is what is staged as shown here: the computer refuses when it is no longer that.
@@ -74,9 +78,9 @@ export function Changes({ hostId, worktreeId, chatId }: { hostId: string; worktr
    };
    const staged = view?.staged.length ?? 0;
    const blocked = view?.hidden
-      ? `${files(view.hidden)} that may hold secrets ${view.hidden === 1 ? 'is' : 'are'} staged. Commit on the computer.`
+      ? t('Staged files that may hold secrets: {0}. Commit on the computer.', view.hidden)
       : view?.more
-        ? 'Too many changes to show here. Commit on the computer.'
+        ? t('Too many changes to show here. Commit on the computer.')
         : '';
    const list = (title: string, all: PhoneChange[], on: boolean) =>
       !!all.length && (
@@ -91,7 +95,7 @@ export function Changes({ hostId, worktreeId, chatId }: { hostId: string; worktr
                   hitSlop={12}
                   onPress={() => void run('mobile.stage', all.map(({ path }) => path), !on)}
                >
-                  <Text style={{ paddingHorizontal: 4, fontSize: 15, lineHeight: 20, color: colors.link }}>{on ? 'Unstage all' : 'Stage all'}</Text>
+                  <Text style={{ paddingHorizontal: 4, fontSize: 15, lineHeight: 20, color: colors.link }}>{on ? t('Unstage all') : t('Stage all')}</Text>
                </Pressable>
             </View>
             <Group>
@@ -103,11 +107,11 @@ export function Changes({ hostId, worktreeId, chatId }: { hostId: string; worktr
                         <Pressable
                            android_ripple={{ color: colors.border }}
                            accessibilityRole="button"
-                           accessibilityLabel={`${file.path}, ${file.status === '?' ? 'new file' : `${file.added} added, ${file.removed} removed`}`}
-                           onPress={() => navigate({ name: 'diff', hostId, worktreeId, chatId, file, staged: on, place: `${index + 1} of ${all.length}` })}
+                           accessibilityLabel={`${file.path}, ${file.status === '?' ? t('new file') : t('{0} added, {1} removed', file.added, file.removed)}`}
+                           onPress={() => navigate({ name: 'diff', hostId, worktreeId, chatId, file, staged: on, place: t('{0} of {1}', index + 1, all.length) })}
                            style={{ flex: 1, minHeight: 58, justifyContent: 'center', paddingLeft: 16, paddingVertical: 8 }}
                         >
-                           <Text numberOfLines={1} style={{ fontSize: 17, lineHeight: 22, color: colors.text, textDecorationLine: file.status === 'D' ? 'line-through' : 'none' }}>
+                           <Text numberOfLines={1} style={{ fontSize: 16, lineHeight: 22, color: colors.text, textDecorationLine: file.status === 'D' ? 'line-through' : 'none' }}>
                               {name}
                            </Text>
                            <Text numberOfLines={1} ellipsizeMode="head" style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}>
@@ -115,7 +119,7 @@ export function Changes({ hostId, worktreeId, chatId }: { hostId: string; worktr
                               <Counts {...file} />
                            </Text>
                         </Pressable>
-                        <IconButton name={on ? 'Minus' : 'Plus'} label={`${on ? 'Unstage' : 'Stage'} ${file.path}`} disabled={busy} onPress={() => void run('mobile.stage', [file.path], !on)} />
+                        <IconButton name={on ? 'Minus' : 'Plus'} label={`${on ? t('Unstage') : t('Stage')} ${file.path}`} disabled={busy} onPress={() => void run('mobile.stage', [file.path], !on)} />
                      </View>
                   );
                })}
@@ -126,23 +130,23 @@ export function Changes({ hostId, worktreeId, chatId }: { hostId: string; worktr
       <Screen
          onBack={back}
          center
-         title="Changes"
+         title={t('Changes')}
          subtitle={[tree?.repo, view?.branch || tree?.branch].filter(Boolean).join(' · ')}
-         right={<IconButton name="RefreshCw" label="Refresh" disabled={!online} onPress={() => void run('mobile.changes')} />}
+         right={<IconButton name="RefreshCw" label={t('Refresh')} disabled={!online} onPress={() => void run('mobile.changes')} />}
          footer={
             !!staged && (
                <View style={{ gap: 8, padding: 12 }}>
                   {!!blocked && <Text style={{ paddingHorizontal: 4, fontSize: 14, lineHeight: 19, color: colors.attention }}>{blocked}</Text>}
                   <TextInput
-                     accessibilityLabel="Commit message"
-                     placeholder="Commit message"
+                     accessibilityLabel={t('Commit message')}
+                     placeholder={t('Commit message')}
                      placeholderTextColor={colors.muted}
                      value={message}
                      onChangeText={setMessage}
                      multiline
-                     style={{ maxHeight: 120, minHeight: 46, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 11, fontSize: 16, color: colors.text, backgroundColor: colors.subtle }}
+                     style={{ maxHeight: 120, minHeight: 46, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 11, fontSize: 16, color: colors.text, backgroundColor: colors.subtle }}
                   />
-                  <Button wide variant="primary" label={`Commit ${files(staged)}`} busy={busy} disabled={!online || !message.trim() || !!blocked} onPress={() => setAsking(true)} />
+                  <Button wide variant="primary" label={t('Commit {0}', files(staged))} busy={busy} disabled={!online || !message.trim() || !!blocked} onPress={() => setAsking(true)} />
                </View>
             )
          }
@@ -150,36 +154,36 @@ export function Changes({ hostId, worktreeId, chatId }: { hostId: string; worktr
          <ScrollView
             contentContainerStyle={{ padding: 16, gap: 20 }}
             keyboardShouldPersistTaps="handled"
-            refreshControl={<RefreshControl refreshing={false} onRefresh={() => void run('mobile.changes')} />}
+            refreshControl={pull}
          >
             {!!done && (
                <Group>
                   <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingHorizontal: 16 }}>
                      <Icon name="Check" color={STATE.done} />
-                     <Text numberOfLines={2} style={{ flex: 1, fontSize: 16, lineHeight: 21, color: colors.text }}>{`Committed “${done}”`}</Text>
+                     <Text numberOfLines={2} style={{ flex: 1, fontSize: 16, lineHeight: 21, color: colors.text }}>{t('Committed “{0}”', done)}</Text>
                   </View>
                </Group>
             )}
-            {!online && <Text style={{ textAlign: 'center', color: colors.muted, fontSize: 15 }}>{`${hostName(host)} is offline.`}</Text>}
+            {!online && <Text style={{ textAlign: 'center', color: colors.muted, fontSize: 15 }}>{t('{0} is offline.', hostName(host))}</Text>}
             {problem ? (
-               <Empty title="Cannot show changes">{problem}</Empty>
+               <Empty title={t('Cannot show changes')}>{problem}</Empty>
             ) : view ? (
                <>
-                  {list('Staged', view.staged, true)}
-                  {list('Changes', view.unstaged, false)}
-                  {!view.staged.length && !view.unstaged.length && <Empty title="No changes" />}
+                  {list(t('Staged'), view.staged, true)}
+                  {list(t('Changes'), view.unstaged, false)}
+                  {!view.staged.length && !view.unstaged.length && <Empty title={t('No changes')} />}
                </>
             ) : (
                online && <Skeleton />
             )}
          </ScrollView>
-         <Sheet open={asking} close={() => setAsking(false)} title={`Commit ${files(staged)}?`}>
+         <Sheet open={asking} close={() => setAsking(false)} title={t('Commit {0}?', files(staged))}>
             <View style={{ gap: 10, paddingHorizontal: 16 }}>
                <Text style={{ textAlign: 'center', fontSize: 15, lineHeight: 21, color: colors.muted }}>
-                  {`On ${view?.branch || 'this worktree'}, on the computer ${hostName(host)}. Nothing is pushed.`}
+                  {t('On {0}, on the computer {1}. Nothing is pushed.', view?.branch || t('this worktree'), hostName(host))}
                </Text>
-               <Button wide variant="primary" label="Commit" onPress={() => void commit()} />
-               <Button wide variant="secondary" label="Cancel" onPress={() => setAsking(false)} />
+               <Button wide variant="primary" label={t('Commit')} onPress={() => void commit()} />
+               <Button wide variant="secondary" label={t('Cancel')} onPress={() => setAsking(false)} />
             </View>
          </Sheet>
       </Screen>
@@ -187,7 +191,7 @@ export function Changes({ hostId, worktreeId, chatId }: { hostId: string; worktr
 }
 
 export function Diff({ hostId, worktreeId, chatId, file, staged, place }: Omit<Extract<Route, { name: 'diff' }>, 'name'>) {
-   const { colors, dark } = useColors();
+   const { colors } = useColors();
    const tree = useTree(hostId, worktreeId);
    const online = useStore((state) => state.status[hostId] === 'online');
    const [lines, setLines] = useState<DiffLine[]>();
@@ -230,12 +234,12 @@ export function Diff({ hostId, worktreeId, chatId, file, staged, place }: Omit<E
          setNote('');
          setOpen(false);
       } catch (cause) {
-         toast(`Note not sent: ${(cause as Error).message}`);
+         toast(t('Note not sent: {0}', (cause as Error).message));
       } finally {
          setBusy(false);
       }
    };
-   const paint = { add: dark ? '#10b98126' : '#10b98122', del: dark ? '#eb575726' : '#eb57571f', same: undefined, hunk: colors.subtle, meta: undefined };
+   const paint = { add: colors.addedFill, del: colors.removedFill, same: undefined, hunk: colors.subtle, meta: undefined };
    return (
       <Screen
          onBack={back}
@@ -247,13 +251,13 @@ export function Diff({ hostId, worktreeId, chatId, file, staged, place }: Omit<E
                <Counts {...file} /> · {place}
             </Text>
          }
-         right={<IconButton name={staged ? 'Minus' : 'Plus'} label={staged ? 'Unstage this file' : 'Stage this file'} disabled={busy || !online} onPress={() => void stage()} />}
+         right={<IconButton name={staged ? 'Minus' : 'Plus'} label={staged ? t('Unstage this file') : t('Stage this file')} disabled={busy || !online} onPress={() => void stage()} />}
          footer={
             !!sent.length && (
                <ScrollView style={{ maxHeight: 180 }} contentContainerStyle={{ padding: 12, gap: 8 }}>
                   {sent.map((one, index) => (
-                     <View key={index} accessibilityLiveRegion="polite" style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 8 }}>
-                        <Text style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}>{`Line ${one.at} · sent to the agent`}</Text>
+                     <View key={index} accessibilityLiveRegion="polite" style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 8 }}>
+                        <Text style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}>{t('Line {0} · sent to the agent', one.at)}</Text>
                         <Text style={{ fontSize: 15, lineHeight: 20, color: colors.text }}>{one.text}</Text>
                      </View>
                   ))}
@@ -262,20 +266,20 @@ export function Diff({ hostId, worktreeId, chatId, file, staged, place }: Omit<E
          }
       >
          {problem ? (
-            <Empty title="Cannot show this file">{problem}</Empty>
+            <Empty title={t('Cannot show this file')}>{problem}</Empty>
          ) : !lines ? (
             <Skeleton />
          ) : (
             <FlatList
                data={lines}
                keyExtractor={(_, index) => String(index)}
-               ListEmptyComponent={<Empty title="No lines to show" />}
+               ListEmptyComponent={<Empty title={t('No lines to show')} />}
                renderItem={({ item }) => (
                   <Pressable
                      disabled={!item.at}
                      accessibilityRole={item.at ? 'button' : undefined}
-                     accessibilityLabel={item.at ? `${item.kind === 'add' ? 'Added line' : item.kind === 'del' ? 'Removed line' : 'Line'} ${item.at}: ${item.text}` : undefined}
-                     accessibilityHint={item.at ? 'Writes a note for the agent' : undefined}
+                     accessibilityLabel={item.at ? `${item.kind === 'add' ? t('Added line') : item.kind === 'del' ? t('Removed line') : t('Line')} ${item.at}: ${item.text}` : undefined}
+                     accessibilityHint={item.at ? t('Writes a note for the agent') : undefined}
                      android_ripple={{ color: colors.border }}
                      onPress={() => {
                         setOn(item);
@@ -289,21 +293,21 @@ export function Diff({ hostId, worktreeId, chatId, file, staged, place }: Omit<E
                )}
             />
          )}
-         <Sheet open={open} close={() => setOpen(false)} title={`Note on line ${on?.at ?? ''}`}>
+         <Sheet open={open} close={() => setOpen(false)} title={t('Note on line {0}', on?.at ?? '')}>
             <View style={{ gap: 10, paddingHorizontal: 16 }}>
                <TextInput
-                  accessibilityLabel="Note"
-                  placeholder="What should change here?"
+                  accessibilityLabel={t('Note')}
+                  placeholder={t('What should change here?')}
                   placeholderTextColor={colors.muted}
                   value={note}
                   onChangeText={setNote}
                   multiline
-                  style={{ minHeight: 84, maxHeight: 200, textAlignVertical: 'top', borderRadius: 14, padding: 14, fontSize: 16, color: colors.text, backgroundColor: colors.subtle }}
+                  style={{ minHeight: 84, maxHeight: 200, textAlignVertical: 'top', borderRadius: 10, padding: 14, fontSize: 16, color: colors.text, backgroundColor: colors.subtle }}
                />
                <Text style={{ paddingHorizontal: 4, fontSize: 14, lineHeight: 19, color: colors.muted }}>
-                  {chat ? `Goes to “${chat.label || AGENT_NAMES[chat.agent ?? ''] || 'Chat'}” with this line.` : 'Open a chat in this worktree first.'}
+                  {chat ? t('Goes to “{0}” with this line.', chat.label || AGENT_NAMES[chat.agent ?? ''] || t('Chat')) : t('Open a chat in this worktree first.')}
                </Text>
-               <Button wide variant="primary" label="Send to agent" busy={busy} disabled={!chat || !online || !note.trim()} onPress={() => void send()} />
+               <Button wide variant="primary" label={t('Send to agent')} busy={busy} disabled={!chat || !online || !note.trim()} onPress={() => void send()} />
             </View>
          </Sheet>
       </Screen>
