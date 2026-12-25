@@ -217,26 +217,30 @@ test('undo brings back a commit, a stage and a discard, and refuses once somethi
    await undoable(root, { kind: 'discard', what: '2 files' }, ['a.txt', 'new.sh'], () => discard(root, ['a.txt', 'new.sh']));
    assert.equal(existsSync(join(root, 'new.sh')), false);
    assert.deepEqual(undoOf(root), { kind: 'discard', what: '2 files' });
-   await undoLast(root);
+   await undoLast(root, undoOf(root));
    assert.equal(read('a.txt'), 'two\n');
    assert.equal(read('new.sh'), 'echo\n');
    if (process.platform !== 'win32') assert.equal(statSync(join(root, 'new.sh')).mode & 0o777, 0o755);
    assert.equal(undoOf(root), undefined);
 
    await undoable(root, { kind: 'stage', what: 'a.txt' }, [], () => stage(root, ['a.txt']));
-   await undoLast(root);
+   await undoLast(root, undoOf(root));
    assert.equal(git('diff', '--cached', '--name-only'), '');
 
    await stage(root, ['a.txt']);
    const before = git('rev-parse', 'HEAD');
    await undoable(root, { kind: 'commit', what: 'second' }, [], () => commit(root, 'second'));
-   await undoLast(root);
+   // Only what the person was asked about is undone, and work since stays. VI: Chỉ hoàn tác đúng điều đã hỏi người dùng, và việc làm sau đó giữ nguyên.
+   put('a.txt', 'three\n');
+   await assert.rejects(undoLast(root, { kind: 'stage', what: 'a.txt' }), /nothing to undo/);
+   await undoLast(root, undoOf(root));
+   assert.equal(read('a.txt'), 'three\n');
    assert.equal(git('rev-parse', 'HEAD'), before);
    assert.equal(git('diff', '--cached', '--name-only'), 'a.txt\n');
 
    await undoable(root, { kind: 'discard', what: 'new.sh' }, ['new.sh'], () => discard(root, ['new.sh']));
    put('new.sh', 'an agent\n');
-   await assert.rejects(undoLast(root), /Something else changed/);
+   await assert.rejects(undoLast(root, undoOf(root)), /Something else changed/);
    assert.equal(read('new.sh'), 'an agent\n');
 });
 
@@ -256,7 +260,7 @@ test('pull only goes forward, and a pushed commit is not undone', async () => {
    const head = () => execFileSync('git', ['-C', two, 'log', '-1', '--format=%s'], { encoding: 'utf8' }).trim();
    await undoable(two, { kind: 'pull', what: '' }, [], () => pull(two));
    assert.equal(head(), 'second');
-   await undoLast(two);
+   await undoLast(two, undoOf(two));
    assert.equal(head(), 'first');
    assert.equal(readFileSync(join(two, 'a.txt'), 'utf8'), 'one\n');
    execFileSync('git', ['-C', two, '-c', 'user.name=T', '-c', 'user.email=t@e', 'commit', '-q', '--allow-empty', '-m', 'mine']);
@@ -267,7 +271,7 @@ test('pull only goes forward, and a pushed commit is not undone', async () => {
    await stage(one.root, ['a.txt']);
    await undoable(one.root, { kind: 'commit', what: 'third' }, [], () => commit(one.root, 'third'));
    one.git('push', '-q');
-   await assert.rejects(undoLast(one.root), /has been pushed/);
+   await assert.rejects(undoLast(one.root, undoOf(one.root)), /has been pushed/);
    assert.equal(one.git('log', '-1', '--format=%s').trim(), 'third');
 });
 

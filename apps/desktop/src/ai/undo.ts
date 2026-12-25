@@ -53,9 +53,11 @@ export const undoOf = (root: string): Undoable | undefined => {
    return kept && { kind: kept.kind, what: kept.what };
 };
 
-export async function undoLast(root: string) {
+// `said` is what the person was told would be undone: another operation done since is not undone in its place.
+// VI: `said` là điều người dùng đã được báo sẽ hoàn tác: thao tác khác làm sau đó thì không bị hoàn tác thay.
+export async function undoLast(root: string, said: { kind: unknown; what: unknown }) {
    const kept = last.get(root);
-   if (!kept) throw new Problem('Không có gì để hoàn tác.', 'There is nothing to undo.');
+   if (!kept || kept.kind !== said.kind || kept.what !== said.what) throw new Problem('Không có gì để hoàn tác.', 'There is nothing to undo.');
    const { before, after } = kept;
    const now = await shotOf(root, [...after.files.keys()]);
    if (!now || !same(now, after)) {

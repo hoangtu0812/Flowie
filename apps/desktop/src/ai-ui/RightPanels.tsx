@@ -28,18 +28,19 @@ import {
    Wrench,
    X,
 } from 'lucide-react';
-import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Change, PullRequestView, ReviewNote, SourceStatus, Tab, Undoable } from '../ai/types';
 import { api } from './api';
 import { reasonOf } from './CodeView';
 import { PipelineRuns } from './PipelineRuns';
 import { SendNotes } from './DiffView';
+import { MAC } from './keys';
 import { isViewed, useReview } from './review';
 import { took } from './chat/activity';
 import { checkWords, commentWords } from './pr-words';
 import { loadPullRequest, openContentTab, quoteInChat, receiver, showProblem, useApp, useSay } from './store';
 import { InTile, PaneBar } from './Tile';
-import { Button, cn, Dialog, IconButton } from './ui';
+import { Button, cn, Dialog, IconButton, Popover } from './ui';
 
 const STATUS_COLOUR: Record<string, string> = {
    'M': 'text-agent-working',
@@ -110,7 +111,7 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
                <span className="text-removed">−{status.branchRemoved}</span>
                <span className="truncate text-muted-foreground">→ {status.base}</span>
                <span className="ml-auto" />
-               {status.undo && <UndoButton undo={status.undo} disabled={busy} onUndo={() => void act(() => api.git.undo(worktreeId))} />}
+               {status.undo && <UndoButton undo={status.undo} disabled={busy} onUndo={() => void act(() => api.git.undo(worktreeId, status.undo!))} />}
                <IconButton label={say({ vi: 'Mở tab Git', en: 'Open the Git tab' })} onClick={() => openContentTab(worktreeId, { contentType: 'git' })} className="size-6">
                   <GitGraph />
                </IconButton>
@@ -321,8 +322,27 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
    );
 }
 
-export function UndoButton({ undo, disabled, onUndo }: { undo: Undoable; disabled: boolean; onUndo: () => void }) {
+// Undoing asks first: which operation, and where the changes are afterwards. Ctrl Z (⌘ Z) in the pane it is in asks too, but not in a box, where it undoes typing.
+// VI: Hoàn tác thì hỏi trước: thao tác nào, và sau đó các thay đổi nằm ở đâu. Ctrl Z (⌘ Z) trong pane chứa nó cũng hỏi, trừ khi đang ở ô nhập, nơi phím đó hoàn tác chữ đang gõ.
+export function UndoButton({ undo, disabled, onUndo, className = 'size-6' }: { undo: Undoable; disabled: boolean; onUndo: () => void; className?: string }) {
    const say = useSay();
+   const [asking, setAsking] = useState(false);
+   const box = useRef<HTMLSpanElement>(null);
+   const close = useCallback(() => setAsking(false), []);
+   useEffect(close, [undo.kind, undo.what]);
+   useEffect(() => {
+      if (asking) box.current!.querySelector<HTMLElement>('[data-undo] button:last-of-type')?.focus();
+   }, [asking]);
+   useEffect(() => {
+      const pane = box.current!.closest<HTMLElement>('[data-pane]');
+      const key = (event: KeyboardEvent) => {
+         if (event.key.toLowerCase() !== 'z' || event.shiftKey || event.altKey || !(MAC ? event.metaKey : event.ctrlKey) || (event.target as Element).closest('input, textarea')) return;
+         event.preventDefault();
+         setAsking(true);
+      };
+      pane?.addEventListener('keydown', key);
+      return () => pane?.removeEventListener('keydown', key);
+   }, []);
    const what = {
       commit: { vi: `commit “${undo.what}”`, en: `the commit “${undo.what}”` },
       stage: { vi: `stage ${undo.what}`, en: `staging ${undo.what}` },
@@ -330,10 +350,38 @@ export function UndoButton({ undo, disabled, onUndo }: { undo: Undoable; disable
       discard: { vi: `huỷ thay đổi của ${undo.what}`, en: `discarding ${undo.what}` },
       pull: { vi: 'pull', en: 'the pull' },
    }[undo.kind];
+   const after = {
+      commit: { vi: 'Commit mất đi, các thay đổi trong đó vẫn còn trong file và đã stage. Những gì bạn sửa sau đó giữ nguyên.', en: 'The commit goes. Its changes stay in your files, staged, and what you changed since stays as it is.' },
+      stage: { vi: 'Phần này trở về chưa stage. Nội dung file giữ nguyên.', en: 'This goes back to not staged. The files stay as they are.' },
+      unstage: { vi: 'Phần này được stage lại. Nội dung file giữ nguyên.', en: 'This is staged again. The files stay as they are.' },
+      discard: { vi: 'Những gì đã huỷ trở lại trong file.', en: 'What was discarded comes back into the file.' },
+      pull: { vi: 'Nhánh trở về như trước khi pull. Thay đổi chưa commit giữ nguyên, và pull lại lúc nào cũng được.', en: 'The branch goes back to before the pull. Changes not committed stay, and you can pull again at any time.' },
+   }[undo.kind];
    return (
-      <IconButton label={say({ vi: `Hoàn tác ${what.vi}`, en: `Undo ${what.en}` })} disabled={disabled} onClick={onUndo} className="size-6">
-         <Undo />
-      </IconButton>
+      <span ref={box} className="relative inline-flex shrink-0">
+         <IconButton label={say({ vi: `Hoàn tác ${what.vi}`, en: `Undo ${what.en}` })} disabled={disabled} expanded={asking} onClick={() => setAsking(!asking)} className={className}>
+            <Undo />
+         </IconButton>
+         <Popover open={asking} onClose={close} anchor={box} className="top-full right-0 mt-1 w-76 p-3 text-[13px] whitespace-normal text-foreground">
+            <div role="alertdialog" aria-label={say({ vi: 'Hoàn tác', en: 'Undo' })} data-undo className="flex flex-col gap-2">
+               <b className="font-medium [overflow-wrap:anywhere]">{say({ vi: `Hoàn tác ${what.vi}?`, en: `Undo ${what.en}?` })}</b>
+               <span className="text-muted-foreground">{say(after)}</span>
+               <div className="mt-1 flex justify-end gap-2">
+                  <Button className="h-7" onClick={close}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
+                  <Button
+                     primary
+                     className="h-7"
+                     onClick={() => {
+                        close();
+                        onUndo();
+                     }}
+                  >
+                     {say({ vi: 'Hoàn tác', en: 'Undo' })}
+                  </Button>
+               </div>
+            </div>
+         </Popover>
+      </span>
    );
 }
 

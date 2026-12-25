@@ -322,7 +322,7 @@ export type SavedFile = { version: string; conflict?: boolean };
 // What the Source Control panel shows. VI: Những gì panel Source Control hiện.
 // A diff as it was read, and which one it is, so a part of it is only staged while it is still the same.
 // VI: Một diff lúc đọc, và nó là bản nào, để chỉ stage một phần khi nó vẫn đúng là bản đó.
-export type FileDiff = { text: string; version: string; mark: string };
+export type FileDiff = { text: string; version: string; mark: string; undo?: Undoable };
 export type LinesAction = 'stage' | 'unstage' | 'discard';
 
 export type CommitRef = { name: string; kind: 'head' | 'branch' | 'remote' | 'tag' };

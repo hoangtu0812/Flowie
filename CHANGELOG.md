@@ -62,6 +62,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Flowie Desktop 0.41.0: undoing the last Git action asks first. It names the commit, stage, discard or pull it will undo and says where your changes will be, and nothing you did since is lost. The button is now also in the diff tile, and Ctrl Z (⌘ Z on macOS) in the Git or diff tile opens it. (DTD-2112)
+  VI: Flowie Desktop 0.41.0: hoàn tác thao tác Git gần nhất thì hỏi trước. App nêu rõ commit, stage, lần huỷ hay lần pull sẽ được hoàn tác và cho biết thay đổi của bạn sẽ nằm ở đâu; việc bạn làm sau đó không mất. Nút này nay có cả ở ô Diff, và Ctrl Z (macOS: ⌘ Z) trong ô Git hoặc ô Diff cũng mở nó.
 - Flowie Desktop 0.40.0: in the list, child worktrees with nothing open fold into one line, and a worktree on no branch shows its commit. (DTD-2110) (#608)
   VI: Flowie Desktop 0.40.0: trong danh sách, các worktree con chưa mở gì gộp thành một dòng, và worktree không ở nhánh nào thì hiện commit của nó.
 - Flowie Desktop 0.40.0: tiles are the one layout; the Workspace layout and the switch between the two are gone. Whoever used Workspace finds every open tab as a tile in the place of its tab group, or on the shelf when they do not all fit (six tiles at most), and what runs in them goes on. (DTD-2110) (#608)

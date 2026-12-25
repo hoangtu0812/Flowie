@@ -244,9 +244,10 @@ export function answerPane(
       const base = worktree.baseRef ?? repo.worktreeBaseRef ?? (await defaultBaseRef(repo.path));
       return { ...(await sourceStatus(worktree.path, base)), undo: undoOf(worktree.path) };
    });
-   handle('git:diff', async (id, file, staged) =>
-      openDiff((await worktreeOf(id)).worktree.path, text(file, 2000), staged === true)
-   );
+   handle('git:diff', async (id, file, staged) => {
+      const root = (await worktreeOf(id)).worktree.path;
+      return { ...(await openDiff(root, text(file, 2000), staged === true)), undo: undoOf(root) };
+   });
    // Part of a file: rows of the diff the pane shows, checked against the diff as it is now (patch.ts).
    // VI: Một phần file: các dòng của diff pane đang hiện, đối chiếu với diff hiện tại (patch.ts).
    handle('git:rows', async (id, file, action, version, rows) => {
@@ -258,7 +259,7 @@ export function answerPane(
          applyRows(root, path, action, text(version, 64), picked)
       );
    });
-   handle('git:undo', async (id) => undoLast((await worktreeOf(id)).worktree.path));
+   handle('git:undo', async (id, kind, what) => undoLast((await worktreeOf(id)).worktree.path, { kind, what }));
    handle('git:history', async (id, most, known) =>
       commitHistory((await worktreeOf(id)).worktree.path, Math.min(20_000, Math.max(1, Number(most) || 2000)), text(known, 64) || undefined)
    );
