@@ -440,11 +440,13 @@ export const Here = createContext<{ route: Route; below?: Route }>({ route: { na
 // For the view that holds a request and its answers: it takes every touch that begins within CALM_MS of the request, `id`, coming
 // into view, so a second tap, or one meant for what was there before, answers nothing. It comes into view when it arrives, when
 // its screen or the drawer over it opens or goes, when a panel closes, and with the app. The count begins at the next frame, since
-// touches made while it was being drawn are only heard then.
+// touches made while it was being drawn are only heard then. The clock is the one that only runs forward: with the time of day, a
+// clock set back would leave the answers dead.
 // VI: Dành cho view chứa yêu cầu và các câu trả lời: nó giữ lại mọi cú chạm bắt đầu trong vòng CALM_MS kể từ khi yêu cầu `id` hiện ra,
 // VI: để cú chạm thứ hai, hoặc cú chạm nhắm vào thứ nằm đó trước, không trả lời gì. Yêu cầu hiện ra khi nó tới, khi màn của nó hay ngăn
 // VI: kéo phía trên mở ra hoặc đóng lại, khi một bảng đóng, và khi app hiện lại. Tính từ khung hình kế tiếp, vì các cú chạm trong lúc
-// VI: đang vẽ tới lúc đó mới được nghe thấy.
+// VI: đang vẽ tới lúc đó mới được nghe thấy. Dùng đồng hồ chỉ chạy tới: nếu dùng giờ trong ngày thì khi giờ máy bị lùi, các nút trả lời
+// VI: sẽ không bấm được.
 const CALM_MS = 700;
 export function useCalm(id?: string) {
    const { route } = useContext(Here);
@@ -452,10 +454,10 @@ export function useCalm(id?: string) {
    const since = useRef(Infinity);
    useLayoutEffect(() => {
       since.current = Infinity;
-      const frame = requestAnimationFrame(() => (since.current = Date.now()));
+      const frame = requestAnimationFrame(() => (since.current = performance.now()));
       return () => cancelAnimationFrame(frame);
    }, [id, front]);
-   return { onStartShouldSetResponderCapture: () => Date.now() - Math.max(since.current, uncoveredSince()) < CALM_MS };
+   return { onStartShouldSetResponderCapture: () => performance.now() - Math.max(since.current, uncoveredSince()) < CALM_MS };
 }
 
 const viewOf = (route?: Route) => (route && 'hostId' in route ? route.hostId : '');

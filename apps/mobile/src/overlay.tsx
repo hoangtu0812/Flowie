@@ -31,7 +31,7 @@ export function glide(value: Animated.Value, toValue: number, done?: () => void,
 let panels = 0;
 // When the screen last came back into view, from under a panel or from another app. VI: Lúc màn hình hiện lại gần nhất, sau khi bảng đóng hoặc từ app khác về.
 let uncoveredAt = 0;
-export const uncovered = () => void (uncoveredAt = Date.now());
+export const uncovered = () => void (uncoveredAt = performance.now());
 export const uncoveredSince = () => uncoveredAt;
 export const panelOpen = () => panels > 0;
 export function usePanel(open: boolean) {

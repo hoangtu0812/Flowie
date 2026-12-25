@@ -24,28 +24,30 @@ const MOST_RESULTS = 50;
 const MOST_ENTRIES = 1000;
 
 // Files that usually hold secrets are never listed or read on a phone or in a bot's Files tab: env files under any of their names
-// (.env.local, prod.env, env.production, .envrc; an .example, .sample or .template stays), keys, certificates and their stores,
-// credentials and secrets kept as data (not source code such as credentials.ts), Terraform's variables and state, the login files of
-// npm, PyPI, git, netrc, PostgreSQL, Apache, Vault and Codex, and everything inside .git (its config may hold a token), .ssh, .gnupg,
+// (.env.local, prod.env, env.production, .envrc; an .example, .sample, .template, .dist or .defaults stays), keys, certificates and their
+// stores, credentials and secrets kept as data (not source code such as credentials.ts, nor the words of a page in a folder of
+// translations), Terraform's variables and state, the login files of
+// npm, PyPI, git, netrc, PostgreSQL, Apache, Vault and Codex (auth.json at the top or in a dot folder; elsewhere it is an ordinary file), and everything inside .git (its config may hold a token), .ssh, .gnupg,
 // .docker, .kube and .aws. A backup counts as the file it was made from. A folder is tested with a `/` at its end.
 // VI: File thường chứa bí mật không bao giờ được liệt kê hay đọc trên điện thoại hay ở tab Files của bot: file env dưới mọi tên của nó
-// VI: (.env.local, prod.env, env.production, .envrc; giữ lại .example, .sample và .template), khoá, chứng thư và kho chứng thư, credentials
-// VI: và secrets ở dạng dữ liệu (không tính mã nguồn như credentials.ts), biến và state của Terraform, file đăng nhập của npm, PyPI, git,
-// VI: netrc, PostgreSQL, Apache, Vault và Codex, và mọi thứ trong .git (config có thể chứa token), .ssh, .gnupg, .docker, .kube và .aws.
+// VI: (.env.local, prod.env, env.production, .envrc; giữ lại .example, .sample, .template, .dist và .defaults), khoá, chứng thư và kho chứng thư, credentials
+// VI: và secrets ở dạng dữ liệu (không tính mã nguồn như credentials.ts, hay chữ của một trang trong thư mục bản dịch), biến và state của Terraform, file đăng nhập của npm, PyPI, git,
+// VI: netrc, PostgreSQL, Apache, Vault và Codex (auth.json ở thư mục gốc hoặc trong thư mục bắt đầu bằng dấu chấm; ở nơi khác là file thường), và mọi thứ trong .git (config có thể chứa token), .ssh, .gnupg, .docker, .kube và .aws.
 // VI: Bản sao lưu được tính như chính file gốc. Thư mục được kiểm với `/` ở cuối.
 const SECRET = new RegExp(
    '(^|/)(' +
       [
          String.raw`\.(git|ssh|gnupg|docker|kube|aws)(/.*)?`,
-         String.raw`\.env(rc|[.\-_](?!example$|sample$|template$)[^/]*)?`,
+         String.raw`\.env(rc|[.\-_](?!example$|sample$|template$|dist$|defaults?$)[^/]*)?`,
          String.raw`(?!(example|sample|template)\.env$)[^/]+\.env`,
          String.raw`env\.(local|dev|development|test|testing|stage|staging|uat|qa|preprod|prod|production|live)(\.local)?`,
          String.raw`[^/]*\.(pem|key|p8|p12|pfx|jks|keystore|ppk|kdbx|crt|cer|der)`,
          String.raw`id_(rsa|dsa|ecdsa|ed25519)[^/]*`,
-         String.raw`credentials?|secrets?|([^/]*[.\-_])?(credentials?|secrets?)(\.(?!(example|sample|template)\.)[^/]*)?\.(json|ya?ml|toml|ini|xml|csv|txt)`,
+         String.raw`credentials?|secrets?|(?<!(^|/)(locales?|i18n|l10n|langs?|languages?|translations?)/(.*/)?)([^/]*[.\-_])?(credentials?|secrets?)(\.(?!(example|sample|template)\.)[^/]*)?\.(json|ya?ml|toml|ini|xml|csv|txt)`,
          String.raw`(client_secret|service[-_]account)[^/]*\.json`,
          String.raw`[^/]*\.(tfvars(\.json)?|tfstate)`,
-         String.raw`\.npmrc|\.pypirc|\.netrc|_netrc|\.git-credentials|\.pgpass|\.htpasswd|\.vault-token|\.dockercfg|auth\.json|kubeconfig`,
+         String.raw`\.npmrc|\.pypirc|\.netrc|_netrc|\.git-credentials|\.pgpass|\.htpasswd|\.vault-token|\.dockercfg|kubeconfig`,
+         String.raw`(?<=^(\./)?|(^|/)\.[^/]+/(.*/)?)auth\.json`,
       ].join('|') +
       ')$',
    'i'

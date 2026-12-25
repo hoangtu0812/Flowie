@@ -76,15 +76,17 @@ test('keys, certificates, credentials and everything inside .git are refused, an
 test('env files, Terraform, login files and backups of secrets are neither listed, searched nor read', async () => {
    const root = join(scratch, 'secret-names');
    const folders = ['.docker', '.kube', '.aws', '.ssh.bak'];
-   for (const name of [...folders, 'infra']) mkdirSync(join(root, name), { recursive: true });
+   for (const name of [...folders, 'infra', '.codex/old', 'config', 'src', 'locales/en/pages', 'app/i18n']) mkdirSync(join(root, name), { recursive: true });
    const hidden = [
       'prod.env', 'env.production', 'env.local', '.envrc', '.env-prod', '.env_old', '.pypirc', '.htpasswd', '.vault-token', 'auth.json', 'kubeconfig',
       'infra/prod.tfvars', 'infra/prod.auto.tfvars.json', 'infra/terraform.tfstate', 'infra/terraform.tfstate.backup', 'infra/terraform.tfstate.1700000000.backup',
       'secrets.prod.yaml', 'db-secret.yaml', 'gcp-credentials.json',
       'server.key.old', 'credentials.json.bak', '.npmrc.bak', '.env~', '.env.swp', 'site.pem.1', 'secrets.yaml.orig',
       '.docker/config.json', '.kube/config', '.aws/credentials', '.aws/config', '.ssh.bak/config',
+      '.codex/auth.json', '.codex/old/auth.json', 'auth.json.bak', 'config/credentials.json', 'src/secrets.yaml', '.env.dist.local', 'locales/en/server.key', 'locales/en/.env', 'locales/credentials',
    ];
-   const shown = ['environment.ts', 'env.ts', 'env.d.ts', 'example.env', '.env.example', '.env-template', 'credentials.example.json', 'secrets.md', 'auth.ts', 'main.tf', 'notes.old', 'monkey.md', 'docker/config.json', 'v1.2/a.md'];
+   const shown = ['environment.ts', 'env.ts', 'env.d.ts', 'example.env', '.env.example', '.env-template', 'credentials.example.json', 'secrets.md', 'auth.ts', 'main.tf', 'notes.old', 'monkey.md', 'docker/config.json', 'v1.2/a.md',
+      '.env.dist', '.env.defaults', 'src/auth.json', 'locales/en/auth.json', 'locales/en/credentials.json', 'locales/en/pages/secrets.yaml', 'app/i18n/en.credentials.json'];
    for (const name of ['docker', 'v1.2']) mkdirSync(join(root, name));
    for (const name of [...hidden, ...shown]) writeFileSync(join(root, name), 'x');
    // In git, so that names which start with a dot are looked at too. VI: Trong git, để cả các tên bắt đầu bằng dấu chấm cũng được xét.

@@ -798,11 +798,17 @@ export function Chat({
    const queue = state?.queued.filter((q) => !q.quiet) ?? [];
    const questions =
       pending?.toolName === 'AskUserQuestion'
-         ? ((pending.input.questions as { question: string; multiSelect?: boolean; options?: { label: string }[] }[]) ?? [])
+         ? ((pending.input.questions as { question: string; multiSelect?: boolean; options?: { label: string }[]; secret?: boolean }[]) ?? [])
          : [];
-   // One plain question is answered by the tap; several, or one with many answers, wait for Answer.
-   // VI: Một câu hỏi đơn thì bấm là trả lời; nhiều câu, hoặc câu chọn nhiều đáp án, thì chờ nút Answer.
-   const instant = questions.length === 1 && !questions[0].multiSelect;
+   // One plain question is answered by the tap; several, one with many answers or one without choices wait for Answer.
+   // VI: Một câu hỏi đơn thì bấm là trả lời; nhiều câu, câu chọn nhiều đáp án hoặc câu không có lựa chọn thì chờ nút Answer.
+   const instant = questions.length === 1 && !questions[0].multiSelect && !!questions[0].options?.length;
+   // A secret goes as it was typed, any other answer without the spaces around it; spaces alone are no answer.
+   // VI: Câu trả lời bí mật được gửi đúng như đã gõ, các câu khác thì bỏ khoảng trắng ở hai đầu; chỉ có khoảng trắng thì chưa phải câu trả lời.
+   const given = ({ question, secret }: (typeof questions)[number]) => {
+      const words = (picked[question] ?? []).join(', ');
+      return secret && words.trim() ? words : words.trim();
+   };
    const plan = pending?.toolName === 'ExitPlanMode';
    const calm = useCalm(pending?.id);
    const taken = useStore((state) => state.taken);
@@ -966,6 +972,22 @@ export function Chat({
                                  }}
                               />
                            ))}
+                           {/* Codex may ask without choices: the answer is typed, masked when it is a secret.
+                               VI: Codex có thể hỏi mà không kèm lựa chọn: câu trả lời được gõ vào, che chữ khi là bí mật. */}
+                           {!question.options?.length && (
+                              <TextInput
+                                 accessibilityLabel={question.question}
+                                 multiline={!question.secret}
+                                 secureTextEntry={question.secret}
+                                 autoCapitalize={question.secret ? 'none' : 'sentences'}
+                                 editable={!busy}
+                                 value={picked[question.question]?.[0] ?? ''}
+                                 onChangeText={(words) => setPicked({ ...picked, [question.question]: [words] })}
+                                 placeholder={t('Answer…')}
+                                 placeholderTextColor={colors.muted}
+                                 style={{ minHeight: 44, maxHeight: 120, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20, borderWidth: 1, borderColor: colors.border, fontSize: 16, color: colors.text }}
+                              />
+                           )}
                         </View>
                      ))
                   ) : (
@@ -980,13 +1002,9 @@ export function Chat({
                            wide
                            variant="primary"
                            label={t('Answer')}
-                           disabled={busy || !questions.every(({ question }) => picked[question]?.length)}
+                           disabled={busy || !questions.every(given)}
                            onPress={() =>
-                              answer(
-                                 'allow',
-                                 undefined,
-                                 Object.fromEntries(Object.entries(picked).map(([one, labels]) => [one, labels.join(', ')]))
-                              )
+                              answer('allow', undefined, Object.fromEntries(questions.map((question) => [question.question, given(question)])))
                            }
                         />
                      )
