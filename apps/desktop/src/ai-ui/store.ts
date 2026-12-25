@@ -79,6 +79,9 @@ type State = WorkspaceSession & {
    overview: boolean;
    // Which tabs of each desk show and where (tile-actions.ts), kept on this computer. VI: Những tab đang hiện của mỗi bàn và vị trí của chúng (tile-actions.ts), lưu trên máy này.
    tiles: Record<string, Tiles>;
+   // The one agent or terminal kept in a corner while no tile in sight shows it (Corner.tsx). `front`: it has the keys, which no restart keeps.
+   // VI: Agent hoặc terminal duy nhất được giữ ở góc khi không ô nào đang thấy hiện nó (Corner.tsx). `front`: nó đang nhận phím, và không được lưu qua lần mở lại.
+   corner?: { id: string; top?: boolean; left?: boolean; front?: boolean };
    // The tab whose find box is open; `asked` grows each time the shortcut is pressed. VI: Tab đang mở ô tìm; `asked` tăng mỗi lần bấm phím tắt.
    finding?: { tabId: string; asked: number };
    rightPanel: 'files' | 'search' | 'scm' | 'checks' | 'agents';
@@ -192,7 +195,7 @@ const COLUMNS: State['columns'] = { left: { pinned: true, open: true }, right: {
 // before that, so their tabs are laid out anew (old-session.ts).
 // VI: `developer: false` do một bản còn bố cục khác ghi, và người dùng đang dùng bố cục đó: ô lưu kèm là từ trước nữa, nên tab của
 // VI: họ được xếp lại (old-session.ts).
-function readLayout(): Pick<State, 'tiles' | 'columns'> {
+function readLayout(): Pick<State, 'tiles' | 'columns' | 'corner'> {
    try {
       const saved = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? '{}') as Partial<State> & { developer?: boolean };
       const tiles = Object.entries(saved.developer === false ? {} : (saved.tiles ?? {})).flatMap(([id, one]): [string, Tiles][] => {
@@ -203,14 +206,15 @@ function readLayout(): Pick<State, 'tiles' | 'columns'> {
          const { pinned, open } = { ...COLUMNS[side], ...saved.columns?.[side] };
          return { pinned: pinned === true, open: open === true };
       };
-      return { tiles: Object.fromEntries(tiles), columns: { left: column('left'), right: column('right') } };
+      const { id, top, left } = saved.corner ?? {};
+      return { tiles: Object.fromEntries(tiles), columns: { left: column('left'), right: column('right') }, ...(typeof id === 'string' && { corner: { id, top: top === true, left: left === true } }) };
    } catch {
       return { tiles: {}, columns: COLUMNS };
    }
 }
-export function saveLayout({ tiles, columns }: Pick<State, 'tiles' | 'columns'>) {
+export function saveLayout({ tiles, columns, corner }: Pick<State, 'tiles' | 'columns' | 'corner'>) {
    try {
-      localStorage.setItem(LAYOUT_KEY, JSON.stringify({ tiles, columns }));
+      localStorage.setItem(LAYOUT_KEY, JSON.stringify({ tiles, columns, corner: corner && { ...corner, front: undefined } }));
    } catch {
       // It lasts until the app closes. VI: Giữ tới khi đóng app.
    }
@@ -337,6 +341,18 @@ export function closeDrawer(soon = false) {
 // The desk in sight: the worktree chosen, otherwise the one that belongs to no project.
 // VI: Bàn đang xem: worktree đã chọn, không thì bàn không thuộc dự án nào.
 export const placeOf = ({ activeWorktreeId }: Pick<State, 'activeWorktreeId'>) => activeWorktreeId ?? DESK;
+
+// Whether a tile in sight shows a tab. VI: Có ô nào đang thấy hiện một tab hay không.
+export function inSight(state: Pick<State, 'view' | 'activeWorktreeId' | 'tiles'>, worktreeId: string, tabId: string) {
+   const tiles = state.view === 'workspace' && placeOf(state) === worktreeId ? state.tiles[worktreeId] : undefined;
+   return !!tiles && (tiles.zoom ? tiles.active === tabId : leaves(tiles.root).includes(tabId));
+}
+// The tab the corner shows now: the one kept there, unless a tile in sight has it. VI: Tab mà góc đang hiện: tab được giữ ở đó, trừ khi một ô đang thấy đã có nó.
+export function cornered(state: State) {
+   const { corner } = state;
+   const tab = corner && Object.values(state.tabsByWorktree).flat().find(({ id }) => id === corner.id);
+   return tab && !inSight(state, tab.worktreeId, tab.id) ? tab : undefined;
+}
 
 // The tab of the tile in front; none on a page such as Settings, or in an empty tile. VI: Tab của ô đang ở trước; không có khi đang ở trang như Settings, hoặc ở ô trống.
 export function frontTab() {

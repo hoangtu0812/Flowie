@@ -19,7 +19,7 @@ import { KeepRest } from './KeepRest';
 import { ProcessesView } from './ProcessesView';
 import { ChecksView } from './RightPanels';
 import { RoomPage } from './RoomPage';
-import { quoteInChat, useApp } from './store';
+import { cornered, quoteInChat, useApp } from './store';
 import { TerminalPane } from './TerminalPane';
 import { InTile } from './Tile';
 import { leaves } from './tiles';
@@ -100,7 +100,7 @@ const Pane = memo(function Pane({ tab, visible, front }: { tab: Tab; visible: bo
    const onQuote = (quote: string) => quoteInChat(tab.worktreeId, quote);
    return createPortal(
       // A press in a pane brings its tile to the front. VI: Bấm trong pane thì ô của nó lên phía trước.
-      <div className="contents" onPointerDownCapture={() => focusTile(tab.worktreeId, tab.id)}>
+      <div className="contents" onPointerDownCapture={() => cornered(useApp.getState())?.id !== tab.id && focusTile(tab.worktreeId, tab.id)}>
          <InTile.Provider value={tab}>
             <KeepRest>
                {tab.contentType === 'terminal' ? (
@@ -138,5 +138,7 @@ export function Panes({ worktreeId, visible }: { worktreeId: string; visible: bo
    const tabs = useApp((state) => state.tabsByWorktree[worktreeId]) ?? NO_TABS;
    const tiles = useApp((state) => state.tiles[worktreeId]);
    const shown = new Set(!visible || !tiles ? [] : tiles.zoom ? [tiles.active] : leaves(tiles.root));
-   return tabs.map((tab) => <Pane key={tab.id} tab={tab} visible={shown.has(tab.id)} front={shown.has(tab.id) && tiles?.active === tab.id} />);
+   const corner = useApp((state) => cornered(state)?.id);
+   const cornerFront = useApp((state) => !!state.corner?.front);
+   return tabs.map((tab) => <Pane key={tab.id} tab={tab} visible={shown.has(tab.id) || tab.id === corner} front={tab.id === corner ? cornerFront : shown.has(tab.id) && tiles?.active === tab.id} />);
 }

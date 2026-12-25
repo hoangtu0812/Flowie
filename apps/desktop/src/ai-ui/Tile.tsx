@@ -2,11 +2,11 @@
 // pane's own toolbar.
 // VI: Một tab trông thế nào khi là ô (DTD-2021): icon và tiêu đề, và thanh trên cùng, thứ mà bên trong trang của bot chỉ là thanh công
 // VI: cụ của chính pane.
-import { Activity, Bot, FileCode2, FileDiff, GitBranch, Globe, GripVertical, Kanban, ListChecks, Maximize2, MessagesSquare, Minimize2, Minus, SquareTerminal, X } from 'lucide-react';
+import { Activity, Bot, FileCode2, FileDiff, GitBranch, Globe, GripVertical, Kanban, ListChecks, Maximize2, MessagesSquare, Minimize2, Minus, PictureInPicture2, SquareTerminal, X } from 'lucide-react';
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { agentsOf } from '../ai/agent-settings';
 import type { Tab, TabContent } from '../ai/types';
-import { closeTile, focusTile, shelveTile, zoomTile } from './tile-actions';
+import { canCorner, closeTile, cornerTab, focusTile, shelveTile, zoomTile } from './tile-actions';
 import { MAC } from './keys';
 import { glide } from './motion';
 import { renameTab, useApp, useSay } from './store';
@@ -58,10 +58,17 @@ export function RenameBox({ tab, onDone, className }: { tab: Tab; onDone: () => 
 export const InTile = createContext<Tab | undefined>(undefined);
 
 export const SHELVE_KEYS = MAC ? '⌥⌘S' : 'Ctrl Alt S';
+export const CORNER_KEYS = MAC ? '⌥⌘P' : 'Ctrl Alt P';
+export const CORNER = {
+   keep: { vi: 'Giữ ở góc màn hình', en: 'Keep in the corner' },
+   leave: { vi: 'Bỏ khỏi góc', en: 'Remove from the corner' },
+};
 // `grip` is where a tile without a bar is taken to be moved. VI: `grip` là chỗ cầm để dời một ô không có thanh.
 export function TileButtons({ worktreeId, id, grip }: { worktreeId: string; id: string; grip?: boolean }) {
    const say = useSay();
    const zoomed = useApp((state) => state.tiles[worktreeId]?.zoom);
+   const runs = useApp((state) => canCorner(state.tabsByWorktree[worktreeId]?.find((tab) => tab.id === id)));
+   const kept = useApp((state) => state.corner?.id === id);
    return (
       <span data-tile-buttons className="tile-more flex shrink-0 items-center">
          {grip && !zoomed && (
@@ -79,6 +86,14 @@ export function TileButtons({ worktreeId, id, grip }: { worktreeId: string; id: 
          >
             {zoomed ? <Minimize2 /> : <Maximize2 />}
          </IconButton>
+         {/* A narrow tile has the key and the palette for it. VI: Ô hẹp thì dùng phím tắt và bảng lệnh. */}
+         {runs && (
+            <span className="contents @max-[260px]/tile:hidden">
+               <IconButton label={`${say(kept ? CORNER.leave : CORNER.keep)} (${CORNER_KEYS})`} active={kept} className="size-6" onClick={() => cornerTab(id)}>
+                  <PictureInPicture2 />
+               </IconButton>
+            </span>
+         )}
          {!isEmpty(id) && (
             <IconButton label={say({ vi: `Cất vào khay, vẫn chạy tiếp (${SHELVE_KEYS})`, en: `Put on the shelf, still running (${SHELVE_KEYS})` })} className="size-6" onClick={() => shelveTile(worktreeId, id)}>
                <Minus />

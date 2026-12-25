@@ -56,7 +56,8 @@ import {
 import { Button, cn, Dialog, IconButton } from './ui';
 import { Workbench } from './Workbench';
 import { openByKey } from './Blocks';
-import { moveFocus, shelveFront, toggleOverview } from './tile-actions';
+import { cornerFront, moveFocus, shelveFront, toggleOverview } from './tile-actions';
+import { Corner } from './Corner';
 import { Overview } from './Desks';
 import { DeskList, PinButton } from './DeskList';
 import { TopBar, useWindowWidth } from './TopBar';
@@ -153,7 +154,7 @@ export function App() {
             // VI: Mũi tên cùng cả hai phím đi tới ô ở phía đó, thêm Shift thì đổi chỗ với nó; "/" đổi nội dung ô đang ở trước.
             const typing = event.target instanceof Element && !!event.target.closest('input, textarea, [contenteditable=true], .xterm');
             const both = event.altKey && (MAC ? event.metaKey : event.ctrlKey);
-            if (both && !event.getModifierState('AltGraph') && (event.code === 'KeyS' ? (shelveFront(), true) : openByKey(event.code))) {
+            if (both && !event.getModifierState('AltGraph') && (event.code === 'KeyS' ? (shelveFront(), true) : event.code === 'KeyP' ? (cornerFront(), true) : openByKey(event.code))) {
                event.preventDefault();
                return event.stopPropagation();
             }
@@ -209,6 +210,7 @@ export function App() {
                {opened.map((id) => (
                   <Workbench key={id} worktreeId={id} visible={showWork && id === place} />
                ))}
+               <Corner />
                {view === 'settings' && <SettingsPage />}
                {view === 'activity' && <ActivityPage />}
                {view === 'mobile' && <MobilePage />}

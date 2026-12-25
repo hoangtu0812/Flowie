@@ -6,7 +6,7 @@
 import type { Tab } from '../ai/types';
 import { api } from './api';
 import { useBots } from './bot-store';
-import { closeTab, isGit, moveTab, newTab, openAgent, openContentTab, opensIn, placeOf, preferredAgent, saveLayout, showProblem, useApp } from './store';
+import { closeTab, frontTab, isGit, moveTab, newTab, openAgent, openContentTab, opensIn, placeOf, preferredAgent, saveLayout, showProblem, useApp } from './store';
 import { beside, dropLeaf, grid, isEmpty, leaves, MOST_TILES, moveLeaf, placed, renameLeaves, show, splitLeaf, twoRows, without, withRatio, type Direction, type Rect, type Side, type Tiles } from './tiles';
 
 type State = ReturnType<typeof useApp.getState>;
@@ -127,7 +127,9 @@ function follow(state: State, before: State) {
 export function listenToTiles() {
    useApp.subscribe(follow);
    useApp.subscribe((state, before) => {
-      if (state.tiles !== before.tiles || state.columns !== before.columns) saveLayout(useApp.getState());
+      if (state.tiles !== before.tiles || state.columns !== before.columns || state.corner !== before.corner) saveLayout(useApp.getState());
+      // Closed, and not only on its way to another desk. VI: Đã đóng, chứ không phải đang được dời sang bàn khác.
+      if (state.loaded && state.corner && state.tabsByWorktree !== before.tabsByWorktree && !Object.values(state.tabsByWorktree).flat().some(({ id }) => id === state.corner!.id)) useApp.setState({ corner: undefined });
    });
 }
 
@@ -176,6 +178,18 @@ export const shelveFront = () => {
    const at = current();
    if (at) shelveTile(at.id, at.tiles.active);
 };
+
+// Only what runs is worth watching from another desk. VI: Chỉ thứ đang chạy mới đáng theo dõi từ bàn khác.
+export const canCorner = (tab: Tab | undefined) => tab?.contentType === 'terminal' || tab?.contentType === 'agent-session';
+export const cornerTab = (id: string) => useApp.setState(({ corner }) => ({ corner: corner?.id === id ? undefined : { ...corner, id, front: false } }));
+// The key: the tile in front goes to the corner or leaves it, and with nothing to keep in front, or the keys in the corner, the corner is emptied.
+// VI: Phím tắt: ô đang ở trước vào góc hoặc rời góc; khi ở trước không có gì để giữ, hoặc góc đang nhận phím, thì góc được bỏ trống.
+export function cornerFront() {
+   const { corner } = useApp.getState();
+   const tab = frontTab();
+   if (tab && canCorner(tab) && !corner?.front) cornerTab(tab.id);
+   else if (corner) cornerTab(corner.id);
+}
 
 export const moveTile = (worktreeId: string, id: string, to: string, side: Side) => setTiles(worktreeId, (tiles) => ({ ...moveLeaf(tiles, id, to, side), active: id }));
 

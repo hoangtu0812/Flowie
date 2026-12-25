@@ -11,7 +11,7 @@ import { markTabRead, needsYou, useInbox } from './inbox';
 import { move } from './motion';
 import { PaneSlot } from './Panes';
 import { Blocks } from './Blocks';
-import { TWO, useApp, useSay } from './store';
+import { cornered, TWO, useApp, useSay } from './store';
 import { TileButtons, useTabTitle } from './Tile';
 import { dropAt, isEmpty, leaves, placed, type Rect } from './tiles';
 
@@ -228,6 +228,8 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
 function Tile({ id, worktreeId, tab, rect, visible, front, only, held, pointed }: { id: string; worktreeId: string; tab?: Tab; rect: Rect; visible: boolean; front: boolean; only: boolean; held: boolean; pointed: boolean }) {
    const say = useSay();
    const finding = useApp((state) => state.finding?.tabId === id);
+   // The corner has its pane now (Corner.tsx). VI: Góc đang giữ pane của nó (Corner.tsx).
+   const away = useApp((state) => cornered(state)?.id === id);
    const unseen = useInbox((inbox) => visible && inbox.results.some(({ tabId, read }) => tabId === id && !read));
    // A chat's own card glows; a terminal has none, so its tile does. VI: Chat có thẻ hỏi riêng để phát sáng; terminal thì không, nên cả ô phát sáng.
    const asks = useApp((state) => tab?.contentType === 'terminal' && !!state.agentStatus[`${id}:main`] && needsYou(state.agentStatus[`${id}:main`]!));
@@ -248,7 +250,7 @@ function Tile({ id, worktreeId, tab, rect, visible, front, only, held, pointed }
       >
          {/* The tile's name for a screen reader. VI: Tên ô cho trình đọc màn hình. */}
          {tab && <h2 className="sr-only"><Name tab={tab} /></h2>}
-         {tab && <PaneSlot id={id} />}
+         {tab && !away && <PaneSlot id={id} />}
          {tab?.contentType === 'terminal' && (
             <div className="absolute top-2 right-2 z-20 rounded-md bg-background opacity-0 transition-opacity group-data-pointed/tile:opacity-100 focus-within:opacity-100">
                <TileButtons worktreeId={worktreeId} id={id} grip={!only} />

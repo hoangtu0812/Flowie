@@ -76,7 +76,8 @@ test('zoom, shelf and close can be pressed in every kind of tile, 200 to 440 px 
                   return clear ? [] : [`${name}: covered`];
                });
                const own = shown.filter((one) => one.closest('[data-tile-buttons]')).length;
-               if (own !== 3) bad.push(`${own} buttons`);
+               // What runs can go to the corner too, where there is room. VI: Thứ đang chạy còn đưa được vào góc, khi đủ chỗ.
+               if (own !== (width > 260 && /^(?:agent-session|terminal)$/.test(kind) ? 4 : 3)) bad.push(`${own} buttons`);
                return bad.map((one) => `${kind} ${width}: ${one}`);
             }, [kind, width]))
          );
