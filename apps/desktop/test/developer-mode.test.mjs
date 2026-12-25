@@ -308,7 +308,8 @@ test('six busy tiles stay smooth, and with reduced motion nothing moves', async 
    await pane.emulateMedia({ reducedMotion: 'reduce' });
    await pane.getByRole('button', { name: 'Zoom the tile in front' }).click();
    await count(1);
-   assert.equal(await pane.evaluate(() => document.getAnimations().length), 0);
+   // One that began before may still end; one that goes on for ever fails here. VI: Hiệu ứng bắt đầu từ trước có thể còn chạy nốt; hiệu ứng chạy mãi thì hỏng ở đây.
+   await until('nothing moving', async () => (await pane.evaluate(() => document.getAnimations().length)) === 0);
    await pane.locator('[data-dev-bar]').getByRole('button', { name: 'Leave zoom' }).click();
    await count(6);
    await pane.emulateMedia({ reducedMotion: null });

@@ -203,7 +203,7 @@ test('Winter draws snow behind the chat and frosts the composer without taking a
    assert.equal(await snow().getAttribute('data-effects'), 'snow');
    await frost().waitFor();
    assert.equal(await snow().evaluate((canvas) => getComputedStyle(canvas).pointerEvents), 'none');
-   assert.deepEqual(await pane.evaluate(() => [innerWidth, innerHeight]), [944, 648]);
+   await until('the small window', async () => (await pane.evaluate(() => `${innerWidth} ${innerHeight}`)) === '944 648');
    await waitForSnowPixels();
    for (const edge of ['top', 'bottom']) await frost().locator(`[data-frost-ledge="${edge}"]`).waitFor();
    const crystals = frost().locator('[data-frost-crystals]');

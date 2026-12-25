@@ -40,6 +40,8 @@ process.env.FLOWIE_WINDOW_SIZE = 'test';
 const CONCURRENCY = Number(process.env.FLOWIE_TEST_CONCURRENCY ?? 3);
 const [part, parts] = (process.env.FLOWIE_TEST_PART || '1/1').split('/').map(Number);
 if (!(part >= 1 && part <= parts)) throw new Error(`FLOWIE_TEST_PART is not like 1/2: ${process.env.FLOWIE_TEST_PART}`);
+// The part is this run's own: a runner that a test starts runs all it is given. VI: Phần là của riêng lượt này: bộ chạy do một test mở thì chạy hết những gì được giao.
+delete process.env.FLOWIE_TEST_PART;
 const files = (process.argv.length > 2
    ? process.argv.slice(2)
    : readdirSync(tests).filter((name) => name.endsWith('.test.mjs')).sort().map((name) => join(tests, name))

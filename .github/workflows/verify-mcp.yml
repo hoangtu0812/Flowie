@@ -298,15 +298,15 @@ jobs:
           pnpm --filter @flowie/web build
           docker compose --profile app config --quiet
 
-  # Each browser's suite is split into four shards by spec file, every shard
+  # Each browser's suite is split into three shards by spec file, every shard
   # with its own Postgres, so tests still run one at a time against a database
-  # no other job touches. A browser took up to 12 minutes in one job; four
-  # shards bring the slowest job near a quarter of that plus setup. The repository
+  # no other job touches. A browser took up to 12 minutes in one job; three
+  # shards bring the slowest job near a third of that plus setup. The repository
   # is public, so the extra runners cost queue slots, not money.
-  # VI: Bộ test của mỗi trình duyệt được chia thành bốn shard theo file spec, mỗi
+  # VI: Bộ test của mỗi trình duyệt được chia thành ba shard theo file spec, mỗi
   # VI: shard có Postgres riêng, nên test vẫn chạy từng cái một trên một database
   # VI: không job nào khác chạm vào. Một trình duyệt từng mất tới 12 phút trong
-  # VI: một job; bốn shard đưa job chậm nhất về khoảng một phần tư con số đó cộng
+  # VI: một job; ba shard đưa job chậm nhất về khoảng một phần ba con số đó cộng
   # VI: thời gian chuẩn bị. Repository là public nên runner thêm chỉ tốn slot
   # VI: hàng đợi, không tốn tiền.
   e2e:
@@ -335,7 +335,7 @@ jobs:
       fail-fast: false
       matrix:
         browser: [chromium, firefox, webkit]
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3]
     services:
       postgres:
         image: postgres:16
@@ -402,7 +402,7 @@ jobs:
       - name: Verify browser regression workflows
         run: |
           python scripts/seed-ui-regression.py
-          pnpm --filter @flowie/web exec playwright test --project=${{ matrix.browser }} --shard=${{ matrix.shard }}/4
+          pnpm --filter @flowie/web exec playwright test --project=${{ matrix.browser }} --shard=${{ matrix.shard }}/3
       - uses: actions/upload-artifact@v4
         if: failure() || cancelled()
         with:
