@@ -515,6 +515,14 @@
 .tile [data-tile-name] {
    font: 500 14px var(--ui-font);
 }
+/* Over what reaches above a chat's message box, when a long text makes the box tall in a low tile.
+   VI: Nằm trên những gì nhô lên phía trên ô nhập của chat, khi chữ dài làm ô nhập cao trong một ô thấp. */
+.tile [data-tile-bar] {
+   position: relative;
+   z-index: 1;
+   background: var(--background);
+   border-radius: 12px 12px 0 0;
+}
 /* The menu of an empty tile fits itself to the tile, both ways: a small one keeps the names only.
    VI: Menu của ô trống tự vừa với ô theo cả hai chiều: ô nhỏ thì chỉ giữ tên. */
 .menu {
@@ -546,7 +554,7 @@
    overflow: hidden;
    opacity: 0;
 }
-.tile:hover .tile-more,
+.tile[data-pointed] .tile-more,
 .tile .tile-more:focus-within,
 .tile .tile-more[data-open] {
    max-width: none;
@@ -569,7 +577,7 @@
       margin-inline-end: 6px;
    }
    [data-tile-bar] [data-chat-toolbar],
-   .tile:is(:hover, :has(.tile-more:focus-within)) [data-tile-bar] :is([data-chat-status], [data-tile-name]) {
+   .tile:is([data-pointed], :has(.tile-more:focus-within)) [data-tile-bar] :is([data-chat-status], [data-tile-name]) {
       display: none;
    }
 }

@@ -278,6 +278,9 @@ test('Continue in terminal hands the conversation to agy in a terminal tab', asy
       await agyLog()
    )?.[1];
    assert.ok(sessionId);
+   // The bar of a tile shows it while the pointer is there, also after a menu has closed under the pointer (the model was picked above).
+   // VI: Thanh của ô hiện nút này khi con trỏ ở đó, kể cả sau khi một menu đóng ngay dưới con trỏ (model đã được chọn ở trên).
+   await pane.locator('[data-tile][data-front]:visible [data-tile-bar]').hover();
    await pane.getByRole('button', { name: 'Continue in terminal' }).click();
    // On a miss the error carries what the terminal shows and whether the command ran, which tells a command that
    // never ran from one that is late. VI: Khi hụt, lỗi kèm nội dung terminal và việc lệnh đã chạy chưa, để phân biệt

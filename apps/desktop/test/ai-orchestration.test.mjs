@@ -474,7 +474,9 @@ test('deleting the parent offers to delete its children too', async () => {
       async () =>
          !existsSync(join(home, 'workspaces', 'acme-web', 'Lead-the-work')) &&
          !existsSync(join(home, 'workspaces', 'acme-web', 'api-part')) &&
-         !existsSync(join(home, 'workspaces', 'acme-web', 'sql-part'))
+         !existsSync(join(home, 'workspaces', 'acme-web', 'sql-part')),
+      // Each folder is first searched for programs that use it, which is slow on a busy machine. VI: Mỗi thư mục được dò xem có chương trình nào đang dùng trước, việc này chậm khi máy bận.
+      120_000
    );
    await quit();
 });

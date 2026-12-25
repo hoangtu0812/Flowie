@@ -71,7 +71,7 @@ export function UsageBar({ least, top }: { least?: boolean; top?: boolean }) {
    const shownAgents = least ? most.slice(0, 1) : usage;
    const read = Math.max(...usage.map(({ checkedAt }) => checkedAt));
    return (
-      <span className="relative flex shrink-0 flex-wrap items-center gap-x-3 whitespace-nowrap" data-usage>
+      <span className={cn('relative flex shrink-0 flex-wrap items-center whitespace-nowrap', top ? 'gap-x-3' : 'gap-x-0.5')} data-usage>
          {shownAgents.map((one) => {
             const session = sessionOf(one);
             const stale = one.checkedAt > 0 && Date.now() - one.checkedAt > STALE;
@@ -89,7 +89,7 @@ export function UsageBar({ least, top }: { least?: boolean; top?: boolean }) {
                >
                   <AgentLogo agent={one.agent} className="size-[13px]" />
                   {session && (
-                     <span className="h-1.5 w-12 overflow-hidden rounded-full bg-foreground/12">
+                     <span className={cn('h-1.5 overflow-hidden rounded-full bg-foreground/12', top ? 'w-12' : 'w-4')}>
                         <span
                            className={cn('block h-full', tone(session.usedPercent))}
                            style={{ width: `${Math.min(100, session.usedPercent)}%` }}

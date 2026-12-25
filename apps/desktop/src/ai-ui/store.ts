@@ -291,7 +291,7 @@ export function showColumn(side: Side, open: boolean) {
    const { columns } = get();
    clearTimeout(closing);
    set(side === 'left' ? { sidebarOpen: open } : { rightOpen: open });
-   if (columns[side].pinned && innerWidth >= SLIM) set({ columns: { ...columns, [side]: { pinned: true, open } } });
+   if (columns[side].pinned && !(side === 'left' ? leftCramped : rightCramped)(get())) set({ columns: { ...columns, [side]: { pinned: true, open } } });
 }
 export const togglePin = (side: Side) => set(({ columns }) => ({ columns: { ...columns, [side]: { pinned: !columns[side].pinned, open: true } } }));
 // A drawer has done its work once something in it is picked; a pinned list stays. `soon` leaves time for the second press of a

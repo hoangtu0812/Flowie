@@ -410,6 +410,7 @@ function ContinueInChat({ tab }: { tab: Tab }) {
    if (!status?.sessionId || (status.agent !== 'claude' && status.agent !== 'codex') || status.state === 'working') {
       return null;
    }
+   // Under the buttons that its tile shows in the same corner. VI: Nằm dưới các nút mà ô của nó hiện ở cùng góc.
    return (
       <button
          type="button"
@@ -421,7 +422,7 @@ function ContinueInChat({ tab }: { tab: Tab }) {
                .catch(showProblem)
                .finally(() => setBusy(false));
          }}
-         className="absolute top-2 right-4 inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-background/90 px-2.5 text-[13px] shadow-sm hover:bg-foreground/6 disabled:opacity-60"
+         className="absolute top-10 right-4 inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-background/90 px-2.5 text-[13px] shadow-sm hover:bg-foreground/6 disabled:opacity-60"
       >
          <MessageSquareShare className="size-[14px]" />
          {say({ vi: 'Tiếp tục trong chat', en: 'Continue in chat' })}

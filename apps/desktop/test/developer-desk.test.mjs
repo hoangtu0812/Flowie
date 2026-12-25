@@ -247,7 +247,8 @@ test('a conversation closed in a group chat’s tile opens again from its histor
 
 test('the tiles of a desk are all there after a restart', async () => {
    await tile('room').waitFor();
-   const kinds = () => tiles().evaluateAll((all) => all.map((one) => one.dataset.tabKind ?? ''));
+   // By where they stand: in the page they keep the order they came in. VI: Theo vị trí trên màn hình: trong trang, chúng giữ thứ tự lúc xuất hiện.
+   const kinds = () => tiles().evaluateAll((all) => all.map((one) => [one.offsetLeft, one.offsetTop, one.dataset.tabKind ?? '']).sort((a, b) => a[0] - b[0] || a[1] - b[1]));
    const before = await kinds();
    await pane.waitForTimeout(500);
    await work.reopen();

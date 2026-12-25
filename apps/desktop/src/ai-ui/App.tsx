@@ -178,7 +178,9 @@ export function App() {
    const showWork = view === 'workspace';
    const worktree = useApp(() => worktreeById(place));
    return (
-      <div ref={shell} className="flex h-full flex-col bg-shell-frame">
+      // What reaches past the window is cut, not scrolled to: bringing a row into sight would move the whole page, bar and all.
+      // VI: Phần vượt ra ngoài cửa sổ thì bị cắt chứ không cuộn tới được: nếu không, đưa một dòng vào tầm nhìn sẽ đẩy cả trang, kể cả thanh trên.
+      <div ref={shell} className="relative flex h-full flex-col overflow-clip bg-shell-frame">
          <TopBar />
          <div className="relative flex min-h-0 flex-1">
             {/* Settings has its own column of sections, so the list steps aside. It stays mounted, only hidden, so it is as it
@@ -357,7 +359,7 @@ function RemoveWorktree() {
         ].filter(Boolean)
       : [];
    return (
-      <Dialog open={!!removing} onClose={close} width="w-[460px]">
+      <Dialog open={!!removing} onClose={close} width="w-[520px]">
          <h2 className="m-0 text-lg font-semibold">
             {say({ vi: 'Xoá worktree?', en: 'Delete worktree?' })}
          </h2>
@@ -372,7 +374,7 @@ function RemoveWorktree() {
                {line}
             </p>
          ))}
-         <div className="flex justify-end gap-2">
+         <div className="flex flex-wrap justify-end gap-2 [&>button]:whitespace-nowrap">
             <Button onClick={close}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
             {!!check?.children.length && (
                <Button

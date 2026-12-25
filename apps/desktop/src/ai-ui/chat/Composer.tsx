@@ -14,7 +14,6 @@ import {
    FileCheck,
    Folder,
    ListChecks,
-   Monitor,
    Shield,
    ShieldQuestion,
    Sparkles,
@@ -731,7 +730,6 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
             )}
          </div>
       </div>
-      {!inTile && <Where tab={tab} />}
       </div>
    );
 }
@@ -766,32 +764,5 @@ function TileFacts({ tab, agent, children }: { tab: Tab; agent: AgentId; childre
             );
          })}
       </span>
-   );
-}
-
-// Where the agent works, under the box as in Orca: this computer and the worktree's folder, which opens.
-// VI: Agent làm việc ở đâu, dưới ô nhập như Orca: máy này và thư mục của worktree, bấm để mở.
-function Where({ tab }: { tab: Tab }) {
-   const say = useSay();
-   const worktree = worktreeById(tab.worktreeId);
-   const chip = 'inline-flex h-6 items-center gap-1.5 rounded-md px-1.5 text-[12px] text-muted-foreground';
-   return (
-      <div className="flex items-center gap-1 pt-1" data-composer-where>
-         <span className={chip}>
-            <Monitor className="size-3.5" />
-            {say({ vi: 'Máy này', en: 'This computer' })}
-         </span>
-         {worktree && (
-            <button
-               type="button"
-               title={worktree.path}
-               onClick={() => void api.worktrees.openFolder(worktree.id).catch(showProblem)}
-               className={cn(chip, 'hover:bg-foreground/6 hover:text-foreground')}
-            >
-               <Folder className="size-3.5" />
-               {worktree.path.split(/[\\/]/).filter(Boolean).pop()}
-            </button>
-         )}
-      </div>
    );
 }

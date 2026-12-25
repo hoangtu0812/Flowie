@@ -147,6 +147,8 @@ test('the gear is a menu button: its own click closes it, the arrows move among 
 test('Settings opens the Settings page and Keyboard Shortcuts a dialog', async () => {
    await pick('Settings');
    await pane.locator('[data-breadcrumb]').getByText('General', { exact: true }).waitFor();
+   // The page takes the whole window, the list with the gear too. VI: Trang này chiếm cả cửa sổ, kể cả danh sách có nút bánh răng.
+   await pane.locator('[data-settings]').getByRole('button', { name: 'Close' }).click();
    await pick('Keyboard Shortcuts');
    const dialog = pane.getByRole('dialog');
    await dialog.getByText('Toggle the list on the left', { exact: true }).waitFor();

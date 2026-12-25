@@ -72,7 +72,7 @@ test('AI Workspace shows update notices and the system dialog answers when the w
 test('AI Workspace shows the download, asks in its own dialog, and restarts through the usual quit', async () => {
    await emit('update-available', { version: '9.9.9' });
    await emit('download-progress', { percent: 42.5 });
-   await pane.getByText('Downloading Flowie 9.9.9 · 42%').waitFor();
+   await pane.getByTitle('Downloading Flowie 9.9.9').getByText('42%', { exact: true }).waitFor();
    assert.equal(await pane.getByRole('progressbar').getAttribute('aria-valuenow'), '42');
 
    await emit('update-downloaded', { version: '9.9.9' });
@@ -81,7 +81,7 @@ test('AI Workspace shows the download, asks in its own dialog, and restarts thro
    }
    const button = pane.getByRole('button', { name: 'Restart to update' });
    await button.waitFor();
-   assert.equal(await pane.getByText('Downloading Flowie').count(), 0);
+   assert.equal(await pane.getByTitle('Downloading Flowie').count(), 0);
 
    // Asked again from the menu: the pane's dialog, not the system's; Later keeps the app.
    // VI: Hỏi lại từ menu: hộp thoại của pane, không phải của hệ thống; Để sau thì app vẫn mở.
@@ -112,6 +112,7 @@ test('AI Workspace shows the download, asks in its own dialog, and restarts thro
    assert.equal(await dialog.getByRole('button', { name: 'Update when agents finish' }).count(), 0);
    await later();
    await dialog.waitFor({ state: 'detached' });
+   await pane.locator('[data-settings]').getByRole('button', { name: 'Close' }).click();
    await pane.getByRole('button', { name: 'Settings menu' }).click();
    await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: 'Restart Flowie', exact: true }).click();
    await dialog.getByText('Open terminals: 1.', { exact: false }).waitFor();
@@ -144,7 +145,7 @@ test('AI Workspace shows the download, asks in its own dialog, and restarts thro
       await dialog.getByRole('button', { name: 'Update when agents finish' }).waitFor();
       if (process.env.FLOWIE_SHOTS) await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'update-ask.png') });
       await dialog.getByRole('button', { name: 'Update when agents finish' }).click();
-      await pane.getByText('Updates when agents finish · 2 left').waitFor();
+      await pane.getByTitle('Updates when agents finish · 2 left').waitFor();
    };
    await choose();
    await pane.getByRole('button', { name: 'Do not update now' }).click();
@@ -156,7 +157,7 @@ test('AI Workspace shows the download, asks in its own dialog, and restarts thro
    await choose();
    const exited = once(running, 'exit');
    await working(1);
-   await pane.getByText('Updates when agents finish · 1 left').waitFor();
+   await pane.getByTitle('Updates when agents finish · 1 left').waitFor();
    await working(0);
    await exited;
    assert.deepEqual(JSON.parse(await readFile(installed, 'utf8')), { args: [true, true], daemon: false });

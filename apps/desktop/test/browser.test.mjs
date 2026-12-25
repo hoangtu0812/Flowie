@@ -208,7 +208,8 @@ test('the person points at elements, writes notes, sees what goes to the chat, a
    await box.getByRole('textbox').fill('Move this to the right');
    await shot('pick');
    await box.getByRole('button', { name: 'Add' }).click();
-   await bar().getByRole('button', { name: '1 note' }).waitFor();
+   // The chat stands beside the page here, with the notes over its box. VI: Ở đây chat nằm cạnh trang, có các ghi chú phía trên ô nhập.
+   await chat.locator('[data-page-notes]').getByText('Move this to the right', { exact: true }).waitFor();
    await point('#pin');
    await box.getByText('input#pin').waitFor();
    await box.getByRole('textbox').fill('Label it');
@@ -220,7 +221,7 @@ test('the person points at elements, writes notes, sees what goes to the chat, a
    await bar().getByRole('button', { name: 'Pick elements' }).click();
    assert.equal(await guest('saved.textContent'), '', 'the page heard none of the clicks');
    await shot('pick-marks');
-   await bar().getByRole('button', { name: '2 notes' }).click();
+   assert.equal(await bar().getByRole('button', { name: '2 notes' }).count(), 0, 'its button is for a chat out of sight');
    const waiting = chat.locator('[data-page-notes]');
    await waiting.getByText('See what will be sent').click();
    const preview = await waiting.locator('pre').textContent();

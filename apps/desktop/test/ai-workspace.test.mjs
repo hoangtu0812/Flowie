@@ -25,7 +25,6 @@ async function launch() {
    running = app.process();
    pane = await app.firstWindow();
    await pane.waitForURL('**/ai.html');
-   await openRight(pane);
    await pane.waitForLoadState('domcontentloaded');
    await app.evaluate(({ webContents }) => {
       const view = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
@@ -121,7 +120,7 @@ test('Create worktree makes a branch and folder as Orca does and opens a termina
    const folder = join(home, 'workspaces', 'acme-web', 'Speed-up-checkout-CI');
    await until('the folder', () => existsSync(folder));
    assert.equal(git(folder, 'branch', '--show-current'), 'tu-pham/Speed-up-checkout-CI');
-   await pane.getByText('tu-pham/Speed-up-checkout-CI').first().waitFor();
+   await pane.locator('[data-desk-section] button[title*="tu-pham/Speed-up-checkout-CI"]').waitFor();
    await until('the shell', async () =>
       /[>$#%] *$/m.test(await pane.locator('.xterm-rows').first().innerText())
    );
@@ -167,6 +166,7 @@ test('Bots, Projects and each project fold from their titles, as Orca’s, and s
 test('Source Control lists a change, commits it and shows the commit on the branch', async () => {
    const folder = join(home, 'workspaces', 'acme-web', 'Speed-up-checkout-CI');
    await goToDesk(pane, /Speed.up.checkout.CI/);
+   await openRight(pane);
    await writeFile(join(folder, 'cache.md'), 'cache the checkout steps');
    await pane.getByText('cache.md').first().waitFor();
    await pane.getByText('cache.md').first().click();

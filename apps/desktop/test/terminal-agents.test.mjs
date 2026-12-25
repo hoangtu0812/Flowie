@@ -145,7 +145,7 @@ const logged = async () => {
       return [];
    }
 };
-const terminal = () => pane.locator('.xterm:visible').first();
+const terminal = () => pane.locator('[data-tile][data-front]:visible .xterm');
 const screenText = () => terminal().locator('.xterm-rows').innerText();
 async function type(text) {
    await terminal().click();

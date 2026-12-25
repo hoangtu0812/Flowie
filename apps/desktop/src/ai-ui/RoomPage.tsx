@@ -281,7 +281,9 @@ function Talk({ room, talk }: { room: RoomView; talk: TalkView }) {
       } else if (atEnd.current) at.scrollTo({ top: at.scrollHeight });
       if (roomBotId && posts) useApp.setState({ roomBotId: undefined });
    };
-   useLayoutEffect(follow, [count]);
+   // Also when someone is sent to a conversation already in sight. VI: Cả khi được đưa tới một cuộc trò chuyện đang hiện sẵn.
+   const sentTo = useApp(({ roomBotId }) => (roomBotId?.talkId === talk.id ? roomBotId : undefined));
+   useLayoutEffect(follow, [count, sentTo]);
 
    const asks = (posts ?? []).filter((post) => !post.botId);
    return (

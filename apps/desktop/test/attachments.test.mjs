@@ -207,11 +207,10 @@ test('Codex gets an attached image as a local image', async () => {
 });
 
 test('a tab renamed by double-click keeps its name, and the pictures come back after a restart', async () => {
-   const tab = tabRows(pane, 'agent-session').first();
-   await tab.getByText('Fix the checkout VAT for EU promo codes…').dblclick();
-   await tab.getByRole('textbox', { name: 'Tab name' }).fill('VAT fix');
+   await tabRows(pane, 'agent-session').getByText(/^Fix the checkout VAT for EU promo codes/).dblclick();
+   await pane.getByRole('textbox', { name: 'Tab name' }).fill('VAT fix');
    await pane.keyboard.press('Enter');
-   await tab.getByText('VAT fix', { exact: true }).waitFor();
+   await tabRows(pane, 'agent-session').getByText('VAT fix', { exact: true }).waitFor();
    await quit();
    await launch();
    await tabRows(pane, 'agent-session').getByText('VAT fix', { exact: true }).waitFor();

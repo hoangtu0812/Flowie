@@ -125,7 +125,8 @@ test('an agent is added by its name and command, and a command that is not there
 });
 
 test('it chats, asks for permission, and is refused', async () => {
-   await pane.getByRole('menuitem', { name: /New My Agent agent/ }).or(pane.getByRole('button', { name: /New My Agent agent/ })).first().click();
+   await openMenu(pane, 'My Agent');
+   await pane.locator('[data-launcher]').getByRole('option', { name: 'New My Agent agent' }).click();
    await chat().waitFor();
    await send('hello');
    await chat().getByText(/Echo: hello .* new ses_/).waitFor();

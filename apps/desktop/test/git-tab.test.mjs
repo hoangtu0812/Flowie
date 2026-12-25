@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { APP, openWorkspaceApp } from './workspace-app.mjs';
-import { tabRows, until } from './wait.mjs';
+import { openRight, tabRows, until } from './wait.mjs';
 
 let work, pane, git, state, answer = true, asked = '';
 const tab = (kind) => tabRows(pane, kind);
@@ -54,7 +54,7 @@ before(async () => {
       asked = dialog.message();
       void (answer ? dialog.accept() : dialog.dismiss());
    });
-   if (!(await pane.locator('[data-title-bar]').isVisible())) throw new Error('no title bar');
+   await openRight(pane);
 });
 after(async () => {
    await work?.end();
@@ -150,11 +150,11 @@ test('notes on lines gather, are edited, and go to the box of the chat unsent', 
    await diff().getByRole('textbox', { name: 'Note' }).fill('Why 55? Use a constant.');
    await work.shot('diff-notes');
    await diff().getByRole('button', { name: 'Save' }).click();
-   await diff().getByRole('button', { name: /Send 2 notes to a new chat/ }).click();
+   await diff().getByRole('button', { name: 'Send 2 comments to Claude' }).click();
    const box = pane.locator('[data-chat] textarea:visible, [data-pane] textarea:visible').last();
    await until('the notes in the box', async () => /Use a constant\.[\s\S]*Not needed/.test(await box.inputValue()));
    assert.match(await box.inputValue(), /`total\.ts:\d+`\n```diff\n[\s\S]*\+const line5 = 55;/);
-   assert.equal(await pane.locator('[data-send-notes]').count(), 0);
+   await until('nothing left to send', async () => (await diff().getByRole('button', { name: 'No comments yet' }).count()) === 1);
 });
 
 test('fetch and pull bring in new commits, and undo takes the pull back', async () => {
@@ -175,7 +175,8 @@ test('fetch and pull bring in new commits, and undo takes the pull back', async 
 
 test('merging asks first with the state of the checks, and failed checks run again', async () => {
    writeFileSync(state, JSON.stringify({ created: [{ number: 7, head: 'main', base: 'release', title: 'Change totals', draft: false }] }));
-   await pane.getByRole('button', { name: 'Checks' }).click();
+   await openRight(pane);
+   await pane.locator('[data-right-sidebar]').getByRole('button', { name: 'Checks' }).click();
    const checks = pane.locator('[data-checks]');
    await checks.getByRole('button', { name: 'Re-run failed' }).click();
    const read = () => JSON.parse(readFileSync(state, 'utf8'));
