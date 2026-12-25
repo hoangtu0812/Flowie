@@ -95,7 +95,7 @@ export function ProcessesView({ tab, visible }: { tab: Tab; visible: boolean }) 
    return (
       <div data-pane={tab.id} data-processes className="absolute inset-0 flex flex-col bg-background" style={{ visibility: visible ? 'visible' : 'hidden' }}>
          <PaneBar named={false}>
-            <Activity className="size-[17px] shrink-0 text-hot" />
+            <Activity className="size-[17px] shrink-0 text-hot @max-[330px]/tile:hidden" />
             <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 text-[13px] whitespace-nowrap" data-totals>
                <span>CPU <b className="font-mono font-medium text-foreground">{Math.round(cpu)}%</b></span>
                <span className="flex items-center gap-1.5">
@@ -106,7 +106,9 @@ export function ProcessesView({ tab, visible }: { tab: Tab; visible: boolean }) 
                </span>
                <span className="@max-sm:hidden">Tokens <b className="font-mono font-medium text-foreground">{countOf(tokens)}</b></span>
             </span>
-            <Views value={tree ? 'Tree' : 'List'} options={[['List', 'List'], ['Tree', 'Tree']]} onChange={(name) => setTree(name === 'Tree')} />
+            <span className="contents @max-[300px]/tile:hidden">
+               <Views value={tree ? 'Tree' : 'List'} options={[['List', 'List'], ['Tree', 'Tree']]} onChange={(name) => setTree(name === 'Tree')} />
+            </span>
          </PaneBar>
          {problem && <p role="alert" className="m-0 border-b border-border px-4 py-2 text-[13px] text-destructive">{problem}</p>}
          <div className={cn(grid, 'h-8 shrink-0 border-b border-border text-xs text-muted-foreground')}>

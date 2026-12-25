@@ -147,7 +147,7 @@ function CacheTimer({ until: at }: { until: number }) {
    return (
       <span
          data-cache-timer
-         className="text-2xs text-muted-foreground"
+         className="text-2xs text-muted-foreground @max-[380px]/tile:hidden"
          title={say({
             vi: 'Gửi tin trước lúc này thì Claude dùng lại phần đã đọc; sau đó phải đọc lại cả cuộc trò chuyện, tốn nhiều token hơn.',
             en: 'A message sent before then reuses what Claude has read; later it reads the whole conversation again, which costs more tokens.',
@@ -554,8 +554,9 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
                   )}
                >
                   <ModeIcon className="size-[14px]" />
-                  <span className="truncate">{mode.label}</span>
-                  <ChevronDown className="size-3" />
+                  {/* A very narrow tile keeps the buttons and drops their words and arrows. VI: Ô rất hẹp giữ các nút, bỏ chữ và mũi tên của chúng. */}
+                  <span className="truncate @max-[320px]/tile:sr-only">{mode.label}</span>
+                  <ChevronDown className="size-3 @max-[320px]/tile:hidden" />
                </button>
                <Popover
                   open={menu === 'mode'}
@@ -611,7 +612,7 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
                         >
                            <Folder className="size-[14px]" />
                            <span className="hidden truncate @md:inline">{folderName(tab)}</span>
-                           <ChevronDown className="size-3" />
+                           <ChevronDown className="size-3 @max-[320px]/tile:hidden" />
                         </button>
                         <Popover open={menu === 'folder'} onClose={() => setMenu(null)} className="bottom-8 left-0 max-h-72 w-72 overflow-y-auto">
                            <MenuLabel>{say({ vi: 'Agent làm việc ở đâu?', en: 'Where does the agent work?' })}</MenuLabel>
@@ -635,7 +636,7 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
             )}
             <span className="ml-auto" />
             {state.cacheUntil && !working && agentsOf(settings).cacheTimer && <CacheTimer until={state.cacheUntil} />}
-            {inTile && !!state.spent?.tokens && <span title={say({ vi: 'Token chat này đã dùng', en: 'Tokens this chat has used' })} className="shrink-0 px-1 font-mono text-[12px] text-muted-foreground">{countOf(state.spent.tokens)}</span>}
+            {inTile && !!state.spent?.tokens && <span title={say({ vi: 'Token chat này đã dùng', en: 'Tokens this chat has used' })} className="shrink-0 px-1 font-mono text-[12px] text-muted-foreground @max-[380px]/tile:hidden">{countOf(state.spent.tokens)}</span>}
             <div className={cn('relative min-w-0', inTile && !own && '-order-1')}>
                <button
                   type="button"
@@ -645,9 +646,9 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
                >
                   <AgentLogo agent={next} className="size-[14px]" />
                   {/* A narrow tile names the model only in its bar. VI: Ô hẹp chỉ ghi tên model trên thanh của nó. */}
-                  <span className={cn('truncate', inTile && (own ? 'sr-only' : '@max-lg:sr-only'))}>{modelLabel}</span>
-                  {efforts.length > 0 && !inTile && <span className="text-muted-foreground">{effortLabel(state.effort)}</span>}
-                  <ChevronDown className="size-3" />
+                  <span className={cn('truncate @max-[320px]/tile:sr-only', inTile && (own ? 'sr-only' : '@max-lg:sr-only'))}>{modelLabel}</span>
+                  {efforts.length > 0 && !inTile && <span className="text-muted-foreground @max-[380px]/tile:hidden">{effortLabel(state.effort)}</span>}
+                  <ChevronDown className="size-3 @max-[320px]/tile:hidden" />
                </button>
                <Popover
                   open={menu === 'model'}

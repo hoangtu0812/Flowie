@@ -32,7 +32,7 @@ import { api, RequestFailed, type Failure } from './api';
 import { settleEdits, useEdits } from './edits';
 import { forgetResults, noteStatus } from './inbox';
 import { readSession } from './old-session';
-import { across, leaves, type Tiles } from './tiles';
+import { across, leaves, readTree, type Tiles } from './tiles';
 
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
@@ -195,7 +195,10 @@ const COLUMNS: State['columns'] = { left: { pinned: true, open: true }, right: {
 function readLayout(): Pick<State, 'tiles' | 'columns'> {
    try {
       const saved = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? '{}') as Partial<State> & { developer?: boolean };
-      const tiles = Object.entries(saved.developer === false ? {} : (saved.tiles ?? {})).filter(([, one]) => typeof one?.active === 'string' && one.root);
+      const tiles = Object.entries(saved.developer === false ? {} : (saved.tiles ?? {})).flatMap(([id, one]): [string, Tiles][] => {
+         const root = readTree(one?.root);
+         return root ? [[id, { ...one, root, active: leaves(root).includes(one.active) ? one.active : leaves(root)[0]! }]] : [];
+      });
       const column = (side: Side) => {
          const { pinned, open } = { ...COLUMNS[side], ...saved.columns?.[side] };
          return { pinned: pinned === true, open: open === true };
@@ -392,7 +395,19 @@ export const checkMerged = () =>
 
 export async function load() {
    const [session] = await Promise.all([api.session.get().catch(() => undefined), refresh()]);
-   if (session) set(readSession(session, get().tiles));
+   if (session) {
+      const kept = get().tiles;
+      const read = readSession(session, kept);
+      set(read);
+      // Someone who had no tiles until now is told once where the tabs went: the session is saved without its groups from here on.
+      // VI: Người trước giờ chưa có ô nào thì được báo một lần các tab đã đi đâu: từ đây phiên được lưu không còn nhóm.
+      if (!Object.keys(kept).length && Object.keys(read.tiles).length) {
+         showFailure({
+            vi: 'Các tab của bạn giờ là các ô trên cùng một màn hình; tab nào không đủ chỗ thì nằm trong khay ở đáy.',
+            en: 'Your tabs are now tiles on one screen; any that did not fit are on the shelf at the bottom.',
+         });
+      }
+   }
    set({ loaded: true });
    void checkMerged();
    setInterval(() => void checkMerged(), 5 * 60_000);

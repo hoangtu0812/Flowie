@@ -165,21 +165,23 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                </>
             ) : (
                <>
-                  {drawable && (file?.kind === 'text' || file?.kind === 'picture') && (
-                     <Choice
-                        value={source ? 'source' : 'preview'}
-                        options={[['preview', say({ vi: 'Xem trước', en: 'Preview' })], ['source', say({ vi: 'Mã nguồn', en: 'Source' })]]}
-                        onChange={(value) => setSource(value === 'source')}
-                     />
-                  )}
-                  {file?.kind === 'picture' && (
-                     <Choice value={fit} options={[['fit', say({ vi: 'Vừa khung', en: 'Fit' })], ['full', '100%']]} onChange={setFit} />
-                  )}
-                  {file?.kind === 'pdf' && outside}
-                  {file?.kind === 'text' && !preview && (
-                     <QuoteButton body={body} tab={tab} lines={lines} visible={visible} onQuote={onQuote} onProblem={setProblem} />
-                  )}
-                  {inTile && file?.kind === 'text' && <IconButton label={say({ vi: 'Tìm trong file này', en: 'Find in this file' })} className={icon} onClick={findInTab}><Search /></IconButton>}
+                  <span className="contents @max-[300px]/tile:hidden">
+                     {drawable && (file?.kind === 'text' || file?.kind === 'picture') && (
+                        <Choice
+                           value={source ? 'source' : 'preview'}
+                           options={[['preview', say({ vi: 'Xem trước', en: 'Preview' })], ['source', say({ vi: 'Mã nguồn', en: 'Source' })]]}
+                           onChange={(value) => setSource(value === 'source')}
+                        />
+                     )}
+                     {file?.kind === 'picture' && (
+                        <Choice value={fit} options={[['fit', say({ vi: 'Vừa khung', en: 'Fit' })], ['full', '100%']]} onChange={setFit} />
+                     )}
+                     {file?.kind === 'pdf' && outside}
+                     {file?.kind === 'text' && !preview && (
+                        <QuoteButton body={body} tab={tab} lines={lines} visible={visible} onQuote={onQuote} onProblem={setProblem} />
+                     )}
+                  </span>
+                  {inTile && file?.kind === 'text' && <IconButton label={say({ vi: 'Tìm trong file này', en: 'Find in this file' })} className={cn(icon, '@max-[330px]/tile:hidden')} onClick={findInTab}><Search /></IconButton>}
                   {inTile && file?.kind === 'text' && file.editable && <IconButton label={say({ vi: 'Sửa', en: 'Edit' })} className={icon} onClick={() => void begin()}><Pencil /></IconButton>}
                   {!inTile && file?.kind === 'text' && file.editable && (
                      <button type="button" className={barButton} onClick={() => void begin()}>
@@ -187,7 +189,7 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                         {say({ vi: 'Sửa', en: 'Edit' })}
                      </button>
                   )}
-                  <IconButton label={say({ vi: 'Tải lại', en: 'Reload' })} onClick={load} className={cn('size-6', inTile && 'tile-more')}>
+                  <IconButton label={say({ vi: 'Tải lại', en: 'Reload' })} onClick={load} className={cn('size-6', inTile && 'tile-more @max-[380px]/tile:hidden')}>
                      <RefreshCw />
                   </IconButton>
                </>

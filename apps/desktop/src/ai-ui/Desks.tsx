@@ -2,7 +2,7 @@
 // shows, and the overview, with every desk and its tiles in small. Both read the tabs and tiles as they are and keep nothing.
 // VI: Những gì hiện ngoài các ô đang thấy (DTD-2080): khay ở đáy, có mọi tab đang mở mà không ô nào hiện, và toàn
 // VI: cảnh, có mọi bàn cùng các ô thu nhỏ. Cả hai đọc tab và ô như hiện có, không giữ thêm gì.
-import { X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { DESK, type AgentStatus, type Tab } from '../ai/types';
 import { useShells } from './commands';
@@ -70,8 +70,15 @@ export function Shelf({ worktreeId }: { worktreeId: string }) {
       places.current = row.current ? glide(row.current, places.current) : new Map();
    }, [order]);
    if (!shelved.length) return null;
+   // Shown by the style sheet while there is more on its side. VI: File style chỉ hiện nút khi phía đó còn nữa.
+   const more = (side: 'left' | 'right') => (
+      <button type="button" data-shelf-more={side} aria-label={side === 'left' ? say({ vi: 'Các tab phía trước trong khay', en: 'Earlier tabs on the shelf' }) : say({ vi: 'Các tab còn lại trong khay', en: 'More tabs on the shelf' })} onClick={() => row.current!.scrollBy({ left: row.current!.clientWidth * (side === 'left' ? -0.7 : 0.7), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })}>
+         {side === 'left' ? <ChevronLeft /> : <ChevronRight />}
+      </button>
+   );
    return (
-      <div ref={row} role="group" aria-label={say({ vi: 'Khay: đang mở nhưng không hiện trong ô nào', en: 'Shelf: open, but in no tile' })} data-shelf className="relative mt-2 flex h-[34px] shrink-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
+      <div ref={row} onWheel={(event) => !event.deltaX && !event.ctrlKey && (row.current!.scrollLeft += event.deltaY)} role="group" aria-label={say({ vi: 'Khay: đang mở nhưng không hiện trong ô nào', en: 'Shelf: open, but in no tile' })} data-shelf className="relative mt-2 flex h-[34px] shrink-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
+         {more('left')}
          {shelved.map(({ tab, state }) => (
             <span key={tab.id} data-flip={tab.id} data-shelved={tab.id} data-state={state} className={cn('group/chip flex h-[30px] max-w-[260px] shrink-0 items-center rounded-[9px] border bg-background text-[13px]', state === 'waiting' ? 'border-agent-question/60' : 'border-border')}>
                <button type="button" onClick={() => activateTab(worktreeId, tab.id)} title={say({ vi: 'Đưa lại vào ô', en: 'Bring back into a tile' })} className="flex h-full min-w-0 items-center gap-2 rounded-[9px] pr-1 pl-2.5 text-muted-foreground hover:text-foreground">
@@ -84,6 +91,7 @@ export function Shelf({ worktreeId }: { worktreeId: string }) {
                </button>
             </span>
          ))}
+         {more('right')}
       </div>
    );
 }

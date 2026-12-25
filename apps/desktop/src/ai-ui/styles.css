@@ -561,6 +561,51 @@
    overflow: visible;
    opacity: 1;
 }
+/* The shelf says that it goes on past its edge: an arrow over the last chip in sight, which fades out under it.
+   VI: Khay cho biết còn nữa ngoài mép: một mũi tên đè lên tab cuối đang thấy, tab đó mờ dần bên dưới. */
+[data-shelf] {
+   container: shelf / scroll-state;
+}
+[data-shelf-more] {
+   position: sticky;
+   z-index: 1;
+   display: flex;
+   flex: 0 0 44px;
+   align-items: center;
+   height: 100%;
+   color: var(--foreground);
+   visibility: hidden;
+}
+[data-shelf-more] svg {
+   width: 16px;
+   height: 16px;
+}
+[data-shelf-more='left'] {
+   left: 0;
+   margin-right: -50px;
+   background: linear-gradient(to left, transparent, var(--shell-frame) 55%);
+}
+[data-shelf-more='right'] {
+   right: 0;
+   justify-content: flex-end;
+   margin-left: -50px;
+   background: linear-gradient(to right, transparent, var(--shell-frame) 55%);
+}
+@container shelf scroll-state(scrollable: left) {
+   [data-shelf-more='left'] {
+      visibility: inherit;
+   }
+}
+@container shelf scroll-state(scrollable: right) {
+   [data-shelf-more='right'] {
+      visibility: inherit;
+   }
+}
+/* xterm shows its scrollbar with a class of the same name as Tailwind's, which would show it through a hidden desk.
+   VI: xterm hiện thanh cuộn bằng một class trùng tên với class của Tailwind, khiến nó lộ ra dù bàn đang ẩn. */
+.xterm .visible {
+   visibility: inherit;
+}
 /* A narrow tile keeps what closes and moves it: the chat's own buttons go first, then its state while the tile is pointed at.
    VI: Ô hẹp giữ lại các nút đóng và dời ô: các nút riêng của chat biến mất trước, rồi tới trạng thái của nó khi trỏ vào ô. */
 @container tile (width < 440px) {

@@ -4,8 +4,8 @@
 // VI: Tab trình duyệt (DTD-2016), theo mockup đã duyệt: thanh của nó nằm trong pane, còn chính trang nằm đè lên chỗ trống của pane từ
 // VI: một lớp riêng. <webview> mất trang khi bị dời trong tài liệu, mà pane thì hay dời; ở đây nó không bao giờ dời, nên đổi tab, đổi
 // VI: chế độ hay đổi ô vẫn giữ trang, và agent dùng tiếp được khi trang nằm sau tab khác.
-import { ArrowLeft, Ban, Check, ExternalLink, Globe, Lock, MessageSquareText, Monitor, Quote, RotateCw, Smartphone, SquareMousePointer, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowLeft, Ban, Check, Ellipsis, ExternalLink, Globe, Lock, MessageSquareText, Monitor, Quote, RotateCw, Smartphone, SquareMousePointer, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { hostOf, localOrigin, webAddress } from '../ai/local-page';
 import type { PickedPage } from '../ai/page-notes';
 import type { Tab } from '../ai/types';
@@ -17,7 +17,7 @@ import { move } from './motion';
 import { activateTab, AGENT_NAMES, chatFor, quoteInChat, showFailure, showProblem, useApp, useChats, useSay } from './store';
 import { PaneBar } from './Tile';
 import { leaves } from './tiles';
-import { Button, cn, IconButton } from './ui';
+import { Button, cn, IconButton, MenuItem, MenuLabel, Popover } from './ui';
 
 const PHONE = 390;
 const usePage = (tabId: string) => useBrowser((state) => state.pages[tabId]) ?? NO_PAGE;
@@ -71,19 +71,33 @@ export function BrowserView({ tab, visible }: { tab: Tab; visible: boolean }) {
       denied: { look: 'bg-foreground/8 text-muted-foreground', icon: <Ban />, text: say({ vi: 'Agent không dùng được', en: 'Agents may not use it' }) },
    };
    const pill = may && pills[may];
+   const [more, setMore] = useState(false);
+   const pick = () => (page.picking || page.picked ? stopPicking(tab) : void pickOn(tab));
+   const back = { label: say({ vi: 'Lùi', en: 'Back' }), icon: <ArrowLeft />, off: !page.canGoBack, run: () => bar('back') };
+   const reload = {
+      label: page.loading ? say({ vi: 'Dừng tải', en: 'Stop loading' }) : say({ vi: 'Tải lại', en: 'Reload' }),
+      icon: page.loading ? <X /> : <RotateCw />,
+      off: !url,
+      run: () => (page.failed ? goTo(tab, url) : bar(page.loading ? 'stop' : 'reload')),
+   };
+   const others: { label: string; icon: ReactNode; off?: boolean; on?: boolean; run: () => void }[] = [
+      { label: say({ vi: 'Đưa đoạn đang chọn vào chat', en: 'Put the selected text in chat' }), icon: <Quote />, off: !url, run: () => void quote().catch(showProblem) },
+      { label: say({ vi: 'Xem cỡ điện thoại', en: 'Phone size' }), icon: <Smartphone />, on: page.phone, run: () => setPage(tab.id, { phone: !page.phone }) },
+      { label: say({ vi: 'Mở ở trình duyệt ngoài', en: 'Open in your browser' }), icon: <ExternalLink />, off: !url, run: () => api.app.openLink(url) },
+   ];
    return (
       <div data-pane={tab.id} data-browser className="@container absolute inset-0 flex flex-col bg-background" style={{ visibility: visible ? 'visible' : 'hidden' }}>
          <PaneBar named={false} className="min-h-10">
-            <Globe className="size-[17px] shrink-0 text-hot" />
+            {/* By the width of the tile: what has no room goes into the menu at the end. VI: Theo bề rộng của ô: thứ không đủ chỗ thì vào menu ở cuối. */}
+            <Globe className="size-[17px] shrink-0 text-hot @max-[380px]/tile:hidden" />
             <span className="flex min-w-0 flex-1 items-center gap-1">
-               <IconButton label={say({ vi: 'Lùi', en: 'Back' })} disabled={!page.canGoBack} onClick={() => bar('back')} className="size-6">
-                  <ArrowLeft />
-               </IconButton>
-               <IconButton label={page.loading ? say({ vi: 'Dừng tải', en: 'Stop loading' }) : say({ vi: 'Tải lại', en: 'Reload' })} disabled={!url} onClick={() => (page.failed ? goTo(tab, url) : bar(page.loading ? 'stop' : 'reload'))} className="size-6">
-                  {page.loading ? <X /> : <RotateCw />}
-               </IconButton>
-               <label className="flex h-7 min-w-24 flex-1 items-center gap-1.5 rounded-lg border border-border px-2.5 focus-within:border-ring">
-                  {localOrigin(url) ? <Monitor aria-hidden className="size-3.5 shrink-0" /> : <Lock aria-hidden className="size-3.5 shrink-0" />}
+               {[back, reload].map(({ label, icon, off, run }) => (
+                  <IconButton key={label} label={label} disabled={off} onClick={run} className="size-6 @max-[300px]/tile:hidden">
+                     {icon}
+                  </IconButton>
+               ))}
+               <label className="flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-border px-2.5 focus-within:border-ring">
+                  {localOrigin(url) ? <Monitor aria-hidden className="size-3.5 shrink-0 @max-[300px]/tile:hidden" /> : <Lock aria-hidden className="size-3.5 shrink-0 @max-[300px]/tile:hidden" />}
                   <input
                      ref={box}
                      data-address
@@ -104,7 +118,7 @@ export function BrowserView({ tab, visible }: { tab: Tab; visible: boolean }) {
                </label>
             </span>
             {pill && (
-               <span data-may={may} title={pill.text} className={cn('flex h-6 shrink-0 items-center gap-1.5 rounded-md px-2 whitespace-nowrap [&_svg]:size-3.5', pill.look)}>
+               <span data-may={may} title={pill.text} className={cn('flex h-6 shrink-0 @max-[300px]/tile:hidden items-center gap-1.5 rounded-md px-2 whitespace-nowrap [&_svg]:size-3.5', pill.look)}>
                   {pill.icon}
                   <span className="@max-2xl:sr-only">{pill.text}</span>
                </span>
@@ -113,28 +127,52 @@ export function BrowserView({ tab, visible }: { tab: Tab; visible: boolean }) {
                primary={page.picking}
                pressed={!!page.picking}
                disabled={!url || !!page.failed}
-               onClick={() => (page.picking || page.picked ? stopPicking(tab) : void pickOn(tab))}
-               className="h-7 shrink-0 px-2 [&_svg]:size-3.5"
+               onClick={pick}
+               className="h-7 shrink-0 px-2 @max-[380px]/tile:hidden [&_svg]:size-3.5"
             >
                <SquareMousePointer />
                <span className="@max-2xl:sr-only">{say({ vi: 'Chọn phần tử', en: 'Pick elements' })}</span>
             </Button>
             {!!notes && !chatSeen && chat && (
-               <Button className="h-7 shrink-0 px-2 [&_svg]:size-3.5" onClick={() => activateTab(tab.worktreeId, chat.id)}>
+               <Button className="h-7 shrink-0 px-2 @max-[480px]/tile:hidden [&_svg]:size-3.5" onClick={() => activateTab(tab.worktreeId, chat.id)}>
                   <MessageSquareText />
                   {say({ vi: `${notes} ghi chú`, en: notes === 1 ? '1 note' : `${notes} notes` })}
                </Button>
             )}
             <span className="flex shrink-0 items-center">
-               <IconButton label={say({ vi: 'Đưa đoạn đang chọn vào chat', en: 'Put the selected text in chat' })} disabled={!url} onClick={() => void quote().catch(showProblem)} className="size-6">
-                  <Quote />
-               </IconButton>
-               <IconButton label={say({ vi: 'Xem cỡ điện thoại', en: 'Phone size' })} active={page.phone} onClick={() => setPage(tab.id, { phone: !page.phone })} className="size-6">
-                  <Smartphone />
-               </IconButton>
-               <IconButton label={say({ vi: 'Mở ở trình duyệt ngoài', en: 'Open in your browser' })} disabled={!url} onClick={() => api.app.openLink(url)} className="size-6">
-                  <ExternalLink />
-               </IconButton>
+               {others.map(({ label, icon, off, on, run }) => (
+                  <IconButton key={label} label={label} disabled={off} active={on} onClick={run} className="size-6 @max-[480px]/tile:hidden">
+                     {icon}
+                  </IconButton>
+               ))}
+               <span className="relative inline-flex @min-[480px]/tile:hidden">
+                  <IconButton label={say({ vi: 'Thêm', en: 'More' })} expanded={more} onClick={() => setMore(true)} className="size-6">
+                     <Ellipsis />
+                  </IconButton>
+                  <Popover open={more} onClose={() => setMore(false)} className="top-7 right-0 w-64">
+                     {pill && <MenuLabel>{pill.text}</MenuLabel>}
+                     {[{ ...back, on: false }, { ...reload, on: false }, { label: say({ vi: 'Chọn phần tử', en: 'Pick elements' }), icon: <SquareMousePointer />, off: !url || !!page.failed, on: !!page.picking, run: pick }, ...others].map(({ label, icon, off, on, run }) => (
+                        <MenuItem
+                           key={label}
+                           disabled={off}
+                           onClick={() => {
+                              setMore(false);
+                              run();
+                           }}
+                        >
+                           {icon}
+                           {label}
+                           {on && <Check className="ml-auto" />}
+                        </MenuItem>
+                     ))}
+                     {!!notes && !chatSeen && chat && (
+                        <MenuItem onClick={() => activateTab(tab.worktreeId, chat.id)}>
+                           <MessageSquareText />
+                           {say({ vi: `${notes} ghi chú`, en: notes === 1 ? '1 note' : `${notes} notes` })}
+                        </MenuItem>
+                     )}
+                  </Popover>
+               </span>
             </span>
          </PaneBar>
          <div ref={slot} data-slot className={cn('relative mx-[1.5px] mb-[1.5px] min-h-0 flex-1', page.phone && 'bg-foreground/6')}>
