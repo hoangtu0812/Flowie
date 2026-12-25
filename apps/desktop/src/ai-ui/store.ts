@@ -10,6 +10,7 @@ import type { NewBotState } from './NewBot';
 import { agentsOf, type AgentsSettings } from '../ai/agent-settings';
 import { isCustom } from '../ai/custom-agent';
 import type { ActiveTheme } from '../ai/theme-format';
+import { DESK } from '../ai/types';
 import type {
    AgentId,
    AgentInfo,
@@ -74,12 +75,11 @@ type State = WorkspaceSession & {
    shown?: boolean;
    // Developer mode's grid of blocks: 'tile' puts what is chosen in the tile in front, 'block' in a new one; 'file' only looks for a file.
    // VI: Lưới các khối của Developer mode: 'tile' đưa thứ được chọn vào ô đang ở trước, 'block' vào một ô mới; 'file' chỉ tìm file.
-   palette?: boolean | 'tile' | 'block' | 'file';
+   // With `ask` it opens on that block's own question, such as which project. VI: Có `ask` thì mở thẳng câu hỏi của khối đó, ví dụ dự án nào.
+   palette?: boolean | 'tile' | 'block' | 'file' | { ask: string };
    // Developer mode: the same tabs as tiles (developer.ts), kept on this computer. VI: Developer mode: cùng các tab, xếp thành ô (developer.ts), lưu trên máy này.
    developer: boolean;
    tiles: Record<string, Tiles>;
-   // Worktrees that already had their starting tiles. VI: Các worktree đã được xếp bố cục ban đầu.
-   laidOut: string[];
    // The tab whose find box is open; `asked` grows each time the shortcut is pressed. VI: Tab đang mở ô tìm; `asked` tăng mỗi lần bấm phím tắt.
    finding?: { tabId: string; asked: number };
    rightPanel: 'files' | 'search' | 'scm' | 'checks' | 'agents';
@@ -89,8 +89,8 @@ type State = WorkspaceSession & {
    // A bot's column on its page (DTD-1793), open at any screen width since it holds what needs the owner.
    // VI: Cột của bot trên trang bot (DTD-1793), mở ở mọi độ rộng màn hình vì nó chứa những gì cần chủ.
    botHomeOpen: boolean;
-   // The bot's own Settings show in its column. VI: Settings riêng của bot đang hiện trong cột của nó.
-   botSettings: boolean;
+   // The bot whose own Settings show in its column. VI: Bot đang hiện Settings riêng trong cột của nó.
+   botSettings?: string;
    create: { open: boolean; repoId?: string; parentWorktreeId?: string; baseRef?: string };
    removing?: string;
    // Worktrees merged into their project's default branch with nothing to lose and no worker running, and the
@@ -188,18 +188,18 @@ export function toggleFolded(id: string) {
 }
 
 const DEVELOPER_KEY = 'flowie.developer';
-function readDeveloper(): Pick<State, 'developer' | 'tiles' | 'laidOut'> {
+function readDeveloper(): Pick<State, 'developer' | 'tiles'> {
    try {
       const saved = JSON.parse(localStorage.getItem(DEVELOPER_KEY) ?? '{}') as Partial<State>;
       const tiles = Object.entries(saved.tiles ?? {}).filter(([, one]) => typeof one?.active === 'string' && one.root);
-      return { developer: saved.developer === true, tiles: Object.fromEntries(tiles), laidOut: Array.isArray(saved.laidOut) ? saved.laidOut : [] };
+      return { developer: saved.developer === true, tiles: Object.fromEntries(tiles) };
    } catch {
-      return { developer: false, tiles: {}, laidOut: [] };
+      return { developer: false, tiles: {} };
    }
 }
-export function saveDeveloper({ developer, tiles, laidOut }: Pick<State, 'developer' | 'tiles' | 'laidOut'>) {
+export function saveDeveloper({ developer, tiles }: Pick<State, 'developer' | 'tiles'>) {
    try {
-      localStorage.setItem(DEVELOPER_KEY, JSON.stringify({ developer, tiles, laidOut }));
+      localStorage.setItem(DEVELOPER_KEY, JSON.stringify({ developer, tiles }));
    } catch {
       // It lasts until the app closes. VI: Giữ tới khi đóng app.
    }
@@ -240,7 +240,6 @@ export const useApp = create<State>(() => ({
    rightPanel: 'scm',
    fileSearch: { query: '', asked: 0 },
    botHomeOpen: true,
-   botSettings: false,
    create: { open: false },
 }));
 
@@ -249,8 +248,25 @@ const get = useApp.getState;
 
 // Ctrl+L and the title-bar button: on a bot's page they show or hide the bot's column, elsewhere the right sidebar.
 // VI: Ctrl+L và nút trên thanh tiêu đề: ở trang bot thì ẩn hiện cột của bot, nơi khác thì ẩn hiện sidebar phải.
-export const toggleRight = () =>
-   set((state) => (state.view === 'bot' || state.view === 'room' ? { botHomeOpen: !state.botHomeOpen } : { rightOpen: !state.rightOpen }));
+// In Developer mode the bot or group chat in front shows or hides its own. VI: Trong Developer mode, bot hay group chat đang ở trước ẩn hiện cột của chính nó.
+export function toggleRight() {
+   const state = get();
+   const tab = state.developer && state.view === 'workspace' ? frontTab(state) : undefined;
+   if (tab?.contentType === 'bot' || tab?.contentType === 'room') return patchTab(tab.worktreeId, tab.id, { column: !tab.column });
+   set(state.view === 'bot' || state.view === 'room' ? { botHomeOpen: !state.botHomeOpen } : { rightOpen: !state.rightOpen });
+}
+
+// The desk in sight: the worktree chosen, or in Developer mode the one that belongs to no project.
+// VI: Bàn đang xem: worktree đã chọn, hoặc trong Developer mode là bàn không thuộc dự án nào.
+export const placeOf = ({ activeWorktreeId, developer }: Pick<State, 'activeWorktreeId' | 'developer'>) => activeWorktreeId ?? (developer ? DESK : null);
+
+function frontTab(state: State) {
+   const place = placeOf(state);
+   if (!place) return;
+   const groups = state.groupsByWorktree[place] ?? [];
+   const id = (groups.find((group) => group.id === state.activeGroupIdByWorktree[place]) ?? groups[0])?.activeTabId;
+   return state.tabsByWorktree[place]?.find((tab) => tab.id === id);
+}
 
 // Search in files, in the right column, with `query` or what was searched last. VI: Tìm trong file, ở cột phải, với `query` hoặc chữ đã tìm lần trước.
 export function searchInFiles(query?: string) {
@@ -261,11 +277,9 @@ export function searchInFiles(query?: string) {
 
 // Opens the find box of the tab in front, or gives it the keys again. VI: Mở ô tìm của tab đang ở trước, hoặc đưa bàn phím về lại đó.
 export function findInTab() {
-   const { view, activeWorktreeId, activeGroupIdByWorktree, groupsByWorktree, finding } = get();
-   if (view !== 'workspace' || !activeWorktreeId) return;
-   const groups = groupsByWorktree[activeWorktreeId] ?? [];
-   const tabId = (groups.find(({ id }) => id === activeGroupIdByWorktree[activeWorktreeId]) ?? groups[0])?.activeTabId;
-   if (tabId) set({ finding: { tabId, asked: (finding?.asked ?? 0) + 1 } });
+   const state = get();
+   const tab = state.view === 'workspace' ? frontTab(state) : undefined;
+   if (tab) set({ finding: { tabId: tab.id, asked: (state.finding?.asked ?? 0) + 1 } });
 }
 
 export function showProblem(cause: unknown) {
@@ -350,7 +364,9 @@ export async function load() {
          'ptyIdByTabId',
       ] as const;
       if (keys.every((key) => state[key] === before[key])) return;
-      api.session.set(Object.fromEntries(keys.map((key) => [key, state[key]])) as WorkspaceSession);
+      // As it is now: a listener called before this one may have changed it further. VI: Đúng như lúc này: listener được gọi trước có thể đã đổi thêm.
+      const now = get();
+      api.session.set(Object.fromEntries(keys.map((key) => [key, now[key]])) as WorkspaceSession);
    });
 }
 
@@ -446,7 +462,8 @@ export function preferredAgent(): AgentId | undefined {
 }
 
 export function selectWorktree(worktreeId: string | null) {
-   set({ activeWorktreeId: worktreeId, view: 'workspace' });
+   // The shared desk is there in Developer mode only. VI: Bàn chung chỉ có trong Developer mode.
+   set(worktreeId === DESK ? { activeWorktreeId: null, view: 'workspace', developer: true } : { activeWorktreeId: worktreeId, view: 'workspace' });
    if (worktreeId) ensureGroup(worktreeId);
 }
 
@@ -626,9 +643,11 @@ export function activateTab(worktreeId: string, groupId: string, tabId: string) 
 // VI: `byPerson` là false khi chính app đóng tab; "Mở lại tab vừa đóng" khi đó bỏ qua tab này.
 export function closeTab(tab: Tab, byPerson = true) {
    if (useEdits.getState()[tab.id]) return void settleEdits([tab.id]).then((settled) => settled && closeTab(tab, byPerson));
-   // A closed terminal has ended, so there is nothing to bring back; a bot's chats are listed on its page.
-   // VI: Terminal đã đóng là đã kết thúc nên không có gì để mở lại; chat của bot có danh sách ở trang của bot.
-   if (byPerson && tab.contentType !== 'terminal' && !tab.worktreeId.startsWith('bot::')) {
+   // A closed terminal has ended, so there is nothing to bring back; a bot's chats are listed on its page, and a bot or a
+   // group chat has one tab only, which it may have again elsewhere.
+   // VI: Terminal đã đóng là đã kết thúc nên không có gì để mở lại; chat của bot có danh sách ở trang của bot, còn bot hay
+   // VI: group chat chỉ có một tab, và tab đó có thể đã mở lại ở nơi khác.
+   if (byPerson && !['terminal', 'bot', 'room'].includes(tab.contentType) && !tab.worktreeId.startsWith('bot::')) {
       set(({ closedTabs }) => ({ closedTabs: [...closedTabs, tab].slice(-MOST_CLOSED) }));
    }
    forgetResults(({ tabId }) => tabId === tab.id);
@@ -680,7 +699,7 @@ export function closeTab(tab: Tab, byPerson = true) {
 // as it is now. VI: Tab đóng gần nhất mở lại, trong nhóm cũ nếu nhóm còn: chat kèm cuộc trò chuyện, file hoặc diff theo nội
 // VI: dung hiện tại.
 export function reopenTab() {
-   const tab = get().closedTabs.findLast(({ worktreeId }) => worktreeById(worktreeId));
+   const tab = get().closedTabs.findLast(({ worktreeId }) => (worktreeId === DESK ? get().developer : worktreeById(worktreeId)));
    if (!tab) return;
    const { worktreeId } = tab;
    set(({ closedTabs }) => ({ closedTabs: closedTabs.filter((one) => one !== tab) }));
@@ -798,7 +817,7 @@ export function useSay() {
 }
 
 // The tabs named after what they are. VI: Các tab mang tên theo chính loại của chúng.
-const NAMES: Record<OpenedContent, string> = { git: 'Git', checks: 'Checks', processes: 'Processes', board: 'Board', diff: 'Diff', file: 'File', browser: 'Browser' };
+const NAMES: Record<OpenedContent, string> = { git: 'Git', checks: 'Checks', processes: 'Processes', board: 'Board', diff: 'Diff', file: 'File', browser: 'Browser', bot: 'Bot', room: 'Group chat' };
 
 // Git and the browser are one tab per worktree, whatever commit or page they show. VI: Mỗi worktree có một tab Git và một tab trình duyệt, dù đang hiện commit hay trang nào.
 const sameContent = (one: Pick<Tab, 'contentType' | 'path' | 'staged' | 'commit'>, other: typeof one) =>

@@ -18,6 +18,7 @@ export function IconButton({
    className,
    disabled,
    expanded,
+   why,
 }: {
    label: string;
    onClick?: () => void;
@@ -27,24 +28,36 @@ export function IconButton({
    disabled?: boolean;
    // Set on a button that opens a menu: whether the menu is open. VI: Đặt cho nút mở menu: menu có đang mở không.
    expanded?: boolean;
+   // Why it cannot be used here: it stays reachable, and says so when pointed at or reached with the keyboard.
+   // VI: Vì sao không dùng được ở đây: nút vẫn tới được, và nói lý do khi trỏ vào hoặc tới bằng bàn phím.
+   why?: string;
 }) {
+   const reason = useId();
    return (
       <button
          type="button"
-         title={label}
+         title={why ? undefined : label}
          aria-label={label}
+         aria-disabled={why ? true : undefined}
+         aria-describedby={why ? reason : undefined}
          aria-haspopup={expanded === undefined ? undefined : 'menu'}
          aria-expanded={expanded}
          disabled={disabled}
-         onClick={onClick}
+         onClick={why ? undefined : onClick}
          className={cn(
             'inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground',
             'hover:bg-foreground/8 hover:text-foreground active:scale-[0.97] disabled:opacity-40 [&_svg]:size-4 [&_svg]:stroke-[1.6]',
             active && 'bg-foreground/10 text-foreground',
+            why && 'group/why relative cursor-default hover:bg-transparent [&_svg]:opacity-40',
             className
          )}
       >
          {children}
+         {why && (
+            <span id={reason} role="tooltip" className="pointer-events-none absolute top-full right-0 z-50 mt-1.5 hidden w-60 rounded-lg bg-foreground px-2.5 py-1.5 text-left text-[13px] leading-snug whitespace-normal text-background group-hover/why:block group-focus-visible/why:block">
+               {why}
+            </span>
+         )}
       </button>
    );
 }

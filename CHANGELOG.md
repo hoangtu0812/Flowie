@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop, Developer mode: with nothing open it now asks what to open, and you can split at once without choosing a project first. The new *Shared desk* tab holds tiles of no project, and its terminal starts in your home folder; something of a project asks which one. Bots and group chats are tiles too: split, zoom, close, and drag any tile by its bar to swap it or put it on a side of another, with chats, terminals and half-typed messages kept (`Ctrl Alt Shift` and an arrow does the same). (DTD-2052) (#591)
+  VI: Flowie Desktop, Developer mode: khi chưa mở gì, app hỏi bạn muốn mở gì và chia ô được ngay, không cần chọn dự án trước. Tab mới *Bàn chung* giữ các ô không thuộc dự án nào, terminal ở đó mở tại thư mục nhà; thứ thuộc dự án thì hỏi dự án nào. Bot và group chat cũng là ô: chia, phóng to, đóng, và kéo thanh tên của ô để đổi chỗ hoặc đặt cạnh ô khác, giữ nguyên chat, terminal và chữ đang gõ dở (`Ctrl Alt Shift` cùng mũi tên cũng làm được).
 - Flowie AI 0.12.0 on the phone has group chats: read what each bot answered, post to the group or to one bot with "@", see who is working, allow or deny a request in place, stop everything a message started, and open or start another conversation. Groups are still created on the computer. Needs Flowie Desktop 0.36.0. (DTD-2057) (#590)
   VI: Flowie AI 0.12.0 trên điện thoại có group chat: đọc từng bot trả lời gì, nhắn cả nhóm hoặc gọi đúng một bot bằng "@", xem ai đang làm, cho phép hoặc từ chối ngay tại chỗ, dừng mọi việc một tin nhắn đã khởi động, và mở hay tạo cuộc trò chuyện khác. Nhóm vẫn tạo trên máy tính. Cần Flowie Desktop 0.36.0.
 - Git is one tap away on the phone: a button at the top of each chat and terminal of a worktree opens its changes and, new, the branch's commits with the files each one changed. Files that may hold secrets are only counted. Needs Flowie Desktop 0.36.0. (DTD-2057) (#590)
@@ -28,6 +30,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Flowie Desktop, Developer mode no longer opens six tiles by itself; choose *Full set of 6* in the menu of a project's empty desk, or 2, 4 or 6 empty tiles to fill. On a page without tiles, such as Settings, the tile buttons say why they are off. (DTD-2052) (#591)
+  VI: Flowie Desktop, Developer mode không còn tự mở sáu ô; hãy chọn *Đủ bộ 6 ô* trong menu ở bàn trống của một dự án, hoặc 2, 4, 6 ô trống để tự điền. Ở trang không có ô, như Cài đặt, các nút của ô cho biết vì sao chúng bị tắt.
 - Tapping a bot on the phone opens its chat; its items, automations and settings are behind the button at the top of that chat. (DTD-2057) (#590)
   VI: Bấm vào một bot trên điện thoại sẽ mở chat của bot; hạng mục, tự động hoá và cài đặt nằm ở nút trên đầu chat đó.
 

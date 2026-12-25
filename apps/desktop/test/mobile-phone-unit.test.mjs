@@ -83,13 +83,14 @@ test("a page showing bot A can neither list nor read bot B's home, whatever fold
       { id: 'a', folder: 'alice', home: join(scratch, 'alice') },
       { id: 'b', folder: 'bob', home: join(scratch, 'bob') },
    ];
-   assert.equal(viewedBotHome(list, 'a', 'bot::alice'), join(scratch, 'alice'));
-   assert.throws(() => viewedBotHome(list, 'a', 'bot::bob'), /bot you have open/);
+   assert.equal(viewedBotHome(list, ['a'], 'bot::alice'), join(scratch, 'alice'));
+   assert.throws(() => viewedBotHome(list, ['a'], 'bot::bob'), /bot you have open/);
+   assert.equal(viewedBotHome(list, ['a', 'b'], 'bot::bob'), join(scratch, 'bob'));
    // No bot shown, or a bot that is gone, reads nothing. VI: Không hiện bot nào, hoặc bot đã bị gỡ, thì không đọc gì.
-   assert.throws(() => viewedBotHome(list, undefined, 'bot::alice'), /bot you have open/);
-   assert.throws(() => viewedBotHome(list, 'gone', 'bot::alice'), /bot you have open/);
+   assert.throws(() => viewedBotHome(list, [], 'bot::alice'), /bot you have open/);
+   assert.throws(() => viewedBotHome(list, ['gone'], 'bot::alice'), /bot you have open/);
    // The folder is only compared: a path in its place matches no bot. VI: Thư mục chỉ để so: đường dẫn thay vào không khớp bot nào.
-   assert.throws(() => viewedBotHome(list, 'a', `bot::${join(scratch, 'bob')}`), /bot you have open/);
+   assert.throws(() => viewedBotHome(list, ['a'], `bot::${join(scratch, 'bob')}`), /bot you have open/);
 });
 
 test('a Git worktree lists regular files in its root and excludes linked directories', async () => {

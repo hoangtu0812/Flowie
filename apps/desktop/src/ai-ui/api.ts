@@ -142,7 +142,7 @@ export const api = {
       list: () => call<BotView[]>('bots:call', 'bots.list'),
       // The bot this window shows, or none; its Files tab may read only that bot's home.
       // VI: Bot cửa sổ này đang hiện, hoặc không; tab Files chỉ được đọc nhà của bot đó.
-      viewing: (botId?: string) => call<void>('bots:viewing', botId),
+      viewing: (botIds: string[]) => call<void>('bots:viewing', botIds),
       // Answers carry the version (askedAt) of the questions shown, so a late or repeated send is refused.
       // VI: Câu trả lời mang phiên bản (askedAt) của bộ câu đã hiện, để lần gửi trễ hay lặp bị từ chối.
       answerQuestions: (botId: string, number: number, answers: ({ answer: string } | { skip: true })[], version: number) =>

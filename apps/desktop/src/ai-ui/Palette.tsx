@@ -6,12 +6,12 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from '
 import type { TabContent } from '../ai/types';
 import { openNextWaiting } from './Activity';
 import { api } from './api';
-import { blockKey, useBlocks } from './Blocks';
+import { blockKey, named, useBlocks, useGroups, type Block, type Choice } from './Blocks';
 import { openIntoTile, toggleDeveloper } from './developer';
 import { needsYou } from './inbox';
 import { hotkey } from './keys';
 import { matching } from './palette-match';
-import { activateTab, allWorktrees, openContentTab, reopenTab, searchInFiles, selectWorktree, toggleSidebar, useApp, useSay } from './store';
+import { activateTab, allWorktrees, openContentTab, placeOf, reopenTab, searchInFiles, selectWorktree, toggleSidebar, useApp, useSay } from './store';
 import { TabIcon } from './Tile';
 import { cn, Dialog } from './ui';
 
@@ -20,7 +20,7 @@ const MOST_FILES = 50;
 
 export function Palette() {
    const open = useApp((state) => state.palette);
-   return open === true ? <Opened /> : open ? <Launcher key={open} open={open} /> : null;
+   return open === true ? <Opened /> : open ? <Launcher key={typeof open === 'string' ? open : open.ask} open={open} /> : null;
 }
 
 // The files of a worktree as entries to open. VI: Các file của một worktree thành mục để mở.
@@ -43,35 +43,43 @@ function useFiles(worktreeId: string | null): Entry[] {
    );
 }
 
-// Developer mode's grid of what a tile can show, after the approved mockup. Typing narrows the cards and finds the worktree's
-// other tabs and files below them.
-// VI: Lưới những gì một ô hiện được của Developer mode, theo mockup đã duyệt. Gõ chữ thì lọc các thẻ và tìm các tab và file khác
-// VI: của worktree ở bên dưới.
-const ORDER = ['git', 'diff', 'agent', 'board', 'processes', 'terminal', 'checks', 'file', 'browser'];
-function Launcher({ open }: { open: 'tile' | 'block' | 'file' }) {
+// The same menu as an empty tile's (Blocks.tsx), over the tiles. Typing narrows the cards, by the name of each bot and group
+// chat too, and finds the desk's other tabs and files below them. A card that asks shows its choices in place of the menu.
+// VI: Cùng menu với ô trống (Blocks.tsx), nằm trên các ô. Gõ chữ thì lọc các thẻ, cả theo tên từng bot và group chat, và tìm các
+// VI: tab và file khác của bàn ở bên dưới. Thẻ nào hỏi thêm thì các lựa chọn của nó hiện thay cho menu.
+function Launcher({ open }: { open: 'tile' | 'block' | 'file' | { ask: string } }) {
    const say = useSay();
+   const from = typeof open === 'object' ? open.ask : '';
+   const [step, setStep] = useState(from);
    const [query, setQuery] = useState('');
    const [picked, setPicked] = useState(0);
-   const cards = useRef<HTMLDivElement>(null);
    const list = useRef<HTMLDivElement>(null);
    const before = useRef(document.activeElement as HTMLElement | null);
-   const worktreeId = useApp((state) => state.activeWorktreeId);
-   const tabs = useApp((state) => state.tabsByWorktree[worktreeId ?? '']);
-   const blocks = useBlocks(worktreeId);
-   const files = useFiles(worktreeId);
+   const desk = useApp(placeOf);
+   const tabs = useApp((state) => state.tabsByWorktree[desk ?? '']);
+   const blocks = useBlocks(desk);
+   const groups = useGroups(desk);
+   const files = useFiles(useApp((state) => state.activeWorktreeId));
+   const ask = blocks.find(({ id }) => id === step)?.ask;
    const typed = query.trim();
-   const place = (id: string) => ORDER.indexOf(id.split(':')[0]!);
-   const shownCards = open === 'file' ? [] : matching(typed ? blocks.map((block) => ({ ...block, more: block.what })) : blocks.filter(({ card }) => card).toSorted((a, b) => place(a.id) - place(b.id)), typed);
-   const openTabs = typed && open !== 'file' ? (tabs ?? []).map((tab) => ({ id: tab.id, name: tab.customLabel ?? tab.label, more: tab.path, hint: 'tab', icon: <TabIcon tab={tab} />, run: () => activateTab(worktreeId!, tab.groupId, tab.id) })) : [];
-   const rows: Entry[] = [...matching(openTabs, typed), ...(typed || open === 'file' ? matching(files, typed, MOST_FILES) : [])];
+   const shownCards: (Choice & Partial<Block>)[] = open === 'file' ? [] : matching(ask ? ask.choices() : typed ? named(blocks).map((block) => ({ ...block, more: block.what })) : blocks.filter(({ card }) => card), typed);
+   const openTabs = typed && !ask && open !== 'file' ? (tabs ?? []).map((tab) => ({ id: tab.id, name: tab.customLabel ?? tab.label, more: tab.path, hint: 'tab', icon: <TabIcon tab={tab} />, run: () => activateTab(desk!, tab.groupId, tab.id) })) : [];
+   const rows: Entry[] = [...matching(openTabs, typed), ...((typed && !ask) || open === 'file' ? matching(files, typed, MOST_FILES) : [])];
    const all = [...shownCards, ...rows];
    const at = Math.min(picked, all.length - 1);
    const close = (back = true) => {
       useApp.setState({ palette: false });
       if (back) before.current?.focus?.({ preventScroll: true });
    };
-   const run = (entry?: { run: () => void }) => {
+   const goTo = (next: string) => {
+      setStep(next);
+      setQuery('');
+      setPicked(0);
+   };
+   const run = (entry?: { id: string; run: () => void; stays?: boolean; ask?: unknown }) => {
       if (!entry) return;
+      if (entry.stays) return entry.run();
+      if (entry.ask) return goTo(entry.id);
       close(false);
       if (open === 'tile') openIntoTile();
       entry.run();
@@ -80,21 +88,30 @@ function Launcher({ open }: { open: 'tile' | 'block' | 'file' }) {
       list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
    }, [at, query]);
    const move = (key: string) => {
-      const wide = cards.current ? getComputedStyle(cards.current).gridTemplateColumns.split(' ').length : 1;
-      const inCards = at < shownCards.length;
-      if (key === 'ArrowDown') return Math.min(all.length - 1, inCards ? (at + wide < shownCards.length ? at + wide : rows.length ? shownCards.length : at) : at + 1);
-      if (key === 'ArrowUp') return Math.max(0, inCards ? (at >= wide ? at - wide : at) : at - 1);
+      if (key === 'ArrowDown' || key === 'ArrowUp') {
+         // To the nearest option of the next row, whatever grid it is in. VI: Tới lựa chọn gần nhất của hàng kế tiếp, dù nằm trong lưới nào.
+         const by = key === 'ArrowDown' ? 1 : -1;
+         const options = [...(list.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])];
+         const here = options[at];
+         const beyond = here ? options.filter((one) => (one.offsetTop - here.offsetTop) * by > 0) : [];
+         const row = Math.min(...beyond.map((one) => one.offsetTop * by));
+         const [to] = beyond.filter((one) => one.offsetTop * by === row).sort((a, b) => Math.abs(a.offsetLeft - here!.offsetLeft) - Math.abs(b.offsetLeft - here!.offsetLeft));
+         return to ? options.indexOf(to) : at;
+      }
       // In the box these two move the caret once something is typed. VI: Khi đã gõ chữ thì hai phím này di chuyển con trỏ trong ô nhập.
       if (!typed && key === 'ArrowRight') return Math.min(all.length - 1, at + 1);
       if (!typed && key === 'ArrowLeft') return Math.max(0, at - 1);
    };
    const option = (index: number) => ({ id: `palette-${index}`, role: 'option', 'aria-selected': index === at, onMouseMove: () => index !== at && setPicked(index) });
-   const hint = open === 'file' ? say({ vi: 'Tìm file để mở…', en: 'Find a file to open…' }) : open === 'tile' ? say({ vi: 'Mở trong ô đang chọn…', en: 'Open in the focused pane…' }) : say({ vi: 'Mở một ô mới…', en: 'Open a new pane…' });
+   const hint = ask ? ask.title : open === 'file' ? say({ vi: 'Tìm file để mở…', en: 'Find a file to open…' }) : open === 'tile' ? say({ vi: 'Đổi ô đang chọn thành…', en: 'Change this tile to…' }) : say({ vi: 'Mở thêm một ô…', en: 'Open another tile…' });
+   const sections = ask || typed ? [{ label: '', cards: shownCards }] : groups.map(([group, label]) => ({ label, cards: shownCards.filter((one) => one.group === group) }));
    return (
-      <Dialog open onClose={close} width="launch w-[980px] max-w-[calc(100vw-40px)] rounded-[18px]!" bare>
+      // Escape in a question goes back to the menu it came from. VI: Escape khi đang hỏi thì về lại menu trước đó.
+      <Dialog open onClose={() => (step !== from ? goTo(from) : close())} width="launch w-[780px] max-w-[calc(100vw-40px)] rounded-[18px]!" bare>
          <div className="flex h-[54px] shrink-0 items-center gap-3 border-b border-border px-5">
             <Search className="size-[18px] shrink-0" />
             <input
+               key={step}
                autoFocus
                role="combobox"
                aria-expanded
@@ -121,9 +138,12 @@ function Launcher({ open }: { open: 'tile' | 'block' | 'file' }) {
             <kbd className="rounded-md border border-border px-2 text-xs leading-5">Esc</kbd>
          </div>
          <div ref={list} id="palette-list" role="listbox" data-launcher className="max-h-[min(540px,72vh)] overflow-auto px-5 pt-3 pb-5">
-            {!!shownCards.length && (
-               <div ref={cards} role="presentation" className="grid grid-cols-[repeat(auto-fill,minmax(168px,1fr))] gap-x-4">
-                  {shownCards.map((block, index) => (
+            {sections.map(({ label, cards }) => !!cards.length && (
+               <div key={label} role="group" aria-label={label || undefined} className="mb-3 grid grid-cols-1 gap-x-4 sm:grid-cols-2 md:grid-cols-3">
+                  {label && <div aria-hidden className="col-span-full px-1 pb-1.5 text-[13px] font-medium text-muted-foreground">{label}</div>}
+                  {cards.map((block) => {
+                     const index = shownCards.indexOf(block);
+                     return (
                      <div
                         key={block.id}
                         {...option(index)}
@@ -131,18 +151,19 @@ function Launcher({ open }: { open: 'tile' | 'block' | 'file' }) {
                         aria-label={block.name}
                         style={{ animationDelay: `${40 + index * 18}ms` }}
                         onClick={() => run(block)}
-                        className={cn('launch-card min-h-[97px] border-t px-1 pt-3.5 pb-3', index === at ? 'border-hot [&_svg]:text-hot' : 'border-border')}
+                        className={cn('launch-card border-t px-1 pt-2.5 pb-3', index === at ? 'border-hot [&_svg]:text-hot' : 'border-border')}
                      >
                         <span className="flex items-center gap-2.5 text-sm font-medium [&_svg]:size-4 [&_svg]:shrink-0">
                            {block.icon}
-                           <span className="min-w-0 truncate">{typed ? block.name : block.card}</span>
+                           <span className="min-w-0 truncate">{typed || ask ? block.name : block.card}</span>
                            {block.letter && <kbd className="ml-auto shrink-0 rounded-[5px] bg-foreground/8 px-1.5 font-mono text-2xs leading-[18px] font-normal text-muted-foreground">{blockKey(block.letter)}</kbd>}
                         </span>
-                        <span className="mt-1.5 line-clamp-2 text-[13px] leading-[1.5] text-muted-foreground">{block.what}</span>
+                        <span className="mt-1 line-clamp-2 text-xs leading-[1.5] text-muted-foreground">{block.what}</span>
                      </div>
-                  ))}
+                     );
+                  })}
                </div>
-            )}
+            ))}
             {rows.map((entry, index) => (
                <div
                   key={entry.id}
@@ -168,6 +189,8 @@ function Opened() {
    const list = useRef<HTMLDivElement>(null);
    const state = useApp();
    const worktreeId = state.view === 'workspace' ? state.activeWorktreeId : null;
+   // Where a new tab goes: the worktree, or Developer mode's shared desk. VI: Nơi tab mới mở ra: worktree, hoặc Bàn chung của Developer mode.
+   const desk = state.view === 'workspace' ? placeOf(state) : null;
    const before = useRef(document.activeElement as HTMLElement | null);
    const fileEntries = useFiles(worktreeId);
    const close = (back = true) => {
@@ -203,18 +226,21 @@ function Opened() {
          processes: 'Processes',
          board: 'Board',
          browser: say({ vi: 'trình duyệt', en: 'browser' }),
+         bot: 'Bot',
+         room: 'Group chat',
       };
-      const tabs = (worktreeId ? (state.tabsByWorktree[worktreeId] ?? []) : []).map((tab) => ({
+      const tabs = (desk ? (state.tabsByWorktree[desk] ?? []) : []).map((tab) => ({
          id: tab.id,
          name: tab.customLabel ?? tab.label,
          more: tab.path,
          hint: kinds[tab.contentType],
          icon: <TabIcon tab={tab} />,
-         run: () => activateTab(worktreeId!, tab.groupId, tab.id),
+         run: () => activateTab(desk!, tab.groupId, tab.id),
       }));
       return [...worktrees, ...tabs];
-   }, [state.listings, state.agentStatus, state.activeWorktreeId, state.tabsByWorktree, worktreeId, state.lang]);
-   const blocks = useBlocks(worktreeId);
+   }, [state.listings, state.agentStatus, state.activeWorktreeId, state.tabsByWorktree, desk, state.lang]);
+   const menu = useBlocks(desk);
+   const blocks = useMemo(() => named(menu), [menu]);
    const commands: Entry[] = useMemo(() => {
       return [
          ...blocks,

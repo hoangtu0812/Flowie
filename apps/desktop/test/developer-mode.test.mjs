@@ -105,11 +105,10 @@ test('the tabs become tiles and go back, with the same terminal and the same hal
    }, chatId);
    const same = () => pane.evaluate((chatId) => [document.querySelector('[data-pane="tab-0"] .xterm').marked, document.querySelector(`[data-chat="${chatId}"] textarea`).marked], chatId);
    await mode('Developer');
-   // The mockup's six places: the open tabs keep theirs, the rest are opened. VI: Sáu vị trí của mockup: tab đang mở giữ chỗ, phần còn lại được mở thêm.
-   await count(6);
-   const places = () => tiles().evaluateAll((all) => all.map((one) => ({ y: one.offsetTop, x: one.offsetLeft, kind: one.dataset.tabKind })).sort((a, b) => a.y - b.y || a.x - b.x).map(({ kind }) => kind).join(' '));
-   await until('the six places', async () => (await places()) === 'diff agent-session git terminal board processes');
+   // The open tabs, and nothing more until it is asked for. VI: Các tab đang mở, không thêm gì cho tới khi được yêu cầu.
+   await count(3);
    assert.deepEqual(await same(), [true, true]);
+   for (const kind of ['terminal', 'agent-session', 'git']) await tile(kind).waitFor();
    assert.equal(await box.inputValue(), 'not sent yet');
    await settled();
    await work.shot('dev-light');
@@ -121,7 +120,7 @@ test('the tabs become tiles and go back, with the same terminal and the same hal
    assert.deepEqual(await same(), [true, true]);
    assert.equal(await box.inputValue(), 'not sent yet');
    await pane.keyboard.press(`${KEY}+Shift+D`);
-   await count(6);
+   await count(3);
    // The terminal takes the mode's own background. VI: Terminal lấy nền riêng của chế độ này.
    const grounds = () => pane.evaluate(() => ['.xterm-scrollable-element', '[data-pane]'].map((one) => getComputedStyle(document.querySelector('[data-pane="tab-0"]').parentElement.querySelector(one)).backgroundColor));
    await until('one background', async () => new Set(await grounds()).size === 1);
@@ -132,8 +131,6 @@ test('a tile is split, given something to show, zoomed, resized and closed', asy
    // The bot's question waits in the corner card, over the controls of the tile there. VI: Câu hỏi của bot chờ trong thẻ ở góc, đè lên nút của ô ở đó.
    await pane.locator('[data-reply-card]').getByRole('button', { name: 'Hide card' }).click();
    await pane.locator('[data-reply-card]').waitFor({ state: 'detached' });
-   for (const kind of ['diff', 'board', 'processes']) await close(kind);
-   await count(3);
    await tile('agent-session').locator('textarea').click();
    assert.equal(await front().getAttribute('data-tab-kind'), 'agent-session');
    await pane.getByRole('button', { name: 'Split down' }).click();
@@ -198,7 +195,7 @@ test('a bot’s board shows its items in columns, picked from the grid "/" opens
    await pane.evaluate(() => document.activeElement?.blur());
    await pane.keyboard.press('/');
    const box = pane.locator('[role=dialog] input');
-   assert.deepEqual(await pane.locator('[data-launcher] [data-card]').evaluateAll((all) => all.map((one) => one.dataset.card.split(':')[0])), ['git', 'diff', 'agent', 'board', 'processes', 'terminal', 'checks', 'file', 'browser']);
+   assert.deepEqual(await pane.locator('[data-launcher] [data-card]').evaluateAll((all) => all.map((one) => one.dataset.card.split(':')[0])), ['bot', 'room', 'board', 'terminal', 'processes', 'agent', 'git', 'diff', 'checks', 'file', 'browser']);
    await settled();
    await work.shot('dev-launcher');
    await box.fill('Board Ann');
@@ -215,7 +212,9 @@ test('a bot’s board shows its items in columns, picked from the grid "/" opens
    await board.locator('[data-card="3"]').click();
    await pane.getByText('Which date?').first().waitFor();
    await work.shot('dev-bot');
-   await pane.locator('[data-worktree-tab]').first().click();
+   // The bot is one more tile, its item open in its column. VI: Bot là thêm một ô, item của nó mở trong cột.
+   await count(4);
+   await close('bot');
    await count(3);
 });
 

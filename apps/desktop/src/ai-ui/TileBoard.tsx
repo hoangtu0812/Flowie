@@ -1,10 +1,11 @@
 // The tiles of one worktree in Developer mode (DTD-2021), after the approved mockup: tiles placed from the split tree, seams to
-// drag, a glowing outline that slides to the tile in front, and tiles that spring to a new place instead of jumping.
+// drag, a tile taken by its bar and dropped elsewhere, a glowing outline that slides to the tile in front, and tiles that spring to a new place instead of jumping.
 // VI: Các ô của một worktree trong Developer mode (DTD-2021), theo mockup đã duyệt: ô đặt theo cây chia khung, đường ranh để kéo,
-// VI: viền sáng trượt tới ô đang chọn, và ô bật tới chỗ mới thay vì nhảy.
+// VI: ô cầm bằng thanh của nó rồi thả ở chỗ khác, viền sáng trượt tới ô đang chọn, và ô bật tới chỗ mới thay vì nhảy.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { Tab } from '../ai/types';
-import { focusTile, resizeTiles, room } from './developer';
+import { focusTile, moveTile, resizeTiles, room } from './developer';
 import { FindBox } from './Find';
 import { markTabRead, needsYou, useInbox } from './inbox';
 import { move } from './motion';
@@ -12,7 +13,7 @@ import { PaneSlot } from './Panes';
 import { Blocks } from './Blocks';
 import { useApp, useSay } from './store';
 import { TileButtons, useTabTitle } from './Tile';
-import { isEmpty, placed, type Rect } from './tiles';
+import { dropAt, isEmpty, leaves, placed, type Rect } from './tiles';
 
 const NARROW = 760;
 const style = ({ left, top, width, height }: Rect) => ({ left, top, width, height });
@@ -43,6 +44,13 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
    const alone = tiles && (tiles.zoom || size.width < NARROW);
    const { tiles: rects, seams } = !tiles || !size.width ? { tiles: new Map<string, Rect>(), seams: [] } : alone ? { tiles: new Map([[tiles.active, box]]), seams: [] } : placed(tiles.root, box);
    const front = tiles && rects.get(tiles.active);
+   // The elements keep their order while tiles change places: moving one in the page would lose its focus and scroll places.
+   // VI: Các phần tử giữ thứ tự khi ô đổi chỗ: dời một phần tử trong trang sẽ mất focus và vị trí cuộn của nó.
+   const order = useRef<string[]>([]);
+   order.current = order.current.filter((id) => rects.has(id));
+   [...rects.keys()].forEach((id, index, all) => {
+      if (!order.current.includes(id)) order.current.splice(index ? order.current.indexOf(all[index - 1]!) + 1 : 0, 0, id);
+   });
 
    // Every tile is laid out in its new place at once and only its picture travels, so a terminal is resized one time.
    // VI: Mỗi ô được đặt ngay vào chỗ mới và chỉ hình của nó di chuyển, nên terminal chỉ đổi cỡ một lần.
@@ -91,10 +99,64 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
       addEventListener('pointerup', up);
       event.preventDefault();
    };
+
+   // A tile taken by its bar: a label follows the pointer and the place it would take is marked; Escape puts it back.
+   // VI: Ô được cầm bằng thanh của nó: một nhãn đi theo con trỏ và chỗ nó sẽ chiếm được đánh dấu; Escape thì trả về.
+   const [held, setHeld] = useState<{ id: string; part?: Rect }>();
+   const label = useRef<HTMLDivElement>(null);
+   const take = (event: PointerEvent) => {
+      const target = event.target as Element;
+      if (event.button || rects.size < 2 || !target.closest('[data-tile-bar], [data-tile-grip]') || target.closest('button, input, textarea, a, [role=menu]')) return;
+      const id = target.closest<HTMLElement>('[data-tile]')!.dataset.tile!;
+      const base = board.current!.getBoundingClientRect();
+      const [startX, startY] = [event.clientX, event.clientY];
+      let drop: { to: string } & ReturnType<typeof dropAt> | undefined;
+      let moving = false;
+      const moved = (at: PointerEvent) => {
+         if (!moving && Math.hypot(at.clientX - startX, at.clientY - startY) < 6) return;
+         if (!moving) document.body.classList.add('moving');
+         moving = true;
+         const [x, y] = [at.clientX - base.left, at.clientY - base.top];
+         const over = [...rects].find(([to, { left, top, width, height }]) => to !== id && x >= left && y >= top && x <= left + width && y <= top + height);
+         const next = over && { to: over[0], ...dropAt(over[1], x, y) };
+         if (!label.current || next?.to !== drop?.to || next?.side !== drop?.side) flushSync(() => setHeld({ id, part: next?.part }));
+         drop = next;
+         label.current!.style.transform = `translate(${x + 12}px, ${y + 12}px)`;
+      };
+      const done = (dropped?: typeof drop) => {
+         stop.abort();
+         document.body.classList.remove('moving');
+         setHeld(undefined);
+         if (dropped) moveTile(worktreeId, id, dropped.to, dropped.side);
+      };
+      const stop = new AbortController();
+      const { signal } = stop;
+      addEventListener('pointermove', moved, { signal });
+      addEventListener('pointerup', () => done(drop), { signal });
+      for (const name of ['pointercancel', 'blur'] as const) addEventListener(name, () => done(), { signal });
+      addEventListener('keydown', (key) => {
+         if (key.key !== 'Escape' || !moving) return;
+         key.preventDefault();
+         key.stopPropagation();
+         done();
+      }, { signal, capture: true });
+   };
+   // Heard on the element itself: a pane is a portal, whose React events go to where it was made (Panes.tsx) and not here.
+   // VI: Nghe ngay trên phần tử: pane là portal, sự kiện React của nó đi về nơi tạo ra nó (Panes.tsx) chứ không tới đây.
+   const taking = useRef(take);
+   taking.current = take;
+   useEffect(() => {
+      const on = (event: PointerEvent) => taking.current(event);
+      const element = board.current!;
+      element.addEventListener('pointerdown', on);
+      return () => element.removeEventListener('pointerdown', on);
+   }, []);
+   const only = !!tiles && leaves(tiles.root).length === 1;
+   const heldTab = held && tabs?.find(({ id }) => id === held.id);
    return (
       <div ref={board} data-tiles className="absolute inset-0" style={{ visibility: visible ? 'visible' : 'hidden' }}>
-         {[...rects].map(([id, rect]) => (
-            <Tile key={id} id={id} worktreeId={worktreeId} tab={tabs?.find((tab) => tab.id === id)} rect={rect} visible={visible} front={id === tiles?.active} />
+         {order.current.map((id) => (
+            <Tile key={id} id={id} worktreeId={worktreeId} tab={tabs?.find((tab) => tab.id === id)} rect={rects.get(id)!} visible={visible} front={id === tiles?.active} only={only} held={held?.id === id} />
          ))}
          {seams.map(({ path, direction, around, at }) => {
             const row = direction === 'horizontal';
@@ -119,17 +181,18 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
                />
             );
          })}
-         {front && <div aria-hidden data-tile-ring data-dragging={dragging || undefined} className="tile-ring pointer-events-none absolute top-0 left-0" style={{ transform: `translate(${front.left}px, ${front.top}px)`, width: front.width, height: front.height }} />}
-         {!tiles && visible && (
-            <div className="tile absolute inset-0">
-               <Blocks worktreeId={worktreeId} />
+         {front && !only && <div aria-hidden data-tile-ring data-dragging={dragging || undefined} className="tile-ring pointer-events-none absolute top-0 left-0" style={{ transform: `translate(${front.left}px, ${front.top}px)`, width: front.width, height: front.height }} />}
+         {held?.part && <div aria-hidden data-drop className="pointer-events-none absolute z-[8] rounded-xl bg-hot/16 shadow-[inset_0_0_0_2px_var(--hot)] transition-all duration-120 motion-reduce:transition-none" style={style(held.part)} />}
+         {held && (
+            <div ref={label} aria-hidden className="pointer-events-none absolute top-0 left-0 z-40 rounded-lg border border-border bg-popover px-3 py-2 text-[13px] font-medium shadow-floating">
+               {heldTab ? <Name tab={heldTab} /> : say({ vi: 'Ô trống', en: 'Empty tile' })}
             </div>
          )}
       </div>
    );
 }
 
-function Tile({ id, worktreeId, tab, rect, visible, front }: { id: string; worktreeId: string; tab?: Tab; rect: Rect; visible: boolean; front: boolean }) {
+function Tile({ id, worktreeId, tab, rect, visible, front, only, held }: { id: string; worktreeId: string; tab?: Tab; rect: Rect; visible: boolean; front: boolean; only: boolean; held: boolean }) {
    const say = useSay();
    const finding = useApp((state) => state.finding?.tabId === id);
    const unseen = useInbox((inbox) => visible && inbox.results.some(({ tabId, read }) => tabId === id && !read));
@@ -144,23 +207,27 @@ function Tile({ id, worktreeId, tab, rect, visible, front }: { id: string; workt
          data-tab-kind={tab?.contentType}
          data-front={front || undefined}
          data-ask={asks || undefined}
+         data-held={held || undefined}
          className="tile group/tile absolute"
          style={style(rect)}
          onPointerDown={() => !front && focusTile(worktreeId, id)}
       >
-         {tab ? <TileName tab={tab} /> : null}
+         {/* The tile's name for a screen reader. VI: Tên ô cho trình đọc màn hình. */}
+         {tab && <h2 className="sr-only"><Name tab={tab} /></h2>}
          {tab && <PaneSlot id={id} />}
          {tab?.contentType === 'terminal' && (
             <div className="absolute top-2 right-2 z-20 rounded-md bg-background opacity-0 transition-opacity group-hover/tile:opacity-100 focus-within:opacity-100">
-               <TileButtons worktreeId={worktreeId} id={id} />
+               <TileButtons worktreeId={worktreeId} id={id} grip={!only} />
             </div>
          )}
          {isEmpty(id) && (
             <>
-               <div className="absolute top-2 right-2 z-10">
-                  <TileButtons worktreeId={worktreeId} id={id} />
-               </div>
-               <Blocks worktreeId={worktreeId} tile={id} />
+               {!only && (
+                  <div className="absolute top-2 right-2 z-10">
+                     <TileButtons worktreeId={worktreeId} id={id} grip />
+                  </div>
+               )}
+               <Blocks worktreeId={worktreeId} tile={id} alone={only} />
             </>
          )}
          {visible && finding && <FindBox />}
@@ -169,5 +236,4 @@ function Tile({ id, worktreeId, tab, rect, visible, front }: { id: string; workt
    );
 }
 
-// The tile's name for a screen reader. VI: Tên ô cho trình đọc màn hình.
-const TileName = ({ tab }: { tab: Tab }) => <h2 className="sr-only">{useTabTitle(tab)}</h2>;
+const Name = ({ tab }: { tab: Tab }) => <>{useTabTitle(tab)}</>;

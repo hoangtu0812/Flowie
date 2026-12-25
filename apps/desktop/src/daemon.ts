@@ -43,7 +43,7 @@ import { Ptys } from './ai/pty';
 import type { Sessions } from './ai/processes';
 import { claudeTranscript } from './ai/adopt';
 import { resumeCommand, TerminalAgents, withHooks, writeHookFiles } from './ai/terminal-agents';
-import type { AgentId, ChatState, Settings, Tab } from './ai/types';
+import { DESK, type AgentId, type ChatState, type Settings, type Tab } from './ai/types';
 import type {
    HomeView,
    NeedItem,
@@ -995,9 +995,10 @@ function serve(home: string, appKey: string, pipe: string) {
       });
    };
 
-   // The name a phone shows for a chat's place: a worktree's folder, or a bot's name.
-   // VI: Tên điện thoại hiện cho nơi của chat: thư mục worktree, hoặc tên bot.
+   // The name a phone shows for a chat's place: a worktree's folder, a bot's name, or the home folder for the shared desk.
+   // VI: Tên điện thoại hiện cho nơi của chat: thư mục worktree, tên bot, hoặc thư mục nhà với Bàn chung.
    const placeOf = (worktreeId: string) => {
+      if (worktreeId === DESK) return '~';
       if (worktreeId.startsWith('bot::')) {
          return bots.list().find(({ folder }) => `bot::${folder}` === worktreeId)?.name ?? 'Bot';
       }

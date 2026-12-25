@@ -5,12 +5,13 @@
 // VI: thay đổi, và khi chat nào bắt đầu hay kết thúc lượt, vì dòng của bot ở sidebar hiện việc của các chat;
 // VI: tối đa 300 ms một lần.
 import { create } from 'zustand';
+import { useShallow } from 'zustand/react/shallow';
 import { BOTS_DEFAULTS, type AutomationView, type BotsSettings, type BotView, type RoomView } from '../ai/bot-types';
-import type { AgentId } from '../ai/types';
+import type { AgentId, Tab } from '../ai/types';
 import type { RequestView, Worker } from '../ai/orchestration';
 import { api } from './api';
 import { useInbox } from './inbox';
-import { activateTab, AGENT_NAMES, openActivity, saveSettings, say, selectWorktree, useApp } from './store';
+import { activateTab, AGENT_NAMES, closeTab, openActivity, openContentTab, patchTab, placeOf, saveSettings, say, selectWorktree, useApp } from './store';
 
 export const useBots = create<{ bots: BotView[]; all: BotView[]; automations: AutomationView[]; workers: Worker[]; requests: RequestView[]; rooms: RoomView[]; loaded: boolean }>(() => ({
    // `bots` is what the app shows, empty while Settings › Bots is off; `all` is every bot kept.
@@ -75,44 +76,86 @@ export function listenToBots() {
    refreshBots();
    // Turned on or off in Settings, or read for the first time. VI: Bật hay tắt trong Settings, hoặc đọc được lần đầu.
    useApp.subscribe(({ settings }, before) => settings?.bots?.enabled !== before.settings?.bots?.enabled && refreshBots());
-   // Tells the main process which bot the page shows as the state changes, before React draws the page, so the
-   // Files tab's first request already finds its bot.
-   // VI: Báo tiến trình chính bot nào đang hiện ngay khi state đổi, trước khi React vẽ trang, để yêu cầu đầu tiên
-   // VI: của tab Files đã tìm thấy bot của nó.
-   const viewed = () => {
-      const { view, botId } = useApp.getState();
-      return view === 'bot' ? botId : undefined;
+   // Tells the main process which bots are open, on the page or in tiles, as the state changes and before React draws
+   // them, so the Files tab's first request already finds its bot.
+   // VI: Báo tiến trình chính những bot nào đang mở, ở trang hay trong ô, ngay khi state đổi và trước khi React vẽ, để
+   // VI: yêu cầu đầu tiên của tab Files đã tìm thấy bot của nó.
+   let told: string | undefined;
+   const tell = () => {
+      const { view, botId, tabsByWorktree } = useApp.getState();
+      const open = Object.values(tabsByWorktree).flat().flatMap(({ contentType, path }) => (contentType === 'bot' && path ? [path] : []));
+      if (view === 'bot' && botId) open.push(botId);
+      if (told === open.join()) return;
+      told = open.join();
+      void api.bots.viewing(open).catch(() => {});
    };
-   let told = viewed();
-   void api.bots.viewing(told).catch(() => {});
-   useApp.subscribe(() => {
-      const now = viewed();
-      if (now === told) return;
-      told = now;
-      void api.bots.viewing(now).catch(() => {});
-   });
+   tell();
+   useApp.subscribe((state, before) => (state.view !== before.view || state.botId !== before.botId || state.tabsByWorktree !== before.tabsByWorktree) && tell());
 }
 
-// Shows a bot, on its Home Chat unless a chat is named; one it has in a group chat opens that room, as it has no tab of its own.
-// VI: Hiện một bot, ở Home Chat trừ khi chỉ định chat khác; chat của nó trong group chat thì mở phòng đó, vì không có tab riêng.
-export function showBot(botId: string, chatId?: string) {
+const pagesOf = (kind: 'bot' | 'room', id: string): Tab[] =>
+   Object.values(useApp.getState().tabsByWorktree).flat().filter(({ contentType, path }) => contentType === kind && path === id);
+
+// In Developer mode a bot or a group chat is a tile (DTD-2052). It has one at most, since two panes on a bot's terminal would
+// fight over its size: asked for on another desk (`place`) it moves there, otherwise it is shown where it is.
+// VI: Trong Developer mode, bot hay group chat là một ô (DTD-2052). Mỗi thứ có nhiều nhất một ô, vì hai pane trên cùng terminal của
+// VI: bot sẽ tranh nhau kích thước: được yêu cầu ở bàn khác (`place`) thì nó dời sang đó, không thì hiện ở nơi nó đang đứng.
+export function openPage(kind: 'bot' | 'room', id: string, label: string, { place, shown, column }: { place?: string; shown?: string; column?: boolean } = {}) {
+   const [open] = pagesOf(kind, id);
+   const at = place ?? open?.worktreeId ?? placeOf(useApp.getState())!;
+   const moved = open && open.worktreeId !== at ? open : undefined;
+   if (moved) closeTab(moved, false);
+   // The projects' drawer has done its work. VI: Ngăn kéo Dự án đã xong việc.
+   useApp.setState({ sidebarOpen: false });
+   selectWorktree(at);
+   openContentTab(at, { contentType: kind, path: id, label });
+   const [tab] = pagesOf(kind, id);
+   if (tab) patchTab(at, tab.id, { shown: shown ?? moved?.shown ?? tab.shown, column: column ?? moved?.column ?? tab.column });
+}
+
+// What a bot's or room's page is drawn from: its tab where it is a tile, the page's own state where it is a page.
+// VI: Trang của bot hay phòng được vẽ từ đâu: từ tab khi nó là ô, từ state của trang khi nó là cả trang.
+export function usePage(kind: 'bot' | 'room', tab: Tab | undefined) {
+   const { id, shown, column } = useApp(
+      useShallow((state) =>
+         tab ? { id: tab.path, shown: tab.shown, column: tab.column } : kind === 'bot' ? { id: state.botId, shown: state.botChatId, column: state.botHomeOpen } : { id: state.roomId, shown: state.roomTalkId, column: state.botHomeOpen }
+      )
+   );
+   const show = (next: string) => (tab ? patchTab(tab.worktreeId, tab.id, { shown: next }) : useApp.setState(kind === 'bot' ? { botChatId: next } : { roomTalkId: next }));
+   return { id, shown, column, show };
+}
+
+// Leaves the page of a bot or room that was removed. VI: Rời trang của bot hay phòng vừa bị xoá.
+export function leavePage(kind: 'bot' | 'room', id: string) {
+   for (const tab of pagesOf(kind, id)) closeTab(tab, false);
+   useApp.setState((state) => (kind === 'bot' && state.botId === id ? { view: 'workspace', botId: undefined } : kind === 'room' && state.roomId === id ? { view: 'workspace', roomId: undefined, roomTalkId: undefined } : {}));
+}
+
+// Shows a bot, on its Home Chat unless a chat is named, with its column when `column` says so; one it has in a group chat opens that room, as it has no tab of its own.
+// VI: Hiện một bot, ở Home Chat trừ khi chỉ định chat khác, kèm cột của nó khi có `column`; chat của nó trong group chat thì mở phòng đó, vì không có tab riêng.
+export function showBot(botId: string, chatId?: string, column?: true) {
    for (const room of chatId ? useBots.getState().rooms : []) {
       const talk = room.talks.find(({ chats }) => chats[botId] === chatId);
       if (talk) return showRoom(room.id, talk.id);
    }
    const bot = useBots.getState().bots.find(({ id }) => id === botId);
-   useApp.setState({ view: 'bot', botId, botChatId: chatId ?? bot?.homeChatId });
+   const shown = chatId ?? bot?.homeChatId;
+   if (useApp.getState().developer) return openPage('bot', botId, bot?.name ?? 'Bot', { shown, column });
+   useApp.setState({ view: 'bot', botId, botChatId: shown, ...(column && { botHomeOpen: true }) });
 }
 
 // Shows a group chat, on its newest conversation unless one is named. VI: Hiện một group chat, ở cuộc trò chuyện mới nhất trừ khi chỉ định cuộc khác.
 export function showRoom(roomId: string, talkId?: string) {
+   if (useApp.getState().developer) return openPage('room', roomId, useBots.getState().rooms.find(({ id }) => id === roomId)?.name ?? 'Group chat', { shown: talkId });
    useApp.setState({ view: 'room', roomId, roomTalkId: talkId });
 }
 
 // Opens one item of a bot, also from another bot's column (DTD-1873). VI: Mở một item của bot, kể cả từ cột của bot khác (DTD-1873).
 export function showItem({ botId, number }: { botId: string; number: number }) {
    const bot = useBots.getState().bots.find(({ id }) => id === botId);
-   if (bot) useApp.setState({ view: 'bot', botId, botChatId: bot.homeChatId, botHomeOpen: true, botItem: { botId, number } });
+   if (!bot) return;
+   useApp.setState({ botItem: { botId, number } });
+   showBot(botId, undefined, true);
 }
 
 // The letter tile a bot shows instead of a picture, coloured from its name.

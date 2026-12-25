@@ -223,15 +223,15 @@ export async function phoneCommitDiff(root: string, hash: string, path: string) 
 // VI: mật; mỗi file sau đó được mở bằng phoneRead, nên tab giữ đúng quy tắc thư mục gốc và bí mật của điện thoại.
 export const homeFiles = async (home: string) => (await listFiles(home)).filter((file) => !isSecret(file));
 
-// The home a Files request may use: only the home of the bot the window is showing, as the main process recorded
-// it by bot id, and only when the request names that same bot ("bot::<folder>"). The folder in the request is only
-// compared, never used as a path, so a page showing bot A cannot list or read bot B's home.
-// VI: Thư mục nhà mà một yêu cầu Files được dùng: chỉ nhà của bot cửa sổ đang hiện, do tiến trình chính ghi theo id
+// The home a Files request may use: only the home of a bot open in the window, as the main process recorded
+// them by bot id, and only when the request names that same bot ("bot::<folder>"). The folder in the request is only
+// compared, never used as a path, so a window with bot A open cannot list or read bot B's home.
+// VI: Thư mục nhà mà một yêu cầu Files được dùng: chỉ nhà của bot đang mở trong cửa sổ, do tiến trình chính ghi theo id
 // VI: bot, và chỉ khi yêu cầu nêu đúng bot đó ("bot::<thư mục>"). Thư mục trong yêu cầu chỉ để so, không bao giờ
-// VI: dùng làm đường dẫn, nên trang đang hiện bot A không liệt kê hay đọc được nhà của bot B.
-export function viewedBotHome(bots: { id: string; folder: string; home: string }[], viewing: string | undefined, id: string) {
-   const bot = bots.find((one) => one.id === viewing);
-   if (!bot || `bot::${bot.folder}` !== id) {
+// VI: dùng làm đường dẫn, nên cửa sổ đang mở bot A không liệt kê hay đọc được nhà của bot B.
+export function viewedBotHome(bots: { id: string; folder: string; home: string }[], viewing: string[], id: string) {
+   const bot = bots.find((one) => viewing.includes(one.id) && `bot::${one.folder}` === id);
+   if (!bot) {
       throw new Problem('Chỉ xem được file của bot đang mở.', "Only the files of the bot you have open can be shown.");
    }
    return bot.home;

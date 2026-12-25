@@ -507,8 +507,12 @@
    border-end-start-radius: inherit;
    border-end-end-radius: inherit;
 }
-.tile [data-pane]:has(.xterm) {
+/* A bot's tile has terminals of its own, each a pane inside. VI: Ô của bot có terminal riêng, mỗi cái là một pane bên trong. */
+.tile [data-pane]:not([data-page]):has(.xterm) {
    padding: 16px 18px 12px;
+}
+.tile [data-floating] {
+   border-end-end-radius: 12px;
 }
 .tile [data-tile-icon] {
    width: 17px;
@@ -517,6 +521,30 @@
 }
 .tile [data-tile-name] {
    font: 500 14px var(--ui-font);
+}
+/* The menu of an empty tile fits itself to the tile, both ways: a small one keeps the names only.
+   VI: Menu của ô trống tự vừa với ô theo cả hai chiều: ô nhỏ thì chỉ giữ tên. */
+.menu {
+   container-type: size;
+}
+@container (max-height: 430px) or (max-width: 420px) {
+   [data-block] small {
+      display: none;
+   }
+}
+/* A tile is taken by its bar, and nothing is selected on the way. VI: Cầm ô bằng thanh của nó, và không có gì bị bôi chọn khi kéo. */
+.tile [data-tile-bar],
+.tile [data-tile-grip] {
+   cursor: grab;
+   touch-action: none;
+}
+.moving,
+.moving * {
+   cursor: grabbing !important;
+   user-select: none !important;
+}
+.tile[data-held] {
+   opacity: 0.45;
 }
 /* What a tile's bar offers beyond the mockup's icons comes out when the tile is pointed at or reached with the keyboard.
    VI: Những gì thanh của ô có thêm ngoài các icon của mockup hiện ra khi trỏ vào ô hoặc tới bằng bàn phím. */

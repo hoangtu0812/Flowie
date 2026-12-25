@@ -162,7 +162,8 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
    const frost = useFrost();
    const hat = useThemeEffects().seasonal?.hat;
    const [text, setText] = useState(() => drafts.get(chatId) ?? '');
-   useEffect(() => void drafts.delete(chatId), [chatId]);
+   // What is typed stays when the box is drawn again elsewhere, as when a bot's page becomes a tile. VI: Chữ đang gõ còn nguyên khi ô nhập được vẽ lại ở nơi khác, như khi trang bot thành ô.
+   useEffect(() => void (text ? drafts.set(chatId, text) : drafts.delete(chatId)), [chatId, text]);
    // Lines picked in a file or diff tab join what is typed, and the box is ready for the question about them.
    // VI: Các dòng chọn trong tab file hoặc diff được thêm vào phần đang gõ, và ô nhập sẵn sàng cho câu hỏi về chúng.
    useEffect(() => {
@@ -497,7 +498,7 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
                guess
                   ? `${guess}  (Tab)`
                   : inTile
-                    ? say({ vi: `Nhắn ${agentWord(next)}, @ để nhắc file`, en: `Message ${agentWord(next)}, @ to mention files` })
+                    ? say({ vi: `Nhắn ${own?.name ?? agentWord(next)}, @ để nhắc file`, en: `Message ${own?.name ?? agentWord(next)}, @ to mention files` })
                   : others.length
                     ? say({ vi: 'Hỏi gì cũng được, @ để nhắc bot hoặc file, / cho lệnh', en: 'Ask anything, @ to mention bots or files, / for commands' })
                     : say({ vi: 'Hỏi gì cũng được, @ để nhắc file, / cho lệnh', en: 'Ask anything, @ to mention files, / for commands' })

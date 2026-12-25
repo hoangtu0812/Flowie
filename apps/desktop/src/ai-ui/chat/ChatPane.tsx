@@ -185,6 +185,8 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
    const say = useSay();
    const chatId = tab.chatId!;
    const inTile = useContext(InTile);
+   // A bot's tile has a bar of its own (BotPage). VI: Ô của bot có thanh riêng (BotPage).
+   const ownBar = inTile && !bot;
    const status = useApp((state) => state.agentStatus[`${tab.id}:main`]);
    const chat = useChats((chats) => chats[chatId]);
    const pending = useApp((state) => state.pendingStartupByTabId[tab.id]);
@@ -317,7 +319,7 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
          <OpenFile.Provider value={tab.worktreeId}>
          <EffectsLayer effects={effects} active={visible} />
          {effects.seasonal && <SeasonalDecorations seasonal={effects.seasonal} active={visible && shown} />}
-         {inTile && (
+         {ownBar && (
             <PaneBar named={false}>
                <AgentLogo agent={agent} className="size-[17px]" />
                <strong className="shrink-0 text-sm font-medium text-foreground" title={tab.customLabel ?? tab.label}>{agentWord(agent)}</strong>
@@ -326,7 +328,7 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
                {chat && state && <ChatToolbar chatId={chatId} state={state} tab={tab} inBar />}
             </PaneBar>
          )}
-         {!inTile && chat && state && <ChatToolbar chatId={chatId} state={state} tab={tab} topInset={top} />}
+         {!ownBar && chat && state && <ChatToolbar chatId={chatId} state={state} tab={tab} topInset={top} />}
          <div
             ref={scroller}
             data-find
@@ -342,7 +344,7 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
             // code block's Run and Copy, can scroll beneath its buttons at any window or chat width.
             // VI: Phần cuộn bắt đầu dưới thanh công cụ nổi (top-2 cộng 28px), nên không nội dung nào, như nút Chạy và
             // VI: Sao chép của khối code, cuộn xuống dưới nút của nó được, ở mọi độ rộng cửa sổ hay chat.
-            className={cn('min-h-0 flex-1 overflow-auto px-[22px] pb-2.5', inTile ? 'pt-3' : 'mt-10 pt-1')}
+            className={cn('min-h-0 flex-1 overflow-auto px-[22px] pb-2.5', ownBar ? 'pt-3' : 'mt-10 pt-1')}
          >
             <div className="mx-auto flex max-w-[var(--chat-width)] flex-col gap-3.5 leading-[1.6]" style={{ fontSize: view.size }}>
                {!chat && !failed && <p className="text-muted-foreground">…</p>}
@@ -452,7 +454,7 @@ function modelWords(state: ChatState) {
    return [(runs ?? model).replace(/^Default · /, ''), effortLabel(state.effort).toLowerCase()].filter(Boolean).join(' · ');
 }
 
-function StatusChip({ state, since }: { state: AgentState; since?: number }) {
+export function StatusChip({ state, since }: { state: AgentState; since?: number }) {
    const say = useSay();
    const asks = state === 'blocked' || state === 'waiting';
    const look = asks ? 'bg-agent-question/14 text-agent-question' : state === 'working' ? 'bg-hot/15 text-hot' : state === 'failed' ? 'bg-destructive/14 text-destructive' : 'bg-foreground/8';

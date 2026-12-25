@@ -11,7 +11,7 @@ import { Attachments } from './attachments';
 import { app as electronApp } from 'electron';
 import { readdir, stat } from 'node:fs/promises';
 import { join as nodeJoin } from 'node:path';
-import { hostname } from 'node:os';
+import { homedir, hostname } from 'node:os';
 import { detectAgents, inspectAgent, skillRuns, startupCommand } from './agents';
 import { defaultBaseRef, Problem } from './git';
 import { endProcess, listProcesses } from './processes';
@@ -46,6 +46,7 @@ import type { PaneBots, PaneChats, PaneMobile, Terminals } from '../daemon-link'
 import type { BotView } from './bot-types';
 import type { Store } from './store';
 import type { AgentCare } from '../agent-care';
+import { DESK } from './types';
 import type {
    AgentId,
    BuiltInAgent,
@@ -322,14 +323,12 @@ export function answerPane(
    // VI: Chat của bot ("bot::<thư mục>") làm việc trong nhà của bot, chỉ danh sách bot của daemon biết. Tab Files của
    // VI: bot liệt kê và đọc theo quy tắc của điện thoại (mobile/phone.ts): không gì ngoài nhà của bot, kể cả qua liên
    // VI: kết, và không file nào thường chứa bí mật.
-   // Only the bot each window shows, by id, as its bot page says when it opens (bots:viewing).
-   // VI: Chỉ bot mà mỗi cửa sổ đang hiện, theo id, do trang bot báo khi mở (bots:viewing).
-   const viewing = new Map<number, string>();
-   ipc.handle('bots:viewing', (event, botId) =>
-      attempt(() => void (botId ? viewing.set(event.sender.id, text(botId)) : viewing.delete(event.sender.id)))
-   );
+   // Only the bots open in each window, by id, as the window says when one opens or closes (bots:viewing).
+   // VI: Chỉ những bot đang mở trong mỗi cửa sổ, theo id, do cửa sổ báo khi mở hay đóng một bot (bots:viewing).
+   const viewing = new Map<number, string[]>();
+   ipc.handle('bots:viewing', (event, botIds) => attempt(() => void viewing.set(event.sender.id, (Array.isArray(botIds) ? botIds : []).map((id) => text(id)))));
    const botHome = async (sender: number, id: string) => {
-      const shown = viewing.get(sender);
+      const shown = viewing.get(sender) ?? [];
       return viewedBotHome((await bots.call('bots.list', [])) as BotView[], shown, id);
    };
    ipc.handle('files:open-chat', (event, id, reference, lang, x, y) =>
@@ -493,14 +492,16 @@ export function answerPane(
    // folder and refuses a bot that does not exist.
    // VI: Terminal của bot ("bot::<thư mục>") mở trong thư mục nhà của bot: daemon, nơi biết các bot, điền thư mục
    // VI: và từ chối bot không tồn tại.
+   // One on Developer mode's shared desk starts in the home folder. VI: Terminal ở Bàn chung của Developer mode mở tại thư mục nhà.
    handle('pty:spawn', async (options) => {
+      const desk = options?.worktreeId === DESK;
       const bot = text(options?.worktreeId).startsWith('bot::');
-      const listed = bot ? [] : (await workspaces.list()).flatMap(({ worktrees }) => worktrees);
-      const worktree = bot
-         ? { id: text(options?.worktreeId), path: '' }
+      const listed = bot || desk ? [] : (await workspaces.list()).flatMap(({ worktrees }) => worktrees);
+      const worktree = bot || desk
+         ? { id: text(options?.worktreeId), path: desk ? homedir() : '' }
          : listed.find((one) => one.id === text(options?.worktreeId));
       if (!worktree) throw new Problem('Worktree này không còn nữa.', 'This worktree is gone.');
-      if (!bot) workspaces.updateMeta(worktree.id, { lastActivityAt: Date.now() });
+      if (!bot && !desk) workspaces.updateMeta(worktree.id, { lastActivityAt: Date.now() });
       return ptys.spawn({
          ptyId: text(options?.ptyId) || undefined,
          worktreeId: worktree.id,

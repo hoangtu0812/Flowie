@@ -8,6 +8,7 @@ import { memo, useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { Tab } from '../ai/types';
 import { BoardView } from './BoardView';
+import { BotPage } from './BotPage';
 import { BrowserView } from './BrowserView';
 import { ChatPane } from './chat/ChatPane';
 import { focusTile } from './developer';
@@ -17,6 +18,7 @@ import { GitView } from './GitView';
 import { KeepRest } from './KeepRest';
 import { ProcessesView } from './ProcessesView';
 import { ChecksView } from './RightPanels';
+import { RoomPage } from './RoomPage';
 import { quoteInChat, useApp } from './store';
 import { TerminalPane } from './TerminalPane';
 import { InTile } from './Tile';
@@ -104,6 +106,11 @@ const Pane = memo(function Pane({ tab, visible, front, inTile }: { tab: Tab; vis
                   <BrowserView tab={tab} visible={visible} />
                ) : tab.contentType === 'diff' ? (
                   <DiffView tab={tab} onQuote={onQuote} visible={visible} />
+               ) : !inTile && !visible ? null : tab.contentType === 'bot' ? (
+                  // Out of sight in Workspace it is not drawn, since the bot's own page may be. VI: Khi khuất ở Workspace thì không vẽ, vì trang riêng của bot có thể đang hiện.
+                  <BotPage tab={tab} visible={visible} />
+               ) : tab.contentType === 'room' ? (
+                  <RoomPage tab={tab} visible={visible} />
                ) : null}
             </KeepRest>
          </InTile.Provider>

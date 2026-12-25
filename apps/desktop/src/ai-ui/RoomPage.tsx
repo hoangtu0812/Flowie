@@ -2,14 +2,16 @@
 // and a stop for the whole chain, the message box, and the room's column on the right (Ctrl+L).
 // VI: Trang của group chat (DTD-1874): các cuộc trò chuyện là tab, mỗi bài của owner kèm những gì các bot trả lời bên dưới và nút
 // VI: dừng cả chuỗi, ô nhập tin, và cột của phòng bên phải (Ctrl+L).
+// With a `tab` it is a tile of Developer mode (DTD-2052), as a bot's page. VI: Có `tab` thì nó là một ô của Developer mode (DTD-2052), như trang của bot.
 import { ArrowRight, ArrowUp, AtSign, ChevronDown, MessagesSquare, MoreHorizontal, Paperclip, Plus, Square, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { MOST_HOPS, type BotView, type RoomPost, type RoomView, type RoomWoke } from '../ai/bot-types';
 import { flushSync } from 'react-dom';
 import type { Worker } from '../ai/orchestration';
-import type { ChatRecord } from '../ai/types';
+import type { ChatRecord, Tab } from '../ai/types';
 import { api } from './api';
-import { refreshBots, showBot, showRoom, useBots } from './bot-store';
+import { leavePage, refreshBots, showBot, useBots, usePage } from './bot-store';
+import { PageFrame } from './BotPage';
 import { BotTile } from './BotTile';
 import { runningStep, took } from './chat/activity';
 import { ApprovalCard } from './chat/Approval';
@@ -17,20 +19,19 @@ import { AttachmentChip, useAttached } from './chat/Attachment';
 import { modesOf } from './chat/Composer';
 import { Markdown } from './chat/Markdown';
 import { describeTool, DOING } from './chat/tools';
-import { AnswerChoices, answersLabel, membersOf, RoomTiles, TalkTitle, type TalkView } from './RoomParts';
+import { AnswerChoices, answersLabel, membersOf, roomLine, RoomTiles, TalkTitle, type TalkView } from './RoomParts';
 import { AGENT_NAMES, drafts, openChat, showProblem, showWorkerChat, useApp, useChats, useSay } from './store';
 import { Button, cn, IconButton, MenuItem, MenuLabel, Popover, StatusGlyph, useTicking } from './ui';
 
 // The page width under which the column floats over the conversation, as on a bot's page. VI: Độ rộng trang mà dưới mức này cột nổi trên cuộc trò chuyện, như trang của bot.
 const FLOAT_BELOW = 560;
 
-export function RoomPage() {
+export function RoomPage({ tab, visible = true }: { tab?: Tab; visible?: boolean }) {
    const say = useSay();
-   const roomId = useApp((state) => state.roomId);
-   const chosen = useApp((state) => state.roomTalkId);
+   const { id: roomId, shown: chosen, column: columnOpen, show } = usePage('room', tab);
+   const all = useBots((state) => state.all);
    const room = useBots((state) => state.rooms.find(({ id }) => id === roomId));
    const loaded = useBots((state) => state.loaded);
-   const columnOpen = useApp((state) => state.botHomeOpen);
    const [floating, setFloating] = useState(false);
    const watch = useCallback((node: HTMLDivElement | null) => {
       if (!node) return;
@@ -40,14 +41,28 @@ export function RoomPage() {
    }, []);
    if (!room) {
       return (
-         <div className="flex flex-1 items-center justify-center text-muted-foreground">
-            {loaded ? say({ vi: 'Không có phòng này.', en: 'There is no such room.' }) : ''}
-         </div>
+         <PageFrame tab={tab} visible={visible} bar={null}>
+            <div className="flex flex-1 items-center justify-center text-muted-foreground">
+               {loaded ? say({ vi: 'Không có phòng này.', en: 'There is no such room.' }) : ''}
+            </div>
+         </PageFrame>
       );
    }
    const talk = room.talks.find(({ id }) => id === chosen) ?? [...room.talks].sort((one, other) => other.at - one.at)[0];
    return (
-      <div ref={watch} className="relative flex min-w-0 flex-1" data-room-page={room.name}>
+      <PageFrame
+         tab={tab}
+         visible={visible}
+         bar={
+            <>
+               <MessagesSquare className="size-[17px] shrink-0 text-hot" />
+               <strong className="min-w-0 truncate text-sm font-medium text-foreground">{room.name}</strong>
+               <RoomTiles room={room} size="size-6" />
+               {room.talks.some(({ busy }) => busy.length) && <span className="hidden h-5 min-w-0 items-center truncate rounded-full bg-foreground/8 px-2 whitespace-nowrap @sm:inline-flex">{roomLine(room.talks, all, say)}</span>}
+            </>
+         }
+      >
+      <div ref={watch} className="relative flex min-h-0 min-w-0 flex-1" data-room-page={room.name}>
          <div className="flex min-w-0 flex-1 flex-col">
             <div className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-border px-2 [scrollbar-width:none]">
                {room.talks.map((one) => (
@@ -55,7 +70,7 @@ export function RoomPage() {
                      key={one.id}
                      className={cn('group flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px]', one.id === talk?.id ? 'bg-foreground/9' : 'text-muted-foreground hover:bg-foreground/5')}
                   >
-                     <button type="button" data-room-tab={one.id} className="flex items-center gap-1.5" onClick={() => showRoom(room.id, one.id)}>
+                     <button type="button" data-room-tab={one.id} className="flex items-center gap-1.5" onClick={() => show(one.id)}>
                         <MessagesSquare className="size-3.5" />
                         <span className="max-w-[180px] truncate">
                            <TalkTitle talk={one} />
@@ -79,7 +94,7 @@ export function RoomPage() {
                   onClick={() =>
                      void api.rooms.newTalk(room.id).then(({ id }) => {
                         refreshBots();
-                        showRoom(room.id, id);
+                        show(id);
                      }, showProblem)
                   }
                >
@@ -90,6 +105,7 @@ export function RoomPage() {
          </div>
          {columnOpen && <Column key={room.id} room={room} floating={floating} />}
       </div>
+      </PageFrame>
    );
 }
 
@@ -501,7 +517,7 @@ function Column({ room, floating }: { room: RoomView; floating: boolean }) {
       setMenu('');
       if (!confirm(say({ vi: `Xoá phòng ${room.name}? Các cuộc trò chuyện trong phòng bị xoá và không lấy lại được. Các bot vẫn còn.`, en: `Delete the room ${room.name}? Its conversations are deleted and cannot be brought back. The bots stay.` }))) return;
       void api.rooms.remove(room.id).then(() => {
-         useApp.setState({ view: 'workspace', roomId: undefined, roomTalkId: undefined });
+         leavePage('room', room.id);
          refreshBots();
       }, showProblem);
    };

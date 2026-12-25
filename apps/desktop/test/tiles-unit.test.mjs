@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const built = buildSync({ entryPoints: [fileURLToPath(new URL('../src/ai-ui/tiles.ts', import.meta.url))], bundle: true, format: 'cjs', write: false }).outputFiles[0].text;
 const module = { exports: {} };
 new Function('module', 'exports', 'require', built)(module, module.exports, createRequire(import.meta.url));
-const { beside, grid, leaves, MOST_TILES, placed, show, splitLeaf, without, withRatio } = module.exports;
+const { beside, dropAt, grid, leaves, MOST_TILES, moveLeaf, placed, show, splitLeaf, without, withRatio } = module.exports;
 
 const box = { left: 0, top: 0, width: 1208, height: 808 };
 const isDocument = (id) => id.startsWith('doc');
@@ -79,4 +79,25 @@ test('arrow keys go to the nearest tile on that side, and a seam moves only its 
    assert.equal(moved.ratio, 0.5);
    assert.equal(moved.second.ratio, 0.85);
    assert.equal(moved.first.ratio, 0.5);
+});
+
+test('a tile dropped on the middle of another changes places with it, on an edge it goes to that side', () => {
+   const from = { ...tiles('a', 'b', 'c'), active: 'c' };
+   const at = (now) => Object.fromEntries([...placed(now.root, box).tiles].map(([id, { left, top }]) => [id, [left, top]]));
+   const swapped = moveLeaf(from, 'a', 'b', 'middle');
+   assert.deepEqual([at(swapped).a, at(swapped).b, at(swapped).c], [at(from).b, at(from).a, at(from).c]);
+   assert.equal(swapped.active, 'a');
+   for (const [side, first] of [['left', 'a'], ['right', 'b'], ['top', 'a'], ['bottom', 'b']]) {
+      const now = moveLeaf(from, 'a', 'b', side);
+      assert.deepEqual(leaves(now.root).toSorted(), ['a', 'b', 'c'], side);
+      const [index, other] = [side === 'left' || side === 'right' ? 0 : 1, side === 'left' || side === 'right' ? 1 : 0];
+      assert.equal(at(now).a[other], at(now).b[other], `${side}: side by side`);
+      assert.equal(at(now).a[index] < at(now).b[index], first === 'a', side);
+   }
+   assert.equal(moveLeaf(from, 'a', 'a', 'left'), from);
+   assert.equal(moveLeaf(from, 'a', 'gone', 'left'), from);
+
+   const rect = { left: 100, top: 100, width: 400, height: 200 };
+   assert.deepEqual(['middle', 'left', 'right', 'top', 'bottom'], [[300, 200], [110, 200], [490, 200], [300, 110], [300, 290]].map(([x, y]) => dropAt(rect, x, y).side));
+   assert.deepEqual(dropAt(rect, 490, 200).part, { left: 300, top: 100, width: 200, height: 200 });
 });
