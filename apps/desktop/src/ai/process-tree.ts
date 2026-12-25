@@ -15,7 +15,7 @@
 // VI: nhóm tiến trình ngoài Windows. Quy tắc xuyên suốt: chỉ dừng tiến trình daemon này đang giữ; journal chỉ được đọc
 // VI: để báo, vì mọi tiến trình cùng tài khoản đều ghi được nó. Windows Job Object, thứ sẽ dừng cả cây cùng daemon, cần
 // VI: mã native và không nằm ở đây.
-import { execFile, execFileSync, type ChildProcess } from 'node:child_process';
+import { ChildProcess, execFile, execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { uptime } from 'node:os';
@@ -542,4 +542,15 @@ export function ownChild(child: ChildProcess) {
          save();
       };
    });
+}
+
+// Lets go of the pipes to the programs this process still runs, as the last thing before it ends. On Windows, closing what was written to a
+// program waits until that program has read it, and Electron ends only after that: one slow to start, as an agent asked for its
+// usage, kept Flowie there for as long as it ran, out of sight and in the way of opening it again.
+// VI: Buông các pipe tới những chương trình mà tiến trình này còn chạy, là việc cuối cùng trước khi kết thúc. Trên Windows, đóng phần đã ghi cho
+// VI: một chương trình phải chờ tới khi chương trình đó đọc xong, và Electron chỉ kết thúc sau đó: một chương trình mở chậm, như agent đang được
+// VI: hỏi mức dùng, giữ Flowie nằm lại suốt thời gian nó chạy, không ai thấy và chặn lần mở sau.
+export function letGoOfPrograms() {
+   const active = (process as unknown as { _getActiveHandles?: () => unknown[] })._getActiveHandles?.() ?? [];
+   for (const one of active) if (one instanceof ChildProcess) one.stdio?.forEach((pipe) => pipe?.destroy());
 }

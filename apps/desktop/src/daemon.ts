@@ -38,7 +38,7 @@ import { Chats, isChatAgent, type ChatChange, type ChatRules } from './ai/chat';
 import { defaultBaseRef, git, listWorktrees, Problem } from './ai/git';
 import { briefText, filesFor, taskIdIn, taskIdOfBranch, type TaskFacts } from './ai/task-brief';
 import { Orchestration } from './ai/orchestration';
-import { endTreesNow, journalChildren } from './ai/process-tree';
+import { endTreesNow, journalChildren, letGoOfPrograms } from './ai/process-tree';
 import { Ptys } from './ai/pty';
 import type { Sessions } from './ai/processes';
 import { claudeTranscript } from './ai/adopt';
@@ -1403,6 +1403,7 @@ function serve(home: string, appKey: string, pipe: string) {
             // Electron ends only after the Keychain call does, and nobody may be there to answer it. All is written by now.
             // VI: Electron chỉ kết thúc sau khi lời gọi Keychain xong, mà có thể không ai trả lời. Tới đây mọi thứ đã được ghi.
             if (mobile?.asking) process.kill(process.pid, 'SIGKILL');
+            letGoOfPrograms();
             app.exit(0);
          }
       }, 200);

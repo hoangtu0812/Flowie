@@ -4,6 +4,7 @@ import { linkedPage, linkRule, opensOutside } from './addresses';
 import { recordCrash } from './crash-log';
 import { cancelRestart, checkNow, versionItems, watchUpdates } from './updates';
 import { chatWebUrl } from './ai/chat-links';
+import { letGoOfPrograms } from './ai/process-tree';
 import {
    askUnsaved, attachWorkspace, endWhileAsked, isPane, keepLinkHost, leaveDaemon, linkHosts, lockPane, mayQuit, openPlace, openWorkspace, stopDaemon, updatePolicy,
 } from './workspace';
@@ -284,6 +285,7 @@ if (app.requestSingleInstanceLock()) {
    });
    app.on('will-quit', leaveDaemon);
    app.on('quit', endWhileAsked);
+   app.on('quit', letGoOfPrograms);
    // A page or a helper process that ended by itself; the pane loads again (workspace.ts).
    // VI: Trang hoặc tiến trình phụ tự kết thúc; pane sẽ tải lại (workspace.ts).
    const ended = ({ reason, exitCode, type = 'page' }: { reason: string; exitCode: number; type?: string }) => {
