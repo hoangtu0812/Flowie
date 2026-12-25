@@ -555,10 +555,3 @@ function Problem() {
       </div>
    );
 }
-
-// Used by the Flowie page's "show this worktree". VI: Dùng khi trang Flowie yêu cầu hiện một worktree.
-export const openWorktree = (id: string) => {
-   selectWorktree(id);
-   const tabs = useApp.getState().tabsByWorktree[id];
-   if (!tabs?.length) void newTab(id).catch(showProblem);
-};

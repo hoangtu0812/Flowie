@@ -126,6 +126,7 @@ test('it types, picks, clicks as a person would, and its screenshot shows in the
    }, path);
    assert.ok(pixel[1] > 150 && pixel[0] < 90 && pixel[2] < 90, `the corner is ${pixel}`);
    if (process.env.FLOWIE_SHOTS) await writeFile(join(process.env.FLOWIE_SHOTS, 'agent-shot.png'), png);
+   await until('this turn folded too', async () => (await chat.getByText(/^Worked for/).count()) === 2);
    await chat.getByText(/^Worked for/).last().click();
    await chat.locator('[data-page-shot] img').waitFor();
    assert.equal(await chat.locator('[data-approval]').count(), 0, 'asked once only');

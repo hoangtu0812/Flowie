@@ -6,6 +6,7 @@
 // VI: setTitleBarOverlay. macOS tự vẽ nút của nó nên bỏ qua.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { APP, openWorkspaceApp } from './workspace-app.mjs';
@@ -32,6 +33,8 @@ before(async () => {
    if (skip) return;
    work = await openWorkspaceApp({ make: async (_repository, git) => git('commit', '-q', '--allow-empty', '-m', 'first') });
    pane = work.pane;
+   // `flowie theme` finds the app through this file. VI: `flowie theme` tìm app qua file này.
+   await until('the daemon', () => existsSync(join(work.profile, 'daemon.json')));
    await work.app.evaluate(({ BaseWindow }) => {
       const window = BaseWindow.getAllWindows()[0];
       const real = window.setTitleBarOverlay.bind(window);

@@ -1140,8 +1140,9 @@ test('Settings › Bots: messages reach a working bot, agent changes ask, notes 
 });
 
 test('Tidy memory writes a checked MEMORY.md and a topic file, and Undo puts it back', async () => {
-   // The column still shows Settings › Agent from the test above. VI: Cột vẫn đang ở Settings › Agent từ test phía trên.
-   await homeColumn().locator('[data-settings-back]').click();
+   // The column may still show Settings › Agent from the test above. VI: Cột có thể vẫn đang ở Settings › Agent từ test phía trên.
+   const back = homeColumn().locator('[data-settings-back]');
+   await back.or(homeColumn().getByRole('button', { name: 'Settings' })).first().click();
    await homeColumn().locator('[data-setting="Memory upkeep"]').click();
    await pane.getByRole('button', { name: 'Tidy now' }).click();
    const line = `- ${today()} Owner deploys dev to 90.53 before testing`;
