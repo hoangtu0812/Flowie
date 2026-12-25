@@ -103,6 +103,31 @@ function inProject(worktreeId: string): Block[] {
 
 const GIT = ['git', 'diff', 'checks'];
 const projectName = (worktree: Worktree) => useApp.getState().listings.find(({ repo }) => repo.id === worktree.repoId)?.repo.displayName ?? worktree.name;
+// Where an agent can work, as a choice of it reads. VI: Nơi agent có thể làm việc, như dòng chọn nơi đó ghi.
+const homeFolder = () => ({ id: 'home', name: say({ vi: 'Thư mục nhà', en: 'Home folder' }), what: say({ vi: 'Ở ngay Bàn chung, không thuộc dự án nào.', en: 'Here on the shared desk, in no project.' }), icon: <House /> });
+const folderOf = (one: Worktree) => ({
+   id: one.id,
+   name: projectName(one),
+   what: [one.isMainWorktree ? say({ vi: 'Thư mục chính', en: 'Main folder' }) : (one.displayName || `Worktree ${one.name}`), one.branch && say({ vi: `nhánh ${one.branch}`, en: `branch ${one.branch}` })].filter(Boolean).join(', '),
+   icon: <Folder />,
+});
+const own = () => allWorktrees().filter((one) => !one.discovered);
+// Every folder a new chat can move to; one picked on this computer becomes a project first, as everywhere in Flowie.
+// VI: Mọi thư mục mà chat mới chuyển tới được; thư mục chọn trên máy thì thành dự án trước, như mọi nơi trong Flowie.
+export const folders = (go: (place: string) => void): Choice[] => [
+   { ...homeFolder(), run: () => go(DESK) },
+   ...own().map((one) => ({ ...folderOf(one), run: () => go(one.id) })),
+   {
+      id: 'other', name: say({ vi: 'Thư mục khác…', en: 'Another folder…' }), what: say({ vi: 'Chọn trên máy; thư mục này thành một dự án.', en: 'Choose it on this computer; it becomes a project.' }), icon: <FolderPlus />,
+      run: () =>
+         void api.repos.pick().then(async (repo) => {
+            if (!repo) return;
+            await refresh();
+            const there = own().find((one) => one.repoId === repo.id && one.isMainWorktree) ?? own().find((one) => one.repoId === repo.id);
+            if (there) go(there.id);
+         }).catch(showProblem),
+   },
+];
 // The same block, asking which project it is for; the choice leads to that worktree's desk and opens it there.
 // VI: Cũng khối đó, nhưng hỏi mở ở dự án nào; chọn xong thì sang bàn của worktree đó và mở ở đấy.
 const whichProject = (block: Block): Block =>
@@ -111,14 +136,11 @@ const whichProject = (block: Block): Block =>
       ask: {
          title: say({ vi: `Mở ${block.card ?? block.name} ở dự án nào?`, en: `${block.card ?? block.name}: in which project?` }),
          choices: () => [
-            ...(block.id.startsWith('agent:') ? [{ id: 'home', name: say({ vi: 'Thư mục nhà', en: 'Home folder' }), what: say({ vi: 'Ở ngay Bàn chung, không thuộc dự án nào.', en: 'Here on the shared desk, in no project.' }), icon: <House />, run: () => void openAgent(DESK, { agent: block.id.slice(6) as AgentId }).catch(showProblem) }] : []),
-            ...allWorktrees()
-               .filter((one) => !one.discovered && (!GIT.includes(block.id) || isGit(one.id)))
+            ...(block.id.startsWith('agent:') ? [{ ...homeFolder(), run: () => void openAgent(DESK, { agent: block.id.slice(6) as AgentId }).catch(showProblem) }] : []),
+            ...own()
+               .filter((one) => !GIT.includes(block.id) || isGit(one.id))
                .map((one) => ({
-                  id: one.id,
-                  name: projectName(one),
-                  what: [one.isMainWorktree ? say({ vi: 'Thư mục chính', en: 'Main folder' }) : (one.displayName || `Worktree ${one.name}`), one.branch && say({ vi: `nhánh ${one.branch}`, en: `branch ${one.branch}` })].filter(Boolean).join(', '),
-                  icon: <Folder />,
+                  ...folderOf(one),
                   run: () => {
                      selectWorktree(one.id);
                      inProject(one.id).find(({ id }) => id === block.id)?.run();

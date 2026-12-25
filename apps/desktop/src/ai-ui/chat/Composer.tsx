@@ -24,17 +24,18 @@ import {
    X,
 } from 'lucide-react';
 import { agentsOf } from '../../ai/agent-settings';
-import { Fragment, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { Mention } from '../../ai/types';
 import { AttachmentChip, NoteNumber, useAttached } from './Attachment';
 import { isCustom } from '../../ai/custom-agent';
-import { defaultLabel, type AgentId, type ChatModel, type ChatPermissionMode, type ChatState, type Tab } from '../../ai/types';
+import { defaultLabel, DESK, type AgentId, type ChatModel, type ChatPermissionMode, type ChatState, type Tab } from '../../ai/types';
 import { api } from '../api';
 import { maySwitch, refreshBots, useBots } from '../bot-store';
+import { folders } from '../Blocks';
 import { BotTile } from '../BotTile';
 import { plain, splitMentions, stillNamed } from './mentions';
-import { addToBox, AGENT_NAMES, agentWord, boxes, draftFiles, drafts, showFailure, showProblem, useApp, useSay, worktreeById, isOff } from '../store';
+import { addToBox, AGENT_NAMES, agentWord, boxes, closeTab, draftFiles, drafts, newChatTab, selectWorktree, showFailure, showProblem, useApp, useSay, worktreeById, isOff } from '../store';
 import { MOST_NOTES, withNotes } from '../../ai/page-notes';
 import { setNotes, useNotes } from '../browser';
 import { InTile } from '../Tile';
@@ -159,7 +160,8 @@ function CacheTimer({ until: at }: { until: number }) {
 }
 
 // `folded`: one line, for a tile out of the front; what is typed stays. VI: `folded`: một dòng, cho ô không ở phía trước; chữ đang gõ vẫn còn.
-export function Composer({ chatId, state, tab, folded = false }: { chatId: string; state: ChatState; tab: Tab; folded?: boolean }) {
+// `opening`: nothing is said yet, so the folder can still change. VI: `opening`: chưa nói gì, nên còn đổi được thư mục.
+export function Composer({ chatId, state, tab, folded = false, opening = false }: { chatId: string; state: ChatState; tab: Tab; folded?: boolean; opening?: boolean }) {
    const say = useSay();
    const frost = useFrost();
    const hat = useThemeEffects().seasonal?.hat;
@@ -194,7 +196,7 @@ export function Composer({ chatId, state, tab, folded = false }: { chatId: strin
    const notes = useNotes(chatId);
    const picker = useRef<HTMLInputElement>(null);
    const [caret, setCaret] = useState(0);
-   const [menu, setMenu] = useState<'mode' | 'model' | null>(null);
+   const [menu, setMenu] = useState<'mode' | 'model' | 'folder' | null>(null);
    const [pick, setPick] = useState(0);
    const [files, setFiles] = useState<string[]>();
    const box = useRef<HTMLTextAreaElement>(null);
@@ -294,6 +296,18 @@ export function Composer({ chatId, state, tab, folded = false }: { chatId: strin
    const configure = (change: Parameters<typeof api.chat.configure>[1]) => {
       setMenu(null);
       api.chat.configure(chatId, change).catch(showProblem);
+   };
+
+   // A chat works in one folder for good, so an unsaid one makes way for its twin there: same words, model and permission.
+   // VI: Một chat chỉ làm trong một thư mục, nên chat chưa nói gì nhường chỗ cho bản y hệt ở thư mục kia: cùng chữ, model và quyền.
+   const moveTo = (place: string) => {
+      setMenu(null);
+      if (place === tab.worktreeId) return;
+      const { agent, model, effort, permissionMode } = state;
+      selectWorktree(place);
+      const there = newChatTab(place, { agent, draft: text }).chatId!;
+      void api.chat.open(there, place, agent).then(() => api.chat.configure(there, { model, effort, permissionMode })).catch(showProblem);
+      closeTab(tab, false);
    };
 
    // Claude Code's guess at the next message, taken with Tab as in its terminal.
@@ -569,7 +583,44 @@ export function Composer({ chatId, state, tab, folded = false }: { chatId: strin
                   )}
                </Popover>
             </div>
-            {inTile && !own && <TileFacts tab={tab} agent={next} />}
+            {inTile && !own && (
+               <TileFacts tab={tab} agent={next}>
+                  {opening && (
+                     <span className="relative min-w-0">
+                        <button
+                           type="button"
+                           data-folder
+                           disabled={!!(attached.length || notes.length)}
+                           aria-expanded={menu === 'folder'}
+                           aria-label={say({ vi: 'Đổi thư mục', en: 'Change folder' })}
+                           title={attached.length || notes.length ? say({ vi: 'Bỏ file và ghi chú đính kèm rồi mới đổi được thư mục', en: 'Remove the attached files and notes to change the folder' }) : say({ vi: 'Đổi thư mục', en: 'Change folder' })}
+                           onClick={() => setMenu('folder')}
+                           className="inline-flex h-[26px] max-w-full items-center gap-1.5 rounded-md px-1.5 text-foreground hover:bg-foreground/6 disabled:opacity-45 [&>svg]:shrink-0"
+                        >
+                           <Folder className="size-[14px]" />
+                           <span className="hidden truncate @md:inline">{folderName(tab)}</span>
+                           <ChevronDown className="size-3" />
+                        </button>
+                        <Popover open={menu === 'folder'} onClose={() => setMenu(null)} className="bottom-8 left-0 max-h-72 w-72 overflow-y-auto">
+                           <MenuLabel>{say({ vi: 'Agent làm việc ở đâu?', en: 'Where does the agent work?' })}</MenuLabel>
+                           {menu === 'folder' &&
+                              folders(moveTo).map(({ id, name, what, icon, run }) => (
+                                 <div key={id} data-folder-choice={id}>
+                                    <MenuItem onClick={run}>
+                                       {icon}
+                                       <span className="flex min-w-0 flex-col">
+                                          <span className="truncate">{name}</span>
+                                          <span className="truncate text-xs text-muted-foreground">{what}</span>
+                                       </span>
+                                       {id === (tab.worktreeId === DESK ? 'home' : tab.worktreeId) && <Check className="ml-auto" />}
+                                    </MenuItem>
+                                 </div>
+                              ))}
+                        </Popover>
+                     </span>
+                  )}
+               </TileFacts>
+            )}
             <span className="ml-auto" />
             {state.cacheUntil && !working && agentsOf(settings).cacheTimer && <CacheTimer until={state.cacheUntil} />}
             {inTile && !!state.spent?.tokens && <span title={say({ vi: 'Token chat này đã dùng', en: 'Tokens this chat has used' })} className="shrink-0 px-1 font-mono text-[12px] text-muted-foreground">{countOf(state.spent.tokens)}</span>}
@@ -679,17 +730,23 @@ export function Composer({ chatId, state, tab, folded = false }: { chatId: strin
 
 // In a tile, on the box's own row while there is room: the folder the agent works in and how much of the plan is used.
 // VI: Trong ô, trên chính hàng nút của ô nhập khi còn chỗ: thư mục agent đang làm và gói đã dùng bao nhiêu.
-function TileFacts({ tab, agent }: { tab: Tab; agent: AgentId }) {
+const folderName = ({ worktreeId }: Tab) => {
+   const worktree = worktreeById(worktreeId);
+   return worktree ? worktree.displayName || worktree.name : '~';
+};
+// `children`: the button that changes the folder, in place of its name. VI: `children`: nút đổi thư mục, thay cho tên thư mục.
+function TileFacts({ tab, agent, children }: { tab: Tab; agent: AgentId; children: ReactNode }) {
    const say = useSay();
    const usage = useApp((state) => state.usage.find((one) => one.agent === agent));
    const left = useApp((state) => state.settings?.usage?.show === 'left');
-   const worktree = worktreeById(tab.worktreeId);
    return (
       <span className="flex min-w-0 items-center gap-3 px-1.5 text-[13px] text-muted-foreground" data-tile-facts>
-         <span className="hidden min-w-0 items-center gap-1.5 @md:inline-flex" title={worktree?.path ?? say({ vi: 'Thư mục nhà', en: 'Home folder' })}>
-            <Folder className="size-[14px] shrink-0" />
-            <span className="truncate">{worktree ? worktree.displayName || worktree.name : '~'}</span>
-         </span>
+         {children || (
+            <span className="hidden min-w-0 items-center gap-1.5 @md:inline-flex" title={worktreeById(tab.worktreeId)?.path ?? say({ vi: 'Thư mục nhà', en: 'Home folder' })}>
+               <Folder className="size-[14px] shrink-0" />
+               <span className="truncate">{folderName(tab)}</span>
+            </span>
+         )}
          {(['session', 'weekly'] as const).map((key) => {
             const window = usage?.windows.find((one) => one.key === key);
             return (
