@@ -23,6 +23,9 @@ export const useShells = create<Record<string, { text: string; state: 'working' 
 // The commands whose text is wanted as it was printed, by the id of their mark, which no two terminals share. VI: Các lệnh mà người dùng muốn xem chữ gốc, theo id của dấu, vốn không trùng giữa hai terminal.
 export const useRaw = create<Record<number, boolean>>(() => ({}));
 export const showRaw = ({ at }: Command, raw: boolean) => useRaw.setState({ [at.id]: raw });
+// The terminals whose shell waits at its prompt, by tab, also one that has run nothing yet. A shell that says nothing is never here.
+// VI: Các terminal có shell đang chờ ở dấu nhắc, theo tab, kể cả shell chưa chạy gì. Shell không báo gì thì không bao giờ có ở đây.
+export const atPrompt = new Set<string>();
 export const terminalCommands = new Map<string, Commands>();
 
 export function followCommands(screen: Terminal, tabId: string) {
@@ -64,11 +67,13 @@ export function followCommands(screen: Terminal, tabId: string) {
          // The prompt is back with no word of how the command ended: the shell it ran in is gone. VI: Dấu nhắc trở lại mà không rõ lệnh kết thúc ra sao: shell chạy nó không còn nữa.
          if (now) forget();
          now = undefined;
+         atPrompt.add(tabId);
          prompt = screen.registerMarker(0);
       } else if (kind === 'C' && prompt) {
          const from = screen.registerMarker(0);
          const text = readCommand(said);
          now = { text, at: prompt, from, ...(live && { since: Date.now() }) };
+         atPrompt.delete(tabId);
          tell(text, 'working');
       } else if (kind === 'D' && now) {
          const code = Number(said.split(';')[1]) || 0;
@@ -151,6 +156,7 @@ export function followCommands(screen: Terminal, tabId: string) {
       },
       stop: () => {
          heard.dispose();
+         atPrompt.delete(tabId);
          forget();
       },
    };

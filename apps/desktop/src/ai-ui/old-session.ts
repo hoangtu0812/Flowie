@@ -63,14 +63,26 @@ export function readSession(saved: unknown, kept: Record<string, Tiles>): Read {
    };
 }
 
+const even = (node: LayoutNode): LayoutNode =>
+   node.type === 'leaf' ? node : { ...node, first: even(node.first), second: even(node.second), ...(node.direction === 'horizontal' && { ratio: across(node.first) / across(node) }) };
+
 function laidOut(newest: string[], split: LayoutNode | undefined, front: string | undefined): Tiles {
    let root: LayoutNode = split ?? { type: 'leaf', id: front ?? newest[0]! };
    const active = front ?? leaves(root)[0]!;
    for (const id of leaves(root).reverse()) if (leaves(root).length > MOST_TILES && id !== active) root = dropLeaf(root, id)!;
+   // Groups could be narrow; tiles abreast are not. Those beyond three go to the shelf, and the others share the width.
+   // VI: Nhóm tab có thể hẹp, còn các ô nằm ngang thì không. Phần quá ba ô vào khay, và các ô còn lại chia đều bề rộng.
+   if (across(root) > ABREAST) {
+      while (across(root) > ABREAST) {
+         const others = leaves(root).reverse().filter((id) => id !== active);
+         root = dropLeaf(root, others.find((id) => across(dropLeaf(root, id)!) < across(root)) ?? others[0]!)!;
+      }
+      root = even(root);
+   }
    for (const id of newest) {
       if (leaves(root).length >= MOST_TILES) break;
       const next = show({ root, active }, id, { isDocument: () => false, box }).root;
-      if (across(next) <= Math.max(ABREAST, across(root))) root = next;
+      if (leaves(next).length > leaves(root).length) root = next;
    }
    return { root, active };
 }

@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop 0.41.0: "split" in the command palette splits the tile in front, to the right or down. (DTD-2112)
+  VI: Flowie Desktop 0.41.0: gõ "split" trong bảng lệnh để chia ô đang ở trước, sang phải hoặc xuống dưới.
 - Flowie Desktop 0.41.0: type once into several terminals. Press the keyboard button of a terminal, or "Type into every terminal in sight" in the command palette, and what you type goes to every marked terminal in sight; press a mark to leave one out. Terminals with an agent are out until you put them in, several lines pasted are asked about first, and it is off again once the desk or its tiles change. (DTD-2112)
   VI: Flowie Desktop 0.41.0: gõ một lần vào nhiều terminal. Bấm nút bàn phím trên một terminal, hoặc "Gõ vào mọi terminal đang hiện" trong bảng lệnh, thì chữ bạn gõ vào mọi terminal có dấu đang hiện; bấm vào dấu để bỏ một terminal ra. Terminal đang chạy agent thì không nhận tới khi bạn đưa vào, dán nhiều dòng thì hỏi trước, và chế độ này tự tắt khi đổi bàn hoặc đổi các ô.
 - Flowie Desktop 0.41.0: "Keep in the corner" (Ctrl Alt P, ⌥⌘P on macOS, or the button on the tile) keeps one running agent or terminal in a corner while you are on another desk, in Settings or on another page. It goes on there, can be read, answered and typed into, and never takes the keyboard by itself; its name leads back to its desk. Drag it, or press its button, to use another corner. (DTD-2112)
@@ -66,6 +68,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Flowie Desktop 0.41.0: a chat or terminal started by a worker or from the phone waits on the shelf with its state, instead of taking the front tile and the cursor from what you type. (DTD-2112)
+  VI: Flowie Desktop 0.41.0: chat hoặc terminal do worker hay điện thoại mở nay chờ trong khay kèm trạng thái, không còn chiếm ô ở trước và con trỏ khi bạn đang gõ.
 - Flowie Desktop 0.41.0: the address of a browser tile is shown without "http://" or "https://" until you edit it. In a very narrow tile the buttons of a changed block no longer cover its header, and the names in Processes have room. (DTD-2112)
   VI: Flowie Desktop 0.41.0: địa chỉ trong ô trình duyệt được hiện không kèm "http://" hay "https://" tới khi bạn sửa nó. Trong ô rất hẹp, các nút của khối thay đổi không còn che dòng tiêu đề, và tên trong Processes có đủ chỗ.
 - Flowie Desktop 0.41.0: undoing the last Git action asks first. It names the commit, stage, discard or pull it will undo and says where your changes will be, and nothing you did since is lost. The button is now also in the diff tile, and Ctrl Z (⌘ Z on macOS) in the Git or diff tile opens it. (DTD-2112)
@@ -95,6 +99,10 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop 0.41.0: "Close all tabs of this desk" no longer asks about a terminal that only waits at its prompt, also after the app was reopened. (DTD-2112)
+  VI: Flowie Desktop 0.41.0: "Đóng mọi tab của bàn này" không còn hỏi về terminal chỉ đang chờ ở dấu nhắc, kể cả sau khi mở lại app.
+- Flowie Desktop 0.41.0: a tile that opens by itself no longer makes more tiles side by side than fit, which closed the pinned list. Whoever comes from Workspace with four or more groups side by side gets three even tiles and the rest on the shelf. (DTD-2112)
+  VI: Flowie Desktop 0.41.0: ô tự mở ra không còn làm số ô nằm ngang vượt quá chỗ cho phép, điều từng khiến danh sách đang ghim đóng lại. Ai lên từ Workspace với từ bốn nhóm tab nằm ngang trở lên thì có ba ô đều nhau, phần còn lại nằm trong khay.
 - Flowie Desktop 0.40.0: in a tile narrower than about 520 px the views of a file, such as Preview and Source, are icons, so Edit and Reload are no longer covered by the tile's own buttons in Vietnamese, and the file's name stays in sight. The address of a narrow browser tile has more room. A press on a row right after pinning the list is no longer taken by a tile that slides past. (DTD-2110) (#608)
   VI: Flowie Desktop 0.40.0: ở ô hẹp hơn khoảng 520 px, các cách xem của file như Xem trước và Mã nguồn chỉ còn là icon, nên nút Sửa và Tải lại không còn bị các nút của ô che khi dùng tiếng Việt, và tên file vẫn thấy được. Địa chỉ trong ô trình duyệt hẹp có thêm chỗ. Bấm vào một dòng ngay sau khi ghim danh sách không còn bị ô đang trượt qua nhận mất.
 - Flowie Desktop 0.40.0: five desktop tests no longer depend on the speed or the keys of the computer they run on: macOS keys, a worker's tab that closes, a window that is not listening yet, and which of two equal buttons is meant. (DTD-2110) (#608)

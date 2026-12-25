@@ -242,8 +242,8 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       if (!visible) return;
       requestAnimationFrame(() => {
          fit.current?.();
-         // Not from a box being typed in, as a tab's new name in the list: its Enter would run in the shell. VI: Không lấy từ ô đang gõ, như tên mới của tab trong danh sách: phím Enter ở đó sẽ chạy trong shell.
-         if (front && !(document.activeElement instanceof HTMLInputElement)) terminal.current?.focus();
+         // Not from a box being typed in, as a tab's new name in the list or an answer in a dialog: its Enter would run in the shell. VI: Không lấy từ ô đang gõ, như tên mới của tab trong danh sách hay câu trả lời trong hộp thoại: phím Enter ở đó sẽ chạy trong shell.
+         if (front && !document.activeElement?.matches('input, textarea:not([data-tile] *)')) terminal.current?.focus();
       });
    }, [visible, front]);
 

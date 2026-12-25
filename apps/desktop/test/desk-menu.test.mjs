@@ -156,6 +156,20 @@ test('closing every tab of a desk asks first while something runs there, and the
    await until('the command stopped', () => !alive(pid));
 });
 
+test('a shell that only waits is not counted, also one the app came back to', async () => {
+   await work.pane.keyboard.press(`${KEY}+Alt+t`);
+   await tabs(1);
+   const shell = () => work.pane.locator('[data-tile][data-front]:visible .xterm-rows');
+   await until('its prompt', async () => /checkout/.test((await shell().innerText()).replaceAll('\n', '')));
+   await work.reopen();
+   work.pane.setDefaultTimeout(15_000);
+   await tabs(1);
+   await until('the prompt again', async () => /checkout/.test((await shell().innerText()).replaceAll('\n', '')));
+   await closeAll('checkout');
+   await tabs(0);
+   assert.equal(await work.pane.getByRole('dialog').count(), 0);
+});
+
 test('with nothing running they close at once, and closed tabs come back', async () => {
    for (const key of ['g', 'c']) await work.pane.keyboard.press(`${KEY}+Alt+${key}`);
    await tabs(2);

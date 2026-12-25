@@ -32,7 +32,7 @@ import { api, RequestFailed, type Failure } from './api';
 import { settleEdits, useEdits } from './edits';
 import { forgetResults, noteStatus } from './inbox';
 import { readSession } from './old-session';
-import { across, leaves, readTree, type Tiles } from './tiles';
+import { across, leaves, readTree, TILE, type Tiles } from './tiles';
 
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
@@ -278,7 +278,6 @@ export const LIST = 268;
 export const RIGHT = 340;
 export const MIDDLE = 420;
 export const TWO = 740;
-const TILE = 320;
 // What the tiles need beside a column. It follows the widest desk, not the one in sight, so going from desk to desk never
 // makes a column come and go. VI: Bề rộng các ô cần khi đứng cạnh một cột. Tính theo bàn rộng nhất, không theo bàn đang xem, nên
 // VI: đi từ bàn này sang bàn khác không làm cột lúc hiện lúc ẩn.
@@ -569,10 +568,13 @@ export function preferredAgent(): AgentId | undefined {
 
 export const selectWorktree = (worktreeId: string | null) => set({ activeWorktreeId: worktreeId === DESK ? null : worktreeId, view: 'workspace' });
 
-// The state with one more tab, in front of its desk unless `front` says which one is. VI: Trạng thái thêm một tab, đứng trước bàn của nó trừ khi `front` nói là tab nào.
-const withTab = (state: State, tab: Tab, front: string | null = tab.id) => ({
+// The state with one more tab, in front of its desk. `behind`: what is in front stays there, and the tab waits on the shelf; it is for tabs the
+// person at this window did not open, which must not take the keys from what they type in. An empty tile in front is still filled.
+// VI: Trạng thái thêm một tab, đứng trước bàn của nó. `behind`: thứ đang ở trước ở nguyên đó, còn tab chờ trong khay; dành cho tab mà
+// VI: người ngồi trước cửa sổ này không tự mở, không được giành bàn phím khỏi chỗ họ đang gõ. Ô trống ở trước thì vẫn được điền.
+const withTab = (state: State, tab: Tab, behind = false) => ({
    tabsByWorktree: { ...state.tabsByWorktree, [tab.worktreeId]: [...(state.tabsByWorktree[tab.worktreeId] ?? []), tab] },
-   activeTabByWorktree: { ...state.activeTabByWorktree, [tab.worktreeId]: front },
+   activeTabByWorktree: { ...state.activeTabByWorktree, [tab.worktreeId]: (behind && state.activeTabByWorktree[tab.worktreeId]) || tab.id },
 });
 
 // A terminal tab, with an agent started in it when one is asked for, as Orca's launch in a tab.
@@ -585,7 +587,8 @@ export async function newTab(
       command: given,
       id = uid(),
       ptyId,
-   }: { agent?: AgentId; prompt?: string; command?: string; id?: string; ptyId?: string } = {}
+      behind,
+   }: { agent?: AgentId; prompt?: string; command?: string; id?: string; ptyId?: string; behind?: boolean } = {}
 ) {
    // A given command, such as a chat's fork, is typed as it is. VI: Lệnh được đưa sẵn, như fork của chat, gõ nguyên văn.
    const command = given ?? (agent ? await api.agents.startupCommand(agent, prompt) : undefined);
@@ -599,7 +602,7 @@ export async function newTab(
       createdAt: Date.now(),
    };
    set((state) => ({
-      ...withTab(state, tab),
+      ...withTab(state, tab, behind),
       // Set with the tab, so its pane joins this shell instead of starting another. VI: Đặt cùng tab, để pane nối vào shell này thay vì mở shell khác.
       ptyIdByTabId: ptyId ? { ...state.ptyIdByTabId, [tab.id]: ptyId } : state.ptyIdByTabId,
       pendingStartupByTabId: command ? { ...state.pendingStartupByTabId, [tab.id]: { command, launchAgent: agent } } : state.pendingStartupByTabId,
@@ -653,7 +656,8 @@ export function newChatTab(
       chatId = crypto.randomUUID(),
       label,
       draft,
-   }: { agent?: AgentId; prompt?: string; chatId?: string; label?: string; draft?: string } = {}
+      behind,
+   }: { agent?: AgentId; prompt?: string; chatId?: string; label?: string; draft?: string; behind?: boolean } = {}
 ) {
    const tab: Tab = {
       id: uid(),
@@ -667,7 +671,7 @@ export function newChatTab(
    };
    if (draft) drafts.set(chatId, draft);
    set((state) => ({
-      ...withTab(state, tab),
+      ...withTab(state, tab, behind),
       pendingStartupByTabId: prompt?.trim() ? { ...state.pendingStartupByTabId, [tab.id]: { command: prompt, launchAgent: agent } } : state.pendingStartupByTabId,
    }));
    return tab;
@@ -856,7 +860,7 @@ export function openContentTab(
       location,
       createdAt: Date.now(),
    };
-   set((state) => withTab(state, tab, (behind && state.activeTabByWorktree[worktreeId]) || tab.id));
+   set((state) => withTab(state, tab, behind));
 }
 
 // Open chats as the main process reports them: their state and their records in order.
@@ -957,7 +961,7 @@ export async function openWorkerTab(open: {
       .some(({ chatId }) => chatId === open.chatId);
    if (known) return;
    const { activeWorktreeId } = get();
-   newChatTab(open.worktreeId, { agent: open.agent, chatId: open.chatId, label: open.worker });
+   newChatTab(open.worktreeId, { agent: open.agent, chatId: open.chatId, label: open.worker, behind: true });
    if (activeWorktreeId !== open.worktreeId) set({ activeWorktreeId });
 }
 
@@ -990,7 +994,7 @@ export async function showWorkerChat(chat: { worktreeId: string; chatId: string;
 // VI: điện thoại đã ghép đôi: shell đã chạy, cửa sổ chỉ thêm tab cho nó.
 export async function openStartedTerminal({ worktreeId, tabId, ptyId }: { worktreeId: string; tabId: string; ptyId: string }) {
    await refresh();
-   await newTab(worktreeId, { id: tabId, ptyId });
+   await newTab(worktreeId, { id: tabId, ptyId, behind: true });
 }
 
 // Closes the tab of an ended worker's chat, or the tab a phone closed. VI: Đóng tab chat của worker đã kết thúc, hoặc tab điện thoại đã đóng.

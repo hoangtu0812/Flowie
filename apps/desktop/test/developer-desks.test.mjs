@@ -198,3 +198,30 @@ test('a terminal printing on another desk shows nothing over this one', async ()
    await tile('terminal').locator('.xterm-screen').click();
    await pane.keyboard.press('Control+C');
 });
+
+test('a chat or terminal opened from elsewhere waits on the shelf, and the typing goes on where it was', async () => {
+   await tile('terminal').locator('.xterm-screen').click();
+   await pane.keyboard.type('echo be');
+   const before = await kinds();
+   // As the phone or a coordinator does. VI: Như điện thoại hoặc coordinator vẫn làm.
+   await work.app.evaluate(({ webContents }, open) => webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).send('ai:orch:open', open), { worktreeId: work.worktreeId, chatId: '60000000-0000-4000-8000-000000000001', agent: 'claude' });
+   await until('it is on the shelf', async () => (await shelf().count()) === 1);
+   await pane.keyboard.type('fore-and-after');
+   await pane.keyboard.press('Enter');
+   await until('one command', async () => (await screen()).split('before-and-after').length >= 3);
+   assert.equal(await kinds(), before);
+   await shelf().getByRole('button', { name: /^Close/ }).click({ force: true });
+   await until('gone', async () => (await shelf().count()) === 0);
+});
+
+test('the palette splits the tile in front', async () => {
+   const count = await pane.locator('[data-tile]:visible').count();
+   await tile('git').click({ position: { x: 8, y: 60 } });
+   await pane.keyboard.press(`${OWN}+k`);
+   await pane.getByRole('combobox', { name: 'Command palette' }).fill('split');
+   await pane.getByRole('option', { name: 'Split the tile down' }).waitFor();
+   await pane.getByRole('option', { name: 'Split the tile to the right' }).click();
+   await until('one more', async () => (await pane.locator('[data-tile]:visible').count()) === count + 1);
+   await pane.locator('[data-tile][data-front]:visible').getByRole('button', { name: 'Close tile' }).click();
+   await until('as before', async () => (await pane.locator('[data-tile]:visible').count()) === count);
+});
