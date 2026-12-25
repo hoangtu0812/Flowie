@@ -2,17 +2,18 @@
 // something open (a pulsing dot when an agent there waits on the person), the mode switch, and what acts on the tile in front.
 // VI: Thanh trên cùng của cửa sổ trong Developer mode (DTD-2021), theo mockup đã duyệt: các dự án, Bàn chung, một tab cho mỗi worktree đang
 // VI: mở gì đó (chấm nhấp nháy khi agent ở đó đang chờ), nút đổi chế độ, và các thao tác lên ô đang chọn.
-import { Bell, Columns2, House, LayoutGrid, Maximize2, Minimize2, Plus, Rows2, Search, Slash } from 'lucide-react';
+import { Bell, Columns2, House, Layers, LayoutGrid, Maximize2, Minimize2, Plus, Rows2, Search, Slash } from 'lucide-react';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { DESK } from '../ai/types';
 import { openNextWaiting } from './Activity';
 import { useNeeds } from './Chrome';
-import { splitTile, toggleDeveloper, zoomTile } from './developer';
+import { useDeskStates } from './Desks';
+import { splitTile, toggleDeveloper, toggleOverview, zoomTile } from './developer';
 import { needsYou } from './inbox';
 import { hotkey, MAC } from './keys';
 import { glide } from './motion';
 import { placeOf, selectWorktree, toggleSidebar, useApp, useSay } from './store';
-import { cn, IconButton } from './ui';
+import { cn, IconButton, StatusGlyph } from './ui';
 
 export function ModeSwitch() {
    const developer = useApp((state) => state.developer);
@@ -45,6 +46,7 @@ export function DevBar() {
    const statuses = useApp((state) => state.agentStatus);
    const tiles = useApp((state) => state.tiles[placeOf(state) ?? '']);
    const needs = useNeeds();
+   const deskState = useDeskStates();
    const waiting = new Set(Object.values(statuses).filter(needsYou).map(({ worktreeId }) => worktreeId));
    const worktrees = listings.flatMap(({ worktrees }) => worktrees).filter(({ id }) => id === place || open[id]?.length);
    const strip = useRef<HTMLDivElement>(null);
@@ -70,6 +72,7 @@ export function DevBar() {
          <div ref={strip} role="tablist" aria-label={say({ vi: 'Các bàn', en: 'Desks' })} className="relative flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
             {[{ id: DESK, name: say({ vi: 'Bàn chung', en: 'Shared desk' }), displayName: undefined }, ...worktrees].map((one) => {
                const on = one.id === place && view === 'workspace';
+               const state = deskState(one.id);
                return (
                   <button
                      key={one.id}
@@ -84,11 +87,13 @@ export function DevBar() {
                      {on && <span aria-hidden data-flip="pill" className="absolute inset-0 -z-10 rounded-[9px] bg-foreground/10" />}
                      {one.id === DESK && <LayoutGrid className="size-4 shrink-0" />}
                      <span className="truncate">{one.displayName || one.name}</span>
+                     {!waiting.has(one.id) && state && state !== 'waiting' && <span role="img" aria-label={{ working: say({ vi: 'Agent đang làm', en: 'An agent is working' }), done: say({ vi: 'Agent đã xong', en: 'An agent has finished' }), failed: say({ vi: 'Agent gặp lỗi', en: 'An agent failed' }) }[state]} data-desk-state={state} className="inline-flex"><StatusGlyph state={state} /></span>}
                      {waiting.has(one.id) && <span role="img" aria-label={say({ vi: 'Agent đang chờ bạn', en: 'An agent is waiting on you' })} data-waiting className="beat size-[7px] shrink-0 rounded-full bg-agent-question" />}
                   </button>
                );
             })}
          </div>
+         {act(say({ vi: `Toàn cảnh các bàn (${hotkey('Ctrl Shift O')})`, en: `All desks (${hotkey('Ctrl Shift O')})` }), <Layers />, toggleOverview, false)}
          {act(say({ vi: 'Mở một ô', en: 'Open a block' }), <Plus />, () => useApp.setState({ palette: 'block' }))}
          <span className="min-w-4 flex-1" />
          <ModeSwitch />

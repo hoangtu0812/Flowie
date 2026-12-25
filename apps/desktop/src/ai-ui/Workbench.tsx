@@ -19,6 +19,7 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { markTabRead, useInbox } from './inbox';
 import { isCustom } from '../ai/custom-agent';
 import { DESK, type AgentId, type LayoutNode, type Tab, type TabGroup } from '../ai/types';
+import { Shelf } from './Desks';
 import { FindBox } from './Find';
 import { isDirty, useEdits } from './edits';
 import { Panes, PaneSlot } from './Panes';
@@ -61,7 +62,12 @@ export function Workbench({ worktreeId, visible }: { worktreeId: string; visible
    return (
       <>
          {developer ? (
-            <TileBoard worktreeId={worktreeId} visible={visible} />
+            <div className="absolute inset-0 flex flex-col" style={{ visibility: visible ? 'visible' : 'hidden' }}>
+               <div className="relative min-h-0 flex-1">
+                  <TileBoard worktreeId={worktreeId} visible={visible} />
+               </div>
+               <Shelf worktreeId={worktreeId} />
+            </div>
          ) : (
             <div className="absolute inset-0 flex" style={{ visibility: visible ? 'visible' : 'hidden' }}>
                <Shown.Provider value={visible}>

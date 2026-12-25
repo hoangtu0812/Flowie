@@ -88,6 +88,10 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile --filter @flowie/desktop...
       - run: pnpm --filter @flowie/themes test
+      # The runner's account has bash; a Mac has zsh unless its owner chose another, and so must the terminals tested.
+      # VI: Tài khoản của máy chạy CI dùng bash; máy Mac dùng zsh trừ khi chủ máy đổi, nên terminal được test cũng phải vậy.
+      - if: runner.os == 'macOS'
+        run: sudo dscl . -create "/Users/$USER" UserShell /bin/zsh
       - run: pnpm test
       # What a failed test left behind, a screenshot and the logs of its windows and daemon: made-up test data
       # only, no token and no environment. It is kept for a test that failed and then passed too.

@@ -742,6 +742,55 @@
       transform: scale(0.75);
    }
 }
+/* Over every desk, which stays where it is behind. VI: Phủ lên mọi bàn, còn các bàn vẫn ở nguyên phía sau. */
+.overview {
+   background: color-mix(in srgb, var(--shell-frame) 88%, transparent);
+   backdrop-filter: blur(18px);
+}
+/* How a command in a terminal ended (commands.ts): a dot in the margin beside its prompt, a faint line above it, and in
+   Workspace nothing. xterm gives the element one cell; the rest is drawn from there across the row.
+   VI: Một lệnh trong terminal kết thúc ra sao (commands.ts): chấm ở lề cạnh dấu nhắc, đường mờ phía trên, và ở Workspace thì không
+   VI: có gì. xterm cấp cho phần tử một ô chữ; phần còn lại vẽ từ đó ra cả hàng. */
+.command-mark {
+   display: none;
+   pointer-events: none;
+}
+.dev .command-mark {
+   display: block;
+}
+.command-mark::before {
+   content: '';
+   position: absolute;
+   top: 50%;
+   left: -11px;
+   width: 5px;
+   height: 5px;
+   margin-top: -2.5px;
+   border-radius: 50%;
+   background: var(--agent-done);
+   opacity: 0.65;
+}
+.command-mark[data-command='failed']::before {
+   background: var(--destructive);
+   opacity: 1;
+   box-shadow: 0 0 8px color-mix(in srgb, var(--destructive) 60%, transparent);
+}
+.command-mark::after {
+   content: attr(data-words);
+   position: absolute;
+   top: 0;
+   left: 0;
+   width: var(--row);
+   border-top: 1px solid color-mix(in srgb, var(--foreground) 7%, transparent);
+   color: var(--muted-foreground);
+   font-size: 0.86em;
+   text-align: right;
+   white-space: pre;
+}
+.command-mark[data-command='failed']::after {
+   border-top-color: color-mix(in srgb, var(--destructive) 30%, transparent);
+   color: var(--destructive);
+}
 .cursor-trail {
    position: absolute;
    z-index: 5;

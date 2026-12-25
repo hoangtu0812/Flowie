@@ -9,21 +9,27 @@ import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal } from '@xterm/xterm';
-import { FolderOpen, MessageSquareShare, X } from 'lucide-react';
+import { Check, Copy, FolderOpen, MessageSquareShare, MessageSquareText, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Tab } from '../ai/types';
 import { api } from './api';
+import { took } from './chat/activity';
 import { Landscape } from './chat/Opening';
+import { codeWords, commandForAgent, stopped } from './command-words';
+import { followCommands, terminalCommands, type Command, type Commands } from './commands';
 import { terminalSearch } from './Find';
-import { Button, Dialog, IconButton } from './ui';
+import { MAC } from './keys';
+import { Button, cn, Dialog, IconButton } from './ui';
 import { moveTerminal } from './developer';
-import { continueInChat, refresh, setPtyId, showProblem, useApp, useSay } from './store';
+import { continueInChat, quoteInChat, receiver, refresh, setPtyId, showProblem, useApp, useSay } from './store';
 import { kebab, TERMINAL_TOKENS } from '../ai/theme-format';
 import { followCursor } from './trail';
 
 // Every screen, by pty, to route output. VI: Mọi màn hình, theo pty, để chuyển output tới đúng chỗ.
 const screens = new Map<string, Terminal>();
 const ended = new Set<string>();
+// The tab whose shell each pty is, to end what it was running. VI: Tab của mỗi pty, để kết thúc lệnh nó đang chạy.
+const tabOf = new Map<string, string>();
 let routed = false;
 
 function route() {
@@ -36,6 +42,7 @@ function route() {
    });
    api.pty.onExit((id) => {
       ended.add(id);
+      terminalCommands.get(tabOf.get(id) ?? '')?.ended();
       screens.get(id)?.write('\r\n\x1b[2m[exited]\x1b[0m\r\n');
    });
 }
@@ -74,11 +81,14 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
    const holder = useRef<HTMLDivElement>(null);
    const terminal = useRef<Terminal | null>(null);
    const [paste, setPaste] = useState<string>();
-   const fit = useRef<FitAddon | null>(null);
+   const fit = useRef<(() => void) | null>(null);
+   // The command the arrows went to last. VI: Lệnh mà phím mũi tên vừa tới.
+   const reached = useRef<Command | undefined>(undefined);
    const dark = useApp((state) => state.dark);
    const theme = useApp((state) => state.theme);
    const developer = useApp((state) => state.developer);
    const [folder, setFolder] = useState<string>();
+   const [pointed, setPointed] = useState<Pointed>();
    // Another link to the daemon starts the screen again from what the terminal has. VI: Kết nối lại với daemon thì mở lại màn hình từ những gì terminal đang có.
    const link = useApp((state) => state.link);
 
@@ -105,10 +115,55 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          return true;
       });
       const stopTrail = followCursor(screen);
+      const commands = followCommands(screen, tab.id);
+      terminalCommands.set(tab.id, commands);
+      const point = (command?: Command) => setPointed((before) => (before?.command === command ? before : command && { command, top: topOf(screen, command) }));
+      screen.onScroll(() => point());
+      screen.onResize(() => point());
+      // Ctrl Shift (⌘ Shift) with an arrow goes from command to command, as Windows Terminal scrolls. VI: Ctrl Shift (⌘ Shift) cùng mũi tên đi từ lệnh này sang lệnh khác.
+      screen.attachCustomKeyEventHandler((event) => {
+         const back = event.key === 'ArrowUp';
+         if (!useApp.getState().developer || event.altKey || !event.shiftKey || !(MAC ? event.metaKey : event.ctrlKey) || !(back || event.key === 'ArrowDown')) return true;
+         event.preventDefault();
+         if (event.type !== 'keydown') return false;
+         const to = commands.next(reached.current?.at.line ?? screen.buffer.active.length, back);
+         if (to) screen.scrollToLine(Math.max(0, to.at.line - 1));
+         else if (!back) screen.scrollToBottom();
+         reached.current = to;
+         point(to);
+         return false;
+      });
+      // A key, not any data: a shell may ask to be told when the focus leaves, as on a press of a button here. VI: Phím bấm, không phải mọi dữ liệu: shell có thể xin được báo khi mất focus, như khi bấm một nút ở đây.
+      screen.onKey(() => {
+         reached.current = undefined;
+         point();
+      });
       screen.open(holder.current!);
       looks(screen, holder.current!);
+      const area = screen.element!.querySelector<HTMLElement>('.xterm-screen')!;
+      const roam = (event: MouseEvent) => {
+         if (!useApp.getState().developer) return;
+         const row = Math.floor((event.clientY - area.getBoundingClientRect().top) / (area.clientHeight / screen.rows));
+         // While a button is down the person selects, and a program may want the mouse. VI: Đang giữ nút chuột là đang bôi chọn, và chương trình có thể cần chuột.
+         point(event.buttons ? undefined : commands.at(screen.buffer.active.viewportY + row));
+      };
+      screen.element!.addEventListener('mousemove', roam);
+      screen.element!.addEventListener('mousedown', () => point());
       terminal.current = screen;
-      fit.current = fitting;
+      // xterm keeps its old height while it believes itself out of sight, and a line printed right after a new size then threw the
+      // screen back to its first line. So the size waits until xterm knows it is in sight: its own observer, made in open(), is told first.
+      // VI: xterm giữ chiều cao cũ khi còn tưởng mình bị khuất, và một dòng in ra ngay sau khi đổi cỡ sẽ hất màn hình về dòng đầu tiên. Nên
+      // VI: việc đổi cỡ chờ tới khi xterm biết nó đang hiện: observer riêng của nó, tạo trong open(), được báo trước.
+      let inSight = true;
+      const size = () => {
+         if (inSight && holder.current?.offsetParent) fitting.fit();
+      };
+      const sight = new IntersectionObserver((seen) => {
+         inSight = seen.at(-1)!.isIntersecting;
+         size();
+      });
+      sight.observe(area);
+      fit.current = size;
 
       const paneKey = `${tab.id}:main`;
       let ptyId: string | undefined;
@@ -142,18 +197,20 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          .then(({ id, replay }) => {
             ptyId = id;
             screens.set(id, screen);
-            if (replay) screen.write(replay);
+            tabOf.set(id, tab.id);
+            screen.write(replay ?? '', commands.goLive);
             setPtyId(tab.id, id);
             api.pty.resize(id, screen.cols, screen.rows);
          }, showProblem);
 
-      const observer = new ResizeObserver(() => {
-         if (holder.current?.offsetParent) fitting.fit();
-      });
+      const observer = new ResizeObserver(size);
       observer.observe(holder.current!);
       return () => {
          observer.disconnect();
+         sight.disconnect();
          stopTrail();
+         commands.stop();
+         terminalCommands.delete(tab.id);
          if (ptyId) screens.delete(ptyId);
          terminalSearch.delete(tab.id);
          screen.dispose();
@@ -163,7 +220,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
    useEffect(() => {
       if (!visible) return;
       requestAnimationFrame(() => {
-         fit.current?.fit();
+         fit.current?.();
          if (front) terminal.current?.focus();
       });
    }, [visible, front]);
@@ -171,21 +228,60 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
    useEffect(() => {
       if (!terminal.current || !holder.current) return;
       looks(terminal.current, holder.current);
-      fit.current?.fit();
+      fit.current?.();
    }, [dark, theme, developer]);
 
    return (
+      // Cut at its edge: xterm's unseen input box stays where the cursor was when a tile gets lower, and took the presses meant for the tile below.
+      // VI: Cắt tại mép: ô nhập vô hình của xterm ở lại chỗ con trỏ cũ khi ô bị thu thấp, và nhận mất cú bấm dành cho ô bên dưới.
       <div
          data-pane={tab.id}
-         className="absolute inset-0 flex flex-col bg-background px-3 pt-2 pb-1 text-foreground"
+         className="absolute inset-0 flex flex-col overflow-clip bg-background px-3 pt-2 pb-1 text-foreground"
          style={{ visibility: visible ? 'visible' : 'hidden' }}
+         onMouseLeave={() => setPointed(undefined)}
       >
          <div ref={holder} className="min-h-0 w-full flex-1 bg-background" />
          {/* Over the screen, faint, as xterm paints its own background. VI: Phủ nhạt lên màn hình, vì xterm tự tô nền. */}
          {developer && <Landscape visible={visible} className="bottom-0 opacity-30 [--clear:0px_0px_at_0_0]!" />}
+         {developer && visible && pointed && <CommandTools tab={tab} pointed={pointed} commands={terminalCommands.get(tab.id)} />}
          {developer && <Elsewhere tab={tab} visible={visible} said={folder} onMoved={() => terminal.current?.focus()} />}
          <ContinueInChat tab={tab} />
          <AskPaste tabId={tab.id} paste={paste} onDone={() => (setPaste(undefined), terminal.current?.focus())} onPaste={(text) => terminal.current?.paste(text)} />
+      </div>
+   );
+}
+
+type Pointed = { command: Command; top: number };
+// Where a command's first line in sight is, from the top of its pane. VI: Dòng đầu còn thấy của một lệnh nằm ở đâu, tính từ mép trên của pane.
+function topOf(screen: Terminal, { at }: Command) {
+   const area = screen.element!.querySelector<HTMLElement>('.xterm-screen')!;
+   const row = Math.max(0, at.line - screen.buffer.active.viewportY);
+   return area.getBoundingClientRect().top - area.closest('[data-pane]')!.getBoundingClientRect().top + (row * area.clientHeight) / screen.rows;
+}
+
+export function sendCommand(tab: Tab, commands: Commands, command: Command) {
+   quoteInChat(tab.worktreeId, commandForAgent(command.text, command.code, commands.output(command), useApp.getState().lang === 'vi'));
+}
+
+// What can be done with the command pointed at, over its first line. VI: Những gì làm được với lệnh đang trỏ vào, nằm trên dòng đầu của nó.
+function CommandTools({ tab, pointed: { command, top }, commands }: { tab: Tab; pointed: Pointed; commands?: Commands }) {
+   const say = useSay();
+   const [copied, setCopied] = useState<Command>();
+   if (!commands) return null;
+   return (
+      <div data-command-tools style={{ top: top - 3 }} className={cn('absolute z-10 flex h-6 max-w-[70%] items-center gap-0.5 rounded-md border border-border bg-popover pr-0.5 pl-2 text-xs shadow-sm', top < 36 ? 'right-24' : 'right-4')}>
+         <span className={cn('min-w-0 truncate font-mono', command.code && !stopped(command.code) ? 'text-destructive' : 'text-muted-foreground')}>
+            {stopped(command.code) ? say({ vi: 'đã dừng', en: 'stopped' }) : command.code ? say({ vi: `lỗi ${codeWords(command.code)}`, en: `exit ${codeWords(command.code)}` }) : 'ok'}
+            {!!command.took && command.took >= 1000 && ` · ${took(command.took)}`}
+         </span>
+         <IconButton label={say({ vi: 'Chép kết quả của lệnh', en: 'Copy the command’s output' })} className="size-5 [&_svg]:size-3.5" onClick={() => void navigator.clipboard.writeText(commands.output(command)).then(() => setCopied(command), showProblem)}>
+            {copied === command ? <Check /> : <Copy />}
+         </IconButton>
+         {!tab.worktreeId.startsWith('bot::') && (
+            <IconButton label={say({ vi: `Đưa lệnh và kết quả cho ${receiver(tab.worktreeId)}`, en: `Give the command and its output to ${receiver(tab.worktreeId)}` })} className="size-5 [&_svg]:size-3.5" onClick={() => sendCommand(tab, commands, command)}>
+               <MessageSquareText />
+            </IconButton>
+         )}
       </div>
    );
 }

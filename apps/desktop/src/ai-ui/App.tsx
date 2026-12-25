@@ -62,7 +62,8 @@ import { AgentLogo, Button, cn, Dialog, IconButton, MenuItem, MenuLabel, StatusG
 import { Workbench } from './Workbench';
 import { Rail, TitleBar } from './Chrome';
 import { openByKey } from './Blocks';
-import { moveFocus, toggleDeveloper } from './developer';
+import { moveFocus, shelveFront, toggleDeveloper, toggleOverview } from './developer';
+import { Overview } from './Desks';
 import { DevBar } from './DevBar';
 import { MobilePage } from './MobilePage';
 import { ChatFeeds } from './chat/ChatFeeds';
@@ -133,6 +134,7 @@ const SHORTCUTS: Record<Shortcut, () => void> = {
    sidebar: toggleSidebar,
    right: toggleRight,
    developer: toggleDeveloper,
+   overview: toggleOverview,
    worktree: () => useApp.setState({ create: { open: true } }),
 };
 
@@ -173,7 +175,7 @@ export function App() {
             // VI: Mũi tên cùng cả hai phím đi tới ô ở phía đó, thêm Shift thì đổi chỗ với nó; "/" đổi nội dung ô đang ở trước.
             const typing = event.target instanceof Element && !!event.target.closest('input, textarea, [contenteditable=true], .xterm');
             const both = event.altKey && (MAC ? event.metaKey : event.ctrlKey);
-            if (both && !event.getModifierState('AltGraph') && openByKey(event.code)) {
+            if (both && !event.getModifierState('AltGraph') && (event.code === 'KeyS' ? (shelveFront(), true) : openByKey(event.code))) {
                event.preventDefault();
                return event.stopPropagation();
             }
@@ -253,6 +255,7 @@ export function App() {
          {(!developer || update.ready || update.available) && <StatusBar />}
          <CreateWorktree />
          <BrowserStage />
+         <Overview />
          <Palette />
          <RemoveWorktree />
          <CleanUpMerged />

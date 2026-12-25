@@ -240,6 +240,12 @@ test('each tile looks and works as in the approved mockup, opened by its own key
    await diff.locator('[data-kind="add"]').first().hover();
    await diff.getByRole('button', { name: 'Add a note on line 1' }).last().click();
    await diff.getByRole('textbox', { name: 'Note' }).fill('Say what the project is for.');
+   // xterm's unseen input box must not lie over the tile below. VI: Ô nhập vô hình của xterm không được nằm đè lên ô bên dưới.
+   assert.deepEqual(await pane.evaluate(() => [...document.querySelectorAll('.xterm-helper-textarea')].filter((one) => one.checkVisibility({ visibilityProperty: true })).filter((one) => {
+      const [box, tile] = [one.getBoundingClientRect(), one.closest('[data-tile]').getBoundingClientRect()];
+      const hit = document.elementFromPoint(box.x + 1, box.y + 1);
+      return box.y > tile.bottom && hit === one;
+   }).length), 0);
    await diff.getByRole('button', { name: 'Add note' }).click();
    await diff.getByRole('button', { name: 'Send 1 comment to Claude' }).waitFor();
 

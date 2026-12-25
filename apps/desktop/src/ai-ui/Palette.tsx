@@ -1,18 +1,20 @@
 // The command palette (DTD-2013), Ctrl/⌘ K or the sidebar's Search: one box to go to a worktree, a tab or a file, or to run
 // a command.
 // VI: Bảng lệnh (DTD-2013), Ctrl/⌘ K hoặc ô Tìm của sidebar: một ô để tới worktree, tab hay file, hoặc chạy một lệnh.
-import { ArrowRight, FileCode2, FileSearch, FolderGit2, LayoutGrid, PanelLeft, Plus, Search, Settings, Undo2 } from 'lucide-react';
+import { ArrowRight, Copy, FileCode2, FileSearch, FolderGit2, Layers, LayoutGrid, MessageSquareText, Minus, PanelLeft, Plus, Search, Settings, Undo2 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { TabContent } from '../ai/types';
 import { openNextWaiting } from './Activity';
 import { api } from './api';
 import { blockKey, named, useBlocks, useGroups, type Block, type Choice } from './Blocks';
-import { openIntoTile, toggleDeveloper } from './developer';
+import { frontTile, openIntoTile, shelveFront, toggleDeveloper, toggleOverview } from './developer';
 import { needsYou } from './inbox';
 import { hotkey } from './keys';
 import { matching } from './palette-match';
-import { activateTab, allWorktrees, openContentTab, placeOf, reopenTab, searchInFiles, selectWorktree, toggleSidebar, useApp, useSay } from './store';
-import { TabIcon } from './Tile';
+import { activateTab, allWorktrees, openContentTab, placeOf, receiver, reopenTab, searchInFiles, selectWorktree, showProblem, toggleSidebar, useApp, useSay } from './store';
+import { terminalCommands } from './commands';
+import { sendCommand } from './TerminalPane';
+import { SHELVE_KEYS, TabIcon } from './Tile';
 import { cn, Dialog } from './ui';
 
 type Entry = { id: string; name: string; more?: string; hint?: string; icon: ReactNode; run: () => void };
@@ -242,8 +244,19 @@ function Opened() {
    const menu = useBlocks(desk);
    const blocks = useMemo(() => named(menu), [menu]);
    const commands: Entry[] = useMemo(() => {
+      const front = frontTile();
+      const shell = front && terminalCommands.get(front.id);
+      const last = shell?.last();
       return [
          ...blocks,
+         ...(front && shell && last
+            ? [
+                 { id: 'copy-output', name: say({ vi: 'Chép kết quả lệnh vừa chạy', en: 'Copy the last command’s output' }), hint: last.text.slice(0, 40), icon: <Copy />, run: () => void navigator.clipboard.writeText(shell.output(last)).catch(showProblem) },
+                 { id: 'send-output', name: say({ vi: `Đưa lệnh vừa chạy cho ${receiver(front.worktreeId)}`, en: `Give the last command to ${receiver(front.worktreeId)}` }), hint: last.text.slice(0, 40), icon: <MessageSquareText />, run: () => sendCommand(front, shell, last) },
+              ]
+            : []),
+         ...(front ? [{ id: 'shelve', name: say({ vi: 'Cất ô vào khay', en: 'Put the tile on the shelf' }), hint: SHELVE_KEYS, icon: <Minus />, run: shelveFront }] : []),
+         ...(state.developer ? [{ id: 'overview', name: say({ vi: 'Toàn cảnh các bàn', en: 'All desks at a glance' }), hint: hotkey('Ctrl Shift O'), icon: <Layers />, run: toggleOverview }] : []),
          ...(worktreeId ? [{ id: 'search', name: say({ vi: 'Tìm trong file', en: 'Search in files' }), hint: hotkey('Ctrl Shift F'), icon: <FileSearch />, run: () => searchInFiles() }] : []),
          { id: 'worktree', name: say({ vi: 'Tạo worktree', en: 'New worktree' }), hint: hotkey('Ctrl N'), icon: <Plus />, run: () => useApp.setState({ create: { open: true } }) },
          ...(state.closedTabs.length ? [{ id: 'reopen', name: say({ vi: 'Mở lại tab vừa đóng', en: 'Reopen closed tab' }), hint: hotkey('Ctrl Shift T'), icon: <Undo2 />, run: reopenTab }] : []),

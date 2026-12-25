@@ -21,6 +21,12 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop 0.38.0, Developer mode: each command in a terminal now has its own mark: green when it worked, red with its code when it failed, and the time it took. Point at one to copy its whole output or give it to an agent; Ctrl Shift ↑ and ↓ (⌘ Shift on macOS) go from command to command. It works in PowerShell on Windows and zsh on macOS, in terminals opened from this version on. (DTD-2080) (#599)
+  VI: Flowie Desktop 0.38.0, Developer mode: mỗi lệnh trong terminal nay có dấu riêng: xanh khi chạy xong, đỏ kèm mã khi lỗi, và thời gian chạy. Trỏ vào một lệnh để chép trọn kết quả hoặc đưa cho agent; Ctrl Shift ↑ và ↓ (macOS: ⌘ Shift) nhảy qua từng lệnh. Dùng được với PowerShell trên Windows và zsh trên macOS, trong terminal mở từ bản này trở đi.
+- Flowie Desktop 0.38.0, Developer mode: put a tile on the shelf at the bottom with its – button or Ctrl Alt S (⌘ ⌥ S on macOS). What runs in it keeps running, the shelf shows its state, and a click brings it back. (DTD-2080) (#599)
+  VI: Flowie Desktop 0.38.0, Developer mode: cất một ô vào khay ở đáy màn hình bằng nút – hoặc Ctrl Alt S (macOS: ⌘ ⌥ S). Thứ đang chạy trong đó vẫn chạy tiếp, khay cho thấy trạng thái, và bấm vào là ô trở lại.
+- Flowie Desktop 0.38.0, Developer mode: Ctrl Shift O (⌘ Shift O on macOS) shows all desks at a glance, each tile in small with its state; click one to go there. The tab of each desk now also says whether something there waits for you, failed, is done or is working. (DTD-2080) (#599)
+  VI: Flowie Desktop 0.38.0, Developer mode: Ctrl Shift O (macOS: ⌘ Shift O) hiện toàn cảnh mọi bàn, từng ô thu nhỏ kèm trạng thái; bấm một ô để tới đó. Tab của mỗi bàn nay cũng cho biết ở đó có việc đang chờ bạn, bị lỗi, đã xong hay đang chạy.
 - New Flowie logo: a paper plane in the blue/teal/green brand colours, with a new wordmark and loading motion, across web, desktop (app and tray icons) and mobile (launcher and splash). (#600)
   VI: Logo Flowie mới: máy bay giấy với ba màu thương hiệu xanh dương/xanh ngọc/xanh lá, kèm chữ và hiệu ứng tải mới, áp dụng cho web, desktop (icon app và khay) và mobile (icon và màn hình khởi động). (#600)
 - Flowie Desktop 0.37.5: the Checks tab of an Azure DevOps project now shows every pipeline of the project. Pick one to see only its runs, and load older ones. Press a run to see its stages, jobs and steps, and press a step to read its log in the app; a failed run opens at the error. (DTD-2074) (#598)
@@ -44,6 +50,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- The desktop tests on macOS now run their terminals in zsh, the shell a Mac comes with, instead of the CI account's bash. (DTD-2080) (#599)
+  VI: Test của app desktop trên macOS nay chạy terminal bằng zsh, shell có sẵn của máy Mac, thay cho bash của tài khoản CI.
 - Flowie Desktop 0.37.4: the Git tab is easier to read in a narrow tile. The graph is only as wide as the commits in view need, a branch and its copy on the remote share one label with a globe, and merges are small dots. (DTD-2073) (#597)
   VI: Flowie Desktop 0.37.4: tab Git dễ đọc hơn trong ô hẹp. Sơ đồ chỉ rộng vừa đủ cho các commit đang thấy, nhánh và bản của nó trên remote dùng chung một nhãn có quả địa cầu, và commit merge là chấm nhỏ.
 - Flowie Desktop 0.37.1 is a much smaller download: the installer no longer carries a second copy of Claude Code, which Flowie never used, nor its own source code and tests. Chats keep using the Claude Code installed on your computer. (DTD-2068) (#594)
@@ -57,6 +65,10 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop 0.38.0: a terminal that is printing no longer jumps to the start of its history when it comes back into view at another size. (DTD-2080) (#599)
+  VI: Flowie Desktop 0.38.0: terminal đang in chữ không còn nhảy về đầu lịch sử khi hiện trở lại với kích thước khác.
+- Flowie Desktop 0.38.0, Developer mode: a terminal no longer takes the clicks meant for the tile below it. (DTD-2080) (#599)
+  VI: Flowie Desktop 0.38.0, Developer mode: terminal không còn nhận mất cú bấm dành cho ô nằm bên dưới nó.
 - Flowie Desktop 0.37.5: on Windows, Vietnamese letters in what comes from Azure DevOps, such as pull request titles, are no longer dropped. (DTD-2074) (#598)
   VI: Flowie Desktop 0.37.5: trên Windows, chữ tiếng Việt có dấu trong nội dung lấy từ Azure DevOps, như tiêu đề pull request, không còn bị mất.
 - Flowie Desktop 0.37.4: the model menu of a new agent stays inside the window, so Claude's models are in view. Typing "/" offers commands before your first message, "/model" and "/effort" open the model menu, and "/model sonnet" picks that model. (DTD-2071) (#597)

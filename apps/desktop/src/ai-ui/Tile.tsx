@@ -2,14 +2,16 @@
 // Workspace is only the pane's own toolbar.
 // VI: Một tab trông thế nào khi là ô của Developer mode (DTD-2021): icon và tiêu đề, và thanh trên cùng, thứ mà ở Workspace chỉ
 // VI: là thanh công cụ của chính pane.
-import { Activity, Bot, FileCode2, FileDiff, GitBranch, Globe, GripVertical, Kanban, ListChecks, Maximize2, MessagesSquare, Minimize2, SquareTerminal, X } from 'lucide-react';
+import { Activity, Bot, FileCode2, FileDiff, GitBranch, Globe, GripVertical, Kanban, ListChecks, Maximize2, MessagesSquare, Minimize2, Minus, SquareTerminal, X } from 'lucide-react';
 import { createContext, useContext, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { agentsOf } from '../ai/agent-settings';
 import type { Tab, TabContent } from '../ai/types';
-import { closeTile, focusTile, zoomTile } from './developer';
+import { closeTile, focusTile, shelveTile, zoomTile } from './developer';
+import { MAC } from './keys';
 import { glide } from './motion';
 import { useApp, useSay } from './store';
 import { cleanTitle } from './TerminalPane';
+import { isEmpty } from './tiles';
 import { AgentLogo, cn, IconButton } from './ui';
 
 const ICONS: Record<Exclude<TabContent, 'agent-session'>, typeof X> = {
@@ -29,6 +31,7 @@ export function useTabTitle(tab: Tab) {
 // The tab whose tile a pane is drawn in; none in Workspace. VI: Tab có ô mà pane đang được vẽ trong đó; ở Workspace thì không có.
 export const InTile = createContext<Tab | undefined>(undefined);
 
+export const SHELVE_KEYS = MAC ? '⌥⌘S' : 'Ctrl Alt S';
 // `grip` is where a tile without a bar is taken to be moved. VI: `grip` là chỗ cầm để dời một ô không có thanh.
 export function TileButtons({ worktreeId, id, grip }: { worktreeId: string; id: string; grip?: boolean }) {
    const say = useSay();
@@ -50,6 +53,11 @@ export function TileButtons({ worktreeId, id, grip }: { worktreeId: string; id: 
          >
             {zoomed ? <Minimize2 /> : <Maximize2 />}
          </IconButton>
+         {!isEmpty(id) && (
+            <IconButton label={say({ vi: `Cất vào khay, vẫn chạy tiếp (${SHELVE_KEYS})`, en: `Put on the shelf, still running (${SHELVE_KEYS})` })} className="size-6" onClick={() => shelveTile(worktreeId, id)}>
+               <Minus />
+            </IconButton>
+         )}
          <IconButton label={say({ vi: 'Đóng ô', en: 'Close tile' })} className="size-6" onClick={() => closeTile(worktreeId, id)}>
             <X />
          </IconButton>

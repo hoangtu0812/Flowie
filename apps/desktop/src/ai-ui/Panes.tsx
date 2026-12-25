@@ -50,6 +50,25 @@ function parking() {
 const put = (home: HTMLElement, place: HTMLElement & { moveBefore?: (node: Node, before: null) => void }) =>
    home.isConnected && place.isConnected && place.moveBefore ? place.moveBefore(home, null) : place.append(home);
 
+// A still copy of a pane, for the overview. A page in a browser tab would load again and a very long chat costs too much, so
+// those have none.
+// VI: Bản sao tĩnh của một pane, cho màn toàn cảnh. Trang trong tab trình duyệt sẽ bị tải lại và chat rất dài thì quá tốn, nên các
+// VI: pane đó không có bản sao.
+const MOST_PARTS = 5000;
+export function pictureOf(id: string) {
+   const home = homes.get(id);
+   if (!home || home.getElementsByTagName('*').length > MOST_PARTS) return undefined;
+   const copy = home.cloneNode(true) as HTMLElement;
+   copy.querySelectorAll('webview, iframe, video, audio').forEach((one) => one.remove());
+   // A pane out of sight is hidden by its own style, and two radio buttons of one name cannot both be chosen.
+   // VI: Pane đang khuất bị ẩn bằng style của chính nó, và hai nút radio cùng tên không thể cùng được chọn.
+   copy.querySelectorAll<HTMLElement>('[style*="visibility"]').forEach((one) => (one.style.visibility = ''));
+   copy.querySelectorAll('input[name]').forEach((one) => one.removeAttribute('name'));
+   const drawn = copy.querySelectorAll('canvas');
+   home.querySelectorAll('canvas').forEach((one, index) => one.width && one.height && drawn[index]?.getContext('2d')?.drawImage(one, 0, 0));
+   return copy;
+}
+
 const scrolled = new WeakMap<HTMLElement, [Element, number, number][]>();
 
 export function PaneSlot({ id }: { id: string }) {
