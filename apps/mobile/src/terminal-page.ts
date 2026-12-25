@@ -54,8 +54,13 @@ const cell = () => {
 };
 // Fits the view to the phone's width from one character's size. VI: Vừa khung theo bề rộng điện thoại từ cỡ một ký tự.
 function fit() {
-  const { width, height } = cell();
+  const { width, height } = cell(), { cols } = term, chosen = term.getSelectionPosition();
   term.resize(Math.max(20, Math.floor(box.clientWidth / width)), Math.max(5, Math.floor(box.clientHeight / height)));
+  // xterm drops the selection with every resize. The keyboard that closes under the finger holding a word changes only the height,
+  // and then the same words are still in the same place.
+  // VI: xterm bỏ vùng chọn mỗi lần đổi cỡ. Bàn phím đóng lại khi ngón tay còn giữ một từ chỉ làm đổi chiều cao, và khi đó các chữ ấy
+  // VI: vẫn ở đúng chỗ cũ.
+  if (chosen && term.cols === cols && !term.hasSelection()) term.select(chosen.start.x, chosen.start.y, (chosen.end.y - chosen.start.y) * cols + chosen.end.x - chosen.start.x);
 }
 let app = false;
 // \`replay\`: the screen as it was so far, printed again. VI: \`replay\`: màn hình từ trước tới giờ, được in lại.
@@ -411,15 +416,7 @@ on('touchcancel', lift);
 // Android sends this at a long press; xterm would answer it by focusing its text box, and the keyboard rising resizes
 // the terminal, which drops the selection. VI: Android gửi sự kiện này khi giữ lâu; xterm sẽ đáp bằng cách focus ô chữ
 // VI: của nó, bàn phím hiện lên làm terminal đổi cỡ và mất chỗ đang chọn.
-// With the keyboard open it comes first and ends the touch before the word is taken above, so the word is taken here too.
-// VI: Khi bàn phím đang mở, sự kiện này tới trước và kết thúc cú chạm trước khi từ được chọn ở trên, nên ở đây cũng chọn từ.
-on('contextmenu', (event) => {
-  keep(event);
-  if (held || dragged || apart || scrolling) return;
-  clearTimeout(timer);
-  held = true;
-  word(spot(event.clientX, event.clientY));
-});
+on('contextmenu', keep);
 
 const begin = () => {
   term.open(box);

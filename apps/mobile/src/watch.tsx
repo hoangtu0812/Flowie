@@ -23,6 +23,8 @@ const GAP = 8;
 // VI: kể cả khi bản nháp làm nó cao hơn.
 const BAR = 120;
 const BOX = 124;
+// A message box with nothing in it. VI: Ô nhập khi chưa có gì.
+const EMPTY_BOX = 76;
 
 export function WatchCard({ left, hidden }: { left: number; hidden: boolean }) {
    const { colors } = useColors();
@@ -63,7 +65,7 @@ export function WatchCard({ left, hidden }: { left: number; hidden: boolean }) {
    }, [area, tall]);
    useEffect(rest, [corner, typing]);
    // At the bottom it covers the end of a chat, which gets that much more room to scroll. VI: Ở phía dưới nó che cuối chat, nên chat được thêm chừng đó chỗ để cuộn.
-   const taken = seen && corner.bottom && !typing ? tall + GAP : 0;
+   const taken = seen && corner.bottom && !typing ? BOX - EMPTY_BOX + tall : 0;
    useEffect(() => takeEnd(taken), [taken]);
    const [pan] = useState(() =>
       PanResponder.create({
