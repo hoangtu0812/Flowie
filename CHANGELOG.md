@@ -48,6 +48,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- The desktop tests on macOS now run their terminals in zsh, the shell a Mac comes with, instead of the CI account's bash. (DTD-2080) (#599)
+  VI: Test của app desktop trên macOS nay chạy terminal bằng zsh, shell có sẵn của máy Mac, thay cho bash của tài khoản CI.
 - Flowie Desktop 0.37.4: the Git tab is easier to read in a narrow tile. The graph is only as wide as the commits in view need, a branch and its copy on the remote share one label with a globe, and merges are small dots. (DTD-2073) (#597)
   VI: Flowie Desktop 0.37.4: tab Git dễ đọc hơn trong ô hẹp. Sơ đồ chỉ rộng vừa đủ cho các commit đang thấy, nhánh và bản của nó trên remote dùng chung một nhãn có quả địa cầu, và commit merge là chấm nhỏ.
 - Flowie Desktop 0.37.1 is a much smaller download: the installer no longer carries a second copy of Claude Code, which Flowie never used, nor its own source code and tests. Chats keep using the Claude Code installed on your computer. (DTD-2068) (#594)
