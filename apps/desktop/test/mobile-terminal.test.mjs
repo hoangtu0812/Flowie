@@ -101,6 +101,18 @@ test('a finger scrolls the output, thrown it goes on, sideways it does not', asy
    await drag(path(0, -140), 100);
    assert.ok((await at())[0] > 0, 'and back down');
    assert.equal(await inputs(), '', 'nothing is typed by it');
+   // The keyboard opens over a terminal that is scrolled up. VI: Bàn phím mở lên khi terminal đang cuộn lên trên.
+   const rows = await screen.evaluate(() => term.rows);
+   for (const less of [10, 0]) {
+      await screen.evaluate((to) => { window.goTo(100); term.resize(term.cols, to); }, rows - less);
+      await new Promise((done) => setTimeout(done, 100));
+      const [from] = await at();
+      await drag(path(0, 140), 100);
+      assert.ok(Math.abs(from - (await at())[0] - lines) <= 1, 'it still moves with the finger');
+      await screen.evaluate(() => window.goTo());
+      const [view, base] = await at();
+      assert.equal(view, base, 'and goes back to the end');
+   }
 });
 
 test('a full-screen program gets arrows or the wheel it asked for', async () => {

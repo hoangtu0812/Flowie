@@ -65,6 +65,16 @@ window.look = (background, foreground, fontSize, link, done, failed) => {
   setTimeout(fit, 50);
 };
 
+// Puts a line at the top of the view, or the end when it is past that. Through the buffer: xterm's own scrollLines counts from its
+// scroll bar, which is wrong after a resize, as when the keyboard opens.
+// VI: Đưa một dòng lên đầu khung nhìn, hoặc về cuối nếu dòng đó nằm quá cuối. Đi qua buffer: scrollLines của chính xterm tính từ
+// VI: thanh cuộn, vốn sai sau khi đổi cỡ, như lúc bàn phím mở.
+window.goTo = (y = Infinity) => {
+  const { viewportY, baseY } = term.buffer.active;
+  term._core._bufferService.scrollLines(clamp(y, baseY) - viewportY);
+  term.refresh(0, term.rows - 1);
+};
+
 // A line with the parts it wrapped into as one, so index = row * cols + column.
 // shortcut: a wide character (CJK, emoji) takes two columns and shifts what follows; count cells when that matters.
 // VI: Một dòng gộp cả các phần bị ngắt, nên vị trí = hàng * số cột + cột. shortcut: ký tự rộng (CJK, emoji) chiếm hai
@@ -195,7 +205,7 @@ window.step = (by) => {
   let index = current ? all.findIndex((one) => one.y === current.y && one.at === current.at) : -1;
   index = index < 0 ? all.length - 1 : (index + by + all.length) % all.length;
   current = all[index] || null;
-  if (current) term.scrollToLine(Math.max(0, current.y + Math.floor(current.at / term.cols) - Math.floor(term.rows / 2)));
+  if (current) window.goTo(current.y + Math.floor(current.at / term.cols) - Math.floor(term.rows / 2));
   say({ type: 'found', at: index + 1, total: all.length });
   draw();
 };
@@ -278,7 +288,7 @@ function scroll(pixels, clientX, clientY) {
   const lines = Math.trunc(rest), from = term.buffer.active.viewportY;
   rest -= lines;
   if (!lines) return true;
-  if (hasLines()) { term.scrollLines(lines); return term.buffer.active.viewportY !== from; }
+  if (hasLines()) { window.goTo(from + lines); return term.buffer.active.viewportY !== from; }
   const wheel = { deltaY: Math.sign(lines), deltaMode: 1, clientX, clientY, bubbles: true, cancelable: true };
   for (let left = Math.abs(lines); left; left -= 1) term.element.querySelector('.xterm-screen').dispatchEvent(new WheelEvent('wheel', wheel));
 }

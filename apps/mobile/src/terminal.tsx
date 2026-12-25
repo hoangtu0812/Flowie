@@ -196,7 +196,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind }: { ho
    const type = (data: string) => void call(hostId, 'pty.write', ptyId, data).catch(() => {});
    // What the person types is answered at the end, so a terminal scrolled up goes back there. VI: Thứ người dùng gõ được đáp ở cuối, nên terminal đang cuộn lên thì về lại đó.
    const typed = (data: string) => {
-      run('term.scrollToBottom()');
+      run('window.goTo()');
       type(data);
    };
 
