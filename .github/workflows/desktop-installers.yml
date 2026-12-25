@@ -8,9 +8,11 @@ name: desktop-installers
 # VI: đổi phần desktop mới cần.
 #
 # With `publish`, the installers then go to the GitHub release `desktop`, where installed copies look for
-# updates. See docs/release-process.md.
+# updates. When a run already passed on exactly the same files, usually the one on the pull request's branch, its
+# installers are published and nothing runs again. See docs/release-process.md.
 # VI: Khi chọn `publish`, các bộ cài được đưa lên GitHub release `desktop`, nơi bản đã cài tìm bản cập
-# VI: nhật. Xem docs/release-process.md.
+# VI: nhật. Nếu đã có lượt chạy đạt trên đúng các file này, thường là lượt trên nhánh của pull request, thì bộ cài của
+# VI: lượt đó được phát hành và không chạy lại gì. Xem docs/release-process.md.
 on:
   workflow_dispatch:
     inputs:
@@ -23,16 +25,56 @@ permissions:
   contents: read
 
 jobs:
-  installer:
+  # Finds a run of this workflow that passed on the same files. The same tree means the same code, lockfile, version
+  # and workflow, so its installers are the ones this run would build. Without one, everything runs.
+  # VI: Tìm lượt chạy của workflow này đã đạt trên cùng các file. Cùng tree nghĩa là cùng mã, lockfile, số phiên bản và
+  # VI: workflow, nên bộ cài của nó chính là thứ lượt này sẽ build. Không có thì chạy đầy đủ.
+  checked:
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - id: find
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: repos/${{ github.repository }}
+        run: |
+          tree() { gh api "$REPO/git/commits/$1" --jq .tree.sha; }
+          wanted=$(tree "$GITHUB_SHA")
+          gh api "$REPO/actions/workflows/desktop-installers.yml/runs?status=success&event=workflow_dispatch&per_page=20" \
+            --jq '.workflow_runs[] | "\(.id) \(.head_sha)"' > runs
+          while read -r run sha; do
+            [ "$(tree "$sha" || true)" = "$wanted" ] || continue
+            kept=$(gh api "$REPO/actions/runs/$run/artifacts?per_page=100" \
+              --jq '[.artifacts[] | select((.name | startswith("flowie-desktop-")) and (.expired | not))] | length')
+            [ "$kept" = 2 ] || continue
+            echo "run=$run" >> "$GITHUB_OUTPUT"
+            echo "The installers of run $run, which passed on the same files, are used." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          done < runs
+          echo "No run passed on the same files: everything runs." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Beside the installers, in two parts, so nothing waits for the tests but the publishing.
+  # VI: Chạy cạnh việc build bộ cài, chia hai phần, để chỉ việc phát hành phải chờ test.
+  test:
+    needs: checked
+    if: needs.checked.outputs.run == ''
     strategy:
       fail-fast: false
       matrix:
         os: [windows-2025, macos-15]
+        part: [1, 2]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: apps/desktop
+    env:
+      FLOWIE_TEST_PART: ${{ matrix.part }}/2
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,15 +96,41 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: desktop-test-evidence-${{ matrix.os }}
+          name: desktop-test-evidence-${{ matrix.os }}-${{ matrix.part }}
           path: apps/desktop/test-evidence
           if-no-files-found: ignore
           retention-days: 14
+
+  installer:
+    needs: checked
+    if: needs.checked.outputs.run == ''
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '9.15.9'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter @flowie/desktop...
       - run: pnpm run dist
-      # An older build, to check that an installed copy moves to this one by itself.
-      # VI: Một bản cũ hơn, để kiểm tra bản đã cài tự lên bản này.
+      # An older build, to check that an installed copy moves to this one by itself. Nobody downloads it, so no time
+      # goes into making it small.
+      # VI: Một bản cũ hơn, để kiểm tra bản đã cài tự lên bản này. Không ai tải bản này nên không tốn thời gian nén nhỏ.
       - shell: bash
-        run: pnpm run dist -c.extraMetadata.version=0.0.1 -c.directories.output=release/old -c.publish.url=http://127.0.0.1:9335
+        run: pnpm run dist -c.extraMetadata.version=0.0.1 -c.directories.output=release/old -c.publish.url=http://127.0.0.1:9335 -c.compression=store
       # The installers are not signed yet, so they are for internal trials only.
       # VI: Bộ cài chưa được ký, nên chỉ dùng để thử nội bộ.
       - uses: actions/upload-artifact@v4
@@ -82,10 +150,12 @@ jobs:
         run: node ci/installed.mjs
 
   publish:
-    if: inputs.publish && github.ref == 'refs/heads/main'
-    needs: installer
+    # A skipped job counts as neither failed nor cancelled. VI: Job bị bỏ qua không tính là hỏng hay bị huỷ.
+    if: ${{ !failure() && !cancelled() && inputs.publish && github.ref == 'refs/heads/main' }}
+    needs: [checked, test, installer]
     runs-on: ubuntu-24.04
     permissions:
+      actions: read
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
@@ -97,7 +167,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: built
+          pattern: flowie-desktop-*
           merge-multiple: true
+          run-id: ${{ needs.checked.outputs.run || github.run_id }}
+          github-token: ${{ github.token }}
       # The files that announce the version go last, so nobody is sent to an installer that is not there
       # yet. An installer that is already published is never replaced: raise the version instead. The
       # release is not "Latest", because that one belongs to the web app.

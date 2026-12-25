@@ -15,10 +15,12 @@
 // FLOWIE_TEST_CONCURRENCY: how many files run at once (default below).
 // FLOWIE_TEST_EVIDENCE: where a failed test's screenshots and logs go (default apps/desktop/test-evidence).
 // FLOWIE_TEST_RERUN=0: do not run failed files again, to measure how often a file fails on its own.
+// FLOWIE_TEST_PART: "1/2" runs the first of two parts; together the parts run every file once.
 // GITHUB_STEP_SUMMARY: when set, the summary is appended to that file too.
 // VI: FLOWIE_TEST_CONCURRENCY: số file chạy cùng lúc (mặc định ở dưới). FLOWIE_TEST_EVIDENCE: nơi đặt ảnh và log
 // VI: của test hỏng (mặc định apps/desktop/test-evidence). GITHUB_STEP_SUMMARY: nếu có, phần tóm tắt cũng được
-// VI: ghi thêm vào file đó. FLOWIE_TEST_RERUN=0: không chạy lại file hỏng, để đo file hỏng bao nhiêu lần tự nó.
+// VI: ghi thêm vào file đó. FLOWIE_TEST_PART: "1/2" chạy phần một trong hai phần; các phần gộp lại chạy mỗi file đúng
+// VI: một lần. FLOWIE_TEST_RERUN=0: không chạy lại file hỏng, để đo file hỏng bao nhiêu lần tự nó.
 import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -36,9 +38,14 @@ process.env.FLOWIE_TEST_EVIDENCE = evidence;
 // Every app the tests start opens at 1280×800 (src/main.ts). VI: Mọi app do test mở đều ở cỡ 1280×800 (src/main.ts).
 process.env.FLOWIE_WINDOW_SIZE = 'test';
 const CONCURRENCY = Number(process.env.FLOWIE_TEST_CONCURRENCY ?? 3);
-const files = process.argv.length > 2
+const [part, parts] = (process.env.FLOWIE_TEST_PART || '1/1').split('/').map(Number);
+if (!(part >= 1 && part <= parts)) throw new Error(`FLOWIE_TEST_PART is not like 1/2: ${process.env.FLOWIE_TEST_PART}`);
+// The part is this run's own: a runner that a test starts runs all it is given. VI: Phần là của riêng lượt này: bộ chạy do một test mở thì chạy hết những gì được giao.
+delete process.env.FLOWIE_TEST_PART;
+const files = (process.argv.length > 2
    ? process.argv.slice(2)
-   : readdirSync(tests).filter((name) => name.endsWith('.test.mjs')).sort().map((name) => join(tests, name));
+   : readdirSync(tests).filter((name) => name.endsWith('.test.mjs')).sort().map((name) => join(tests, name))
+).filter((_, index) => index % parts === part - 1);
 
 // Runs `files` with `concurrency` at a time and returns which of them had a failing test, with the names.
 // VI: Chạy `files` với `concurrency` file một lúc, trả về file nào có test hỏng, kèm tên test.

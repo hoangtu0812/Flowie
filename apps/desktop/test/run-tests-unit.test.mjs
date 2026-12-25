@@ -71,6 +71,15 @@ test('a file that fails both times fails the run', async () => {
    assert.match(summary, /broken\.test\.mjs`: broken one/);
 });
 
+test('the parts of a run hold every file once, and a part that does not exist is refused', async () => {
+   await writeFile(join(dir, 'seen'), '');
+   const part = (FLOWIE_TEST_PART) => runner({ FLOWIE_TEST_PART }, 'ok', 'broken', 'flaky');
+   const [first, second] = [part('1/2'), part('2/2')];
+   assert.match(first.output, /✔ ok[\s\S]*✔ flaky one[\s\S]*\n2 files/);
+   assert.match(second.output, /✖ broken one[\s\S]*\n1 files/);
+   assert.deepEqual([first.status, second.status, part('3/2').status], [0, 1, 1]);
+});
+
 test('with the rerun off a file that fails once fails the run', async () => {
    await rm(join(dir, 'seen'), { force: true });
    const result = runner({ FLOWIE_TEST_RERUN: '0' }, 'ok', 'flaky');
