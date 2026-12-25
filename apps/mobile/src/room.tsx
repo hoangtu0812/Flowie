@@ -12,7 +12,7 @@ import { NeedRow } from './needs';
 import { doingLine, mentionAt, newestTalk, roomText } from './places';
 import { needKey, type BotSummary, type HomeView, type PhonePost, type PhoneRoom, type PhoneTalk } from './protocol';
 import { startTalk } from './open';
-import { call, changeDraft, EMPTY_DRAFT, refresh, show, toast, useStore } from './store';
+import { call, changeDraft, EMPTY_DRAFT, notSent, refresh, show, toast, useStore } from './store';
 import { membersOf } from './tab-line';
 import { Text } from './text';
 import { STATE, useColors } from './theme';
@@ -209,7 +209,7 @@ function Talk({ hostId, room, talk, view, members, online }: { hostId: string; r
          (cause: Error) => {
             // The words come back to the box, before anything new there. VI: Chữ trở lại ô nhập, đứng trước nội dung mới.
             changeDraft(hostId, talk.id, (now) => ({ text: [words, now.text].filter(Boolean).join('\n') }));
-            toast(t('Message not sent: {0} Your draft is saved.', cause.message));
+            notSent(cause);
          }
       );
    };

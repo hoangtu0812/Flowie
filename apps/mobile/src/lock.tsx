@@ -31,8 +31,8 @@ let left: number | undefined;
 let drawn = 0;
 // The drawing of the app that asks now, 0 for none. VI: Lần vẽ app đang hỏi, 0 là không hỏi.
 let asking = 0;
-// When the phone last said it is the person: its own dialog may count as leaving the app. VI: Lần gần nhất máy xác nhận chính chủ: hộp thoại của máy có thể bị tính là rời app.
-let proved = 0;
+// Whether the phone said it is the person since the app was left: its own dialog may count as leaving. VI: Từ lúc rời app, máy đã xác nhận chính chủ chưa: hộp thoại của máy có thể bị tính là rời app.
+let proved = false;
 // Another text size draws an app in front anew, which passes for leaving it. The new size is known only once the app
 // is in front, so the lock closes as the app is drawn and opens again when the size did change and the app was away no longer
 // than this. VI: Đổi cỡ chữ khiến app đang ở phía trước được vẽ lại, và bị tính là rời app. Chỉ biết cỡ mới khi app
@@ -44,7 +44,7 @@ let closedByDrawing = false;
 const away = () => Date.now() - left!;
 function lockIfLate() {
    const { settings, locked } = getState();
-   if (!settings.lock.on || locked || left === undefined || proved >= left) return;
+   if (!settings.lock.on || locked || left === undefined || proved) return;
    // A clock set back counts as a long time. VI: Đồng hồ bị chỉnh lùi được tính là đã lâu.
    if (away() < 0 || away() >= settings.lock.after * 60_000) setLocked(true);
 }
@@ -60,6 +60,7 @@ export function drawnAnew() {
 
 AppState.addEventListener('change', (now) => {
    if (now === 'background') {
+      if (left === undefined) proved = false;
       left ??= Date.now();
       sizeThen = PixelRatio.getFontScale();
    } else if (now === 'active') {
@@ -82,7 +83,7 @@ async function prove(promptMessage: string) {
       if (lost) await LocalAuthentication.cancelAuthenticate();
       const { success } = await LocalAuthentication.authenticateAsync({ promptMessage });
       if (success) {
-         proved = Date.now();
+         proved = true;
          setLocked(false);
       }
       return success;
