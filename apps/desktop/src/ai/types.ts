@@ -383,9 +383,16 @@ export type PullRequestView = {
    problem?: string;
 };
 
-// One run of a pipeline of the repository (hosting.ts); `pr` when a pull request started it.
-// VI: Một lượt chạy pipeline của repository (hosting.ts); có `pr` khi do pull request khởi chạy.
-export type PipelineRun = { id: number; name: string; number: string; branch: string; pr?: string; state: 'success' | 'failure' | 'pending' | 'skipped'; at: number; url: string };
+// The pipelines of an Azure DevOps project and their newest runs (hosting.ts); `more` when older runs may be left.
+// VI: Các pipeline của một project Azure DevOps và những lượt chạy mới nhất (hosting.ts); có `more` khi có thể còn lượt cũ hơn.
+export type Pipelines = { all: { id: number; name: string }[]; runs: PipelineRun[]; more: boolean };
+type RunState = 'success' | 'failure' | 'pending' | 'skipped';
+// One run; `pr` when a pull request started it, `project` is what its steps are asked with.
+// VI: Một lượt chạy; có `pr` khi do pull request khởi chạy, `project` dùng để hỏi các bước của nó.
+export type PipelineRun = { id: number; project: string; name: string; number: string; branch: string; pr?: string; state: RunState; at: number; url: string };
+// A stage, job or step of a run, in the order they run; `log` once there is one to read.
+// VI: Một stage, job hoặc bước của lượt chạy, theo thứ tự chạy; có `log` khi đã có log để đọc.
+export type PipelineStep = { id: string; name: string; kind: 'stage' | 'job' | 'step'; depth: number; state: RunState; tookMs?: number; log?: number };
 // What the service says about one failed check: the places it names, and the end of its log (hosting.ts).
 // VI: Dịch vụ nói gì về một check lỗi: các chỗ nó nêu, và phần cuối log của nó (hosting.ts).
 export type CheckFailure = { places: { path: string; line?: number; text: string }[]; log: string };

@@ -6,7 +6,7 @@ import { clipboard, dialog, Menu, shell, type BaseWindow, type MenuItemConstruct
 import { Worker } from 'node:worker_threads';
 import type { HistorySession } from './session-history';
 import { commitMessage } from './commit-message';
-import { checkFailure, createPullRequest, mergePullRequest, mergeWays, pipelineRuns, pullRequestOf, rerunFailed, reviewNotes } from './hosting';
+import { checkFailure, createPullRequest, mergePullRequest, mergeWays, pipelineLog, pipelinesOf, pipelineSteps, pullRequestOf, rerunFailed, reviewNotes } from './hosting';
 import { Attachments } from './attachments';
 import { app as electronApp } from 'electron';
 import { readdir, stat } from 'node:fs/promises';
@@ -317,7 +317,10 @@ export function answerPane(
       const { worktree } = await worktreeOf(id);
       return rerunFailed(worktree.path, worktree.branch);
    });
-   handle('git:pipelines', async (id) => pipelineRuns((await worktreeOf(id)).worktree.path));
+   handle('git:pipelines', async (id, top, pipeline) =>
+      pipelinesOf((await worktreeOf(id)).worktree.path, Math.min(Math.max(Number(top) || 25, 1), 1000), Number.isSafeInteger(pipeline) ? (pipeline as number) : undefined));
+   handle('git:pipeline-steps', async (id, project, run) => pipelineSteps((await worktreeOf(id)).worktree.path, text(project, 36), Number(run)));
+   handle('git:pipeline-log', async (id, project, run, log) => pipelineLog((await worktreeOf(id)).worktree.path, text(project, 36), Number(run), Number(log)));
    handle('git:check-failure', async (id, name) => {
       const { worktree } = await worktreeOf(id);
       return checkFailure(worktree.path, worktree.branch, text(name, 300));

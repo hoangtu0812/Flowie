@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop 0.37.5: the Checks tab of an Azure DevOps project now shows every pipeline of the project. Pick one to see only its runs, and load older ones. Press a run to see its stages, jobs and steps, and press a step to read its log in the app; a failed run opens at the error. (DTD-2074) (#598)
+  VI: Flowie Desktop 0.37.5: tab Checks của dự án Azure DevOps nay hiện mọi pipeline của project. Chọn một pipeline để xem riêng các lượt của nó, và tải thêm lượt cũ hơn. Bấm một lượt để thấy các stage, job và bước, bấm một bước để đọc log ngay trong app; lượt lỗi mở sẵn ở dòng lỗi.
 - Flowie Desktop 0.37.4: the Checks tab of a project on Azure DevOps lists the newest pipeline runs of its repository, on every branch, even when your branch has no pull request. Press a run to open its page. It uses the Azure CLI you are signed in to. (DTD-2073) (#597)
   VI: Flowie Desktop 0.37.4: tab Checks của dự án trên Azure DevOps liệt kê các lượt chạy pipeline mới nhất của repository, ở mọi nhánh, kể cả khi nhánh của bạn chưa có pull request. Bấm một lượt để mở trang của nó. App dùng Azure CLI bạn đã đăng nhập.
 - Flowie Desktop 0.37.3, Developer mode: when a terminal goes to the folder of another project, its tile now says so and has a button that takes the terminal to that project's desk. What runs in it keeps running, and if nothing is open at that desk yet, Git, Checks, Processes and the browser open there in the same places. A git folder that is no project yet is added first. Nothing moves by itself. On Windows this works in terminals opened after the update, and PowerShell no longer prints its banner; moving a terminal needs Flowie's background sessions to have restarted after the update. (DTD-2070) (#596)
@@ -53,6 +55,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop 0.37.5: on Windows, Vietnamese letters in what comes from Azure DevOps, such as pull request titles, are no longer dropped. (DTD-2074) (#598)
+  VI: Flowie Desktop 0.37.5: trên Windows, chữ tiếng Việt có dấu trong nội dung lấy từ Azure DevOps, như tiêu đề pull request, không còn bị mất.
 - Flowie Desktop 0.37.4: the model menu of a new agent stays inside the window, so Claude's models are in view. Typing "/" offers commands before your first message, "/model" and "/effort" open the model menu, and "/model sonnet" picks that model. (DTD-2071) (#597)
   VI: Flowie Desktop 0.37.4: menu model của agent mới luôn nằm trong cửa sổ, nên thấy được các model của Claude. Gõ "/" có gợi ý lệnh ngay trước tin nhắn đầu tiên, "/model" và "/effort" mở menu model, còn "/model sonnet" chọn luôn model đó.
 - Flowie Desktop 0.37.4: a terminal no longer fills with text such as "35;47;14M" when you move the mouse after a full-screen program was cut off. Restart running sessions once after the update for this to apply. (DTD-2072) (#597)

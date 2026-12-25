@@ -29,16 +29,17 @@ import {
    X,
 } from 'lucide-react';
 import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { Change, PipelineRun, PullRequestView, ReviewNote, SourceStatus, Tab, Undoable } from '../ai/types';
+import type { Change, PullRequestView, ReviewNote, SourceStatus, Tab, Undoable } from '../ai/types';
 import { api } from './api';
 import { reasonOf } from './CodeView';
+import { PipelineRuns } from './PipelineRuns';
 import { SendNotes } from './DiffView';
 import { isViewed, useReview } from './review';
 import { took } from './chat/activity';
 import { checkWords, commentWords } from './pr-words';
-import { loadPullRequest, openContentTab, quoteInChat, receiver, showProblem, useApp, useSay, worktreeById } from './store';
+import { loadPullRequest, openContentTab, quoteInChat, receiver, showProblem, useApp, useSay } from './store';
 import { InTile, PaneBar } from './Tile';
-import { Button, cn, Dialog, IconButton, shortTimeAgo } from './ui';
+import { Button, cn, Dialog, IconButton } from './ui';
 
 const STATUS_COLOUR: Record<string, string> = {
    'M': 'text-agent-working',
@@ -894,7 +895,7 @@ export function Checks({ worktreeId, inTab }: { worktreeId: string; inTab?: bool
                <ReviewNotes key={view.pr.number} worktreeId={worktreeId} pr={view.pr.number} asked={asked} />
             </>
          )}
-         {view?.hosting === 'azure' && !view.problem && <Pipelines worktreeId={worktreeId} asked={asked} />}
+         {view?.hosting === 'azure' && !view.problem && <PipelineRuns worktreeId={worktreeId} asked={asked} />}
       </div>
       {inTile && view?.pr && (
          <PullRequestActions
@@ -909,50 +910,6 @@ export function Checks({ worktreeId, inTab }: { worktreeId: string; inTab?: bool
          />
       )}
       </>
-   );
-}
-
-// The repository's newest Azure pipeline runs, read now and every minute; one opens its page. This branch's are in bold.
-// VI: Các lượt chạy pipeline Azure mới nhất của repository, đọc ngay và mỗi phút; bấm một lượt để mở trang của nó. Lượt của nhánh này in đậm.
-function Pipelines({ worktreeId, asked }: { worktreeId: string; asked: number }) {
-   const say = useSay();
-   const [runs, setRuns] = useState<PipelineRun[]>();
-   const [problem, setProblem] = useState('');
-   const branch = worktreeById(worktreeId)?.branch;
-   useEffect(() => {
-      let here = true;
-      const read = () =>
-         api.git.pipelines(worktreeId).then(
-            (found) => here && (setRuns(found), setProblem('')),
-            (cause) => here && setProblem(reasonOf(cause))
-         );
-      void read();
-      const timer = setInterval(() => void read(), 60_000);
-      return () => ((here = false), clearInterval(timer));
-   }, [worktreeId, asked]);
-   return (
-      <section data-pipelines className="mt-2 flex flex-col">
-         <b className="px-1 pb-1 font-medium">Azure Pipelines</b>
-         {problem ? (
-            <span role="alert" className="px-1 whitespace-pre-wrap text-destructive">{problem}</span>
-         ) : !runs?.length && (
-            <span className="px-1 text-muted-foreground">{runs ? say({ vi: 'Repository này chưa có lượt chạy nào.', en: 'This repository has no runs yet.' }) : '…'}</span>
-         )}
-         {runs?.map((run) => (
-            <button
-               key={run.id}
-               type="button"
-               title={`${run.name} · ${run.number}`}
-               onClick={() => api.app.openLink(run.url)}
-               className="flex min-h-[33px] items-center gap-2 rounded-md border-b border-foreground/7 px-1 text-left hover:bg-foreground/5"
-            >
-               <CheckGlyph state={run.state} />
-               <span className={cn('min-w-0 flex-1 truncate', run.branch === branch && 'font-semibold')}>{run.name}</span>
-               <span className="max-w-[40%] min-w-0 truncate text-muted-foreground">{run.pr ? `PR ${run.pr}` : run.branch}</span>
-               <span className="w-14 shrink-0 text-right text-muted-foreground">{run.state === 'pending' ? say({ vi: 'đang chạy', en: 'running' }) : shortTimeAgo(run.at, Date.now())}</span>
-            </button>
-         ))}
-      </section>
    );
 }
 

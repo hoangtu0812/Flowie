@@ -32,7 +32,7 @@ export type PullRequest = {
    checks: Check[];
 };
 import type { PullEventKind } from './schedule';
-import type { CheckFailure, PipelineRun, PullRequestView, ReviewNote } from './types';
+import type { CheckFailure, Pipelines, PipelineStep, PullRequestView, ReviewNote } from './types';
 
 // Which service the worktree's origin lives on; tests may say it. VI: Origin của worktree nằm trên dịch vụ nào; test có thể chỉ định.
 export async function hostingOf(root: string): Promise<Hosting> {
@@ -63,9 +63,11 @@ async function tool(name: 'gh' | 'az'): Promise<{ program: string; prefix: strin
       if (existsSync(shim)) {
          const text = readFileSync(shim, 'utf8');
          const target = programInShim(folder, text);
-         // az.cmd starts "%~dp0\..\python.exe -IBm azure.cli". VI: az.cmd mở "%~dp0\..\python.exe -IBm azure.cli".
+         // az.cmd starts "%~dp0\..\python.exe -IBm azure.cli". Without UTF-8 it drops the letters the system's code page lacks,
+         // such as most Vietnamese ones. VI: az.cmd mở "%~dp0\..\python.exe -IBm azure.cli". Không có UTF-8 thì nó bỏ mất những chữ mà
+         // VI: bảng mã của hệ thống không có, như phần lớn chữ tiếng Việt có dấu.
          if (target && existsSync(target)) {
-            return { program: target, prefix: /-IBm azure\.cli/.test(text) ? ['-IBm', 'azure.cli'] : [] };
+            return { program: target, prefix: /-IBm azure\.cli/.test(text) ? ['-X', 'utf8', '-IBm', 'azure.cli'] : [] };
          }
       }
    }
@@ -88,7 +90,7 @@ async function call(name: 'gh' | 'az', root: string, args: string[]) {
       const { stdout } = await run(found.program, [...found.prefix, ...args], {
          cwd: root,
          windowsHide: true,
-         maxBuffer: 2 ** 24,
+         maxBuffer: 2 ** 26,
          timeout: 60_000,
          env: { ...process.env, GH_PROMPT_DISABLED: '1', AZURE_CORE_ONLY_SHOW_ERRORS: 'true' },
       });
@@ -313,12 +315,14 @@ const LOG_LINES = 200;
 // cleaning up after the failure, so it ends at the last error the service marked.
 // VI: GitHub mở đầu mỗi dòng bằng job, bước và thời gian; mã màu dành cho terminal. Log có thể còn phần dọn dẹp sau khi
 // VI: lỗi, nên cắt tại lỗi cuối cùng mà dịch vụ đánh dấu.
-const plainLog = (text: string) => {
-   const lines = text
+const plainLines = (text: string) =>
+   text
       .replace(/\x1b\[[0-9;]*[A-Za-z]/g, '')
       .trimEnd()
       .split(/\r?\n/)
       .map((line) => line.replace(/^(?:[^\t]*\t[^\t]*\t)?\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z ?/, ''));
+const plainLog = (text: string) => {
+   const lines = plainLines(text);
    const failed = lines.findLastIndex((line) => line.startsWith('##[error]'));
    return lines
       .slice(0, failed < 0 ? undefined : failed + 1)
@@ -381,38 +385,87 @@ export async function checkFailure(root: string, branch: string, name: string): 
    };
 }
 
-// The newest pipeline runs of the repository on Azure DevOps, whichever branch they are for: a branch may have none of its own.
-// A project's runs come from all its repositories, and `az` cannot ask for one of them, so they are picked by name here.
-// VI: Các lượt chạy pipeline mới nhất của repository trên Azure DevOps, của mọi nhánh: một nhánh có thể không có lượt nào.
-// VI: Lượt chạy của project đến từ mọi repository của nó, và `az` không hỏi riêng một repository được, nên lọc theo tên ở đây.
-export async function pipelineRuns(root: string): Promise<PipelineRun[]> {
-   if ((await hostingOf(root)) !== 'azure') return [];
-   const repository = decodeURIComponent((await git(root, 'remote', 'get-url', 'origin').catch(() => '')).trim().replace(/\/$/, '').split('/').at(-1) ?? '').toLowerCase();
-   const runs = JSON.parse(await call('az', root, ['pipelines', 'runs', 'list', '--top', '50', '--query-order', 'QueueTimeDesc', '--output', 'json'])) as {
-      id: number;
-      buildNumber: string;
-      definition: { name: string };
-      repository?: { name?: string };
-      sourceBranch: string;
-      status: string;
-      result?: string | null;
-      queueTime: string;
-      url: string;
-   }[];
-   return runs
-      .filter((run) => !repository || run.repository?.name?.toLowerCase() === repository)
-      .slice(0, 15)
-      .map((run) => ({
+// Every pipeline of the Azure DevOps project and the newest runs, whichever branch they are for: a branch may have none of its
+// own. `pipeline` asks for the runs of one. VI: Mọi pipeline của project Azure DevOps và các lượt chạy mới nhất, của mọi nhánh: một
+// VI: nhánh có thể không có lượt nào. `pipeline` để hỏi các lượt của riêng một pipeline.
+export async function pipelinesOf(root: string, top: number, pipeline?: number): Promise<Pipelines> {
+   if ((await hostingOf(root)) !== 'azure') return { all: [], runs: [], more: false };
+   const [all, runs] = await Promise.all([
+      call('az', root, ['pipelines', 'list', '--output', 'json']).then((text) => JSON.parse(text) as { id: number; name: string }[]),
+      call('az', root, ['pipelines', 'runs', 'list', '--top', String(top), '--query-order', 'QueueTimeDesc', ...(pipeline ? ['--pipeline-ids', String(pipeline)] : []), '--output', 'json']).then(
+         (text) =>
+            JSON.parse(text) as {
+               id: number;
+               buildNumber: string;
+               definition: { name: string };
+               project: { id: string };
+               sourceBranch: string;
+               status: string;
+               result?: string | null;
+               queueTime: string;
+               url: string;
+            }[]
+      ),
+   ]);
+   return {
+      all: all.map(({ id, name }) => ({ id, name })).sort((one, other) => one.name.localeCompare(other.name)),
+      more: runs.length >= top,
+      runs: runs.map((run) => ({
          id: run.id,
+         project: run.project.id,
          name: run.definition.name,
          number: run.buildNumber,
          branch: run.sourceBranch.replace(/^refs\/(?:heads|tags)\//, ''),
          pr: /^refs\/pull\/(\d+)\//.exec(run.sourceBranch)?.[1],
-         // Partly succeeded means a step failed; a cancelled run did not finish. VI: Thành công một phần nghĩa là có bước lỗi; lượt bị hủy là chưa chạy xong.
-         state: run.status !== 'completed' ? 'pending' : run.result === 'succeeded' ? 'success' : run.result === 'canceled' ? 'skipped' : 'failure',
+         state: runState(run.status, run.result),
          at: Date.parse(run.queueTime),
          url: run.url.replace(/\/_apis\/build\/Builds\//i, '/_build/results?buildId='),
-      }));
+      })),
+   };
+}
+
+// Partly succeeded means a step failed; what was cancelled did not finish. VI: Thành công một phần nghĩa là có bước lỗi; thứ bị hủy là chưa chạy xong.
+const runState = (status: string, result?: string | null) =>
+   status !== 'completed' ? 'pending' : result === 'succeeded' || result === 'succeededWithIssues' ? 'success' : result === 'canceled' || result === 'skipped' ? 'skipped' : 'failure';
+
+const ofRun = (project: string, run: number) => {
+   if (!/^[\da-f-]{36}$/i.test(project) || !Number.isSafeInteger(run)) throw new Error('Not a pipeline run');
+   return [`project=${project}`, `buildId=${run}`];
+};
+
+// The stages, jobs and steps of a run in the order they run. A phase shows only while it has no job, as one that is skipped; the
+// one stage of a pipeline written without stages has no name of its own, so it is left out.
+// VI: Các stage, job và bước của một lượt theo thứ tự chạy. Phase chỉ hiện khi chưa có job, như khi bị bỏ qua; stage duy nhất của
+// VI: pipeline viết không có stage thì không có tên riêng nên được bỏ ra.
+export async function pipelineSteps(root: string, project: string, run: number): Promise<PipelineStep[]> {
+   type Record = { id: string; parentId?: string | null; type: string; name: string; order?: number | null; state: string; result?: string | null; startTime?: string | null; finishTime?: string | null; log?: { id: number } | null };
+   // A run that has not begun has none. VI: Lượt chưa bắt đầu thì chưa có gì.
+   const records = (await azureRest<{ records?: Record[] } | null>(root, 'build', 'timeline', ofRun(project, run)))?.records ?? [];
+   const under = (parent: string) => records.filter(({ parentId }) => (parentId ?? '') === parent);
+   const steps: PipelineStep[] = [];
+   const walk = (parent: string, depth: number) => {
+      for (const one of under(parent).sort((a, b) => (a.order ?? 0) - (b.order ?? 0))) {
+         const kind = one.type === 'Stage' ? 'stage' : one.type === 'Job' || one.type === 'Phase' ? 'job' : one.type === 'Task' ? 'step' : undefined;
+         const hidden = !kind || one.name === '__default' || (one.type === 'Phase' && under(one.id).some(({ type }) => type === 'Job'));
+         if (!hidden) {
+            const tookMs = Date.parse(one.finishTime ?? '') - Date.parse(one.startTime ?? '');
+            steps.push({ id: one.id, name: one.name, kind, depth, state: runState(one.state, one.result), tookMs: tookMs > 0 ? tookMs : undefined, log: kind === 'step' ? one.log?.id : undefined });
+         }
+         walk(one.id, hidden ? depth : depth + 1);
+      }
+   };
+   walk('', 0);
+   return steps;
+}
+
+// shortcut: only the end of a very long log is shown; read it in parts when people need the start.
+// VI: shortcut: log rất dài chỉ hiện phần cuối; đọc theo từng phần khi có người cần phần đầu.
+const MOST_LINES = 5000;
+export async function pipelineLog(root: string, project: string, run: number, log: number): Promise<{ lines: string[]; cut: boolean }> {
+   if (!Number.isSafeInteger(log)) throw new Error('Not a log');
+   const { value } = await azureRest<{ value: string[] }>(root, 'build', 'logs', [...ofRun(project, run), `logId=${log}`]);
+   const lines = plainLines(value.join('\n'));
+   return { lines: lines.slice(-MOST_LINES), cut: lines.length > MOST_LINES };
 }
 
 const THREADS = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){

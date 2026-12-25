@@ -52,28 +52,53 @@ test('Azure DevOps: push, create the pull request without a shell, and read its 
    ]);
 });
 
-test('Azure Pipelines: the runs of this repository only, whichever branch they are for', async () => {
+const PROJECT = '8ce5b9e9-0945-4831-a8f7-1aa1dca10f4f';
+
+test('Azure Pipelines: every pipeline and its runs, whichever branch they are for', async () => {
    const work = join(home, 'work');
-   const run = (id, repository, more) => ({
-      id, buildNumber: `20261225.${id}`, definition: { name: 'CI' }, repository: { name: repository }, sourceBranch: 'refs/heads/feat/a', status: 'completed', result: 'succeeded',
-      queueTime: '2026-12-25T01:00:00.204856+00:00', url: `https://dev.azure.com/bsr/p1/_apis/build/Builds/${id}`, ...more,
+   const run = (id, pipeline, more) => ({
+      id, buildNumber: `20261225.${id}`, definition: { id: pipeline, name: `P${pipeline}` }, project: { id: PROJECT }, sourceBranch: 'refs/heads/feat/a', status: 'completed', result: 'succeeded',
+      queueTime: '2026-12-25T01:00:00.204856+00:00', url: `https://dev.azure.com/bsr/${PROJECT}/_apis/build/Builds/${id}`, ...more,
    });
-   const runs = [
-      run(1, 'My Web', { status: 'inProgress', result: null }),
-      run(2, 'other'),
-      run(3, 'My Web', { sourceBranch: 'refs/pull/300/merge', result: 'partiallySucceeded' }),
-      run(4, 'My Web', { result: 'canceled' }),
-      run(5, 'My Web'),
-   ];
-   await writeFile(process.env.FAKE_AZ_STATE, JSON.stringify({ created: [], runs }));
-   const { pipelineRuns } = require('../dist/ai/hosting.js');
-   git(work, 'remote', 'set-url', 'origin', 'https://me@dev.azure.com/bsr/web/_git/My%20Web');
-   const found = await pipelineRuns(work);
-   assert.deepEqual(found.map(({ id, state, branch, pr }) => [id, state, branch, pr]), [
+   const runs = [run(1, 6, { status: 'inProgress', result: null }), run(3, 7, { sourceBranch: 'refs/pull/300/merge', result: 'partiallySucceeded' }), run(4, 6, { result: 'canceled' }), run(5, 7)];
+   await writeFile(process.env.FAKE_AZ_STATE, JSON.stringify({ created: [], runs, pipelines: [{ id: 7, name: 'P7' }, { id: 6, name: 'P6' }, { id: 9, name: 'Never ran' }] }));
+   const { pipelinesOf } = require('../dist/ai/hosting.js');
+   const found = await pipelinesOf(work, 4);
+   assert.deepEqual(found.all.map(({ name }) => name), ['Never ran', 'P6', 'P7']);
+   assert.deepEqual(found.runs.map(({ id, state, branch, pr }) => [id, state, branch, pr]), [
       [1, 'pending', 'feat/a', undefined],
       [3, 'failure', 'refs/pull/300/merge', '300'],
       [4, 'skipped', 'feat/a', undefined],
       [5, 'success', 'feat/a', undefined],
    ]);
-   assert.equal(found[0].url, 'https://dev.azure.com/bsr/p1/_build/results?buildId=1');
+   assert.equal(found.runs[0].url, `https://dev.azure.com/bsr/${PROJECT}/_build/results?buildId=1`);
+   assert.equal(found.more, true);
+   assert.deepEqual((await pipelinesOf(work, 4, 7)).runs.map(({ id }) => id), [3, 5]);
+});
+
+test('Azure Pipelines: a run’s steps in order, without what has no name of its own, and a step’s log', async () => {
+   const work = join(home, 'work');
+   const one = (id, parentId, type, name, order, more) => ({ id, parentId, type, name, order, state: 'completed', result: 'succeeded', ...more });
+   const records = [
+      one('t2', 'j1', 'Task', 'Kiểm thử', 2, { result: 'failed', log: { id: 5 }, startTime: '2026-12-25T01:00:00Z', finishTime: '2026-12-25T01:00:42Z' }),
+      one('t1', 'j1', 'Task', 'Checkout', 1, { log: { id: 4 } }),
+      one('j1', 'p1', 'Job', 'Build', 1, { result: 'failed' }),
+      one('p1', 's1', 'Phase', 'Build', 1, { result: 'failed', log: { id: 3 } }),
+      one('c1', 's1', 'Checkpoint', 'Checkpoint', null),
+      one('s2', null, 'Stage', 'Deploy', 2, { result: 'skipped' }),
+      one('p2', 's2', 'Phase', 'Deploy DEV', 1, { result: 'skipped' }),
+      one('s1', null, 'Stage', '__default', 1, { result: 'failed' }),
+   ];
+   const at = `project=${PROJECT} buildId=3`;
+   await writeFile(process.env.FAKE_AZ_STATE, JSON.stringify({ created: [], rest: { [`timeline ${at}`]: { records }, [`logs ${at} logId=5`]: { value: ['2026-12-25T01:00:00.1234567Z \u001b[31mđỏ\u001b[0m', '2026-12-25T01:00:01.1234567Z ##[error]hỏng'] } } }));
+   const { pipelineLog, pipelineSteps } = require('../dist/ai/hosting.js');
+   assert.deepEqual((await pipelineSteps(work, PROJECT, 3)).map(({ name, kind, depth, state, tookMs, log }) => [name, kind, depth, state, tookMs, log]), [
+      ['Build', 'job', 0, 'failure', undefined, undefined],
+      ['Checkout', 'step', 1, 'success', undefined, 4],
+      ['Kiểm thử', 'step', 1, 'failure', 42_000, 5],
+      ['Deploy', 'stage', 0, 'skipped', undefined, undefined],
+      ['Deploy DEV', 'job', 1, 'skipped', undefined, undefined],
+   ]);
+   assert.deepEqual(await pipelineLog(work, PROJECT, 3, 5), { lines: ['đỏ', '##[error]hỏng'], cut: false });
+   await assert.rejects(pipelineSteps(work, 'x --output y', 3), /Not a pipeline run/);
 });

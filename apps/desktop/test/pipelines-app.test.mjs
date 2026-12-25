@@ -1,7 +1,7 @@
-// A project on Azure DevOps in Developer mode (DTD-2073): the repository's pipeline runs in the Checks tile, also when the branch
-// has no pull request, and a Git graph whose lanes and labels stay readable in a narrow tile.
-// VI: Dự án trên Azure DevOps ở Developer mode (DTD-2073): các lượt chạy pipeline của repository trong ô Checks, kể cả khi nhánh
-// VI: không có pull request, và sơ đồ Git có làn và nhãn vẫn dễ đọc trong ô hẹp.
+// A project on Azure DevOps in Developer mode (DTD-2073, DTD-2074): every pipeline and its runs in the Checks tile, also when the
+// branch has no pull request, the steps of a run with their logs, and a Git graph whose lanes and labels stay readable in a narrow tile.
+// VI: Dự án trên Azure DevOps ở Developer mode (DTD-2073, DTD-2074): mọi pipeline và lượt chạy trong ô Checks, kể cả khi nhánh
+// VI: không có pull request, các bước của một lượt kèm log, và sơ đồ Git có làn và nhãn vẫn dễ đọc trong ô hẹp.
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -12,9 +12,13 @@ import { APP, openWorkspaceApp } from './workspace-app.mjs';
 import { until } from './wait.mjs';
 
 let work, pane, folder;
+const PROJECT = '8ce5b9e9-0945-4831-a8f7-1aa1dca10f4f';
+const at = `project=${PROJECT} buildId=2`;
+const part = (id, parentId, type, name, order, more) => ({ id, parentId, type, name, order, state: 'completed', result: 'succeeded', ...more });
+const took = (seconds) => ({ startTime: '2026-12-25T01:00:00Z', finishTime: new Date(Date.parse('2026-12-25T01:00:00Z') + seconds * 1000).toISOString() });
 const run = (id, name, branch, more) => ({
-   id, buildNumber: `20261225.${id}`, definition: { name }, repository: { name: 'web' }, sourceBranch: branch, status: 'completed', result: 'succeeded',
-   queueTime: new Date(Date.now() - id * 3_600_000).toISOString(), url: `https://dev.azure.com/bsr/p1/_apis/build/Builds/${id}`, ...more,
+   id, buildNumber: `20261225.${id}`, definition: { id: name.length, name }, project: { id: PROJECT }, sourceBranch: branch, status: 'completed', result: 'succeeded',
+   queueTime: new Date(Date.now() - id * 3_600_000).toISOString(), url: `https://dev.azure.com/bsr/${PROJECT}/_apis/build/Builds/${id}`, ...more,
 });
 const mode = (name) => pane.locator('[data-mode]').getByRole('button', { name, exact: true }).click();
 const shot = async (name) => {
@@ -35,7 +39,27 @@ before(async () => {
          run(1, 'WEB - TEST SERVER', 'refs/heads/main', { status: 'inProgress', result: null }),
          run(2, 'WEB - PULL REQUEST', 'refs/pull/300/merge', { result: 'failed' }),
          run(3, 'WEB - TEST SERVER', 'refs/heads/develop'),
+         ...Array.from({ length: 30 }, (_one, index) => run(index + 10, 'WEB - TEST SERVER', 'refs/heads/develop')),
       ],
+      pipelines: ['WEB - PULL REQUEST', 'WEB - TEST SERVER', 'WEB - PRODUCTION SERVER'].map((name) => ({ id: name.length, name })),
+      rest: {
+         [`timeline ${at}`]: {
+            records: [
+               part('s1', null, 'Stage', 'Kiểm thử', 1, { result: 'failed', ...took(305) }),
+               part('p1', 's1', 'Phase', 'Kiểm thử backend và frontend', 1, { result: 'failed' }),
+               part('j1', 'p1', 'Job', 'Kiểm thử backend và frontend', 1, { result: 'failed', ...took(300) }),
+               part('t1', 'j1', 'Task', 'Checkout web@develop', 1, { log: { id: 4 }, ...took(6) }),
+               part('t2', 'j1', 'Task', 'Kiểm tra lint và test', 2, { result: 'failed', log: { id: 5 }, ...took(270) }),
+               part('t3', 'j1', 'Task', 'Tải kết quả test', 3, { result: 'skipped' }),
+               part('s2', null, 'Stage', 'Build và push ACR', 2, { result: 'skipped' }),
+               part('p2', 's2', 'Phase', 'Build image', 1, { result: 'skipped' }),
+            ],
+         },
+         [`logs ${at} logId=4`]: { value: ['2026-12-25T01:00:00.1234567Z ##[section]Starting: Checkout', '2026-12-25T01:00:06.1234567Z HEAD is now at 991363b'] },
+         [`logs ${at} logId=5`]: {
+            value: [...Array.from({ length: 300 }, (_one, index) => `2026-12-25T01:01:00.1234567Z test ${index} passed`), '2026-12-25T01:04:00.1234567Z ##[error]orders.spec.ts: expected 200, got 500', '2026-12-25T01:04:01.1234567Z ##[section]Finishing: test'],
+         },
+      },
    }));
    work = await openWorkspaceApp({
       tabs: [{ contentType: 'git', label: 'Git' }, { contentType: 'checks', label: 'Checks' }],
@@ -68,13 +92,41 @@ after(async () => {
    if (folder) await rm(folder, { recursive: true, force: true });
 });
 
-test('a branch without a pull request still shows the pipeline runs of the repository', async () => {
+test('a branch without a pull request still shows every pipeline and their runs, one by one and older ones too', async () => {
    await mode('Developer');
-   const runs = pane.locator('[data-pipelines] button');
-   await until('the runs', async () => (await runs.count()) === 3);
+   const section = pane.locator('[data-pipelines]');
+   const runs = section.locator('[data-run]');
+   await until('the runs', async () => (await runs.count()) === 25);
    const texts = await runs.allInnerTexts();
    assert.match(texts[0], /WEB - TEST SERVER\s+main\s+running/);
    assert.match(texts[1], /WEB - PULL REQUEST\s+PR 300/);
+   assert.deepEqual(await section.getByRole('group').getByRole('button').allInnerTexts(), ['All', 'WEB - PRODUCTION SERVER', 'WEB - PULL REQUEST', 'WEB - TEST SERVER']);
+   await shot('pipelines');
+   await section.getByRole('button', { name: 'Load more' }).click();
+   await until('the older runs', async () => (await runs.count()) === 33);
+   await section.getByRole('group').getByRole('button', { name: 'WEB - PRODUCTION SERVER' }).click();
+   await section.getByText('No runs yet.').waitFor();
+   await section.getByRole('group').getByRole('button', { name: 'WEB - PULL REQUEST' }).click();
+   await until('its one run', async () => (await runs.count()) === 1);
+});
+
+test('a failed run opens at the log of its failed step, and any step’s log opens with one press', async () => {
+   await pane.locator('[data-pipelines] [data-run="2"]').click();
+   const view = pane.locator('[data-pipeline-run]');
+   const log = view.locator('[data-pipeline-log]');
+   const error = log.locator('[data-error]');
+   await error.waitFor();
+   assert.equal(await error.innerText(), 'orders.spec.ts: expected 200, got 500');
+   const [box, line] = [await log.boundingBox(), await error.boundingBox()];
+   assert.ok(line.y >= box.y && line.y < box.y + box.height, 'the error is in sight');
+   assert.equal(await view.locator('[data-step]').count(), 7);
+   assert.equal(await view.getByRole('button', { name: /Build image/ }).isDisabled(), true);
+   await shot('pipeline-log');
+   await view.getByRole('button', { name: /Checkout web@develop/ }).click();
+   await log.getByText('HEAD is now at 991363b').waitFor();
+   assert.equal(await log.count(), 1);
+   await view.getByRole('button', { name: 'Back to the runs' }).click();
+   await until('the runs of the chosen pipeline', async () => (await pane.locator('[data-pipelines] [data-run]').count()) === 1);
 });
 
 test('the lanes take the room the rows in view need, and a branch with its remote is one label', async () => {
