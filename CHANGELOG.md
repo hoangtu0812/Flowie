@@ -83,6 +83,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop 0.40.0: five desktop tests no longer depend on the speed or the keys of the computer they run on: macOS keys, a worker's tab that closes, a window that is not listening yet, and which of two equal buttons is meant. (DTD-2110) (#608)
+  VI: Flowie Desktop 0.40.0: năm test của bản desktop không còn phụ thuộc tốc độ hay phím của máy chạy: phím của macOS, tab của worker tự đóng, cửa sổ chưa nghe phím, và chọn đúng nút khi có hai nút giống nhau.
 - Flowie Desktop 0.40.0: a damaged list of open tabs no longer leaves an empty window at every start; what can be read opens. (DTD-2110) (#608)
   VI: Flowie Desktop 0.40.0: danh sách tab đang mở bị hỏng không còn làm cửa sổ trống mỗi lần mở app; phần nào đọc được thì vẫn mở.
 - Flowie Desktop 0.40.0: in a narrow tile, the buttons of every bar, of the message box and of a bot's column stay clear of each other: what has no room goes away, and in a browser tile into a menu. (DTD-2110) (#608)

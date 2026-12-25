@@ -157,8 +157,11 @@ const removeBots = async (ids) => {
    for (const id of ids) await daemonCall('bots.remove', id);
    const dead = pane.locator('[data-tile]:visible', { hasText: 'There is no such bot.' });
    for (let left = await dead.waitFor({ timeout: 2000 }).then(() => dead.count(), () => dead.count()); left; left = await dead.count()) {
-      await dead.first().hover();
-      await dead.first().getByRole('button', { name: 'Close tile' }).click();
+      // The real pointer of the computer can take the hover away between the two. VI: Con trỏ thật của máy có thể làm mất hover giữa hai bước.
+      await until('a dead tile closed', async () => {
+         await dead.first().hover();
+         return dead.first().getByRole('button', { name: 'Close tile' }).click({ timeout: 2000 }).then(() => true, () => false);
+      });
    }
 };
 const homeColumn = () => front().locator('[data-bot-home]');

@@ -255,7 +255,7 @@ test('a session resumes in a terminal of its worktree, and another agent’s ses
    await panel().getByRole('button', { name: 'All', exact: true }).click();
    await panel().locator(`[data-history-session="${CODEX_ID}"] > button`).click();
    await panel().locator('[data-history-detail]').getByRole('button', { name: 'Hand off to agent' }).click();
-   await pane.getByRole('button', { name: 'Claude Code', exact: true }).click();
+   await pane.locator('.pop-in').getByRole('button', { name: 'Claude Code', exact: true }).click();
    const chat = pane.locator('[data-chat]:visible').first();
    await chat.getByText('Handed off from Codex.').waitFor();
    await chat.getByText('Billing computes invoices nightly.').first().waitFor();
