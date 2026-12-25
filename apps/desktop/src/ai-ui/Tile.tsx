@@ -79,12 +79,12 @@ export function TypedMark({ id }: { id: string }) {
    return (
       <button
          type="button"
-         data-typed-mark={gets ? 'on' : 'off'}
+         data-typed-mark={skipped ? 'left' : gets ? 'on' : 'off'}
          aria-pressed={gets}
          title={skipped ? say({ vi: 'Một terminal đang chạy lệnh, có thể đang hỏi mật khẩu, còn terminal kia đang chờ lệnh', en: 'One of the two runs something, which may be asking for a password, while the other waits for a command' }) : gets ? say({ vi: 'Nhận mọi chữ bạn gõ, kể cả mật khẩu. Bấm để terminal này không nhận nữa', en: 'It gets all you type, passwords too. Press to leave this terminal out' }) : say({ vi: 'Bấm để terminal này cũng nhận', en: 'Press to include this terminal' })}
          onMouseDown={(event) => event.preventDefault()}
          onClick={() => getsTyped(id)}
-         className={cn('inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs font-medium [&_svg]:size-3.5', gets ? 'border-transparent bg-agent-question text-background' : 'border-border bg-background text-muted-foreground')}
+         className={cn('inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs font-medium [&_svg]:size-3.5', skipped ? 'border-agent-question border-dashed bg-background text-agent-question' : gets ? 'border-transparent bg-agent-question text-background' : 'border-border bg-background text-muted-foreground')}
       >
          <Keyboard />
          <span className="@max-[380px]/tile:sr-only">{words}</span>

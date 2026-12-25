@@ -523,8 +523,8 @@
    background: var(--background);
    border-radius: 12px 12px 0 0;
 }
-/* Gets what is typed in the others. VI: Nhận chữ gõ ở các ô khác. */
-.tile[data-typed] {
+/* Gets what is typed in the others; one left out for now has no ring. VI: Nhận chữ gõ ở các ô khác; ô tạm bỏ qua thì không có viền. */
+.tile[data-typed]:not(:has([data-typed-mark='left'])) {
    box-shadow: 0 0 0 2px var(--agent-question);
 }
 .tile[data-typed]::after {

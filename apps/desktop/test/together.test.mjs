@@ -87,6 +87,7 @@ test('several lines are asked about before they reach a shell that would run eac
    const focused = () => question.evaluate((box) => (box.contains(document.activeElement) ? document.activeElement.textContent : ''));
    assert.equal(await focused(), 'Cancel');
    assert.equal(await question.evaluate((box) => !box.closest('[data-tile]')), true);
+   await shot('question');
    await pane.keyboard.type('qq');
    await pane.keyboard.press('Tab');
    assert.equal(await focused(), 'Paste');
@@ -112,6 +113,8 @@ test('a password typed at a prompt of one terminal reaches no other, and words t
    await until('it asks', async () => /asks:?\s*$/.test((await screen(0)).trimEnd()));
    await start();
    await until('the other is left out', async () => (await tile(1).locator('[data-typed-mark]').innerText()).includes('Left out for now'));
+   assert.equal(await marks(), 'on,left,off');
+   await shot('password');
    await line(0, 'hunter2');
    await until('the shell is back', async () => (await tile(1).locator('[data-typed-mark]').innerText()).includes('Gets what you type'));
    await line(0, 'echo after-it');
