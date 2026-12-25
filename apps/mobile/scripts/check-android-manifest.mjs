@@ -39,7 +39,7 @@ try {
    // VI: Menu chia sẻ của app khác có app này, và MainActivity làm đúng việc của plugin trước khi app thấy intent.
    if (!/android\.intent\.action\.SEND"[\s\S]*?android:mimeType="image\/\*"/.test(manifest)) throw new Error('The app does not take shared images');
    const activity = readFileSync(join(copy, 'android', 'app', 'src', 'main', 'java', 'vn', 'com', 'bsr', 'flowie', 'mobile', 'MainActivity.kt'), 'utf8');
-   if (!/setIntent\(received\(intent\)\)\s+super\.onCreate\(null\)/.test(activity) || !activity.includes('super.onNewIntent(given)')) throw new Error('MainActivity does not check the intents it gets');
+   if (!/setIntent\(received\(intent, savedInstanceState != null\)\)\s+super\.onCreate\(null\)/.test(activity) || !activity.includes('super.onNewIntent(given)')) throw new Error('MainActivity does not check the intents it gets');
    console.log('ok: the main AndroidManifest.xml allows cleartext traffic, the app lock can load and images can be shared');
 } finally {
    rmSync(work, { recursive: true, force: true });
