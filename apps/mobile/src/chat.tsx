@@ -803,6 +803,9 @@ export function Chat({
    // One plain question is answered by the tap; several, one with many answers or one without choices wait for Answer.
    // VI: Một câu hỏi đơn thì bấm là trả lời; nhiều câu, câu chọn nhiều đáp án hoặc câu không có lựa chọn thì chờ nút Answer.
    const instant = questions.length === 1 && !questions[0].multiSelect && !!questions[0].options?.length;
+   // A computer without `folders` (before 0.41.0) writes answers into its log, so a secret is not taken for it.
+   // VI: Máy tính không có `folders` (trước 0.41.0) ghi câu trả lời vào nhật ký, nên không nhận thông tin bí mật cho máy đó.
+   const logs = useStore((state) => !state.homes[hostId]?.folders);
    // A secret goes as it was typed, any other answer without the spaces around it; spaces alone are no answer.
    // VI: Câu trả lời bí mật được gửi đúng như đã gõ, các câu khác thì bỏ khoảng trắng ở hai đầu; chỉ có khoảng trắng thì chưa phải câu trả lời.
    const given = ({ question, secret }: (typeof questions)[number]) => {
@@ -974,7 +977,10 @@ export function Chat({
                            ))}
                            {/* Codex may ask without choices: the answer is typed, masked when it is a secret.
                                VI: Codex có thể hỏi mà không kèm lựa chọn: câu trả lời được gõ vào, che chữ khi là bí mật. */}
-                           {!question.options?.length && (
+                           {!question.options?.length && question.secret && logs && (
+                              <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20 }}>{t('Answer this on the computer, or update Flowie Desktop there first.')}</Text>
+                           )}
+                           {!question.options?.length && !(question.secret && logs) && (
                               <TextInput
                                  accessibilityLabel={question.question}
                                  multiline={!question.secret}

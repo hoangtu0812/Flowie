@@ -466,6 +466,7 @@ export const VI: Record<string, string> = {
    'Update Flowie Desktop': 'Hãy cập nhật Flowie Desktop',
    'Update Flowie Desktop to send images.': 'Hãy cập nhật Flowie Desktop để gửi ảnh.',
    'Update Flowie Desktop on this computer to open files.': 'Hãy cập nhật Flowie Desktop trên máy tính này để mở file.',
+   'Answer this on the computer, or update Flowie Desktop there first.': 'Hãy trả lời trên máy tính, hoặc cập nhật Flowie Desktop trên máy đó trước.',
    'Update Flowie Desktop on this computer to mention files.': 'Hãy cập nhật Flowie Desktop trên máy tính này để nhắc tới file.',
    'Update Flowie Desktop on this computer to see changes here.': 'Hãy cập nhật Flowie Desktop trên máy tính này để xem thay đổi ở đây.',
    'Update Flowie Desktop on this computer to start chats from the phone.': 'Hãy cập nhật Flowie Desktop trên máy tính này để mở chat từ điện thoại.',

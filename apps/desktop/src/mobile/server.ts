@@ -114,15 +114,20 @@ const ALLOWED = new Set([
 ]);
 
 // How a call's argument is written to the audit log: text cut to 200 letters, and inside an object a prompt (an
-// automation's) only by its length, so the log never holds what a schedule will ask.
+// automation's) only by its length and the answers to an agent's questions only by their number, so the log never holds what a
+// schedule will ask or a secret an agent asked for.
 // VI: Cách đối số của lời gọi được ghi vào nhật ký audit: chữ cắt còn 200 ký tự, và trong object thì prompt (của
-// VI: automation) chỉ ghi độ dài, để nhật ký không bao giờ chứa nội dung lịch sẽ yêu cầu.
+// VI: automation) chỉ ghi độ dài và câu trả lời cho câu hỏi của agent chỉ ghi số lượng, để nhật ký không bao giờ chứa nội dung lịch
+// VI: sẽ yêu cầu hay thông tin bí mật mà agent hỏi.
 export function audited(arg: unknown): unknown {
    if (typeof arg === 'string') return arg.slice(0, 200);
    if (Array.isArray(arg)) return arg.map(audited);
    if (!arg || typeof arg !== 'object') return arg;
    return Object.fromEntries(
-      Object.entries(arg).map(([key, value]) => [key, key === 'prompt' ? `${String(value ?? '').length} chars` : audited(value)])
+      Object.entries(arg).map(([key, value]) => [
+         key,
+         key === 'prompt' ? `${String(value ?? '').length} chars` : key === 'answers' ? `${Object.keys(value ?? {}).length} answers` : audited(value),
+      ])
    );
 }
 
