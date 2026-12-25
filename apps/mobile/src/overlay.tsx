@@ -92,6 +92,10 @@ export function Overlay({
    }, [open]);
    const [pan] = useState(() =>
       PanResponder.create({
+         // Taken at the first touch: what nobody takes then, React Native's Modal does, and no move is asked about after that.
+         // VI: Nhận ngay từ lần chạm đầu: chạm không ai nhận thì Modal của React Native nhận, và sau đó không động tác nào được hỏi nữa.
+         onStartShouldSetPanResponder: () => true,
+         // For a touch that began on a button. VI: Cho lần chạm bắt đầu trên một nút.
          onMoveShouldSetPanResponder: (_, { dx, dy }) => Math.abs(dy) > Math.abs(dx) && (dy > 6 || (dy < -6 && now.current.place > 0)),
          onPanResponderMove: (_, { dy }) => at.setValue(Math.max(0, now.current.place + dy / now.current.size)),
          onPanResponderRelease: (_, { dy, vy }) => {

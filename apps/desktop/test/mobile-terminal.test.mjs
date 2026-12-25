@@ -22,7 +22,7 @@ before(async () => {
    folder = await mkdtemp(join(tmpdir(), 'flowie-phone-page-'));
    const [script, style] = await Promise.all([readFile(join(xterm, 'lib', 'xterm.js'), 'utf8'), readFile(join(xterm, 'css', 'xterm.css'), 'utf8')]);
    const look = { background: '#ffffff', foreground: '#111111', fontSize: 12, link: '#2a5be0', done: '#2fa673', failed: '#c4262e' };
-   await writeFile(join(folder, 'page.html'), page({ script, style, font: 'monospace', links: 'https?://\\S+' }, look).replace('<head>', '<head><script>window.ReactNativeWebView = { postMessage() {} }</script>'));
+   await writeFile(join(folder, 'page.html'), page({ script, style, font: 'monospace', links: 'https?://\\S+' }, look).replace('<head>', '<head><script>window.ReactNativeWebView = { postMessage: (said) => said.includes("ready") && (window.colsAtReady = term.cols) }</script>'));
    await writeFile(
       join(folder, 'main.cjs'),
       `const { app, BrowserWindow } = require('electron');
@@ -43,6 +43,8 @@ const marks = () => screen.locator('.mark').evaluateAll((all) => all.filter(({ s
 const shows = (what, expected) => until(what, async () => JSON.stringify(await marks()) === JSON.stringify(expected)).catch(async () => assert.deepEqual(await marks(), expected));
 
 test('a mark for every command, with its code when it failed', async () => {
+   const [atReady, cols] = await screen.evaluate(() => [window.colsAtReady, term.cols]);
+   assert.ok(cols < 80 && atReady === cols, `it has the width of the phone before anything is printed: ${atReady}, ${cols}`);
    await write(PROMPT + ran('npm test', '1 failed', 1) + ran('git status', 'clean', 0), true);
    await shows('the marks of what was printed before', [[true, '1'], [false, '']]);
    await write(ran('crash', 'x', -1073741819) + ran('wait', '^C', 130));
@@ -56,4 +58,8 @@ test('a command whose line is no longer there gets no mark, and a screen printed
    await shows('only what the new screen shows', [[false, '']]);
    await write('\x1b[1;1H\x1b[2KPS> git log');
    await shows('no mark once another command stands on its line', []);
+   await write(`\x1bc${heard('A')}fatal: long output\r\nPS> cmd /c exit 3${heard('C', ';cmdline_url=cmd')}\r\n${heard('D', ';3')}${PROMPT}`, true);
+   await shows('the mark of a command that stands below its prompt', [[true, '3']]);
+   const [mark, line] = await screen.evaluate(() => ['.mark', '.xterm-rows > div:nth-child(2)'].map((one) => Math.round(document.querySelector(one).getBoundingClientRect().top)));
+   assert.equal(mark, line, 'it stands on the line of the command');
 });
