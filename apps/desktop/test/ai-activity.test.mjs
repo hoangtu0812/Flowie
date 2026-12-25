@@ -1,10 +1,10 @@
 // The Activity inbox end to end, with the stand-in `claude`: a permission request puts a to-do in
-// the inbox, the sidebar count and the status bar; answering it clears them; a turn that finishes
-// while the person looks elsewhere leaves an unread result on the page and the worktree card;
+// the inbox and in the count on the bell; answering it clears them; a turn that finishes
+// while the person looks elsewhere leaves an unread result on the page and on its row in the list;
 // opening it reads it; Mark all read and Clear empty the page.
-// VI: Hộp Activity từ đầu tới cuối, với `claude` giả: một lần xin quyền tạo to-do trong inbox, số đếm ở sidebar
-// VI: và thanh trạng thái; trả lời xong thì hết; lượt xong khi người dùng đang xem chỗ khác để lại kết quả chưa
-// VI: đọc trên trang và trên thẻ worktree; mở ra thì đã đọc; Mark all read và Clear làm trang trống.
+// VI: Hộp Activity từ đầu tới cuối, với `claude` giả: một lần xin quyền tạo to-do trong inbox, số đếm trên
+// VI: chuông; trả lời xong thì hết; lượt xong khi người dùng đang xem chỗ khác để lại kết quả chưa
+// VI: đọc trên trang và trên dòng của nó trong danh sách; mở ra thì đã đọc; Mark all read và Clear làm trang trống.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -17,7 +17,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { endApp } from './stop-daemon.mjs';
-import { newWorktree } from './wait.mjs';
+import { bellCount, goToDesk, newWorktree, tabRows, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
@@ -124,13 +124,11 @@ after(() => endApp({ profile, running, server, folder: home }));
 const activity = () => pane.locator('[data-activity]');
 const navActivity = () => pane.getByRole('button', { name: /^Activity/ }).first();
 const goToActivity = () => navActivity().click();
-// The number on the rail's Activity button, empty when there is none. VI: Con số trên nút Activity của thanh dọc, rỗng khi không có.
-const activityCount = async () => {
-   const badge = pane.locator('[data-rail-count="Activity"]');
-   return (await badge.count()) ? (await badge.innerText()).trim() : '';
-};
+const activityCount = () => bellCount(pane);
+// Says that `count` things need the person, '' for none. VI: Báo có `count` việc cần người dùng, '' là không có.
+const needs = (count) => until(`${count || 'nothing'} needs the person`, async () => (await activityCount()) === count);
 
-test('a permission request is a to-do in the inbox, the sidebar count and the status bar', async () => {
+test('a permission request is a to-do in the inbox and counted on the bell', async () => {
    await launch();
    await pane.getByText('acme-web', { exact: true }).first().waitFor();
    await newWorktree(pane);
@@ -143,7 +141,7 @@ test('a permission request is a to-do in the inbox, the sidebar count and the st
       .getByText(/Echo: Say hello/)
       .waitFor();
    await send('please write the notes');
-   await pane.getByText('Edit notes.md?').first().waitFor();
+   await chat().getByText('Claude wants to edit notes.md').waitFor();
    // Denied from the corner by its shortcut, from another page. VI: Từ chối từ góc bằng phím tắt, ở trang khác.
    await pane.getByRole('button', { name: 'Automations', exact: true }).click();
    await pane.locator('[data-reply-card]').getByText('Edit notes.md?').waitFor();
@@ -153,11 +151,11 @@ test('a permission request is a to-do in the inbox, the sidebar count and the st
    if (process.env.FLOWIE_SHOTS) await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'reply-edit.png') });
    await pane.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+N' : 'Control+Shift+N');
    await pane.locator('[data-reply-card]').waitFor({ state: 'detached' });
-   await pane.getByRole('button', { name: 'Workspaces', exact: true }).click();
-   await pane.getByText('Say hello', { exact: true }).first().click();
+   await goToDesk(pane, 'Say-hello');
    await send('please write the notes');
-   await chat().getByText('Edit notes.md?').first().waitFor();
-   await pane.getByRole('button', { name: '1 needs you' }).click();
+   await chat().getByText('Claude wants to edit notes.md').waitFor();
+   await needs('1');
+   await goToActivity();
    await activity().getByText('Claude Code · Say hello wants your approval').waitFor();
    await activity().getByText('Edit notes.md?').waitFor();
    assert.equal(await activityCount(), '1');
@@ -167,12 +165,11 @@ test('a permission request is a to-do in the inbox, the sidebar count and the st
    await chat().waitFor({ state: 'hidden' });
    await pane.keyboard.press('Control+Shift+A');
    await chat().waitFor();
-   await pane.getByRole('button', { name: 'Automations', exact: true }).click();
+   await goToActivity();
    await activity().getByText('Claude Code · Say hello wants your approval').click();
    await pane.getByRole('button', { name: 'Allow for this session' }).click();
    await chat().getByText('Done writing.').waitFor();
-   await pane.getByRole('button', { name: '1 needs you' }).waitFor({ state: 'detached' });
-   assert.equal(await activityCount(), '');
+   await needs('');
 });
 
 test('an agent out of sight is answered from the corner card, which waits while the person types', async () => {
@@ -193,20 +190,17 @@ test('an agent out of sight is answered from the corner card, which waits while 
    await pane.waitForFunction(() => !document.querySelector('[data-reply-card]').inert);
    await card.getByRole('button', { name: 'Hide card' }).click();
    await card.waitFor({ state: 'detached' });
-   await pane.getByRole('button', { name: '1 needs you' }).waitFor();
+   await needs('1');
    await goToActivity();
    await activity().getByText('Claude Code · Say hello wants your approval').click();
    await chat().getByRole('button', { name: 'Skip' }).click();
-   await pane.getByRole('button', { name: '1 needs you' }).waitFor({ state: 'detached' });
+   await needs('');
 });
 
 test('a turn that ends while the person looks elsewhere leaves an unread result; opening it reads it', async () => {
    await send('a slow one');
    await chat().getByText(/word3/).waitFor();
-   // Activity opens beside the chat, so the person looks at Automations instead.
-   // VI: Activity mở bên cạnh chat, nên người dùng chuyển sang xem Automations.
    await goToActivity();
-   await pane.getByRole('button', { name: 'Automations', exact: true }).click();
    // The earlier turn's result is already read; the slow one arrives unread.
    // VI: Kết quả lượt trước đã đọc; lượt chậm tới ở trạng thái chưa đọc.
    const fresh = activity().locator('[data-unread=true]');
@@ -214,16 +208,15 @@ test('a turn that ends while the person looks elsewhere leaves an unread result;
    assert.equal(await fresh.count(), 1);
    assert.match(await fresh.innerText(), /Claude Code finished · Say hello\nDone in \d+s/);
    assert.equal(await activityCount(), '1');
-   // The card in the sidebar column says so too. VI: Thẻ trong cột sidebar cũng báo như vậy.
-   await pane.getByRole('button', { name: 'Workspaces', exact: true }).click();
-   await pane.locator('[data-slot="Unread result"]').waitFor();
-   await goToActivity();
+   // Its row in the list says so too. VI: Dòng của nó trong danh sách cũng báo như vậy.
+   const unread = tabRows(pane, 'agent-session').and(pane.locator('[data-state="done"]'));
+   await unread.waitFor();
    await fresh.click();
    await chat()
       .getByText(/word59/)
       .last()
       .waitFor();
-   await pane.locator('[data-slot="Unread result"]').waitFor({ state: 'detached' });
+   await unread.waitFor({ state: 'detached' });
    assert.equal(await activityCount(), '');
 });
 
@@ -231,7 +224,6 @@ test('Mark all read reads the results, Clear empties the page, and results survi
    await send('a slow one');
    await chat().getByText(/word3/).last().waitFor();
    await goToActivity();
-   await pane.getByRole('button', { name: 'Automations', exact: true }).click();
    await activity().locator('[data-unread=true]').waitFor({ timeout: 20_000 });
    await activity().getByRole('button', { name: 'Mark all read' }).click();
    assert.equal(await activity().locator('[data-unread=true]').count(), 0);

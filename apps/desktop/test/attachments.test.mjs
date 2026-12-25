@@ -19,7 +19,7 @@ import { _electron } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { endApp } from './stop-daemon.mjs';
 import { freePort } from './free-port.mjs';
-import { callDaemon, newWorktree, until } from './wait.mjs';
+import { callDaemon, goToDesk, newWorktree, tabRows, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 let PORT;
@@ -161,7 +161,7 @@ test('an image and a file go with a message: the image as an image, the file by 
    await pane.getByRole('dialog').waitFor({ state: 'detached' });
    await shownChat().getByText(/Echo: Fix the checkout/).waitFor();
    // The tab is named from the first request. VI: Tab được đặt tên theo yêu cầu đầu tiên.
-   await pane.locator('[data-tab-kind="agent-session"]').getByText('Fix the checkout VAT for EU promo codes…').waitFor();
+   await tabRows(pane, 'agent-session').getByText('Fix the checkout VAT for EU promo codes…').waitFor();
    await pane.locator('[data-attach-input]').setInputFiles([
       { name: 'screen.png', mimeType: 'image/png', buffer: PNG },
       { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('VAT must apply before discounts.\n') },
@@ -203,19 +203,18 @@ test('Codex gets an attached image as a local image', async () => {
    await pane.locator('[data-chat]:visible [data-chat-input]').fill('see the shot');
    await pane.locator('[data-chat]:visible [data-chat-input]').press('Enter');
    await until('the image reached Codex', async () => /"type":"localImage","path":"[^"]*shot\.png"/.test(await readFile(join(home, 'codex.log'), 'utf8').catch(() => '')));
-   await pane.locator('[data-current]', { hasText: 'Fix-the-checkout' }).first().click();
+   await goToDesk(pane, 'Fix-the-checkout');
 });
 
 test('a tab renamed by double-click keeps its name, and the pictures come back after a restart', async () => {
-   const tab = pane.locator('[data-tab-kind="agent-session"]').first();
-   await tab.getByText('Fix the checkout VAT for EU promo codes…').dblclick();
-   await tab.getByRole('textbox', { name: 'Tab name' }).fill('VAT fix');
+   await tabRows(pane, 'agent-session').getByText(/^Fix the checkout VAT for EU promo codes/).dblclick();
+   await pane.getByRole('textbox', { name: 'Tab name' }).fill('VAT fix');
    await pane.keyboard.press('Enter');
-   await tab.getByText('VAT fix', { exact: true }).waitFor();
+   await tabRows(pane, 'agent-session').getByText('VAT fix', { exact: true }).waitFor();
    await quit();
    await launch();
-   await pane.locator('[data-tab-kind="agent-session"]').getByText('VAT fix', { exact: true }).waitFor();
-   await pane.locator('[data-current]', { hasText: 'Fix-the-checkout' }).first().click().catch(() => {});
+   await tabRows(pane, 'agent-session').getByText('VAT fix', { exact: true }).waitFor();
+   await goToDesk(pane, 'Fix-the-checkout');
    await shownChat().locator('[data-sent-attachments] [data-attachment="screen.png"] img').waitFor();
    await quit();
 });

@@ -58,7 +58,6 @@ async function launch() {
    running = app.process();
    pane = await app.firstWindow();
    await pane.waitForURL('**/ai.html');
-   await openRight(pane);
    await pane.waitForLoadState('domcontentloaded');
    pane.on('pageerror', (error) => console.log('[pane error]', error.message));
    await app.evaluate(({ webContents }) => {
@@ -168,6 +167,7 @@ test('Generate writes the commit message from the diff, and the commit lands', a
    await pane.locator('[role=dialog] input').first().fill('Promo VAT');
    await pane.keyboard.press('Control+Enter');
    await pane.getByRole('dialog').waitFor({ state: 'detached' });
+   await openRight(pane);
    const folder = join(home, 'workspaces', 'acme-web', 'Promo-VAT');
    await writeFile(join(folder, 'promo.ts'), 'export const vatFirst = true;\n');
    await pane.getByText('promo.ts', { exact: true }).first().waitFor();

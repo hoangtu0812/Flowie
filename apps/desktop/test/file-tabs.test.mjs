@@ -56,7 +56,7 @@ test('Markdown opens drawn, its own links start from its folder, and raw HTML do
    await button('docs/README.md', 'Source').click();
    await readme.getByText('# Settings').waitFor();
    await button('docs/README.md', 'Preview').click();
-   await readme.getByText('More').click();
+   await readme.getByText('More', { exact: true }).click();
    await file('docs/more.md').getByText('The other page.').waitFor();
    assert.equal(await pane.evaluate(() => window.hacked), undefined);
 });
@@ -101,14 +101,14 @@ test('a file is edited and saved with its line endings, and the tab says what is
    await code.getByText('Reads the settings.').dblclick();
    const box = code.getByRole('textbox', { name: 'settings.ts' });
    await box.waitFor();
-   assert.equal(await work.tab('settings.ts').locator('[data-unsaved]').count(), 0);
+   assert.equal(await work.tab('settings.ts').getByLabel('Unsaved').count(), 0);
    await box.fill(CODE.replaceAll('\r\n', '\n').replace('retries: 3', 'retries: 5'));
-   await work.tab('settings.ts').locator('[data-unsaved]').waitFor();
+   await work.tab('settings.ts').getByLabel('Unsaved').waitFor();
    await work.shot('edit');
    await box.press('Control+s');
    await until('the box closed', async () => (await box.count()) === 0);
    assert.equal(await onDisk('settings.ts'), CODE.replace('retries: 3', 'retries: 5'));
-   assert.equal(await work.tab('settings.ts').locator('[data-unsaved]').count(), 0);
+   assert.equal(await work.tab('settings.ts').getByLabel('Unsaved').count(), 0);
    await code.locator('.hljs-keyword').first().waitFor();
 });
 
@@ -137,7 +137,7 @@ test('closing and quitting ask about what is not saved', async () => {
    const ask = pane.getByRole('dialog').filter({ hasText: 'Save changes to settings.ts?' });
    const close = async () => {
       await work.tab('settings.ts').hover();
-      await work.tab('settings.ts').getByRole('button', { name: 'Close tab' }).click();
+      await work.tab('settings.ts').getByRole('button', { name: /^Close/ }).click();
       await ask.waitFor();
    };
    await close();

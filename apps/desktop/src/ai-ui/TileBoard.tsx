@@ -1,11 +1,11 @@
-// The tiles of one worktree in Developer mode (DTD-2021), after the approved mockup: tiles placed from the split tree, seams to
+// The tiles of one worktree (DTD-2021), after the approved mockup: tiles placed from the split tree, seams to
 // drag, a tile taken by its bar and dropped elsewhere, a glowing outline that slides to the tile in front, and tiles that spring to a new place instead of jumping.
-// VI: Các ô của một worktree trong Developer mode (DTD-2021), theo mockup đã duyệt: ô đặt theo cây chia khung, đường ranh để kéo,
+// VI: Các ô của một worktree (DTD-2021), theo mockup đã duyệt: ô đặt theo cây chia khung, đường ranh để kéo,
 // VI: ô cầm bằng thanh của nó rồi thả ở chỗ khác, viền sáng trượt tới ô đang chọn, và ô bật tới chỗ mới thay vì nhảy.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Tab } from '../ai/types';
-import { focusTile, moveTile, resizeTiles, room } from './developer';
+import { focusTile, moveTile, resizeTiles, room } from './tile-actions';
 import { FindBox } from './Find';
 import { markTabRead, needsYou, useInbox } from './inbox';
 import { move } from './motion';
@@ -55,8 +55,8 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
    // Every tile is laid out in its new place at once and only its picture travels, so a terminal is resized one time.
    // VI: Mỗi ô được đặt ngay vào chỗ mới và chỉ hình của nó di chuyển, nên terminal chỉ đổi cỡ một lần.
    // The same when a column beside the tiles comes or goes: the whole board shifts, and they travel from where they stood in the
-   // window, as long as the desks above do (DevBar). VI: Khi cột bên cạnh hiện hay ẩn cũng vậy: cả bảng dời đi, và các ô trượt từ chỗ
-   // VI: cũ của chúng trong cửa sổ, lâu bằng các bàn phía trên (DevBar).
+   // window, as long as the desks above do (TopBar). VI: Khi cột bên cạnh hiện hay ẩn cũng vậy: cả bảng dời đi, và các ô trượt từ chỗ
+   // VI: cũ của chúng trong cửa sổ, lâu bằng các bàn phía trên (TopBar).
    const last = useRef({ rects, size, visible: false, left: 0, window: 0 });
    useLayoutEffect(() => {
       const before = last.current;
@@ -167,12 +167,29 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
       element.addEventListener('pointerdown', on);
       return () => element.removeEventListener('pointerdown', on);
    }, []);
+   // The tile the pointer is in shows its buttons. Not `:hover`: when a menu or dialog closes under the pointer, Chromium takes that from
+   // everything around it, until the pointer has left the tile and come back.
+   // VI: Ô có con trỏ thì hiện các nút của nó. Không dùng `:hover`: khi một menu hay hộp thoại đóng ngay dưới con trỏ, Chromium bỏ trạng
+   // VI: thái đó khỏi mọi thứ bao quanh, cho tới khi con trỏ rời ô rồi quay lại.
+   const [pointed, setPointed] = useState<string>();
+   useEffect(() => {
+      if (!visible) return;
+      // At once: the buttons move those beside them, and a press can follow right after. VI: Ngay lập tức: các nút này đẩy những nút bên cạnh, và cú bấm có thể tới liền sau đó.
+      const over = ({ target }: Event) => flushSync(() => setPointed((target as Element).closest<HTMLElement>('[data-tile]')?.dataset.tile));
+      const gone = () => setPointed(undefined);
+      addEventListener('pointerover', over);
+      document.documentElement.addEventListener('pointerleave', gone);
+      return () => {
+         removeEventListener('pointerover', over);
+         document.documentElement.removeEventListener('pointerleave', gone);
+      };
+   }, [visible]);
    const only = !!tiles && leaves(tiles.root).length === 1;
    const heldTab = held && tabs?.find(({ id }) => id === held.id);
    return (
       <div ref={board} data-tiles className="absolute inset-0" style={{ visibility: visible ? 'visible' : 'hidden' }}>
          {order.current.map((id) => (
-            <Tile key={id} id={id} worktreeId={worktreeId} tab={tabs?.find((tab) => tab.id === id)} rect={rects.get(id)!} visible={visible} front={id === tiles?.active} only={only} held={held?.id === id} />
+            <Tile key={id} id={id} worktreeId={worktreeId} tab={tabs?.find((tab) => tab.id === id)} rect={rects.get(id)!} visible={visible} front={id === tiles?.active} only={only} held={held?.id === id} pointed={pointed === id} />
          ))}
          {seams.map(({ path, direction, around, at }) => {
             const row = direction === 'horizontal';
@@ -208,7 +225,7 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
    );
 }
 
-function Tile({ id, worktreeId, tab, rect, visible, front, only, held }: { id: string; worktreeId: string; tab?: Tab; rect: Rect; visible: boolean; front: boolean; only: boolean; held: boolean }) {
+function Tile({ id, worktreeId, tab, rect, visible, front, only, held, pointed }: { id: string; worktreeId: string; tab?: Tab; rect: Rect; visible: boolean; front: boolean; only: boolean; held: boolean; pointed: boolean }) {
    const say = useSay();
    const finding = useApp((state) => state.finding?.tabId === id);
    const unseen = useInbox((inbox) => visible && inbox.results.some(({ tabId, read }) => tabId === id && !read));
@@ -224,6 +241,7 @@ function Tile({ id, worktreeId, tab, rect, visible, front, only, held }: { id: s
          data-front={front || undefined}
          data-ask={asks || undefined}
          data-held={held || undefined}
+         data-pointed={pointed || undefined}
          className="tile group/tile absolute"
          style={style(rect)}
          onPointerDown={() => !front && focusTile(worktreeId, id)}
@@ -232,7 +250,7 @@ function Tile({ id, worktreeId, tab, rect, visible, front, only, held }: { id: s
          {tab && <h2 className="sr-only"><Name tab={tab} /></h2>}
          {tab && <PaneSlot id={id} />}
          {tab?.contentType === 'terminal' && (
-            <div className="absolute top-2 right-2 z-20 rounded-md bg-background opacity-0 transition-opacity group-hover/tile:opacity-100 focus-within:opacity-100">
+            <div className="absolute top-2 right-2 z-20 rounded-md bg-background opacity-0 transition-opacity group-data-pointed/tile:opacity-100 focus-within:opacity-100">
                <TileButtons worktreeId={worktreeId} id={id} grip={!only} />
             </div>
          )}

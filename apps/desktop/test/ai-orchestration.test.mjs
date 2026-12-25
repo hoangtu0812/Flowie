@@ -19,7 +19,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { endApp } from './stop-daemon.mjs';
-import { newWorktree, until } from './wait.mjs';
+import { deskLine, goToDesk, newWorktree, showTab, tabRows, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE_CODEX = join(APP, 'test', 'fixtures', 'fake-codex.mjs');
@@ -31,7 +31,7 @@ let FLOWIE, home, profile, bin, folder, app, pane, running;
 // The environment without any FLOWIE_* of a Flowie chat these tests may run in, so the app under test is
 // the only Flowie its agents and CLI talk to. VI: Môi trường bỏ mọi FLOWIE_* của chat Flowie mà test có thể đang chạy
 // VI: trong đó, để app đang được test là Flowie duy nhất mà agent và CLI của nó nói chuyện.
-const outside = () => Object.fromEntries(Object.entries(process.env).filter(([key]) => ['FLOWIE_WINDOW_SIZE', 'FLOWIE_LAYOUT'].includes(key) || !key.startsWith('FLOWIE_')));
+const outside = () => Object.fromEntries(Object.entries(process.env).filter(([key]) => key === 'FLOWIE_WINDOW_SIZE' || !key.startsWith('FLOWIE_')));
 
 async function launch() {
    app = await _electron.launch({
@@ -44,7 +44,8 @@ async function launch() {
          FLOWIE_CLAUDE_PATH: FAKE_CLAUDE,
          FAKE_CODEX_LOG: join(home, 'codex.log'),
          FAKE_CLAUDE_LOG: join(home, 'claude.log'),
-         FLOWIE_WORKER_CLOSE_MS: '10000',
+         // Long enough to look at what a worker left before its tab closes, on a slow machine too. VI: Đủ lâu để xem những gì worker để lại trước khi tab của nó đóng, kể cả trên máy chậm.
+         FLOWIE_WORKER_CLOSE_MS: '20000',
          FLOWIE_WORKER_WAKE_MS: '1500',
          // Agent detection and the forked terminal find the stand-ins first.
          // VI: Việc dò agent và terminal fork gặp bản giả trước.
@@ -195,7 +196,8 @@ test('a Claude coordinator starts a Claude and a Codex worker through the flowie
       ['api-part', 'claude'],
       ['sql-part', 'codex'],
    ]);
-   await pane.getByRole('button', { name: '2 children' }).waitFor();
+   // Each has a line of its own, marked as made from another worktree. VI: Mỗi worktree con có dòng riêng, có dấu là tạo từ worktree khác.
+   for (const name of ['api-part', 'sql-part']) await deskLine(pane, name).getByLabel('Child worktree').waitFor();
 });
 
 test('each worker reports done and wakes the coordinator with its update', async () => {
@@ -208,8 +210,6 @@ test('each worker reports done and wakes the coordinator with its update', async
    const { workers, mail } = await saved();
    assert.ok(workers.every(({ status }) => status === 'settled' || status === 'ended'));
    assert.equal(mail.filter(({ type }) => type === 'done').length, 2);
-   // Both workers rest, so they fold into one row. VI: Cả hai worker đang nghỉ nên gộp thành một dòng.
-   await pane.getByText('2 idle').waitFor();
    // Activity leaves the workers' results to the coordinator, though the app keeps them for the worktree cards.
    // VI: Activity để agent điều phối báo kết quả của worker, dù app vẫn giữ chúng cho thẻ worktree.
    const kept = await until('the results of all three', async () => {
@@ -221,12 +221,10 @@ test('each worker reports done and wakes the coordinator with its update', async
    await pane.getByRole('button', { name: /^Activity/ }).first().click();
    await until('only the coordinator listed', async () => (await pane.locator('[data-activity] [data-unread]').count()) === 1);
    assert.doesNotMatch(await pane.locator('[data-activity]').innerText(), /api-part|sql-part/);
-   await pane.getByRole('button', { name: 'Workspaces', exact: true }).click();
 });
 
 test('a worker chat shows its task from the coordinator, and settled workers close by themselves', async () => {
-   await pane.getByText('2 idle').click();
-   await pane.locator('[data-kid="api-part"]').click();
+   await goToDesk(pane, 'api-part');
    await pane
       .locator('[data-chat]:visible [data-orchestration=task]', { hasText: 'Build the API part' })
       .waitFor();
@@ -237,6 +235,7 @@ test('a worker chat shows its task from the coordinator, and settled workers clo
       'worker tabs closed',
       async () => (await pane.locator('[data-chat]:visible').count()) === 0
    );
+   await goToDesk(pane, 'Lead');
 });
 
 test('the flowie CLI lists the worktrees with their parent and prints the guide', async () => {
@@ -260,17 +259,17 @@ test('the flowie CLI lists the worktrees with their parent and prints the guide'
 // VI: nào chat của nó mở, nên tab của coordinator được chọn lại tới khi các chữ đó hiện ra.
 async function showLead(words) {
    await until(`the coordinator showing ${words}`, async () => {
-      await pane.locator('[data-tab-kind=agent-session]', { hasText: 'Lead the work' }).click();
+      await showTab(pane, 'agent-session', 'Lead the work');
       return coordinator().getByText(words).first().isVisible();
    });
 }
 
 test('a worker waiting for approval opens from "1 running", and worker stop ends it', async () => {
-   await pane.locator('[data-current]', { hasText: 'Lead-the-work' }).first().click();
+   await goToDesk(pane, 'Lead');
    await send('start a held worker');
    // Its tab comes up in this worktree once its chat opens, which can be after the coordinator says it started.
    // VI: Tab của nó hiện trong worktree này khi chat của nó mở, có thể sau lúc coordinator báo đã khởi động.
-   await pane.locator('[data-tab-kind=agent-session]', { hasText: 'held-part' }).waitFor();
+   await tabRows(pane, 'agent-session', 'held-part').waitFor();
    await showLead('Held held-part started.');
    const running = coordinator().locator('[data-running-workers]');
    await running.getByRole('button', { name: '1 running' }).click();
@@ -340,10 +339,11 @@ test('Settings › Orchestration checks the real skill, and a How to use it card
    await page.getByRole('button', { name: /Run a phased workflow/ }).click();
    await page.waitFor({ state: 'detached' });
    await until('the new chat', async () => (await pane.locator('[data-chat]').count()) === chats + 1);
-   const box = pane.locator('[data-chat]:visible [data-chat-input]').last();
+   const front = pane.locator('[data-tile][data-front]');
+   const box = front.locator('[data-chat-input]');
    assert.match(await box.inputValue(), /^Do \[the goal\] in phases.*flowie skills get orchestration/s);
-   assert.equal(await pane.locator('[data-chat]:visible [data-working-for], [data-chat]:visible [data-turn-head]').count(), 0);
-   await pane.getByRole('button', { name: 'Close tab' }).last().click();
+   assert.equal(await front.locator('[data-working-for], [data-turn-head]').count(), 0);
+   await front.getByRole('button', { name: 'Close tile' }).click();
    await until('the chat closed', async () => (await pane.locator('[data-chat]').count()) === chats);
    // The coordinator's chat is in front again. VI: Chat của agent điều phối lại hiện ra.
    await input().waitFor();
@@ -465,11 +465,9 @@ test('a worker waiting on background tests is still woken after the app closes',
 });
 
 test('deleting the parent offers to delete its children too', async () => {
-   await pane.locator('[data-current]', { hasText: 'Lead-the-work' }).hover();
-   await pane
-      .locator('[data-current]', { hasText: 'Lead-the-work' })
-      .getByRole('button', { name: 'Worktree actions' })
-      .click();
+   const lead = deskLine(pane, 'Lead');
+   await lead.hover();
+   await lead.getByRole('button', { name: 'Worktree actions' }).click();
    await pane.getByRole('button', { name: 'Delete worktree…' }).click();
    await pane.getByRole('button', { name: 'Delete this and 2 child worktree(s)' }).click();
    await until(
@@ -477,7 +475,9 @@ test('deleting the parent offers to delete its children too', async () => {
       async () =>
          !existsSync(join(home, 'workspaces', 'acme-web', 'Lead-the-work')) &&
          !existsSync(join(home, 'workspaces', 'acme-web', 'api-part')) &&
-         !existsSync(join(home, 'workspaces', 'acme-web', 'sql-part'))
+         !existsSync(join(home, 'workspaces', 'acme-web', 'sql-part')),
+      // Each folder is first searched for programs that use it, which is slow on a busy machine. VI: Mỗi thư mục được dò xem có chương trình nào đang dùng trước, việc này chậm khi máy bận.
+      120_000
    );
    await quit();
 });

@@ -20,7 +20,7 @@ import { followCommands, terminalCommands, type Command, type Commands } from '.
 import { terminalSearch } from './Find';
 import { MAC } from './keys';
 import { Button, cn, Dialog, IconButton } from './ui';
-import { moveTerminal } from './developer';
+import { moveTerminal } from './tile-actions';
 import { continueInChat, quoteInChat, receiver, refresh, setPtyId, showProblem, useApp, useSay } from './store';
 import { kebab, TERMINAL_TOKENS } from '../ai/theme-format';
 import { followCursor } from './trail';
@@ -86,7 +86,6 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
    const reached = useRef<Command | undefined>(undefined);
    const dark = useApp((state) => state.dark);
    const theme = useApp((state) => state.theme);
-   const developer = useApp((state) => state.developer);
    const [folder, setFolder] = useState<string>();
    const [pointed, setPointed] = useState<Pointed>();
    // Another link to the daemon starts the screen again from what the terminal has. VI: Kết nối lại với daemon thì mở lại màn hình từ những gì terminal đang có.
@@ -123,7 +122,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       // Ctrl Shift (⌘ Shift) with an arrow goes from command to command, as Windows Terminal scrolls. VI: Ctrl Shift (⌘ Shift) cùng mũi tên đi từ lệnh này sang lệnh khác.
       screen.attachCustomKeyEventHandler((event) => {
          const back = event.key === 'ArrowUp';
-         if (!useApp.getState().developer || event.altKey || !event.shiftKey || !(MAC ? event.metaKey : event.ctrlKey) || !(back || event.key === 'ArrowDown')) return true;
+         if (event.altKey || !event.shiftKey || !(MAC ? event.metaKey : event.ctrlKey) || !(back || event.key === 'ArrowDown')) return true;
          event.preventDefault();
          if (event.type !== 'keydown') return false;
          const to = commands.next(reached.current?.at.line ?? screen.buffer.active.length, back);
@@ -142,7 +141,6 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       looks(screen, holder.current!);
       const area = screen.element!.querySelector<HTMLElement>('.xterm-screen')!;
       const roam = (event: MouseEvent) => {
-         if (!useApp.getState().developer) return;
          const row = Math.floor((event.clientY - area.getBoundingClientRect().top) / (area.clientHeight / screen.rows));
          // While a button is down the person selects, and a program may want the mouse. VI: Đang giữ nút chuột là đang bôi chọn, và chương trình có thể cần chuột.
          point(event.buttons ? undefined : commands.at(screen.buffer.active.viewportY + row));
@@ -230,7 +228,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       if (!terminal.current || !holder.current) return;
       looks(terminal.current, holder.current);
       fit.current?.();
-   }, [dark, theme, developer]);
+   }, [dark, theme]);
 
    return (
       // Cut at its edge: xterm's unseen input box stays where the cursor was when a tile gets lower, and took the presses meant for the tile below.
@@ -243,9 +241,9 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       >
          <div ref={holder} className="min-h-0 w-full flex-1 bg-background" />
          {/* Over the screen, faint, as xterm paints its own background. VI: Phủ nhạt lên màn hình, vì xterm tự tô nền. */}
-         {developer && <Landscape visible={visible} className="bottom-0 opacity-30 [--clear:0px_0px_at_0_0]!" />}
-         {developer && visible && pointed && <CommandTools tab={tab} pointed={pointed} commands={terminalCommands.get(tab.id)} />}
-         {developer && <Elsewhere tab={tab} visible={visible} said={folder} onMoved={() => terminal.current?.focus()} />}
+         <Landscape visible={visible} className="bottom-0 opacity-30 [--clear:0px_0px_at_0_0]!" />
+         {visible && pointed && <CommandTools tab={tab} pointed={pointed} commands={terminalCommands.get(tab.id)} />}
+         <Elsewhere tab={tab} visible={visible} said={folder} onMoved={() => terminal.current?.focus()} />
          <ContinueInChat tab={tab} />
          <AskPaste tabId={tab.id} paste={paste} onDone={() => (setPaste(undefined), terminal.current?.focus())} onPaste={(text) => terminal.current?.paste(text)} />
       </div>
@@ -412,6 +410,7 @@ function ContinueInChat({ tab }: { tab: Tab }) {
    if (!status?.sessionId || (status.agent !== 'claude' && status.agent !== 'codex') || status.state === 'working') {
       return null;
    }
+   // Under the buttons that its tile shows in the same corner. VI: Nằm dưới các nút mà ô của nó hiện ở cùng góc.
    return (
       <button
          type="button"
@@ -423,7 +422,7 @@ function ContinueInChat({ tab }: { tab: Tab }) {
                .catch(showProblem)
                .finally(() => setBusy(false));
          }}
-         className="absolute top-2 right-4 inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-background/90 px-2.5 text-[13px] shadow-sm hover:bg-foreground/6 disabled:opacity-60"
+         className="absolute top-10 right-4 inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-background/90 px-2.5 text-[13px] shadow-sm hover:bg-foreground/6 disabled:opacity-60"
       >
          <MessageSquareShare className="size-[14px]" />
          {say({ vi: 'Tiếp tục trong chat', en: 'Continue in chat' })}

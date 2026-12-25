@@ -11,18 +11,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { freePort } from './free-port.mjs';
-import { endApp } from './stop-daemon.mjs';
-import { until } from './wait.mjs';
+import { endApp, letGo } from './stop-daemon.mjs';
+import { tabRows, until } from './wait.mjs';
 
 export const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
-
-// Goes to Developer mode or to Workspace, by the shortcut both have. VI: Sang Developer mode hoặc Workspace, bằng phím tắt có ở cả hai.
-export async function setMode(pane, name) {
-   const developer = name === 'Developer';
-   if ((await pane.locator('[data-dev-bar]').count()) === Number(developer)) return;
-   await pane.keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+Shift+D`);
-   await pane.locator('[data-dev-bar]').waitFor({ state: developer ? 'attached' : 'detached' });
-}
 
 export async function openWorkspaceApp({ make, tabs = [], env = {}, settings = {}, seed }) {
    const folder = await realpath(await mkdtemp(join(tmpdir(), 'flowie-tools-')));
@@ -36,7 +28,7 @@ export async function openWorkspaceApp({ make, tabs = [], env = {}, settings = {
    await make(repository, git);
    const path = repository.replaceAll('\\', '/');
    const worktreeId = `repo::${path}`;
-   const opened = tabs.map((tab, index) => ({ id: `tab-${index}`, groupId: 'group', worktreeId, customLabel: null, createdAt: 1, label: tab.path?.split('/').pop() ?? 'Tab', ...tab }));
+   const opened = tabs.map((tab, index) => ({ id: `tab-${index}`, worktreeId, customLabel: null, createdAt: 1, label: tab.path?.split('/').pop() ?? 'Tab', ...tab }));
    await writeFile(join(profile, 'ai-workspace.json'), JSON.stringify({
       schemaVersion: 1,
       repos: [{ id: 'repo', path, displayName: 'Checkout', badgeColor: '#3b82f6', addedAt: 1, kind: 'git' }],
@@ -44,9 +36,7 @@ export async function openWorkspaceApp({ make, tabs = [], env = {}, settings = {
       session: {
          activeWorktreeId: worktreeId,
          tabsByWorktree: { [worktreeId]: opened },
-         groupsByWorktree: { [worktreeId]: [{ id: 'group', worktreeId, activeTabId: opened[0]?.id ?? null, tabOrder: opened.map(({ id }) => id) }] },
-         layoutByWorktree: { [worktreeId]: { type: 'leaf', id: 'group' } },
-         activeGroupIdByWorktree: { [worktreeId]: 'group' },
+         activeTabByWorktree: { [worktreeId]: opened[0]?.id ?? null },
       },
    }));
    await seed?.(profile, worktreeId);
@@ -74,14 +64,14 @@ export async function openWorkspaceApp({ make, tabs = [], env = {}, settings = {
    };
    const app = await launch();
    const pane = await found(app);
-   const theme = (scheme) =>
-      work.app.evaluate(({ webContents }, scheme) => {
-         webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).send('app:theme', { scheme, lang: 'en' });
-      }, scheme);
+   const theme = (scheme, lang = 'en') =>
+      work.app.evaluate(({ webContents }, theme) => {
+         webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).send('app:theme', theme);
+      }, { scheme, lang });
    const shots = process.env.FLOWIE_SHOTS;
    const work = {
       app, pane, repository, profile, folder, worktreeId, port, git, theme,
-      tab: (name) => work.pane.locator('[data-tab-kind]', { hasText: name }),
+      tab: (name) => tabRows(work.pane, undefined, name),
       shot: async (name) => shots && (await work.pane.screenshot({ path: join(shots, `${name}.png`) })),
       // Quits and opens the app again; the daemon keeps its sessions. VI: Thoát rồi mở lại app; daemon giữ các phiên.
       reopen: async (between) => {
@@ -94,7 +84,9 @@ export async function openWorkspaceApp({ make, tabs = [], env = {}, settings = {
             work.app.process().once('exit', () => (clearTimeout(late), done()));
          });
          await work.app.evaluate(({ app }) => void setTimeout(() => app.quit()));
+         const old = work.app.process();
          await ended;
+         letGo(old);
          await between?.();
          work.app = await launch();
          work.pane = await found(work.app);

@@ -24,6 +24,7 @@ import {
    X,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { themeVars, type ThemeEffects, type ThemeEntry } from '../ai/theme-format';
 import type { AgentAccount, AgentId, Settings, UsageAgent } from '../ai/types';
 import { api, RequestFailed } from './api';
@@ -114,7 +115,7 @@ const TEXT = {
       frostOff: { vi: 'Khung nhập kính mờ đang tắt: chữ của theme này sẽ dưới 4.5:1 trên kính.', en: 'The frosted composer is off: this theme’s text would fall below 4.5:1 on the glass.' },
    },
    usage: {
-      showUsageInThe: { vi: 'Hiện usage trên thanh dưới', en: 'Show usage in the status bar' },
+      showUsageInThe: { vi: 'Hiện usage trong cửa sổ', en: 'Show usage in the window' },
       claudeCodexAndAntigravity: { vi: 'Claude, Codex và Antigravity · làm mới mỗi 15 phút · hiện “đã dùng” hoặc “còn lại”.', en: 'Claude, Codex and Antigravity · refreshed every 15 minutes · shows “used” or “left”.' },
       howUsageShows: { vi: 'Cách hiện usage', en: 'How usage shows' },
       used: { vi: 'Đã dùng', en: 'Used' },
@@ -210,8 +211,8 @@ const SECTIONS: {
       icon: <Gauge />,
       title: { vi: 'Usage', en: 'Usage' },
       about: {
-         vi: 'Mức dùng gói của agent trên thanh dưới.',
-         en: 'The agents’ plan usage in the status bar.',
+         vi: 'Mức dùng gói của agent trên thanh trên cùng.',
+         en: 'The agents’ plan usage in the top bar.',
       },
       page: () => <UsageSettings />,
    },
@@ -243,10 +244,10 @@ export function SettingsPage() {
    const [query, setQuery] = useState('');
    const section = SECTIONS.find(({ id }) => id === shown)!;
    const found = query.trim() ? SECTIONS.filter((one) => matches(one, query)) : SECTIONS;
-   // Back to the workspace, with the keyboard focus on the gear that opened Settings.
-   // VI: Về workspace, focus bàn phím trở lại nút bánh răng đã mở Settings.
+   // Back to the workspace, with the keyboard focus on the gear that opened Settings: the list it stands in is drawn first.
+   // VI: Về workspace, focus bàn phím trở lại nút bánh răng đã mở Settings: danh sách chứa nút này được vẽ trước.
    const close = () => {
-      useApp.setState({ view: 'workspace' });
+      flushSync(() => useApp.setState({ view: 'workspace' }));
       document.querySelector<HTMLElement>('button[aria-label="Settings menu"]')?.focus();
    };
    const open = (id: SectionId) => {
@@ -806,8 +807,8 @@ function AppearanceSettings() {
    );
 }
 
-// Which agents' usage the status bar shows, and whether as used or left, after prototype v3.
-// VI: Thanh dưới hiện usage của agent nào, và hiện phần đã dùng hay còn lại, theo prototype v3.
+// Which agents' usage the window shows, and whether as used or left, after prototype v3.
+// VI: Cửa sổ hiện usage của agent nào, và hiện phần đã dùng hay còn lại, theo prototype v3.
 function UsageSettings() {
    const say = useSay();
    const usage = useApp((state) => state.settings?.usage) ?? {

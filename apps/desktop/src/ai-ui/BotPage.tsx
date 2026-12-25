@@ -4,16 +4,16 @@
 // VI: Trang của bot, theo prototype v3 (Nunu) và trang bot của Orca: dải tab có Home và các chat khác của bot,
 // VI: terminal và các file mở từ tab Files, chính cuộc chat, và cột Home của bot bên phải (BotHome.tsx, ẩn hiện bằng
 // VI: Ctrl+L), nơi chứa cả Settings của bot (BotSettings.tsx).
-// With a `tab` it is a tile of Developer mode (DTD-2052) and gets a bar with the bot's name on top. VI: Có `tab` thì nó là một ô của Developer mode (DTD-2052) và có thêm thanh mang tên bot ở trên.
+// It is a tile (DTD-2052) with a bar of its own that has the bot's name. VI: Nó là một ô (DTD-2052) với thanh riêng mang tên bot.
 import { ArrowRight, CalendarClock, FileText, PanelRight, Plus, SquareTerminal, X } from 'lucide-react';
-import { useCallback, useContext, useState, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import type { BotView } from '../ai/bot-types';
 import type { Tab } from '../ai/types';
 import { BotHome } from './BotHome';
 import { BotTile } from './BotTile';
 import { FileView } from './FileView';
 import { api } from './api';
-import { refreshBots, showRoom, useBots, usePage } from './bot-store';
+import { refreshBots, showRoom, useBots } from './bot-store';
 import { ChatPane, StatusChip } from './chat/ChatPane';
 import { activateTab, addToBox, closeTab, patchTab, showProblem, useApp, useChats, useSay } from './store';
 import { TerminalPane } from './TerminalPane';
@@ -27,7 +27,6 @@ const FLOAT_BELOW = 560;
 // The tab a chat pane needs, for a bot's chat. VI: Tab mà pane chat cần, cho chat của bot.
 const tabOf = (bot: BotView, chatId: string, label: string): Tab => ({
    id: `bot-tab-${chatId}`,
-   groupId: `bot-${bot.id}`,
    worktreeId: `bot::${bot.folder}`,
    contentType: 'agent-session',
    label,
@@ -37,10 +36,10 @@ const tabOf = (bot: BotView, chatId: string, label: string): Tab => ({
    createdAt: bot.createdAt,
 });
 
-export function BotPage({ tab, visible = true }: { tab?: Tab; visible?: boolean }) {
+export function BotPage({ tab, visible }: { tab: Tab; visible: boolean }) {
    const say = useSay();
-   const { id: botId, shown: chosen, column: homeOpen, show } = usePage('bot', tab);
-   const bot = useBots((state) => state.bots.find(({ id }) => id === botId));
+   const show = (shown: string) => patchTab(tab.worktreeId, tab.id, { shown });
+   const bot = useBots((state) => state.bots.find(({ id }) => id === tab.path));
    const loaded = useBots((state) => state.loaded);
    const rooms = useBots((state) => state.rooms);
    // Below FLOAT_BELOW the page has no room for both, so the bot's column floats over the chat, under its tab strip,
@@ -55,14 +54,14 @@ export function BotPage({ tab, visible = true }: { tab?: Tab; visible?: boolean 
       return () => observer.disconnect();
    }, []);
    // The bot's terminals, which Run on a command block opens, and the files its Files tab opens: tabs beside its
-   // chats, in the bot's own group.
-   // VI: Các terminal của bot, do nút Chạy trên khối lệnh mở, và các file do tab Files mở: tab cạnh các chat, trong
-   // VI: nhóm riêng của bot.
+   // chats, kept as if the bot were a worktree.
+   // VI: Các terminal của bot, do nút Chạy trên khối lệnh mở, và các file do tab Files mở: tab cạnh các chat, được
+   // VI: giữ như thể bot là một worktree.
    const terminalOf = bot ? `bot::${bot.folder}` : '';
-   const group = useApp((state) => state.groupsByWorktree[terminalOf]?.[0]);
+   const chosen = useApp((state) => state.activeTabByWorktree[terminalOf]);
    const terminals =
       useApp((state) => state.tabsByWorktree[terminalOf])?.filter(({ contentType }) => contentType === 'terminal' || contentType === 'file') ?? [];
-   const terminal = terminals.find(({ id }) => id === group?.activeTabId);
+   const terminal = terminals.find(({ id }) => id === chosen);
    if (!bot) {
       return (
          <PageFrame tab={tab} visible={visible} bar={null}>
@@ -73,12 +72,12 @@ export function BotPage({ tab, visible = true }: { tab?: Tab; visible?: boolean 
       );
    }
    const chats = bot.chats.filter(({ ended, kind }) => !ended && (kind === 'home' || kind === 'chat' || kind === 'automation'));
-   const chatId = chats.some((chat) => chat.chatId === chosen) ? chosen! : bot.homeChatId;
+   const chatId = chats.some((chat) => chat.chatId === tab.shown) ? tab.shown! : bot.homeChatId;
    const shown = chats.find((chat) => chat.chatId === chatId);
    // Shows one of the bot's chats in place of any terminal. VI: Hiện một chat của bot thay cho terminal đang mở.
    const pick = (id: string) => {
       show(id);
-      if (group) activateTab(terminalOf, group.id, '');
+      activateTab(terminalOf, null);
    };
    const needs = bot.items.filter(({ status }) => status === 'needs_you').length;
    return (
@@ -143,7 +142,7 @@ export function BotPage({ tab, visible = true }: { tab?: Tab; visible?: boolean 
                         type="button"
                         className="flex items-center gap-1.5"
                         title={tab.path}
-                        onClick={() => group && activateTab(terminalOf, group.id, tab.id)}
+                        onClick={() => activateTab(terminalOf, tab.id)}
                      >
                         {tab.contentType === 'file' ? <FileText className="size-3.5" /> : <SquareTerminal className="size-3.5" />}
                         <span className="max-w-[160px] truncate">{tab.customLabel || tab.label}</span>
@@ -216,7 +215,7 @@ export function BotPage({ tab, visible = true }: { tab?: Tab; visible?: boolean 
                )}
             </div>
          </div>
-         {homeOpen && <BotHome key={bot.id} bot={bot} floating={floating} onChat={pick} />}
+         {tab.column && <BotHome key={bot.id} bot={bot} floating={floating} onChat={pick} />}
       </div>
       </PageFrame>
    );
@@ -231,23 +230,19 @@ function ChatChip({ chatId }: { chatId: string }) {
    return <StatusChip state={state.status === 'starting' ? 'working' : state.status === 'idle' && spoke ? 'done' : state.status} since={state.turnStartedAt} />;
 }
 
-// A bot's or room's page as a tile: a bar of its own, and what is inside is drawn as on the page, not as tiles in a tile. Without a tab, just the page.
-// VI: Trang của bot hay phòng khi là một ô: có thanh riêng, còn bên trong vẽ như ở cả trang chứ không phải ô trong ô. Không có tab thì chỉ là trang.
-export function PageFrame({ tab, visible, bar, children }: { tab?: Tab; visible: boolean; bar: ReactNode; children: ReactNode }) {
+// A bot's or room's page as a tile: a bar of its own, and what is inside is not drawn as tiles in a tile.
+// VI: Trang của bot hay phòng khi là một ô: có thanh riêng, còn bên trong không vẽ thành ô trong ô.
+export function PageFrame({ tab, visible, bar, children }: { tab: Tab; visible: boolean; bar: ReactNode; children: ReactNode }) {
    const say = useSay();
-   const inTile = useContext(InTile);
-   if (!tab) return children;
    return (
       <div data-pane={tab.id} data-page className="absolute inset-0 flex flex-col bg-background" style={{ visibility: visible ? 'visible' : 'hidden' }}>
-         {inTile && (
-            <PaneBar named={!bar}>
-               {bar}
-               <span className="flex-1" />
-               <IconButton label={say({ vi: 'Ẩn/hiện cột bên phải', en: 'Toggle the right column' })} className="size-6" active={tab.column} onClick={() => patchTab(tab.worktreeId, tab.id, { column: !tab.column })}>
-                  <PanelRight />
-               </IconButton>
-            </PaneBar>
-         )}
+         <PaneBar named={!bar}>
+            {bar}
+            <span className="flex-1" />
+            <IconButton label={say({ vi: 'Ẩn/hiện cột bên phải', en: 'Toggle the right column' })} className="size-6" active={tab.column} onClick={() => patchTab(tab.worktreeId, tab.id, { column: !tab.column })}>
+               <PanelRight />
+            </IconButton>
+         </PaneBar>
          <InTile.Provider value={undefined}>{children}</InTile.Provider>
       </div>
    );

@@ -27,7 +27,7 @@ const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).
 let FLOWIE, home, profile, themes, app, pane, running;
 
 // The environment without any FLOWIE_* of a Flowie chat these tests may run in. VI: Môi trường bỏ mọi FLOWIE_* của chat Flowie đang chạy test.
-const outside = () => Object.fromEntries(Object.entries(process.env).filter(([key]) => key === 'FLOWIE_LAYOUT' || !key.startsWith('FLOWIE_')));
+const outside = () => Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('FLOWIE_')));
 
 async function launch() {
    app = await _electron.launch({

@@ -7,15 +7,20 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { APP, openWorkspaceApp, setMode } from './workspace-app.mjs';
-import { until } from './wait.mjs';
+import { APP, openWorkspaceApp } from './workspace-app.mjs';
+import { goToDesk, until } from './wait.mjs';
 
 let work, pane, bin;
 const tiles = () => pane.locator('[data-tile]:visible');
 const front = () => pane.locator('[data-tile][data-front]:visible');
 const chats = () => pane.locator('[data-tile][data-tab-kind="agent-session"]:visible');
 const count = (number) => until(`${number} tiles`, async () => (await tiles().count()) === number);
-const mode = (name) => setMode(pane, name);
+// Off to a desk with nothing on it, and back: the chat is drawn again. VI: Sang một bàn trống rồi quay lại: chat được vẽ lại.
+const awayAndBack = async () => {
+   await goToDesk(pane, 'Shared desk');
+   await pane.locator('[data-chat-input]:visible').waitFor({ state: 'detached' });
+   await goToDesk(pane, 'Checkout');
+};
 const settled = () => pane.evaluate(() => Promise.all(document.getAnimations().filter((one) => one.effect.getTiming().iterations === 1).map((one) => one.finished.catch(() => {}))).then(() => {}));
 const middleOf = async (one) => {
    const { y, height } = await one.boundingBox();
@@ -65,13 +70,7 @@ after(async () => {
    await rm(bin, { recursive: true, force: true });
 });
 
-test('in Workspace a new chat is as it was', async () => {
-   await pane.locator('[data-chat-input]:visible').waitFor();
-   assert.equal(await pane.locator('[data-opening], [data-landscape], [data-folded], [data-tile-facts]').count(), 0);
-});
-
 test('an agent’s tile opens with its name over the landscape and its box in the middle', async () => {
-   await mode('Developer');
    await count(1);
    const opening = front().locator('[data-opening-name]');
    await opening.waitFor();
@@ -81,17 +80,19 @@ test('an agent’s tile opens with its name over the landscape and its box in th
    const tile = await front().boundingBox();
    const at = ((await middleOf(box)) - tile.y) / tile.height;
    assert.ok(at > 0.4 && at < 0.75, `the box is at ${at}`);
-   await sendUsage();
-   await front().locator('[data-tile-facts]').getByText('18%').waitFor();
-   const facts = (await front().locator('[data-tile-facts]').innerText()).replace(/\s+/g, ' ');
-   for (const word of ['Checkout', '5h 2%', '7d 18%']) assert.ok(facts.toLowerCase().includes(word.toLowerCase()), `${word} in ${facts}`);
+   // The folder and the usage are read apart, and a real read of the usage may come over the one sent, so it is sent until all is there.
+   // VI: Thư mục và mức dùng được đọc riêng, và lần đọc mức dùng thật có thể đè lên lần vừa gửi, nên gửi lại tới khi đủ cả.
+   await until('the folder and the usage', async () => {
+      await sendUsage();
+      const facts = (await front().locator('[data-tile-facts]').innerText()).replace(/\s+/g, ' ').toLowerCase();
+      return ['checkout', '5h 2%', '7d 18%'].every((word) => facts.includes(word));
+   });
    await shot('one');
 
    const was = await picture(front());
    await until('it moves', async () => (await picture(front())) !== was);
    await pane.emulateMedia({ reducedMotion: 'reduce' });
-   await mode('Workspace');
-   await mode('Developer');
+   await awayAndBack();
    await front().locator('[data-opening] canvas').waitFor();
    await pane.waitForTimeout(300);
    const still = await picture(front());
@@ -169,8 +170,7 @@ test('the first message sends the box to the bottom, and only the landscape stay
    const box = await first.locator('.composer').boundingBox();
    assert.ok(tile.y + tile.height - (box.y + box.height) < 30);
    await shot('started');
-   await mode('Workspace');
-   await mode('Developer');
+   await awayAndBack();
    await first.locator('.composer').waitFor();
    assert.equal(await pane.locator('[data-opening]').count(), 0);
 });

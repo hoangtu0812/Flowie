@@ -737,8 +737,9 @@ function serve(home: string, appKey: string, pipe: string) {
             );
          }
          notRemoving(pty.worktreeId);
-         agents.forget(pty.id);
+         // Its session is kept until it has ended: one that is slow to end can be asked again. VI: Phiên được giữ tới khi terminal đã dừng: terminal dừng chậm thì bấm lại được.
          await ptys.kill(pty.id);
+         agents.forget(pty.id);
          notRemoving(pty.worktreeId);
          const records = about.agent === 'claude' && about.transcript ? claudeTranscript(about.transcript) : [];
          chats.adopt(String(chatId), pty.worktreeId, about.agent, about.sessionId, records);

@@ -23,7 +23,7 @@ import { _electron } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { endApp } from './stop-daemon.mjs';
 import { freePort } from './free-port.mjs';
-import { callDaemon, until } from './wait.mjs';
+import { callDaemon, openColumn, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 let PORT;
@@ -60,7 +60,7 @@ async function launch() {
    pane.on('pageerror', (error) => console.log('[pane error]', error.message));
    // The size of the window on GitHub's Windows machines, so a full Home column scrolls here as it does there.
    // VI: Cỡ cửa sổ trên máy Windows của GitHub, để cột Home đầy cũng cuộn ở đây như ở đó.
-   await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().forEach((window) => window.setContentSize(944, 640)));
+   await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().forEach((window) => window.setContentSize(1700, 900)));
    await app.evaluate(({ webContents }) => {
       const view = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
       view.send('app:theme', { scheme: 'dark', lang: 'en' });
@@ -79,7 +79,10 @@ async function quit() {
 const chat = () => pane.locator('[data-chat]').first();
 // Worker chats stay mounted in their worktrees, so the box to type in is the visible one.
 // VI: Chat của worker vẫn được gắn trong worktree của chúng, nên ô nhập cần dùng là ô đang hiện.
-const input = () => pane.locator('[data-chat-input]:visible').first();
+// Bots opened one after another stand side by side; what is said here goes to the one in front.
+// VI: Các bot mở lần lượt nằm cạnh nhau; những gì nói ở đây là với bot ở trước.
+const front = () => pane.locator('[data-tile][data-front]:visible');
+const input = () => front().locator('[data-chat-input]:visible').first();
 async function send(text) {
    await input().fill(text);
    await input().press('Enter');
@@ -149,8 +152,20 @@ const daemonCall = (method, ...args) => callDaemon(profile, app, method, ...args
 
 
 const botHome = () => join(home, 'bots', 'nunu');
-const homeColumn = () => pane.locator('[data-bot-home]');
-const shownChat = () => pane.locator('[data-chat]:visible').first();
+// Removes bots behind the app's back, then closes the tiles they had. VI: Gỡ bot mà không qua app, rồi đóng các ô của chúng.
+const removeBots = async (ids) => {
+   for (const id of ids) await daemonCall('bots.remove', id);
+   const dead = pane.locator('[data-tile]:visible', { hasText: 'There is no such bot.' });
+   for (let left = await dead.waitFor({ timeout: 2000 }).then(() => dead.count(), () => dead.count()); left; left = await dead.count()) {
+      // The real pointer of the computer can take the hover away between the two. VI: Con trỏ thật của máy có thể làm mất hover giữa hai bước.
+      await until('a dead tile closed', async () => {
+         await dead.first().hover();
+         return dead.first().getByRole('button', { name: 'Close tile' }).click({ timeout: 2000 }).then(() => true, () => false);
+      });
+   }
+};
+const homeColumn = () => front().locator('[data-bot-home]');
+const shownChat = () => front().locator('[data-chat]:visible').first();
 const today = () => {
    const now = new Date();
    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -200,9 +215,11 @@ test('a bot made from the sidebar greets its owner in its Home Chat, with its fo
    // The first turn already ran with the bot's model and effort. VI: Lượt đầu đã chạy với model và effort của bot.
    assert.match(await readFile(join(home, 'fake.log'), 'utf8'), /"--effort=low","--model=sonnet"/);
    await pane.locator('[data-bot-row="Nunu"]').getByText(/Hi! What should I start on\?/).waitFor();
+   // The column starts closed; its button and Ctrl+L show and hide it.
+   // VI: Cột lúc đầu đóng; nút của nó và Ctrl+L hiện và ẩn cột.
+   assert.equal(await homeColumn().count(), 0);
+   await openColumn(pane);
    await homeColumn().getByText('Nothing needs you').waitFor();
-   // The column is open whatever the screen width, and Ctrl+L hides and shows it on the bot's page.
-   // VI: Cột mở ở mọi độ rộng màn hình, và Ctrl+L ẩn hiện nó trên trang bot.
    await pane.keyboard.press('Control+l');
    await homeColumn().waitFor({ state: 'detached' });
    await pane.keyboard.press('Control+l');
@@ -286,11 +303,11 @@ test('each item in the Home column opens its detail, and a waiting item says wha
    // The status menu moves the item at once, and the move is kept as the owner's note.
    // VI: Menu trạng thái đổi item ngay, và việc đổi được giữ thành ghi chú của chủ.
    await first.locator('[data-item-status="working"]').click();
-   await pane.getByRole('button', { name: 'Waiting' }).click();
+   await pane.getByRole('button', { name: 'Waiting', exact: true }).click();
    await first.locator('[data-item-status="waiting"]').waitFor();
    await first.locator('[data-item-entry="owner"]').getByText('Moved to Waiting.').waitFor();
    await first.locator('[data-item-status="waiting"]').click();
-   await pane.getByRole('button', { name: 'In progress' }).click();
+   await pane.getByRole('button', { name: 'In progress', exact: true }).click();
    await first.locator('[data-item-status="working"]').waitFor();
    // A long card folds under Show more, and a file in the bot's home opens beside the chats.
    // VI: Thẻ dài gập dưới Show more và file trong nhà bot mở cạnh các chat.
@@ -451,8 +468,6 @@ test('an automation can wait for an event on a project’s pull requests instead
 });
 
 test('Look around suggests while every command that writes is refused; Start sends it to the Home Chat', async () => {
-   // Back from the Activity panel to the bots. VI: Từ panel Activity quay lại danh sách bot.
-   await pane.getByRole('button', { name: 'Workspaces', exact: true }).click();
    await pane.locator('[data-bot-row="Nunu"]').click();
    await homeColumn().locator('[data-automation="look"]').getByText(/Look now/).click();
    await homeColumn().locator('[data-suggestion="Review PR #12"]').waitFor();
@@ -588,6 +603,8 @@ test("a half-written answer stays with its bot, not on another bot's item with t
    await pane.locator('[data-bot-row="Nunu"]').click();
    await send('track the deploy');
    await shownChat().getByText('Tracked as #1.').nth(1).waitFor();
+   // The item is still open there from before. VI: Item vẫn đang mở ở đó từ trước.
+   if (await homeColumn().locator('[data-item-back]').count()) await homeColumn().locator('[data-item-back]').click();
    await homeColumn().locator('[data-needs-you="1"] button[aria-expanded]').click();
    await homeColumn().locator('[data-needs-you="1"]').getByPlaceholder('Answer…').fill('only for Nunu');
    // Mimi, a second bot, gets its own #1. VI: Mimi, bot thứ hai, có việc #1 riêng.
@@ -600,8 +617,13 @@ test("a half-written answer stays with its bot, not on another bot's item with t
    await shownChat().getByText('Hi! What should I start on?').waitFor();
    await send('track the deploy');
    await shownChat().getByText('Tracked as #1.').waitFor();
+   await openColumn(pane);
    await homeColumn().locator('[data-needs-you="1"] button[aria-expanded]').click();
    assert.equal(await homeColumn().locator('[data-needs-you="1"]').getByPlaceholder('Answer…').inputValue(), '');
+   // The page itself never scrolls, whatever a tile holds. VI: Bản thân trang không bao giờ cuộn, dù ô chứa gì.
+   assert.equal(await pane.evaluate(() => document.documentElement.scrollHeight), await pane.evaluate(() => innerHeight));
+   await front().hover();
+   await front().getByRole('button', { name: 'Close tile' }).click();
    await pane.locator('[data-bot-row="Nunu"]').click();
    await pane.locator('[data-bot="Nunu"]').waitFor();
 });
@@ -683,7 +705,7 @@ test('in a small window the New bot agent menu stays on screen and the bot colum
       await until('the bot heard Ship', async () => new RegExp(`answered #${number} "Ship"`).test(await readFile(join(home, 'fake.log'), 'utf8')));
       await detail.locator('[data-item-back]').click();
    } finally {
-      await size(944, 640);
+      await size(1700, 900);
    }
 });
 
@@ -830,6 +852,7 @@ test('a bot offers new bots: one is approved with fewer permissions, one edited,
    await daemonCall('bots.create', { name: 'Olga', agent: 'claude' });
    await pane.locator('[data-bot-row="Olga"]').click();
    await pane.locator('[data-bot="Olga"]').waitFor();
+   await openColumn(pane);
    const card = (name) => shownChat().locator(`[data-offer="${name}"]`);
    const names = async () => (await daemonCall('bots.list')).map(({ name }) => name);
 
@@ -869,7 +892,7 @@ test('a bot offers new bots: one is approved with fewer permissions, one edited,
    await shot('decided');
    await homeColumn().getByText('Nothing needs you').waitFor();
    assert.ok(!(await names()).includes('Noise'));
-   for (const { id, name } of await daemonCall('bots.list')) if (['Olga', 'Runner', 'Night tester'].includes(name)) await daemonCall('bots.remove', id);
+   await removeBots((await daemonCall('bots.list')).filter(({ name }) => ['Olga', 'Runner', 'Night tester'].includes(name)).map(({ id }) => id));
    await pane.locator('[data-bot-row="Olga"]').waitFor({ state: 'detached' });
    await pane.locator('[data-bot-row="Nunu"]').click();
    await pane.locator('[data-bot="Nunu"]').waitFor();
@@ -899,7 +922,7 @@ test('a bot in Ask mode asks a Full access bot without an approval, hears the an
    await pane.locator('[data-bot="Ben"]').waitFor();
    await shownChat().locator('[data-orchestration=update]', { hasText: 'Question from' }).first().getByText('Ann').first().waitFor();
    assert.equal(await shownChat().locator('[data-orchestration=update]').count(), 2);
-   for (const { id } of [ann, ben]) await daemonCall('bots.remove', id);
+   await removeBots([ann.id, ben.id]);
    // The next test makes another Ann; a click on this one's row, still drawn for a moment, would open a bot that is gone.
    // VI: Test sau tạo một Ann khác; bấm vào dòng của Ann này khi nó còn hiện trong chốc lát sẽ mở một bot không còn nữa.
    await pane.locator('[data-bot-row="Ann"]').waitFor({ state: 'detached' });
@@ -914,6 +937,7 @@ test('cards in both chats, @bot in the message box, and an item given to another
    const show = async (name) => {
       await pane.locator(`[data-bot-row="${name}"]`).click();
       await pane.locator(`[data-bot="${name}"]`).waitFor();
+      await openColumn(pane);
    };
    const view = async (id) => (await daemonCall('bots.list')).find((one) => one.id === id);
    const log = async () => readFile(join(home, 'fake.log'), 'utf8');
@@ -1058,7 +1082,7 @@ test('cards in both chats, @bot in the message box, and an item given to another
    await homeColumn().locator('[data-item-back]').click();
    await homeColumn().locator('[data-item-given="Soát PR #1"]').click();
    await detail.waitFor();
-   for (const { id } of [ann, pr, off]) await daemonCall('bots.remove', id);
+   await removeBots([ann.id, pr.id, off.id]);
    await show('Nunu');
 });
 
@@ -1119,7 +1143,9 @@ test('Settings › Bots: messages reach a working bot, agent changes ask, notes 
 });
 
 test('Tidy memory writes a checked MEMORY.md and a topic file, and Undo puts it back', async () => {
-   await homeColumn().getByRole('button', { name: 'Settings' }).click();
+   // The column may still show Settings › Agent from the test above. VI: Cột có thể vẫn đang ở Settings › Agent từ test phía trên.
+   const back = homeColumn().locator('[data-settings-back]');
+   await back.or(homeColumn().getByRole('button', { name: 'Settings' })).first().click();
    await homeColumn().locator('[data-setting="Memory upkeep"]').click();
    await pane.getByRole('button', { name: 'Tidy now' }).click();
    const line = `- ${today()} Owner deploys dev to 90.53 before testing`;

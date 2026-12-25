@@ -186,7 +186,7 @@ test('Create worktree with Claude opens a chat that streams the answer to the fi
 
 test('a file edit waits for permission; Allow for this session lets it through', async () => {
    await send('please write the notes');
-   await pane.getByText('Edit notes.md?').waitFor();
+   await pane.getByText(/wants to edit notes.md/).waitFor();
    await pane.getByText('notes from the agent').waitFor();
    await pane.getByRole('button', { name: 'Allow for this session' }).click();
    await chat().getByText('Done writing.').waitFor();
@@ -197,7 +197,7 @@ test('a file edit waits for permission; Allow for this session lets it through',
 
 test('Deny with words tells the agent what to do instead', async () => {
    await send('write it again');
-   await pane.getByText('Edit notes.md?').waitFor();
+   await pane.getByText(/wants to edit notes.md/).waitFor();
    await pane.getByPlaceholder(/Or tell Claude/).fill('put it in docs/ instead');
    await pane.getByPlaceholder(/Or tell Claude/).press('Enter');
    await chat().getByText('Not written: put it in docs/ instead').waitFor();
@@ -235,23 +235,25 @@ test("Claude Code's guess at the next message waits in the empty box, Tab writes
    await until('the guess', async () => (await shown()) === 'run the tests  (Tab)');
    // Letters of one's own come first. VI: Chữ người dùng tự gõ được ưu tiên.
    await box.fill('no');
-   assert.match(await shown(), /^Ask anything/);
+   assert.match(await shown(), /^Message Claude/);
    await box.fill('');
    await box.press('Tab');
    assert.equal(await box.inputValue(), 'run the tests');
    await box.press('Enter');
    await chat().getByText('Echo: run the tests').waitFor();
-   await until('the guess gone', async () => /^Ask anything/.test(await shown()));
+   await until('the guess gone', async () => /^Message Claude/.test(await shown()));
 });
 
 test('each turn says what it used, not what the whole session did, with the totals a click away', async () => {
    const lines = () => chat().locator('[data-turn-use] > button').allInnerTexts();
+   const { worktreeId, spent } = await callDaemon(profile, app, 'chat.open', await chat().getAttribute('data-chat'), 'known', 'claude');
+   // The line of the last turn is drawn a moment after its answer. VI: Dòng của lượt cuối được vẽ sau câu trả lời một chút.
+   await until('a line for each turn', async () => (await lines()).length === spent.turns);
    const all = await lines();
    assert.ok(all.length > 2, `${all.length} turns`);
    assert.deepEqual([...new Set(all)], ['1k in · 90% cache · 50 out · ~$0.02']);
    // Another chat of the same worktree, closed again, so its count is read from its journal.
    // VI: Một chat khác của cùng worktree, đã đóng lại, nên số của nó được đọc từ journal.
-   const { worktreeId } = await callDaemon(profile, app, 'chat.open', await chat().getAttribute('data-chat'), 'known', 'claude');
    const other = randomUUID();
    await callDaemon(profile, app, 'chat.open', other, worktreeId, 'claude', folder);
    await callDaemon(profile, app, 'chat.message', other, 'hello');

@@ -1,14 +1,15 @@
-// The window buttons over the pane's title bar (DTD-2051): what the main process gives them after a theme, light or dark
-// and Developer mode change, and after a renderer crash. The buttons are drawn by the system, outside any screenshot of
+// The window buttons over the pane's title bar (DTD-2051): what the main process gives them after a theme and light or dark
+// change, and after a renderer crash. The buttons are drawn by the system, outside any screenshot of
 // the pane, so the calls to setTitleBarOverlay are recorded. macOS draws its own buttons and is skipped.
-// VI: Nút cửa sổ trên thanh tiêu đề của pane (DTD-2051): main process đưa gì cho chúng sau khi đổi theme, sáng/tối và
-// VI: Developer mode, và sau khi renderer sập. Nút do hệ thống vẽ, ảnh chụp pane không có, nên ta ghi lại các lần gọi
+// VI: Nút cửa sổ trên thanh tiêu đề của pane (DTD-2051): main process đưa gì cho chúng sau khi đổi theme và sáng/tối,
+// VI: và sau khi renderer sập. Nút do hệ thống vẽ, ảnh chụp pane không có, nên ta ghi lại các lần gọi
 // VI: setTitleBarOverlay. macOS tự vẽ nút của nó nên bỏ qua.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { APP, openWorkspaceApp, setMode } from './workspace-app.mjs';
+import { APP, openWorkspaceApp } from './workspace-app.mjs';
 import { until } from './wait.mjs';
 
 const skip = process.platform === 'darwin';
@@ -32,6 +33,8 @@ before(async () => {
    if (skip) return;
    work = await openWorkspaceApp({ make: async (_repository, git) => git('commit', '-q', '--allow-empty', '-m', 'first') });
    pane = work.pane;
+   // `flowie theme` finds the app through this file. VI: `flowie theme` tìm app qua file này.
+   await until('the daemon', () => existsSync(join(work.profile, 'daemon.json')));
    await work.app.evaluate(({ BaseWindow }) => {
       const window = BaseWindow.getAllWindows()[0];
       const real = window.setTitleBarOverlay.bind(window);
@@ -41,7 +44,7 @@ before(async () => {
 });
 after(() => work?.end());
 
-test('the buttons follow light and dark, a theme and Developer mode', { skip }, async () => {
+test('the buttons follow light and dark, and a theme', { skip }, async () => {
    await scheme('dark');
    await follows('rgb(237, 237, 237)');
    assert.deepEqual(await last(), see('rgb(237, 237, 237)'));
@@ -60,10 +63,6 @@ test('the buttons follow light and dark, a theme and Developer mode', { skip }, 
    theme('reset');
    await follows('rgb(27, 28, 32)');
    await scheme('dark');
-   await follows('rgb(237, 237, 237)');
-   await setMode(pane, 'Developer');
-   await follows('rgb(237, 237, 237)');
-   await setMode(pane, 'Workspace');
    await follows('rgb(237, 237, 237)');
 });
 

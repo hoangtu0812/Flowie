@@ -91,11 +91,11 @@ test('the sidebar marks merged worktrees and "Clean up merged worktrees" deletes
       view.send('app:theme', { scheme: 'dark', lang: 'en' });
    });
 
-   const card = (name) => pane.locator('[data-current]').filter({ hasText: name });
+   const card = (name) => pane.locator('[data-worktree-row]').filter({ hasText: name });
    await card('dtd-1790-done').locator('[data-card-merged]').waitFor();
    await card('dtd-1791-done').locator('[data-card-merged]').waitFor();
    assert.equal(await card('dtd-1792-wip').locator('[data-card-merged]').count(), 0);
-   assert.equal(await card('acme-web').locator('[data-card-merged]').count(), 0);
+   assert.equal(await card('main').locator('[data-card-merged]').count(), 0);
    if (shots) await pane.locator('aside').first().screenshot({ path: join(shots, 'dtd-1792-sidebar-after.png') });
 
    // The mark opens "Reviews": the merged pull request with its link, or a note when there is none.

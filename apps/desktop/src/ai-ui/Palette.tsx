@@ -1,17 +1,17 @@
-// The command palette (DTD-2013), Ctrl/⌘ K or the sidebar's Search: one box to go to a worktree, a tab or a file, or to run
+// The command palette (DTD-2013), Ctrl/⌘ K: one box to go to a worktree, a tab or a file, or to run
 // a command.
-// VI: Bảng lệnh (DTD-2013), Ctrl/⌘ K hoặc ô Tìm của sidebar: một ô để tới worktree, tab hay file, hoặc chạy một lệnh.
-import { ArrowRight, Copy, FileCode2, FileSearch, FolderGit2, Layers, LayoutGrid, MessageSquareText, Minus, PanelLeft, Plus, Search, Settings, Undo2 } from 'lucide-react';
+// VI: Bảng lệnh (DTD-2013), Ctrl/⌘ K: một ô để tới worktree, tab hay file, hoặc chạy một lệnh.
+import { ArrowRight, Copy, FileCode2, FileSearch, FolderGit2, Layers, MessageSquareText, Minus, PanelLeft, Plus, Search, Settings, Undo2 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { TabContent } from '../ai/types';
 import { openNextWaiting } from './Activity';
 import { api } from './api';
 import { blockKey, named, useBlocks, useGroups, type Block, type Choice } from './Blocks';
-import { frontTile, openIntoTile, shelveFront, toggleDeveloper, toggleOverview } from './developer';
+import { openIntoTile, shelveFront, toggleOverview } from './tile-actions';
 import { needsYou } from './inbox';
 import { hotkey } from './keys';
 import { matching } from './palette-match';
-import { activateTab, allWorktrees, openContentTab, placeOf, receiver, reopenTab, searchInFiles, selectWorktree, showProblem, toggleSidebar, useApp, useSay } from './store';
+import { activateTab, allWorktrees, frontTab, openContentTab, placeOf, receiver, reopenTab, searchInFiles, selectWorktree, showProblem, toggleSidebar, useApp, useSay } from './store';
 import { terminalCommands } from './commands';
 import { sendCommand } from './TerminalPane';
 import { SHELVE_KEYS, TabIcon } from './Tile';
@@ -58,14 +58,14 @@ function Launcher({ open }: { open: 'tile' | 'block' | 'file' | { ask: string } 
    const list = useRef<HTMLDivElement>(null);
    const before = useRef(document.activeElement as HTMLElement | null);
    const desk = useApp(placeOf);
-   const tabs = useApp((state) => state.tabsByWorktree[desk ?? '']);
+   const tabs = useApp((state) => state.tabsByWorktree[desk]);
    const blocks = useBlocks(desk);
    const groups = useGroups(desk);
    const files = useFiles(useApp((state) => state.activeWorktreeId));
    const ask = blocks.find(({ id }) => id === step)?.ask;
    const typed = query.trim();
    const shownCards: (Choice & Partial<Block>)[] = open === 'file' ? [] : matching(ask ? ask.choices() : typed ? named(blocks).map((block) => ({ ...block, more: block.what })) : blocks.filter(({ card }) => card), typed);
-   const openTabs = typed && !ask && open !== 'file' ? (tabs ?? []).map((tab) => ({ id: tab.id, name: tab.customLabel ?? tab.label, more: tab.path, hint: 'tab', icon: <TabIcon tab={tab} />, run: () => activateTab(desk!, tab.groupId, tab.id) })) : [];
+   const openTabs = typed && !ask && open !== 'file' ? (tabs ?? []).map((tab) => ({ id: tab.id, name: tab.customLabel ?? tab.label, more: tab.path, hint: 'tab', icon: <TabIcon tab={tab} />, run: () => activateTab(desk, tab.id) })) : [];
    const rows: Entry[] = [...matching(openTabs, typed), ...((typed && !ask) || open === 'file' ? matching(files, typed, MOST_FILES) : [])];
    const all = [...shownCards, ...rows];
    const at = Math.min(picked, all.length - 1);
@@ -191,7 +191,7 @@ function Opened() {
    const list = useRef<HTMLDivElement>(null);
    const state = useApp();
    const worktreeId = state.view === 'workspace' ? state.activeWorktreeId : null;
-   // Where a new tab goes: the worktree, or Developer mode's shared desk. VI: Nơi tab mới mở ra: worktree, hoặc Bàn chung của Developer mode.
+   // Where a new tab goes: the worktree, or the shared desk. VI: Nơi tab mới mở ra: worktree, hoặc Bàn chung.
    const desk = state.view === 'workspace' ? placeOf(state) : null;
    const before = useRef(document.activeElement as HTMLElement | null);
    const fileEntries = useFiles(worktreeId);
@@ -237,14 +237,14 @@ function Opened() {
          more: tab.path,
          hint: kinds[tab.contentType],
          icon: <TabIcon tab={tab} />,
-         run: () => activateTab(desk!, tab.groupId, tab.id),
+         run: () => activateTab(desk!, tab.id),
       }));
       return [...worktrees, ...tabs];
    }, [state.listings, state.agentStatus, state.activeWorktreeId, state.tabsByWorktree, desk, state.lang]);
    const menu = useBlocks(desk);
    const blocks = useMemo(() => named(menu), [menu]);
    const commands: Entry[] = useMemo(() => {
-      const front = frontTile();
+      const front = frontTab();
       const shell = front && terminalCommands.get(front.id);
       const last = shell?.last();
       return [
@@ -256,16 +256,15 @@ function Opened() {
               ]
             : []),
          ...(front ? [{ id: 'shelve', name: say({ vi: 'Cất ô vào khay', en: 'Put the tile on the shelf' }), hint: SHELVE_KEYS, icon: <Minus />, run: shelveFront }] : []),
-         ...(state.developer ? [{ id: 'overview', name: say({ vi: 'Toàn cảnh các bàn', en: 'All desks at a glance' }), hint: hotkey('Ctrl Shift O'), icon: <Layers />, run: toggleOverview }] : []),
+         { id: 'overview', name: say({ vi: 'Toàn cảnh các bàn', en: 'All desks at a glance' }), hint: hotkey('Ctrl Shift O'), icon: <Layers />, run: toggleOverview },
          ...(worktreeId ? [{ id: 'search', name: say({ vi: 'Tìm trong file', en: 'Search in files' }), hint: hotkey('Ctrl Shift F'), icon: <FileSearch />, run: () => searchInFiles() }] : []),
          { id: 'worktree', name: say({ vi: 'Tạo worktree', en: 'New worktree' }), hint: hotkey('Ctrl N'), icon: <Plus />, run: () => useApp.setState({ create: { open: true } }) },
          ...(state.closedTabs.length ? [{ id: 'reopen', name: say({ vi: 'Mở lại tab vừa đóng', en: 'Reopen closed tab' }), hint: hotkey('Ctrl Shift T'), icon: <Undo2 />, run: reopenTab }] : []),
          { id: 'waiting', name: say({ vi: 'Tới agent đang chờ bạn', en: 'Next agent waiting on you' }), hint: hotkey('Ctrl Shift A'), icon: <ArrowRight />, run: openNextWaiting },
          { id: 'sidebar', name: say({ vi: 'Ẩn/hiện danh sách bên trái', en: 'Toggle the list on the left' }), more: 'sidebar', hint: hotkey('Ctrl B'), icon: <PanelLeft />, run: toggleSidebar },
-         { id: 'developer', name: say(state.developer ? { vi: 'Chuyển sang Workspace', en: 'Switch to Workspace' } : { vi: 'Chuyển sang Developer mode', en: 'Switch to Developer mode' }), hint: hotkey('Ctrl Shift D'), icon: <LayoutGrid />, run: toggleDeveloper },
          { id: 'settings', name: say({ vi: 'Cài đặt', en: 'Settings' }), icon: <Settings />, run: () => useApp.setState({ view: 'settings' }) },
       ];
-   }, [blocks, state.developer, state.closedTabs.length, worktreeId, state.lang]);
+   }, [blocks, state.closedTabs.length, worktreeId, state.lang]);
 
    const typed = query.trim();
    const found = [...matching(places, typed), ...(typed ? matching(fileEntries, typed, MOST_FILES) : [])];

@@ -1,14 +1,13 @@
-// How Developer mode lays out a worktree's tabs (DTD-2021): a split tree whose leaves are the ids of the tabs shown, or
+// How a worktree's tabs are laid out (DTD-2021): a split tree whose leaves are the ids of the tabs shown, or
 // `empty:…` for a tile with nothing in it yet. Only arithmetic is here, so it is tested without the app.
-// VI: Developer mode xếp các tab của một worktree thế nào (DTD-2021): cây chia khung có lá là id của tab đang hiện, hoặc
+// VI: Các tab của một worktree được xếp thế nào (DTD-2021): cây chia khung có lá là id của tab đang hiện, hoặc
 // VI: `empty:…` cho ô chưa có gì. Ở đây chỉ có phép tính, nên test được mà không cần mở app.
-import type { LayoutNode } from '../ai/types';
-
+export type LayoutNode =
+   | { type: 'leaf'; id: string }
+   | { type: 'split'; direction: Direction; first: LayoutNode; second: LayoutNode; ratio?: number };
 export type Direction = 'horizontal' | 'vertical';
 export type Rect = { left: number; top: number; width: number; height: number };
-// `away` is a tab the person put on the shelf while it was in front, so coming back to the desk does not bring it out.
-// VI: `away` là tab mà người dùng cất vào khay khi nó đang ở trước, để quay lại bàn thì nó không tự ra.
-export type Tiles = { root: LayoutNode; active: string; zoom?: boolean; away?: string };
+export type Tiles = { root: LayoutNode; active: string; zoom?: boolean };
 export const MOST_TILES = 6;
 export const GAP = 8;
 
@@ -18,6 +17,15 @@ export const isEmpty = (id: string) => id.startsWith('empty:');
 export const across = (node: LayoutNode): number =>
    node.type === 'leaf' ? 1 : node.direction === 'horizontal' ? across(node.first) + across(node.second) : Math.max(across(node.first), across(node.second));
 export const leaves = (node: LayoutNode): string[] => (node.type === 'leaf' ? [node.id] : [...leaves(node.first), ...leaves(node.second)]);
+
+// A tree read from disk, without the parts that cannot be read: a neighbour takes their room. VI: Cây đọc từ đĩa, bỏ các phần không đọc được: phần bên cạnh chiếm chỗ của chúng.
+export function readTree(saved: unknown): LayoutNode | undefined {
+   const node = (saved ?? {}) as Partial<Extract<LayoutNode, { type: 'split' }>> & { id?: unknown };
+   if (node.type !== 'split') return typeof node.id === 'string' ? leaf(node.id) : undefined;
+   const [first, second] = [readTree(node.first), readTree(node.second)];
+   const ratio = typeof node.ratio === 'number' && node.ratio > 0 && node.ratio < 1 ? node.ratio : 0.5;
+   return first && second ? { type: 'split', direction: node.direction === 'vertical' ? 'vertical' : 'horizontal', first, second, ratio } : (first ?? second);
+}
 
 // The tree with leaf `id` replaced. VI: Cây với lá `id` được thay.
 export function replaceLeaf(node: LayoutNode, id: string, by: LayoutNode): LayoutNode {

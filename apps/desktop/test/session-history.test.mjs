@@ -47,7 +47,6 @@ async function launch() {
    running = app.process();
    pane = await app.firstWindow();
    await pane.waitForURL('**/ai.html');
-   await openRight(pane);
    await pane.waitForLoadState('domcontentloaded');
    pane.on('pageerror', (error) => console.log('[pane error]', error.message));
    await app.evaluate(({ webContents }) => {
@@ -189,6 +188,7 @@ test('the Agents panel lists sessions by worktree, project or all, and finds the
    await pane.locator('[role=dialog] input').first().fill('History');
    await pane.keyboard.press('Control+Enter');
    await pane.getByRole('dialog').waitFor({ state: 'detached' });
+   await openRight(pane);
    folder = join(home, 'workspaces', 'acme-web', 'History');
    await writeSessions();
    await pane.getByRole('button', { name: 'Agents', exact: true }).click();
@@ -222,6 +222,8 @@ test('a session opens to its first prompt and latest turns, and resumes in a new
 test('the chat corner changes text size and width, and offers Hand off and Continue in terminal', async () => {
    const chat = pane.locator('[data-chat]:visible').first();
    const toolbar = chat.locator('[data-chat-toolbar]');
+   // The bar shows these while the pointer is in the tile. VI: Thanh hiện các nút này khi con trỏ ở trong ô.
+   await chat.hover();
    await toolbar.getByRole('button', { name: 'Continue in terminal' }).waitFor();
    await toolbar.getByRole('button', { name: 'Chat display' }).click();
    await pane.getByRole('button', { name: /Increase font size/ }).click();
@@ -241,18 +243,21 @@ test('the chat corner changes text size and width, and offers Hand off and Conti
 test('a session resumes in a terminal of its worktree, and another agent’s session can be handed off', async () => {
    // The session is still open from before. VI: Phiên vẫn đang mở từ trước.
    await panel().locator('[data-history-detail]').getByRole('button', { name: 'Resume in Worktree' }).click();
-   const terminal = pane.locator('.xterm:visible').first();
+   const terminal = pane.locator('[data-tile][data-front]:visible .xterm');
    // A narrow terminal wraps the line, so its rows are read joined. VI: Terminal hẹp ngắt dòng, nên các hàng được nối lại khi đọc.
    await until('the resumed terminal', async () =>
       new RegExp(`resumed session ${CLAUDE_ID}`).test((await terminal.innerText().catch(() => '')).replace(/\n/g, ''))
    );
    // The Codex session is outside Flowie's worktrees: it goes to Claude Code here, with what was said.
    // VI: Phiên Codex nằm ngoài các worktree của Flowie: nó được trao cho Claude Code ở đây, mang theo những gì đã nói.
+   // Beside three tiles there is no room for the column, which closed. VI: Bên cạnh ba ô không còn chỗ cho cột, nên nó đã đóng.
+   await openRight(pane);
    await panel().getByRole('button', { name: 'All', exact: true }).click();
    await panel().locator(`[data-history-session="${CODEX_ID}"] > button`).click();
    await panel().locator('[data-history-detail]').getByRole('button', { name: 'Hand off to agent' }).click();
-   await pane.getByRole('button', { name: 'Claude Code', exact: true }).click();
-   const chat = pane.locator('[data-chat]:visible').first();
+   await pane.locator('.pop-in').getByRole('button', { name: 'Claude Code', exact: true }).click();
+   // The new chat is in front; which tile is the leftmost depends on the others. VI: Chat mới ở phía trước; ô nào ngoài cùng bên trái thì tuỳ các ô khác.
+   const chat = pane.locator('[data-tile][data-front] [data-chat]:visible');
    await chat.getByText('Handed off from Codex.').waitFor();
    await chat.getByText('Billing computes invoices nightly.').first().waitFor();
    await quit();

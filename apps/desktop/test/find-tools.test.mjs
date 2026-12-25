@@ -75,10 +75,12 @@ test('search in files lists the lines by file, without ignored files, and opens 
    await pane.locator('[data-target-line="202"]').waitFor();
    await box.fill('nothing like this');
    await pane.getByText('No results.').waitFor();
+   // Over the tiles here: there is no room beside two of them. VI: Ở đây cột nổi trên các ô: không đủ chỗ cạnh hai ô.
+   await pane.keyboard.press(`${mod}+l`);
 });
 
 test('the palette goes to tabs, files and commands, and searches in files when nothing matches', async () => {
-   await pane.getByRole('button', { name: /^Search/ }).first().click();
+   await pane.locator('[data-title-bar]').getByRole('button', { name: /^Command palette/ }).click();
    await palette().waitFor();
    await pane.getByRole('option', { name: /Checkout.*worktree · current/ }).waitFor();
    await work.shot('palette');
@@ -101,6 +103,7 @@ test('the palette goes to tabs, files and commands, and searches in files when n
    await pane.getByText('Nothing matches.').waitFor();
    await palette().press('Enter');
    await pane.getByText('1 result in 1 file').waitFor();
+   await pane.keyboard.press(`${mod}+l`);
 });
 
 test('a terminal is searched, keeps its own Ctrl keys, and asks before several lines are pasted', async () => {

@@ -27,12 +27,12 @@ export async function until(what, read, timeout = 30_000, interval = 100) {
    }
 }
 
-// Waits until the terminal on screen shows `words`, scrolling by `step` pixels while it does not: on Windows a
+// Waits until the terminal in front shows `words`, scrolling by `step` pixels while it does not: on Windows a
 // restored screen sits in the scrollback, above a fresh one.
-// VI: Chờ tới khi terminal trên màn hình hiện `words`, cuộn `step` pixel mỗi lần khi chưa thấy: trên Windows màn hình
+// VI: Chờ tới khi terminal ở trước hiện `words`, cuộn `step` pixel mỗi lần khi chưa thấy: trên Windows màn hình
 // VI: được khôi phục nằm trong vùng cuộn, phía trên màn hình mới.
 export function scrollUntil(what, pane, words, step, timeout) {
-   const terminal = pane.locator('.xterm:visible').first();
+   const terminal = pane.locator('[data-tile][data-front]:visible .xterm');
    return until(
       what,
       async () => {
@@ -122,13 +122,43 @@ export async function newWorktree(pane) {
    await painted(pane);
 }
 
-// Opens the right sidebar, which starts folded on a screen under 1280px, for tests that use it. The key goes to the page
-// itself: a terminal in front keeps Ctrl L for the shell (DTD-2013).
-// VI: Mở sidebar phải, vốn gập sẵn trên màn hình hẹp hơn 1280px, cho các test dùng nó. Phím gửi thẳng tới trang: terminal ở
-// VI: trước giữ Ctrl L cho shell (DTD-2013).
+// Opens the right column of a worktree and pins it, so it stands beside the tiles where there is room and covers none of them.
+// VI: Mở cột phải của một worktree và ghim nó, để nó đứng cạnh các ô khi đủ chỗ và không che ô nào.
 export async function openRight(pane) {
-   await pane.locator('aside').first().waitFor();
-   await pane.evaluate(() => {
-      if (screen.availWidth < 1280) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'l', ctrlKey: true, bubbles: true }));
-   });
+   const right = pane.locator('[data-right-sidebar]');
+   if (!(await right.count())) await pane.locator('[data-title-bar]').getByRole('button', { name: /^Files, search, Git/ }).click();
+   await right.waitFor();
+   const pin = right.getByRole('button', { name: 'Pin beside the tiles' });
+   if (await pin.count()) await pin.click();
 }
+
+// Opens the column of the bot or group chat in front, which its tile starts without. VI: Mở cột của bot hoặc group chat đang ở trước, lúc đầu ô của nó không có cột này.
+export async function openColumn(pane) {
+   const tile = pane.locator('[data-tile][data-front]:visible');
+   const column = tile.locator('[data-bot-home], [data-room-column]');
+   if (!(await column.count())) await tile.getByRole('button', { name: 'Toggle the right column' }).click();
+   await column.waitFor();
+}
+
+// The list on the left (DeskList.tsx): the line of a desk, or of a worktree nothing is open in, by its name, and the rows of the
+// open tabs, by what they show and their name. A row is there whether its tab is in a tile or on the shelf.
+// VI: Danh sách bên trái (DeskList.tsx): dòng của một bàn, hoặc của worktree chưa mở gì, theo tên, và các dòng của tab đang mở, theo
+// VI: nội dung và tên. Tab nằm trong ô hay trong khay đều có dòng.
+export const deskLine = (pane, name) => pane.locator('[data-desk-section] > :first-child, [data-worktree-row]', { hasText: name }).first();
+export const goToDesk = (pane, name) => deskLine(pane, name).getByRole('button').first().click();
+export const tabRows = (pane, kind, hasText) => pane.locator(`[data-tab-row]${kind ? `[data-kind="${kind}"]` : ''}`, { hasText });
+export const showTab = (pane, kind, hasText) => tabRows(pane, kind, hasText).first().getByRole('button').first().click();
+
+// Opens the menu of what a tile can show, over the tiles. VI: Mở menu những gì một ô hiện được, phủ trên các ô.
+export async function openMenu(pane, words = '') {
+   await pane.getByRole('button', { name: 'Open a block', exact: true }).click();
+   await pane.locator('[data-launcher]').waitFor();
+   if (words) await pane.getByRole('combobox', { name: 'Open another tile…' }).fill(words);
+}
+
+// What the bell counts: agents waiting on the person, results not seen and what the bots ask; '' for none.
+// VI: Con số trên chuông: agent đang chờ, kết quả chưa xem và điều bot hỏi; '' khi không có gì.
+export const bellCount = async (pane) => {
+   const count = pane.locator('[data-bell-count]');
+   return (await count.count()) ? (await count.innerText()).trim() : '';
+};

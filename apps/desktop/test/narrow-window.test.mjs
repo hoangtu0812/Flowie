@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { flowieServer } from './flowie-server.mjs';
 import { endApp } from './stop-daemon.mjs';
-import { callDaemon, until } from './wait.mjs';
+import { callDaemon, goToDesk, openRight, painted, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const SHOTS = process.env.FLOWIE_NARROW_SHOTS;
@@ -61,16 +61,19 @@ before(async () => {
 
 after(() => endApp({ profile, running, server, folder: home }));
 
-test('a narrow window keeps the middle whole and closes the sidebar once a worktree is picked', async () => {
-   // Nothing is chosen yet, so the sidebar is open. VI: Chưa chọn gì nên sidebar đang mở.
+test('a narrow window keeps the middle whole and closes the list once a worktree is picked', async () => {
+   // The window hears keys once it has drawn its bar. VI: Cửa sổ nghe phím khi đã vẽ thanh trên.
+   await pane.locator('[data-title-bar]').waitFor();
+   await painted(pane);
+   await pane.keyboard.press('Control+b');
    await drawer().getByText('acme-web', { exact: true }).last().waitFor();
    assert.ok((await middle()) > 480, `the middle is ${await middle()} px`);
    await shot('sidebar');
-   await drawer().getByText('primary', { exact: true }).click();
+   await goToDesk(pane, 'main');
    await until('the drawer closed', async () => (await drawer().count()) === 0);
 });
 
-test('the right sidebar floats, and opening one side closes the other', async () => {
+test('the right column floats, and opening one side closes the other', async () => {
    await pane.keyboard.press('Control+l');
    await right().waitFor();
    assert.equal(await right().getAttribute('data-right-sidebar'), 'floating');
@@ -79,39 +82,41 @@ test('the right sidebar floats, and opening one side closes the other', async ()
    await pane.keyboard.press('Control+b');
    await drawer().waitFor();
    await until('one at a time', async () => (await right().count()) === 0);
-   // A click beside the drawer closes it. VI: Bấm ra ngoài ngăn kéo thì nó đóng.
-   await drawer().click({ position: { x: 400, y: 300 } });
+   // A press beside the drawer closes it. VI: Bấm ra ngoài ngăn kéo thì nó đóng.
+   await pane.mouse.click(500, 400);
    await until('the drawer closed', async () => (await drawer().count()) === 0);
 });
 
-test('a bot opens on its chat, and its column is a drawer as well', async () => {
+test('a bot opens on its chat, and its column floats over it', async () => {
    await callDaemon(profile, app, 'bots.create', { name: 'Nunu', agent: 'claude' });
+   await pane.keyboard.press('Control+b');
+   await goToDesk(pane, 'Shared desk');
+   await until('the drawer closed', async () => (await drawer().count()) === 0);
    await pane.keyboard.press('Control+b');
    await drawer().getByText('Nunu', { exact: true }).first().click();
    await until('the drawer closed', async () => (await drawer().count()) === 0);
-   const box = pane.locator('main [contenteditable=true], main textarea').first();
+   const box = pane.locator('main textarea:visible').first();
    await box.waitFor();
    assert.ok((await box.boundingBox()).width > 300, 'the chat has the room');
    await shot('bot');
    await pane.keyboard.press('Control+l');
-   await pane.locator('[data-bot-home]').waitFor();
+   await pane.locator('[data-bot-home][data-floating]').waitFor();
    await shot('bot-column');
-   await pane.keyboard.press('Control+b');
-   await until('one at a time', async () => (await pane.locator('[data-bot-home]').count()) === 0);
-   await pane.keyboard.press('Control+b');
+   await pane.keyboard.press('Control+l');
+   await until('the column closed', async () => (await pane.locator('[data-bot-home]').count()) === 0);
 });
 
-test('in a wide window again, the sidebar stands beside the middle', async () => {
+test('in a wide window again, the list stands beside the middle', async () => {
    await size(1280);
+   if (!(await pane.locator('[data-desk-list]').count())) await pane.keyboard.press('Control+b');
    // The layout follows a moment after the size. VI: Bố cục đổi theo ngay sau khi kích thước đổi.
-   await until('the sidebar beside the middle', async () => (await pane.locator('main').evaluate((node) => node.getBoundingClientRect().left)) > 300);
+   await until('the list beside the middle', async () => (await pane.locator('main').evaluate((node) => node.getBoundingClientRect().left)) > 260);
    assert.equal(await drawer().count(), 0);
 });
 
-test('a window with no room for the right sidebar closes it, so it covers the chat only once asked for', async () => {
-   // Back on the worktree, with the right sidebar beside it. VI: Trở lại worktree, sidebar phải nằm cạnh.
-   await pane.getByText('primary', { exact: true }).first().click();
-   if (!(await right().count())) await pane.keyboard.press('Control+l');
+test('a window with no room for the pinned right column closes it, so it covers the tiles only once asked for', async () => {
+   await goToDesk(pane, 'main');
+   await openRight(pane);
    await until('beside the middle', async () => (await right().getAttribute('data-right-sidebar')) === 'inline');
    await size(944);
    await until('closed', async () => (await right().count()) === 0);

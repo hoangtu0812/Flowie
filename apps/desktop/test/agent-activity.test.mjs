@@ -15,7 +15,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { endApp } from './stop-daemon.mjs';
-import { newWorktree } from './wait.mjs';
+import { newWorktree, tabRows } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
@@ -130,17 +130,15 @@ test('a turn shows its commands as they run, and the card says what runs and for
    await pane.keyboard.press('Control+Enter');
    await pane.getByRole('dialog').waitFor({ state: 'detached' });
    await chat().getByText(/Echo: Checks/).waitFor();
-   // Under the box: this computer and the worktree's folder. VI: Dưới ô nhập: máy này và thư mục của worktree.
-   await pane.locator('[data-composer-where]').first().getByRole('button', { name: 'Checks' }).waitFor();
    await send('run the checks');
    const steps = chat().locator('[data-steps]').last();
    await steps.getByText('Running 3 commands').waitFor();
    await steps.getByText('· 1 failed').waitFor();
    await steps.getByText('npm run build').waitFor();
    await chat().locator('[data-working-for]').waitFor();
-   const row = pane.locator('[data-agent-row]').first();
-   await row.locator('[data-agent-doing]').getByText(/Running npm run build/).waitFor();
-   assert.match(await row.locator('[data-agent-time]').innerText(), /^\d+s$/);
+   const row = tabRows(pane, 'agent-session').first();
+   await row.getByText(/Running npm run build/).waitFor();
+   await row.getByText(/^\d+s$/).waitFor();
    await chat().getByText('Checks done.').waitFor();
    // A finished turn folds its work under "Worked for", as in Orca. VI: Lượt đã xong gấp phần việc vào "Worked for", như Orca.
    await chat().getByRole('button', { name: /^Worked for/ }).last().click();
@@ -151,7 +149,7 @@ test('a turn shows its commands as they run, and the card says what runs and for
    assert.equal(await done.locator('[data-took]').count(), 3);
    assert.match(await done.locator('[data-took]').last().innerText(), /^[3-6]s$/);
    await chat().locator('[data-turn-actions]').last().waitFor();
-   await row.locator('[data-agent-doing]').waitFor({ state: 'detached' });
+   await row.getByText(/Running npm run build/).waitFor({ state: 'detached' });
    // A turn whose whole answer is [quiet] shows no such text and no Copy under it; an answer that only
    // contains the word shows in full. VI: Lượt có cả câu trả lời là [quiet] không hiện chữ đó và không có Copy; câu trả
    // VI: lời chỉ chứa chữ đó vẫn hiện đủ.

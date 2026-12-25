@@ -20,7 +20,7 @@ import { _electron } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { endApp, stopApp, stopDaemon } from './stop-daemon.mjs';
 import { freePort } from './free-port.mjs';
-import { callDaemon, newWorktree, scrollUntil, until } from './wait.mjs';
+import { bellCount, callDaemon, goToDesk, newWorktree, openMenu, scrollUntil, tabRows, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 let PORT;
@@ -29,7 +29,7 @@ const server = flowieServer();
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
 let FLOWIE, home, profile, bin, folder, app, pane, running;
 
-async function launch() {
+async function launch(env = {}) {
    app = await _electron.launch({
       args: [APP, `--user-data-dir=${profile}`],
       env: {
@@ -45,6 +45,7 @@ async function launch() {
          FLOWIE_NOTIFY_FOCUS: 'test',
          // `claude --version` finds the stand-in first. VI: `claude --version` gặp bản giả trước.
          PATH: `${bin}${delimiter}${process.env.PATH}`,
+         ...env,
       },
    });
    running = app.process();
@@ -145,7 +146,7 @@ const logged = async () => {
       return [];
    }
 };
-const terminal = () => pane.locator('.xterm:visible').first();
+const terminal = () => pane.locator('[data-tile][data-front]:visible .xterm');
 const screenText = () => terminal().locator('.xterm-rows').innerText();
 async function type(text) {
    await terminal().click();
@@ -163,8 +164,8 @@ test('Claude Code in a terminal reports through its hooks: working, waiting for 
    await pane.locator('[role=dialog] input').first().fill('Hooks');
    await pane.keyboard.press('Control+Enter');
    await pane.getByRole('dialog').waitFor({ state: 'detached' });
-   await pane.getByRole('button', { name: 'New tab' }).first().click();
-   await pane.getByRole('button', { name: 'Claude Code in a terminal' }).click();
+   await openMenu(pane, 'Claude Code');
+   await pane.locator('[data-launcher]').getByRole('option', { name: 'Claude Code in a terminal' }).click();
    await until('the session', async () => /new session [\w-]+/.test(await screenText()));
    await until('the hook', async () => !!(await statusOf())?.sessionId);
    sessionId = (await statusOf()).sessionId;
@@ -176,11 +177,11 @@ test('Claude Code in a terminal reports through its hooks: working, waiting for 
    // The computer's notification says it. VI: Thông báo của máy báo điều đó.
    await until('the notice', async () => (await logged()).some((notice) => /Claude Code cần bạn/.test(notice.title)));
    await daemonCall('app.focus', true);
-   await pane.getByRole('button', { name: '1 needs you' }).waitFor();
+   await until('it needs the person', async () => (await bellCount(pane)) === '1');
    await type('y');
    await terminal().getByText('Wrote notes.md').waitFor();
    await until('done', async () => (await statusOf())?.state === 'done');
-   await pane.getByRole('button', { name: '1 needs you' }).waitFor({ state: 'detached' });
+   await until('nothing needs the person', async () => (await bellCount(pane)) === '');
 });
 
 test('a terminal whose daemon was killed comes back with its screen and resumes the same session', async () => {
@@ -189,8 +190,9 @@ test('a terminal whose daemon was killed comes back with its screen and resumes 
    stopDaemon(profile);
    stopApp(running);
    await once(running, 'exit').catch(() => {});
-   await launch();
-   await pane.getByText('Hooks', { exact: true }).first().click();
+   // Its daemon waits one millisecond for a terminal to end, so most are late. VI: Daemon này chỉ chờ một mili giây cho terminal dừng, nên phần lớn terminal đều trễ.
+   await launch({ FLOWIE_TERMINAL_STOP_MS: '1' });
+   await goToDesk(pane, 'Hooks');
    await scrollUntil('the restored screen', pane, /Wrote notes\.md[\s\S]*Restored from/, -100);
    await scrollUntil('the resumed session', pane, new RegExp(`resumed session ${sessionId}`), 100);
    await until('the hook again', async () => (await statusOf())?.sessionId === sessionId);
@@ -199,18 +201,28 @@ test('a terminal whose daemon was killed comes back with its screen and resumes 
 test('Continue in chat stops the terminal agent and resumes its session in a native chat', async () => {
    await type('hello there');
    await terminal().getByText('Echo: hello there').waitFor();
-   const terminals = await pane.locator('[data-tab-kind=terminal]').count();
+   const terminals = await tabRows(pane, 'terminal').count();
+   // A terminal late to end keeps its session, so pressing again goes on. VI: Terminal dừng trễ vẫn giữ phiên, nên bấm lại là tiếp tục được.
    await pane.locator('[data-continue-in-chat]').click();
-   const chat = pane.locator('[data-chat]:visible').first();
+   const late = pane.getByText('A terminal did not stop');
+   await late.or(pane.getByText('Continued from the terminal.')).first().waitFor();
+   const wasLate = await late.count();
+   console.log(`# the terminal was ${wasLate ? 'late' : 'in time'}`);
+   if (wasLate) {
+      await until('the end of the terminal', async () => (await screenText()).includes('[exited]'));
+      await pane.locator('[data-continue-in-chat]').click();
+   }
+   // Another chat may stand beside it. VI: Có thể có một chat khác đứng cạnh.
+   const chat = pane.locator('[data-tile][data-front]:visible [data-chat]');
    await chat.getByText('Continued from the terminal.').waitFor();
    // What was said in the terminal comes along. VI: Những gì đã nói trong terminal được mang theo.
    await chat.getByText('please write the notes').first().waitFor();
    await chat.getByText('Echo: hello there').first().waitFor();
-   const input = pane.locator('[data-chat-input]:visible').first();
+   const input = chat.locator('[data-chat-input]');
    await input.fill('go on');
    await input.press('Enter');
    await chat.getByText(new RegExp(`Echo: go on .*resumed ${sessionId}`)).waitFor();
    // Only the agent's terminal closed; any other terminal stays. VI: Chỉ terminal của agent đóng; terminal khác vẫn còn.
-   assert.equal(await pane.locator('[data-tab-kind=terminal]').count(), terminals - 1);
+   assert.equal(await tabRows(pane, 'terminal').count(), terminals - 1);
    await quit();
 });

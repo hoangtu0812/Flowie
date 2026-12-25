@@ -1,16 +1,16 @@
 // The browser tab in the real app (DTD-2016): the person opens a page; an agent asks for it once, then reads, types, clicks and
 // takes a screenshot through the real CLI while its pointer shows; Stop ends it; a page elsewhere is never read; and the page
-// is kept when the tab, the mode or the tile changes.
+// is kept when its tab goes to the shelf and back, or its tile changes.
 // VI: Tab trình duyệt trong app thật (DTD-2016): người dùng mở một trang; agent xin dùng một lần, rồi đọc, gõ, bấm và chụp màn hình
-// VI: qua CLI thật trong lúc con trỏ của nó hiện ra; Dừng thì hết; trang ở nơi khác không bao giờ bị đọc; và trang được giữ khi đổi
-// VI: tab, đổi chế độ hay đổi ô.
+// VI: qua CLI thật trong lúc con trỏ của nó hiện ra; Dừng thì hết; trang ở nơi khác không bao giờ bị đọc; và trang được giữ khi tab của
+// VI: nó vào khay rồi ra lại, hay ô của nó đổi chỗ.
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { APP, openWorkspaceApp, setMode } from './workspace-app.mjs';
-import { until } from './wait.mjs';
+import { APP, openWorkspaceApp } from './workspace-app.mjs';
+import { showTab, tabRows, until } from './wait.mjs';
 
 const chatId = '20000000-0000-4000-8000-000000000001';
 const FORM = `<!doctype html><meta charset="utf-8"><title>Orders</title>
@@ -40,7 +40,7 @@ const may = (state) => bar().locator(`[data-may="${state}"]`).waitFor();
 const guest = (code) =>
    work.app.evaluate(({ webContents, session }, code) => webContents.getAllWebContents().find((one) => one.session === session.fromPartition('persist:flowie-browser'))?.executeJavaScript(code), code);
 const send = async (...lines) => {
-   if (!(await chat.isVisible())) await pane.locator('[data-tab-kind="agent-session"]').click();
+   if (!(await chat.isVisible())) await showTab(pane, 'agent-session');
    const box = chat.locator('textarea');
    await box.fill(['use the page', ...lines].join('\n'));
    await box.press('Enter');
@@ -91,7 +91,7 @@ test('an agent opens a page behind its chat, once the person allows that address
    await send(`flowie browser open ${url}`, 'flowie browser read');
    const card = chat.locator('[data-approval]');
    await card.getByText(/Claude( Code)? wants to use the page localhost:/).waitFor();
-   assert.equal(await pane.locator('[data-tab-kind="browser"]').count(), 0, 'nothing opens before the answer');
+   assert.equal(await tabRows(pane, 'browser').count(), 0, 'nothing opens before the answer');
    await shot('asking');
    await card.getByRole('button', { name: 'Allow in this chat' }).click();
    done += 2;
@@ -126,6 +126,7 @@ test('it types, picks, clicks as a person would, and its screenshot shows in the
    }, path);
    assert.ok(pixel[1] > 150 && pixel[0] < 90 && pixel[2] < 90, `the corner is ${pixel}`);
    if (process.env.FLOWIE_SHOTS) await writeFile(join(process.env.FLOWIE_SHOTS, 'agent-shot.png'), png);
+   await until('this turn folded too', async () => (await chat.getByText(/^Worked for/).count()) === 2);
    await chat.getByText(/^Worked for/).last().click();
    await chat.locator('[data-page-shot] img').waitFor();
    assert.equal(await chat.locator('[data-approval]').count(), 0, 'asked once only');
@@ -141,13 +142,14 @@ test('what it may not do is refused with a reason', async () => {
 });
 
 test('the person sees the page, who may use it, and an agent at work; Stop ends it until they write again', async () => {
-   await pane.locator('[data-tab-kind="browser"]').click();
+   await showTab(pane, 'browser');
    await may('allowed');
    assert.equal(await guest('window.loads'), 1);
    await until('the page to be in sight', () => page().evaluate((one) => one.dataset.seen === 'true' && one.getBoundingClientRect().width > 300));
-   const mode = (name) => setMode(pane, name);
    await guest('window.loads = 7');
-   await mode('Developer');
+   await pane.keyboard.press('ControlOrMeta+Alt+s');
+   await pane.locator('[data-shelved]').waitFor();
+   await showTab(pane, 'browser');
    await until('the page over its tile', () => page().evaluate((one) => {
       const slot = document.querySelector('[data-browser] [data-slot]').getBoundingClientRect();
       const box = one.getBoundingClientRect();
@@ -156,7 +158,7 @@ test('the person sees the page, who may use it, and an agent at work; Stop ends 
    assert.equal(await guest('window.loads'), 7, 'the same page, not loaded again');
    await send('flowie browser read', 'flowie browser click 1', 'flowie browser type 1 "one"', 'flowie browser type 1 "two"', 'flowie browser type 1 "three"', 'flowie browser type 1 "four"', 'flowie browser type 1 "five"', 'flowie browser type 1 "six"', 'flowie browser type 1 "seven"');
    await page().locator('[data-agent-cursor]').waitFor();
-   await shot('developer');
+   await shot('in-its-tile');
    await page().locator('[data-using]').getByRole('button', { name: 'Stop' }).click();
    await may('denied');
    await until('the rest refused', async () => /does not let you/.test((await ran()).at(-1).content));
@@ -165,15 +167,14 @@ test('the person sees the page, who may use it, and an agent at work; Stop ends 
    assert.notEqual(await guest('note.value'), 'seven');
    await send('flowie browser read');
    await may('asking');
-   await shot('asking-developer');
+   await shot('asking-again');
    await chat.locator('[data-approval]').getByRole('button', { name: 'Allow in this chat' }).click();
    done += 1;
    assert.equal((await results(done)).failed, false);
-   await mode('Workspace');
 });
 
 test('a page elsewhere opens for the person, and no agent can read it, also when a click leads there', async () => {
-   await pane.locator('[data-tab-kind="browser"]').click();
+   await showTab(pane, 'browser');
    const [, click, read, shotOf] = await run('flowie browser read', 'flowie browser click 8', 'flowie browser read', 'flowie browser shot');
    assert.match(click.content, /The page went to elsewhere\.test/);
    for (const one of [read, shotOf]) {
@@ -181,7 +182,7 @@ test('a page elsewhere opens for the person, and no agent can read it, also when
       assert.match(one.content, /elsewhere\.test is not on this computer/);
    }
    for (const { content } of await ran()) assert.doesNotMatch(content, /private words/);
-   await pane.locator('[data-tab-kind="browser"]').click();
+   await showTab(pane, 'browser');
    await may('outside');
    await bar().getByRole('button', { name: 'Back' }).click();
    await may('allowed');
@@ -208,7 +209,8 @@ test('the person points at elements, writes notes, sees what goes to the chat, a
    await box.getByRole('textbox').fill('Move this to the right');
    await shot('pick');
    await box.getByRole('button', { name: 'Add' }).click();
-   await bar().getByRole('button', { name: '1 note' }).waitFor();
+   // The chat stands beside the page here, with the notes over its box. VI: Ở đây chat nằm cạnh trang, có các ghi chú phía trên ô nhập.
+   await chat.locator('[data-page-notes]').getByText('Move this to the right', { exact: true }).waitFor();
    await point('#pin');
    await box.getByText('input#pin').waitFor();
    await box.getByRole('textbox').fill('Label it');
@@ -220,7 +222,7 @@ test('the person points at elements, writes notes, sees what goes to the chat, a
    await bar().getByRole('button', { name: 'Pick elements' }).click();
    assert.equal(await guest('saved.textContent'), '', 'the page heard none of the clicks');
    await shot('pick-marks');
-   await bar().getByRole('button', { name: '2 notes' }).click();
+   assert.equal(await bar().getByRole('button', { name: '2 notes' }).count(), 0, 'its button is for a chat out of sight');
    const waiting = chat.locator('[data-page-notes]');
    await waiting.getByText('See what will be sent').click();
    const preview = await waiting.locator('pre').textContent();
@@ -237,7 +239,7 @@ test('the person points at elements, writes notes, sees what goes to the chat, a
    assert.equal(await waiting.count(), 0);
    await until('the picture in the chat', async () => (await chat.locator('[data-sent-attachments] img').count()) === 1);
    await until('the marks gone and the page clickable again', async () => (await guest('document.elementFromPoint(40, 40).localName')) !== 'div');
-   await pane.locator('[data-tab-kind="browser"]').click();
+   await showTab(pane, 'browser');
 });
 
 test('the address box opens pages, the phone size narrows the page, and a server that is off says so', async () => {
