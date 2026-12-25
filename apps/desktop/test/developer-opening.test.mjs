@@ -109,6 +109,7 @@ test('a tile out of the front keeps what is typed in one line, and one press ope
    await pane.getByRole('button', { name: 'Split right' }).click();
    await front().locator('[data-block="terminal"]').click();
    await until('the terminal', async () => (await front().getAttribute('data-tab-kind')) === 'terminal');
+   await front().locator('[data-landscape]').waitFor();
    await first.locator('[data-folded]').waitFor();
    const folded = (await first.locator('.composer').boundingBox()).height;
    assert.ok(folded < 45 && folded < open / 2, `${open} became ${folded}`);
@@ -157,11 +158,12 @@ test('before anything is said, `/` offers commands and the model menu is whole i
    await box().fill(typed);
 });
 
-test('the first message sends the box to the bottom, and the opening is gone for good', async () => {
+test('the first message sends the box to the bottom, and only the landscape stays', async () => {
    const first = chats().first();
    await first.locator('[data-chat-input]').fill('hello');
    await pane.keyboard.press('Enter');
-   await until('the opening is gone', async () => (await first.locator('[data-landscape]').count()) === 0);
+   await until('the opening name is gone', async () => (await first.locator('[data-opening-name]').count()) === 0);
+   assert.equal(await first.locator('[data-landscape]').count(), 1);
    await settled();
    const tile = await first.boundingBox();
    const box = await first.locator('.composer').boundingBox();
@@ -279,7 +281,7 @@ test('six opening tiles stay smooth, and a landscape out of sight is not drawn',
 
    // The same landscapes move in sight and stand still while another desk is in front.
    // VI: Cùng những phong cảnh đó chuyển động khi đang thấy, và đứng yên khi một bàn khác ở phía trước.
-   const pictures = () => pane.evaluate(() => [...document.querySelectorAll('[data-landscape]')].map((one) => one.toDataURL()));
+   const pictures = () => pane.evaluate(() => [...document.querySelectorAll('[data-opening] [data-landscape]')].map((one) => one.toDataURL()));
    const was = await pictures();
    await until('they move', async () => (await pictures())[0] !== was[0]);
    await pane.locator('[data-worktree-tab]').first().click();
