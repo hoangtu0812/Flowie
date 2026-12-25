@@ -95,12 +95,19 @@ function nameOf(said) {
   return plain.trim().split(/\\s/)[0];
 }
 function markEnd({ name, at, from, since }, code) {
-  let printed = '';
-  for (let y = at.line; at.line >= 0 && y <= from.line; y += 1) printed += term.buffer.normal.getLine(y)?.translateToString(true) ?? '';
-  if (!name || !printed.replace(/\\s/g, '').includes(name)) return;
+  const rows = from.line - at.line;
+  const isThere = () => {
+    let printed = '';
+    for (let y = at.line; at.line >= 0 && y <= at.line + rows; y += 1) printed += term.buffer.normal.getLine(y)?.translateToString(true) ?? '';
+    return printed.replace(/\\s/g, '').includes(name);
+  };
+  if (!name || !isThere()) return;
   const words = [codeWords(code), since && Date.now() - since >= 1000 ? lasted(Date.now() - since) : ''].filter(Boolean).join('  ');
   term.registerDecoration({ marker: at, layer: 'top' })?.onRender((place) => {
     place.classList.add('mark');
+    // Windows prints by row and column of the computer's wider terminal, so another command may land on this line later.
+    // VI: Windows in theo hàng và cột của terminal rộng hơn trên máy tính, nên lệnh khác có thể đè lên dòng này về sau.
+    place.style.visibility = isThere() ? '' : 'hidden';
     place.classList.toggle('failed', !!code && !isStopped(code));
     place.style.setProperty('--row', term.cols * cell().width + 'px');
     const line = term.buffer.normal.getLine(at.line)?.translateToString(true).trimEnd() ?? '';

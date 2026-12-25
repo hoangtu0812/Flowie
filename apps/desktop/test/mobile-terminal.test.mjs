@@ -39,7 +39,7 @@ after(async () => {
 });
 
 const write = (data, replay = false) => screen.evaluate(([words, again]) => window.write(words, again), [data, replay]);
-const marks = () => screen.locator('.mark').evaluateAll((all) => all.map(({ classList, dataset }) => [classList.contains('failed'), dataset.words]));
+const marks = () => screen.locator('.mark').evaluateAll((all) => all.filter(({ style }) => style.visibility !== 'hidden').map(({ classList, dataset }) => [classList.contains('failed'), dataset.words]));
 const shows = (what, expected) => until(what, async () => JSON.stringify(await marks()) === JSON.stringify(expected)).catch(async () => assert.deepEqual(await marks(), expected));
 
 test('a mark for every command, with its code when it failed', async () => {
@@ -54,4 +54,6 @@ test('a command whose line is no longer there gets no mark, and a screen printed
    await shows('no mark for the hidden one', [[true, '1'], [false, ''], [true, '0xC0000005'], [false, '^C'], [false, '']]);
    await write(`\x1bc${PROMPT}${ran('npm test', 'ok', 0)}`, true);
    await shows('only what the new screen shows', [[false, '']]);
+   await write('\x1b[1;1H\x1b[2KPS> git log');
+   await shows('no mark once another command stands on its line', []);
 });

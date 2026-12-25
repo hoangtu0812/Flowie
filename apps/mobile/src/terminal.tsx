@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, PanResponder, PixelRatio, Pressable, ScrollView, View } from 'react-native';
 import { WebView as NativeWebView, type WebViewMessageEvent, type WebViewProps } from 'react-native-webview';
 import { FileSheet, openFile, type OpenFile } from './file-sheet';
+import { LostAnswer } from './link';
 import { press, typedChar, type Held } from './keys';
 import { openLink } from './links';
 import { isLocalAddress, TERM_LINK } from './places';
@@ -207,7 +208,8 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind }: { ho
                show(loaded.current ? `\x1bc${replay}` : replay, true);
                loaded.current = true;
             },
-            (cause: Error) => setProblem(t('Could not load the terminal: {0}', cause.message))
+            // Cut off, it is read again once connected. VI: Bị ngắt giữa chừng thì được đọc lại khi có kết nối.
+            (cause: Error) => cause instanceof LostAnswer || setProblem(t('Could not load the terminal: {0}', cause.message))
          );
       load();
       const unwatch = watch(hostId, 'pty', ptyId);
