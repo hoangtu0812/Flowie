@@ -426,11 +426,19 @@ test('what an older version saved shows every tab: in the place of its group, or
          await until(`${name}: the tiles`, async () => (await tiles().count()) === (own ? 1 : 3));
          assert.equal(await front().getAttribute('data-tile'), own ? 'tab-1' : 'tab-2', name);
          assert.equal(await pane().locator('[data-shelved]').count(), own ? 2 : 0, name);
+         // Whoever had no tiles is told once where the tabs went. VI: Người chưa từng có ô được báo một lần các tab đã đi đâu.
+         const told = () => pane().getByText('Your tabs are now tiles on one screen');
+         if (own) assert.equal(await told().count(), 0, name);
          if (own) continue;
+         await told().waitFor();
          await settled();
          const [one, three] = await Promise.all(['tab-0', 'tab-2'].map((id) => boxOf(pane().locator(`[data-tile="${id}"]`))));
          assert.ok(three.y >= one.y + one.height, `${name}: the second group stays below the first`);
          await pane().locator('[data-tile="tab-0"] .xterm-screen').waitFor();
+         if (value) continue;
+         await work.reopen();
+         await until('the tiles again', async () => (await tiles().count()) === 3);
+         assert.equal(await told().count(), 0);
       }
       // The same terminal all along, and nothing of the groups is written again. VI: Vẫn là terminal đó, và không gì của nhóm được ghi lại.
       await row('One').getByRole('button').first().click();

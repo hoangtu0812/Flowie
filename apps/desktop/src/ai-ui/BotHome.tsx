@@ -190,11 +190,12 @@ export function BotHome({
                   aria-selected={tab === id}
                   tabIndex={tab === id ? 0 : -1}
                   data-bot-tab={id}
+                  title={label}
                   className={tabClass(tab === id)}
                   onClick={() => setTab(id)}
                >
                   <Icon className="size-3.5" />
-                  {label}
+                  <span className="@max-[380px]/tile:sr-only">{label}</span>
                   {id === 'home' && bot.needsYou > 0 && (
                      <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-foreground px-1 text-[10px] font-semibold text-background tabular-nums" data-home-badge>
                         {bot.needsYou}

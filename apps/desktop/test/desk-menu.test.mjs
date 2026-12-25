@@ -157,7 +157,7 @@ test('closing every tab of a desk asks first while something runs there, and the
 });
 
 test('with nothing running they close at once, and closed tabs come back', async () => {
-   for (const key of ['g', 'c']) await work.pane.keyboard.press(`Control+Alt+${key}`);
+   for (const key of ['g', 'c']) await work.pane.keyboard.press(`${KEY}+Alt+${key}`);
    await tabs(2);
    await closeAll('checkout');
    await tabs(0);

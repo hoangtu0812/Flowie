@@ -44,7 +44,8 @@ async function launch() {
          FLOWIE_CLAUDE_PATH: FAKE_CLAUDE,
          FAKE_CODEX_LOG: join(home, 'codex.log'),
          FAKE_CLAUDE_LOG: join(home, 'claude.log'),
-         FLOWIE_WORKER_CLOSE_MS: '10000',
+         // Long enough to look at what a worker left before its tab closes, on a slow machine too. VI: Đủ lâu để xem những gì worker để lại trước khi tab của nó đóng, kể cả trên máy chậm.
+         FLOWIE_WORKER_CLOSE_MS: '20000',
          FLOWIE_WORKER_WAKE_MS: '1500',
          // Agent detection and the forked terminal find the stand-ins first.
          // VI: Việc dò agent và terminal fork gặp bản giả trước.

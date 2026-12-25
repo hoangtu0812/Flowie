@@ -27,7 +27,7 @@ test('each group becomes the tile of its tab in front, in the same place, and th
    assert.equal(leaves(root.first)[0], 'a');
    assert.ok(leaves(root.second).includes('c'));
    assert.deepEqual(leaves(root).toSorted(), ['a', 'b', 'c', 'd']);
-   assert.equal(tabsByWorktree, session.tabsByWorktree, 'the tabs are the same ones');
+   assert.deepEqual(tabsByWorktree, session.tabsByWorktree, 'the tabs are the same ones');
    assert.deepEqual(ptyIdByTabId, { a: 'pty-a' });
    assert.deepEqual(Object.keys(rest).toSorted(), ['activeWorktreeId', 'pendingStartupByTabId'], 'nothing is left of the groups');
 });
@@ -79,4 +79,53 @@ test('a bot’s own terminals get no tiles, and the one it showed stays shown', 
 test('a session of this version comes back as it is', () => {
    const session = old({ tabsByWorktree: { w: tabs('w', 'a') }, activeTabByWorktree: { w: 'a' } });
    assert.deepEqual(readSession(session, {}), { ...session, tiles: {} });
+});
+
+test('what is damaged is left out and every tab that can be read is still open', () => {
+   const whole = () => inW(['a', 'b'], [group('g1', 'a'), group('g2', 'b')], split('horizontal', leaf('g1'), leaf('g2')), 'g2');
+   const shown = (change) => {
+      const session = JSON.parse(JSON.stringify(whole()));
+      change(session);
+      const { tiles, tabsByWorktree } = readSession(session, {});
+      assert.ok(leaves(tiles.w.root).includes(tiles.w.active));
+      return [leaves(tiles.w.root).toSorted().join(), (tabsByWorktree.w ?? []).map(({ id }) => id).join()];
+   };
+   // Half a tree, and trees that are none. VI: Nửa cái cây, và những thứ không phải cây.
+   assert.deepEqual(shown((one) => delete one.layoutByWorktree.w.second), ['a,b', 'a,b']);
+   assert.deepEqual(shown((one) => (one.layoutByWorktree.w.first = null)), ['a,b', 'a,b']);
+   assert.deepEqual(shown((one) => (one.layoutByWorktree.w = { type: 'split' })), ['a,b', 'a,b']);
+   assert.deepEqual(shown((one) => (one.layoutByWorktree = null)), ['a,b', 'a,b']);
+   // Groups. VI: Các nhóm.
+   assert.deepEqual(shown((one) => (one.groupsByWorktree.w[0] = null)), ['a,b', 'a,b']);
+   assert.deepEqual(shown((one) => (one.groupsByWorktree.w = [null, 7])), ['a,b', 'a,b']);
+   assert.deepEqual(shown((one) => (one.groupsByWorktree.w = null)), ['a,b', 'a,b']);
+   assert.deepEqual(shown((one) => (one.activeGroupIdByWorktree = null)), ['a,b', 'a,b']);
+   // Tabs. VI: Các tab.
+   assert.deepEqual(shown((one) => (one.tabsByWorktree.w[0] = null)), ['b', 'b']);
+   assert.deepEqual(shown((one) => delete one.tabsByWorktree.w[0].id), ['b', 'b']);
+   assert.deepEqual(shown((one) => (one.tabsByWorktree.w[0] = { id: 'a', contentType: 'file' })), ['b', 'b']);
+   assert.deepEqual(shown((one) => (one.tabsByWorktree.x = null)), ['a,b', 'a,b']);
+   assert.deepEqual(shown((one) => (one.tabsByWorktree.x = [{ id: 'a', contentType: 'terminal' }])), ['a,b', 'a,b']);
+   for (const nothing of [null, 'text', [], {}, { tabsByWorktree: null }, { groupsByWorktree: { w: [{}] } }]) {
+      const read = readSession(nothing, {});
+      assert.deepEqual([read.tiles, read.activeWorktreeId, read.ptyIdByTabId], [{}, null, {}]);
+   }
+});
+
+test('a session with any one part broken never throws', () => {
+   const paths = (value, at = []) => (value && typeof value === 'object' ? Object.entries(value).flatMap(([key, one]) => [[...at, key], ...paths(one, [...at, key])]) : []);
+   const whole = old({
+      tabsByWorktree: { w: tabs('w', 'a', 'b'), 'bot::n': tabs('bot::n', 'c') },
+      groupsByWorktree: { w: [group('g1', 'a'), group('g2', 'b')], 'bot::n': [group('g3', 'c')] },
+      layoutByWorktree: { w: split('horizontal', leaf('g1'), leaf('g2')) },
+      activeGroupIdByWorktree: { w: 'g1' },
+      activeTabByWorktree: { w: 'a' },
+   });
+   for (const path of paths(whole)) {
+      for (const wrong of [null, undefined, 0, 'text', [], {}, [null]]) {
+         const session = JSON.parse(JSON.stringify(whole));
+         path.slice(0, -1).reduce((value, key) => value[key], session)[path.at(-1)] = wrong;
+         assert.doesNotThrow(() => readSession(session, {}), `${path.join('.')} = ${JSON.stringify(wrong)}`);
+      }
+   }
 });

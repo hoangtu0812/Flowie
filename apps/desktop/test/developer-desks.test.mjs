@@ -172,3 +172,29 @@ test('a desk’s tab says what its agent does, and the overview leads to any til
    await overview().waitFor({ state: 'detached' });
    await until('the first desk with Git in front', async () => (await kinds()) === 'git,processes,terminal' && (await pane.locator('[data-tile][data-front]:visible').getAttribute('data-tab-kind')) === 'git');
 });
+
+test('a terminal printing on another desk shows nothing over this one', async () => {
+   await tile('terminal').locator('.xterm-screen').click();
+   await type(script('counts.mjs'));
+   await until('it prints', async () => (await counted()) > 200);
+   await pane.locator('[data-desk-tab]').click();
+   const busy = pane.locator('.xterm', { hasText: 'count' });
+   await until('it goes on out of sight', async () => {
+      const once = await busy.textContent();
+      await pane.waitForTimeout(200);
+      return once !== (await busy.textContent());
+   });
+   // Its scrollbar comes and goes with what it prints, so it is looked at for a while. VI: Thanh cuộn hiện rồi ẩn theo những gì terminal in, nên phải nhìn một lúc.
+   const seen = await busy.evaluate(async (node) => {
+      const shown = new Set();
+      for (let frame = 0; frame < 90; frame++) {
+         await new Promise(requestAnimationFrame);
+         for (const one of [node, ...node.querySelectorAll('*')]) if (getComputedStyle(one).visibility === 'visible') shown.add(one.className);
+      }
+      return [...shown];
+   });
+   assert.deepEqual(seen, []);
+   await pane.locator('[data-worktree-tab]', { hasText: 'Checkout' }).click();
+   await tile('terminal').locator('.xterm-screen').click();
+   await pane.keyboard.press('Control+C');
+});

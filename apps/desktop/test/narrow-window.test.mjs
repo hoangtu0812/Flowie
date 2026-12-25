@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { flowieServer } from './flowie-server.mjs';
 import { endApp } from './stop-daemon.mjs';
-import { callDaemon, goToDesk, openRight, until } from './wait.mjs';
+import { callDaemon, goToDesk, openRight, painted, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const SHOTS = process.env.FLOWIE_NARROW_SHOTS;
@@ -62,6 +62,9 @@ before(async () => {
 after(() => endApp({ profile, running, server, folder: home }));
 
 test('a narrow window keeps the middle whole and closes the list once a worktree is picked', async () => {
+   // The window hears keys once it has drawn its bar. VI: Cửa sổ nghe phím khi đã vẽ thanh trên.
+   await pane.locator('[data-title-bar]').waitFor();
+   await painted(pane);
    await pane.keyboard.press('Control+b');
    await drawer().getByText('acme-web', { exact: true }).last().waitFor();
    assert.ok((await middle()) > 480, `the middle is ${await middle()} px`);

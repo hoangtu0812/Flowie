@@ -29,7 +29,7 @@ const server = flowieServer();
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
 let FLOWIE, home, profile, bin, folder, app, pane, running;
 
-async function launch() {
+async function launch(env = {}) {
    app = await _electron.launch({
       args: [APP, `--user-data-dir=${profile}`],
       env: {
@@ -45,6 +45,7 @@ async function launch() {
          FLOWIE_NOTIFY_FOCUS: 'test',
          // `claude --version` finds the stand-in first. VI: `claude --version` gặp bản giả trước.
          PATH: `${bin}${delimiter}${process.env.PATH}`,
+         ...env,
       },
    });
    running = app.process();
@@ -189,7 +190,8 @@ test('a terminal whose daemon was killed comes back with its screen and resumes 
    stopDaemon(profile);
    stopApp(running);
    await once(running, 'exit').catch(() => {});
-   await launch();
+   // Its daemon waits one millisecond for a terminal to end, so most are late. VI: Daemon này chỉ chờ một mili giây cho terminal dừng, nên phần lớn terminal đều trễ.
+   await launch({ FLOWIE_TERMINAL_STOP_MS: '1' });
    await goToDesk(pane, 'Hooks');
    await scrollUntil('the restored screen', pane, /Wrote notes\.md[\s\S]*Restored from/, -100);
    await scrollUntil('the resumed session', pane, new RegExp(`resumed session ${sessionId}`), 100);
@@ -200,13 +202,23 @@ test('Continue in chat stops the terminal agent and resumes its session in a nat
    await type('hello there');
    await terminal().getByText('Echo: hello there').waitFor();
    const terminals = await tabRows(pane, 'terminal').count();
+   // A terminal late to end keeps its session, so pressing again goes on. VI: Terminal dừng trễ vẫn giữ phiên, nên bấm lại là tiếp tục được.
    await pane.locator('[data-continue-in-chat]').click();
-   const chat = pane.locator('[data-chat]:visible').first();
+   const late = pane.getByText('A terminal did not stop');
+   await late.or(pane.getByText('Continued from the terminal.')).first().waitFor();
+   const wasLate = await late.count();
+   console.log(`# the terminal was ${wasLate ? 'late' : 'in time'}`);
+   if (wasLate) {
+      await until('the end of the terminal', async () => (await screenText()).includes('[exited]'));
+      await pane.locator('[data-continue-in-chat]').click();
+   }
+   // Another chat may stand beside it. VI: Có thể có một chat khác đứng cạnh.
+   const chat = pane.locator('[data-tile][data-front]:visible [data-chat]');
    await chat.getByText('Continued from the terminal.').waitFor();
    // What was said in the terminal comes along. VI: Những gì đã nói trong terminal được mang theo.
    await chat.getByText('please write the notes').first().waitFor();
    await chat.getByText('Echo: hello there').first().waitFor();
-   const input = pane.locator('[data-chat-input]:visible').first();
+   const input = chat.locator('[data-chat-input]');
    await input.fill('go on');
    await input.press('Enter');
    await chat.getByText(new RegExp(`Echo: go on .*resumed ${sessionId}`)).waitFor();

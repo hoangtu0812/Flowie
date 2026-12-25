@@ -18,6 +18,15 @@ export const across = (node: LayoutNode): number =>
    node.type === 'leaf' ? 1 : node.direction === 'horizontal' ? across(node.first) + across(node.second) : Math.max(across(node.first), across(node.second));
 export const leaves = (node: LayoutNode): string[] => (node.type === 'leaf' ? [node.id] : [...leaves(node.first), ...leaves(node.second)]);
 
+// A tree read from disk, without the parts that cannot be read: a neighbour takes their room. VI: Cây đọc từ đĩa, bỏ các phần không đọc được: phần bên cạnh chiếm chỗ của chúng.
+export function readTree(saved: unknown): LayoutNode | undefined {
+   const node = (saved ?? {}) as Partial<Extract<LayoutNode, { type: 'split' }>> & { id?: unknown };
+   if (node.type !== 'split') return typeof node.id === 'string' ? leaf(node.id) : undefined;
+   const [first, second] = [readTree(node.first), readTree(node.second)];
+   const ratio = typeof node.ratio === 'number' && node.ratio > 0 && node.ratio < 1 ? node.ratio : 0.5;
+   return first && second ? { type: 'split', direction: node.direction === 'vertical' ? 'vertical' : 'horizontal', first, second, ratio } : (first ?? second);
+}
+
 // The tree with leaf `id` replaced. VI: Cây với lá `id` được thay.
 export function replaceLeaf(node: LayoutNode, id: string, by: LayoutNode): LayoutNode {
    if (node.type === 'leaf') return node.id === id ? by : node;

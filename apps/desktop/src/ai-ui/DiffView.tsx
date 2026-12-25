@@ -181,8 +181,10 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                </span>
                {(staged || commit) && <span className="min-w-0 shrink-9 truncate font-mono">{commit ? commit.slice(0, 9) : 'staged'}</span>}
                <span className="flex-1" />
-               {undo}
-               <Views value={shows} options={[['unified', 'Unified'], ['new', say({ vi: 'File mới', en: 'New file' })]]} onChange={setShows} />
+               <span className="contents @max-[330px]/tile:hidden">{undo}</span>
+               <span className="contents @max-[300px]/tile:hidden">
+                  <Views value={shows} options={[['unified', 'Unified'], ['new', say({ vi: 'File mới', en: 'New file' })]]} onChange={setShows} />
+               </span>
             </PaneBar>
          ) : (
             <PaneBar>
