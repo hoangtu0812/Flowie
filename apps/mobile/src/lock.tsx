@@ -33,34 +33,39 @@ let drawn = 0;
 let asking = 0;
 // When the phone last said it is the person: its own dialog may count as leaving the app. VI: Lần gần nhất máy xác nhận chính chủ: hộp thoại của máy có thể bị tính là rời app.
 let proved = 0;
-// Another text or display size draws an app in front anew, which passes for leaving it. When the size did change, up to this
-// long away does not ask for the code. VI: Đổi cỡ chữ hoặc cỡ hiển thị khiến app đang ở phía trước được vẽ lại, và bị tính là rời
-// VI: app. Khi cỡ đúng là đã đổi thì rời đi không quá mức này sẽ không bị hỏi mã.
+// Another text size draws an app in front anew, which passes for leaving it. The new size is known only once the app
+// is in front, so the lock closes as the app is drawn and opens again when the size did change and the app was away no longer
+// than this. VI: Đổi cỡ chữ khiến app đang ở phía trước được vẽ lại, và bị tính là rời app. Chỉ biết cỡ mới khi app
+// VI: đã ở phía trước, nên khoá đóng lúc app được vẽ rồi mở lại nếu đúng là cỡ đã đổi và app rời đi không quá mức này.
 const REDRAW_MS = 2000;
-const sizes = () => `${PixelRatio.get()} ${PixelRatio.getFontScale()}`;
-let sizesThen = sizes();
+let sizeThen = PixelRatio.getFontScale();
+let closedByDrawing = false;
 
+const away = () => Date.now() - left!;
 function lockIfLate() {
-   const { on, after } = getState().settings.lock;
-   if (!on || left === undefined || proved >= left) return;
+   const { settings, locked } = getState();
+   if (!settings.lock.on || locked || left === undefined || proved >= left) return;
    // A clock set back counts as a long time. VI: Đồng hồ bị chỉnh lùi được tính là đã lâu.
-   const away = Date.now() - left;
-   if (away < 0 || away >= Math.max(after * 60_000, sizes() === sizesThen ? 0 : REDRAW_MS)) setLocked(true);
+   if (away() < 0 || away() >= settings.lock.after * 60_000) setLocked(true);
 }
 
 // Called as the app is drawn, before anything of it shows: a screen drawn anew must not show a chat before the lock does.
 // VI: Gọi khi app được vẽ, trước khi có gì hiện ra: màn được vẽ lại không được hiện chat trước khoá.
 export function drawnAnew() {
    drawn += 1;
+   const open = !getState().locked;
    lockIfLate();
+   closedByDrawing = open && !!getState().locked;
 }
 
 AppState.addEventListener('change', (now) => {
    if (now === 'background') {
       left ??= Date.now();
-      sizesThen = sizes();
+      sizeThen = PixelRatio.getFontScale();
    } else if (now === 'active') {
-      lockIfLate();
+      if (closedByDrawing && left !== undefined && PixelRatio.getFontScale() !== sizeThen && away() >= 0 && away() < REDRAW_MS) setLocked(false);
+      else lockIfLate();
+      closedByDrawing = false;
       left = undefined;
    }
 });
@@ -129,7 +134,8 @@ export function LockScreen() {
          if (now === 'background') away = !asking;
          else if (now === 'active' && away) {
             away = false;
-            void unlock();
+            // The lock may just have opened by itself. VI: Khoá có thể vừa tự mở.
+            if (getState().locked) void unlock();
          }
       });
       return () => front.remove();
