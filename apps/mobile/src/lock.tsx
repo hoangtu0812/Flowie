@@ -7,7 +7,7 @@
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as ScreenCapture from 'expo-screen-capture';
 import { useEffect, useState } from 'react';
-import { AppState, Image, Modal, Platform, View } from 'react-native';
+import { AppState, Image, Modal, PixelRatio, Platform, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getState, setLocked, setSettings, toast, useStore } from './store';
 import { Text } from './text';
@@ -22,16 +22,59 @@ export const LOCK_AFTER = [
    [15, w('15 minutes')],
 ] as const;
 
-let asking = false;
+// Android may destroy the screens and draw the app anew while its process lives on: to save memory, after a change of text size,
+// or when it is opened again with its task cleared. When the app was left is therefore kept here, outside the screens.
+// VI: Android có thể huỷ các màn rồi vẽ lại app trong khi tiến trình vẫn sống: để tiết kiệm bộ nhớ, sau khi đổi cỡ chữ, hoặc khi app
+// VI: được mở lại với task đã xoá. Vì vậy lúc rời app được giữ ở đây, ngoài các màn.
+let left: number | undefined;
+// How many times the app was drawn. VI: App đã được vẽ bao nhiêu lần.
+let drawn = 0;
+// The drawing of the app that asks now, 0 for none. VI: Lần vẽ app đang hỏi, 0 là không hỏi.
+let asking = 0;
 // When the phone last said it is the person: its own dialog may count as leaving the app. VI: Lần gần nhất máy xác nhận chính chủ: hộp thoại của máy có thể bị tính là rời app.
 let proved = 0;
+// Another text or display size draws an app in front anew, which passes for leaving it. When the size did change, up to this
+// long away does not ask for the code. VI: Đổi cỡ chữ hoặc cỡ hiển thị khiến app đang ở phía trước được vẽ lại, và bị tính là rời
+// VI: app. Khi cỡ đúng là đã đổi thì rời đi không quá mức này sẽ không bị hỏi mã.
+const REDRAW_MS = 2000;
+const sizes = () => `${PixelRatio.get()} ${PixelRatio.getFontScale()}`;
+let sizesThen = sizes();
+
+function lockIfLate() {
+   const { on, after } = getState().settings.lock;
+   if (!on || left === undefined || proved >= left) return;
+   // A clock set back counts as a long time. VI: Đồng hồ bị chỉnh lùi được tính là đã lâu.
+   const away = Date.now() - left;
+   if (away < 0 || away >= Math.max(after * 60_000, sizes() === sizesThen ? 0 : REDRAW_MS)) setLocked(true);
+}
+
+// Called as the app is drawn, before anything of it shows: a screen drawn anew must not show a chat before the lock does.
+// VI: Gọi khi app được vẽ, trước khi có gì hiện ra: màn được vẽ lại không được hiện chat trước khoá.
+export function drawnAnew() {
+   drawn += 1;
+   lockIfLate();
+}
+
+AppState.addEventListener('change', (now) => {
+   if (now === 'background') {
+      left ??= Date.now();
+      sizesThen = sizes();
+   } else if (now === 'active') {
+      lockIfLate();
+      left = undefined;
+   }
+});
+
 const enrolled = async () => (await LocalAuthentication.getEnrolledLevelAsync()) !== LocalAuthentication.SecurityLevel.NONE;
 
 // Asks the phone who is holding it. VI: Hỏi điện thoại xem ai đang cầm nó.
 async function prove(promptMessage: string) {
-   if (asking) return false;
-   asking = true;
+   if (asking === drawn) return false;
+   // A question left by screens that are gone never gets its answer. VI: Câu hỏi của các màn đã mất không bao giờ nhận được câu trả lời.
+   const lost = !!asking;
+   const mine = (asking = drawn);
    try {
+      if (lost) await LocalAuthentication.cancelAuthenticate();
       const { success } = await LocalAuthentication.authenticateAsync({ promptMessage });
       if (success) {
          proved = Date.now();
@@ -41,7 +84,7 @@ async function prove(promptMessage: string) {
    } catch {
       return false;
    } finally {
-      asking = false;
+      if (asking === mine) asking = 0;
    }
 }
 
@@ -111,25 +154,16 @@ export function LockScreen() {
 // VI: không hiện ra trước khoá; ảnh chụp màn hình và danh sách app gần đây không thấy gì.
 export function LockWatch() {
    const { colors } = useColors();
-   const { on, after } = useStore((state) => state.settings.lock);
+   const on = useStore((state) => state.settings.lock.on);
    const locked = useStore((state) => state.locked);
-   const [covered, setCovered] = useState(false);
+   const [covered, setCovered] = useState(left !== undefined);
    useEffect(() => {
       if (!on) return;
       void ScreenCapture.preventScreenCaptureAsync('lock').catch(() => {});
       if (Platform.OS === 'ios') void ScreenCapture.enableAppSwitcherProtectionAsync().catch(() => {});
-      let left: number | undefined;
       const watch = AppState.addEventListener('change', (now) => {
-         if (now === 'background') {
-            left ??= Date.now();
-            setCovered(true);
-         } else if (now === 'active') {
-            // A clock set back counts as a long time. VI: Đồng hồ bị chỉnh lùi được tính là đã lâu.
-            const away = left === undefined ? 0 : Date.now() - left;
-            if (left !== undefined && proved < left && (away < 0 || away >= after * 60_000)) setLocked(true);
-            left = undefined;
-            setCovered(false);
-         }
+         if (now === 'background') setCovered(true);
+         else if (now === 'active') setCovered(false);
       });
       return () => {
          watch.remove();
@@ -137,8 +171,8 @@ export function LockWatch() {
          void ScreenCapture.allowScreenCaptureAsync('lock').catch(() => {});
          if (Platform.OS === 'ios') void ScreenCapture.disableAppSwitcherProtectionAsync().catch(() => {});
       };
-   }, [on, after]);
-   if (!covered || locked) return null;
+   }, [on]);
+   if (!on || !covered || locked) return null;
    return (
       <Modal visible animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={() => {}}>
          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg }}>

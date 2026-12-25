@@ -392,11 +392,22 @@ export type DrawerRow = {
    agent?: string;
    bot?: BotSummary;
    room?: PhoneRoom;
+   // What a chat said last. VI: Câu cuối của chat.
+   last?: string;
    under?: boolean;
    tree?: string;
    tab?: OverviewTab;
 };
 export type DrawerSection = { key: string; title: string; note?: string; rows: DrawerRow[] };
+
+// What a tab is called: its own name, else its agent's or its kind. Tabs of one place that would read the same are numbered.
+// VI: Tên của một tab: tên riêng, không có thì tên agent hoặc loại của nó. Các tab cùng một nơi mà đọc giống nhau thì được đánh số.
+export function tabName({ tabs }: Pick<OverviewWorktree, 'tabs'>, tab: OverviewTab) {
+   const nameOf = (one: OverviewTab) => (one.kind === 'terminal' ? one.label || t('Terminal') : (tabTitle(one) ?? AGENT_NAMES[one.agent ?? ''] ?? t('Chat')));
+   const name = nameOf(tab);
+   const at = tabs.filter((one) => (one.kind === 'terminal' ? one.ptyId : one.chatId) && nameOf(one) === name).findIndex(({ id }) => id === tab.id);
+   return at > 0 ? `${name} ${at + 1}` : name;
+}
 
 // What the drawer lists of one computer, in the computer's own order: its bots with their chats, its group chats, the shared
 // desk, and each worktree with its open tabs and its Git. A chat that is a tab somewhere is listed there only.
@@ -416,6 +427,7 @@ export function drawerSections(hostId: string, view: HomeView, said: Map<string,
             at,
             chatId,
             agent,
+            last: said.get(chatId)?.text,
             under: true,
          })),
    ]);
@@ -425,14 +437,14 @@ export function drawerSections(hostId: string, view: HomeView, said: Map<string,
    });
    const treeRows = (tree: OverviewWorktree): DrawerRow[] => [
       ...tree.tabs.flatMap((tab): DrawerRow[] => {
-         const row = { key: 'tab:' + tab.id, title: tabTitle(tab) ?? AGENT_NAMES[tab.agent ?? ''] ?? t('Chat'), tree: tree.id, tab, agent: tab.agent };
+         const row = { key: 'tab:' + tab.id, title: tabName(tree, tab), tree: tree.id, tab, agent: tab.agent };
          if (tab.kind === 'terminal') {
             if (!tab.ptyId) return [];
-            return [{ ...row, route: { name: 'terminal', hostId, ptyId: tab.ptyId, title: placeName(tree) }, title: tab.label || t('Terminal'), state: withAgentState(tab).status }];
+            return [{ ...row, route: { name: 'terminal', hostId, ptyId: tab.ptyId, title: placeName(tree) }, state: withAgentState(tab).status }];
          }
          if (!tab.chatId) return [];
          const last = said.get(tab.chatId);
-         return [{ ...row, route: { name: 'session', hostId, worktreeId: tree.id, tabId: tab.chatId }, state: chatState(tab.status, last), at: last?.at, chatId: tab.chatId }];
+         return [{ ...row, route: { name: 'session', hostId, worktreeId: tree.id, tabId: tab.chatId }, state: chatState(tab.status, last), at: last?.at, chatId: tab.chatId, last: last?.text }];
       }),
       // An older desktop cannot show changes. VI: Desktop cũ không cho xem thay đổi.
       ...(tree.id !== DESK && view.changes ? [{ key: 'git:' + tree.id, route: { name: 'changes' as const, hostId, worktreeId: tree.id }, title: t('Git'), state: '' }] : []),
@@ -458,6 +470,21 @@ export function tabOf(route: Route, view?: HomeView): { tree: OverviewWorktree; 
    return undefined;
 }
 
+// Whether a row of the drawer is what a route shows. VI: Một dòng của ngăn kéo có phải là thứ một route đang hiện không.
+export function isRowOf({ route: row, tab }: DrawerRow, route: Route, view?: HomeView) {
+   if (tab) return tab.id === tabOf(route, view)?.tab.id;
+   if (row.name !== route.name) return false;
+   if (row.name === 'bot') return 'botId' in route && row.botId === route.botId;
+   if (row.name === 'room') return 'roomId' in route && row.roomId === route.roomId;
+   return 'worktreeId' in row && 'worktreeId' in route && row.worktreeId === route.worktreeId && (row.name !== 'session' || (route.name === 'session' && row.tabId === route.tabId));
+}
+
+// Whether the computer still has what a tab shows. VI: Máy tính có còn thứ mà một tab đang hiện không.
+export function isThere(route: Route, view: HomeView) {
+   if (route.name === 'changes' || route.name === 'files') return view.worktrees.some(({ id }) => id === route.worktreeId) || view.bots.some(({ folder }) => 'bot::' + folder === route.worktreeId);
+   return route.name === 'start' || drawerSections('', view, new Map()).some(({ rows }) => rows.some((row) => isRowOf(row, route, view)));
+}
+
 // What a screen is called and where it is, for its bar and for the Back button of the page over it. A tab the computer does
 // not list yet, one just opened, goes by what its route knows.
 // VI: Tên và nơi của một màn, cho thanh trên của nó và cho nút Back của trang nằm trên nó. Tab mà máy tính chưa liệt kê, vừa
@@ -470,13 +497,12 @@ export function routeName(route: Route, view?: HomeView): { title: string; place
    };
    switch (route.name) {
       case 'session': {
-         const tab = open?.tab;
          const session = view?.bots.flatMap(({ sessions }) => sessions ?? []).find(({ chatId }) => chatId === route.tabId);
          const owner = view?.bots.find(({ folder }) => route.worktreeId === 'bot::' + folder);
-         return { title: tab?.label || session?.title || AGENT_NAMES[tab?.agent ?? session?.agent ?? owner?.agent ?? ''] || t('Chat'), place: placeOf(route.worktreeId) || owner?.name || '' };
+         return { title: (open && tabName(open.tree, open.tab)) || session?.title || AGENT_NAMES[session?.agent ?? owner?.agent ?? ''] || t('Chat'), place: placeOf(route.worktreeId) || owner?.name || '' };
       }
       case 'terminal':
-         return { title: open?.tab.label || t('Terminal'), place: open ? placeName(open.tree) : route.title };
+         return { title: open ? tabName(open.tree, open.tab) : t('Terminal'), place: open ? placeName(open.tree) : route.title };
       case 'botPage':
          return { title: t('Items, chats and files'), place: '' };
       case 'bot':

@@ -599,4 +599,10 @@ export const VI: Record<string, string> = {
    'Open on this phone': 'Mở trên điện thoại',
    'View file': 'Xem file',
    'Copy path': 'Sao chép đường dẫn',
+   'Go back once more to leave the app.': 'Quay lại thêm lần nữa để rời app.',
+   'Bots and group chats you create in AI Workspace on your computer show here too.': 'Bot và group chat bạn tạo trong AI Workspace trên máy tính cũng hiện ở đây.',
+   'Opening…': 'Đang mở…',
+   'The shared desk has no Git and no files. Choose a worktree above for those.': 'Bàn chung không có Git và file. Hãy chọn một worktree ở trên để mở.',
+   'Not connected': 'Chưa kết nối',
+   'This chat shows here once the computer can be reached.': 'Chat này sẽ hiện ở đây khi kết nối được máy tính.',
 };

@@ -5,7 +5,7 @@
 // VI: được chọn ngay trong bảng, mặc định là nơi đang xem. Agent hoặc terminal mở trên máy tính thành tab của máy, rồi điện
 // VI: thoại hiện tab đó.
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { ActivityIndicator, Pressable, View } from 'react-native';
 import { BotPicture, moodWord } from './bot-picture';
 import { botMood, DESK, placeName, tabOf } from './places';
 import type { BotSummary, PhoneOpenOptions, PhoneRoom } from './protocol';
@@ -66,10 +66,12 @@ export function OpenSheet() {
    const [step, setStep] = useState<'place' | 'agent' | 'bot' | 'room'>();
    const [agents, setAgents] = useState<PhoneOpenOptions['agents'] | 'old' | 'failed'>();
    const busy = useRef(false);
+   const [making, setMaking] = useState(false);
    useEffect(() => {
       if (!open) return;
-      const here = tabOf(root, view)?.tree.id ?? ('worktreeId' in root ? root.worktreeId : DESK);
-      setChosen(view?.worktrees.some(({ id }) => id === here) ? here : DESK);
+      const here = tabOf(root, view)?.tree.id ?? ('worktreeId' in root ? root.worktreeId : undefined);
+      // From a bot or a group, a worktree: the shared desk has no Git and no files. VI: Từ bot hoặc nhóm thì chọn worktree: Bàn chung không có Git và file.
+      setChosen((view?.worktrees.find(({ id }) => id === here) ?? view?.worktrees.find(({ id }) => id !== DESK))?.id ?? DESK);
       setStep(undefined);
       setAgents(undefined);
       call<PhoneOpenOptions>(hostId, 'mobile.openOptions').then(
@@ -87,6 +89,7 @@ export function OpenSheet() {
    const make = async (kind: string) => {
       if (busy.current) return;
       busy.current = true;
+      setMaking(true);
       try {
          const made = await call<{ chatId?: string; ptyId?: string }>(hostId, 'mobile.openTab', chosen, kind);
          close();
@@ -95,11 +98,10 @@ export function OpenSheet() {
          if (made.ptyId) show({ name: 'terminal', hostId, ptyId: made.ptyId, title: place });
          else openPlace(hostId, chosen, made.chatId);
       } catch (cause) {
-         // A message does not show over an open panel. VI: Thông báo không hiện đè lên bảng đang mở.
-         close();
          toast(t('Could not open: {0}', (cause as Error).message));
       } finally {
          busy.current = false;
+         setMaking(false);
       }
    };
    const list = Array.isArray(agents) ? agents : [];
@@ -113,6 +115,7 @@ export function OpenSheet() {
          open={open}
          close={() => (step ? setStep(undefined) : close())}
          left={step && <IconButton name="ChevronLeft" label={t('Back')} onPress={() => setStep(undefined)} />}
+         right={making && <ActivityIndicator accessibilityLabel={t('Opening…')} color={colors.muted} style={{ width: 44 }} />}
       >
          {step === 'place' ? (
             places.map(({ id, name }) => (
@@ -164,6 +167,7 @@ export function OpenSheet() {
                   <Tile icon="Bot" label={t('Bot')} onPress={() => setStep('bot')} />
                   <Tile icon="MessagesSquare" label={t('Group chat')} onPress={() => setStep('room')} />
                </View>
+               {desk && <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 20 }}>{t('The shared desk has no Git and no files. Choose a worktree above for those.')}</Text>}
                {(agents === 'old' || agents === 'failed') && (
                   <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 20 }}>
                      {agents === 'old' ? t('Update Flowie Desktop on this computer to open agents and terminals from the phone.') : t('This computer did not answer. Try again when it is connected.')}

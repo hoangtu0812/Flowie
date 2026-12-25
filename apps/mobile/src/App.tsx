@@ -12,11 +12,11 @@ import { BotPage } from './bot-page';
 import { Commit, Diff, Git } from './changes';
 import { CloseSheet, Drawer } from './drawer';
 import { FilesScreen } from './files';
-import { LockScreen, LockWatch } from './lock';
+import { drawnAnew, LockScreen, LockWatch } from './lock';
 import { NeedSheet } from './needs';
 import { nameActions, startNotifications } from './notify';
 import { OpenSheet } from './open';
-import { glide, Toast } from './overlay';
+import { glide, panelOpen, Toast } from './overlay';
 import { Room } from './room';
 import { Bot, Pair, Session, Settings, Start, TerminalScreen } from './screens';
 import { pairingFrom } from './link';
@@ -81,7 +81,9 @@ function keyOf(route: Route) {
 // VI: Các màn bên dưới giữ nguyên, để khi quay lại danh sách vẫn ở chỗ cũ; màn vừa rời đi còn lại tới khi trượt hết. Kéo
 // VI: từ cạnh trái cũng quay lại. Điểm đặt ngón tay được tính từ vị trí hiện tại, vì React Native chỉ cho biết nó khi cử chỉ
 // VI: đã được nhận.
-const EDGE = 40;
+// The first 30 dp or so are Android's own when it goes back by a swipe, so the edge reaches past them.
+// VI: Khoảng 30 dp đầu là của Android khi nó quay lại bằng cách vuốt, nên vùng mép phải rộng hơn thế.
+const EDGE = 72;
 function Screens() {
    const stack = useStore((state) => state.stack);
    const { width } = useWindowDimensions();
@@ -114,7 +116,7 @@ function Screens() {
    const [pan] = useState(() => {
       const top = () => placeOf(now.current.stack[now.current.stack.length - 1]);
       return PanResponder.create({
-         onMoveShouldSetPanResponderCapture: (_, { moveX, dx, dy }) => now.current.stack.length > 1 && moveX - dx < EDGE && dx > 12 && dx > 2 * Math.abs(dy),
+         onMoveShouldSetPanResponderCapture: (_, { moveX, dx, dy }) => !panelOpen() && now.current.stack.length > 1 && moveX - dx < EDGE && dx > 12 && dx > 2 * Math.abs(dy),
          onPanResponderMove: (_, { dx }) => top().setValue(Math.max(0, dx / now.current.width)),
          onPanResponderRelease: (_, { dx, vx }) => {
             if (dx > now.current.width / 3 || vx > 0.6) back();
@@ -161,22 +163,26 @@ function Shell() {
    const [at] = useState(() => new Animated.Value(open ? 1 : 0));
    const now = useRef({ open, root, panel });
    now.current = { open, root, panel };
+   // The speed the finger let go with, in panels a second. VI: Tốc độ lúc ngón tay thả ra, tính bằng số bề rộng ngăn kéo mỗi giây.
+   const thrown = useRef<number>(undefined);
    useEffect(() => {
       if (open) Keyboard.dismiss();
-      glide(at, open ? 1 : 0, undefined, SLIDE_MS);
+      glide(at, open ? 1 : 0, undefined, SLIDE_MS, thrown.current);
+      thrown.current = undefined;
    }, [open]);
    const [pan] = useState(() => {
-      const settle = (next: boolean) => {
-         if (next === now.current.open) glide(at, next ? 1 : 0, undefined, SLIDE_MS);
-         else if (next) openDrawer();
+      const settle = (next: boolean, speed = 0) => {
+         if (next === now.current.open) return glide(at, next ? 1 : 0, undefined, SLIDE_MS, speed);
+         thrown.current = speed;
+         if (next) openDrawer();
          else closeDrawer();
       };
       return PanResponder.create({
          onMoveShouldSetPanResponderCapture: (_, { moveX, dx, dy }) =>
-            Math.abs(dx) > 10 && Math.abs(dx) > 2 * Math.abs(dy) && (now.current.open ? dx < 0 : now.current.root && dx > 0 && moveX - dx < EDGE),
+            !panelOpen() && Math.abs(dx) > 10 && Math.abs(dx) > 2 * Math.abs(dy) && (now.current.open ? dx < 0 : now.current.root && dx > 0 && moveX - dx < EDGE),
          onPanResponderTerminationRequest: () => false,
          onPanResponderMove: (_, { dx }) => at.setValue(Math.max(0, Math.min(1, (now.current.open ? 1 : 0) + dx / now.current.panel))),
-         onPanResponderRelease: (_, { dx, vx }) => settle(Math.abs(vx) > 0.35 ? vx > 0 : (now.current.open ? 1 : 0) + dx / now.current.panel > 0.5),
+         onPanResponderRelease: (_, { dx, vx }) => settle(Math.abs(vx) > 0.35 ? vx > 0 : (now.current.open ? 1 : 0) + dx / now.current.panel > 0.5, (vx * 1000) / now.current.panel),
          onPanResponderTerminate: () => settle(now.current.open),
       });
    });
@@ -218,8 +224,11 @@ function Shell() {
 // Android may draw the app anew in the same process, after a change of text size for example: everything is still here then.
 // VI: Android có thể vẽ lại app trong cùng tiến trình, ví dụ sau khi đổi cỡ chữ: khi đó mọi thứ vẫn còn nguyên.
 let begun = false;
+// The link the app started with, which Android gives again to each drawing. VI: Link lúc mở app, Android đưa lại cho mỗi lần vẽ.
+let startedWith: string | null | undefined;
 
 export function App() {
+   useState(drawnAnew);
    const { colors, dark } = useColors();
    const loaded = useStore((state) => state.loaded);
    const locked = useStore((state) => state.locked);
@@ -231,7 +240,10 @@ export function App() {
          void load();
          void startNotifications();
       }
-      const handler = BackHandler.addEventListener('hardwareBackPress', back);
+      // A function of its own: React Native keeps one entry for the same function, and the screens Android replaces would take
+      // the new ones' away. VI: Một hàm riêng: React Native chỉ giữ một mục cho cùng một hàm, và các màn bị Android thay sẽ gỡ mất
+      // VI: mục của các màn mới.
+      const handler = BackHandler.addEventListener('hardwareBackPress', () => back());
       const front = AppState.addEventListener('change', (now) => now === 'active' && void checkUpdate());
       // The phone's own camera opens the app with the QR code's link. It only fills the code in: a link from anywhere
       // else must not pair a computer by itself. The link the app started with is dropped once it has expired, because
@@ -241,6 +253,8 @@ export function App() {
       const paired = (url: string) => void (url.startsWith('flowie://pair') && pairWith(url));
       const linked = Linking.addEventListener('url', ({ url }) => paired(url));
       void Linking.getInitialURL().then((url) => {
+         if (url === startedWith) return;
+         startedWith = url;
          try {
             if (url && pairingFrom(url)) paired(url);
          } catch {

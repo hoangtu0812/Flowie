@@ -54,7 +54,7 @@ export function TabLine({
    const group = groupOf(row.state);
    const waits = row.chatId ? view?.workers?.[row.chatId]?.waitsFor : undefined;
    const step = group === 'working' && row.chatId ? doingLine(view?.doing?.[row.chatId]) : '';
-   const text = [place, waits ? t('Waits for {0}', waits.join(', ')) : step || (row.room ? roomText(row.room, view?.bots ?? []).text : group === 'idle' && row.bot?.lastText)].filter(Boolean).join(' · ');
+   const text = [place, waits ? t('Waits for {0}', waits.join(', ')) : step || (row.room ? roomText(row.room, view?.bots ?? []).text : row.bot ? group === 'idle' && row.bot.lastText : row.last)].filter(Boolean).join(' · ');
    const lead = row.bot ? (
       <BotPicture bot={row.bot} size={28} under={current ? colors.subtle : colors.bg} />
    ) : row.room ? (
