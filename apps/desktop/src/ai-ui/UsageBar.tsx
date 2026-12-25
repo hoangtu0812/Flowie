@@ -28,7 +28,7 @@ export function until(at: number | undefined, now = Date.now()) {
 const tone = (used: number) =>
    used >= 90 ? 'bg-destructive' : used >= 70 ? 'bg-amber-500' : 'bg-foreground/70';
 
-function shown(window: UsageWindow, left: boolean) {
+export function shown(window: UsageWindow, left: boolean) {
    return Math.round(left ? 100 - window.usedPercent : window.usedPercent);
 }
 

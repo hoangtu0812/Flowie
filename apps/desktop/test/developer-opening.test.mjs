@@ -1,0 +1,203 @@
+// An agent's tile before and after its first message, in the real app (DTD-2062): the opening screen, the box that slides down,
+// the box of one line in a tile out of the front, and an agent on the shared desk.
+// VI: Ô của agent trước và sau tin nhắn đầu tiên, trong app thật (DTD-2062): màn mở đầu, ô nhập trượt xuống, ô nhập một dòng
+// VI: ở ô không ở phía trước, và agent trên Bàn chung.
+import assert from 'node:assert/strict';
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { APP, openWorkspaceApp } from './workspace-app.mjs';
+import { until } from './wait.mjs';
+
+let work, pane, bin;
+const tiles = () => pane.locator('[data-tile]:visible');
+const front = () => pane.locator('[data-tile][data-front]:visible');
+const chats = () => pane.locator('[data-tile][data-tab-kind="agent-session"]:visible');
+const count = (number) => until(`${number} tiles`, async () => (await tiles().count()) === number);
+const mode = (name) => pane.locator('[data-mode]').getByRole('button', { name, exact: true }).click();
+const settled = () => pane.evaluate(() => Promise.all(document.getAnimations().filter((one) => one.effect.getTiming().iterations === 1).map((one) => one.finished.catch(() => {}))).then(() => {}));
+const middleOf = async (one) => {
+   const { y, height } = await one.boundingBox();
+   return y + height / 2;
+};
+const shot = async (name) => {
+   if (!process.env.FLOWIE_SHOTS) return;
+   await settled();
+   await work.shot(`open-${name}-light`);
+   await work.theme('dark');
+   await pane.waitForTimeout(500);
+   await work.shot(`open-${name}-dark`);
+   await work.theme('light');
+};
+// What the landscape shows now, to see whether it moves. VI: Phong cảnh đang hiện gì, để biết nó có chuyển động không.
+const picture = (one) => one.locator('[data-landscape]').evaluate((canvas) => canvas.toDataURL());
+
+before(async () => {
+   // The agent found on this machine is always the stand-in, version 9.9.9. VI: Agent tìm thấy trên máy luôn là bản giả, phiên bản 9.9.9.
+   bin = await mkdtemp(join(tmpdir(), 'flowie-open-'));
+   const fake = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
+   if (process.platform === 'win32') await writeFile(join(bin, 'claude.cmd'), `@node "${fake}" %*\r\n`);
+   else {
+      await writeFile(join(bin, 'claude'), `#!/bin/sh\nexec node "${fake}" "$@"\n`);
+      await chmod(join(bin, 'claude'), 0o755);
+   }
+   work = await openWorkspaceApp({
+      env: { FLOWIE_CLAUDE_PATH: fake, PATH: `${bin}${delimiter}${process.env.PATH}` },
+      settings: { defaultAgent: 'claude', usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
+      tabs: [{ contentType: 'agent-session', chatId: '30000000-0000-4000-8000-000000000001', launchAgent: 'claude' }],
+      make: async (repository, git) => {
+         await writeFile(join(repository, 'readme.md'), '# Read me\n');
+         git('add', '-A');
+         git('commit', '-q', '-m', 'first version');
+      },
+   });
+   pane = work.pane;
+   pane.setDefaultTimeout(10_000);
+});
+// Plan usage as the app's own process would send it. VI: Mức dùng gói như chính tiến trình của app gửi.
+const sendUsage = () =>
+   work.app.evaluate(({ webContents }) => webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).send('ai:usage', [
+      { agent: 'claude', windows: [{ key: 'session', label: '5h', usedPercent: 2 }, { key: 'weekly', label: '7d', usedPercent: 18 }], checkedAt: Date.now() },
+   ]));
+after(async () => {
+   await work?.end();
+   await rm(bin, { recursive: true, force: true });
+});
+
+test('in Workspace a new chat is as it was', async () => {
+   await pane.locator('[data-chat-input]:visible').waitFor();
+   assert.equal(await pane.locator('[data-opening], [data-landscape], [data-folded], [data-tile-facts]').count(), 0);
+});
+
+test('an agent’s tile opens with its name over the landscape and its box in the middle', async () => {
+   await mode('Developer');
+   await count(1);
+   const opening = front().locator('[data-opening-name]');
+   await opening.waitFor();
+   // The installed version comes a moment later. VI: Phiên bản đã cài tới sau một chút.
+   await until('its version', async () => /Claude Code\s+9\.9\.9/.test(await opening.innerText()));
+   const box = front().locator('.composer');
+   const tile = await front().boundingBox();
+   const at = ((await middleOf(box)) - tile.y) / tile.height;
+   assert.ok(at > 0.4 && at < 0.75, `the box is at ${at}`);
+   await sendUsage();
+   await front().locator('[data-tile-facts]').getByText('18%').waitFor();
+   const facts = (await front().locator('[data-tile-facts]').innerText()).replace(/\s+/g, ' ');
+   for (const word of ['Checkout', '5h 2%', '7d 18%']) assert.ok(facts.toLowerCase().includes(word.toLowerCase()), `${word} in ${facts}`);
+   await shot('one');
+
+   const was = await picture(front());
+   await until('it moves', async () => (await picture(front())) !== was);
+   await pane.emulateMedia({ reducedMotion: 'reduce' });
+   await mode('Workspace');
+   await mode('Developer');
+   await front().locator('[data-opening] canvas').waitFor();
+   await pane.waitForTimeout(300);
+   const still = await picture(front());
+   await pane.waitForTimeout(700);
+   assert.equal(await picture(front()), still);
+   assert.equal(await pane.evaluate(() => document.getAnimations().length), 0);
+   await pane.emulateMedia({ reducedMotion: 'no-preference' });
+});
+
+test('a tile out of the front keeps what is typed in one line, and one press opens it', async () => {
+   const first = chats().first();
+   const input = first.locator('[data-chat-input]');
+   await input.fill('first line\nsecond line\nthird line');
+   const open = (await first.locator('.composer').boundingBox()).height;
+   await pane.getByRole('button', { name: 'Split right' }).click();
+   await front().locator('[data-block="terminal"]').click();
+   await until('the terminal', async () => (await front().getAttribute('data-tab-kind')) === 'terminal');
+   await first.locator('[data-folded]').waitFor();
+   const folded = (await first.locator('.composer').boundingBox()).height;
+   assert.ok(folded < 45 && folded < open / 2, `${open} became ${folded}`);
+   assert.equal(await input.inputValue(), 'first line\nsecond line\nthird line');
+   assert.ok(await first.getByRole('button', { name: 'Send' }).isVisible());
+   assert.equal(await first.getByRole('button', { name: 'Attach files' }).isVisible(), false);
+   await shot('behind');
+   await input.click();
+   await until('open again', async () => (await first.locator('[data-folded]').count()) === 0);
+   assert.ok((await first.locator('.composer').boundingBox()).height > 90);
+   await shot('beside');
+});
+
+test('the first message sends the box to the bottom, and the opening is gone for good', async () => {
+   const first = chats().first();
+   await first.locator('[data-chat-input]').fill('hello');
+   await pane.keyboard.press('Enter');
+   await until('the opening is gone', async () => (await first.locator('[data-landscape]').count()) === 0);
+   await settled();
+   const tile = await first.boundingBox();
+   const box = await first.locator('.composer').boundingBox();
+   assert.ok(tile.y + tile.height - (box.y + box.height) < 30);
+   await shot('started');
+   await mode('Workspace');
+   await mode('Developer');
+   await first.locator('.composer').waitFor();
+   assert.equal(await pane.locator('[data-opening]').count(), 0);
+});
+
+test('an agent opens on the shared desk, in the home folder', async () => {
+   await pane.locator('[data-desk-tab]').click();
+   await count(1);
+   await front().locator('[data-block="agent:claude"]').click();
+   await front().locator('[data-choice="home"]').click();
+   await front().locator('[data-opening] canvas').waitFor();
+   assert.match(await front().locator('[data-tile-facts]').innerText(), /~/);
+   await shot('home');
+   await front().locator('[data-chat-input]').fill('where are you');
+   await pane.keyboard.press('Enter');
+   await front().getByText(`In ${homedir().replaceAll('\\', '/')} now.`).waitFor();
+});
+
+test('six opening tiles stay smooth, and a landscape out of sight is not drawn', async () => {
+   await front().locator('[data-chat-input]').blur();
+   while ((await tiles().count()) < 6) {
+      const before = await tiles().count();
+      await pane.getByRole('button', { name: before % 2 ? 'Split right' : 'Split down' }).click();
+      await front().locator('[data-block="agent:claude"]').click();
+      await front().locator('[data-choice="home"]').click();
+      // A low tile hides the name. VI: Ô thấp ẩn tên.
+      await front().locator('[data-opening-name]').waitFor({ state: 'attached' });
+      await count(before + 1);
+   }
+   await settled();
+   await shot('six');
+   // Nothing of an opening is outside its own tile or over its bar, however low the tile.
+   // VI: Không phần nào của màn mở đầu nằm ngoài ô của nó hay đè lên thanh của ô, dù ô thấp tới đâu.
+   const outside = await pane.evaluate(() =>
+      [...document.querySelectorAll('[data-tile]')].flatMap((tile) => {
+         const bar = tile.querySelector('[data-tile-bar]')?.getBoundingClientRect();
+         const name = tile.querySelector('[data-opening-name]')?.getBoundingClientRect();
+         return name?.height && name.top < bar.bottom ? [`${name.top} is above ${bar.bottom}`] : [];
+      })
+   );
+   assert.deepEqual(outside, []);
+   const frames = await pane.evaluate(async () => {
+      const times = [];
+      let last = await new Promise(requestAnimationFrame);
+      const until = last + 3000;
+      while (last < until) {
+         const now = await new Promise(requestAnimationFrame);
+         times.push(now - last);
+         last = now;
+      }
+      return times.sort((a, b) => a - b);
+   });
+   const at = (part) => frames[Math.floor(frames.length * part)];
+   console.log(`# six openings: median ${at(0.5).toFixed(1)} ms, 95% ${at(0.95).toFixed(1)} ms, worst ${frames.at(-1).toFixed(1)} ms`);
+   assert.ok(at(0.5) < 250, `median frame ${at(0.5)} ms`);
+
+   // The same landscapes move in sight and stand still while another desk is in front.
+   // VI: Cùng những phong cảnh đó chuyển động khi đang thấy, và đứng yên khi một bàn khác ở phía trước.
+   const pictures = () => pane.evaluate(() => [...document.querySelectorAll('[data-landscape]')].map((one) => one.toDataURL()));
+   const was = await pictures();
+   await until('they move', async () => (await pictures())[0] !== was[0]);
+   await pane.locator('[data-worktree-tab]').click();
+   await chats().first().waitFor();
+   await pane.waitForTimeout(300);
+   const hidden = await pictures();
+   await pane.waitForTimeout(2500);
+   assert.deepEqual(await pictures(), hidden);
+});

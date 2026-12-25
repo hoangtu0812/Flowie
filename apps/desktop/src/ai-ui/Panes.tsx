@@ -91,7 +91,7 @@ const Pane = memo(function Pane({ tab, visible, front, inTile }: { tab: Tab; vis
                {tab.contentType === 'terminal' ? (
                   <TerminalPane tab={tab} visible={visible} front={front} />
                ) : tab.contentType === 'agent-session' && tab.chatId ? (
-                  <ChatPane tab={tab} visible={visible} />
+                  <ChatPane tab={tab} visible={visible} front={front} />
                ) : tab.contentType === 'file' ? (
                   <FileView tab={tab} onQuote={onQuote} visible={visible} />
                ) : tab.contentType === 'git' ? (

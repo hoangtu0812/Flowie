@@ -544,6 +544,8 @@ export function answerPane(
       if (typeof worktreeId === 'string' && worktreeId.startsWith('bot::')) {
          return chats.open(text(chatId, 64), text(worktreeId, 200), isChatAgent(agent) ? agent : 'claude');
       }
+      // One on Developer mode's shared desk runs in the home folder. VI: Chat ở Bàn chung của Developer mode chạy trong thư mục nhà.
+      if (worktreeId === DESK) return chats.open(text(chatId, 64), DESK, isChatAgent(agent) ? agent : 'claude', homedir());
       const { worktree } = await worktreeOf(worktreeId);
       workspaces.updateMeta(worktree.id, { lastActivityAt: Date.now() });
       return chats.open(

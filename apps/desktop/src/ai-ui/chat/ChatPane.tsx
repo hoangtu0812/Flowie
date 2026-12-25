@@ -29,7 +29,7 @@ import {
 } from 'lucide-react';
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { isCustom } from '../../ai/custom-agent';
-import type { AgentId, AgentState, ChatRecord, ChatState, ChatStatus, Tab } from '../../ai/types';
+import { DESK, type AgentId, type AgentState, type ChatRecord, type ChatState, type ChatStatus, type Tab } from '../../ai/types';
 import { api } from '../api';
 import {
    AGENT_NAMES,
@@ -49,6 +49,7 @@ import {
    worktreeById,
    isOff,
 } from '../store';
+import { move } from '../motion';
 import { InTile, PaneBar } from '../Tile';
 import { AgentLogo, Button, cn, IconButton, MenuItem, Popover, StatusGlyph, useTicking } from '../ui';
 import { shallow } from 'zustand/shallow';
@@ -63,6 +64,7 @@ import { EffectsLayer, useThemeEffects } from '../effects';
 import { motionOf, turnMood } from '../bot-mood';
 import { isQuiet, runsBehind, type BotPicture } from '../../ai/bot-types';
 import { Composer, effortLabel } from './Composer';
+import { Opening } from './Opening';
 import { splitMentions } from './mentions';
 import { Plan } from './Plan';
 import { TurnUse } from './Use';
@@ -181,7 +183,24 @@ export function statusOf(
 // VI: Bot sở hữu chat này, để hiện ảnh ở đầu mỗi lượt. Chỉ chat của bot mới truyền vào; chat agent thường không có ảnh.
 export type ChatBot = { name: string; picture?: BotPicture; url?: string };
 
-export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bot?: ChatBot }) {
+// Whether the pointer is down now. VI: Con trỏ có đang được nhấn không.
+let pressed = false;
+addEventListener('pointerdown', () => (pressed = true), true);
+for (const name of ['pointerup', 'pointercancel', 'blur'] as const) addEventListener(name, () => (pressed = false), true);
+// Follows `value`, but never while the pointer is down: what is being pressed must not move away from under it, above all an answer to a request.
+// VI: Theo `value`, nhưng không bao giờ đổi khi con trỏ đang nhấn: thứ đang được bấm không được dời đi, nhất là câu trả lời cho một yêu cầu.
+function useOnceReleased(value: boolean) {
+   const [kept, setKept] = useState(value);
+   useEffect(() => {
+      if (!pressed) return setKept(value);
+      const stop = new AbortController();
+      for (const name of ['pointerup', 'pointercancel', 'blur'] as const) addEventListener(name, () => setTimeout(() => !stop.signal.aborted && setKept(value)), { signal: stop.signal });
+      return () => stop.abort();
+   }, [value]);
+   return kept;
+}
+
+export function ChatPane({ tab, visible, bot, front = true }: { tab: Tab; visible: boolean; bot?: ChatBot; front?: boolean }) {
    const say = useSay();
    const chatId = tab.chatId!;
    const inTile = useContext(InTile);
@@ -238,6 +257,18 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
       Extract<ChatRecord, { kind: 'approval' }> | undefined;
    const agent = state?.agent ?? tab.launchAgent ?? 'claude';
    const name = AGENT_NAMES[agent];
+   // An agent's tile starts with its message box in the middle, which slides down once there is something to read (Opening.tsx).
+   // Out of the front, the box is one line. VI: Ô của agent bắt đầu với ô nhập ở giữa, và ô nhập trượt xuống khi đã có thứ để đọc
+   // VI: (Opening.tsx). Khi không ở phía trước, ô nhập chỉ còn một dòng.
+   const opening = !!ownBar && !!chat && !chat.partial && !records?.length && !failed;
+   const folded = useOnceReleased(!!ownBar && !front && !approval);
+   const dock = useRef<HTMLDivElement>(null);
+   const middle = useRef<number>(undefined);
+   useLayoutEffect(() => {
+      const top = opening || middle.current !== undefined ? dock.current?.getBoundingClientRect().top : undefined;
+      if (!opening && middle.current !== undefined && top !== undefined) move(dock.current, [{ transform: `translateY(${middle.current - top}px)` }, { transform: 'none' }], 520);
+      middle.current = opening ? top : undefined;
+   });
 
    useEffect(() => {
       if (state) nameChatTab(tab, state.agent);
@@ -316,7 +347,7 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
          data-chat={chatId}
          data-pane={tab.id}
       >
-         <OpenFile.Provider value={tab.worktreeId}>
+         <OpenFile.Provider value={tab.worktreeId === DESK ? undefined : tab.worktreeId}>
          <EffectsLayer effects={effects} active={visible} />
          {effects.seasonal && <SeasonalDecorations seasonal={effects.seasonal} active={visible && shown} />}
          {ownBar && (
@@ -354,7 +385,7 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
                      <Button onClick={open}>{say({ vi: 'Thử lại', en: 'Try again' })}</Button>
                   </div>
                )}
-               {chat && !records?.length && (
+               {chat && !records?.length && !ownBar && (
                   <div className={cn(inTile ? 'mt-3' : 'mt-[18vh]', 'flex flex-col items-center gap-2 text-center text-muted-foreground')}>
                      <span className="text-[15px] font-medium text-foreground">{name}</span>
                      {say({
@@ -439,9 +470,13 @@ export function ChatPane({ tab, visible, bot }: { tab: Tab; visible: boolean; bo
                <>
                   <RunningWorkers records={records ?? []} />
                   <WaitingFor chatId={chatId} />
-                  <Composer chatId={chatId} state={state} tab={tab} />
+                  <div ref={dock} className={cn(ownBar && '@container', opening && 'is-opening')}>
+                     {ownBar && <Opening agent={agent} on={opening} visible={visible} />}
+                     <Composer chatId={chatId} state={state} tab={tab} folded={folded} />
+                  </div>
                </>
             ))}
+         {opening && <div className="min-h-0 flex-[0.75]" />}
          </OpenFile.Provider>
       </div>
    );

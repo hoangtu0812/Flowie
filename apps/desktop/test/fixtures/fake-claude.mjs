@@ -367,6 +367,8 @@ async function turn(prompt) {
       await say('The list is done.');
    } else if (/^say nothing/.test(prompt)) {
       await say('[quiet]');
+   } else if (/^where are you/.test(prompt)) {
+      await say(`In ${process.cwd().replaceAll('\\', '/')} now.`);
    } else if (/^say bad links/.test(prompt)) {
       // Links whose percent-encoding is broken draw as plain text and leave the page standing (DTD-1793).
       // VI: Link có mã phần trăm hỏng vẽ thành chữ thường và trang vẫn đứng (DTD-1793).

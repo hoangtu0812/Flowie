@@ -4,9 +4,9 @@
 // VI: Một ô có thể hiện những gì (DTD-2021, DTD-2052): menu ở ô trống, cũng là các lệnh đầu của bảng lệnh. Mỗi thứ một mục, để
 // VI: hai nơi không bao giờ khác nhau. Thứ thuộc dự án mà mở ở nơi không có dự án thì hỏi dự án nào trước; bot, group chat và
 // VI: board thì hỏi cái nào.
-import { Activity, ArrowLeft, Bot, CircleCheck, FileCode2, FileDiff, Folder, FolderPlus, GitBranch, Globe, Kanban, MessagesSquare, Plus, SquareTerminal } from 'lucide-react';
+import { Activity, ArrowLeft, Bot, CircleCheck, FileCode2, FileDiff, Folder, FolderPlus, GitBranch, Globe, House, Kanban, MessagesSquare, Plus, SquareTerminal } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { DESK, type Worktree } from '../ai/types';
+import { DESK, type AgentId, type Worktree } from '../ai/types';
 import { api } from './api';
 import { botsSettings, openPage, useBots } from './bot-store';
 import { BotTile } from './BotTile';
@@ -111,6 +111,7 @@ const whichProject = (block: Block): Block =>
       ask: {
          title: say({ vi: `Mở ${block.card ?? block.name} ở dự án nào?`, en: `${block.card ?? block.name}: in which project?` }),
          choices: () => [
+            ...(block.id.startsWith('agent:') ? [{ id: 'home', name: say({ vi: 'Thư mục nhà', en: 'Home folder' }), what: say({ vi: 'Ở ngay Bàn chung, không thuộc dự án nào.', en: 'Here on the shared desk, in no project.' }), icon: <House />, run: () => void openAgent(DESK, { agent: block.id.slice(6) as AgentId }).catch(showProblem) }] : []),
             ...allWorktrees()
                .filter((one) => !one.discovered && (!GIT.includes(block.id) || isGit(one.id)))
                .map((one) => ({

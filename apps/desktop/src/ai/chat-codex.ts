@@ -18,7 +18,7 @@ import { ownChild, stopTree } from './process-tree';
 import type { ChatChange, ChatRules, Engine, Room } from './chat';
 import { BROWSER_HINT, ORCHESTRATION_HINT, THEME_HINT } from './orchestration-guide';
 import { Problem } from './git';
-import { defaultLabel, tokensOf, type ChatAnswer, type ChatModel, type ChatPermissionMode, type ChatRecord, type TokenUse } from './types';
+import { defaultLabel, inWorktree, tokensOf, type ChatAnswer, type ChatModel, type ChatPermissionMode, type ChatRecord, type TokenUse } from './types';
 
 const MOST_RESULT = 20_000;
 
@@ -310,7 +310,7 @@ export class CodexEngine implements Engine {
          const developerInstructions = [
             room.env().FLOWIE_ORCHESTRATION === '1' ? ORCHESTRATION_HINT : '',
             THEME_HINT,
-            state.worktreeId.startsWith('bot::') ? '' : BROWSER_HINT,
+            inWorktree(state.worktreeId) ? BROWSER_HINT : '',
             rules.append ?? '',
          ]
             .filter(Boolean)

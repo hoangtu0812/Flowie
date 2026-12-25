@@ -39,6 +39,7 @@ import { MOST_NOTES, withNotes } from '../../ai/page-notes';
 import { setNotes, useNotes } from '../browser';
 import { InTile } from '../Tile';
 import { AgentLogo, cn, countOf, MenuItem, MenuLabel, Popover } from '../ui';
+import { shown } from '../UsageBar';
 import { SantaHat } from '@flowie/themes/seasonal';
 import { FrostDecoration, frostStyle, useFrost, useThemeEffects } from '../effects';
 
@@ -157,7 +158,8 @@ function CacheTimer({ until: at }: { until: number }) {
    );
 }
 
-export function Composer({ chatId, state, tab }: { chatId: string; state: ChatState; tab: Tab }) {
+// `folded`: one line, for a tile out of the front; what is typed stays. VI: `folded`: một dòng, cho ô không ở phía trước; chữ đang gõ vẫn còn.
+export function Composer({ chatId, state, tab, folded = false }: { chatId: string; state: ChatState; tab: Tab; folded?: boolean }) {
    const say = useSay();
    const frost = useFrost();
    const hat = useThemeEffects().seasonal?.hat;
@@ -237,8 +239,8 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
       const area = box.current;
       if (!area) return;
       area.style.height = 'auto';
-      area.style.height = `${Math.min(area.scrollHeight, 220)}px`;
-   }, [text]);
+      area.style.height = folded ? '24px' : `${Math.min(area.scrollHeight, 220)}px`;
+   }, [text, folded]);
 
    const write = (next: string, picked = asking) => {
       setText(next);
@@ -320,8 +322,9 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
    return (
       <div className={cn("mx-auto max-w-[var(--chat-width)]", inTile ? "mb-2.5 w-[calc(100%-20px)]" : "mb-2 w-[calc(100%-44px)]", hat && "pt-8")}>
       <div
-         className={cn('relative rounded-xl border border-border px-3 pt-2.5 pb-2', frost ? 'composer-frost' : 'bg-foreground/3')}
+         className={cn('composer relative rounded-xl border border-border px-3 pt-2.5 pb-2', folded && 'composer-folded', frost ? 'composer-frost' : 'bg-foreground/3')}
          data-composer-frost={frost ? true : undefined}
+         data-folded={folded || undefined}
          style={frostStyle(frost)}
       >
          {hat && <SantaHat className="absolute end-3 bottom-full" />}
@@ -505,7 +508,7 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
             }
             className="block min-h-10 w-full resize-none border-0 bg-transparent text-[14px] outline-none placeholder:text-muted-foreground"
          />
-         <div className="flex items-center gap-1 pt-1">
+         <div data-composer-tools className="flex items-center gap-1 pt-1">
             <button
                type="button"
                aria-label={say({ vi: 'Đính kèm file', en: 'Attach files' })}
@@ -566,10 +569,11 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
                   )}
                </Popover>
             </div>
+            {inTile && !own && <TileFacts tab={tab} agent={next} />}
             <span className="ml-auto" />
             {state.cacheUntil && !working && agentsOf(settings).cacheTimer && <CacheTimer until={state.cacheUntil} />}
             {inTile && !!state.spent?.tokens && <span title={say({ vi: 'Token chat này đã dùng', en: 'Tokens this chat has used' })} className="shrink-0 px-1 font-mono text-[12px] text-muted-foreground">{countOf(state.spent.tokens)}</span>}
-            <div className="relative min-w-0">
+            <div className={cn('relative min-w-0', inTile && !own && '-order-1')}>
                <button
                   type="button"
                   title={modelLabel}
@@ -577,15 +581,15 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
                   className="inline-flex h-[26px] max-w-full items-center gap-1.5 rounded-md px-2 text-[13px] hover:bg-foreground/6 [&>svg]:shrink-0"
                >
                   <AgentLogo agent={next} className="size-[14px]" />
-                  {/* A tile names the model in its bar. VI: Ô đã ghi tên model trên thanh của nó. */}
-                  <span className={cn('truncate', inTile && 'sr-only')}>{modelLabel}</span>
+                  {/* A narrow tile names the model only in its bar. VI: Ô hẹp chỉ ghi tên model trên thanh của nó. */}
+                  <span className={cn('truncate', inTile && (own ? 'sr-only' : '@max-lg:sr-only'))}>{modelLabel}</span>
                   {efforts.length > 0 && !inTile && <span className="text-muted-foreground">{effortLabel(state.effort)}</span>}
                   <ChevronDown className="size-3" />
                </button>
                <Popover
                   open={menu === 'model'}
                   onClose={() => setMenu(null)}
-                  className="right-0 bottom-8 max-h-[calc(100vh-6rem)] w-72 overflow-y-auto"
+                  className={cn('bottom-8 max-h-[calc(100vh-6rem)] w-72 overflow-y-auto', inTile && !own ? 'left-0' : 'right-0')}
                >
                   {/* The menu opens upwards from the composer, and three agents' full lists are taller than a short
                       window, so it is capped below the window's height and scrolls; otherwise its top, Claude's
@@ -670,6 +674,33 @@ export function Composer({ chatId, state, tab }: { chatId: string; state: ChatSt
       </div>
       {!inTile && <Where tab={tab} />}
       </div>
+   );
+}
+
+// In a tile, on the box's own row while there is room: the folder the agent works in and how much of the plan is used.
+// VI: Trong ô, trên chính hàng nút của ô nhập khi còn chỗ: thư mục agent đang làm và gói đã dùng bao nhiêu.
+function TileFacts({ tab, agent }: { tab: Tab; agent: AgentId }) {
+   const say = useSay();
+   const usage = useApp((state) => state.usage.find((one) => one.agent === agent));
+   const left = useApp((state) => state.settings?.usage?.show === 'left');
+   const worktree = worktreeById(tab.worktreeId);
+   return (
+      <span className="flex min-w-0 items-center gap-3 px-1.5 text-[13px] text-muted-foreground" data-tile-facts>
+         <span className="hidden min-w-0 items-center gap-1.5 @md:inline-flex" title={worktree?.path ?? say({ vi: 'Thư mục nhà', en: 'Home folder' })}>
+            <Folder className="size-[14px] shrink-0" />
+            <span className="truncate">{worktree ? worktree.displayName || worktree.name : '~'}</span>
+         </span>
+         {(['session', 'weekly'] as const).map((key) => {
+            const window = usage?.windows.find((one) => one.key === key);
+            return (
+               window && (
+                  <span key={key} className="hidden shrink-0 whitespace-nowrap tabular-nums @xl:inline" title={left ? say({ vi: 'Gói còn lại', en: 'Plan left' }) : say({ vi: 'Gói đã dùng', en: 'Plan used' })}>
+                     {key === 'session' ? '5h' : '7d'} <span className={window.usedPercent >= 90 ? 'text-destructive' : 'text-foreground'}>{shown(window, left)}%</span>
+                  </span>
+               )
+            );
+         })}
+      </span>
    );
 }
 

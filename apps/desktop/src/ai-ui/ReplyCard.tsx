@@ -5,7 +5,7 @@
 // VI: bao giờ giành focus, và lùi lại khi người dùng đang gõ.
 import { X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type { ChatAnswer, ChatRecord } from '../ai/types';
+import { DESK, type ChatAnswer, type ChatRecord } from '../ai/types';
 import { openAgent } from './Activity';
 import { api } from './api';
 import { Answer } from './BotHome';
@@ -26,6 +26,7 @@ type Approval = Extract<ChatRecord, { kind: 'approval' }>;
 const pendingIn = ({ state, records }: ChatView) => (state.status === 'waiting' ? records : []).findLast((record): record is Approval => record.kind === 'approval' && record.state === 'pending');
 
 function useWaiting() {
+   const say = useSay();
    const chats = useChats();
    const bots = useBots((state) => state.bots);
    const rooms = useBots((state) => state.rooms);
@@ -41,7 +42,7 @@ function useWaiting() {
       const approval = chat && pendingIn(chat);
       if (!approval || seen(tab.worktreeId, tab.id)) return [];
       const worktree = worktreeById(tab.worktreeId);
-      return [{ key: approval.id, chatId: tab.chatId!, approval, agent: chat.state.agent, who: worktree?.displayName || worktree?.name || '', root: worktree?.path, open: () => openAgent(tab.worktreeId, tab.id) }];
+      return [{ key: approval.id, chatId: tab.chatId!, approval, agent: chat.state.agent, who: worktree?.displayName || worktree?.name || (tab.worktreeId === DESK ? say({ vi: 'Bàn chung', en: 'Shared desk' }) : ''), root: worktree?.path, open: () => openAgent(tab.worktreeId, tab.id) }];
    });
    // A bot or group chat may be in sight as a tab too, whose column is not always open. VI: Bot hay group chat cũng có thể đang hiện dưới dạng tab, và cột của tab đó không phải lúc nào cũng mở.
    const pages = Object.values(tabsByWorktree).flat().filter((tab) => (tab.contentType === 'bot' || tab.contentType === 'room') && seen(tab.worktreeId, tab.id));

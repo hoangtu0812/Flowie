@@ -43,7 +43,7 @@ import { Ptys } from './ai/pty';
 import type { Sessions } from './ai/processes';
 import { claudeTranscript } from './ai/adopt';
 import { resumeCommand, TerminalAgents, withHooks, writeHookFiles } from './ai/terminal-agents';
-import { DESK, type AgentId, type ChatState, type Settings, type Tab } from './ai/types';
+import { DESK, inWorktree, type AgentId, type ChatState, type Settings, type Tab } from './ai/types';
 import type {
    HomeView,
    NeedItem,
@@ -390,12 +390,12 @@ function serve(home: string, appKey: string, pipe: string) {
          return { allow, noMcp: worker?.noMcp === true, worker: !!worker, ...bots?.rulesOf(state) };
       },
       // The task a new chat's first message names, or else its worktree's branch; the app answers what it can
-      // read of it, nothing while it has no connection to Flowie, and a bot's chats get none (DTD-1823).
+      // read of it, nothing while it has no connection to Flowie, and a bot's chats or the shared desk's get none (DTD-1823).
       // VI: Task mà tin đầu của chat mới nhắc tới, nếu không thì theo nhánh của worktree; app trả lời phần nó
-      // VI: đọc được, không có gì khi chưa kết nối Flowie, và chat của bot không có (DTD-1823).
+      // VI: đọc được, không có gì khi chưa kết nối Flowie, và chat của bot hay ở Bàn chung không có (DTD-1823).
       async ({ worktreeId }, text) => {
          const cwd = folders.get(worktreeId);
-         if (!cwd || worktreeId.startsWith('bot::')) return undefined;
+         if (!cwd || !inWorktree(worktreeId)) return undefined;
          const id = taskIdIn(text) ?? taskIdOfBranch((await git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD').catch(() => '')).trim());
          if (!id) return undefined;
          const facts = (await ask('task.read', [id]).catch(() => undefined)) as TaskFacts | undefined;
@@ -1463,7 +1463,10 @@ function serve(home: string, appKey: string, pipe: string) {
             const [chatId, worktreeId, agent] = args as [string, string, AgentId];
             notRemoving(worktreeId);
             // A bot's chat runs in the bot's home, which the daemon knows. VI: Chat của bot chạy trong nhà của bot, daemon biết chỗ đó.
-            if (!worktreeId.startsWith('bot::') || !bots.folderOf(worktreeId)) {
+            // One on the shared desk was opened by the app, which named the home folder; a phone starts none there.
+            // VI: Chat ở Bàn chung do app mở và đã nêu thư mục nhà; điện thoại không mở được chat mới ở đó.
+            const onDesk = worktreeId === DESK && chats.stateOf(chatId)?.worktreeId === DESK;
+            if (!onDesk && (!worktreeId.startsWith('bot::') || !bots.folderOf(worktreeId))) {
                folders.set(worktreeId, worktreePath(worktreeId));
             }
             return withoutPaths(openTab(chatId, worktreeId, agent));
