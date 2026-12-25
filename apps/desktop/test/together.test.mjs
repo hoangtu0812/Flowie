@@ -108,7 +108,12 @@ test('several lines are asked about before they reach a shell that would run eac
 test('a password typed at a prompt of one terminal reaches no other, and words typed into several name no tab', async () => {
    const names = () => pane.locator('[data-tab-row]').allInnerTexts();
    assert.doesNotMatch((await names()).join(), /all-three|both-of-them|second-line/);
+   // The shell gets to the second command only after typing together is off. VI: Shell chỉ tới lệnh thứ hai sau khi đã tắt gõ chung.
+   await line(0, WINDOWS ? 'Start-Sleep 4' : 'sleep 4');
+   await line(0, 'echo typed-ahead');
    await pressTile(tile(0), 'Stop typing into several terminals');
+   await until('it ran late', async () => (await tile(1).locator('.xterm-rows').innerText()).split('typed-ahead').length > 2);
+   assert.doesNotMatch((await names()).join(), /typed-ahead/);
    await line(0, WINDOWS ? '$x = Read-Host -AsSecureString asks' : 'printf asks; read -s x');
    await until('it asks', async () => /asks:?\s*$/.test((await screen(0)).trimEnd()));
    await start();

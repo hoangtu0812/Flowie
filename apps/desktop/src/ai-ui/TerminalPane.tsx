@@ -63,6 +63,12 @@ function others(tabId: string) {
 // Of those, the ones that get a line begun now. VI: Trong số đó, những terminal nhận dòng bắt đầu gõ lúc này.
 const getters = (tabId: string) => others(tabId).filter(({ id }) => !apart(tabId, id));
 
+// The terminals whose words went to several, and whether that line is still open. The shell tells of a command later than it was
+// typed, when typing together may be off already, and those words name no tab. A line begun in one terminal alone ends it.
+// VI: Các terminal có chữ đã gửi tới nhiều nơi, và dòng đó còn dở hay không. Shell báo lệnh trễ hơn lúc gõ, khi việc gõ chung có thể đã
+// VI: tắt, mà những chữ đó không đặt tên cho tab nào. Một dòng bắt đầu gõ riêng trong một terminal thì hết.
+const shared = new Map<string, boolean>();
+
 // The screen's colours and font from the pane's CSS, so a custom theme's `--terminal-*` colours and fonts
 // (DTD-1783) reach xterm; a colour the theme leaves out keeps xterm's own palette.
 // VI: Màu và font của màn hình lấy từ CSS của pane, để màu `--terminal-*` và font của theme tự tạo (DTD-1783) tới
@@ -131,7 +137,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          return true;
       });
       const stopTrail = followCursor(screen);
-      const commands = followCommands(screen, tab.id, (id) => useApp.getState().together?.ids.includes(id));
+      const commands = followCommands(screen, tab.id, (id) => shared.has(id) || useApp.getState().together?.ids.includes(id));
       terminalCommands.set(tab.id, commands);
       setShell({ screen, commands });
       const point = (command?: Command) => setPointed((before) => (before?.command === command ? before : command && { command, top: topOf(screen, command) }));
@@ -193,8 +199,13 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          if (relayed(data, screen.modes) === undefined) return;
          // Chosen as a line begins and kept to its end, so none gets half a line. VI: Chọn lúc bắt đầu dòng và giữ tới hết dòng, để không terminal nào nhận nửa dòng.
          left ??= new Set(others(tab.id).flatMap(({ id }) => (apart(tab.id, id) ? id : [])));
-         for (const { id, pty, screen: other } of others(tab.id)) if (!left.has(id)) api.pty.write(pty, relayed(data, other.modes)!);
-         if (/[\r\x03]/.test(data)) left = undefined;
+         const to = others(tab.id).filter(({ id }) => !left!.has(id));
+         for (const { pty, screen: other } of to) api.pty.write(pty, relayed(data, other.modes)!);
+         const over = /[\r\x03]/.test(data);
+         if (to.length) for (const id of [tab.id, ...to.map((one) => one.id)]) shared.set(id, !over);
+         else if (shared.get(tab.id) === false) shared.delete(tab.id);
+         else if (over && shared.has(tab.id)) shared.set(tab.id, false);
+         if (over) left = undefined;
       });
       screen.onResize(({ cols, rows }) => ptyId && api.pty.resize(ptyId, cols, rows));
       screen.textarea?.addEventListener('focus', () => api.app.terminalHasKeys(true));
@@ -240,6 +251,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          commands.stop();
          setShell(undefined);
          terminalCommands.delete(tab.id);
+         shared.delete(tab.id);
          if (ptyId) screens.delete(ptyId);
          terminalSearch.delete(tab.id);
          screen.dispose();
