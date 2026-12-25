@@ -477,8 +477,9 @@ export function routeName(route: Route, view?: HomeView): { title: string; place
       }
       case 'terminal':
          return { title: open?.tab.label || t('Terminal'), place: open ? placeName(open.tree) : route.title };
-      case 'bot':
       case 'botPage':
+         return { title: t('Items, chats and files'), place: '' };
+      case 'bot':
          return { title: view?.bots.find(({ id }) => id === route.botId)?.name ?? t('Bot'), place: '' };
       case 'room':
          return { title: view?.rooms?.find(({ id }) => id === route.roomId)?.name ?? t('Group chat'), place: '' };

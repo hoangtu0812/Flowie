@@ -267,7 +267,7 @@ export function TerminalScreen({ hostId, ptyId }: { hostId: string; ptyId: strin
    const tree = useStore((state) => state.homes[hostId]?.worktrees.find(({ tabs }) => tabs.some((tab) => tab.ptyId === ptyId)));
    const changes = useStore((state) => state.homes[hostId]?.changes);
    return (
-      <Screen menu={[{ icon: 'Search', label: t('Find in output'), onPress: () => setFinding(true) }, ...(tree ? projectMenu(hostId, tree.id, changes) : [])]}>
+      <Screen page menu={[{ icon: 'Search', label: t('Find in output'), onPress: () => setFinding(true) }, ...(tree ? projectMenu(hostId, tree.id, changes) : [])]}>
          <Connection hostId={hostId} />
          <Terminal hostId={hostId} ptyId={ptyId} worktreeId={tree && tree.id !== DESK ? tree.id : undefined} finding={finding} closeFind={() => setFinding(false)} />
       </Screen>

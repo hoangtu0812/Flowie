@@ -67,6 +67,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie AI 0.14.0 on the phone: with the app lock on, an app that starts from nothing, from a notification for example, now asks for your fingerprint or code at once instead of waiting for a press on Unlock. (DTD-2108)
+  VI: Flowie AI 0.14.0 trên điện thoại: khi bật khoá app, app vừa khởi động lại từ đầu, ví dụ từ thông báo, nay hỏi vân tay hoặc mã ngay, không chờ bạn bấm Mở khoá.
 - Flowie Desktop 0.38.0: a terminal that is printing no longer jumps to the start of its history when it comes back into view at another size. (DTD-2080) (#599)
   VI: Flowie Desktop 0.38.0: terminal đang in chữ không còn nhảy về đầu lịch sử khi hiện trở lại với kích thước khác.
 - Flowie Desktop 0.38.0, Developer mode: a terminal no longer takes the clicks meant for the tile below it. (DTD-2080) (#599)

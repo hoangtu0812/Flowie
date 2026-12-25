@@ -13,7 +13,7 @@ import { startChat } from './open';
 import { isMood, safeLink } from './places';
 import { NeedRow, Questions } from './needs';
 import { openLink } from './links';
-import { call, hostName, isOld, openPlace, refresh, reload, show, toast, useStore } from './store';
+import { call, isOld, openPlace, refresh, reload, show, toast, useStore } from './store';
 import { Text, TextInput } from './text';
 import { STATE, useColors } from './theme';
 import { AGENT_NAMES, AgentIcon, ago, Button, Connection, Dot, Empty, Group, Heading, Icon, IconButton, Screen, Tabs, usePull } from './ui';
@@ -103,7 +103,6 @@ function Question({ hostId, need }: { hostId: string; need: Extract<NeedItem, { 
 
 export function BotPage({ hostId, botId }: { hostId: string; botId: string }) {
    const { colors } = useColors();
-   const host = useStore((state) => state.hosts.find(({ id }) => id === hostId));
    const bot = useStore((state) => state.homes[hostId]?.bots.find(({ id }) => id === botId));
    const needs = useStore((state) => state.homes[hostId]?.needs);
    const [tab, setTab] = useState<'items' | 'chats' | 'files'>('items');
@@ -148,9 +147,7 @@ export function BotPage({ hostId, botId }: { hostId: string; botId: string }) {
    );
    const looked = bot.lookedAt ? new Date(bot.lookedAt).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' }) : '';
    return (
-      <Screen
-         subtitle={`${AGENT_NAMES[bot.agent] ?? bot.agent} · ${hostName(host)}`}
-      >
+      <Screen subtitle={`${bot.name} · ${AGENT_NAMES[bot.agent] ?? bot.agent}`}>
          <Connection hostId={hostId} />
          <Tabs
             tabs={[

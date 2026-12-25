@@ -197,9 +197,13 @@ export const askClose = (closing?: Closing) => set({ closing });
 // The one rule of Back: a page goes up a level, a tab opens the drawer. False lets Android leave the app.
 // VI: Quy tắc duy nhất của Back: trang con lên một cấp, tab thì mở ngăn kéo. Trả false để Android rời app.
 export const back = () => {
-   if (state.locked || state.drawer === 'back') return false;
-   if (state.drawer) closeDrawer();
-   else if (state.stack.length > 1) set((now) => ({ stack: now.stack.slice(0, -1) }));
+   if (state.locked) return false;
+   if (state.drawer) {
+      const leaving = state.drawer === 'back';
+      closeDrawer();
+      return !leaving;
+   }
+   if (state.stack.length > 1) set((now) => ({ stack: now.stack.slice(0, -1) }));
    else if (state.stack[0].name === 'pair') return false;
    else set({ drawer: 'back' });
    return true;

@@ -79,8 +79,9 @@ export function LockScreen() {
    const insets = useSafeAreaInsets();
    useEffect(() => {
       if (AppState.currentState === 'active') void unlock();
-      // Coming back asks again; a cancelled dialog does not. VI: Quay lại app thì hỏi lại; bấm huỷ hộp thoại thì không.
-      let away = false;
+      // Coming back asks again, and so does an app still on its way to the front when it starts; a cancelled dialog does not.
+      // VI: Quay lại app thì hỏi lại, app vừa mở mà chưa kịp hiện ra cũng vậy; bấm huỷ hộp thoại thì không.
+      let away = AppState.currentState !== 'active';
       const front = AppState.addEventListener('change', (now) => {
          if (now === 'background') away = !asking;
          else if (now === 'active' && away) {
